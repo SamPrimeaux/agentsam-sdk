@@ -1,7 +1,7 @@
 /**
  * Canonical Cloudflare connection writer → user_oauth_tokens (SSOT).
  *
- * One row per (account_id, provider=cloudflare, account_identifier).
+ * One row per (account_id, oauth_owner=local-studio, provider=cloudflare, account_identifier).
  * Scopes are the granted set from the current OAuth token response only —
  * never a historical union of prior grants (stale scopes must not inflate auth).
  * Provenance is the real OAuth client_id only — no invented app-name enum.
@@ -167,6 +167,12 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
 
   const priorMeta = parseMeta(existing?.metadata_json);
   const clientId = clean(input.clientId) || clean(priorMeta.oauth_client_id) || clean(priorMeta.connected_via_client_id) || null;
+  const existingClientId = clean(priorMeta.oauth_client_id) || clean(priorMeta.connected_via_client_id);
+  const sameLocalClient = Boolean(existing && clientId && existingClientId === clientId &&
+    (hasOwnerColumn ? existing.oauth_owner === 'local-studio' : (
+      priorMeta.oauth_owner === 'local-studio' || priorMeta.connected_via_client_id === clientId ||
+      (!priorMeta.oauth_owner && priorMeta.product === 'agentsam-work')
+    )));
   if (!hasOwnerColumn && existing) {
     const existingOwner = clean(priorMeta.oauth_owner);
     const sameLocalClient = clientId && clean(priorMeta.connected_via_client_id || priorMeta.oauth_client_id) === clientId;
@@ -218,23 +224,30 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
   }
 
   const expiresAt = input.expiresAt != null ? Number(input.expiresAt) : null;
-  const refreshToken = clean(input.refreshToken) || null;
 
   const material = vaultMaterial(env);
   if (!material) return { ok: false, error: 'vault_required' };
+  const aad = oauthAad(PROVIDER, userId, accountId);
+  let refreshToken = clean(input.refreshToken) || null;
+  if (!refreshToken && sameLocalClient && existing?.refresh_token_encrypted) {
+    try {
+      refreshToken = clean(await unsealOauthToken(material, existing.refresh_token_encrypted, aad)) || null;
+    } catch {
+      // A refresh token from another vault/client generation is never reused.
+    }
+  }
 
   let accessEnc = null;
   let refreshEnc = null;
   try {
-    const aad = oauthAad(PROVIDER, userId, accountId);
     accessEnc = await sealOauthToken(material, accessToken, aad);
     refreshEnc = refreshToken ? await sealOauthToken(material, refreshToken, aad) : null;
   } catch (err) {
     return { ok: false, error: err?.code || 'vault_unavailable', detail: String(err?.message || err) };
   }
 
-  // Keep other Cloudflare account rows active. The composite PK supports one
-  // row per (account_id, provider, account_identifier).
+  // Keep other Cloudflare account rows active. The owner-scoped composite key
+  // allows the same provider account to exist independently for IAM and Local Studio.
   try {
     const insertColumns = [
       'account_id',
