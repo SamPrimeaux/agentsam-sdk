@@ -386,6 +386,54 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch)
   ).run();
   return {token:refreshed.access_token,resource:grant.resource_url,scopes};
 }
+/** Register one newly published remote tool for an already-connected installation. */
+export async function ensureRemotePluginToolRegistered(env,accountId,pluginId,toolName,fetcher=fetch){
+  const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
+  if(installed.is_enabled!==1||installed.setup_status!=='connected')fail('plugin_oauth_not_connected');
+  const entry=await catalogEntry(env,installed.plugin_key,fetcher);
+  if(entry.endpointUrl!==installed.endpoint_url)fail('plugin_oauth_resource_changed');
+  const grant=await getRemotePluginToken(env,accountId,pluginId,fetcher);
+  if(grant.resource!==entry.oauthResource)fail('plugin_oauth_resource_changed');
+  const listed=await listRemoteMcpTools(entry.endpointUrl,entry.oauthResource,grant.token,
+    (url,options)=>fetchPluginResource(env,url,options,fetcher));
+  const authorized=checkedTools(listed,entry,grant.scopes);
+  const tool=authorized.find(item=>item.name===toolName);
+  if(!tool)fail('plugin_oauth_remote_tool_unavailable');
+
+  const toolNameKey='remote_'+installed.id+'_'+tool.name.replace(/[^a-z0-9_]/gi,'_');
+  const isWrite=!tool.permission.readOnly;
+  const displayName=String(tool.title||tool.permission.title||tool.name).slice(0,140);
+  const description=String(tool.description||'').slice(0,700);
+  const inputSchema=JSON.stringify(tool.inputSchema);
+  const outputSchema=tool.outputSchema?JSON.stringify(tool.outputSchema):null;
+  const handlerConfig=JSON.stringify({
+    remote_tool:tool.name,
+    server_url:entry.endpointUrl,
+    required_scopes:tool.permission.requiredScopes||tool.permission.scopes,
+  });
+  const intentTags=JSON.stringify([installed.plugin_key]);
+  const existing=await env.DB.prepare(`SELECT id,is_active FROM agentsam_tools
+    WHERE account_id=? AND plugin_key=? AND tool_key=? LIMIT 1`)
+    .bind(accountId,installed.plugin_key,tool.name).first();
+
+  // Never turn a tool back on if the account explicitly disabled it.
+  if(existing && Number(existing.is_active)!==1)fail('plugin_oauth_tool_disabled');
+  if(existing){
+    const updated=await env.DB.prepare(`UPDATE agentsam_tools SET
+      tool_name=?,display_name=?,tool_category='integrations',description=?,input_schema=?,output_schema=?,
+      handler_config=?,intent_tags=?,risk_level=?,requires_approval=?,requires_confirmation=?,
+      connector_access_class=?,dispatch_target='mcp',handler_key=?,updated_at=unixepoch()
+      WHERE id=? AND account_id=? AND plugin_key=? AND tool_key=? AND is_active=1`).bind(
+      toolNameKey,displayName,description,inputSchema,outputSchema,handlerConfig,intentTags,
+      isWrite?'high':'low',isWrite?1:0,isWrite?1:0,isWrite?'write':'read',tool.name,
+      existing.id,accountId,installed.plugin_key,tool.name
+    ).run();
+    if(Number(updated?.meta?.changes||0)!==1)fail('plugin_oauth_tool_disabled');
+  }else{
+    await env.DB.batch(toolStatements(env.DB,entry,installed,accountId,[tool]));
+  }
+  return {plugin_key:installed.plugin_key,tool_name:tool.name,registered:true};
+}
 export async function runRemotePluginTool(env,accountId,tool,args,fetcher=fetch){
   const installed=await getOwnedCatalogPluginByKey(env.DB,accountId,tool.plugin_key);
   if(installed.is_enabled!==1||installed.setup_status!=='connected')fail('plugin_oauth_not_connected');

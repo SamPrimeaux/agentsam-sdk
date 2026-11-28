@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
-import {beginPluginOAuth,completePluginOAuth,getRemotePluginToken,runRemotePluginTool,disconnectPublicPlugin,pluginOAuthReturnUrl} from '../backend/worker/plugin-oauth.js';
+import {beginPluginOAuth,completePluginOAuth,getRemotePluginToken,ensureRemotePluginToolRegistered,runRemotePluginTool,disconnectPublicPlugin,pluginOAuthReturnUrl} from '../backend/worker/plugin-oauth.js';
 import {mcpRequest} from '../backend/worker/plugin-mcp-client.js';
 import {listCatalogForAccount} from '../backend/worker/plugin-discovery.js';
 import {createLocalStudioPluginRuntime} from '../backend/worker/plugin-registry.js';
@@ -89,7 +89,7 @@ function mockFetcher(options={}) {
     const href=String(url);calls.push({href,init});
     let body,status=200;
     if(href===origin+'/catalog/plugins')body={schema:'agentsam.plugin-catalog/v1',plugins:[options.metadata||metadata]};
-    else if(href===origin+'/.well-known/oauth-protected-resource')body={resource,authorization_servers:[origin],scopes_supported:[scope]};
+    else if(href===origin+'/.well-known/oauth-protected-resource')body={resource,authorization_servers:[origin],scopes_supported:options.scopesSupported||[scope]};
     else if(href===origin+'/.well-known/oauth-authorization-server')body={
       issuer:origin,authorization_endpoint:origin+'/oauth/authorize',token_endpoint:origin+'/oauth/token',
       registration_endpoint:origin+'/oauth/register',userinfo_endpoint:origin+'/oauth/userinfo',
@@ -187,6 +187,87 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
   assert.equal(sqlite.prepare('SELECT setup_status FROM agentsam_plugin_installations').get().setup_status,'unconfigured');
   sqlite.close();
 });
+test('an existing OAuth grant can register a newly published plugin tool without a second authorization',async()=>{
+  const {DB,sqlite}=dbFixture();const env=envFor(DB);
+  const options={metadata,tools:[fakeTool,sharedTool]};
+  const {fetcher,calls}=mockFetcher(options);
+  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const state=new URL(started.authorize_url).searchParams.get('state');
+  await completePluginOAuth(env,new Request(callbackUrl+'?code=initial&state='+state),fetcher);
+
+  const workspaceTool={
+    name:'brand.workspace.build',title:'Brand workspace',description:'Build canonical brand workspace context',
+    inputSchema:{type:'object',properties:{brandSlug:{type:'string'}}},
+    annotations:{readOnlyHint:true,destructiveHint:false},
+    _meta:{securitySchemes:[{type:'oauth2',scopes:[scope]}]},
+  };
+  options.metadata={...metadata,tools:['brand.get_context','brand.workspace.build'],tool_count:2,
+    tool_permissions:[...metadata.tool_permissions,{id:'brand.workspace.build',title:'Brand workspace',scopes:[scope],read_only:true,requires_approval:false}]};
+  options.tools=[fakeTool,workspaceTool];
+
+  const registered=await ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.workspace.build',fetcher);
+  assert.deepEqual(registered,{plugin_key:pluginKey,tool_name:'brand.workspace.build',registered:true});
+  const row=sqlite.prepare("SELECT * FROM agentsam_tools WHERE plugin_key=? AND tool_key=?")
+    .get(pluginKey,'brand.workspace.build');
+  assert.ok(row);
+  assert.equal(row.account_id,accountId);
+  assert.equal(row.requires_approval,0);
+  assert.equal(row.requires_confirmation,0);
+  assert.equal(row.connector_access_class,'read');
+  assert.deepEqual(JSON.parse(row.handler_config).required_scopes,[scope]);
+  assert.deepEqual(await runRemotePluginTool(env,accountId,row,{},fetcher),
+    {ok:true,tool:'brand.workspace.build'});
+  assert.equal(calls.filter(call=>call.href.endsWith('/oauth/register')).length,1);
+  assert.equal(calls.filter(call=>call.href.endsWith('/oauth/studio/handoff')).length,1);
+});
+
+test('lazy tool registration cannot elevate an existing OAuth grant to new write scopes',async()=>{
+  const {DB,sqlite}=dbFixture();const env=envFor(DB);
+  const options={metadata,tools:[fakeTool,sharedTool]};
+  const {fetcher}=mockFetcher(options);
+  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const state=new URL(started.authorize_url).searchParams.get('state');
+  await completePluginOAuth(env,new Request(callbackUrl+'?code=initial&state='+state),fetcher);
+
+  const writeTool={
+    name:'brand.workspace.write',title:'Write brand workspace',
+    inputSchema:{type:'object',properties:{}},
+    annotations:{readOnlyHint:false,destructiveHint:true},
+    _meta:{securitySchemes:[{type:'oauth2',scopes:['brand:write']}]},
+  };
+  options.metadata={...metadata,tools:['brand.get_context','brand.workspace.write'],tool_count:2,
+    oauth_scopes:['brand:read','brand:write'],read_only_scopes:['brand:read'],
+    tool_permissions:[...metadata.tool_permissions,
+      {id:'brand.workspace.write',title:'Write brand workspace',scopes:['brand:write'],read_only:false,requires_approval:true}]};
+  options.tools=[writeTool];
+  options.scopesSupported=['brand:read','brand:write'];
+
+  await assert.rejects(
+    ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.workspace.write',fetcher),
+    /plugin_oauth_no_authorized_tools/,
+  );
+  assert.equal(sqlite.prepare("SELECT id FROM agentsam_tools WHERE plugin_key=? AND tool_key=?")
+    .get(pluginKey,'brand.workspace.write'),undefined);
+});
+
+test('lazy tool registration never re-enables a tool the account disabled',async()=>{
+  const {DB,sqlite}=dbFixture();const env=envFor(DB);
+  const options={metadata,tools:[fakeTool,sharedTool]};
+  const {fetcher}=mockFetcher(options);
+  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const state=new URL(started.authorize_url).searchParams.get('state');
+  await completePluginOAuth(env,new Request(callbackUrl+'?code=initial&state='+state),fetcher);
+  sqlite.prepare("UPDATE agentsam_tools SET is_active=0 WHERE plugin_key=? AND tool_key=?")
+    .run(pluginKey,'brand.get_context');
+
+  await assert.rejects(
+    ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.get_context',fetcher),
+    /plugin_oauth_tool_disabled/,
+  );
+  assert.equal(sqlite.prepare("SELECT is_active FROM agentsam_tools WHERE plugin_key=? AND tool_key=?")
+    .get(pluginKey,'brand.get_context').is_active,0);
+});
+
 test('OAuth client registration carries only validated catalog publisher branding',async()=>{
   const {DB,sqlite}=dbFixture();const catalog=mockFetcher({metadata:{...metadata,
     publisher_icon_url:origin+'/catalog/icons/agentsam.svg'}});

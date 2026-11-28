@@ -1,6 +1,10 @@
 /** Read a connected plugin's own workspace. No chat/project history mixing. */
 import { D1BrandRegistryAdapter } from "@inneranimalmedia/agentsam-brand/registry";
-import { getOwnedCatalogPlugin, runRemotePluginTool } from "./plugin-oauth.js";
+import {
+  ensureRemotePluginToolRegistered,
+  getOwnedCatalogPlugin,
+  runRemotePluginTool,
+} from "./plugin-oauth.js";
 
 function record(value) {
   if (value && typeof value === "object" && !Array.isArray(value)) return value;
@@ -141,14 +145,9 @@ export function mergeBrandWorkspaceResult(
   };
 }
 
-export async function readPluginWorkspace(env, accountId, pluginId, fetcher = fetch, options = {}) {
-  const plugin = await getOwnedCatalogPlugin(env.DB, accountId, pluginId);
-  if (plugin.setup_status !== "connected" || plugin.is_enabled !== 1)
-    throw new Error("plugin_workspace_not_connected");
-
-  const isBrand = plugin.plugin_key === "agentsam-brand";
-  const preferredTool = isBrand ? "brand.workspace.build" : null;
-  const rows = preferredTool
+async function listWorkspaceContextTools(env, accountId, plugin) {
+  const preferredTool = plugin.plugin_key === "agentsam-brand" ? "brand.workspace.build" : null;
+  const result = preferredTool
     ? await env.DB.prepare(
         `SELECT * FROM agentsam_tools
         WHERE account_id=? AND plugin_key=? AND is_active=1
@@ -165,13 +164,46 @@ export async function readPluginWorkspace(env, accountId, pluginId, fetcher = fe
       )
         .bind(accountId, plugin.plugin_key)
         .all();
+  return result.results || [];
+}
 
-  const contextTool = selectPluginWorkspaceContextTool(plugin, rows.results || []);
+export async function readPluginWorkspace(env, accountId, pluginId, fetcher = fetch, options = {}) {
+  const plugin = await getOwnedCatalogPlugin(env.DB, accountId, pluginId);
+  if (plugin.setup_status !== "connected" || plugin.is_enabled !== 1)
+    throw new Error("plugin_workspace_not_connected");
+
+  const isBrand = plugin.plugin_key === "agentsam-brand";
+  let candidates = await listWorkspaceContextTools(env, accountId, plugin);
+  let contextTool = selectPluginWorkspaceContextTool(plugin, candidates);
   let remoteResult = null;
   let warning = "";
+
+  // Existing installations may have completed OAuth before a newer context
+  // tool was published. Reconcile only the two approved read-context tools
+  // using the stored grant; never send the user through OAuth again here.
+  if (!contextTool && isBrand) {
+    const ensureTool = options.ensureRemoteTool || ensureRemotePluginToolRegistered;
+    for (const toolName of ["brand.workspace.build", "brand.get_context"]) {
+      try {
+        await ensureTool(env, accountId, pluginId, toolName, fetcher);
+      } catch (error) {
+        const code = String(error?.code || error?.message || "");
+        if (code === "plugin_oauth_remote_tool_unavailable" || code === "plugin_oauth_no_authorized_tools")
+          continue;
+        warning =
+          "BrandContract context is temporarily unavailable; canonical registry identities and account-owned assets are still shown.";
+        break;
+      }
+      candidates = await listWorkspaceContextTools(env, accountId, plugin);
+      contextTool = selectPluginWorkspaceContextTool(plugin, candidates);
+      if (contextTool) break;
+    }
+  }
+
   if (contextTool) {
     try {
-      remoteResult = await runRemotePluginTool(
+      const runTool = options.runRemoteTool || runRemotePluginTool;
+      remoteResult = await runTool(
         env,
         accountId,
         contextTool,
@@ -185,7 +217,7 @@ export async function readPluginWorkspace(env, accountId, pluginId, fetcher = fe
     }
   } else if (!isBrand) {
     throw new Error("plugin_workspace_context_tool_unavailable");
-  } else {
+  } else if (!warning) {
     warning =
       "No BrandContract context tool is registered; canonical registry identities and account-owned assets are shown.";
   }
