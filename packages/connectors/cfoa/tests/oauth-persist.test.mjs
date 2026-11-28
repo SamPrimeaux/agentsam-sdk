@@ -62,6 +62,7 @@ describe('oauth-persist spine', () => {
                   }
                   return null;
                 },
+                async all() { return { results: [] }; },
                 async run() {
                   if (String(sql).includes('INSERT')) {
                     // Encrypted-only: ciphertext [3]/[4], scopes [5], metadata [7].
