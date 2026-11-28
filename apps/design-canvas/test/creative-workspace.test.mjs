@@ -163,7 +163,7 @@ test('gallery keeps shared creation covers and opens the shared template browser
   assert.ok(app.includes('<TemplateBrowserDialog'), 'gallery should use the shared template browser');
   assert.ok(app.includes('dcx-create-tile'), 'the existing packaged creation-cover tiles remain available');
   assert.ok(!app.includes('dcx-studio-template-list'), 'the old text-only template list must be removed');
-  for (const label of ['For you', 'Pages', 'Documents', 'Slides', 'Sheets', 'Images']) assert.ok(browser.includes(label), 'template browser should expose ' + label);
+  for (const label of ['For you', 'Design', 'Pages', 'Docs', 'Slides', 'Sheets', 'Images']) assert.ok(browser.includes(label), 'template browser should expose ' + label);
   assert.ok(css.includes('.dcx-template-card-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))'), 'template browser should use a three-column visual grid with responsive breakpoints');
   assert.ok(css.includes('.dcx-template-browser-scroll{min-height:0;flex:1;overflow:auto'), 'template grid should scroll independently');
 });
@@ -186,8 +186,10 @@ test('Design Canvas template browser reads studio_templates and applies real sto
   assert.ok(app.includes("fetch('/api/work/cad/catalog?app=design-canvas'"));
   for (const kind of ['presentation_template', 'slide_template', 'image_generation_template']) assert.ok(browser.includes(kind));
   assert.ok(app.includes('fetch(template.payloadUrl'));
-  assert.ok(browser.includes('Create presentation'));
-  assert.ok(browser.includes('Use prompt'));
+  assert.ok(browser.includes('onSelectTemplate(template)'));
+  assert.ok(browser.includes('Image generation presets'));
+  assert.ok(app.includes('label="Browse templates"'));
+  assert.ok(!browser.includes('dcx-template-start-card'));
   assert.ok(app.includes('Prompt: '));
   assert.ok(app.includes('activeIdAtInsert'));
   assert.ok(app.includes("create(makeArtifact('slides', template.title, { slides: cleanSlides }))"));

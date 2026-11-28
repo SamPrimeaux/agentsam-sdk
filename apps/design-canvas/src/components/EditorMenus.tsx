@@ -54,6 +54,17 @@ export function MenuPopover({ label, trigger, children, align = 'start', side = 
       const menuRect = menuRef.current?.getBoundingClientRect();
       if (!triggerRect || !menuRect) return;
       const rootRect = appRoot?.getBoundingClientRect();
+      if (appRoot && label === 'Create') {
+        const theme = getComputedStyle(appRoot);
+        for (const [name, source] of Object.entries({
+          surface: '--dcx-library-popover', text: '--dcx-library-fg',
+          muted: '--dcx-library-muted', border: '--dcx-library-border',
+          hover: '--dcx-library-hover'
+        })) {
+          const value = theme.getPropertyValue(source).trim();
+          if (value) menuRef.current?.style.setProperty('--dcx-create-' + name, value);
+        }
+      }
       const minLeft = Math.max(8, rootRect?.left ?? 8);
       const maxRight = Math.min(window.innerWidth - 8, rootRect?.right ?? window.innerWidth - 8);
       const minTop = Math.max(8, rootRect?.top ?? 8);

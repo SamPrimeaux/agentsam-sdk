@@ -1256,6 +1256,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
   const [templatesError, setTemplatesError] = useState('');
   const [templateBusyId, setTemplateBusyId] = useState('');
   const [templateActionError, setTemplateActionError] = useState('');
+  const [templateInitialCategory, setTemplateInitialCategory] = useState<'for-you'|'images'>('for-you');
   const [templateBrowserOpen, setTemplateBrowserOpen] = useState(initialState.route === 'gallery' && initialWorkspace === 'slides' && initialName === 'Brand Guidelines');
   const [pendingImageTemplate, setPendingImageTemplate] = useState<StudioTemplate | null>(null);
   const [pendingImagePrompt, setPendingImagePrompt] = useState('');
@@ -1377,9 +1378,8 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
     return matchesTab && matchesType && (!query || haystack.includes(query.toLowerCase()));
   }).sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt.localeCompare(a.updatedAt)), [artifacts, tab, filterType, query]);
   const create = (artifact: CreativeArtifact) => { setArtifacts((items) => [artifact, ...items]); setActiveId(artifact.id); setRoute('editor'); };
-  const openTemplateBrowser = () => { setTemplateActionError(''); setTemplateBrowserOpen(true); setNavOpen(false); };
+  const openTemplateBrowser = () => { setTemplateInitialCategory('for-you'); setTemplateActionError(''); setTemplateBrowserOpen(true); setNavOpen(false); };
   const selectCreation = (type: CreativeType) => {
-    if (type === 'slides') { openTemplateBrowser(); return; }
     if (type === 'code') {
       setTemplateBrowserOpen(false);
       if (onOpenCode) onOpenCode();
@@ -1660,30 +1660,29 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
     <main className="dcx-main">
       {route === 'gallery' ? (
         <header className="dcx-appbar">
-          <button className="dcx-library-menu-button" type="button" aria-label="Open Design navigation" aria-expanded={navOpen} onClick={() => setNavOpen(value => !value)}>
-            <Menu size={17}/>
-          </button>
+          <button className="dcx-library-menu-button" type="button" aria-label="Open Design navigation" aria-expanded={navOpen} onClick={() => setNavOpen(value => !value)}><Menu size={20}/></button>
+          <h1 className="dcx-gallery-title">Design</h1>
+          <button className="dcx-gallery-tool" type="button" aria-label="Search" title="Search" onClick={() => setSearchOpen(value => !value)}><Search size={20}/></button>
+          <MenuPopover label="Create" align="end" className="dcx-gallery-create-menu" triggerClassName="dcx-gallery-create" trigger={<Plus size={22}/>}>
+            {close => <>
+              {([{type:'page',label:'Page',Icon:FileText},{type:'document',label:'Document',Icon:FileText},{type:'slides',label:'Slides',Icon:Presentation},{type:'spreadsheet',label:'Sheets',Icon:Table2},{type:'design',label:'Design',Icon:Palette},{type:'system',label:'Design system',Icon:Component},{type:'whiteboard',label:'Whiteboard',Icon:StickyNote},{type:'code',label:'Create in Code',Icon:Code2}] as const).map(({type,label,Icon})=><MenuAction close={close} key={type} label={label} icon={<Icon size={19}/>} onClick={()=>{if(type==='code')selectCreation(type);else createFromScratch(type);}}/>)}
+              <MenuAction close={close} label="Image" icon={<Image size={19}/>} onClick={()=>{openTemplateBrowser();setTemplateInitialCategory('images');}}/>
+              <MenuDivider/>
+              <MenuAction close={close} label="Browse templates" icon={<Layers size={19}/>} onClick={()=>{openTemplateBrowser();}}/>
+              <MenuDivider/>
+              <MenuAction close={close} label="Import presentation" icon={<Upload size={19}/>} onClick={()=>{presentationImportInput.current?.click();}}/>
+              <MenuAction close={close} label="Upload image" icon={<Image size={19}/>} onClick={()=>{presentationUploadInput.current?.click();}}/>
+            </>}
+          </MenuPopover>
         </header>
       ) : null}
       {route === 'gallery' ? <section className="dcx-gallery">
-        <div className="dcx-library-heading">
-          <h1>Design</h1>
-        </div>
+        {searchOpen || query ? <div className="dcx-search is-open dcx-gallery-search-row"><Search size={16}/><input autoFocus value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search your work" aria-label="Search your work"/><button type="button" aria-label="Clear search" onClick={()=>{setQuery('');setSearchOpen(false);}}><X size={16}/></button></div>:null}
         <div className="dcx-library-toolbar">
           <nav className="dcx-library-tabs" role="tablist" aria-label="Work filters">
-            {(['all','pinned','yours','shared'] as const).map(value => <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>{value === 'all' ? 'All' : value === 'pinned' ? 'Pinned' : value === 'yours' ? 'Yours' : 'Shared with you'}</button>)}
+            {(['all','pinned','yours','shared'] as const).map(value => <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>{value === 'all' ? 'All' : value === 'pinned' ? 'Pinned' : value === 'yours' ? 'Yours' : 'Shared'}</button>)}
           </nav>
           <div className="dcx-gallery-tools">
-            {searchOpen || query ? (
-              <div className="dcx-search is-open">
-                <Search size={15}/>
-                <input autoFocus={searchOpen && !query} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search your work" aria-label="Search your work"/>
-                <button type="button" aria-label="Clear search" title="Clear search" onClick={() => { setQuery(''); setSearchOpen(false); }}><X size={14}/></button>
-              </div>
-            ) : (
-              <button className="dcx-gallery-tool" type="button" title="Search" aria-label="Search" onClick={() => setSearchOpen(true)}><Search size={16}/></button>
-            )}
-          <button className="dcx-primary-button dcx-gallery-create" type="button" onClick={openTemplateBrowser}><Plus size={15}/> Create</button>
           <div className="dcx-filter-anchor">
             <button className={'dcx-gallery-tool' + (filterType !== 'all' ? ' active' : '')} title="Filter by type" aria-label="Filter by type" aria-expanded={filterOpen} onClick={() => setFilterOpen(value => !value)}><SlidersHorizontal size={16}/></button>
             {filterOpen ? <div className="dcx-filter-popover" role="group" aria-label="Filter by type">
@@ -1696,14 +1695,14 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
         <section className="dcx-create-section">
           <div className="dcx-section-label">Make something new</div>
           <div className="dcx-create-grid">
-            <button className="dcx-create-tile slides" onClick={() => selectCreation('slides')}><img src={slidesCover} alt=""/><span>Slides</span></button>
             <button className="dcx-create-tile design" onClick={() => selectCreation('design')}><img src={designCover} alt=""/><span>Design</span></button>
+            <button className="dcx-create-tile slides" onClick={() => selectCreation('slides')}><img src={slidesCover} alt=""/><span>Slides</span></button>
             <button className="dcx-create-tile code" onClick={() => selectCreation('code')}><img src={codeCover} alt=""/><span>Create in Code</span></button>
             <button className="dcx-create-tile system" onClick={() => selectCreation('system')}><img src={systemCover} alt=""/><span>Design System</span></button>
             <button className="dcx-create-tile whiteboard" onClick={() => selectCreation('whiteboard')}><img src={whiteboardCover} alt=""/><span>Whiteboard <i>Beta</i></span></button>
           </div>
         </section>
-        <section className="dcx-artifacts-section" aria-label="Saved work">
+        <section className="dcx-artifacts-section" aria-label="Saved work"><h2 className="dcx-gallery-section-title">{tab==='all'?'Recent':tab==='pinned'?'Pinned':tab==='shared'?'Shared with you':'Your work'}</h2>
           {visible.length ? <div className={'dcx-artifact-grid' + (viewMode === 'list' ? ' is-list' : '')}>{visible.map((item) => <ArtifactCard key={item.id} artifact={item} onOpen={() => { setActiveId(item.id); setRoute('editor'); }} onRename={() => renameArtifact(item.id)} onDuplicate={() => duplicate(item)} onTogglePin={() => togglePin(item.id)} onDelete={() => requestDelete(item.id)}/>)}</div> : <EmptyState title={query ? 'No matching work' : tab === 'pinned' ? 'Nothing pinned yet' : tab === 'shared' ? 'Nothing shared with you yet' : 'Your work will appear here'} description={query ? 'Try another search or clear the type filter.' : tab === 'pinned' ? 'Pin a document from its actions menu to find it here.' : tab === 'shared' ? 'Documents shared with you will appear here.' : 'Create a Page, Document, Spreadsheet, presentation, design system or whiteboard, or open Code to work in an existing project.'}/>}
         </section>
         {storageError ? <div className="dcx-storage-warning" role="status">{remoteStore ? 'Changes could not be saved to your AgentSam workspace.' : 'Changes could not be saved in this browser.'}</div> : null}
@@ -1739,6 +1738,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
       <input ref={templateReferenceInput} hidden type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={(event) => { void uploadTemplateReference(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }}/>
       <TemplateBrowserDialog
         open={templateBrowserOpen}
+        initialCategory={templateInitialCategory}
         templates={studioTemplates.map((template): TemplateBrowserItem => ({
           ...template,
           cover: template.title.trim().toLowerCase() === 'brand guidelines' ? CREATIVE_WIDGET_COVERS['brand-guidelines'] : undefined,
@@ -1748,10 +1748,6 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
         actionError={templateActionError}
         busyId={templateBusyId}
         onClose={() => { setTemplateBrowserOpen(false); setPendingImageTemplate(null); setPendingImagePrompt(''); }}
-        onStartFromScratch={createFromScratch}
-        onImportFile={() => presentationImportInput.current?.click()}
-        onUploadImage={() => presentationUploadInput.current?.click()}
-        onCreateOther={selectCreation}
         onSelectTemplate={applyStudioTemplate}
       />
       {deleteId ? (
