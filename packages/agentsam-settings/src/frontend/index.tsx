@@ -1173,6 +1173,8 @@ function PluginCustomizeView({
               <section className="mt-6 space-y-3 border-t border-border/70 pt-5" aria-label="Platform plugin defaults">
                 <div><h3 className="text-[15px] font-semibold">Platform defaults <span className="text-[11px] font-normal text-muted-foreground">({catalog?.platformPlugins?.length||0})</span></h3>
                 <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Registered first-party capabilities, including unfinished integrations. Being listed does not install a plugin, grant permissions, or prove a tool works.</p></div>
+                {actionError ? <p role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 p-3 text-[11px] text-[var(--settings-danger-ink)]">{actionError}</p> : null}
+                {notice ? <p role="status" className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 p-3 text-[11px] text-[var(--settings-success-ink)]">{notice}</p> : null}
                 {platformDefaults.length ? <div className="divide-y divide-border/65 overflow-hidden rounded-xl border border-border/70">
                   {platformDefaults.map(plugin=><details key={plugin.pluginKey} className="group px-3.5 py-3 open:bg-muted/10">
                     <summary className="flex cursor-pointer list-none items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20">
@@ -1186,6 +1188,18 @@ function PluginCustomizeView({
                       <p>{plugin.description || "Registered capability awaiting a complete product description."}</p>
                       <p>Key: <code className="text-foreground">{plugin.pluginKey}</code> · Version: {plugin.version} · {plugin.readiness==='tools_registered'?"Tools registered":"Definition only — tool execution not verified"}</p>
                       {plugin.capabilities.length?<p>Declared: {plugin.capabilities.join(', ')}</p>:null}
+                      {host.beginPlatformPluginSetup && plugin.kind === "oauth" &&
+                        (["google_drive", "google_calendar", "google_gmail", "github"].includes(plugin.provider) ||
+                          (plugin.provider === "cloudflare" && plugin.pluginKey === "agentsam-mcp")) ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button type="button" disabled={busy || !plugin.id}
+                            onClick={()=>void run(()=>host.beginPlatformPluginSetup!(plugin))}
+                            className="inline-flex min-h-9 items-center rounded-lg bg-foreground px-3 text-xs font-semibold text-background hover:opacity-90 disabled:opacity-50">
+                            {plugin.installed && plugin.setupStatus === "connected" ? "Reconnect" : "Connect"} {plugin.name}
+                          </button>
+                          <span className="text-[10px] leading-4 text-muted-foreground">Uses this Local Studio Worker’s OAuth client, not InnerAnimalMedia’s provider credentials.</span>
+                        </div>
+                      ) : null}
                       <p>{plugin.category==='entertainment' && plugin.provider==='inneranimalmedia'?"Install this first-party game to add its web view to Side Stage. No device-control permissions are granted.":plugin.surface==='app'?"Open Apps to install or manage this application.":plugin.surface==='side_stage'?"Choose whether this tool appears in Settings → Apps → Tools; independent app routes remain available where provided.":"Use the connected plugin flow when supported. A definition alone cannot authorize a connection."}</p>
                       {plugin.category==='entertainment' && plugin.provider==='inneranimalmedia' &&
                         ['inneranimalmedia-meauxgames','inneranimalmedia-wizard-chess-3d'].includes(plugin.pluginKey) &&

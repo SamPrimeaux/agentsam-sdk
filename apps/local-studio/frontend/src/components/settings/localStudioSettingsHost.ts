@@ -15,6 +15,7 @@ import type {
   SettingsNotificationProfile,
   SettingsNotificationProfileUpdate,
   SettingsPlugin,
+  SettingsPlatformPlugin,
   SettingsSnapshot,
   SettingsStorageTarget,
   SettingsStoragePreferenceInput,
@@ -777,6 +778,35 @@ export const localStudioSettingsHost: SettingsHost = {
       return;
     }
     throw new Error("plugin_setup_url_unsupported");
+  },
+  async beginPlatformPluginSetup(plugin: SettingsPlatformPlugin) {
+    const provider = String(plugin.provider || "").trim().toLowerCase();
+    const pluginsView = "/admin/settings/customize?view=plugins";
+    const returnTo = isPackagedDesktop()
+      ? buildConnectionReturnUrl(provider, pluginsView)
+      : pluginsView;
+
+    // Cloudflare has a dedicated Local Studio PKCE/account-selection flow.
+    // Only the parent AgentSam MCP plugin owns that connection.
+    if (provider === "cloudflare" && plugin.pluginKey === "agentsam-mcp") {
+      await startLocalStudioProviderConnection("cloudflare", { returnTo });
+      return;
+    }
+
+    // First-party Google/GitHub provider plugins are registered in agentsam_plugins
+    // before they are installed for an account. The Worker resolves the plugin ID
+    // and uses this Local Studio Worker's own OAuth client and token persistence.
+    if (plugin.kind !== "oauth" ||
+        !["google_drive", "google_calendar", "google_gmail", "github"].includes(provider)) {
+      throw new Error("platform_oauth_provider_unsupported");
+    }
+    if (!plugin.id) throw new Error("platform_plugin_id_missing");
+
+    const response = await beginLocalStudioRegisteredPluginOAuth(plugin.id, returnTo);
+    if (!response?.authorize_url?.startsWith("https://")) {
+      throw new Error("plugin_oauth_url_invalid");
+    }
+    await openExternalUrl(response.authorize_url);
   },
   async disconnectPlugin(id) {
     const registry = await loadPluginSettings();

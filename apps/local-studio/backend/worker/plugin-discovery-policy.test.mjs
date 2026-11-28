@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { validatePluginCatalogEndpoint } from './plugin-discovery-policy.js';
+import { projectPlatformPluginDefinitions } from './plugin-discovery.js';
 
 const source = 'https://plugins.inneranimalmedia.com/catalog/plugins';
 
@@ -52,4 +53,27 @@ test('keeps first-party plugins on their catalog origin and Studio handoff mode'
   assert.equal(entry.remoteMcp, false);
   assert.equal(entry.identityMode, 'studio_handoff');
   assert.equal(entry.oauthResource, 'https://plugins.inneranimalmedia.com/mcp');
+});
+
+
+test('platform OAuth definitions expose their registered plugin IDs before account installation', () => {
+  const [plugin] = projectPlatformPluginDefinitions([{
+    id: 'plg_google_drive',
+    plugin_key: 'google-drive',
+    display_name: 'Google Drive',
+    description: 'Account-owned Drive connection',
+    plugin_kind: 'oauth',
+    category: 'productivity',
+    provider_key: 'google_drive',
+    version: '1.0.0',
+    capabilities_json: '[]',
+    metadata_json: '{}',
+    installations: 0,
+    enabled: 0,
+    setup_status: null,
+  }]);
+  assert.equal(plugin.id, 'plg_google_drive');
+  assert.equal(plugin.provider, 'google_drive');
+  assert.equal(plugin.installed, false);
+  assert.equal(plugin.setupStatus, 'not_installed');
 });

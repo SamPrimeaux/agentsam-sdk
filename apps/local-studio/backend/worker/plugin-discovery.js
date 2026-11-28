@@ -200,7 +200,7 @@ export function projectPlatformPluginDefinitions(rows, tools = []) {
     const installedCount=Number(row.installations||0);
     const isStage=metadata?.side_stage?.renderer==='builtin';
     return {
-      pluginKey:row.plugin_key,name:row.display_name,description:row.description||'',
+      id:row.id,pluginKey:row.plugin_key,name:row.display_name,description:row.description||'',
       kind:row.plugin_kind,category:row.category,provider:row.provider_key,
       version:row.version,capabilities,installed:installedCount>0,
       enabled:Number(row.enabled)===1,setupStatus:row.setup_status||'not_installed',
@@ -223,7 +223,7 @@ export async function listCatalogForAccount(env, accountId, fetcher = fetch) {
   // Platform definitions are authoritative catalog entries, whether or not
   // this account has installed them. Do not fabricate an OAuth grant or tool.
   const registryRows = await env.DB.prepare(`
-    SELECT p.plugin_key,p.display_name,p.description,p.plugin_kind,p.category,
+    SELECT p.id,p.plugin_key,p.display_name,p.description,p.plugin_kind,p.category,
            p.version,p.provider_key,p.capabilities_json,p.metadata_json,
            SUM(CASE WHEN i.id IS NOT NULL THEN 1 ELSE 0 END) AS installations,
            MAX(CASE WHEN i.enabled=1 THEN 1 ELSE 0 END) AS enabled,

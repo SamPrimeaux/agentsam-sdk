@@ -255,6 +255,7 @@ export type SettingsDiscoveredPlugin = {
   availability: 'available' | 'requires_connection' | 'connected';
 };
 export type SettingsPlatformPlugin = {
+  id:string;
   pluginKey:string;name:string;description:string;kind:string;category:string;
   provider:string;version:string;capabilities:string[];
   installed:boolean;enabled:boolean;setupStatus:string;
@@ -559,6 +560,7 @@ export interface SettingsHost {
   listPluginRepositories?(pluginId: string): Promise<{repositories:SettingsPluginRepository[];hasMore:boolean}>;
   setPluginEnabled?(id: string, enabled: boolean): Promise<void>;
   beginPluginSetup?(id: string, options?: {allowWrites?: boolean;fullCloudflareAccess?:boolean}): Promise<void>;
+  beginPlatformPluginSetup?(plugin: SettingsPlatformPlugin): Promise<void>;
   disconnectPlugin?(id: string): Promise<void>;
   setWidgetVisible?(id: string, visible: boolean): Promise<void>;
   /** Installed for the account's AgentSam New Tab. */
