@@ -49,6 +49,7 @@ describe('oauth-persist spine', () => {
     const sqlSeen = [];
     const env = {
       VAULT_MASTER_KEY: 'test-vault-material',
+      CLOUDFLARE_OAUTH_CLIENT_ID: 'c0704bd7a7aab7216b362603e1985499',
       DB: {
         prepare(sql) {
           sqlSeen.push(String(sql));
@@ -126,10 +127,51 @@ describe('oauth-persist spine', () => {
     assert.match(upsertSql || '', /refresh_failure_count = 0/);
   });
 
+
+  it('uses the owner-scoped composite key when the shared D1 migration is present', async () => {
+    const statements = [];
+    const env = {
+      VAULT_MASTER_KEY: 'test-vault-material-owner',
+      CLOUDFLARE_OAUTH_CLIENT_ID: 'c0704bd7a7aab7216b362603e1985499',
+      DB: {
+        prepare(sql) {
+          statements.push(String(sql));
+          return {
+            bind(...args) {
+              return {
+                async all() {
+                  if (String(sql).includes('PRAGMA table_info')) {
+                    return { results: [{ name: 'oauth_owner' }, { name: 'oauth_client_id' }] };
+                  }
+                  return { results: [] };
+                },
+                async first() { return null; },
+                async run() { return { success: true }; },
+              };
+            },
+          };
+        },
+      },
+    };
+    const result = await upsertCloudflareUserOauthToken(env, {
+      userId: 'au_owner',
+      accessToken: 'cloudflare-access',
+      refreshToken: 'cloudflare-refresh',
+      scopes: 'd1.read offline_access',
+      accountId: 'cccccccccccccccccccccccccccccccc',
+      clientId: env.CLOUDFLARE_OAUTH_CLIENT_ID,
+    });
+    assert.equal(result.ok, true);
+    const upsert = statements.find((sql) => sql.includes('ON CONFLICT(account_id, oauth_owner, provider, account_identifier)'));
+    assert.ok(upsert, 'owner-scoped conflict target is used');
+    assert.match(upsert, /oauth_owner, oauth_client_id/);
+  });
+
   it('persists every discovered account then honors preferred selection', async () => {
     const rows = new Map();
     const env = {
       VAULT_MASTER_KEY: 'test-vault-material-preferred',
+      CLOUDFLARE_OAUTH_CLIENT_ID: 'c0704bd7a7aab7216b362603e1985499',
       DB: {
         prepare(sql) {
           const text = String(sql);
