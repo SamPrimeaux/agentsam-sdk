@@ -230,7 +230,7 @@ async function scopesForSelectedConnector(env,userId,def,connectionId,requestedS
       "SELECT scopes,metadata_json FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? " +
       "AND account_identifier=? AND is_active=1 AND revoked_at IS NULL LIMIT 1"
     ).bind(userId,def.provider,selected.accountIdentifier).first();
-    if (row?.scopes && isLocalStudioProviderGrant(row, env, def)) {
+    if (row?.scopes && (isLocalStudioProviderGrant(row, env, def) || isLegacyLocalStudioProviderGrant(row))) {
       prior=clean(row.scopes).split(/[\s,]+/).filter(Boolean);
     }
   }
