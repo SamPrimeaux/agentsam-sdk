@@ -130,7 +130,7 @@ export function createPluginOAuthPermissionRegistry(env, options = {}) {
           "AND COALESCE(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END, " +
           "CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END)=?) " +
           "OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END=?) LIMIT 1",
-        ).bind(String(ownerId), String(providerKey), String(accountIdentifier), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).first();
+        ).bind(String(ownerId), String(providerKey), String(accountIdentifier), String(env?.CLOUDFLARE_OAUTH_CLIENT_ID || '').trim(), String(env?.CLOUDFLARE_OAUTH_CLIENT_ID || '').trim()).first();
         if (!row) return [];
         return unique(String(row.scopes || '').split(/\s+/));
       } catch {
