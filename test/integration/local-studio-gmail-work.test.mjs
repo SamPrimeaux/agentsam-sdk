@@ -78,3 +78,12 @@ test("Gmail callback dispatch is scoped by gmail_ state", () => {
     false,
   );
 });
+
+
+test("Gmail provider connection metadata is owned by the Local Studio Google web client", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../../apps/local-studio/backend/worker/gmail-service.js", import.meta.url), "utf8");
+  assert.match(source, /oauth_owner: "local-studio"/);
+  assert.match(source, /oauth_client_id: clean\(env\.GOOGLE_CLIENT_ID\)/);
+  assert.match(source, /isLocalStudioGmailGrant\(row, env\)/);
+});
