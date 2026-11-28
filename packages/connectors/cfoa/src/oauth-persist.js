@@ -12,7 +12,7 @@
  * - scopes            → scopes column
  */
 
-import { oauthAad, sealOauthToken } from '../../../agentsam-vault/src/crypto/oauth-envelope.js';
+import { oauthAad, sealOauthToken, unsealOauthToken } from '../../../agentsam-vault/src/crypto/oauth-envelope.js';
 import { getCloudflareCapability } from './capabilities.js';
 
 const PROVIDER = 'cloudflare';
