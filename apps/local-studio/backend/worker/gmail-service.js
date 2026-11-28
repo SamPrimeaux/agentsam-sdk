@@ -226,7 +226,7 @@ async function activeRow(env, userId, accountIdentifier = "") {
 export async function listGmailConnections(env, userId) {
   try {
     const result = await env.DB.prepare(
-      "SELECT account_identifier, json_extract(metadata_json, '$.display') AS account_display, scopes, updated_at " +
+      "SELECT account_identifier, json_extract(metadata_json, '$.display') AS account_display, scopes, updated_at, metadata_json " +
         "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) = ? " +
         "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) " +
         "ORDER BY account_identifier COLLATE NOCASE ASC"

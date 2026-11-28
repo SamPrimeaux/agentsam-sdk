@@ -154,7 +154,9 @@ export async function loadConnectionsRegistry(env, userId) {
       FROM user_oauth_tokens
       WHERE account_id=? AND is_active=1 AND LOWER(provider) IN ('github','google_drive','google_calendar','google_gmail')
         AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
-      GROUP BY provider`).bind(userId).all().then(value=>({available:true,rows:value.results||[]}),
+        AND ((LOWER(provider)='github' AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?)
+          OR (LOWER(provider) IN ('google_drive','google_calendar','google_gmail') AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?))
+      GROUP BY provider`).bind(userId, env.GITHUB_CLIENT_ID || "", env.GOOGLE_CLIENT_ID || "").all().then(value=>({available:true,rows:value.results||[]}),
       ()=>({available:false,rows:[]})),
     env.DB.prepare(`SELECT id,provider,owner,name,repo_full_name,default_branch,is_active
       FROM code_repositories WHERE account_id=? AND is_active=1
