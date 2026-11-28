@@ -2,12 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * The Local Studio app may be version-aligned before the matching SDK is
- * published to npm. Its installed SDK tarball must always be REAL and have
- * the correct registry integrity. Do not counterfeit a future lock entry.
+ * Local Studio's app version is independent from the SDK release candidate.
+ * While the SDK is a candidate, product lockfiles must use the latest SDK that
+ * is genuinely published. Only after the SDK is published may they move to the
+ * candidate target version.
  */
-export function expectedSdkTarballVersion(repoRoot, appVersion, { requirePublished = false } = {}) {
+export function expectedSdkTarballVersion(repoRoot, _appVersion, { requirePublished = false } = {}) {
   const yaml = fs.readFileSync(path.join(repoRoot, 'agentsam.yaml'), 'utf8');
+  const packageJson = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   const marker = '\nrelease:\n';
   const offset = yaml.indexOf(marker);
   const block = offset >= 0 ? yaml.slice(offset + marker.length) : null;
@@ -15,13 +17,13 @@ export function expectedSdkTarballVersion(repoRoot, appVersion, { requirePublish
   const target = block.match(/^\s+target_version:\s*"([^"]+)"/m)?.[1];
   const current = block.match(/^\s+current_latest:\s*"([^"]+)"/m)?.[1];
   const state = block.match(/^\s+state:\s*(\w+)/m)?.[1];
-  if (target !== appVersion || !current || !['candidate', 'published'].includes(state)) {
-    throw Error('sdk_release_phase_inconsistent_with_local_studio');
+  if (target !== packageJson.version || !current || !['candidate', 'published'].includes(state)) {
+    throw Error('sdk_release_phase_inconsistent_with_root_sdk');
   }
-  const isPublished = requirePublished || state === 'published';
-  if (isPublished && state !== 'published' && !requirePublished) throw Error('published_sdk_phase_required');
+  if (requirePublished && state !== 'published') throw Error('published_sdk_phase_required');
+  if (state === 'published' && current !== target) throw Error('published_sdk_latest_mismatch');
   return {
-    version: isPublished ? appVersion : current,
-    phase: isPublished ? 'published-verification' : 'candidate-uses-previous-published-sdk',
+    version: state === 'published' ? target : current,
+    phase: state === 'published' ? 'published-verification' : 'candidate-uses-previous-published-sdk',
   };
 }

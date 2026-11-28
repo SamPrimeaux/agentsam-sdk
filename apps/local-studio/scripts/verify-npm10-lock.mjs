@@ -77,16 +77,13 @@ if (loading?.version !== lockedVersion) {
   fail('Loading Scene lock metadata is not on actual locked release ' + lockedVersion);
 }
 
-// A green source-link check must never conceal stale registry tarballs. In
-// particular, a 2.6.13 manifest with a cached 2.6.12 campaign tarball cannot
-// pass npm ci, even when the package is eventually published.
+// First-party packages are independently versioned. Verify every registry
+// tarball has a real registry URL and integrity, but only pin the SDK package
+// itself to the current published/candidate release phase below.
 const firstPartyTarballs = Object.entries(packages).filter(([key, entry]) =>
   /^node_modules\/@inneranimalmedia\/[^/]+$/.test(key) && !entry?.link && typeof entry?.version === 'string'
 );
 for (const [key, entry] of firstPartyTarballs) {
-  if (entry.version !== publishedTarballVersion) {
-    fail('Local Studio real npm tarball drift: ' + key + '@' + entry.version + ' != ' + publishedTarballVersion + ' (' + sdkRelease.phase + ')');
-  }
   if (!String(entry.resolved || '').includes('registry.npmjs.org/') || !entry.integrity) {
     fail('Local Studio first-party tarball missing npm registry integrity: ' + key);
   }
