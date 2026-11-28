@@ -117,6 +117,13 @@ for (const [key, authHost, cb, prefix] of [
 ]) {
   test(`${key}: start -> callback persists encrypted grant and installation`, async (t) => {
     const e = env();
+    const hasOwnerColumn = key === "google_drive";
+    if (hasOwnerColumn) {
+      const originalPrepare = e.DB.prepare.bind(e.DB);
+      e.DB.prepare = (sql) => sql.includes("PRAGMA table_info(user_oauth_tokens)")
+        ? { all: async () => ({ results: [{ name: "oauth_owner" }, { name: "oauth_client_id" }] }) }
+        : originalPrepare(sql);
+    }
     const res = await beginConnectorOAuth(post(`/api/work/connect/${key}/start`, { return_to: "/admin/settings/customize?view=plugins" }), e, "au_test", key);
     const { authorize_url } = await res.json();
     const auth = new URL(authorize_url);
@@ -146,10 +153,19 @@ for (const [key, authHost, cb, prefix] of [
 
     const upsert = e.DB.log.find((l) => /INSERT INTO user_oauth_tokens/.test(l.sql));
     assert.ok(upsert, "token upsert ran");
-    assert.equal(upsert.args[1], key);
-    assert.equal(upsert.args[2], key === "github" ? "SamPrimeaux" : "info@inneranimals.com");
-    assert.notEqual(upsert.args[3], "at", "access token is sealed, not plaintext");
-    const grantMetadata = JSON.parse(upsert.args[7]);
+    const providerIndex = hasOwnerColumn ? 3 : 1;
+    const accountIndex = hasOwnerColumn ? 4 : 2;
+    const accessIndex = hasOwnerColumn ? 5 : 3;
+    const metadataIndex = hasOwnerColumn ? 9 : 7;
+    if (hasOwnerColumn) {
+      assert.equal(upsert.args[1], "local-studio");
+      assert.equal(upsert.args[2], e.GOOGLE_CLIENT_ID);
+      assert.match(upsert.sql, /ON CONFLICT\(account_id, oauth_owner, provider, account_identifier\)/);
+    }
+    assert.equal(upsert.args[providerIndex], key);
+    assert.equal(upsert.args[accountIndex], key === "github" ? "SamPrimeaux" : "info@inneranimals.com");
+    assert.notEqual(upsert.args[accessIndex], "at", "access token is sealed, not plaintext");
+    const grantMetadata = JSON.parse(upsert.args[metadataIndex]);
     assert.equal(grantMetadata.oauth_owner, "local-studio");
     assert.equal(grantMetadata.oauth_client_id, key === "github" ? e.GITHUB_CLIENT_ID : e.GOOGLE_CLIENT_ID);
     assert.ok(e.DB.log.some((l) => /INSERT INTO agentsam_plugin_installations/.test(l.sql)));
@@ -237,7 +253,7 @@ test("expired GitHub App user token refreshes before the account-scoped reposito
   e.DB={prepare(sql){return {bind(...args){return {
     async first(){
       assert.match(sql,/account_id=\?/);
-      assert.deepEqual(args,[owner,account]);
+      assert.deepEqual(args,[owner,account,"ghid"]);
       return {account_identifier:account,access_token_encrypted:oldAccess,refresh_token_encrypted:refresh,expires_at:oldExpiry,metadata_json:JSON.stringify({scope_provenance:"github_installation_permissions",oauth_owner:"local-studio",oauth_client_id:"ghid"})};
     },
     async run(){
