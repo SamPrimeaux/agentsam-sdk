@@ -238,7 +238,7 @@ async function scopesForSelectedConnector(env,userId,def,connectionId,requestedS
       "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END=?) " +
       "OR (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.product') END='agentsam-work' " +
       "AND COALESCE(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,'')='')) LIMIT 1"
-    ).bind(userId,def.provider,selected.accountIdentifier,clientCreds(env,def).id);
+    ).bind(userId,def.provider,selected.accountIdentifier,clientCreds(env,def).id).first();
     if (row?.scopes && (isLocalStudioProviderGrant(row, env, def) || isLegacyLocalStudioProviderGrant(row))) {
       prior=clean(row.scopes).split(/[\s,]+/).filter(Boolean);
     }
