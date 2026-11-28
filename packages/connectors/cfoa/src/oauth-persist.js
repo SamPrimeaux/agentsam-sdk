@@ -47,7 +47,10 @@ function vaultMaterial(env) {
 }
 
 async function userOauthTokenColumns(env) {
-  const result = await env.DB.prepare("PRAGMA table_info(user_oauth_tokens)").all();
+  const statement = env.DB.prepare("PRAGMA table_info(user_oauth_tokens)");
+  const result = typeof statement?.all === "function"
+    ? await statement.all()
+    : await statement.bind().all();
   return new Set((result?.results || []).map((row) => clean(row?.name)).filter(Boolean));
 }
 
