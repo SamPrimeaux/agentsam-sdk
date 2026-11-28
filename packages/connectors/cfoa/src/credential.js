@@ -349,7 +349,15 @@ async function recoverCrossHostRefreshFailure(env, ownerId, preferred, options =
         AND COALESCE(is_active, 1) = 0 AND revoked_at IS NULL
         AND last_refresh_error_code IN ('REFRESH_TOKEN_MISSING', 'ACCESS_EXPIRED_NO_REFRESH')
         AND refresh_token_encrypted IS NOT NULL
-    `).bind(ownerId).all();
+        AND (
+          (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
+            AND COALESCE(
+              CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,
+              CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END
+            ) = ?)
+          OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+        )
+    `).bind(ownerId, clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).all();
     rows = result?.results || [];
   } catch {
     return false;
@@ -409,17 +417,25 @@ export async function loadCloudflareFromUserOauthTokens(env, ownerId, options = 
         WHERE account_id = ? AND LOWER(provider) = 'cloudflare'
           AND COALESCE(is_active, 1) = 1
           AND (revoked_at IS NULL OR revoked_at = 0)
+          AND (
+            (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
+              AND COALESCE(
+                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,
+                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END
+              ) = ?)
+            OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+          )
         ORDER BY updated_at DESC`;
       let rows = [];
       try {
-        const listed = await env.DB.prepare(listSql).bind(ownerId).all();
+        const listed = await env.DB.prepare(listSql).bind(ownerId, clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).all();
         rows = listed?.results || [];
       } catch {
         rows = [];
       }
       // Fixtures / older D1 shims may only implement first().
       if (!rows.length) {
-        const single = await env.DB.prepare(`${listSql} LIMIT 1`).bind(ownerId).first();
+        const single = await env.DB.prepare(`${listSql} LIMIT 1`).bind(ownerId, clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).first();
         if (single) rows = [single];
       }
       const picked = pickPreferredOauthRow(rows);
