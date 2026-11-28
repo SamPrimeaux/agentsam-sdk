@@ -53,17 +53,22 @@ export function applyOauthPluginState(plugin, tokenRows = [], env = {}) {
   // generic OAuth connectors should derive status from user_oauth_tokens.
   if (plugin?.plugin_kind !== "oauth" || !["google_gmail","google_drive","google_calendar","github"].includes(plugin.provider_key)) return plugin;
   const ref = parseOauthConnectionRef(plugin.secret_ref);
-  const token = ref
-    ? tokenRows.find((row) => String(row.provider).toLowerCase() === ref.provider
-        && String(row.account_identifier) === ref.accountIdentifier)
-    : null;
-  const metadata = parseMetadata(token?.metadata_json);
   const expectedClientId = plugin.provider_key === "github"
     ? String(env.GITHUB_CLIENT_ID || "").trim()
     : String(env.GOOGLE_CLIENT_ID || "").trim();
-  const ownerMatches = Boolean(expectedClientId) &&
-    metadata.oauth_owner === "local-studio" &&
-    metadata.oauth_client_id === expectedClientId;
+  const token = ref
+    ? tokenRows.find((row) => {
+        const metadata = parseMetadata(row?.metadata_json);
+        return String(row.provider).toLowerCase() === ref.provider
+          && String(row.account_identifier) === ref.accountIdentifier
+          && metadata.oauth_owner === "local-studio"
+          && metadata.oauth_client_id === expectedClientId;
+      })
+    : null;
+  const metadata = parseMetadata(token?.metadata_json);
+  const ownerMatches = Boolean(expectedClientId) && Boolean(token)
+    && metadata.oauth_owner === "local-studio"
+    && metadata.oauth_client_id === expectedClientId;
   const live = ownerMatches && Number(token?.is_active) === 1 && !token?.revoked_at;
   const failing = ownerMatches && token && !token.revoked_at && token.last_refresh_error_code;
   return {
