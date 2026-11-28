@@ -234,9 +234,11 @@ async function scopesForSelectedConnector(env,userId,def,connectionId,requestedS
     const row=await env.DB.prepare(
       "SELECT scopes,metadata_json FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? " +
       "AND account_identifier=? AND is_active=1 AND revoked_at IS NULL " +
-      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
-      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END=? LIMIT 1"
-    ).bind(userId,def.provider,selected.accountIdentifier,clientCreds(env,def).id).first();
+      "AND ((CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
+      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END=?) " +
+      "OR (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.product') END='agentsam-work' " +
+      "AND COALESCE(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,'')='')) LIMIT 1"
+    ).bind(userId,def.provider,selected.accountIdentifier,clientCreds(env,def).id);
     if (row?.scopes && (isLocalStudioProviderGrant(row, env, def) || isLegacyLocalStudioProviderGrant(row))) {
       prior=clean(row.scopes).split(/[\s,]+/).filter(Boolean);
     }
