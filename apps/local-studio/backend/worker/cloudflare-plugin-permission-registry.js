@@ -6,8 +6,6 @@
  * agentsam_plugins.config_json.
  */
 
-import { CLOUDFLARE_PLUGIN_MANIFEST } from '@inneranimalmedia/agentsam-sdk/plugins';
-
 function unique(values) {
   return [...new Set((Array.isArray(values) ? values : [])
     .map((value) => String(value || '').trim())
@@ -26,9 +24,12 @@ export function createPluginOAuthPermissionRegistry(env, options = {}) {
     async getOAuthPermissionCatalog(providerKey) {
       if (!env?.DB?.prepare) return null;
       const normalizedProvider = String(providerKey || '').trim().toLowerCase();
-      const pluginKey = String(options.pluginKeys?.[normalizedProvider] || (
-        normalizedProvider === 'cloudflare' ? CLOUDFLARE_PLUGIN_MANIFEST.plugin_key : ''
-      )).trim();
+      // The manifest owns the default Cloudflare plugin key. Loaded lazily so importing this
+      // module (e.g. from the queue route) never requires the SDK package to be resolvable.
+      const defaultKey = normalizedProvider === 'cloudflare'
+        ? (await import('@inneranimalmedia/agentsam-sdk/plugins')).CLOUDFLARE_PLUGIN_MANIFEST.plugin_key
+        : '';
+      const pluginKey = String(options.pluginKeys?.[normalizedProvider] || defaultKey).trim();
       if (!pluginKey) return null;
 
       let row;
