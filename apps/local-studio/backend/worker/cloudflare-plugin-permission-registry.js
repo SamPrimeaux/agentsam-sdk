@@ -125,8 +125,12 @@ export function createPluginOAuthPermissionRegistry(env, options = {}) {
       try {
         const row = await env.DB.prepare(
           'SELECT scopes FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=LOWER(?) ' +
-          'AND account_identifier=? AND is_active=1 AND revoked_at IS NULL LIMIT 1',
-        ).bind(String(ownerId), String(providerKey), String(accountIdentifier)).first();
+          'AND account_identifier=? AND is_active=1 AND revoked_at IS NULL ' +
+          "AND ((CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
+          "AND COALESCE(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END, " +
+          "CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END)=?) " +
+          "OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END=?) LIMIT 1",
+        ).bind(String(ownerId), String(providerKey), String(accountIdentifier), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).first();
         if (!row) return [];
         return unique(String(row.scopes || '').split(/\s+/));
       } catch {

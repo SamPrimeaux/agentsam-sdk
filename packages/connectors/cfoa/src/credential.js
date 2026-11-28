@@ -83,8 +83,8 @@ export function mapCloudflareOauthRowToConnection(row, ownerId) {
   } catch {
     metaStatus = null;
   }
-  // user_oauth_tokens PK is (account_id, provider, account_identifier) — no `id` column.
-  // connectionId remains the Cloudflare account id in this SSOT (one grant row per account).
+  // Connection rows are scoped by (account_id, oauth_owner, provider, account_identifier).
+  // connectionId remains the Cloudflare account id for the selected Local Studio grant.
   const accountKey = clean(row.account_identifier) || `cf_oauth_${ownerId}`;
   const meta = parseRowMeta(row);
   return {
@@ -118,8 +118,16 @@ export async function listCloudflareConnectionRecords(env, ownerId) {
       WHERE account_id = ? AND LOWER(provider) = 'cloudflare'
         AND COALESCE(is_active, 1) = 1
         AND (revoked_at IS NULL OR revoked_at = 0)
+        AND (
+          (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
+            AND COALESCE(
+              CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,
+              CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END
+            ) = ?)
+          OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+        )
       ORDER BY updated_at DESC
-    `).bind(ownerId).all();
+    `).bind(ownerId, clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).all();
     return (out?.results || [])
       .map((row) => mapCloudflareOauthRowToConnection(row, ownerId))
       .filter(Boolean);
@@ -149,8 +157,16 @@ export async function loadCloudflareConnectionRecord(env, ownerId, options = {})
           AND account_identifier = ?
           AND COALESCE(is_active, 1) = 1
           AND (revoked_at IS NULL OR revoked_at = 0)
+          AND (
+            (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
+              AND COALESCE(
+                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,
+                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END
+              ) = ?)
+            OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+          )
         LIMIT 1
-      `).bind(ownerId, preferred).first();
+      `).bind(ownerId, preferred, clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).first();
     } else {
       // Status SSOT: any valid OAuth row means connected (MCP/Settings must not
       // show "Need connection"). Prefer explicit preferred account; otherwise expose picker.
@@ -239,7 +255,15 @@ export async function refreshCloudflareUserOauthToken(env, ownerId, row, options
             refresh_failure_count = COALESCE(refresh_failure_count, 0) + 1,
             updated_at = unixepoch()
         WHERE account_id = ? AND LOWER(provider) = 'cloudflare' AND account_identifier = ?
-      `).bind(`http_${tokenRes.status}`, ownerId, accountId).run();
+          AND (
+            (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
+              AND COALESCE(
+                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,
+                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END
+              ) = ?)
+            OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+          )
+      `).bind(`http_${tokenRes.status}`, ownerId, accountId, clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).run();
     } catch {
       /* best effort */
     }
@@ -279,7 +303,15 @@ export async function refreshCloudflareUserOauthToken(env, ownerId, row, options
           refresh_failure_count = 0,
           updated_at = unixepoch()
       WHERE account_id = ? AND LOWER(provider) = 'cloudflare' AND account_identifier = ?
-    `).bind(ownerId, accountId).run();
+        AND (
+          (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
+            AND COALESCE(
+              CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,
+              CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END
+            ) = ?)
+          OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+        )
+    `).bind(ownerId, accountId, clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).run();
   } catch {
     /* optional columns */
   }
@@ -357,8 +389,16 @@ export async function loadCloudflareFromUserOauthTokens(env, ownerId, options = 
           AND account_identifier = ?
           AND COALESCE(is_active, 1) = 1
           AND (revoked_at IS NULL OR revoked_at = 0)
+          AND (
+            (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
+              AND COALESCE(
+                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,
+                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END
+              ) = ?)
+            OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+          )
         LIMIT 1
-      `).bind(ownerId, preferred).first();
+      `).bind(ownerId, preferred, clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).first();
     } else {
       const listSql = `
         SELECT account_id, provider, account_identifier, json_extract(metadata_json, '$.display') AS account_display,
