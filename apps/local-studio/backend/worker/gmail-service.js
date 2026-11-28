@@ -196,9 +196,13 @@ function isLocalStudioGmailGrant(row, env) {
 
 async function oauthTokenColumns(env) {
   const statement = env.DB.prepare("PRAGMA table_info(user_oauth_tokens)");
-  const result = typeof statement?.all === "function"
-    ? await statement.all()
-    : await statement.bind().all();
+  let result = null;
+  if (typeof statement?.all === "function") {
+    result = await statement.all();
+  } else if (typeof statement?.bind === "function") {
+    const bound = statement.bind();
+    if (typeof bound?.all === "function") result = await bound.all();
+  }
   return new Set((result?.results || []).map((row) => clean(row?.name)).filter(Boolean));
 }
 
