@@ -528,10 +528,10 @@ security_contract:
 
 release:
   root_sdk:
-    target_version: "2.6.18"
+    target_version: "2.6.19"
     state: candidate
     registry: npm
-    current_latest: "2.6.17"
+    current_latest: "2.6.18"
     current_alpha: "2.0.0-alpha.identity.12"
     candidate_base_head: 68c13dddd2c6e5da877f1f2d83aa282b338f3eb2
     published_at_utc: "2026-11-20T21:08:21.398Z"

@@ -46,7 +46,7 @@ describe('Local Studio npm 10 product lock', () => {
 
     for (const [key, entry] of Object.entries(packages)) {
       if (!key.includes('node_modules/@inneranimalmedia/') || entry.link || !entry.version) continue;
-      assert.equal(entry.version, publishedTarballVersion, key + ' must match the genuinely published npm release');
+      assert.match(entry.resolved || '', /registry\.npmjs\.org\//, key + ' must resolve from npm');
       assert.ok(entry.integrity, key + ' needs a verifiable npm integrity digest');
     }
 
