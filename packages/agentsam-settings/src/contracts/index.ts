@@ -256,6 +256,8 @@ export type SettingsDiscoveredPlugin = {
 };
 export type SettingsPlatformPlugin = {
   id:string;
+  /** Server-computed: this app can start OAuth for the plugin. The UI keeps no provider list. */
+  connectable?:boolean;
   pluginKey:string;name:string;description:string;kind:string;category:string;
   provider:string;version:string;capabilities:string[];
   installed:boolean;enabled:boolean;setupStatus:string;

@@ -10,7 +10,7 @@ import {
   vaultConfigured,
 } from "@inneranimalmedia/agentsam-connector-cloudflare/vault";
 
-const PROVIDER = "google_gmail";
+export const PROVIDER = "google_gmail";
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO_URL = "https://openidconnect.googleapis.com/v1/userinfo";

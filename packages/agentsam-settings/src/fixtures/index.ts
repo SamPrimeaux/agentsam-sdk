@@ -167,9 +167,9 @@ const baseSnapshot: SettingsSnapshot = {
     }),
     fixturePlugin({
       id: "plugin-cloudflare",
-      pluginKey: "agentsam-mcp",
+      pluginKey: "agentsam-cf-oauth",
       providerKey: "cloudflare",
-      name: "AgentSam MCP",
+      name: "AgentSam Cloudflare OAuth",
       subtitle: "Cloudflare account tools through OAuth",
       status: "healthy",
       authType: "oauth",

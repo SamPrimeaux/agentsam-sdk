@@ -786,19 +786,13 @@ export const localStudioSettingsHost: SettingsHost = {
       ? buildConnectionReturnUrl(provider, pluginsView)
       : pluginsView;
 
-    // Cloudflare has a dedicated Local Studio PKCE/account-selection flow.
-    // Only the parent AgentSam MCP plugin owns that connection.
-    if (provider === "cloudflare" && plugin.pluginKey === "agentsam-mcp") {
+    // The server decides which plugins this app can connect (`connectable`); the host keeps no list.
+    if (!plugin.connectable) throw new Error("platform_plugin_not_connectable");
+    // Cloudflare has its own PKCE/account-selection flow. Every other connectable
+    // plugin goes through the registered-plugin OAuth endpoint, which re-validates it server-side.
+    if (provider === "cloudflare") {
       await startLocalStudioProviderConnection("cloudflare", { returnTo });
       return;
-    }
-
-    // First-party Google/GitHub provider plugins are registered in agentsam_plugins
-    // before they are installed for an account. The Worker resolves the plugin ID
-    // and uses this Local Studio Worker's own OAuth client and token persistence.
-    if (plugin.kind !== "oauth" ||
-        !["google_drive", "google_calendar", "google_gmail", "github"].includes(provider)) {
-      throw new Error("platform_oauth_provider_unsupported");
     }
     if (!plugin.id) throw new Error("platform_plugin_id_missing");
 

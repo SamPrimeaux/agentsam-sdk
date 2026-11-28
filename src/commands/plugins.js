@@ -15,7 +15,7 @@ import { readMcpServer } from '../mcp/index.js';
 import { promptToOpenUrl } from '../lib/open-url.js';
 import { readAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
 
-const CATALOG = Object.freeze({ 'agentsam-mcp': AGENTSAM_MCP_PLUGIN_MANIFEST, browsermcp: BROWSER_MCP_PLUGIN_MANIFEST });
+const CATALOG = Object.freeze({ [AGENTSAM_MCP_PLUGIN_MANIFEST.plugin_key]: AGENTSAM_MCP_PLUGIN_MANIFEST, browsermcp: BROWSER_MCP_PLUGIN_MANIFEST });
 const PLUGIN_MIGRATION = '0001_agentsam_plugin_runtime.sql';
 
 function statePath(cwd) { return path.join(path.resolve(cwd), '.agentsam', 'plugins.json'); }
@@ -85,7 +85,7 @@ async function fetchConnector(opts, token, pathname, init = {}) {
 }
 
 async function connectPlugin(opts, key, hostOptions = {}) {
-  if (key !== 'agentsam-mcp' && key !== 'browsermcp') throw new Error(`plugin_connect_not_supported:${key}`);
+  if (key !== AGENTSAM_MCP_PLUGIN_MANIFEST.plugin_key && key !== 'browsermcp') throw new Error(`plugin_connect_not_supported:${key}`);
   const state = readState(opts.cwd);
   if (!state.plugins[key]) {
     state.plugins[key] = { plugin_key: key, installed_at: new Date().toISOString(), manifest: CATALOG[key] };
@@ -121,7 +121,7 @@ async function connectPlugin(opts, key, hostOptions = {}) {
   }
 
   if (!opts.json) {
-    console.log('\n  Connect @agentsam-mcp to Cloudflare');
+    console.log(`\n  Connect @${key} to Cloudflare`);
     console.log('  Your browser will ask you to approve the requested Cloudflare access.');
   }
   if (opts.noOpen) {
@@ -178,7 +178,7 @@ async function statusPlugin(opts, key, hostOptions = {}) {
     else console.log(`\n  @browsermcp: ${result.status} (${result.server_initialized ? 'MCP server initialized' : 'server not verified'}; browser pairing unverified)\n`);
     return result;
   }
-  if (key !== 'agentsam-mcp') throw new Error(`unknown_plugin:${key}`);
+  if (key !== AGENTSAM_MCP_PLUGIN_MANIFEST.plugin_key) throw new Error(`unknown_plugin:${key}`);
   const { token } = await resolveCliBearer(opts);
   const response = await fetchConnector(opts, token, '/api/connections/cloudflare');
   const body = await response.json().catch(() => ({}));
@@ -228,7 +228,7 @@ export async function runPlugins(argv = [], hostOptions = {}) {
     else for (const row of rows) console.log(`  ${row.installed ? '✓' : '○'} @${row.plugin_key.padEnd(16)} ${row.description}`);
     return rows;
   }
-  const key = normalizePluginKey(opts.key || 'agentsam-mcp');
+  const key = normalizePluginKey(opts.key || AGENTSAM_MCP_PLUGIN_MANIFEST.plugin_key);
   const manifest = CATALOG[key];
   if (!manifest) throw new Error(`unknown_plugin:${key}`);
   if (opts.action === 'connect') return connectPlugin(opts, key, hostOptions);

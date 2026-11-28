@@ -6,6 +6,8 @@
  * agentsam_plugins.config_json.
  */
 
+import { CLOUDFLARE_PLUGIN_MANIFEST } from '@inneranimalmedia/agentsam-sdk/plugins';
+
 function unique(values) {
   return [...new Set((Array.isArray(values) ? values : [])
     .map((value) => String(value || '').trim())
@@ -25,7 +27,7 @@ export function createPluginOAuthPermissionRegistry(env, options = {}) {
       if (!env?.DB?.prepare) return null;
       const normalizedProvider = String(providerKey || '').trim().toLowerCase();
       const pluginKey = String(options.pluginKeys?.[normalizedProvider] || (
-        normalizedProvider === 'cloudflare' ? 'agentsam-mcp' : ''
+        normalizedProvider === 'cloudflare' ? CLOUDFLARE_PLUGIN_MANIFEST.plugin_key : ''
       )).trim();
       if (!pluginKey) return null;
 

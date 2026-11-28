@@ -11,8 +11,8 @@ export type CloudflareConnection = {
 
 export type OAuthConnectionRecord = {
   provider: "cloudflare";
-  plugin_key: "agentsam-mcp";
-  display_name: "AgentSam MCP";
+  plugin_key: string;
+  display_name: string;
   kind: "oauth";
   status: "connected" | "not_configured";
   available: boolean;

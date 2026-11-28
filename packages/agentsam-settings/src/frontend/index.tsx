@@ -1188,16 +1188,14 @@ function PluginCustomizeView({
                       <p>{plugin.description || "Registered capability awaiting a complete product description."}</p>
                       <p>Key: <code className="text-foreground">{plugin.pluginKey}</code> · Version: {plugin.version} · {plugin.readiness==='tools_registered'?"Tools registered":"Definition only — tool execution not verified"}</p>
                       {plugin.capabilities.length?<p>Declared: {plugin.capabilities.join(', ')}</p>:null}
-                      {host.beginPlatformPluginSetup && plugin.kind === "oauth" &&
-                        (["google_drive", "google_calendar", "google_gmail", "github"].includes(plugin.provider) ||
-                          (plugin.provider === "cloudflare" && plugin.pluginKey === "agentsam-mcp")) ? (
+                      {host.beginPlatformPluginSetup && plugin.connectable ? (
                         <div className="flex flex-wrap items-center gap-2 pt-1">
                           <button type="button" disabled={busy || !plugin.id}
                             onClick={()=>void run(()=>host.beginPlatformPluginSetup!(plugin))}
                             className="inline-flex min-h-9 items-center rounded-lg bg-foreground px-3 text-xs font-semibold text-background hover:opacity-90 disabled:opacity-50">
                             {plugin.installed && plugin.setupStatus === "connected" ? "Reconnect" : "Connect"} {plugin.name}
                           </button>
-                          <span className="text-[10px] leading-4 text-muted-foreground">Uses this Local Studio Worker’s OAuth client, not InnerAnimalMedia’s provider credentials.</span>
+                          <span className="text-[10px] leading-4 text-muted-foreground">Uses this app’s own OAuth client and token storage.</span>
                         </div>
                       ) : null}
                       <p>{plugin.category==='entertainment' && plugin.provider==='inneranimalmedia'?"Install this first-party game to add its web view to Side Stage. No device-control permissions are granted.":plugin.surface==='app'?"Open Apps to install or manage this application.":plugin.surface==='side_stage'?"Choose whether this tool appears in Settings → Apps → Tools; independent app routes remain available where provided.":"Use the connected plugin flow when supported. A definition alone cannot authorize a connection."}</p>

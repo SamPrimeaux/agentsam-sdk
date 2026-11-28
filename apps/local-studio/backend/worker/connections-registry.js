@@ -2,7 +2,7 @@ import {
   cloudflareConnectionSafeStatus,
   loadCloudflareConnectionRecord,
 } from "@inneranimalmedia/agentsam-connector-cloudflare";
-import { loadPluginRegistry, materializeCloudflarePlugin } from "./plugin-registry.js";
+import { CLOUDFLARE_PLUGIN_KEY, CLOUDFLARE_PLUGIN_NAME, loadPluginRegistry, materializeCloudflarePlugin } from "./plugin-registry.js";
 import { listAccountSideStages } from "./plugin-side-stages.js";
 
 export const BYOK_PROVIDER_DEFINITIONS = Object.freeze([
@@ -195,7 +195,7 @@ export async function loadConnectionsRegistry(env, userId) {
   const sideStages = allSideStages.filter(stage => stage.enabled);
   const pluginRegistry = await loadPluginRegistry(env, userId, { includeDisabled: true });
   pluginRegistry.plugins = pluginRegistry.plugins.map((row) => applyOauthPluginState(row, oauthTokenRows, env));
-  const cloudflarePlugin = pluginRegistry.plugins.find((row) => row.plugin_key === "agentsam-mcp") || null;
+  const cloudflarePlugin = pluginRegistry.plugins.find((row) => row.plugin_key === CLOUDFLARE_PLUGIN_KEY) || null;
   const nativeSideStage = row =>
     row.family_key === 'core' && row.plugin_kind === 'native' &&
     row.metadata?.side_stage?.renderer === 'builtin';
@@ -259,8 +259,8 @@ export async function loadConnectionsRegistry(env, userId) {
     connections: [
       {
         provider: "cloudflare",
-        plugin_key: "agentsam-mcp",
-        display_name: "AgentSam MCP",
+        plugin_key: CLOUDFLARE_PLUGIN_KEY,
+        display_name: CLOUDFLARE_PLUGIN_NAME,
         kind: "oauth",
         status: oauthConnected ? "connected" : "not_configured",
         available: cloudflare.configured,

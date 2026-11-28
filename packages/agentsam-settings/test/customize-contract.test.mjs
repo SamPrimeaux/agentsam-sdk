@@ -51,9 +51,9 @@ test("first-party OAuth platform defaults have an account connection action befo
   const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
   const contracts = await readFile(new URL("../src/contracts/index.ts", import.meta.url), "utf8");
   assert.match(contracts, /beginPlatformPluginSetup\?\(plugin: SettingsPlatformPlugin\)/);
-  assert.match(source, /host\.beginPlatformPluginSetup && plugin\.kind === "oauth"/);
-  assert.match(source, /"google_drive", "google_calendar", "google_gmail", "github"/);
-  assert.match(source, /Uses this Local Studio Worker’s OAuth client/);
+  assert.match(source, /host\.beginPlatformPluginSetup && plugin\.connectable/);
+  assert.doesNotMatch(source, /"google_drive", "google_calendar", "google_gmail", "github"/);
+  assert.match(source, /Uses this app’s own OAuth client/);
   assert.match(host, /async beginPlatformPluginSetup\(plugin: SettingsPlatformPlugin\)/);
   assert.match(host, /beginLocalStudioRegisteredPluginOAuth\(plugin\.id, returnTo\)/);
 });

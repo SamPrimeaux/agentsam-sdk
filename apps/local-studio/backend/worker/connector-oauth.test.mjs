@@ -328,7 +328,7 @@ test("Google Drive plugin ID resolves the existing OAuth flow instead of hardcod
 
 test("Cloudflare parent plugin connects through its registered host flow and preserves explicit pack selection",async()=>{
   const plugin={
-    id:'plg_7e87811e8fc59e99',plugin_key:'agentsam-mcp',provider_key:'cloudflare',
+    id:'plg_7e87811e8fc59e99',plugin_key:'agentsam-cf-oauth',provider_key:'cloudflare',
     plugin_kind:'oauth',auth_type:'oauth',
     oauth_connect_url:'/api/connections/cloudflare/start',
     config_json:JSON.stringify({oauth_permissions:{version:1,default_packs:['store','build','create']}}),
