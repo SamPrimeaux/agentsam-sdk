@@ -1,3 +1,4 @@
+import { OAUTH_GRANT_PROVIDER_SQL } from "./oauth-grant-provider.js";
 import {
   cloudflareConnectionSafeStatus,
   loadCloudflareConnectionRecord,
@@ -155,19 +156,19 @@ export async function loadConnectionsRegistry(env, userId) {
         console.warn('connection_secrets_unavailable',String(error?.message||error).slice(0,120));
         return {results:[]};
       }),
-    env.DB.prepare(`SELECT LOWER(provider) AS provider,COUNT(*) AS active_count
+    env.DB.prepare(`SELECT ${OAUTH_GRANT_PROVIDER_SQL} AS provider,COUNT(DISTINCT account_identifier) AS active_count
       FROM user_oauth_tokens
-      WHERE account_id=? AND is_active=1 AND LOWER(provider) IN ('github','google_drive','google_calendar','google_gmail')
+      WHERE account_id=? AND is_active=1 AND ${OAUTH_GRANT_PROVIDER_SQL} IN ('github','google_drive','google_calendar','google_gmail')
         AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
-        AND ((LOWER(provider)='github' AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?)
-          OR (LOWER(provider) IN ('google_drive','google_calendar','google_gmail') AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?))
-      GROUP BY provider`).bind(userId, env.GITHUB_CLIENT_ID || "", env.GOOGLE_CLIENT_ID || "").all().then(value=>({available:true,rows:value.results||[]}),
+        AND ((${OAUTH_GRANT_PROVIDER_SQL}='github' AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?)
+          OR (${OAUTH_GRANT_PROVIDER_SQL} IN ('google_drive','google_calendar','google_gmail') AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?))
+      GROUP BY 1`).bind(userId, env.GITHUB_CLIENT_ID || "", env.GOOGLE_CLIENT_ID || "").all().then(value=>({available:true,rows:value.results||[]}),
       ()=>({available:false,rows:[]})),
     env.DB.prepare(`SELECT id,provider,owner,name,repo_full_name,default_branch,is_active
       FROM code_repositories WHERE account_id=? AND is_active=1
       ORDER BY updated_at DESC LIMIT 75`).bind(userId).all().then(value=>({available:true,rows:value.results||[]}),
       ()=>({available:false,rows:[]})),
-    env.DB.prepare(`SELECT LOWER(provider) AS provider,account_identifier,is_active,revoked_at,last_refresh_error_code,metadata_json
+    env.DB.prepare(`SELECT ${OAUTH_GRANT_PROVIDER_SQL} AS provider,account_identifier,is_active,revoked_at,last_refresh_error_code,metadata_json
       FROM user_oauth_tokens WHERE account_id=?`).bind(userId).all()
       .then(value=>value.results||[],()=>[]),
   ]);
