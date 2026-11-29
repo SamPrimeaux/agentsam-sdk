@@ -6,6 +6,7 @@ import {
   normalizeRuntimeRequirements,
   selectRuntimeCandidate,
 } from '../../src/acp/runtime-selection.js';
+import { createAgentRunJobHandler } from '../../src/acp/agent-executor.js';
 
 const runtimes = [
   {
@@ -129,4 +130,25 @@ test('runtime selector consumes any registry implementation, not a Cloudflare-sp
     { account_id: 'acct_1' },
   );
   assert.equal(selection.runtime_id, 'runtime_gcp');
+});
+
+test('agent run handler can bind the account terminal registry and enforces exec', async () => {
+  let registryCalls = 0;
+  const handler = createAgentRunJobHandler({
+    runtimeRegistry: async (context) => {
+      registryCalls += 1;
+      assert.equal(context.account_id, 'acct_1');
+      return runtimes;
+    },
+    execute: async ({ runtimeSelection }) => runtimeSelection,
+  });
+  const selection = await handler({
+    id: 'job_1',
+    kind: 'agent.run',
+    account_id: 'acct_1',
+    payload: { run_id: 'run_1' },
+  });
+  assert.equal(registryCalls, 1);
+  assert.equal(selection.runtime_id, 'runtime_local');
+  assert.deepEqual(selection.requirements.capabilities, { exec: true });
 });
