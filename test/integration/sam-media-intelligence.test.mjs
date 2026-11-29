@@ -117,12 +117,12 @@ test('audio transcription saves transcript evidence without modifying the origin
     assetStore: store,
     resolveTrustedContext: async () => identity,
     authorize: async request => request.policy.effect === 'billable',
-    modelIdentity: { provider: 'openai', model: 'gpt-audio-exact' },
+    modelIdentity: { provider: 'gemini', model: 'gemini-audio-exact' },
     transcribeAudio: async ({ mimeType, language }) => {
       assert.equal(mimeType, 'audio/mpeg');
       assert.equal(language, 'en');
       return {
-        provider: 'openai', model: 'gpt-audio-exact', language: 'en',
+        provider: 'gemini', model: 'gemini-audio-exact', language: 'en',
         text: 'Open the settings menu.',
         segments: [{ start: 0, end: 1.25, text: 'Open the settings menu.' }],
         timing: 'provider',
@@ -137,7 +137,7 @@ test('audio transcription saves transcript evidence without modifying the origin
   assert.equal(result.text, 'Open the settings menu.');
   assert.equal(result.timing, 'provider');
   assert.equal(result.transcriptAssetId, 'derivative_1');
-  assert.equal(result.model.provider, 'openai');
+  assert.equal(result.model.provider, 'gemini');
   const saved = JSON.parse(store.writes[0].bytes.toString('utf8'));
   assert.equal(saved.sourceSha256, sha(bytes));
   assert.equal(store.writes[0].contentType, 'application/vnd.agentsam.media-transcript+json');
