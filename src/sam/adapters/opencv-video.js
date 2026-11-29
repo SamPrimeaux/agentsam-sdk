@@ -61,6 +61,7 @@ const OPTIONS = {
     maxWidth: { type: 'integer', minimum: 64, maximum: 960 },
     jpegQuality: { type: 'integer', minimum: 40, maximum: 90 },
     language: { type: 'string', minLength: 2, maxLength: 40 },
+    samplingStrategy: { type: 'string', enum: ['change_aware', 'uniform'] },
   },
   required: ['assetId'], additionalProperties: false,
 };
@@ -118,6 +119,7 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
         '--samples', String(input.sampleCount ?? 8),
         '--width', String(input.maxWidth ?? 640),
         '--quality', String(input.jpegQuality ?? 76),
+        '--strategy', String(input.samplingStrategy || 'change_aware'),
       ];
       if (saveFrames || analyze) args.push('--include-frames');
       let stdout;
@@ -264,7 +266,7 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
       id: 'media.video.analyze', version: 1, module: 'media', action: 'video.analyze',
       summary: 'Analyze an owned video with timecoded OpenCV frames, optional Tesseract OCR and the exact selected vision-capable model.',
       description: 'Saves immutable frame derivatives and a source-linked JSON report. Semantic analysis is used only when the selected model explicitly supports image input.',
-      execution: { lanes: ['local'], model: visionAnalyze ? 'optional' : 'never', network: visionAnalyze ? 'optional' : 'never', sideEffects: visionAnalyze ? 'billable' : 'local_write' },
+      execution: { lanes: ['local'], model: visionAnalyze ? 'required' : 'never', network: visionAnalyze ? 'optional' : 'never', sideEffects: visionAnalyze ? 'billable' : 'local_write' },
       risk: 'write', capabilities: ['media.video.read', 'media.video.write'],
       input_schema: OPTIONS,
       handler: (input, runtime) => execute(input, runtime, true, true),
