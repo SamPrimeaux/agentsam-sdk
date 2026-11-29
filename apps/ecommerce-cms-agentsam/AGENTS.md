@@ -301,4 +301,4 @@ Begin with the application dependency inventory and packaging CLI repair, then i
 
 ## Product Studio and Portable Media Workbench (mandatory)
 
-Implement and verify the cross-surface creative UI and media runtime requirements in [docs/ux/product-studio-media-workbench.md](docs/ux/product-studio-media-workbench.md). That contract includes mobile-first focused Studio mode, theme-token accents, miniAgentSam, portable image-view editing, preservation of both the @jsquash Worker and Cloudflare Images paths, and a real standalone-package release gate.
+Implement and verify the cross-surface creative UI and media runtime requirements in [docs/ux/product-studio-media-workbench.md](docs/ux/product-studio-media-workbench.md). That contract includes mobile-first focused Studio mode, theme-token accents, miniAgentSam, portable image-view editing, preservation of the @jsquash Worker and Node/Sharp host-processing paths, Cloudflare Images OAuth for account asset management/delivery, and a real standalone-package release gate. Do not treat Cloudflare Images or an `env.IMAGES` Worker binding as the image editor's processing engine.

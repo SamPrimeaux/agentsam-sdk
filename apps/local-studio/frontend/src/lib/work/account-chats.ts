@@ -45,3 +45,48 @@ export function loadAccountMessages(id: string, signal?: AbortSignal) {
     credentials: "same-origin", signal,
   }).then(parse<{messages:AccountChatMessage[];source:string;recoverable?:boolean}>);
 }
+
+
+export type AccountChatTranscriptMessage = {
+  id: string;
+  role: string;
+  content: string;
+  createdAt: number;
+  name?: string;
+  modelId?: string;
+  metadata?: Record<string, unknown>;
+};
+
+const transcriptWrites = new Map<string, Promise<boolean>>();
+
+/** Persist Work transcripts in order to Local Studio's account-owned D1/R2 store. */
+export function saveAccountChatTranscript(
+  id: string,
+  title: string,
+  messages: AccountChatTranscriptMessage[],
+  options: { sessionKind?: "chat" | "side_chat" | "subagent"; parentConversationId?: string | null; lastModelKey?: string | null } = {},
+): Promise<boolean> {
+  if (!id || !Array.isArray(messages) || !messages.length) return Promise.resolve(false);
+  const previous = transcriptWrites.get(id) || Promise.resolve(true);
+  const next = previous.catch(() => false).then(async () => {
+    const response = await fetch("/api/studio/chats/" + encodeURIComponent(id) + "/messages", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title,
+        messages,
+        sessionKind: options.sessionKind || "chat",
+        parentConversationId: options.parentConversationId || null,
+        lastModelKey: options.lastModelKey || null,
+      }),
+    });
+    return response.ok && response.status !== 401;
+  });
+  transcriptWrites.set(id, next);
+  const cleanup = () => {
+    if (transcriptWrites.get(id) === next) transcriptWrites.delete(id);
+  };
+  void next.then(cleanup, cleanup);
+  return next;
+}
