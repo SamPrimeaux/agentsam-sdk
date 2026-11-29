@@ -24,8 +24,8 @@ type RuntimeCard = {
 };
 
 const BASE_RUNTIMES: RuntimeCard[] = [
-  { id: "local", name: "My Computer", detail: "Your connected computer", adapter: "agentsamd", transport: "direct_https", state: "unknown", capabilities: ["exec", "pty", "filesystem", "process"], icon: Monitor },
-  { id: "docker", name: "Docker", detail: "Your local or remote Docker contexts", adapter: "docker_engine", transport: "local_socket", state: "unknown", capabilities: ["exec", "pty", "filesystem"], icon: Container },
+  { id: "local", name: "My Computer", detail: "Native local host · Docker not required", adapter: "agentsamd", transport: "loopback_http", state: "unknown", capabilities: ["exec", "pty", "filesystem", "process"], icon: Monitor },
+  { id: "docker", name: "Docker (optional)", detail: "Optional local or remote container engine", adapter: "docker_engine", transport: "local_socket", state: "unknown", capabilities: ["exec", "pty", "filesystem"], icon: Container },
   { id: "gcp", name: "Google Cloud", detail: "Remote machine", adapter: "agentsamd", transport: "cloudflare_tunnel", state: "unknown", capabilities: ["exec", "pty", "filesystem"], icon: Cloud },
   { id: "cf-sandbox", name: "Cloudflare Sandbox", detail: "Isolated temporary workspace", adapter: "cloudflare_sandbox", transport: "service_binding", state: "unknown", capabilities: ["exec"], icon: Box },
   { id: "cf-container", name: "Cloudflare Container", detail: "Hosted container workspace", adapter: "agentsamd", transport: "service_binding", state: "unknown", capabilities: ["exec", "filesystem"], icon: Cpu },
@@ -163,13 +163,6 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                 {usable && runtime.capabilities.includes("pty") ? (
                   <Button type="button" size="sm" onClick={() => { setTerminalCwd(""); setTerminalTarget(runtime.id); }}>
                     <TerminalSquare className="size-4" /> {runtime.activeSession ? "New terminal" : "Connect terminal"}
-                  </Button>
-                ) : runtime.id === "docker" && runtime.state === "available" && local?.state === "online" ? (
-                  <Button type="button" size="sm" onClick={() => {
-                    createSession({ lane: "local", cwd: activeProject?.workspaceRoot || undefined, runtimeLabel: "Local CLI" });
-                    useWorkStore.getState().setTerminalOpen(true);
-                  }}>
-                    <TerminalSquare className="size-4" /> Open local CLI
                   </Button>
                 ) : runtime.id === "gcp" || runtime.id.startsWith("cf-") ? (
                   <a className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" href="/admin/settings/customize?view=plugins">Provider settings</a>
