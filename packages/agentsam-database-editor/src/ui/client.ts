@@ -180,6 +180,12 @@ export type DatabaseMetricsResponse = {
   };
   wired?: boolean;
   warning?: string;
+  permission_request?: {
+    capability_id: string;
+    required_permission?: string;
+    label: string;
+    url: string;
+  };
   error?: string;
 };
 
@@ -319,6 +325,12 @@ export function createDatabaseStudioClient(
         start?: string;
         end?: string;
         warning?: string;
+        permission_request?: {
+          capability_id: string;
+          required_permission?: string;
+          label: string;
+          url: string;
+        };
         billing?: {
           status: string;
           message?: string;

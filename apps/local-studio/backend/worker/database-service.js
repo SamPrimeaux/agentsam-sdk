@@ -42,6 +42,61 @@ function splitScopes(value) {
   return clean(value).split(/[\s,]+/).filter(Boolean);
 }
 
+export function hasCloudflareAnalyticsPermission(scopes) {
+  return splitScopes(scopes).includes("account-analytics.read");
+}
+
+export function cloudflareAnalyticsPermissionRequest(accountId) {
+  const query = new URLSearchParams({
+    capabilities: "cloudflare.d1,cloudflare.analytics",
+    return_to: "/database",
+  });
+  if (accountId) query.set("connection_id", clean(accountId));
+  return {
+    capability_id: "cloudflare.analytics",
+    required_permission: "Account Analytics Read",
+    label: "Enable usage analytics",
+    url: "/api/connections/cloudflare/start?" + query.toString(),
+  };
+}
+
+async function unavailableD1Metrics({ source, adapter, range, warning, permissionRequest }) {
+  let health;
+  try {
+    health = await adapter.health();
+  } catch {
+    health = null;
+  }
+  const fileSize = Number(source.file_size || 0);
+  const tableCount = Number(source.num_tables || 0);
+  return {
+    ok: true,
+    source,
+    range,
+    capacity: {
+      usedBytes: fileSize > 0 ? fileSize : null,
+      usedLabel: null,
+      limitBytes: null,
+      limitLabel: null,
+      pctUsed: null,
+    },
+    kpis: {
+      queries: null,
+      readQueries: null,
+      writeQueries: null,
+      rowsRead: null,
+      rowsWritten: null,
+      tables: tableCount > 0 ? tableCount : null,
+      storage: fileSize > 0 ? fileSize : null,
+    },
+    series: [],
+    ...(health ? { health } : {}),
+    wired: false,
+    warning,
+    ...(permissionRequest ? { permission_request: permissionRequest } : {}),
+  };
+}
+
 const OAUTH_D1_CAPABILITIES = Object.freeze([
   'schema', 'read', 'query', 'insert', 'update', 'delete', 'metrics',
 ]);
@@ -194,10 +249,10 @@ async function listCloudflareD1Sources(env, accountId) {
         recovery_error: credential?.error || recoveryError?.message || undefined,
         connect_url: needsSelection
           ? '/admin/settings/integrations'
-          : '/api/connections/cloudflare/start?packs=data&return_to=/database',
+          : '/api/connections/cloudflare/start?capabilities=cloudflare.d1&return_to=/database',
         reconnect_url: needsSelection
           ? '/admin/settings/integrations'
-          : '/api/connections/cloudflare/start?packs=data&return_to=/database',
+          : '/api/connections/cloudflare/start?capabilities=cloudflare.d1&return_to=/database',
       },
     };
   }
@@ -228,8 +283,8 @@ async function listCloudflareD1Sources(env, accountId) {
   return { sources, accounts, connection: {
     provider: "cloudflare", status: !records.length ? "not_connected" : accounts.some(a => !a.error) ? "connected" : "error",
     error: accounts.filter(a => a.error).map(a => a.name + ": " + a.error).join("; ") || undefined,
-    connect_url: "/api/connections/cloudflare/start?packs=data&return_to=/database",
-    reconnect_url: "/api/connections/cloudflare/start?packs=data&return_to=/database",
+    connect_url: "/api/connections/cloudflare/start?capabilities=cloudflare.d1&return_to=/database",
+    reconnect_url: "/api/connections/cloudflare/start?capabilities=cloudflare.d1&return_to=/database",
   } };
 }
 
@@ -586,41 +641,43 @@ async function readMetrics(env, accountId, sourceId, range) {
         source.account_id ||
         (cfCredential ? await resolveCloudflareAccountId(cfCredential) : null);
       const opaqueBinding = isOpaqueBindingDatabaseId(source.database_id);
-      if (!cfCredential?.token || !metricsAccountId || opaqueBinding) {
-        return {
-          ok: true,
+      const analyticsPermissionGranted = hasCloudflareAnalyticsPermission(cfCredential?.scopes);
+      if (!cfCredential?.token || !metricsAccountId || opaqueBinding || !analyticsPermissionGranted) {
+        const needsAnalyticsPermission =
+          Boolean(cfCredential?.token && metricsAccountId && !opaqueBinding && !analyticsPermissionGranted);
+        return unavailableD1Metrics({
           source,
+          adapter,
           range: requestedRange,
-          capacity: {
-            usedBytes: source.file_size > 0 ? Number(source.file_size) : null,
-            usedLabel: null,
-            limitBytes: null,
-            limitLabel: null,
-            pctUsed: null,
-          },
-          kpis: {
-            queries: null,
-            readQueries: null,
-            writeQueries: null,
-            rowsRead: null,
-            rowsWritten: null,
-            tables: source.num_tables > 0 ? Number(source.num_tables) : null,
-            storage: source.file_size > 0 ? Number(source.file_size) : null,
-          },
-          series: [],
-          health: await adapter.health(),
-          wired: false,
           warning: opaqueBinding
-            ? 'Analytics are not reported for this deployment database yet. Browse tables and run SQL as usual.'
-            : 'Connect Cloudflare OAuth (data pack) to load analytics for this database.',
-        };
+            ? "Usage charts are not available for this deployment database. Table browsing and SQL remain available."
+            : needsAnalyticsPermission
+              ? "Database access is connected. Usage charts need the optional Account Analytics permission. Table browsing and SQL remain available."
+              : "Cloudflare access could not be verified for usage reporting. Check the connection, then continue using the database tools.",
+          permissionRequest: needsAnalyticsPermission
+            ? cloudflareAnalyticsPermissionRequest(metricsAccountId)
+            : null,
+        });
       }
-      const metrics = await readD1Metrics({
-        token: cfCredential.token,
-        accountId: metricsAccountId,
-        databaseId: source.database_id,
-        range: requestedRange,
-      });
+      let metrics;
+      try {
+        metrics = await readD1Metrics({
+          token: cfCredential.token,
+          accountId: metricsAccountId,
+          databaseId: source.database_id,
+          range: requestedRange,
+        });
+      } catch (error) {
+        const message = String(error?.message || "").toLowerCase();
+        return unavailableD1Metrics({
+          source,
+          adapter,
+          range: requestedRange,
+          warning: message.includes("not authorized") || message.includes("authorization")
+            ? "Database access is connected, but Cloudflare did not authorize usage reporting. Table browsing and SQL remain available."
+            : "Database access is connected, but usage data is temporarily unavailable. Table browsing and SQL remain available.",
+        });
+      }
       return {
         ok: true,
         source,
@@ -716,15 +773,38 @@ const packageDatabaseHandler = createDatabaseRequestHandler({
     const credential = await resolveCloudflareCredential(ctx.env, ctx.accountId, cfId);
     if (!cfId || !credential?.token || credential.cloudflareAccountId !== cfId) throw new Error("cloudflare_account_not_authorized");
     let metrics;
-    try { metrics = await readD1AccountMetrics({ token: credential.token, accountId: cfId, range }); }
-    catch (error) { metrics = { warning: error.message, totals: null, databases: [] }; }
-    let billing;
-    try {
-      const info = await cloudflareJson("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(cfId) + "/billable-usage/info", credential.token);
-      const usage = await cloudflareJson("https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(cfId) + "/billable-usage", credential.token);
-      billing = { status: "available", message: "Provider-reported billing records; billing cycle is defined by the provider.", info: info.result, usage: usage.result };
-    } catch (error) { billing = { status: "unavailable", message: "Billing records unavailable: " + error.message }; }
-    return { ok: true, account_id: cfId, range, ...metrics, billing, captured_at: new Date().toISOString() };
+    let permission_request;
+    if (!hasCloudflareAnalyticsPermission(credential.scopes)) {
+      metrics = {
+        warning: "Database access is connected. Account usage reports need the optional Account Analytics permission.",
+        totals: null,
+        databases: [],
+      };
+      permission_request = cloudflareAnalyticsPermissionRequest(cfId);
+    } else {
+      try {
+        metrics = await readD1AccountMetrics({ token: credential.token, accountId: cfId, range });
+      } catch {
+        metrics = {
+          warning: "Cloudflare did not return account usage data. Database access remains available.",
+          totals: null,
+          databases: [],
+        };
+      }
+    }
+    const billing = {
+      status: "not_configured",
+      message: "Billing details are not connected to Database Editor. Open Cloudflare billing to view invoices and charges.",
+    };
+    return {
+      ok: true,
+      account_id: cfId,
+      range,
+      ...metrics,
+      ...(permission_request ? { permission_request } : {}),
+      billing,
+      captured_at: new Date().toISOString(),
+    };
   },
   sha256Hex,
   onError: async (error, ctx) => {

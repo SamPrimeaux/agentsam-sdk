@@ -5,12 +5,25 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildCreateTableSql } from '../../../../packages/agentsam-database-editor/src/ui/create-table-sql.js';
-import { isDatabaseRequest, resolveCloudflareD1Connections } from './database-service.js';
+import { cloudflareAnalyticsPermissionRequest, hasCloudflareAnalyticsPermission, isDatabaseRequest, resolveCloudflareD1Connections } from './database-service.js';
 
 describe('database studio acceptance contracts', () => {
   it('registers the authorized DDL route', () => {
     assert.equal(isDatabaseRequest('/api/database/ddl'), true);
     assert.equal(isDatabaseRequest('/api/database/query'), true);
+  });
+
+  it('keeps D1 access separate from optional Cloudflare account analytics', () => {
+    assert.equal(hasCloudflareAnalyticsPermission(['d1.read', 'd1.write']), false);
+    assert.equal(hasCloudflareAnalyticsPermission(['d1.read', 'd1.write', 'account-analytics.read']), true);
+
+    const request = cloudflareAnalyticsPermissionRequest('account-1');
+    const url = new URL(request.url, 'https://local-studio.test');
+    assert.equal(request.capability_id, 'cloudflare.analytics');
+    assert.equal(url.searchParams.get('packs'), null);
+    assert.equal(url.searchParams.get('capabilities'), 'cloudflare.d1,cloudflare.analytics');
+    assert.equal(url.searchParams.get('connection_id'), 'account-1');
+    assert.equal(url.searchParams.get('return_to'), '/database');
   });
 
   it('produces disposable fixture DDL that can insert/select/cleanup via SQL text', () => {
@@ -69,19 +82,26 @@ describe('database studio acceptance contracts', () => {
     assert.equal(result.credential.error, 'cloudflare_reconnect_required');
   });
 
-  it('keeps unknown storage wording contract for overview empty metrics', async () => {
+  it('keeps analytics optional and uses clear database labels', async () => {
     const source = await import('../../../../packages/agentsam-database-editor/src/ui/DatabaseEditorApp.tsx').catch(() => null);
-    // TSX may not import under node:test without a loader; assert CSS/copy contract via source file.
+    // TSX may not import under node:test without a loader; assert the shipped source contracts.
     const { readFileSync } = await import('node:fs');
     const { fileURLToPath } = await import('node:url');
     const { dirname, join } = await import('node:path');
     const here = dirname(fileURLToPath(import.meta.url));
     const appPath = join(here, '../../../../packages/agentsam-database-editor/src/ui/DatabaseEditorApp.tsx');
-    const text = readFileSync(appPath, 'utf8');
-    assert.match(text, /Not reported/);
-    assert.match(text, /Create table/);
-    assert.match(text, /disabled=\{!source\?\.writable\}/);
-    assert.ok(!/Create table is unavailable until an authorized DDL flow/.test(text));
+    const inventoryPath = join(here, '../../../../packages/agentsam-database-editor/src/ui/DatabaseInventory.tsx');
+    const appText = readFileSync(appPath, 'utf8');
+    const inventoryText = readFileSync(inventoryPath, 'utf8');
+    assert.match(appText, /databaseEngineLabel/);
+    assert.match(appText, /Database access is connected/);
+    assert.match(appText, /Browse tables/);
+    assert.match(appText, /Create table/);
+    assert.match(appText, /disabled=\{!source\?\.writable\}/);
+    assert.match(inventoryText, /Database ID/);
+    assert.match(inventoryText, /Storage used/);
+    assert.match(inventoryText, /Cloudflare D1/);
+    assert.ok(!/Create table is unavailable until an authorized DDL flow/.test(appText));
     void source;
   });
 });

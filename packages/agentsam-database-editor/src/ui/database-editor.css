@@ -1,19 +1,19 @@
 .db-editor {
-  --db-bg: var(--bg-content, #0d0d10);
-  --db-panel: var(--bg-panel, #111116);
-  --db-panel-2: var(--bg-elevated, #18181e);
+  --db-bg: var(--bg-content, transparent);
+  --db-panel: var(--bg-panel, var(--db-bg));
+  --db-panel-2: var(--bg-elevated, var(--db-panel));
   --db-rail: var(--db-panel);
   --db-grid-bg: var(--db-bg);
   --db-grid-header: var(--db-panel);
-  --db-border: var(--border, rgba(255, 255, 255, 0.09));
-  --db-text: var(--text-primary, #e6e6f0);
-  --db-muted: var(--text-secondary, #8a8a9e);
+  --db-border: var(--border, color-mix(in srgb, currentColor 14%, transparent));
+  --db-text: var(--text-primary, currentColor);
+  --db-muted: var(--text-secondary, color-mix(in srgb, currentColor 64%, transparent));
   --db-grid: var(--db-border);
-  --db-accent: var(--accent, #5a7df7);
-  --db-accent-2: var(--accent-secondary, #7090f8);
-  --db-danger: var(--accent-error, #f87171);
+  --db-accent: var(--accent, var(--db-text));
+  --db-accent-2: var(--accent-secondary, var(--db-accent));
+  --db-danger: var(--accent-error, var(--db-text));
   --db-chart: var(--db-accent);
-  --db-toolbar: var(--db-panel);
+  --db-toolbar: var(--bg-toolbar, var(--db-panel));
   --db-row-hover: color-mix(in srgb, var(--db-accent) 8%, transparent);
   --db-editor-min: 160px;
   container-type: inline-size;
@@ -168,9 +168,9 @@
 }
 .db-button.primary {
   background: var(--db-accent);
-  border-color: color-mix(in srgb, var(--db-accent) 75%, white 8%);
-  color: #080808;
-  font-weight: 650;
+  border-color: var(--accent-border, var(--db-border));
+  color: var(--text-on-accent, var(--db-text));
+  font-weight: 600;
 }
 .db-button.secondary {
   background: var(--db-panel);
@@ -220,7 +220,7 @@
   padding: 9px 12px;
   border-bottom: 1px solid rgba(239, 68, 68, 0.2);
   background: rgba(127, 29, 29, 0.18);
-  color: #ff8e8e;
+  color: var(--db-danger);
   font-size: 12px;
 }
 .db-alert button {
@@ -514,7 +514,7 @@
   color: var(--db-text);
 }
 .db-editor-tabs button.danger {
-  color: #ff8e8e;
+  color: var(--db-danger);
 }
 .db-tab-spacer {
   flex: 1;
@@ -546,7 +546,7 @@
   color: var(--db-text);
 }
 .db-result-meta .warn {
-  color: #f0b86e;
+  color: var(--status-warning, var(--accent-warning, var(--db-muted)));
 }
 .db-grid-scroll {
   min-height: 0;
@@ -1257,7 +1257,7 @@
   z-index: 15;
   background: var(--db-panel);
   border-left: 1px solid var(--db-border);
-  box-shadow: -12px 0 24px #0002;
+  box-shadow: var(--shadow-panel, none);
   overflow: auto;
 }
 .db-row-inspector .db-modal {
@@ -1356,4 +1356,224 @@
 .db-editor[data-rail-collapsed] .db-resize-handle {
   visibility: hidden;
   overflow: hidden;
+}
+
+
+/* Product-level refinements: inherit the host theme and fit the available pane. */
+.db-editor {
+  font-family: var(--font-sans, Inter, ui-sans-serif, system-ui, sans-serif);
+  font-size: 13px;
+  color: var(--db-text);
+}
+
+.db-toolbar {
+  gap: 10px;
+  padding: 10px clamp(12px, 1.6vw, 22px);
+}
+
+.db-resource-tabs {
+  gap: clamp(16px, 2vw, 26px);
+  padding-inline: clamp(14px, 2vw, 26px);
+}
+
+.db-overview {
+  padding: clamp(14px, 1.8vw, 26px);
+}
+
+.db-kpis {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 176px), 1fr));
+  gap: 12px;
+}
+
+.db-kpi-card {
+  min-height: 104px;
+  padding: 16px;
+  border-radius: 10px;
+}
+
+.db-kpi-label {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.db-kpi-value {
+  font-family: var(--font-sans, Inter, ui-sans-serif, system-ui, sans-serif);
+  font-size: clamp(22px, 1.8vw, 27px);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+
+.db-kpi-sub {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.db-chart-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr));
+  gap: 12px;
+}
+
+.db-chart-card,
+.db-provider-health,
+.db-schema-card,
+.db-resource-list,
+.db-account-usage {
+  border-radius: 10px;
+}
+
+.db-chart-card {
+  margin-top: 12px;
+}
+
+.db-chart-body {
+  min-height: 220px;
+  height: clamp(220px, 24vw, 300px);
+}
+
+.db-workspace {
+  grid-template-columns: minmax(180px, var(--db-rail-width, 260px)) 6px minmax(0, 1fr);
+}
+
+.db-inventory-heading {
+  padding: clamp(18px, 2.2vw, 30px) clamp(16px, 2.2vw, 30px) 18px;
+}
+
+.db-inventory-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(240px, min(26vw, 320px));
+  gap: clamp(14px, 1.8vw, 24px);
+  padding-inline: clamp(16px, 2.2vw, 30px);
+}
+
+.db-account-usage {
+  min-width: 0;
+  padding: 16px;
+}
+
+.db-connection-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--db-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.db-connection-status strong {
+  color: var(--db-text);
+  font-weight: 600;
+}
+
+.db-connection-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: var(--status-success, var(--accent-success, var(--db-accent)));
+}
+
+.db-connection-status[data-state="authorization_required"] .db-connection-dot,
+.db-connection-status[data-state="configuration_required"] .db-connection-dot {
+  background: var(--status-warning, var(--accent-warning, var(--db-muted)));
+}
+
+.db-connection-status button {
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--db-accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.db-account-notice {
+  display: grid;
+  gap: 9px;
+  margin: 14px 0;
+  padding: 12px;
+  border: 1px solid var(--db-border);
+  border-radius: 9px;
+  background: var(--bg-subtle, var(--db-panel-2));
+}
+
+.db-account-notice p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.db-account-notice .db-button {
+  justify-self: start;
+}
+
+.db-metrics-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-top: 14px;
+  padding: 18px;
+  border: 1px solid var(--db-border);
+  border-radius: 10px;
+  background: var(--db-panel);
+}
+
+.db-metrics-empty-copy {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.db-metrics-empty-copy strong {
+  color: var(--db-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.db-metrics-empty-copy span {
+  color: var(--db-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.db-metrics-empty-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@container db-studio (max-width: 900px) {
+  .db-inventory-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .db-chart-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@container db-studio (max-width: 620px) {
+  .db-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .db-source-select {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: none;
+    margin-left: 0;
+  }
+
+  .db-metrics-empty {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .db-metrics-empty-actions {
+    flex: 1 1 auto;
+  }
 }

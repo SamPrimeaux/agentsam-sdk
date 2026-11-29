@@ -8,6 +8,15 @@ import type { LocalDatabaseHost } from "./local-host";
 
 const number = (value?: number | null) =>
   value == null ? "—" : new Intl.NumberFormat().format(value);
+
+function providerLabel(provider?: string) {
+  const value = String(provider || "").toLowerCase();
+  if (value.includes("cloudflare")) return "Cloudflare D1";
+  if (value.includes("supabase")) return "Supabase";
+  if (value.includes("postgres")) return "PostgreSQL";
+  if (value.includes("local") || value.includes("sqlite")) return "Local SQLite";
+  return provider || "Database";
+}
 const bytes = (value?: number | null) =>
   value == null
     ? "—"
@@ -55,6 +64,16 @@ export function DatabaseInventory({
   const accountName = accounts.find((item) => item.id === accountId)?.name;
   const currentAccount = accounts.find((item) => item.id === accountId);
   const cfConnection = catalog?.connections?.cloudflare;
+  const cfConnectionStatus = String(cfConnection?.status || "").toLowerCase();
+  const cfConnectionLabel = ["connected", "ready", "authorized", "active"].includes(cfConnectionStatus)
+    ? "Connected"
+    : cfConnectionStatus === "authorization_required"
+      ? "Reconnect needed"
+      : cfConnectionStatus === "configuration_required"
+        ? "Setup needed"
+        : cfConnection
+          ? "Check connection"
+          : "";
   useEffect(() => {
     setPage(1);
   }, [search, provider, account, deployment]);
@@ -176,6 +195,13 @@ export function DatabaseInventory({
         <div>
           <h1>{creating ? "Create database" : "Databases"}</h1>
           <p>{accountName || "Authorized connections and resources"}</p>
+          {cfConnection ? (
+            <div className="db-connection-status" data-state={cfConnectionStatus}>
+              <span className="db-connection-dot" aria-hidden="true" />
+              <span>Cloudflare</span>
+              <strong>{cfConnectionLabel}</strong>
+            </div>
+          ) : null}
         </div>
         <div className="db-empty-actions">
           <button
@@ -183,7 +209,7 @@ export function DatabaseInventory({
             className="db-button secondary"
             onClick={onConnections}
           >
-            Connections
+            Manage connections
           </button>
           <button
             type="button"
@@ -372,9 +398,9 @@ export function DatabaseInventory({
                 <thead>
                   <tr>
                     <th>Name</th>
-                    <th>UUID</th>
+                    <th>Database ID</th>
                     <th>Tables</th>
-                    <th>Queries · {range}</th>
+                    <th>Queries ({range})</th>
                     <th>Size</th>
                     <th>Created</th>
                     <th>Actions</th>
@@ -392,7 +418,7 @@ export function DatabaseInventory({
                           {item.label}
                         </button>
                         <small>
-                          {item.provider}
+                          {providerLabel(item.provider)}
                           {item.source_kind === "deployment_binding"
                             ? " · Deployment resource"
                             : ""}
@@ -463,7 +489,7 @@ export function DatabaseInventory({
                   href={
                     cfConnection?.reconnect_url ||
                     cfConnection?.connect_url ||
-                    "/api/connections/cloudflare/start?packs=data&return_to=/database"
+                    "/api/connections/cloudflare/start?capabilities=cloudflare.d1&return_to=/database"
                   }
                 >
                   {cfConnection?.status === "authorization_required"
@@ -488,7 +514,7 @@ export function DatabaseInventory({
                       }
                     }}
                   >
-                    Open SQLite file
+                    Open local database file
                   </button>
                 ) : null}
               </div>
@@ -514,7 +540,7 @@ export function DatabaseInventory({
                 checked={deployment}
                 onChange={(e) => setDeployment(e.target.checked)}
               />{" "}
-              Show separately authorized deployment resources
+              Include deployment databases
             </label>
             {accounts
               .filter((item) => item.error)
@@ -553,44 +579,48 @@ export function DatabaseInventory({
                 <dl>
                   <dt>Databases</dt>
                   <dd>{number(currentAccount?.error ? null : accountSources.length)}</dd>
-                  <dt>Database allowance</dt>
-                  <dd>Not reported by connection</dd>
                   <dt>Rows read</dt>
                   <dd>{number(usage?.totals?.rowsRead)}</dd>
                   <dt>Rows written</dt>
                   <dd>{number(usage?.totals?.rowsWritten)}</dd>
-                  <dt>Current storage</dt>
+                  <dt>Storage used</dt>
                   <dd>{bytes(storage)}</dd>
                 </dl>
-                {usage?.warning ? <p role="status">{usage.warning}</p> : null}
+                {usage?.warning ? (
+                  <div className="db-account-notice" role="status">
+                    <p>{usage.warning}</p>
+                    {usage.permission_request?.url ? (
+                      <a
+                        className="db-button secondary"
+                        href={usage.permission_request.url}
+                      >
+                        {usage.permission_request.label}
+                      </a>
+                    ) : null}
+                  </div>
+                ) : null}
                 <small>
                   {usage?.start && usage?.end
                     ? new Date(usage.start).toLocaleString() +
                       " – " +
                       new Date(usage.end).toLocaleString()
-                    : "Cloudflare account analytics"}
+                    : "Usage reporting"}
                   {usage?.captured_at
                     ? " · Updated " +
                       new Date(usage.captured_at).toLocaleTimeString()
                     : ""}
                 </small>
-                <h2>Billing & alerts</h2>
+                <h2>Billing</h2>
                 <p>
                   {usage?.billing?.message ||
                     "Billing usage and charges require authorized provider billing records."}
                 </p>
-                {usage?.billing?.status === "available" ? (
-                  <details>
-                    <summary>Provider billing records</summary>
-                    <pre>{JSON.stringify(usage.billing, null, 2)}</pre>
-                  </details>
-                ) : null}
                 <a
                   href={"https://dash.cloudflare.com/" + accountId + "/billing"}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Billing dashboard
+                  Open Cloudflare billing
                 </a>
                 <a
                   href={

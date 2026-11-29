@@ -99,6 +99,14 @@ function providerLabel(source?: DatabaseSource | null) {
   return source?.provider || "Database";
 }
 
+function databaseEngineLabel(source?: DatabaseSource | null) {
+  const family = providerFamily(source);
+  if (family === "cloudflare") return "Cloudflare D1";
+  if (family === "supabase") return "PostgreSQL";
+  if (family === "local") return "Local SQLite";
+  return source?.engine || "Database";
+}
+
 function formatCompact(value?: number | null) {
   if (value == null || Number.isNaN(Number(value))) return "—";
   const n = Number(value);
@@ -264,7 +272,7 @@ function MetricChart({
             </BarChart>
           </ResponsiveContainer>
         ) : (
-          <div className="db-chart-empty">No series for this range.</div>
+          <div className="db-chart-empty">No activity in this period.</div>
         )}
       </div>
     </section>
@@ -1345,7 +1353,7 @@ export function DatabaseEditorApp({
               source.writable ? "db-write-status write" : "db-write-status"
             }
           >
-            {source.writable ? "CRUD" : "read only"}
+            {source.writable ? "Read & write" : "Read only"}
           </span>
           {source.source_kind === "deployment_binding" ||
           source.database_id?.startsWith("binding:") ? (
@@ -1390,7 +1398,7 @@ export function DatabaseEditorApp({
             <KpiCard
               label="Storage"
               value={storageDisplay(metrics, source)}
-              sub={source?.engine || ""}
+              sub={databaseEngineLabel(source)}
             />
             <KpiCard
               label="Total queries"
@@ -1431,17 +1439,34 @@ export function DatabaseEditorApp({
               role="status"
               data-metrics-wired="false"
             >
-              <span>
-                {metrics?.warning ||
-                  "Analytics are not reported for this database yet. Table browsing and SQL still work."}
-              </span>
-              <button
-                type="button"
-                className="db-button primary"
-                onClick={() => void exploreData()}
-              >
-                <Table2 size={14} /> Browse Tables
-              </button>
+              <div className="db-metrics-empty-copy">
+                <strong>
+                  {metrics?.permission_request
+                    ? "Database access is connected"
+                    : "Usage data is unavailable"}
+                </strong>
+                <span>
+                  {metrics?.warning ||
+                    "Usage data is not available for this database yet. Table browsing and SQL still work."}
+                </span>
+              </div>
+              <div className="db-metrics-empty-actions">
+                {metrics?.permission_request?.url ? (
+                  <a
+                    className="db-button secondary"
+                    href={metrics.permission_request.url}
+                  >
+                    {metrics.permission_request.label}
+                  </a>
+                ) : null}
+                <button
+                  type="button"
+                  className="db-button primary"
+                  onClick={() => void exploreData()}
+                >
+                  <Table2 size={14} /> Browse tables
+                </button>
+              </div>
             </div>
           ) : (
             <>
