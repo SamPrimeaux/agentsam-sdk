@@ -34,7 +34,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam choose` | start | Choose an execution runtime from explicit goals |
 | `agentsam cloudflare` | runtime | Wrangler reads + Worker CPU profiles |
 | `agentsam codebaseindex` | work | Guided codebase ingest: materials, allowlist, embeddings, storage |
-| `agentsam compute` | runtime | Alias for google-cloud compute/iam helpers |
+| `agentsam compute` | runtime | Provider-neutral runtime inventory, capability selection and setup planning |
 | `agentsam connections` | runtime | Inspect execution connections |
 | `agentsam context` | work | Git + bridge context from any repo |
 | `agentsam create` | create | Scaffold a new AgentSam project from a preset |
@@ -53,7 +53,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam go` | runtime | Go product discover/build/deploy |
 | `agentsam goals` | inside | List and manage shared account goals |
 | `agentsam goap` | inside | Inspect local GOAP and manage shared repository goals |
-| `agentsam google-cloud` | runtime | Google Cloud auth, projects, compute, IAM SAs, billing, doctor |
+| `agentsam google-cloud` | runtime | Google Cloud auth, projects, Compute Engine, IAM and billing |
 | `agentsam help` | start | Interactive or topic help from this catalog |
 | `agentsam hooks` | runtime | Inspect lifecycle hooks, sources, and execution receipts |
 | `agentsam identity` | create | Identity portal, providers, protocol surfaces |
