@@ -166,18 +166,22 @@ const OCR_INPUT = {
   additionalProperties: false,
 };
 
-export function createTesseractOcrOperations({ assetStore, resolveTrustedContext, authorize, ocrEngine } = {}) {
+export function createTesseractOcrOperations({
+  assetStore, resolveTrustedContext, authorize, ocrEngine = null,
+  visionAnalyze = null, modelIdentity = null,
+} = {}) {
   if (!assetStore?.getOwnedAsset || !assetStore?.writeDerivative ||
       typeof resolveTrustedContext !== 'function' || typeof authorize !== 'function' ||
-      typeof ocrEngine !== 'function') {
-    throw new TypeError('sam_tesseract_host_dependencies_unavailable');
+      (typeof ocrEngine !== 'function' && typeof visionAnalyze !== 'function')) {
+    throw new TypeError('sam_media_intelligence_host_dependencies_unavailable');
   }
 
-  const run = async (input, runtime) => {
+  const run = async (input, runtime, withVision = false) => {
+    const operation = withVision ? 'media.image.analyze' : 'media.image.ocr';
     const identity = requireIdentity(await resolveTrustedContext(runtime));
     const granted = await authorize({
-      operation: 'media.image.ocr', input, identity,
-      policy: { effect: 'media_derivative_create', target_scope: 'owned_media' },
+      operation, input, identity,
+      policy: { effect: withVision ? 'billable' : 'media_derivative_create', target_scope: 'owned_media' },
     });
     if (granted !== true && granted?.allow !== true) throw new Error('capability_or_resource_denied');
     const source = await assetStore.getOwnedAsset({
@@ -188,43 +192,86 @@ export function createTesseractOcrOperations({ assetStore, resolveTrustedContext
     const bytes = Buffer.from(source.bytes);
     const sourceHash = HASH(bytes);
     if (source.sha256 && source.sha256 !== sourceHash) throw new Error('sam_tesseract_source_hash_mismatch');
-    const recognized = await ocrEngine({ bytes, mimeType: source.contentType, language: input.language || 'eng' });
+    const recognized = ocrEngine
+      ? await ocrEngine({ bytes, mimeType: source.contentType, language: input.language || 'eng' })
+      : null;
+    const visualAnalysis = withVision && visionAnalyze
+      ? await visionAnalyze({
+        prompt: input.prompt || 'Describe the visible content, layout, text hierarchy, objects and meaningful visual details. Distinguish what is directly visible from inference.',
+        images: [{ mimeType: source.contentType, bytes }],
+        context: { sourceAssetId: source.id },
+      })
+      : null;
     const report = {
-      schema: 'agentsam.media.ocr.v1',
+      schema: withVision ? 'agentsam.media.image-analysis.v1' : 'agentsam.media.ocr.v1',
       sourceAssetId: source.id,
       sourceSha256: sourceHash,
       sourceMimeType: source.contentType,
-      engine: recognized.engine,
-      language: recognized.language,
-      text: recognized.text,
-      lines: recognized.lines,
-      ...(input.includeWords === false ? {} : { words: recognized.words }),
-      wordCount: recognized.wordCount,
-      meanConfidence: recognized.meanConfidence,
+      ...(recognized ? {
+        ocr: {
+          engine: recognized.engine, language: recognized.language, text: recognized.text,
+          lines: recognized.lines,
+          ...(input.includeWords === false ? {} : { words: recognized.words }),
+          wordCount: recognized.wordCount, meanConfidence: recognized.meanConfidence,
+        },
+      } : {}),
+      ...(visualAnalysis ? { visualAnalysis } : {}),
+      model: visualAnalysis ? (modelIdentity || { provider: visualAnalysis.provider, model: visualAnalysis.model }) : null,
       createdAt: new Date().toISOString(),
     };
     const reportBytes = Buffer.from(JSON.stringify(report));
+    const reportHash = HASH(reportBytes);
     const derivative = await assetStore.writeDerivative({
       accountId: identity.accountId, actorId: identity.actorId,
       installationId: identity.installationId, sourceAssetId: source.id,
-      sourceHash, bytes: reportBytes, derivativeHash: HASH(reportBytes),
-      contentType: 'application/vnd.agentsam.media-ocr+json',
-      transformations: ['tesseract.ocr'],
-      metadata: { analysisType: 'ocr', language: report.language, wordCount: report.wordCount, engine: report.engine },
+      sourceHash, bytes: reportBytes, derivativeHash: reportHash,
+      contentType: withVision ? 'application/vnd.agentsam.media-analysis+json' : 'application/vnd.agentsam.media-ocr+json',
+      transformations: [
+        ...(recognized ? ['tesseract.ocr'] : []),
+        ...(visualAnalysis ? ['selected-model.vision'] : []),
+      ],
+      metadata: {
+        analysisType: withVision ? 'image' : 'ocr',
+        language: recognized?.language || input.language || null,
+        wordCount: recognized?.wordCount || 0,
+        model: report.model,
+      },
       preservation: 'retain_original',
     });
-    if (!derivative?.id || derivative.id === source.id) throw new Error('sam_tesseract_report_not_created');
-    return { ...report, analysisAssetId: derivative.id, analysisSha256: HASH(reportBytes), originalPreserved: true };
+    if (!derivative?.id || derivative.id === source.id) throw new Error('sam_media_analysis_report_not_created');
+    return {
+      ...report, analysisAssetId: derivative.id, analysisSha256: reportHash,
+      originalPreserved: true,
+    };
   };
 
-  return [
-    defineSamOperation({
+  const operations = [];
+  if (ocrEngine) {
+    operations.push(defineSamOperation({
       id: 'media.image.ocr', version: 1, module: 'media', action: 'image.ocr',
       summary: 'Run deterministic Tesseract OCR on an owned image and save a source-linked JSON analysis derivative.',
       description: 'Returns recognized text, word/line boxes and confidence. It does not infer meaning, identity or UI behavior.',
       execution: { lanes: ['local'], model: 'never', network: 'never', sideEffects: 'local_write' },
       risk: 'write', capabilities: ['media.image.read', 'media.image.write'],
-      input_schema: OCR_INPUT, handler: run,
-    }),
-  ];
+      input_schema: OCR_INPUT, handler: (input, runtime) => run(input, runtime, false),
+    }));
+  }
+  if (visionAnalyze) {
+    operations.push(defineSamOperation({
+      id: 'media.image.analyze', version: 1, module: 'media', action: 'image.analyze',
+      summary: 'Analyze an owned image with the exact selected vision-capable model and optional local OCR.',
+      description: 'Stores a source-linked analysis report. Provider and model identity are recorded; unsupported models are never substituted.',
+      execution: { lanes: ['local'], model: 'required', network: 'optional', sideEffects: 'billable' },
+      risk: 'write', capabilities: ['media.image.read', 'media.image.write'],
+      input_schema: {
+        ...OCR_INPUT,
+        properties: {
+          ...OCR_INPUT.properties,
+          prompt: { type: 'string', maxLength: 1200 },
+        },
+      },
+      handler: (input, runtime) => run(input, runtime, true),
+    }));
+  }
+  return operations;
 }
