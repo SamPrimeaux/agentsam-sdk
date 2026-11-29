@@ -62,6 +62,7 @@ const OPTIONS = {
     jpegQuality: { type: 'integer', minimum: 40, maximum: 90 },
     language: { type: 'string', minLength: 2, maxLength: 40 },
     samplingStrategy: { type: 'string', enum: ['change_aware', 'uniform'] },
+    visionFrameLimit: { type: 'integer', minimum: 1, maximum: 4 },
   },
   required: ['assetId'], additionalProperties: false,
 };
@@ -166,13 +167,27 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
         return { sample, bytes };
       });
       const frames = [];
+      const visionIndexes = new Set();
+      if (analyze && visionAnalyze && verified.length) {
+        visionIndexes.add(0);
+        if (verified.length > 1) visionIndexes.add(verified.length - 1);
+        const ranked = verified.map((item, index) => ({
+          index, score: Number(item.sample.visual_change_score) || 0,
+        })).sort((a, b) => b.score - a.score || a.index - b.index);
+        const limit = Math.min(4, Math.max(1, Number(input.visionFrameLimit) || 4));
+        for (const item of ranked) {
+          if (visionIndexes.size >= limit) break;
+          if ([...visionIndexes].every(chosen => Math.abs(chosen - item.index) > 0)) visionIndexes.add(item.index);
+        }
+        while (visionIndexes.size > limit) visionIndexes.delete([...visionIndexes].sort((a, b) => b - a)[0]);
+      }
       for (let index = 0; index < verified.length; index += 1) {
         const { sample, bytes } = verified[index];
         const frameHash = SHA256(bytes);
         const ocr = analyze && ocrEngine
           ? await ocrEngine({ bytes, mimeType: 'image/jpeg', language: input.language || 'eng' })
           : null;
-        const visualAnalysis = analyze && visionAnalyze && index < 4
+        const visualAnalysis = analyze && visionAnalyze && visionIndexes.has(index)
           ? await visionAnalyze({
             prompt: 'Describe the visible interface, objects, text hierarchy, controls and state in this video frame. Distinguish what is directly visible from inference. Do not invent actions that cannot be established from this single frame.',
             images: [{ mimeType: 'image/jpeg', bytes }],
@@ -210,6 +225,8 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
         video: base.video, sampling: base.sampling, frames,
         model: modelIdentity || null,
         engines: { video: 'opencv', ocr: ocrEngine ? 'tesseract' : null, vision: visionAnalyze ? 'selected-model' : null },
+        visionFramesAnalyzed: frames.filter(frame => frame.visualAnalysis).length,
+        visionFrameLimit: Math.min(4, Math.max(1, Number(input.visionFrameLimit) || 4)),
         createdAt: new Date().toISOString(),
         limitations: [
           'OpenCV visual-change scores are numeric evidence, not semantic scene labels.',
