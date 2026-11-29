@@ -36,6 +36,29 @@ test('legacy VM substrate does not imply Google Cloud provider', () => {
   assert.equal(runtime.runtime_adapter, 'agentsamd');
   assert.equal(runtime.status, 'online');
   assert.equal(runtime.selectable, true);
+
+  const legacyGcp = normalizeTerminalRuntime(
+    {
+      id: 'inst_gcp_alias',
+      name: 'GCP VM',
+      kind: 'vm',
+      provider: 'gcp',
+      provider_product: 'compute-engine',
+      lifecycle: 'persistent',
+      status: 'ready',
+      capabilities: { exec: true },
+    },
+    {
+      id: 'conn_gcp_alias',
+      instance_id: 'inst_gcp_alias',
+      active: true,
+      runtime_adapter: 'agentsamd',
+      transport: 'direct_https',
+      health: 'healthy',
+    },
+  );
+  assert.equal(legacyGcp.provider, 'google_cloud');
+  assert.equal(legacyGcp.provider_product, 'compute_engine');
 });
 
 test('Cloudflare Sandbox and Docker adapters require explicit provider/product identity', () => {
