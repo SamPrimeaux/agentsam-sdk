@@ -60,6 +60,7 @@ const OPTIONS = {
     sampleCount: { type: 'integer', minimum: 1, maximum: 12 },
     maxWidth: { type: 'integer', minimum: 64, maximum: 960 },
     jpegQuality: { type: 'integer', minimum: 40, maximum: 90 },
+    language: { type: 'string', minLength: 2, maxLength: 40 },
   },
   required: ['assetId'], additionalProperties: false,
 };
@@ -82,6 +83,7 @@ function validSource(source, requestedId, identity) {
 
 /** Return actual executable SAM operations. No Python/OpenCV means no tools. */
 export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext, authorize, pythonExecutable,
+                                               ocrEngine = null, visionAnalyze = null, modelIdentity = null,
                                                timeoutMs = 45000 } = {}) {
   if (!assetStore?.getOwnedAsset || !assetStore?.writeDerivative ||
       typeof resolveTrustedContext !== 'function' || typeof authorize !== 'function' ||
@@ -89,16 +91,16 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
     throw new TypeError('sam_opencv_host_dependencies_unavailable');
   }
   let running = 0;
-  const execute = async (input, runtime, saveFrames) => {
+  const execute = async (input, runtime, saveFrames, analyze = false) => {
     if (running >= MAX_CONCURRENT_JOBS) throw new Error('sam_opencv_host_busy');
     running += 1;
     let temporaryRoot = null;
     try {
       const identity = requireIdentity(await resolveTrustedContext(runtime));
-      const operation = saveFrames ? 'media.video.sample_frames' : 'media.video.inspect';
+      const operation = analyze ? 'media.video.analyze' : saveFrames ? 'media.video.sample_frames' : 'media.video.inspect';
       const granted = await authorize({
         operation, input, identity,
-        policy: { effect: saveFrames ? 'media_derivative_create' : 'media_asset_read', target_scope: 'owned_media' },
+        policy: { effect: analyze && visionAnalyze ? 'external' : saveFrames ? 'media_derivative_create' : 'media_asset_read', target_scope: 'owned_media' },
       });
       if (granted !== true && granted?.allow !== true) throw new Error('capability_or_resource_denied');
       const source = await assetStore.getOwnedAsset({
@@ -117,7 +119,7 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
         '--width', String(input.maxWidth ?? 640),
         '--quality', String(input.jpegQuality ?? 76),
       ];
-      if (saveFrames) args.push('--include-frames');
+      if (saveFrames || analyze) args.push('--include-frames');
       let stdout;
       try {
         ({ stdout } = await runFile(pythonExecutable, args, {
@@ -144,7 +146,7 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
       }
       const { samples, ...rest } = result;
       const base = { ...rest, sourceAssetId: source.id, sourceSha256: sourceHash };
-      if (!saveFrames) {
+      if (!saveFrames && !analyze) {
         if (samples.some(item => item.jpeg_base64)) throw new Error('sam_opencv_unexpected_frame_bytes');
         return { ...base, samples };
       }
@@ -162,30 +164,84 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
         return { sample, bytes };
       });
       const frames = [];
-      for (const { sample, bytes } of verified) {
+      for (let index = 0; index < verified.length; index += 1) {
+        const { sample, bytes } = verified[index];
         const frameHash = SHA256(bytes);
+        const ocr = analyze && ocrEngine
+          ? await ocrEngine({ bytes, mimeType: 'image/jpeg', language: input.language || 'eng' })
+          : null;
+        const visualAnalysis = analyze && visionAnalyze && index < 4
+          ? await visionAnalyze({
+            prompt: 'Describe the visible interface, objects, text hierarchy, controls and state in this video frame. Distinguish what is directly visible from inference. Do not invent actions that cannot be established from this single frame.',
+            images: [{ mimeType: 'image/jpeg', bytes }],
+            context: { sourceAssetId: source.id, frameIndex: sample.frame_index, timestampMs: sample.timestamp_ms },
+          })
+          : null;
         const derivative = await assetStore.writeDerivative({
           accountId: identity.accountId, actorId: identity.actorId,
           installationId: identity.installationId, sourceAssetId: source.id,
           sourceHash, bytes, derivativeHash: frameHash, contentType: 'image/jpeg',
           transformations: ['opencv.video.sample_frame'],
-          metadata: { frameIndex: sample.frame_index, timestampMs: sample.timestamp_ms,
-            timestampEstimated: true, visualChangeScore: sample.visual_change_score },
+          metadata: {
+            frameIndex: sample.frame_index, timestampMs: sample.timestamp_ms,
+            timestampEstimated: sample.timestamp_estimated !== false,
+            visualChangeScore: sample.visual_change_score,
+            ...(ocr?.text ? { ocrText: String(ocr.text).slice(0, 1000) } : {}),
+            ...(visualAnalysis?.text ? { visualSummary: String(visualAnalysis.text).slice(0, 1000) } : {}),
+          },
           preservation: 'retain_original',
         });
         if (!derivative?.id || derivative.id === source.id) throw new Error('sam_opencv_derivative_not_created');
-        frames.push({ assetId: derivative.id, sha256: frameHash,
-          bytes: bytes.length, frame_index: sample.frame_index,
-          timestamp_ms: sample.timestamp_ms, timestamp_estimated: true,
-          visual_change_score: sample.visual_change_score });
+        frames.push({
+          assetId: derivative.id, sha256: frameHash, bytes: bytes.length,
+          frame_index: sample.frame_index, timestamp_ms: sample.timestamp_ms,
+          timestamp_estimated: sample.timestamp_estimated !== false,
+          visual_change_score: sample.visual_change_score,
+          ...(ocr ? { ocr: { text: ocr.text, lines: ocr.lines, words: ocr.words, wordCount: ocr.wordCount, meanConfidence: ocr.meanConfidence } } : {}),
+          ...(visualAnalysis ? { visualAnalysis } : {}),
+        });
       }
-      return { ...base, frames, originalPreserved: true };
+      if (!analyze) return { ...base, frames, originalPreserved: true };
+      const report = {
+        schema: 'agentsam.media.video-analysis.v1',
+        sourceAssetId: source.id, sourceSha256: sourceHash,
+        video: base.video, sampling: base.sampling, frames,
+        model: modelIdentity || null,
+        engines: { video: 'opencv', ocr: ocrEngine ? 'tesseract' : null, vision: visionAnalyze ? 'selected-model' : null },
+        createdAt: new Date().toISOString(),
+        limitations: [
+          'OpenCV visual-change scores are numeric evidence, not semantic scene labels.',
+          'Vision descriptions are limited to the selected model and sampled frames.',
+          'OCR confidence is engine-reported and should be reviewed for critical text.',
+        ],
+      };
+      const reportBytes = Buffer.from(JSON.stringify(report));
+      const reportHash = SHA256(reportBytes);
+      const reportAsset = await assetStore.writeDerivative({
+        accountId: identity.accountId, actorId: identity.actorId,
+        installationId: identity.installationId, sourceAssetId: source.id,
+        sourceHash, bytes: reportBytes, derivativeHash: reportHash,
+        contentType: 'application/vnd.agentsam.media-analysis+json',
+        transformations: [
+          'opencv.video.analyze',
+          ...(ocrEngine ? ['tesseract.ocr'] : []),
+          ...(visionAnalyze ? ['selected-model.vision'] : []),
+        ],
+        metadata: { analysisType: 'video', frameCount: frames.length, model: modelIdentity || null },
+        preservation: 'retain_original',
+      });
+      if (!reportAsset?.id || reportAsset.id === source.id) throw new Error('sam_opencv_analysis_report_not_created');
+      return {
+        ...base, frames, analysisAssetId: reportAsset.id,
+        analysisSha256: reportHash, analysis: report,
+        originalPreserved: true,
+      };
     } finally {
       if (temporaryRoot) await rm(temporaryRoot, { recursive: true, force: true });
       running -= 1;
     }
   };
-  return [
+  const operations = [
     defineSamOperation({
       id: 'media.video.inspect', version: 1, module: 'media', action: 'video.inspect',
       summary: 'Inspect an owned video with OpenCV: dimensions, nominal FPS, frame count, timecoded samples and numeric visual-change scores.',
@@ -203,4 +259,16 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
       input_schema: OPTIONS, handler: (input, runtime) => execute(input, runtime, true),
     }),
   ];
+  if (ocrEngine || visionAnalyze) {
+    operations.push(defineSamOperation({
+      id: 'media.video.analyze', version: 1, module: 'media', action: 'video.analyze',
+      summary: 'Analyze an owned video with timecoded OpenCV frames, optional Tesseract OCR and the exact selected vision-capable model.',
+      description: 'Saves immutable frame derivatives and a source-linked JSON report. Semantic analysis is used only when the selected model explicitly supports image input.',
+      execution: { lanes: ['local'], model: visionAnalyze ? 'optional' : 'never', network: visionAnalyze ? 'optional' : 'never', sideEffects: visionAnalyze ? 'external' : 'local_write' },
+      risk: 'write', capabilities: ['media.video.read', 'media.video.write'],
+      input_schema: OPTIONS,
+      handler: (input, runtime) => execute(input, runtime, true, true),
+    }));
+  }
+  return operations;
 }
