@@ -50,7 +50,7 @@ const Body = z.object({
 
 const BUILD_EXTRA = `You are in vibecode mode. Write complete, runnable files. Prefer small static sites, wrangler.toml, and GitHub Actions that deploy to Cloudflare Pages.`;
 
-type ChatMessage = { role: string; content: string };
+type ChatMessage = { role: string; content: unknown };
 
 function upstreamFor(provider: string, modelId: string, apiKey: string, body: unknown) {
   const id = provider.toLowerCase();
@@ -91,12 +91,12 @@ function upstreamFor(provider: string, modelId: string, apiKey: string, body: un
   }
   if (id === "anthropic") {
     const parsed = body as {
-      messages: Array<{ role: string; content: string }>;
+      messages: Array<{ role: string; content: unknown }>;
       max_tokens: number;
       stream: boolean;
       temperature: number;
     };
-    const system = parsed.messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+    const system = parsed.messages.filter((m) => m.role === "system").map((m) => typeof m.content === "string" ? m.content : "").join("\n\n");
     const messages = parsed.messages.filter((m) => m.role !== "system");
     return fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
@@ -127,11 +127,11 @@ function upstreamFor(provider: string, modelId: string, apiKey: string, body: un
                 .filter((m) => m.role === "system").map((m) => m.content).join("\n\n"),
             }],
           },
-          contents: (body as { messages: Array<{ role: string; content: string }> }).messages
+          contents: (body as { messages: Array<{ role: string; content: unknown }> }).messages
             .filter((m) => m.role !== "system")
             .map((m) => ({
               role: m.role === "assistant" ? "model" : "user",
-              parts: [{ text: m.content }],
+              parts: Array.isArray(m.content) ? m.content : [{ text: String(m.content ?? "") }],
             })),
         }),
       },
@@ -213,9 +213,6 @@ export const Route = createFileRoute("/api/chat")({
         const imageMessages = parsed.messages.filter((m) => m.images?.length);
         const images = imageMessages.flatMap((m) => m.images || []);
         if (images.length > 4) return Response.json({ error: "too_many_images" }, { status: 400 });
-        if (images.length && providerId !== "openai") {
-          return Response.json({ error: "image_input_not_supported_for_selected_provider" }, { status: 422 });
-        }
         for (const image of images) {
           const prefix = "data:" + image.mimeType + ";base64,";
           const encoded = image.dataUrl.startsWith(prefix) ? image.dataUrl.slice(prefix.length) : "";
@@ -250,7 +247,10 @@ export const Route = createFileRoute("/api/chat")({
           });
         }
 
-        const viaWorkersAI = shouldUseWorkersAI(providerId, bindings.workersAI);
+        // Binding-only Workers AI candidates do not currently expose per-model
+        // image-input facts. Image turns require credential-scoped model discovery.
+        const viaWorkersAI = shouldUseWorkersAI(providerId, bindings.workersAI) && images.length === 0;
+        let selectedCapabilities: Record<string, unknown> = {};
         let credential: (typeof credentialRecords)[number] | null = null;
         let apiKey = "";
         if (!viaWorkersAI && !credentialRecords.some((row) => row.provider === providerId)) {
@@ -278,6 +278,10 @@ export const Route = createFileRoute("/api/chat")({
             const selected = resolveDiscoveredModelExecution(inventory, providerId, modelId, {
               reasoningEffort: parsed.reasoning_effort,
             });
+            const selectedRecord = (inventory.availableModels || []).find((row: any) =>
+              row.provider === providerId && (row.model_id === modelId || row.provider_model_id === modelId));
+            selectedCapabilities = selectedRecord?.capabilities && typeof selectedRecord.capabilities === "object"
+              ? selectedRecord.capabilities as Record<string, unknown> : {};
             credential = credentialRecords.find((row) => row.id === selected.credential_id) || null;
             if (!credential) {
               credential = credentialRecords.find((row) => row.provider === providerId) || null;
@@ -293,9 +297,13 @@ export const Route = createFileRoute("/api/chat")({
           return Response.json({ error: message }, { status });
         }
 
+        if (images.length && selectedCapabilities.vision !== true && selectedCapabilities.image_input !== true) {
+          return Response.json({ error: "image_input_not_supported_for_selected_model" }, { status: 422 });
+        }
+
         const surface: StudioChatSurface = parsed.surface ?? parsed.mode ?? "chat";
         const runMode = parsed.run_mode ?? (surface === "side" ? "ask" : "agent");
-        const messages: { role: string; content: string }[] = buildStudioSystemMessages({
+        const messages: ChatMessage[] = buildStudioSystemMessages({
           surface,
           runMode,
           parentTitle: parsed.parentTitle,
@@ -309,16 +317,41 @@ export const Route = createFileRoute("/api/chat")({
 
         for (const message of parsed.messages) {
           if (message.role === "system") continue;
-          // The source images stay in the account-scoped local Content provider;
-          // only transient provider-format parts enter an authorized model request.
-          if (providerId === "openai" && message.role === "user" && message.images?.length) {
-            (messages as Array<{ role: string; content: unknown }>).push({
-              role: "user",
-              content: [
-                { type: "text", text: message.content || "Describe the attached image." },
-                ...message.images.map((image) => ({ type: "image_url", image_url: { url: image.dataUrl } })),
-              ],
-            });
+          // Source images remain in the account-scoped Content provider. Only
+          // validated transient bytes cross the selected provider boundary.
+          if (message.role === "user" && message.images?.length) {
+            const content: unknown[] = [];
+            if (providerId === "anthropic") {
+              content.push({ type: "text", text: message.content || "Describe the attached image." });
+              for (const image of message.images) {
+                content.push({
+                  type: "image",
+                  source: {
+                    type: "base64",
+                    media_type: image.mimeType,
+                    data: image.dataUrl.slice(("data:" + image.mimeType + ";base64,").length),
+                  },
+                });
+              }
+            } else if (providerId === "gemini") {
+              content.push({ text: message.content || "Describe the attached image." });
+              for (const image of message.images) {
+                content.push({
+                  inline_data: {
+                    mime_type: image.mimeType,
+                    data: image.dataUrl.slice(("data:" + image.mimeType + ";base64,").length),
+                  },
+                });
+              }
+            } else if (["openai", "meta", "grok", "xai", "cloudflare"].includes(providerId)) {
+              content.push({ type: "text", text: message.content || "Describe the attached image." });
+              for (const image of message.images) {
+                content.push({ type: "image_url", image_url: { url: image.dataUrl } });
+              }
+            } else {
+              return Response.json({ error: "image_input_not_supported_for_selected_provider" }, { status: 422 });
+            }
+            messages.push({ role: "user", content });
           } else {
             messages.push({ role: message.role, content: message.content });
           }
