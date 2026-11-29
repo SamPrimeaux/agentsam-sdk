@@ -27,7 +27,7 @@ test('navigation projects only included app screens and preserves host-owned des
     assert.deepEqual(projection.primary.map(item => item.id), ['home', 'library', 'analytics']);
     assert.deepEqual(projection.work.map(item => item.id), ['projects', 'tickets']);
     assert.equal(projection.channels.length, 0, 'A host without Ecommerce must not advertise sales channels');
-    assert.equal(projection.primary.find(item => item.id === 'library')?.href, '/media');
+    assert.equal(projection.primary.find(item => item.id === 'library')?.href, '/library');
     assert.deepEqual(projection.utilities, [], 'Utilities remain under Settings/account instead of global navigation');
     writeFileSync(host, JSON.stringify({ app_id: 'local-studio', included_apps: ['missing-app'] }));
     assert.throws(() => studioNavigationProjection({ repoRoot: root, manifestPath: host }), /has no manifest: missing-app/);
@@ -45,7 +45,7 @@ test('global React shell renders primary, Work, sales channels and installed app
   assert.ok(channels > work, 'sales channels must follow Work');
   assert.ok(apps > channels, 'installed apps must follow sales channels');
   const projection = readFileSync(new URL('./studio-navigation.mjs', import.meta.url), 'utf8');
-  assert.match(projection, /id: "library", label: "Library", href: "\/media"/);
+  assert.match(projection, /id: "library", label: "Library", href: "\/library"/);
   assert.match(projection, /id: "projects", label: "Projects", href: "\/admin\/projects"/);
   // Settings owns Documentation; Help is not a global destination.
   assert.doesNotMatch(projection, /id: "help"/);

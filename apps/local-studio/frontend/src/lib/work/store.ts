@@ -274,7 +274,7 @@ type WorkState = {
   deleteFile: (projectId: string, fileId: string) => void;
   selectFile: (fileId: string) => void;
   addReceipt: (file: Artifact) => void;
-  openSideTab: (kind: SideKind, extra?: Partial<SideTab>) => string;
+  openSideTab: (kind: SideKind, extra?: Partial<SideTab>, presentation?: "side" | "workspace") => string;
   /** Turn an existing (New) tab into another tool or item in place, so the page never navigates. */
   convertSideTab: (id: string, kind: SideKind, extra?: Partial<SideTab>) => string;
   closeSideTab: (id: string, force?: boolean) => void;
@@ -954,7 +954,7 @@ export const useWorkStore = create<WorkState>()(
         const id = get().activeProjectId;
         get().upsertFile(id, file);
       },
-      openSideTab: (kind, extra) => {
+      openSideTab: (kind, extra, presentation = "side") => {
         const existing =
           SINGLETON_SIDE_KINDS.has(kind)
             ? get().sideTabs.find((t) => t.kind === kind &&
@@ -962,7 +962,7 @@ export const useWorkStore = create<WorkState>()(
             : undefined;
         if (existing) {
           set({
-            sideOpen: true,
+            sideOpen: presentation === "side",
             activeSideTabId: existing.id,
             sideTabs: get().sideTabs.map((t) => (t.id === existing.id ? { ...t, ...extra } : t)),
           });
@@ -977,7 +977,7 @@ export const useWorkStore = create<WorkState>()(
           if (parent) tab.title = `Co-worker · ${parent.title}`;
         }
         set((s) => ({
-          sideOpen: true,
+          sideOpen: presentation === "side",
           sideTabs: [...s.sideTabs, tab],
           activeSideTabId: tab.id,
         }));

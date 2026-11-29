@@ -4,7 +4,7 @@ import { CanvasEntryStage } from "@/components/workbench/canvas-entry-stage";
 import { CreativeWorkspaceStage } from "@/components/workbench/creative-workspace-stage";
 import { useWorkStore } from "@/lib/work/store";
 
-type CanvasSearch = { canvas?: string; host?: string; site_id?: string; template?: string; library?: "sources" };
+type CanvasSearch = { canvas?: string; host?: string; site_id?: string; template?: string; library?: "sources"; workspace?: "creative" };
 const identifier = /^[A-Za-z0-9_-]{1,160}$/;
 
 export const Route = createFileRoute("/(apps)/admin/canvas")({
@@ -14,6 +14,7 @@ export const Route = createFileRoute("/(apps)/admin/canvas")({
     site_id: typeof search.site_id === "string" && identifier.test(search.site_id) ? search.site_id : undefined,
     template: typeof search.template === "string" && identifier.test(search.template) ? search.template : undefined,
     library: search.library === "sources" ? "sources" : undefined,
+    workspace: search.workspace === "creative" ? "creative" : undefined,
   }),
   component: CanvasPage,
 });
@@ -24,27 +25,30 @@ function CanvasPage() {
   const hydrated = useWorkStore(state => state.hydrated);
   const [tabId, setTabId] = useState<string | null>(null);
   const tab = useWorkStore(state => state.sideTabs.find(item => item.id === tabId));
-  const initialized = useRef(false);
+  const initialized = useRef<string | null>(null);
   useEffect(() => {
-    if (!hydrated || initialized.current) return;
-    initialized.current = true;
+    if (!hydrated) return;
     const query = new URLSearchParams();
     if (search.canvas) query.set("canvas", search.canvas);
     if (search.host) query.set("host", search.host);
     if (search.site_id) query.set("site_id", search.site_id);
     if (search.template) query.set("template", search.template);
     if (search.library) query.set("library", search.library);
+    if (search.workspace) query.set("workspace", search.workspace);
+    const target = query.toString();
+    if (initialized.current === target) return;
+    initialized.current = target;
     const work = useWorkStore.getState();
     const existing = work.sideTabs.find(item => item.kind === "design");
-    const hasExplicitDocumentTarget = Boolean(search.canvas || search.host || search.site_id || search.template);
+    const hasExplicitDocumentTarget = Boolean(search.canvas || search.host || search.site_id || search.template || search.workspace);
     const id = existing && !hasExplicitDocumentTarget
       ? existing.id
       : work.openSideTab("design", {
-          title: "Canvas", ephemeral: false, url: "/canvas" + (query.size ? "?" + query : ""),
-        });
+          title: "Canvas", ephemeral: false, parentChatId: work.activeChatId || null, url: "/canvas" + (query.size ? "?" + query : ""),
+        }, "workspace");
     if (existing && !hasExplicitDocumentTarget) {
       work.setActiveSideTab(existing.id);
-      work.setSideOpen(true);
+      work.setSideOpen(false);
     }
     setTabId(id);
   }, [hydrated, search]);

@@ -35,9 +35,9 @@ test("Legacy Content paths fold into Media destinations", () => {
 
 test("Navigation projection points Media at the library tree", () => {
   const nav = read("../scripts/studio-navigation.mjs");
-  assert.match(nav, /id:'media',label:'Library',href:'\/media'/);
-  assert.match(nav, /href:'\/media\/images'/);
-  assert.match(nav, /href:'\/media\/videos'/);
+  assert.match(nav, /id: "library", label: "Library", href: "\/library"/);
+  assert.match(nav, /href: "\/media\/images"/);
+  assert.match(nav, /href: "\/media\/videos"/);
   assert.match(nav, /moviemode': \{ href: '\/admin\/moviemode'/);
   assert.match(nav, /aliases: \[\]/);
 });

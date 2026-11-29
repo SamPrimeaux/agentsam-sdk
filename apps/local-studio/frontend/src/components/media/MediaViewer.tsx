@@ -53,7 +53,7 @@ export function MediaViewer({
       return value.protocol === "https:" && ["drive.google.com", "docs.google.com"].includes(value.hostname) ? value.href : null;
     } catch { return null; }
   })();
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(intent !== "details");
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -70,7 +70,7 @@ export function MediaViewer({
     setSaveError(false);
     setChosenVariant(null);
     setInspectorTab("storage");
-    setInspectorOpen(true);
+    setInspectorOpen(intent !== "details");
   }, [asset.id, intent]);
 
   useEffect(() => {

@@ -1,10 +1,10 @@
 import { canonicalStudioPath } from "../../../../shared/studio-admin-routes.mjs";
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { createHttpWorkHost, createWorkCrud } from "@inneranimalmedia/agentsam-work/client";
 import { useWorkStore } from "@/lib/work/store";
-import { listLocalWorkspaceArtifacts, localArtifactTarget } from "@/lib/work/local-artifacts";
-import { startArtifactCreation } from "@/lib/work/artifact-launcher";
+import { listLocalWorkspaceArtifacts } from "@/lib/work/local-artifacts";
+import { startArtifactCreation, openLibraryArtifact } from "@/lib/work/artifact-launcher";
 import { localStudioProjectChats } from "@/lib/project-chat-links";
 import { isPackagedDesktop, listenDeepLinks, openExternalUrl } from "@/lib/desktop/tauri";
 import { WorkProduct } from "@inneranimalmedia/agentsam-work/frontend";
@@ -199,14 +199,6 @@ function withIndexedLocalArtifacts(snapshot: WorkSnapshot): WorkSnapshot {
   const localFiles = listLocalWorkspaceArtifacts(state.projects, state.chats);
   return { ...snapshot, artifacts: [...snapshot.artifacts, ...localFiles] };
 }
-function openIndexedLocalArtifact(artifact: WorkArtifact) {
-  const state = useWorkStore.getState();
-  const target = localArtifactTarget(artifact.id, state.projects);
-  if (!target) return;
-  state.setActiveProject(target.projectId);
-  state.openSideTab("files", { ephemeral: false, fileId: target.fileId, title: target.path });
-}
-
 /** Shared live projects/tickets authority for Work and the AgentSam composer. */
 export function sharedLiveWorkHost(): WorkHost {
   if (isPackagedDesktop()) {
@@ -215,7 +207,7 @@ export function sharedLiveWorkHost(): WorkHost {
       sharedDesktopWorkHost = {
         ...desktop,
         snapshot: async request => withIndexedLocalArtifacts(await desktop.snapshot(request)),
-        openArtifact: openIndexedLocalArtifact,
+        openArtifact: openLibraryArtifact,
       };
     }
     return sharedDesktopWorkHost;
@@ -226,7 +218,7 @@ export function sharedLiveWorkHost(): WorkHost {
       ...base,
       ...localStudioProjectChats,
       projectApps: studioProjectApps,
-      openArtifact: openIndexedLocalArtifact,
+      openArtifact: openLibraryArtifact,
       async snapshot(request = {}) {
         const selected = request.mailConnectionId || readStoredMailConnectionId();
         const snapshot = await base.snapshot({
@@ -359,6 +351,7 @@ export function LocalStudioWorkPage({
   artifactView?: 'all' | 'yours' | 'shared' | 'recent' | 'starred' | 'trash';
 }) {
   const navigate = useNavigate();
+  const artifactId = useRouterState({ select: state => new URLSearchParams(state.location.searchStr).get("artifact") });
   const host = useLocalStudioWorkHost();
   const mode = resolveWorkHostMode();
   const [navCollapsed, setNavCollapsed] = useState(() => readStoredNavCollapsed());
@@ -419,6 +412,8 @@ export function LocalStudioWorkPage({
         host={host}
         surface={surface}
         artifactView={artifactView}
+        artifactId={artifactId}
+        onClearArtifactFocus={artifactId ? () => void navigate({ to: "/admin/library", search: {}, replace: true } as never) : undefined}
         onCreateArtifact={startArtifactCreation}
         projectId={projectId}
         ticketId={ticketId}

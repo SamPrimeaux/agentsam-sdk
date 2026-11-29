@@ -409,7 +409,8 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       void navigate({to:'/admin/store',search} as never);
       return;
     }
-    void navigate({ to } as never);
+    const search = Object.fromEntries(new URLSearchParams(query));
+    void navigate({ to: pathOnly, ...(query ? { search } : {}) } as never);
   };
   const flushChromeShares = () => {
     if (!hydratedRef.current) return;

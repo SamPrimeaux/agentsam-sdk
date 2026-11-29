@@ -54,6 +54,8 @@ export function ArtifactsSurface({
   title = "Artifacts",
   initialSource = "all",
   initialView = "all",
+  initialFocusedId,
+  onClearFocus,
   onOpenArtifact,
   onCreateArtifact,
   onRefresh,
@@ -65,12 +67,14 @@ export function ArtifactsSurface({
   title?: string;
   initialSource?: WorkArtifact["source"] | "all";
   initialView?: LibraryView;
+  initialFocusedId?: string | null;
+  onClearFocus?: () => void;
   emptyMessage?: string;
   onOpenArtifact?: (artifact: WorkArtifact) => void | Promise<void>;
   onCreateArtifact?: (kind: WorkArtifactCreateKind) => void;
   onRefresh?: () => void | Promise<void>;
   showCreateSection?: boolean;
-  /** Route opened resources through the host's focused Side Stage workspace. */
+  /** Explicit embedded host mode; the default uses the focused Library workspace. */
   openInWorkspace?: boolean;
 }) {
   const [query, setQuery] = useState("");
@@ -84,7 +88,8 @@ export function ArtifactsSurface({
   }, [layout]);
   const [visibleLimit, setVisibleLimit] = useState(ARTIFACT_PAGE_SIZE);
   const [failedPreviews, setFailedPreviews] = useState<Set<string>>(() => new Set());
-  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(initialFocusedId || null);
+  useEffect(() => { setFocusedId(initialFocusedId || null); }, [initialFocusedId]);
   const focusedArtifact = artifacts.find((artifact) => artifact.id === focusedId);
   const [source, setSource] = useState<WorkArtifact["source"] | "all">(initialSource);
   const [kind, setKind] = useState<WorkArtifact["kind"] | "all">("all");
@@ -205,13 +210,13 @@ export function ArtifactsSurface({
       void onOpenArtifact(artifact);
       return;
     }
-    if (artifact.source === "local" && onOpenArtifact) {
+    if (((artifact.source === "local" && artifact.id.startsWith("local:")) || artifact.artifactType === "design-canvas") && onOpenArtifact) {
       void onOpenArtifact(artifact);
       return;
     }
     if (artifact.preview || artifact.open) {
       try {
-        const destination = new URL(artifact.preview || artifact.open || "", window.location.href);
+        const destination = new URL(artifact.open || artifact.preview || "", window.location.href);
         if (!["http:", "https:"].includes(destination.protocol)) return;
         if (destination.origin === window.location.origin) window.location.assign(destination.href);
         else window.open(destination.href, "_blank", "noopener,noreferrer");
@@ -221,7 +226,7 @@ export function ArtifactsSurface({
   };
 
   const openOrPreview = (artifact: WorkArtifact, hasDestination: boolean) => {
-    if (openInWorkspace && hasDestination) openArtifact(artifact);
+    if (hasDestination && (openInWorkspace || artifact.artifactType === "design-canvas" || (artifact.source === "local" && artifact.id.startsWith("local:")))) openArtifact(artifact);
     else setFocusedId(artifact.id);
   };
 
@@ -299,8 +304,8 @@ export function ArtifactsSurface({
       {focusedArtifact ? (
         <section className="agentsam-artifact-hub__focused" aria-label={"Viewing " + focusedArtifact.name}>
           <header className="agentsam-artifact-hub__focused-header">
-            <button type="button" className="agentsam-artifact-hub__back" onClick={() => setFocusedId(null)}>
-              <ArrowLeft size={17} aria-hidden="true" /> Artifacts
+            <button type="button" className="agentsam-artifact-hub__back" onClick={() => { setFocusedId(null); onClearFocus?.(); }}>
+              <ArrowLeft size={17} aria-hidden="true" /> Library
             </button>
             <div className="agentsam-artifact-hub__focused-title">
               <strong>{focusedArtifact.name}</strong>
@@ -313,7 +318,9 @@ export function ArtifactsSurface({
             ) : null}
           </header>
           <div className="agentsam-artifact-hub__focused-stage">
-            {focusedArtifact.mime?.startsWith("video/") && focusedArtifact.open ? (
+            {focusedArtifact.kind === "audio" && focusedArtifact.open ? (
+              <audio controls preload="metadata" src={focusedArtifact.open} aria-label={focusedArtifact.name} />
+            ) : focusedArtifact.mime?.startsWith("video/") && focusedArtifact.open ? (
               <video controls preload="metadata" poster={focusedArtifact.preview || undefined} src={focusedArtifact.open} aria-label={focusedArtifact.name} />
             ) : focusedArtifact.mime === "application/pdf" && (focusedArtifact.open || focusedArtifact.preview) ? (
               <iframe title={focusedArtifact.name} src={focusedArtifact.open || focusedArtifact.preview || undefined} sandbox="allow-same-origin" referrerPolicy="no-referrer" />

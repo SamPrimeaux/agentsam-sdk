@@ -175,7 +175,7 @@ test("Project Gallery uses explicit project-linked media and Work Artifacts sour
   assert.match(artifacts,/onOpenArtifact/);
 });
 
-test('Artifacts is a global Side Stage library with six focused creation routes and responsive menus', () => {
+test('Artifacts is a shared Library with six focused creation routes and responsive menus', () => {
   const surface = readFileSync(new URL('../src/frontend/surfaces/ArtifactsSurface.tsx', import.meta.url), 'utf8');
   const stage = readFileSync(new URL('../../../apps/local-studio/frontend/src/components/workbench/artifacts.tsx', import.meta.url), 'utf8');
   const launcher = readFileSync(new URL('../../../apps/local-studio/frontend/src/lib/work/artifact-launcher.ts', import.meta.url), 'utf8');
@@ -199,15 +199,15 @@ test('Artifacts is a global Side Stage library with six focused creation routes 
   assert.match(surface, /aria-label="Sort artifacts"/);
   assert.match(surface, /aria-label="Create artifact"/);
   assert.match(surface, /openInWorkspace/);
-  assert.match(surface, /new URL\(artifact\.preview \|\| artifact\.open/);
-  assert.ok(surface.indexOf('artifact.source === "local" && onOpenArtifact') < surface.indexOf('artifact.preview || artifact.open'), 'local computer files must keep their host opener before URL preview fallback');
+  assert.match(surface, /new URL\(artifact\.open \|\| artifact\.preview/);
+  assert.match(surface, /artifact\.id\.startsWith\("local:"\)/);
   assert.match(stage, /sharedLiveWorkHost\(\)/);
   assert.match(stage, /surface: "artifacts"/);
   assert.doesNotMatch(stage, /NewTabStage|if \(!project\)/);
-  assert.match(stage, /artifactType === "design-canvas"/);
-  assert.match(stage, /artifact\.preview \|\| artifact\.open/);
+  assert.match(stage, /onOpenArtifact=\{openLibraryArtifact\}/);
+  assert.match(launcher, /artifactType === "design-canvas"/);
   assert.match(launcher, /CREATION_PROMPTS/);
-  assert.match(launcher, /openSideTab\("design"/);
+  assert.match(launcher, /navigateApp\("\/admin\/canvas\?host="/);
   assert.match(launcher, /setDraft\(chatId/);
   assert.match(mapper, /row\.artifact_type === 'design-canvas'/);
   assert.match(css, /@media\(max-width:900px\)/);

@@ -3,8 +3,7 @@ import { ArtifactsSurface } from "@inneranimalmedia/agentsam-work/frontend";
 import type { WorkArtifact, WorkSnapshot } from "@inneranimalmedia/agentsam-work/contracts";
 import type { SideTab } from "@inneranimalmedia/agentsam-local-shared";
 import { sharedLiveWorkHost } from "@/components/work/LocalStudioWorkPage";
-import { startArtifactCreation } from "@/lib/work/artifact-launcher";
-import { useWorkStore } from "@/lib/work/store";
+import { startArtifactCreation, openLibraryArtifact } from "@/lib/work/artifact-launcher";
 
 /**
  * Global account Library for the Side Stage.
@@ -13,7 +12,6 @@ import { useWorkStore } from "@/lib/work/store";
  */
 export function ArtifactsStage({ tab }: { tab: SideTab }) {
   const host = useMemo(() => sharedLiveWorkHost(), []);
-  const openSideTab = useWorkStore((state) => state.openSideTab);
   const [artifacts, setArtifacts] = useState<WorkArtifact[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -38,37 +36,6 @@ export function ArtifactsStage({ tab }: { tab: SideTab }) {
     return () => window.removeEventListener("agentsam:work-refresh", onRefresh);
   }, [refresh]);
 
-  const openArtifact = useCallback((artifact: WorkArtifact) => {
-    if (artifact.source === "local") {
-      void host.openArtifact?.(artifact);
-      return;
-    }
-
-    // Design Canvas documents have a real editor route. Reopen the stored
-    // canvas ID in the existing Canvas specialist instead of showing its JSON.
-    if (artifact.artifactType === "design-canvas" && artifact.providerId) {
-      openSideTab("design", {
-        title: artifact.name,
-        ephemeral: false,
-        url: "/canvas?canvas=" + encodeURIComponent(artifact.providerId),
-      });
-      return;
-    }
-
-    // Prefer the verified preview for formats that browsers cannot render directly (for example PPTX).
-    // The original file remains available through the artifact download action.
-    const target = artifact.preview || artifact.open;
-    if (target) {
-      openSideTab("browser", {
-        title: artifact.name,
-        url: target,
-        history: [target],
-        historyIndex: 0,
-        ephemeral: false,
-      });
-    }
-  }, [host, openSideTab]);
-
   return (
     <div className="agentsam-artifact-stage" data-testid="artifact-stage" data-tab-id={tab.id}>
       {error ? (
@@ -84,7 +51,7 @@ export function ArtifactsStage({ tab }: { tab: SideTab }) {
           artifacts={artifacts}
           title="Artifacts"
           onCreateArtifact={startArtifactCreation}
-          onOpenArtifact={openArtifact}
+          onOpenArtifact={openLibraryArtifact}
           onRefresh={refresh}
           openInWorkspace
           showCreateSection
