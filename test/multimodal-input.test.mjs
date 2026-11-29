@@ -103,13 +103,9 @@ test('resolves modality from normalized provider facts while respecting runtime 
   assert.equal(supportsAudioInput({ provider: 'cloudflare', capabilities: { audio_input: true } }), false);
 });
 
-test('OpenAI audio input is limited to provider-supported WAV and MP3 formats', () => {
-  const openAiAudio = { provider: 'openai', capabilities: { audio_input: true } };
-  const mp3Turn = [{ role: 'user', content: 'Transcribe.', audio: [{ mimeType: 'audio/mpeg', dataUrl: 'data:audio/mpeg;base64,' + Buffer.from('mp3').toString('base64') }] }];
-  assert.deepEqual(toOpenAIResponsesInput(mp3Turn, openAiAudio)[0].content[1], {
-    type: 'input_audio', input_audio: { data: Buffer.from('mp3').toString('base64'), format: 'mp3' },
-  });
-  const mp4Turn = [{ role: 'user', content: 'Transcribe.', audio: [{ mimeType: 'audio/mp4', dataUrl: 'data:audio/mp4;base64,' + Buffer.from('mp4').toString('base64') }] }];
-  assert.throws(() => toOpenAIResponsesInput(mp4Turn, openAiAudio), /provider_audio_format_not_supported/);
-  assert.throws(() => toOpenAIResponsesInput(mp3Turn, { provider: 'xai', capabilities: { audio_input: true } }), /provider_audio_input_not_supported_for_selected_provider/);
+test('audio modality is advertised only when a real provider adapter exists', () => {
+  assert.equal(supportsAudioInput({ provider: 'gemini', capabilities: { audio_input: true } }), true);
+  assert.equal(supportsAudioInput({ provider: 'openai', capabilities: { audio_input: true } }), false);
+  const audioTurn = [{ role: 'user', content: 'Transcribe.', audio: [{ mimeType: 'audio/wav', dataUrl: 'data:audio/wav;base64,' + Buffer.from('wav').toString('base64') }] }];
+  assert.throws(() => toOpenAIResponsesInput(audioTurn, { provider: 'openai', capabilities: { audio_input: true } }), /provider_audio_input_not_supported_for_selected_provider/);
 });
