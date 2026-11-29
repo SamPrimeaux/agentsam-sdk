@@ -4267,7 +4267,12 @@
         "design-systems",
         "visual-qa",
         "digital-publishing",
-        "agentsam-skills"
+        "agentsam-skills",
+        "media-intelligence",
+        "ocr",
+        "video-analysis",
+        "audio-transcription",
+        "multimodal"
       ],
       "use_when": [
         "Turning a successful multi-step engineering or repository task into a versioned, repeatable procedure",
@@ -4276,6 +4281,7 @@
         "Developing brand identity systems, icon families, custom typefaces and character sprite production",
         "Packaging creative assets, design systems and EPUB 3 publications with verified outputs",
         "Mapping, implementing and visually validating responsive UI/UX flows and demos",
+        "Analyzing owned screenshots, screen recordings and audio with OCR, multimodal models and source-linked evidence",
         "Run one exact, versioned PrimeTech procedure through an existing authorized SAM operation; validates inputs and output and records run evidence. Does not accept arbitrary shell commands or caller-selected project roots."
       ],
       "version": "2.6.20",
