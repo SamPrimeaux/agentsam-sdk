@@ -15,7 +15,7 @@ import {
   writeStudioAppearanceCache,
   clearStudioAppearanceCache,
 } from '../../shared/shell-appearance.mjs';
-import { MessageSquare as MessageSquareIcon, BookOpen, Film, Database, Folder, Globe, Home, Layers3, Settings, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Box, ShoppingBag, Package, Store, Tag, Ticket, TrendingUp, BarChart3, Users, Mail, CircleHelp, Plus, Check } from "lucide-react";
+import { MessageSquare as MessageSquareIcon, BookOpen, Film, Database, Folder, Globe, Home, Layers3, Settings, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Box, ShoppingBag, Package, Store, Tag, Ticket, TrendingUp, BarChart3, Users, Mail, CircleHelp, Plus, Check, Code2 } from "lucide-react";
 import { Toaster, toast } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CommandPalette } from '@/components/workbench/command-palette';
@@ -629,6 +629,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     showHistory: true,
     mobileNavigationPresentation: isMerchantRoute ? 'immersive' : 'drawer',
     destinations: [
+      {id:'code',label:'Code',icon:'code'},
       // Render the platform-owned business destinations first. These are the
       // canonical primary entries from the same host projection as installed apps.
       ...(navigation.primary || []),
@@ -636,7 +637,9 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       ...(navigation.channels?.length ? [{id:'sales-channels',label:'Sales channels',icon:'store',children:navigation.channels}] : []),
       {id:'installed-apps',label:'Apps',icon:'apps',children:installedAppChildren},
       ...(navigation.utilities || []),
-    ].map(destination).map(item => item.id === 'installed-apps' ? {
+    ].map(destination).map(item => item.id === 'code' ? {
+      ...item, icon: <Code2 />, onSelect: () => { setMode('work'); state.setWorkSurface('code'); go('/admin/agentsam'); },
+    } : item.id === 'installed-apps' ? {
       ...item,
       action: { label: 'Install apps', onSelect: openAppsInstaller },
       onSelect: openAppsInstaller,
@@ -781,7 +784,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     ],
   };
   useEffect(() => {
-    const projection = {onCreateConversation:value.onCreateConversation,projects:value.projects,conversations:value.conversations,project:value.project,conversation:value.conversation,historyStatus:value.historyStatus,onRetryHistory:value.onRetryHistory,onSelectConversation:value.onSelectConversation,onSelectProject:value.onSelectProject,onPinConversation:value.onPinConversation,onAssignConversationToProject:value.onAssignConversationToProject,onDeleteConversation:value.onDeleteConversation,onShare:value.onShare,conversationActions:value.conversationActions,onPinProject:value.onPinProject,onRenameConversation:value.onRenameConversation,onRenameProject:value.onRenameProject};
+    const projection = {codeDestination:value.destinations?.find(item=>item.id==='code'),onCreateConversation:value.onCreateConversation,projects:value.projects,conversations:value.conversations,project:value.project,conversation:value.conversation,historyStatus:value.historyStatus,onRetryHistory:value.onRetryHistory,onSelectConversation:value.onSelectConversation,onSelectProject:value.onSelectProject,onPinConversation:value.onPinConversation,onAssignConversationToProject:value.onAssignConversationToProject,onDeleteConversation:value.onDeleteConversation,onShare:value.onShare,conversationActions:value.conversationActions,onPinProject:value.onPinProject,onRenameConversation:value.onRenameConversation,onRenameProject:value.onRenameProject};
     const host=window as Window & {__agentsamWorkspaceNavigation?:typeof projection};
     host.__agentsamWorkspaceNavigation=projection;
     window.dispatchEvent(new Event('agentsam:workspace-navigation'));
