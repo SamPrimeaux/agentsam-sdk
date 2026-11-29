@@ -11,7 +11,10 @@ async function parse(res){return {status:res.status,...await res.json()};}
 async function fixture(provider,account,scopes,grantOwner=owner) {
   return {account_id:grantOwner,provider,account_identifier:account,
     is_active:1,revoked_at:null,expires_at:Math.floor(Date.now()/1000)+1800,
-    scopes,metadata_json:JSON.stringify({display:account,cloudflare_account_id:provider==='cloudflare'?account:undefined}),
+    scopes,metadata_json:JSON.stringify({
+      display:account,
+      ...(provider==='cloudflare'?{cloudflare_account_id:account}:{oauth_owner:'local-studio',oauth_client_id:'test-id'}),
+    }),
     access_token_encrypted:await sealOauthToken(vault,'unit-test-access',oauthAad(provider,grantOwner,account))};
 }
 function db(rows){
@@ -103,6 +106,20 @@ test('Cloudflare OAuth scope gate rejects R2 account lacking read scopes',async(
   assert.equal(data.status,403);
   assert.equal(data.error,'cloudflare_permission_missing');
   assert.equal(called,false);
+});
+test('R2 bucket discovery forwards pagination and preserves jurisdiction',async()=>{
+  const rows=[await fixture('cloudflare',cloud,'workers-r2.read')];
+  const response=await parse(await handleIdeSourceRequest(
+    get('/api/work/ide/r2/buckets?account='+cloud+'&cursor=next'),env(rows),owner,{
+      fetchImpl:async url=>{
+        assert.equal(new URL(url).searchParams.get('cursor'),'next');
+        return Response.json({success:true,result:{buckets:[{name:'assets',jurisdiction:'eu'}]},
+          result_info:{cursor:'end'}});
+      },
+    }));
+  assert.equal(response.status,200);
+  assert.deepEqual(response.buckets,[{name:'assets',jurisdiction:'eu'}]);
+  assert.equal(response.cursor,'end');
 });
 test('R2 OAuth-backed browse returns live provider data but not bearer credentials',async()=>{
   const rows=[await fixture('cloudflare',cloud,'workers-r2.read workers-r2-bucket-item.read')];
@@ -244,8 +261,9 @@ test('Files discovery resolves plugin IDs from agentsam_plugins, not fixed sourc
       all:async()=>({results:[
         {id:'plg_2ca659475bd1ee6a',provider_key:'google_drive',auth_type:'oauth',config_json:'{}'},
         {id:'plg_1111111111111111',provider_key:'github',auth_type:'oauth',config_json:'{}'},
-        {id:'plg_2222222222222222',provider_key:'cloudflare',auth_type:'oauth',config_json:'{"pack":true,"pack_id":"create"}'},
-        {id:'plg_3333333333333333',provider_key:'cloudflare',auth_type:'oauth',config_json:'{}'},
+        {id:'plg_2222222222222222',plugin_key:'cloudflare-media-messaging',provider_key:'cloudflare',auth_type:'oauth'},
+        {id:'plg_4444444444444444',plugin_key:'agentsam-mcp',provider_key:'cloudflare',auth_type:'oauth'},
+        {id:'plg_3333333333333333',plugin_key:'cloudflare',provider_key:'cloudflare',auth_type:'oauth'},
       ]}),
     };
     return original(sql);

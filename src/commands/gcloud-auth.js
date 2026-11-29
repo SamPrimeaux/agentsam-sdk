@@ -90,7 +90,7 @@ function printAuthHelp(write) {
   writeLine(write, '  agentsam gcloud auth application-default login');
   writeLine(write, '');
   writeLine(write, `  Hosted identity URL ( --web )`);
-  writeLine(write, `    \${IAM_OAUTH_ISSUER}/api/oauth/google/start`);
+  writeLine(write, `    \${AGENTSAM_STUDIO_ORIGIN}/api/oauth/google/start`);
   writeLine(write, `    uses the Local Studio web OAuth client`);
   writeLine(write, '');
 }
@@ -158,7 +158,7 @@ async function waitForEnter(message, { inputStream = input, outputStream = outpu
 }
 
 /**
- * Hosted Google OAuth identity — uses IAM_OAUTH_ISSUER + GOOGLE_CLIENT_ID lane.
+ * Hosted Google identity uses the Local Studio web client.
  */
 export async function runAgentsamGoogleOauthLogin(options = {}) {
   const write = options.write || ((s) => process.stdout.write(s));

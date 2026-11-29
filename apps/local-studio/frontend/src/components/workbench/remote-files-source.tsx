@@ -16,11 +16,15 @@ const empty:IDESourceDiscovery={ok:true,googleDrive:[],github:[],cloudflare:[],c
 const info:Record<IDEFileSourceId,string>={
   local:'Authorized local filesystem',
   github:'GitHub repositories from your existing Local Studio OAuth connection',
-  r2:'Cloudflare R2',
+  r2:'Choose a bucket to open in Files.',
   drive:'Google Drive files authorized to this OAuth app',
   container:'Cloudflare container applications; filesystem requires a separate scoped runtime',
   docker:'Docker Engine; requires an authorized host runtime',
 };
+function r2BucketId(bucket: {name:string; jurisdiction:string}) {
+  return bucket.jurisdiction + ':' + bucket.name;
+}
+
 export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
   source:IDEFileSourceId;onSelect:(s:IDEFileSourceId)=>void;
   palette:AgentSamEditorPalette;hostConnected:boolean;
@@ -41,6 +45,11 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
   const [account,setAccount]=useState('');
   const [bucket,setBucket]=useState('');
   const [buckets,setBuckets]=useState<Array<{name:string;jurisdiction:string}>>([]);
+  const [bucketsLoading,setBucketsLoading]=useState(false);
+  const [bucketRefresh,setBucketRefresh]=useState(0);
+  const r2Accounts=useMemo(() => catalog.cloudflare.filter(connection =>
+    connection.scopes.some(scope=>scope==='workers-r2.read'||scope==='workers-r2-bucket-item.read'),
+  ), [catalog.cloudflare]);
   const [repos,setRepos]=useState<Array<{fullName:string;defaultBranch:string;private:boolean;canPush:boolean}>>([]);
   const [repository,setRepository]=useState('');
   const [branch,setBranch]=useState('');
@@ -61,7 +70,7 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
     return ()=>window.removeEventListener('focus',onFocus);
   },[refresh]);
   useEffect(()=>{setAccount('');setBucket('');setBuckets([]);setRepos([]);setRepository('');setBranch('');setBranches([]);setApps([]);setDockerSelection(null);setError('');},[source]);
-  const accounts=source==='drive'?catalog.googleDrive:source==='github'?catalog.github:catalog.cloudflare;
+  const accounts=source==='drive'?catalog.googleDrive:source==='github'?catalog.github:source==='r2'?r2Accounts:catalog.cloudflare;
   const selected=accounts.some(a=>a.account===account);
   useEffect(()=>{
     if(accounts.length===1 && !selected) setAccount(accounts[0]!.account);
@@ -76,17 +85,21 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
         branch:branches.some(item=>item.name===branch)?branch:repo.defaultBranch,
         baseBranch:repo.defaultBranch,canPush:repo.canPush});
     }
-    if(source==='r2'&&bucket&&buckets.some(item=>item.name===bucket))return createRemoteIDEWorkspace({source:'r2',account,bucket,jurisdiction:buckets.find(item=>item.name===bucket)?.jurisdiction});
+    if(source==='r2'&&bucket){
+      const selectedBucket=buckets.find(item=>r2BucketId(item)===bucket);
+      if(selectedBucket)return createRemoteIDEWorkspace({source:'r2',account,
+        bucket:selectedBucket.name,jurisdiction:selectedBucket.jurisdiction});
+    }
     return null;
   },[source,account,bucket,buckets,repos,repository,branch,branches,selected,dockerSelection]);
   const sources=useMemo<IDEFileSource[]>(()=>[
     {id:'local',label:'Local',state:hostConnected?'connected':'disconnected',detail:info.local},
     {id:'github',label:'GitHub',state:catalog.github?.length?'connected':'disconnected',detail:info.github},
-    {id:'r2',label:'Cloudflare R2',state:catalog.cloudflare.some(c=>c.scopes.some(s=>s==='workers-r2.read'||s==='workers-r2-bucket-item.read'))?'connected':'disconnected',detail:info.r2},
+    {id:'r2',label:'Cloudflare R2',state:r2Accounts.length?'connected':'disconnected',detail:info.r2},
     {id:'drive',label:'Drive',state:catalog.googleDrive.length?'connected':'disconnected',detail:info.drive},
     {id:'container',label:'Cloudflare containers',state:catalog.cloudflare.some(c=>c.scopes.includes('containers.read'))?'connected':'disconnected',detail:info.container},
     {id:'docker',label:'Docker',state:dockerSelection?'connected':'disconnected',detail:info.docker},
-  ],[hostConnected,catalog,dockerSelection]);
+  ],[hostConnected,catalog,dockerSelection,r2Accounts]);
   const connect=async()=>{
     setError('');
     try{
@@ -145,11 +158,36 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
     })();
     return ()=>{live=false;};
   },[source,selected,account,repository]);
-  const loadBuckets=async()=>{
+  useEffect(()=>{
+    if(source!=='r2'||!selected){
+      setBucketsLoading(false);
+      return;
+    }
+    let live=true;
+    setBucketsLoading(true);
     setError('');
-    try{const r=await listIDER2Buckets(account);if(r.cursor)throw Error('R2 bucket listing requires pagination.');setBuckets(r.buckets);}
-    catch(e){setError(e instanceof Error?e.message:String(e));}
-  };
+    void (async()=>{
+      const all=new Map<string,{name:string;jurisdiction:string}>();
+      const cursors=new Set<string>();
+      let cursor='';
+      try{
+        do {
+          const page=await listIDER2Buckets(account,cursor);
+          if(!live)return;
+          for(const item of page.buckets)all.set(r2BucketId(item),item);
+          cursor=page.cursor||'';
+          if(cursor && cursors.has(cursor))throw Error('Cloudflare repeated a bucket cursor.');
+          if(cursor)cursors.add(cursor);
+        } while(cursor);
+        setBuckets([...all.values()]);
+      }catch(e){
+        if(live)setError(e instanceof Error?e.message:String(e));
+      }finally{
+        if(live)setBucketsLoading(false);
+      }
+    })();
+    return ()=>{live=false;};
+  },[source,selected,account,bucketRefresh]);
   const loadContainers=async()=>{
     setError('');
     try{const r=await listIDEContainers(account);setApps(r.applications);}
@@ -163,7 +201,7 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
   const workspaceLabel = source === 'docker' ? 'Docker · '+dockerSelection?.container
     : source === 'drive' ? 'Google Drive · '+account
     : source === 'github' ? 'GitHub · '+repository
-    : 'R2 · '+bucket;
+    : 'R2 · '+(buckets.find(item=>r2BucketId(item)===bucket)?.name || '');
   const filesystemSources: AgentSamFilesystemSource[] = sources.map(item => item.id === source ? {
     ...item,
     workspace: monacoReady && !monacoFailure ? remote : null,
@@ -173,11 +211,11 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
       accountRef: account || undefined,
       repository: source === 'github' ? repository : undefined,
       branch: source === 'github' ? branch || repos.find(item=>item.fullName===repository)?.defaultBranch : undefined,
-      bucket: source === 'r2' ? bucket : undefined,
+      bucket: source === 'r2' ? buckets.find(item=>r2BucketId(item)===bucket)?.name : undefined,
       root: source === 'docker' ? dockerSelection?.root : undefined,
     },
     reconnect: source === 'docker'
-      ? () => setDockerSelection(null) : () => void connect(),
+      ? () => setDockerSelection(null) : source==='r2'&&selected ? undefined : () => void connect(),
   } : item);
   return <div className="work-files-stage flex h-full min-h-0 flex-col">
     <AgentSamFilesystem
@@ -200,16 +238,16 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
               <option value="">Choose connected account</option>
               {accounts.map(a=><option key={a.account} value={a.account}>{a.label||a.account}</option>)}
             </select>
-            <button className="rounded border border-border px-3" onClick={()=>void refresh()} disabled={loading}>Refresh</button>
+            <button className="rounded border border-border px-3" disabled={loading || bucketsLoading}
+              onClick={()=>{void refresh();if(source==='r2')setBucketRefresh(n=>n+1);}}>Refresh</button>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button className="rounded border border-border px-3 py-2" onClick={()=>void connect()}>
-              {source==='drive'?'Connect Google Drive':source==='github'?'Connect GitHub':'Connect Cloudflare'}</button>
+            {!(source==='r2'&&selected)&&<button className="rounded border border-border px-3 py-2" onClick={()=>void connect()}>
+              {source==='drive'?'Connect Google Drive':source==='github'?'Connect GitHub':'Connect Cloudflare'}</button>}
             {source==='github'&&selected?<button className="rounded border border-border px-3 py-2" onClick={()=>void loadRepos()}>Browse repositories</button>:null}
-            {source==='r2'&&selected?<button className="rounded border border-border px-3 py-2" onClick={()=>void loadBuckets()}>Browse buckets</button>:null}
             {source==='container'&&selected?<button className="rounded border border-border px-3 py-2" onClick={()=>void loadContainers()}>Browse applications</button>:null}
           </div>
-          {!accounts.length?<p className="text-muted-foreground">No authorized account detected. Connect using the existing OAuth flow.</p>:null}
+          {!loading&&!accounts.length?<p className="text-muted-foreground">No authorized account found.</p>:null}
           {source==='drive'?<p className="text-muted-foreground">Drive's drive.file scope only exposes files this app is authorized to access. Files open as read-only text while conditional writes are being verified.</p>:null}
           {source==='github'&&repos.length?<label className="flex items-center gap-2">Repository
             <select className="min-w-0 flex-1 rounded border border-border bg-background p-2" value={repository} onChange={e=>{setRepository(e.target.value);setBranch('');setBranches([]);}}>
@@ -226,10 +264,12 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
                 .map(item=><option key={item.name} value={item.name}>{item.name}{item.protected?' (protected)':''}</option>)}
             </select>
           </label>:null}
-          {source==='r2'&&buckets.length?<label className="flex items-center gap-2">Bucket
+          {source==='r2'&&selected&&bucketsLoading?<p role="status">Loading R2 buckets…</p>:null}
+          {source==='r2'&&selected&&!bucketsLoading&&!error&&!buckets.length?<p>No R2 buckets found for this account.</p>:null}
+          {source==='r2'&&selected&&buckets.length?<label className="flex items-center gap-2">Bucket
             <select className="min-w-0 flex-1 rounded border border-border bg-background p-2" value={bucket}
               onChange={e=>setBucket(e.target.value)}><option value="">Choose bucket</option>
-              {buckets.map(b=><option key={b.name} value={b.name}>{b.name} ({b.jurisdiction})</option>)}
+              {buckets.map(b=><option key={r2BucketId(b)} value={r2BucketId(b)}>{b.name}{b.jurisdiction==='default'?'':' ('+b.jurisdiction+')'}</option>)}
             </select></label>:null}
           {source==='container'&&apps.length?<div className="space-y-2">
             {apps.map(app=><div className="rounded border border-border p-3" key={app.id}><strong>{app.name}</strong>

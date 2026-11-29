@@ -162,7 +162,7 @@ export async function handleIdeSourceRequest(request, env, owner, opts={}) {
         connectorStatus(env,owner,'google_drive'),
         connectorStatus(env,owner,'github'),
         listCloudflareConnectionRecords(env,owner),
-        env.DB.prepare("SELECT id,provider_key,auth_type,config_json FROM agentsam_plugins " +
+        env.DB.prepare("SELECT id,plugin_key,provider_key,auth_type FROM agentsam_plugins " +
           "WHERE plugin_kind='oauth' AND provider_key IN ('google_drive','github','cloudflare')").all()
           .then(value=>value.results||[],()=>[]),
       ]);
@@ -171,9 +171,7 @@ export async function handleIdeSourceRequest(request, env, owner, opts={}) {
       const pick=provider=>registered.find(row=>{
         if(row.provider_key!==provider)return false;
         if(provider!=='cloudflare')return true;
-        let cfg={};
-        try{cfg=JSON.parse(row.config_json||'{}');}catch{return false;}
-        return cfg.pack!==true && row.auth_type==='oauth';
+        return row.plugin_key==='cloudflare' && row.auth_type==='oauth';
       })?.id||null;
       return json({ok:true,googleDrive:drive.map(x=>({account:x.accountIdentifier,label:x.accountLabel})),
         github:github.map(x=>({account:x.accountIdentifier,label:x.accountLabel})),
@@ -267,7 +265,10 @@ export async function handleIdeSourceRequest(request, env, owner, opts={}) {
     }
     if(url.pathname.endsWith('/r2/buckets')) {
       try {
-        const page = await listCloudflareR2Buckets(cloudflareR2Client(cf, account, f), { perPage: 100 });
+        const page = await listCloudflareR2Buckets(cloudflareR2Client(cf, account, f), {
+          perPage: 50,
+          cursor: sp.get('cursor')?.slice(0, 1024),
+        });
         return json({ok:true,buckets:page.buckets.map(b=>({name:b.name,jurisdiction:b.jurisdiction||'default'})),
           cursor:page.cursor||null,truncated:Boolean(page.truncated)});
       } catch (providerError) {
