@@ -6,7 +6,7 @@ import {
 } from '../../src/plugins/index.js';
 
 test('Cloudflare OAuth installations have distinct client and callback contracts', () => {
-  assert.equal(AGENTSAM_MCP_PLUGIN_MANIFEST.plugin_key, 'agentsam-cf-oauth');
+  assert.equal(AGENTSAM_MCP_PLUGIN_MANIFEST.plugin_key, 'cloudflare');
   assert.equal(AGENTSAM_MCP_PLUGIN_MANIFEST.auth_type, 'oauth');
   assert.equal(AGENTSAM_MCP_PLUGIN_MANIFEST.oauth_connect_url, '/api/connections/cloudflare/start');
   assert.equal(

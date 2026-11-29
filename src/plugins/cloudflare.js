@@ -1,14 +1,14 @@
 import { normalizePluginManifest } from './contracts.js';
 
 export const AGENTSAM_MCP_PLUGIN_MANIFEST = normalizePluginManifest({
-  plugin_key: 'agentsam-cf-oauth',
+  plugin_key: 'cloudflare',
   provider_key: 'cloudflare',
   plugin_kind: 'oauth',
   category: 'developer_platform',
-  display_name: 'AgentSam Cloudflare OAuth',
-  short_name: 'AgentSam Cloudflare',
+  display_name: 'Cloudflare',
+  short_name: 'Cloudflare',
   description: 'Connect a Cloudflare account to AgentSam through the centralized OAuth approval flow.',
-  mention_aliases: ['@agentsam-cf-oauth', 'agentsam cloudflare'],
+  mention_aliases: ['@cloudflare', 'cloudflare'],
   endpoint_url: 'https://api.cloudflare.com/client/v4',
   transport: 'http_rest',
   auth_type: 'oauth',
@@ -40,21 +40,21 @@ export const AGENTSAM_MCP_PLUGIN_MANIFEST = normalizePluginManifest({
   health_strategy: 'oauth_probe',
   tools: [
     {
-      tool_key: 'agentsam-cf-oauth.docs', tool_name: 'agentsam_cf_oauth_docs', display_name: 'Cloudflare docs',
+      tool_key: 'cloudflare.docs', tool_name: 'cloudflare_docs', display_name: 'Cloudflare docs',
       description: 'Search Cloudflare developer documentation.', dispatch_target: 'mcp',
       capability_key: 'cloudflare.api.docs', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'docs' },
       input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
       risk_level: 'low', connector_access_class: 'read', intent_tags: ['cloudflare', 'docs', 'search'],
     },
     {
-      tool_key: 'agentsam-cf-oauth.search', tool_name: 'agentsam_cf_oauth_search', display_name: 'Search Cloudflare API',
+      tool_key: 'cloudflare.search', tool_name: 'cloudflare_search', display_name: 'Search Cloudflare API',
       description: 'Search Cloudflare’s current OpenAPI spec for operations before executing code.', dispatch_target: 'plugin',
       capability_key: 'cloudflare.api.search', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'search', network: 'none' },
       input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
       risk_level: 'low', connector_access_class: 'read', intent_tags: ['cloudflare', 'openapi', 'search'],
     },
     {
-      tool_key: 'agentsam-cf-oauth.execute', tool_name: 'agentsam_cf_oauth_execute', display_name: 'Execute Cloudflare API',
+      tool_key: 'cloudflare.execute', tool_name: 'cloudflare_execute', display_name: 'Execute Cloudflare API',
       description: 'Run an approved AgentSam Cloudflare program with the connected OAuth token kept outside generated code.', dispatch_target: 'codemode',
       capability_key: 'cloudflare.api.execute', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'execute', network: 'cloudflare_api_only' },
       input_schema: { type: 'object', properties: { code: { type: 'string' }, account_id: { type: 'string' } }, required: ['code'], additionalProperties: false },
@@ -64,7 +64,7 @@ export const AGENTSAM_MCP_PLUGIN_MANIFEST = normalizePluginManifest({
 });
 
 // Backward-compatible export name for early SDK adopters. The installed
-// identity is @agentsam-cf-oauth; Cloudflare is the provider and OAuth authority.
+// identity is @cloudflare; Cloudflare is the provider and OAuth authority.
 export const CLOUDFLARE_PLUGIN_MANIFEST = AGENTSAM_MCP_PLUGIN_MANIFEST;
 
 // Inner Animal Media Platform owns a separate confidential Cloudflare OAuth

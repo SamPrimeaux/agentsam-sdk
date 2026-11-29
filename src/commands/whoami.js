@@ -124,6 +124,18 @@ function patchBrowserSessionEmail(email, options = {}) {
   }
 }
 
+/** Identity of a Local Studio session, read from the host that minted it. */
+async function localStudioContext(origin, token, fetchImpl = fetch) {
+  const response = await fetchImpl(new URL('/api/auth/me', `${origin}/`), {
+    headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+    redirect: 'error', signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(`studio_auth_me_http_${response.status}`);
+  const user = (await response.json())?.user;
+  if (!user?.id) throw new Error('studio_session_invalid');
+  return { auth_type: 'agentsam_browser_oauth', owner_account_id: user.id, user_id: user.id, email: user.email || null, tokenPermissions: [] };
+}
+
 export async function collectWhoami(options = {}) {
   const env = options.env || process.env;
   const apiKey = resolveAccountApiKey({ env, explicit: options.token || '', home: options.home });
@@ -226,7 +238,8 @@ export async function collectWhoami(options = {}) {
   }
 
   try {
-    const loader = options.contextLoader || ((token) => getJson('/api/sdk/context', {
+    const sessionHost = active?.session?.host_origin || '';
+    const loader = options.contextLoader || ((token) => sessionHost ? localStudioContext(sessionHost, token, options.fetchImpl) : getJson('/api/sdk/context', {
       env,
       home: options.home,
       bearer: token,

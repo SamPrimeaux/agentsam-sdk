@@ -44,9 +44,25 @@ test('native MCP connection enters canonical IAM authorize endpoint, not long ne
   assert.equal(fs.existsSync(path.join(home, '.agentsam', 'auth', 'session.json')), false);
 });
 
-test('unscoped ordinary CLI login preserves its previous login entry route', async () => {
+test('unscoped ordinary CLI login enters the Local Studio native handoff', async () => {
   let received;
   await assert.rejects(authenticateViaBrowser({
+    studioHost: 'https://studio.example.test',
+    promptToOpenUrlImpl: async url => {
+      received = new URL(url);
+      throw new Error('test_url_captured');
+    },
+  }), /test_url_captured/);
+  assert.equal(received.origin, 'https://studio.example.test');
+  assert.equal(received.pathname, '/api/oauth/google/start');
+  assert.equal(received.searchParams.get('client'), 'native');
+  assert.ok(received.searchParams.get('native_challenge'));
+});
+
+test('an explicit inneranimalmedia login preserves the platform issuer entry route', async () => {
+  let received;
+  await assert.rejects(authenticateViaBrowser({
+    loginProvider: 'inneranimalmedia',
     promptToOpenUrlImpl: async url => {
       received = new URL(url);
       throw new Error('test_url_captured');

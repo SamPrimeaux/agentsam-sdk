@@ -7,6 +7,7 @@
 import http from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
 import { resolveIamIssuer } from '../../packages/identity/src/contracts/auth-config.js';
+import { resolveLocalStudioHostOrigin } from './app-authority.js';
 import { promptToOpenUrl } from './open-url.js';
 import {
   isBrowserSessionExpired,
@@ -294,6 +295,14 @@ export async function createLoopbackCallbackListener(options = {}) {
         settle(new Error(oauthDescription ? `${oauthError}: ${oauthDescription}` : oauthError));
         return;
       }
+      // Local Studio native handoff returns a single-use handoff= bound to our PKCE challenge.
+      const handoff = clean(requestUrl.searchParams.get('handoff'));
+      if (handoff) {
+        settle(null, { handoff, state: returnedState, mode: 'native_handoff' });
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html><body style="font-family:system-ui"><h1>Agent Sam</h1><p>Authentication complete. You can close this tab and return to your terminal.</p></body></html>');
+        return;
+      }
       // Studio Web-brokered CLI cloud login returns pickup= instead of Google code=.
       if (pickup) {
         settle(null, { pickup, state: returnedState, mode: 'studio_pickup' });
@@ -355,7 +364,90 @@ export async function createLoopbackCallbackListener(options = {}) {
   };
 }
 
+const LOCAL_STUDIO_LOGIN_PROVIDERS = Object.freeze(['google', 'github']);
+
+function toIsoExpiry(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  const ms = Number.isFinite(n) ? (n < 1e12 ? n * 1000 : n) : Date.parse(String(value));
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+/**
+ * Sign in through the Local Studio host that owns the app (RFC 8252 loopback +
+ * PKCE), using the worker's native handoff. No platform issuer is involved: the
+ * host comes from `--host` or the app manifest `hosts[]`.
+ */
+export async function authenticateViaLocalStudio(options = {}) {
+  const raw = clean(options.studioHost);
+  let hostOrigin = '';
+  if (raw) {
+    let parsed;
+    try { parsed = new URL(raw); } catch { throw new Error('local_studio_host_invalid'); }
+    if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('local_studio_host_invalid');
+    hostOrigin = parsed.origin;
+  } else {
+    hostOrigin = resolveLocalStudioHostOrigin({ root: options.root });
+  }
+  const provider = LOCAL_STUDIO_LOGIN_PROVIDERS.includes(options.loginProvider) ? options.loginProvider : 'google';
+  const state = randomUrlSafe(24, options.randomBytesImpl || randomBytes);
+  const pkce = createPkcePair({ randomBytesImpl: options.randomBytesImpl });
+  const listener = await createLoopbackCallbackListener({
+    state, host: options.listenHost, port: options.port, callbackPath: options.callbackPath,
+    timeoutMs: options.timeoutMs, createServerImpl: options.createServerImpl,
+  });
+  try {
+    // The server appends handoff= to this loopback URL; state rides along unchanged.
+    const nativeRedirect = new URL(listener.redirectUri);
+    nativeRedirect.searchParams.set('state', state);
+    const start = new URL(`/api/oauth/${provider}/start`, `${hostOrigin}/`);
+    start.searchParams.set('client', 'native');
+    start.searchParams.set('native_challenge', pkce.challenge);
+    start.searchParams.set('native_redirect', nativeRedirect.toString());
+
+    const label = provider === 'github' ? 'GitHub' : 'Google';
+    const promptImpl = options.promptToOpenUrlImpl || promptToOpenUrl;
+    await promptImpl(start.toString(), {
+      heading: `Sign in with ${label} at:`,
+      prompt: `Press ENTER to open ${label} sign-in in your browser.`,
+      input: options.input, output: options.output, openImpl: options.openImpl,
+    });
+
+    const callback = await listener.waitForCallback();
+    if (!callback?.handoff) throw new Error('native_handoff_missing');
+    const fetchImpl = options.fetchImpl || fetch;
+    const response = await fetchImpl(new URL('/api/oauth/native/exchange', `${hostOrigin}/`).toString(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ handoff: callback.handoff, code_verifier: pkce.verifier }),
+      signal: options.signal,
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || !body?.ok || !clean(body.session_id)) {
+      throw new Error(`native_exchange_failed: ${clean(body?.error) || `HTTP ${response.status}`}`);
+    }
+    const session = {
+      access_token: body.session_id,
+      token_type: 'Bearer',
+      expires_at: toIsoExpiry(body.expires_at),
+      user_id: clean(body.user?.id),
+      email: clean(body.user?.email),
+      host_origin: hostOrigin,
+      client_id: 'local-studio-native',
+    };
+    if (options.saveSession === false) return session;
+    return saveAccountSession(session, { env: options.env, home: options.home });
+  } finally {
+    await listener.close?.();
+  }
+}
+
 export async function authenticateViaBrowser(options = {}) {
+  // Account sign-in belongs to the Local Studio host. The platform issuer flow
+  // below is only for an explicit `inneranimalmedia` login or an MCP resource grant.
+  if (!options.resource && options.loginProvider !== 'inneranimalmedia') {
+    return authenticateViaLocalStudio(options);
+  }
   const env = options.env || process.env;
   const resolved = resolveIamClientId(options);
   if (resolved.error) {

@@ -35,7 +35,7 @@
   },
   "cloudflare": {
     "permission_registry": {
-      "provider_plugin": "agentsam-cf-oauth",
+      "provider_plugin": "cloudflare",
       "source": "agentsam_plugins.config_json.oauth_permissions",
       "host_adapter": "apps/local-studio/backend/worker/cloudflare-plugin-permission-registry.js",
       "connector_contract": "packages/connectors/cfoa/src/PERMISSION_REGISTRY.md"

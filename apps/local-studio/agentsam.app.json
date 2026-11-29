@@ -3,6 +3,13 @@
   "id": "local-studio",
   "name": "AgentSam Local Studio",
   "kind": "app",
+  "hosts": [
+    {
+      "host_id": "local-studio-production",
+      "origin": "https://agentsam.inneranimalmedia.com",
+      "role": "production"
+    }
+  ],
   "package": "@inneranimalmedia/agentsam-local-studio",
   "version": "2.6.18",
   "entrypoints": {
