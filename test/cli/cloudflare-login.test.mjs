@@ -9,36 +9,85 @@ const catalog = {
   ok: true,
   provider: 'cloudflare',
   default_packs: [],
-  default_capabilities: ['cloudflare.workers', 'cloudflare.d1'],
-  full_catalog_opt_in: true,
-  aliases: { media: ['store', 'create'], data: ['store'] },
+  default_capabilities: [],
+  full_catalog_opt_in: false,
+  aliases: {},
   registered_packs: [
-    { pack_id: 'watch', label: 'Watch', description: 'Observe account activity', requested_scopes: ['workers-tail.read'], capabilities: [] },
-    { pack_id: 'store', label: 'Store', description: 'Manage storage', requested_scopes: ['d1.read', 'd1.write'], capabilities: ['cloudflare.d1'] },
-    { pack_id: 'build', label: 'Build', description: 'Build and deploy', requested_scopes: ['workers-scripts.write'], capabilities: ['cloudflare.workers'] },
-    { pack_id: 'create', label: 'Create', description: 'Create media and AI', requested_scopes: ['images.write'], capabilities: ['cloudflare.images'] },
+    {
+      pack_id: 'cloudflare-developer-platform',
+      plugin_key: 'cloudflare-developer-platform',
+      plugin_id: 'plg_cloudflare_dev',
+      label: 'Cloudflare Developer Platform',
+      description: 'Workers, Pages, D1, R2 and developer tooling.',
+      requested_scopes: ['d1.read', 'd1.write'],
+      capabilities: ['cloudflare.d1'],
+    },
+    {
+      pack_id: 'cloudflare-ai-services',
+      plugin_key: 'cloudflare-ai-services',
+      plugin_id: 'plg_cloudflare_ai',
+      label: 'Cloudflare AI Services',
+      description: 'Workers AI, AI Gateway and AI Search.',
+      requested_scopes: ['workers-ai.read'],
+      capabilities: ['cloudflare.ai'],
+    },
   ],
   available_capabilities: [
-    { id: 'cloudflare.d1', label: 'D1', scopes: ['d1.read', 'd1.write'] },
+    {
+      id: 'cloudflare.d1',
+      label: 'D1',
+      scopes: ['d1.read', 'd1.write'],
+      pluginKeys: ['cloudflare-developer-platform'],
+    },
+    {
+      id: 'cloudflare.ai',
+      label: 'AI',
+      scopes: ['workers-ai.read'],
+      pluginKeys: ['cloudflare-ai-services'],
+    },
   ],
 };
 
-test('browser OAuth URL forwards pack IDs without expanding scopes in the CLI', () => {
+function loginOptions(requests = []) {
+  return {
+    hostOrigin: 'https://agentsam.example',
+    authorityLoader: async () => ({ value: 'aak_test' }),
+    fetchImpl: async (url, init) => {
+      requests.push({ url: String(url), init });
+      return { ok: true, status: 200, json: async () => catalog };
+    },
+    write: () => {},
+  };
+}
+
+async function assertAgentSamError(promise, reason, legacyCode) {
+  await assert.rejects(promise, (error) => {
+    assert.equal(error.name, 'AgentSamError');
+    assert.equal(error.reason, reason);
+    assert.ok(error.envelope);
+    if (legacyCode) assert.equal(error.envelope.details.legacy_code, legacyCode);
+    return true;
+  });
+}
+
+test('browser OAuth URL forwards plugin identities without expanding scopes in the CLI', () => {
   const plan = buildCloudflareBrowserOAuthStartUrl({
     hostOrigin: 'https://agentsam.example',
-    packs: ['media'],
-    aliases: catalog.aliases,
+    packs: ['cloudflare-developer-platform'],
     packCatalog: catalog.registered_packs,
   });
   const url = new URL(plan.authorize_url);
-  assert.equal(url.searchParams.get('packs'), 'media');
-  assert.deepEqual(plan.packs.sort(), ['create', 'store']);
+  assert.equal(url.searchParams.get('packs'), 'cloudflare-developer-platform');
+  assert.deepEqual(plan.plugin_keys, ['cloudflare-developer-platform']);
+  assert.deepEqual(plan.requested_plugin_keys, ['cloudflare-developer-platform']);
+  assert.equal(plan.plugins[0].plugin_key, 'cloudflare-developer-platform');
+  assert.equal(plan.plugins[0].plugin_id, 'plg_cloudflare_dev');
   assert.equal(plan.scope_count, null);
   assert.deepEqual(plan.scopes, []);
-  assert.equal(plan.packs_detail.length, 2);
+  assert.equal(plan.platform_issuer, undefined);
 });
 
-test('omitting packs leaves default selection to the host plugin catalog', () => {
+test('no broad plugin or capability selection is enabled by default', () => {
   const plan = buildCloudflareBrowserOAuthStartUrl({
     hostOrigin: 'https://agentsam.example',
     defaultPacks: catalog.default_packs,
@@ -47,112 +96,125 @@ test('omitting packs leaves default selection to the host plugin catalog', () =>
   });
   const url = new URL(plan.authorize_url);
   assert.equal(url.searchParams.has('packs'), false);
-  assert.deepEqual(plan.packs, []);
-  assert.deepEqual(plan.capabilities, ['cloudflare.workers', 'cloudflare.d1']);
+  assert.equal(url.searchParams.has('capabilities'), false);
+  assert.deepEqual(plan.plugin_keys, []);
+  assert.deepEqual(plan.capabilities, []);
 });
 
-test('pack listing is fetched from the authenticated host registry', async () => {
+test('plugin listing is fetched from the authenticated Local Studio registry', async () => {
   const requests = [];
-  const result = await runCloudflareBrowserOAuthLogin(['--list-packs', '--json'], {
-    hostOrigin: 'https://agentsam.example',
-    authorityLoader: async () => ({ value: 'aak_test' }),
-    fetchImpl: async (url, init) => {
-      requests.push({ url: String(url), init });
-      return { ok: true, status: 200, json: async () => catalog };
-    },
-    write: () => {},
-  });
+  const result = await runCloudflareBrowserOAuthLogin(['--list-plugins', '--json'], loginOptions(requests));
   assert.equal(requests.length, 1);
   assert.match(requests[0].url, /api\/connections\/cloudflare\/permissions$/);
   assert.equal(requests[0].init.headers.authorization, 'Bearer aak_test');
-  assert.deepEqual(result.packs.map((pack) => pack.pack_id), ['watch', 'store', 'build', 'create']);
-  assert.deepEqual(result.default_capabilities, ['cloudflare.workers', 'cloudflare.d1']);
+  assert.equal(result.schema, 'agentsam.cloudflare.permission_plugins.v2');
+  assert.deepEqual(result.plugin_keys, ['cloudflare-developer-platform', 'cloudflare-ai-services']);
+  assert.deepEqual(result.plugins.map((plugin) => plugin.plugin_id), ['plg_cloudflare_dev', 'plg_cloudflare_ai']);
 });
 
-test('explicit all permission selection is accepted only when the host enables it', async () => {
-  const result = await runCloudflareBrowserOAuthLogin(['--pack', 'all', '--no-open', '--json'], {
-    hostOrigin: 'https://agentsam.example',
-    authorityLoader: async () => ({ value: 'aak_test' }),
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => catalog }),
-    write: () => {},
-  });
-  const url = new URL(result.authorize_url);
-  assert.equal(url.searchParams.get('packs'), 'all');
+test('explicit all-catalog selection is rejected when the host disables it', async () => {
+  await assertAgentSamError(
+    runCloudflareBrowserOAuthLogin(['--plugin', 'all', '--no-open', '--json'], loginOptions()),
+    'input_invalid',
+    'cloudflare_plugin_unavailable',
+  );
 });
 
-test('login validates against the host registry and leaves scope expansion to the host', async () => {
-  const result = await runCloudflareBrowserOAuthLogin(['--pack', 'watch', '--no-open', '--json'], {
-    hostOrigin: 'https://agentsam.example',
-    authorityLoader: async () => ({ value: 'aak_test' }),
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => catalog }),
-    write: () => {},
-  });
+test('login validates a selected AgentSam plugin and leaves scope expansion to the host', async () => {
+  const result = await runCloudflareBrowserOAuthLogin(
+    ['--plugin', 'cloudflare-developer-platform', '--no-open', '--json'],
+    loginOptions(),
+  );
   const url = new URL(result.authorize_url);
-  assert.equal(url.searchParams.get('packs'), 'watch');
+  assert.equal(url.searchParams.get('packs'), 'cloudflare-developer-platform');
+  assert.deepEqual(result.plugin_keys, ['cloudflare-developer-platform']);
   assert.deepEqual(result.scopes, []);
   assert.equal(result.scope_count, null);
 });
 
+test('--pack remains a compatibility alias for the canonical --plugin flag', async () => {
+  const result = await runCloudflareBrowserOAuthLogin(
+    ['--pack', 'cloudflare-ai-services', '--no-open', '--json'],
+    loginOptions(),
+  );
+  assert.deepEqual(result.plugin_keys, ['cloudflare-ai-services']);
+});
 
-async function assertAgentSamError(promise, reason) {
-  await assert.rejects(promise, (error) => {
-    assert.equal(error.name, 'AgentSamError');
-    assert.equal(error.reason, reason);
-    assert.ok(error.envelope);
-    return true;
-  });
-}
+test('the AgentSam account key is sent only to the Local Studio permission endpoint', async () => {
+  const requests = [];
+  const result = await runCloudflareBrowserOAuthLogin(
+    ['--plugin', 'cloudflare-developer-platform', '--no-open', '--json'],
+    loginOptions(requests),
+  );
+  assert.equal(requests[0].init.headers.authorization, 'Bearer aak_test');
+  assert.equal(new URL(result.authorize_url).searchParams.has('api_key'), false);
+  assert.equal(JSON.stringify(result).includes('aak_test'), false);
+});
+
+test('no selection is rejected instead of silently requesting a broad default', async () => {
+  await assertAgentSamError(
+    runCloudflareBrowserOAuthLogin(['--no-open', '--json'], loginOptions()),
+    'input_invalid',
+    'cloudflare_plugin_selection_required',
+  );
+});
 
 test('invalid CLI options return canonical structured input errors', async () => {
-  await assertAgentSamError(runCloudflareBrowserOAuthLogin(['--not-a-real-option'], {}), 'input_invalid');
+  await assertAgentSamError(
+    runCloudflareBrowserOAuthLogin(['--not-a-real-option'], {}),
+    'input_invalid',
+  );
 });
 
 test('missing permission-catalog fetch implementation returns a structured transport error', async () => {
-  await assertAgentSamError(runCloudflareBrowserOAuthLogin(['--list-packs'], {
-    hostOrigin: 'https://agentsam.example',
-    authorityLoader: async () => ({ value: 'aak_test' }),
-    fetchImpl: {},
-    write: () => {},
-  }), 'transport_not_configured');
+  await assertAgentSamError(
+    runCloudflareBrowserOAuthLogin(['--list-plugins'], {
+      hostOrigin: 'https://agentsam.example',
+      authorityLoader: async () => ({ value: 'aak_test' }),
+      fetchImpl: {},
+      write: () => {},
+    }),
+    'transport_not_configured',
+  );
 });
 
 test('permission-catalog HTTP failures return structured provider errors', async () => {
-  await assertAgentSamError(runCloudflareBrowserOAuthLogin(['--list-packs'], {
-    hostOrigin: 'https://agentsam.example',
-    authorityLoader: async () => ({ value: 'aak_test' }),
-    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({ ok: false, error: 'service unavailable' }) }),
-    write: () => {},
-  }), 'provider_unavailable');
+  await assertAgentSamError(
+    runCloudflareBrowserOAuthLogin(['--list-plugins'], {
+      hostOrigin: 'https://agentsam.example',
+      authorityLoader: async () => ({ value: 'aak_test' }),
+      fetchImpl: async () => ({
+        ok: false,
+        status: 503,
+        json: async () => ({ ok: false, error: 'service unavailable' }),
+      }),
+      write: () => {},
+    }),
+    'provider_unavailable',
+  );
 });
 
-test('missing account authority returns a structured authentication error', async () => {
-  await assertAgentSamError(runCloudflareBrowserOAuthLogin(['--list-packs'], {
-    hostOrigin: 'https://agentsam.example',
-    authorityLoader: async () => ({ value: null, error: 'Sign in first' }),
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => catalog }),
-    write: () => {},
-  }), 'auth_missing');
+test('missing AgentSam account authority returns a structured authentication error', async () => {
+  await assertAgentSamError(
+    runCloudflareBrowserOAuthLogin(['--list-plugins'], {
+      hostOrigin: 'https://agentsam.example',
+      authorityLoader: async () => ({ value: null, error: 'Sign in first' }),
+      fetchImpl: async () => ({ ok: true, status: 200, json: async () => catalog }),
+      write: () => {},
+    }),
+    'auth_missing',
+  );
 });
 
-test('unknown permission packs return a structured input error with the legacy code retained as detail', async () => {
-  await assert.rejects(runCloudflareBrowserOAuthLogin(['--pack', 'missing-pack', '--no-open', '--json'], {
-    hostOrigin: 'https://agentsam.example',
-    authorityLoader: async () => ({ value: 'aak_test' }),
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => catalog }),
-    write: () => {},
-  }), (error) => {
-    assert.equal(error.name, 'AgentSamError');
-    assert.equal(error.reason, 'input_invalid');
-    assert.equal(error.envelope.details.legacy_code, 'cloudflare_permission_pack_unavailable');
-    return true;
-  });
-});
-
-test('unknown capabilities return a structured input error', async () => {
-  await assertAgentSamError(runCloudflareBrowserOAuthLogin(['--capability', 'cloudflare.missing', '--no-open', '--json'], {
-    hostOrigin: 'https://agentsam.example',
-    authorityLoader: async () => ({ value: 'aak_test' }),
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => catalog }),
-    write: () => {},
-  }), 'input_invalid');
+test('unknown plugin and capability identifiers return structured input errors', async () => {
+  await assertAgentSamError(
+    runCloudflareBrowserOAuthLogin(['--plugin', 'cloudflare-missing', '--no-open', '--json'], loginOptions()),
+    'input_invalid',
+    'cloudflare_plugin_unavailable',
+  );
+  await assertAgentSamError(
+    runCloudflareBrowserOAuthLogin(['--capability', 'cloudflare.missing', '--no-open', '--json'], loginOptions()),
+    'input_invalid',
+    'cloudflare_capability_unavailable',
+  );
 });
