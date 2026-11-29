@@ -1492,32 +1492,42 @@
       const list = byId('te-section-list');
       const preview = byId('te-section-preview');
       if (activeSectionTab === 'apps') {
-        const apps = (window.ThemeEmbedReview?.getCatalogEntries?.() || []).filter(function(app) {
-          return !needle || [app.name, app.category, app.tagline].join(' ').toLowerCase().includes(needle);
+        const embedReview = window.ThemeEmbedReview || null;
+        const apps = (embedReview?.getCatalogEntries?.() || []).filter(function(app) {
+          return app.installable === true && Array.isArray(app.surfaces) && app.surfaces.includes('storefront_embed') &&
+            (!needle || [app.name, app.category, app.tagline].join(' ').toLowerCase().includes(needle));
         });
+        const emptyMessage = !embedReview || !embedReview.isCatalogReady?.()
+          ? 'Loading installable storefront embeds…'
+          : embedReview.isPreviewOnly
+            ? 'Storefront embeds can only be installed from a site page editor.'
+            : embedReview.hasCatalogError?.()
+              ? 'The storefront embed catalog could not verify installation eligibility.'
+              : 'No installable storefront embeds are available for this site.';
         if (!apps.some(app => app.key === activeAppKey)) activeAppKey = apps[0]?.key || '';
-        list.innerHTML = apps.length ? '<div class="te-catalog-list-group"><div class="te-catalog-list-group__label">Storefront apps</div>' +
+        list.innerHTML = apps.length ? '<div class="te-catalog-list-group"><div class="te-catalog-list-group__label">Storefront embeds</div>' +
           apps.map(function(app) {
             return '<button type="button" role="option" aria-selected="' + (activeAppKey === app.key) + '" class="te-catalog-list-item' +
               (activeAppKey === app.key ? ' is-selected' : '') + '" data-choose-section-app="' + cmsEscapeAttr(app.key) + '">' +
               '<span class="te-catalog-list-item__icon">⊞</span><span><strong>' + cmsEscapeHtml(app.name) +
-              '</strong><small>' + cmsEscapeHtml(app.category || 'App extension') + '</small></span></button>';
-          }).join('') + '</div>' : '<div class="te-empty">The packaged app catalog is still loading or contains no storefront extensions.</div>';
+              '</strong><small>' + cmsEscapeHtml(app.category || 'Storefront embed') + '</small></span></button>';
+          }).join('') + '</div>' : '<div class="te-empty">' + cmsEscapeHtml(emptyMessage) + '</div>';
         const app = apps.find(item => item.key === activeAppKey);
+        const installed = app && (embedReview?.getInstalled?.() || []).find(item => item.catalog_key === app.key);
         preview.innerHTML = app
           ? '<div class="te-catalog-preview-stage"><div class="te-app-catalog-preview"><span class="te-app-catalog-preview__icon">⊞</span>' +
-            '<strong>' + cmsEscapeHtml(app.name) + '</strong><small>' + cmsEscapeHtml(app.category || 'Storefront app') + '</small>' +
-            '<p>' + cmsEscapeHtml(app.tagline || 'Configure this storefront extension and install it on the current page.') + '</p></div></div>' +
+            '<strong>' + cmsEscapeHtml(app.name) + '</strong><small>' + cmsEscapeHtml(app.category || 'Storefront embed') + '</small>' +
+            '<p>' + cmsEscapeHtml(app.tagline || 'Configure this storefront embed and install it on the current page.') + '</p></div></div>' +
             '<div class="te-catalog-preview-meta"><div><strong>' + cmsEscapeHtml(app.name) + '</strong>' +
-            '<small>Configuration and installation use the existing App Embeds workflow.</small></div>' +
-            '<button type="button" class="te-catalog-add" data-configure-section-app>Configure</button></div>'
-          : '<div class="te-catalog-preview-unavailable"><strong>App extensions</strong>' +
-            '<p>App extensions use the existing storefront app installation workflow.</p>' +
+            '<small>Uses the canonical storefront_embeds manifest and existing CMS installation workflow.</small></div>' +
+            '<button type="button" class="te-catalog-add" data-configure-section-app>' + (installed ? 'Edit installed' : 'Configure &amp; add') + '</button></div>'
+          : '<div class="te-catalog-preview-unavailable"><strong>Storefront embeds</strong>' +
+            '<p>' + cmsEscapeHtml(emptyMessage) + '</p>' +
             '<button type="button" class="te-catalog-add" data-open-app-embeds>Open App Embeds</button></div>';
         preview.querySelector('[data-configure-section-app]')?.addEventListener('click', function() {
           const key = activeAppKey;
           if (menu.open) closeSectionCatalog();
-          window.ThemeEmbedReview?.open?.(key);
+          window.ThemeEmbedReview?.configure?.(key);
         });
         preview.querySelector('[data-open-app-embeds]')?.addEventListener('click', function() {
           if (menu.open) closeSectionCatalog();
@@ -1684,6 +1694,9 @@
     const menu = byId('te-section-menu');
     const searchInput = byId('te-section-search');
     let sectionReturnFocus = null;
+    window.addEventListener('theme-editor:embed-catalog-ready', function() {
+      if (!menu.hidden && activeSectionTab === 'apps') renderCatalog(searchInput?.value || '');
+    });
     wireCatalogKeyboard(menu, byId('te-section-list'), searchInput, '[data-choose-section], [data-choose-section-app]', '[data-section-tab]', closeSectionCatalog);
     function openCatalog(anchor, index) {
       sectionReturnFocus = anchor;

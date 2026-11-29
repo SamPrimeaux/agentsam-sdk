@@ -213,6 +213,59 @@ test("unknown or invalid stock intent does not open the section catalog or write
   finally{dom.window.close();}
 });
 
+test('CMS page host shows only database-backed section templates in the Sections tab', async () => {
+  const base = registryForAdmin();
+  const registryOverride = {
+    ...base,
+    catalog: [
+      ...(base.catalog || []),
+      { sku:'SKU-TEST-HERO', name:'CMS Stock Hero', label:'CMS Stock Hero', itemType:'section',
+        category:'Hero', status:'active', catalogAvailable:true, installable:true,
+        rendererKey:'platform/test-hero', definitionKey:'platform/test-hero',
+        templateData:{renderer_key:'platform/test-hero'} },
+      { sku:'SKU-TEST-BLOCK', name:'CMS Block Only', label:'CMS Block Only', itemType:'block',
+        category:'Blocks', status:'active', catalogAvailable:true, installable:true,
+        rendererKey:'platform/test-block', definitionKey:'platform/test-block',
+        templateData:{renderer_key:'platform/test-block'} },
+    ],
+  };
+  const {dom,doc}=await editorFixture({hostTheme:'Site page',registryOverride});
+  try {
+    doc.getElementById('te-add-section').click();
+    const modal=doc.getElementById('te-section-menu');
+    assert.ok(doc.querySelector('[data-choose-section="SKU-TEST-HERO"]'),
+      'host mode retains the canonical cms_component_templates section catalog');
+    assert.equal(doc.querySelector('[data-choose-section="SKU-TEST-BLOCK"]'),null,
+      'CMS blocks do not leak into the Sections catalog');
+    assert.match(doc.querySelector('#te-section-preview').textContent,/CMS Stock Hero/);
+  } finally { dom.window.close(); }
+});
+
+test('Add Section Apps tab lists only installable storefront_embeds', async () => {
+  const {dom,doc,w}=await editorFixture();
+  let configured='';
+  w.ThemeEmbedReview={
+    getCatalogEntries:()=>[
+      {key:'store_chat',name:'Store chat',category:'Inbox',tagline:'Storefront chat',surfaces:['storefront_embed'],installable:true},
+      {key:'cms_block_only',name:'CMS block',category:'Blocks',tagline:'Block only',surfaces:['cms_block'],installable:true},
+      {key:'not_ready',name:'Unverified embed',category:'Forms',tagline:'Not ready',surfaces:['storefront_embed'],installable:false},
+      {key:'admin_app',name:'Admin app',category:'Platform',tagline:'Admin only',surfaces:['admin_app'],installable:true},
+    ],
+    isCatalogReady:()=>true,isPreviewOnly:false,hasCatalogError:()=>false,
+    configure:key=>{configured=key;},getInstalled:()=>[],
+  };
+  try {
+    doc.getElementById('te-add-section').click();
+    doc.querySelector('[data-section-tab="apps"]').click();
+    assert.ok(doc.querySelector('[data-choose-section-app="store_chat"]'));
+    for(const key of ['cms_block_only','not_ready','admin_app'])
+      assert.equal(doc.querySelector('[data-choose-section-app="'+key+'"]'),null,key+' must not appear in Apps');
+    assert.match(doc.querySelector('#te-section-preview').textContent,/Store chat/);
+    doc.querySelector('[data-configure-section-app]').click();
+    assert.equal(configured,'store_chat','selection opens the existing App Embeds installer');
+  } finally { dom.window.close(); }
+});
+
 test("Add Section is keyboard browseable, accessible, and returns focus on dismiss", async () => {
   const { dom, doc } = await editorFixture({portableSections:[
     {id:'stock-hero',label:'Stock Hero',type:'hero',category:'Hero'},

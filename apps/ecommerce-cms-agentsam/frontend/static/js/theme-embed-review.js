@@ -31,7 +31,7 @@
     phone:'Phone',message:'Message'
   })[value] || value;
   const local = new Map();
-  let catalog = [], installed = [], selected = '', search = '', busy = false;
+  let catalog = [], installed = [], selected = '', search = '', busy = false, catalogError = false;
   const pageSlug = () => new URLSearchParams(location.search).get('slug') || 'home';
   const pane = document.createElement('section');
   pane.className = 'te-embed-review-inspector';
@@ -194,15 +194,21 @@
     if (!canInstall) { installed = []; return {installed:[],can_install:false}; }
     const payload = await api('/api/admin/cms/pages/' + encodeURIComponent(pageSlug()) + '/catalog-resources');
     installed = Array.isArray(payload.installed) ? payload.installed : [];
-    const registered = new Map((payload.registered_embeds || []).map(entry=>[entry.key,entry]));
     const availability = new Map((payload.catalog || []).map(entry=>[entry.key,entry]));
-    if (availability.size) {
-      catalog = catalog.filter(app=>availability.get(app.key)?.installable===true);
-    } else {
-      catalog = catalog.filter(app=>!app.registry_required);
-    }
-    catalog = catalog.map(app=>registered.has(app.key)?{...app,...registered.get(app.key)}:app);
+    const registered = new Map((payload.registered_embeds || []).map(entry=>[entry.key,entry]));
+    catalog = catalog.map(app=>({
+      ...app,
+      installable: availability.get(app.key)?.installable === true,
+      ...(registered.has(app.key) ? registered.get(app.key) : {}),
+    }));
+    catalogError = false;
     return payload;
+  }
+
+  function configure(key) {
+    const existing = installedFor(key)[0] || null;
+    if (existing?.settings) local.set(key, structuredClone(existing.settings));
+    open(key, existing);
   }
 
   function renderPicker(term = '') {
@@ -210,7 +216,8 @@
     if (!root) return;
     const query = term.trim().toLowerCase();
     const filtered = catalog.filter(app =>
-      !query || [app.name,app.category,app.tagline,app.provider].join(' ').toLowerCase().includes(query));
+      Array.isArray(app.surfaces) && app.surfaces.includes('storefront_embed') &&
+      (!query || [app.name,app.category,app.tagline,app.provider].join(' ').toLowerCase().includes(query)));
     const groups = new Map();
     for (const app of filtered) {
       const category = app.category || 'Other';
@@ -232,10 +239,8 @@
       : '<p class="ter-picker-empty" role="status">No matching published embed types. Explore the App Store for more.</p>';
     root.querySelectorAll('[data-picker-configure]').forEach(button => button.addEventListener('click', () => {
       const key=button.dataset.pickerConfigure;
-      const existing=installedFor(key)[0]||null;
-      if(existing?.settings) local.set(key,structuredClone(existing.settings));
       pickerDialog.close();
-      open(key,existing);
+      configure(key);
     }));
   }
 
@@ -264,15 +269,16 @@
     const installedRoot = drawer.querySelector('[data-embed-installed]');
     if (!root) return;
     const items = catalog.filter(app =>
-      !search || [app.name,app.category,app.tagline].join(' ').toLowerCase().includes(search));
+      Array.isArray(app.surfaces) && app.surfaces.includes('storefront_embed') &&
+      (!search || [app.name,app.category,app.tagline].join(' ').toLowerCase().includes(search)));
     root.innerHTML = items.length ? items.map(app => {
       const count = installedFor(app.key).length;
       return '<button type="button" class="ter-app-card'+(selected===app.key?' is-selected':'')+'" data-embed-open="'+esc(app.key)+'">'+
         '<span class="ter-app-icon" aria-hidden="true">'+
           glyph(app.icon)+'</span>'+
         '<span class="ter-app-copy"><strong>'+esc(app.name)+'</strong><small>'+esc(app.tagline)+'</small>'+
-        '<span class="ter-app-meta">'+esc(app.category)+' · '+(count? (count+' installed') : 'Available template')+'</span></span></button>';
-    }).join('') : '<p class="ter-muted">No matching embed types. Try another search.</p>';
+        '<span class="ter-app-meta">'+esc(app.category)+' · '+(count? (count+' installed') : (canInstall && app.installable ? 'Available to install' : 'Preview only'))+'</span></span></button>';
+    }).join('') : '<p class="ter-muted">'+(catalogError ? 'Unable to verify storefront embed availability.' : (!canInstall ? 'Storefront embeds can be previewed here, but installation requires a site page editor.' : 'No matching storefront embeds. Try another search.'))+'</p>';
     root.querySelectorAll('[data-embed-open]').forEach(button => button.addEventListener('click', () => open(button.dataset.embedOpen)));
     if (installedRoot) {
       installedRoot.innerHTML = installed.length
@@ -620,8 +626,8 @@
       '<div class="ter-picker-launch"><button type="button" data-open-embed-picker>+ Add apps</button>'+
       '<a href="'+appStoreUrl+'" target="_blank" rel="noopener noreferrer">Browse App Store ↗</a></div>'+
       '<div class="ter-catalog-label">Installed on this page</div><div data-embed-installed role="group" aria-label="Installed storefront embeds"></div>'+
-      '<div class="ter-catalog-label">Available storefront embeds <span>Catalog</span></div>'+
-      '<div data-embed-list role="group" aria-label="Available storefront embeds"></div>'+
+      '<div class="ter-catalog-label">Available storefront components <span>Catalog</span></div>'+
+      '<div data-embed-list role="group" aria-label="Available storefront embed types"></div>'+
       '<p class="ter-catalog-foot">Templates become installed CMS instances with their own section and block identities.</p>');
     drawer.querySelector('[data-open-embed-picker]').addEventListener('click',openPicker);
     if(searchInput)searchInput.placeholder='Search storefront components';
@@ -635,16 +641,21 @@
       const data=await response.json();
       if(data.schema!=='agentsam.theme-embed-ui-catalog.v1' || !Array.isArray(data.apps))throw Error('Invalid catalog');
       catalog=data.apps.filter(app=>app.key && app.name && app.default_config &&
-        Array.isArray(app.surfaces) && app.surfaces.includes('storefront_embed') &&
-        (!app.registry_required || canInstall));
-      try { await refreshInstalled(); } catch { installed = []; }
+        Array.isArray(app.surfaces) && app.surfaces.includes('storefront_embed'))
+        .map(app=>({...app,installable:false}));
+      if (canInstall) {
+        try { await refreshInstalled(); }
+        catch { installed = []; catalogError = true; catalog = catalog.map(app=>({...app,installable:false})); }
+      }
       renderList();
     }catch{
+      catalogError = true;
       drawer.querySelector('[data-embed-list]').innerHTML=
-        '<p role="status" class="ter-muted">Unable to load the packaged embed catalog. Installed components were not changed.</p>';
+        '<p role="status" class="ter-muted">Unable to load the packaged storefront embed catalog. Installed components were not changed.</p>';
     } finally {
       catalogReady = true;
       openMarketplaceHandoff();
+      window.dispatchEvent(new CustomEvent('theme-editor:embed-catalog-ready'));
     }
   }
   document.querySelectorAll('[data-drawer-mode]').forEach(button=>button.addEventListener('click',()=>{
@@ -654,13 +665,17 @@
   dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
   pickerDialog.addEventListener('click',event=>{if(event.target===pickerDialog)pickerDialog.close();});
   window.ThemeEmbedReview={
-    getCatalog:()=>catalog.map(app=>app.key),
-    getCatalogEntries:()=>catalog.map(app=>({
+    getCatalog:()=>catalog.filter(app=>app.surfaces?.includes('storefront_embed')).map(app=>app.key),
+    getCatalogEntries:()=>catalog.filter(app=>app.surfaces?.includes('storefront_embed')).map(app=>({
       key:app.key,name:app.name,category:app.category,tagline:app.tagline,icon:app.icon,
       surfaces:Array.isArray(app.surfaces)?app.surfaces.slice():[],
+      installable:canInstall && app.installable === true,
     })),
     getDraft:key=>get(key)?.config||null,
     getInstalled:()=>installed.slice(),
+    isCatalogReady:()=>catalogReady,
+    hasCatalogError:()=>catalogError,
+    configure,
     open,close,preview,install,openPicker,refreshInstalled,
     isPreviewOnly:!canInstall,
   };

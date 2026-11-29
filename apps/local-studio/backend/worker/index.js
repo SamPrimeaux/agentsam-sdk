@@ -17,6 +17,7 @@ import { handleCloudflareConnectionRequest, isCloudflareConnectionPath } from "@
 import { resolveCloudflareOAuthClient } from "@inneranimalmedia/agentsam-connector-cloudflare";
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
 import { handleIdentityWorkerRequest } from "@inneranimalmedia/agentsam-identity/server/worker-router";
+import { APP_STORE_INSTALL_ORIGIN, isAllowedMarketplaceInstallOrigin, marketplaceInstallCorsHeaders } from "./marketplace-install-cors.js";
 import {
   IDENTITY_ROUTE_IDS,
   projectionFromAppManifest,
@@ -1021,6 +1022,14 @@ export default {
     const isBrowserSettings = url.pathname === "/api/settings/browser";
     const isPluginCatalog = url.pathname === "/api/plugins/catalog";
     const isPluginInstall = url.pathname === "/api/plugins/install";
+    const marketplaceInstallOrigin = request.headers.get("origin");
+    const marketplaceJson = (payload, status = 200, extra = {}) =>
+      json(payload, status, { ...marketplaceInstallCorsHeaders(marketplaceInstallOrigin), ...extra });
+    if ((isAppsInstall || isPluginInstall) && request.method === "OPTIONS") {
+      if (marketplaceInstallOrigin !== APP_STORE_INSTALL_ORIGIN)
+        return json({ ok: false, error: "origin_not_allowed" }, 403);
+      return new Response(null, { status: 204, headers: marketplaceInstallCorsHeaders(marketplaceInstallOrigin) });
+    }
     const isPluginOAuthCallback = url.pathname === "/api/plugins/oauth/callback";
     const pluginOAuthMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/oauth\/(start|disconnect)$/i.exec(url.pathname);
     const pluginSettingsMatch = /^\/api\/plugins\/([^/]+)$/.exec(url.pathname);
@@ -1895,35 +1904,35 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       }
     }
     if (isAppsInstall) {
-      if (!["POST","DELETE","PATCH"].includes(request.method))
-        return json({ok:false,error:"method_not_allowed"},405,{allow:"POST, DELETE, PATCH"});
+      if (!["POST", "DELETE", "PATCH"].includes(request.method))
+        return marketplaceJson({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST, DELETE, PATCH" });
       const userId = await sessionUser();
-      if (!userId) return json({ok:false,error:"unauthorized"},401);
-      if (request.headers.get("origin") && request.headers.get("origin") !== url.origin)
-        return json({ok:false,error:"origin_not_allowed"},403);
+      if (!userId) return marketplaceJson({ ok: false, error: "unauthorized" }, 401);
+      if (!isAllowedMarketplaceInstallOrigin(marketplaceInstallOrigin, url.origin))
+        return marketplaceJson({ ok: false, error: "origin_not_allowed" }, 403);
       if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json"))
-        return json({ok:false,error:"json_content_type_required"},415);
-      const body = await request.json().catch(()=>null);
-      const patchField = request.method==="PATCH" && body && typeof body==="object" && "pinned" in body ? "pinned" : "enabled";
-      const allowed = request.method==="PATCH" ? ["key",patchField] : ["key"];
+        return marketplaceJson({ ok: false, error: "json_content_type_required" }, 415);
+      const body = await request.json().catch(() => null);
+      const patchField = request.method === "PATCH" && body && typeof body === "object" && "pinned" in body ? "pinned" : "enabled";
+      const allowed = request.method === "PATCH" ? ["key", patchField] : ["key"];
       if (!body || typeof body !== "object" || Array.isArray(body) ||
           Object.keys(body).length !== allowed.length ||
-          Object.keys(body).some(key=>!allowed.includes(key)) ||
+          Object.keys(body).some(key => !allowed.includes(key)) ||
           typeof body.key !== "string" ||
-          (request.method==="PATCH" && typeof body[patchField] !== "boolean"))
-        return json({ok:false,error:"app_install_request_invalid"},400);
+          (request.method === "PATCH" && typeof body[patchField] !== "boolean"))
+        return marketplaceJson({ ok: false, error: "app_install_request_invalid" }, 400);
       try {
-        const result = request.method==="POST" ? await installNativeAdminApp(env.DB,userId,body.key)
-          : request.method==="DELETE" ? await removeNativeAdminApp(env.DB,userId,body.key)
-          : patchField==="pinned" ? await setNativeAdminAppPinned(env.DB,userId,body.key,body.pinned)
-          : await setNativeAdminAppEnabled(env.DB,userId,body.key,body.enabled);
-        return json({ok:true,...result},request.method==="POST"?201:200);
+        const result = request.method === "POST" ? await installNativeAdminApp(env.DB, userId, body.key)
+          : request.method === "DELETE" ? await removeNativeAdminApp(env.DB, userId, body.key)
+          : patchField === "pinned" ? await setNativeAdminAppPinned(env.DB, userId, body.key, body.pinned)
+          : await setNativeAdminAppEnabled(env.DB, userId, body.key, body.enabled);
+        return marketplaceJson({ ok: true, ...result }, request.method === "POST" ? 201 : 200);
       } catch (error) {
-        const code=String(error?.message||"app_install_failed");
-        return json({ok:false,error:code.slice(0,120)},
-          code==="app_install_not_found"||code==="app_install_unavailable"||code==="app_not_installed"?404:
-          code==="app_install_not_supported"?409:
-          code==="app_install_key_invalid"||code==="app_enabled_invalid"||code==="app_pinned_invalid"?400:503);
+        const code = String(error?.message || "app_install_failed");
+        return marketplaceJson({ ok: false, error: code.slice(0, 120) },
+          code === "app_install_not_found" || code === "app_install_unavailable" || code === "app_not_installed" ? 404 :
+          code === "app_install_not_supported" ? 409 :
+          code === "app_install_key_invalid" || code === "app_enabled_invalid" || code === "app_pinned_invalid" ? 400 : 503);
       }
     }
     if (url.pathname === "/api/widgets/data") {
@@ -2005,25 +2014,25 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       }
     }
     if (isPluginInstall) {
-      if (request.method !== "POST") return json({ok:false,error:"method_not_allowed"},405,{allow:"POST"});
+      if (request.method !== "POST") return marketplaceJson({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
       const userId = await sessionUser();
-      if (!userId) return json({ok:false,error:"unauthorized"},401);
-      if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
-        return json({ok:false,error:"json_content_type_required"},415);
-      }
-      const origin = request.headers.get("origin");
-      if (origin && origin !== url.origin) return json({ok:false,error:"origin_not_allowed"},403);
-      const body = await request.json().catch(()=>null);
-      if (!body || typeof body !== "object" || Object.keys(body).some(key=>key!=="plugin_key")) {
-        return json({ok:false,error:"plugin_install_request_invalid"},400);
-      }
+      if (!userId) return marketplaceJson({ ok: false, error: "unauthorized" }, 401);
+      if (!isAllowedMarketplaceInstallOrigin(marketplaceInstallOrigin, url.origin))
+        return marketplaceJson({ ok: false, error: "origin_not_allowed" }, 403);
+      if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json"))
+        return marketplaceJson({ ok: false, error: "json_content_type_required" }, 415);
+      const body = await request.json().catch(() => null);
+      if (!body || typeof body !== "object" || Array.isArray(body) ||
+          Object.keys(body).some(key => key !== "plugin_key") || typeof body.plugin_key !== "string")
+        return marketplaceJson({ ok: false, error: "plugin_install_request_invalid" }, 400);
       try {
-        const result = await installFromCatalog(env,userId,body.plugin_key);
-        return json({ok:true,...result},201);
+        const result = await installFromCatalog(env, userId, body.plugin_key);
+        return marketplaceJson({ ok: true, ...result }, 201);
       } catch (error) {
-        const code = String(error?.message||'plugin_install_failed');
-        const status = code.includes('unavailable')?503:code.includes('not_found')?404:code.includes('conflict')||code.includes('requires_reconnect')?409:400;
-        return json({ok:false,error:code.slice(0,140)},status);
+        const code = String(error?.message || 'plugin_install_failed');
+        const status = code.includes('unavailable') ? 503 : code.includes('not_found') ? 404 :
+          code.includes('conflict') || code.includes('requires_reconnect') ? 409 : 400;
+        return marketplaceJson({ ok: false, error: code.slice(0, 140) }, status);
       }
     }
     if (pluginSettingsMatch) {

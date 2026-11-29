@@ -3,16 +3,18 @@
 // Installation persists through /api/admin/cms/pages/:slug/catalog-resources
 // into cms_page_sections + cms_section_blocks — not a parallel registry.
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 const app = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-// The embed pack is owned by @inneranimalmedia/agentsam-embeds; resolve it as a
-// package, falling back to the monorepo path when running from a checkout.
-const embedPack = (() => {
-  try { return createRequire(import.meta.url).resolve('@inneranimalmedia/agentsam-embeds/manifest'); }
-  catch { return resolve(app, '../../packages/agentsam-embeds/agentsam.embeds.json'); }
-})();
+// In the monorepo, source manifests are authoritative even when node_modules
+// contains an older published package. Packaged deployments fall back to the
+// installed @inneranimalmedia/agentsam-embeds manifest.
+const sourceEmbedPack = resolve(app, '../../packages/agentsam-embeds/agentsam.embeds.json');
+const embedPack = existsSync(sourceEmbedPack)
+  ? sourceEmbedPack
+  : createRequire(import.meta.url).resolve('@inneranimalmedia/agentsam-embeds/manifest');
 const manifests = [
   resolve(app, 'agentsam.app.json'),
   resolve(app, 'apps/resend/agentsam.package.json'),
@@ -22,8 +24,7 @@ const apps = [];
 for (const file of manifests) {
   const manifest = JSON.parse(await readFile(file, 'utf8'));
   for (const embed of manifest.storefront_embeds || []) {
-    if (embed.installable === false || !Array.isArray(embed.surfaces) ||
-        !embed.surfaces.includes('storefront_embed')) continue;
+    if (!Array.isArray(embed.surfaces) || !embed.surfaces.includes('storefront_embed')) continue;
     if (!embed.key || apps.some(entry => entry.key === embed.key)) throw Error('Duplicate or invalid embed: ' + embed.key);
     apps.push({
       key: embed.key, name: embed.name, icon: embed.icon, tagline: embed.tagline,

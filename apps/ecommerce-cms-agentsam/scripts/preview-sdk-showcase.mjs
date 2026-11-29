@@ -2,116 +2,76 @@
 /* Local non-production UI preview; does not connect to customer databases. */
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {getRegistryPage} from '../backend/cms/registry.js';
 import {listThemeStoreProducts} from '../../../packages/catalog/src/theme-products.mjs';
-import {RESOLVE_PORTAL_TEMPLATES,portalCmsPage,portalTemplateForSlug,portalTemplateForPath} from '../../../packages/theme-resolve/src/portal-templates.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const staticRoot=path.join(root,'frontend/static');
 const distRoot=path.join(root,'frontend/dist');
-// Theme previews stay on their owning Theme Store origin.
-const resolvePortalRoot=path.resolve(root,'../../packages/theme-resolve/site/portal');
-const port=Number(process.env.PORT||4327);
-const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.json':'application/json','.woff2':'font/woff2'};
-const storefrontManifestPaths=[
- path.join(root,'agentsam.app.json'),
- path.join(root,'apps/resend/agentsam.package.json')
-];
+// Theme source remains owned by the sibling Theme Store repository.
+const themeStoreRoot=path.resolve(process.env.IAM_THEME_STORE_ROOT || path.join(process.env.HOME || '.', 'inneranimalmedia-theme-store'));
+const themeResolveRoot=path.join(themeStoreRoot,'packages/theme-resolve');
+const {RESOLVE_PORTAL_TEMPLATES,portalCmsPage,portalTemplateForSlug,portalTemplateForPath}=
+  await import(pathToFileURL(path.join(themeResolveRoot,'src/portal-templates.mjs')).href);
+const resolvePortalRoot=path.join(themeResolveRoot,'site/portal');
+
+const themeSiteRoot=path.join(themeResolveRoot,'site');
+function find(pathname) {
+  const clean=decodeURIComponent(String(pathname||'/').split('?')[0]).replace(/\\/g,'/');
+  const portalPrefix='/themes/resolve/demo';
+  if(clean===portalPrefix || clean===portalPrefix+'/') return path.join(resolvePortalRoot,'index.html');
+  if(clean.startsWith(portalPrefix+'/portal/')){
+    const relative=clean.slice((portalPrefix+'/portal/').length).replace(/^\/+/, '');
+    const candidate=path.resolve(resolvePortalRoot,relative||'index.html');
+    if(candidate.startsWith(path.resolve(resolvePortalRoot)+path.sep) && path.extname(candidate) && existsSync(candidate)) return candidate;
+    if(!path.extname(candidate)){
+      const index=path.join(candidate,'index.html');
+      if(index.startsWith(path.resolve(resolvePortalRoot)+path.sep) && existsSync(index)) return index;
+    }
+    return null;
+  }
+  const assetsPrefix='/themes/resolve/demo/assets/';
+  if(clean.startsWith(assetsPrefix)){
+    const relative=clean.slice(assetsPrefix.length).replace(/^\/+/, '');
+    const candidate=path.resolve(themeSiteRoot,'assets',relative);
+    return candidate.startsWith(path.resolve(themeSiteRoot)+path.sep) && existsSync(candidate) ? candidate : null;
+  }
+  let relative=clean.replace(/^\/+/, '') || 'index.html';
+  if(relative.startsWith('admin/')) relative=relative.slice('admin/'.length);
+  for(const base of [staticRoot,distRoot]){
+    const candidate=path.resolve(base,relative);
+    if(!candidate.startsWith(path.resolve(base)+path.sep)) continue;
+    if(path.extname(candidate)){
+      if(existsSync(candidate)) return candidate;
+      continue;
+    }
+    const index=path.join(candidate,'index.html');
+    if(index.startsWith(path.resolve(base)+path.sep) && existsSync(index)) return index;
+    const html=candidate+'.html';
+    if(html.startsWith(path.resolve(base)+path.sep) && existsSync(html)) return html;
+  }
+  return null;
+}
+
+const storefrontManifestPath=path.resolve(root,'../../packages/agentsam-embeds/agentsam.embeds.json');
 let themeStoreProductsPromise=null;
 const getThemeStoreProducts=()=>{
  if(!themeStoreProductsPromise) themeStoreProductsPromise=listThemeStoreProducts().catch(error=>{themeStoreProductsPromise=null;throw error;});
  return themeStoreProductsPromise;
 };
 const spa=new Set(['analytics','account','products/create','products/help/artwork']);
-// Read-only supplier examples for this isolated UI preview. Production uses the
-// authenticated Completeful adapter; these records keep the local visual route
-// on the same catalog contract without substituting for the production backend.
-const previewCatalog = [
-  {
-    catalog_product_id: "product-555100fd-13cf-46a0-b6ec-1a73fa625a2f",
-    provider: "completeful",
-    provider_product_id: "product-555100fd-13cf-46a0-b6ec-1a73fa625a2f",
-    name: "11x17 Bamboo Cutting Board",
-    product_type: "ENGRAVING",
-    print_type: "ENGRAVING",
-    material: "Bamboo",
-    sku: null,
-    available: 1,
-    pricing_currency: "USD",
-    fulfillment_cost_free_cents: null,
-    realistic_image_url: "https://jvkydnvdajcfnqysmuwt.supabase.co/storage/v1/object/public/product-images/product-555100fd-13cf-46a0-b6ec-1a73fa625a2f/covers/6fa805ee-f13c-489e-81dd-47d5665844b9-_-2400-x-2400-px-2026-08-12T105504.484.png",
-    variant_count: 1,
-    print_location_count: 1,
-    mockup_count: 1
-  },
-  {
-    catalog_product_id: "c21d336d-cae7-408e-a212-98438cf04c7e",
-    provider: "completeful",
-    provider_product_id: "c21d336d-cae7-408e-a212-98438cf04c7e",
-    name: "12oz Kids Tumbler",
-    product_type: "ETCHING",
-    print_type: "ETCHING",
-    material: "Stainless steel",
-    sku: "KIDSMBLK",
-    default_title: "Black",
-    available: 1,
-    pricing_currency: "USD",
-    fulfillment_cost_free_cents: 1250,
-    realistic_image_url: "https://jvkydnvdajcfnqysmuwt.supabase.co/storage/v1/object/public/product-images/mockups/c21d336d-cae7-408e-a212-98438cf04c7e/10417e91-c692-44db-a5f1-e88849dc6cad/background.png",
-    variant_count: 7,
-    print_location_count: 1,
-    mockup_count: 12
-  },
-  {
-    catalog_product_id: "88a4fd95-d42c-4f48-910a-dc5b606662e0",
-    provider: "completeful",
-    provider_product_id: "88a4fd95-d42c-4f48-910a-dc5b606662e0",
-    name: "12oz Skinny Mini Tumbler",
-    product_type: "ETCHING",
-    print_type: "ETCHING",
-    material: "Stainless steel",
-    available: 1,
-    pricing_currency: "USD",
-    fulfillment_cost_free_cents: null,
-    realistic_image_url: "https://jvkydnvdajcfnqysmuwt.supabase.co/storage/v1/object/public/product-images/mockups/88a4fd95-d42c-4f48-910a-dc5b606662e0/bccebc69-c3cb-4c3f-8f6a-bb0e355c11cc/background.png",
-    variant_count: 1,
-    print_location_count: 1,
-    mockup_count: 1
-  }
-];
-const find=(p,referer)=>{
-
-
- if(p==='/themes/resolve/demo/portal'||p.startsWith('/themes/resolve/demo/portal/')){
-   const relative=p.replace(/^\/themes\/resolve\/demo\/portal\/?/,'').replace(/\/$/,'');
-   if(relative==='portal.js'||relative==='portal.css'||relative==='catalog.js'||relative==='preview-settings.js')return path.join(resolvePortalRoot,relative);
-   if(!relative||portalTemplateForPath(relative))return path.join(resolvePortalRoot,'index.html');
-   return null;
- }
-
- if(p==='/')return path.join(staticRoot,'home.html');
- if(p==='/admin/product-edit')return path.join(staticRoot,'product-edit.html');
- // Preserve the production Resend app route on this static local preview.
- if(p==='/admin/email')return path.join(staticRoot,'dashboard/email.html');
- if(p==='/admin/_spa/'||p==='/admin/_spa')return path.join(distRoot,'index.html');
- if(p.startsWith('/admin/_spa/assets/'))return path.join(distRoot,p.slice('/admin/_spa/'.length));
- if(p==='/admin/js/shell.js')return path.join(root,'frontend/shell.js');
- if(p==='/admin/js/inspector.js')return path.join(root,'frontend/inspector.js');
- if(p.startsWith('/admin/')){
-  const rel=p.slice('/admin/'.length);
-  if(rel.includes('.') && !rel.endsWith('.html'))return path.join(staticRoot,rel);
-  if([...spa].some(x=>rel===x||rel.startsWith(x+'/')))return path.join(distRoot,'index.html');
-  return path.join(staticRoot,(rel||'home').replace(/\.html$/,'')+'.html');
- }
- return null;
-};
+const port=Number(process.env.PORT||4178);
+if(!Number.isInteger(port)||port<1||port>65535)throw new Error('PORT must be a valid TCP port');
+const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.woff2':'font/woff2','.json':'application/json'};
 const server=http.createServer(async(req,res)=>{
  try{
   const requestUrl=new URL(req.url,'http://localhost');
   const pathname=decodeURIComponent(requestUrl.pathname);
   const themePreviewRoute=pathname.match(/^\/themes\/([a-z][a-z0-9-]{0,62})\/demo(?:\/(.*))?$/);
-  const isResolvePortal=themePreviewRoute?.[1]==='resolve' && (themePreviewRoute[2]||'').startsWith('portal');
+  const resolveSuffix=themePreviewRoute?.[2]||'';
+  const isResolvePortal=themePreviewRoute?.[1]==='resolve' && (resolveSuffix==='' || resolveSuffix.startsWith('assets/') || resolveSuffix.startsWith('portal/'));
   if(themePreviewRoute && !isResolvePortal){
    const product=(await getThemeStoreProducts()).find(item=>item.slug===themePreviewRoute[1] && item.preview_url);
    if(!product){res.writeHead(404,{'Content-Type':'text/plain'});res.end('Theme Store preview not found');return;}
@@ -129,50 +89,37 @@ const server=http.createServer(async(req,res)=>{
     res.writeHead(302,{Location:requestUrl.pathname+requestUrl.search});
     res.end();return;
   }
+  if(pathname.startsWith('/theme-packages/') || pathname.startsWith('/cf-fonts/')){
+   const assetUrl=new URL(requestUrl.pathname+requestUrl.search,'https://themes.inneranimalmedia.com');
+   res.writeHead(302,{Location:assetUrl.href,'Cache-Control':'no-store'});res.end();return;
+  }
   if(pathname==='/api/admin/completeful/catalog' && req.method==='GET'){
-   const url = new URL(req.url,'http://localhost');
-   const search = (url.searchParams.get('search') || '').trim().toLowerCase();
-   const category = (url.searchParams.get('category') || '').trim().toLowerCase();
-   const limit = Math.max(1,Math.min(100,Number(url.searchParams.get('limit') || 24)));
-   const offset = Math.max(0,Number(url.searchParams.get('offset') || 0));
-   const filtered = previewCatalog.filter(item => {
-    const text = [item.name,item.product_type,item.print_type,item.material,item.sku].filter(Boolean).join(' ').toLowerCase();
-    if (search && !text.includes(search)) return false;
-    if (category === 'apparel' && !/apparel|shirt|hood|hat|garment/.test(text)) return false;
-    return true;
-   });
-   const items = filtered.slice(offset,offset+limit);
    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
-   res.end(JSON.stringify({items,pagination:{total:filtered.length,has_more:offset+limit<filtered.length},sample_source:'read-only supplier catalog preview'}));
+   res.end(JSON.stringify({items:[],pagination:{total:0,has_more:false},status:'not_connected',message:'Connect a live Completeful provider to load its catalog.'}));
    return;
   }
   if(pathname==='/api/admin/completeful/status' && req.method==='GET'){
    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
-   res.end(JSON.stringify({sync:{status:'complete',updated_at:'2026-10-22T00:00:00Z',completed_at:'2026-10-22T00:00:00Z',page_count:1,product_count:previewCatalog.length}}));
+   res.end(JSON.stringify({connected:false,status:'not_connected',sync:null}));
    return;
   }
   if(pathname==='/api/admin/completeful/catalog/sync' && req.method==='POST'){
-   res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
-   res.end(JSON.stringify({ok:true,status:'complete',has_more:false,counts:{catalog_products:previewCatalog.length}}));
+   res.writeHead(409,{'Content-Type':'application/json','Cache-Control':'no-store'});
+   res.end(JSON.stringify({ok:false,error:'provider_not_connected'}));
    return;
   }
-  const completefulDetail = pathname.match(/^\/api\/admin\/completeful\/catalog\/([^/]+)$/);
+  const completefulDetail=pathname.match(/^\/api\/admin\/completeful\/catalog\/([^/]+)$/);
   if(completefulDetail && req.method==='GET'){
-   const id=decodeURIComponent(completefulDetail[1]);
-   const product=previewCatalog.find(item=>item.catalog_product_id===id || item.provider_product_id===id);
-   if(!product){res.writeHead(404,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'not_found'}));return}
-   const image=product.realistic_image_url;
-   const variant={catalog_variant_id:'preview:'+id+':default',variant_title:product.default_title||'Default',name:product.default_title||'Default',title:product.default_title||'Default',sku:product.sku||undefined,is_primary:1,pricing_currency:product.pricing_currency,fulfillment_cost_free_cents:product.fulfillment_cost_free_cents,attributes:{Color:product.default_title||'Default'},variant_attributes:{Color:product.default_title||'Default'}};
-   const printLocation={print_location_id:'preview:'+id+':front',name:'Front',enabled:1,x:0.32,y:0.22,width:0.36,height:0.56,artboard_width:1000,artboard_height:1000,file_width:13,file_height:13,dpi:300,unit:'in',shape_type:'rectangle',artboard_image_url:image};
-   const detail={product,variants:[variant],print_locations:[printLocation],images:image?[{url:image,thumbnail_url:image,is_primary:1,variant_title:variant.variant_title}]:[],image_pagination:{limit:24,count:image?1:0,total:image?1:0,has_more:false},mockups:image?[{mockup_id:'preview:'+id+':mockup',name:'Product preview',preview_url:image,active:1,print_location_id:printLocation.print_location_id,variant_scope_json:null}]:[]};
-   res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(detail));return;
+   res.writeHead(404,{'Content-Type':'application/json','Cache-Control':'no-store'});
+   res.end(JSON.stringify({error:'not_found',status:'not_connected'}));
+   return;
   }
   if(pathname==='/api/admin/store/online'){
    if(req.method!=='GET'){res.writeHead(405,{'Content-Type':'application/json'});res.end(JSON.stringify({error:'read_only'}));return}
    // An SDK-scoped, read-only store overview. Absence of a verified installed
    // theme must not be misrepresented as an active theme or a published draft.
    const payload={
-     store:{name:'AgentSam SDK',site_url:'https://agentsam.inneranimalmedia.com/',visibility:'public'},
+     store:null,
      active_theme:null,draft_themes:[],
      performance:{period_days:30,lcp_ms:null,inp_ms:null,cls:null,sessions_desktop:null,sessions_mobile:null},
      installation:{status:'not_connected',required:['tenant_session','cms_themes','cms_pages','cms_page_sections','cms_assets']}
@@ -180,11 +127,11 @@ const server=http.createServer(async(req,res)=>{
    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(payload));return;
   }
   if(pathname==='/api/admin/cms/embed-catalog' && req.method==='GET'){
-   const manifests=await Promise.all(storefrontManifestPaths.map(async file=>JSON.parse(await readFile(file,'utf8'))));
-   const apps=manifests.flatMap(app=>(app.storefront_embeds||[]).map(embed=>({
-     ...embed,provider:app.id,provider_name:app.provider||app.name,
-     installed:app.id==='ecommerce-cms-agentsam',connection_status:'preview_only'
-   })));
+   const manifest=JSON.parse(await readFile(storefrontManifestPath,'utf8'));
+   const apps=(manifest.storefront_embeds||[]).filter(embed=>embed.installable!==false).map(embed=>({
+     ...embed,provider:manifest.id,provider_name:manifest.name,
+     installed:true,connection_status:'preview_only'
+   }));
    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});
    res.end(JSON.stringify({ok:true,preview_only:true,apps}));return;
   }
@@ -239,19 +186,19 @@ const server=http.createServer(async(req,res)=>{
     res.writeHead(302,{Location:'/admin/home'});res.end();return;
   }
   target=path.resolve(target);
-  if(![staticRoot,distRoot,path.join(root,'frontend'),resolvePortalRoot].some(x=>target.startsWith(path.resolve(x)+path.sep))){res.writeHead(403);res.end();return}
+  if(![staticRoot,distRoot,path.join(root,'frontend'),themeSiteRoot].some(x=>target.startsWith(path.resolve(x)+path.sep))){res.writeHead(403);res.end();return}
   let data=await readFile(target);
   const ext=path.extname(target);
   if(ext==='.html'){
    let html=data.toString();
-   if(target===path.join(resolvePortalRoot,'index.html')){
+   if(target===path.join(resolvePortalRoot,'index.html'))
      html=html.replaceAll('__RESOLVE_PORTAL_BASE__','/themes/resolve/demo/portal/');
-     if(requestUrl.searchParams.has('studio_preview')){
-       // The same manifest-driven embed bridge runs on native Resolve AND portal pages.
-       html=html.replace('</body>','<script src="/themes/resolve/demo/portal/preview-settings.js"></script><script src="/admin/js/resolve-preview-bridge.js"></script></body>');
-     }
+   if(requestUrl.searchParams.get('showcase')==='resolve' || requestUrl.searchParams.has('studio_preview')){
+     // Keep the template's source and preview behavior, but scope canonical URLs to this local preview.
+     html=html.replaceAll('https://example.com',requestUrl.origin);
+     if(!html.includes('resolve-preview-bridge.js'))
+       html=html.replace('</body>','<script src="/admin/js/resolve-preview-bridge.js" defer></script></body>');
    }
-   html=html.replaceAll('Fuel & Free Time Admin','AgentSam SDK Commerce · Local Preview').replaceAll('Fuel & Free Time','AgentSam SDK');
    data=Buffer.from(html);
   }
   res.writeHead(200,{'Content-Type':mime[ext]||'application/octet-stream','Cache-Control':'no-store'});if(req.method==='HEAD')res.end();else res.end(data);
