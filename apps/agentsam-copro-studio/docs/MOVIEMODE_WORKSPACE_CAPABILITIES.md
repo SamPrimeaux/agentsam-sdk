@@ -28,6 +28,17 @@ Each entry declares actor (`user`/`agent`/`system`), resource scope (`workspace`
 4. miniAgentSam must propose actions with explicit clip IDs and arguments. Applying a proposal must be undoable where an editor command exists and must not silently approve destructive or external operations.
 5. Keep the existing CoPro command engine, project document, browser media store, provider adapters and OAuth identities; no new database family and no mocked AI models.
 
+## Shared AgentSam media intelligence
+
+MovieMode/CoPro uses the same SAM media operations as AgentSam CLI and PrimeTech; it does not own a second OCR, video-analysis or transcription engine.
+
+The provider-neutral bridge lives in `packages/copro-provider-contracts/src/index.js`:
+- `createSamMediaProviderAdapter({ samAdapter })` exposes only operations already authorized and installed by the host.
+- `createSamMediaCapabilityHandlers({ adapter })` maps the canonical MovieMode handler IDs to image OCR, image analysis, video analysis and audio transcription.
+- `media.image.ocr`, `media.image.analyze`, `media.video.analyze` and `generation.audio.transcribe` remain separately gated by installed handlers, provider modality and verification/approval requirements.
+
+The host must inject an authenticated SAM adapter backed by the existing Media Library and re-check project/asset grants on the server/native boundary. The bridge does not select Muse or any other default model, does not invent provider credentials, and does not fall back when the exact selected model lacks a modality. Originals remain immutable; reports and frames are source-linked derivatives.
+
 ## Source-media and preview rules
 
 Imported originals persist in the existing browser IndexedDB media authority; derived video thumbnails are generated from decoded frames and cached separately. The clip timeline uses real thumbnails where decodable and the imported audio source uses decoded waveforms where supported. Some codecs cannot be displayed in browsers; the preview gives a visible error rather than pretending the file is playable. Use browser-compatible H.264/AAC MP4 or a supported WebM for browser QA. Desktop and hosted export adapters still need real rendition receipts before `export.video.render` can be verified.
