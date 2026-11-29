@@ -69,3 +69,23 @@ it('does not recommend reinstalling agentsamd when it is already installed', asy
   assert.match(text, /agentsam runtime status/);
   assert.doesNotMatch(text, /Next[\s\S]*agentsam runtime install/);
 });
+
+it('keeps the native local host as the default when Docker is absent', async () => {
+  const plan = await planRuntimeSetup({
+    facts: {
+      schema: 'agentsam.runtime-setup.v1',
+      protocol: 'agentsam.runtime.v1',
+      host: { hostname: 'test', platform: 'darwin', arch: 'arm64', label: 'Mac' },
+      tools: { docker: false, gcloud: false, wrangler: false, go: true },
+      agentsamd: { binary: null, installed: false, prior_receipt: null },
+      available_capabilities: {
+        exec: true, pty: true, filesystem: true, process: true, git: true,
+        docker: false, ports: true, persistent_filesystem: true,
+      },
+    },
+  });
+  assert.equal(plan.recommended.profile.id, 'my_computer');
+  assert.equal(plan.recommended.profile.transport, 'loopback_http');
+  assert.match(RUNTIME_PROFILES.find((profile) => profile.id === 'isolated_local').description, /optional/i);
+  assert.doesNotMatch(RUNTIME_PROFILES.find((profile) => profile.id === 'on_demand').description, /Cloud Run/);
+});
