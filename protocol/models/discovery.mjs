@@ -153,14 +153,16 @@ export async function discoverMetaModels(apiKey, fetchImpl = fetch) {
         const museChat = /^muse-(?:spark|ember|wonder)-/i.test(id);
         const contributor = /-contributor$/i.test(id);
         const maxEffort = !contributor && /^(?:muse-spark-1\.3|muse-wonder-1\.0|muse-ember-1\.0)$/.test(id);
+        const inputModalities = Array.isArray(row?.input_modalities) ? row.input_modalities.map(value => clean(value).toLowerCase()) : [];
+        const imageInput = inputModalities.some(value => ['image', 'vision'].includes(value)) || museChat;
+        const audioInput = inputModalities.some(value => ['audio', 'audio_input'].includes(value));
         const efforts = museChat ? ['minimal', 'low', 'medium', 'high', 'xhigh', ...(maxEffort ? ['max'] : [])] : [];
         return baseRecord('meta', id, {
           label: id,
           reasoning_efforts: efforts.length ? efforts : undefined,
           source_url: 'https://api.meta.ai/v1/models',
-          capabilities: { responses: museChat, chat_completions: museChat, text_output: museChat, agent_runtime: museChat, vision: imageInput, image_input: imageInput },
+          capabilities: { responses: museChat, chat_completions: museChat, text_output: museChat, agent_runtime: museChat, vision: imageInput, image_input: imageInput, audio_input: audioInput },
           metadata: {
-            capability_source: museChat ? 'provider_documentation_and_credential_discovery' : 'provider_api_models_only',
             created: row.created ?? null,
             owned_by: row.owned_by ?? null,
             input_modalities: inputModalities,
@@ -212,6 +214,10 @@ export async function discoverGeminiModels(apiKey, fetchImpl = fetch) {
         if (!id) return null;
         const providerDescription = clean(row?.description);
         const specializedOutput = /(?:text[- ]to[- ]speech|\btts\b|image generation|generate images?|transcription|transcribe|audio generation)/i.test(providerDescription);
+        const inputModalities = Array.isArray(row?.inputModalities) ? row.inputModalities.map(value => clean(value).toLowerCase()) : [];
+        const multimodalInput = !specializedOutput && /^gemini-/i.test(id);
+        const imageInput = inputModalities.includes('image') || inputModalities.includes('vision') || multimodalInput;
+        const audioInput = inputModalities.includes('audio') || inputModalities.includes('audio_input') || multimodalInput;
         return baseRecord('gemini', id, {
           label: clean(row?.displayName) || id,
           context_window: positiveInt(row?.inputTokenLimit),
