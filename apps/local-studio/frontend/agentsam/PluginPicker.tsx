@@ -54,7 +54,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   const [cursor,setCursor] = useState(value.length);
   const [active,setActive] = useState(0);
   const [revision,setRevision] = useState(0);
-  const [section,setSection] = useState<'root'|'mention'|'skills'|'modes'|'browser-tabs'|'commands'|'credentials'>('root');
+  const [section,setSection] = useState<'root'|'mention'|'skills'|'modes'|'browser-tabs'|'commands'|'credentials'|'more'>('root');
   const [placement,setPlacement] = useState<'above'|'below'>('above');
   const [menuMaxHeight,setMenuMaxHeight] = useState(0);
   const [browserTabs,setBrowserTabs] = useState<Array<{id:string;title:string;url:string}>>([]);
@@ -87,7 +87,8 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   const match=mentionFromComposer ? value.slice(0,cursor).match(/(?:^|\s)@([\w-]*)$/) : null;
   const commandMatch=commandFromComposer ? value.slice(0,cursor).match(/(?:^|\s)\/([\w-]*)$/) : null;
   const filtered=filterComposerCatalog(entries,match ? match[1] : query);
-  const shown=filtered.slice(0,60);
+  const hasSearch=Boolean((match ? match[1] : query).trim());
+  const shown=(hasSearch ? filtered : [...filtered].sort((a,b)=>Number(b.ready)-Number(a.ready))).slice(0,60);
   const commandQuery=(commandMatch?.[1] ?? query).toLowerCase();
   const shownCommands=COMMANDS.filter(command=>command.palette && (command.title+' '+command.group+' '+command.id).toLowerCase().includes(commandQuery)).slice(0,60);
 
@@ -250,7 +251,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   }
   function onKeyDown(event:KeyboardEvent<HTMLTextAreaElement>) {
     if(!open)return;
-    if(section==='root'||section==='skills'||section==='modes'||section==='credentials') { if(event.key==='Escape'){event.preventDefault();setOpen(false);} return; }
+    if(section==='root'||section==='more'||section==='skills'||section==='modes'||section==='credentials') { if(event.key==='Escape'){event.preventDefault();setOpen(false);} return; }
     if(section==='commands') {
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setOpen(false);}
       else if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();setActive(index=>Math.max(0,Math.min(shownCommands.length-1,index+(event.key==='ArrowDown'?1:-1))));}
@@ -317,9 +318,10 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
     {open&&<div className="agentsam-plugin-menu" id={id} role="dialog" aria-label="Add to your message" data-placement={placement} data-section={section} data-typed-mention={Boolean(match)} data-typed-command={Boolean(commandMatch)} style={{'--agentsam-plugin-menu-max-height':`${menuMaxHeight}px`} as CSSProperties}>
       {section!=='root'&&<div className="agentsam-plugin-heading">
         {!(section==='mention' && match) && !(section==='commands' && commandMatch) && <button type="button" className="as-nav-button" aria-label="Back to add menu" onClick={()=>{setSection('root');setQuery('');setMentionFromComposer(false);setCommandFromComposer(false);setActive(0);}}>Back</button>}
-        <strong>{section==='skills'?'Skills':section==='commands'?'Slash commands':section==='credentials'?'Keys & secrets':section==='modes'?'Agent mode':section==='browser-tabs'?'Add browser tabs':'Plugins and tools'}</strong>
+        <strong>{section==='more'?'More':section==='skills'?'Skills':section==='commands'?'Slash commands':section==='credentials'?'Keys & secrets':section==='modes'?'Agent mode':section==='browser-tabs'?'Add browser tabs':'Plugins and tools'}</strong>
         <IconAction type="button" className="as-nav-button" label="Close capabilities" onClick={()=>setOpen(false)}><X size={16}/></IconAction>
       </div>}
+      {section==='mention' && match && !match[1] && <div className="agentsam-plugin-mention-hint">Type to search plugins and tools</div>}
       {section==='root' ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
         {onAttach&&<PlusMenuRow icon={<Upload size={17}/>} title="Add photos & files" hint="Upload from computer" onClick={()=>{setOpen(false);onAttach();}}/>}
         {onLibrary&&<PlusMenuRow icon={<Library size={17}/>} title="Add from Library" hint="Browse saved media and files" onClick={()=>{setOpen(false);onLibrary();}}/>}
@@ -328,10 +330,11 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         {onWebSearch&&<PlusMenuRow icon={<Search size={17}/>} title="Web search" hint="Find current information" onClick={()=>{setOpen(false);onWebSearch();}}/>}
         {onProject&&<PlusMenuRow icon={<img className="agentsam-composer-action-image" src="/api/brand-assets/composer-actions/v1/work-in-a-project-64.webp" alt="" aria-hidden="true" draggable={false}/>} iconImage title="Work in a project" hint="Start or continue work in a project" onClick={()=>{setOpen(false);onProject();}}/>}
         <div className="agentsam-plugin-section-divider" />
-        <PlusMenuRow icon={<CommandIcon size={17}/>} title="Slash commands" hint="Search actions and commands" chevron onClick={()=>{setCommandFromComposer(false);setMentionFromComposer(false);setSection('commands');setQuery('');setActive(0);}}/>
         <PlusMenuRow icon={<Plug size={17}/>} title="Plugins" hint="Search installed tools and connected services" chevron
           onClick={()=>{setMentionFromComposer(false);setCommandFromComposer(false);setSection('mention');setQuery('');setActive(0);}}/>
-        <div className="agentsam-plugin-section-divider" />
+        <PlusMenuRow icon={<Settings2 size={17}/>} title="More" hint="Commands, skills and settings" chevron onClick={()=>setSection('more')}/>
+      </div> : section==='more' ? <div className="agentsam-plugin-sections">
+        <PlusMenuRow icon={<CommandIcon size={17}/>} title="Slash commands" hint="Search actions and commands" chevron onClick={()=>{setCommandFromComposer(false);setMentionFromComposer(false);setSection('commands');setQuery('');setActive(0);}}/>
         {onModeChange&&<PlusMenuRow icon={<Bot size={17}/>} title={`Mode · ${(activeMode||'agent').replace(/^./,letter=>letter.toUpperCase())}`}
           hint="Agent, Ask, Plan, Debug or Multitask" chevron onClick={()=>setSection('modes')}/>}
         <PlusMenuRow icon={<Sparkles size={17}/>} title="Skills" hint="Private instructions and knowledge" chevron onClick={()=>setSection('skills')}/>
@@ -399,10 +402,6 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
               {rowIcon(entry)}<span className="agentsam-plugin-row-copy"><strong>{entry.label}</strong><small>{entry.description||entry.status}</small></span>
               {<small className="agentsam-plugin-row-meta">{!entry.ready?(entry.status==='enable'?'Enable':entry.status==='reconnect'?'Reconnect':'Set up'):({plugin:'Plugin',connection:'Connection',mcp:'MCP',widget:'App',skill:'Skill',agent:'Agent',command:'Command'} as const)[entry.kind]}</small>}
             </button>)}
-            <div className="agentsam-plugin-section-divider" />
-            <button type="button" className="agentsam-plugin-row agentsam-plugin-row--compact" onClick={()=>{setOpen(false);window.dispatchEvent(new CustomEvent('agentsam:navigate',{detail:{to:'/admin/settings/keys?view=secrets'}}));}}>
-              <KeyRound size={17}/><span className="agentsam-plugin-row-copy"><strong>Manage keys &amp; secrets</strong><small>Open your account vault</small></span><ChevronRight size={15}/>
-            </button>
           </div>
         </>}
       </>}
