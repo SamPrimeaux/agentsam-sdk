@@ -36,6 +36,8 @@ const FULL_RESPONSES_TOOLS = Object.freeze({
 
 const STANDARD_AGENT_CAPABILITIES = Object.freeze({
   agent_runtime: true,
+  vision: true,
+  image_input: true,
   responses: true,
   streaming: true,
   function_calling: true,
