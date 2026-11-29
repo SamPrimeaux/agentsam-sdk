@@ -4,11 +4,11 @@ import { SESSION_TYPES } from '../core/session-policy.js';
 /**
  * Server-side Google token exchange for CLI / desktop PKCE.
  *
- * Desktop/"installed" OAuth clients are public PKCE clients. Some Google
- * installed-app credentials still include a provider-issued client_secret.
- * That value is not a confidentiality boundary, but if Google requires it for
- * token exchange the service may keep it in GOOGLE_DESKTOP_CLIENT_SECRET.
- * Hosted web OAuth remains confidential and uses GOOGLE_CLIENT_SECRET.
+ * Desktop/"installed" OAuth clients are public PKCE clients. The CLI and
+ * AgentSam Desktop use distinct client ids and optional matching secrets:
+ * GOOGLE_DESKTOP_CLIENT_* and GOOGLE_AGENT_DESKTOP_CLIENT_*. These secrets
+ * are never shipped to either client. Hosted web OAuth remains confidential
+ * and uses GOOGLE_CLIENT_SECRET.
  */
 
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -42,22 +42,32 @@ function isLoopbackRedirect(uri) {
  */
 export function resolveGoogleExchangeSecret(env, clientId) {
   const id = clean(clientId);
-  const desktopId = clean(env?.GOOGLE_DESKTOP_CLIENT_ID);
-  const webId = clean(env?.GOOGLE_CLIENT_ID);
-  const webSecret = clean(env?.GOOGLE_CLIENT_SECRET);
-  const desktopSecret = clean(env?.GOOGLE_DESKTOP_CLIENT_SECRET);
-
-  if (id && webId && id === webId && webSecret) {
-    return { clientId: id, clientSecret: webSecret, mode: 'web_confidential' };
-  }
-  if (id && desktopId && id === desktopId) {
-    return {
-      clientId: id,
-      clientSecret: desktopSecret || null,
+  const clients = [
+    {
+      id: clean(env?.GOOGLE_AGENT_DESKTOP_CLIENT_ID),
+      secret: clean(env?.GOOGLE_AGENT_DESKTOP_CLIENT_SECRET),
+      mode: 'agent_desktop_public_pkce',
+    },
+    {
+      id: clean(env?.GOOGLE_DESKTOP_CLIENT_ID),
+      secret: clean(env?.GOOGLE_DESKTOP_CLIENT_SECRET),
       mode: 'desktop_public_pkce',
+    },
+  ].filter((client) => client.id);
+  const matches = clients.filter((client) => id && client.id === id);
+  if (matches.length !== 1) {
+    return {
+      clientId: id || null,
+      clientSecret: null,
+      mode: matches.length > 1 ? 'ambiguous_client' : 'unknown_client',
     };
   }
-  return { clientId: id || null, clientSecret: null, mode: 'unknown_client' };
+  const match = matches[0];
+  return {
+    clientId: id,
+    clientSecret: match.secret || null,
+    mode: match.mode,
+  };
 }
 
 export async function exchangeGoogleAuthorizationCode({
@@ -117,16 +127,11 @@ export async function handleGoogleDesktopExchangeRequest(request, env, opts = {}
     return json({ ok: false, error: 'redirect_uri_must_be_loopback' }, 400);
   }
 
-  const allowed = new Set(
-    [clean(env?.GOOGLE_DESKTOP_CLIENT_ID), clean(env?.GOOGLE_CLIENT_ID)].filter(Boolean),
-  );
-  if (!allowed.has(clientId)) {
-    return json({ ok: false, error: 'client_id_not_configured_on_host' }, 403);
-  }
-
+  // This broker is exclusively for the CLI/Desktop Google Cloud client.
+  // Web provider connections and AgentSam account sign-in have separate routes.
   const resolved = resolveGoogleExchangeSecret(env, clientId);
-  if (resolved.mode === 'unknown_client') {
-    return json({ ok: false, error: 'client_id_not_configured_on_host' }, 403);
+  if (resolved.mode !== 'desktop_public_pkce') {
+    return json({ ok: false, error: 'google_desktop_client_id_required' }, 403);
   }
 
   const fetchImpl = opts.fetchImpl || fetch;
@@ -205,7 +210,7 @@ async function verifyGoogleDesktopIdToken(idToken, clientId, fetchImpl = fetch) 
  * The installed app is the public OAuth client. It performs Google
  * Authorization Code + PKCE + loopback; this endpoint receives the one-time
  * code + verifier, performs the provider token exchange, validates the Google
- * ID token against GOOGLE_DESKTOP_CLIENT_ID, resolves the profile, and mints
+ * ID token against the configured sign-in client, resolves the profile, and mints
  * the normal AgentSam desktop session. No Google access token is persisted in
  * the desktop app for identity-only sign-in.
  */
@@ -230,9 +235,13 @@ export async function handleGoogleDesktopLoginExchangeRequest(request, env, opts
   let idToken = clean(payload.id_token || payload.idToken);
   const clientId = clean(payload.client_id || payload.clientId);
 
-  const desktopId = clean(env?.GOOGLE_DESKTOP_CLIENT_ID);
-  if (!desktopId || !clientId || clientId !== desktopId) {
-    return json({ ok: false, error: 'google_desktop_client_id_required' }, 403);
+  const resolved = resolveGoogleExchangeSecret(env, clientId);
+  const expectedMode = opts.legacyCloudClient ? 'desktop_public_pkce' : 'agent_desktop_public_pkce';
+  if (resolved.mode !== expectedMode) {
+    const error = opts.legacyCloudClient
+      ? 'google_desktop_client_id_required'
+      : 'google_agent_desktop_client_id_required';
+    return json({ ok: false, error }, 403);
   }
 
   if (!accessToken || !idToken) {
@@ -249,7 +258,6 @@ export async function handleGoogleDesktopLoginExchangeRequest(request, env, opts
       return json({ ok: false, error: 'redirect_uri_must_be_loopback' }, 400);
     }
 
-    const resolved = resolveGoogleExchangeSecret(env, clientId);
     const exchanged = await exchangeGoogleAuthorizationCode({
       code,
       codeVerifier,

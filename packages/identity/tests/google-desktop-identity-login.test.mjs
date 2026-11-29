@@ -1,41 +1,58 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  handleGoogleDesktopExchangeRequest,
   handleGoogleDesktopLoginExchangeRequest,
 } from '../src/oauth/goaude.js';
 
-const DESKTOP_ID = 'desktop-client.apps.googleusercontent.com';
+const AGENT_DESKTOP_ID = 'agent-desktop.apps.googleusercontent.com';
+const CLI_DESKTOP_ID = 'cli-desktop.apps.googleusercontent.com';
 
 function request(body) {
-  return new Request('https://agentsam.test/api/oauth/google/desktop-login-exchange', {
+  return new Request('https://agentsam.test/api/oauth/google/agent-desktop-login-exchange', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
 }
 
-test('desktop identity handoff requires GOOGLE_DESKTOP_CLIENT_ID, not web client', async () => {
-  const response = await handleGoogleDesktopLoginExchangeRequest(
-    request({
-      access_token: 'access',
-      id_token: 'id-token',
-      client_id: 'web-client.apps.googleusercontent.com',
-    }),
-    {
-      GOOGLE_DESKTOP_CLIENT_ID: DESKTOP_ID,
-      GOOGLE_CLIENT_ID: 'web-client.apps.googleusercontent.com',
-      GOOGLE_CLIENT_SECRET: 'web-secret',
-    },
-    {
-      identity: {},
-      adapter: {},
-    },
-  );
-  assert.equal(response.status, 403);
-  assert.equal((await response.json()).error, 'google_desktop_client_id_required');
+test('Google Cloud desktop exchange accepts only GOOGLE_DESKTOP_CLIENT_ID', async () => {
+  for (const clientId of [AGENT_DESKTOP_ID, 'web-client.apps.googleusercontent.com']) {
+    const response = await handleGoogleDesktopExchangeRequest(
+      new Request('https://agentsam.test/api/oauth/google/desktop-exchange', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code: 'code', code_verifier: 'v'.repeat(64), redirect_uri: 'http://127.0.0.1:43123/callback', client_id: clientId }),
+      }),
+      {
+        GOOGLE_AGENT_DESKTOP_CLIENT_ID: AGENT_DESKTOP_ID,
+        GOOGLE_AGENT_DESKTOP_CLIENT_SECRET: 'agent-secret',
+        GOOGLE_CLIENT_ID: 'web-client.apps.googleusercontent.com',
+        GOOGLE_CLIENT_SECRET: 'web-secret',
+      },
+    );
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error, 'google_desktop_client_id_required');
+  }
 });
 
-test('desktop identity validates token audience and provisions AgentSam desktop session', async () => {
+test('AgentSam Desktop identity requires its own client, not the web or CLI client', async () => {
+  for (const clientId of ['web-client.apps.googleusercontent.com', CLI_DESKTOP_ID]) {
+    const response = await handleGoogleDesktopLoginExchangeRequest(
+      request({ access_token: 'access', id_token: 'id-token', client_id: clientId }),
+      {
+        GOOGLE_AGENT_DESKTOP_CLIENT_ID: AGENT_DESKTOP_ID,
+        GOOGLE_DESKTOP_CLIENT_ID: CLI_DESKTOP_ID,
+        GOOGLE_CLIENT_ID: 'web-client.apps.googleusercontent.com',
+        GOOGLE_CLIENT_SECRET: 'web-secret',
+      },
+      { identity: {}, adapter: {} },
+    );
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error, 'google_agent_desktop_client_id_required');
+  }
+});
+
+test('AgentSam Desktop identity validates its token audience and provisions a desktop session', async () => {
   const calls = [];
   const identity = {
     async provisionOAuthUser(input) {
@@ -58,9 +75,9 @@ test('desktop identity validates token audience and provisions AgentSam desktop 
     request({
       access_token: 'transient-access-token',
       id_token: 'transient-id-token',
-      client_id: DESKTOP_ID,
+      client_id: AGENT_DESKTOP_ID,
     }),
-    { GOOGLE_DESKTOP_CLIENT_ID: DESKTOP_ID },
+    { GOOGLE_AGENT_DESKTOP_CLIENT_ID: AGENT_DESKTOP_ID },
     {
       identity,
       adapter,
@@ -69,7 +86,7 @@ test('desktop identity validates token audience and provisions AgentSam desktop 
         assert.equal(parsed.hostname, 'oauth2.googleapis.com');
         assert.equal(parsed.searchParams.get('id_token'), 'transient-id-token');
         return Response.json({
-          aud: DESKTOP_ID,
+          aud: AGENT_DESKTOP_ID,
           iss: 'https://accounts.google.com',
           exp: String(Math.floor(Date.now() / 1000) + 300),
           sub: 'google-user-1',
@@ -104,7 +121,7 @@ test('desktop identity validates token audience and provisions AgentSam desktop 
 
 
 
-test('desktop identity exchanges PKCE code server-side and uses provider-issued installed-app secret when required', async () => {
+test('AgentSam Desktop identity exchanges PKCE code with its own optional provider secret', async () => {
   const identity = {
     async provisionOAuthUser() {
       return {
@@ -128,11 +145,13 @@ test('desktop identity exchanges PKCE code server-side and uses provider-issued 
       code: 'one-time-code',
       code_verifier: 'v'.repeat(64),
       redirect_uri: 'http://127.0.0.1:43123/callback',
-      client_id: DESKTOP_ID,
+      client_id: AGENT_DESKTOP_ID,
     }),
     {
-      GOOGLE_DESKTOP_CLIENT_ID: DESKTOP_ID,
-      GOOGLE_DESKTOP_CLIENT_SECRET: 'desktop-provider-secret',
+      GOOGLE_AGENT_DESKTOP_CLIENT_ID: AGENT_DESKTOP_ID,
+      GOOGLE_AGENT_DESKTOP_CLIENT_SECRET: 'agent-desktop-provider-secret',
+      GOOGLE_DESKTOP_CLIENT_ID: CLI_DESKTOP_ID,
+      GOOGLE_DESKTOP_CLIENT_SECRET: 'cli-provider-secret',
     },
     {
       identity,
@@ -142,8 +161,8 @@ test('desktop identity exchanges PKCE code server-side and uses provider-issued 
         if (parsed.pathname === '/token') {
           tokenExchangeSeen = true;
           const form = new URLSearchParams(String(init.body || ''));
-          assert.equal(form.get('client_id'), DESKTOP_ID);
-          assert.equal(form.get('client_secret'), 'desktop-provider-secret');
+          assert.equal(form.get('client_id'), AGENT_DESKTOP_ID);
+          assert.equal(form.get('client_secret'), 'agent-desktop-provider-secret');
           assert.equal(form.get('code'), 'one-time-code');
           assert.equal(form.get('code_verifier'), 'v'.repeat(64));
           return Response.json({
@@ -155,7 +174,7 @@ test('desktop identity exchanges PKCE code server-side and uses provider-issued 
           tokenInfoSeen = true;
           assert.equal(parsed.searchParams.get('id_token'), 'server-exchanged-id');
           return Response.json({
-            aud: DESKTOP_ID,
+            aud: AGENT_DESKTOP_ID,
             iss: 'https://accounts.google.com',
             exp: String(Math.floor(Date.now() / 1000) + 300),
             sub: 'google-code-user',
@@ -184,14 +203,25 @@ test('desktop identity exchanges PKCE code server-side and uses provider-issued 
   assert.equal(tokenInfoSeen, true);
 });
 
-test('desktop identity rejects a Google token minted for another client', async () => {
+
+test('AgentSam Desktop identity never falls back to the CLI Google Cloud client', async () => {
+  const response = await handleGoogleDesktopLoginExchangeRequest(
+    request({ access_token: 'access', id_token: 'id-token', client_id: CLI_DESKTOP_ID }),
+    { GOOGLE_DESKTOP_CLIENT_ID: CLI_DESKTOP_ID, GOOGLE_DESKTOP_CLIENT_SECRET: 'cli-secret' },
+    { identity: {}, adapter: {} },
+  );
+  assert.equal(response.status, 403);
+  assert.equal((await response.json()).error, 'google_agent_desktop_client_id_required');
+});
+
+test('AgentSam Desktop identity rejects a Google token minted for another client', async () => {
   const response = await handleGoogleDesktopLoginExchangeRequest(
     request({
       access_token: 'access',
       id_token: 'id-token',
-      client_id: DESKTOP_ID,
+      client_id: AGENT_DESKTOP_ID,
     }),
-    { GOOGLE_DESKTOP_CLIENT_ID: DESKTOP_ID },
+    { GOOGLE_AGENT_DESKTOP_CLIENT_ID: AGENT_DESKTOP_ID },
     {
       identity: {},
       adapter: {},

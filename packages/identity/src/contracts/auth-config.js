@@ -20,6 +20,8 @@ export const AGENTSAM_AUTH_ENV = Object.freeze({
   bridgeKey: 'AGENTSAM_BRIDGE_KEY',
   googleClientId: 'GOOGLE_CLIENT_ID',
   googleClientSecret: 'GOOGLE_CLIENT_SECRET',
+  googleAgentDesktopClientId: 'GOOGLE_AGENT_DESKTOP_CLIENT_ID',
+  googleAgentDesktopClientSecret: 'GOOGLE_AGENT_DESKTOP_CLIENT_SECRET',
   googleDesktopClientId: 'GOOGLE_DESKTOP_CLIENT_ID',
   githubClientId: 'GITHUB_CLIENT_ID',
   githubClientSecret: 'GITHUB_CLIENT_SECRET',

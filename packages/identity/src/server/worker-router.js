@@ -533,13 +533,18 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
   // ── OAuth ────────────────────────────────────────────────────────────────
   // Default: IAM_CLIENT_* (minted). Developer BYOK GOOGLE_*/GITHUB_*/CLOUDFLARE_*
   // take the matching /api/oauth/{provider}/start button when set.
-  // Desktop PKCE: GOOGLE_DESKTOP_CLIENT_ID → POST /api/oauth/google/desktop-exchange.
+  // CLI Google Cloud PKCE uses GOOGLE_DESKTOP_CLIENT_ID → /desktop-exchange.
+  // AgentSam Desktop identity uses GOOGLE_AGENT_DESKTOP_CLIENT_ID → /agent-desktop-login-exchange.
   // Canonical platform id = inneranimalmedia (legacy /api/oauth/iam/* still accepted).
   if (path === '/api/oauth/google/desktop-exchange') {
     return handleGoogleDesktopExchangeRequest(request, env);
   }
-  if (path === GOOGLE_DESKTOP_LOGIN_EXCHANGE_PATH) {
+  if (path === '/api/oauth/google/agent-desktop-login-exchange') {
     return handleGoogleDesktopLoginExchangeRequest(request, env, { adapter, identity });
+  }
+  // Installed Desktop versions before the dedicated client use this route.
+  if (path === GOOGLE_DESKTOP_LOGIN_EXCHANGE_PATH) {
+    return handleGoogleDesktopLoginExchangeRequest(request, env, { adapter, identity, legacyCloudClient: true });
   }
   if (path === NATIVE_EXCHANGE_PATH) {
     return handleNativeExchangeRequest(request, { adapter, identity });

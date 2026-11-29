@@ -9,7 +9,6 @@ import { promisify } from 'node:util';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { promptToOpenUrl, openExternalUrl } from '../lib/open-url.js';
-import { resolveIamIssuer } from '../../packages/identity/src/contracts/auth-config.js';
 import {
   googleCloudPermissionChecklist,
   runGoogleDesktopCloudLogin,
@@ -23,23 +22,13 @@ function clean(value) {
 }
 
 /**
- * Hosted Google identity start URL — IAM issuer + /api/oauth/google/start.
- * Requires GOOGLE_CLIENT_ID (or GOOGLE_DESKTOP_CLIENT_ID) in env; server holds secrets.
- * No AGENTSAM_GOOGLE_OAUTH_START / hardcoded product host.
+ * Local Studio owns hosted Google identity and its web credentials.
  */
 export function resolveGoogleOauthStartUrl(env = process.env, explicit = '') {
   const fromExplicit = clean(explicit);
   if (fromExplicit) return fromExplicit;
-  const googleId = clean(env.GOOGLE_CLIENT_ID) || clean(env.GOOGLE_DESKTOP_CLIENT_ID);
-  if (!googleId) {
-    const err = new Error(
-      'GOOGLE_CLIENT_ID (web) or GOOGLE_DESKTOP_CLIENT_ID (desktop) is not configured.',
-    );
-    err.code = 'google_oauth_not_configured';
-    throw err;
-  }
-  const issuer = resolveIamIssuer(env);
-  return new URL('/api/oauth/google/start', `${issuer}/`).toString();
+  const studioOrigin = clean(env.AGENTSAM_STUDIO_ORIGIN) || 'https://agentsam.inneranimalmedia.com';
+  return new URL('/api/oauth/google/start', studioOrigin).toString();
 }
 
 function writeLine(write, value = '') {
@@ -102,7 +91,7 @@ function printAuthHelp(write) {
   writeLine(write, '');
   writeLine(write, `  Hosted identity URL ( --web )`);
   writeLine(write, `    \${IAM_OAUTH_ISSUER}/api/oauth/google/start`);
-  writeLine(write, `    requires GOOGLE_CLIENT_ID or GOOGLE_DESKTOP_CLIENT_ID`);
+  writeLine(write, `    uses the Local Studio web OAuth client`);
   writeLine(write, '');
 }
 

@@ -20,6 +20,8 @@ export function buildPublicConfig(env = {}, opts = {}) {
     iam_oauth_issuer: clean(env.IAM_OAUTH_ISSUER) || null,
     iam_client_id: clean(env.IAM_CLIENT_ID) || null,
     google_client_id: clean(env.GOOGLE_CLIENT_ID) || null,
+    // Separate AgentSam Desktop account identity from the CLI Google Cloud client.
+    google_agent_desktop_client_id: clean(env.GOOGLE_AGENT_DESKTOP_CLIENT_ID) || null,
     google_desktop_client_id: clean(env.GOOGLE_DESKTOP_CLIENT_ID) || null,
     google_desktop_exchange_path: '/api/oauth/google/desktop-exchange',
     cloudflare_oauth_client_id: clean(env.CLOUDFLARE_OAUTH_CLIENT_ID) || null,
