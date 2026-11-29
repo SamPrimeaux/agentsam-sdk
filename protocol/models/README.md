@@ -142,7 +142,7 @@ AgentSam adapter support
 
 A multimodal turn is admitted only when the exact selected provider/model declares the modality and an installed AgentSam adapter supports that provider's wire format. An explicit runtime veto always wins. The request is then translated into the provider's native shape; unsupported media is rejected, never silently dropped.
 
-Current image-input adapters cover OpenAI Responses, Anthropic Messages, Gemini GenerateContent, Meta Responses, xAI Responses, Cloudflare Chat/Workers AI and Ollama Chat, subject to each exact model's discovered capability. Current audio-input adapters cover OpenAI Responses (WAV/MP3) and Gemini GenerateContent. Provider-declared audio capability without a matching AgentSam audio adapter is not advertised as runnable.
+Current image-input adapters cover OpenAI Responses, Anthropic Messages, Gemini GenerateContent, Meta Responses, xAI Responses, Cloudflare Chat/Workers AI and Ollama Chat, subject to each exact model's discovered capability. The current audio-input adapter covers Gemini GenerateContent. OpenAI audio modalities remain unavailable to SAM transcription until a dedicated, tested adapter is installed. Provider-declared audio capability without a matching AgentSam audio adapter is not advertised as runnable.
 
 Provider modality facts are sourced from the provider's model endpoint where available, documented model references for curated catalog entries, and explicit family contracts where the provider endpoint omits modality fields. Unknown models remain unavailable for the modality rather than inheriting a guess from a similar model name.
 
