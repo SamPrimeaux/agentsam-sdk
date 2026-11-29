@@ -132,16 +132,19 @@ AgentSam policy MUST NOT overwrite provider capacity, capability, availability, 
 
 ## 5. Runtime compatibility is not the same as provider capability
 
-A provider may declare that a model supports function calling or vision while the current AgentSam adapter may not yet implement that path.
-
-Inventory MUST keep these concepts separate:
+A provider may declare that a model supports function calling, vision or audio while the current AgentSam adapter may not implement that path. Inventory MUST keep provider facts separate from AgentSam runtime compatibility:
 
 ```text
-provider_capabilities
-agentsam_runtime_compatibility
+providerCapabilities.modalities
+runtimeCompatibility.vision
+AgentSam adapter support
 ```
 
-The UI must not claim that AgentSam can execute a capability merely because the provider model supports it.
+A multimodal turn is admitted only when the exact selected provider/model declares the modality and an installed AgentSam adapter supports that provider's wire format. An explicit runtime veto always wins. The request is then translated into the provider's native shape; unsupported media is rejected, never silently dropped.
+
+Current image-input adapters cover OpenAI Responses, Anthropic Messages, Gemini GenerateContent, Meta Responses, xAI Responses, Cloudflare Chat/Workers AI and Ollama Chat, subject to each exact model's discovered capability. Current audio-input adapters cover OpenAI Responses (WAV/MP3) and Gemini GenerateContent. Provider-declared audio capability without a matching AgentSam audio adapter is not advertised as runnable.
+
+Provider modality facts are sourced from the provider's model endpoint where available, documented model references for curated catalog entries, and explicit family contracts where the provider endpoint omits modality fields. Unknown models remain unavailable for the modality rather than inheriting a guess from a similar model name.
 
 ## 6. `/models` provider picker
 
