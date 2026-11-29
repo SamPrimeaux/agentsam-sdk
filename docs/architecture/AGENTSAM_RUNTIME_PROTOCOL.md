@@ -28,16 +28,18 @@ AUTH       how is this connection authenticated?
 
 Examples:
 
-| | Mac | GCP VM | CF Sandbox |
+| | Native Mac host | GCP VM | CF Sandbox |
 |---|---|---|---|
 | provider | local | google_cloud | cloudflare |
 | substrate | host | vm | sandbox |
 | lifecycle | persistent | persistent | ephemeral |
-| provider_product | (host) | compute_engine | sandbox |
+| provider_product | native_host | compute_engine | sandbox |
 | protocol | agentsam.runtime.v1 | same | same |
 | runtime_adapter | agentsamd or ExecOS | agentsamd or ExecOS | cloudflare_sandbox |
-| transport | cloudflare_tunnel / direct_https | cloudflare_tunnel / vpc_service | service_binding |
+| transport | loopback_http | cloudflare_tunnel / vpc_service | service_binding |
 | auth_mode | connection_token | connection_token / platform_bridge | service_binding |
+
+**Local is not synonymous with Docker.** The native host running `agentsamd` is the default local runtime and works without a container engine. Docker is an optional `provider_product=docker` / `runtime_adapter=docker_engine` target. Local VMs and other supported environments register with their own substrate and product; neither `kind=vm` nor `kind=sandbox` assigns a cloud provider.
 
 **Forbidden:** `transport IN ('execos','container')` — those were adapter/substrate smuggled into transport.
 
@@ -76,7 +78,7 @@ ACCOUNT
     terminal_connections         HOW AGENTSAM TALKS TO IT
        ├── protocol = agentsam.runtime.v1
        ├── runtime_adapter = agentsamd | execos_legacy (ExecOS compatibility id) | …
-       ├── transport = direct_https | cloudflare_tunnel | vpc_service | …
+       ├── transport = loopback_http | direct_https | cloudflare_tunnel | vpc_service | …
        ├── auth_mode
        ├── terminal_connection_credentials
        ├── terminal_enrollment_tokens
