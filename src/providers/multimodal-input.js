@@ -22,12 +22,39 @@ function decodeDataUrl(value, mimeType, allowed, maxBytes, kind) {
   return Object.freeze({ mimeType: mime, dataUrl, data: encoded, bytes });
 }
 
+const VISION_ADAPTER_PROVIDERS = new Set([
+  "openai", "anthropic", "gemini", "meta", "xai", "grok", "cloudflare", "ollama",
+]);
+const AUDIO_ADAPTER_PROVIDERS = new Set(["openai", "gemini"]);
+
+function providerModalities(record) {
+  const candidates = [
+    record?.providerCapabilities?.modalities,
+    record?.provider_capabilities?.modalities,
+    record?.metadata?.input_modalities,
+    record?.metadata?.inputModalities,
+    record?.capabilities?.input_modalities,
+  ];
+  return candidates.find(Array.isArray)?.map(value => clean(value).toLowerCase()) || [];
+}
+
 export function supportsImageInput(record = {}) {
-  return record?.capabilities?.vision === true || record?.capabilities?.image_input === true;
+  const provider = clean(record?.provider).toLowerCase();
+  if (!VISION_ADAPTER_PROVIDERS.has(provider)) return false;
+  if (record?.runtimeCompatibility?.vision === false || record?.runtime_compatibility?.vision === false) return false;
+  const modalities = providerModalities(record);
+  return record?.capabilities?.vision === true ||
+    record?.capabilities?.image_input === true ||
+    record?.runtimeCompatibility?.vision === true ||
+    modalities.some(value => ["image", "images", "image_input", "vision"].includes(value));
 }
 
 export function supportsAudioInput(record = {}) {
-  return record?.capabilities?.audio_input === true;
+  const provider = clean(record?.provider).toLowerCase();
+  if (!AUDIO_ADAPTER_PROVIDERS.has(provider)) return false;
+  const modalities = providerModalities(record);
+  return record?.capabilities?.audio_input === true ||
+    modalities.some(value => ["audio", "audio_input"].includes(value));
 }
 
 /**
