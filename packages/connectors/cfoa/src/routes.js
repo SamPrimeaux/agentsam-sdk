@@ -585,6 +585,12 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     const requestedCapabilities = Array.isArray(requestedMeta.requested_capabilities)
       ? requestedMeta.requested_capabilities.filter(Boolean)
       : [];
+    const requestedPacks = Array.isArray(requestedMeta.requested_packs)
+      ? requestedMeta.requested_packs.filter(Boolean)
+      : [];
+    const requestedPluginKeys = Array.isArray(requestedMeta.requested_plugin_keys)
+      ? requestedMeta.requested_plugin_keys.filter(Boolean)
+      : [];
     // OAuth may omit 'scope' when the issued grant is identical to the
     // request. The only valid fallback is THIS saved PKCE state's scope set,
     // never current host defaults or a previous token's permissions.
@@ -609,6 +615,8 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
         : null,
       clientId: String(env.CLOUDFLARE_OAUTH_CLIENT_ID || ''),
       capabilitySet,
+      requestedPacks,
+      requestedPluginKeys,
     };
     let spine = null;
     try {

@@ -72,3 +72,14 @@ test("first-party OAuth definitions use the Local Studio account connection flow
   assert.match(host, /async beginPlatformPluginSetup\(plugin: SettingsPlatformPlugin\)/);
   assert.match(host, /beginLocalStudioRegisteredPluginOAuth\(plugin\.id, returnTo\)/);
 });
+
+test("Cloudflare plugin setup carries the selected permission pack and account into PKCE", async () => {
+  const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
+  const client = await readFile(new URL("../../../apps/local-studio/frontend/src/lib/connections/client.ts", import.meta.url), "utf8");
+  assert.match(host, /plugin\.pluginKey !== "cloudflare" \? \[plugin\.pluginKey\]/);
+  assert.match(host, /connectionRef/);
+  assert.match(host, /connectionId: accountId/);
+  assert.match(host, /async beginPlatformPluginSetup[\s\S]*?packs/);
+  assert.match(client, /connectionId\?: string/);
+  assert.match(client, /query\.set\("connection_id", connectionId\)/);
+});

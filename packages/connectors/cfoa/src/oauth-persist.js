@@ -224,6 +224,15 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
     if (accountDisplay) next.display = accountDisplay;
     if (clientId) next.connected_via_client_id = clientId;
     if (capabilitySet.length) next.granted_at_capability_set = capabilitySet;
+    // Record the exact plugin/pack context that initiated this authorization.
+    // These are request-provenance fields, not claims that every requested scope
+    // was granted; plugin readiness is still computed from the actual token scopes.
+    if (Array.isArray(input.requestedPacks)) {
+      next.last_requested_permission_packs = [...new Set(input.requestedPacks.map(clean).filter(Boolean))];
+    }
+    if (Array.isArray(input.requestedPluginKeys)) {
+      next.last_requested_plugin_keys = [...new Set(input.requestedPluginKeys.map(clean).filter(Boolean))];
+    }
     if (input.scopeSource === 'token_response' || input.scopeSource === 'request_equivalence') {
       next.scope_provenance = input.scopeSource;
     }
