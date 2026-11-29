@@ -51,6 +51,7 @@ function parse(argv) {
     else if (argv[i] === '--timeout') out.timeoutMs = Math.max(1_000, Number(argv[++i]) || out.timeoutMs);
     else if (argv[i] === '--no-open') out.noOpen = true;
     else if (argv[i] === '--plugin' || argv[i] === '--plugins' || argv[i] === '--pack') out.pack = argv[++i] || out.pack;
+    else if (argv[i].startsWith('--plugin=') || argv[i].startsWith('--plugins=') || argv[i].startsWith('--pack=')) out.pack = argv[i].slice(argv[i].indexOf('=') + 1) || out.pack;
     else if (!out.key) out.key = argv[i];
     else throw new Error(`unknown plugins option:${argv[i]}`);
   }
@@ -127,7 +128,7 @@ async function connectPlugin(opts, key, hostOptions = {}) {
 
   if (!opts.json) {
     console.log('\n  Connect the Cloudflare API Runtime');
-    console.log(`  Permission pack: ${pack}`);
+    console.log(`  Plugin identity: ${pack}`);
     console.log('  Your browser will ask you to approve the requested Cloudflare access.');
   }
   if (opts.noOpen) {
