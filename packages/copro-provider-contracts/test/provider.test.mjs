@@ -6,11 +6,14 @@ import {
   supportsCapability,
   invokeCapability,
   createSamMediaProviderAdapter,
+  createSamMediaCapabilityHandlers,
 } from "../src/index.js";
 
 test("provider contracts use product capabilities rather than vendor names", () => {
   assert.ok(COPRO_PROVIDER_CAPABILITIES.includes("render.video"));
   assert.ok(COPRO_PROVIDER_CAPABILITIES.includes("media.transcribe"));
+  assert.ok(COPRO_PROVIDER_CAPABILITIES.includes("media.ocr"));
+  assert.ok(COPRO_PROVIDER_CAPABILITIES.includes("media.image.analyze"));
   assert.ok(!COPRO_PROVIDER_CAPABILITIES.some((name) => /cloudflare|gemini|veo|whisper/i.test(name)));
 });
 
@@ -21,6 +24,7 @@ test("adapter invocation is capability gated", async () => {
     invoke: async (capability, input) => ({ capability, input }),
   });
   assert.equal(supportsCapability(adapter, "media.transcribe"), true);
+  assert.equal(supportsCapability(adapter, "media.ocr"), true);
   assert.deepEqual(
     await invokeCapability(adapter, "media.transcribe", { assetId: "asset:1" }),
     { capability: "media.transcribe", input: { assetId: "asset:1" } }
@@ -78,4 +82,25 @@ test("SAM media adapter refuses to advertise absent operations", () => {
   assert.throws(() => createSamMediaProviderAdapter({
     samAdapter: { canInvoke: () => false, invoke: async () => ({ ok: true }) },
   }), /copro_sam_media_capabilities_unavailable/);
+});
+
+test("SAM media capability handlers map MovieMode IDs to installed, authorized operations", async () => {
+  const calls = [];
+  const samAdapter = {
+    canInvoke: operation => ["media.image.ocr", "media.image.analyze", "media.video.analyze", "media.audio.transcribe"].includes(operation),
+    invoke: async (operation, input) => { calls.push({ operation, input }); return { ok: true, data: { operation, input } }; },
+  };
+  const adapter = createSamMediaProviderAdapter({ samAdapter });
+  const handlers = createSamMediaCapabilityHandlers({ adapter });
+  assert.deepEqual(Object.keys(handlers).sort(), [
+    "generation.audio.transcribe", "media.image.analyze", "media.image.ocr", "media.video.analyze",
+  ]);
+  await handlers["media.image.ocr"]({ assetId: "img:1", mediaType: "image" });
+  await handlers["media.image.analyze"]({ assetId: "img:2", mediaType: "image", prompt: "Describe" });
+  await handlers["media.video.analyze"]({ assetId: "vid:1", sampleCount: 6 });
+  await handlers["generation.audio.transcribe"]({ assetId: "aud:1", language: "en" });
+  assert.deepEqual(calls.map(row => row.operation), [
+    "media.image.ocr", "media.image.analyze", "media.video.analyze", "media.audio.transcribe",
+  ]);
+  assert.equal("mediaType" in calls[0].input, false);
 });
