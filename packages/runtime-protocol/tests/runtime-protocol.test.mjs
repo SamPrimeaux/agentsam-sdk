@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   RUNTIME_PROTOCOL_SCHEMA,
+  RUNTIME_TRANSPORTS,
   capabilitiesSatisfy,
   normalizeLegacyConnection,
   normalizeArch,
@@ -17,6 +18,10 @@ describe('agentsam.runtime.v1', () => {
     assert.deepEqual(substrateFromLegacyKind('local_device'), { substrate: 'host', target_lane: 'local' });
     assert.deepEqual(substrateFromLegacyKind('vm'), { substrate: 'vm', target_lane: 'remote' });
     assert.deepEqual(substrateFromLegacyKind('sandbox'), { substrate: 'sandbox', target_lane: 'sandbox' });
+  });
+
+  it('declares the native daemon loopback transport', () => {
+    assert.ok(RUNTIME_TRANSPORTS.includes('loopback_http'));
   });
 
   it('maps legacy execos transport to adapter + transport', () => {
