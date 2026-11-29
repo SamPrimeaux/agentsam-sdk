@@ -130,8 +130,9 @@ export function createLocalFilesystem(root) {
     const maxBytes = opts.maxBytes ?? MAX_TEXT_BYTES;
     try {
       const st = fs.statSync(gate.abs);
-      if (st.isDirectory()) {
-        return { ok: false, error: 'is_directory', code: 'is_directory' };
+      if (!st.isFile()) {
+        const code = st.isDirectory() ? 'is_directory' : 'not_regular_file';
+        return { ok: false, error: code, code };
       }
       if (st.size > maxBytes) {
         return {
@@ -142,6 +143,9 @@ export function createLocalFilesystem(root) {
         };
       }
       const buf = fs.readFileSync(gate.abs);
+      if (opts.encoding === 'base64') {
+        return { ok: true, path: gate.rel, encoding: 'base64', content: buf.toString('base64'), version: hashBytes(buf) };
+      }
       // Detect obvious binary
       const sample = buf.subarray(0, Math.min(buf.length, 8000));
       if (sample.includes(0)) {

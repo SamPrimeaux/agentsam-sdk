@@ -51,6 +51,7 @@ type Tab = WorkspaceFile & { untitled?: boolean; targetDirectory?: string; value
 type Panel = 'Explorer' | 'Search' | 'Timeline' | 'Problems' | 'Changes' | 'Snapshot' | 'References' | 'Dependencies';
 
 export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit, agent, lsp, onNavigate, onApplyWorkspaceEdit, sources, sourceId = 'local', onSourceSelect, showHostModes = false, renderMarkdown, onReconnect, onConnectionSettings, onActiveFileChange, initialFilePath, initialUntitledDrafts, onUntitledDraftsChange, connectionPanel}: WorkspaceEditorProps) {
+  const editorRoot = useRef<HTMLDivElement>(null);
   const [tree,setTree]=useState<WorkspaceEntry[]>([]);
   const [expanded,setExpanded]=useState<Set<string>>(()=>new Set());
   const [tabs,setTabs]=useState<Tab[]>(()=>(initialUntitledDrafts||[]).map(draft=>({
@@ -244,7 +245,7 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
 
   useEffect(()=>{
     const keydown=(e:KeyboardEvent)=>{
-      if(!(e.metaKey||e.ctrlKey))return;
+      if (!(e.metaKey || e.ctrlKey) || !editorRoot.current?.contains(document.activeElement)) return;
       const k=e.key.toLowerCase();
       if(k==='s'){e.preventDefault();if(latestActive.current)void save(latestActive.current);}
       if(k==='n'&&!e.shiftKey){e.preventDefault();createUntitled();}
@@ -430,9 +431,9 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
     onActiveFileChange?.(current ? {path:current.path,version:current.version} : null);
   }, [onActiveFileChange, current?.path, current?.version]);
   const dirty=current&&current.status!=='saved';
-  return <div className="asi-ide" data-compact-pane={compactPane} data-has-file={Boolean(current)}>
+  return <div ref={editorRoot} className="asi-ide" data-compact-pane={compactPane} data-has-file={Boolean(current)}>
     <header className="asi-toolbar">
-      <div className="asi-toolbar-identity"><span className="asi-toolbar-kicker">FILES / EDITOR</span><strong title={label}>{label}</strong></div>
+      <div className="asi-toolbar-identity"><strong title={label}>{label}</strong></div>
       <nav aria-label="Editor actions">
         <button className="asi-compact-switch" type="button" aria-label="Show files" aria-pressed={compactPane==='files'} onClick={()=>{setCompactPane('files');setExplorerOpen(true);}}>Files</button>
         <button className="asi-compact-switch" type="button" aria-label="Show editor" aria-pressed={compactPane==='editor'} onClick={()=>setCompactPane('editor')}>Editor</button>

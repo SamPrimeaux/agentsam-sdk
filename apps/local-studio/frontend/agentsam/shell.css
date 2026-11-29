@@ -1392,3 +1392,5 @@
 @media(max-width:1099px) {
   .agentsam-shell .agentsam-main:has(.as-nav-launch-dock) [data-side-stage-kind="terminal"] [data-terminal-viewport] { padding-bottom:4px; }
 }
+
+.agentsam-side-panel[hidden] { display: none !important; }

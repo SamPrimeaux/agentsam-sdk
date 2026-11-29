@@ -3,7 +3,7 @@
  * It must not maintain a second explorer/Monaco implementation.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { FolderOpen, RefreshCw, Settings2 } from 'lucide-react';
+import { FolderOpen, MoreHorizontal, RefreshCw, Settings2, SquareTerminal } from 'lucide-react';
 import { AgentSamFilesystem, type AgentSamFilesystemSource, type AgentSamFilesystemContext, type IDEFileSource, type IDEFileSourceId } from '@inneranimalmedia/agentsam-ide/surface';
 import type { AgentSamEditorPalette } from '@inneranimalmedia/agentsam-ide/monaco';
 import { HttpLspTransport, workspaceRootFileUri } from '@inneranimalmedia/agentsam-ide/lsp';
@@ -22,6 +22,10 @@ import { useCurrentUserState } from '@/lib/auth/use-current-user';
 import { WorkspaceGate } from '@/components/workbench/workspace-gate';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { RemoteFilesSource } from '@/components/workbench/remote-files-source';
+import { useTerminalSessionStore } from '@/lib/work/terminal-sessions';
+import { TerminalPane } from '@/components/workbench/terminal';
+import { IconAction } from '@/components/ui/icon-action';
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import type { SideTab } from '@inneranimalmedia/agentsam-local-shared';
 import { createChatFileWorkspace } from '@/lib/work/chat-file-workspace';
 
@@ -34,7 +38,52 @@ const descriptions: Record<IDEFileSourceId, string> = {
   docker: 'Docker — requires an authorized host Docker engine',
 };
 
-export function FilesStage({ tab }: { tab: SideTab }) {
+export function FilesStage({ tab, active = true }: { tab: SideTab; active?: boolean }) {
+  const project = useActiveProject();
+  const openSideTab = useWorkStore(state => state.openSideTab);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalSourceUnavailable, setTerminalSourceUnavailable] = useState(true);
+  const canOpenTerminal = !terminalSourceUnavailable && project?.kind === 'filesystem' && isAuthorizedHostProject(project) && !tab.attachedResource;
+  function toggleWorkspaceTerminal() {
+    if (!terminalOpen && project?.workspaceRoot) {
+      const terminal = useTerminalSessionStore.getState();
+      const existing = terminal.sessions.find(session =>
+        session.cwd === project.workspaceRoot && session.cwdMode === 'project' && session.connectionId === 'runtime-auto');
+      if (existing) terminal.setActiveSession(existing.id);
+      else terminal.createSession({ cwd: project.workspaceRoot, cwdMode: 'project' });
+    }
+    setTerminalOpen(open => !open);
+  }
+
+  return <section className="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="Files workspace">
+    <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1">
+      <span className="min-w-0 flex-1 truncate text-sm font-medium" title={tab.attachedResource?.name || project?.name}>
+        {tab.attachedResource?.name || project?.name || 'Files'}
+      </span>
+      {canOpenTerminal && <IconAction type="button" variant="ghost" label={terminalOpen ? 'Hide workspace terminal' : 'Show workspace terminal'}
+        aria-expanded={terminalOpen} onClick={toggleWorkspaceTerminal}>
+        <SquareTerminal className="size-4" />
+      </IconAction>}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <IconAction type="button" variant="ghost" label="Files workspace tools"><MoreHorizontal className="size-4" /></IconAction>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => openSideTab('artifacts', { ephemeral: false })}>Project outputs</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => window.dispatchEvent(new CustomEvent('agentsam:navigate', {
+            detail: { to: '/admin/settings/customize?view=plugins' },
+          }))}>Manage plugins</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </header>
+    <div className="min-h-0 flex-1"><FilesContent tab={tab} active={active} onTerminalAvailabilityChange={setTerminalSourceUnavailable} /></div>
+    {active && canOpenTerminal && terminalOpen && <section className="h-[36%] min-h-28 shrink-0 border-t border-border" aria-label="Workspace terminal">
+      <TerminalPane variant="side" />
+    </section>}
+  </section>;
+}
+
+function FilesContent({ tab, active, onTerminalAvailabilityChange }: { tab: SideTab; active: boolean; onTerminalAvailabilityChange: (unavailable: boolean) => void }) {
   const project = useActiveProject();
   const { user, isPending: identityPending } = useCurrentUserState();
   const browserScope = !identityPending && user?.id ? user.id : '';
@@ -54,6 +103,7 @@ export function FilesStage({ tab }: { tab: SideTab }) {
   // OAuth returns to this route; preserve the requested source in this tab.
   useEffect(()=>{try{window.sessionStorage.setItem('agentsam:ide:source',source);}catch{}},[source]);
   const [browserWorkspace,setBrowserWorkspace] = useState<FileWorkspace|null>(null);
+  useEffect(() => { onTerminalAvailabilityChange(source !== 'local' || Boolean(browserWorkspace)); }, [source, browserWorkspace, onTerminalAvailabilityChange]);
   const [browserWorkspaceName,setBrowserWorkspaceName] = useState('');
   const [browserResumeHint,setBrowserResumeHint] = useState<BrowserFsaRestore|null>(null);
   const [browserWorkspaceKey,setBrowserWorkspaceKey] = useState('');
@@ -142,7 +192,7 @@ export function FilesStage({ tab }: { tab: SideTab }) {
     manageConnection: openRuntimeSettings,
   } : item);
   const publishFilesystemContext = (context: AgentSamFilesystemContext) => {
-    window.dispatchEvent(new CustomEvent('agentsam:filesystem-context', {detail:context}));
+    if (active) window.dispatchEvent(new CustomEvent('agentsam:filesystem-context', {detail:context}));
   };
   const attachmentWorkspace = useMemo(() =>
     tab.attachedResource && browserScope
@@ -191,7 +241,7 @@ export function FilesStage({ tab }: { tab: SideTab }) {
   }
   if(source!=='local')return <RemoteFilesSource source={source} onSelect={setSource}
     palette={palette} hostConnected={Boolean(browserWorkspace||(project?.kind==='filesystem'&&ready))} />;
-  const connectDialog = <Dialog open={connectOpen} onOpenChange={setConnectOpen}>
+  const connectDialog = <Dialog open={active && connectOpen} onOpenChange={setConnectOpen}>
     <DialogContent>
       <DialogTitle className="sr-only">Connect a project</DialogTitle>
       <DialogDescription className="sr-only">Connect an authorized project or open a folder.</DialogDescription>
