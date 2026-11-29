@@ -15,8 +15,11 @@ const png = 'data:image/png;base64,' + Buffer.from('png-sample').toString('base6
 const wav = 'data:audio/wav;base64,' + Buffer.from('wav-sample').toString('base64');
 const imageTurn = [{ role: 'user', content: 'Read this screen.', images: [{ mimeType: 'image/png', dataUrl: png }] }];
 const audioTurn = [{ role: 'user', content: 'Transcribe this recording.', audio: [{ mimeType: 'audio/wav', dataUrl: wav }] }];
-const vision = { capabilities: { vision: true, image_input: true } };
-const audioVision = { capabilities: { vision: true, image_input: true, audio_input: true } };
+const vision = { provider: 'openai', capabilities: { vision: true, image_input: true } };
+const anthropicVision = { provider: 'anthropic', capabilities: { vision: true, image_input: true } };
+const geminiVision = { provider: 'gemini', capabilities: { vision: true, image_input: true } };
+const ollamaVision = { provider: 'ollama', capabilities: { vision: true, image_input: true } };
+const audioVision = { provider: 'gemini', capabilities: { vision: true, image_input: true, audio_input: true } };
 
 test('normalizes media inputs only when the exact model declares the required modality', () => {
   assert.equal(normalizeMultimodalMessages(imageTurn, vision).hasImages, true);
@@ -36,7 +39,7 @@ test('maps images to OpenAI Responses input_image blocks', () => {
 });
 
 test('maps images to Anthropic base64 source blocks', () => {
-  const result = toAnthropicMessages(imageTurn, vision);
+  const result = toAnthropicMessages(imageTurn, anthropicVision);
   assert.equal(result.instructions, '');
   assert.deepEqual(result.messages[0].content, [
     { type: 'text', text: 'Read this screen.' },
@@ -45,7 +48,7 @@ test('maps images to Anthropic base64 source blocks', () => {
 });
 
 test('maps images and audio to Gemini inline_data parts', () => {
-  const image = toGeminiContents(imageTurn, vision).contents[0];
+  const image = toGeminiContents(imageTurn, geminiVision).contents[0];
   assert.deepEqual(image.parts, [
     { text: 'Read this screen.' },
     { inline_data: { mime_type: 'image/png', data: Buffer.from('png-sample').toString('base64') } },
@@ -68,7 +71,7 @@ test('maps images to OpenAI-compatible chat-completions content parts', () => {
 });
 
 test('maps images to Ollama image payloads', () => {
-  assert.deepEqual(toOllamaMessages(imageTurn, vision), [{
+  assert.deepEqual(toOllamaMessages(imageTurn, ollamaVision), [{
     role: 'user',
     content: 'Read this screen.',
     images: [Buffer.from('png-sample').toString('base64')],
