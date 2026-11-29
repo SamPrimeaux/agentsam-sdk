@@ -248,8 +248,8 @@ export const Route = createFileRoute("/api/chat")({
           });
         }
 
-        // Binding-only Workers AI candidates do not currently expose per-model
-        // image-input facts. Image turns require credential-scoped model discovery.
+        // Curated binding-only Workers AI models have an explicit modality allowlist;
+        // all other providers require credential-scoped model discovery.
         const viaWorkersAI = shouldUseWorkersAI(providerId, bindings.workersAI);
         let selectedCapabilities: Record<string, unknown> = {};
         let credential: (typeof credentialRecords)[number] | null = null;
