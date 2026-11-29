@@ -138,3 +138,4 @@ test('Library uses the shared page frame instead of a route-specific header layo
   assert.match(library, /headerClassName="agentsam-library-header"/);
   assert.match(library, /contentClassName="agentsam-library-content"/);
 });
+
