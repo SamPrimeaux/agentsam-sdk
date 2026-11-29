@@ -27,7 +27,7 @@ They may share identity and encryption infrastructure, but they do not share one
 
 A standalone Local Studio deployment owns its issuer/host configuration, login and session authority, recovery flow, OAuth client registrations, callback routes, provider connection persistence, refresh/revocation lifecycle, and required secrets.
 
-The Local Studio runtime must not require an InnerAnimalMedia hostname, IAM OAuth issuer, IAM service binding, IAM API key, or IAM database to authenticate its own users or connect external providers.
+The Local Studio runtime must not require an InnerAnimalMedia hostname, IAM OAuth issuer, IAM service binding, IAM API key, or IAM database to authenticate its own users or connect external providers. This deployment and identity independence does not create a separate data environment: when the user selects the same account/workspace, Local Studio must connect directly to the same canonical remote D1, R2, registry, and application resources used by AgentSam Desktop, CLI, and hosted Work.
 
 The reusable identity package provides portable contracts and core behavior. A host adapter supplies that deployment's persistence and transport. InnerAnimalMedia may consume the same package and may be offered as an optional federation/sign-in integration, but it is not the runtime authority for a standalone Local Studio installation.
 
@@ -74,6 +74,7 @@ A valid session is not blanket permission to access Cloudflare, Google, GitHub, 
 - The user_oauth_tokens owner/client migration must preserve encrypted token material and legacy ownership provenance. Its uniqueness key must be reviewed against the required client-level grant cardinality before treating owner/client isolation as complete.
 - Tests must cover independent deployment, issuer and callback ownership, return_to validation, owner/client isolation, account isolation, refresh/revocation, and the separation of Google Desktop and Cloud CLI credentials.
 - Optional InnerAnimalMedia federation can be added without making it a dependency of Local Studio.
+- Local Studio's independent identity and provider-token storage must resolve to the same remote account/workspace resource identities as the other AgentSam surfaces when authorized; independent credentials do not imply duplicated or isolated application data.
 
 ## Implementation gaps observed on 2026-11-29
 

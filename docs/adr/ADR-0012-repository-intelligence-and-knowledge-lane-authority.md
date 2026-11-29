@@ -23,7 +23,7 @@ However, the adapters and discovery/execution surfaces have not kept one consist
 - src/knowledge/engine.js can upsert vectors to Cloudflare Vectorize during indexing, while retrieve() ranks through store.rankVectors() or vectors cached in the generation store. It does not currently invoke a matching Vectorize query adapter.
 - protocol/knowledge/LIFECYCLE.md still describes D1 application bindings as unavailable to the knowledge adapter, a statement made stale by the D1 store implementation.
 
-The result is not that remote storage is wholly absent. The problem is that live inspection, persistent storage, vector indexing, retrieval, and authorization are only partially joined.
+The result is not that remote storage is wholly absent. The problem is that live inspection, persistent storage, vector indexing, retrieval, and authorization are only partially joined. The same account/workspace remote resource environment is shared by Desktop, CLI, hosted Work, and Local Studio; a machine-local cache must not split that common project view or become a competing source of truth.
 
 ## Decision
 
@@ -40,6 +40,8 @@ The result is not that remote storage is wholly absent. The problem is that live
 Live AST must remain useful without a database. Persistent graph and knowledge stores must add durable, cross-session retrieval without becoming a requirement for reading the current working tree.
 
 D1 is a relational storage option and may also host structural graph/control-plane records. It is not synonymous with a vector-search service. Postgres/pgvector and Cloudflare Vectorize are vector capabilities, not substitutes for application identity or project configuration.
+
+The selected remote knowledge and resource environment is shared across authorized execution surfaces for the same account/workspace/project. Desktop and CLI may run locally, but must address the same remote D1 database IDs, R2 objects, and knowledge resources as hosted Work and Local Studio. Local indexes/caches are performance or offline aids, not independent authorities that silently diverge from the shared remote project state.
 
 ### 2. Storage and vector selection are separate decisions
 
@@ -63,17 +65,32 @@ If a selected remote store or vector backend is unavailable, return a structured
 
 A discovered resource is not automatically selected. A selected resource is not automatically authorized. A successful index write is not proof that semantic retrieval used the intended vector backend.
 
-### 5. Retrieval must preserve provenance and freshness
+### 5. OAuth-granted capabilities determine the available database operations
+
+A connected database is not inherently read-only. The operation surface must reflect the effective provider/host grant the user actually authorized:
+
+- Read grants expose listing, schema inspection, and query operations.
+- Read/write grants expose supported mutations, inserts/updates, and deletes as well as reads.
+- A read/write grant must not be silently downgraded to read-only by an AgentSam client or adapter.
+- The effective permission is the intersection of the provider's actual resource grant, the AgentSam host/MCP grant, and the target tool's resource policy. A broad grant in one layer must not manufacture permission missing from another.
+- Apply the provider/tool's existing SQL and resource invariants. Do not add a second blanket approval gate merely because an operation writes when the OAuth/client permission UI already obtained the user's read/write consent. Additional confirmation is appropriate only where a distinct resource or operation policy explicitly requires it.
+- A read-only convenience command is not a policy ceiling for the complete database integration.
+
+The current SDK bridge separates `agentsam_cf_d1_list` and `agentsam_d1_query` from `agentsam_d1_write` and `agentsam_d1_delete`. Its native MCP OAuth path uses the application-level `iam:agent` write scope (`agentsam mcp connect inneranimalmedia --write`) to advertise write-capable MCP tools; the MCP server also classifies tool access and applies D1 SQL/workspace/write-contract guards. Important distinction: `iam:agent` is the AgentSam MCP tool-write grant, not by itself proof that a separate Cloudflare provider OAuth connection granted every D1 permission. The host must intersect both grants whenever the selected resource is accessed through a provider-specific OAuth connection.
+
+The local `agentsam db query` command in the CLI worktree deliberately accepts only `SELECT` and `EXPLAIN`; that is a narrow query helper. The bridge already has separate write/delete tools, but the current `agentsam db` command path does not yet provide matching write-command parity. Add that path by routing to the existing authorized MCP operations rather than weakening the read-only query helper or inventing a parallel SQL engine. Desktop, CLI, hosted Work, and Local Studio must expose the same effective read/write operations for the same shared remote resource when their respective authorized connections carry equivalent grants. Never infer write permission from account identity, a connected token alone, or a project manifest.
+
+### 6. Retrieval must preserve provenance and freshness
 
 Every persistent generation and retrieval result must retain repository identity, scope, source hashes, revision/branch evidence where available, embedding profile, generation identity, and source path/line references.
 
 Live working-tree evidence and indexed evidence must be distinguishable. A stale generation must not be presented as current source truth. Structural retrieval and semantic retrieval may be composed, but their provenance and backend must remain visible.
 
-### 6. Keep account and repository scope explicit
+### 7. Keep account and repository scope explicit
 
 Account identity comes from authenticated host context. Repository identity comes from the project manifest or a portable repository identity resolver. Workspace and project keys may further scope a lane, but must not be treated as interchangeable with account identity.
 
-The same repository may be accessed from different machines and runtimes without being forced into a machine-local database. A local cache may accelerate access; it is not the cross-machine authority unless the user explicitly chooses it.
+The same repository and project, when opened through AgentSam Desktop, CLI, hosted Work, or Local Studio under the same account/workspace, must resolve the same canonical remote resource IDs and active knowledge generations. A local cache may accelerate or temporarily stage access; it is not a separate cross-surface authority and must not silently diverge from the shared remote environment.
 
 ## Consequences
 
@@ -83,7 +100,8 @@ The same repository may be accessed from different machines and runtimes without
 - Vectorize must have a verified query path before the system describes it as an active semantic retrieval backend; indexing/upsert alone is insufficient.
 - The older knowledge lifecycle and discovery documents need a dated reconciliation against PR #760 and the current implementation.
 - Tests must cover selected-remote failure, no silent SQLite fallback, D1 generation persistence, Postgres ranking, Vectorize upsert and query, account/repository isolation, and stale-generation reporting.
-- No single database is made mandatory for every application, customer, or repository.
+- No single database is made mandatory for every unrelated application, customer, or repository; however, the selected account/workspace/project resource environment must remain consistent across all authorized AgentSam surfaces.
+- Read-only `agentsam db query` remains a useful safe query helper, but it must not be mistaken for the complete authorized D1 capability surface.
 
 ## Implementation gaps observed on 2026-11-29
 
@@ -93,6 +111,10 @@ The same repository may be accessed from different machines and runtimes without
 | Store-routing drift | codebaseindex/knowledge support D1; autorag local execution does not share that D1 routing, while hosted Supabase execution is a separate path | One shared store resolver and explicit hosted adapters |
 | Incomplete discovery | Runtime discovery does not report all selected D1/Postgres knowledge stores | Report observed/configured/authorized/selected/executable/verified states |
 | Vectorize retrieval | Indexing has an upsert path; retrieve() has no Vectorize query adapter | Implement and verify query parity before claiming Vectorize retrieval |
+| CLI write parity | `agentsam db query` accepts only SELECT/EXPLAIN; the bridge separately defines D1 write/delete tools and gates their discovery on the AgentSam MCP `iam:agent` scope | Expose the existing authorized write/delete tools through the CLI database workflow; intersect MCP and provider grants; do not broaden the read-only query helper or suppress authorized writes |
+| Grant parity | `iam:agent` is an AgentSam MCP tool-write scope, not proof of a separate Cloudflare provider grant | Enforce the intersection of provider resource scopes, host/MCP grants, and tool-level resource policy on every surface |
+| Write-tool classification | D1 mutation and delete tools must both be classified as write access at the MCP server | Add tests proving read-only grants cannot invoke either tool and read/write grants can invoke both when provider policy allows |
+| Cross-surface resource continuity | Local CLI reads its `~/.agentsam/mcp` connection while standalone Local Studio must own a separate connection boundary | Resolve the same remote account/workspace resource IDs from each host's own authorized connection |
 | Stale architecture notes | Knowledge lifecycle still says the D1 adapter is not available | Reconcile historical design notes with the shipped D1 adapter |
 
 ## Rejected alternatives
@@ -103,6 +125,8 @@ The same repository may be accessed from different machines and runtimes without
 - Automatically adopting every detected resource without explicit selection and authorization.
 - Silently falling back to local SQLite when a selected remote resource fails.
 - Treating an indexed snapshot as fresher than the current authorized working tree.
+- Imposing a blanket read-only ceiling when the user has authorized read/write access; the operation surface must follow the intersection of provider grant, host/MCP grant, and resource policy.
+- Treating the AgentSam MCP `iam:agent` scope as a substitute for a provider-specific Cloudflare D1/R2 permission grant.
 
 ## References
 
@@ -118,3 +142,7 @@ The same repository may be accessed from different machines and runtimes without
 - Canonical discovery architecture: ../architecture/AGENTSAM-CANONICAL-DISCOVERY-FIRST-SLICE.md
 - Live AST and resource graph: ../architecture/LIVE_AST_AND_CREATIVE_RESOURCE_GRAPH.md
 - Guided Codebaseindex path: ../architecture/CODEBASEINDEX_GUIDED_PATH.md
+- MCP D1 bridge: ../../src/capabilities/mcp-d1-bridge.js
+- MCP OAuth connection and write-scope resolver: ../../src/mcp/oauth-connection.js
+- MCP connection command: ../../src/commands/mcp.js
+- Connected D1 CLI command: ../../src/commands/db.js
