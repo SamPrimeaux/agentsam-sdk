@@ -21,10 +21,10 @@ import { getPrimeTechSkill } from '@inneranimalmedia/primetech-procedures/skills
 
 ### AgentSam SDK and CLI
 
-The AgentSam SDK consumes this npm package as the single canonical source for the nine PrimeTech skills; it does not vendor a second copy of their instructions. The SDK's `skills/catalog.json` points into the installed npm dependency.
+The AgentSam SDK consumes this npm package as the single canonical source for the ten PrimeTech skills; it does not vendor a second copy of their instructions. The SDK's `skills/catalog.json` points into the installed npm dependency.
 
 ```sh
-# List and load the nine PrimeTech skills already bundled with the SDK
+# List and load the ten PrimeTech skills already bundled with the SDK
 agentsam skills
 agentsam skills primetech-design-systems
 
@@ -55,6 +55,10 @@ These are workflow categories, **not claims that every procedure exists today**.
 | `arch.assembly.calculate@0.1.0` | `sam_operation` | Calls `arch.assembly.thickness` and reports exact summed thickness from supplied layers; **not** a building-code approval |
 | `media.asset.preflight@0.1.0` | `native_tool` | Invokes the host-bound `media.asset.inspect` operation against an owned asset and reports the stored bytes/hash |
 | `media.image.optimize-asset@0.1.0` | `native_tool` | **Approved write:** optimizes an installation-owned image, saves a new derivative and keeps the original unchanged; requires operator approval |
+| `primetech.media.image.ocr@0.1.0` | `sam_operation` | Deterministic Tesseract OCR with text, boxes, confidence and source-linked evidence |
+| `primetech.media.image.analyze@0.1.0` | `sam_operation` | Exact selected vision model plus optional OCR and a persistent analysis derivative |
+| `primetech.media.video.analyze@0.1.0` | `sam_operation` | Change-aware timecoded frames, optional OCR, selected-model descriptions and a persistent report |
+| `primetech.media.audio.transcribe@0.1.0` | `sam_operation` | Exact selected audio-capable model transcription and a persistent transcript derivative |
 | `cad.motor-bearing-end-plate@0.1.0` | `python` | Specialist FreeCAD/CAM review candidate with a source-inclusive delivery bundle; CAM is simulation/review-only and not approved for machining |
 
 The catalog lists **packaged** procedures. An actual host can run one only when its required operation/tool is available, with a trusted project root and appropriate authorization. **Procedures are not read-only:** native and SAM writes are allowed when a real executor is installed and the host approves the effect. Additional SAM operations discovered from procedure manifests are not automatically granted privileged access; the SDK shell only auto-exposes extra read-only core operations. Already installed and explicitly authorized write operations such as `media.image.optimize` remain usable. Catalog availability is not proof of an installed native engine.
@@ -149,7 +153,7 @@ The package now includes a real creative-production runtime, not just category n
 
 ## Packaged AgentSam skills
 
-Nine authored skills ship with the package. Each has an agentsam.skill.v1 manifest and a complete SKILL.md workflow with trigger conditions, inputs, prerequisites, production steps, artifact contract, quality gates, persistence, iteration, handoff and failure handling.
+Ten authored skills ship with the package. Each has an agentsam.skill.v1 manifest and a complete SKILL.md workflow with trigger conditions, inputs, prerequisites, production steps, artifact contract, quality gates, persistence, iteration, handoff and failure handling.
 
 | Skill | Slash trigger | Focus |
 |---|---|---|
@@ -160,6 +164,7 @@ Nine authored skills ship with the package. Each has an agentsam.skill.v1 manife
 | PrimeTech Design Systems | /primetech-design-systems | Semantic tokens, accessible palettes and reusable UI foundations |
 | PrimeTech UI/UX Prototypes | /primetech-ui-ux-prototypes | High-fidelity responsive flows and runnable demos in the actual codebase |
 | PrimeTech Visual QA | /primetech-visual-qa | Reference comparison, pixel evidence and semantic design review |
+| PrimeTech Media Intelligence | /primetech-media-intelligence | OCR, recording analysis, audio transcription and source-linked evidence across supported models |
 | PrimeTech Creative Delivery | /primetech-creative-delivery | Source-preserving, checksummed creative handoff packages |
 | PrimeTech Digital Publishing | /primetech-digital-publishing | Structured content to validated EPUB 3 |
 
