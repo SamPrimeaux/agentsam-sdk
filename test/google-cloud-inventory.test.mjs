@@ -6,7 +6,7 @@ import {
   renderServiceAccountTable,
 } from '../src/lib/google-cloud-inventory.js';
 
-test('normalizeGoogleCloudArgv maps compute instances into google-cloud compute', () => {
+test('normalizeGoogleCloudArgv maps Google Cloud provider shorthand into google-cloud compute', () => {
   assert.deepEqual(normalizeGoogleCloudArgv(['instances', 'list']), ['compute', 'instances', 'list']);
   assert.deepEqual(normalizeGoogleCloudArgv(['iam', 'service-accounts', 'list']), ['iam', 'service-accounts', 'list']);
   assert.deepEqual(normalizeGoogleCloudArgv(['auth', 'login']), ['auth', 'login']);
