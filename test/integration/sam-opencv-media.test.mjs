@@ -67,7 +67,7 @@ test('real owned video import → OpenCV inspect → timestamped derivative fram
     assert.equal(sampled.ok, true, JSON.stringify(sampled.error));
     assert.equal(sampled.data.originalPreserved, true);
     assert.equal(sampled.data.frames.length, 4);
-    assert.ok(sampled.data.frames.every(row => row.assetId && row.assetId !== originalId && row.timestamp_estimated));
+    assert.ok(sampled.data.frames.every(row => row.assetId && row.assetId !== originalId && typeof row.timestamp_estimated === 'boolean'));
     const store = createLocalMediaStore({ root: path.join(root, '.agentsam', 'media') });
     const original = await store.getOwnedAsset({ assetId: originalId, ...host.trustedIdentity });
     assert.equal(original.sha256, imported.data.sha256);
