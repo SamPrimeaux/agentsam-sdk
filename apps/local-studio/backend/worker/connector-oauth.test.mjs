@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { oauthAad, sealOauthToken } from "../../../../packages/agentsam-vault/src/crypto/oauth-envelope.js";
 import {
@@ -7,6 +8,7 @@ import {
   resolveConnectorAccess,
   beginConnectorOAuth,
   completeConnectorOAuth,
+  connectorStatus,
   connectorForCallback,
   connectorProvider,
   isLocalStudioProviderGrant,
@@ -119,6 +121,35 @@ for (const [key, authHost, cb, prefix] of [
 ]) {
   test(`${key}: start -> callback persists encrypted grant and installation`, async (t) => {
     const e = env();
+    let calendarDb;
+    if (key === "google_calendar") {
+      calendarDb = new DatabaseSync(":memory:");
+      t.after(() => calendarDb.close());
+      calendarDb.exec(`CREATE TABLE user_oauth_tokens (
+        account_id TEXT, provider TEXT, account_identifier TEXT, access_token_encrypted TEXT,
+        refresh_token_encrypted TEXT, scopes TEXT, expires_at INTEGER, metadata_json TEXT,
+        is_active INTEGER, created_at INTEGER, updated_at INTEGER, revoked_at INTEGER,
+        refresh_failure_count INTEGER, last_refresh_error_code TEXT,
+        PRIMARY KEY (account_id, provider, account_identifier)
+      );
+      INSERT INTO user_oauth_tokens
+        (account_id, provider, account_identifier, access_token_encrypted, is_active, metadata_json)
+        VALUES ('au_test', 'google_calendar', 'info@inneranimals.com', 'legacy-ciphertext', 1, '{}');`);
+      const originalPrepare = e.DB.prepare.bind(e.DB);
+      e.DB.prepare = (sql) => {
+        if (sql.startsWith("PRAGMA")) return originalPrepare(sql);
+        if (!sql.includes("user_oauth_tokens")) return originalPrepare(sql);
+        const statement = calendarDb.prepare(sql);
+        return { bind: (...args) => {
+          e.DB.log.push({ sql, args });
+          return {
+            first: async () => statement.get(...args) || null,
+            all: async () => ({ results: statement.all(...args) }),
+            run: async () => ({ meta: { changes: Number(statement.run(...args).changes) } }),
+          };
+        } };
+      };
+    }
     const hasOwnerColumn = key === "google_drive";
     if (hasOwnerColumn) {
       const originalPrepare = e.DB.prepare.bind(e.DB);
@@ -168,7 +199,16 @@ for (const [key, authHost, cb, prefix] of [
       assert.equal(upsert.args[2], e.GOOGLE_CLIENT_ID);
       assert.match(upsert.sql, /ON CONFLICT\(account_id, oauth_owner, provider, account_identifier\)/);
     }
-    assert.equal(upsert.args[providerIndex], key);
+    assert.equal(upsert.args[providerIndex], key === "github" ? key : "local-studio:" + key);
+    if (calendarDb) {
+      const legacy = calendarDb.prepare(
+        "SELECT access_token_encrypted FROM user_oauth_tokens WHERE provider='google_calendar'"
+      ).get();
+      assert.equal(legacy.access_token_encrypted, "legacy-ciphertext");
+      assert.equal(calendarDb.prepare("SELECT COUNT(*) AS count FROM user_oauth_tokens").get().count, 2);
+      const listed = await connectorStatus(e, "au_test", key);
+      assert.deepEqual(listed.map(row => row.id), ["google_calendar:info@inneranimals.com"]);
+    }
     assert.equal(upsert.args[accountIndex], key === "github" ? "SamPrimeaux" : "info@inneranimals.com");
     assert.notEqual(upsert.args[accessIndex], "at", "access token is sealed, not plaintext");
     const grantMetadata = JSON.parse(upsert.args[metadataIndex]);
@@ -373,8 +413,8 @@ test('Drive reconnect retains the selected account full-drive permission instead
   const e=env();
   const old=e.DB.prepare.bind(e.DB);
   e.DB.prepare=(sql)=>{
-    if(sql.includes('SELECT scopes,metadata_json FROM user_oauth_tokens WHERE account_id=?'))return {
-      bind:(owner,provider,account)=>({first:async()=>owner==='au_test'&&provider==='google_drive'&&account==='connected@example.com'
+    if(sql.includes("ORDER BY LOWER(provider)=? DESC LIMIT 1"))return {
+      bind:(owner,provider,_storageProvider,account)=>({first:async()=>owner==='au_test'&&provider==='google_drive'&&account==='connected@example.com'
         ? {scopes:'https://www.googleapis.com/auth/drive',metadata_json:JSON.stringify({oauth_owner:'local-studio',oauth_client_id:'gid'})} : null}),
     };
     return old(sql);
@@ -438,7 +478,7 @@ test("Google connector access rejects another application's provider grant", asy
   const encrypted=await sealOauthToken(e.VAULT_MASTER_KEY,"foreign-access",aad);
   const original=e.DB.prepare.bind(e.DB);
   e.DB.prepare=(sql)=>{
-    if(sql.includes("SELECT account_identifier, access_token_encrypted")) return {
+    if(sql.includes("SELECT provider, account_identifier, access_token_encrypted")) return {
       bind:()=>({first:async()=>({
         account_identifier:account,
         access_token_encrypted:encrypted,

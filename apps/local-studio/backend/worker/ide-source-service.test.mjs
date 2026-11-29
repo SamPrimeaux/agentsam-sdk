@@ -21,7 +21,7 @@ function db(rows){
   return {prepare(sql){return {bind(...args){return {
     async first(){
       if(!sql.includes('user_oauth_tokens'))return null;
-      return rows.find(row=>row.account_id===args[0]&&row.provider===(sql.includes("'cloudflare'")?'cloudflare':args[1])&&row.account_identifier===(sql.includes("'cloudflare'")?args[1]:args[2]))||null;
+      return rows.find(row=>row.account_id===args[0]&&row.provider===(sql.includes("'cloudflare'")?'cloudflare':args[1])&&row.account_identifier===(sql.includes("'cloudflare'")?args[1]:sql.includes('IN (?,?)')?args[3]:args[2]))||null;
     },
     async all(){
       if(sql.includes('FROM agentsam_plugins')) {

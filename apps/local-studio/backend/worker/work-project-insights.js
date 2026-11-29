@@ -1,3 +1,4 @@
+import { OAUTH_GRANT_PROVIDER_SQL } from "./oauth-grant-provider.js";
 /**
  * Project insights from the SAME D1 as tickets/projects/chat sessions.
  * Strict account ownership; absence of cost/usage tables is unknown, not $0.
@@ -58,9 +59,9 @@ export async function readProjectInsights(db, ownerId, projectId) {
       "SELECT storage_type, storage_name, status FROM project_storage WHERE project_id=? ORDER BY storage_type, storage_name"
     ).bind(id).all();
     const oauth = await db.prepare(
-      "SELECT provider, COUNT(*) AS active FROM user_oauth_tokens " +
+      `SELECT ${OAUTH_GRANT_PROVIDER_SQL} AS provider, COUNT(*) AS active FROM user_oauth_tokens ` +
       "WHERE account_id=? AND is_active=1 AND (revoked_at IS NULL OR revoked_at=0) " +
-      "AND provider IN ('cloudflare','github','google_drive') GROUP BY provider"
+      "AND provider IN ('cloudflare','github','google_drive') GROUP BY 1"
     ).bind(owner).all();
     const active = new Map((oauth.results || []).map(x => [x.provider, num(x.active)]));
     const providers = { github:'github', google_drive:'google_drive' };
