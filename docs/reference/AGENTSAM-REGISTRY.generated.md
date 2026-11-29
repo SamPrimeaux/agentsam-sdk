@@ -8,7 +8,7 @@
 
 | Source authority | Count | Meaning |
 | --- | ---: | --- |
-| `src/cli/command-catalog.js` | 80 | Registered top-level CLI command entries |
+| `src/cli/command-catalog.js` | 81 | Registered top-level CLI command entries |
 | `protocol/capabilities/manifest.json` | 93 | Capability and agent-primitive declarations |
 | `src/lib/setup/recipes.js` | 4 | Native prerequisite install recipes |
 | `apps/*/agentsam.app.json and packages/*/agentsam.app.json` | 7 | APP manifests discoverable from this checkout |
@@ -77,6 +77,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam plugin` | create | Inspect and verify governed plugin products |
 | `agentsam plugins` | create | Install and manage AgentSam plugins |
 | `agentsam providers` | start | Configure machine provider credentials |
+| `agentsam py` | runtime | Manage and use the native Python SDK through the main AgentSam CLI |
 | `agentsam receipts` | runtime | Inspect receipt proofs and prune ephemeral AgentSam workdirs |
 | `agentsam recon` | work | Bounded-worker packets + finding reports |
 | `agentsam repo` | work | Repository snapshot / observations |

@@ -6,7 +6,7 @@
     "packages/catalog/generated/packages.json"
   ],
   "counts": {
-    "commands": 80,
+    "commands": 81,
     "capabilities": 93,
     "packages": 55
   },
@@ -33,6 +33,21 @@
         "agentsam doctor",
         "agentsam doctor --json",
         "agentsam doctor --teach"
+      ],
+      "operation": null
+    },
+    {
+      "id": "py",
+      "aliases": [],
+      "summary": "Manage and use the native Python SDK through the main AgentSam CLI",
+      "topic": "runtime",
+      "usage": [
+        "agentsam py install [--source] [--minimal]",
+        "agentsam py doctor",
+        "agentsam py --version",
+        "agentsam py repl",
+        "agentsam py mcp --manifest agentsam.mcp.json",
+        "agentsam py cad <command>"
       ],
       "operation": null
     },
