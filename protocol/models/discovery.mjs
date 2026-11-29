@@ -394,7 +394,7 @@ export async function discoverCloudflareModels(apiToken, accountId, fetchImpl = 
         const isEmbed = taskLower === 'text embeddings';
         const description = clean(row?.description);
         const inputModalities = Array.isArray(row?.input_modalities) ? row.input_modalities.map(value => clean(value).toLowerCase()) : [];
-        const imageInput = !isEmbed && (inputModalities.some(value => ['image', 'vision'].includes(value)) || /\\bvision\\b|image understanding|image input|multimodal/i.test(description));
+        const imageInput = !isEmbed && (inputModalities.some(value => ['image', 'vision'].includes(value)) || /\bvision\b|image understanding|image input|multimodal/i.test(description));
         const audioInput = !isEmbed && (inputModalities.some(value => ['audio', 'audio_input'].includes(value)) || /audio input|audio understanding|speech recognition/i.test(description));
         return baseRecord('cloudflare', id, {
           label: id,
