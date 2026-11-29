@@ -102,7 +102,7 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
       const operation = analyze ? 'media.video.analyze' : saveFrames ? 'media.video.sample_frames' : 'media.video.inspect';
       const granted = await authorize({
         operation, input, identity,
-        policy: { effect: analyze && visionAnalyze ? 'billable' : saveFrames ? 'media_derivative_create' : 'media_asset_read', target_scope: 'owned_media' },
+        policy: { effect: analyze && visionAnalyze ? 'billable' : saveFrames || analyze ? 'local_write' : 'read', target_scope: 'owned_media' },
       });
       if (granted !== true && granted?.allow !== true) throw new Error('capability_or_resource_denied');
       const source = await assetStore.getOwnedAsset({
