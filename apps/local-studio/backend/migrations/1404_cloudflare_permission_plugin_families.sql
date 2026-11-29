@@ -244,7 +244,7 @@ INSERT INTO agentsam_plugin_installations (
 SELECT
   account_id,plugin_id,'cloudflare:'||account_identifier,
   CASE WHEN granted_scope_count=required_scope_count AND refresh_token_available=1 THEN 1 ELSE 0 END,
-  CASE WHEN granted_scope_count=required_scope_count AND refresh_token_available=1 THEN 'connected' ELSE 'pending' END,
+  CASE WHEN granted_scope_count=required_scope_count AND refresh_token_available=1 THEN 'connected' ELSE 'configured' END,
   'oauth:cloudflare:'||account_identifier,
   json_object('owner','account','provider','cloudflare','oauth_connection_table','user_oauth_tokens',
     'account_identifier',account_identifier,'plugin_key',plugin_key,'permission_pack',plugin_key),
