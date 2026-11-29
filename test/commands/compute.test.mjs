@@ -115,6 +115,19 @@ test('native host does not inherit Docker capability from CLI presence alone', a
   assert.equal(observedCapabilities.docker, undefined);
   assert.equal(inventory.items[0].capabilities.docker, undefined);
   assert.equal(inventory.items[0].selectable, true);
+
+  const output = [];
+  const code = await runCompute(['select', '--capability', 'docker', '--json'], {
+    collectLocalRuntime: async () => ({
+      runtime: inventory.items[0],
+      facts: { host: { hostname: 'sam-imac' }, agentsamd: { installed: true }, tools: { docker: true } },
+    }),
+    collectDockerRuntime: async () => ({ installed: true, connected: false, runtime: null }),
+    collectTerminal: async () => ({ connected: false, instances: [], connections: [] }),
+    write: (value) => output.push(value),
+  });
+  assert.equal(code, 2);
+  assert.equal(JSON.parse(output.join('')).error, 'runtime_unavailable');
 });
 
 test('native host remains usable when Docker is absent', async () => {
