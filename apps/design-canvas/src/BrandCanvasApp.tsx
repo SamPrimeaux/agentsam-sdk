@@ -21,6 +21,9 @@ function download(name: string, body: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 const fileSafe = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'brand';
+function Tooltip({ label, children }: { label: string; children: ReactNode }) {
+  return <span className="bc-tip" data-tip={label}>{children}</span>;
+}
 function Card({ title, note, children, wide, className = '' }: { title: string; note?: string; children: ReactNode; wide?: boolean; className?: string }) {
   return <section className={'bc-card ' + (wide ? 'is-wide ' : '') + className} aria-label={title}>
     <header><h2>{title}</h2>{note ? <small>{note}</small> : null}</header>
@@ -43,6 +46,11 @@ export function BrandCanvasApp({ onExit }: Props) {
     try { writeBrands(brands); setPersistent(true); } catch { setPersistent(false); }
   }, [brands]);
   useEffect(() => { if (!active && brands[0]) setActiveId(brands[0].id); }, [active, brands]);
+  useEffect(() => {
+    if (!menu) return;
+    const close = (e: MouseEvent) => { if (!(e.target as Element | null)?.closest?.('.bc-menu')) setMenu(''); };
+    document.addEventListener('mousedown', close); return () => document.removeEventListener('mousedown', close);
+  }, [menu]);
   useEffect(() => { if (!message) return; const t = window.setTimeout(() => setMessage(''), 4200); return () => window.clearTimeout(t); }, [message]);
 
   const visible = useMemo(() => brands.filter((b) => !query || b.name.toLowerCase().includes(query.toLowerCase())), [brands, query]);
@@ -100,7 +108,7 @@ export function BrandCanvasApp({ onExit }: Props) {
   const ratio = (step: number) => Math.round(16 * Math.pow(active.typeRatio, step));
   const swatchRow = (group: 'brand' | 'neutral') => active[group].map((s) => (
     <div className="bc-swatch" key={s.id}>
-      <label className="bc-chip" style={{ background: s.hex }} title={'Change ' + s.name}>
+      <label className="bc-chip" style={{ '--c': s.hex } as CSSProperties} title={'Change ' + s.name}>
         <input type="color" aria-label={'Color for ' + s.name} value={isHex(s.hex) ? s.hex : '#000000'} onChange={(e) => setSwatch(group, s.id, { hex: e.target.value })}/>
       </label>
       <input className="bc-swatch-name" aria-label="Color name" value={s.name} onChange={(e) => setSwatch(group, s.id, { name: e.target.value })}/>
@@ -112,8 +120,8 @@ export function BrandCanvasApp({ onExit }: Props) {
 
   return <div className={'bc-root' + (railOpen ? ' rail-open' : '')} style={vars}>
     <header className="bc-top">
-      {onExit ? <button className="bc-icon" aria-label="Back to Design" onClick={onExit}><ArrowLeft size={17}/></button> : null}
-      <button className="bc-icon bc-rail-toggle" aria-label="Show brands" aria-expanded={railOpen} onClick={() => setRailOpen((v) => !v)}><ChevronDown size={17}/></button>
+      {onExit ? <Tooltip label="Back to Design"><button className="bc-icon" aria-label="Back to Design" onClick={onExit}><ArrowLeft size={17}/></button></Tooltip> : null}
+      <Tooltip label="Brands"><button className="bc-icon bc-rail-toggle" aria-label="Show brands" aria-expanded={railOpen} onClick={() => setRailOpen((v) => !v)}><ChevronDown size={17}/></button></Tooltip>
       <div className="bc-title"><strong>Brand Canvas</strong><span>{brands.length} {brands.length === 1 ? 'brand' : 'brands'}</span></div>
       <div className="bc-spacer"/>
       <div className="bc-menu">
@@ -132,11 +140,11 @@ export function BrandCanvasApp({ onExit }: Props) {
       </div>
       <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ''; }}/>
     </header>
-    <div className="bc-body" onClick={() => menu && setMenu('')}>
+    <div className="bc-body">
       <aside className="bc-rail" aria-label="Brands">
         <div className="bc-search"><Search size={14}/><input aria-label="Search brands" placeholder="Search brands" value={query} onChange={(e) => setQuery(e.target.value)}/></div>
         <nav>{visible.map((b) => <button key={b.id} className={b.id === active.id ? 'on' : ''} aria-current={b.id === active.id ? 'true' : undefined} onClick={() => { setActiveId(b.id); setRailOpen(false); }}>
-          <span className="bc-dots" aria-hidden="true">{b.brand.slice(0, 3).map((s) => <i key={s.id} style={{ background: s.hex }}/>)}</span>
+          <span className="bc-dots" aria-hidden="true">{b.brand.slice(0, 3).map((s) => <i key={s.id} style={{ '--c': s.hex } as CSSProperties}/>)}</span>
           <span className="bc-nm">{b.name}</span><small>v{b.version}</small></button>)}
           {!visible.length ? <p className="bc-none">No brands match.</p> : null}
         </nav>
@@ -151,8 +159,8 @@ export function BrandCanvasApp({ onExit }: Props) {
           <div className="bc-hero-actions">
             <label className="bc-ver">v<input aria-label="Version" value={active.version} onChange={(e) => update({ version: e.target.value })}/></label>
             <div className="seg" role="group" aria-label="Preview mode"><button aria-pressed={active.mode === 'dark'} onClick={() => update({ mode: 'dark' })}>Dark</button><button aria-pressed={active.mode === 'light'} onClick={() => update({ mode: 'light' })}>Light</button></div>
-            <button className="bc-icon" aria-label="Duplicate brand" title="Duplicate brand" onClick={duplicate}><Copy size={16}/></button>
-            <button className="bc-icon danger" aria-label="Delete brand" title="Delete brand" onClick={remove}><Trash2 size={16}/></button>
+            <Tooltip label="Duplicate brand"><button className="bc-icon" aria-label="Duplicate brand" onClick={duplicate}><Copy size={16}/></button></Tooltip>
+            <Tooltip label="Delete brand"><button className="bc-icon danger" aria-label="Delete brand" onClick={remove}><Trash2 size={16}/></button></Tooltip>
           </div>
         </section>
         <div className="bc-board">
@@ -165,14 +173,14 @@ export function BrandCanvasApp({ onExit }: Props) {
               {(['display', 'body', 'mono'] as const).map((k) => <label key={k}><span>{k}</span><input list="bc-fonts" value={active.fonts[k]} onChange={(e) => update({ fonts: { ...active.fonts, [k]: e.target.value } })}/></label>)}
               <datalist id="bc-fonts">{FONT_SUGGESTIONS.map((f) => <option key={f} value={f}/>)}</datalist>
             </div>
-            <p className="bc-aa" style={{ fontFamily: active.fonts.display }}>Aa</p>
+            <p className="bc-aa" style={{ '--f': active.fonts.display } as CSSProperties}>Aa</p>
             <p className="bc-sample">The quick brown fox jumps over the lazy dog.</p>
             <div className="bc-scale-head"><span>Scale</span><select aria-label="Type scale ratio" value={active.typeRatio} onChange={(e) => update({ typeRatio: Number(e.target.value) })}>{[[1.2, 'Minor third'], [1.25, 'Major third'], [1.333, 'Perfect fourth'], [1.5, 'Perfect fifth']].map(([v, l]) => <option key={String(v)} value={v as number}>{l} {v}</option>)}</select></div>
             <table className="bc-scale"><tbody>{TYPE_STEPS.map(([n, step, lh]) => <tr key={n}><td>{n}</td><td>{ratio(step)}px</td><td>{Math.round(ratio(step) * lh)}px</td></tr>)}</tbody></table>
           </Card>
           <Card title="Buttons">
             {(['Primary', 'Secondary', 'Tertiary'] as const).map((kind) => <div className="bc-btn-row" key={kind}><small>{kind}</small><div>{buttonStates.map(([label, state]) => <button key={label} className={'bc-demo ' + kind.toLowerCase() + ' ' + state} disabled={state === 'is-disabled'} tabIndex={-1}>{label}</button>)}</div></div>)}
-            <div className="bc-btn-row"><small>Icon</small><div>{[Search, Heart, Bell, Settings].map((Ic, i) => <button key={i} className={'bc-demo icon' + (i === 3 ? ' is-disabled' : '')} tabIndex={-1} aria-hidden="true"><Ic size={17}/></button>)}</div></div>
+            <div className="bc-btn-row"><small>Icon</small><div>{[Search, Heart, Bell, Settings].map((Ic, i) => <span key={i} className={'bc-demo icon' + (i === 3 ? ' is-disabled' : '')} aria-hidden="true"><Ic size={17}/></span>)}</div></div>
           </Card>
           <Card title="Inputs">
             <label className="bc-field"><span>Text field</span><input className="bc-in" placeholder="Enter text…" tabIndex={-1}/></label>
@@ -187,20 +195,20 @@ export function BrandCanvasApp({ onExit }: Props) {
             <div className="bc-components">
               <div className="bc-alerts">{([['success', 'Success!', 'Your changes have been saved.'], ['warning', 'Warning!', 'Please check your input.'], ['danger', 'Error!', 'Something went wrong.']] as const).map(([k, t, m]) => <div key={k} className={'bc-alert ' + k}><b>{t}</b> {m}</div>)}</div>
               <div className="bc-misc">
-                <div className="bc-avatars"><span style={{ background: active.brand[0]?.hex, color: onColor(active.brand[0]?.hex || '#000000') }}>AB</span><span style={{ background: active.brand[5]?.hex, color: onColor(active.brand[5]?.hex || '#000000') }}>CD</span><span className="add"><Plus size={16}/></span></div>
+                <div className="bc-avatars"><span style={{ '--c': active.brand[0]?.hex, '--on': onColor(active.brand[0]?.hex || '#000000') } as CSSProperties}>AB</span><span style={{ '--c': active.brand[5]?.hex, '--on': onColor(active.brand[5]?.hex || '#000000') } as CSSProperties}>CD</span><span className="add"><Plus size={16}/></span></div>
                 <div className="bc-badges">{['New', 'Active', 'Pending', 'Error'].map((l, i) => <em key={l} className={['primary', 'success', 'warning', 'danger'][i]}>{l}</em>)}</div>
-                <div className="bc-progress"><small>Progress 72%</small><i><b style={{ width: '72%' }}/></i></div>
+                <div className="bc-progress"><small>Progress 72%</small><i><b/></i></div>
               </div>
             </div>
           </Card>
           <Card title="Spacing" note={active.space + 'px base'}>
             <div className="bc-seg-row"><div className="seg" role="group" aria-label="Spacing base">{([4, 8] as const).map((v) => <button key={v} aria-pressed={active.space === v} onClick={() => update({ space: v })}>{v}px</button>)}</div></div>
-            <div className="bc-space">{SPACE_STEPS.map((m) => <div key={m}><i style={{ width: Math.max(4, m * active.space) + 'px', height: Math.max(4, m * active.space) + 'px' }}/><small>{m * active.space}</small></div>)}</div>
+            <div className="bc-space">{SPACE_STEPS.map((m) => <div key={m}><i style={{ '--px': Math.max(4, m * active.space) + 'px' } as CSSProperties}/><small>{m * active.space}</small></div>)}</div>
           </Card>
           <Card title="Shape and depth">
             <label className="bc-range"><span>Corner radius <b>{active.radius}px</b></span><input type="range" min={0} max={32} value={active.radius} onChange={(e) => update({ radius: Number(e.target.value) })}/></label>
             <label className="bc-range"><span>Shadow strength <b>{active.elevation}%</b></span><input type="range" min={0} max={100} value={active.elevation} onChange={(e) => update({ elevation: Number(e.target.value) })}/></label>
-            <div className="bc-elev">{[0, 1, 2, 3, 4, 5].map((l) => <div key={l}><i style={{ boxShadow: l ? `0 ${l * 2}px ${l * 6}px rgba(0,0,0,${Math.min(.7, sh * (.12 + l * .08))})` : 'none' }}/><small>L{l}</small></div>)}</div>
+            <div className="bc-elev">{[0, 1, 2, 3, 4, 5].map((l) => <div key={l}><i style={{ '--sh': l ? `0 ${l * 2}px ${l * 6}px rgba(0,0,0,${Math.min(.7, sh * (.12 + l * .08))})` : 'none' } as CSSProperties}/><small>L{l}</small></div>)}</div>
           </Card>
           <Card title="Breakpoints and grid" wide>
             <div className="bc-devices">{DEVICES.map(([n, , cols], i) => {
@@ -214,6 +222,6 @@ export function BrandCanvasApp({ onExit }: Props) {
         </div>
       </main>
     </div>
-    {message ? <div className="bc-toast" role="status">{message}<button aria-label="Dismiss" onClick={() => setMessage('')}><X size={14}/></button></div> : null}
+    {message ? <div className="bc-toast" role="status">{message}<Tooltip label="Dismiss"><button aria-label="Dismiss" onClick={() => setMessage('')}><X size={14}/></button></Tooltip></div> : null}
   </div>;
 }
