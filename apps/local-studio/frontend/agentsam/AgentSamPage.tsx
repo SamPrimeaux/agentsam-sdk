@@ -346,12 +346,14 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
           composerClassName="agentsam-conversation-dock"
         />
       </section>
-      {state.sideOpen || mobileWorkOpen ? <>{!workFocused && !compactWorkLayout && <SplitHandle label="Resize Work Panel" onDrag={(delta) => setPanelWidth((width) => Math.max(WORK_PANEL_MIN, Math.min(1500, width + (sideStageFirst ? delta : -delta), window.innerWidth - CHAT_PANEL_MIN)))} onDoubleClick={() => setPanelWidth(Math.max(480, Math.round(window.innerWidth * 0.54)))} />}<aside id="agentsam-side-stage" className="agentsam-side-panel" style={{ "--agentsam-panel-width": panelWidth + "px" } as CSSProperties} aria-label="Work Panel"><SideStage
+      {(state.sideOpen || mobileWorkOpen) && !workFocused && !compactWorkLayout && <SplitHandle label="Resize Work Panel" onDrag={(delta) => setPanelWidth((width) => Math.max(WORK_PANEL_MIN, Math.min(1500, width + (sideStageFirst ? delta : -delta), window.innerWidth - CHAT_PANEL_MIN)))} onDoubleClick={() => setPanelWidth(Math.max(480, Math.round(window.innerWidth * 0.54)))} />}
+      <aside id="agentsam-side-stage" hidden={!(state.sideOpen || mobileWorkOpen)} className="agentsam-side-panel" style={{ "--agentsam-panel-width": panelWidth + "px" } as CSSProperties} aria-label="Work Panel"><SideStage
+          visible={state.sideOpen || mobileWorkOpen}
           workFocused={workFocused}
           sideDock={sideStageDock}
           onDockChange={(dock) => state.setSideDock(dock)}
           onFocusToggle={() => setWorkFocused(focused => !focused)}
-        /></aside></> : null}
+        /></aside>
       {leadComposerDetached && workFocused && !compactWorkLayout ? (
         <section
           ref={floatingChatRef}

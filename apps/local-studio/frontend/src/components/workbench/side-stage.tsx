@@ -51,7 +51,8 @@ function TabIcon({ kind, icon }: { kind: string; icon?: string | null }) {
   return <FileCode className="size-3.5" />;
 }
 
-export function SideStage({ workFocused = false, onFocusToggle, onSplitChange, sideDock, onDockChange }: {
+export function SideStage({ visible = true, workFocused = false, onFocusToggle, onSplitChange, sideDock, onDockChange }: {
+  visible?: boolean;
   workFocused?: boolean;
   onFocusToggle?: () => void;
   onSplitChange?: (enabled: boolean) => void;
@@ -87,7 +88,8 @@ export function SideStage({ workFocused = false, onFocusToggle, onSplitChange, s
   // Account disabling and plugin uninstalling remove the visual entry, but
   // preserve cached tab state, draft text and conversations for re-enabling.
   const visibleTabs = registry.loaded && !registry.error ? tabs.filter(registered) : tabs;
-  const tab = visibleTabs.find(item => item.id === activeId) ?? visibleTabs[0] ?? null;
+  const selectedTab = visibleTabs.find(item => item.id === activeId) ?? visibleTabs[0] ?? null;
+  const tab = visible ? selectedTab : null;
   const splitCoworker = splitCoworkerId ? visibleTabs.find(item => item.id === splitCoworkerId && item.kind === 'chat') : null;
   const toggleCoworkerSplit = () => {
     if (splitCoworker) {
@@ -337,18 +339,23 @@ export function SideStage({ workFocused = false, onFocusToggle, onSplitChange, s
       <div className="min-h-0 flex-1" data-agentsam-annotation-scope="" data-side-stage-kind={tab?.kind || "newtab"}>
         {tab?.kind === "chat" ? <CoworkerChat tabId={tab.id} /> : null}
         {tab?.kind === "browser" ? <BrowserStage tab={tab} /> : null}
-        {tab?.kind === "files" ? splitCoworker ? (
-          <div className="flex h-full min-h-0 min-w-0">
-            <div className="min-w-0 flex-1"><FilesStage tab={tab} /></div>
-            <SplitHandle axis="x" className="hidden xl:flex" label="Resize editor and co-worker"
-              onDrag={delta=>setCoworkerWidth(width=>Math.max(260,Math.min(520,width-delta)))}
-              onDoubleClick={()=>setCoworkerWidth(330)} />
-            <aside className="hidden min-h-0 shrink-0 border-l border-border bg-background xl:block xl:w-[var(--coworker-width)] xl:basis-[var(--coworker-width)]"
-              style={{"--coworker-width":coworkerWidth+"px"} as CSSProperties} aria-label="Independent co-worker thread">
-              <CoworkerChat tabId={splitCoworker.id}/>
-            </aside>
-          </div>
-        ) : <FilesStage tab={tab} /> : null}
+        {visibleTabs.filter(item => item.kind === "files").map(item => {
+          const active = tab?.id === item.id;
+          return <div key={item.id} hidden={!active} className="h-full min-h-0 min-w-0">
+            <div className="flex h-full min-h-0 min-w-0">
+              <div className="min-w-0 flex-1"><FilesStage tab={item} active={active} /></div>
+              {active && splitCoworker ? <>
+                <SplitHandle axis="x" className="hidden xl:flex" label="Resize editor and co-worker"
+                  onDrag={delta=>setCoworkerWidth(width=>Math.max(260,Math.min(520,width-delta)))}
+                  onDoubleClick={()=>setCoworkerWidth(330)} />
+                <aside className="hidden min-h-0 shrink-0 border-l border-border bg-background xl:block xl:w-[var(--coworker-width)] xl:basis-[var(--coworker-width)]"
+                  style={{"--coworker-width":coworkerWidth+"px"} as CSSProperties} aria-label="Independent co-worker thread">
+                  <CoworkerChat tabId={splitCoworker.id}/>
+                </aside>
+              </> : null}
+            </div>
+          </div>;
+        })}
         {tab?.kind === "artifacts" ? <ArtifactsStage tab={tab} /> : null}
         {tab?.kind === "app" ? <AppPreviewStage tab={tab} /> : null}
         {tab?.kind === "design" ? <CreativeWorkspaceStage tab={tab} /> : null}
@@ -361,10 +368,10 @@ export function SideStage({ workFocused = false, onFocusToggle, onSplitChange, s
         {tab?.kind === "item" ? <ItemStage tab={tab} /> : null}
         {tab?.kind === "terminal" ? <TerminalPane variant="side" /> : null}
         {tab?.kind === "goal" ? <GoalEditor chatId={tab.parentChatId ?? undefined} /> : null}
-        {!tab ? <NewTabStage /> : null}
+        {visible && !tab ? <NewTabStage /> : null}
       </div>
 
-      <Dialog open={Boolean(confirmId)} onOpenChange={(open) => !open && setConfirmDiscard(null)}>
+      <Dialog open={visible && Boolean(confirmId)} onOpenChange={(open) => !open && setConfirmDiscard(null)}>
         <DialogContent>
           <DialogTitle>Close this co-worker?</DialogTitle>
           <DialogDescription>

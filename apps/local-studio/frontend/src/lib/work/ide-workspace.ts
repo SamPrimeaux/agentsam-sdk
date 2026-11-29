@@ -3,7 +3,7 @@
  * No filesystem authority lives in the IDE package: this module binds to the
  * workspace already authorized by the Local Studio runtime.
  */
-import { hashWorkspaceEntries, diffWorkspaceSnapshots, type FileWorkspace, type WorkspaceEntry,
+import { mediaKindForPath, hashWorkspaceEntries, diffWorkspaceSnapshots, type FileWorkspace, type WorkspaceEntry,
   type WorkspaceFile, type WorkspaceSearchHit, type WorkspaceWriteResult,
   type WorkspaceSnapshot } from '@inneranimalmedia/agentsam-ide/workspace';
 import { RuntimeFilesystemAdapter, ScratchWorkspaceAdapter } from './workspace-fs';
@@ -63,6 +63,20 @@ export function createRuntimeIDEWorkspace(baseUrl: string, capability: string | 
       return normalizeEntries(result.entries);
     },
     read,
+    async preview(path) {
+      const kind = mediaKindForPath(path);
+      if (!kind) return null;
+      const extension = path.split('.').at(-1)?.toLowerCase() || '';
+      const contentType = kind === 'pdf' ? 'application/pdf'
+        : extension === 'svg' ? 'image/svg+xml'
+        : ['jpg', 'jpeg'].includes(extension) ? 'image/jpeg'
+        : extension === 'mp3' ? 'audio/mpeg'
+        : extension === 'mov' ? 'video/quicktime'
+        : kind + '/' + extension;
+      const { bytes, version } = await adapter.readPreview(path);
+      const url = URL.createObjectURL(new Blob([bytes], { type: contentType }));
+      return { kind, url, contentType, version, size: bytes.byteLength, release: () => URL.revokeObjectURL(url) };
+    },
     async write(path, content, expectedVersion, options): Promise<WorkspaceWriteResult> {
       if (!expectedVersion && !options?.overwrite) return { ok: false, code: 'missing_version', message: 'Refusing a write without a verified disk version.' };
       try {

@@ -353,7 +353,10 @@ export async function startLocalPtyServer(opts = {}) {
           return sendJson(req, res, 200, filesystem.stat(qPath));
         }
         if (req.method === 'GET' && action === 'read') {
-          return sendJson(req, res, 200, filesystem.read(qPath));
+          const options = url.searchParams.get('encoding') === 'base64'
+            ? { encoding: 'base64', maxBytes: 8 * 1024 * 1024 }
+            : undefined;
+          return sendJson(req, res, 200, filesystem.read(qPath, options));
         }
         if (req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE') {
           const body = await readJsonBody(req);
