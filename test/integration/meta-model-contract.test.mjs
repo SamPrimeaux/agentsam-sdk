@@ -26,6 +26,8 @@ describe('Meta Model API through shared credential-scoped inventory', () => {
     assert.equal(discovered.models.length, 3);
     assert.equal(discovered.models[0].model_key, 'meta:muse-spark-1.3');
     assert.equal(discovered.models[2].capabilities.chat_completions, false);
+    assert.equal(discovered.models[0].capabilities.vision, true);
+    assert.equal(discovered.models[0].capabilities.image_input, true);
   });
 
   it('shares one verified reasoning contract across Settings and model dispatch', async () => {
@@ -85,12 +87,13 @@ describe('Meta Model API through shared credential-scoped inventory', () => {
       },
     });
     const result = await adapter.create({
-      input: [{ role: 'user', content: 'Verify a change' }],
+      input: [{ role: 'user', content: 'Verify a change', images: [{ mimeType: 'image/png', dataUrl: 'data:image/png;base64,cG5n' }] }],
       reasoningEffort: 'low',
     });
     assert.equal(result.provider, 'meta');
     assert.equal(result.output_text, 'Verified');
     assert.equal(requestBody.model, 'muse-spark-1.3');
+    assert.deepEqual(requestBody.input[0].content[1], { type: 'input_image', image_url: 'data:image/png;base64,cG5n' });
     assert.equal(requestBody.reasoning.effort, 'low');
     assert.equal(Object.hasOwn(requestBody, 'temperature'), false);
     assert.equal(Object.hasOwn(requestBody, 'top_p'), false);
