@@ -1,4 +1,5 @@
 import { runWithSubagentHooks } from '../../packages/agentsam-hooks/src/adapters/agents.js';
+import { createRuntimeSelector } from './runtime-selection.js';
 
 function clean(value) {
   return value == null ? '' : String(value).trim();
@@ -32,9 +33,14 @@ export function createAgentRunJobHandler({
   cwd = process.cwd(),
   source = 'agentsam-acp',
   runtimeSelector = null,
+  runtimeRegistry = null,
   agentControlClient = null,
 } = {}) {
   if (typeof execute !== 'function') throw new TypeError('agent_run_execute_required');
+  const configuredRuntimeSelector = runtimeSelector
+    || (typeof runtimeRegistry === 'function'
+      ? createRuntimeSelector({ listRuntimes: runtimeRegistry })
+      : null);
 
   return async function handleAgentRun(job, context = {}) {
     if (!job || job.kind !== 'agent.run') {
@@ -78,9 +84,15 @@ export function createAgentRunJobHandler({
       },
     };
 
-    const selector = context.runtimeSelector || runtimeSelector;
+    const selector = context.runtimeSelector || configuredRuntimeSelector;
+    const selectionRequirements = {
+      ...runtimeRequirements,
+      capabilities: Array.isArray(runtimeRequirements.capabilities)
+        ? [...new Set([...runtimeRequirements.capabilities, 'exec'])]
+        : { ...object(runtimeRequirements.capabilities), exec: true },
+    };
     const runtimeSelection = typeof selector === 'function'
-      ? await selector(runtimeRequirements, {
+      ? await selector(selectionRequirements, {
           ...context,
           account_id: job.account_id,
           run_id: runId,
