@@ -4,6 +4,7 @@ import { createIdentityService } from './identity-service.js';
 import { jsonResponse } from '../core/http-json.js';
 import { hashPassword, verifyPassword } from '../core/password-crypto.js';
 import { createPasswordResetService } from '../recovery/password-reset.js';
+import { createD1PasswordResetService, createPasswordResetCodeHasher } from '../recovery/d1-password-reset.js';
 import { getGoogleAuthUrl, exchangeGoogleCode } from '../providers/google/oauth.js';
 import { fetchGoogleProfile } from '../providers/google/profile.js';
 import { getGithubAuthUrl, exchangeGithubCode } from '../providers/github/oauth.js';
@@ -69,55 +70,92 @@ function resolveKv(env, options = {}) {
 
 function buildPasswordResetService(env, adapter, options = {}) {
   if (options.passwordReset) return options.passwordReset;
+  if (!adapter) return null;
+
+  const findEligibleUser = async (email) => {
+    const user = await adapter.findUserByEmail(email);
+    if (!user) return null;
+    if (Object.prototype.hasOwnProperty.call(user, 'status') && user.status !== 'active') return null;
+    if (Object.prototype.hasOwnProperty.call(user, 'account_status') && user.account_status !== 'active') return null;
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.display_name || user.name || null,
+      password_hash: user.password_hash,
+    };
+  };
+
+  const sendResetEmail = async ({ email, name, code }) => {
+    // Brand and credential follow the portal the user is on (company.meta.hosts),
+    // falling back to the default company — same resolution as GET /api/company.
+    const company = (options.requestHost && typeof adapter.getCompanyByHost === 'function'
+      ? await adapter.getCompanyByHost(options.requestHost).catch(() => null)
+      : null) || await adapter.getDefaultCompany().catch(() => null);
+    const apiKey = await resolveTransactionalEmailKey(env, company, options);
+    if (!apiKey) {
+      const err = new Error('email_not_configured');
+      err.code = 'email_not_configured';
+      throw err;
+    }
+    const brand = company?.name || 'Your App';
+    const fromEmail = company?.supportEmail;
+    if (!fromEmail) {
+      const err = new Error('email_not_configured');
+      err.code = 'email_not_configured';
+      throw err;
+    }
+    const html = `<p>Hi ${escapeHtml(name)},</p><p>Your ${escapeHtml(brand)} verification code is:</p><p style="font-size:22px;font-weight:700;letter-spacing:4px;">${escapeHtml(code)}</p><p>Enter this on the reset page. Expires in 15 minutes.</p>`;
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        from: `${brand} <${fromEmail}>`,
+        to: [email],
+        subject: 'Your password reset code',
+        html,
+      }),
+    });
+    if (!res.ok) {
+      const text = await res.text().catch(() => '');
+      throw new Error(`resend_failed:${res.status}:${text.slice(0, 120)}`);
+    }
+  };
+
+  // The hosted IAM-compatible store already has durable recovery-attempt rows.
+  // Use the same production D1 binding and derive a purpose-specific HMAC key
+  // from the Worker vault root; no extra KV namespace or second database is needed.
+  const recoverySecret = env?.IDENTITY_RECOVERY_HMAC_SECRET || env?.VAULT_MASTER_KEY;
+  if (adapter.backend === 'iam-compat' && env?.DB?.batch && recoverySecret) {
+    let hasherPromise;
+    const hashCode = async (input) => {
+      hasherPromise ||= createPasswordResetCodeHasher(recoverySecret);
+      return (await hasherPromise)(input);
+    };
+    return createD1PasswordResetService({
+      db: env.DB,
+      findEligibleUser,
+      hashPassword,
+      hashCode,
+      sendResetEmail,
+    });
+  }
+
   const kv = resolveKv(env, options);
-  if (!kv || !adapter) return null;
+  if (!kv) return null;
   return createPasswordResetService({
     kv,
-    findEligibleUser: async (email) => adapter.findUserByEmail(email),
+    findEligibleUser,
     hashPassword,
     updatePassword: async (userId, hashHex, saltHex) => {
       await adapter.updateUserPassword(userId, hashHex, saltHex);
     },
-    sendResetEmail: async ({ email, name, code }) => {
-      // Brand and credential follow the portal the user is on (company.meta.hosts),
-      // falling back to the default company — same resolution as GET /api/company.
-      const company = (options.requestHost && typeof adapter.getCompanyByHost === 'function'
-        ? await adapter.getCompanyByHost(options.requestHost).catch(() => null)
-        : null) || await adapter.getDefaultCompany().catch(() => null);
-      const apiKey = await resolveTransactionalEmailKey(env, company, options);
-      if (!apiKey) {
-        const err = new Error('email_not_configured');
-        err.code = 'email_not_configured';
-        throw err;
-      }
-      const brand = company?.name || 'Your App';
-      const fromEmail = company?.supportEmail;
-      if (!fromEmail) {
-        const err = new Error('email_not_configured');
-        err.code = 'email_not_configured';
-        throw err;
-      }
-      const html = `<p>Hi ${escapeHtml(name)},</p><p>Your ${escapeHtml(brand)} verification code is:</p><p style="font-size:22px;font-weight:700;letter-spacing:4px;">${escapeHtml(code)}</p><p>Enter this on the reset page. Expires in 15 minutes.</p>`;
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          from: `${brand} <${fromEmail}>`,
-          to: [email],
-          subject: 'Your password reset code',
-          html,
-        }),
-      });
-      if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        throw new Error(`resend_failed:${res.status}:${text.slice(0, 120)}`);
-      }
-    },
+    sendResetEmail,
   });
 }
+
 
 
 /**

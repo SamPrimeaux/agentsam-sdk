@@ -63,6 +63,18 @@ function wrapDatabaseSync(sqlite) {
         all: async () => ({ results: stmt().all() }),
       };
     },
+    async batch(statements) {
+      sqlite.exec('BEGIN IMMEDIATE');
+      try {
+        const results = [];
+        for (const statement of statements) results.push(await statement.run());
+        sqlite.exec('COMMIT');
+        return results;
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+    },
     exec(sql) {
       sqlite.exec(sql);
     },
@@ -255,7 +267,7 @@ function iamCompatMinimumSchemaSql() {
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY NOT NULL,
   email TEXT NOT NULL COLLATE NOCASE,
-  display_name TEXT,
+  display_name TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
@@ -264,11 +276,11 @@ CREATE TABLE IF NOT EXISTS auth_users (
   id TEXT PRIMARY KEY NOT NULL,
   email TEXT NOT NULL COLLATE NOCASE,
   display_name TEXT,
-  password_hash TEXT,
-  salt TEXT,
+  password_hash TEXT NOT NULL,
+  salt TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active',
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS account_identities (
   id TEXT PRIMARY KEY NOT NULL,
@@ -287,9 +299,9 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
   provider TEXT,
   provider_subject TEXT,
   display_name TEXT,
-  expires_at INTEGER NOT NULL,
-  revoked_at INTEGER,
-  created_at INTEGER NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  created_at TEXT DEFAULT (datetime('now')),
   last_active_at INTEGER,
   type TEXT NOT NULL DEFAULT 'browser'
 );
@@ -302,7 +314,7 @@ CREATE TABLE IF NOT EXISTS auth_event_log (
   metadata_json TEXT NOT NULL DEFAULT '{}',
   ip_hash TEXT,
   user_agent_hash TEXT,
-  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS identity_oauth_states (
   state TEXT PRIMARY KEY NOT NULL,
@@ -341,6 +353,20 @@ CREATE TABLE IF NOT EXISTS company (
   updated_at INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_company_slug ON company(slug);
+CREATE TABLE IF NOT EXISTS identity_recovery_attempts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  email TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  code_hash TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  attempt_count INTEGER NOT NULL DEFAULT 0,
+  expires_at INTEGER,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
 CREATE TABLE IF NOT EXISTS identity_provider_connections (
   id TEXT PRIMARY KEY NOT NULL,
   user_id TEXT NOT NULL,
@@ -501,9 +527,50 @@ describe('Lane 1 shared IdentityStore parity', () => {
     const db = wrapDatabaseSync(sqlite);
     const adapter = createIamCompatIdentityAdapter(db);
     assert.equal(adapter.backend, 'iam-compat');
-    await runIdentityStoreSuite(adapter, { label: 'iam-compat' });
+    const { userId } = await runIdentityStoreSuite(adapter, { label: 'iam-compat' });
     const accounts = sqlite.prepare(`SELECT email FROM auth_users WHERE email=?`).get(FIXTURE.email);
     assert.ok(accounts);
+    const oauthUser = await adapter.createUser({
+      email: 'oauth-only@example.test',
+      displayName: '',
+      passwordHash: null,
+      salt: null,
+    });
+    assert.equal(oauthUser.password_hash, 'oauth');
+    assert.equal(oauthUser.salt, 'oauth');
+    assert.equal(oauthUser.account_status, 'active');
+    assert.equal(
+      sqlite.prepare(`SELECT display_name FROM accounts WHERE id = ?`).get(oauthUser.id).display_name,
+      'oauth-only',
+    );
+    const expiredIsoSession = 'session_expired_iso';
+    sqlite.prepare(
+      `INSERT INTO auth_sessions (id, user_id, expires_at, created_at, type)
+       VALUES (?, ?, ?, ?, 'browser')`,
+    ).run(expiredIsoSession, userId, new Date(Date.now() - 60_000).toISOString(), new Date().toISOString());
+    assert.equal(await adapter.getSession(expiredIsoSession), null, 'expired ISO timestamps are rejected');
+    const activeIsoSession = 'session_active_iso';
+    sqlite.prepare(
+      `INSERT INTO auth_sessions (id, user_id, expires_at, created_at, type)
+       VALUES (?, ?, ?, ?, 'browser')`,
+    ).run(activeIsoSession, userId, new Date(Date.now() + 60_000).toISOString(), new Date().toISOString());
+    assert.ok(await adapter.getSession(activeIsoSession), 'future ISO timestamps remain valid');
+    assert.ok(Number.isFinite((await adapter.countAuthActivity(userId)).lastLoginAt));
+    const accountCountBeforeFailedCreate = sqlite.prepare('SELECT COUNT(*) AS count FROM accounts').get().count;
+    sqlite.exec(`CREATE TRIGGER fail_auth_user_insert BEFORE INSERT ON auth_users
+      BEGIN SELECT RAISE(ABORT, 'fixture auth user insert failure'); END;`);
+    await assert.rejects(() => adapter.createUser({
+      email: 'atomic-failure@example.test',
+      passwordHash: 'hash',
+      salt: 'salt',
+      displayName: 'Atomic Failure',
+    }));
+    assert.equal(
+      sqlite.prepare('SELECT COUNT(*) AS count FROM accounts').get().count,
+      accountCountBeforeFailedCreate,
+      'D1 batch rolls back the account row when the auth principal insert fails',
+    );
+    sqlite.exec('DROP TRIGGER fail_auth_user_insert');
     const companies = sqlite.prepare(`SELECT name FROM company WHERE slug=?`).get(FIXTURE.companySlug);
     assert.equal(companies.name, FIXTURE.companyName);
   });
