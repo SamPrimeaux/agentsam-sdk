@@ -468,6 +468,8 @@ function PageHeader({
   unit: SettingsUnitDefinition;
   snapshot: SettingsSnapshot;
 }) {
+  // Customize owns its own gallery hierarchy; the generic fixture/status banner is redundant here.
+  if (unit.id === "customize") return null;
   const Icon = ICONS[unit.icon] ?? CircleDot;
   return (
     <header className="flex flex-col gap-4 border-b border-border/70 pb-5 sm:flex-row sm:items-start sm:justify-between">
@@ -754,6 +756,16 @@ function PluginCustomizeView({
   onChanged: () => Promise<void>;
 }) {
   const [catalog, setCatalog] = useState<SettingsPluginDiscovery | null>(null);
+  const [darkTheme, setDarkTheme] = useState(() => typeof document === "undefined" || document.documentElement.dataset.theme !== "light");
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return;
+    const root = document.documentElement;
+    const syncTheme = () => setDarkTheme(root.dataset.theme !== "light");
+    syncTheme();
+    const observer = new MutationObserver(syncTheme);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
   const [loading, setLoading] = useState(Boolean(host.discoverPlugins));
   const [catalogError, setCatalogError] = useState("");
   const [focusedPluginId,setFocusedPluginId] = useState<string | null>(null);
@@ -825,6 +837,13 @@ function PluginCustomizeView({
       plugin.name, plugin.subtitle, plugin.providerKey, plugin.pluginKey, ...plugin.capabilities,
     ].some(value => value.toLowerCase().includes(needle)));
   }, [plugins, searchTerm]);
+  const installedCards = filteredInstalled.filter((plugin) => {
+    const peers = filteredInstalled.filter((other) => other.pluginKey === plugin.pluginKey);
+    const lead = peers.find(isConnected) ?? peers[0];
+    return lead?.id === plugin.id;
+  });
+  const iconUrlFor = (plugin: { iconUrl?: string | null; iconDarkUrl?: string | null }) =>
+    darkTheme ? plugin.iconDarkUrl || plugin.iconUrl || null : plugin.iconUrl || plugin.iconDarkUrl || null;
   const selectPlugin = (key: string) => {
     setSelectedKey(key);
     setGitRepositories(null);
@@ -947,10 +966,10 @@ function PluginCustomizeView({
     return <Plug className={size}/>;
   }
   const stateClasses = (state: string) => state === "Connected"
-    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+    ? "border-border bg-muted/20 text-[var(--settings-success-ink)]"
     : state === "Available"
-      ? "border-sky-400/30 bg-sky-400/10 text-sky-300"
-      : "border-amber-400/25 bg-amber-400/10 text-[var(--settings-warning-ink)]";
+      ? "border-border bg-muted/20 text-muted-foreground"
+      : "border-border bg-muted/20 text-[var(--settings-warning-ink)]";
   const anySelected = Boolean(selected);
 
   const focusedPlugin=plugins.find(item=>item.id===focusedPluginId);
@@ -971,7 +990,7 @@ function PluginCustomizeView({
         </button>
         <header className="flex items-start gap-3 border-b border-border/70 pb-5">
           <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-border/80 bg-muted/25">
-            {focusedPlugin.iconUrl ? <img src={focusedPlugin.iconUrl} alt="" className="size-10 object-contain"/> : iconFor(focusedPlugin)}
+            {iconUrlFor(focusedPlugin) ? <img src={iconUrlFor(focusedPlugin)!} alt="" className="size-10 object-contain"/> : iconFor(focusedPlugin)}
           </div>
           <div className="min-w-0">
             <h2 className="text-xl font-semibold">{isBrand?"Brand workspace":"Campaign workspace"}</h2>
@@ -1044,7 +1063,7 @@ function PluginCustomizeView({
 
   return (
     <>
-      {!anySelected ? <section className="mx-auto w-full max-w-5xl space-y-7 pb-10" aria-label="Plugin directory">
+      {!anySelected ? <section className="mx-auto w-full max-w-6xl space-y-7 pb-10" aria-label="Plugin directory">
         <header className="space-y-1">
           <h2 className="text-[22px] font-semibold tracking-[-0.035em] text-foreground">Plugins</h2>
           <p className="text-[12px] text-muted-foreground">Connect the tools you use to your AgentSam workspace.</p>
@@ -1061,7 +1080,7 @@ function PluginCustomizeView({
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-baseline gap-2">
               <h3 className="text-[14px] font-semibold">Installed</h3>
-              <span className="text-[11px] text-muted-foreground">{pluginsError?"Not verified":plugins.length}</span>
+              <span className="text-[11px] text-muted-foreground">{pluginsError?"Not verified":installedCards.length}</span>
             </div>
             <div className="flex items-center gap-1">
               <button type="button" onClick={()=>{setDirectoryTab("personal");setSearchTerm("");}}
@@ -1073,33 +1092,38 @@ function PluginCustomizeView({
               </button>
             </div>
           </div>
-          {filteredInstalled.length ? (
-            <div className="flex flex-wrap gap-2.5" aria-label="Installed plugin shortcuts">
-              {filteredInstalled.filter((plugin,index,list)=>{
-                // One chip per plugin; several accounts/instances of it show as a count, not as duplicates.
-                const peers = list.filter(other=>other.pluginKey===plugin.pluginKey);
-                const lead = peers.find(isConnected) ?? peers[0];
-                return lead.id===plugin.id;
-              }).map(plugin=>{
-                const matched = discovered.find(entry=>entry.pluginKey===plugin.pluginKey);
-                const accounts = filteredInstalled.filter(other=>other.pluginKey===plugin.pluginKey).length;
+          {installedCards.length ? (
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Installed plugin cards">
+              {installedCards.map(plugin => {
+                const accounts = filteredInstalled.filter(other => other.pluginKey === plugin.pluginKey).length;
+                const state = installedState(plugin);
+                const iconUrl = iconUrlFor(plugin);
                 return (
-                  <button key={plugin.id} type="button" onClick={()=>selectPlugin(plugin.id)}
-                    title={plugin.name+" · "+installedState(plugin)+(accounts>1?" · "+accounts+" accounts":"")}
-                    aria-label={"View "+plugin.name+" settings · "+installedState(plugin)}
-                    className="group relative flex size-12 shrink-0 items-center justify-center rounded-[13px] border border-border/80 bg-muted/15 text-foreground transition hover:-translate-y-0.5 hover:border-foreground/35 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/40">
-                    {plugin.iconUrl ? <img src={plugin.iconUrl} alt="" loading="lazy" onError={event=>{event.currentTarget.hidden=true;}}
-                      className={cx("size-9",plugin.iconFit==="cover"?"rounded-md object-cover":"object-contain")}/>
-                      : iconFor(matched ?? plugin,"size-5")}
-                    <span aria-hidden="true" className={cx("absolute -bottom-1 -right-1 size-2.5 rounded-full border-2 border-background",
-                      isConnected(plugin)?"bg-emerald-500":"bg-amber-500")}/>
-                    {accounts>1 ? <span aria-hidden="true" className="absolute -right-1.5 -top-1.5 flex min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[9px] font-semibold leading-4 text-background">{accounts}</span> : null}
+                  <button key={plugin.id} type="button" onClick={() => selectPlugin(plugin.id)}
+                    aria-label={"Manage " + plugin.name + " · " + state}
+                    className="group flex min-h-[132px] min-w-0 items-start gap-3.5 rounded-2xl border border-border/80 bg-muted/10 p-4 text-left transition hover:-translate-y-0.5 hover:border-foreground/35 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/35">
+                    <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-border/80 bg-background/70 p-1.5">
+                      {iconUrl ? <img src={iconUrl} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }}
+                        className={cx("size-12", plugin.iconFit === "cover" ? "rounded-lg object-cover" : "object-contain")}/>
+                        : iconFor(plugin, "size-6")}
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col self-stretch">
+                      <span className="flex items-start gap-2">
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">{plugin.name}</span>
+                        <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5 group-hover:text-foreground"/>
+                      </span>
+                      <span className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{plugin.subtitle || plugin.pluginKey}</span>
+                      <span className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
+                        <span className={cx("inline-flex rounded-full border px-2 py-0.5 text-[9px] font-medium", stateClasses(state))}>{state}</span>
+                        <span className="text-[10px] text-muted-foreground">{accounts > 1 ? accounts + " accounts" : plugin.providerKey}</span>
+                      </span>
+                    </span>
                   </button>
                 );
               })}
             </div>
           ) : (
-            <p role={pluginsError?"alert":"status"} className="rounded-xl border border-dashed border-border px-4 py-5 text-[12px] text-muted-foreground">
+            <p role={pluginsError ? "alert" : "status"} className="rounded-xl border border-dashed border-border px-4 py-5 text-[12px] text-muted-foreground">
               {pluginsError || (plugins.length ? "No installed plugins match your search." : "No plugins installed in this account yet. Explore the verified catalog below.")}
             </p>
           )}
@@ -1140,25 +1164,30 @@ function PluginCustomizeView({
               ) : null}
               {loading && !catalog ? <p role="status" className="py-8 text-[12px] text-muted-foreground">Loading plugin directory…</p>
                 : filtered.length ? (
-                  <div className="grid gap-x-5 gap-y-1 sm:grid-cols-2">
-                    {filtered.map(plugin=>{
-                      const state=stateFor(plugin);
+                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    {filtered.map(plugin => {
+                      const state = stateFor(plugin);
+                      const iconUrl = iconUrlFor(plugin);
                       return (
-                        <button type="button" key={plugin.pluginKey} onClick={()=>selectPlugin(plugin.pluginKey)}
-                          aria-label={"View "+plugin.name+" plugin"}
-                          className="group flex min-h-[80px] min-w-0 items-center gap-3 rounded-xl px-2 py-3 text-left transition hover:bg-muted/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30">
-                          <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-[12px] border border-border/80 bg-muted/20">
-                            {plugin.iconUrl ? <img src={plugin.iconUrl} alt="" loading="lazy" className="size-9 object-contain"/>
-                              : plugin.publisherIconUrl ? <PublisherMark url={plugin.publisherIconUrl} className="size-6 text-foreground"/>
-                              : iconFor(plugin,"size-5")}
+                        <button type="button" key={plugin.pluginKey} onClick={() => selectPlugin(plugin.pluginKey)}
+                          aria-label={"View " + plugin.name + " plugin"}
+                          className="group flex min-h-[188px] min-w-0 flex-col rounded-2xl border border-border/80 bg-muted/10 p-4 text-left transition hover:-translate-y-0.5 hover:border-foreground/35 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30">
+                          <span className="flex items-start gap-3">
+                            <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-border/80 bg-background/70 p-1.5">
+                              {iconUrl ? <img src={iconUrl} alt="" loading="lazy" className="size-12 object-contain"/>
+                                : plugin.publisherIconUrl ? <PublisherMark url={plugin.publisherIconUrl} className="size-7 text-foreground"/>
+                                : iconFor(plugin, "size-6")}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px] font-semibold text-foreground">{plugin.name}</span>
+                              <span className="mt-1 block truncate text-[10px] text-muted-foreground">{plugin.publisher}</span>
+                            </span>
                           </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[13px] font-medium text-foreground">{plugin.name}</span>
-                            <span className="mt-1 block line-clamp-2 text-[11px] leading-4 text-muted-foreground">{plugin.subtitle || plugin.description}</span>
-                            <span className="mt-1 block truncate text-[10px] text-muted-foreground">{plugin.publisher}</span>
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1 text-[10px] text-muted-foreground">
-                            <span className="hidden lg:inline">{state}</span><ChevronRight className="size-4"/>
+                          <span className={cx("mt-3 inline-flex w-fit rounded-full border px-2 py-0.5 text-[9px] font-medium", stateClasses(state))}>{state}</span>
+                          <span className="mt-3 line-clamp-3 text-[11px] leading-5 text-muted-foreground">{plugin.subtitle || plugin.description}</span>
+                          <span className="mt-auto flex items-center justify-between gap-2 pt-4">
+                            <span className="truncate text-[10px] text-muted-foreground">{plugin.category}</span>
+                            <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-foreground">Details <ChevronRight className="size-3.5 transition group-hover:translate-x-0.5"/></span>
                           </span>
                         </button>
                       );
@@ -1220,21 +1249,31 @@ function PluginCustomizeView({
                 <p className="mt-1 text-[11px] text-muted-foreground">Manage your existing connections and installed integrations.</p>
               </div>
               {filteredInstalled.length ? (
-                <div className="divide-y divide-border/60 rounded-xl border border-border/70">
-                  {filteredInstalled.map(plugin=>(
-                    <button type="button" key={plugin.id} onClick={()=>selectPlugin(plugin.id)}
-                      className="flex min-h-[72px] w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-foreground/25">
-                      <span className="flex size-10 shrink-0 items-center justify-center rounded-[11px] border border-border/80 bg-muted/20">
-                        {plugin.iconUrl ? <img src={plugin.iconUrl} alt="" className="size-8 object-contain"/> : iconFor(plugin,"size-5")}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium">{plugin.name}</span>
-                        <span className="mt-1 block truncate text-[11px] text-muted-foreground">{plugin.subtitle}</span>
-                      </span>
-                      <span className="hidden text-[11px] text-muted-foreground sm:inline">{installedState(plugin)}</span>
-                      <ChevronRight className="size-4 shrink-0 text-muted-foreground"/>
-                    </button>
-                  ))}
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {installedCards.map(plugin => {
+                    const accounts = filteredInstalled.filter(other => other.pluginKey === plugin.pluginKey).length;
+                    const state = installedState(plugin);
+                    const iconUrl = iconUrlFor(plugin);
+                    return (
+                      <button type="button" key={plugin.id} onClick={() => selectPlugin(plugin.id)}
+                        className="group flex min-h-[126px] min-w-0 items-start gap-3 rounded-2xl border border-border/80 bg-muted/10 p-4 text-left transition hover:-translate-y-0.5 hover:border-foreground/35 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30">
+                        <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-border/80 bg-background/70 p-1.5">
+                          {iconUrl ? <img src={iconUrl} alt="" loading="lazy" className="size-12 object-contain"/> : iconFor(plugin, "size-6")}
+                        </span>
+                        <span className="flex min-w-0 flex-1 flex-col self-stretch">
+                          <span className="flex items-start gap-2">
+                            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{plugin.name}</span>
+                            <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5"/>
+                          </span>
+                          <span className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{plugin.subtitle || plugin.pluginKey}</span>
+                          <span className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
+                            <span className={cx("inline-flex rounded-full border px-2 py-0.5 text-[9px] font-medium", stateClasses(state))}>{state}</span>
+                            <span className="text-[10px] text-muted-foreground">{accounts > 1 ? accounts + " accounts" : plugin.providerKey}</span>
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : <p className="rounded-xl border border-dashed border-border p-7 text-[12px] text-muted-foreground">
                 {pluginsError || (plugins.length ? "No installed plugins match your search." : "No plugins installed in this account yet.")}
@@ -1250,10 +1289,10 @@ function PluginCustomizeView({
           <div className="space-y-5">
             <div className="flex items-start gap-3.5">
               <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-[14px] border border-border/80 bg-muted/25 text-foreground">
-                {selectedCatalog?.iconUrl
-                  ? <img src={selectedCatalog.iconUrl} alt="" className="size-full object-contain p-2"/>
-                  : installed?.iconUrl
-                    ? <img src={installed.iconUrl} alt={installed.iconAlt||""} className="size-full object-contain p-2"/>
+                {installed && iconUrlFor(installed)
+                  ? <img src={iconUrlFor(installed)!} alt={installed.iconAlt || ""} className="size-full object-contain p-2"/>
+                  : selectedCatalog?.iconUrl
+                    ? <img src={selectedCatalog.iconUrl} alt="" className="size-full object-contain p-2"/>
                     : iconFor(selectedCatalog ?? installed ?? {name},"size-8")}
               </div>
               <div className="min-w-0 space-y-1">
