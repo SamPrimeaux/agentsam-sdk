@@ -45,6 +45,14 @@ def _positive_number(value: Any) -> float | None:
     return number if math.isfinite(number) and number > 0 else None
 
 
+def _nonnegative_number(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
+
+
 def _sampling_indices(total: int, count: int) -> list[int]:
     wanted = min(count, total)
     if wanted == 1:
@@ -168,7 +176,7 @@ def inspect_video(
             previous_gray = thumbnail
             # Prefer the decoder's presentation position. Fall back to nominal FPS
             # only when the container/codec does not expose a monotonic timecode.
-            position_ms = _positive_number(capture.get(cv2.CAP_PROP_POS_MSEC))
+            position_ms = _nonnegative_number(capture.get(cv2.CAP_PROP_POS_MSEC))
             actual_ms = round(position_ms) if position_ms is not None and (
                 previous_actual_ms is None or position_ms > previous_actual_ms
             ) else None
