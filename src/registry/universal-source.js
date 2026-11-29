@@ -54,7 +54,7 @@ export function readPythonCli(root=DEFAULT_ROOT, python='python3') {
   });
   const inventory = JSON.parse(result);
   if (inventory.schema !== 'agentsam.python-cli-source.v1' || inventory.package !== 'agentsam-sdk'
-      || inventory.executable !== 'agentsam' || !inventory.commands?.length) {
+      || inventory.executable !== 'agentsam-py' || !inventory.commands?.length) {
     throw new Error('python_cli_source_not_verifiable');
   }
   return inventory;
@@ -103,8 +103,8 @@ export function buildUniversalSource({
     if (pySet.has(key)) throw new Error('python_cli_path_duplicated:'+key);
     pySet.add(key);
     commands.push(command({
-      manager:'pip',name:py.package,version:py.version,executable:py.executable,
-      words:item.words,description:item.description,topic:item.words[0],
+      manager:'pip',name:py.package,version:py.version,executable:'agentsam',
+      words:['py', ...item.words],description:item.description,topic:'py',
       source:py.source,sourceDigest:sourceDigest(py.source),
     }));
   }

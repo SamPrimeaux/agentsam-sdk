@@ -39,8 +39,8 @@ def main() -> int:
                 if required not in names:
                     errors.append(f"{whl.name}: built-in CLI asset missing: {required}")
             entry = next((z.read(n).decode() for n in names if n.endswith("entry_points.txt")), "")
-            if "agentsam = agentsam_sdk.cli:main" not in entry:
-                errors.append(f"{whl.name}: console script `agentsam` missing")
+            if "agentsam-py = agentsam_sdk.cli:main" not in entry:
+                errors.append(f"{whl.name}: console script `agentsam-py` missing")
             if not any(n.endswith("licenses/LICENSE") or n.endswith("LICENSE") for n in names):
                 errors.append(f"{whl.name}: LICENSE not included")
             if not any(n == "agentsam_sdk/py.typed" for n in names):

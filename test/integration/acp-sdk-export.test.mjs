@@ -8,6 +8,7 @@ test('SDK ACP public surface exposes portable host, client, hooks execution, and
     'LocalAgentControlClient',
     'HttpAgentControlClient',
     'createAgentControlClient',
+    'createAuthorizedAgentControlClient',
     'createAgentControlHttpHandler',
     'createRootRun',
     'spawnChildRun',

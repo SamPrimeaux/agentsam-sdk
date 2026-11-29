@@ -38,7 +38,7 @@ Issues = "https://github.com/SamPrimeaux/agentsam-sdk/issues"
 npm = "https://www.npmjs.com/package/@inneranimalmedia/agentsam-sdk"
 
 [project.scripts]
-agentsam = "agentsam_sdk.cli:main"
+agentsam-py = "agentsam_sdk.cli:main"
 
 [tool.setuptools.dynamic]
 version = { attr = "agentsam_sdk.__version__" }

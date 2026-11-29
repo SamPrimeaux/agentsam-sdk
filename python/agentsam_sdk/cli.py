@@ -199,7 +199,7 @@ def _cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="agentsam", description="AgentSam Python SDK · local-first engineering tools")
+    ap = argparse.ArgumentParser(prog="agentsam-py", description="AgentSam Python SDK · local-first engineering tools")
     from .terminal_art import version_string
     ap.add_argument("--version", action="version", version=f"agentsam-sdk {version_string()}")
     ap.add_argument("--plain", "--no-color", action="store_true", help="disable colored terminal presentation")

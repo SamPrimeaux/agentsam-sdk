@@ -5,6 +5,7 @@ import {
   listConversationShares,
   revokeConversationShare,
 } from "@inneranimalmedia/agentsam-cms/chat-storage";
+import { readAgentSamChatTranscript } from "./studio-chat-transcript.js";
 
 const json = (body, status = 200, headers = {}) => Response.json(body, {
   status,
@@ -50,55 +51,6 @@ function normalizeSnapshot(title, messages) {
   return { snapshot, encoded };
 }
 
-async function readR2Transcript(env, session) {
-  if (!session.r2_messages_key) return [];
-  const buckets = [...new Set([env.AUTORAG_BUCKET, env.WEBSITE_ASSETS].filter(Boolean))];
-  for (const bucket of buckets) {
-    if (typeof bucket.get !== "function") continue;
-    try {
-      const object = await bucket.get(session.r2_messages_key);
-      if (!object) continue;
-      const contents = await object.text();
-      try {
-        const parsed = JSON.parse(contents);
-        if (Array.isArray(parsed)) return parsed;
-        if (Array.isArray(parsed?.messages)) return parsed.messages;
-      } catch { /* JSONL archive */ }
-      return contents.split("\n").filter(Boolean).slice(-1000).flatMap((line) => {
-        try { return [JSON.parse(line)]; } catch { return []; }
-      });
-    } catch {
-      /* try the next account-owned archive bucket */
-    }
-  }
-  return [];
-}
-
-async function readCurrentTranscript(request, env, session) {
-  if (env.IAM_API?.fetch) {
-    try {
-      const headers = new Headers();
-      for (const key of ["cookie", "authorization"]) {
-        const credential = request.headers.get(key);
-        if (credential) headers.set(key, credential);
-      }
-      const reply = await env.IAM_API.fetch(new Request(
-        "https://inneranimalmedia.com/api/agent/sessions/" +
-          encodeURIComponent(session.conversation_id) + "/messages",
-        { method: "GET", headers },
-      ));
-      if (reply.ok) {
-        const payload = await reply.json();
-        const messages = Array.isArray(payload) ? payload : payload?.messages;
-        if (Array.isArray(messages) && messages.length) return messages;
-      }
-    } catch {
-      /* the canonical session's R2 archive is the recoverable fallback */
-    }
-  }
-  return readR2Transcript(env, session);
-}
-
 export async function handleStudioConversationShares(request, env, accountId, url) {
   if (!env.DB?.prepare) return json({ ok: false, error: "share_storage_unavailable" }, 503);
   if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
@@ -122,7 +74,7 @@ export async function handleStudioConversationShares(request, env, accountId, ur
       if (!session || session.expires_at != null || session.state === "trashed") {
         return json({ ok: false, error: "conversation_not_found" }, 404);
       }
-      const messages = await readCurrentTranscript(request, env, session);
+      const messages = await readAgentSamChatTranscript(env, session);
       if (!messages.length) return json({ ok: false, error: "conversation_messages_unavailable" }, 409);
       const normalized = normalizeSnapshot(session.title, messages);
       if (!normalized) return json({ ok: false, error: "invalid_share_snapshot" }, 400);

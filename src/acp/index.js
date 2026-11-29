@@ -3,6 +3,7 @@ export {
   LocalAgentControlClient,
   HttpAgentControlClient,
   createAgentControlClient,
+  createAuthorizedAgentControlClient,
 } from './client.js';
 export { createAgentControlHttpHandler } from './http.js';
 export { createRootRun } from './runs.js';

@@ -106,3 +106,15 @@ test('decision bridge accepts deterministic evaluation but not custom/semantic e
   assert.equal(injected.ok, false);
   assert.equal(injected.error.code, 'sam_bridge_decision_evaluator_not_allowed');
 });
+
+test('model inventory bridge returns provider/model availability without exposing credential values', () => {
+  const response = request({
+    method: 'models',
+    options: { discoverRemote: false, includeLocal: false },
+  });
+  assert.equal(response.ok, true);
+  assert.ok(Array.isArray(response.result.providers));
+  assert.ok(Array.isArray(response.result.availableModels));
+  const serialized = JSON.stringify(response.result);
+  assert.doesNotMatch(serialized, /(?:access|refresh)_?token|api_?key|secret|password/i);
+});

@@ -2,6 +2,8 @@ import { createLocalSqliteDatabase } from '../local/sqlite.js';
 import { applyRuntimeMigrations } from '../local/migrations.js';
 import { runtimeDatabasePath } from '../local/runtime-store.js';
 import { DatabaseAgentControlClient } from './database-client.js';
+import { resolveAccountAuthority } from '../lib/auth.js';
+import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 export { DatabaseAgentControlClient } from './database-client.js';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
@@ -109,4 +111,44 @@ export function createAgentControlClient({
   );
   error.code = 'agentsam_control_plane_url_required';
   throw error;
+}
+
+
+/**
+ * Resolve the same account authority and Local Studio production host used by
+ * the Node CLI. This is the default for cross-language SDK clients; callers do
+ * not need to copy OAuth tokens or manually configure a control-plane URL.
+ */
+export async function createAuthorizedAgentControlClient({
+  cwd = process.cwd(),
+  url = process.env.AGENTSAM_CONTROL_PLANE_URL || '',
+  token = '',
+  local = false,
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  resolveAuthority = resolveAccountAuthority,
+} = {}) {
+  if (local) return new LocalAgentControlClient({ cwd });
+
+  const explicitToken = clean(token || env.AGENTSAM_CONTROL_PLANE_TOKEN);
+  const authority = explicitToken
+    ? { value: explicitToken, kind: 'explicit' }
+    : await resolveAuthority({ env });
+  if (!clean(authority?.value)) {
+    const error = new Error(authority?.error || 'agentsam_account_auth_required');
+    error.code = authority?.error || 'agentsam_account_auth_required';
+    throw error;
+  }
+
+  const configuredUrl = clean(url || env.AGENTSAM_CONTROL_PLANE_URL);
+  const origin = configuredUrl || resolveLocalStudioHostOrigin();
+  if (!origin) {
+    const error = new Error('agentsam_local_studio_host_not_registered');
+    error.code = 'agentsam_local_studio_host_not_registered';
+    throw error;
+  }
+  const baseUrl = /\/api\/agent-control\/?$/i.test(origin)
+    ? origin.replace(/\/+$/, '')
+    : origin.replace(/\/+$/, '') + '/api/agent-control';
+  return new HttpAgentControlClient({ baseUrl, token: authority.value, fetchImpl });
 }

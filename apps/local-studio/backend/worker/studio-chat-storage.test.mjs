@@ -121,22 +121,62 @@ test("Studio history reads canonical account_id sessions and updates state witho
   }
 });
 
-test("Studio message reads use the authenticated IAM session and then the canonical R2 key", async () => {
+test("Studio message reads honor the owner-scoped D1 R2 key across legacy and current prefixes", async () => {
   const db = await setupDb();
   try {
-    let forwardedCookie = null;
-    const env = { DB: db, IAM_API: { fetch: async (request) => {
-      forwardedCookie = request.headers.get("cookie");
-      return Response.json([{ role: "assistant", content: "Live account transcript" }]);
-    } } };
+    await db.prepare(`UPDATE agentsam_chat_sessions SET r2_messages_key = ? WHERE conversation_id = ?`)
+      .bind("context/acct-a/chats/conv-a/messages.jsonl", "conv-a").run();
+    const transcript = JSON.stringify({ role: "assistant", content: "Legacy-key transcript" });
+    const requestedKeys = [];
+    const env = {
+      DB: db,
+      WEBSITE_ASSETS: { get: async (key) => {
+        requestedKeys.push(key);
+        return { text: async () => transcript };
+      } },
+    };
     const response = await handleStudioChatHistory(new Request(
       "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-a/messages",
-      { headers: { cookie: "iam_session=verified" } },
     ), env, "acct-a");
     const body = await response.json();
-    assert.equal(forwardedCookie, "iam_session=verified");
-    assert.equal(body.source, "account");
-    assert.equal(body.messages[0].content, "Live account transcript");
+    assert.equal(response.status, 200);
+    assert.equal(body.messages[0].content, "Legacy-key transcript");
+    assert.deepEqual(requestedKeys, ["context/acct-a/chats/conv-a/messages.jsonl"]);
+  } finally {
+    db.close();
+  }
+});
+
+test("Studio message reads use the account-scoped AgentSam R2 transcript without IAM or legacy bucket access", async () => {
+  const db = await setupDb();
+  try {
+    const transcript = [
+      { role: "user", content: "AgentSam R2 user message" },
+      { role: "assistant", content: "AgentSam R2 assistant response" },
+    ].map((message) => JSON.stringify(message)).join("\n");
+    const requestedKeys = [];
+    let iamCalls = 0;
+    let legacyBucketCalls = 0;
+    const env = {
+      DB: db,
+      WEBSITE_ASSETS: { get: async (key) => {
+        requestedKeys.push(key);
+        return { text: async () => transcript };
+      } },
+      AUTORAG_BUCKET: { get: async () => { legacyBucketCalls += 1; throw new Error("legacy bucket must not be used"); } },
+      IAM_API: { fetch: async () => { iamCalls += 1; throw new Error("IAM service must not be called"); } },
+    };
+    const response = await handleStudioChatHistory(new Request(
+      "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-a/messages",
+      { headers: { cookie: "legacy_session=must-not-forward" } },
+    ), env, "acct-a");
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.source, "archive");
+    assert.equal(body.messages[0].content, "AgentSam R2 user message");
+    assert.deepEqual(requestedKeys, ["agentsam/thread-payloads/conv-a/messages.jsonl"]);
+    assert.equal(iamCalls, 0);
+    assert.equal(legacyBucketCalls, 0);
   } finally {
     db.close();
   }
@@ -150,7 +190,18 @@ test("sharing snapshots are built from the owned session transcript and revoke t
       { role: "user", content: "Actual user message" },
       { role: "assistant", content: "Actual assistant response" },
     ];
-    const env = { DB: db, IAM_API: { fetch: async () => Response.json(messages) } };
+    let iamCalls = 0;
+    let legacyBucketCalls = 0;
+    const transcript = messages.map((message) => JSON.stringify(message)).join("\n");
+    const env = {
+      DB: db,
+      WEBSITE_ASSETS: { get: async (key) => {
+        assert.equal(key, "agentsam/thread-payloads/conv-a/messages.jsonl");
+        return { text: async () => transcript };
+      } },
+      AUTORAG_BUCKET: { get: async () => { legacyBucketCalls += 1; throw new Error("legacy bucket must not be used"); } },
+      IAM_API: { fetch: async () => { iamCalls += 1; throw new Error("IAM service must not be called"); } },
+    };
     const create = await handleStudioConversationShares(new Request(`${origin}/api/studio/conversation-shares`, {
       method: "POST",
       headers: { origin, "content-type": "application/json" },
@@ -168,6 +219,8 @@ test("sharing snapshots are built from the owned session transcript and revoke t
     assert.equal(shareRow.account_id, "acct-a");
     assert.equal(shareRow.conversation_id, "conv-a");
     assert.equal(shareRow.title, "Account A chat");
+    assert.equal(iamCalls, 0);
+    assert.equal(legacyBucketCalls, 0);
     assert.match(shareRow.snapshot_json, /Actual assistant response/);
     assert.doesNotMatch(shareRow.snapshot_json, /Forged client/);
 

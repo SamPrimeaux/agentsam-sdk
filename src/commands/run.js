@@ -1,4 +1,4 @@
-import { createAgentControlClient } from '../acp/client.js';
+import { createAgentControlClient, createAuthorizedAgentControlClient } from '../acp/client.js';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function number(value, fallback) {
@@ -127,13 +127,14 @@ export async function runRun(argv = [], options = {}) {
   }
   if (args.command !== 'start') requireId(args);
 
-  const client = options.client || createAgentControlClient({
-    cwd: options.cwd || process.cwd(),
-    url: args.url || options.url,
-    token: options.token,
-    local: args.local,
-    fetchImpl: options.fetchImpl,
-  });
+  const client = options.client || (args.local
+    ? createAgentControlClient({ cwd: options.cwd || process.cwd(), local: true })
+    : await createAuthorizedAgentControlClient({
+      cwd: options.cwd || process.cwd(),
+      url: args.url || options.url,
+      token: options.token,
+      fetchImpl: options.fetchImpl,
+    }));
 
   if (args.command === 'start') {
     if (!clean(args.objective)) {

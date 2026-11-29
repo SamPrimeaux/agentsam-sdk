@@ -38,6 +38,7 @@ test('all eight workspace destinations create independent editable document type
   assert.equal(artifacts[5].data.files[0].name, 'index.html');
   assert.equal(artifacts[5].data.files[0].content, '');
   assert.deepEqual(artifacts[6].data.colors, []);
+  assert.deepEqual(artifacts[6].data.layout, { breakpoints: [], gridColumns: [], containerWidths: [] });
   assert.equal(artifacts[7].data.artboards.length, 1);
   assert.equal(artifacts[7].data.artboards[0].objects.length, 0);
 });

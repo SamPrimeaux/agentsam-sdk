@@ -83,9 +83,17 @@ export function BrandPluginWorkspace({
     : model.activeBrandSlug || model.brands[0]?.slug || "";
   const brand = model.brands.find(item => item.slug === activeSlug) ||
     model.brands.find(item => item.id === model.activeBrandId);
+  const dataRecord = asRecord(data);
   const assets = brand ? listOfAssets(brand) : [];
-  const sources = brand && asList(brand.sources).length ? asList(brand.sources) : model.connections;
-  const contract = asRecord(brand?.contract);
+  const portfolio = asRecord(dataRecord.portfolio);
+  const portfolioGroups = asList(portfolio.groups);
+  const portfolioAssets = portfolioGroups.flatMap(group => asList(asRecord(group).assets));
+  const production = asList(dataRecord.production);
+  const rawSources = asList(dataRecord.sources);
+  const connectedSources = rawSources.length ? rawSources : model.connections;
+  const sourceEvidence = asList(dataRecord.source_evidence);
+  const evidenceSources = brand && asList(brand.sources).length ? asList(brand.sources) : sourceEvidence;
+  const contract = asRecord(brand?.contract || dataRecord.contract);
   const variants = asList(brand?.themes).filter(item => str(asRecord(item).id));
   const colors = useMemo(() => brand ? brandColors(brand.colors, themeId) : [], [brand, themeId]);
   const cover = useMemo(() => brand ? renderBrandCoverSvg({
@@ -95,15 +103,33 @@ export function BrandPluginWorkspace({
     colors: brand.colors,
     themeId,
   }) : null, [brand, themeId, contract]);
-  const dataRecord = asRecord(data);
   const usage = asRecord(dataRecord.usage);
-  const findings = asList(dataRecord.findings);
-  const reviewQueue = asList(dataRecord.review_queue);
-  const revisions = asList(brand?.contractRevisions);
-  const totalAssets = Number(brand?.assetCount || asRecord(brand?.assets).total || assets.length);
-  const variantCount = assets.reduce<number>((total, asset) => total + asList(asRecord(asset).variants).length, 0);
+  const findings = asList(dataRecord.findings).length ? asList(dataRecord.findings) : asList(asRecord(brand).findings);
+  const reviewQueue = asList(dataRecord.review_queue).length ? asList(dataRecord.review_queue) : asList(asRecord(brand).reviewQueue);
+  const revisions = asList(brand?.contractRevisions).length ? asList(brand?.contractRevisions) : asList(contract.revisions);
+  const allAssets = assets.length ? assets : portfolioAssets;
+  const totalAssets = Math.max(Number(brand?.assetCount || 0), Number(asRecord(brand?.assets).total || 0), Number(portfolio.totalAssets || 0), allAssets.length);
+  const variantCount = allAssets.reduce<number>((total, asset) => total + asList(asRecord(asset).variants).length, 0);
   const parent = model.brands.find(item => item.id === brand?.parentBrandId);
-  const contractApproved = brand?.contractStatus === "approved";
+  const contractApproved = brand?.contractStatus === "approved" || str(contract.status).toLowerCase() === "approved";
+  const renderAssetCard = (item: unknown, index: number) => {
+    const asset = asRecord(item);
+    const assetVariants = asList(asset.variants);
+    const primary = asRecord(asset.primaryVariant || asset.primary_variant || assetVariants.find(value => asRecord(value).isPrimary || asRecord(value).is_primary));
+    const preview = str(asset.previewUrl || asset.preview_url || primary.deliveryUrl || primary.delivery_url || primary.custom_domain_url || primary.public_url);
+    const variantLabels = assetVariants.slice(0, 3).map(value => {
+      const variant = asRecord(value);
+      const format = str(variant.file_format || variant.format || variant.extension || variant.mime_type).split("/").pop() || "file";
+      const dimensions = variant.width && variant.height ? ` · ${variant.width}×${variant.height}` : "";
+      return format.toUpperCase() + dimensions;
+    });
+    return <article key={str(asset.id) || index} className="brand-workspace-asset-card">
+      <div className="brand-workspace-asset-preview">{preview ? <img src={preview} alt={str(asset.altText || asset.alt_text || asset.title || asset.name)} loading="lazy"/> : <span>{str(asset.family || asset.category || "Asset")}</span>}</div>
+      <div className="brand-workspace-asset-copy"><strong>{named(item)}</strong><span>{str(asset.role || asset.category || asset.family || "Unclassified asset")} · {str(asset.version || "version unspecified")}</span><small>{str(asset.asset_key || asset.path || asset.id)}</small>
+        <div className="brand-workspace-variant-list">{variantLabels.map((label, variantIndex) => <i key={variantIndex}>{label}</i>)}{assetVariants.length > 3 ? <i>+{assetVariants.length - 3}</i> : null}</div>
+      </div>
+    </article>;
+  };
 
   useEffect(() => {
     const fromUrl = typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("brand") || "";
@@ -335,80 +361,118 @@ export function BrandPluginWorkspace({
       </nav>
 
       {view === "overview" && <div className="space-y-5">
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(200px,1fr)]">
-          <div className="min-w-0 overflow-hidden rounded-xl border border-border/70 bg-muted/10">
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,.85fr)]">
+          <div className="brand-workspace-cover-panel">
             {cover ? <img className="block aspect-video w-full object-cover" src={"data:image/svg+xml;charset=utf-8," + encodeURIComponent(cover)} alt={brand.name + " token-derived cover"} /> :
-              <div className="flex aspect-video items-center justify-center p-7 text-center text-[12px] text-muted-foreground">
-                Cover preview requires a recorded brand name, three usable colors and a verified contrast pair. No placeholder mark is generated.
+              <div className="brand-workspace-cover-empty">
+                <div className="brand-workspace-cover-meta"><span>BRAND IDENTITY / {brand.slug}</span><span>{contractApproved ? "APPROVED" : str(brand.contractStatus || "NOT DEFINED").toUpperCase()}</span></div>
+                <div className="brand-workspace-cover-copy"><strong>{brand.name}</strong><p>{brand.tagline || brand.description || "Identity preview pending approved color roles and a verified contrast pair."}</p></div>
+                <div className="brand-workspace-cover-foot"><span>{colors.length} recorded color roles</span><span>{totalAssets} assets in registry</span></div>
               </div>}
-            <p className="border-t border-border/70 px-3 py-2 text-[11px] text-muted-foreground">Generated preview from recorded colors · not a published asset or replacement for an approved cover</p>
+            <p className="brand-workspace-cover-caption">{cover ? "Token-derived preview · not a published asset or replacement for an approved cover" : "No placeholder mark is generated. This is an identity status preview until approved tokens are available; no logo is implied."}</p>
           </div>
-          <div className="space-y-3 rounded-xl border border-border/70 p-4">
-            <h4 className="text-[15px] font-semibold text-foreground">{brand.name || brand.id}</h4>
-            <p className="text-[11px] text-muted-foreground">Permanent slug: {brand.slug}</p>
-            {brand.tagline ? <p className="text-[12px] text-foreground">{brand.tagline}</p> : null}
+          <div className="brand-workspace-identity-card">
+            <div className="brand-workspace-identity-heading"><div><span>Selected identity</span><h4>{brand.name || brand.id}</h4></div><span className={"brand-workspace-status " + (contractApproved ? "is-approved" : "is-pending")}>{contractApproved ? "Approved contract" : "Contract " + (brand.contractStatus || "not defined")}</span></div>
+            <p className="brand-workspace-slug">/{brand.slug}</p>
+            {brand.tagline ? <p className="text-[12px] font-medium text-foreground">{brand.tagline}</p> : null}
             {brand.description ? <p className="text-[12px] leading-5 text-muted-foreground">{brand.description}</p> : null}
-            <dl className="grid grid-cols-2 gap-3 border-t border-border/70 pt-3">
-              <div><dt className="text-[11px] text-muted-foreground">Assets</dt><dd className="text-xl font-semibold">{totalAssets}</dd></div>
-              <div><dt className="text-[11px] text-muted-foreground">Evidence sources</dt><dd className="text-xl font-semibold">{sources.length}</dd></div>
-              <div><dt className="text-[11px] text-muted-foreground">Asset variants</dt><dd className="text-xl font-semibold">{variantCount}</dd></div>
-              <div><dt className="text-[11px] text-muted-foreground">Contract revisions</dt><dd className="text-xl font-semibold">{revisions.length}</dd></div>
+            <dl className="brand-workspace-metrics">
+              <div><dt>Assets</dt><dd>{totalAssets}</dd></div>
+              <div><dt>Variants</dt><dd>{variantCount}</dd></div>
+              <div><dt>Connected sources</dt><dd>{connectedSources.length}</dd></div>
+              <div><dt>Evidence records</dt><dd>{evidenceSources.length}</dd></div>
+              <div><dt>Contract revisions</dt><dd>{revisions.length}</dd></div>
             </dl>
-            <p className="text-[11px] text-muted-foreground">Architecture: {brand.architectureModel || "Not specified"}</p>
-            {parent ? <p className="text-[11px] text-muted-foreground">Parent brand: {parent.name}</p> : null}
+            <div className="brand-workspace-identity-meta"><span>Architecture · {brand.architectureModel || "Not specified"}</span><span>Parent · {parent?.name || "None"}</span></div>
             {brand.mission ? <p className="border-t border-border/70 pt-3 text-[12px] leading-5 text-muted-foreground">{brand.mission}</p> : null}
             {variants.length ? <label className="block space-y-1 pt-2 text-[11px] text-muted-foreground">Preview variant
-              <select value={themeId} onChange={event => setThemeId(event.target.value)}
-                className="block w-full rounded-lg border border-border bg-background px-3 py-2 text-[12px] text-foreground">
+              <select value={themeId} onChange={event => setThemeId(event.target.value)} className="block w-full rounded-lg border border-border bg-background px-3 py-2 text-[12px] text-foreground">
                 <option value="">Default source values</option>
                 {variants.map(item => <option key={str(asRecord(item).id)} value={str(asRecord(item).id)}>{named(item)}</option>)}
               </select>
             </label> : null}
           </div>
         </div>
+
         {colors.length ? <section aria-label="Brand color roles" className="space-y-3">
-          <h4 className="text-[13px] font-semibold">Recorded color roles</h4>
+          <div className="flex items-center justify-between gap-3"><div><h4 className="text-[13px] font-semibold">Recorded color roles</h4><p className="mt-1 text-[11px] text-muted-foreground">Source-backed values available to this identity.</p></div><button type="button" onClick={() => setView("review")} className="brand-workspace-text-link">Review provenance</button></div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {colors.map(item => <article key={item.name} className="overflow-hidden rounded-lg border border-border/70">
               <div className="h-16 brand-workspace-swatch" style={{ "--brand-swatch-color": item.value } as CSSProperties} aria-label={item.name + " color sample"}/>
-              <div className="space-y-1 px-3 py-2"><p className="text-[12px] font-medium">{item.name}</p>
-                <p className="break-all text-[11px] text-muted-foreground">{item.sourceValue}</p>
-                {item.usage && <p className="text-[11px] text-muted-foreground">{item.usage}</p>}
-              </div>
+              <div className="space-y-1 px-3 py-2"><p className="text-[12px] font-medium">{item.name}</p><p className="break-all text-[11px] text-muted-foreground">{item.sourceValue}</p>{item.usage && <p className="text-[11px] text-muted-foreground">{item.usage}</p>}</div>
             </article>)}
           </div>
         </section> : <FieldEmpty title="No verified palette recorded" detail="A brand record does not automatically create color tokens. Add source-backed colors to its theme or approved BrandContract."/>}
+
+        {portfolioGroups.length ? <section className="space-y-3">
+          <div className="flex items-center justify-between gap-3"><div><h4 className="text-[13px] font-semibold">Identity portfolio</h4><p className="mt-1 text-[11px] text-muted-foreground">Asset families grouped from the existing registry.</p></div><button type="button" onClick={() => setView("assets")} className="brand-workspace-text-link">Open portfolio</button></div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {portfolioGroups.slice(0, 4).map((group, index) => {
+              const item = asRecord(group);
+              const groupAssets = asList(item.assets);
+              const first = asRecord(groupAssets[0]);
+              const preview = str(first.previewUrl || first.preview_url || asRecord(first.primaryVariant).deliveryUrl || asRecord(first.primaryVariant).delivery_url);
+              return <button type="button" key={str(item.id || item.key) || index} onClick={() => setView("assets")} className="brand-workspace-portfolio-group">
+                <span className="brand-workspace-portfolio-preview">{preview ? <img src={preview} alt=""/> : <span>{str(item.label || item.name || item.category || "Asset family")}</span>}</span>
+                <span className="brand-workspace-portfolio-copy"><strong>{str(item.label || item.name || item.category || "Asset family")}</strong><small>{Number(item.count || item.total || groupAssets.length)} assets</small></span>
+              </button>;
+            })}
+          </div>
+        </section> : null}
+
+        {production.length ? <section className="space-y-3">
+          <div><h4 className="text-[13px] font-semibold">Production surfaces</h4><p className="mt-1 text-[11px] text-muted-foreground">Open the existing tools that create and apply this identity. Availability reflects the registered production catalog.</p></div>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {production.map((entry, index) => {
+              const item = asRecord(entry);
+              const href = str(item.href);
+              const title = str(item.name || item.title || item.surface || "Production tool");
+              const detail = str(item.detail || item.description || item.reason);
+              const status = str(item.status || item.state || "registered");
+              const card = <><span className="brand-workspace-production-top"><small>{str(item.category || item.kind || "CREATIVE TOOL")}</small><span>{status}</span></span><strong>{title}</strong><p>{detail}</p><span className="brand-workspace-production-action">{href ? "Open tool" : "Capability information"}</span></>;
+              return href ? <a key={str(item.id || item.tool) || index} href={href} className="brand-workspace-production-card">{card}</a> : <article key={str(item.id || item.tool) || index} className="brand-workspace-production-card is-static">{card}</article>;
+            })}
+          </div>
+        </section> : null}
       </div>}
 
-      {view === "assets" && <div className="space-y-3">
-        <div className="flex items-center justify-between gap-3"><h4 className="text-[13px] font-semibold">Account-owned brand assets</h4><span className="text-[11px] text-muted-foreground">{totalAssets} records</span></div>
-        {assets.length ? <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {assets.map((item, index) => {
-            const asset = asRecord(item);
-            const preview = str(asset.previewUrl || asset.preview_url || asRecord(asset.primaryVariant).deliveryUrl || asRecord(asset.primaryVariant).delivery_url);
-            return <article key={str(asset.id) || index} className="overflow-hidden rounded-xl border border-border/70">
-              {preview ? <img src={preview} alt={str(asset.altText || asset.alt_text || asset.title)} className="h-32 w-full bg-muted/20 object-contain p-3"/> :
-                <div className="flex h-32 items-center justify-center bg-muted/20 text-[11px] text-muted-foreground">{str(asset.category || "Asset")}</div>}
-              <div className="space-y-1 p-3"><p className="text-[12px] font-medium">{named(item)}</p>
-                <p className="text-[10px] text-muted-foreground">{str(asset.category)} · {str(asset.version || "version unspecified")}</p>
-                <p className="break-all text-[10px] text-muted-foreground">{str(asset.asset_key || asset.path || asset.id)}</p>
-                <p className="text-[10px] text-muted-foreground">{asList(asset.variants).length} stored variants</p>
-              </div>
+      {view === "assets" && <div className="space-y-5">
+        <header className="flex flex-wrap items-end justify-between gap-3"><div><h4 className="text-[13px] font-semibold">Identity portfolio</h4><p className="mt-1 text-[11px] text-muted-foreground">Grouped asset families, primary previews and registered export variants.</p></div><span className="text-[11px] text-muted-foreground">{totalAssets} assets · {variantCount} variants</span></header>
+        {portfolioGroups.some(group => asList(asRecord(group).assets).length) ? portfolioGroups.map((group, groupIndex) => {
+          const item = asRecord(group);
+          const groupAssets = asList(item.assets);
+          if (!groupAssets.length) return null;
+          return <section key={str(item.id || item.key) || groupIndex} className="space-y-3">
+            <div className="flex items-center justify-between gap-3 border-b border-border/70 pb-2"><div><h5 className="text-[12px] font-semibold">{str(item.label || item.name || item.category || "Asset family")}</h5>{item.description ? <p className="mt-1 text-[10px] text-muted-foreground">{str(item.description)}</p> : null}</div><span className="text-[10px] text-muted-foreground">{Number(item.count || item.total || groupAssets.length)} assets</span></div>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{groupAssets.map(renderAssetCard)}</div>
+          </section>;
+        }) : assets.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{assets.map(renderAssetCard)}</div> : <FieldEmpty title="No assets registered for this brand" detail="The registry is account-scoped. Assets from another account or an unmatched brand slug are not presented as belonging to this brand."/>}
+      </div>}
+
+      {view === "sources" && <div className="space-y-5">
+        <section className="space-y-3">
+          <div><h4 className="text-[13px] font-semibold">Connected sources</h4><p className="mt-1 text-[11px] text-muted-foreground">Authorized provider connections available to the current workspace. A connection is not automatically brand evidence.</p></div>
+          {connectedSources.length ? <div className="grid gap-3 sm:grid-cols-2">{connectedSources.map((item, index) => {
+            const source = asRecord(item);
+            return <article key={str(source.id) || index} className="rounded-xl border border-border/70 bg-card p-4">
+              <div className="flex items-start justify-between gap-3"><p className="text-[12px] font-medium">{str(source.provider || source.source || source.name || source.id) || "Authorized source"}</p><span className="brand-workspace-status is-pending">{str(source.status || "status not provided")}</span></div>
+              <p className="mt-1 text-[11px] text-muted-foreground">{str(source.kind || source.connectionKind || source.connection_kind || "Provider connection")}</p>
+              {source.resource ? <p className="mt-2 break-all text-[11px] text-muted-foreground">{str(source.resource)}</p> : null}
             </article>;
-          })}
-        </div> : <FieldEmpty title="No assets registered for this brand" detail="The registry is account-scoped. Assets from another account or an unmatched brand slug are not presented as belonging to this brand."/>}
-      </div>}
-
-      {view === "sources" && <div className="space-y-3">
-        <h4 className="text-[13px] font-semibold">Authorized evidence sources</h4>
-        {sources.length ? sources.map((item, index) => {
-          const source = asRecord(item);
-          return <article key={str(source.id) || index} className="rounded-xl border border-border/70 p-4">
-            <p className="text-[12px] font-medium">{str(source.provider || source.source || source.name || source.id) || "Authorized source"}</p>
-            <p className="mt-1 text-[11px] text-muted-foreground">{str(source.kind || source.connectionKind)} · {str(source.status || "status not provided")}</p>
-            {source.resource ? <p className="mt-2 break-all text-[11px] text-muted-foreground">{str(source.resource)}</p> : null}
-          </article>;
-        }) : <FieldEmpty title="No connected sources returned" detail="Connect or provide brand source material before treating evidence discovery as complete."/>}
+          })}</div> : <FieldEmpty title="No connected providers returned" detail="Connect a provider before asking AgentSam to inspect its repositories or files for brand evidence."/>}
+        </section>
+        <section className="space-y-3">
+          <div><h4 className="text-[13px] font-semibold">Brand evidence</h4><p className="mt-1 text-[11px] text-muted-foreground">Sources explicitly attached to this identity or its BrandContract.</p></div>
+          {evidenceSources.length ? <div className="grid gap-3 sm:grid-cols-2">{evidenceSources.map((item, index) => {
+            const source = asRecord(item);
+            return <article key={str(source.id || source.source_ref || source.uri) || index} className="rounded-xl border border-border/70 p-4">
+              <p className="text-[12px] font-medium">{str(source.title || source.name || source.label || source.source) || "Evidence record"}</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">{str(source.kind || source.type || source.evidence_type || "Source evidence")} · {str(source.status || "unreviewed")}</p>
+              {source.uri || source.url || source.reference ? <p className="mt-2 break-all text-[11px] text-muted-foreground">{str(source.uri || source.url || source.reference)}</p> : null}
+              {source.summary || source.note ? <p className="mt-2 text-[11px] leading-5 text-muted-foreground">{str(source.summary || source.note)}</p> : null}
+            </article>;
+          })}</div> : <FieldEmpty title="No evidence attached to this brand" detail="A connected GitHub or Google Drive account is not proof of a brand decision. Attach the specific source material and review its provenance."/>}
+        </section>
       </div>}
 
       {view === "usage" && <div className="space-y-3">

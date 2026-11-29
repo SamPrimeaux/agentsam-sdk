@@ -161,10 +161,10 @@ export async function serveAccountLibraryFile(env,owner,id,preview=false,options
   ).bind(id,owner).first();
   if (!row) return Response.json({error:'not_found'},{status:404});
   const bucketName = safe(row.r2_bucket || 'artifacts');
-  // Existing first-party runtime buckets remain untouched. User-account R2
-  // buckets MUST NOT be added to wrangler.jsonc to make Library reads work.
-  const bucket = bucketName === 'artifacts' ? env.ARTIFACTS
-    : bucketName === 'inneranimalmedia-autorag' ? env.AUTORAG_BUCKET : null;
+  // Only AgentSam's own artifact store is a platform Worker binding. Every
+  // other bucket, including legacy InnerAnimalMedia-named buckets, is read
+  // through the current user's explicit Cloudflare OAuth connection.
+  const bucket = bucketName === 'artifacts' ? env.ARTIFACTS : null;
   const key = preview ? safe(row.thumbnail_r2_key || row.preview_r2_key || row.r2_key) : safe(row.r2_key);
   if (!key) return Response.json({error:'file_unavailable'},{status:404});
   // For older owned Design Canvases missing a stored thumbnail, render an inert

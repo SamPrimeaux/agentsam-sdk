@@ -8,14 +8,14 @@ import { buildUniversalSource, commandSeedSql } from '../../src/registry/univers
 const root=path.resolve(import.meta.dirname,'../..');
 const python={
   schema:'agentsam.python-cli-source.v1',package:'agentsam-sdk',
-  executable:'agentsam',version:'0.3.0',source:'python/agentsam_sdk/cli.py',
+  executable:'agentsam-py',version:'0.3.0',source:'python/agentsam_sdk/cli.py',
   commands:[{words:['doctor'],description:'diagnostics'},{words:['repository','inspect'],description:'inspect'}],
 };
 
-test('one source projection distinguishes npm/pip even when executable and subcommand collide',()=>{
+test('one source projection keeps Python subcommands under the Node-owned agentsam py command',()=>{
   const snapshot=buildUniversalSource({root,pythonInventory:python});
   const npm=snapshot.commands.find(c=>c.package_manager==='npm'&&c.command_key==='doctor'&&c.executable==='agentsam');
-  const pip=snapshot.commands.find(c=>c.package_manager==='pip'&&c.command_key==='doctor'&&c.executable==='agentsam');
+  const pip=snapshot.commands.find(c=>c.package_manager==='pip'&&c.command_key==='py doctor'&&c.executable==='agentsam');
   assert.ok(npm&&pip);
   assert.notEqual(npm.id,pip.id);
   const rootBinary=snapshot.commands.find(c=>c.executable==='agentsam-hooks'&&c.package_manager==='npm');
@@ -25,6 +25,8 @@ test('one source projection distinguishes npm/pip even when executable and subco
   assert.equal(rootBinary.source_path,'packages/agentsam-hooks/bin/agentsam-hooks.mjs');
   assert.equal(npm.package_name,'@inneranimalmedia/agentsam-sdk');
   assert.equal(pip.package_name,'agentsam-sdk');
+  assert.deepEqual(pip.command_words,['py','doctor']);
+  assert.equal(pip.display_name,'agentsam py doctor');
   assert.ok(snapshot.commands.every(c=>c.release_state==='source_only'&&!c.is_active));
   const skillCatalog=JSON.parse(fs.readFileSync(path.join(root,'skills/catalog.json'),'utf8'));
   assert.equal(snapshot.skills.length,skillCatalog.skills.length);

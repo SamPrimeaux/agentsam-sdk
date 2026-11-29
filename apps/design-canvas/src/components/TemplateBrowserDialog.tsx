@@ -59,14 +59,46 @@ function readObject(value: unknown): Record<string, unknown> {
   return {};
 }
 
+function TemplateEditorialArtwork({ template, style, slideCount }: { template: TemplateBrowserItem; style: CSSProperties; slideCount: number }) {
+  const key = [template.id, template.title, template.category].join(' ').toLowerCase();
+  const isDeck = template.kind === 'presentation_template';
+  const isPhoto = /photograph|photo gallery|photo portfolio|image portfolio/.test(key);
+  const isType = /typeface|typography|type system/.test(key);
+  const isBrand = !isPhoto && !isType && /brand|identity|logo|iconography|color palette|applications/.test(key);
+  const isBrandCover = isBrand && isDeck;
+  const isPalette = /color|palette/.test(template.title.toLowerCase());
+  const isTypography = /typography|typeface/.test(template.title.toLowerCase());
+  const isLogo = /logo|lockup|mark/.test(template.title.toLowerCase());
+  const isIconography = /icon/.test(template.title.toLowerCase());
+  const isApplications = /application|in use|touchpoint/.test(template.title.toLowerCase());
+  const isPhotoGallery = /photo|image gallery|portfolio/.test(template.title.toLowerCase());
+  const family = isPhoto ? 'photo' : isType || isTypography ? 'type' : isBrand ? 'brand' : /strategy|business|review|launch|case study|growth/.test(key) ? 'business' : 'editorial';
+  return <div className={`dcx-template-card-art dcx-template-art-editorial is-${family} ${isDeck ? 'is-deck' : 'is-slide'}`} style={style}>
+    <div className="dcx-template-art-meta"><span>{isBrand ? 'IDENTITY SYSTEM' : isPhoto ? 'VISUAL PORTFOLIO' : isType ? 'TYPE & MARK' : template.category || 'CREATIVE TEMPLATE'}</span><span>{isDeck ? `${slideCount} PARTS` : 'EDITABLE'}</span></div>
+    <div className="dcx-template-art-body">
+      <div className="dcx-template-art-copy"><strong>{template.title}</strong><small>{isBrand ? 'Identity · Rules · Applications' : isPhoto ? 'Sequence · Projects · Credits' : isType ? 'Letterform · Hierarchy · Lockup' : isDeck ? 'A complete, editable starting point' : 'A reusable composition'}</small></div>
+      <div className={`dcx-template-art-composition ${isPalette ? 'is-palette' : ''} ${isTypography ? 'is-typography' : ''} ${isLogo ? 'is-logo' : ''} ${isIconography ? 'is-iconography' : ''} ${isApplications ? 'is-applications' : ''} ${isPhotoGallery ? 'is-photo-gallery' : ''}`}>
+        {isBrandCover ? <div className="dcx-template-art-brand-cover"><span className="brand-mark"><i/><i/><i/></span><span className="brand-cover-swatches">{Array.from({ length: 5 }, (_, index) => <i key={index}/>)}</span><span className="brand-cover-pages"><i/><i/><i/></span></div>
+          : isPalette ? <div className="dcx-template-art-palette">{Array.from({ length: 6 }, (_, index) => <i key={index}/>)}</div>
+          : isTypography || isType ? <div className="dcx-template-art-type-specimen"><strong>Aa</strong><span>Ag</span><small>DISPLAY / TEXT / CAPTION</small></div>
+          : isLogo ? <div className="dcx-template-art-logo-system"><span className="mark"><i/><i/><i/></span><span className="wordmark">WORDMARK</span><span className="clearspace"/></div>
+          : isIconography ? <div className="dcx-template-art-icon-grid">{Array.from({ length: 9 }, (_, index) => <i key={index}/>)}</div>
+          : isApplications ? <div className="dcx-template-art-device-row"><span className="browser"><i/><i/><b/><small/></span><span className="phone"><i/><b/></span><span className="print"><i/><b/></span></div>
+          : isPhoto || isPhotoGallery ? <div className="dcx-template-art-photo-grid"><i/><i/><i/><i/><i/></div>
+          : family === 'business' ? <div className="dcx-template-art-business-grid"><span className="chart"><i/><i/><i/><i/><i/></span><span className="timeline"><i/><i/><i/></span><span className="summary"><i/><i/><i/></span></div>
+          : <div className="dcx-template-art-spread"><span className="page"><i/><i/><b/><small/></span><span className="page"><i/><i/><b/></span><span className="page"><i/><b/><small/></span></div>}
+      </div>
+    </div>
+    <div className="dcx-template-art-footer"><span>{isBrand ? 'SYSTEM / CONSISTENCY / USAGE' : isPhoto ? 'SELECTED WORK / EDITORIAL SEQUENCE' : isType ? 'FORM / SCALE / SPACING' : 'STRUCTURE / CONTENT / DETAIL'}</span><span>{isDeck ? '01—' + String(slideCount).padStart(2, '0') : '01'}</span></div>
+  </div>;
+}
+
 function TemplateVisual({ template }: { template: TemplateBrowserItem }) {
   const specs = template.specs || {};
   const visual = readObject(specs.visual_system);
   const accent = readColor(visual.accent, 'var(--dcx-blue)');
   const cover = String(visual.cover || '');
-  const paper = readColor(visual.background, cover === 'bold-orange' ? accent : 'var(--dcx-template-paper)');
-  const tone = String(visual.tone || '');
-  const imageTreatment = String(visual.image_treatment || visual.imageTreatment || '');
+  const paper = readColor(visual.background, cover === 'bold-orange' ? accent : 'var(--dcx-panel)');
   const style = { '--dcx-template-accent': accent, '--dcx-template-paper': paper } as CSSProperties;
   if (template.previewUrl) return <div className="dcx-template-card-art"><img src={template.previewUrl} alt="" loading="lazy"/></div>;
   if (template.cover) return <div className="dcx-template-card-art dcx-template-card-art-cover"><img src={template.cover} alt="" loading="lazy" decoding="async"/></div>;
@@ -92,18 +124,7 @@ function TemplateVisual({ template }: { template: TemplateBrowserItem }) {
     </div>;
   }
   const slideCount = Number(specs.slide_count || 1);
-  const visualClass = [template.kind === 'presentation_template' ? 'is-presentation' : 'is-slide', cover === 'bold-orange' ? 'is-bold-orange' : '', tone === 'warm-editorial' ? 'is-warm-editorial' : '', imageTreatment === 'portrait-led' ? 'is-portrait-led' : ''].filter(Boolean).join(' ');
-  return <div className={'dcx-template-card-art ' + visualClass} style={style}>
-    <div className="dcx-template-sheet-stack"><span/><span/></div>
-    <div className="dcx-template-sheet">
-      <div className="dcx-template-sheet-kicker">{template.category || (template.kind === 'presentation_template' ? 'PRESENTATION' : 'SLIDE LAYOUT')}</div>
-      <div className="dcx-template-sheet-title">{template.title}</div>
-      <div className="dcx-template-sheet-accent"/>
-      <div className="dcx-template-sheet-lines"><i/><i/><i/></div>
-      <div className="dcx-template-sheet-blocks"><i/><i/><i/></div>
-      {template.kind === 'presentation_template' ? <small>{slideCount} editable slides</small> : null}
-    </div>
-  </div>;
+  return <TemplateEditorialArtwork template={template} style={style} slideCount={slideCount}/>;
 }
 
 export function TemplateBrowserDialog({ open, initialCategory = 'for-you', templates, loading = false, error = '', actionError = '', busyId = '', onClose, onSelectTemplate }: Props) {
@@ -201,7 +222,7 @@ export function TemplateBrowserDialog({ open, initialCategory = 'for-you', templ
                 : visible.length ? <div className="dcx-template-groups">{groups.map(group => <section key={group.title} className="dcx-template-group" aria-label={group.title}><div className="dcx-template-group-heading" hidden={group.title === 'Editable templates'}><h3>{group.title}</h3><span>{group.items.length}</span></div><div className="dcx-template-card-grid">{group.items.map((template) => <article className="dcx-template-card" key={template.id}>
                   <button type="button" className="dcx-template-card-select" onClick={() => void onSelectTemplate(template)} disabled={busyId === template.id || !template.payloadUrl} aria-label={`Use ${template.title}`} aria-busy={busyId === template.id}>
                     <TemplateVisual template={template}/>
-                    <span className="dcx-template-card-copy"><strong>{template.title}</strong><small>{template.kind === 'presentation_template' ? (Number(template.specs?.slide_count) > 0 ? `${Number(template.specs?.slide_count)} editable slides` : 'Presentation') : template.kind === 'slide_template' ? 'Stock slide' : template.kind === 'page_template' || template.kind === 'page' ? 'Page' : template.kind === 'document_template' ? 'Document' : template.kind === 'spreadsheet_template' || template.kind === 'sheet_template' ? 'Spreadsheet' : 'Image preset'}</small></span>
+                    <span className="dcx-template-card-copy"><strong>{template.title}</strong><small>{template.kind === 'presentation_template' ? (Number(template.specs?.slide_count) > 0 ? `${Number(template.specs?.slide_count)} editable slides` : 'Presentation') : template.kind === 'slide_template' ? 'Reusable slide layout' : template.kind === 'page_template' || template.kind === 'page' ? 'Page' : template.kind === 'document_template' ? 'Document' : template.kind === 'spreadsheet_template' || template.kind === 'sheet_template' ? 'Spreadsheet' : 'Image preset'}</small>{template.description ? <span>{template.description}</span> : null}</span>
 
                   </button>
                   {!template.payloadUrl ? <span className="dcx-template-card-unavailable">Template payload not registered</span> : null}

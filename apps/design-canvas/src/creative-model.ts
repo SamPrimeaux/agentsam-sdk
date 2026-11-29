@@ -88,6 +88,11 @@ export type SpreadsheetRow = { id: string; cells: Record<string, string>; cellSt
 export type SpreadsheetSheet = { id: string; name: string; columns: SpreadsheetColumn[]; rows: SpreadsheetRow[] };
 export type SpreadsheetDocument = { activeSheetId: string; sheets: SpreadsheetSheet[] };
 
+export type DesignSystemLayout = {
+  breakpoints: ScaleToken[];
+  gridColumns: ScaleToken[];
+  containerWidths: ScaleToken[];
+};
 export type DesignSystemDocument = {
   description: string;
   principles: string[];
@@ -97,6 +102,8 @@ export type DesignSystemDocument = {
   radii: ScaleToken[];
   shadows: ShadowToken[];
   components: ComponentToken[];
+  /** Optional for backward compatibility with systems created before layout tokens existed. */
+  layout?: DesignSystemLayout;
   assets: AssetToken[];
   files: AssetToken[];
 };
@@ -161,7 +168,7 @@ export function blankSpreadsheet(): SpreadsheetDocument {
   return { activeSheetId: sheet.id, sheets: [sheet] };
 }
 export function emptyDesignSystem(): DesignSystemDocument {
-  return { description: '', principles: [], colors: [], typography: [], spacing: [], radii: [], shadows: [], components: [], assets: [], files: [] };
+  return { description: '', principles: [], colors: [], typography: [], spacing: [], radii: [], shadows: [], components: [], layout: { breakpoints: [], gridColumns: [], containerWidths: [] }, assets: [], files: [] };
 }
 function shape(id: string, x: number, y: number, w: number, h: number, fill: string, form: CreativeObject['shape'] = 'rect'): CreativeObject {
   return { id, type: 'shape', name: 'Shape', x, y, w, h, fill, shape: form };
