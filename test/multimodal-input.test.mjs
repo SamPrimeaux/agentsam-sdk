@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   normalizeMultimodalMessages,
+  supportsImageInput,
+  supportsAudioInput,
   toOpenAIResponsesInput,
   toAnthropicMessages,
   toGeminiContents,
@@ -79,4 +81,21 @@ test('rejects unsupported image/audio types, roles, malformed data and oversized
   assert.throws(() => normalizeMultimodalMessages([{ role: 'user', content: 'bad', images: [{ mimeType: 'image/png', dataUrl: 'https://example.com/x.png' }] }], vision), /provider_image_data_invalid/);
   const huge = 'data:image/png;base64,' + 'A'.repeat(7_100_000);
   assert.throws(() => normalizeMultimodalMessages([{ role: 'user', content: 'bad', images: [{ mimeType: 'image/png', dataUrl: huge }] }], vision), /provider_image_data_invalid/);
+});
+
+test('resolves modality from normalized provider facts while respecting runtime vetoes', () => {
+  assert.equal(supportsImageInput({
+    provider: 'anthropic',
+    providerCapabilities: { modalities: ['text', 'image'] },
+    runtimeCompatibility: { vision: true },
+  }), true);
+  assert.equal(supportsImageInput({
+    provider: 'anthropic',
+    providerCapabilities: { modalities: ['text', 'image'] },
+    runtimeCompatibility: { vision: false },
+  }), false);
+  assert.equal(supportsImageInput({ provider: 'gemini', capabilities: { vision: true } }), true);
+  assert.equal(supportsImageInput({ provider: 'unknown', capabilities: { vision: true } }), false);
+  assert.equal(supportsAudioInput({ provider: 'gemini', capabilities: { audio_input: true } }), true);
+  assert.equal(supportsAudioInput({ provider: 'cloudflare', capabilities: { audio_input: true } }), false);
 });
