@@ -33,21 +33,22 @@ async function fakeTesseract(directory) {
   const script = [
     '#!/usr/bin/env node',
     "if (process.argv.includes('--version')) {",
-    "  process.stdout.write('tesseract v5.3.0\\\\n');",
+    "  process.stdout.write('tesseract v5.3.0' + String.fromCharCode(10));",
     '} else {',
-    "  process.stdout.write([",
-    "    'level\\\\tpage_num\\\\tblock_num\\\\tpar_num\\\\tline_num\\\\tword_num\\\\tleft\\\\ttop\\\\twidth\\\\theight\\\\tconf\\\\ttext',",
-    "    '5\\\\t1\\\\t1\\\\t1\\\\t1\\\\t1\\\\t10\\\\t20\\\\t50\\\\t15\\\\t96.5\\\\tSettings',",
-    "    '5\\\\t1\\\\t1\\\\t1\\\\t1\\\\t2\\\\t65\\\\t20\\\\t30\\\\t15\\\\t94.0\\\\tMenu',",
-    "    '',",
-    "  ].join('\\\\n'));",
+    "  const tab = String.fromCharCode(9);",
+    "  const newline = String.fromCharCode(10);",
+    "  const rows = [",
+    "    ['level','page_num','block_num','par_num','line_num','word_num','left','top','width','height','conf','text'],",
+    "    ['5','1','1','1','1','1','10','20','50','15','96.5','Settings'],",
+    "    ['5','1','1','1','1','2','65','20','30','15','94.0','Menu'],",
+    "  ];",
+    "  process.stdout.write(rows.map(row => row.join(tab)).join(newline) + newline);",
     '}',
-  ].join('\\n');
+  ].join(String.fromCharCode(10));
   await fs.writeFile(executable, script, { mode: 0o700 });
   await fs.chmod(executable, 0o700);
   return executable;
 }
-
 test('Tesseract OCR creates a source-linked report with text, boxes and confidence', async () => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'sam-ocr-test-'));
   try {
