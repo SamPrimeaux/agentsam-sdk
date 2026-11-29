@@ -210,7 +210,7 @@ async function verifyGoogleDesktopIdToken(idToken, clientId, fetchImpl = fetch) 
  * The installed app is the public OAuth client. It performs Google
  * Authorization Code + PKCE + loopback; this endpoint receives the one-time
  * code + verifier, performs the provider token exchange, validates the Google
- * ID token against the configured sign-in client, resolves the profile, and mints
+ * ID token against GOOGLE_AGENT_DESKTOP_CLIENT_ID, resolves the profile, and mints
  * the normal AgentSam desktop session. No Google access token is persisted in
  * the desktop app for identity-only sign-in.
  */
@@ -235,13 +235,11 @@ export async function handleGoogleDesktopLoginExchangeRequest(request, env, opts
   let idToken = clean(payload.id_token || payload.idToken);
   const clientId = clean(payload.client_id || payload.clientId);
 
+  // AgentSam Desktop account sign-in is exclusively owned by its dedicated
+  // client. Never accept the CLI Google Cloud or web provider client here.
   const resolved = resolveGoogleExchangeSecret(env, clientId);
-  const expectedMode = opts.legacyCloudClient ? 'desktop_public_pkce' : 'agent_desktop_public_pkce';
-  if (resolved.mode !== expectedMode) {
-    const error = opts.legacyCloudClient
-      ? 'google_desktop_client_id_required'
-      : 'google_agent_desktop_client_id_required';
-    return json({ ok: false, error }, 403);
+  if (resolved.mode !== 'agent_desktop_public_pkce') {
+    return json({ ok: false, error: 'google_agent_desktop_client_id_required' }, 403);
   }
 
   if (!accessToken || !idToken) {

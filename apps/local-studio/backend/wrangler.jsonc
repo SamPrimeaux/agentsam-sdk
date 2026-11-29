@@ -115,7 +115,8 @@
 
   // IAM_CLIENT_ID is a public OAuth client id and is added after this service's
   // dedicated registration is minted. Server-only values are Worker secrets:
-  // IAM_CLIENT_SECRET, AGENTSAM_BRIDGE_KEY,
+  // IAM_CLIENT_SECRET, AGENTSAM_BRIDGE_KEY, GOOGLE_CLIENT_SECRET,
+  // GOOGLE_DESKTOP_CLIENT_SECRET, GOOGLE_AGENT_DESKTOP_CLIENT_SECRET,
   // XAI_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY,
   // CLOUDFLARE_OAUTH_CLIENT_ID (AgentSam Local Studio PKCE client — do not also put in vars).
   //
