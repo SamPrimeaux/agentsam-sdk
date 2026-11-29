@@ -24,7 +24,6 @@ import {
   createRouteRegistry,
 } from "@inneranimalmedia/agentsam-identity/contracts/routes";
 import { mountRequiresAuth } from "@inneranimalmedia/agentsam-identity/server/mount-policy";
-import { resolveIamIssuer } from "@inneranimalmedia/agentsam-identity/contracts/auth-config";
 import {
   importVaultMasterKey,
   encryptVaultSecret,
@@ -308,45 +307,6 @@ async function requireBridgeKey(request, env) {
     return { ok: false, error: "unauthorized", status: 401 };
   }
   return { ok: true };
-}
-
-async function probeInnerAnimalMediaOAuth(env) {
-  const issuer = resolveIamIssuer(env);
-  const configured = Boolean(issuer && env.IAM_CLIENT_ID && env.IAM_CLIENT_SECRET);
-  const checkedAt = Math.floor(Date.now() / 1000);
-  if (!configured) return { configured: false, healthy: false, status: "unconfigured", checked_at: checkedAt };
-  const started = Date.now();
-  try {
-    const response = await fetch(`${issuer}/.well-known/oauth-authorization-server`, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(4000),
-    });
-    const metadata = await response.json().catch(() => null);
-    const healthy = response.ok
-      && metadata?.issuer === issuer
-      && typeof metadata?.authorization_endpoint === "string"
-      && typeof metadata?.token_endpoint === "string"
-      && metadata?.code_challenge_methods_supported?.includes?.("S256");
-    return {
-      configured: true,
-      healthy,
-      status: healthy ? "healthy" : "unhealthy",
-      issuer,
-      http_status: response.status,
-      latency_ms: Date.now() - started,
-      checked_at: checkedAt,
-    };
-  } catch (error) {
-    return {
-      configured: true,
-      healthy: false,
-      status: "unreachable",
-      issuer,
-      latency_ms: Date.now() - started,
-      error: String(error?.name || "oauth_probe_failed"),
-      checked_at: checkedAt,
-    };
-  }
 }
 
 /**
@@ -2192,7 +2152,13 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       } catch (err) {
         vaultKeyError = String(err?.message || err).slice(0, 120);
       }
-      const inneranimalmedia = await probeInnerAnimalMediaOAuth(env);
+      // Local Studio does not depend on or health-probe a separate IAM Worker.
+      const inneranimalmedia = {
+        configured: false,
+        healthy: false,
+        status: "not_required",
+        checked_at: Math.floor(Date.now() / 1000),
+      };
       return json({
         ok: true,
         app: APP.id,

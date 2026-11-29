@@ -23,6 +23,8 @@ describe('public-config', () => {
     assert.equal(cfg.google_client_id, 'web-client.apps.googleusercontent.com');
     assert.equal(cfg.cloudflare_oauth_client_id, 'cf-oauth-public-client-id');
     assert.equal(cfg.cloudflare_oauth_start_path, '/api/oauth/cloudflare/start');
+    assert.equal(Object.hasOwn(cfg, 'iam_oauth_issuer'), false);
+    assert.equal(Object.hasOwn(cfg, 'iam_client_id'), false);
     assert.equal(cfg.runtime_protocol, 'agentsam.runtime.v1');
     const blob = JSON.stringify(cfg);
     assert.equal(blob.includes('must-not-appear'), false);

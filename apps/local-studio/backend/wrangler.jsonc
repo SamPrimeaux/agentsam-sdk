@@ -39,8 +39,6 @@
     "run_worker_first": ["/start", "/start/*", "/", "/home", "/home/*", "/site/*", "/privacy", "/privacy/*", "/terms", "/terms/*", "/sitemap", "/sitemap/*", "/sitemap.xml", "/robots.txt", "/themes/*", "/admin", "/admin/*", "/public-sites/*", "/api/admin/agentsam/*", "/api/agent-control/*", "/api/widgets", "/api/settings/new-tab", "/ecommerce-cms-agentsam/admin/login*", "/sites", "/samsketch", "/samspeaks", "/api/samspeaks/*", "/projects", "/projects/*", "/learn", "/learn/*", "/docs", "/docs/*", "/packages/sdk/*"]
   },
   "vars": {
-    "IAM_OAUTH_ISSUER": "https://inneranimalmedia.com",
-    "IAM_CLIENT_ID": "iam_agentsam_sdk_web",
     "GOOGLE_CLIENT_ID": "246811022042-d8q1rc1oki4uv9qiqjah8lvkffb91crp.apps.googleusercontent.com",
     "GOOGLE_AGENT_DESKTOP_CLIENT_ID": "246811022042-eh2s6fnuj9tn1m52stv7656kftipo6f4.apps.googleusercontent.com",
     "GOOGLE_DESKTOP_CLIENT_ID": "246811022042-cckq00b5seekpkv0in358jhu42n0b6u9.apps.googleusercontent.com",
@@ -113,20 +111,18 @@
     }
   ]
 
-  // IAM_CLIENT_ID is a public OAuth client id and is added after this service's
-  // dedicated registration is minted. Server-only values are Worker secrets:
-  // IAM_CLIENT_SECRET, AGENTSAM_BRIDGE_KEY, GOOGLE_CLIENT_SECRET,
-  // GOOGLE_DESKTOP_CLIENT_SECRET, GOOGLE_AGENT_DESKTOP_CLIENT_SECRET,
-  // XAI_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY,
-  // CLOUDFLARE_OAUTH_CLIENT_ID (AgentSam Local Studio PKCE client — do not also put in vars).
+  // Local Studio owns its identity, sessions and provider connections. Its
+  // production Worker does not require an IAM issuer or IAM OAuth client.
+  // Server-only values are Worker secrets:
+  // AGENTSAM_BRIDGE_KEY, GOOGLE_CLIENT_SECRET, GOOGLE_DESKTOP_CLIENT_SECRET,
+  // GOOGLE_AGENT_DESKTOP_CLIENT_SECRET, XAI_API_KEY, OPENAI_API_KEY,
+  // GEMINI_API_KEY, CLOUDFLARE_OAUTH_CLIENT_ID.
   //
   // Cloudflare OAuth redirect URIs required on that client:
   //   https://agentsam.inneranimalmedia.com/api/oauth/cloudflare/callback      (identity login)
   //   https://agentsam.inneranimalmedia.com/api/connections/cloudflare/callback (MCP/account)
   // See docs/architecture/LOCAL_STUDIO_CLOUDFLARE_OAUTH.md
   //
-  // IAM_ORIGIN is deprecated compat-only (see resolveIamIssuer()); new
-  // production config emits only IAM_OAUTH_ISSUER.
   //
   // Ollama is a machine-side execution option, not a production Worker var.
   // No OLLAMA_MODEL/OLLAMA_EMBED_MODEL/OLLAMA_BASE_URL belong here. The Worker

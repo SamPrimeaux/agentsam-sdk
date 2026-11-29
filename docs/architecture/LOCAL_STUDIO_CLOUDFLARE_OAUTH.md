@@ -11,6 +11,19 @@
 | InnerAnimalMedia platform identity | `/api/oauth/inneranimalmedia/start` | `/api/oauth/inneranimalmedia/callback` | IAM/platform identity |
 | Legacy IAM alias | `/api/oauth/iam/start` | `/api/oauth/iam/callback` | Compatibility only |
 
+**Authority boundary:** Local Studio owns its users, sessions, account authorization
+and provider-connection records in its own D1. Browser sessions and native CLI
+session IDs are validated locally. Cloudflare account-resource OAuth is handled
+by this Worker and persists grants to Local Studio's `user_oauth_tokens` store.
+Neither flow calls the InnerAnimalMedia IAM Worker to resolve account ownership
+or permissions.
+
+The InnerAnimalMedia platform identity routes above are an optional external
+provider integration, not Local Studio's login authority. They remain disabled
+unless an issuer and OAuth client credentials are explicitly configured. The
+normal AgentSam CLI login uses Local Studio's native PKCE handoff and does not
+require an IAM OAuth client or `IAM_OAUTH_ISSUER`.
+
 A browser GET to the account-resource start route redirects to Cloudflare. A
 fetch request with `Accept: application/json` returns `{ authorize_url }`.
 
