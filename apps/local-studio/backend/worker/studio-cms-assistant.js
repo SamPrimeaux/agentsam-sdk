@@ -43,12 +43,12 @@ export async function runStudioCmsAssistant({ message, history, selection, attac
       diagnostic_code: "model_inventory_unavailable" };
   }
   const eligible = (Array.isArray(inventory) ? inventory : []).filter(model =>
-    model?.chat_eligible === true && (!images.length || model.provider === "openai" &&
-      (model.capabilities?.vision || model.capabilities?.image_input)));
+    model?.chat_eligible === true && (!images.length ||
+      (model.capabilities?.vision === true || model.capabilities?.image_input === true)));
   const candidates = eligible.slice(0, 3);
   if (!candidates.length) {
     return { ok: false, status: 503, error: images.length
-      ? "Connect an OpenAI model that accepts images in AgentSam Settings."
+      ? "Connect a vision-capable model in AgentSam Settings."
       : "No chat-eligible models are available in this account's model inventory. Connect or enable a model in AgentSam Settings.",
       diagnostic_code: "no_chat_eligible_models" };
   }
