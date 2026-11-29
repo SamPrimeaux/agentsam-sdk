@@ -52,6 +52,43 @@ def _sampling_indices(total: int, count: int) -> list[int]:
     return sorted({round(index * (total - 1) / (wanted - 1)) for index in range(wanted)})
 
 
+def _change_aware_indices(capture: Any, cv2: Any, total: int, count: int) -> list[int]:
+    """Choose scene-change peaks with temporal spread, then fill uniform gaps."""
+    wanted = min(count, total)
+    if wanted <= 1:
+        return [0]
+    candidate_count = min(total, max(wanted * 4, 24))
+    candidates = _sampling_indices(total, candidate_count)
+    previous = None
+    scored: list[tuple[float, int]] = []
+    for frame_index in candidates:
+        if not capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index):
+            raise OpenCvMediaError("opencv_video_seek_failed")
+        decoded, frame = capture.read()
+        if not decoded or frame is None:
+            raise OpenCvMediaError("opencv_video_decode_failed")
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        source_h, source_w = gray.shape[:2]
+        thumb_w = min(96, source_w)
+        thumb_h = max(1, round(source_h * thumb_w / source_w))
+        thumbnail = cv2.resize(gray, (thumb_w, thumb_h), interpolation=cv2.INTER_AREA)
+        score = 0.0 if previous is None else float(cv2.absdiff(previous, thumbnail).mean()) / 255.0
+        scored.append((score, frame_index))
+        previous = thumbnail
+    selected = {candidates[0], candidates[-1]}
+    minimum_gap = max(1, total // max(2, wanted))
+    for score, frame_index in sorted(scored, key=lambda item: (-item[0], item[1])):
+        if len(selected) >= wanted:
+            break
+        if all(abs(frame_index - chosen) >= minimum_gap for chosen in selected):
+            selected.add(frame_index)
+    for frame_index in _sampling_indices(total, wanted):
+        if len(selected) >= wanted:
+            break
+        selected.add(frame_index)
+    return sorted(selected)[:wanted]
+
+
 def inspect_video(
     source: str | Path,
     *,
@@ -59,6 +96,7 @@ def inspect_video(
     max_width: int = 640,
     jpeg_quality: int = 76,
     include_frames: bool = False,
+    sampling_strategy: str = 'change_aware',
 ) -> dict[str, Any]:
     """Probe a video and compare selected frames without inferring their meaning.
 
@@ -75,6 +113,8 @@ def inspect_video(
         raise OpenCvMediaError("opencv_invalid_jpeg_quality")
     if type(include_frames) is not bool:
         raise OpenCvMediaError("opencv_invalid_frame_mode")
+    if sampling_strategy not in ('uniform', 'change_aware'):
+        raise OpenCvMediaError("opencv_invalid_sampling_strategy")
 
     path = Path(source)
     try:
@@ -103,8 +143,12 @@ def inspect_video(
         total = int(frame_count)
         samples: list[dict[str, Any]] = []
         previous_gray = None
+        previous_actual_ms = None
         decoded_indices: list[int] = []
-        for frame_index in _sampling_indices(total, sample_count):
+        selected_indices = (_change_aware_indices(capture, cv2, total, sample_count)
+                            if sampling_strategy == 'change_aware'
+                            else _sampling_indices(total, sample_count))
+        for frame_index in selected_indices:
             if not capture.set(cv2.CAP_PROP_POS_FRAMES, frame_index):
                 raise OpenCvMediaError("opencv_video_seek_failed")
             decoded, frame = capture.read()
@@ -122,12 +166,23 @@ def inspect_video(
                 previous_at_size = cv2.resize(previous_gray, (thumb_w, thumb_h), interpolation=cv2.INTER_AREA)
                 visual_change_score = round(float(cv2.absdiff(previous_at_size, thumbnail).mean()) / 255.0, 5)
             previous_gray = thumbnail
-            # Frame index / nominal FPS is a timestamp estimate, not a VFR timecode.
-            estimated_ms = round(frame_index / fps * 1000) if fps else None
+            # Prefer the decoder's presentation position. Fall back to nominal FPS
+            # only when the container/codec does not expose a monotonic timecode.
+            position_ms = _positive_number(capture.get(cv2.CAP_PROP_POS_MSEC))
+            actual_ms = round(position_ms) if position_ms is not None and (
+                previous_actual_ms is None or position_ms > previous_actual_ms
+            ) else None
+            if actual_ms is not None:
+                timestamp_ms = actual_ms
+                timestamp_estimated = False
+                previous_actual_ms = position_ms
+            else:
+                timestamp_ms = round(frame_index / fps * 1000) if fps else None
+                timestamp_estimated = True
             sample: dict[str, Any] = {
                 "frame_index": frame_index,
-                "timestamp_ms": estimated_ms,
-                "timestamp_estimated": True,
+                "timestamp_ms": timestamp_ms,
+                "timestamp_estimated": timestamp_estimated,
                 "visual_change_score": visual_change_score,
             }
             if include_frames:
@@ -154,7 +209,8 @@ def inspect_video(
             "sampling": {
                 "requested": sample_count,
                 "decoded": len(decoded_indices),
-                "strategy": "uniform_frame_indices",
+                "strategy": "change_aware_peaks" if sampling_strategy == "change_aware" else "uniform_frame_indices",
+                "candidate_count": min(total, max(min(sample_count, total) * 4, 24)) if sampling_strategy == "change_aware" else len(selected_indices),
             },
             "samples": samples,
             "limitations": [
@@ -172,11 +228,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--samples", type=int, default=8)
     parser.add_argument("--width", type=int, default=640)
     parser.add_argument("--quality", type=int, default=76)
+    parser.add_argument("--strategy", choices=("uniform", "change_aware"), default="change_aware")
     parser.add_argument("--include-frames", action="store_true")
     args = parser.parse_args(argv)
     try:
         result = inspect_video(args.source, sample_count=args.samples, max_width=args.width,
-                               jpeg_quality=args.quality, include_frames=args.include_frames)
+                               jpeg_quality=args.quality, include_frames=args.include_frames,
+                               sampling_strategy=args.strategy)
     except OpenCvMediaError as error:
         print(json.dumps({"ok": False, "code": error.code}), file=sys.stderr)
         return 2
