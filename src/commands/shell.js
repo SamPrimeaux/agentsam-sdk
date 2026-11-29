@@ -798,7 +798,7 @@ async function runInteractiveModelTurn(prompt, state) {
     if (!result.text) throw new Error('sam_media_vision_response_empty');
     return result;
   } : null;
-  const transcribeAudio = supportsAudioInput(model) && ['openai', 'gemini'].includes(model.provider)
+  const transcribeAudio = supportsAudioInput(model) && model.provider === 'gemini'
     ? async ({ bytes, mimeType, language, prompt }) => {
       const dataUrl = 'data:' + mimeType + ';base64,' + Buffer.from(bytes).toString('base64');
       const instruction = [prompt || 'Transcribe the spoken words faithfully.', language ? 'Language: ' + language : ''].filter(Boolean).join('\n');
