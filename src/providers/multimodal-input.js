@@ -41,7 +41,8 @@ function providerModalities(record) {
 export function supportsImageInput(record = {}) {
   const provider = clean(record?.provider).toLowerCase();
   if (!VISION_ADAPTER_PROVIDERS.has(provider)) return false;
-  if (record?.runtimeCompatibility?.vision === false || record?.runtime_compatibility?.vision === false) return false;
+  if (record?.runtimeCompatibility?.vision === false || record?.runtime_compatibility?.vision === false ||
+      record?.capabilities?.vision === false || record?.capabilities?.image_input === false) return false;
   const modalities = providerModalities(record);
   return record?.capabilities?.vision === true ||
     record?.capabilities?.image_input === true ||
