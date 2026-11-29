@@ -87,5 +87,6 @@ it('keeps the native local host as the default when Docker is absent', async () 
   assert.equal(plan.recommended.profile.id, 'my_computer');
   assert.equal(plan.recommended.profile.transport, 'loopback_http');
   assert.match(RUNTIME_PROFILES.find((profile) => profile.id === 'isolated_local').description, /optional/i);
-  assert.doesNotMatch(RUNTIME_PROFILES.find((profile) => profile.id === 'on_demand').description, /Cloud Run/);
+  assert.match(RUNTIME_PROFILES.find((profile) => profile.id === 'on_demand').description, /separate Google Cloud product/);
+  assert.doesNotMatch(RUNTIME_PROFILES.find((profile) => profile.id === 'on_demand').description, /CF Containers \/ Cloud Run/);
 });
