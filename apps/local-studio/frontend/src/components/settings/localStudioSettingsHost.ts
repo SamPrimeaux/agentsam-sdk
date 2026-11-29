@@ -676,6 +676,7 @@ export const localStudioSettingsHost: SettingsHost = {
   async discoverPlugins() {
     const result = await discoverLocalStudioPlugins();
     return {
+      platformPlugins: result.platformPlugins || [],
       plugins: result.plugins,
       errors: result.errors,
       configuredSources: result.configuredSources,

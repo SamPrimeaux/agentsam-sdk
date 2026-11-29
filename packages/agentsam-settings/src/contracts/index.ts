@@ -260,6 +260,7 @@ export type SettingsPlatformPlugin = {
   connectable?:boolean;
   pluginKey:string;name:string;description:string;kind:string;category:string;
   provider:string;version:string;capabilities:string[];
+  iconUrl?:string|null;iconDarkUrl?:string|null;iconAlt?:string|null;iconFit?:'contain'|'cover';
   installed:boolean;enabled:boolean;setupStatus:string;
   surface:'side_stage'|'app'|'integration';readiness:'tools_registered'|'definition_only';
 };

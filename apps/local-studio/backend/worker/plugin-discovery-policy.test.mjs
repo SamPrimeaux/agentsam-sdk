@@ -68,6 +68,10 @@ test('platform OAuth definitions expose their registered plugin IDs before accou
     version: '1.0.0',
     capabilities_json: '[]',
     metadata_json: '{}',
+    icon_url: 'https://assets.example.test/google-drive.svg',
+    icon_dark_url: 'https://assets.example.test/google-drive-dark.svg',
+    icon_alt: 'Google Drive icon',
+    icon_fit: 'contain',
     installations: 0,
     enabled: 0,
     setup_status: null,
@@ -76,4 +80,8 @@ test('platform OAuth definitions expose their registered plugin IDs before accou
   assert.equal(plugin.provider, 'google_drive');
   assert.equal(plugin.installed, false);
   assert.equal(plugin.setupStatus, 'not_installed');
+  assert.equal(plugin.iconUrl, 'https://assets.example.test/google-drive.svg');
+  assert.equal(plugin.iconDarkUrl, 'https://assets.example.test/google-drive-dark.svg');
+  assert.equal(plugin.iconAlt, 'Google Drive icon');
+  assert.equal(plugin.iconFit, 'contain');
 });
