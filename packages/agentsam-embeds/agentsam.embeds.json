@@ -21,6 +21,407 @@
   },
   "storefront_embeds": [
     {
+      "key": "announcement_bar",
+      "name": "Announcement bar",
+      "icon": "megaphone",
+      "tagline": "Show a reusable storewide notice or offer.",
+      "category": "Marketing",
+      "capabilities": [
+        "cms.embed.render"
+      ],
+      "surfaces": [
+        "storefront_embed",
+        "cms_block"
+      ],
+      "permissions": [
+        "Read your public brand settings"
+      ],
+      "default_config": {
+        "enabled": false,
+        "placement": "top",
+        "trigger": "immediate",
+        "heading": "",
+        "subtitle": "",
+        "button_label": "",
+        "button_href": "",
+        "accent": "",
+        "background": "",
+        "delay_ms": 0,
+        "dismissible": true
+      },
+      "editor_fields": [
+        {
+          "key": "heading",
+          "type": "text",
+          "label": "Heading",
+          "group": "Content",
+          "placeholder": "Add an announcement"
+        },
+        {
+          "key": "subtitle",
+          "type": "textarea",
+          "label": "Supporting text",
+          "group": "Content",
+          "placeholder": "Add supporting details"
+        },
+        {
+          "key": "button_label",
+          "type": "text",
+          "label": "Button label",
+          "group": "Content"
+        },
+        {
+          "key": "button_href",
+          "type": "text",
+          "label": "Button link",
+          "group": "Content"
+        },
+        {
+          "key": "placement",
+          "type": "select",
+          "label": "Placement",
+          "group": "Behavior",
+          "options": [
+            "top",
+            "bottom"
+          ]
+        },
+        {
+          "key": "trigger",
+          "type": "select",
+          "label": "Trigger",
+          "group": "Behavior",
+          "options": [
+            "immediate",
+            "delay",
+            "scroll"
+          ]
+        },
+        {
+          "key": "delay_ms",
+          "type": "number",
+          "label": "Delay (milliseconds)",
+          "group": "Behavior",
+          "min": 0,
+          "max": 60000,
+          "step": 100
+        },
+        {
+          "key": "dismissible",
+          "type": "toggle",
+          "label": "Allow visitors to dismiss",
+          "group": "Behavior"
+        },
+        {
+          "key": "accent",
+          "type": "color",
+          "label": "Accent",
+          "group": "Appearance"
+        },
+        {
+          "key": "background",
+          "type": "color",
+          "label": "Background",
+          "group": "Appearance"
+        }
+      ]
+    },
+    {
+      "key": "announcement_modal",
+      "name": "Announcement popup",
+      "icon": "megaphone",
+      "tagline": "A timed or on-demand announcement overlay with a call to action.",
+      "category": "Marketing",
+      "capabilities": [
+        "cms.embed.render"
+      ],
+      "surfaces": [
+        "storefront_embed",
+        "cms_block"
+      ],
+      "permissions": [
+        "Read public site settings"
+      ],
+      "default_config": {
+        "enabled": false,
+        "placement": "center",
+        "trigger": "delay",
+        "heading": "",
+        "subtitle": "",
+        "button_label": "",
+        "button_href": "",
+        "accent": "",
+        "background": "",
+        "delay_ms": 3000,
+        "dismissible": true
+      },
+      "editor_fields": [
+        {
+          "key": "heading",
+          "type": "text",
+          "label": "Heading",
+          "group": "Content",
+          "placeholder": "Add an announcement"
+        },
+        {
+          "key": "subtitle",
+          "type": "textarea",
+          "label": "Supporting text",
+          "group": "Content",
+          "placeholder": "Add supporting details"
+        },
+        {
+          "key": "button_label",
+          "type": "text",
+          "label": "Button label",
+          "group": "Content"
+        },
+        {
+          "key": "button_href",
+          "type": "text",
+          "label": "Button link",
+          "group": "Content"
+        },
+        {
+          "key": "placement",
+          "type": "select",
+          "label": "Placement",
+          "group": "Behavior",
+          "options": [
+            "center",
+            "bottom-right",
+            "bottom-left"
+          ]
+        },
+        {
+          "key": "trigger",
+          "type": "select",
+          "label": "Trigger",
+          "group": "Behavior",
+          "options": [
+            "immediate",
+            "delay",
+            "scroll",
+            "exit-intent"
+          ]
+        },
+        {
+          "key": "delay_ms",
+          "type": "number",
+          "label": "Delay (milliseconds)",
+          "group": "Behavior",
+          "min": 0,
+          "max": 60000,
+          "step": 100
+        },
+        {
+          "key": "dismissible",
+          "type": "toggle",
+          "label": "Allow visitors to dismiss",
+          "group": "Behavior"
+        },
+        {
+          "key": "accent",
+          "type": "color",
+          "label": "Accent",
+          "group": "Appearance"
+        },
+        {
+          "key": "background",
+          "type": "color",
+          "label": "Background",
+          "group": "Appearance"
+        }
+      ]
+    },
+    {
+      "key": "contact_form",
+      "name": "Contact form",
+      "icon": "mail",
+      "tagline": "Collect messages with editable fields and consent.",
+      "category": "Forms",
+      "capabilities": [
+        "form.submit"
+      ],
+      "surfaces": [
+        "storefront_embed",
+        "cms_block"
+      ],
+      "permissions": [
+        "Store submitted contact details"
+      ],
+      "default_config": {
+        "enabled": false,
+        "placement": "inline",
+        "trigger": "manual",
+        "heading": "",
+        "subtitle": "",
+        "button_label": "",
+        "accent": "",
+        "background": "",
+        "required_fields": [
+          "email",
+          "first_name"
+        ],
+        "fields": [
+          "first_name",
+          "email",
+          "message"
+        ],
+        "delay_ms": 0
+      },
+      "editor_fields": [
+        {
+          "key": "heading",
+          "type": "text",
+          "label": "Heading",
+          "group": "Content",
+          "placeholder": "Add a form heading"
+        },
+        {
+          "key": "subtitle",
+          "type": "textarea",
+          "label": "Supporting text",
+          "group": "Content",
+          "placeholder": "Add supporting text"
+        },
+        {
+          "key": "button_label",
+          "type": "text",
+          "label": "Submit label",
+          "group": "Content"
+        },
+        {
+          "key": "fields",
+          "type": "multiselect",
+          "label": "Visible fields",
+          "group": "Form",
+          "options": [
+            "first_name",
+            "last_name",
+            "email",
+            "phone",
+            "message"
+          ]
+        },
+        {
+          "key": "required_fields",
+          "type": "multiselect",
+          "label": "Required fields",
+          "group": "Form",
+          "options": [
+            "first_name",
+            "last_name",
+            "email",
+            "phone",
+            "message"
+          ],
+          "depends_on": "fields"
+        },
+        {
+          "key": "placement",
+          "type": "select",
+          "label": "Placement",
+          "group": "Behavior",
+          "options": [
+            "inline",
+            "bottom-right",
+            "bottom-left"
+          ]
+        },
+        {
+          "key": "trigger",
+          "type": "select",
+          "label": "Trigger",
+          "group": "Behavior",
+          "options": [
+            "manual",
+            "delay",
+            "scroll"
+          ]
+        },
+        {
+          "key": "delay_ms",
+          "type": "number",
+          "label": "Delay (milliseconds)",
+          "group": "Behavior",
+          "min": 0,
+          "max": 60000,
+          "step": 100
+        },
+        {
+          "key": "accent",
+          "type": "color",
+          "label": "Accent",
+          "group": "Appearance"
+        },
+        {
+          "key": "background",
+          "type": "color",
+          "label": "Background",
+          "group": "Appearance"
+        }
+      ]
+    },
+    {
+      "key": "customer_billing",
+      "name": "Customer billing portal",
+      "icon": "credit-card",
+      "tagline": "A theme-styled sign-in entry to verified account invoices and subscriptions.",
+      "category": "Account",
+      "capabilities": [
+        "cms.embed.render"
+      ],
+      "surfaces": [
+        "storefront_embed",
+        "cms_block"
+      ],
+      "permissions": [
+        "Link to the authenticated account billing screen; no invoice or card details appear publicly"
+      ],
+      "default_config": {
+        "enabled": false,
+        "placement": "inline",
+        "trigger": "manual",
+        "heading": "Manage your billing",
+        "subtitle": "View invoices and manage your subscription in your secure account.",
+        "button_label": "View billing",
+        "style": "card",
+        "source_type": "account_billing",
+        "requires_authenticated_route": true
+      },
+      "editor_fields": [
+        {
+          "key": "heading",
+          "type": "text",
+          "label": "Heading",
+          "group": "Content"
+        },
+        {
+          "key": "subtitle",
+          "type": "textarea",
+          "label": "Supporting text",
+          "group": "Content"
+        },
+        {
+          "key": "button_label",
+          "type": "text",
+          "label": "Button label",
+          "group": "Content"
+        },
+        {
+          "key": "style",
+          "type": "select",
+          "label": "Presentation",
+          "group": "Appearance",
+          "options": [
+            "card",
+            "inline"
+          ]
+        }
+      ]
+    },
+    {
       "key": "form_inline",
       "name": "Form",
       "icon": "mail",
@@ -48,9 +449,9 @@
         "border_radius": 16,
         "placement": "inline",
         "trigger": "manual",
-        "heading": "Get in touch",
-        "subtitle": "Send us a note.",
-        "button_label": "Send message",
+        "heading": "",
+        "subtitle": "",
+        "button_label": "",
         "required_fields": [
           "email"
         ],
@@ -59,24 +460,27 @@
           "email",
           "message"
         ],
-        "success_message": "Thanks, we will reply soon.",
+        "success_message": "",
         "delay_ms": 0
       },
       "editor_fields": [
         {
           "key": "heading",
           "label": "Heading",
-          "type": "text"
+          "type": "text",
+          "group": "Content"
         },
         {
           "key": "subtitle",
           "label": "Subtitle",
-          "type": "text"
+          "type": "text",
+          "group": "Content"
         },
         {
           "key": "button_label",
           "label": "Button label",
-          "type": "text"
+          "type": "text",
+          "group": "Content"
         },
         {
           "key": "fields",
@@ -88,7 +492,8 @@
             "email",
             "phone",
             "message"
-          ]
+          ],
+          "group": "Form and consent"
         },
         {
           "key": "required_fields",
@@ -100,35 +505,42 @@
             "email",
             "phone",
             "message"
-          ]
+          ],
+          "depends_on": "fields",
+          "group": "Form and consent"
         },
         {
           "key": "success_message",
           "label": "Success message",
-          "type": "textarea"
+          "type": "textarea",
+          "group": "Content"
         },
         {
           "key": "accent",
           "label": "Accent",
           "type": "color",
-          "theme_token": true
+          "theme_token": true,
+          "group": "Appearance"
         },
         {
           "key": "background",
           "label": "Background",
           "type": "color",
-          "theme_token": true
+          "theme_token": true,
+          "group": "Appearance"
         },
         {
           "key": "font_color",
           "label": "Font color",
           "type": "color",
-          "theme_token": true
+          "theme_token": true,
+          "group": "Appearance"
         },
         {
           "key": "invert_colors",
           "label": "Invert widget colors",
-          "type": "toggle"
+          "type": "toggle",
+          "group": "Settings"
         },
         {
           "key": "border_radius",
@@ -136,7 +548,8 @@
           "type": "range",
           "min": 0,
           "max": 32,
-          "unit": "px"
+          "unit": "px",
+          "group": "Appearance"
         }
       ]
     },
@@ -167,9 +580,9 @@
         "border_radius": 16,
         "placement": "center",
         "trigger": "delay",
-        "heading": "Before you go",
-        "subtitle": "Leave your details and we will follow up.",
-        "button_label": "Send",
+        "heading": "",
+        "subtitle": "",
+        "button_label": "",
         "required_fields": [
           "email"
         ],
@@ -177,7 +590,7 @@
           "first_name",
           "email"
         ],
-        "success_message": "Thanks, we will reply soon.",
+        "success_message": "",
         "delay_ms": 6000,
         "dismissible": true
       },
@@ -185,17 +598,20 @@
         {
           "key": "heading",
           "label": "Heading",
-          "type": "text"
+          "type": "text",
+          "group": "Content"
         },
         {
           "key": "subtitle",
           "label": "Subtitle",
-          "type": "text"
+          "type": "text",
+          "group": "Content"
         },
         {
           "key": "button_label",
           "label": "Button label",
-          "type": "text"
+          "type": "text",
+          "group": "Content"
         },
         {
           "key": "trigger",
@@ -206,13 +622,15 @@
             "scroll",
             "exit_intent",
             "manual"
-          ]
+          ],
+          "group": "Behavior"
         },
         {
           "key": "delay_ms",
           "label": "Delay",
           "type": "number",
-          "unit": "ms"
+          "unit": "ms",
+          "group": "Behavior"
         },
         {
           "key": "fields",
@@ -224,7 +642,8 @@
             "email",
             "phone",
             "message"
-          ]
+          ],
+          "group": "Form and consent"
         },
         {
           "key": "required_fields",
@@ -236,37 +655,327 @@
             "email",
             "phone",
             "message"
-          ]
+          ],
+          "depends_on": "fields",
+          "group": "Form and consent"
         },
         {
           "key": "dismissible",
           "label": "Dismissible",
-          "type": "toggle"
+          "type": "toggle",
+          "group": "Behavior"
         },
         {
           "key": "accent",
           "label": "Accent",
           "type": "color",
-          "theme_token": true
+          "theme_token": true,
+          "group": "Appearance"
         },
         {
           "key": "background",
           "label": "Background",
           "type": "color",
-          "theme_token": true
+          "theme_token": true,
+          "group": "Appearance"
         },
         {
           "key": "font_color",
           "label": "Font color",
           "type": "color",
-          "theme_token": true
+          "theme_token": true,
+          "group": "Appearance"
         },
         {
           "key": "invert_colors",
           "label": "Invert widget colors",
-          "type": "toggle"
+          "type": "toggle",
+          "group": "Settings"
         }
       ]
+    },
+    {
+      "key": "newsletter_subscribe",
+      "name": "Email subscriptions",
+      "icon": "send",
+      "tagline": "Newsletter signups, name personalization and opt-in.",
+      "category": "Email",
+      "capabilities": [
+        "email.contacts.sync",
+        "email.send"
+      ],
+      "surfaces": [
+        "storefront_embed",
+        "cms_block",
+        "automation"
+      ],
+      "permissions": [
+        "Save email addresses and consent",
+        "Send opt-in and welcome messages through a connected provider"
+      ],
+      "default_config": {
+        "enabled": false,
+        "placement": "inline",
+        "trigger": "manual",
+        "heading": "",
+        "subtitle": "",
+        "button_label": "",
+        "accent": "",
+        "background": "",
+        "required_fields": [
+          "email",
+          "first_name"
+        ],
+        "fields": [
+          "first_name",
+          "email"
+        ],
+        "double_opt_in": true,
+        "delay_ms": 0,
+        "source_type": "form"
+      },
+      "editor_fields": [
+        {
+          "key": "heading",
+          "type": "text",
+          "label": "Heading",
+          "group": "Content",
+          "placeholder": "Add a subscription heading"
+        },
+        {
+          "key": "subtitle",
+          "type": "textarea",
+          "label": "Supporting text",
+          "group": "Content",
+          "placeholder": "Explain what subscribers will receive"
+        },
+        {
+          "key": "button_label",
+          "type": "text",
+          "label": "Submit label",
+          "group": "Content"
+        },
+        {
+          "key": "fields",
+          "type": "multiselect",
+          "label": "Visible fields",
+          "group": "Form",
+          "options": [
+            "first_name",
+            "last_name",
+            "email"
+          ]
+        },
+        {
+          "key": "required_fields",
+          "type": "multiselect",
+          "label": "Required fields",
+          "group": "Form",
+          "options": [
+            "first_name",
+            "last_name",
+            "email"
+          ],
+          "depends_on": "fields"
+        },
+        {
+          "key": "double_opt_in",
+          "type": "toggle",
+          "label": "Require double opt-in",
+          "group": "Consent"
+        },
+        {
+          "key": "placement",
+          "type": "select",
+          "label": "Placement",
+          "group": "Behavior",
+          "options": [
+            "inline",
+            "footer"
+          ]
+        },
+        {
+          "key": "trigger",
+          "type": "select",
+          "label": "Trigger",
+          "group": "Behavior",
+          "options": [
+            "manual",
+            "scroll"
+          ]
+        },
+        {
+          "key": "delay_ms",
+          "type": "number",
+          "label": "Delay (milliseconds)",
+          "group": "Behavior",
+          "min": 0,
+          "max": 60000,
+          "step": 100
+        },
+        {
+          "key": "accent",
+          "type": "color",
+          "label": "Accent",
+          "group": "Appearance"
+        },
+        {
+          "key": "background",
+          "type": "color",
+          "label": "Background",
+          "group": "Appearance"
+        }
+      ],
+      "delivery": {
+        "owner": "@inneranimalmedia/agentsam-communications",
+        "capability": "email.send",
+        "provider_resolution": "account_connection"
+      }
+    },
+    {
+      "key": "newsletter_modal",
+      "name": "Newsletter popup",
+      "icon": "mail-open",
+      "tagline": "A timed, scroll-triggered or exit-intent newsletter modal.",
+      "category": "Email",
+      "capabilities": [
+        "email.contacts.sync",
+        "email.send"
+      ],
+      "surfaces": [
+        "storefront_embed"
+      ],
+      "permissions": [
+        "Save email addresses and consent",
+        "Send opt-in emails through a connected provider"
+      ],
+      "default_config": {
+        "enabled": false,
+        "placement": "bottom-right",
+        "trigger": "delay",
+        "heading": "",
+        "subtitle": "",
+        "button_label": "",
+        "accent": "",
+        "background": "",
+        "required_fields": [
+          "email",
+          "first_name"
+        ],
+        "fields": [
+          "first_name",
+          "email"
+        ],
+        "double_opt_in": true,
+        "dismissible": true,
+        "delay_ms": 3000,
+        "source_type": "popup"
+      },
+      "editor_fields": [
+        {
+          "key": "heading",
+          "type": "text",
+          "label": "Heading",
+          "group": "Content",
+          "placeholder": "Add a subscription heading"
+        },
+        {
+          "key": "subtitle",
+          "type": "textarea",
+          "label": "Supporting text",
+          "group": "Content",
+          "placeholder": "Explain what subscribers will receive"
+        },
+        {
+          "key": "button_label",
+          "type": "text",
+          "label": "Submit label",
+          "group": "Content"
+        },
+        {
+          "key": "fields",
+          "type": "multiselect",
+          "label": "Visible fields",
+          "group": "Form",
+          "options": [
+            "first_name",
+            "last_name",
+            "email"
+          ]
+        },
+        {
+          "key": "required_fields",
+          "type": "multiselect",
+          "label": "Required fields",
+          "group": "Form",
+          "options": [
+            "first_name",
+            "last_name",
+            "email"
+          ],
+          "depends_on": "fields"
+        },
+        {
+          "key": "double_opt_in",
+          "type": "toggle",
+          "label": "Require double opt-in",
+          "group": "Consent"
+        },
+        {
+          "key": "dismissible",
+          "type": "toggle",
+          "label": "Allow visitors to dismiss",
+          "group": "Behavior"
+        },
+        {
+          "key": "placement",
+          "type": "select",
+          "label": "Placement",
+          "group": "Behavior",
+          "options": [
+            "center",
+            "bottom-right",
+            "bottom-left"
+          ]
+        },
+        {
+          "key": "trigger",
+          "type": "select",
+          "label": "Trigger",
+          "group": "Behavior",
+          "options": [
+            "delay",
+            "scroll",
+            "exit-intent"
+          ]
+        },
+        {
+          "key": "delay_ms",
+          "type": "number",
+          "label": "Delay (milliseconds)",
+          "group": "Behavior",
+          "min": 0,
+          "max": 60000,
+          "step": 100
+        },
+        {
+          "key": "accent",
+          "type": "color",
+          "label": "Accent",
+          "group": "Appearance"
+        },
+        {
+          "key": "background",
+          "type": "color",
+          "label": "Background",
+          "group": "Appearance"
+        }
+      ],
+      "delivery": {
+        "owner": "@inneranimalmedia/agentsam-communications",
+        "capability": "email.send",
+        "provider_resolution": "account_connection"
+      }
     },
     {
       "key": "store_chat",
@@ -544,145 +1253,6 @@
       ]
     },
     {
-      "key": "customer_account_portal",
-      "registry_required": true,
-      "name": "Customer account portal",
-      "icon": "user",
-      "tagline": "Storefront sign-in and account creation, powered by AgentSam Identity.",
-      "category": "Customer accounts",
-      "capabilities": [
-        "identity.customer.login",
-        "identity.customer.signup",
-        "identity.customer.password_reset"
-      ],
-      "surfaces": [
-        "storefront_embed"
-      ],
-      "permissions": [
-        "Create and maintain customer sessions scoped to this storefront"
-      ],
-      "default_config": {
-        "enabled": false,
-        "login_label": "Sign in",
-        "signup_label": "Create account",
-        "show_signup": true,
-        "style": "button",
-        "alignment": "right",
-        "accent": "",
-        "background": "",
-        "font_color": "",
-        "inherit_typography": true,
-        "font_family": "inherit",
-        "font_size": 16,
-        "border_radius": 16
-      },
-      "editor_fields": [
-        {
-          "key": "enabled",
-          "label": "Enable customer account links",
-          "type": "toggle",
-          "group": "Visibility"
-        },
-        {
-          "key": "login_label",
-          "label": "Sign-in label",
-          "type": "text",
-          "group": "Labels"
-        },
-        {
-          "key": "signup_label",
-          "label": "Create-account label",
-          "type": "text",
-          "group": "Labels"
-        },
-        {
-          "key": "show_signup",
-          "label": "Show account creation",
-          "type": "toggle",
-          "group": "Visibility"
-        },
-        {
-          "key": "style",
-          "label": "Style",
-          "type": "radio",
-          "group": "Appearance",
-          "options": [
-            "button",
-            "link"
-          ]
-        },
-        {
-          "key": "alignment",
-          "label": "Alignment",
-          "type": "radio",
-          "group": "Appearance",
-          "options": [
-            "left",
-            "center",
-            "right"
-          ]
-        },
-        {
-          "key": "accent",
-          "label": "Accent",
-          "type": "color",
-          "group": "Colors",
-          "theme_token": true
-        },
-        {
-          "key": "background",
-          "label": "Background",
-          "type": "color",
-          "group": "Colors",
-          "theme_token": true
-        },
-        {
-          "key": "font_color",
-          "label": "Font color",
-          "type": "color",
-          "group": "Colors",
-          "theme_token": true
-        },
-        {
-          "key": "font_family",
-          "label": "Font",
-          "type": "select",
-          "group": "Typography and shape",
-          "options": [
-            "inherit",
-            "system",
-            "serif",
-            "rounded",
-            "mono"
-          ]
-        },
-        {
-          "key": "font_size",
-          "label": "Font size",
-          "type": "range",
-          "group": "Typography and shape",
-          "min": 12,
-          "max": 22,
-          "unit": "px"
-        },
-        {
-          "key": "border_radius",
-          "label": "Border radius",
-          "type": "range",
-          "group": "Typography and shape",
-          "min": 0,
-          "max": 32,
-          "unit": "px"
-        },
-        {
-          "key": "inherit_typography",
-          "label": "Inherit theme typography",
-          "type": "toggle",
-          "group": "Typography and shape"
-        }
-      ]
-    },
-    {
       "key": "grow_capture",
       "name": "AgentSamGrow capture",
       "icon": "megaphone",
@@ -710,8 +1280,8 @@
         "border_radius": 16,
         "placement": "inline",
         "trigger": "manual",
-        "heading": "Join the list",
-        "subtitle": "First access to new drops.",
+        "heading": "",
+        "subtitle": "",
         "button_label": "Join",
         "fields": [
           "first_name",
@@ -722,24 +1292,27 @@
         ],
         "campaign_ref": "",
         "utm_passthrough": true,
-        "consent_text": "I agree to receive updates.",
+        "consent_text": "",
         "delay_ms": 0
       },
       "editor_fields": [
         {
           "key": "heading",
           "label": "Heading",
-          "type": "text"
+          "type": "text",
+          "group": "Content"
         },
         {
           "key": "subtitle",
           "label": "Subtitle",
-          "type": "text"
+          "type": "text",
+          "group": "Content"
         },
         {
           "key": "button_label",
           "label": "Button label",
-          "type": "text"
+          "type": "text",
+          "group": "Content"
         },
         {
           "key": "fields",
@@ -751,46 +1324,54 @@
             "email",
             "phone",
             "message"
-          ]
+          ],
+          "group": "Form and consent"
         },
         {
           "key": "campaign_ref",
           "label": "Campaign",
           "type": "campaign_picker",
-          "hint": "Optional; links captures to an agentsam-campaign record"
+          "hint": "Optional; links captures to an agentsam-campaign record",
+          "group": "Behavior"
         },
         {
           "key": "utm_passthrough",
           "label": "Keep UTM attribution",
-          "type": "toggle"
+          "type": "toggle",
+          "group": "Settings"
         },
         {
           "key": "consent_text",
           "label": "Consent text",
-          "type": "textarea"
+          "type": "textarea",
+          "group": "Content"
         },
         {
           "key": "accent",
           "label": "Accent",
           "type": "color",
-          "theme_token": true
+          "theme_token": true,
+          "group": "Appearance"
         },
         {
           "key": "background",
           "label": "Background",
           "type": "color",
-          "theme_token": true
+          "theme_token": true,
+          "group": "Appearance"
         },
         {
           "key": "font_color",
           "label": "Font color",
           "type": "color",
-          "theme_token": true
+          "theme_token": true,
+          "group": "Appearance"
         },
         {
           "key": "invert_colors",
           "label": "Invert widget colors",
-          "type": "toggle"
+          "type": "toggle",
+          "group": "Settings"
         }
       ]
     }

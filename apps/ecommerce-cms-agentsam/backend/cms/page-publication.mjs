@@ -90,48 +90,34 @@ export function renderMerchantPage({ site, page, draft, navigation = [], section
   let html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base href="/"><title>${escape(metaTitle)}</title><meta name="description" content="${escape(description)}"><meta name="robots" content="${noIndex ? 'noindex,nofollow' : 'index,follow'}"><meta http-equiv="Content-Security-Policy" content="${escape(contentSecurityPolicy)}"><style>:root{color-scheme:light;--brand:${primary};--ink:#17212a;--bg:#fff;--sub:#66727b}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}a{color:var(--brand)}.cms-shell{max-width:1150px;margin:auto;padding:0 24px}.cms-header{border-bottom:1px solid #e4e9eb;background:var(--bg)}.cms-header>.cms-shell{min-height:75px;display:flex;justify-content:space-between;align-items:center;gap:20px}.cms-brand{font-weight:750;letter-spacing:-.02em;font-size:18px;text-decoration:none;color:var(--ink)}.cms-nav{display:flex;flex-wrap:wrap;gap:18px}.cms-nav a{text-decoration:none;font-size:13px;color:var(--ink)}.cms-nav a:hover{text-decoration:underline}.cms-content{max-width:880px;padding:48px 24px 100px;min-height:65vh}.cms-content h1{font-size:clamp(30px,4vw,48px);line-height:1.2;letter-spacing:-.03em;margin:0 0 32px}.cms-content h2{font-size:26px;line-height:1.25}.cms-content h3{font-size:21px}.cms-body img{max-width:100%;height:auto}.cms-body table{border-collapse:collapse;display:block;overflow-x:auto}.cms-body td,.cms-body th{padding:9px 13px;border:1px solid #d6dbde}.cms-body blockquote{border-left:3px solid var(--brand);margin:24px 0;padding:2px 20px;color:var(--sub)}.cms-footer{border-top:1px solid #e4e9eb;padding:22px 0;font-size:12px;color:var(--sub)}@media(max-width:650px){.cms-header>.cms-shell{align-items:flex-start;padding-top:16px;padding-bottom:16px;flex-direction:column;gap:9px}.cms-nav{gap:12px}.cms-content{padding-top:30px;}}</style>${extraStyles}</head><body><header class="cms-header"><div class="cms-shell"><a class="cms-brand" href="./">${escape(storeTitle)}</a><nav class="cms-nav" aria-label="Main navigation">${items}</nav></div></header>${main}${portableSections}<footer class="cms-footer"><div class="cms-shell">${escape(storeTitle)}</div></footer>${sceneRuntimeEnabled ? '<script src="/assets/js/iamscene-runtime.js" defer></script>' : ''}${inlineScriptTag}</body></html>`;
   return html;
 }
-async function selectPageAndDraft(env,accountId,siteId,slug,pageId) {
+const validPageDraft = draft => Boolean(draft?.title && safeSlug(draft.url_handle) &&
+  draft.url_handle !== 'site' && ['visible','hidden'].includes(draft.visibility));
+async function selectPageAndDraft(env,accountId,siteId,slug,pageId,{allowInvalidDraft=false}={}) {
   if (!accountId || !siteId) return {error:'cms_site_required',status:400};
   const site=await selectOwnedPageSite(env,accountId,siteId);
   const page=await findSiteOwnedPage(env,site,slug,pageId);
   if (!page || page.slug !== slug || page.status === 'archived') return {error:'cms_page_not_found',status:404};
-  if (page.requires_auth) return {error:'cms_page_auth_renderer_required',status:409};
-
-  // cms_pages + cms_page_sections are the canonical site-owned page model.
-  // cms_page_drafts is read only as an optional compatibility source for older
-  // body/SEO fields; newer rows may contain only {page_id, sections, updated_at}.
-  // Such rows are valid and must never block preview or publication.
   const row=await env.DB.prepare('SELECT draft_data FROM cms_page_drafts WHERE page_id=? AND user_id=? LIMIT 1').bind(page.id,accountId).first();
-  const persisted=readObject(row?.draft_data);
-  const seo=readObject(page.seo_json);
-  const title=typeof persisted.title==='string'&&persisted.title.trim()
-    ? persisted.title : String(page.title||'').trim();
-  const draft={
-    title,
-    body_html:typeof persisted.body_html==='string'?persisted.body_html:'',
-    visibility:['visible','hidden'].includes(persisted.visibility)
-      ? persisted.visibility
-      : (page.status==='published'&&page.nav_visible!==0?'visible':'hidden'),
-    ...(typeof persisted.url_handle==='string'&&persisted.url_handle.trim()
-      ? {url_handle:persisted.url_handle.trim()} : {}),
-    seo_title:typeof persisted.seo_title==='string'&&persisted.seo_title.trim()
-      ? persisted.seo_title : (typeof seo.title==='string'&&seo.title.trim()?seo.title:title),
-    seo_description:typeof persisted.seo_description==='string'
-      ? persisted.seo_description : (typeof seo.description==='string'?seo.description:''),
-    template_sku:typeof persisted.template_sku==='string'&&persisted.template_sku.trim()
-      ? persisted.template_sku : (page.template_sku||''),
-  };
+  if (!row) return {error:'cms_page_draft_not_saved',status:409};
+  const draft=readObject(row.draft_data);
+  if (!validPageDraft(draft) && !allowInvalidDraft) return {error:'cms_page_draft_invalid',status:409};
+  if (page.requires_auth) return {error:'cms_page_auth_renderer_required',status:409};
   const nav=await env.DB.prepare("SELECT title,slug,route_path,nav_visible FROM cms_pages WHERE site_id=? AND status='published' AND nav_visible=1 AND requires_auth=0 ORDER BY sort_order ASC LIMIT 10").bind(site.id).all();
-  return {page,site,draft,rawDraft:row?.draft_data??null,navigation:nav.results||[]};
+  return {page,site,draft,rawDraft:row.draft_data,navigation:nav.results||[]};
 }
 export async function previewMerchantPage(env,accountId,siteId,slug,pageId,override=null) {
   try {
-    const data=await selectPageAndDraft(env,accountId,siteId,slug,pageId);
-    if (data.error) return data;
+    let data=await selectPageAndDraft(env,accountId,siteId,slug,pageId,{allowInvalidDraft:Boolean(override)});
+    if (data.error && data.error !== 'cms_page_draft_not_saved') return data;
+    if (data.error) {
+      const site=await selectOwnedPageSite(env,accountId,siteId);
+      const page=await findSiteOwnedPage(env,site,slug,pageId);
+      if (!page || page.slug !== slug) return error('cms_page_not_found',404);
+      data={site,page,draft:{},navigation:[]};
+    }
+    const draft = override ? {...data.draft,...override} : data.draft;
+    if (override && !validPageDraft(draft)) return error('cms_page_draft_invalid',409);
     const sections=await renderSiteOwnedPageSections(env,accountId,data.site,data.page);
-    const draft=override ? {...data.draft,...override} : data.draft;
-    if (!['visible','hidden'].includes(draft.visibility)) draft.visibility=data.draft.visibility;
-    if (typeof draft.title!=='string'||!draft.title.trim()) draft.title=data.draft.title;
     return {ok:true,html:renderMerchantPage({...data,draft,sections})};
   } catch(e) {return error(String(e.message||e),/too_large|invalid|title_required/.test(String(e.message))?422:500);}
 }
@@ -146,22 +132,13 @@ export async function publishMerchantPage(env,accountId,siteId,slug,pageId) {
   if (page.page_type === 'global' || page.route_path.startsWith('/__cms/')) return error('cms_system_page_cannot_publish',409);
   if (site.status !== 'active') return error('cms_site_not_active',409);
 
-  // cms_pages owns the canonical route. Only a valid legacy URL-handle
-  // draft may request a route change; absent legacy fields preserve nested
-  // site-owned slugs such as work/fuelnfreetime exactly as stored.
-  const requestedHandle=typeof draft.url_handle==='string'&&draft.url_handle.trim()
-    ? draft.url_handle.trim().toLowerCase() : null;
-  if(requestedHandle&&(!safeSlug(requestedHandle)||requestedHandle==='site'))
-    return error('cms_page_route_invalid',409);
-  const currentSlug=String(page.slug||'');
+  // URL handles are draft data. A published route changes only in the same
+  // transaction that advances the verified HTML and manifest pointers.
+  const nextSlug=page.route_path==='/'?page.slug:String(draft.url_handle||page.slug).trim().toLowerCase();
   const routePrefix=page.route_path==='/'?'/':page.route_path.slice(0,page.route_path.lastIndexOf('/')+1);
-  const slugPrefix=currentSlug.includes('/')?currentSlug.slice(0,currentSlug.lastIndexOf('/')+1):'';
-  const nextSlug=page.route_path==='/'||!requestedHandle
-    ? currentSlug : slugPrefix+requestedHandle;
-  const nextRoute=page.route_path==='/'||!requestedHandle
-    ? page.route_path : routePrefix+requestedHandle;
-  if(!isValidPath(nextRoute)||
-    (requestedHandle&&routePrefix==='/'&&/^(admin|api|auth|checkout|media|settings)$/i.test(requestedHandle)))
+  const nextRoute=page.route_path==='/'?'/':routePrefix+nextSlug;
+  if(!safeSlug(nextSlug)||nextSlug==='site'||!isValidPath(nextRoute)||
+    (routePrefix==='/'&&/^(admin|api|auth|checkout|media|settings)$/i.test(nextSlug)))
     return error('cms_page_route_invalid',409);
   if(nextSlug!==page.slug||nextRoute!==page.route_path){
     const collision=await env.DB.prepare(`
@@ -245,24 +222,19 @@ export async function publishMerchantPage(env,accountId,siteId,slug,pageId) {
     const guard=sections.sources.map(()=>
       'AND EXISTS(SELECT 1 FROM cms_page_sections s WHERE s.id=? AND s.page_id=? '+
       'AND s.is_visible=1 AND s.draft_r2_key IS ? AND s.content_hash IS ?)').join('\n');
-    const draftGuard=rawDraft==null
-      ? 'AND NOT EXISTS(SELECT 1 FROM cms_page_drafts WHERE page_id=? AND user_id=?)'
-      : 'AND EXISTS(SELECT 1 FROM cms_page_drafts WHERE page_id=? AND user_id=? AND draft_data=?)';
-    const draftGuardBindings=rawDraft==null
-      ? [page.id,accountId] : [page.id,accountId,rawDraft];
     const sql=`UPDATE cms_pages SET slug=?,route_path=?,title=?,seo_json=?,metadata_json=?,template_sku=?,
       nav_visible=?,status='published',content_object_key=?,published_manifest_object_key=?,
       published_at=unixepoch(),updated_at=unixepoch()
       WHERE id=? AND site_id=? AND slug=? AND route_path=? AND status=? AND content_object_key IS ?
         AND metadata_json=?
-        ${draftGuard}
+        AND EXISTS(SELECT 1 FROM cms_page_drafts WHERE page_id=? AND user_id=? AND draft_data=?)
         AND (SELECT COUNT(*) FROM cms_page_sections WHERE page_id=? AND is_visible=1)=?
         ${guard}`;
     const pageUpdate=env.DB.prepare(sql).bind(
-      nextSlug,nextRoute,nextTitle,JSON.stringify(seo),JSON.stringify(nextMeta),draft.template_sku||page.template_sku||null,
+      nextSlug,nextRoute,nextTitle,JSON.stringify(seo),JSON.stringify(nextMeta),draft.template_sku||null,
       draft.visibility==='visible'?1:0,key,manifestKey,
       page.id,site.id,page.slug,page.route_path,page.status,page.content_object_key,page.metadata_json,
-      ...draftGuardBindings,page.id,sections.sources.length,
+      page.id,accountId,rawDraft,page.id,sections.sources.length,
       ...sections.sources.flatMap(source=>[
         source.section_id,page.id,source.draft_key,source.draft_hash,
       ]),

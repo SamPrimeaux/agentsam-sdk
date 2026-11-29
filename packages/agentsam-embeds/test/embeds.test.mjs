@@ -5,8 +5,26 @@ import { widgetFont, widgetImage, widgetText } from '../src/widget-transport.js'
 
 test('every packaged embed is installable and its editor fields have defaults', () => {
   const all = listEmbeds();
-  assert.deepEqual(all.map((e) => e.key), ['form_inline', 'form_popup', 'store_chat', 'customer_account_portal', 'grow_capture']);
+  assert.deepEqual(all.map((e) => e.key), ['announcement_bar','announcement_modal','contact_form','customer_billing','form_inline','form_popup','newsletter_subscribe','newsletter_modal','store_chat','grow_capture']);
   for (const e of all) assert.deepEqual(validateEmbed(e), [], e.key);
+});
+
+test('every embed exposes a complete editor schema and only supported field types', () => {
+  const supported = new Set(['text','textarea','number','select','radio','toggle','range','color','image','product_picker','multiselect','campaign_picker','url']);
+  for (const embed of listEmbeds()) {
+    assert.ok(embed.editor_fields.length, embed.key + ' editor fields');
+    for (const field of embed.editor_fields) {
+      assert.ok(supported.has(field.type), embed.key + '.' + field.key + ' type ' + field.type);
+      assert.ok(field.group, embed.key + '.' + field.key + ' group');
+    }
+  }
+});
+
+test('new marketing embeds do not ship with placeholder campaign copy or fixed colors', () => {
+  for (const embed of listEmbeds().filter(item => ['announcement_bar','announcement_modal','contact_form','newsletter_subscribe','newsletter_modal','form_inline','form_popup','grow_capture'].includes(item.key))) {
+    for (const key of ['heading','subtitle','success_message','consent_text']) if (key in embed.default_config) assert.equal(embed.default_config[key], '', embed.key + '.' + key);
+    for (const key of ['accent','background','font_color','icon_color','icon_background']) assert.equal(embed.default_config[key] ?? '', '', embed.key + '.' + key);
+  }
 });
 
 test('store chat exposes the left-panel fields', () => {
@@ -40,16 +58,4 @@ test('widget helpers only accept safe images, bounded text and known fonts', () 
   assert.match(widgetFont('serif'), /Georgia/);
   assert.match(widgetFont('inherit', false), /system-ui/);
   assert.equal(widgetFont('url(evil)'), 'inherit');
-});
-
-
-test('customer account portal exposes site-scoped sign-in and registration controls', () => {
-  const portal = getEmbed('customer_account_portal');
-  const keys = portal.editor_fields.map((field) => field.key);
-  for (const key of ['enabled', 'login_label', 'signup_label', 'show_signup', 'style', 'alignment', 'accent', 'background', 'font_color', 'font_size', 'border_radius']) {
-    assert.ok(keys.includes(key), key);
-    assert.ok(Object.hasOwn(portal.default_config, key), key + ' default');
-  }
-  assert.equal(portal.registry_required, true);
-  assert.deepEqual(portal.surfaces, ['storefront_embed']);
 });

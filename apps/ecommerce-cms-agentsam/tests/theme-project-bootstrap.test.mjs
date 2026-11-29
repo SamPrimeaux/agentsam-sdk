@@ -135,6 +135,7 @@ test('CMS page adapter persists theme settings to the selected project and previ
   assert.equal(siteUrl.searchParams.has('page_id'), false);
 
   assert.deepEqual(await adapter.getRegistry(), {pages:[]});
+  assert.equal(adapter.capabilities.catalogResources, true, 'site-page adapter owns the canonical catalog-resources request path');
   assert.deepEqual(await adapter.getThemeIdentity(), {name:'Heuristic', status:'draft'});
   assert.deepEqual(await adapter.getThemeSettings(), project.themeSettings);
   const nextSettings={colors:{accent:'#abcdef'}};

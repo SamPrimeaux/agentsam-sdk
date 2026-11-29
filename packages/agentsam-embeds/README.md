@@ -1,38 +1,34 @@
-# @inneranimalmedia/agentsam-embeds
+# AgentSam Storefront Embeds
 
-Single home for installable storefront embeds: **Form**, **Form popup**, **Online store chat** (inbox), **Customer account portal** (AgentSam Identity) and **AgentSamGrow capture** (feeds `agentsam-campaign`).
+`@inneranimalmedia/agentsam-embeds` is the canonical catalog and configuration contract for merchant-installable storefront extensions.
 
-- `agentsam.embeds.json` is the only source: each `storefront_embeds[]` entry carries `default_config` and `editor_fields` (the schema the editor's left panel renders).
-- Hosts consume it through the CMS catalog generator (`scripts/sync-theme-embed-catalog.mjs`), which installs entries as page-owned `cms_page_sections`. Nothing is copied into the host app.
-- `@inneranimalmedia/agentsam-embeds/chat-widget` registers `<agentsam-store-chat config='{...}'>`; colors default to host theme tokens.
-- `npm test` validates every embed and its editor fields.
+It owns each embed's stable key, default configuration, editor field schema, supported surfaces, capabilities, permissions and runtime registration requirements. The Ecommerce CMS consumes the generated `embed-catalog.json`; it does not define a second embed catalog. Provider packages such as Resend do not own storefront UI definitions.
 
-Import `@inneranimalmedia/agentsam-embeds/form-widget` for the inline contact
-and Grow signup component. Set the trusted host transport on `submitMessage`
-or configure a same-origin endpoint. The transport must return a durable
-`{ id, status: "received" | "confirmation_required" }` receipt. Set the chat
-element's `products` to site-owned published products before mounting it.
-The widget configuration carries presentation. The storefront host is
-responsible for the site boundary, consent storage, inbox access and campaign
-delivery. Forms and chat preserve entries when a submission fails.
+## Current catalog
 
-## Online store chat as a template
+- Announcement bar and announcement modal
+- Contact form and customer billing link
+- Inline form and popup form
+- Newsletter subscription and newsletter modal
+- Store chat
+- Growth capture
 
-`store_chat` is configured entirely through `default_config` / `editor_fields`; no code changes per site.
+Every catalog entry has an editor schema. The Theme Studio renders that schema through one configuration editor and resolves dynamic resource fields against the current site: published products for product pickers and active account campaigns for campaign pickers. It does not seed customer data or fixed brand colors.
 
-| Group | Settings |
-| --- | --- |
-| Launcher | `style`, `label`, `icon` (`chat_bubble`, `message`, `help`, `image`), `image`, `icon_color`, `icon_background`, positions |
-| Messages | `header_label`, `greeting`, `placeholder`, `email_label`, `message_label`, `send_label`, `success_message`, `require_email` |
-| Colors | `accent`, `background`, `font_color`, `invert_colors` (empty = host theme token) |
-| Typography and shape | `font_family` (`inherit`, `system`, `serif`, `rounded`, `mono`), `heading_weight`, `font_size`, `border_radius` |
-| Chat window | `header_style` (`filled`, `plain`), featured products |
+## Delivery and integrations
 
-`image` accepts a site-local path (`/media/...`) or an `https:` URL. Anything else is ignored. The editor uploads through the site's media library (`POST /api/admin/media`) and stores the returned path.
+Storefront presentation and provider delivery are separate concerns. Newsletter embeds declare the `email.send` capability and delegate delivery to `@inneranimalmedia/agentsam-communications`. Resend is one possible communications provider, not an embed owner. The CMS host is responsible for resolving an authorized account connection and selecting a provider.
 
+The customer identity portal is intentionally not listed as installable yet. `@inneranimalmedia/agentsam-identity` currently provides platform identity flows; a site/account-scoped storefront customer access contract and host adapter must be verified before a merchant can install a private-storefront login gate. The existing customer billing embed is not a substitute for that authentication capability.
 
-## Customer account portal
+## Usage
 
-`customer_account_portal` adds store-scoped `/auth/login` and `/auth/signup` links to a storefront. The actual login, signup, password-reset pages, credential checks and sessions are owned by `@inneranimalmedia/agentsam-identity`; this embed is only the merchant-configurable entry point. Customer identity records and sessions are scoped to the owning CMS site.
+```js
+import { getEmbed, listEmbeds, validateEmbed } from '@inneranimalmedia/agentsam-embeds';
 
-The embed is released as an isolated CMS component. Its renderer only accepts local Identity routes, carries the current storefront path as a validated `next` value, and inherits the active theme's typography and color tokens unless the merchant supplies explicit values.
+const definition = getEmbed('store_chat');
+const catalog = listEmbeds();
+const validation = validateEmbed('store_chat', definition.default_config);
+```
+
+The package is a contract and catalog, not a separate CMS, editor, communication service or identity database.
