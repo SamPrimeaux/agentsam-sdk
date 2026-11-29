@@ -87,7 +87,7 @@ test('mobile header switches from centered Chat/Work to active conversation acti
   assert.match(css, /body\.agentsam-shared-navigation \.console-topbar \{\s*background: var\(--c-bg\);\s*border-bottom: 0;/);
   assert.match(css, /\[data-shared-nav-toggle\] \{[^}]*aspect-ratio: 1;/s, 'mobile leading control is a circular bubble');
   assert.match(page, /hostLeadingSlot && !isMobile \? createPortal\(leadingControls/, 'mobile does not suppress the global host nav toggle with an empty portal');
-  assert.match(page, /const headerActions = isMobile \? \(mobileHeaderState !== 'conversation' \? null : <div/, 'only active mobile conversations have conversation actions');
+  assert.match(page, /const headerActions = isMobile \? \(mobileStageVisible \? <MobileStageActions \/> : empty \? null : <div/, 'mobile workspace actions take precedence; empty conversations have no thread actions');
   assert.match(page, /className="agentsam-mobile-header-action-pill"/);
   assert.match(page, /label="New chat" hint="New chat \(⌘N\)"/);
   assert.doesNotMatch(page, /id="agentsam-start-actions"/);
@@ -107,4 +107,16 @@ test('mobile header switches from centered Chat/Work to active conversation acti
   assert.match(page, /id: 'pinned-resources'/);
   assert.match(page, /\.\.\.\(pinned\.outputActions \|\| \[\]\)/);
   assert.match(page, /\.\.\.\(pinned\.sourceActions \|\| \[\]\)/);
+});
+
+
+test('mobile reveal moves hosted header and workspace together and keeps Chat/Work as two modes', () => {
+  const css = readFileSync(new URL('../frontend/agentsam/shared-nav-host.css', import.meta.url), 'utf8');
+  const host = readFileSync(new URL('../frontend/public/admin/host-config.js', import.meta.url), 'utf8');
+  const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
+  assert.match(css, /data-open="true"\]\) \.console-topbar \{\s*transform: translate3d\(var\(--agentsam-mobile-push-width\),0,0\)/);
+  assert.match(css, /data-open="true"\]\) \.console-workspace \{\s*transform: translate3d\(var\(--agentsam-mobile-push-width\),0,0\)/);
+  assert.match(host, /closest\?\.\('\.console-workspace, \.console-topbar'\)/);
+  assert.match(shell, /destinations: \[\s*\{id:'code',label:'Code'/);
+  assert.match(shell, /state\.setWorkSurface\('code'\)/);
 });
