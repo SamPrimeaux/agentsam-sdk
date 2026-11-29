@@ -413,7 +413,7 @@ test('GitHub connector rejects a sign-in grant or a different app client', async
 
 test('GitHub refresh lease contention prevents replaying a rotating refresh token',async()=>{
   const e=env(),aad=oauthAad('github','au_fixture','owner');
-  const row={metadata_json:JSON.stringify({scope_provenance:'github_installation_permissions'}),expires_at:Math.floor(Date.now()/1000)-60,refresh_token_encrypted:await sealOauthToken(e.VAULT_MASTER_KEY,'fixture-refresh',aad)};
+  const row={metadata_json:JSON.stringify({scope_provenance:'github_installation_permissions',oauth_owner:'local-studio',oauth_client_id:'ghid'}),expires_at:Math.floor(Date.now()/1000)-60,refresh_token_encrypted:await sealOauthToken(e.VAULT_MASTER_KEY,'fixture-refresh',aad)};
   e.DB={prepare(){return {bind(){return {async first(){return row},async run(){return {meta:{changes:0}}}}}}}};
   const result=await resolveGithubConnectorAccess(e,'au_fixture','owner',{fetchImpl:async()=>{throw Error('refresh token must not be replayed')}});
   assert.equal(result.code,'github_oauth_refresh_concurrent_retry');

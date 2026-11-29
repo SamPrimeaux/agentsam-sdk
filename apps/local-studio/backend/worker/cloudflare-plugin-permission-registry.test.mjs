@@ -107,6 +107,7 @@ test('host adapter reads previously granted scopes for the exact active account'
   let sql = '';
   let args = [];
   const env = {
+    CLOUDFLARE_OAUTH_CLIENT_ID: 'cloudflare-client',
     DB: {
       prepare(statement) {
         sql = statement;
@@ -124,10 +125,12 @@ test('host adapter reads previously granted scopes for the exact active account'
     providerKey: 'cloudflare',
     accountIdentifier: 'account-1',
   });
-  assert.deepEqual(args, ['user-1', 'cloudflare', 'account-1']);
+  assert.deepEqual(args, ['user-1', 'cloudflare', 'account-1', 'cloudflare-client']);
   assert.match(sql, /FROM user_oauth_tokens/);
   assert.match(sql, /account_id=\?/);
   assert.match(sql, /account_identifier=\?/);
+  assert.match(sql, /oauth_owner/);
+  assert.match(sql, /oauth_client_id/);
   assert.deepEqual(scopes, ['d1.read', 'images.read']);
 });
 
