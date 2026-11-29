@@ -361,8 +361,8 @@
       brand: { name: activeApp?.label || 'InnerAnimalMedia', icon: appIcon,
         logo: '/brand/agentsam-gorilla/v1/pet/ledge/ledge-idle.svg',
         lightLogo: '/brand/agentsam-gorilla/v1/pet/ledge/ledge-idle.svg', home: '/admin/home' },
-      destinations: [...nav.main.filter(entry => entry.id !== 'projects'), { id: 'sales-channels', label: 'Sales channels', icon: 'store', children: nav.channels },
-        { id: 'installed-apps', label: 'Apps', icon: 'apps', children: nav.apps }, ...(nav.utilities || [])].map(toDestination),
+      destinations: [...(workspaceNavigation().codeDestination ? [workspaceNavigation().codeDestination] : []), ...[...nav.main.filter(entry => entry.id !== 'projects'), { id: 'sales-channels', label: 'Sales channels', icon: 'store', children: nav.channels },
+        { id: 'installed-apps', label: 'Apps', icon: 'apps', children: nav.apps }, ...(nav.utilities || [])].map(toDestination)],
       account: { id: profile.id || 'local', name: profile.id ? profile.display_name || profile.email || 'Account' : 'Local account',
         avatar: resolvedProfileAvatar(profile) || undefined, plan: profile.id ? profile.email || 'Personal workspace' : 'Sign in required' },
       accountActions: [
