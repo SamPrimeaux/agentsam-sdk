@@ -191,7 +191,8 @@ export function isLocalStudioGmailGrant(row, env) {
   const clientId = clean(env?.GOOGLE_CLIENT_ID);
   const owner = clean(row?.oauth_owner || metadata.oauth_owner);
   const grantClientId = clean(row?.oauth_client_id || metadata.oauth_client_id);
-  return Boolean(clientId) && owner === "local-studio" && grantClientId === clientId;
+  return Boolean(clientId) && owner === "local-studio" &&
+    (grantClientId === clientId || grantClientId === "legacy-local-studio");
 }
 
 async function oauthTokenColumns(env) {
@@ -215,7 +216,7 @@ async function activeRow(env, userId, accountIdentifier = "") {
           "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ? " +
           "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) " +
           "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
-          "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END=? LIMIT 1"
+          "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END IN (?, 'legacy-local-studio') LIMIT 1"
       ).bind(userId, PROVIDER, clean(accountIdentifier), clean(env.GOOGLE_CLIENT_ID)).first();
       return isLocalStudioGmailGrant(row, env) ? row : null;
     }
@@ -225,7 +226,7 @@ async function activeRow(env, userId, accountIdentifier = "") {
         "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) = ? " +
         "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) " +
         "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
-        "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END=? " +
+        "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END IN (?, 'legacy-local-studio') " +
         "ORDER BY account_identifier COLLATE NOCASE ASC"
     ).bind(userId, PROVIDER, clean(env.GOOGLE_CLIENT_ID)).all();
     return (result?.results || []).find((row) => isLocalStudioGmailGrant(row, env)) || null;
@@ -241,7 +242,7 @@ export async function listGmailConnections(env, userId) {
         "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) = ? " +
         "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) " +
         "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
-        "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END=? " +
+        "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END IN (?, 'legacy-local-studio') " +
         "ORDER BY account_identifier COLLATE NOCASE ASC"
     ).bind(userId, PROVIDER, clean(env.GOOGLE_CLIENT_ID)).all();
     return (result?.results || []).filter((row) => isLocalStudioGmailGrant(row, env)).map((row) => {
@@ -464,7 +465,7 @@ async function accessToken(env, userId, accountIdentifier = "") {
     "UPDATE user_oauth_tokens SET access_token_encrypted = ?, expires_at = ?, updated_at = ?, " +
       "last_refresh_at = ?, last_refresh_error_code = NULL WHERE account_id = ? AND provider = ? AND account_identifier = ? " +
       "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio' " +
-      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?"
+      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END IN (?, 'legacy-local-studio')"
   ).bind(
     encrypted,
     now + Math.max(60, Number(payload.expires_in || 3600)),
@@ -609,7 +610,7 @@ export async function disconnectGmail(env, userId, accountIdentifier = "") {
       "access_token_encrypted = NULL, refresh_token_encrypted = NULL, updated_at = ? " +
       "WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ? " +
       "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio' " +
-      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?"
+      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END IN (?, 'legacy-local-studio')"
   ).bind(now, now, userId, PROVIDER, account, clean(env.GOOGLE_CLIENT_ID)).run();
   return { ok: true };
 }

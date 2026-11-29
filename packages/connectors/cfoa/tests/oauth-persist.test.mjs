@@ -168,6 +168,51 @@ describe('oauth-persist spine', () => {
     assert.match(upsert, /oauth_owner, oauth_client_id/);
   });
 
+  it('does not overwrite a Local Studio Cloudflare grant owned by another OAuth client', async () => {
+    const writes = [];
+    const env = {
+      VAULT_MASTER_KEY: 'test-vault-material-conflict',
+      CLOUDFLARE_OAUTH_CLIENT_ID: 'current-client',
+      DB: {
+        prepare(sql) {
+          return {
+            bind(...args) {
+              return {
+                async all() { return { results: [] }; },
+                async first() {
+                  if (String(sql).includes('FROM user_oauth_tokens')) {
+                    return {
+                      metadata_json: JSON.stringify({
+                        oauth_owner: 'local-studio',
+                        oauth_client_id: 'different-client',
+                      }),
+                      access_token_encrypted: 'existing-ciphertext',
+                      refresh_token_encrypted: 'existing-refresh-ciphertext',
+                      scopes: 'd1.read',
+                    };
+                  }
+                  return null;
+                },
+                async run() { writes.push(String(sql)); return { success: true }; },
+              };
+            },
+          };
+        },
+      },
+    };
+    const result = await upsertCloudflareUserOauthToken(env, {
+      userId: 'au_conflict',
+      accessToken: 'new-token',
+      refreshToken: 'new-refresh',
+      scopes: 'd1.read',
+      accountId: 'dddddddddddddddddddddddddddddddd',
+      clientId: 'current-client',
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.error, 'oauth_token_owner_conflict');
+    assert.equal(writes.some((sql) => sql.includes('INSERT INTO user_oauth_tokens')), false);
+  });
+
   it('persists every discovered account then honors preferred selection', async () => {
     const rows = new Map();
     const env = {

@@ -1,7 +1,8 @@
 /**
  * Canonical Cloudflare connection writer → user_oauth_tokens (SSOT).
  *
- * One row per (account_id, oauth_owner=local-studio, provider=cloudflare, account_identifier).
+ * The shared D1 key is (account_id, provider, account_identifier); metadata_json records
+ * Local Studio ownership and the real OAuth client id so another app cannot overwrite it.
  * Scopes are the granted set from the current OAuth token response only —
  * never a historical union of prior grants (stale scopes must not inflate auth).
  * Provenance is the real OAuth client_id only — no invented app-name enum.
@@ -148,11 +149,11 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
   const now = Math.floor(Date.now() / 1000);
   const incomingScopes = splitScopes(input.scopes);
   const tokenColumns = await userOauthTokenColumns(env);
-  const hasOwnerColumn = tokenColumns.has('oauth_owner');
+  const hasOwnerColumn = tokenColumns.has('oauth_owner') && tokenColumns.has('oauth_client_id');
   let existing = null;
   try {
     const existingSql = hasOwnerColumn
-      ? `SELECT scopes, metadata_json, access_token_encrypted, refresh_token_encrypted, created_at, oauth_owner
+      ? `SELECT scopes, metadata_json, access_token_encrypted, refresh_token_encrypted, created_at, oauth_owner, oauth_client_id
          FROM user_oauth_tokens
          WHERE account_id = ? AND oauth_owner = 'local-studio' AND LOWER(provider) = ? AND account_identifier = ?
          LIMIT 1`
@@ -173,18 +174,24 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
   const scopesStr = grantedScopes.join(' ') || null;
 
   const priorMeta = parseMeta(existing?.metadata_json);
-  const clientId = clean(input.clientId) || clean(priorMeta.oauth_client_id) || clean(priorMeta.connected_via_client_id) || null;
-  const existingClientId = clean(priorMeta.oauth_client_id) || clean(priorMeta.connected_via_client_id);
-  const sameLocalClient = Boolean(existing && clientId && existingClientId === clientId &&
-    (hasOwnerColumn ? existing.oauth_owner === 'local-studio' : (
-      priorMeta.oauth_owner === 'local-studio' || priorMeta.connected_via_client_id === clientId ||
-      (!priorMeta.oauth_owner && priorMeta.product === 'agentsam-work')
-    )));
-  if (!hasOwnerColumn && existing) {
-    const existingOwner = clean(priorMeta.oauth_owner);
-    const sameLocalClient = clientId && clean(priorMeta.connected_via_client_id || priorMeta.oauth_client_id) === clientId;
-    const legacyLocalStudio = !existingOwner && priorMeta.product === 'agentsam-work';
-    if ((existingOwner && existingOwner !== 'local-studio') || (!existingOwner && !sameLocalClient && !legacyLocalStudio)) {
+  const clientId = clean(input.clientId) || clean(existing?.oauth_client_id) || clean(priorMeta.oauth_client_id) || clean(priorMeta.connected_via_client_id) || null;
+  const existingClientId = clean(existing?.oauth_client_id) || clean(priorMeta.oauth_client_id) || clean(priorMeta.connected_via_client_id);
+  const existingOwner = clean(existing?.oauth_owner || priorMeta.oauth_owner);
+  const storedClientId = clean(existing?.oauth_client_id || priorMeta.oauth_client_id || priorMeta.connected_via_client_id);
+  const legacyLocalStudio = (existingOwner === 'local-studio' && storedClientId === 'legacy-local-studio') ||
+    (!existingOwner && priorMeta.product === 'agentsam-work');
+  const sameLocalClient = Boolean(existing && clientId && (
+    existingClientId === clientId || legacyLocalStudio
+  ) && (hasOwnerColumn ? existing.oauth_owner === 'local-studio' : (
+    priorMeta.oauth_owner === 'local-studio' || priorMeta.connected_via_client_id === clientId ||
+    (!priorMeta.oauth_owner && priorMeta.product === 'agentsam-work')
+  )));
+  if (existing) {
+    if (
+      (existingOwner && existingOwner !== 'local-studio') ||
+      (existingOwner === 'local-studio' && !sameLocalClient && !legacyLocalStudio) ||
+      (!existingOwner && !sameLocalClient && !legacyLocalStudio)
+    ) {
       return { ok: false, error: 'oauth_token_owner_conflict' };
     }
   }
@@ -207,6 +214,7 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
   try {
     const next = {
       ...priorMeta,
+      product: 'local-studio',
       cloudflare_account_id: accountId,
       status: 'connected',
       oauth_owner: 'local-studio',
