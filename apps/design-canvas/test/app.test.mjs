@@ -6,7 +6,7 @@ const json=async p=>JSON.parse(await readFile(new URL(p,base),'utf8'));
 test('all design sources are packaged and addressable',async()=>{
  const m=await json('public/sources/manifest.json');
  assert.equal(m.schema,'agentsam.design-source.v1');
- assert.equal(m.boards.length,78);
+ assert.equal(m.boards.length,79);
  assert.equal(m.boards.filter(b=>b.family==='stock').length,16);
  assert.ok(m.boards.filter(b=>b.category==='Desktop GPT shell').length>=4);
  for(const b of m.boards){
@@ -16,6 +16,27 @@ test('all design sources are packaged and addressable',async()=>{
   assert.match(content,/<body/);
   assert.ok(b.width>=320&&b.height>=320);
  }
+});
+test('flexfit boards declare one source and manifest viewports',async()=>{
+ const m=await json('public/sources/manifest.json');
+ assert.deepEqual(m.viewports.map(v=>v.id),['phone','tablet','desktop']);
+ for(const v of m.viewports){assert.ok(v.width>=320&&v.height>=480);}
+ const flex=m.boards.filter(b=>b.flex);
+ assert.ok(flex.length>=1);
+ for(const b of flex){
+  const html=await readFile(new URL('public/sources/'+b.family+'/'+b.filename,base),'utf8');
+  assert.match(html,/@container app \(max-width:699px\)/);
+  assert.match(html,/@container app \(max-width:1023px\)/);
+  assert.doesNotMatch(html,/\$preview/,'flex boards must not pin a preview size');
+  assert.equal(b.category,'Video editor');
+ }
+});
+test('flex editor styling resolves from platform tokens, not raw colors',async()=>{
+ const html=await readFile(new URL('public/sources/agentsam/Editor.dc.html',base),'utf8');
+ const css=html.slice(html.indexOf('<helmet>'),html.indexOf('</helmet>'));
+  // Only the footage and 3D-scene artwork gradients may carry literal colors; all chrome uses tokens.
+ const raw=(css.match(/#[0-9a-f]{3,8}\b/gi)||[]).filter(x=>!['#050713','#12324f','#f6c85f','#2b6f86','#1a1f2e'].includes(x.toLowerCase()));
+ assert.deepEqual(raw,[]);
 });
 test('standalone package declares a real build contract',async()=>{
  const app=await json('agentsam.app.json');

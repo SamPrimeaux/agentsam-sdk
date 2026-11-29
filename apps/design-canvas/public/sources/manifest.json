@@ -1054,6 +1054,40 @@
       "interactive": true,
       "stock_asset_id": "agentsam.stock.cms-editor-workspace",
       "source_sha256": "7ba5bba3fe43b609a884d3a24c7fafc0a4b4bde7152d1e929adc66508cd87ca3"
+    },
+    {
+      "id": "agentsam:Editor.dc.html",
+      "filename": "Editor.dc.html",
+      "family": "agentsam",
+      "title": "Video editor · MovieMode",
+      "category": "Video editor",
+      "page": "editor",
+      "width": 1600,
+      "height": 1000,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "flex": true
+    }
+  ],
+  "viewports": [
+    {
+      "id": "phone",
+      "label": "Phone",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "id": "tablet",
+      "label": "Tablet",
+      "width": 834,
+      "height": 1112
+    },
+    {
+      "id": "desktop",
+      "label": "Desktop",
+      "width": 1600,
+      "height": 1000
     }
   ]
 }

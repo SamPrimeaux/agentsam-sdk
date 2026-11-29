@@ -1,20 +1,32 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowRight, Code2, Download, ExternalLink, FileCode2, Grid2X2, Hand, LayoutGrid, Maximize2, Minus, MousePointer2, PanelLeftClose, PanelRightClose, Plus, RotateCcw, Save, Search, Upload, X } from 'lucide-react';
+import { ArrowRight, Code2, Download, ExternalLink, FileCode2, Grid2X2, Hand, LayoutGrid, Maximize2, Minus, MousePointer2, PanelLeftClose, PanelRightClose, Plus, RotateCcw, Save, Search, Smartphone, Tablet, Monitor, Columns3, Upload, X } from 'lucide-react';
 import manifest from '../public/sources/manifest.json';
 import sourceDocuments from './source-documents.generated.json';
 import './source-library.css';
 
-type Board = { id:string;filename:string;family:string;title:string;category:string;page:string;width:number;height:number;x:number;y:number;interactive:boolean;stock_asset_id?:string };
+type Board = { id:string;filename:string;family:string;title:string;category:string;page:string;width:number;height:number;x:number;y:number;interactive:boolean;stock_asset_id?:string;flex?:boolean };
+type Viewport = { id:string;label:string;width:number;height:number };
 type Props = { assetsBase?:string; onNativeCanvas?:()=>void; onExit?:()=>void };
 type Draft = { content:string; updatedAt:string };
 const boards = manifest.boards as Board[];
 const documents = sourceDocuments as Record<string,string>;
-const groups = ['Desktop GPT shell','Design canvas','Side Assistant','miniAgentSam','Apps & embeds','Canvas & library','Onboarding & offers','Design system','Light & responsive','Browser & control','Media & motion','Platform stock'];
-const groupLabels:Record<string,string> = {'Desktop GPT shell':'Workspace shell','Side Assistant':'Assistant','miniAgentSam':'Assistant widget','Canvas & library':'Canvas references','Light & responsive':'Responsive layouts','Browser & control':'Browser tools','Platform stock':'Platform templates'};
+const viewports = ((manifest as {viewports?:Viewport[]}).viewports||[]);
+const viewportIcons:Record<string,ReactNode> = {phone:<Smartphone size={15}/>,tablet:<Tablet size={15}/>,desktop:<Monitor size={15}/>};
+const preferredGroups = ['Desktop GPT shell','Design canvas','Side Assistant','miniAgentSam','Apps & embeds','Canvas & library','Onboarding & offers','Design system','Light & responsive','Browser & control','Media & motion','Platform stock'];
+// Collections come from the manifest; the preferred order only sorts the ones it knows.
+const groups = [...preferredGroups.filter(name=>boards.some(b=>b.category===name)),...Array.from(new Set(boards.map(b=>b.category))).filter(name=>!preferredGroups.includes(name))];
+const groupLabels:Record<string,string> = {'Video editor':'Video editor','Desktop GPT shell':'Workspace shell','Side Assistant':'Assistant','miniAgentSam':'Assistant widget','Canvas & library':'Canvas references','Light & responsive':'Responsive layouts','Browser & control':'Browser tools','Platform stock':'Platform templates'};
 const familyLabels:Record<string,string> = {agentsam:'AgentSam designs',onboarding:'Onboarding', 'onboarding-exports':'Onboarding templates',reference:'References',media:'Media',stock:'Platform templates'};
 const persistKey = 'iam.design-canvas.app.v1';
 function readDrafts():Record<string,Draft>{try{return JSON.parse(localStorage.getItem(persistKey)||'{}')||{};}catch{return {};}}
 function download(name:string,body:string,type:string){const blob=new Blob([body],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
+type Frame = { key:string; board:Board; width:number; height:number; label:string };
+/** A flex board is one source shown at every viewport (or just the chosen one); other boards keep their fixed artboard size. */
+function framesOf(board:Board,viewport:string):Frame[]{
+ if(!board.flex||!viewports.length)return [{key:board.id,board,width:board.width,height:board.height,label:''}];
+ const chosen=viewports.filter(v=>viewport==='all'||v.id===viewport);
+ return (chosen.length?chosen:viewports).map(v=>({key:board.id+':'+v.id,board,width:v.width,height:v.height,label:v.label}));
+}
 function safeFile(name:string){return name.replace(/[^a-z0-9_.-]+/gi,'-');}
 /** Keyboard- and focus-visible explanations for icon-only controls. */
 function Tooltip({label,children}:{label:string;children:ReactNode}){
@@ -26,6 +38,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit}:
  const [query,setQuery]=useState('');
  const [selected,setSelected]=useState('agentsam:Shell.dc.html');
  const [zoom,setZoom]=useState(()=>typeof window!=='undefined'&&window.innerWidth<=480?.24:.48);
+ const [viewport,setViewport]=useState<string>('all');
  const [focus,setFocus]=useState(false);
  const [interact,setInteract]=useState(false);
  const [left,setLeft]=useState(false);
@@ -47,7 +60,12 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit}:
  const pan=useRef<{x:number;y:number;left:number;top:number}|null>(null);
  const visible=useMemo(()=>boards.filter(b=>b.category===group&&(family==='all'||b.family===family)&&(!query||((b.title+' '+b.filename).toLowerCase().includes(query.toLowerCase())))).sort((a,b)=>a.y-b.y||a.x-b.x||a.title.localeCompare(b.title)),[group,family,query]);
  const active=boards.find(b=>b.id===selected)||visible[0];
- const shown=focus&&active?[active]:visible;
+ const shown=useMemo(()=>(focus&&active?[active]:visible).flatMap(b=>framesOf(b,viewport)),[focus,active,visible,viewport]);
+ const activeFrames=active?framesOf(active,viewport):[];
+ const fitWidth=activeFrames.reduce((n,f)=>n+f.width,0);
+ // Side-by-side frames also need the board gutters and gaps, or they wrap onto a second row.
+ const fitExtra=activeFrames.length>1?90+(activeFrames.length-1)*28+activeFrames.length*4:0;
+ const fitHeight=Math.max(0,...activeFrames.map(f=>f.height));
  const base=assetsBase.replace(/\/$/,'');
  useEffect(()=>{
   const root=rootRef.current;
@@ -122,12 +140,12 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit}:
  function fitReference(){
   const area=scrollRef.current;
   if(!area||!active)return;
-  const next=Math.max(.04,Math.min(1.5,(area.clientWidth-24)/active.width,(area.clientHeight-100)/active.height));
+  const next=Math.max(.04,Math.min(1.5,(area.clientWidth-24-fitExtra)/(fitWidth||active.width),(area.clientHeight-100)/(fitHeight||active.height)));
   setZoom(Math.floor(next*100)/100);setFocus(true);setInteract(false);
  }
  useEffect(()=>{
-  if(compact&&active)fitReference();
- },[compact,active?.id]);
+  if(active&&(compact||active.flex))fitReference();
+ },[compact,active?.id,viewport]);
  const count=boards.filter(b=>b.category===group).length;
  return <div ref={rootRef} className={"dca-app"+(compact?" is-compact":"")}>
   <header className="dca-topbar">
@@ -151,6 +169,13 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit}:
     <span className="dca-zoom-label">{Math.round(zoom*100)}%</span>
     <Tooltip label="Zoom in"><button aria-label="Zoom in" onClick={()=>zoomBy(.1)}><Plus size={15}/></button></Tooltip>
     <Tooltip label="Fit selected artboard"><button aria-label="Fit selected artboard" title="Fit selected artboard" onClick={fitReference}><Maximize2 size={15}/></button></Tooltip>
+    {active?.flex&&viewports.length?<>
+     <span className="dca-toolbar-divider"/>
+     <div className="dca-viewports" role="group" aria-label="Preview size">
+      <button aria-pressed={viewport==='all'} aria-label="All sizes" title="All sizes" onClick={()=>{setViewport('all');setFocus(true);}}><Columns3 size={15}/><span>All</span></button>
+      {viewports.map(v=><button key={v.id} aria-pressed={viewport===v.id} aria-label={v.label+' '+v.width+' by '+v.height} title={v.label+' · '+v.width+' × '+v.height} onClick={()=>{setViewport(v.id);setFocus(true);}}>{viewportIcons[v.id]||<Monitor size={15}/>}<span>{v.label}</span></button>)}
+     </div>
+    </>:null}
     <span className="dca-toolbar-divider"/>
     <button aria-pressed={focus} aria-label={focus?"Show all artboards":"Focus selected artboard"} title="Focus selected artboard" onClick={()=>{setFocus(v=>!v);setInteract(false);}}><Grid2X2 size={15}/>{focus?'All boards':'Focus'}</button>
     <button aria-pressed={interact} aria-label={interact?"Exit preview":"Preview reference"} title="Preview the selected reference" onClick={()=>{setInteract(v=>!v);setFocus(true);}}><MousePointer2 size={15}/>{interact?'Exit preview':'Preview'}</button>
@@ -172,12 +197,13 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit}:
     <div className="dca-canvas-scroll" ref={scrollRef} onPointerDown={e=>{if(e.button===1||panning){pan.current={x:e.clientX,y:e.clientY,left:e.currentTarget.scrollLeft,top:e.currentTarget.scrollTop};e.currentTarget.setPointerCapture(e.pointerId);}}} onPointerMove={e=>{if(!pan.current)return;e.currentTarget.scrollLeft=pan.current.left-(e.clientX-pan.current.x);e.currentTarget.scrollTop=pan.current.top-(e.clientY-pan.current.y);}} onPointerUp={()=>pan.current=null}>
      <div className={'dca-board-space'+(focus?' dca-focus':'')} style={{'--board-zoom':zoom} as CSSProperties}>
       {shown.length===0?<div className="dca-empty">No references found.</div>:null}
-      {shown.map((b,i)=>{
+      {shown.map((f,i)=>{
+       const b=f.board;
        const selectedBoard=active?.id===b.id;
-       return <article className={'dca-board'+(selectedBoard?' selected':'')} key={b.id} style={{'--dca-board-width':(b.width*zoom+4)+'px'} as CSSProperties}>
-        <div className="dca-board-head"><span>{String(i+1).padStart(2,'0')} / {b.title}</span><span>{b.width} × {b.height}</span></div>
-        <div className="dca-frame-wrap" style={{'--dca-frame-width':b.width*zoom+'px','--dca-frame-height':b.height*zoom+'px'} as CSSProperties}>
-         <iframe title={b.title} srcDoc={srcDoc(b)} loading={focus?'eager':'lazy'} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" className="dca-source-iframe" style={{'--dca-natural-width':b.width+'px','--dca-natural-height':b.height+'px','--dca-scale':String(zoom),'--dca-events':interact&&selectedBoard?'auto':'none'} as CSSProperties}/>
+       return <article className={'dca-board'+(selectedBoard?' selected':'')} key={f.key} style={{'--dca-board-width':(f.width*zoom+4)+'px'} as CSSProperties}>
+        <div className="dca-board-head"><span>{String(i+1).padStart(2,'0')} / {b.title}{f.label?' · '+f.label:''}</span><span>{f.width} × {f.height}</span></div>
+        <div className="dca-frame-wrap" style={{'--dca-frame-width':f.width*zoom+'px','--dca-frame-height':f.height*zoom+'px'} as CSSProperties}>
+         <iframe title={b.title+(f.label?' ('+f.label+')':'')} srcDoc={srcDoc(b)} loading={focus?'eager':'lazy'} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" className="dca-source-iframe" style={{'--dca-natural-width':f.width+'px','--dca-natural-height':f.height+'px','--dca-scale':String(zoom),'--dca-events':interact&&selectedBoard?'auto':'none'} as CSSProperties}/>
          {!(interact&&selectedBoard)?<button className="dca-frame-select" aria-label={'Open '+b.title} onClick={()=>select(b)}><span>Open artboard <ArrowRight size={13}/></span></button>:null}
         </div>
        </article>;
@@ -192,13 +218,13 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit}:
       <div className="dca-inspector-tabs">{(['details','source','notes'] as const).map(tab=><button key={tab} aria-current={inspector===tab?'page':undefined} onClick={()=>setInspector(tab)}>{tab==='source'?'HTML':tab[0].toUpperCase()+tab.slice(1)}</button>)}</div>
       {!active?<div className="dca-inspector-body">Select a reference.</div>:inspector==='details'?<div className="dca-inspector-body">
         <h3>{active.title}</h3><p className="dca-muted">{active.family==='reference'?'Reference image':active.family==='media'?'Media reference':active.family==='stock'?'Platform-provided design template':'Interactive design reference'}</p>
-        <dl><dt>File</dt><dd>{active.filename}</dd><dt>Collection</dt><dd>{familyLabels[active.family]||active.family}</dd><dt>Canvas size</dt><dd>{active.width} × {active.height}</dd><dt>Format</dt><dd>{active.interactive?'Interactive': 'Design reference'}</dd><dt>Changes</dt><dd>{currentDraft?'Saved '+new Date(currentDraft.updatedAt).toLocaleString():'Original'}</dd></dl>
+        <dl><dt>File</dt><dd>{active.filename}</dd><dt>Collection</dt><dd>{familyLabels[active.family]||active.family}</dd><dt>Canvas size</dt><dd>{active.flex?activeFrames.map(f=>f.width+' × '+f.height).join(' · '):active.width+' × '+active.height}</dd><dt>Format</dt><dd>{active.flex?'Flexfit · one source, every size':active.interactive?'Interactive': 'Design reference'}</dd><dt>Changes</dt><dd>{currentDraft?'Saved '+new Date(currentDraft.updatedAt).toLocaleString():'Original'}</dd></dl>
         {active.family==='stock' && active.stock_asset_id && /^agentsam\.stock\.[a-z0-9-]+$/.test(active.stock_asset_id)
           ? <a className="dca-wide" href={'/admin/store?stock=platform/'+encodeURIComponent(active.stock_asset_id.slice('agentsam.stock.'.length))} target="_blank" rel="noopener noreferrer">
             <ExternalLink size={15}/> Add to website
           </a> : null}
         <button className="dca-wide" onClick={()=>{setInspector('source');setFocus(true);}}><Code2 size={15}/> Edit HTML</button>
-        <button className="dca-wide" onClick={()=>{fitReference();setInteract(true);if(compact)setRight(false);}}><ExternalLink size={15}/> Preview design</button>
+        <button className="dca-wide" onClick={()=>{if(active.flex&&viewport==='all')setViewport('desktop');fitReference();setInteract(true);if(compact)setRight(false);}}><ExternalLink size={15}/> Preview design</button>
         <button className="dca-wide" onClick={()=>download(safeFile(active.filename),currentDraft?.content||source,'text/html')}><Download size={15}/> Export HTML</button>
        </div>:inspector==='source'?<div className="dca-inspector-body dca-code-inspector">
         <div className="dca-code-status"><span>{loading?'Loading reference':loadError||'HTML editor'}</span>{currentDraft?<span>Saved</span>:null}</div>
