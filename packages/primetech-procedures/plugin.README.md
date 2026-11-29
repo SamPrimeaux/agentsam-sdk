@@ -18,6 +18,7 @@ PrimeTech is an agent-native creative-production system, not a thin wrapper arou
 - `primetech-ui-ux-prototypes` — audit, map, implement and verify responsive product flows and interactive demos in the actual application codebase.
 - `primetech-visual-qa` — compare approved references and rendered outputs with measurable image evidence and a separate semantic review.
 - `primetech-media-intelligence` — analyze screenshots, recordings and audio with OCR, supported multimodal models and source-linked evidence.
+- `primetech-media-intelligence` — analyze screenshots, recordings and audio with OCR, supported multimodal models and source-linked evidence.
 
 ## Execution model
 
