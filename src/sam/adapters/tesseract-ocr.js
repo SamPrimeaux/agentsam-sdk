@@ -250,7 +250,7 @@ export function createTesseractOcrOperations({
       id: 'media.image.ocr', version: 1, module: 'media', action: 'image.ocr',
       summary: 'Run deterministic Tesseract OCR on an owned image and save a source-linked JSON analysis derivative.',
       description: 'Returns recognized text, word/line boxes and confidence. It does not infer meaning, identity or UI behavior.',
-      execution: { lanes: ['local'], model: 'never', network: 'never', sideEffects: 'local_write' },
+      execution: { lanes: ['local'], model: 'never', network: 'none', sideEffects: 'local_write' },
       risk: 'write', capabilities: ['media.image.read', 'media.image.write'],
       input_schema: OCR_INPUT, handler: (input, runtime) => run(input, runtime, false),
     }));
@@ -260,7 +260,7 @@ export function createTesseractOcrOperations({
       id: 'media.image.analyze', version: 1, module: 'media', action: 'image.analyze',
       summary: 'Analyze an owned image with the exact selected vision-capable model and optional local OCR.',
       description: 'Stores a source-linked analysis report. Provider and model identity are recorded; unsupported models are never substituted.',
-      execution: { lanes: ['local'], model: 'required', network: 'optional', sideEffects: 'billable' },
+      execution: { lanes: ['local'], model: 'required', network: 'required', sideEffects: 'billable' },
       risk: 'write', capabilities: ['media.image.read', 'media.image.write'],
       input_schema: {
         ...OCR_INPUT,
