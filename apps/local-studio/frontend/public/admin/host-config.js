@@ -560,7 +560,7 @@
     // Tapping that foreground closes the menu without activating page controls.
     if (window.matchMedia('(max-width: 900px)').matches &&
         document.querySelector('.as-nav-mobile-push-shell[data-open="true"]') &&
-        event.target?.closest?.('.console-workspace')) {
+        event.target?.closest?.('.console-workspace, .console-topbar')) {
       event.preventDefault(); event.stopImmediatePropagation();
       sharedNavigation.setOpen(false);
     }
