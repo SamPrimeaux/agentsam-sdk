@@ -446,7 +446,13 @@ export function DatabaseInventory({
             {!resources.length ? (
               <div className="db-editor-empty">
                 <Database size={24} />
-                <strong>No databases match this view</strong>
+                <strong>
+                  {cfConnection?.status === "authorization_required"
+                    ? "Cloudflare authorization needs attention"
+                    : cfConnection?.status === "configuration_required"
+                      ? "Choose a Cloudflare account"
+                      : "No databases match this view"}
+                </strong>
                 <p>
                   {cfConnection?.error ||
                     cfConnection?.message ||
@@ -455,12 +461,16 @@ export function DatabaseInventory({
                 <a
                   className="db-button secondary"
                   href={
-                    cfConnection?.connect_url ||
                     cfConnection?.reconnect_url ||
+                    cfConnection?.connect_url ||
                     "/api/connections/cloudflare/start?packs=data&return_to=/database"
                   }
                 >
-                  Connect Cloudflare
+                  {cfConnection?.status === "authorization_required"
+                    ? "Reconnect Cloudflare"
+                    : cfConnection?.status === "configuration_required"
+                      ? "Review connection"
+                      : "Connect Cloudflare"}
                 </a>
                 {localHost ? (
                   <button

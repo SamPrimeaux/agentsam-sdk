@@ -76,7 +76,10 @@ function oauthVaultMaterial(env) {
  */
 export function mapCloudflareOauthRowToConnection(row, ownerId) {
   if (!row) return null;
-  const active = Number(row.is_active ?? 1) === 1 && !(Number(row.revoked_at) > 0);
+  const revoked = Number(row.revoked_at) > 0;
+  const active = Number(row.is_active ?? 1) === 1 && !revoked;
+  const expiresAt = row.expires_at == null ? null : Number(row.expires_at);
+  const expired = Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt <= Math.floor(Date.now() / 1000);
   let metaStatus = null;
   try {
     metaStatus = row.metadata_json ? JSON.parse(row.metadata_json)?.status : null;
@@ -93,7 +96,15 @@ export function mapCloudflareOauthRowToConnection(row, ownerId) {
     cloudflareAccountId: accountIdFromRow(row),
     accountLabel: row.account_display || row.account_email || accountIdFromRow(row) || accountKey,
     scopes: scopesFromRow(row),
-    status: active ? 'connected' : (metaStatus === 'superseded' ? 'superseded' : 'revoked'),
+    status: active
+      ? 'connected'
+      : metaStatus === 'superseded'
+        ? 'superseded'
+        : revoked
+          ? 'revoked'
+          : expired
+            ? 'expired'
+            : 'inactive',
     preferred: meta.is_preferred === true,
     preferredAt: meta.preferred_at || null,
     createdAt: row.created_at,
@@ -103,11 +114,13 @@ export function mapCloudflareOauthRowToConnection(row, ownerId) {
 }
 
 /**
- * List active Cloudflare OAuth connections for an owner (no token decrypt).
+ * List Cloudflare OAuth connection metadata for an owner (no token decrypt).
+ * Inactive non-revoked rows are opt-in for diagnostics; they are never executable.
  * Multi-account: caller must pick explicitly — never silently substitute env account id.
  */
-export async function listCloudflareConnectionRecords(env, ownerId) {
+export async function listCloudflareConnectionRecords(env, ownerId, options = {}) {
   if (!env?.DB || !ownerId) return [];
+  const includeInactive = options?.includeInactive === true;
   try {
     const out = await env.DB.prepare(`
       SELECT account_id, provider, account_identifier, json_extract(metadata_json, '$.display') AS account_display,
@@ -116,7 +129,7 @@ export async function listCloudflareConnectionRecords(env, ownerId) {
              created_at, updated_at
       FROM user_oauth_tokens
       WHERE account_id = ? AND LOWER(provider) = 'cloudflare'
-        AND COALESCE(is_active, 1) = 1
+        ${includeInactive ? '' : 'AND COALESCE(is_active, 1) = 1'}
         AND (revoked_at IS NULL OR revoked_at = 0)
       ORDER BY updated_at DESC
     `).bind(ownerId).all();
