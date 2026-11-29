@@ -10,7 +10,6 @@ import { createToolError } from '../errors/index.js';
 import {
   LOCAL_STUDIO_APP_ID,
   resolveLocalStudioHostOrigin,
-  resolvePlatformAccountIssuer,
 } from '../lib/app-authority.js';
 function cloudflareLoginError(reason, message, {
   domain = 'auth',
@@ -51,18 +50,18 @@ function parseLoginArgs(argv = []) {
     const arg = argv[i];
     if (arg === '--json') out.json = true;
     else if (arg === '--help' || arg === '-h') out.help = true;
-    else if (arg === '--list-packs' || arg === 'packs') out.listPacks = true;
+    else if (arg === '--list-packs' || arg === '--list-plugins' || arg === 'packs' || arg === 'plugins') out.listPacks = true;
     else if (arg === '--no-open') out.open = false;
-    else if (arg === '--pack' || arg === '--packs') {
+    else if (arg === '--plugin' || arg === '--plugins' || arg === '--pack' || arg === '--packs') {
       const raw = argv[++i] || '';
-      out.packs.push(...raw.split(',').map((s) => s.trim()).filter(Boolean));
-    } else if (arg.startsWith('--pack=')) {
-      out.packs.push(...arg.slice('--pack='.length).split(',').map((s) => s.trim()).filter(Boolean));
+      out.packs.push(...raw.split(',').map((value) => value.trim()).filter(Boolean));
+    } else if (arg.startsWith('--plugin=') || arg.startsWith('--plugins=') || arg.startsWith('--pack=')) {
+      out.packs.push(...arg.slice(arg.indexOf('=') + 1).split(',').map((value) => value.trim()).filter(Boolean));
     } else if (arg === '--capability' || arg === '--capabilities') {
       const raw = argv[++i] || '';
-      out.capabilities.push(...raw.split(',').map((s) => s.trim()).filter(Boolean));
-    } else if (arg.startsWith('--capability=')) {
-      out.capabilities.push(...arg.slice('--capability='.length).split(',').map((s) => s.trim()).filter(Boolean));
+      out.capabilities.push(...raw.split(',').map((value) => value.trim()).filter(Boolean));
+    } else if (arg.startsWith('--capability=') || arg.startsWith('--capabilities=')) {
+      out.capabilities.push(...arg.slice(arg.indexOf('=') + 1).split(',').map((value) => value.trim()).filter(Boolean));
     } else if (!arg.startsWith('-')) {
       out.packs.push(arg);
     } else {
@@ -72,29 +71,47 @@ function parseLoginArgs(argv = []) {
   return out;
 }
 
-const LOGIN_HELP = `Agent Sam · Cloudflare browser OAuth (agentsam_cf_browser_oauth)
+const LOGIN_HELP = `Agent Sam · Cloudflare plugin authorization (Local Studio)
 
-Authorize Cloudflare features through permission packs registered on the Local Studio plugin.
-The host resolves scopes; the CLI does not contain a second permission catalog.
+Authorize one or more Cloudflare domain plugins through the AgentSam Local Studio
+Cloudflare OAuth client. The eight permission families are real AgentSam plugin
+identities; their OAuth permissions live in agentsam_plugins.config_json.
 
-Namespaces (do not collapse):
-  APP.id              local-studio
-  HOST.origin         from apps/local-studio/agentsam.app.json hosts[]
-  PLATFORM issuer     IAM_OAUTH_ISSUER (account API — separate)
+AgentSam control-plane authentication:
+  AGENTSAM_API_KEY or a saved AgentSam account session
+  Used only to authenticate to the Local Studio host and read its plugin catalog.
+  It is not a Cloudflare API token and is never sent to Cloudflare.
 
-  agentsam cloudflare login --pack watch
-  agentsam cloudflare login --pack store,build
-  agentsam cloudflare login --pack create
-  agentsam cloudflare login --pack publish
-  agentsam cloudflare login --pack all  # explicit full-catalog opt-in, when enabled by the host
-  agentsam cloudflare login --capability cloudflare.d1,cloudflare.hyperdrive
-  agentsam cloudflare login --list-packs
-  agentsam cloudflare authorize --pack data   # alias
+Cloudflare provider authorization:
+  Local Studio opens Cloudflare consent using its own Cloudflare OAuth client.
+  The resulting provider grant is stored in user_oauth_tokens with oauth_owner=local-studio.
+  No InnerAnimalMedia Cloudflare OAuth client or IAM/platform Cloudflare grant is used.
 
-Flow
-  1. Account auth: AGENTSAM_API_KEY + IAM_OAUTH_ISSUER (PLATFORM).
-  2. CLI prints Local Studio HOST authorize URL; press ENTER to open.
-  3. Cloudflare consent for that pack only (AgentSam Local Studio OAuth client).
+Plugin identities:
+  cloudflare-developer-platform       Workers, Pages, D1, R2, KV, Queues and developer tooling
+  cloudflare-ai-services              Workers AI, AI Gateway, AI Search, Agents Gateway and RAG
+  cloudflare-zone-management          Zones, DNS, rules, SSL, redirects and cache
+  cloudflare-app-security             WAF, DDoS, bot management and application protection
+  cloudflare-zero-trust               Access, WARP, tunnels, identity and device posture
+  cloudflare-network-observability    Network services, analytics, logs and telemetry
+  cloudflare-media-messaging          Images, Stream, Calls and email services
+  cloudflare-account-resources        Account settings, memberships and shared resources
+
+Usage:
+  agentsam cloudflare login --plugin cloudflare-developer-platform
+  agentsam cloudflare login --plugin cloudflare-ai-services
+  agentsam cloudflare login --plugin cloudflare-zone-management
+  agentsam cloudflare login --plugin cloudflare-app-security
+  agentsam cloudflare login --plugin cloudflare-zero-trust
+  agentsam cloudflare login --plugin cloudflare-network-observability
+  agentsam cloudflare login --plugin cloudflare-media-messaging
+  agentsam cloudflare login --plugin cloudflare-account-resources
+  agentsam cloudflare login --capability cloudflare.d1
+  agentsam cloudflare login --list-plugins
+  agentsam plugins connect @cloudflare-api-runtime --plugin cloudflare-developer-platform
+
+--pack remains a compatibility alias for --plugin. The host resolves scopes;
+the CLI never maintains or expands a second Cloudflare permission catalog.
 `;
 
 /**
@@ -145,7 +162,6 @@ export function buildCloudflareBrowserOAuthStartUrl(options = {}) {
     kind: 'agentsam_cf_browser_oauth',
     app_id: LOCAL_STUDIO_APP_ID,
     host_origin: hostOrigin,
-    platform_issuer: resolvePlatformAccountIssuer(options.env || process.env, options.issuer || ''),
     authorize_url: start.toString(),
     permissions_url: new URL('/api/connections/cloudflare/permissions', hostOrigin + '/').toString(),
     path_kind: 'app_host_connections',
@@ -154,13 +170,37 @@ export function buildCloudflareBrowserOAuthStartUrl(options = {}) {
     capabilities: effectiveCapabilities,
     scope_count: null,
     scopes: [],
-    packs_detail: effectivePacks.map((id) => {
-      const pack = byId.get(id);
-      return pack
-        ? { id, label: pack.label, description: pack.description, capabilities: pack.capabilities || [] }
-        : { id, label: id };
+    plugin_keys: effectivePacks,
+    requested_plugin_keys: packs,
+    plugins: effectivePacks.map((id) => {
+      const plugin = byId.get(id);
+      return plugin
+        ? {
+            plugin_key: plugin.plugin_key || plugin.pluginKey || id,
+            plugin_id: plugin.plugin_id || plugin.pluginId || null,
+            label: plugin.label || id,
+            description: plugin.description || '',
+            capabilities: plugin.capabilities || [],
+          }
+        : { plugin_key: id, plugin_id: null, label: id, description: '', capabilities: [] };
     }),
-    note: 'OAuth permissions are resolved by the host from the registered provider plugin configuration.',
+    // Backward-compatible aliases for callers that still use the old "pack" vocabulary.
+    packs: effectivePacks,
+    requested_packs: packs,
+    packs_detail: effectivePacks.map((id) => {
+      const plugin = byId.get(id);
+      return plugin
+        ? {
+            id,
+            plugin_key: plugin.plugin_key || plugin.pluginKey || id,
+            plugin_id: plugin.plugin_id || plugin.pluginId || null,
+            label: plugin.label || id,
+            description: plugin.description || '',
+            capabilities: plugin.capabilities || [],
+          }
+        : { id, plugin_key: id, plugin_id: null, label: id, description: '', capabilities: [] };
+    }),
+    note: 'Cloudflare scopes are resolved by Local Studio from each owning agentsam_plugins.config_json.oauth_permissions record.',
   };
 }
 
@@ -235,18 +275,20 @@ export async function runCloudflareBrowserOAuthLogin(argv = [], options = {}) {
 
   if (args.listPacks) {
     const payload = {
-      schema: 'agentsam.cloudflare.permission_packs.v1',
+      schema: 'agentsam.cloudflare.permission_plugins.v2',
       kind: 'agentsam_cf_browser_oauth',
       provider: catalog.provider,
       default_packs: catalog.default_packs || [],
       default_capabilities: catalog.default_capabilities || [],
       full_catalog_opt_in: catalog.full_catalog_opt_in === true,
       aliases: catalog.aliases || {},
+      plugins: catalog.registered_packs || [],
+      plugin_keys: (catalog.registered_packs || []).map((plugin) => plugin.plugin_key || plugin.pack_id),
       packs: catalog.registered_packs || [],
       available_capabilities: catalog.available_capabilities || [],
       permissions_url: new URL('/api/connections/cloudflare/permissions', hostOrigin + '/').toString(),
     };
-    write(args.json ? JSON.stringify(payload, null, 2) + '\n' : LOGIN_HELP + '\nRegistered packs are loaded from the Local Studio plugin catalog.\n');
+    write(args.json ? JSON.stringify(payload, null, 2) + '\n' : LOGIN_HELP + '\nRegistered plugin identities are loaded from the Local Studio agentsam_plugins catalog.\n');
     return payload;
   }
 
@@ -258,12 +300,20 @@ export async function runCloudflareBrowserOAuthLogin(argv = [], options = {}) {
   if (unknownPacks.length) {
     throw cloudflareLoginError(
       'input_invalid',
-      'Unknown Cloudflare permission pack: ' + unknownPacks.join(', '),
-      { stage: 'validate', details: { legacy_code: 'cloudflare_permission_pack_unavailable', unknown_packs: unknownPacks } },
+      'Unknown Cloudflare plugin: ' + unknownPacks.join(', '),
+      { stage: 'validate', details: { legacy_code: 'cloudflare_plugin_unavailable', unknown_plugins: unknownPacks } },
     );
   }
   const knownCapabilities = new Set((catalog.available_capabilities || []).map((capability) => capability.id));
   const unknownCapabilities = args.capabilities.filter((id) => !knownCapabilities.has(id));
+  const hasHostDefaults = (catalog.default_packs || []).length > 0 || (catalog.default_capabilities || []).length > 0;
+  if (!args.listPacks && !args.packs.length && !args.capabilities.length && !hasHostDefaults) {
+    throw cloudflareLoginError(
+      'input_invalid',
+      'Select a Cloudflare plugin or capability. Run agentsam cloudflare login --list-plugins to inspect available plugin identities.',
+      { stage: 'validate', details: { legacy_code: 'cloudflare_plugin_selection_required' } },
+    );
+  }
   if (unknownCapabilities.length) {
     throw cloudflareLoginError(
       'input_invalid',
@@ -284,7 +334,6 @@ export async function runCloudflareBrowserOAuthLogin(argv = [], options = {}) {
     defaultCapabilities: catalog.default_capabilities,
     aliases,
     packCatalog: catalog.registered_packs,
-    issuer: options.issuer,
     returnTo: options.returnTo,
   });
 
@@ -296,7 +345,7 @@ export async function runCloudflareBrowserOAuthLogin(argv = [], options = {}) {
   writeLine(write, '');
   writeLine(write, '  Agent Sam · Cloudflare browser OAuth');
   writeLine(write, '  kind           agentsam_cf_browser_oauth');
-  writeLine(write, '  packs          ' + (plan.packs.join(', ') || '(host default)'));
+  writeLine(write, '  plugins        ' + (plan.plugin_keys.join(', ') || '(host default)'));
   writeLine(write, '  scopes         resolved by the Local Studio plugin registry');
   for (const pack of plan.packs_detail) {
     writeLine(write, '  · ' + String(pack.id).padEnd(12) + ' ' + (pack.description || pack.label || ''));
@@ -323,5 +372,5 @@ export async function runCloudflareBrowserOAuthLogin(argv = [], options = {}) {
 }
 
 export function isCloudflareLoginFamily(family) {
-  return family === 'login' || family === 'authorize' || family === 'oauth' || family === 'packs';
+  return family === 'login' || family === 'authorize' || family === 'oauth' || family === 'packs' || family === 'plugins';
 }
