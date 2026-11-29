@@ -44,7 +44,9 @@ test('Chat and Work share one + picker, project chooser and real speech controls
  assert.match(picker,/Add photos & files/);
  assert.match(picker,/Add from Library/);
  assert.match(picker,/Work in a project/);
- assert.match(picker,/title="Plugins and tools"/);
+ assert.match(picker,/title="Plugins"/);
+ assert.match(picker,/title="More"/);
+ assert.match(picker,/Type to search plugins and tools/);
  assert.match(picker,/shown\.map\(\(entry,index\)=>/);
  assert.doesNotMatch(picker,/entries\.filter\(entry=>entry\.kind!=='skill'\)/);
  assert.match(composer,/showWorkShortcuts/);
@@ -109,4 +111,20 @@ test('Sandboxed HTML preview retains the generated page and a cooperative annota
  assert.match(bridged,/annotation-mode/);
  assert.match(bridged,/<button>Save<\/button>/);
  assert.match(bridged,/<\/html>$/);
+});
+
+
+test('composer root stays compact; advanced actions and setup do not crowd typed mentions',()=>{
+ const picker=read('../frontend/agentsam/PluginPicker.tsx');
+ const css=read('../frontend/agentsam/shell.css');
+ const root=picker.slice(picker.indexOf("{section==='root' ?"),picker.indexOf("section==='more' ? <div"));
+ assert.match(root,/title="Plugins"/);
+ assert.match(root,/title="More"/);
+ assert.doesNotMatch(root,/title="(?:Slash commands|Keys & secrets|Manage plugins|Skills)"/);
+ assert.match(picker,/id:'action:create-image'/);
+ assert.match(picker,/id:'action:web-search'/);
+ assert.match(picker,/onImage\?\.\(\)/);
+ assert.match(picker,/onWebSearch\?\.\(\)/);
+ assert.doesNotMatch(css,/\[data-composer-mode="work"\] \.agentsam-plugin-menu/);
+ assert.match(css,/max-block-size:min\(286px,var\(--agentsam-plugin-menu-max-height,0px\)\)/);
 });
