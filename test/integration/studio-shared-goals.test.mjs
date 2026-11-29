@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { handleStudioLivingPlan } from '../../apps/local-studio/backend/worker/studio-living-plan.js';
 import { resolveStudioGoalsCliAccount } from '../../apps/local-studio/backend/worker/studio-goals-auth.js';
+import { resolveStudioSessionUser } from '../../apps/local-studio/backend/worker/studio-session.js';
 import { createLivingPlanFixture } from '../../apps/local-studio/backend/worker/studio-living-plan.fixture.mjs';
 import { runGoals } from '../../src/commands/goals.js';
 import { runGoap } from '../../src/commands/goap.js';
@@ -16,15 +17,21 @@ test('CLI account goals use the same persistence as Studio and ignore caller-sup
   const home = mkdtempSync(join(tmpdir(),'agentsam-shared-goals-'));
   try {
     saveAccountSession({ access_token:'fixture-cli-session', account_id:'au_other' },{home});
-    const env = { DB, IAM_OAUTH_ISSUER:'https://issuer.test' };
-    const authority = async (url,init) => {
-      assert.equal(url.href,'https://issuer.test/api/sdk/context');
-      assert.equal(init.headers.authorization,'Bearer fixture-cli-session');
-      return Response.json({auth_type:'agentsam_browser_oauth',owner_account_id:'au_owner'});
+    const env = { DB };
+    const localIdentity = {
+      async sessionFromRequest(request) {
+        if (request.headers.get('authorization') !== 'Bearer fixture-cli-session') return null;
+        return { user: { id: 'au_owner' } };
+      },
     };
     const transport = async (url,init) => {
       const request = new Request(url,init);
-      const account = await resolveStudioGoalsCliAccount(request,env,authority);
+      const principal = await resolveStudioSessionUser(request,env,{
+        app:{id:'agentsam-local-studio'},
+        routeRegistry:{assertAuthCapable(){}},
+        createIdentity:()=>localIdentity,
+      });
+      const account = principal?.id || await resolveStudioGoalsCliAccount(request,env);
       return handleStudioLivingPlan(request,env,account);
     };
     await runGoals(['set','Ship the mobile dock','--description','Verify on iPhone'],{home,fetchImpl:transport});

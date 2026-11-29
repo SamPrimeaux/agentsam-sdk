@@ -865,7 +865,7 @@
       "description": "Interactive or topic help from this catalog",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "be020410b237acb4e3c19cf1e17f3a810f2cf8a954b95aa49d2960ac260248b3",
+      "source_sha256": "e3fc2ce0c66c86ad2070e145d0161a28fde824dcf05fd94a95f3ae3bac86600a",
       "release_state": "source_only",
       "is_active": false,
       "verification": null

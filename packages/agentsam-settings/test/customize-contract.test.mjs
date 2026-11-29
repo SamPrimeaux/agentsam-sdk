@@ -2,26 +2,41 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 
-test("Customize gives plugins and widgets dedicated real-authority surfaces", async () => {
+test("Customize plugin gallery is a public, categorized directory with a personal view", async () => {
   const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
   assert.match(source, /view === "plugins"[\s\S]*PluginCustomizeView/);
   assert.match(source, /view === "widgets"[\s\S]*WidgetCustomizeView/);
   assert.match(source, /aria-label="Plugin directory"/);
   assert.match(source, /role="tablist" aria-label="Plugin directory"/);
-  assert.match(source, /"public","personal"/);
-  assert.match(source, /filteredInstalled/);
-  assert.match(source, /discoverPlugins/);
-  assert.match(source, /installPluginFromCatalog/);
-  assert.match(source, /Installed · authorization required/);
-  assert.match(source, /separate requirements before MCP tools can execute/);
-  assert.doesNotMatch(source, /PluginCustomizeView[\s\S]{0,500}openAdd/);
+  assert.match(source, /"public", "personal"/);
+  assert.match(source, /groupPluginGalleryEntries/);
+  assert.match(source, /PluginOverflowMenu/);
+  assert.match(source, /platformDefinitions = catalog\?\.platformPlugins/);
+  assert.match(host, /platformPlugins: result\.platformPlugins \|\| \[\]/);
+  assert.match(source, /host\.installPluginFromCatalog/);
+  assert.match(source, /selectedPlatform\.connectable && host\.beginPlatformPluginSetup/);
+  assert.match(source, /<PluginGalleryIcon/);
+  assert.match(source, /isCloudflareWorkersMark/);
+  const gallery = source.slice(source.indexOf('aria-label="Plugin directory"'), source.indexOf('<PluginDetailPage open={anySelected}'));
+  assert.doesNotMatch(gallery, /size-2 shrink-0 rounded-full/);
+  assert.doesNotMatch(gallery, /stateClasses|installedState|stateFor/);
+  assert.doesNotMatch(source, /Verified publishers and real catalog entries/);
+  assert.doesNotMatch(source, /Platform defaults/);
+  assert.doesNotMatch(source, /No platform capabilities match this search/);
+  assert.doesNotMatch(source, /Installing a catalog plugin records it in this account/);
+  assert.doesNotMatch(source, /Installed · authorization required/);
+  assert.doesNotMatch(source, /runnable models/);
+  const pageHeader = source.slice(source.indexOf("function PageHeader("), source.indexOf("function SegmentNav("));
+  assert.match(pageHeader, /if \(unit\.id === "customize"\) return null;/);
 });
 
 test("registry failures cannot masquerade as no installed plugins or disconnected Brand", async () => {
   const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
   const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
-  assert.match(source, /pluginsError\s*\|\|\s*\(plugins\.length/);
-  assert.match(source, /isConnected\(plugin\)/);
+  assert.match(source, /pluginsError \? <p role="alert" className="text-\[11px\] text-muted-foreground">Couldn't load your personal plugins/);
+  assert.match(source, /peers\.find\(isConnected\)/);
+  assert.match(source, /isConnected\(row\)/);
   assert.match(source, /row\.installationKey !== "catalog-v1" \|\| row\.toolCount > 0/);
   assert.match(source, /snapshot\.pluginsError\?\(/);
   assert.match(host, /snapshot\.pluginsError\s*=\s*pluginResult\.ok\s*\?/);
@@ -46,14 +61,14 @@ test("account registries open as focused pages with per-row actions, gated by ho
 });
 
 
-test("first-party OAuth platform defaults have an account connection action before installation", async () => {
+test("first-party OAuth definitions use the Local Studio account connection flow", async () => {
   const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
   const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
   const contracts = await readFile(new URL("../src/contracts/index.ts", import.meta.url), "utf8");
   assert.match(contracts, /beginPlatformPluginSetup\?\(plugin: SettingsPlatformPlugin\)/);
-  assert.match(source, /host\.beginPlatformPluginSetup && plugin\.connectable/);
+  assert.match(source, /selectedPlatform\.connectable && host\.beginPlatformPluginSetup/);
+  assert.match(source, /entry\.platform\?\.connectable && host\.beginPlatformPluginSetup/);
   assert.doesNotMatch(source, /"google_drive", "google_calendar", "google_gmail", "github"/);
-  assert.match(source, /Uses this app’s own OAuth client/);
   assert.match(host, /async beginPlatformPluginSetup\(plugin: SettingsPlatformPlugin\)/);
   assert.match(host, /beginLocalStudioRegisteredPluginOAuth\(plugin\.id, returnTo\)/);
 });

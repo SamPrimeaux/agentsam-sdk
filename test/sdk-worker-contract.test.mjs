@@ -35,8 +35,8 @@ test('agentsam-sdk Worker uses the backend Worker entry, custom domain only, and
   assert.match(wrangler, /"service"\s*:\s*"execos"/);
   assert.match(wrangler, /"binding"\s*:\s*"PTY_SERVICE"/);
   assert.match(wrangler, /"service_id"\s*:\s*"019db639-7c70-7071-8ef3-32ec0392a9ff"/);
-  assert.match(wrangler, /"IAM_OAUTH_ISSUER"\s*:\s*"https:\/\/inneranimalmedia\.com"/);
-  assert.match(wrangler, /"IAM_CLIENT_ID"\s*:\s*"iam_agentsam_sdk_web"/);
+  assert.doesNotMatch(wrangler, /"IAM_OAUTH_ISSUER"\s*:/);
+  assert.doesNotMatch(wrangler, /"IAM_CLIENT_ID"\s*:/);
   assert.doesNotMatch(wrangler, /"IAM_ORIGIN"\s*:/);
   assert.doesNotMatch(wrangler, /AGENTSAM_WORKER_ROLE/);
   assert.doesNotMatch(wrangler, /"OLLAMA_BASE_URL"\s*:/);

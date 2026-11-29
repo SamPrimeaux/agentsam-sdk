@@ -213,7 +213,10 @@ export function projectPlatformPluginDefinitions(rows, tools = []) {
     return {
       id:row.id,pluginKey:row.plugin_key,name:row.display_name,description:row.description||'',
       kind:row.plugin_kind,category:row.category,provider:row.provider_key,
-      version:row.version,capabilities,installed:installedCount>0,
+      version:row.version,capabilities,
+      iconUrl:link(row.icon_url),iconDarkUrl:link(row.icon_dark_url),
+      iconAlt:text(row.icon_alt,160)||null,iconFit:row.icon_fit==='cover'?'cover':'contain',
+      installed:installedCount>0,
       enabled:Number(row.enabled)===1,setupStatus:row.setup_status||'not_installed',
       surface:isStage?'side_stage':metadata?.app?'app':'integration',
       // 'declared' is NOT the same as a verified executable tool or healthy connection.
@@ -237,6 +240,7 @@ export async function listCatalogForAccount(env, accountId, fetcher = fetch) {
   const registryRows = await env.DB.prepare(`
     SELECT p.id,p.plugin_key,p.display_name,p.description,p.plugin_kind,p.category,
            p.version,p.provider_key,p.auth_type,p.capabilities_json,p.metadata_json,
+           p.icon_url,p.icon_dark_url,p.icon_alt,p.icon_fit,
            SUM(CASE WHEN i.id IS NOT NULL THEN 1 ELSE 0 END) AS installations,
            MAX(CASE WHEN i.enabled=1 THEN 1 ELSE 0 END) AS enabled,
            MAX(CASE WHEN i.enabled=1 THEN i.setup_status ELSE NULL END) AS setup_status

@@ -38,6 +38,8 @@ import {
   KeyRound,
   Menu,
   Megaphone,
+  MoreHorizontal,
+  ChevronDown,
   ExternalLink,
   ArrowUpRight,
   Paintbrush,
@@ -61,6 +63,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type MouseEvent as ReactMouseEvent,
 } from "react";
 import type {
   HealthState,
@@ -79,6 +82,7 @@ import type {
   SettingsPlugin,
   SettingsDiscoveredPlugin,
   SettingsPluginDiscovery,
+  SettingsPlatformPlugin,
   SettingsPluginRepository,
   SettingsSnapshot,
   SettingsWidget,
@@ -115,6 +119,151 @@ function PublisherMark({url,className = "size-4"}: {url?: string | null; classNa
   return <span role="img" aria-label="Plugin publisher mark" className={cx("inline-block shrink-0 bg-current",className)}
     style={{WebkitMaskImage:mask,maskImage:mask,WebkitMaskRepeat:"no-repeat",maskRepeat:"no-repeat",
       WebkitMaskPosition:"center",maskPosition:"center",WebkitMaskSize:"contain",maskSize:"contain"}}/>;
+}
+
+
+type PluginGalleryEntry = {
+  pluginKey: string;
+  name: string;
+  subtitle: string;
+  description: string;
+  publisher: string;
+  provider: string;
+  category: string;
+  keywords: string[];
+  capabilities: string[];
+  iconUrl?: string | null;
+  iconDarkUrl?: string | null;
+  iconAlt?: string | null;
+  iconFit?: "contain" | "cover";
+  catalog: SettingsDiscoveredPlugin | null;
+  platform: SettingsPlatformPlugin | null;
+};
+
+function pluginCategoryLabel(category: string, provider = "") {
+  const raw = String(category || "").trim();
+  const normalized = raw.toLowerCase().replace(/[_-]+/g, " ");
+  if (provider.toLowerCase() === "cloudflare") return "Cloudflare";
+  const labels: Record<string, string> = {
+    workspace: "AgentSam Workspace",
+    creativity: "Creativity",
+    design: "Creativity",
+    "developer tools": "Developer Tools",
+    communication: "Communication",
+    productivity: "Productivity",
+    entertainment: "Entertainment",
+    app: "Apps",
+    "small business": "Small Business",
+    "business operations": "Business Operations",
+    "ai machine learning": "AI & Machine Learning",
+    "developer platform": "Developer Platform",
+    "zone management": "Cloudflare",
+    "zero trust": "Cloudflare",
+    "network observability": "Cloudflare",
+    "media messaging": "Cloudflare",
+    "app security": "Cloudflare",
+    "account resources": "Cloudflare",
+  };
+  if (labels[normalized]) return labels[normalized];
+  return raw ? raw.replace(/[_-]+/g, " ").replace(/(^|\s)([a-z])/g, (_match, space, letter) => space + letter.toUpperCase()) : "Other";
+}
+
+function groupPluginGalleryEntries<T>(
+  entries: T[],
+  categoryOf: (entry: T) => string,
+): Array<{label: string; items: T[]}> {
+  const groups = new Map<string, T[]>();
+  for (const entry of entries) {
+    const label = categoryOf(entry) || "Other";
+    const group = groups.get(label);
+    if (group) group.push(entry);
+    else groups.set(label, [entry]);
+  }
+  return Array.from(groups, ([label, items]) => ({label, items}));
+}
+
+function PluginGalleryIcon({
+  name,
+  pluginKey,
+  iconUrl,
+  iconAlt,
+  iconFit = "contain",
+  fallback,
+}: {
+  name: string;
+  pluginKey: string;
+  iconUrl?: string | null;
+  iconAlt?: string | null;
+  iconFit?: "contain" | "cover";
+  fallback: ReactNode;
+}) {
+  const isCloudflareWorkersMark = /cloudflare[-_ ]?workers/i.test([pluginKey, name, iconUrl || ""].join(" "));
+  return (
+    <span className={cx(
+      "relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-border/70",
+      isCloudflareWorkersMark ? "bg-white" : "bg-background/80",
+    )}>
+      <span className="absolute inset-0 flex items-center justify-center text-muted-foreground">{fallback}</span>
+      {iconUrl ? (
+        <img
+          src={iconUrl}
+          alt={iconAlt || name + " icon"}
+          loading="lazy"
+          onError={event => { event.currentTarget.style.display = "none"; }}
+          className={iconFit === "cover"
+            ? "relative z-[1] size-full object-cover"
+            : "relative z-[1] max-h-[34px] max-w-[34px] object-contain"}
+        />
+      ) : null}
+    </span>
+  );
+}
+
+function PluginOverflowMenu({
+  name,
+  onManage,
+  onConnect,
+  onDisconnect,
+  onRemove,
+}: {
+  name: string;
+  onManage: () => void;
+  onConnect?: () => void;
+  onDisconnect?: () => void;
+  onRemove?: () => void;
+}) {
+  const close = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.currentTarget.closest("details")?.removeAttribute("open");
+  };
+  return (
+    <details className="relative shrink-0">
+      <summary
+        aria-label={"More options for " + name}
+        title={"More options for " + name}
+        className="flex size-8 cursor-pointer list-none items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30 [&::-webkit-details-marker]:hidden"
+      >
+        <MoreHorizontal className="size-4"/>
+      </summary>
+      <div role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-[164px] rounded-xl border border-border bg-popover p-1 shadow-xl">
+        <button type="button" role="menuitem" onClick={event => { onManage(); close(event); }}
+          className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] text-foreground hover:bg-muted/50">
+          Manage plugin
+        </button>
+        {onConnect ? <button type="button" role="menuitem" onClick={event => { onConnect(); close(event); }}
+          className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] text-foreground hover:bg-muted/50">
+          Connect
+        </button> : null}
+        {onDisconnect ? <button type="button" role="menuitem" onClick={event => { onDisconnect(); close(event); }}
+          className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] text-foreground hover:bg-muted/50">
+          Disconnect
+        </button> : null}
+        {onRemove ? <button type="button" role="menuitem" onClick={event => { onRemove(); close(event); }}
+          className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] text-[var(--settings-danger-ink)] hover:bg-muted/50">
+          Remove plugin
+        </button> : null}
+      </div>
+    </details>
+  );
 }
 
 function statusTone(status: HealthState | SettingsCredential["status"]) {
@@ -798,50 +947,90 @@ function PluginCustomizeView({
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   const [searchTerm, setSearchTerm] = useState("");
-  const [activeCategory, setActiveCategory] = useState("all");
   const [directoryTab, setDirectoryTab] = useState<"public" | "personal">("public");
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const discovered = catalog?.plugins || [];
+  const platformDefinitions = catalog?.platformPlugins || [];
   const installed = plugins.find(plugin => plugin.id === selectedKey || plugin.pluginKey === selectedKey) ?? null;
   const selectedCatalog = discovered.find(plugin =>
     plugin.pluginKey === selectedKey || plugin.pluginKey === installed?.pluginKey
   ) ?? null;
+  const selectedPlatform = platformDefinitions.find(plugin =>
+    plugin.pluginKey === selectedKey || plugin.pluginKey === installed?.pluginKey
+  ) ?? null;
   const selected = selectedCatalog || installed;
-  const name = selected?.name || "Plugin";
-  const details = selectedCatalog?.description || installed?.subtitle || "";
-  const categories = useMemo(() => [
-    "all",
-    ...new Set(discovered.map(plugin => plugin.category).filter(Boolean)),
-  ], [discovered]);
-  const filtered = useMemo(() => {
+  const name = selectedCatalog?.name || installed?.name || selectedPlatform?.name || "Plugin";
+  const details = selectedCatalog?.description || installed?.subtitle || selectedPlatform?.description || "";
+
+  const publicEntries = useMemo<PluginGalleryEntry[]>(() => {
+    const catalogByKey = new Map(discovered.map(plugin => [plugin.pluginKey, plugin]));
+    const platformByKey = new Map(platformDefinitions.map(plugin => [plugin.pluginKey, plugin]));
+    const keys = [
+      ...platformDefinitions.map(plugin => plugin.pluginKey),
+      ...discovered.map(plugin => plugin.pluginKey).filter(key => !platformByKey.has(key)),
+    ];
+    return keys.map(pluginKey => {
+      const catalogPlugin = catalogByKey.get(pluginKey) || null;
+      const platformPlugin = platformByKey.get(pluginKey) || null;
+      const displayName = catalogPlugin?.name || platformPlugin?.name || pluginKey;
+      return {
+        pluginKey,
+        name: displayName,
+        subtitle: catalogPlugin?.subtitle || platformPlugin?.description || "",
+        description: catalogPlugin?.description || platformPlugin?.description || "",
+        publisher: catalogPlugin?.publisher || platformPlugin?.provider || "AgentSam",
+        provider: platformPlugin?.provider || "",
+        category: catalogPlugin?.category || platformPlugin?.category || "Other",
+        keywords: catalogPlugin?.keywords || [],
+        capabilities: catalogPlugin?.capabilities || platformPlugin?.capabilities || [],
+        iconUrl: catalogPlugin?.iconUrl || platformPlugin?.iconUrl || null,
+        iconDarkUrl: platformPlugin?.iconDarkUrl || null,
+        iconAlt: platformPlugin?.iconAlt || displayName + " icon",
+        iconFit: platformPlugin?.iconFit || "contain",
+        catalog: catalogPlugin,
+        platform: platformPlugin,
+      };
+    });
+  }, [discovered, platformDefinitions]);
+
+  const filteredPublicEntries = useMemo(() => {
     const needle = searchTerm.trim().toLowerCase();
-    return discovered.filter(plugin => (
-      (activeCategory === "all" || plugin.category === activeCategory) &&
-      (!needle || [plugin.name, plugin.subtitle, plugin.description, plugin.publisher,
-        ...(plugin.keywords || []), ...(plugin.capabilities || [])]
-        .some(value => value.toLowerCase().includes(needle)))
-    ));
-  }, [discovered, activeCategory, searchTerm]);
-  const platformDefaults = useMemo(() => {
-    const needle=searchTerm.trim().toLowerCase();
-    return (catalog?.platformPlugins||[]).filter(plugin=>
-      !needle || [plugin.name,plugin.pluginKey,plugin.kind,plugin.category,plugin.description,
-        plugin.provider,...plugin.capabilities].some(text=>text.toLowerCase().includes(needle))
-    );
-  },[catalog,searchTerm]);
+    return publicEntries.filter(entry => !needle || [
+      entry.name, entry.pluginKey, entry.subtitle, entry.description, entry.publisher,
+      entry.provider, entry.category, ...entry.keywords, ...entry.capabilities,
+    ].some(value => String(value || "").toLowerCase().includes(needle)));
+  }, [publicEntries, searchTerm]);
+
+  const groupedPublicEntries = useMemo(
+    () => groupPluginGalleryEntries(filteredPublicEntries, entry => pluginCategoryLabel(entry.category, entry.provider)),
+    [filteredPublicEntries],
+  );
+
   const filteredInstalled = useMemo(() => {
     const needle = searchTerm.trim().toLowerCase();
     return plugins.filter(plugin => !needle || [
       plugin.name, plugin.subtitle, plugin.providerKey, plugin.pluginKey, ...plugin.capabilities,
     ].some(value => value.toLowerCase().includes(needle)));
   }, [plugins, searchTerm]);
+
+  const isConnected = (row: SettingsPlugin | null | undefined) => Boolean(
+    row?.setupStatus === "connected" && row.enabled && row.healthStatus === "healthy" &&
+    (row.installationKey !== "catalog-v1" || row.toolCount > 0)
+  );
+
   const installedCards = filteredInstalled.filter((plugin) => {
     const peers = filteredInstalled.filter((other) => other.pluginKey === plugin.pluginKey);
     const lead = peers.find(isConnected) ?? peers[0];
     return lead?.id === plugin.id;
   });
+
+  const groupedInstalledCards = useMemo(
+    () => groupPluginGalleryEntries(installedCards, plugin => pluginCategoryLabel(plugin.category, plugin.providerKey)),
+    [installedCards],
+  );
+
   const iconUrlFor = (plugin: { iconUrl?: string | null; iconDarkUrl?: string | null }) =>
     darkTheme ? plugin.iconDarkUrl || plugin.iconUrl || null : plugin.iconUrl || plugin.iconDarkUrl || null;
   const selectPlugin = (key: string) => {
@@ -886,7 +1075,7 @@ function PluginCustomizeView({
 
   async function refresh() {
     if (!host.discoverPlugins) {
-      setCatalogError("This host has not configured plugin discovery.");
+      setCatalogError("The plugin directory is unavailable on this host.");
       setLoading(false);
       return;
     }
@@ -896,13 +1085,13 @@ function PluginCustomizeView({
       const result = await host.discoverPlugins();
       setCatalog(result);
       if (result.errors?.length) {
-        setCatalogError("Some configured plugin catalogs are unavailable. Existing installations are unaffected.");
+        setCatalogError("Some plugins couldn't be loaded.");
       }
-      if (!result.configuredSources) {
-        setCatalogError("No external plugin directory is configured. Platform definitions remain available below.");
+      if (!result.configuredSources && !(result.platformPlugins || []).length) {
+        setCatalogError("The plugin directory is unavailable.");
       }
     } catch {
-      setCatalogError("External plugin discovery is unavailable. Existing account installations are unchanged.");
+      setCatalogError("Couldn't load the plugin directory.");
     } finally {
       setLoading(false);
     }
@@ -938,10 +1127,6 @@ function PluginCustomizeView({
   const isRunnable = (row: SettingsPlugin | null | undefined) => Boolean(
     row?.setupStatus === "connected" && row.enabled && row.toolCount > 0 && row.healthStatus === "healthy"
   );
-  const isConnected = (row: SettingsPlugin | null | undefined) => Boolean(
-    row?.setupStatus === "connected" && row.enabled && row.healthStatus === "healthy" &&
-    (row.installationKey !== "catalog-v1" || row.toolCount > 0)
-  );
   const pendingWorkspaceDeepLink = useRef<string|null>(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("plugin"));
   useEffect(() => {
     const key = pendingWorkspaceDeepLink.current;
@@ -951,26 +1136,20 @@ function PluginCustomizeView({
     pendingWorkspaceDeepLink.current = null;
     void openWorkspace(row.id);
   }, [plugins]);
-  const installedState = (row: SettingsPlugin) => isConnected(row)
-    ? "Connected" : row.setupStatus === "connected" && row.installationKey === "catalog-v1"
-      ? "Verify tools" : row.setupStatus === "connected" ? "Check connection" : "Needs connection";
-  const stateFor = (entry: SettingsDiscoveredPlugin) => {
-    const row = plugins.find(plugin=>plugin.pluginKey === entry.pluginKey);
-    return row ? installedState(row) : entry.installationId ? "Needs connection" : "Available";
-  };
-
   function iconFor(plugin: { name: string; keywords?: string[] }, size = "size-6") {
     const signal = [plugin.name, ...(plugin.keywords ?? [])].join(" ").toLowerCase();
-    if (/brand|identity|design/.test(signal)) return <Palette className={size}/>;
-    if (/campaign|marketing|promotion/.test(signal)) return <Megaphone className={size}/>;
+    if (/brand|identity|design|creative|blender|freecad|cad/.test(signal)) return <Palette className={size}/>;
+    if (/campaign|marketing|promotion|sales|growth/.test(signal)) return <Megaphone className={size}/>;
+    if (/cloudflare|cloud|workers/.test(signal)) return <Cloud className={size}/>;
+    if (/gmail|mail|resend|message|notification/.test(signal)) return <Bell className={size}/>;
+    if (/drive|file|storage/.test(signal)) return <FolderOpen className={size}/>;
+    if (/github|developer|docker|terminal|code/.test(signal)) return <Code2 className={size}/>;
+    if (/browser|web|network/.test(signal)) return <Globe2 className={size}/>;
+    if (/database|sql/.test(signal)) return <Database className={size}/>;
+    if (/workspace|agent|goal/.test(signal)) return <Bot className={size}/>;
     return <Plug className={size}/>;
   }
-  const stateClasses = (state: string) => state === "Connected"
-    ? "border-border bg-muted/20 text-[var(--settings-success-ink)]"
-    : state === "Available"
-      ? "border-border bg-muted/20 text-muted-foreground"
-      : "border-border bg-muted/20 text-[var(--settings-warning-ink)]";
-  const anySelected = Boolean(selected);
+  const anySelected = Boolean(selected || selectedPlatform);
 
   const focusedPlugin=plugins.find(item=>item.id===focusedPluginId);
   if(focusedPlugin) {
@@ -1063,247 +1242,253 @@ function PluginCustomizeView({
 
   return (
     <>
-      {!anySelected ? <section className="mx-auto w-full max-w-6xl space-y-7 pb-10" aria-label="Plugin directory">
-        <header className="space-y-1">
-          <h2 className="text-[22px] font-semibold tracking-[-0.035em] text-foreground">Plugins</h2>
-          <p className="text-[12px] text-muted-foreground">Connect the tools you use to your AgentSam workspace.</p>
-        </header>
-
-        <label className="relative block w-full">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/>
-          <input type="search" aria-label="Search plugins" value={searchTerm} onChange={event=>setSearchTerm(event.target.value)}
-            placeholder="Search plugins"
-            className="h-11 w-full rounded-xl border border-border bg-muted/15 pl-10 pr-4 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-foreground/40 focus-visible:ring-2 focus-visible:ring-foreground/10"/>
-        </label>
-
-        <section aria-label="Installed plugins" className="space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-baseline gap-2">
-              <h3 className="text-[14px] font-semibold">Installed</h3>
-              <span className="text-[11px] text-muted-foreground">{pluginsError?"Not verified":installedCards.length}</span>
+      {!anySelected ? (
+        <section className="mx-auto w-full max-w-[860px] space-y-6 pb-10" aria-label="Plugin directory">
+          <header className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+            <div className="space-y-1">
+              <h2 className="text-[22px] font-semibold tracking-[-0.035em] text-foreground">Plugins</h2>
+              <p className="text-[12px] text-muted-foreground">Connect plugins to let AgentSam work across your tools.</p>
             </div>
-            <div className="flex items-center gap-1">
-              <button type="button" onClick={()=>{setDirectoryTab("personal");setSearchTerm("");}}
-                className="min-h-9 rounded-lg px-3 text-[12px] text-muted-foreground transition hover:bg-muted/40 hover:text-foreground">Manage</button>
-              <button type="button" aria-label="Refresh installed plugins" disabled={loading}
-                onClick={()=>void (async()=>{await onChanged();await refresh();})()}
-                className="flex size-9 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-muted/40 hover:text-foreground disabled:opacity-50">
-                <RefreshCw className={cx("size-4",loading && "animate-spin")}/>
-              </button>
-            </div>
-          </div>
-          {installedCards.length ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Installed plugin cards">
-              {installedCards.map(plugin => {
-                const accounts = filteredInstalled.filter(other => other.pluginKey === plugin.pluginKey).length;
-                const state = installedState(plugin);
-                const iconUrl = iconUrlFor(plugin);
-                return (
-                  <button key={plugin.id} type="button" onClick={() => selectPlugin(plugin.id)}
-                    aria-label={"Manage " + plugin.name + " · " + state}
-                    className="group flex min-h-[132px] min-w-0 items-start gap-3.5 rounded-2xl border border-border/80 bg-muted/10 p-4 text-left transition hover:-translate-y-0.5 hover:border-foreground/35 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/35">
-                    <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-border/80 bg-background/70 p-1.5">
-                      {iconUrl ? <img src={iconUrl} alt="" loading="lazy" onError={event => { event.currentTarget.hidden = true; }}
-                        className={cx("size-12", plugin.iconFit === "cover" ? "rounded-lg object-cover" : "object-contain")}/>
-                        : iconFor(plugin, "size-6")}
-                    </span>
-                    <span className="flex min-w-0 flex-1 flex-col self-stretch">
-                      <span className="flex items-start gap-2">
-                        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-foreground">{plugin.name}</span>
-                        <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5 group-hover:text-foreground"/>
-                      </span>
-                      <span className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{plugin.subtitle || plugin.pluginKey}</span>
-                      <span className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
-                        <span className={cx("inline-flex rounded-full border px-2 py-0.5 text-[9px] font-medium", stateClasses(state))}>{state}</span>
-                        <span className="text-[10px] text-muted-foreground">{accounts > 1 ? accounts + " accounts" : plugin.providerKey}</span>
-                      </span>
-                    </span>
+            <div className="flex w-full items-center gap-2 md:w-auto md:justify-end">
+              <label className="relative min-w-0 flex-1 md:w-[230px] md:flex-none">
+                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"/>
+                <input
+                  type="search"
+                  aria-label="Search plugins"
+                  value={searchTerm}
+                  onChange={event => setSearchTerm(event.target.value)}
+                  placeholder="Search plugins"
+                  className="h-9 w-full rounded-full border border-border bg-muted/15 pl-9 pr-3 text-[12px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-foreground/40 focus-visible:ring-2 focus-visible:ring-foreground/10"
+                />
+              </label>
+              <Tooltip text="Manage personal plugins">
+                <button
+                  type="button"
+                  aria-label="Manage personal plugins"
+                  title="Manage personal plugins"
+                  onClick={() => { setDirectoryTab("personal"); setSearchTerm(""); }}
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30"
+                >
+                  <Settings className="size-4"/>
+                </button>
+              </Tooltip>
+              <details className="relative shrink-0">
+                <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-full border border-border bg-foreground px-3.5 text-[12px] font-medium text-background transition hover:opacity-90 [&::-webkit-details-marker]:hidden">
+                  <Plus className="size-3.5"/> Add <ChevronDown className="size-3.5"/>
+                </summary>
+                <div role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-[180px] rounded-xl border border-border bg-popover p-1 shadow-xl">
+                  <button type="button" role="menuitem" onClick={event => { setDirectoryTab("public"); event.currentTarget.closest("details")?.removeAttribute("open"); }}
+                    className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] hover:bg-muted/50">
+                    Browse public plugins
                   </button>
-                );
-              })}
+                  <button type="button" role="menuitem" onClick={event => { setDirectoryTab("personal"); event.currentTarget.closest("details")?.removeAttribute("open"); }}
+                    className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] hover:bg-muted/50">
+                    My plugins
+                  </button>
+                </div>
+              </details>
             </div>
-          ) : (
-            <p role={pluginsError ? "alert" : "status"} className="rounded-xl border border-dashed border-border px-4 py-5 text-[12px] text-muted-foreground">
-              {pluginsError || (plugins.length ? "No installed plugins match your search." : "No plugins installed in this account yet. Explore the verified catalog below.")}
-            </p>
-          )}
-        </section>
+          </header>
 
-        <section className="space-y-4 border-t border-border/70 pt-5" aria-label="Browse plugin directory">
-          <div role="tablist" aria-label="Plugin directory" className="inline-flex items-center gap-1 rounded-xl bg-muted/30 p-1">
-            {(["public","personal"] as const).map(tab=>(
-              <button key={tab} type="button" role="tab" aria-selected={directoryTab===tab}
-                onClick={()=>setDirectoryTab(tab)}
-                className={cx("min-h-9 rounded-lg px-4 text-[12px] font-medium transition-colors",
-                  directoryTab===tab?"bg-background text-foreground shadow-sm ring-1 ring-border/70":"text-muted-foreground hover:text-foreground")}>
-                {tab==="public"?"Browse directory":"My plugins"}
+          <div role="tablist" aria-label="Plugin directory" className="flex items-center gap-5 border-b border-border/70">
+            {(["public", "personal"] as const).map(tab => (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={directoryTab === tab}
+                onClick={() => setDirectoryTab(tab)}
+                className={cx(
+                  "relative -mb-px min-h-10 px-0.5 text-[12px] font-medium capitalize transition-colors",
+                  directoryTab === tab
+                    ? "border-b-2 border-foreground text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {tab === "public" ? "Public" : "Personal"}
               </button>
             ))}
           </div>
 
+          {actionError ? <p role="alert" className="rounded-lg border border-[var(--settings-danger-ink)]/20 px-3 py-2 text-[11px] text-[var(--settings-danger-ink)]">{actionError}</p> : null}
+          {notice ? <p role="status" className="text-[11px] text-muted-foreground">{notice}</p> : null}
+
           {directoryTab === "public" ? (
-            <div role="tabpanel" className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-[15px] font-semibold">Discover plugins</h3>
-                  <p className="mt-1 text-[11px] text-muted-foreground">Verified publishers and real catalog entries. {catalog ? String(catalog.configuredSources)+" catalog source(s)" : "Checking sources…"}</p>
-                </div>
-                {categories.length > 2 ? (
-                  <select aria-label="Filter public plugins by category" value={activeCategory}
-                    onChange={event=>setActiveCategory(event.target.value)}
-                    className="min-h-9 max-w-full rounded-lg border border-border bg-background px-3 text-[12px] text-foreground">
-                    {categories.map(category=><option key={category} value={category}>{category==="all"?"All categories":category}</option>)}
-                  </select>
-                ) : null}
-              </div>
+            <div role="tabpanel" className="space-y-7">
               {catalogError ? (
-                <div role="alert" className="flex gap-2 rounded-lg border border-amber-500/25 px-3 py-3 text-[12px] text-[var(--settings-warning-ink)]">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0"/>
-                  <span>{catalogError}{catalog?.errors?.length ? " Affected source(s): "+catalog.errors.map(error=>error.source).join(", ")+".":""}</span>
+                <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2.5 text-[11px] text-muted-foreground">
+                  <span>{catalogError}</span>
+                  <button type="button" onClick={() => void refresh()} className="shrink-0 font-medium text-foreground underline underline-offset-4">Retry</button>
                 </div>
               ) : null}
-              {loading && !catalog ? <p role="status" className="py-8 text-[12px] text-muted-foreground">Loading plugin directory…</p>
-                : filtered.length ? (
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {filtered.map(plugin => {
-                      const state = stateFor(plugin);
-                      const iconUrl = iconUrlFor(plugin);
-                      return (
-                        <button type="button" key={plugin.pluginKey} onClick={() => selectPlugin(plugin.pluginKey)}
-                          aria-label={"View " + plugin.name + " plugin"}
-                          className="group flex min-h-[188px] min-w-0 flex-col rounded-2xl border border-border/80 bg-muted/10 p-4 text-left transition hover:-translate-y-0.5 hover:border-foreground/35 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30">
-                          <span className="flex items-start gap-3">
-                            <span className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-border/80 bg-background/70 p-1.5">
-                              {iconUrl ? <img src={iconUrl} alt="" loading="lazy" className="size-12 object-contain"/>
-                                : plugin.publisherIconUrl ? <PublisherMark url={plugin.publisherIconUrl} className="size-7 text-foreground"/>
-                                : iconFor(plugin, "size-6")}
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-[13px] font-semibold text-foreground">{plugin.name}</span>
-                              <span className="mt-1 block truncate text-[10px] text-muted-foreground">{plugin.publisher}</span>
-                            </span>
-                          </span>
-                          <span className={cx("mt-3 inline-flex w-fit rounded-full border px-2 py-0.5 text-[9px] font-medium", stateClasses(state))}>{state}</span>
-                          <span className="mt-3 line-clamp-3 text-[11px] leading-5 text-muted-foreground">{plugin.subtitle || plugin.description}</span>
-                          <span className="mt-auto flex items-center justify-between gap-2 pt-4">
-                            <span className="truncate text-[10px] text-muted-foreground">{plugin.category}</span>
-                            <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-foreground">Details <ChevronRight className="size-3.5 transition group-hover:translate-x-0.5"/></span>
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-[12px] text-muted-foreground">
-                    {catalog?.plugins.length ? "No plugins match these filters." : "No external plugins are available; see registered platform defaults below."}
-                    {(searchTerm || activeCategory!=="all") ? <button type="button" onClick={()=>{setSearchTerm("");setActiveCategory("all");}} className="ml-2 underline underline-offset-4">Clear filters</button>:null}
-                  </p>
-                )}
-              <section className="mt-6 space-y-3 border-t border-border/70 pt-5" aria-label="Platform plugin defaults">
-                <div><h3 className="text-[15px] font-semibold">Platform defaults <span className="text-[11px] font-normal text-muted-foreground">({catalog?.platformPlugins?.length||0})</span></h3>
-                <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Registered first-party capabilities, including unfinished integrations. Being listed does not install a plugin, grant permissions, or prove a tool works.</p></div>
-                {actionError ? <p role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 p-3 text-[11px] text-[var(--settings-danger-ink)]">{actionError}</p> : null}
-                {notice ? <p role="status" className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 p-3 text-[11px] text-[var(--settings-success-ink)]">{notice}</p> : null}
-                {platformDefaults.length ? <div className="divide-y divide-border/65 overflow-hidden rounded-xl border border-border/70">
-                  {platformDefaults.map(plugin=><details key={plugin.pluginKey} className="group px-3.5 py-3 open:bg-muted/10">
-                    <summary className="flex cursor-pointer list-none items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20">
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/20">{iconFor({name:plugin.name},"size-4")}</span>
-                      <span className="min-w-0 flex-1"><span className="block truncate text-[12px] font-medium">{plugin.name}</span>
-                      <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{plugin.provider} · {plugin.kind} · {plugin.surface.replace('_',' ')}</span></span>
-                      <span className="text-[10px] text-muted-foreground">{plugin.surface==='side_stage'?(plugin.enabled?'Tool on':'Tool off'):plugin.installed?(plugin.enabled?'Installed':'Disabled'):'Not installed'}</span>
-                      <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"/>
-                    </summary>
-                    <div className="ml-12 mt-3 space-y-2 text-[11px] leading-5 text-muted-foreground">
-                      <p>{plugin.description || "Registered capability awaiting a complete product description."}</p>
-                      <p>Key: <code className="text-foreground">{plugin.pluginKey}</code> · Version: {plugin.version} · {plugin.readiness==='tools_registered'?"Tools registered":"Definition only — tool execution not verified"}</p>
-                      {plugin.capabilities.length?<p>Declared: {plugin.capabilities.join(', ')}</p>:null}
-                      {host.beginPlatformPluginSetup && plugin.connectable ? (
-                        <div className="flex flex-wrap items-center gap-2 pt-1">
-                          <button type="button" disabled={busy || !plugin.id}
-                            onClick={()=>void run(()=>host.beginPlatformPluginSetup!(plugin))}
-                            className="inline-flex min-h-9 items-center rounded-lg bg-foreground px-3 text-xs font-semibold text-background hover:opacity-90 disabled:opacity-50">
-                            {plugin.installed && plugin.setupStatus === "connected" ? "Reconnect" : "Connect"} {plugin.name}
-                          </button>
-                          <span className="text-[10px] leading-4 text-muted-foreground">Uses this app’s own OAuth client and token storage.</span>
-                        </div>
-                      ) : null}
-                      <p>{plugin.category==='entertainment' && plugin.provider==='inneranimalmedia'?"Install this first-party game to add its web view to Side Stage. No device-control permissions are granted.":plugin.surface==='app'?"Open Apps to install or manage this application.":plugin.surface==='side_stage'?"Choose whether this tool appears in Settings → Apps → Tools; independent app routes remain available where provided.":"Use the connected plugin flow when supported. A definition alone cannot authorize a connection."}</p>
-                      {plugin.category==='entertainment' && plugin.provider==='inneranimalmedia' &&
-                        ['inneranimalmedia-meauxgames','inneranimalmedia-wizard-chess-3d'].includes(plugin.pluginKey) &&
-                        !plugin.installed && host.installPluginFromCatalog ? (
-                          <button type="button" disabled={busy} onClick={()=>void run(()=>host.installPluginFromCatalog!(plugin.pluginKey))}
-                            className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-xs font-medium text-foreground hover:bg-muted/25 disabled:opacity-50">
-                            Install {plugin.name}
-                          </button>
-                        ):null}
+              {loading && !catalog ? (
+                <p role="status" className="py-8 text-center text-[12px] text-muted-foreground">Loading plugins…</p>
+              ) : groupedPublicEntries.length ? (
+                groupedPublicEntries.map(group => (
+                  <section key={group.label} aria-label={group.label + " plugins"} className="space-y-2">
+                    <h3 className="text-[15px] font-medium tracking-[-0.015em] text-foreground">{group.label}</h3>
+                    <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+                      {group.items.map(entry => {
+                        const accountPlugin = plugins.find(plugin => plugin.pluginKey === entry.pluginKey);
+                        const isInstalled = Boolean(accountPlugin || entry.catalog?.installationId || entry.platform?.installed);
+                        const canInstallCatalog = !isInstalled && Boolean(entry.catalog && host.installPluginFromCatalog);
+                        const canConnectPlatform = !isInstalled && Boolean(entry.platform?.connectable && host.beginPlatformPluginSetup);
+                        const showAdd = canInstallCatalog || canConnectPlatform;
+                        const connectAction = entry.platform?.connectable && host.beginPlatformPluginSetup && (!accountPlugin || !isConnected(accountPlugin))
+                          ? () => void run(() => host.beginPlatformPluginSetup!(entry.platform!))
+                          : accountPlugin && !isConnected(accountPlugin) && host.beginPluginSetup
+                            ? () => void run(() => host.beginPluginSetup!(accountPlugin.id))
+                            : undefined;
+                        const disconnectAction = accountPlugin?.setupStatus === "connected" && host.disconnectPlugin
+                          ? () => void run(() => host.disconnectPlugin!(accountPlugin.id))
+                          : undefined;
+                        const removeAction = accountPlugin?.installationKey === "catalog-v1" && host.removeCatalogPlugin
+                          ? () => void run(() => host.removeCatalogPlugin!(accountPlugin.id))
+                          : undefined;
+                        return (
+                          <div key={entry.pluginKey} className="group flex min-w-0 items-center gap-2 rounded-xl px-2 py-2.5 transition hover:bg-muted/25">
+                            <button
+                              type="button"
+                              onClick={() => selectPlugin(entry.pluginKey)}
+                              aria-label={"View " + entry.name}
+                              className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30"
+                            >
+                              <PluginGalleryIcon
+                                name={entry.name}
+                                pluginKey={entry.pluginKey}
+                                iconUrl={iconUrlFor(entry)}
+                                iconAlt={entry.iconAlt}
+                                iconFit={entry.iconFit}
+                                fallback={iconFor(entry, "size-5")}
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[13px] font-medium text-foreground">{entry.name}</span>
+                                <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted-foreground">{entry.subtitle || entry.description}</span>
+                              </span>
+                            </button>
+                            {showAdd ? (
+                              <Tooltip text={canConnectPlatform ? "Connect " + entry.name : "Add " + entry.name}>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  aria-label={"Add " + entry.name}
+                                  title={canConnectPlatform ? "Connect " + entry.name : "Add " + entry.name}
+                                  onClick={() => void run(async () => {
+                                    if (canInstallCatalog && host.installPluginFromCatalog) {
+                                      await host.installPluginFromCatalog(entry.pluginKey);
+                                    } else if (canConnectPlatform && entry.platform && host.beginPlatformPluginSetup) {
+                                      await host.beginPlatformPluginSetup(entry.platform);
+                                    }
+                                  })}
+                                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted/50 hover:text-foreground disabled:opacity-40"
+                                >
+                                  <Plus className="size-4"/>
+                                </button>
+                              </Tooltip>
+                            ) : (
+                              <PluginOverflowMenu
+                                name={entry.name}
+                                onManage={() => selectPlugin(entry.pluginKey)}
+                                onConnect={connectAction}
+                                onDisconnect={disconnectAction}
+                                onRemove={removeAction}
+                              />
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
-                  </details>)}
-                </div>:<p className="text-[11px] text-muted-foreground">{catalog?"No platform capabilities match this search.":"Loading registered platform capabilities…"}</p>}
-              </section>
-              <p className="text-[11px] leading-5 text-muted-foreground">Installing a catalog plugin records it in this account. OAuth authorization, tool registration and verified connection health are separate requirements before MCP tools can execute.</p>
+                  </section>
+                ))
+              ) : (
+                <div className="py-10 text-center">
+                  <p className="text-[13px] text-muted-foreground">No plugins found.</p>
+                  {searchTerm ? <button type="button" onClick={() => setSearchTerm("")} className="mt-2 text-[11px] font-medium text-foreground underline underline-offset-4">Clear search</button> : null}
+                </div>
+              )}
             </div>
           ) : (
-            <div role="tabpanel" className="space-y-3">
-              <div>
-                <h3 className="text-[15px] font-semibold">Your plugins</h3>
-                <p className="mt-1 text-[11px] text-muted-foreground">Manage your existing connections and installed integrations.</p>
-              </div>
-              {filteredInstalled.length ? (
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                  {installedCards.map(plugin => {
-                    const accounts = filteredInstalled.filter(other => other.pluginKey === plugin.pluginKey).length;
-                    const state = installedState(plugin);
-                    const iconUrl = iconUrlFor(plugin);
-                    return (
-                      <button type="button" key={plugin.id} onClick={() => selectPlugin(plugin.id)}
-                        className="group flex min-h-[126px] min-w-0 items-start gap-3 rounded-2xl border border-border/80 bg-muted/10 p-4 text-left transition hover:-translate-y-0.5 hover:border-foreground/35 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30">
-                        <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl border border-border/80 bg-background/70 p-1.5">
-                          {iconUrl ? <img src={iconUrl} alt="" loading="lazy" className="size-12 object-contain"/> : iconFor(plugin, "size-6")}
-                        </span>
-                        <span className="flex min-w-0 flex-1 flex-col self-stretch">
-                          <span className="flex items-start gap-2">
-                            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{plugin.name}</span>
-                            <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5"/>
-                          </span>
-                          <span className="mt-1 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{plugin.subtitle || plugin.pluginKey}</span>
-                          <span className="mt-auto flex flex-wrap items-center gap-1.5 pt-3">
-                            <span className={cx("inline-flex rounded-full border px-2 py-0.5 text-[9px] font-medium", stateClasses(state))}>{state}</span>
-                            <span className="text-[10px] text-muted-foreground">{accounts > 1 ? accounts + " accounts" : plugin.providerKey}</span>
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
+            <div role="tabpanel" className="space-y-7">
+              {pluginsError ? <p role="alert" className="text-[11px] text-muted-foreground">Couldn't load your personal plugins.</p> : null}
+              {groupedInstalledCards.length ? (
+                groupedInstalledCards.map(group => (
+                  <section key={group.label} className="space-y-2">
+                    <h3 className="text-[15px] font-medium tracking-[-0.015em] text-foreground">{group.label}</h3>
+                    <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+                      {group.items.map(plugin => (
+                        <div key={plugin.id} className="group flex min-w-0 items-center gap-2 rounded-xl px-2 py-2.5 transition hover:bg-muted/25">
+                          <button
+                            type="button"
+                            onClick={() => selectPlugin(plugin.id)}
+                            aria-label={"Manage " + plugin.name}
+                            className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30"
+                          >
+                            <PluginGalleryIcon
+                              name={plugin.name}
+                              pluginKey={plugin.pluginKey}
+                              iconUrl={iconUrlFor(plugin)}
+                              iconAlt={plugin.iconAlt}
+                              iconFit={plugin.iconFit}
+                              fallback={iconFor(plugin, "size-5")}
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px] font-medium text-foreground">{plugin.name}</span>
+                              <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted-foreground">{plugin.subtitle || plugin.pluginKey}</span>
+                            </span>
+                          </button>
+                          <PluginOverflowMenu
+                            name={plugin.name}
+                            onManage={() => selectPlugin(plugin.id)}
+                            onConnect={(() => {
+                              const platformPlugin = platformDefinitions.find(entry => entry.pluginKey === plugin.pluginKey);
+                              if (platformPlugin?.connectable && host.beginPlatformPluginSetup && !isConnected(plugin)) {
+                                return () => void run(() => host.beginPlatformPluginSetup!(platformPlugin));
+                              }
+                              if (!isConnected(plugin) && host.beginPluginSetup) {
+                                return () => void run(() => host.beginPluginSetup!(plugin.id));
+                              }
+                              return undefined;
+                            })()}
+                            onDisconnect={plugin.setupStatus === "connected" && host.disconnectPlugin
+                              ? () => void run(() => host.disconnectPlugin!(plugin.id))
+                              : undefined}
+                            onRemove={plugin.installationKey === "catalog-v1" && host.removeCatalogPlugin
+                              ? () => void run(() => host.removeCatalogPlugin!(plugin.id))
+                              : undefined}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))
+              ) : (
+                <div className="py-10 text-center">
+                  <p className="text-[13px] text-muted-foreground">No personal plugins yet.</p>
+                  <button type="button" onClick={() => setDirectoryTab("public")} className="mt-2 text-[11px] font-medium text-foreground underline underline-offset-4">Browse public plugins</button>
                 </div>
-              ) : <p className="rounded-xl border border-dashed border-border p-7 text-[12px] text-muted-foreground">
-                {pluginsError || (plugins.length ? "No installed plugins match your search." : "No plugins installed in this account yet.")}
-              </p>}
+              )}
             </div>
           )}
         </section>
-      </section> : null}
-
-      <PluginDetailPage open={anySelected} title={name} description={selected?.subtitle}
+      ) : null}
+      <PluginDetailPage open={anySelected} title={name} description={selectedCatalog?.subtitle || installed?.subtitle || selectedPlatform?.description}
         onBack={()=>{setSelectedKey(null);setActionError("");setNotice("");}}>
         {selected ? (
           <div className="space-y-5">
             <div className="flex items-start gap-3.5">
-              <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-[14px] border border-border/80 bg-muted/25 text-foreground">
-                {installed && iconUrlFor(installed)
-                  ? <img src={iconUrlFor(installed)!} alt={installed.iconAlt || ""} className="size-full object-contain p-2"/>
-                  : selectedCatalog?.iconUrl
-                    ? <img src={selectedCatalog.iconUrl} alt="" className="size-full object-contain p-2"/>
-                    : iconFor(selectedCatalog ?? installed ?? {name},"size-8")}
-              </div>
+              <PluginGalleryIcon
+                name={name}
+                pluginKey={installed?.pluginKey || selectedCatalog?.pluginKey || selectedPlatform?.pluginKey || ""}
+                iconUrl={installed ? iconUrlFor(installed) : selectedCatalog?.iconUrl || (selectedPlatform ? iconUrlFor(selectedPlatform) : null)}
+                iconAlt={installed?.iconAlt || selectedPlatform?.iconAlt || name + " icon"}
+                iconFit={installed?.iconFit || selectedPlatform?.iconFit || "contain"}
+                fallback={iconFor({name}, "size-7")}
+              />
               <div className="min-w-0 space-y-1">
                 <p className="text-[16px] font-semibold tracking-[-0.025em]">{name}</p>
                 <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <PublisherMark url={selectedCatalog?.publisherIconUrl} className="size-3 text-foreground"/>
-                  {selectedCatalog?.publisher || installed?.providerKey || "Plugin provider"}</p>
-                <span className={cx("inline-block rounded-full border px-2 py-0.5 text-[10px]",stateClasses(
-                  selectedCatalog ? stateFor(selectedCatalog) : installed ? installedState(installed) : "Available"))}>
-                  {selectedCatalog ? stateFor(selectedCatalog) : installed ? installedState(installed) : "Available"}
-                </span>
+                  {selectedCatalog?.publisher || installed?.providerKey || selectedPlatform?.provider || "AgentSam"}</p>
               </div>
             </div>
 
@@ -1315,7 +1500,7 @@ function PluginCustomizeView({
                   <p className="text-[12px] font-semibold">Published MCP tools</p>
                   <span className="text-[10px] text-muted-foreground">{selectedCatalog.toolPermissions.length} declared · {installed?.toolCount || 0} registered</span>
                 </div>
-                <p className="text-[10px] leading-relaxed text-muted-foreground">These tools and permissions come from the verified catalog. They are not executable until OAuth and runtime verification succeeds.</p>
+                <p className="text-[10px] leading-relaxed text-muted-foreground">Review the access requested by this plugin before connecting it.</p>
                 <div className="space-y-1.5">
                   {selectedCatalog.toolPermissions.map(tool=>(
                     <div key={tool.id} className="rounded-lg border border-border/80 bg-muted/20 px-3 py-2">
@@ -1372,9 +1557,8 @@ function PluginCustomizeView({
                 <div className="flex items-center justify-between gap-3 rounded-xl border border-border/80 px-4 py-3">
                   <div className="min-w-0">
                     <p className="truncate text-[12px] font-medium">{installed.connectionRef.split(":").slice(1).join(":") || installed.providerKey}</p>
-                    <p className="mt-1 text-[11px] text-muted-foreground">{installed.providerKey} · {installedState(installed)}</p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">{installed.providerKey}</p>
                   </div>
-                  <span className={cx("size-2 shrink-0 rounded-full",isConnected(installed)?"bg-emerald-500":"bg-amber-500")}/>
                 </div>
               </section>
             ) : null}
@@ -1391,8 +1575,6 @@ function PluginCustomizeView({
               </> : null}
               {installed ? <>
                 <PreferenceRow label="Connection status" description="Recorded connection state for this account." value={installed.setupStatus}/>
-                <PreferenceRow label={installed.installationKey==="catalog-v1"?"Runtime health":"Credential health"}
-                  description={installed.installationKey==="catalog-v1"?"Remote tool health.":"Provider token state; not a repository workflow test."} value={installed.healthStatus}/>
                 {installed.installationKey==="catalog-v1" || installed.toolCount > 0 ?
                   <PreferenceRow label="MCP tools registered" description="Executable MCP tools registered for this installation." value={String(installed.toolCount)}/>
                   : <PreferenceRow label="Integration" description="Native/provider OAuth connections do not require MCP tool rows. Test an actual provider operation to verify functionality." value="Provider adapter"/>}
@@ -1429,18 +1611,19 @@ function PluginCustomizeView({
               </button>
             ):null}
             <div className="space-y-2 border-t border-border/70 pt-4">
+              {selectedPlatform?.connectable && host.beginPlatformPluginSetup && (!installed || !isConnected(installed)) ? (
+                <button type="button" disabled={busy} onClick={() => void run(() => host.beginPlatformPluginSetup!(selectedPlatform))}
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-foreground text-[11px] font-semibold text-background disabled:opacity-40">
+                  {installed?.setupStatus === "connected" ? "Reconnect" : "Connect"} <ArrowUpRight className="size-3.5"/>
+                </button>
+              ) : null}
               {selectedCatalog && !plugins.some(plugin=>plugin.pluginKey===selectedCatalog.pluginKey) && host.installPluginFromCatalog ? (
                 <button type="button" disabled={busy} onClick={()=>void run(()=>host.installPluginFromCatalog!(selectedCatalog.pluginKey))}
                   className="flex h-11 w-full items-center justify-center gap-2 rounded-full bg-foreground text-[12px] font-semibold text-background disabled:opacity-40">
                   <Plus className="size-4"/> Add to Studio
                 </button>
               ) : null}
-              {selectedCatalog && plugins.some(plugin=>plugin.pluginKey===selectedCatalog.pluginKey && plugin.setupStatus!=="connected") ? (
-                <div className="rounded-lg border border-amber-400/25 bg-amber-400/[0.06] p-3 text-[11px] leading-relaxed text-muted-foreground">
-                  <span className="font-medium text-[var(--settings-warning-ink)]">Installed · authorization required.</span> This plugin's MCP tools will not run in Studio until a supported OAuth connection and tool registration flow is completed.
-                </div>
-              ) : null}
-              {(installed?.setupUrl || installed?.kind === "oauth" || installed?.installationKey === "catalog-v1") && host.beginPluginSetup ? (
+              {!selectedPlatform?.connectable && (installed?.setupUrl || installed?.kind === "oauth" || installed?.installationKey === "catalog-v1") && host.beginPluginSetup ? (
                 <button type="button" disabled={busy} onClick={()=>void run(()=>host.beginPluginSetup!(installed.id))}
                   className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-violet-600 text-[11px] font-semibold text-white hover:bg-violet-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-300 disabled:opacity-40">
                   {installed.installationKey==="catalog-v1" ? "Connect read-only" :
@@ -1481,6 +1664,43 @@ function PluginCustomizeView({
                   className="h-9 w-full rounded-lg border border-border px-4 text-[11px] text-muted-foreground hover:bg-muted">Disconnect</button>
               ) : null}
             </div>
+          </div>
+        ) : selectedPlatform ? (
+          <div className="space-y-5">
+            <div className="flex items-start gap-3.5">
+              <PluginGalleryIcon
+                name={selectedPlatform.name}
+                pluginKey={selectedPlatform.pluginKey}
+                iconUrl={iconUrlFor(selectedPlatform)}
+                iconAlt={selectedPlatform.iconAlt}
+                iconFit={selectedPlatform.iconFit}
+                fallback={iconFor({name: selectedPlatform.name}, "size-7")}
+              />
+              <div className="min-w-0 space-y-1">
+                <p className="text-[16px] font-semibold tracking-[-0.025em]">{selectedPlatform.name}</p>
+                <p className="text-[11px] text-muted-foreground">{selectedPlatform.provider}</p>
+              </div>
+            </div>
+            <p className="text-[12px] leading-[1.8] text-muted-foreground">{selectedPlatform.description}</p>
+            {selectedPlatform.connectable && host.beginPlatformPluginSetup ? (
+              <button type="button" disabled={busy}
+                onClick={() => void run(() => host.beginPlatformPluginSetup!(selectedPlatform))}
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-foreground text-[12px] font-semibold text-background disabled:opacity-40">
+                Connect {selectedPlatform.name}
+                <ArrowUpRight className="size-3.5"/>
+              </button>
+            ) : null}
+            <section className="space-y-2" aria-label="Plugin information">
+              <h3 className="text-[14px] font-semibold">Information</h3>
+              <div className="overflow-hidden rounded-xl border border-border/80 px-3">
+                <PreferenceRow label="Category" description="Plugin directory category." value={pluginCategoryLabel(selectedPlatform.category, selectedPlatform.provider)}/>
+                <PreferenceRow label="Provider" description="Service or publisher." value={selectedPlatform.provider}/>
+                <PreferenceRow label="Type" description="Registered integration type." value={selectedPlatform.kind}/>
+                <PreferenceRow label="Version" description="Registered plugin version." value={selectedPlatform.version}/>
+              </div>
+            </section>
+            {actionError ? <div role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 p-3 text-[11px] text-[var(--settings-danger-ink)]">{actionError}</div> : null}
+            {notice ? <div role="status" className="rounded-lg border border-border/70 p-3 text-[11px] text-muted-foreground">{notice}</div> : null}
           </div>
         ) : null}
       </PluginDetailPage>
