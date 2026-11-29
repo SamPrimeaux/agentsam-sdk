@@ -43,7 +43,7 @@ describe('Meta Model API through shared credential-scoped inventory', () => {
     assert.equal(inventory.availableModels[2].chat_eligible, false);
     const selected = resolveDiscoveredModelExecution(inventory, 'meta', 'muse-spark-1.3', { reasoningEffort: 'max' });
     assert.equal(selected.reasoning_effort, 'max');
-    assert.equal(selected.capability_source, 'provider_documentation_and_credential_discovery');
+    assert.equal(selected.capability_source, 'provider_api_modalities_or_muse_family_contract');
     assert.equal(resolveDiscoveredModelExecution(inventory, 'meta', 'muse-spark-1.3').reasoning_effort, null);
     assert.throws(
       () => resolveDiscoveredModelExecution(inventory, 'meta', 'muse-spark-1.3', { reasoningEffort: 'none' }),
