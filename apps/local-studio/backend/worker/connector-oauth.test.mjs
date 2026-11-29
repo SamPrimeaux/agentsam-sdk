@@ -19,7 +19,7 @@ import {
   registeredOAuthEntryUrl,
 } from "./connector-oauth.js";
 
-function fakeDb() {
+function fakeDb({ existingToken = null } = {}) {
   const log = [];
   let nonce = null;
   let grantPersisted = false;
@@ -45,11 +45,13 @@ function fakeDb() {
             async first() {
               log.push({ sql, args });
               if (/FROM oauth_state_nonces/.test(sql)) return nonce && nonce.state_hash === args[0] && nonce.provider === args[1] ? nonce : null;
+              if (/SELECT refresh_token_encrypted,\s*access_token_encrypted,\s*metadata_json/.test(sql)) {
+                return existingToken;
+              }
               if (/SELECT metadata_json FROM user_oauth_tokens/.test(sql)) {
-                return { metadata_json: JSON.stringify({
-                  oauth_owner: "local-studio",
-                  oauth_client_id: args[1] === "github" ? "ghid" : "gid",
-                }) };
+                return {
+                  metadata_json: JSON.stringify({ oauth_owner: "local-studio", oauth_client_id: "ghid" }),
+                };
               }
               if (/FROM user_oauth_tokens/.test(sql) && /AS granted/.test(sql)) return grantPersisted && nonce?.consumed_at && args[0] === nonce.user_id && args[1] === nonce.provider.replace('connector_', '') ? { granted: 1 } : null;
               if (/FROM agentsam_plugins/.test(sql)) return { id: "plg_test_" + args[0] };
@@ -96,8 +98,8 @@ function fakeDb() {
   };
 }
 
-const env = () => ({
-  DB: fakeDb(),
+const env = (db = fakeDb()) => ({
+  DB: db,
   VAULT_MASTER_KEY: "a".repeat(64),
   GOOGLE_CLIENT_ID: "gid", GOOGLE_CLIENT_SECRET: "gsecret",
   GITHUB_CLIENT_ID: "ghid", GITHUB_CLIENT_SECRET: "ghsecret",
@@ -213,6 +215,7 @@ for (const [key, authHost, cb, prefix] of [
     assert.notEqual(upsert.args[accessIndex], "at", "access token is sealed, not plaintext");
     const grantMetadata = JSON.parse(upsert.args[metadataIndex]);
     assert.equal(grantMetadata.oauth_owner, "local-studio");
+    assert.equal(grantMetadata.product, "local-studio");
     assert.equal(grantMetadata.oauth_client_id, key === "github" ? e.GITHUB_CLIENT_ID : e.GOOGLE_CLIENT_ID);
     assert.ok(e.DB.log.some((l) => /INSERT INTO agentsam_plugin_installations/.test(l.sql)));
 
@@ -225,6 +228,35 @@ for (const [key, authHost, cb, prefix] of [
     assert.equal(e.DB.log.filter(entry => /INSERT INTO user_oauth_tokens/.test(entry.sql)).length, previousExchanges);
   });
 }
+
+test("connector OAuth refuses to overwrite a Local Studio grant from another client", async (t) => {
+  const existingToken = {
+    metadata_json: JSON.stringify({ oauth_owner: "local-studio", oauth_client_id: "other-local-studio-client" }),
+    access_token_encrypted: "existing-ciphertext",
+    refresh_token_encrypted: "existing-refresh-ciphertext",
+  };
+  const db = fakeDb({ existingToken });
+  const e = env(db);
+  const start = await beginConnectorOAuth(
+    post("/api/work/connect/github/start", { return_to: "/admin/settings/customize" }),
+    e,
+    "au_test",
+    "github",
+  );
+  const { authorize_url } = await start.json();
+  const state = new URL(authorize_url).searchParams.get("state");
+  const callback = new Request(`https://agentsam.inneranimalmedia.com/api/oauth/github/callback?code=abc&state=${state}`);
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.includes("token")) return Response.json({ access_token: "new-token" });
+    return Response.json({ login: "SamPrimeaux", name: "Sam" });
+  };
+  const result = await completeConnectorOAuth(callback, e);
+  assert.equal(result.status, 409);
+  assert.equal(db.log.some((entry) => /INSERT INTO user_oauth_tokens/.test(entry.sql)), false);
+});
 
 test("disconnect revokes token and resets installation", async () => {
   const e = env();
