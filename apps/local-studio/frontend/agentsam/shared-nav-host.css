@@ -166,9 +166,10 @@ body.agentsam-shared-navigation .console-topbar [data-shared-nav-toggle][aria-ex
     overflow-x: clip;
   }
   body.agentsam-shared-navigation .as-nav-mobile-push-shell {
-    --nav-mobile-drawer-top: var(--c-topbar-h, 56px);
+    --nav-mobile-drawer-top: 0px;
   }
-  body.agentsam-shared-navigation .console-body { overflow-x: clip; }
+  body.agentsam-shared-navigation .console-shell { overflow: clip; }
+  body.agentsam-shared-navigation .console-body { overflow: visible; }
   body.agentsam-shared-navigation .console-sidenav.admin-sidebar:has(.as-nav-mobile-push-shell) {
     display: block !important;
     flex: 0 0 0 !important;
@@ -205,14 +206,14 @@ body.agentsam-shared-navigation .console-topbar [data-shared-nav-toggle][aria-ex
  body.agentsam-shared-navigation{--agentsam-mobile-push-width:min(82dvw,20rem)}
  body.agentsam-shared-navigation .console-body{position:relative;min-height:0}
  body.agentsam-shared-navigation .console-sidenav.admin-sidebar:has(.as-nav-mobile-push-shell){position:relative!important;height:100%;min-height:0;z-index:50}
- body.agentsam-shared-navigation .as-nav-mobile-push-shell .as-nav-mobile-drawer{position:absolute;top:0;bottom:0;height:100%;max-height:100%;padding-bottom:env(safe-area-inset-bottom,0px)}
+ body.agentsam-shared-navigation .as-nav-mobile-push-shell .as-nav-mobile-drawer{position:fixed;top:0;bottom:0;height:100dvh;max-height:100dvh;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
  body.agentsam-shared-navigation .as-nav-mobile-drawer .as-nav-sidenav-head{min-height:48px;padding:4px 8px;gap:4px}
  body.agentsam-shared-navigation .as-nav-mobile-drawer .as-nav-current-app{flex:1;max-width:none}
  body.agentsam-shared-navigation .as-nav-mobile-drawer .as-nav-sidenav-main{flex:1;min-height:0;overflow-y:auto}
  body.agentsam-shared-navigation .as-nav-mobile-drawer .as-nav-submenu{margin-left:12px;padding-left:7px}
  body.agentsam-shared-navigation .as-nav-mobile-drawer :is(.as-nav-destination,.as-nav-submenu-link){min-height:44px;gap:8px}
  body.agentsam-shared-navigation .as-nav-mobile-drawer .as-nav-sidenav-foot{flex:none}
- body.agentsam-shared-navigation:has(.as-nav-mobile-push-shell[data-open="true"]) .console-workspace{pointer-events:none}
+
  body.agentsam-shared-navigation:has(.as-nav-launch-dock[aria-label="Store navigation"]) .console-main{padding-bottom:max(84px,env(safe-area-inset-bottom,0px))}
 }
 
@@ -289,4 +290,86 @@ body.agentsam-shared-navigation .console-topbar [data-shared-nav-toggle][aria-ex
 }
 @media(max-width:767px) and (display-mode:standalone) {
   body.agentsam-shared-navigation:not(.agentsam-conversation-route):has([data-design-workspace="canvas"] .dcx-phone-design-frame .dcx-back-button) .console-body { box-sizing:border-box; padding-top:env(safe-area-inset-top,0px); }
+}
+
+/* Mobile reveal: the hosted header and body are siblings. Move both by the
+   same distance and duration, including every installed workspace's chrome. */
+@media (max-width: 900px) {
+  body.agentsam-shared-navigation:has(.as-nav-mobile-push-shell) .console-topbar {
+    transform: none;
+    transition: transform 230ms cubic-bezier(.2,.8,.2,1), border-radius 230ms ease;
+  }
+  body.agentsam-shared-navigation:has(.as-nav-mobile-push-shell[data-open="true"]) .console-topbar {
+    transform: translate3d(var(--agentsam-mobile-push-width),0,0);
+    border-top-left-radius: 24px;
+    overflow: clip;
+  }
+  body.console-theme.agentsam-shared-navigation:has(.as-nav-mobile-push-shell[data-open="true"]) .console-workspace {
+    border-radius: 0 0 0 24px;
+    box-shadow: none;
+  }
+  /* The full-height drawer is behind the foreground; its header is not
+     a second toolbar. Keep the drawer content accessible and scrollable. */
+  body.agentsam-shared-navigation .as-nav-mobile-drawer .as-nav-sidenav-head {
+    min-height: 56px;
+    padding: 8px 16px;
+    gap: 12px;
+  }
+  body.agentsam-shared-navigation .as-nav-mobile-drawer .as-nav-current-app {
+    font-size: 21px;
+    font-weight: 650;
+    letter-spacing: -.025em;
+  }
+}
+@media (max-width: 767px) {
+  body.agentsam-shared-navigation:not(.agentsam-native-store-route) .console-shell {
+    --c-topbar-h: 64px;
+  }
+  body.agentsam-shared-navigation:not(.agentsam-native-store-route) .console-topbar {
+    box-sizing: border-box;
+    height: var(--c-topbar-h);
+    min-height: var(--c-topbar-h);
+    padding-inline: 16px !important;
+  }
+  body.agentsam-shared-navigation .console-topbar [data-shared-nav-toggle] {
+    width: 44px; height: 44px;
+    min-width: 44px; min-height: 44px;
+    background: var(--c-surface-2);
+    border: 1px solid var(--c-line);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  body.agentsam-shared-navigation .console-topbar-center .as-nav-mode-switch {
+    width: 160px;
+    min-height: 44px;
+    padding: 3px;
+    gap: 2px;
+    background: var(--c-surface-2);
+    border: 1px solid var(--c-line);
+    box-shadow: none;
+  }
+  body.agentsam-shared-navigation .console-topbar-center .as-nav-mode-switch button {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--c-ink-2);
+  }
+  body.agentsam-shared-navigation .console-topbar-center .as-nav-mode-switch button[aria-pressed="true"] {
+    color: var(--c-ink);
+    background: var(--c-bg);
+  }
+}
+@media (max-width: 767px) and (display-mode: standalone) {
+  #console-app:has(#agentsam-host-workspace) .console-shell {
+    --c-topbar-h: calc(64px + env(safe-area-inset-top,0px));
+  }
+  #console-app:has(#agentsam-host-workspace) .console-topbar {
+    padding-top: env(safe-area-inset-top,0px);
+  }
+  body.agentsam-conversation-route .console-topbar:has(.agentsam-mode-host[data-mobile-header-state="start"]) .console-topbar-center {
+    top: calc(50% + env(safe-area-inset-top,0px) / 2) !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.agentsam-shared-navigation:has(.as-nav-mobile-push-shell) .console-topbar { transition-duration: 0ms; }
 }
