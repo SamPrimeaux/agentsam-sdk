@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { File } from 'node:buffer';
 import {createBrowserFsaWorkspace} from '../dist/workspace/browser-fsa.js';
 import {createWorkspaceTextFile} from '../dist/workspace/file-creation.js';
 
@@ -77,4 +78,46 @@ test('New File Save As creates nested browser file using leaf name, not a slash-
   assert.ok(attempted.length >= 3);
   assert.ok(attempted.every(name=>name==='validate_project.py'));
   assert.equal(disk.get('validate_project.py'),'print("verified")');
+});
+
+
+test('Browser FSA previews images, video and unknown binary files instead of decoding them as UTF-8', async () => {
+  const files = {
+    'photo.png': new File([Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10])], 'photo.png', { type: 'image/png' }),
+    'clip.mov': new File([Uint8Array.from([0, 1, 2, 3])], 'clip.mov', { type: 'video/quicktime' }),
+    'unknown.bin': new File([Uint8Array.from([0, 255, 1, 2])], 'unknown.bin', { type: 'application/octet-stream' }),
+    'README.md': new File(['# Hello from the workspace'], 'README.md', { type: 'text/markdown' }),
+  };
+  const root = {
+    kind: 'directory', name: 'media-fixture',
+    async getDirectoryHandle() { throw new Error('Unexpected directory lookup'); },
+    async getFileHandle(name) {
+      const file = files[name];
+      if (!file) throw new Error('File not found: ' + name);
+      return { kind: 'file', name, async getFile() { return file; } };
+    },
+  };
+  const workspace = createBrowserFsaWorkspace(root);
+
+  const image = await workspace.preview?.('photo.png');
+  assert.ok(image);
+  assert.equal(image.kind, 'image');
+  assert.equal(image.contentType, 'image/png');
+  image.release?.();
+
+  const video = await workspace.preview?.('clip.mov');
+  assert.ok(video);
+  assert.equal(video.kind, 'video');
+  video.release?.();
+
+  const binary = await workspace.preview?.('unknown.bin');
+  assert.ok(binary);
+  assert.equal(binary.kind, 'binary');
+  assert.equal(binary.contentType, 'application/octet-stream');
+  binary.release?.();
+  await assert.rejects(() => workspace.read('unknown.bin'), /binary file/i);
+
+  assert.equal(await workspace.preview?.('README.md'), null);
+  const text = await workspace.read('README.md');
+  assert.equal(text.content, '# Hello from the workspace');
 });

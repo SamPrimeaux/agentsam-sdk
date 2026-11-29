@@ -1,5 +1,5 @@
 import { WorkspaceSourceRail, type IDEFileSource, type IDEFileSourceId } from './WorkspaceSourceRail.js';
-import { mediaKindForPath, isMarkdownPath, isHtmlPath } from '../workspace/media.js';
+import { isMarkdownPath, isHtmlPath } from '../workspace/media.js';
 import { WorkspaceTreeView } from './WorkspaceTreeView.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { AgentSamMonacoEditor, type AgentSamEditorPalette, type AgentSamMonacoEditorProps } from '../monaco/editor.js';
@@ -186,7 +186,7 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
     setExpanded(prev=>new Set([...prev,...workspaceParents(path)]));
     if(latestTabs.current.some(tab=>tab.path===path)){setActive(path);setCompactPane('editor');return;}
     try{
-      if (workspace.preview && mediaKindForPath(path)) {
+      if (workspace.preview) {
         const preview=await workspace.preview(path);
         if(preview) {
           const asset:Tab={path,content:'',value:'',version:preview.version||'media-preview',readonly:true,
@@ -398,7 +398,13 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
         {preview.kind==='video'?<video src={preview.url} controls preload="metadata" />:null}
         {preview.kind==='audio'?<audio src={preview.url} controls preload="metadata" />:null}
         {preview.kind==='pdf'?<iframe src={preview.url} title={tab.path} />:null}
-        {preview.kind==='binary'?<p>Binary asset cannot be edited as text.</p>:null}
+        {preview.kind==='binary'?<div className="asi-binary-preview">
+          <div className="asi-binary-preview__glyph" aria-hidden="true">▤</div>
+          <strong>Binary file</strong>
+          <span>{tab.path}</span>
+          <span>{preview.contentType||'application/octet-stream'}{preview.size!=null?` · ${Math.ceil(preview.size/1024)} KB`:''}</span>
+          <a href={preview.url} download={tab.path.split('/').pop()||'download'}>Download original</a>
+        </div>:null}
       </div>;
     }
     if(isMarkdownPath(tab.path))return <article className="asi-document-preview">{renderMarkdown?renderMarkdown(tab.value):<pre>{tab.value}</pre>}</article>;

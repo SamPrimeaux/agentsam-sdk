@@ -7,6 +7,7 @@
  */
 import { normalizeWorkspacePath, type FileWorkspace, type WorkspaceEntry, type WorkspaceFile, type WorkspaceSearchHit, type WorkspaceWriteResult } from './files.js';
 import { languageIdFromPath } from '../monaco/model.js';
+import { isLikelyTextBytes, isTextPath, mediaKindForPath, mimeTypeForPath } from './media.js';
 
 type PermissionState = 'granted'|'prompt'|'denied';
 type BrowserDir = FileSystemDirectoryHandle & {
@@ -131,7 +132,10 @@ export function createBrowserFsaWorkspace(root:BrowserDir):FileWorkspace {
     const file=await handle.getFile();
     if(file.size>MAX_TEXT_BYTES)return unavailable('File exceeds the 3 MiB editable-text limit.');
     const bytes=await file.arrayBuffer();
-    const content=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+    if(!isLikelyTextBytes(new Uint8Array(bytes)))return unavailable('This is a binary file. Open it in the file preview instead of the text editor.');
+    let content:string;
+    try{content=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+    catch{return unavailable('This file is not valid UTF-8 text. Open it in the file preview instead.');}
     return {path:name,content,version:await sha256(bytes),language:languageIdFromPath(name),canRename:false,canDelete:true};
   }
   const api:FileWorkspace={
@@ -148,6 +152,21 @@ export function createBrowserFsaWorkspace(root:BrowserDir):FileWorkspace {
       return entries.sort((a,b)=>a.kind===b.kind?a.path.localeCompare(b.path):a.kind==='folder'?-1:1);
     },
     read,
+    async preview(path) {
+      const name=normalizeWorkspacePath(path);
+      const handle=await fileHandle(root,name);
+      const file=await handle.getFile();
+      const contentType=mimeTypeForPath(name,file.type);
+      const kind=mediaKindForPath(name,file.type);
+      if(!kind&&isTextPath(name,file.type))return null;
+      if(!kind&&file.size<=MAX_TEXT_BYTES){
+        const bytes=new Uint8Array(await file.arrayBuffer());
+        if(isLikelyTextBytes(bytes))return null;
+      }
+      const source=file.type===contentType?file:new Blob([file],{type:contentType});
+      const url=URL.createObjectURL(source);
+      return {kind:kind||'binary',url,contentType,size:file.size,version:`${file.lastModified}:${file.size}`,release:()=>URL.revokeObjectURL(url)};
+    },
     async write(path,content,expectedVersion,options):Promise<WorkspaceWriteResult> {
       try{
         if(!expectedVersion&&!options?.overwrite)return {ok:false,code:'missing_version',message:'Read the saved file before writing.'};

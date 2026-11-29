@@ -7,6 +7,7 @@ import { resolveGithubConnectorAccess } from './connector-oauth.js';
 
 const API = 'https://api.github.com';
 const MAX_BYTES = 1024 * 1024;
+const MAX_PREVIEW_BYTES = 100 * 1024 * 1024;
 const safeRepo = value => /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value || '') && !value.split('/').some(p=>p==='.'||p==='..');
 const safeBranch = value => typeof value==='string' && value.length>0 && value.length<180 &&
   !/(^\/|\.\.|[\x00-\x20~^:?*\\\[]|\/$|\.lock$|@\{)/.test(value);
@@ -28,14 +29,22 @@ async function requestProvider(fetchImpl,token,path,method='GET',payload){
   if(!response.ok)return {ok:false,status:response.status,code:providerCode(response.status)};
   return {ok:true,data:await response.json().catch(()=>null)};
 }
-function decodeText(encoded) {
+function decodeBytes(encoded,maxBytes=MAX_BYTES) {
   const raw=encoded.replace(/\s/g,'');
-  if(raw.length>Math.ceil(MAX_BYTES*4/3)+8)throw Error('file_too_large');
+  if(raw.length>Math.ceil(maxBytes*4/3)+8)throw Error('file_too_large');
   const binary=atob(raw);
-  if(binary.length>MAX_BYTES)throw Error('file_too_large');
-  const bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));
-  return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  if(binary.length>maxBytes)throw Error('file_too_large');
+  return Uint8Array.from(binary,c=>c.charCodeAt(0));
 }
+function decodeText(encoded) {
+  return new TextDecoder('utf-8',{fatal:true}).decode(decodeBytes(encoded,MAX_BYTES));
+}
+const MIME_BY_EXTENSION={
+  png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',gif:'image/gif',svg:'image/svg+xml',avif:'image/avif',bmp:'image/bmp',tif:'image/tiff',tiff:'image/tiff',
+  mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime',m4v:'video/x-m4v',avi:'video/x-msvideo',mkv:'video/x-matroska',
+  mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',aac:'audio/aac',ogg:'audio/ogg',oga:'audio/ogg',flac:'audio/flac',opus:'audio/opus',pdf:'application/pdf',
+};
+function mimeTypeForPath(path){const ext=String(path||'').split(/[?#]/,1)[0].split('.').at(-1)?.toLowerCase()||'';return MIME_BY_EXTENSION[ext]||'application/octet-stream';}
 function encodeText(content){
   const bytes=new TextEncoder().encode(content);
   if(bytes.length>MAX_BYTES)throw Error('file_too_large');
@@ -150,8 +159,33 @@ export async function handleGithubIdeSourceRequest(request,env,owner,opts={}){
     const result=await requestProvider(fetchImpl,token,urlPath+'?ref='+encodeURIComponent(branch));
     if(!result.ok)return error(result.code,result.status);
     const file=result.data;
-    if(!file || file.type!=='file' || file.encoding!=='base64' || !/^[a-f0-9]{40}$/i.test(file.sha||''))
-      return error('github_text_file_unavailable',415);
+    if(!file || file.type!=='file' || !/^[a-f0-9]{40}$/i.test(file.sha||''))return error('github_file_unavailable',415);
+    if(sp.get('preview')==='1'){
+      if(Number(file.size||0)>MAX_PREVIEW_BYTES)return error('file_too_large',413);
+      const headers=new Headers({'content-type':mimeTypeForPath(file.name||filePath),'cache-control':'private, no-store',
+        'content-disposition':'inline','x-content-type-options':'nosniff','x-file-version':file.sha});
+      if(file.encoding==='base64'){
+        try{return new Response(decodeBytes(file.content||'',MAX_PREVIEW_BYTES),{status:200,headers});}
+        catch(e){return error(e.message==='file_too_large'?'file_too_large':'github_binary_preview_unavailable',e.message==='file_too_large'?413:415);}
+      }
+      // Contents API omits inline content for larger blobs. Fetch only GitHub's
+      // canonical raw host with the same user-scoped token, never a caller URL.
+      let rawUrl;
+      try{
+        const parsed=new URL(String(file.download_url||''));
+        if(parsed.protocol!=='https:'||parsed.hostname!=='raw.githubusercontent.com')return error('github_binary_preview_unavailable',415);
+        rawUrl=parsed.toString();
+      }catch{return error('github_binary_preview_unavailable',415);}
+      const raw=await fetchImpl(rawUrl,{headers:{authorization:'Bearer '+token,accept:'application/octet-stream'},redirect:'error'});
+      if(!raw.ok)return error('github_binary_preview_unavailable',raw.status===404?404:502);
+      const length=raw.headers.get('content-length')||String(file.size||'');
+      if(Number(length)>MAX_PREVIEW_BYTES)return error('file_too_large',413);
+      if(length)headers.set('content-length',length);
+      const rawType=raw.headers.get('content-type');
+      if(rawType&&rawType!=='application/octet-stream')headers.set('content-type',rawType);
+      return new Response(raw.body,{status:200,headers});
+    }
+    if(file.encoding!=='base64')return error('github_text_file_unavailable',415);
     if(Number(file.size||0)>MAX_BYTES)return error('file_too_large',413);
     try{return json({ok:true,file:{id:file.path,name:file.name,content:decodeText(file.content||''),
       version:file.sha,readonly:false}});}

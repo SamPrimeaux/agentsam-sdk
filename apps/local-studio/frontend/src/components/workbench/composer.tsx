@@ -11,7 +11,8 @@ import { PluginPicker } from '../../../agentsam/PluginPicker';
 import { ProjectPicker } from '../../../agentsam/ProjectPicker';
 import { toast } from "sonner";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { resolveChatImages, stageChatImage, stageChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
+import { resolveChatImages, stageChatImage, stageChatFile, MAX_CHAT_IMAGE_BYTES, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
+import { mediaKindForPath } from "@inneranimalmedia/agentsam-ide/workspace";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
 import { CHAT_IMAGE_DROP_EVENT, takeChatImages } from "@/lib/content/chat-drop-queue";
 import { ComposerLibraryPicker } from "./composer-library-picker";
@@ -61,6 +62,7 @@ export function Composer({
   const value = useWorkStore((s) => s.drafts[targetId] ?? "");
   const { user } = useCurrentUserState();
   const [staging, setStaging] = useState(false);
+  const stagingRef = useRef(false);
   const [libraryOpen,setLibraryOpen] = useState(false);
   const [voiceOpen,setVoiceOpen] = useState(false);
   const [imageMode,setImageMode] = useState(false);
@@ -103,11 +105,13 @@ export function Composer({
   }, [goal?.id, goal?.status]);
 
   async function onFiles(files: FileList | File[] | null) {
-    if (!files?.length || staging) return;
+    if (!files?.length || stagingRef.current) return;
+    stagingRef.current = true;
     setStaging(true);
     const next: typeof pendingAttachments = [];
     try {
-      const capacity = Math.max(0, 20 - pendingAttachments.length);
+      const currentAttachments = useWorkStore.getState().pendingComposerAttachments[targetId] ?? pendingAttachments;
+      const capacity = Math.max(0, 20 - currentAttachments.length);
       const selected = Array.from(files);
       if (!capacity) {
         toast.error("A message can include up to 20 attachments.");
@@ -115,15 +119,25 @@ export function Composer({
       }
       if (selected.length > capacity) toast.message(`Only the first ${capacity} file(s) were added. The limit is 20 per message.`);
       for (const file of selected.slice(0, capacity)) {
-        const supportedImage = ['image/png', 'image/jpeg', 'image/webp'].includes(file.type);
-        if (supportedImage) {
-          const image = await stageChatImage(file, user?.id || '');
-          next.push({ ...image, previewUrl: URL.createObjectURL(file) });
-        } else {
-          // Preserve the real file identity and bytes: never expand a document
-          // into the visible prompt or silently invent a project workspace file.
-          try { next.push(await stageChatFile(file, user?.id || '')); }
-          catch (reason) { toast.error(reason instanceof Error ? reason.message : 'Could not attach '+file.name); }
+        try {
+          const visionImage = ['image/png', 'image/jpeg', 'image/webp'].includes(file.type)
+            && file.size <= MAX_CHAT_IMAGE_BYTES;
+          if (visionImage) {
+            const image = await stageChatImage(file, user?.id || '');
+            next.push({ ...image, previewUrl: URL.createObjectURL(file) });
+            continue;
+          }
+          // Every file stays a real attachment. Browser-renderable media also gets
+          // a local preview URL; large/unsupported vision images remain file refs.
+          const attachment = await stageChatFile(file, user?.id || '');
+          const previewKind = mediaKindForPath(file.name, file.type);
+          let previewUrl: string | undefined;
+          if (previewKind) {
+            try { previewUrl = URL.createObjectURL(file); } catch { /* Keep the attachment even if a preview URL is unavailable. */ }
+          }
+          next.push({ ...attachment, ...(previewUrl ? { previewUrl } : {}) });
+        } catch (reason) {
+          toast.error(reason instanceof Error ? reason.message : 'Could not attach ' + file.name);
         }
       }
       setPendingAttachments((previous) => [...previous, ...next].slice(0, 20));
@@ -131,6 +145,7 @@ export function Composer({
       for (const image of next) if (image.previewUrl) URL.revokeObjectURL(image.previewUrl);
       toast.error(error instanceof Error ? error.message : "Could not attach this image.");
     } finally {
+      stagingRef.current = false;
       setStaging(false);
     }
   }
@@ -152,11 +167,9 @@ export function Composer({
   }, [targetId, user?.id]);
 
   function removeAttachment(id: string) {
-    setPendingAttachments((previous) => {
-      const hit = previous.find((a) => a.id === id);
-      if (hit?.previewUrl) URL.revokeObjectURL(hit.previewUrl);
-      return previous.filter((a) => a.id !== id);
-    });
+    const hit = (useWorkStore.getState().pendingComposerAttachments[targetId] ?? []).find((a) => a.id === id);
+    if (hit?.previewUrl) URL.revokeObjectURL(hit.previewUrl);
+    setPendingAttachments((previous) => previous.filter((a) => a.id !== id));
   }
 
   async function submitWithAttachments() {
@@ -172,14 +185,16 @@ export function Composer({
     if (staging || submitting || (!value.trim() && !pendingAttachments.length && !pendingAnnotations.length)) return;
     if (onSubmit) {
       setSubmitting(true);
+      const submittedAttachments = [...pendingAttachments];
+      const submittedIds = new Set(submittedAttachments.map((attachment) => attachment.id));
       try {
-        const attachments = pendingAttachments.map(({ previewUrl: _previewUrl, ...ref }) => ref);
+        const attachments = submittedAttachments.map(({ previewUrl: _previewUrl, ...ref }) => ref);
         const images = await resolveChatImages(attachments, user?.id || "");
         await onSubmit({ text: value.trim(), attachments, images });
-        // Preserve anything typed while the operation was being accepted.
+        // Preserve anything typed or attached while the operation was being accepted.
         if (useWorkStore.getState().drafts[targetId] === value) setDraft(targetId, "");
-        for (const attachment of pendingAttachments) if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
-        setPendingAttachments([]);
+        for (const attachment of submittedAttachments) if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
+        setPendingAttachments((current) => current.filter((attachment) => !submittedIds.has(attachment.id)));
       } catch (error) {
         toast.error(error instanceof Error ? error.message : "The instruction could not be sent. Your draft is retained.");
       } finally { setSubmitting(false); }
@@ -191,14 +206,16 @@ export function Composer({
         id: crypto.randomUUID(), page, tag: 'slides', label: artifactContext.title, text: artifactContext.title,
       }].slice(-8));
     }
+    const submittedAttachments = [...pendingAttachments];
+    const submittedIds = new Set(submittedAttachments.map((attachment) => attachment.id));
     const bag = (window as unknown as { __agentsamComposerAttachments?: unknown });
     bag.__agentsamComposerAttachments = {
       targetId, accountId: user?.id || "",
-      attachments: pendingAttachments.map(({ previewUrl: _previewUrl, ...ref }) => ref),
+      attachments: submittedAttachments.map(({ previewUrl: _previewUrl, ...ref }) => ref),
     };
     void send(targetId, targetKind);
-    for (const a of pendingAttachments) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
-    setPendingAttachments([]);
+    for (const attachment of submittedAttachments) if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl);
+    setPendingAttachments((current) => current.filter((attachment) => !submittedIds.has(attachment.id)));
   }
 
   function webSearch() {
@@ -268,9 +285,9 @@ export function Composer({
     finally { setSubmitting(false); }
   }
 
-  const attachmentPreview = !contextual && (pendingAttachments.length || pendingAnnotations.length) ? (
+  const attachmentPreview = (pendingAttachments.length || pendingAnnotations.length) ? (
     <div className="px-2 pt-2 pb-1" role="group" aria-label="Message context and attached files">
-      <div className="flex max-h-[376px] flex-wrap items-start gap-3 overflow-y-auto pr-1">
+      <div className="flex max-h-[260px] flex-wrap items-start gap-2 overflow-y-auto pr-1">
         {pendingAnnotations.map(annotation => annotation.tag === "design-code-handoff" ? (
           <div key={annotation.id} className="as-composer-context-chip" title="Design Canvas context" data-composer-context="design">
             <Palette size={14} aria-hidden="true" />
@@ -295,11 +312,18 @@ export function Composer({
             </IconAction>
           </div>
         ))}
-        {pendingAttachments.map((attachment) => (
-          <div key={attachment.id} title={attachment.name} className="group relative flex h-[66px] max-w-56 min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-2 pr-8 text-foreground shadow-sm">
-            {attachment.previewUrl ? (
+        {pendingAttachments.map((attachment) => {
+          const mediaKind=mediaKindForPath(attachment.name,attachment.mimeType);
+          const imagePreview=Boolean(attachment.previewUrl&&mediaKind==='image');
+          const videoPreview=Boolean(attachment.previewUrl&&mediaKind==='video');
+          const audioPreview=Boolean(attachment.previewUrl&&mediaKind==='audio');
+          return <div key={attachment.id} title={attachment.name} data-attachment-kind={mediaKind||'file'}
+            className={cn('group relative flex h-[66px] max-w-64 min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-2 pr-8 text-foreground shadow-sm',audioPreview&&'min-w-[230px]')}>
+            {imagePreview ? (contextual ? (
+              <img src={attachment.previewUrl} alt={attachment.name} className="size-12 shrink-0 rounded-md bg-muted object-cover" />
+            ) : (
               <ImageLightbox
-                src={attachment.previewUrl}
+                src={attachment.previewUrl!}
                 alt={attachment.name}
                 attachment={attachment.kind === "image" ? attachment : undefined}
                 chatId={targetKind === "chat" ? targetId : useWorkStore.getState().activeChatId}
@@ -308,14 +332,27 @@ export function Composer({
               >
                 <img src={attachment.previewUrl} alt="" className="size-full object-cover" />
               </ImageLightbox>
+            )) : videoPreview ? (
+              <a href={attachment.previewUrl!} target="_blank" rel="noreferrer" aria-label={'Open '+attachment.name}
+                className="size-12 shrink-0 overflow-hidden rounded-md bg-muted">
+                <video src={attachment.previewUrl} muted playsInline preload="metadata" aria-label={attachment.name}
+                  className="size-full object-cover" />
+              </a>
+            ) : audioPreview ? (
+              <div className="flex min-w-0 items-center gap-2"><AudioLines size={25} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+                <audio src={attachment.previewUrl} controls preload="none" aria-label={attachment.name} className="h-8 w-28 max-w-full" />
+              </div>
+            ) : mediaKind==='pdf'&&attachment.previewUrl ? (
+              <a href={attachment.previewUrl} target="_blank" rel="noreferrer" aria-label={'Open '+attachment.name}
+                className="grid size-12 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"><FileText size={27}/></a>
             ) : <FileText className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" />}
             <div className="min-w-0"><span className="block truncate text-xs font-medium">{attachment.name}</span>
-              <span className="text-[10px] text-muted-foreground">{attachment.kind === 'image' ? 'Image' : 'File'} · {Math.ceil(attachment.size / 1024)} KB</span></div>
+              <span className="text-[10px] text-muted-foreground">{mediaKind ? mediaKind.toUpperCase() : attachment.kind === 'image' ? 'Image' : 'File'} · {Math.ceil(attachment.size / 1024)} KB</span></div>
             <IconAction type="button" size="icon-sm" variant="ghost" className="absolute right-1 top-1 size-6 rounded-md" label={`Remove ${attachment.name}`} onClick={() => removeAttachment(attachment.id)}>
               <X className="size-3.5" />
             </IconAction>
-          </div>
-        ))}
+          </div>;
+        })}
       </div>
     </div>
   ) : null;
@@ -359,7 +396,6 @@ export function Composer({
         className="hidden"
         suppressHydrationWarning
         multiple
-        accept="image/png,image/jpeg,image/webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.json,.yaml,.yml,.html,.xml,.svg,.ts,.tsx,.js,.jsx,.py,.css,.sql,.zip,.glb,.gltf,.stl,.ifc,.mov,.mp4"
         onChange={(event) => {
           void onFiles(event.target.files);
           event.target.value = "";
@@ -431,7 +467,7 @@ export function Composer({
         onCancel={cancel}
         streaming={streaming}
         queueWhileStreaming={!onSubmit && !pendingAttachments.length}
-        hasPendingContent={pendingAnnotations.length > 0}
+        hasPendingContent={pendingAnnotations.length > 0 || pendingAttachments.length > 0}
         placeholder={imageMode ? 'Describe the image to create…' : streaming && !onSubmit ? 'Follow up' : artifactContext ? "Ask about these slides…" : targetKind === "side" ? placeholder : !workMode ? "Ask AgentSam" : RUN_MODE_PLACEHOLDERS[runMode]}
         toolbarStart={<>{trigger}{imageMode ? <button type="button" className="as-work-mode-indicator" onClick={() => setImageMode(false)} title="Leave image creation mode"><ImagePlus size={14}/> Image creation <X size={13}/></button> : null}</>}
         toolbarEnd={<><ModelSelect workStyle /><IconAction type="button" size="icon-sm" className="as-composer-dictate" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
@@ -450,10 +486,26 @@ export function Composer({
           onInput: (event) => onSelect(event.currentTarget.selectionStart),
           suppressHydrationWarning: true,
           onPaste: (event) => {
-            if (event.clipboardData.files.length) {
-              event.preventDefault();
-              void onFiles(event.clipboardData.files);
+            const pastedFiles = Array.from(event.clipboardData.files);
+            if (!pastedFiles.length) {
+              for (const item of Array.from(event.clipboardData.items)) {
+                if (item.kind !== 'file') continue;
+                const file = item.getAsFile();
+                if (file) pastedFiles.push(file);
+              }
             }
+            if (!pastedFiles.length) return;
+            const input = event.currentTarget;
+            const pastedText = event.clipboardData.getData('text/plain');
+            event.preventDefault();
+            if (pastedText) {
+              const start = input.selectionStart;
+              const end = input.selectionEnd;
+              const nextValue = input.value.slice(0, start) + pastedText + input.value.slice(end);
+              setDraft(targetId, nextValue);
+              window.requestAnimationFrame(() => input.setSelectionRange(start + pastedText.length, start + pastedText.length));
+            }
+            void onFiles(pastedFiles);
           },
         }}
       />
@@ -470,7 +522,22 @@ export function Composer({
         {!contextual && targetKind === 'chat' ? <ProjectPicker chatId={targetId} showTrigger={false} /> : null}
       </>}</PluginPicker>
       <ComposerLibraryPicker open={libraryOpen} onClose={() => setLibraryOpen(false)} onAttach={async files => { await onFiles(files); }} />
-      <VoiceSession open={voiceOpen} onClose={() => setVoiceOpen(false)} targetId={targetId} targetKind={targetKind} onSubmit={onSubmit ? (text) => onSubmit({text, attachments: [], images: []}) : undefined} />
+      <VoiceSession open={voiceOpen} onClose={() => setVoiceOpen(false)} targetId={targetId} targetKind={targetKind} onSubmit={async (text) => {
+        const submittedAttachments=[...pendingAttachments];
+        if(streaming&&submittedAttachments.length)throw new Error('Wait for the current operation to finish before sending attached media with voice.');
+        const submittedIds=new Set(submittedAttachments.map((attachment)=>attachment.id));
+        const attachments=submittedAttachments.map(({previewUrl:_previewUrl,...ref})=>ref);
+        if(onSubmit){
+          const images=await resolveChatImages(attachments,user?.id||'');
+          await onSubmit({text,attachments,images});
+        }else{
+          const bag=(window as unknown as {__agentsamComposerAttachments?:unknown});
+          bag.__agentsamComposerAttachments={targetId,accountId:user?.id||'',attachments};
+          await send(targetId,targetKind,text);
+        }
+        for(const attachment of submittedAttachments)if(attachment.previewUrl)URL.revokeObjectURL(attachment.previewUrl);
+        setPendingAttachments((current)=>current.filter((attachment)=>!submittedIds.has(attachment.id)));
+      }} />
     </div>
   );
 }

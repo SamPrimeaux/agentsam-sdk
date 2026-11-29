@@ -94,6 +94,19 @@ describe('local-fs operations', () => {
     assert.equal(fs.readFileSync(path.join(root, 'README.md'), 'utf8'), '# two\n');
   });
 
+  it('resolves contained binary preview metadata without converting bytes to UTF-8', () => {
+    const bytes = Buffer.from([0, 255, 1, 2, 137, 80, 78, 71]);
+    fs.writeFileSync(path.join(root, 'photo.png'), bytes);
+    const preview = fsApi.openBinary('photo.png');
+    assert.equal(preview.ok, true);
+    assert.equal(preview.size, bytes.length);
+    assert.ok(preview.version.startsWith('mtime:'));
+    assert.deepEqual([...fs.readFileSync(preview.abs)], [...bytes]);
+    const textRead = fsApi.read('photo.png');
+    assert.equal(textRead.ok, false);
+    assert.equal(textRead.code, 'binary_file');
+  });
+
   it('list / rename / remove', () => {
     fsApi.create('a.txt', 'a');
     fsApi.mkdir('dir');

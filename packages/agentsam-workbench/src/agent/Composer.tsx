@@ -73,11 +73,11 @@ export function AgentComposer({
     if (event.defaultPrevented) return;
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !event.repeat) {
       event.preventDefault();
-      if (!disabled && value.trim()) void onSend();
+      if (!disabled && (value.trim() || hasPendingContent)) void onSend();
     }
   }
 
-  const defaultSend = <button type="button" disabled={disabled || !value.trim()} onClick={() => void onSend()}>Send</button>;
+  const defaultSend = <button type="button" disabled={disabled || (!value.trim() && !hasPendingContent)} onClick={() => void onSend()}>Send</button>;
   const defaultStop = <button type="button" onClick={() => void onCancel?.()}>Stop</button>;
 
   return (
