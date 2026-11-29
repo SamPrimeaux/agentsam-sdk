@@ -35,7 +35,7 @@ export function validateConfig(input) {
   allowed(c.scope, ['name', 'include', 'exclude'], 'scope');
   allowed(c.chunking, ['max_chars'], 'chunking');
   allowed(c.embedding, ['provider', 'model', 'revision', 'dimensions', 'parameters'], 'embedding');
-  allowed(c.storage, ['driver', 'connection_env', 'database', 'binding', 'config', 'environment'], 'storage');
+  allowed(c.storage, ['driver', 'connection_env', 'database', 'database_id', 'transport', 'binding', 'config', 'environment'], 'storage');
   if (c.lane != null) allowed(c.lane, ['id', 'backend', 'resource', 'binding', 'index', 'metric'], 'lane');
   if (![1, 2].includes(c.version)) throw new Error('Unsupported knowledge configuration version.');
   if (typeof c.repository_id !== 'string' || !c.repository_id.trim()) throw new Error('repository_id is required.');
@@ -51,6 +51,9 @@ export function validateConfig(input) {
   if (!e.parameters || typeof e.parameters !== 'object' || Array.isArray(e.parameters)) throw new Error('Embedding parameters must be an object.');
   if (!['sqlite', 'd1', 'postgres'].includes(c.storage?.driver)) throw new Error('storage.driver must be sqlite, d1 or postgres.');
   if (c.storage.driver === 'd1' && (typeof c.storage.database !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(c.storage.database))) throw new Error('D1 storage requires the database name from this project\'s wrangler config.');
+  if (c.storage.driver === 'd1' && c.storage.database_id != null && !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(c.storage.database_id)) throw new Error('D1 database_id must be a Cloudflare D1 UUID.');
+  if (c.storage.driver === 'd1' && c.storage.transport != null && !['mcp', 'wrangler'].includes(c.storage.transport)) throw new Error('D1 transport must be mcp or wrangler.');
+  if (c.storage.driver === 'd1' && c.storage.transport === 'mcp' && !c.storage.database_id) throw new Error('MCP-backed D1 storage requires the authorized database_id.');
   if (c.storage.driver === 'postgres' && !/^[A-Z_][A-Z0-9_]*$/.test(c.storage.connection_env || '')) throw new Error('Postgres requires a connection_env name, never a connection string in config.');
   if (c.lane) {
     if (typeof c.lane.id !== 'string' || !c.lane.id.trim() || !['local_exact', 'postgres_pgvector', 'supabase_pgvector', 'cloudflare_vectorize'].includes(c.lane.backend)) throw new Error('Knowledge lane requires an explicit supported backend.');

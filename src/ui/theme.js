@@ -28,7 +28,7 @@ export const PALETTE = {
   muted:       '#3d3d3d',
   dim:         '#666666',
   subtle:      '#888888',
-  ghost:       '#aaaaaa',
+  ghost:       '#50545b',
   white:       '#e8e8e8',
 
   // LOCAL lane — amber/gold (current machine / real shell)

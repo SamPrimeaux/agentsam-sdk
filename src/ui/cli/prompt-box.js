@@ -7,6 +7,7 @@
  */
 import { PALETTE } from '../theme.js';
 import { SLASH_COMMANDS } from '../../lib/slash-commands.js';
+import { resolveCliBrandProfile } from './brand-profile.js';
 
 export const MENU_ROWS = 8;
 export const PLACEHOLDER = 'Ask AgentSam to do anything';
@@ -32,24 +33,27 @@ export function windowFor(total, selected, rows = MENU_ROWS, offset = 0) {
   return Math.max(0, Math.min(start, total - rows));
 }
 
-export function renderStatusLine({ model = 'auto', cwd = '', cols = 80, color = true } = {}) {
-  const left = `  ${model}${cwd ? ` · ${cwd}` : ''}`;
+export function renderStatusLine({ model = 'auto', cwd = '', cols = 80, color = true, brand: brandInput = null } = {}) {
+  const brand = resolveCliBrandProfile(brandInput);
+  const left = '  ' + model + (cwd ? ' · ' + cwd : '');
   const right = '← for agents · ? for shortcuts  ';
   const gap = Math.max(2, cols - left.length - right.length);
-  return paint(left, hex(PALETTE.teal300), color) + ' '.repeat(gap) + paint(right, hex(PALETTE.dim), color);
+  return paint(left, hex(brand.accent || PALETTE.teal300), color) + ' '.repeat(gap) + paint(right, hex(PALETTE.dim), color);
 }
 
-export function renderSlashMenu({ items, selected = 0, offset = 0, cols = 80, rows = MENU_ROWS, color = true }) {
+export function renderSlashMenu({ items, selected = 0, offset = 0, cols = 80, rows = MENU_ROWS, color = true, brand: brandInput = null }) {
   if (!items.length) return [paint('  No matching commands', hex(PALETTE.dim), color)];
+  const brand = resolveCliBrandProfile(brandInput);
+  const accent = brand.accent || PALETTE.teal300;
   const start = windowFor(items.length, selected, rows, offset);
   const width = Math.max(...items.map((c) => c.cmd.length)) + 2;
   const out = items.slice(start, start + rows).map((c, i) => {
     const active = start + i === selected;
     const desc = String(c.description).slice(0, Math.max(10, cols - width - 6));
-    const line = `  ${c.cmd.padEnd(width)}${desc}`;
-    return active ? paint(line, `${hex(PALETTE.teal300)}\x1b[1m`, color) : paint(line, hex(PALETTE.dim), color);
+    const line = '  ' + c.cmd.padEnd(width) + desc;
+    return active ? paint(line, hex(accent) + '\x1b[1m', color) : paint(line, hex(PALETTE.dim), color);
   });
-  if (items.length > rows) out.push(paint(`  ${selected + 1}/${items.length} · ↑↓ scroll · tab complete · esc close`, hex(PALETTE.subtle), color));
+  if (items.length > rows) out.push(paint('  ' + (selected + 1) + '/' + items.length + ' · ↑↓ scroll · tab complete · esc close', hex(PALETTE.subtle), color));
   return out;
 }
 
@@ -59,26 +63,34 @@ export const SHORTCUT_COLUMNS = Object.freeze([
   { title: 'Session', rows: [['enter', 'send'], ['esc', 'close menu / panel'], ['ctrl+c', 'cancel line · twice to exit'], ['/exit', 'leave AgentSam']] },
 ]);
 
-export function renderShortcutsPanel({ color = true } = {}) {
-  const lines = [paint('  Keyboard shortcuts', hex(PALETTE.teal300), color)];
+export function renderShortcutsPanel({ color = true, brand: brandInput = null } = {}) {
+  const brand = resolveCliBrandProfile(brandInput);
+  const accent = brand.accent || PALETTE.teal300;
+  const lines = [paint('  Keyboard shortcuts', hex(accent), color)];
   for (const col of SHORTCUT_COLUMNS) {
-    lines.push('', paint(`  ${col.title}`, '\x1b[1m', color));
-    for (const [key, what] of col.rows) lines.push(`    ${paint(key.padEnd(18), hex(PALETTE.teal300), color)}${paint(what, hex(PALETTE.dim), color)}`);
+    lines.push('', paint('  ' + col.title, '\x1b[1m', color));
+    for (const [key, what] of col.rows) {
+      const brandedWhat = String(what).replaceAll('AgentSam', brand.name);
+      lines.push('    ' + paint(key.padEnd(18), hex(accent), color) + paint(brandedWhat, hex(PALETTE.dim), color));
+    }
   }
   return lines;
 }
 
-/** Prompt string: accent chevron; the placeholder is drawn separately so it vanishes on typing. */
-export function renderInputPrompt({ color = true } = {}) {
-  return paint('› ', hex(PALETTE.teal300), color);
+/** Prompt string: product-accent chevron; placeholder text is drawn separately. */
+export function renderInputPrompt({ color = true, brand: brandInput = null } = {}) {
+  const brand = resolveCliBrandProfile(brandInput);
+  return paint('› ', hex(brand.accent || PALETTE.teal300), color);
 }
 
 /**
  * Wraps rl._ttyWrite (same pattern as installPasteCollapse). Returns an uninstall fn.
  * getStatus() -> { model, cwd }.
  */
-export function installPromptBox(rl, { output = process.stdout, getStatus = () => ({}), commands = SLASH_COMMANDS, color = !process.env.NO_COLOR } = {}) {
+export function installPromptBox(rl, { output = process.stdout, getStatus = () => ({}), commands = SLASH_COMMANDS, color = !process.env.NO_COLOR, brand: brandInput = null } = {}) {
   if (!rl || rl.terminal === false || typeof rl._ttyWrite !== 'function') return { uninstall() {}, redraw() {} };
+  const brand = resolveCliBrandProfile(brandInput);
+  const placeholder = brand.prompt || PLACEHOLDER;
   const original = rl._ttyWrite.bind(rl);
   const state = { items: [], selected: 0, offset: 0, panel: false };
   const cols = () => output.columns || 80;
@@ -91,15 +103,15 @@ export function installPromptBox(rl, { output = process.stdout, getStatus = () =
     output.write(`${seq}\x1b[${up}A\x1b[${col()}G`);
   }
   function redraw() {
-    const status = renderStatusLine({ ...getStatus(), cols: cols(), color });
+    const status = renderStatusLine({ ...getStatus(), cols: cols(), color, brand });
     const typing = /^\/[^\s]+$/.test(rl.line);
-    const lines = state.panel ? renderShortcutsPanel({ color })
-      : state.items.length ? renderSlashMenu({ items: state.items, selected: state.selected, offset: state.offset, cols: cols(), color })
-        : typing ? renderSlashMenu({ items: [], cols: cols(), color }) : [];
+    const lines = state.panel ? renderShortcutsPanel({ color, brand })
+      : state.items.length ? renderSlashMenu({ items: state.items, selected: state.selected, offset: state.offset, cols: cols(), color, brand })
+        : typing ? renderSlashMenu({ items: [], cols: cols(), color, brand }) : [];
     below([status, ...lines]);
     if (!rl.line) {
-      const text = paint(PLACEHOLDER, hex(PALETTE.subtle), color);
-      output.write(`${text}\x1b[${PLACEHOLDER.length}D`);
+      const text = paint(placeholder, hex(PALETTE.subtle), color);
+      output.write(`${text}\x1b[${placeholder.length}D`);
     } else output.write('\x1b[0K');
   }
   function refreshMenu() {

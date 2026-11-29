@@ -3,7 +3,7 @@
  * Pipeline authority: sam.codebaseindex.index.run (IAM host) · local: knowledge index run.
  */
 
-import { resolveD1Storage, discoverProjectStores } from '../knowledge/store-discovery.js';
+import { resolveD1Storage, discoverProjectStores, discoverConnectedD1Databases } from '../knowledge/store-discovery.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -15,6 +15,7 @@ import {
 } from '../knowledge/config.js';
 import { openSqliteStore } from '../knowledge/stores/sqlite.js';
 import { openPostgresStore } from '../knowledge/stores/postgres.js';
+import { createMcpD1Bridge } from '../capabilities/mcp-d1-bridge.js';
 import { planIndex, retrieve, runIndex } from '../knowledge/engine.js';
 import { createProviderRegistry } from '../../packages/agentsam-knowledge/src/providers/index.js';
 import { createBackendRegistry } from '../../packages/agentsam-knowledge/src/backends/index.js';
@@ -68,7 +69,7 @@ async function openStore(root, config, readOnly = false) {
   }
   if (config.storage.driver === 'd1') {
     const { openD1Store } = await import('../knowledge/stores/d1.js');
-    return openD1Store({ root, storage: config.storage }, { readOnly });
+    return openD1Store({ root, storage: config.storage }, { readOnly, bridge: createMcpD1Bridge() });
   }
   return openPostgresStore(process.env[config.storage.connection_env]);
 }
@@ -96,7 +97,7 @@ function resolveVectorLane(root, vectors, input = {}) {
   throw new Error('Multiple Cloudflare Vectorize bindings are declared. Select vectorBinding/vectorIndex explicitly.');
 }
 
-function loadOrBuildConfig(root, preferences) {
+export function loadOrBuildConfig(root, preferences = {}) {
   const project = tryReadProjectConfig(root) || ensureProjectManifest(root, {});
   const repositoryId = getRepositoryId(project) || portableRepositoryIdFromGit(root) || preferences.repositoryId;
   const filename = path.join(root, CONFIG_PATH);
@@ -106,42 +107,53 @@ function loadOrBuildConfig(root, preferences) {
       include: preferences.include,
       exclude: preferences.exclude,
       scope: preferences.scopeName || 'default',
-      target: preferences.storage === 'postgres' ? 'production' : 'local',
+      target: ['postgres', 'd1'].includes(preferences.storage) ? 'production' : 'local',
       dimensions: preferences.embedding.dimensions || 768,
       repositoryId,
     });
+
+  const scopeName = preferences.scopeName || base.scope?.name || 'default';
+  const embedding = preferences.embedding
+    ? preferences.embedding.provider === 'none'
+      ? { provider: 'none', model: 'none', revision: '1', dimensions: 0, parameters: {} }
+      : { ...base.embedding, ...preferences.embedding }
+    : base.embedding;
+  const storage = preferences.storage === 'postgres' && preferences.connectionEnv
+    ? { driver: 'postgres', connection_env: preferences.connectionEnv }
+    : preferences.storage === 'd1' && preferences.d1
+      ? { driver: 'd1', ...preferences.d1 }
+      : preferences.storage === 'sqlite'
+        ? { driver: 'sqlite' }
+        : base.storage || { driver: 'sqlite' };
+  const lane = preferences.vectorLane ? {
+    id: `${scopeName}-cloudflare-vectorize`,
+    backend: 'cloudflare_vectorize',
+    resource: null,
+    binding: preferences.vectorLane.binding,
+    index: preferences.vectorLane.index,
+    metric: 'cosine',
+  } : preferences.vectors === 'pgvector' ? {
+    id: `${scopeName}-ingest`, backend: 'postgres_pgvector', resource: null,
+    binding: null, index: null, metric: 'cosine',
+  } : ['sqlite_exact', 'none'].includes(preferences.vectors) ? {
+    id: `${scopeName}-ingest`, backend: 'local_exact', resource: null,
+    binding: null, index: null, metric: 'cosine',
+  } : base.lane || {
+    id: `${scopeName}-ingest`, backend: 'local_exact', resource: null,
+    binding: null, index: null, metric: 'cosine',
+  };
 
   return writeKnowledgeConfig(root, {
     ...base,
     repository_id: base.repository_id || repositoryId,
     scope: {
-      name: preferences.scopeName || base.scope?.name || 'default',
-      include: preferences.include,
-      exclude: preferences.exclude,
+      name: scopeName,
+      include: preferences.include !== undefined ? preferences.include : (base.scope?.include || []),
+      exclude: preferences.exclude !== undefined ? preferences.exclude : (base.scope?.exclude || []),
     },
-    embedding: preferences.embedding.provider === 'none'
-      ? { provider: 'none', model: 'none', revision: '1', dimensions: 0, parameters: {} }
-      : { ...base.embedding, ...preferences.embedding },
-    storage: preferences.storage === 'postgres' && preferences.connectionEnv
-      ? { driver: 'postgres', connection_env: preferences.connectionEnv }
-      : preferences.storage === 'd1' && preferences.d1
-        ? { driver: 'd1', ...preferences.d1 }
-        : { driver: 'sqlite' },
-    lane: preferences.vectorLane ? {
-      id: `${preferences.scopeName || 'default'}-cloudflare-vectorize`,
-      backend: 'cloudflare_vectorize',
-      resource: null,
-      binding: preferences.vectorLane.binding,
-      index: preferences.vectorLane.index,
-      metric: 'cosine',
-    } : {
-      id: `${preferences.scopeName || 'default'}-ingest`,
-      backend: preferences.storage === 'postgres' ? 'postgres_pgvector' : 'local_exact',
-      resource: null,
-      binding: null,
-      index: null,
-      metric: 'cosine',
-    },
+    embedding,
+    storage,
+    lane,
   });
 }
 
@@ -172,12 +184,18 @@ function providerAdapter(profile) {
  */
 export async function runCodebaseindexIngest(input = {}, ctx = {}) {
   const root = path.resolve(input.root || input.cwd || ctx.cwd || process.cwd());
+  const existingConfigPath = path.join(root, CONFIG_PATH);
+  const existingConfig = fs.existsSync(existingConfigPath) ? readConfig(root) : null;
   const materials = Array.isArray(input.materials)
     ? input.materials
     : parsePastedPaths(input.paste || input.paths || '');
-  let include = Array.isArray(input.include) && input.include.length ? [...input.include] : ['.'];
+  let include = Array.isArray(input.include)
+    ? [...input.include]
+    : [...(existingConfig?.scope?.include || ['.'])];
   // Exclude is user-authored — never invent a product denylist.
-  let exclude = Array.isArray(input.exclude) ? [...input.exclude] : [];
+  let exclude = Array.isArray(input.exclude)
+    ? [...input.exclude]
+    : [...(existingConfig?.scope?.exclude || [])];
   /** @type {object|null} */
   let staged = null;
   let jobGraph = createCodebaseindexJobGraph({
@@ -197,14 +215,33 @@ export async function runCodebaseindexIngest(input = {}, ctx = {}) {
 
   const embedding = input.embedding && typeof input.embedding === 'object'
     ? input.embedding
-    : parseEmbeddingChoice(input.embeddingChoice || 'none');
+    : input.embeddingChoice !== undefined
+      ? parseEmbeddingChoice(input.embeddingChoice)
+      : (existingConfig?.embedding || parseEmbeddingChoice('none'));
 
-  const storage = ['postgres', 'd1'].includes(input.storage) ? input.storage : 'sqlite';
-  const d1 = storage === 'd1' ? await resolveD1Storage(root, input.d1Binding) : null;
-  const vectors = input.vectors || (embedding.provider === 'none' ? 'none'
-    : storage === 'postgres' ? 'pgvector' : 'sqlite_exact');
+  const storage = ['sqlite', 'postgres', 'd1'].includes(input.storage)
+    ? input.storage
+    : (existingConfig?.storage?.driver || 'sqlite');
+  const d1 = storage === 'd1'
+    ? (input.d1Binding
+      ? await resolveD1Storage(root, input.d1Binding)
+      : existingConfig?.storage?.driver === 'd1'
+        ? existingConfig.storage
+        : await resolveD1Storage(root))
+    : null;
+  const existingVectorBackend = existingConfig?.lane?.backend;
+  const vectors = input.vectors || (
+    existingVectorBackend === 'cloudflare_vectorize' && embedding.provider !== 'none' ? 'vectorize'
+      : existingVectorBackend === 'postgres_pgvector' && embedding.provider !== 'none' ? 'pgvector'
+        : embedding.provider === 'none' ? 'none'
+          : storage === 'postgres' ? 'pgvector' : 'sqlite_exact'
+  );
 
-  const vectorLane = resolveVectorLane(root, vectors, input);
+  const vectorLane = input.vectorLane || (
+    vectors === 'vectorize' && existingVectorBackend === 'cloudflare_vectorize'
+      ? { binding: existingConfig.lane.binding, index: existingConfig.lane.index }
+      : resolveVectorLane(root, vectors, input)
+  );
   const config = loadOrBuildConfig(root, {
     include,
     exclude,
@@ -212,8 +249,9 @@ export async function runCodebaseindexIngest(input = {}, ctx = {}) {
     storage,
     d1,
     vectorLane,
-    scopeName: input.scope || 'ingest',
-    connectionEnv: input.connectionEnv,
+    scopeName: input.scope || existingConfig?.scope?.name || 'ingest',
+    connectionEnv: input.connectionEnv || existingConfig?.storage?.connection_env,
+    vectors,
   });
   jobGraph = advanceJobGraph(jobGraph, 'scope.resolve');
   jobGraph = advanceJobGraph(jobGraph, 'profile.resolve');
@@ -401,6 +439,8 @@ function parseArgv(argv = []) {
 
 async function runWizard(root, opts) {
   intro('AgentSam · codebaseindex (inventory-first)');
+  const existingConfigPath = path.join(root, CONFIG_PATH);
+  const existingConfig = fs.existsSync(existingConfigPath) ? readConfig(root) : null;
 
   // ① Providers (informational — discovery only) + onboarding if empty
   const discovered = await discoverIngestModelOptions();
@@ -520,11 +560,15 @@ async function runWizard(root, opts) {
   // Default scope from categorized inventory (not "include everything")
   let include = opts.include
     ? splitList(opts.include)
-    : [...new Set([
-      ...(inventory.suggested.include || []),
-      ...(inventory.suggested.include_files || []),
-    ])];
-  let exclude = opts.exclude ? splitList(opts.exclude) : [...(inventory.suggested.exclude || [])];
+    : existingConfig?.scope?.include?.length
+      ? [...existingConfig.scope.include]
+      : [...new Set([
+        ...(inventory.suggested.include || []),
+        ...(inventory.suggested.include_files || []),
+      ])];
+  let exclude = opts.exclude
+    ? splitList(opts.exclude)
+    : [...(existingConfig?.scope?.exclude || inventory.suggested.exclude || [])];
 
   if (discovered.assistModels.length) {
     const assistChoice = pick(await select({
@@ -593,9 +637,14 @@ async function runWizard(root, opts) {
       : 'No embed providers discovered — AST/text-only is available. Configure CF/OpenAI/Gemini to unlock Vectorize-ready models.',
     '⑤ Embedding profile',
   );
+  const savedEmbedding = existingConfig?.embedding;
+  const savedEmbeddingChoice = savedEmbedding && savedEmbedding.provider !== 'none'
+    ? `${savedEmbedding.provider}|${savedEmbedding.model}|${savedEmbedding.dimensions}`
+    : 'none';
+  const embeddingValues = new Set(discovered.options.map((row) => row.value));
   const embeddingChoice = pick(await select({
     message: 'Embedding model',
-    initialValue: 'none',
+    initialValue: embeddingValues.has(savedEmbeddingChoice) ? savedEmbeddingChoice : 'none',
     options: discovered.options.map((row) => ({
       value: row.value,
       label: row.label,
@@ -606,34 +655,88 @@ async function runWizard(root, opts) {
     message: embeddingChoice.startsWith('ollama|')
       ? 'Run local embedding pass?'
       : 'Run embedding pass (may cost provider tokens)?',
-    initialValue: embeddingChoice.startsWith('ollama|'),
+    initialValue: Boolean(savedEmbedding && savedEmbedding.provider !== 'none'),
   }));
 
-  // ⑥ Storage lanes
-  const d1Bindings = (await discoverProjectStores(root).catch(() => ({ candidates: [] }))).candidates
-    .filter((c) => c.driver === 'd1' && c.role === 'application' && c.name);
-  const lane = pick(await select({
-    message: '⑥ Where should the index live?',
-    initialValue: d1Bindings.length ? 'd1' : 'local',
-    options: [
-      ...(d1Bindings.length ? [{ value: 'd1', label: 'Cloudflare D1', hint: d1Bindings.map((c) => c.name).join(', ') + ' · your wrangler login, no extra setup' }] : []),
-      { value: 'local', label: 'Local SQLite', hint: 'on this machine · needs nothing' },
-      { value: 'vectorize', label: 'Cloudflare Vectorize', hint: 'this project\'s declared Vectorize binding' },
-      { value: 'supabase', label: 'Postgres (advanced)', hint: 'you provide a connection string; stored by name, never in config' },
-    ],
+  // ⑥ Metadata storage and vector retrieval are independent choices.
+  const storeCandidates = (await discoverProjectStores(root).catch(() => ({ candidates: [] }))).candidates;
+  const d1Bindings = storeCandidates.filter((c) => c.driver === 'd1' && c.role === 'application' && c.name);
+  const connectedD1 = await discoverConnectedD1Databases({ bridge: createMcpD1Bridge() });
+  const d1Choices = [...new Map([
+    ...d1Bindings.map((row) => ({ name: row.name, selector: row.name, hint: row.binding || row.source })),
+    ...connectedD1.databases.map((row) => ({ name: row.name, selector: row.name, hint: row.database_id })),
+  ].map((row) => [row.name, row])).values()];
+  const vectorResources = (discoverProjectContext(root).resources?.vectorize || []).filter((row) => row.configured);
+  const storageOptions = [
+    ...(d1Choices.length || existingConfig?.storage?.driver === 'd1'
+      ? [{ value: 'd1', label: 'Cloudflare D1', hint: d1Choices.map((c) => c.name).join(', ') || existingConfig?.storage?.database || 'saved D1 selection' }]
+      : []),
+    { value: 'sqlite', label: 'Local SQLite', hint: 'local project index metadata' },
+    { value: 'postgres', label: 'Postgres', hint: 'connection string supplied by environment variable' },
+  ];
+  const storage = pick(await select({
+    message: '⑥ Index metadata storage',
+    initialValue: storageOptions.some((row) => row.value === existingConfig?.storage?.driver)
+      ? existingConfig.storage.driver
+      : (d1Bindings.length ? 'd1' : 'sqlite'),
+    options: storageOptions,
   }));
   let d1Binding = '';
-  if (lane === 'd1' && d1Bindings.length > 1) {
-    d1Binding = pick(await select({ message: 'Which D1 database?', options: d1Bindings.map((c) => ({ value: c.binding, label: c.name, hint: c.binding })) }));
+  if (storage === 'd1' && d1Choices.length > 1) {
+    const savedDatabase = existingConfig?.storage?.database || '';
+    d1Binding = pick(await select({
+      message: 'Which connected D1 database?',
+      initialValue: d1Choices.some((row) => row.selector === savedDatabase) ? savedDatabase : d1Choices[0].selector,
+      options: d1Choices.map((row) => ({ value: row.selector, label: row.name, hint: row.hint })),
+    }));
   }
   let connectionEnv = '';
-  if (lane === 'supabase') {
-    connectionEnv = String(pick(await text({ message: 'Name of the environment variable holding your Postgres connection string', placeholder: 'MY_DATABASE_URL', validate: (v) => (/^[A-Z_][A-Z0-9_]*$/.test(String(v || '')) ? undefined : 'Use an UPPER_SNAKE_CASE variable name') }))).trim();
-    note('Direct Postgres uses that variable at run time. For an existing Supabase Edge node-api, use autorag setup --backend supabase_pgvector --resource <EDGE-URL>; the two transports are not interchangeable.', 'Lane note');
+  if (storage === 'postgres') {
+    connectionEnv = String(pick(await text({
+      message: 'Environment variable holding your Postgres connection string',
+      initialValue: existingConfig?.storage?.driver === 'postgres' ? existingConfig.storage.connection_env : '',
+      placeholder: 'MY_DATABASE_URL',
+      validate: (v) => (/^[A-Z_][A-Z0-9_]*$/.test(String(v || '')) ? undefined : 'Use an UPPER_SNAKE_CASE variable name'),
+    }))).trim();
+    note('The connection string stays in the environment; only its variable name is saved.', 'Postgres');
   }
-  const storage = lane === 'supabase' ? 'postgres' : lane === 'd1' ? 'd1' : 'sqlite';
-  if (lane === 'vectorize') {
-    note('Uses this project’s declared Vectorize binding via Worker runtime or the current user’s authorized Cloudflare API transport.', 'Lane note');
+
+  const vectorOptions = !runEmbed ? [
+    { value: 'none', label: 'No vector embeddings', hint: 'AST and text indexing only' },
+  ] : [
+    { value: 'none', label: 'No vector embeddings', hint: 'AST and text indexing only' },
+    { value: 'sqlite_exact', label: 'Local exact vectors', hint: 'embedding vectors stored with the local index' },
+    ...(vectorResources.length || existingConfig?.lane?.backend === 'cloudflare_vectorize'
+      ? [{ value: 'vectorize', label: 'Cloudflare Vectorize', hint: vectorResources.map((row) => `${row.binding} → ${row.index}`).join(', ') || 'saved Vectorize binding' }]
+      : []),
+    ...(storage === 'postgres' ? [{ value: 'pgvector', label: 'Postgres pgvector', hint: 'vectors in the selected Postgres database' }] : []),
+  ];
+  const savedVectorChoice = existingConfig?.lane?.backend === 'cloudflare_vectorize'
+    ? 'vectorize'
+    : existingConfig?.lane?.backend === 'postgres_pgvector'
+      ? 'pgvector'
+      : (savedEmbedding && savedEmbedding.provider !== 'none' ? 'sqlite_exact' : 'none');
+  const vectors = pick(await select({
+    message: '⑦ Vector retrieval backend',
+    initialValue: vectorOptions.some((row) => row.value === savedVectorChoice) ? savedVectorChoice : 'none',
+    options: vectorOptions,
+  }));
+  let vectorLane = null;
+  if (vectors === 'vectorize') {
+    const savedBinding = existingConfig?.lane?.backend === 'cloudflare_vectorize' ? existingConfig.lane.binding : '';
+    const savedIndex = existingConfig?.lane?.backend === 'cloudflare_vectorize' ? existingConfig.lane.index : '';
+    if (vectorResources.length > 1 && !vectorResources.some((row) => row.binding === savedBinding && row.index === savedIndex)) {
+      const chosen = pick(await select({
+        message: 'Which Vectorize index?',
+        initialValue: vectorResources[0].binding,
+        options: vectorResources.map((row) => ({ value: row.binding, label: row.index, hint: row.binding })),
+      }));
+      const selected = vectorResources.find((row) => row.binding === chosen);
+      vectorLane = { binding: selected.binding, index: selected.index };
+    } else if (savedBinding && savedIndex) {
+      vectorLane = { binding: savedBinding, index: savedIndex };
+    }
+    note('Vectorize is the retrieval backend; D1/Postgres/SQLite remains the independent metadata store.', 'Vector storage');
   }
 
   // ⑦ Dry-run vs execute
@@ -653,7 +756,8 @@ async function runWizard(root, opts) {
     `include: ${include.join(', ') || '(from materials)'}`,
     `exclude: ${exclude.join(', ') || '(none)'}`,
     `embedding: ${embeddingChoice}`,
-    `lane: ${lane} (metadata=${storage})`,
+    `metadata storage: ${storage}`,
+    `vector backend: ${vectors}`,
     `mode: ${planOnly ? 'plan' : 'run'}`,
   ].join('\n');
   note(summary, 'Confirm');
@@ -670,9 +774,10 @@ async function runWizard(root, opts) {
     storage,
     d1Binding,
     connectionEnv,
-    vectors: lane === 'vectorize' ? 'vectorize' : lane === 'supabase' ? 'pgvector' : (runEmbed ? 'sqlite_exact' : 'none'),
+    vectors: runEmbed ? vectors : 'none',
+    vectorLane,
     embeddingChoice,
-    embed: runEmbed,
+    embed: runEmbed && vectors !== 'none',
     planOnly,
     inventory,
   });
@@ -731,9 +836,9 @@ export async function runCodebaseindex(argv = []) {
       root,
       materials: opts.paths,
       include: opts.include ? splitList(opts.include) : undefined,
-      exclude: opts.exclude ? splitList(opts.exclude) : [],
-      storage: opts.storage || 'sqlite',
-      embeddingChoice: opts.embedding || 'none',
+      exclude: opts.exclude ? splitList(opts.exclude) : undefined,
+      storage: opts.storage || undefined,
+      embeddingChoice: opts.embedding || undefined,
       embed: opts.embed,
       planOnly: opts.plan,
     });

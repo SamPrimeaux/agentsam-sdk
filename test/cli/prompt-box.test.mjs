@@ -37,3 +37,13 @@ test('shortcuts panel has three sections; prompt is a chevron; placeholder text'
   assert.equal(stripAnsi(renderInputPrompt()), '› ');
   assert.equal(PLACEHOLDER, 'Ask AgentSam to do anything');
 });
+
+
+test('prompt chrome adopts the selected product brand', async () => {
+  const { renderInputPrompt, renderShortcutsPanel, renderStatusLine } = await import('../../src/ui/cli/prompt-box.js');
+  const shortcuts = renderShortcutsPanel({ color: false, brand: 'primetech' }).join('\n');
+  assert.match(shortcuts, /leave PrimeTech/);
+  assert.doesNotMatch(shortcuts, /leave AgentSam/);
+  assert.equal(renderInputPrompt({ color: false, brand: 'primetech' }), '› ');
+  assert.match(renderStatusLine({ color: false, brand: 'primetech' }), /auto/);
+});

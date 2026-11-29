@@ -324,23 +324,31 @@
     {
       "id": "db",
       "aliases": [],
-      "summary": "Discover local and remote stores, inspect explicit remote D1 schemas, or manage local AgentSam SQLite",
+      "summary": "Discover account-connected stores; query D1 and perform explicitly authorized writes; manage project SQLite",
       "topic": "runtime",
       "usage": [
         "agentsam db sources",
+        "agentsam db inspect <database>",
+        "agentsam db query <database> \"SELECT name FROM sqlite_schema\"",
+        "agentsam db write <database> \"CREATE TABLE ...\"",
+        "agentsam db delete <database> \"DELETE FROM ...\"",
+        "agentsam db select knowledge d1 <database>",
         "agentsam db schema --remote --binding DB --config wrangler.toml --limit 100 --offset 0 --json",
         "agentsam db status",
-        "agentsam db init"
+        "agentsam db init",
+        "agentsam db migrate"
       ],
       "operation": null
     },
     {
       "id": "models",
       "aliases": [],
-      "summary": "Probe hosted/local model availability",
+      "summary": "Discover machine-local provider models and signed-in account-vault model inventory",
       "topic": "start",
       "usage": [
-        "agentsam models"
+        "agentsam models",
+        "agentsam models --json",
+        "agentsam models --local-only"
       ],
       "operation": null
     },
@@ -362,7 +370,7 @@
     {
       "id": "providers",
       "aliases": [],
-      "summary": "Configure machine provider credentials",
+      "summary": "Configure machine-local provider credentials using secure OS-backed storage; account vault credentials remain Worker-owned",
       "topic": "start",
       "usage": [
         "agentsam providers"

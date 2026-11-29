@@ -2,6 +2,7 @@ import path from 'node:path';
 import pc from 'picocolors';
 import pkg from '../../package.json' with { type: 'json' };
 import { renderHomeScreen } from './home-screen.js';
+import { resolveCliBrandProfile } from './cli/brand-profile.js';
 
 
 function compactHome(value) {
@@ -17,13 +18,14 @@ function modelLine(preferences) {
   return `${model} · ${reasoning} · ${tier}`;
 }
 
-export function renderBootSummary({ identity, preferences }) {
+export function renderBootSummary({ identity, preferences, brand: brandInput = null }) {
+  const brand = resolveCliBrandProfile(brandInput);
   const branch = identity.branch ? ` · ${pc.cyan(identity.branch)}` : '';
   const runtime = preferences.runtime || 'local';
   const terminal = preferences.terminal || path.basename(process.env.SHELL || '') || 'shell';
   return [
     '',
-    `  ${pc.bold('Agent Sam')}  ${pc.green('●')}`,
+    `  ${pc.bold(brand.name)}  ${pc.green('●')}`,
     `  ${pc.cyan(identity.project)}${branch}`,
     `  ${pc.white(modelLine(preferences))}`,
     `  ${pc.dim(compactHome(identity.root))}`,
@@ -35,10 +37,12 @@ export function renderBootSummary({ identity, preferences }) {
 
 export async function runBootScene({
   identity,
+  brand: brandInput = null,
   write = process.stderr.write.bind(process.stderr),
 }) {
   // Presentation belongs on stderr and never pollutes data-oriented stdout.
   if (!process.stderr.isTTY || process.env.CI) return;
+  const brand = resolveCliBrandProfile(brandInput);
   const color = !process.env.NO_COLOR && process.env.TERM !== 'dumb';
   const rows = process.stderr.rows || 24;
   // Scroll earlier output into scrollback instead of erasing it, then draw from the top.
@@ -49,5 +53,6 @@ export async function runBootScene({
     cols: process.stderr.columns || 80,
     rows,
     color,
+    brand,
   }));
 }

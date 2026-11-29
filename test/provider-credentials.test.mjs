@@ -104,3 +104,34 @@ test('Cloudflare profile account backfill never overwrites an existing token or 
   assert.match(source, /CLOUDFLARE_ACCOUNT_ID="11111111111111111111111111111111"/);
   assert.doesNotMatch(source, /22222222222222222222222222222222/);
 });
+
+
+test('Meta Model API accepts MUSE_API_KEY as a canonical Muse alias', t => {
+  const home = fixtureHome(t);
+  const resolved = resolveProviderCredential('muse', {
+    env: { MUSE_API_KEY: 'muse-test-key' },
+    home,
+    disableOsStore: true,
+  });
+  assert.equal(resolved.provider, 'meta');
+  assert.equal(resolved.configured, true);
+  assert.equal(resolved.source, 'environment');
+  assert.equal(resolved.env, 'MUSE_API_KEY');
+  assert.equal(resolved.value, 'muse-test-key');
+});
+
+test('Meta credential resolver checks muse.env when meta.env has no credential', t => {
+  const home = fixtureHome(t);
+  const dir = path.join(home, '.agentsam', 'env.d');
+  fs.writeFileSync(path.join(dir, 'meta.env'), 'OTHER_SETTING=1\n', { mode: 0o600 });
+  fs.writeFileSync(path.join(dir, 'muse.env'), 'export MUSE_API_KEY=muse-test-key\n', { mode: 0o600 });
+  if (process.platform !== 'win32') {
+    fs.chmodSync(path.join(dir, 'meta.env'), 0o600);
+    fs.chmodSync(path.join(dir, 'muse.env'), 0o600);
+  }
+  const resolved = resolveProviderCredential('meta', { env: {}, home, disableOsStore: true });
+  assert.equal(resolved.configured, true);
+  assert.equal(resolved.env, 'MUSE_API_KEY');
+  assert.equal(resolved.file, path.join(dir, 'muse.env'));
+  assert.equal(resolved.value, 'muse-test-key');
+});

@@ -1,15 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HOME_RESERVED_ROWS, pickMark, renderHomeScreen } from '../../src/ui/home-screen.js';
+import { COMPACT_MARK, HOME_RESERVED_ROWS, pickMark, renderHomeScreen } from '../../src/ui/home-screen.js';
+import { PRIMETECH_MARK } from '../../src/ui/brand/primetech-mark.generated.js';
 import { AGENTSAM_MARK } from '../../src/ui/brand/agentsam-mark.generated.js';
 import { getCliCommand } from '../../src/cli/command-catalog.js';
 
 const strip = (text) => text.replace(/\x1b\[[0-9;]*m/g, '');
 
-test('mark size follows the terminal and falls back to header only', () => {
-  assert.equal(pickMark(120, 40), AGENTSAM_MARK.large);
-  assert.equal(pickMark(80, 24), AGENTSAM_MARK.medium);
+test('home watermark stays compact instead of scaling to the largest available logo', () => {
+  assert.equal(pickMark(177, 92), COMPACT_MARK);
+  assert.equal(pickMark(120, 40), AGENTSAM_MARK.small);
+  assert.equal(pickMark(80, 24), AGENTSAM_MARK.small);
   assert.equal(pickMark(40, 12), null);
+  assert.ok(COMPACT_MARK[0].length / 177 <= 0.16);
+  assert.ok(COMPACT_MARK.length / 92 <= 0.12);
 });
 
 test('home screen fills every row above the prompt area and centers the mark', () => {
@@ -36,4 +40,34 @@ test('desktop app is open/desktop/studio; the terminal home is the default, not 
   assert.equal(getCliCommand('desktop')?.id, 'open');
   assert.equal(getCliCommand('studio')?.id, 'open');
   assert.equal(getCliCommand('tui'), null);
+});
+
+
+test('home screen accepts the official PrimeTech mark and product identity', () => {
+  const mark = pickMark(177, 92, PRIMETECH_MARK, 18);
+  assert.equal(mark.length, 9);
+  assert.equal(mark[0].length, 18);
+  assert.ok(mark.some((row) => /[█▛▜▙▟]/.test(row)));
+  const rendered = renderHomeScreen({
+    version: '2.6.19',
+    cwd: '~/agentsam-sdk',
+    cols: 177,
+    rows: 92,
+    color: false,
+    brand: 'primetech',
+  });
+  assert.match(rendered, /PrimeTech/);
+});
+
+test('InnerAnimalMedia profile does not invent a terminal logo without a registered vector mark', () => {
+  const rendered = renderHomeScreen({
+    version: '2.6.19',
+    cwd: '~/agentsam-sdk',
+    cols: 177,
+    rows: 92,
+    color: false,
+    brand: 'inneranimalmedia',
+  });
+  assert.match(rendered, /InnerAnimalMedia/);
+  assert.doesNotMatch(rendered, /[█▛▜▙▟]/);
 });
