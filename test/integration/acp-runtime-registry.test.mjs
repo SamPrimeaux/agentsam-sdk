@@ -143,6 +143,7 @@ test('terminal runtime registry reads account-scoped instances and connections',
             runtime_adapter: 'agentsamd',
             transport: 'cloudflare_tunnel',
             health: 'healthy',
+            endpoint_url: 'https://runtime-endpoint.example.invalid',
           },
           {
             id: 'conn_inactive',
@@ -168,6 +169,7 @@ test('terminal runtime registry reads account-scoped instances and connections',
   assert.equal(runtimes[0].provider, 'google_cloud');
   assert.equal(runtimes[0].substrate, 'vm');
   assert.equal(runtimes[0].selectable, true);
+  assert.equal('endpoint_url' in runtimes[0], false);
 });
 
 test('authority projection only emits active connection grants', () => {
