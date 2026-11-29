@@ -101,7 +101,8 @@ function baseRecord(provider, id, values = {}) {
 function openAIModelCapabilities(id) {
   const fallback = fallbackRecord('openai', id);
   // /v1/models proves credential-scoped availability but does not expose
-  // per-model modality / Responses compatibility. Never guess from names.
+  // per-model modality. Curated static model records supply documented facts;
+  // unknown IDs remain modality-unknown rather than inheriting by name.
   return fallback?.capabilities ? {} : {};
 }
 
@@ -137,8 +138,8 @@ export async function discoverOpenAIModels(apiKey, fetchImpl = fetch) {
 
 /**
  * Credential-scoped Meta Model API discovery. The API establishes availability;
- * documented Muse model-family semantics establish Chat capability. Unknown
- * specialized models remain visible in inventory, but not runnable as chat.
+ * provider modality metadata or the documented Muse family contract establishes
+ * image input. Unknown specialized models remain visible but are not chat-eligible.
  */
 export async function discoverMetaModels(apiKey, fetchImpl = fetch) {
   if (!clean(apiKey)) return failure('credential unavailable', false);
