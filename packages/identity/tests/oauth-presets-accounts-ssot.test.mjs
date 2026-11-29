@@ -47,12 +47,41 @@ describe('identity OAuth presets + accounts SSOT', () => {
     assert.equal(cf?.clientSecret, '');
   });
 
+  it('AgentSam Desktop identity and CLI Google Cloud use only their matching secrets', () => {
+    const env = {
+      GOOGLE_AGENT_DESKTOP_CLIENT_ID: 'agent.apps.googleusercontent.com',
+      GOOGLE_AGENT_DESKTOP_CLIENT_SECRET: 'agent-secret',
+      GOOGLE_DESKTOP_CLIENT_ID: 'cli.apps.googleusercontent.com',
+      GOOGLE_DESKTOP_CLIENT_SECRET: 'cli-secret',
+      GOOGLE_CLIENT_ID: 'web.apps.googleusercontent.com',
+      GOOGLE_CLIENT_SECRET: 'web-secret',
+    };
+    const agent = resolveGoogleExchangeSecret(env, 'agent.apps.googleusercontent.com');
+    assert.equal(agent.mode, 'agent_desktop_public_pkce');
+    assert.equal(agent.clientSecret, 'agent-secret');
+    const cli = resolveGoogleExchangeSecret(env, 'cli.apps.googleusercontent.com');
+    assert.equal(cli.mode, 'desktop_public_pkce');
+    assert.equal(cli.clientSecret, 'cli-secret');
+    assert.equal(resolveGoogleExchangeSecret(env, 'web.apps.googleusercontent.com').mode, 'unknown_client');
+  });
+
   it('desktop exchange secret resolution prefers public PKCE', () => {
     const resolved = resolveGoogleExchangeSecret(
       { GOOGLE_DESKTOP_CLIENT_ID: 'desk.apps.googleusercontent.com' },
       'desk.apps.googleusercontent.com',
     );
     assert.equal(resolved.mode, 'desktop_public_pkce');
+    assert.equal(resolved.clientSecret, null);
+  });
+
+  it('rejects a client id shared by both desktop credential lanes', () => {
+    const resolved = resolveGoogleExchangeSecret({
+      GOOGLE_AGENT_DESKTOP_CLIENT_ID: 'same.apps.googleusercontent.com',
+      GOOGLE_AGENT_DESKTOP_CLIENT_SECRET: 'agent-secret',
+      GOOGLE_DESKTOP_CLIENT_ID: 'same.apps.googleusercontent.com',
+      GOOGLE_DESKTOP_CLIENT_SECRET: 'cli-secret',
+    }, 'same.apps.googleusercontent.com');
+    assert.equal(resolved.mode, 'ambiguous_client');
     assert.equal(resolved.clientSecret, null);
   });
 });

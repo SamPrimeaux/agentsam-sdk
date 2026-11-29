@@ -14,6 +14,7 @@ import {
 
 const TEST_ENV = {
   IAM_OAUTH_ISSUER: 'https://inneranimalmedia.com',
+  AGENTSAM_STUDIO_ORIGIN: 'https://studio.example.test',
   GOOGLE_CLIENT_ID: '246811022042-d8q1rc1oki4uv9qiqjah8lvkffb91crp.apps.googleusercontent.com',
   GOOGLE_DESKTOP_CLIENT_ID: '246811022042-cckq00b5seekpkv0in358jhu42n0b6u9.apps.googleusercontent.com',
 };
@@ -33,7 +34,14 @@ test('hosted --web login emits start URL in --json', async () => {
   assert.equal(parsed.mode, 'hosted_identity');
   assert.equal(
     parsed.start_url,
-    resolveGoogleOauthStartUrl(TEST_ENV),
+    'https://studio.example.test/api/oauth/google/start',
+  );
+});
+
+test('hosted Google login does not require a local web client ID', () => {
+  assert.equal(
+    resolveGoogleOauthStartUrl({ IAM_OAUTH_ISSUER: 'https://inneranimalmedia.com' }),
+    'https://agentsam.inneranimalmedia.com/api/oauth/google/start',
   );
 });
 

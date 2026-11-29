@@ -19,7 +19,7 @@ pub struct GoogleDesktopIdentityRequest {
 
 #[derive(Debug, Deserialize)]
 struct PublicConfig {
-    google_desktop_client_id: Option<String>,
+    google_agent_desktop_client_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -184,10 +184,12 @@ pub async fn google_desktop_identity_login(
         .await
         .map_err(|error| format!("public_config_json_failed:{error}"))?;
 
+    // AgentSam account sign-in uses its own client. Google Cloud CLI access
+    // uses GOOGLE_DESKTOP_CLIENT_ID through the CLI flow, never this command.
     let client_id = config
-        .google_desktop_client_id
+        .google_agent_desktop_client_id
         .filter(|value| !value.trim().is_empty())
-        .ok_or_else(|| "google_desktop_client_not_configured".to_string())?;
+        .ok_or_else(|| "google_agent_desktop_client_not_configured".to_string())?;
 
     let listener = TcpListener::bind("127.0.0.1:0")
         .map_err(|error| format!("loopback_bind_failed:{error}"))?;
@@ -212,7 +214,7 @@ pub async fn google_desktop_identity_login(
             .map_err(|error| format!("loopback_task_failed:{error}"))??;
 
     let response = client
-        .post(format!("{origin}/api/oauth/google/desktop-login-exchange"))
+        .post(format!("{origin}/api/oauth/google/agent-desktop-login-exchange"))
         .header("Accept", "application/json")
         .json(&serde_json::json!({
             "code": code,
