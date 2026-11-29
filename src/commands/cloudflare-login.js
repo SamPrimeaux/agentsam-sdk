@@ -1,8 +1,9 @@
 /**
- * agentsam_cf_browser_oauth — authorize Cloudflare API scopes via browser OAuth.
+ * agentsam_cf_browser_oauth — Cloudflare provider consent through Local Studio.
  *
- * Feature packs expand to scoped OAuth requests so users never scroll 300+ CF
- * permissions. Flow: IAM-authenticated CLI → ENTER → open authorize URL → CF consent.
+ * AgentSam account authentication is control-plane access only. The provider
+ * grant is issued by Cloudflare to the Local Studio OAuth client; AGENTSAM_API_KEY
+ * is never used as a Cloudflare credential.
  */
 import { resolveAccountAuthority } from '../lib/auth.js';
 import { promptToOpenUrl } from '../lib/open-url.js';
@@ -165,8 +166,6 @@ export function buildCloudflareBrowserOAuthStartUrl(options = {}) {
     authorize_url: start.toString(),
     permissions_url: new URL('/api/connections/cloudflare/permissions', hostOrigin + '/').toString(),
     path_kind: 'app_host_connections',
-    packs: effectivePacks,
-    requested_packs: packs,
     capabilities: effectiveCapabilities,
     scope_count: null,
     scopes: [],
