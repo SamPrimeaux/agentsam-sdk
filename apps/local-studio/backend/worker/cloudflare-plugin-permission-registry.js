@@ -24,11 +24,9 @@ export function createPluginOAuthPermissionRegistry(env, options = {}) {
     async getOAuthPermissionCatalog(providerKey) {
       if (!env?.DB?.prepare) return null;
       const normalizedProvider = String(providerKey || '').trim().toLowerCase();
-      // The manifest owns the default Cloudflare plugin key. Loaded lazily so importing this
-      // module (e.g. from the queue route) never requires the SDK package to be resolvable.
-      const defaultKey = normalizedProvider === 'cloudflare'
-        ? (await import('@inneranimalmedia/agentsam-sdk/plugins')).CLOUDFLARE_PLUGIN_MANIFEST.plugin_key
-        : '';
+      // Local Studio owns this host registry identity. Do not derive it from the
+      // independently versioned published SDK package, which may lag source manifests.
+      const defaultKey = normalizedProvider === 'cloudflare' ? 'cloudflare' : '';
       const pluginKey = String(options.pluginKeys?.[normalizedProvider] || defaultKey).trim();
       if (!pluginKey) return null;
 
