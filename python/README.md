@@ -106,7 +106,7 @@ Protocol: [`../protocol/README.md`](https://github.com/SamPrimeaux/agentsam-sdk/
 
 The model-independent SAM media engine supports optional OpenCV for change-aware video frame sampling, decoder timestamps and visual-change scores. Install it in an isolated Python environment with `pip install -e '.[opencv]'` from `python/`. The regular Python SDK remains usable without NumPy or OpenCV. Use `agentsam_sdk.media.inspect_video()` for trusted local scripts; the authenticated SAM host exposes `media.video.inspect`, `media.video.sample_frames` and `media.video.analyze` against existing owned media assets when the optional engine is installed.
 
-Image OCR uses the optional Tesseract executable (`brew install tesseract` on macOS, `sudo apt-get install tesseract-ocr` on Debian/Ubuntu). The host exposes `media.image.ocr` and `media.image.analyze` only when their actual engines are available. Audio transcription uses the exact selected model when its provider inventory declares audio input; current adapters support OpenAI Responses and Gemini GenerateContent.
+Image OCR uses the optional Tesseract executable (`brew install tesseract` on macOS, `sudo apt-get install tesseract-ocr` on Debian/Ubuntu). The host exposes `media.image.ocr` and `media.image.analyze` only when their actual engines are available. Audio transcription uses the exact selected model when its provider inventory declares audio input; the current provider adapter is Gemini GenerateContent.
 
 See [SAM media intelligence](https://github.com/SamPrimeaux/agentsam-sdk/blob/main/docs/sam/opencv-media.md) for setup, model compatibility, authorization, source lineage and end-to-end examples.
 
