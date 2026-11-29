@@ -25,7 +25,7 @@ function decodeDataUrl(value, mimeType, allowed, maxBytes, kind) {
 const VISION_ADAPTER_PROVIDERS = new Set([
   "openai", "anthropic", "gemini", "meta", "xai", "grok", "cloudflare", "ollama",
 ]);
-const AUDIO_ADAPTER_PROVIDERS = new Set(["openai", "gemini"]);
+const AUDIO_ADAPTER_PROVIDERS = new Set(["gemini"]);
 
 function providerModalities(record) {
   const candidates = [
@@ -101,14 +101,8 @@ export function toOpenAIResponsesInput(input, modelRecord) {
     const content = [];
     if (typeof row.content === "string" && row.content.trim()) content.push({ type: "input_text", text: row.content });
     for (const image of row.images || []) content.push({ type: "input_image", image_url: image.dataUrl });
-    for (const audio of row.audio || []) {
-      if (modelRecord?.provider !== "openai") {
-        throw new Error("provider_audio_input_not_supported_for_selected_provider");
-      }
-      const format = audio.mimeType === "audio/mpeg" || audio.mimeType === "audio/mp3" ? "mp3"
-        : audio.mimeType === "audio/wav" || audio.mimeType === "audio/x-wav" ? "wav" : null;
-      if (!format) throw new Error("provider_audio_format_not_supported_for_selected_model");
-      content.push({ type: "input_audio", input_audio: { data: audio.data, format } });
+    if ((row.audio || []).length) {
+      throw new Error("provider_audio_input_not_supported_for_selected_provider");
     }
     const { images, audio, ...rest } = row;
     return { ...rest, content };
