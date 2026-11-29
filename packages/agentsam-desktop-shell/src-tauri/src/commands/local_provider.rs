@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use tauri::{AppHandle, Manager};
 
-const PROVIDERS: &[&str] = &["openai", "anthropic", "gemini", "cursor", "xai", "cloudflare"];
+const PROVIDERS: &[&str] = &["openai", "anthropic", "gemini", "meta", "cursor", "xai", "cloudflare"];
 const MAX_BRIDGE_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
