@@ -7,7 +7,7 @@ PrimeTech Procedures is **not** another agent, scheduler, terminal, shell provid
 ## Package and plugin distribution
 
 - `agentsam.package.json` is the AgentSam package-install manifest and is included in the npm tarball.
-- `plugin.json` is the portable Agent Plugins 1.0 manifest. It packages the same nine canonical `skills/` workflows for OpenAI-compatible skill hosts; implicit skill invocation is enabled in `agents/openai.yaml`.
+- `plugin.json` is the portable Agent Plugins 1.0 manifest. It packages the same ten canonical `skills/` workflows for OpenAI-compatible skill hosts; implicit skill invocation is enabled in `agents/openai.yaml`.
 - The `skills/` directory is the single source of truth. AgentSam-specific `agentsam.skill.json` metadata remains beside each portable `SKILL.md`; the OpenAI plugin consumes those same `SKILL.md` files rather than maintaining a second copy.
 - The OpenAI distribution is intentionally skills-first and has no `mcp.json`: it does not advertise a remote PrimeTech tool server that does not yet exist. ChatGPT uses the host's available tools; the local AgentSam CLI remains the execution host for the packaged procedure runner. Build an approval-ready plugin update archive with `python3 scripts/package-openai-plugin.py`.
 - The official AgentSam remote plugin-catalog listing is a separate product lifecycle and is not claimed by this npm package manifest.
@@ -28,7 +28,7 @@ The AgentSam SDK consumes this npm package as the single canonical source for th
 agentsam skills
 agentsam skills primetech-design-systems
 
-# Register all nine package skills in the user's local slash-skill registry
+# Register all ten package skills in the user's local slash-skill registry
 agentsam skill install @inneranimalmedia/primetech-procedures
 agentsam skill list
 ```
@@ -190,7 +190,7 @@ The local SDK shell installs the eight creative SAM operations. Write-capable op
 
 The generic procedure capability is available in the local AgentSam CLI. The separate Cloudflare D1 tool row for primetech.procedure.run remains inactive because a Worker-native handler for Node filesystem and native image/font packaging has not been implemented. The active D1 skill records can guide AgentSam chat, and the existing cloud image, illustration, Meshy and MovieMode tools remain their own registered tools; this does not falsely claim that local filesystem packaging is already available to remote Work.
 
-The nine existing skill rows are active in the account-scoped `agentsam_skill` registry and use R2-backed Markdown bodies. Their current production metadata points to the published `@inneranimalmedia/primetech-procedures@2.6.19` package. The next package release is staged as 2.6.20 to correct the embedded `agentsam.package.json` version; it reuses the same nine skill rows and unchanged skill bodies. After that release is published, update the existing rows' package-version metadata in place—do not create duplicate skill or revision records.
+The nine original skill rows are currently active in the account-scoped `agentsam_skill` registry and use R2-backed Markdown bodies. This branch adds a tenth source skill and four versioned SAM-backed procedures; they are not yet registered in the production registry. The package release and a matching additive D1 migration must add the new skill and procedure metadata without duplicating or rewriting the nine existing rows. Do not publish or deploy this branch until both package and registry acceptance pass.
 
 ## Build, validate and release
 
