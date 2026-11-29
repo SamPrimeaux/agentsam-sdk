@@ -1,7 +1,10 @@
 import { getJson } from '../lib/core-client.js';
 import {
+  RUNTIME_ADAPTERS,
   RUNTIME_LIFECYCLES,
+  RUNTIME_PROVIDERS,
   RUNTIME_PROTOCOL_SCHEMA,
+  RUNTIME_SUBSTRATES,
   RUNTIME_TRANSPORTS,
   normalizeArch,
   normalizeLegacyConnection,
@@ -30,6 +33,20 @@ function objectValue(value) {
   }
 }
 
+function normalizeProvider(value) {
+  const provider = clean(value).toLowerCase().replaceAll('-', '_');
+  if (['gcp', 'google', 'google_cloud_platform'].includes(provider)) return 'google_cloud';
+  if (provider === 'cf') return 'cloudflare';
+  return provider;
+}
+
+function normalizeProduct(value) {
+  const product = clean(value).toLowerCase().replaceAll('-', '_');
+  if (product === 'computeengine') return 'compute_engine';
+  if (product === 'cloudrun') return 'cloud_run';
+  return product;
+}
+
 function normalizeStatus(...values) {
   for (const value of values) {
     const status = clean(value).toLowerCase();
@@ -41,7 +58,7 @@ function normalizeStatus(...values) {
 }
 
 function normalizeLifecycle(value, substrate, product) {
-  const declared = clean(value);
+  const declared = clean(value).toLowerCase();
   if (RUNTIME_LIFECYCLES.includes(declared)) return declared;
   if (['host', 'workstation', 'vm'].includes(substrate)) return 'persistent';
   if (substrate === 'sandbox') return 'ephemeral';
@@ -68,9 +85,9 @@ function normalizeOs(value) {
  */
 export function normalizeTerminalRuntime(instance = {}, connection = {}) {
   const legacy = substrateFromLegacyKind(instance.kind);
-  const provider = clean(instance.provider || instance.compute_provider);
-  const substrate = clean(instance.substrate || legacy.substrate);
-  const providerProduct = clean(instance.provider_product || connection.provider_product);
+  const provider = normalizeProvider(instance.provider || instance.compute_provider);
+  const substrate = clean(instance.substrate || legacy.substrate).toLowerCase();
+  const providerProduct = normalizeProduct(instance.provider_product || connection.provider_product);
   const normalizedLegacy = normalizeLegacyConnection({
     ...connection,
     provider,
@@ -78,8 +95,8 @@ export function normalizeTerminalRuntime(instance = {}, connection = {}) {
   });
   const runtimeAdapter = clean(
     connection.runtime_adapter || instance.runtime_adapter || normalizedLegacy.runtime_adapter,
-  );
-  const rawTransport = clean(connection.transport);
+  ).toLowerCase();
+  const rawTransport = clean(connection.transport).toLowerCase();
   const transport = RUNTIME_TRANSPORTS.includes(rawTransport)
     ? rawTransport
     : normalizedLegacy.transport;
@@ -102,7 +119,13 @@ export function normalizeTerminalRuntime(instance = {}, connection = {}) {
 
   // Incomplete/legacy rows remain visible to provider-specific diagnostics,
   // but are not emitted as protocol candidates until their identity is clear.
-  if (!provider || !substrate || !lifecycle || !runtimeAdapter || !transport) return null;
+  if (
+    !RUNTIME_PROVIDERS.includes(provider)
+    || !RUNTIME_SUBSTRATES.includes(substrate)
+    || !RUNTIME_LIFECYCLES.includes(lifecycle)
+    || !RUNTIME_ADAPTERS.includes(runtimeAdapter)
+    || !RUNTIME_TRANSPORTS.includes(transport)
+  ) return null;
 
   const instanceId = clean(instance.id || instance.instance_id || connection.instance_id) || null;
   const connectionId = clean(connection.connection_id || connection.id) || null;
