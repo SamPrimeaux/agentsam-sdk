@@ -71,7 +71,7 @@ test('ACP runtime selection is provider-neutral and explicit preference chooses 
   const defaultSelection = selectRuntimeCandidate(runtimes, {
     capabilities: ['exec', 'filesystem'],
   });
-  assert.equal(defaultSelection.runtime_id, 'runtime_docker');
+  assert.equal(defaultSelection.runtime_id, 'runtime_local');
 
   const gcpFirst = selectRuntimeCandidate(runtimes, {
     capabilities: ['exec', 'filesystem'],
@@ -84,6 +84,18 @@ test('ACP runtime selection is provider-neutral and explicit preference chooses 
     capabilities: { exec: true, filesystem: true },
   });
   assert.equal(cloudflareRequired.runtime_id, 'runtime_cloudflare');
+
+  const hostPreferred = selectRuntimeCandidate(runtimes, {
+    capabilities: ['exec', 'filesystem'],
+    preferred_substrates: ['host', 'container'],
+  });
+  assert.equal(hostPreferred.runtime_id, 'runtime_local');
+
+  const containerPreferred = selectRuntimeCandidate(runtimes, {
+    capabilities: ['exec', 'filesystem'],
+    preferred_substrates: ['container', 'host'],
+  });
+  assert.equal(containerPreferred.runtime_id, 'runtime_docker');
 
   const dockerRequired = selectRuntimeCandidate(runtimes, {
     substrate: 'container',
