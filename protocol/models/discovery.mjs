@@ -32,7 +32,7 @@ function providerReference(provider, id) {
     max_output_tokens: ['claude-opus-5', 'claude-sonnet-5'].includes(id) ? 128_000 : null,
     reasoning_efforts: Object.freeze(['auto']),
     service_tiers: Object.freeze(['default']),
-    capabilities: Object.freeze({ messages: true, function_calling: true, prompt_caching: true, compaction: true }),
+    capabilities: Object.freeze({ messages: true, function_calling: true, prompt_caching: true, compaction: true, vision: true, image_input: true }),
     source: Object.freeze({
       url: 'https://docs.anthropic.com/en/docs/about-claude/models/overview',
       as_of: '2026-09-17',
@@ -158,11 +158,13 @@ export async function discoverMetaModels(apiKey, fetchImpl = fetch) {
           label: id,
           reasoning_efforts: efforts.length ? efforts : undefined,
           source_url: 'https://api.meta.ai/v1/models',
-          capabilities: { responses: museChat, chat_completions: museChat, text_output: museChat, agent_runtime: museChat },
+          capabilities: { responses: museChat, chat_completions: museChat, text_output: museChat, agent_runtime: museChat, vision: imageInput, image_input: imageInput },
           metadata: {
             capability_source: museChat ? 'provider_documentation_and_credential_discovery' : 'provider_api_models_only',
             created: row.created ?? null,
             owned_by: row.owned_by ?? null,
+            input_modalities: inputModalities,
+            capability_source: imageInput ? 'provider_api_modalities_or_muse_family_contract' : 'provider_api_models_only',
           },
         });
       }).filter(Boolean);
@@ -220,12 +222,16 @@ export async function discoverGeminiModels(apiKey, fetchImpl = fetch) {
             generate_content: true,
             text_output: !specializedOutput,
             thinking: row?.thinking === true,
+            vision: imageInput,
+            image_input: imageInput,
+            audio_input: audioInput,
           },
           metadata: {
             version: row?.version || null,
             description: providerDescription || null,
             supported_generation_methods: row?.supportedGenerationMethods || [],
-            capability_source: 'provider_api',
+            input_modalities: inputModalities,
+            capability_source: inputModalities.length ? 'provider_api' : 'provider_api_gemini_model_family_contract',
             specialized_output: specializedOutput,
           },
         });
@@ -290,6 +296,11 @@ export async function discoverXaiModels(apiKey, fetchImpl = fetch) {
         const outputModalities = Array.isArray(language?.output_modalities)
           ? language.output_modalities.map(clean).filter(Boolean)
           : [];
+        const inputModalities = Array.isArray(language?.input_modalities)
+          ? language.input_modalities.map(value => clean(value).toLowerCase())
+          : [];
+        const imageInput = inputModalities.some(value => ['image', 'image_url', 'vision'].includes(value));
+        const audioInput = inputModalities.some(value => ['audio', 'audio_input'].includes(value));
         return baseRecord('xai', id, {
           context_window: positiveInt(language?.context_length ?? row?.context_length),
           pricing: xaiPricing(row),
@@ -297,12 +308,15 @@ export async function discoverXaiModels(apiKey, fetchImpl = fetch) {
           capabilities: {
             responses: Boolean(language),
             text_output: Boolean(language) && outputModalities.includes('text'),
+            vision: imageInput,
+            image_input: imageInput,
+            audio_input: audioInput,
           },
           metadata: {
             aliases: row?.aliases || language?.aliases || [],
             created: row?.created || language?.created || null,
             owned_by: row?.owned_by || language?.owned_by || null,
-            input_modalities: Array.isArray(language?.input_modalities) ? language.input_modalities : [],
+            input_modalities: inputModalities,
             output_modalities: outputModalities,
             capability_source: language ? 'provider_api_language_models' : 'provider_api_models_only',
           },
@@ -372,6 +386,10 @@ export async function discoverCloudflareModels(apiToken, accountId, fetchImpl = 
         // Never drop embeddings here — chat allowlisting happens in inventory curation only.
         if (!id || (taskLower !== 'text generation' && taskLower !== 'text embeddings')) return null;
         const isEmbed = taskLower === 'text embeddings';
+        const description = clean(row?.description);
+        const inputModalities = Array.isArray(row?.input_modalities) ? row.input_modalities.map(value => clean(value).toLowerCase()) : [];
+        const imageInput = !isEmbed && (inputModalities.some(value => ['image', 'vision'].includes(value)) || /\\bvision\\b|image understanding|image input|multimodal/i.test(description));
+        const audioInput = !isEmbed && (inputModalities.some(value => ['audio', 'audio_input'].includes(value)) || /audio input|audio understanding|speech recognition/i.test(description));
         return baseRecord('cloudflare', id, {
           label: id,
           source_url: url,
@@ -379,12 +397,16 @@ export async function discoverCloudflareModels(apiToken, accountId, fetchImpl = 
             workers_ai: true,
             embeddings: isEmbed,
             agent_runtime: !isEmbed,
+            vision: imageInput,
+            image_input: imageInput,
+            audio_input: audioInput,
           },
           metadata: {
             task,
             author: clean(row?.author) || null,
-            description: clean(row?.description) || null,
-            capability_source: 'provider_api_task',
+            description: description || null,
+            input_modalities: inputModalities,
+            capability_source: inputModalities.length || imageInput || audioInput ? 'provider_api_model_properties' : 'provider_api_task',
           },
         });
       })
