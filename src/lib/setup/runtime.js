@@ -21,18 +21,18 @@ export const RUNTIME_PROFILES = Object.freeze([
   {
     id: 'my_computer',
     label: 'My Computer',
-    description: 'This Mac/Linux host as a persistent agentsamd machine.',
+    description: 'Native local host running agentsamd. No container engine or Docker required.',
     provider: 'local',
     substrate: 'host',
     lifecycle: 'persistent',
     runtime_adapter: 'agentsamd',
-    transport: 'direct_https',
+    transport: 'loopback_http',
     required_capabilities: { exec: true, pty: true, filesystem: true, process: true },
   },
   {
     id: 'isolated_local',
-    label: 'Isolated Local',
-    description: 'Local Docker container running agentsamd.',
+    label: 'Local Container (optional)',
+    description: 'Optional Docker-backed isolated container. My Computer works without Docker.',
     provider: 'local',
     substrate: 'container',
     lifecycle: 'persistent',
@@ -56,7 +56,7 @@ export const RUNTIME_PROFILES = Object.freeze([
   {
     id: 'on_demand',
     label: 'On-demand',
-    description: 'Scale-to-zero cloud container (CF Containers / Cloud Run).',
+    description: 'Scale-to-zero Cloudflare Container. Google Cloud Run remains a separate Google Cloud product.',
     provider: 'cloudflare',
     substrate: 'container',
     lifecycle: 'scale_to_zero',
@@ -244,9 +244,10 @@ function utilityScore(profile, facts, constraints) {
   let score = 50;
   if (constraints.ok) score += 40;
   else score -= 30;
-  if (profile.id === 'my_computer' && facts.host.platform === 'darwin') score += 10;
+  // Native host is the default local target. Container engines are optional
+  // and become preferred only when the caller explicitly asks for isolation.
+  if (profile.id === 'my_computer') score += 10;
   if (profile.runtime_adapter === 'agentsamd' && facts.agentsamd.installed) score += 15;
-  if (profile.substrate === 'container' && facts.tools.docker) score += 8;
   if (profile.provider === 'google_cloud' && facts.tools.gcloud) score += 8;
   if (!constraints.ok) score -= constraints.missing_capabilities.length * 5;
   return score;

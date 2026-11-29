@@ -544,10 +544,14 @@
     {
       "id": "compute",
       "aliases": [],
-      "summary": "Alias for google-cloud compute/iam helpers",
+      "summary": "Provider-neutral runtime inventory, capability selection and setup planning",
       "topic": "runtime",
       "usage": [
-        "agentsam compute"
+        "agentsam compute list [--provider <id>] [--substrate <kind>]",
+        "agentsam compute inspect <runtime-id>",
+        "agentsam compute select --capability exec,filesystem",
+        "agentsam compute plan [--profile <id>]",
+        "agentsam compute providers"
       ],
       "operation": null
     },
@@ -557,7 +561,7 @@
         "gcp",
         "gcloud"
       ],
-      "summary": "Google Cloud auth, projects, compute, IAM SAs, billing, doctor",
+      "summary": "Google Cloud auth, projects, Compute Engine, IAM and billing",
       "topic": "runtime",
       "usage": [
         "agentsam google-cloud"

@@ -63,6 +63,7 @@
         "vpc_network",
         "service_binding",
         "local_socket",
+        "loopback_http",
         "provider_api",
         "ssh"
       ]

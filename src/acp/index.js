@@ -24,3 +24,9 @@ export {
   selectRuntimeCandidate,
   createRuntimeSelector,
 } from './runtime-selection.js';
+export {
+  normalizeTerminalRuntime,
+  terminalRuntimesFromAuthorityStatus,
+  createTerminalRuntimeRegistry,
+  createTerminalRuntimeSelector,
+} from './runtime-registry.js';

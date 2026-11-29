@@ -16,6 +16,10 @@ test('SDK ACP public surface exposes portable host, client, hooks execution, and
     'createAgentRunJobHandler',
     'selectRuntimeCandidate',
     'createRuntimeSelector',
+    'normalizeTerminalRuntime',
+    'terminalRuntimesFromAuthorityStatus',
+    'createTerminalRuntimeRegistry',
+    'createTerminalRuntimeSelector',
   ]) {
     assert.equal(typeof acp[name], 'function', name);
   }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   RUNTIME_PROTOCOL_SCHEMA,
+  RUNTIME_TRANSPORTS,
   capabilitiesSatisfy,
   normalizeLegacyConnection,
   normalizeArch,
@@ -13,10 +14,15 @@ describe('agentsam.runtime.v1', () => {
     assert.equal(RUNTIME_PROTOCOL_SCHEMA, 'agentsam.runtime.v1');
   });
 
-  it('maps legacy terminal kinds to substrate', () => {
-    assert.equal(substrateFromLegacyKind('local_device').substrate, 'host');
-    assert.equal(substrateFromLegacyKind('vm').substrate, 'vm');
-    assert.equal(substrateFromLegacyKind('sandbox').substrate, 'sandbox');
+  it('maps legacy terminal kinds to substrate without guessing their provider', () => {
+    assert.deepEqual(substrateFromLegacyKind('local_device'), { substrate: 'host', target_lane: 'local' });
+    assert.deepEqual(substrateFromLegacyKind('vm'), { substrate: 'vm', target_lane: 'remote' });
+    assert.deepEqual(substrateFromLegacyKind('sandbox'), { substrate: 'sandbox', target_lane: 'sandbox' });
+    assert.deepEqual(substrateFromLegacyKind('container'), { substrate: 'container', target_lane: null });
+  });
+
+  it('declares the native daemon loopback transport', () => {
+    assert.ok(RUNTIME_TRANSPORTS.includes('loopback_http'));
   });
 
   it('maps legacy execos transport to adapter + transport', () => {
@@ -24,6 +30,20 @@ describe('agentsam.runtime.v1', () => {
     assert.equal(n.runtime_adapter, 'execos_legacy');
     assert.equal(n.transport, 'direct_https');
     assert.equal(n.protocol, 'agentsam.runtime.v1');
+  });
+
+  it('maps legacy container adapters only when provider and product identify them', () => {
+    const docker = normalizeLegacyConnection({ transport: 'container', provider: 'local', provider_product: 'docker' });
+    assert.equal(docker.runtime_adapter, 'docker_engine');
+    assert.equal(docker.transport, 'local_socket');
+
+    const sandbox = normalizeLegacyConnection({ transport: 'container', provider: 'cloudflare', provider_product: 'sandbox' });
+    assert.equal(sandbox.runtime_adapter, 'cloudflare_sandbox');
+    assert.equal(sandbox.transport, 'service_binding');
+
+    const unknown = normalizeLegacyConnection({ transport: 'container' });
+    assert.equal(unknown.runtime_adapter, 'provider_native');
+    assert.equal(unknown.transport, 'provider_api');
   });
 
   it('normalizes arch vocabulary', () => {

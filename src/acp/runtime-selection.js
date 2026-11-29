@@ -1,6 +1,8 @@
 import { capabilitiesSatisfy, RUNTIME_PROTOCOL_SCHEMA } from '../../packages/runtime-protocol/src/index.js';
 
 const DEFAULT_RUNNABLE_STATUSES = Object.freeze(['ready', 'online', 'sleeping']);
+const DEFAULT_PROVIDER_ORDER = Object.freeze(['local', 'google_cloud', 'cloudflare', 'aws', 'azure', 'fly', 'custom']);
+const DEFAULT_SUBSTRATE_ORDER = Object.freeze(['host', 'workstation', 'vm', 'microvm', 'container', 'kubernetes', 'sandbox']);
 
 function clean(value) {
   return value == null ? '' : String(value).trim();
@@ -114,8 +116,10 @@ function readinessIndex(status) {
 }
 
 /**
- * Hard-filter using agentsam.runtime.v1, then apply only explicit preferences.
- * There is no cloud-provider-specific hidden score.
+ * Hard-filter using agentsam.runtime.v1, then apply explicit preferences.
+ * With no preference, choose a persistent/native host before a container or
+ * sandbox. Docker remains eligible when requested capabilities require it.
+ * The default order is provider-neutral placement policy, not provider coupling.
  */
 export function selectRuntimeCandidate(candidates = [], requirements = {}) {
   const normalized = normalizeRuntimeRequirements(requirements);
@@ -126,13 +130,20 @@ export function selectRuntimeCandidate(candidates = [], requirements = {}) {
   }));
   const eligible = evaluations.filter((row) => row.match.ok);
 
+  const providerOrder = normalized.preferredProviders.length
+    ? normalized.preferredProviders
+    : DEFAULT_PROVIDER_ORDER;
+  const substrateOrder = normalized.preferredSubstrates.length
+    ? normalized.preferredSubstrates
+    : DEFAULT_SUBSTRATE_ORDER;
+
   eligible.sort((a, b) => {
-    const ap = preferenceIndex(normalized.preferredProviders, a.match.runtime.provider);
-    const bp = preferenceIndex(normalized.preferredProviders, b.match.runtime.provider);
+    const ap = preferenceIndex(providerOrder, a.match.runtime.provider);
+    const bp = preferenceIndex(providerOrder, b.match.runtime.provider);
     if (ap !== bp) return ap - bp;
 
-    const as = preferenceIndex(normalized.preferredSubstrates, a.match.runtime.substrate);
-    const bs = preferenceIndex(normalized.preferredSubstrates, b.match.runtime.substrate);
+    const as = preferenceIndex(substrateOrder, a.match.runtime.substrate);
+    const bs = preferenceIndex(substrateOrder, b.match.runtime.substrate);
     if (as !== bs) return as - bs;
 
     const ar = readinessIndex(a.match.runtime.status);

@@ -1,6 +1,6 @@
 /**
  * Canonical Google Cloud provider CLI surface for Local Studio / AgentSam.
- * `agentsam compute` remains a compatibility alias into this module.
+ * Generic compute inventory and runtime selection live under `agentsam compute`.
  */
 import {
   collectGoogleCloudDoctor,
@@ -49,7 +49,7 @@ function printHelp(write) {
   writeLine(write, '  agentsam google-cloud doctor [--project <id>]');
   writeLine(write, '  agentsam google-cloud remediate -- <gcloud argv…>');
   writeLine(write, '');
-  writeLine(write, '  Alias: agentsam compute … · agentsam gcloud … · agentsam gcp …');
+  writeLine(write, '  Provider-specific operations; generic runtime inventory: agentsam compute list');
   writeLine(write, '  Default auth: Agent Sam hosted Google OAuth (Continue to Agent Sam).');
   writeLine(write, '  SDK auth:     agentsam gcloud auth login --sdk');
   writeLine(write, '  Auth setup: docs/contracts/google-cloud-oauth-setup.md');
@@ -93,12 +93,12 @@ async function runGcloudText(args, env) {
 }
 
 /**
- * Normalize legacy `compute …` argv into google-cloud argv.
+ * Normalize Google Cloud provider-specific shorthand into google-cloud argv.
  */
 export function normalizeGoogleCloudArgv(argv = []) {
   const args = [...argv];
-  // agentsam compute iam service-accounts list → iam service-accounts list
-  // agentsam compute instances list → compute instances list
+  // agentsam google-cloud iam service-accounts list → iam service-accounts list
+  // agentsam google-cloud instances list → compute instances list
   // agentsam gcloud auth login → auth login (via google-cloud / gcloud alias)
   if (
     args[0] === 'iam'
@@ -369,7 +369,3 @@ export async function runGoogleCloud(argv = [], options = {}) {
   return 1;
 }
 
-/** Compatibility entry used by `agentsam compute`. */
-export async function runCompute(argv = [], options = {}) {
-  return runGoogleCloud(normalizeGoogleCloudArgv(argv), options);
-}

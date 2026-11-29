@@ -53,6 +53,7 @@ export const RUNTIME_ADAPTERS = Object.freeze([
 export const RUNTIME_TRANSPORTS = Object.freeze([
   'direct_https',
   'direct_wss',
+  'loopback_http',
   'cloudflare_tunnel',
   'vpc_service',
   'vpc_network',
@@ -94,10 +95,13 @@ export const RUNTIME_KINDS = RUNTIME_ADAPTERS;
  */
 export function substrateFromLegacyKind(kind) {
   const k = String(kind || '').trim().toLowerCase();
-  if (k === 'local_device') return { substrate: 'host', target_lane: 'local', provider_hint: 'local' };
-  if (k === 'vm') return { substrate: 'vm', target_lane: 'remote', provider_hint: 'google_cloud' };
-  if (k === 'sandbox') return { substrate: 'sandbox', target_lane: 'sandbox', provider_hint: 'cloudflare' };
-  return { substrate: null, target_lane: null, provider_hint: null };
+  // Legacy kind describes the environment, never the infrastructure owner.
+  // A VM is not necessarily Google Cloud; a sandbox is not necessarily Cloudflare.
+  if (k === 'local_device') return { substrate: 'host', target_lane: 'local' };
+  if (k === 'vm') return { substrate: 'vm', target_lane: 'remote' };
+  if (k === 'sandbox') return { substrate: 'sandbox', target_lane: 'sandbox' };
+  if (k === 'container') return { substrate: 'container', target_lane: null };
+  return { substrate: null, target_lane: null };
 }
 
 /**
@@ -107,17 +111,30 @@ export function substrateFromLegacyKind(kind) {
 export function normalizeLegacyConnection(row = {}) {
   const legacyTransport = String(row.transport || '').trim().toLowerCase();
   const legacyProvider = String(row.transport_provider || '').trim().toLowerCase();
+  const provider = String(row.provider || row.compute_provider || '').trim().toLowerCase();
+  const product = String(row.provider_product || '').trim().toLowerCase();
+
+  // Adapter identity comes from an explicit product/legacy adapter signal,
+  // never from substrate or provider alone.
   let runtime_adapter = 'agentsamd';
   if (legacyTransport === 'execos') runtime_adapter = 'execos_legacy';
-  else if (legacyTransport === 'container') runtime_adapter = 'cloudflare_sandbox';
+  else if (provider === 'cloudflare' && product === 'sandbox') runtime_adapter = 'cloudflare_sandbox';
+  else if (provider === 'local' && product === 'docker') runtime_adapter = 'docker_engine';
+  else if (legacyTransport === 'container') runtime_adapter = 'provider_native';
 
-  let transport = legacyProvider || null;
-  if (!transport || transport === 'platform_vpc') {
-    transport = transport === 'platform_vpc' ? 'vpc_service' : 'direct_https';
+  const declaredTransport = legacyProvider || legacyTransport;
+  let transport = declaredTransport === 'platform_vpc'
+    ? 'vpc_service'
+    : RUNTIME_TRANSPORTS.includes(declaredTransport)
+      ? declaredTransport
+      : null;
+
+  if (!transport && legacyTransport === 'container') {
+    if (provider === 'cloudflare' && product === 'sandbox') transport = 'service_binding';
+    else if (provider === 'local' && product === 'docker') transport = 'local_socket';
+    else transport = 'provider_api';
   }
-  if (legacyTransport === 'container' && !legacyProvider) {
-    transport = 'service_binding';
-  }
+  if (!transport) transport = 'direct_https';
 
   return {
     protocol: RUNTIME_PROTOCOL_SCHEMA,

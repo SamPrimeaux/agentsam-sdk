@@ -6,6 +6,17 @@ import { getJson } from '../lib/core-client.js';
 import { collectLocalStatus } from '../lib/local-status.js';
 import { tryReadProjectConfig } from '../lib/project-config.js';
 
+function objectValue(value) {
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  if (typeof value !== 'string' || !value.trim()) return {};
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 function terminalConnection(row = {}) {
   const lastSeen = row.last_seen_at ?? null;
   const id = row.id || row.connection_id || null;
@@ -18,8 +29,13 @@ function terminalConnection(row = {}) {
     kind: row.kind || row.target_type || null,
     provider: compute,
     compute_provider: compute,
+    provider_product: row.provider_product || null,
+    lifecycle: row.lifecycle || null,
+    runtime_adapter: row.runtime_adapter || null,
     transport: row.transport || null,
     transport_provider: row.transport_provider || null,
+    auth_mode: row.auth_mode || null,
+    capabilities: objectValue(row.capabilities || row.capabilities_json),
     endpoint_url: row.endpoint_url || null,
     route_hostname: row.route_hostname || null,
     public_url: row.public_url || row.endpoint_url || null,
@@ -44,9 +60,16 @@ function terminalInstance(row = {}) {
     kind: row.kind || null,
     provider: compute,
     compute_provider: compute,
+    substrate: row.substrate || null,
+    provider_product: row.provider_product || null,
+    lifecycle: row.lifecycle || null,
+    runtime_adapter: row.runtime_adapter || null,
+    capabilities: objectValue(row.capabilities || row.capabilities_json),
     status: row.status || null,
-    platform: row.platform || null,
-    arch: row.arch || null,
+    platform: row.platform || row.os || null,
+    os: row.os || row.platform || null,
+    arch: row.arch || row.architecture || null,
+    architecture: row.architecture || row.arch || null,
     active_connection_count: Number(row.active_connection_count || 0),
     default_connection_id: row.default_connection_id || null,
     last_seen_at: lastSeen,
