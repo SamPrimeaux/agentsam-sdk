@@ -18,6 +18,7 @@ describe('agentsam.runtime.v1', () => {
     assert.deepEqual(substrateFromLegacyKind('local_device'), { substrate: 'host', target_lane: 'local' });
     assert.deepEqual(substrateFromLegacyKind('vm'), { substrate: 'vm', target_lane: 'remote' });
     assert.deepEqual(substrateFromLegacyKind('sandbox'), { substrate: 'sandbox', target_lane: 'sandbox' });
+    assert.deepEqual(substrateFromLegacyKind('container'), { substrate: 'container', target_lane: null });
   });
 
   it('declares the native daemon loopback transport', () => {
