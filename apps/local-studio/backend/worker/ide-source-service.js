@@ -18,6 +18,7 @@ import {
 const CF_API = 'https://api.cloudflare.com/client/v4';
 const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 const MAX_TEXT_BYTES = 1024 * 1024;
+const MAX_PREVIEW_BYTES = 512 * 1024 * 1024;
 const DRIVE_WRITE_SCOPE = ['https://www.googleapis.com/auth/drive.file','https://www.googleapis.com/auth/drive'];
 const DRIVE_SCOPE = [
   'https://www.googleapis.com/auth/drive.file',
@@ -214,12 +215,14 @@ export async function handleIdeSourceRequest(request, env, owner, opts={}) {
       if(info.error)return error(info.error,info.status);
       const meta=info.data;
       if(meta.capabilities?.canDownload===false)return error('drive_download_not_permitted',403);
-      if(!textType(meta.mimeType,meta.name) && !String(meta.mimeType).startsWith('application/vnd.google-apps.'))
-        return error('binary_file_not_editable',415);
-      if(Number(meta.size||0)>MAX_TEXT_BYTES)return error('file_too_large',413);
+      const previewRequested=sp.get('preview')==='1';
       const isNative=String(meta.mimeType).startsWith('application/vnd.google-apps.');
       if(isNative && !['application/vnd.google-apps.document'].includes(meta.mimeType))
         return error('drive_native_format_requires_specialized_editor',415);
+      if(!previewRequested){
+        if(!textType(meta.mimeType,meta.name) && !isNative)return error('binary_file_not_editable',415);
+        if(Number(meta.size||0)>MAX_TEXT_BYTES)return error('file_too_large',413);
+      }else if(Number(meta.size||0)>MAX_PREVIEW_BYTES)return error('file_too_large',413);
       if(request.method==='PUT') {
         if(!auth.writable || meta.capabilities?.canEdit!==true)return error('drive_write_not_permitted',403);
         if(isNative)return error('drive_native_document_requires_docs_editor',415);
@@ -243,10 +246,20 @@ export async function handleIdeSourceRequest(request, env, owner, opts={}) {
         return json({ok:true,file:{id,name:meta.name,mimeType:meta.mimeType,content:body.content,version:String(updated.version),readonly:false}});
       }
       const contentUrl=isNative
-        ? DRIVE_API+'/files/'+encodeURIComponent(id)+'/export?mimeType='+encodeURIComponent('text/plain')
+        ? DRIVE_API+'/files/'+encodeURIComponent(id)+'/export?mimeType='+encodeURIComponent(previewRequested?'application/pdf':'text/plain')
         : DRIVE_API+'/files/'+encodeURIComponent(id)+'?alt=media';
-      const response=await f(contentUrl,{headers:{authorization:'Bearer '+auth.token,accept:'text/plain'}});
+      const response=await f(contentUrl,{headers:{authorization:'Bearer '+auth.token,accept:previewRequested?'*/*':'text/plain'}});
       if(!response.ok)return error(response.status===403?'drive_download_not_permitted':'drive_download_failed',response.status===403?403:502);
+      if(previewRequested){
+        const mime=response.headers.get('content-type')||meta.mimeType||'application/octet-stream';
+        const length=response.headers.get('content-length')||'';
+        if(Number(length)>MAX_PREVIEW_BYTES)return error('file_too_large',413);
+        const headers=new Headers({'content-type':mime,'cache-control':'private, no-store',
+          'content-disposition':'inline','x-content-type-options':'nosniff'});
+        if(length)headers.set('content-length',length);
+        if(meta.version)headers.set('x-file-version',String(meta.version));
+        return new Response(response.body,{status:200,headers});
+      }
       const content=await boundedText(response);
       return json({ok:true,file:{id,name:meta.name,content,mimeType:meta.mimeType,
         version:String(meta.version||'unversioned'),readonly:isNative||meta.capabilities?.canEdit!==true||!auth.writable||!meta.version,
@@ -307,10 +320,20 @@ export async function handleIdeSourceRequest(request, env, owner, opts={}) {
       headers:{authorization:'Bearer '+cf.token,...(jurisdiction==='default'?{}:{'cf-r2-jurisdiction':jurisdiction})},
     });
     if(!response.ok)return error(response.status===404?'r2_object_not_found':'r2_read_failed',response.status===404?404:502);
-    const mime=response.headers.get('content-type')||'';
+    const mime=response.headers.get('content-type')||'application/octet-stream';
+    const previewRequested=sp.get('preview')==='1';
+    const version=String(response.headers.get('etag')||'').replace(/^"|"$/g,'');
+    if(previewRequested){
+      const length=response.headers.get('content-length')||'';
+      if(Number(length)>MAX_PREVIEW_BYTES)return error('file_too_large',413);
+      const headers=new Headers({'content-type':mime,'cache-control':'private, no-store',
+        'content-disposition':'inline','x-content-type-options':'nosniff'});
+      if(length)headers.set('content-length',length);
+      if(version)headers.set('x-file-version',version);
+      return new Response(response.body,{status:200,headers});
+    }
     if(!textType(mime,key))return error('binary_file_not_editable',415);
     const content=await boundedText(response);
-    const version=String(response.headers.get('etag')||'').replace(/^"|"$/g,'');
     if(!version)return error('r2_version_unavailable',409);
     return json({ok:true,file:{id:key,name:key.split('/').at(-1),content,mimeType:mime,
       version,readonly:true,note:'Cloudflare OAuth R2 text object; editing is read-only until conditional writes are proven.'}});

@@ -13,4 +13,4 @@ export type { AgentGitStatusFilesPayload, FsChangeEntry, FsChangeState } from '.
 
 export { createWorkspaceTextFile } from './file-creation.js';
 
-export { mediaKindForPath, isMarkdownPath, isHtmlPath } from './media.js';
+export { mediaKindForPath, mimeTypeForPath, isTextPath, isLikelyTextBytes, isMarkdownPath, isHtmlPath } from './media.js';

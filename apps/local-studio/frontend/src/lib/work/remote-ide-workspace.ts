@@ -1,5 +1,5 @@
 /** Remote sources use the shared IDE's FileWorkspace contract, not a new editor. */
-import { toWorkspaceChanges, type FileWorkspace, type WorkspaceEntry, type WorkspaceFile } from '@inneranimalmedia/agentsam-ide/workspace';
+import { toWorkspaceChanges, mediaKindForPath, mimeTypeForPath, isTextPath, type FileWorkspace, type WorkspaceEntry, type WorkspaceFile } from '@inneranimalmedia/agentsam-ide/workspace';
 import { languageFromPath } from '@/lib/utils';
 
 export type IDESourceDiscovery = {
@@ -9,7 +9,7 @@ export type IDESourceDiscovery = {
   cloudflare: Array<{account:string;label:string;scopes:string[]}>;
   connectionPlugins: { googleDrive: string|null; github: string|null; cloudflare: string|null };
 };
-type RemoteEntry = {id:string; name:string; kind:'file'|'folder'; mimeType?:string; size?:number; readonly?:boolean; canEdit?:boolean};
+type RemoteEntry = {id:string; name:string; kind:'file'|'folder'; mimeType?:string; size?:number; version?:string; sha?:string; readonly?:boolean; canEdit?:boolean};
 type RemoteListing = {ok:true;entries:RemoteEntry[];nextPageToken?:string|null;cursor?:string|null;truncated?:boolean};
 type RemoteFile = {ok:true;file:{id:string;name:string;content:string;version:string;readonly:boolean;mimeType?:string;note?:string}};
 type Repositories = {ok:true;repositories:Array<{fullName:string;defaultBranch:string;private:boolean;canPush:boolean}>;nextPage?:number|null;truncated?:boolean};
@@ -54,7 +54,7 @@ function identityHash(s:string) {
 }
 function disabled():never {throw Error('This provider is read-only until version-safe writes are supported.');}
 export function createRemoteIDEWorkspace(selection:RemoteIDESelection):FileWorkspace {
-  const nodes=new Map<string,{id:string;kind:'file'|'folder';displayName:string;readonly:boolean}>();
+  const nodes=new Map<string,{id:string;kind:'file'|'folder';displayName:string;readonly:boolean;mimeType?:string;size?:number;version?:string}>();
   const base = selection.source==='drive'
     ? '/api/work/ide/drive/'
     : selection.source==='github' ? '/api/work/ide/github/' : '/api/work/ide/r2/';
@@ -85,7 +85,7 @@ export function createRemoteIDEWorkspace(selection:RemoteIDESelection):FileWorks
         if(seen.has(path))continue;
         seen.add(path);
         const readonly=selection.source==='github'?!selection.canPush:selection.source==='drive'?item.readonly!==false:true;
-        nodes.set(path,{id:item.id,kind:item.kind,displayName:item.name,readonly});
+        nodes.set(path,{id:item.id,kind:item.kind,displayName:item.name,readonly,mimeType:item.mimeType,size:item.size,version:item.version||item.sha});
         entries.push({path,kind:item.kind,displayName:item.name,readonly,language:languageFromPath(item.name),size:item.size});
       }
       cursor=selection.source==='drive'?result.nextPageToken||'':selection.source==='r2'?result.cursor||'':'';
@@ -107,6 +107,29 @@ export function createRemoteIDEWorkspace(selection:RemoteIDESelection):FileWorks
   };
   return {
     list, read,
+    async preview(path) {
+      const item=nodes.get(path);
+      if(!item||item.kind!=='file')return null;
+      const nativeDoc=item.mimeType==='application/vnd.google-apps.document';
+      const contentType=nativeDoc?'application/pdf':mimeTypeForPath(item.displayName,item.mimeType);
+      const kind=nativeDoc?'pdf':mediaKindForPath(item.displayName,contentType);
+      if(!kind&&isTextPath(item.displayName,contentType))return null;
+      // Unknown extensions get a text-read attempt first. A binary-only provider
+      // response then falls through to its authenticated streaming preview route.
+      if(!kind){
+        try{await read(path);return null;}
+        catch(error){
+          if(!/binary|415|file_too_large|not.?text|unsupported/i.test(String(error)))throw error;
+        }
+      }
+      const params=new URLSearchParams({account:selection.account,preview:'1'});
+      if(selection.source==='drive')params.set('id',item.id);
+      else if(selection.source==='github'){params.set('repo',selection.repository||'');params.set('branch',selection.branch||'');params.set('path',item.id);}
+      else {params.set('bucket',selection.bucket||'');params.set('key',item.id);if(selection.jurisdiction)params.set('jurisdiction',selection.jurisdiction);}
+      const url=base+'file?'+params;
+      if(!url.startsWith('/api/work/ide/'))throw Error('remote_ide_path_invalid');
+      return {kind:kind||'binary',url,contentType,size:item.size,version:item.version||item.id};
+    },
     async write(path,content,expectedVersion){
       if(selection.source==='r2'||(selection.source==='github'&&!selection.canPush))return {ok:false,code:'readonly',message:'Provider writes are unavailable.'};
       const item=nodes.get(path);

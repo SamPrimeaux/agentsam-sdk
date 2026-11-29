@@ -11,6 +11,7 @@ import { markRepositoryStale } from './freshness.js';
 
 export const LOCAL_FS_ENGINE = 'agentsam-local-fs-v1';
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024; // 2 MiB text default
+export const MAX_PREVIEW_BYTES = 512 * 1024 * 1024; // streamed binary/media preview
 
 /**
  * @param {string} root
@@ -175,6 +176,27 @@ export function createLocalFilesystem(root) {
         error: err instanceof Error ? err.message : String(err),
         code: err && typeof err === 'object' && 'code' in err ? String(err.code) : 'read_failed',
       };
+    }
+  }
+
+  /**
+   * Resolve a bounded, contained file for streaming to an authorized preview client.
+   * The absolute path stays inside the local server and is never returned to the browser.
+   * @param {string} relPath
+   * @param {{ maxBytes?: number }} [opts]
+   */
+  function openBinary(relPath, opts = {}) {
+    const gate = contain(relPath);
+    if (!gate.ok) return gate;
+    const maxBytes = opts.maxBytes ?? MAX_PREVIEW_BYTES;
+    try {
+      const st = fs.statSync(gate.abs);
+      if (st.isDirectory()) return { ok: false, error: 'is_directory', code: 'is_directory' };
+      if (st.size > maxBytes) return { ok: false, error: `file_too_large:${st.size}>${maxBytes}`, code: 'file_too_large', size: st.size };
+      return { ok: true, path: gate.rel, abs: gate.abs, size: st.size, version: `mtime:${Math.floor(st.mtimeMs)}:${st.size}` };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err),
+        code: err && typeof err === 'object' && 'code' in err ? String(err.code) : 'preview_failed' };
     }
   }
 
@@ -373,6 +395,7 @@ export function createLocalFilesystem(root) {
     list,
     stat,
     read,
+    openBinary,
     write,
     create,
     rename,

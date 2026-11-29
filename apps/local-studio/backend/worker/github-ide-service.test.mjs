@@ -11,9 +11,10 @@ const params=new URLSearchParams({account,repo:'Example/my-app',branch:'main'});
 async function env(grantedOwner=owner,scopes='read:user user:email repo'){
   const row={account_id:grantedOwner,provider:'github',account_identifier:account,
     is_active:1,revoked_at:null,expires_at:0,scopes,
+    metadata_json:JSON.stringify({oauth_owner:'local-studio',oauth_client_id:'test-github-client',scope_provenance:'github_installation_permissions'}),
     access_token_encrypted:await sealOauthToken(vault,'token-secret',oauthAad('github',grantedOwner,account))};
-  return {VAULT_MASTER_KEY:vault,DB:{prepare(){return {bind(...args){return {async first(){
-    return row.account_id===args[0]&&row.account_identifier===args[1]?row:null;
+  return {VAULT_MASTER_KEY:vault,GITHUB_CLIENT_ID:'test-github-client',GITHUB_CLIENT_SECRET:'test-github-secret',DB:{prepare(){return {bind(...args){return {async first(){
+    return row.account_id===args[0]&&row.account_identifier===args[1]&&args[2]==='test-github-client'?row:null;
   }};}};}}};
 }
 test('GitHub files use the authorized source route, not arbitrary URLs',()=>{
@@ -64,6 +65,42 @@ test('GitHub reads lazily selected folders and validates SHA-based file reads',a
   }));
   assert.equal(file.status,200);assert.equal(file.file.content,'Hello GitHub!');
   assert.equal(file.file.version,sha);
+});
+test('GitHub previews binary image content without decoding it as UTF-8',async()=>{
+  const grant=await env();
+  const fileParams=new URLSearchParams(params);fileParams.set('path','assets/photo.png');fileParams.set('preview','1');
+  const bytes=Uint8Array.from([137,80,78,71,13,10,26,10]);
+  const response=await handleIdeSourceRequest(get('/api/work/ide/github/file?'+fileParams),grant,owner,{
+    fetchImpl:async url=>{
+      assert.ok(String(url).includes('/contents/assets/photo.png?ref=main'));
+      return Response.json({type:'file',path:'assets/photo.png',name:'photo.png',size:bytes.length,sha,
+        encoding:'base64',content:Buffer.from(bytes).toString('base64')});
+    }
+  });
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('content-type'),'image/png');
+  assert.equal(response.headers.get('x-file-version'),sha);
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],[...bytes]);
+});
+test('GitHub streams larger binary previews from its validated raw-content host',async()=>{
+  const grant=await env();
+  const fileParams=new URLSearchParams(params);fileParams.set('path','assets/clip.mp4');fileParams.set('preview','1');
+  const bytes=Uint8Array.from([0,1,2,3,4]);
+  let rawRequested=false;
+  const response=await handleIdeSourceRequest(get('/api/work/ide/github/file?'+fileParams),grant,owner,{
+    fetchImpl:async (url,options={})=>{
+      if(String(url).includes('/contents/assets/clip.mp4?ref=main'))return Response.json({type:'file',path:'assets/clip.mp4',name:'clip.mp4',size:bytes.length,sha,
+        encoding:'none',download_url:'https://raw.githubusercontent.com/Example/my-app/main/assets/clip.mp4'});
+      rawRequested=true;
+      assert.equal(String(url),'https://raw.githubusercontent.com/Example/my-app/main/assets/clip.mp4');
+      assert.equal(options.headers.authorization,'Bearer token-secret');
+      return new Response(bytes,{headers:{'content-type':'video/mp4','content-length':String(bytes.length)}});
+    }
+  });
+  assert.equal(rawRequested,true);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('content-type'),'video/mp4');
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],[...bytes]);
 });
 test('GitHub write uses exact expected SHA, selected branch, and no silent overwrite',async()=>{
   const grant=await env(),p=new URLSearchParams(params);p.set('path','README.md');

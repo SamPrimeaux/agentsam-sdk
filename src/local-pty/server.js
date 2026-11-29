@@ -91,6 +91,33 @@ function sendJson(req, res, status, body, opts = {}) {
   res.end(JSON.stringify(body));
 }
 
+function sendBinaryStream(req, res, status, filePath, size, version, opts = {}) {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  const allowOrigin = opts.allowOrigin !== undefined
+    ? opts.allowOrigin
+    : (isAllowedStudioOrigin(origin) ? (origin || null) : null);
+  /** @type {Record<string, string>} */
+  const headers = {
+    'Content-Type': 'application/octet-stream',
+    'Content-Length': String(size),
+    'Content-Disposition': 'inline',
+    'Cache-Control': 'private, no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Access-Control-Allow-Methods': 'GET,POST,PUT,DELETE,OPTIONS',
+    'Access-Control-Allow-Headers': `Content-Type, Authorization, ${WORKSPACE_CAPABILITY_HEADER}`,
+    'Access-Control-Expose-Headers': 'X-File-Version',
+  };
+  if (version) headers['X-File-Version'] = version;
+  if (allowOrigin) { headers['Access-Control-Allow-Origin'] = allowOrigin; headers.Vary = 'Origin'; }
+  const stream = fs.createReadStream(filePath);
+  stream.on('error', (error) => {
+    if (!res.headersSent) sendJson(req, res, 404, { ok: false, code: 'preview_read_failed', error: error.message });
+    else res.destroy(error);
+  });
+  res.writeHead(status, headers);
+  stream.pipe(res);
+}
+
 export function ensureNodePtySpawnHelperExecutable(options = {}) {
   const platform = options.platform || process.platform;
   const arch = options.arch || process.arch;
@@ -335,7 +362,7 @@ export async function startLocalPtyServer(opts = {}) {
         root: filesystem.root,
         workspace_id: capability.workspace_id,
         engine: filesystem.engine,
-        endpoints: ['list', 'stat', 'read', 'write', 'create', 'rename', 'remove', 'mkdir'],
+        endpoints: ['list', 'stat', 'read', 'preview', 'write', 'create', 'rename', 'remove', 'mkdir'],
       });
     }
 
@@ -357,6 +384,11 @@ export async function startLocalPtyServer(opts = {}) {
             ? { encoding: 'base64', maxBytes: 8 * 1024 * 1024 }
             : undefined;
           return sendJson(req, res, 200, filesystem.read(qPath, options));
+        }
+        if (req.method === 'GET' && action === 'preview') {
+          const result = filesystem.openBinary(qPath);
+          if (!result.ok) return sendJson(req, res, result.code === 'file_too_large' ? 413 : result.code === 'ENOENT' ? 404 : 400, result);
+          return sendBinaryStream(req, res, 200, result.abs, result.size, result.version);
         }
         if (req.method === 'POST' || req.method === 'PUT' || req.method === 'DELETE') {
           const body = await readJsonBody(req);

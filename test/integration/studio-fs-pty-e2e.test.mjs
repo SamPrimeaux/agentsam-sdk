@@ -142,6 +142,7 @@ describe('Studio filesystem ↔ real PTY product proof', () => {
     runGit(root, ['config', 'user.name', 'AgentSam E2E']);
     fs.writeFileSync(path.join(root, 'README.md'), '# disposable\n');
     fs.writeFileSync(path.join(root, 'NOTES.md'), 'stable\n');
+    fs.writeFileSync(path.join(root, 'photo.png'), Buffer.from([0, 255, 1, 2, 137, 80, 78, 71]));
     runGit(root, ['add', '.']);
     runGit(root, ['commit', '-m', 'init']);
 
@@ -177,6 +178,20 @@ describe('Studio filesystem ↔ real PTY product proof', () => {
     const body = await res.json();
     assert.equal(body.ok, false);
     assert.equal(body.code, 'WORKSPACE_CAPABILITY_REQUIRED');
+  });
+
+  it('serves binary preview bytes only through the authorized filesystem capability', async () => {
+    const url = new URL(`http://${server.host}:${server.port}/v1/fs/preview`);
+    url.searchParams.set('path', 'photo.png');
+    const response = await fetch(url, { headers: adapter.headers() });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'application/octet-stream');
+    assert.ok(response.headers.get('x-file-version')?.startsWith('mtime:'));
+    assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [0, 255, 1, 2, 137, 80, 78, 71]);
+
+    const denied = await fetch(url);
+    assert.equal(denied.status, 401);
+    assert.equal((await denied.json()).code, 'WORKSPACE_CAPABILITY_REQUIRED');
   });
 
   it('rejects arbitrary root claim', async () => {

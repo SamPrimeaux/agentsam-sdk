@@ -178,6 +178,21 @@ test('Drive file cannot be opened as an arbitrary binary file or over size limit
   assert.equal(result.error,'binary_file_not_editable');
   assert.equal(requests,1);
 });
+test('Google Drive streams binary media through the preview route without UTF-8 conversion',async()=>{
+  const email='a@example.com';
+  const rows=[await fixture('google_drive',email,'https://www.googleapis.com/auth/drive.file')];
+  const bytes=Uint8Array.from([137,80,78,71,13,10,26,10]);
+  const response=await handleIdeSourceRequest(get('/api/work/ide/drive/file?account='+email+'&id=file_123&preview=1'),env(rows),owner,{
+    fetchImpl:async url=>{
+      if(String(url).includes('?fields='))return Response.json({id:'file_123',name:'photo.png',mimeType:'image/png',size:'8',version:'5',capabilities:{canDownload:true}});
+      return new Response(bytes,{headers:{'content-type':'image/png','content-length':'8'}});
+    }
+  });
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('content-type'),'image/png');
+  assert.equal(response.headers.get('x-file-version'),'5');
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],[...bytes]);
+});
 test('R2 object text read honors explicit jurisdiction and does not expose secrets',async()=>{
   const rows=[await fixture('cloudflare',cloud,'workers-r2-bucket-item.read')];
   const url='/api/work/ide/r2/file?account='+cloud+'&bucket=my-bucket&key=src%2Fnotes.md&jurisdiction=eu';
@@ -193,6 +208,21 @@ test('R2 object text read honors explicit jurisdiction and does not expose secre
   assert.equal(out.file.version,'etag-123');
   assert.equal(out.file.readonly,true);
   assert.equal(JSON.stringify(out).includes('unit-test-access'),false);
+});
+test('R2 streams binary media through the preview route and preserves jurisdiction',async()=>{
+  const rows=[await fixture('cloudflare',cloud,'workers-r2-bucket-item.read')];
+  const bytes=Uint8Array.from([0,255,1,2,3]);
+  const response=await handleIdeSourceRequest(get('/api/work/ide/r2/file?account='+cloud+'&bucket=my-bucket&key=assets%2Fclip.mp4&jurisdiction=eu&preview=1'),env(rows),owner,{
+    fetchImpl:async (resource,options)=>{
+      assert.ok(String(resource).endsWith('/objects/assets/clip.mp4'));
+      assert.equal(options.headers['cf-r2-jurisdiction'],'eu');
+      return new Response(bytes,{headers:{'etag':'"etag-media"','content-type':'video/mp4','content-length':'5'}});
+    }
+  });
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('content-type'),'video/mp4');
+  assert.equal(response.headers.get('x-file-version'),'etag-media');
+  assert.deepEqual([...new Uint8Array(await response.arrayBuffer())],[...bytes]);
 });
 test('R2 rejects path traversal, unsupported jurisdiction and write verbs',async()=>{
   const rows=[await fixture('cloudflare',cloud,'workers-r2-bucket-item.read')];

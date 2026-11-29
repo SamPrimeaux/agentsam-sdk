@@ -199,16 +199,14 @@ export class RuntimeFilesystemAdapter implements WorkspaceAdapter {
     return { ok: true as const, entries: (data.entries as WorkspaceFileEntry[]) || [] };
   }
 
-  async readPreview(filePath: string) {
-    const url = new URL(this.url("read", filePath));
-    url.searchParams.set("encoding", "base64");
-    const response = await fetch(url, { headers: this.headers() });
-    const data = await response.json() as Record<string, unknown>;
-    if (!data.ok) throw new Error(String(data.error || "Preview unavailable"));
-    if (data.encoding !== "base64" || typeof data.content !== "string" || typeof data.version !== "string") {
-      throw new Error("This workspace runtime does not support binary preview. Update the workspace runtime to preview this file.");
+  async preview(filePath: string) {
+    const res = await fetch(this.url("preview", filePath), { headers: this.headers() });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({})) as Record<string, unknown>;
+      return { ok: false as const, error: String(data.error || `preview_http_${res.status}`), code: String(data.code || "") };
     }
-    return { bytes: Uint8Array.from(atob(data.content), char => char.charCodeAt(0)), version: data.version };
+    return { ok: true as const, blob: await res.blob(), contentType: res.headers.get("content-type") || "application/octet-stream",
+      version: res.headers.get("x-file-version") || "" };
   }
 
   async read(filePath: string) {

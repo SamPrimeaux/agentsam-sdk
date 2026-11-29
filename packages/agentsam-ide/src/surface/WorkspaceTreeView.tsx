@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { WorkspaceEntry } from '../workspace/files.js';
 import { workspaceParents } from '../workspace/tree.js';
+import { mediaKindForPath } from '../workspace/media.js';
 import { workspaceTreeWindow } from '../workspace/tree-window.js';
 
 const ROW_HEIGHT=30;
@@ -44,7 +45,9 @@ export function WorkspaceTreeView({entries,expanded,active,onFile,onFolder,onMen
       {entries.slice(visible.start,visible.end).map((entry,i)=>{
         const folder=entry.kind==='folder';
         const opened=expanded.has(entry.path);
-        return <button key={entry.path} type="button" role="treeitem" data-kind={entry.kind}
+        const previewKind=folder?null:mediaKindForPath(entry.path);
+        const glyph=folder?(opened?'▾':'▸'):previewKind==='image'?'▧':previewKind==='video'?'▷':previewKind==='audio'?'♫':previewKind==='pdf'?'PDF':'▤';
+        return <button key={entry.path} type="button" role="treeitem" data-kind={entry.kind} data-preview-kind={previewKind||undefined}
           aria-level={workspaceParents(entry.path).length+1}
           aria-posinset={visible.start+i+1} aria-setsize={entries.length}
           aria-current={!folder&&active===entry.path} aria-expanded={folder?opened:undefined}
@@ -53,7 +56,7 @@ export function WorkspaceTreeView({entries,expanded,active,onFile,onFolder,onMen
           onClick={()=>folder?onFolder(entry.path):onFile(entry.path)}
           onContextMenu={event=>{event.preventDefault();onMenu(entry,{x:event.clientX,y:event.clientY});}}
           title={entry.path}>
-          <span aria-hidden="true">{folder?(opened?'▾':'▸'):'▤'}</span>
+          <span aria-hidden="true">{glyph}</span>
           <span>{entry.displayName||entry.path.split('/').pop()}</span>
         </button>;
       })}

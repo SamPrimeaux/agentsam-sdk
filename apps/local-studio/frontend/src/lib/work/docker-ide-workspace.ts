@@ -7,9 +7,9 @@
 import { getTauriInvoke, isPackagedDesktop } from '@/lib/desktop/tauri';
 import { dockerViaAgentsamd } from '@/lib/work/docker-agentsamd';
 import type {
-  FileWorkspace, WorkspaceEntry, WorkspaceFile, WorkspaceSearchHit,
-  WorkspaceWriteResult, WorkspacePreview,
+  FileWorkspace, WorkspaceEntry, WorkspaceFile, WorkspaceSearchHit, WorkspaceWriteResult,
 } from '@inneranimalmedia/agentsam-ide/workspace';
+import { mediaKindForPath, mimeTypeForPath, isTextPath, isLikelyTextBytes } from '@inneranimalmedia/agentsam-ide/workspace';
 
 export type DockerContext = {name:string;current?:string;description?:string};
 export type DockerContainer = {ID:string;Names:string;Image:string;State:string;Status:string};
@@ -47,22 +47,6 @@ export async function dockerContainerAction(context:string,container:string,acti
 function validate(selection:DockerSelection) {
   if(!selection.context || !selection.container || !selection.root?.startsWith('/') ||
     selection.root==='/' || selection.root.includes('..')) throw Error('Choose an engine, container and non-root workspace directory.');
-}
-function fileType(path:string):WorkspacePreview['kind']|null {
-  const ext=path.split('.').pop()?.toLowerCase()||'';
-  if(['png','jpg','jpeg','webp','gif','avif','bmp','ico','svg'].includes(ext))return 'image';
-  if(['mp4','webm','mov','m4v','ogg'].includes(ext))return 'video';
-  if(['mp3','wav','m4a','aac','flac','oga'].includes(ext))return 'audio';
-  if(ext==='pdf')return 'pdf';
-  return null;
-}
-function contentType(path:string):string {
-  const ext=path.split('.').pop()?.toLowerCase();
-  const types:Record<string,string>={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',
-    gif:'image/gif',svg:'image/svg+xml',avif:'image/avif',bmp:'image/bmp',ico:'image/x-icon',
-    mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime',m4v:'video/mp4',ogg:'video/ogg',
-    mp3:'audio/mpeg',wav:'audio/wav',m4a:'audio/mp4',aac:'audio/aac',flac:'audio/flac',oga:'audio/ogg',pdf:'application/pdf'};
-  return types[ext||'']||'application/octet-stream';
 }
 function fromBase64(content:string):Uint8Array<ArrayBuffer> {
   const decoded=atob(content);
@@ -139,13 +123,15 @@ export function createDockerIDEWorkspace(selection:DockerSelection):FileWorkspac
     async history(){throw Error('Container filesystem does not expose revision history. Use repository history for versioned projects.');},
     async restore(){throw Error('Docker filesystem history is unavailable.');},
     async preview(path) {
-      const kind=fileType(path);
-      if(!kind)return null;
+      if(!mediaKindForPath(path)&&isTextPath(path))return null;
       const response=await call('preview',{path});
       if(!response.contentBase64)throw Error('Docker preview had no content.');
       const bytes=fromBase64(response.contentBase64);
-      const url=URL.createObjectURL(new Blob([bytes],{type:contentType(path)}));
-      return {kind,url,contentType:contentType(path),size:bytes.length,release:()=>URL.revokeObjectURL(url)};
+      const contentType=mimeTypeForPath(path);
+      const kind=mediaKindForPath(path,contentType);
+      if(!kind&&isLikelyTextBytes(bytes))return null;
+      const url=URL.createObjectURL(new Blob([bytes],{type:contentType}));
+      return {kind:kind||'binary',url,contentType,size:bytes.length,release:()=>URL.revokeObjectURL(url)};
     },
     configuration:{readonly:!selection.allowWrites,manualSave:true,
       supportedLanguages:['typescript','javascript','markdown','html','css','json','python','sql','rust','go']}

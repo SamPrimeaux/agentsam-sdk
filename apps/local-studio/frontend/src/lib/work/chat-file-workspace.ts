@@ -31,10 +31,12 @@ export function createChatFileWorkspace(target: Target, accountId: string): {wor
     },
     async preview(requestPath):Promise<WorkspacePreview|null>{
       const blob=await load(requestPath);
-      const kind=mediaKindForPath(path);
-      if (!kind) return {kind:'binary',url:'',contentType:blob.type,size:blob.size,version:target.blobId};
-      const url=URL.createObjectURL(blob);
-      return {kind,url,contentType:blob.type,size:blob.size,version:target.blobId,release:()=>URL.revokeObjectURL(url)};
+      const contentType=blob.type||target.mimeType||'application/octet-stream';
+      const kind=mediaKindForPath(path,contentType);
+      if(!kind&&isTextChatFile(path,contentType))return null;
+      const source=blob.type===contentType?blob:new Blob([blob],{type:contentType});
+      const url=URL.createObjectURL(source);
+      return {kind:kind||'binary',url,contentType,size:blob.size,version:target.blobId,release:()=>URL.revokeObjectURL(url)};
     },
     async write(){return denied();},
     async create(){return readonlyError();},
