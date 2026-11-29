@@ -28,7 +28,7 @@ export function AgentSamLaunchDock() {
   const storeRoute = ['/admin/store','/admin/pages','/admin/preferences','/admin/products','/admin/orders'].includes(storePath);
   // The sidebar drawer takes precedence. Beyond the nav provider's 901px
   // mobile threshold, only Work opts into the 902–1099px compact dock.
-  if ((isMobile && open) || (!launchRoute && !conversationRoute && !libraryRoute && !storeRoute)) return null;
+  if ((isMobile && open && storeRoute) || (!launchRoute && !conversationRoute && !libraryRoute && !storeRoute)) return null;
   const showPage = (path: string) => {
     setOpen(false);
     // A dedicated route must not open a second SideStage over itself.
