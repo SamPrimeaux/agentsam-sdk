@@ -34,14 +34,14 @@ function objectValue(value) {
 }
 
 function normalizeProvider(value) {
-  const provider = clean(value).toLowerCase().replaceAll('-', '_');
+  const provider = clean(value).toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
   if (['gcp', 'google', 'google_cloud_platform'].includes(provider)) return 'google_cloud';
   if (provider === 'cf') return 'cloudflare';
   return provider;
 }
 
 function normalizeProduct(value) {
-  const product = clean(value).toLowerCase().replaceAll('-', '_');
+  const product = clean(value).toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
   if (product === 'computeengine') return 'compute_engine';
   if (product === 'cloudrun') return 'cloud_run';
   return product;
