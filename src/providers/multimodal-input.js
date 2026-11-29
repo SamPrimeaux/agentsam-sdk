@@ -44,10 +44,17 @@ export function supportsImageInput(record = {}) {
   if (record?.runtimeCompatibility?.vision === false || record?.runtime_compatibility?.vision === false ||
       record?.capabilities?.vision === false || record?.capabilities?.image_input === false) return false;
   const modalities = providerModalities(record);
+  const capabilityLists = [
+    record?.capabilities,
+    record?.metadata?.capabilities,
+    record?.details?.capabilities,
+    record?.model_info?.capabilities,
+  ].filter(Array.isArray).flat().map(value => clean(value).toLowerCase());
   return record?.capabilities?.vision === true ||
     record?.capabilities?.image_input === true ||
     record?.runtimeCompatibility?.vision === true ||
-    modalities.some(value => ["image", "images", "image_input", "vision"].includes(value));
+    modalities.some(value => ["image", "images", "image_input", "vision"].includes(value)) ||
+    capabilityLists.some(value => ["image", "images", "image_input", "vision"].includes(value));
 }
 
 export function supportsAudioInput(record = {}) {
