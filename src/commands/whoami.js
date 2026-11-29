@@ -1,3 +1,4 @@
+import { processError, usageError } from '../../packages/agentsam-errors/src/cli.js';
 import { getJson } from '../lib/core-client.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
 import {
@@ -15,6 +16,8 @@ import {
 } from '../lib/app-authority.js';
 
 function writeLine(write, value = '') { write(`${value}\n`); }
+
+const SIGN_IN_AGAIN = { command: 'whoami', reason: 'auth_invalid', hints: { why: 'Local Studio did not accept this session.', next: 'Sign in again.', example: 'agentsam login' } };
 
 function epochToIso(value) {
   const n = Number(value);
@@ -130,9 +133,9 @@ async function localStudioContext(origin, token, fetchImpl = fetch) {
     headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
     redirect: 'error', signal: AbortSignal.timeout(8000),
   });
-  if (!response.ok) throw new Error(`studio_auth_me_http_${response.status}`);
+  if (!response.ok) throw processError('Local Studio rejected this session. Sign in again with agentsam login.', SIGN_IN_AGAIN);
   const user = (await response.json())?.user;
-  if (!user?.id) throw new Error('studio_session_invalid');
+  if (!user?.id) throw processError('Local Studio returned no account for this session. Sign in again with agentsam login.', SIGN_IN_AGAIN);
   return { auth_type: 'agentsam_browser_oauth', owner_account_id: user.id, user_id: user.id, email: user.email || null, tokenPermissions: [] };
 }
 
@@ -519,7 +522,7 @@ export function renderLoginResult(status = {}) {
 export async function runWhoami(argv = [], options = {}) {
   const allowed = new Set(['--json']);
   const unknown = argv.filter((arg) => !allowed.has(arg));
-  if (unknown.length) throw new Error(`unknown whoami option: ${unknown[0]}`);
+  if (unknown.length) throw usageError(`unknown whoami option: ${unknown[0]}`, { command: 'whoami' });
   const status = await collectWhoami(options);
   const write = options.write || ((text) => process.stdout.write(text));
   if (argv.includes('--json')) writeLine(write, JSON.stringify(status, null, 2));
