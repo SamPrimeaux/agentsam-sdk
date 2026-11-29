@@ -34,6 +34,11 @@ class PackagingTests(unittest.TestCase):
         text = (ROOT / "README.md").read_text()
         self.assertIsNone(re.search(r"\]\(\.\./", text), "PyPI cannot resolve ../ links")
 
+    def test_python_cli_does_not_claim_the_node_agentsam_executable(self):
+        scripts = self.meta["project"].get("scripts", {})
+        self.assertEqual(scripts.get("agentsam-py"), "agentsam_sdk.cli:main")
+        self.assertNotIn("agentsam", scripts)
+
     def test_terminal_renderer_is_a_default_dependency(self):
         self.assertTrue(any(dep.startswith("rich>=") for dep in self.meta["project"]["dependencies"]))
         self.assertNotIn("tui", self.meta["project"].get("optional-dependencies", {}))

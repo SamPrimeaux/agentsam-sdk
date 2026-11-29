@@ -70,7 +70,7 @@ def inventory():
         None,
     )
     project_text = PROJECT.read_text(encoding="utf-8")
-    if 'name = "agentsam-sdk"' not in project_text or 'agentsam = "agentsam_sdk.cli:main"' not in project_text:
+    if 'name = "agentsam-sdk"' not in project_text or 'agentsam-py = "agentsam_sdk.cli:main"' not in project_text:
         raise RuntimeError("Python distribution or console-script entrypoint changed")
     if not isinstance(version, str) or not version:
         raise RuntimeError("Python distribution version unavailable")
@@ -78,7 +78,7 @@ def inventory():
         "schema": "agentsam.python-cli-source.v1",
         "package": "agentsam-sdk",
         "version": version,
-        "executable": "agentsam",
+        "executable": "agentsam-py",
         "source": "python/agentsam_sdk/cli.py",
         "commands": commands,
     }

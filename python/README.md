@@ -1,20 +1,31 @@
 # agentsam-sdk (Python)
 
-The Python SDK ships with a built-in Rich terminal experience and its existing
-Geaux companion art. It is the default `agentsam` experience, not a separate
-`[tui]` product or installation.
+The Python distribution supplies native Python libraries and engineering runtimes.
+The Node/TypeScript SDK owns the single `agentsam` executable; use `agentsam py`
+to manage and run Python functionality through that same CLI. The Python-only
+fallback executable is `agentsam-py`, never a second `agentsam` command.
+
+## Recommended installation
 
 ```bash
-pip install --upgrade agentsam-sdk
-agentsam                       # interactive home (TTY only)
-agentsam doctor                # installed SDK and runtime overview
-agentsam doctor --verify-cad   # real OCCT solid/export/reopen proof, if installed
-agentsam repository inventory --repo-root . --format json
+npm install -g @inneranimalmedia/agentsam-sdk
+agentsam py install             # managed ~/.venvs/agentsam-sdk; installs MCP support
+agentsam py doctor              # SDK, dependencies, and native runtime overview
+agentsam py doctor --verify-cad # real OCCT solid/export/reopen proof, if installed
+agentsam py repository inventory --repo-root . --format json
+```
+
+## Python-only installation
+
+```bash
+python3 -m venv ~/.venvs/agentsam-sdk
+~/.venvs/agentsam-sdk/bin/python -m pip install --upgrade 'agentsam-sdk[mcp]'
+~/.venvs/agentsam-sdk/bin/agentsam-py doctor
 ```
 
 Requires Python 3.10+. Data-only commands never open an interactive prompt.
 Human-facing terminal chrome goes to stderr; JSON goes to stdout, including when
-piped. Set `NO_COLOR=1` or use `agentsam --plain <command>` for plain text.
+piped. Set `NO_COLOR=1` or use `agentsam py --plain <command>` for plain text.
 
 Source-asset inventory is exposed through the existing authorized PrimeTech
 procedure host. The Python package does **not** duplicate its scanner or invent
@@ -32,7 +43,7 @@ receipt = client.assets.inventory()
 Without a bound procedure host, inventory refuses with the existing
 `sam_procedure_host_not_configured` error instead of guessing.
 
-For local development: `cd python && pip install -e .` then
+For local development: `cd python && pip install -e ".[mcp]"` then use `agentsam py` (or `agentsam-py` without the Node CLI).
 `python -m unittest discover -s tests -v`.
 
 ### `AgentSamClient.invoke()`
@@ -40,11 +51,13 @@ For local development: `cd python && pip install -e .` then
 Workspace, repository inspection, hook execution, and the bounded native process
 runtime work in Python **without Node**. D1 audit commands are separate: their
 current D1Adapter invokes Wrangler and therefore need the appropriate installed
-Cloudflare/Node tooling. The Node bridge is an optional interoperability path,
-not a required Python SDK runtime.
+Cloudflare/Node tooling.
 
-If Node 20+ and the npm AgentSam SDK are installed, the Python client can also
-invoke **explicitly opted-in Core SAM operations**:
+For shared host functionality, Node 20+ and the npm AgentSam SDK provide the
+canonical local bridge. It resolves the same account authority and Local Studio
+host manifest as the main CLI; bearer credentials stay inside the Node process.
+The Python client can use the account context, model inventory, and authenticated
+Agent Control Plane without manually copying tokens or configuring a second login:
 
 ```bash
 npm install @inneranimalmedia/agentsam-sdk
@@ -58,9 +71,17 @@ client = AgentSamClient(cwd=".", bridge_timeout_seconds=300)
 # Python-native; works when Node is absent.
 local = client.invoke("workspace.list", {"path": ".", "depth": 1})
 
-# Optional JS bridge; requires Node/npm installation.
+# Shared authenticated account context and model inventory.
+context = client.account_context()
+models = client.models()
+
+# Local JS capability bridge; requires Node/npm installation.
 status = client.invoke("arch.capabilities.status", {})
 assert status["ok"] is True
+
+# Authenticated hosted AgentSam execution through Local Studio.
+run = client.run(goal="Inspect the current project and summarize its state")
+result = run.wait()
 ```
 
 Bridge exposure comes from the canonical operation's `interop.stdio` contract
@@ -212,4 +233,4 @@ local queue. See the
 
 ## MCP servers (optional)
 
-Install `agentsam-sdk[mcp]` and use `agentsam_sdk.mcp.create_stdio_server` with an AgentSam MCP manifest. Generate a Python project using `agentsam mcp create my-server --runtime python` from the JavaScript SDK. Filesystem tools are absent by default; host-integrated read operations need an explicitly scoped `AgentSamClient`, declared tool, and per-call authorization callback. No remote account access, terminal commands or filesystem mutations are implicitly granted.
+Install `agentsam-sdk[mcp]` and use `agentsam_sdk.mcp.create_stdio_server` with an AgentSam MCP manifest. `agentsam py mcp --manifest agentsam.mcp.json --allow-workspace-read` runs a declared local Python/stdio manifest. Filesystem tools are absent by default; the built-in server only registers the supported read-only workspace operations after explicit opt-in. It does not expose remote account execution, terminal commands, or filesystem mutations implicitly.

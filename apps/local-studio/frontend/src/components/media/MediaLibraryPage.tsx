@@ -416,7 +416,7 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
         page: String(nextPage),
         per_page: String(PAGE_SIZE),
         source,
-        provider: "cloudflare", // user-owned Cloudflare media; never depends on IAM_API
+        provider: "cloudflare", // always use the signed-in user’s Cloudflare OAuth grant
       }));
       if (append && cursorRef.current) qs.set("cursor", cursorRef.current);
       const { res, body } = await getJson(`/api/admin/media?${qs}`);

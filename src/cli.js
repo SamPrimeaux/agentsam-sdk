@@ -384,6 +384,10 @@ if (command === 'ast') {
 } else if (command === 'doctor') {
   const code = runCatalogDoctor(rest);
   if (code) process.exitCode = code;
+} else if (command === 'py') {
+  const { runPythonCommand } = await import('./commands/python.js');
+  const code = runPythonCommand(rest);
+  if (code) process.exitCode = code;
 } else if (command === 'create') {
   try {
     const opts = parseCreateArgs(rest);

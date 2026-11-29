@@ -26,6 +26,12 @@ test("brand workspace sections are real navigation, with source-derived covers",
   assert.match(brand, /brandColors\(brand\.colors/);
   assert.match(brand, /No placeholder mark is generated/);
   assert.match(brand, /not a published asset/);
+  assert.match(brand, /Production surfaces/);
+  assert.match(brand, /Identity portfolio/);
+  assert.match(brand, /Connected sources/);
+  assert.match(brand, /Brand evidence/);
+  assert.match(brand, /brand-workspace-production-card/);
+  assert.match(brand, /brand-workspace-portfolio-group/);
   assert.doesNotMatch(brand, /#(?:[0-9a-f]{3}|[0-9a-f]{6})\b/i);
 });
 

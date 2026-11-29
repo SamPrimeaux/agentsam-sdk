@@ -44,8 +44,9 @@ class PublicClientContractTests(unittest.TestCase):
             self.sam.invoke('cms.page.publish', {})
         with self.assertRaises(SamClientError):
             self.sam.invoke('repository.inspect', {'root':'/tmp'})
+        offline = AgentSamClient(cwd=ROOT, control_plane_url='http://127.0.0.1:1', control_plane_token='fixture')
         with self.assertRaises(SamClientError):
-            self.sam.run(goal='Invent unfinished operations')
+            offline.run(goal='Invent unfinished operations')
     def test_async_operations(self):
         async def flow():
             async with AsyncAgentSamClient(cwd=ROOT) as sam:
@@ -53,8 +54,10 @@ class PublicClientContractTests(unittest.TestCase):
                 self.assertTrue(value['ok'])
                 status=await sam.status('artifact.render')
                 self.assertEqual(status['readiness'],'available')
+                offline = AsyncAgentSamClient(cwd=ROOT, control_plane_url='http://127.0.0.1:1',
+                    control_plane_token='fixture')
                 with self.assertRaises(SamClientError):
-                    await sam.run(goal='unsupported')
+                    await offline.run(goal='unsupported')
         asyncio.run(flow())
 
 if __name__=='__main__':
@@ -96,3 +99,76 @@ class ACPContractTests(unittest.TestCase):
             asyncio.run(flow())
         finally:
             server.shutdown();server.server_close();thread.join()
+
+
+class DefaultHostControlPlaneTests(unittest.TestCase):
+    def test_python_client_uses_authenticated_node_host_bridge_by_default(self):
+        sam = AgentSamClient(cwd=ROOT)
+        calls = []
+
+        def bridge(method, **kwargs):
+            calls.append((method, kwargs))
+            operation = kwargs.get("operation")
+            if operation == "start":
+                return {"run": {"id": "run-bridge", "status": "queued"}}
+            if operation == "get":
+                return {"id": "run-bridge", "status": "completed"}
+            if operation == "receipt":
+                return {"deliverables": [{"id": "artifact-bridge"}]}
+            raise AssertionError(operation)
+
+        sam._request = bridge
+        handle = sam.run(goal="Use the authenticated AgentSam host", operations=["workspace.read"])
+        self.assertEqual(handle.id, "run-bridge")
+        result = handle.wait(attempts=1, interval=0)
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["deliverables"], [{"id": "artifact-bridge"}])
+        self.assertEqual([entry[1]["operation"] for entry in calls], ["start", "get", "receipt"])
+        self.assertEqual(calls[0][1]["input"]["source_client"], "agentsam-sdk-python")
+
+    def test_public_control_plane_methods_use_the_same_host_bridge(self):
+        sam = AgentSamClient(cwd=ROOT)
+        calls = []
+        sam._request = lambda method, **kwargs: calls.append((method, kwargs)) or {"ok": True}
+        sam.get_run("run-1")
+        sam.tree("run-1")
+        sam.cancel("run-1")
+        sam.request_approval(capability="workspace.read")
+        self.assertEqual([item[1]["operation"] for item in calls], ["get", "tree", "cancel", "requestApproval"])
+
+
+class SharedAccountAndModelInventoryTests(unittest.TestCase):
+    def test_account_context_and_model_inventory_use_the_same_node_host_bridge(self):
+        sam = AgentSamClient(cwd=ROOT)
+        calls = []
+
+        def bridge(method, **kwargs):
+            calls.append((method, kwargs))
+            return {"method": method, **kwargs}
+
+        sam._request = bridge
+        context = sam.account_context()
+        models = sam.models(discover_remote=False, include_local=False)
+        self.assertEqual(context["method"], "account_context")
+        self.assertEqual(models["method"], "models")
+        self.assertEqual(models["options"], {"discoverRemote": False, "includeLocal": False})
+        self.assertEqual([item[0] for item in calls], ["account_context", "models"])
+        self.assertEqual(calls[0][1]["timeout_seconds"], 30)
+        self.assertEqual(calls[1][1]["timeout_seconds"], 90)
+
+    def test_async_client_exposes_the_same_account_and_model_inventory(self):
+        async def scenario():
+            sam = AsyncAgentSamClient(cwd=ROOT)
+            calls = []
+
+            async def bridge(method, **kwargs):
+                calls.append((method, kwargs))
+                return {"method": method, **kwargs}
+
+            sam._request_async = bridge
+            context = await sam.account_context()
+            models = await sam.models(discover_remote=False, include_local=False)
+            self.assertEqual(context["method"], "account_context")
+            self.assertEqual(models["options"], {"discoverRemote": False, "includeLocal": False})
+            self.assertEqual([item[0] for item in calls], ["account_context", "models"])
+        asyncio.run(scenario())

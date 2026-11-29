@@ -70,10 +70,10 @@ export type DesignCanvasAppProps = {
   onSaveToLibrary?: (artifact: CreativeArtifact) => void;
   embedded?: boolean;
 };
-type Section = 'overview' | 'colors' | 'typography' | 'spacing' | 'radii' | 'shadows' | 'components' | 'assets' | 'files';
+type Section = 'overview' | 'colors' | 'typography' | 'spacing' | 'layout' | 'radii' | 'shadows' | 'components' | 'assets' | 'files';
 type Tool = 'select' | 'hand' | 'text' | 'shape' | 'image' | 'media' | 'chart' | 'table' | 'pen' | 'comment' | 'note' | 'frame' | 'rect' | 'ellipse';
 type AlignCommand = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
-type TokenModal = 'color' | 'type' | 'scale' | 'shadow' | 'component' | null;
+type TokenModal = 'color' | 'type' | 'scale' | 'layout' | 'shadow' | 'component' | null;
 type StudioTemplate = TemplateBrowserItem;
 type StudioTemplatePayload = { type?: string; prompt?: string; data?: unknown };
 
@@ -882,15 +882,15 @@ function DesignEditor({ artifact, onChange, onOpenReferences, onAsk, leading, do
     <input ref={imageInput} hidden type="file" accept="image/*" onChange={(event) => { acceptImage(event.target.files?.[0]); event.currentTarget.value = ''; }}/>
   </>;
 }
-function TokenDialog({ type, onClose, onCreate }: { type: Exclude<TokenModal, null>; onClose: () => void; onCreate: (value: Record<string, unknown>) => void }) {
-  const [name, setName] = useState(type === 'color' ? 'Primary' : type === 'type' ? 'Body' : type === 'component' ? 'Button' : type === 'shadow' ? 'Shadow 1' : 'space-1');
-  const [value, setValue] = useState(type === 'color' ? '#397ff2' : '8');
-  const [group, setGroup] = useState('Palette');
+function TokenDialog({ type, onClose, onCreate, initialGroup }: { type: Exclude<TokenModal, null>; onClose: () => void; onCreate: (value: Record<string, unknown>) => void; initialGroup?: string }) {
+  const [name, setName] = useState(type === 'color' ? 'Primary' : type === 'type' ? 'Body' : type === 'component' ? 'Button' : type === 'shadow' ? 'Shadow 1' : type === 'layout' ? '' : 'space-1');
+  const [value, setValue] = useState(type === 'color' ? '#397ff2' : type === 'layout' ? '' : '8');
+  const [group, setGroup] = useState(initialGroup || (type === 'layout' ? 'breakpoints' : 'Palette'));
   const [note, setNote] = useState('');
   const [family, setFamily] = useState('Inter');
   const [weight, setWeight] = useState('500');
   const [lineHeight, setLineHeight] = useState('1.4');
-  const [unit, setUnit] = useState('px');
+  const [unit, setUnit] = useState(initialGroup === 'gridColumns' ? 'columns' : 'px');
   const [x, setX] = useState('0');
   const [y, setY] = useState('4');
   const [blur, setBlur] = useState('16');
@@ -898,11 +898,12 @@ function TokenDialog({ type, onClose, onCreate }: { type: Exclude<TokenModal, nu
   const [color, setColor] = useState('#000000');
   return <div className="dcx-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
     <form className="dcx-modal" onSubmit={(event) => { event.preventDefault(); onCreate({ name, value, group, note, family, weight: Number(weight), lineHeight: Number(lineHeight), unit, x: Number(x), y: Number(y), blur: Number(blur), spread: Number(spread), color }); }}>
-      <div className="dcx-modal-heading"><strong>{type === 'color' ? 'Add color' : type === 'type' ? 'Add type style' : type === 'scale' ? 'Add token' : type === 'shadow' ? 'Add shadow' : 'Create component'}</strong><button type="button" onClick={onClose} aria-label="Close"><X size={16}/></button></div>
+      <div className="dcx-modal-heading"><strong>{type === 'color' ? 'Add color' : type === 'type' ? 'Add type style' : type === 'scale' ? 'Add token' : type === 'layout' ? 'Add layout token' : type === 'shadow' ? 'Add shadow' : 'Create component'}</strong><button type="button" onClick={onClose} aria-label="Close"><X size={16}/></button></div>
       <Field label="Name"><input autoFocus value={name} onChange={(event) => setName(event.target.value)} required/></Field>
       {type === 'color' ? <><Field label="Color"><div className="dcx-color-input"><input type="color" value={value} onChange={(event) => setValue(event.target.value)}/><input value={value} onChange={(event) => setValue(event.target.value)} pattern="#[0-9a-fA-F]{6}" required/></div></Field><Field label="Group"><input value={group} onChange={(event) => setGroup(event.target.value)}/></Field><Field label="Usage note"><textarea rows={2} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Where this color should be used"/></Field></> : null}
       {type === 'type' ? <><Field label="Typeface"><input value={family} onChange={(event) => setFamily(event.target.value)}/></Field><div className="dcx-field-grid"><Field label="Size"><input type="number" min="8" max="180" value={value} onChange={(event) => setValue(event.target.value)}/></Field><Field label="Weight"><select value={weight} onChange={(event) => setWeight(event.target.value)}><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semibold</option><option value="700">Bold</option></select></Field></div><Field label="Line height"><input type="number" min="0.8" max="3" step="0.1" value={lineHeight} onChange={(event) => setLineHeight(event.target.value)}/></Field></> : null}
       {type === 'scale' ? <div className="dcx-field-grid"><Field label="Value"><input type="number" min="0" step="0.5" value={value} onChange={(event) => setValue(event.target.value)}/></Field><Field label="Unit"><select value={unit} onChange={(event) => setUnit(event.target.value)}><option>px</option><option>rem</option><option>%</option></select></Field></div> : null}
+      {type === 'layout' ? <><Field label="Layout group"><select value={group} onChange={(event) => { setGroup(event.target.value); setUnit(event.target.value === 'gridColumns' ? 'columns' : 'px'); }}><option value="breakpoints">Responsive breakpoint</option><option value="gridColumns">Grid columns</option><option value="containerWidths">Container width</option></select></Field><div className="dcx-field-grid"><Field label="Value"><input type="number" min="0" step={group === 'gridColumns' ? '1' : '0.5'} value={value} onChange={(event) => setValue(event.target.value)} required/></Field><Field label="Unit"><select value={unit} onChange={(event) => setUnit(event.target.value)}><option>px</option><option>rem</option><option>%</option><option value="columns">columns</option></select></Field></div></> : null}
       {type === 'shadow' ? <><div className="dcx-field-grid"><Field label="X"><input type="number" value={x} onChange={(event) => setX(event.target.value)}/></Field><Field label="Y"><input type="number" value={y} onChange={(event) => setY(event.target.value)}/></Field></div><div className="dcx-field-grid"><Field label="Blur"><input type="number" min="0" value={blur} onChange={(event) => setBlur(event.target.value)}/></Field><Field label="Spread"><input type="number" value={spread} onChange={(event) => setSpread(event.target.value)}/></Field></div><Field label="Color"><input type="color" value={color} onChange={(event) => setColor(event.target.value)}/></Field></> : null}
       {type === 'component' ? <><Field label="Description"><textarea rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Describe the component"/></Field><Field label="Variant"><input value={group} onChange={(event) => setGroup(event.target.value)} placeholder="Default"/></Field></> : null}
       <div className="dcx-modal-actions"><button type="button" className="dcx-secondary-button" onClick={onClose}>Cancel</button><button type="submit" className="dcx-primary-button" disabled={!name.trim()}>Add</button></div>
@@ -910,21 +911,58 @@ function TokenDialog({ type, onClose, onCreate }: { type: Exclude<TokenModal, nu
   </div>;
 }
 function SystemOverview({ data, onChange, onSection, onImport, onUpload, onAsk }: { data: DesignSystemDocument; onChange: (patch: Partial<DesignSystemDocument>) => void; onSection: (section: Section) => void; onImport: () => void; onUpload: () => void; onAsk?: (kind: 'github' | 'connectors') => void }) {
+  const layout = data.layout || { breakpoints: [], gridColumns: [], containerWidths: [] };
+  const layoutTokens = [...layout.breakpoints, ...layout.gridColumns, ...layout.containerWidths];
+  const totalTokens = data.colors.length + data.typography.length + data.spacing.length + data.radii.length + data.shadows.length + data.components.length + layoutTokens.length;
+  const boardCard = (section: Section, title: string, count: number, children: ReactNode) => (
+    <button type="button" className="dcx-system-sheet-card" onClick={() => onSection(section)}>
+      <span className="dcx-system-sheet-card-heading"><strong>{title}</strong><small>{count} {count === 1 ? 'record' : 'records'}</small></span>
+      {children}
+    </button>
+  );
   return <div className="dcx-system-overview">
-    <div className="dcx-section-heading"><div><h2>Overview</h2><p>Define the visual language shared across your work.</p></div></div>
-    <section className="dcx-overview-card"><div className="dcx-overview-card-heading"><strong>Your design system</strong><span>Overview</span></div><textarea rows={3} value={data.description} onChange={(event) => onChange({ description: event.target.value })} placeholder="Describe the visual direction and purpose of this system."/><div className="dcx-principles"><div className="dcx-overview-card-heading"><strong>Principles</strong><button className="dcx-inline-action" onClick={() => onChange({ principles: [...data.principles, ''] })}><Plus size={13}/> Add</button></div>{data.principles.map((item, index) => <div className="dcx-principle-row" key={index}><input value={item} placeholder="Add a principle" onChange={(event) => onChange({ principles: data.principles.map((value, i) => i === index ? event.target.value : value) })}/><button aria-label="Remove principle" onClick={() => onChange({ principles: data.principles.filter((_, i) => i !== index) })}><X size={13}/></button></div>)}</div></section>
-    <div className="dcx-setup-grid">
-      {onAsk ? <button className="dcx-setup-card" onClick={() => onAsk('github')}><span className="dcx-setup-icon"><FolderOpen size={18}/></span><span><strong>Sync from GitHub</strong><small>Bring in an existing system from a repository.</small></span><ChevronDown size={14}/></button> : null}
-      {onAsk ? <button className="dcx-setup-card" onClick={() => onAsk('connectors')}><span className="dcx-setup-icon"><Layers size={18}/></span><span><strong>Build from connected sources</strong><small>Use brand resources already connected to AgentSam.</small></span><ChevronDown size={14}/></button> : null}
-      <button className="dcx-setup-card" onClick={onUpload}><span className="dcx-setup-icon"><Upload size={18}/></span><span><strong>Upload brand files</strong><small>Add logos, fonts, guidelines, and token files.</small></span><Plus size={15}/></button>
+    <div className="dcx-section-heading">
+      <div><h2>Overview</h2><p>A live specification of the visual language shared across your work.</p></div>
+      <span className="dcx-system-token-count">{totalTokens} recorded tokens</span>
     </div>
-    <div className="dcx-overview-footer"><div><strong>Import design tokens</strong><p>Bring in a JSON token file to populate colors and typography.</p></div><button className="dcx-secondary-button" onClick={onImport}><FileUp size={15}/> Import tokens</button></div>
+    <div className="dcx-system-overview-intro">
+      <section className="dcx-overview-card">
+        <div className="dcx-overview-card-heading"><strong>System purpose</strong><span>Identity & principles</span></div>
+        <textarea rows={3} value={data.description} onChange={(event) => onChange({ description: event.target.value })} placeholder="Describe the visual direction, audience and purpose of this system."/>
+        <div className="dcx-principles">
+          <div className="dcx-overview-card-heading"><strong>Principles</strong><button className="dcx-inline-action" onClick={() => onChange({ principles: [...data.principles, ''] })}><Plus size={13}/> Add principle</button></div>
+          {data.principles.length ? data.principles.map((item, index) => <div className="dcx-principle-row" key={index}><input value={item} placeholder="Add a principle" onChange={(event) => onChange({ principles: data.principles.map((value, i) => i === index ? event.target.value : value) })}/><button aria-label="Remove principle" onClick={() => onChange({ principles: data.principles.filter((_, i) => i !== index) })}><X size={13}/></button></div>) : <p className="dcx-system-overview-hint">Record the rules that should remain consistent across every application.</p>}
+        </div>
+      </section>
+      <section className="dcx-system-overview-setup">
+        <div className="dcx-system-overview-setup-heading"><div><strong>Bring your existing work in</strong><p>Start with source material you already trust.</p></div><span>Setup</span></div>
+        <div className="dcx-setup-grid">
+          {onAsk ? <button className="dcx-setup-card" onClick={() => onAsk('github')}><span className="dcx-setup-icon"><FolderOpen size={18}/></span><span><strong>Sync from GitHub</strong><small>Inspect an existing token or component system.</small></span><ChevronDown size={14}/></button> : null}
+          {onAsk ? <button className="dcx-setup-card" onClick={() => onAsk('connectors')}><span className="dcx-setup-icon"><Layers size={18}/></span><span><strong>Build from connected sources</strong><small>Use approved brand resources already connected to AgentSam.</small></span><ChevronDown size={14}/></button> : null}
+          <button className="dcx-setup-card" onClick={onUpload}><span className="dcx-setup-icon"><Upload size={18}/></span><span><strong>Upload brand files</strong><small>Add approved logos, fonts, guidelines and token files.</small></span><Plus size={15}/></button>
+        </div>
+        <div className="dcx-overview-footer"><div><strong>Import design tokens</strong><p>Bring in colors, typography and responsive layout tokens from JSON.</p></div><button className="dcx-secondary-button" onClick={onImport}><FileUp size={15}/> Import tokens</button></div>
+      </section>
+    </div>
+    <section className="dcx-system-sheet">
+      <div className="dcx-system-sheet-heading"><div><span>LIVE SPECIFICATION</span><h3>System sheet</h3><p>Each panel reflects recorded values. Empty sections stay empty until you define them.</p></div><span>{totalTokens} tokens</span></div>
+      <div className="dcx-system-sheet-grid">
+        {boardCard('colors', 'Color system', data.colors.length, data.colors.length ? <div className="dcx-system-sheet-swatches">{data.colors.slice(0, 8).map((item) => <span key={item.id} title={item.name} style={{ '--dcx-system-swatch-color': item.value } as CSSProperties}/>)}</div> : <span className="dcx-system-sheet-empty">Palette not defined</span>)}
+        {boardCard('typography', 'Typography', data.typography.length, data.typography.length ? <div className="dcx-system-sheet-type">{data.typography.slice(0, 2).map((item) => <div key={item.id}><strong style={{ fontFamily: item.family, fontWeight: item.weight }}>Aa</strong><span>{item.role}</span><small>{item.family} · {item.size}px</small></div>)}</div> : <span className="dcx-system-sheet-empty">Type roles not defined</span>)}
+        {boardCard('spacing', 'Spacing rhythm', data.spacing.length, data.spacing.length ? <div className="dcx-system-sheet-token-list">{data.spacing.slice(0, 5).map((item) => <span key={item.id}><b>{item.name}</b><small>{item.value}{item.unit}</small></span>)}</div> : <span className="dcx-system-sheet-empty">Spacing scale not defined</span>)}
+        {boardCard('layout', 'Responsive layout', layoutTokens.length, layoutTokens.length ? <div className="dcx-system-sheet-token-list">{layoutTokens.slice(0, 6).map((item) => <span key={item.id}><b>{item.name}</b><small>{item.value}{item.unit}</small></span>)}</div> : <span className="dcx-system-sheet-empty">Breakpoints and grids not defined</span>)}
+        {boardCard('components', 'Components', data.components.length, data.components.length ? <div className="dcx-system-sheet-components">{data.components.slice(0, 4).map((item) => <span key={item.id}>{item.name}<small>{item.variant}</small></span>)}</div> : <span className="dcx-system-sheet-empty">No reusable components recorded</span>)}
+        {boardCard('shadows', 'Elevation', data.shadows.length, data.shadows.length ? <div className="dcx-system-sheet-elevation">{data.shadows.slice(0, 3).map((item) => <span key={item.id} style={{ boxShadow: `${item.x}px ${item.y}px ${item.blur}px ${item.spread}px ${item.color}` }} title={item.name}/>)}</div> : <span className="dcx-system-sheet-empty">No shadow tokens recorded</span>)}
+        {boardCard('assets', 'Brand assets', data.assets.length + data.files.length, data.assets.length || data.files.length ? <div className="dcx-system-sheet-assets">{data.assets.slice(0, 3).map((item) => item.dataUrl ? <img key={item.id} src={item.dataUrl} alt={item.name}/> : <span key={item.id}>{item.name}</span>)}{data.files.slice(0, 2).map((item) => <span key={item.id}>{item.name}</span>)}</div> : <span className="dcx-system-sheet-empty">No approved assets attached</span>)}
+      </div>
+    </section>
   </div>;
 }
 function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentActions, assistant, assistantOpen, onAssistantOpenChange, assistantDock, onAssistantDockChange }: { artifact: CreativeArtifact; onChange: (data: DesignSystemDocument) => void; onAsk?: (context: AskContext) => void } & EditorChromeProps) {
   const data = artifact.data as DesignSystemDocument;
   const [section, setSection] = useState<Section>('overview');
   const [modal, setModal] = useState<TokenModal>(null);
+  const [layoutTokenGroup, setLayoutTokenGroup] = useState<'breakpoints' | 'gridColumns' | 'containerWidths'>('breakpoints');
   const [importMessage, setImportMessage] = useState('');
   const fontInput = useRef<HTMLInputElement>(null);
   const assetInput = useRef<HTMLInputElement>(null);
@@ -962,9 +1000,26 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
         const parsed = JSON.parse(String(reader.result || '{}'));
         const colors = Array.isArray(parsed.colors) ? parsed.colors.map((item: any) => ({ id: makeId('color'), name: String(item.name || item.token || 'Color'), value: String(item.value || item.hex || '#000000'), group: String(item.group || 'Palette'), note: String(item.note || '') })) : [];
         const typography = Array.isArray(parsed.typography) ? parsed.typography.map((item: any) => ({ id: makeId('type'), role: String(item.role || item.name || 'Body'), family: String(item.family || item.fontFamily || 'Inter'), size: Number(item.size || item.fontSize || 16), weight: Number(item.weight || 400), lineHeight: Number(item.lineHeight || 1.4) })) : [];
-        if (!colors.length && !typography.length) throw new Error('No supported color or typography tokens were found.');
-        update({ colors: [...data.colors, ...colors], typography: [...data.typography, ...typography] });
-        setImportMessage('Imported ' + colors.length + ' colors and ' + typography.length + ' type styles.');
+        const layoutSource = parsed.layout && typeof parsed.layout === 'object' ? parsed.layout : {};
+        const normalizeLayoutTokens = (items: any[], fallbackUnit: string) => items.map((item: any) => ({ id: makeId('layout'), name: String(item.name || item.token || 'Layout token'), value: Number(item.value || item.size || 0), unit: String(item.unit || fallbackUnit) }));
+        const importedLayout = {
+          breakpoints: Array.isArray(layoutSource.breakpoints) ? normalizeLayoutTokens(layoutSource.breakpoints, 'px') : [],
+          gridColumns: Array.isArray(layoutSource.gridColumns || layoutSource.columns) ? normalizeLayoutTokens(layoutSource.gridColumns || layoutSource.columns, 'columns') : [],
+          containerWidths: Array.isArray(layoutSource.containerWidths) ? normalizeLayoutTokens(layoutSource.containerWidths, 'px') : [],
+        };
+        const layoutCount = importedLayout.breakpoints.length + importedLayout.gridColumns.length + importedLayout.containerWidths.length;
+        if (!colors.length && !typography.length && !layoutCount) throw new Error('No supported color, typography or layout tokens were found.');
+        const currentLayout = data.layout || { breakpoints: [], gridColumns: [], containerWidths: [] };
+        update({
+          colors: [...data.colors, ...colors],
+          typography: [...data.typography, ...typography],
+          layout: {
+            breakpoints: [...currentLayout.breakpoints, ...importedLayout.breakpoints],
+            gridColumns: [...currentLayout.gridColumns, ...importedLayout.gridColumns],
+            containerWidths: [...currentLayout.containerWidths, ...importedLayout.containerWidths],
+          },
+        });
+        setImportMessage('Imported ' + colors.length + ' colors, ' + typography.length + ' type styles and ' + layoutCount + ' layout tokens.');
       } catch (error) { setImportMessage(error instanceof Error ? error.message : 'Could not import this file.'); }
     };
     reader.readAsText(file);
@@ -976,6 +1031,12 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
       const token = { id: makeId('scale'), name: String(value.name), value: Number(value.value || 0), unit: String(value.unit || 'px') };
       if (section === 'spacing') update({ spacing: [...data.spacing, token] });
       else if (section === 'radii') update({ radii: [...data.radii, token] });
+    }
+    if (modal === 'layout') {
+      const key = String(value.group || layoutTokenGroup) as 'breakpoints' | 'gridColumns' | 'containerWidths';
+      const layout = data.layout || { breakpoints: [], gridColumns: [], containerWidths: [] };
+      const token = { id: makeId('layout'), name: String(value.name), value: Number(value.value || 0), unit: String(value.unit || (key === 'gridColumns' ? 'columns' : 'px')) };
+      update({ layout: { ...layout, [key]: [...layout[key], token] } });
     }
     if (modal === 'shadow') update({ shadows: [...data.shadows, { id: makeId('shadow'), name: String(value.name), x: Number(value.x || 0), y: Number(value.y || 0), blur: Number(value.blur || 0), spread: Number(value.spread || 0), color: String(value.color || '#000000') }] });
     if (modal === 'component') update({ components: [...data.components, { id: makeId('component'), name: String(value.name), description: String(value.note || ''), variant: String(value.group || 'Default') }] });
@@ -993,7 +1054,7 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
     const observer = new IntersectionObserver((entries) => {
       const current = entries.filter((entry) => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
       const next = current?.target.getAttribute('data-system-section');
-      if (next && ['overview', 'colors', 'typography', 'spacing', 'radii', 'shadows', 'components', 'assets', 'files'].includes(next)) setSection(next as Section);
+      if (next && ['overview', 'colors', 'typography', 'spacing', 'layout', 'radii', 'shadows', 'components', 'assets', 'files'].includes(next)) setSection(next as Section);
     }, { root, rootMargin: '-8% 0px -72% 0px', threshold: [0, 0.15, 0.35] });
     root.querySelectorAll<HTMLElement>('[data-system-section]').forEach((node) => observer.observe(node));
     return () => observer.disconnect();
@@ -1005,6 +1066,7 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
       ['colors','Colors',<Palette size={15}/>],
       ['typography','Typography',<Type size={15}/>],
       ['spacing','Spacing',<Ruler size={15}/>],
+      ['layout','Layout',<LayoutGrid size={15}/>],
       ['radii','Corner radius',<Circle size={15}/>],
       ['shadows','Shadows',<Grid3X3 size={15}/>],
       ['components','Components',<Component size={15}/>],
@@ -1015,6 +1077,7 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
   const addButton = section === 'colors' ? <button className="dcx-command-button" onClick={() => setModal('color')}><Plus size={15}/> Add color</button>
     : section === 'typography' ? <><button className="dcx-command-button" onClick={() => setModal('type')}><Plus size={15}/> Add type style</button><button className="dcx-command-button" onClick={() => fontInput.current?.click()}><Upload size={15}/> Upload font</button></>
     : section === 'spacing' || section === 'radii' ? <button className="dcx-command-button" onClick={() => setModal('scale')}><Plus size={15}/> Add token</button>
+    : section === 'layout' ? <button className="dcx-command-button" onClick={() => { setLayoutTokenGroup('breakpoints'); setModal('layout'); }}><Plus size={15}/> Add layout token</button>
     : section === 'shadows' ? <button className="dcx-command-button" onClick={() => setModal('shadow')}><Plus size={15}/> Add shadow</button>
     : section === 'components' ? <button className="dcx-command-button" onClick={() => setModal('component')}><Plus size={15}/> Create component</button>
     : section === 'assets' ? <button className="dcx-command-button" onClick={() => assetInput.current?.click()}><Upload size={15}/> Upload asset</button>
@@ -1026,6 +1089,15 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
     if (section === 'overview') content = <SystemOverview data={data} onChange={update} onSection={scrollToSection} onImport={() => importInput.current?.click()} onUpload={() => brandInput.current?.click()} onAsk={onAsk ? (kind) => onAsk({ artifactId: artifact.id, artifactType: 'system', title: artifact.name, selection: { id: artifact.id, kind: 'source-import', label: kind === 'github' ? 'Sync from GitHub' : 'Build from connected sources' } }) : undefined}/>;
     else if (section === 'colors') content = <div className="dcx-system-section">{sectionHeader('Colors','Build palettes and define how color is used.',<button className="dcx-primary-button" onClick={() => setModal('color')}><Plus size={15}/> Add color</button>)}{data.colors.length ? <div className="dcx-token-groups">{Array.from(new Set(data.colors.map((item) => item.group || 'Palette'))).map((group) => <section className="dcx-token-group" key={group}><h3>{group}</h3><div className="dcx-color-table">{data.colors.filter((item) => (item.group || 'Palette') === group).map((item) => <div className="dcx-color-row" key={item.id}><input className="dcx-color-swatch" type="color" value={item.value} onChange={(event) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, value: event.target.value } : v) })}/><input aria-label="Color name" value={item.name} onChange={(event) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, name: event.target.value } : v) })}/><input aria-label="Color value" value={item.value} onChange={(event) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, value: event.target.value } : v) })}/><span className="dcx-contrast">{Math.max(contrastRatio(item.value,'#ffffff'), contrastRatio(item.value,'#000000')).toFixed(1)}:1</span><button aria-label="Delete color" onClick={() => update({ colors: data.colors.filter((v) => v.id !== item.id) })}><Trash2 size={14}/></button></div>)}</div></section>)}</div> : <EmptyState title="No colors yet" description="Add your first color to start building the palette." action={<button className="dcx-primary-button" onClick={() => setModal('color')}><Plus size={15}/> Add color</button>}/>}</div>;
     else if (section === 'typography') content = <div className="dcx-system-section">{sectionHeader('Typography','Set type roles and upload the fonts used across your work.',<div className="dcx-heading-actions"><button className="dcx-secondary-button" onClick={() => fontInput.current?.click()}><Upload size={15}/> Upload font</button><button className="dcx-primary-button" onClick={() => setModal('type')}><Plus size={15}/> Add type style</button></div>)}{data.typography.length ? <div className="dcx-type-list">{data.typography.map((item) => <div className="dcx-type-row" key={item.id}><div className="dcx-type-preview" style={{ fontFamily: item.family, fontSize: Math.min(38, item.size), fontWeight: item.weight }}>Aa</div><div className="dcx-type-meta"><input aria-label="Type role" value={item.role} onChange={(event) => update({ typography: data.typography.map((v) => v.id === item.id ? { ...v, role: event.target.value } : v) })}/><div className="dcx-type-fields"><input aria-label="Typeface" value={item.family} onChange={(event) => update({ typography: data.typography.map((v) => v.id === item.id ? { ...v, family: event.target.value } : v) })}/><input aria-label="Font size" type="number" value={item.size} onChange={(event) => update({ typography: data.typography.map((v) => v.id === item.id ? { ...v, size: Number(event.target.value) } : v) })}/><select aria-label="Font weight" value={item.weight} onChange={(event) => update({ typography: data.typography.map((v) => v.id === item.id ? { ...v, weight: Number(event.target.value) } : v) })}><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semibold</option><option value="700">Bold</option></select></div></div><button aria-label="Delete type style" onClick={() => update({ typography: data.typography.filter((v) => v.id !== item.id) })}><Trash2 size={14}/></button></div>)}</div> : <EmptyState title="No type styles yet" description="Add a type role or upload a brand font." action={<><button className="dcx-primary-button" onClick={() => setModal('type')}><Plus size={15}/> Add type style</button><button className="dcx-secondary-button" onClick={() => fontInput.current?.click()}><Upload size={15}/> Upload font</button></>}/>}</div>;
+    else if (section === 'layout') {
+      const layout = data.layout || { breakpoints: [], gridColumns: [], containerWidths: [] };
+      const groups = [
+        { key: 'breakpoints' as const, title: 'Responsive breakpoints', description: 'Define the viewport widths that change your layout.', empty: 'No breakpoints defined yet.' },
+        { key: 'gridColumns' as const, title: 'Grid columns', description: 'Record the column counts used by each layout size.', empty: 'No grid definitions yet.' },
+        { key: 'containerWidths' as const, title: 'Container widths', description: 'Set readable content widths for each viewport.', empty: 'No container widths defined yet.' },
+      ];
+      content = <div className="dcx-system-section">{sectionHeader('Layout','Define responsive behavior, grid structure and content widths.',<button className="dcx-primary-button" onClick={() => { setLayoutTokenGroup('breakpoints'); setModal('layout'); }}><Plus size={15}/> Add layout token</button>)}<div className="dcx-layout-token-groups">{groups.map((group) => <section className="dcx-layout-token-group" key={group.key}><div className="dcx-layout-token-heading"><div><h3>{group.title}</h3><p>{group.description}</p></div><button className="dcx-inline-action" onClick={() => { setLayoutTokenGroup(group.key); setModal('layout'); }}><Plus size={13}/> Add</button></div>{layout[group.key].length ? <div className="dcx-scale-list">{layout[group.key].map((item) => <div className="dcx-scale-row" key={item.id}><input aria-label={group.title + ' name'} value={item.name} onChange={(event) => update({ layout: { ...layout, [group.key]: layout[group.key].map((token) => token.id === item.id ? { ...token, name: event.target.value } : token) } })}/><input aria-label={group.title + ' value'} type="number" min="0" value={item.value} onChange={(event) => update({ layout: { ...layout, [group.key]: layout[group.key].map((token) => token.id === item.id ? { ...token, value: Number(event.target.value) } : token) } })}/><span>{item.unit}</span><button aria-label={'Delete ' + item.name} onClick={() => update({ layout: { ...layout, [group.key]: layout[group.key].filter((token) => token.id !== item.id) } })}><Trash2 size={14}/></button></div>)}</div> : <p className="dcx-layout-token-empty">{group.empty}</p>}</section>)}</div></div>;
+    }
     else if (section === 'spacing' || section === 'radii') { const list = section === 'spacing' ? data.spacing : data.radii; content = <div className="dcx-system-section">{sectionHeader(section === 'spacing' ? 'Spacing' : 'Corner radius', section === 'spacing' ? 'Define consistent spacing values.' : 'Define the shape language for surfaces and controls.',<button className="dcx-primary-button" onClick={() => setModal('scale')}><Plus size={15}/> Add token</button>)}{list.length ? <div className="dcx-scale-list">{list.map((item) => <div className="dcx-scale-row" key={item.id}><input value={item.name} onChange={(event) => update({ [section]: list.map((v) => v.id === item.id ? { ...v, name: event.target.value } : v) } as Partial<DesignSystemDocument>)}/><input type="number" value={item.value} onChange={(event) => update({ [section]: list.map((v) => v.id === item.id ? { ...v, value: Number(event.target.value) } : v) } as Partial<DesignSystemDocument>)}/><span>{item.unit}</span><button aria-label="Delete token" onClick={() => update({ [section]: list.filter((v) => v.id !== item.id) } as Partial<DesignSystemDocument>)}><Trash2 size={14}/></button></div>)}</div> : <EmptyState title={section === 'spacing' ? 'No spacing values yet' : 'No corner radii yet'} description={section === 'spacing' ? 'Add the values that define your layout rhythm.' : 'Add the radius values used by your surfaces and controls.'} action={<button className="dcx-primary-button" onClick={() => setModal('scale')}><Plus size={15}/> Add token</button>}/>}</div>; }
     else if (section === 'shadows') content = <div className="dcx-system-section">{sectionHeader('Shadows','Define reusable elevation and depth.',<button className="dcx-primary-button" onClick={() => setModal('shadow')}><Plus size={15}/> Add shadow</button>)}{data.shadows.length ? <div className="dcx-shadow-list">{data.shadows.map((item) => <div className="dcx-shadow-row" key={item.id}><div className="dcx-shadow-preview" style={{ boxShadow: item.x + 'px ' + item.y + 'px ' + item.blur + 'px ' + item.spread + 'px ' + item.color }}/><div className="dcx-shadow-meta"><input aria-label="Shadow name" value={item.name} onChange={(event) => update({ shadows: data.shadows.map((v) => v.id === item.id ? { ...v, name: event.target.value } : v) })}/><div className="dcx-shadow-fields">{(['x','y','blur','spread'] as const).map((key) => <input key={key} aria-label={key} title={key} type="number" value={item[key]} onChange={(event) => update({ shadows: data.shadows.map((v) => v.id === item.id ? { ...v, [key]: Number(event.target.value) } : v) })}/>) }<input aria-label="Shadow color" type="color" value={item.color} onChange={(event) => update({ shadows: data.shadows.map((v) => v.id === item.id ? { ...v, color: event.target.value } : v) })}/></div></div><button aria-label="Delete shadow" onClick={() => update({ shadows: data.shadows.filter((v) => v.id !== item.id) })}><Trash2 size={14}/></button></div>)}</div> : <EmptyState title="No shadows yet" description="Add reusable shadow styles for your interface." action={<button className="dcx-primary-button" onClick={() => setModal('shadow')}><Plus size={15}/> Add shadow</button>}/>}</div>;
     else if (section === 'components') content = <div className="dcx-system-section">{sectionHeader('Components','Keep reusable components connected to this system.',<button className="dcx-primary-button" onClick={() => setModal('component')}><Plus size={15}/> Create component</button>)}{data.components.length ? <div className="dcx-component-list">{data.components.map((item) => <div className="dcx-component-row" key={item.id}><div className="dcx-component-preview"><span>{item.name}</span></div><div><input aria-label="Component name" value={item.name} onChange={(event) => update({ components: data.components.map((v) => v.id === item.id ? { ...v, name: event.target.value } : v) })}/><input aria-label="Component description" value={item.description} onChange={(event) => update({ components: data.components.map((v) => v.id === item.id ? { ...v, description: event.target.value } : v) })}/></div><button aria-label="Delete component" onClick={() => update({ components: data.components.filter((v) => v.id !== item.id) })}><Trash2 size={14}/></button></div>)}</div> : <EmptyState title="No components yet" description="Create reusable components for your creative work." action={<button className="dcx-primary-button" onClick={() => setModal('component')}><Plus size={15}/> Create component</button>}/>}</div>;
@@ -1034,7 +1106,7 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
     return content;
   };
   const content = <div className="dcx-system-document">
-    {(['overview', 'colors', 'typography', 'spacing', 'radii', 'shadows', 'components', 'assets', 'files'] as Section[]).map((sectionId) => (
+    {(['overview', 'colors', 'typography', 'spacing', 'layout', 'radii', 'shadows', 'components', 'assets', 'files'] as Section[]).map((sectionId) => (
       <section key={sectionId} id={'dcx-system-section-' + sectionId} data-system-section={sectionId} className="dcx-system-scroll-section" onClickCapture={() => setSection(sectionId)}>
         {renderSection(sectionId)}
       </section>
@@ -1051,7 +1123,7 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
     <input ref={importInput} hidden type="file" accept=".json,application/json" onChange={(event) => { importTokens(event.target.files?.[0]); event.currentTarget.value = ''; }}/>
     <input ref={brandInput} hidden type="file" accept="image/*,.svg,.pdf,.woff,.woff2,.ttf,.otf,.json" onChange={(event) => { handleBrandFile(event.target.files?.[0]); event.currentTarget.value = ''; }}/>
     {importMessage ? <div className="dcx-toast" role="status">{importMessage}<button onClick={() => setImportMessage('')}><X size={13}/></button></div> : null}
-    {modal ? <TokenDialog type={modal} onClose={() => setModal(null)} onCreate={createToken}/> : null}
+    {modal ? <TokenDialog type={modal} initialGroup={layoutTokenGroup} onClose={() => setModal(null)} onCreate={createToken}/> : null}
   </>;
 }
 function AgentSamBuildEditor({ artifact, leading, documentActions, assistant, assistantOpen, onAssistantOpenChange, assistantDock, onAssistantDockChange, onOpenCode }: {
@@ -1176,11 +1248,19 @@ function ArtifactPreview({ artifact }: { artifact: CreativeArtifact }) {
 
   if (artifact.type === 'system') {
     const system = artifact.data as DesignSystemDocument;
-    return <div className="dcx-system-preview-content" aria-hidden="true">
-      <div className="dcx-system-preview-swatches">{system.colors.slice(0, 8).map((item) => <i key={item.id} style={{ '--dcx-system-swatch-color': item.value } as CSSProperties} title={item.name}/>)}</div>
-      {system.typography.slice(0, 2).map((item) => <div className="dcx-system-preview-type" key={item.id}>
-        <span>{item.role}</span><strong style={{ '--dcx-system-font-family': item.family, '--dcx-system-font-weight': String(item.weight) } as CSSProperties}>{item.family}</strong>
-      </div>)}
+    const colors = system.colors || [];
+    const typography = system.typography || [];
+    const layout = system.layout || { breakpoints: [], gridColumns: [], containerWidths: [] };
+    const layoutCount = layout.breakpoints.length + layout.gridColumns.length + layout.containerWidths.length;
+    const tokenCount = colors.length + typography.length + (system.spacing || []).length + (system.radii || []).length + (system.shadows || []).length + (system.components || []).length + layoutCount;
+    return <div className="dcx-system-preview-cover" aria-hidden="true">
+      <div className="dcx-system-preview-top"><span>DESIGN SYSTEM</span><span>{tokenCount} TOKENS</span></div>
+      <strong className="dcx-system-preview-title">{artifact.name}</strong>
+      <div className="dcx-system-preview-grid">
+        <div className="dcx-system-preview-panel dcx-system-preview-color-panel"><span>COLOR</span>{colors.length ? <div>{colors.slice(0, 6).map((item) => <i key={item.id} style={{ '--dcx-system-swatch-color': item.value } as CSSProperties}/>)}</div> : <small>Palette pending</small>}</div>
+        <div className="dcx-system-preview-panel dcx-system-preview-type-panel"><span>TYPE</span>{typography[0] ? <><strong style={{ fontFamily: typography[0].family, fontWeight: typography[0].weight }}>Aa</strong><small>{typography[0].role}</small></> : <small>Roles pending</small>}</div>
+        <div className="dcx-system-preview-panel dcx-system-preview-layout-panel"><span>LAYOUT</span>{layoutCount ? <div>{layout.breakpoints.slice(0, 2).map((item) => <i key={item.id}>{item.name}</i>)}{layout.gridColumns.slice(0, 2).map((item) => <i key={item.id}>{item.value} col</i>)}</div> : <small>Rules pending</small>}</div>
+      </div>
     </div>;
   }
 

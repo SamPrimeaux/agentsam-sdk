@@ -36,11 +36,11 @@ From `agentsam-sdk/`:
 
 ```bash
 # category row for docs
-agentsam repository inventory --repo-root .. --format json \
+agentsam py repository inventory --repo-root .. --format json \
   | jq '.data.categories[] | select(.id=="docs")'
 
 # top 10 largest files
-agentsam repository inventory --repo-root .. --format json \
+agentsam py repository inventory --repo-root .. --format json \
   | jq '.data.largest_files[:10]'
 
 # totals only
@@ -54,14 +54,14 @@ jq '.by_extension | to_entries | map(select(.value > 100))' \
 ## jq recipes (per-file source bloat)
 
 ```bash
-agentsam repository scan-bloat --root src --min-kb 10 --top 50 --json-envelope \
+agentsam py repository scan-bloat --root src --min-kb 10 --top 50 --json-envelope \
   | jq -r '.files[] | "\(.size_kb)KB\t\(.path)"'
 ```
 
 ## jq recipes (D1 audits)
 
 ```bash
-agentsam data d1-bloat --db "$AGENTSAM_D1_DB_NAME" --quick --format json \
+agentsam py data d1-bloat --db "$AGENTSAM_D1_DB_NAME" --quick --format json \
   --output-dir /tmp/d1-bloat
 jq '.data.tables[:10] | .[] | {name, rows}' /tmp/d1-bloat/*.json 2>/dev/null \
   || jq '.' /tmp/d1-bloat/receipt-*.json | head

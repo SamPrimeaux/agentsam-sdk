@@ -1,3 +1,23 @@
+# AgentSam Python SDK — integration status (2026-11-29)
+
+## Unified SDK integration delivered in this work
+
+- The Python distribution no longer claims the `agentsam` executable. Its standalone fallback is `agentsam-py`; the Node CLI owns `agentsam` and exposes Python under `agentsam py`.
+- `agentsam py install` manages one environment at `~/.venvs/agentsam-sdk`, installs the MCP extra by default, and removes the legacy Python `agentsam` launcher so an activated venv cannot shadow the Node CLI.
+- `AgentSamClient` keeps Python-native operations native, while account context, model inventory, and Agent Control Plane calls use the canonical Node bridge and Local Studio host manifest.
+- The Node bridge resolves the same local account authority as the Node CLI. The bearer credential stays inside the Node process; the Python runtime does not receive a copied OAuth/API-key secret.
+- Local Studio's Agent Control Plane now accepts verified `agentsam_api_key` authorities only when they carry both `agentsam:context` and `models:invoke`; browser OAuth remains supported.
+
+## Remaining integration gaps (do not describe these as complete)
+
+1. `ProcedureClient` still requires an explicitly registered trusted procedure invoker; PrimeTech procedure execution is not automatically connected by the shared ACP bridge.
+2. `CadJobClient` still requires a trusted CAD host invoker. Python-native CAD remains available, but hosted CAD job submission is not automatically wired.
+3. `D1Adapter` still uses Wrangler and explicit database configuration. It does not yet resolve a connected Cloudflare plugin grant and remote D1 resource through the shared host authority.
+4. Python's local capability discovery and `invoke()` remain limited to native operations and the Node bridge's explicitly opted-in safe stdio operations. Privileged hosted operations must go through authenticated ACP or a dedicated host adapter.
+5. Project/workspace/artifact CRUD is not yet exposed as a complete Python facade over the same host-owned records.
+
+---
+
 # agentsam-sdk — D1 audit port: status
 
 Tracks the file list from `plans/active/CLAUDE-AGENTSAM-SDK-D1-AUDIT-PORT-HANDOFF-2026-08.md`.
@@ -9,16 +29,16 @@ the minimal scaffold from zero, then ports P0.
 
 Host tools (jq, wrangler, Python): see `docs/tooling.md` + `scripts/check-host-tooling.sh`.
 
-## P0 — whole-D1 / agentsam walkers
+## P0 — whole-D1 / agentsam py walkers
 
 | Legacy script | SDK target | Status |
 |---|---|---|
 | `scripts/d1_bloat_audit.py` | `agentsam_sdk.data.d1_bloat` | **Ported + aligned (2026-08).** Database-scoped: `--quick` = all tables COUNT(*); `--full` = text LENGTH + briefing. Removed `QUICK_TABLE_RE` / `SKIP_COL_RE` / `--count-only`. Deferred: `--email`/Resend (CLI/ops layer). |
-| `scripts/run-d1-bloat-audit.sh` | `agentsam data d1-bloat` via CLI | **Shimmed**, see below — legacy `npm run audit:d1-bloat*` scripts still work unchanged. GCP-fallback/nohup wrapper behavior not reimplemented in the SDK itself (that's operational, not tool logic); still available via the legacy `.sh`. |
+| `scripts/run-d1-bloat-audit.sh` | `agentsam py data d1-bloat` via CLI | **Shimmed**, see below — legacy `npm run audit:d1-bloat*` scripts still work unchanged. GCP-fallback/nohup wrapper behavior not reimplemented in the SDK itself (that's operational, not tool logic); still available via the legacy `.sh`. |
 | `scripts/walk_agentsam_tables.py` | `agentsam_sdk.data.agentsam_walk` | **Ported, condensed.** Schema/indexes/FKs/row-count/freshness/capability-grouping all present. Not byte-for-byte: duplicate-table detection and some staleness heuristics from the 801-line original are deferred. |
 | `scripts/d1_schema_audit.py` | folded into `agentsam_walk` (schema slice) | **Partially folded.** The capability-grouping + schema dump is covered by `agentsam_walk`. NOT ported: the per-feature markdown chunking into 14 separate `db/agentsam-*.md` files, and the curated `TABLE_META` purpose annotations (760+ lines of hand-written table descriptions) -- that's product documentation content, not audit logic, and belongs in a follow-up pass, not this one. Also note: the legacy script hardcoded a D1 database id as a fallback default (`D1_DATABASE_ID = os.environ.get("D1_DATABASE_ID", "cf87b717-...")`) -- **do not carry that forward**; the new adapter has no such fallback (HARD LAW). |
 
-## P1 — agentsam quality / wiring (not started this pass)
+## P1 — agentsam py quality / wiring (not started this pass)
 
 `audit_agentsam_full.py`, `agentsam_db_deep_audit.py`, `audit_agentsam_tables.py`,
 `audit_agentsam_schema.py`, `audit_agentsam_table_usage.py`,
@@ -30,7 +50,7 @@ scope boundary for this pass was P0 only, per the handoff doc's file list.
 | Legacy script | SDK target | Status |
 |---|---|---|
 | `scripts/repo-size-inventory.py` (main) / `repo_inventory.py` | `agentsam_sdk.repository.inventory` | **Ported** (category + byte sizes + largest files + extension rollups; jq-friendly JSON; stub fields `by_extension` / `by_top_level_dir` retained). |
-| `tools/scan_bloat.py` (IAM shim) | `agentsam_sdk.repository.scan_bloat` | **Ported.** Per-file KB/lines/est. tokens; CLI `agentsam repository scan-bloat`. D1: `agentsam_scripts.slug=scan_bloat` (not `agentsam_commands`). |
+| `tools/scan_bloat.py` (IAM shim) | `agentsam_sdk.repository.scan_bloat` | **Ported.** Per-file KB/lines/est. tokens; CLI `agentsam py repository scan-bloat`. D1: `agentsam_scripts.slug=scan_bloat` (not `agentsam_commands`). |
 | `repo_cleanup_classify.py`, `repo-cleanup.py` | `agentsam_sdk.repository.cleanup_plan` | **Not started** |
 | `audit_dead_code.py` | `agentsam_sdk.repository.dead_paths` | **Not started** |
 | `audit_hardcoded_identity.py`, `guard-no-hardcoded-identity.sh` | `agentsam_sdk.readiness.boundaries` | **Not started** |

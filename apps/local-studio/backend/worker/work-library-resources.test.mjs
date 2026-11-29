@@ -88,10 +88,9 @@ test('archived and unsafe external resources retain safe state without unsafe na
   assert.equal(items[1].preview, null);
 });
 
-test('existing first-party artifact delivery remains owner-scoped without adding R2 bindings', async () => {
+test('AgentSam-owned artifact delivery remains owner-scoped through its platform ARTIFACTS binding', async () => {
   const bindings = [
     ['artifacts', 'ARTIFACTS'],
-    ['inneranimalmedia-autorag', 'AUTORAG_BUCKET'],
   ];
   for (const [bucketName, bindingName] of bindings) {
     const reads = [];
@@ -112,7 +111,8 @@ test('existing first-party artifact delivery remains owner-scoped without adding
 
 test('Cloudflare account buckets are not wired as Worker R2 bindings', () => {
   const config = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
-  assert.doesNotMatch(config, /INNERANIMALMEDIA_ASSETS|CAJUNENGRAVINCOMPANY_ASSETS/);
+  assert.doesNotMatch(config, /INNERANIMALMEDIA_ASSETS|CAJUNENGRAVINCOMPANY_ASSETS|AUTORAG_BUCKET|inneranimalmedia-autorag/);
+  assert.doesNotMatch(config, /"binding"\s*:\s*"IAM_API"|"service"\s*:\s*"inneranimalmedia"/);
   assert.match(config, /\"bucket_name\": \"artifacts\"/);
 });
 
@@ -125,7 +125,7 @@ const readyCredential = {
 };
 
 test('account-connected R2 objects stream through OAuth, not Worker bucket bindings or CLI tokens', async () => {
-  for (const bucketName of ['cms', 'cad', 'inneranimalmedia', 'cajunengravincompany', 'arbitrary-new-bucket']) {
+  for (const bucketName of ['cms', 'cad', 'inneranimalmedia', 'inneranimalmedia-autorag', 'cajunengravincompany', 'arbitrary-new-bucket']) {
     const calls = [];
     const h = dbHarness({fileRow:{r2_bucket:bucketName,r2_key:'user assets/file name.pdf',
       mime_type:'application/pdf',name:'file.pdf'}});

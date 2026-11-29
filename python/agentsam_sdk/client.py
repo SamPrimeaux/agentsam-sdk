@@ -139,6 +139,63 @@ class _ControlPlane:
     def events(self, id: str, after: int = -1, limit: int = 200):
         from urllib.parse import quote
         return self.request("/v1/runs/"+quote(id,safe="")+"/events?after="+str(int(after))+"&limit="+str(int(limit)))
+    def tree(self, id: str):
+        from urllib.parse import quote
+        return self.request("/v1/runs/"+quote(id,safe="")+"/tree")
+    def spawn(self, id: str, input: dict):
+        from urllib.parse import quote
+        return self.request("/v1/runs/"+quote(id,safe="")+"/spawn", input)
+    def cancel(self, id: str):
+        from urllib.parse import quote
+        return self.request("/v1/runs/"+quote(id,safe="")+"/cancel", {})
+    def timeout(self, id: str, input: dict):
+        from urllib.parse import quote
+        return self.request("/v1/runs/"+quote(id,safe="")+"/timeout", input)
+    def receipt(self, id: str):
+        from urllib.parse import quote
+        return self.request("/v1/runs/"+quote(id,safe="")+"/receipt")
+    def request_approval(self, input: dict):
+        return self.request("/v1/approvals", input)
+    def approvals(self, options: dict | None = None):
+        from urllib.parse import urlencode
+        options = options or {}
+        query = {key: options[key] for key in ("run_id", "status", "limit") if options.get(key) is not None}
+        return self.request("/v1/approvals" + ("?" + urlencode(query) if query else ""))
+    def get_approval(self, id: str):
+        from urllib.parse import quote
+        return self.request("/v1/approvals/"+quote(id,safe=""))
+    def decide_approval(self, id: str, input: dict):
+        from urllib.parse import quote
+        return self.request("/v1/approvals/"+quote(id,safe="")+"/decision", input)
+
+class _NodeBridgeControlPlane:
+    """Authenticated ACP adapter through the canonical Node host bridge."""
+    def __init__(self, client, *, token: str | None = None):
+        self.client = client
+        self.token = token
+    def _call(self, operation: str, **kwargs):
+        payload = {"operation": operation, **kwargs}
+        if self.token:
+            payload["token"] = self.token
+        return self.client._request("acp", **payload)
+    def start(self, goal: str, **kwargs):
+        return self._call("start", input={"objective": goal,
+            "source_client": "agentsam-sdk-python", "surface": kwargs.get("surface", "sdk"),
+            "metadata": {"requested_operations": kwargs.get("operations", []),
+                "requested_deliverables": kwargs.get("deliverables"),
+                "context": kwargs.get("context", {})}})
+    def get(self, id: str): return self._call("get", id=id)
+    def events(self, id: str, after: int = -1, limit: int = 200):
+        return self._call("events", id=id, options={"after": int(after), "limit": int(limit)})
+    def tree(self, id: str): return self._call("tree", id=id)
+    def spawn(self, id: str, input: dict): return self._call("spawn", id=id, input=input)
+    def cancel(self, id: str): return self._call("cancel", id=id)
+    def timeout(self, id: str, input: dict): return self._call("timeout", id=id, input=input)
+    def receipt(self, id: str): return self._call("receipt", id=id)
+    def request_approval(self, input: dict): return self._call("requestApproval", input=input)
+    def approvals(self, options: dict | None = None): return self._call("approvals", options=options or {})
+    def get_approval(self, id: str): return self._call("getApproval", id=id)
+    def decide_approval(self, id: str, input: dict): return self._call("decideApproval", id=id, input=input)
 
 class RunHandle:
     def __init__(self, cp: _ControlPlane, row: dict):
@@ -153,8 +210,17 @@ class RunHandle:
         for index in range(attempts):
             state=self.get()
             if state.get("status") in ("completed","failed","cancelled","timed_out"):
-                return {"id":self.id,"status":state["status"],"run":state,"deliverables":[],
-                        "note":"ACP authority must supply real evidence and artifact references."}
+                receipt = None
+                if callable(getattr(self._control, "receipt", None)):
+                    try:
+                        receipt = self._control.receipt(self.id)
+                    except SamClientError:
+                        receipt = None
+                deliverables = []
+                if isinstance(receipt, dict):
+                    deliverables = receipt.get("deliverables") or receipt.get("artifacts") or []
+                return {"id":self.id,"status":state["status"],"run":state,
+                        "receipt":receipt,"deliverables":deliverables}
             if index+1<attempts:time.sleep(interval)
         raise SamClientError("sam_run_wait_timeout")
 
@@ -168,7 +234,7 @@ class AsyncRunHandle:
     async def wait(self, **kwargs):return await asyncio.to_thread(self._sync.wait,**kwargs)
 
 class AgentSamClient:
-    """Synchronous local machine client; no implicit remote credentials."""
+    """Python client for local native work and authenticated AgentSam host execution."""
     def __init__(
         self, *, cwd: str | Path = ".", node: str | None = None,
         bridge: str | None = None, bridge_timeout_seconds: float | None = None,
@@ -181,6 +247,7 @@ class AgentSamClient:
         env: Mapping[str, str] | None = None,
     ):
         self.cwd = str(Path(cwd).expanduser().resolve())
+        self.env = {**os.environ, **dict(env or {})}
         # Node is resolved lazily. Native operations remain usable in a clean
         # pip-only install; only bridge-only operations require Node.
         self._node_explicit = node
@@ -208,7 +275,11 @@ class AgentSamClient:
         # CAD jobs are existing host SAM operations, not a local queue. The
         # client is always present; without a trusted host invoker it fails closed.
         self.cad_jobs = CadJobClient(cad_job_invoker)
-        self.control_plane = _ControlPlane(control_plane_url,control_plane_token or "") if control_plane_url else None
+        self.control_plane = (
+            _ControlPlane(control_plane_url, control_plane_token or "")
+            if control_plane_url
+            else _NodeBridgeControlPlane(self, token=control_plane_token)
+        )
 
     def _resolved_node(self) -> str:
         try:
@@ -231,13 +302,14 @@ class AgentSamClient:
                 "The JavaScript SAM bridge is not installed for this operation.",
             ) from exc
 
-    def _request(self, method: str, **kwargs) -> Any:
+    def _request(self, method: str, *, timeout_seconds: float | None = None, **kwargs) -> Any:
         node = self._resolved_node()
         bridge = self._resolved_bridge()
         try:
             result = subprocess.run(
                 [node, bridge], input=json.dumps({"method":method,**kwargs}),
-                text=True, capture_output=True, cwd=self.cwd, timeout=self.bridge_timeout_seconds, check=False,
+                text=True, capture_output=True, cwd=self.cwd, env=self.env,
+                timeout=timeout_seconds or self.bridge_timeout_seconds, check=False,
             )
         except FileNotFoundError as exc:
             raise SamClientError("sam_node_required", "Node.js is required for this operation.") from exc
@@ -334,16 +406,27 @@ class AgentSamClient:
     def decide(self, *, state: dict, questions: Mapping[str, Any] | list, **kwargs):
         return self._request("decide",input={"state":state,"questions":_normalize_questions(questions),**kwargs})
     def run(self, **kwargs):
-        if not self.control_plane: raise SamClientError("sam_python_acp_run_adapter_not_configured")
         goal=kwargs.get("goal","")
         if not isinstance(goal,str) or not goal.strip(): raise SamClientError("sam_run_goal_required")
         result=self.control_plane.start(goal, **{k:v for k,v in kwargs.items() if k!="goal"})
         row=result.get("run",result)
         if not isinstance(row,dict) or not (row.get("id") or row.get("run_id")):raise SamClientError("sam_acp_run_missing_id")
         return RunHandle(self.control_plane,row)
-    def events(self, run_id: str, **kwargs):
-        if not self.control_plane:raise SamClientError("sam_python_acp_run_adapter_not_configured")
-        return self.control_plane.events(run_id,**kwargs)
+    def get_run(self, run_id: str): return self.control_plane.get(run_id)
+    def events(self, run_id: str, **kwargs): return self.control_plane.events(run_id,**kwargs)
+    def account_context(self): return self._request("account_context", timeout_seconds=30)
+    def models(self, *, discover_remote: bool = True, include_local: bool = True):
+        return self._request("models", options={"discoverRemote": discover_remote, "includeLocal": include_local},
+            timeout_seconds=90)
+    def tree(self, run_id: str): return self.control_plane.tree(run_id)
+    def spawn(self, run_id: str, **kwargs): return self.control_plane.spawn(run_id, kwargs)
+    def cancel(self, run_id: str): return self.control_plane.cancel(run_id)
+    def timeout(self, run_id: str, **kwargs): return self.control_plane.timeout(run_id, kwargs)
+    def receipt(self, run_id: str): return self.control_plane.receipt(run_id)
+    def request_approval(self, **kwargs): return self.control_plane.request_approval(kwargs)
+    def approvals(self, **kwargs): return self.control_plane.approvals(kwargs)
+    def get_approval(self, approval_id: str): return self.control_plane.get_approval(approval_id)
+    def decide_approval(self, approval_id: str, **kwargs): return self.control_plane.decide_approval(approval_id, kwargs)
     def __enter__(self):return self
     def __exit__(self, *_):return False
 
@@ -353,19 +436,20 @@ class AsyncAgentSamClient(AgentSamClient):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         self.cad_jobs = AsyncCadJobClient(self.cad_jobs)
-    async def _request_async(self, method: str, **kwargs):
+    async def _request_async(self, method: str, *, timeout_seconds: float | None = None, **kwargs):
         node = self._resolved_node()
         bridge = self._resolved_bridge()
         try:
             proc = await asyncio.create_subprocess_exec(
                 node, bridge, stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, cwd=self.cwd,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, cwd=self.cwd, env=self.env,
             )
         except FileNotFoundError as exc:
             raise SamClientError("sam_node_required", "Node.js is required for this operation.") from exc
         try:
             out, err = await asyncio.wait_for(
-                proc.communicate(json.dumps({"method":method,**kwargs}).encode()), self.bridge_timeout_seconds,
+                proc.communicate(json.dumps({"method":method,**kwargs}).encode()),
+                timeout_seconds or self.bridge_timeout_seconds,
             )
         except asyncio.TimeoutError as exc:
             proc.kill()
@@ -426,6 +510,11 @@ class AsyncAgentSamClient(AgentSamClient):
         return await self._request_async("invoke",id=operation_id,input=input or {})
     async def decide(self, *, state: dict, questions: Mapping[str, Any] | list, **kwargs):
         return await self._request_async("decide",input={"state":state,"questions":_normalize_questions(questions),**kwargs})
+    async def account_context(self):
+        return await self._request_async("account_context", timeout_seconds=30)
+    async def models(self, *, discover_remote: bool = True, include_local: bool = True):
+        return await self._request_async("models", options={"discoverRemote": discover_remote, "includeLocal": include_local},
+            timeout_seconds=90)
     async def run(self, **kwargs):
         handle=await asyncio.to_thread(super().run,**kwargs)
         return AsyncRunHandle(handle)

@@ -1,0 +1,100 @@
+{
+  "type": "slides",
+  "data": {
+    "slides": [
+      {
+        "id": "brand-photo-gallery",
+        "name": "Photo Gallery",
+        "background": "#111111",
+        "objects": [
+          {
+            "id": "brand-gallery-frame-01",
+            "type": "shape",
+            "name": "01 / Identity board",
+            "x": 0,
+            "y": 0,
+            "w": 435,
+            "h": 405,
+            "shape": "rect",
+            "fill": "#262626",
+            "radius": 0
+          },
+          {
+            "id": "brand-gallery-frame-02",
+            "type": "shape",
+            "name": "02 / Storefront application",
+            "x": 439,
+            "y": 0,
+            "w": 761,
+            "h": 405,
+            "shape": "rect",
+            "fill": "#262626",
+            "radius": 0
+          },
+          {
+            "id": "brand-gallery-frame-03",
+            "type": "shape",
+            "name": "03 / Embossed mark",
+            "x": 0,
+            "y": 409,
+            "w": 237,
+            "h": 266,
+            "shape": "rect",
+            "fill": "#262626",
+            "radius": 0
+          },
+          {
+            "id": "brand-gallery-frame-04",
+            "type": "shape",
+            "name": "04 / Apparel label",
+            "x": 241,
+            "y": 409,
+            "w": 237,
+            "h": 266,
+            "shape": "rect",
+            "fill": "#262626",
+            "radius": 0
+          },
+          {
+            "id": "brand-gallery-frame-05",
+            "type": "shape",
+            "name": "05 / Hangtag",
+            "x": 482,
+            "y": 409,
+            "w": 237,
+            "h": 266,
+            "shape": "rect",
+            "fill": "#262626",
+            "radius": 0
+          },
+          {
+            "id": "brand-gallery-frame-06",
+            "type": "shape",
+            "name": "06 / Cap application",
+            "x": 723,
+            "y": 409,
+            "w": 237,
+            "h": 266,
+            "shape": "rect",
+            "fill": "#262626",
+            "radius": 0
+          },
+          {
+            "id": "brand-gallery-frame-07",
+            "type": "shape",
+            "name": "07 / Garment detail",
+            "x": 964,
+            "y": 409,
+            "w": 236,
+            "h": 266,
+            "shape": "rect",
+            "fill": "#262626",
+            "radius": 0
+          }
+        ],
+        "notes": "Seven editable image-frame placeholders for a brand identity collage. Replace each frame with an approved image. The scaffold intentionally contains no stock imagery, visible labels, or baked-in brand assets.",
+        "comments": []
+      }
+    ]
+  }
+}

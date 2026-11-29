@@ -1,5 +1,7 @@
 """Protocol-level optional Python MCP SDK acceptance."""
 import asyncio
+import contextlib
+import io
 import importlib.util
 import json
 from pathlib import Path
@@ -50,3 +52,57 @@ class PythonMcpAcceptance(unittest.TestCase):
                         denied=await client.call_tool("workspace.read",{"path":"sample.txt"})
                         self.assertTrue(denied.is_error)
             asyncio.run(verify())
+
+
+class PythonMcpCliTests(unittest.TestCase):
+    def _manifest(self, directory, tools):
+        manifest = {
+            "schema_version": "agentsam.mcp.v1", "name": "fixture", "version": "1.0.0",
+            "runtime": {"kind": "python"}, "transport": {"kind": "stdio"}, "auth": {"type": "local"},
+            "scopes": [{"scope": "workspace:read"}], "tools": tools,
+        }
+        path = Path(directory) / "agentsam.mcp.json"
+        path.write_text(json.dumps(manifest))
+        return path
+
+    def test_workspace_read_requires_explicit_opt_in(self):
+        from agentsam_sdk.mcp.__main__ import main
+        with TemporaryDirectory() as directory:
+            manifest = self._manifest(directory, [{"name": "workspace.read", "required_scopes": ["workspace:read"]}])
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(main(["--manifest", str(manifest)]), 2)
+            self.assertIn("--allow-workspace-read", errors.getvalue())
+
+    def test_non_read_workspace_operations_are_rejected(self):
+        from agentsam_sdk.mcp.__main__ import main
+        with TemporaryDirectory() as directory:
+            manifest = self._manifest(directory, [{"name": "workspace.write", "required_scopes": ["workspace:write"]}])
+            errors = io.StringIO()
+            with contextlib.redirect_stderr(errors):
+                self.assertEqual(main(["--manifest", str(manifest), "--allow-workspace-read"]), 2)
+            self.assertIn("not_read_only", errors.getvalue())
+
+    def test_explicit_read_opt_in_is_passed_to_the_trusted_registration(self):
+        from agentsam_sdk.mcp import __main__ as entry
+        from unittest import mock
+        with TemporaryDirectory() as directory:
+            manifest = self._manifest(directory, [{"name": "workspace.read", "required_scopes": ["workspace:read"]}])
+            observed = {}
+
+            class FakeServer:
+                def run(self, transport):
+                    observed["transport"] = transport
+
+            def fake_create(value, register=None):
+                if register:
+                    register(object(), value)
+                return FakeServer()
+
+            def fake_register(_server, _manifest, _client, operation, *, authorize):
+                observed["operation"] = operation
+                observed["authorized"] = authorize(operation, {"path": "sample.txt"})
+
+            with mock.patch.object(entry, "create_stdio_server", side_effect=fake_create),                  mock.patch.object(entry, "register_read_operation", side_effect=fake_register):
+                self.assertEqual(entry.main(["--manifest", str(manifest), "--allow-workspace-read"]), 0)
+            self.assertEqual(observed, {"transport": "stdio", "operation": "workspace.read", "authorized": True})

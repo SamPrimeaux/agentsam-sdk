@@ -13,6 +13,9 @@ from rich.console import Console
 
 
 class CliDistributionTests(unittest.TestCase):
+    def test_python_cli_uses_a_non_conflicting_program_name(self):
+        self.assertEqual(build_parser().prog, "agentsam-py")
+
     def test_installed_cli_version(self):
         import agentsam_sdk
         output = io.StringIO()

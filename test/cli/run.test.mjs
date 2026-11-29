@@ -11,6 +11,7 @@ import {
   LocalAgentControlClient,
   HttpAgentControlClient,
   createAgentControlClient,
+  createAuthorizedAgentControlClient,
 } from '../../src/acp/client.js';
 import { runRun } from '../../src/commands/run.js';
 import { recordAgentRunTimeout } from '../../src/acp/dependencies.js';
@@ -306,4 +307,34 @@ test('timeout persistence records a terminal event and projects timed_out over f
   const receipt = await client.receipt('arun_child');
   assert.equal(receipt.eventCount, 2);
   assert.equal(validateRunReceipt(receipt), true, schemaAjv.errorsText(validateRunReceipt.errors));
+});
+
+
+test('authorized ACP client uses the Local Studio manifest and shared account authority by default', async () => {
+  const client = await createAuthorizedAgentControlClient({
+    env: {},
+    resolveAuthority: async () => ({ kind: 'agentsam_api_key', value: 'fixture-authorized' }),
+  });
+  assert.equal(client.baseUrl, 'https://agentsam.inneranimalmedia.com/api/agent-control');
+  assert.equal(client.token, 'fixture-authorized');
+});
+
+test('authorized ACP client accepts an explicit host and token without resolving another credential', async () => {
+  let resolved = false;
+  const client = await createAuthorizedAgentControlClient({
+    url: 'http://127.0.0.1:8787/api/agent-control/',
+    token: 'fixture-explicit',
+    env: {},
+    resolveAuthority: async () => { resolved = true; return { value: null }; },
+  });
+  assert.equal(client.baseUrl, 'http://127.0.0.1:8787/api/agent-control');
+  assert.equal(client.token, 'fixture-explicit');
+  assert.equal(resolved, false);
+});
+
+test('authorized ACP client fails closed when the local account authority is unavailable', async () => {
+  await assert.rejects(
+    () => createAuthorizedAgentControlClient({ env: {}, resolveAuthority: async () => ({ value: null, error: 'agentsam_account_auth_required' }) }),
+    (error) => error.code === 'agentsam_account_auth_required',
+  );
 });
