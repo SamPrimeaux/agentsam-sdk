@@ -10,10 +10,16 @@ import test from "node:test";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BRIDGE = path.resolve(HERE, "../scripts/local-sqlite-bridge.mjs");
 
+function isolatedEnvironment(request) {
+  const home = request.cwd ? path.resolve(request.cwd) : os.tmpdir();
+  return { ...process.env, HOME: home, USERPROFILE: home };
+}
+
 function invoke(request) {
   const result = spawnSync(process.execPath, [BRIDGE], {
     input: JSON.stringify(request),
     encoding: "utf8",
+    env: isolatedEnvironment(request),
   });
   assert.equal(result.status, 0, result.stderr || result.stdout);
   return JSON.parse(result.stdout);
@@ -91,6 +97,9 @@ test("registered local SQLite sources resolve by source_id instead of being forc
 
     const opened = invoke({ op: "open_database", cwd: root, path: customPath });
     assert.match(opened.sourceId, /^local-sqlite:file:/);
+    const registry = JSON.parse(fs.readFileSync(path.join(root, ".agentsam", "local-databases.json"), "utf8"));
+    assert.equal(registry.databases.length, 1);
+    assert.equal(registry.databases[0].path, customPath);
 
     const tables = invoke({
       op: "tables",
@@ -117,7 +126,11 @@ test("registered local SQLite sources resolve by source_id instead of being forc
 });
 
 function rawInvoke(request) {
-  const child = spawnSync(process.execPath, [BRIDGE], { input: JSON.stringify(request), encoding: "utf8" });
+  const child = spawnSync(process.execPath, [BRIDGE], {
+    input: JSON.stringify(request),
+    encoding: "utf8",
+    env: isolatedEnvironment(request),
+  });
   return { status: child.status, result: JSON.parse(child.stdout) };
 }
 
