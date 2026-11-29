@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { createPluginOAuthPermissionRegistry } from './cloudflare-plugin-permission-registry.js';
 
 test('host adapter reads the configured Cloudflare provider plugin permission authority', async () => {
@@ -174,3 +175,32 @@ test('host adapter does not assume a database binding exists', async () => {
   assert.equal(await createPluginOAuthPermissionRegistry({}).getOAuthPermissionCatalog('cloudflare'), null);
 });
 
+
+
+test('parent Cloudflare migration restores the exact canonical catalog without rewriting the legacy MCP plugin', () => {
+  const legacySql = readFileSync(new URL('../migrations/1387_plugin_owned_oauth_permissions.sql', import.meta.url), 'utf8');
+  const restoreSql = readFileSync(new URL('../migrations/1400_restore_cloudflare_oauth_permission_catalog.sql', import.meta.url), 'utf8');
+  const extract = (sql) => {
+    const match = sql.match(/json\('(\{[\s\S]*?\})'\)/);
+    assert.ok(match, 'expected a Cloudflare OAuth permission catalog payload');
+    return JSON.parse(match[1]);
+  };
+  const canonical = extract(legacySql);
+  assert.deepEqual(extract(restoreSql), canonical);
+  assert.match(restoreSql, /WHERE plugin_key = 'cloudflare'\s+AND provider_key = 'cloudflare'\s+AND plugin_kind = 'oauth'/);
+  assert.doesNotMatch(restoreSql, /agentsam-mcp/);
+
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE agentsam_plugins (
+    plugin_key TEXT PRIMARY KEY, provider_key TEXT, plugin_kind TEXT,
+    config_json TEXT, updated_at INTEGER
+  )`);
+  db.prepare('INSERT INTO agentsam_plugins VALUES (?,?,?,?,0)').run('cloudflare', 'cloudflare', 'oauth', '{}');
+  db.prepare('INSERT INTO agentsam_plugins VALUES (?,?,?,?,0)').run('agentsam-mcp', 'cloudflare', 'oauth', '{}');
+  db.exec(restoreSql);
+  const parent = JSON.parse(db.prepare('SELECT config_json FROM agentsam_plugins WHERE plugin_key=?').get('cloudflare').config_json);
+  const legacy = JSON.parse(db.prepare('SELECT config_json FROM agentsam_plugins WHERE plugin_key=?').get('agentsam-mcp').config_json);
+  assert.deepEqual(parent.oauth_permissions, canonical);
+  assert.equal(legacy.oauth_permissions, undefined);
+  db.close();
+});

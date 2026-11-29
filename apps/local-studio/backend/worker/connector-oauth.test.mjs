@@ -8,6 +8,8 @@ import {
   beginConnectorOAuth,
   completeConnectorOAuth,
   connectorForCallback,
+  connectorProvider,
+  isLocalStudioProviderGrant,
   disconnectConnector,
   handleConnectorWorkRequest,
   isConnectorWorkRequest,
@@ -133,6 +135,10 @@ for (const [key, authHost, cb, prefix] of [
     assert.ok(state.startsWith(prefix));
     assert.ok(auth.searchParams.get("code_challenge"));
     if (key === "github") { assert.equal(auth.searchParams.get("client_id"), e.GITHUB_CLIENT_ID); assert.equal(auth.searchParams.has("scope"), false); }
+    else {
+      assert.equal(auth.searchParams.get("access_type"), "offline");
+      assert.equal(auth.searchParams.get("prompt"), "consent");
+    }
 
     const callback = new Request("https://agentsam.inneranimalmedia.com" + cb + "?code=abc&state=" + state);
     assert.equal(connectorForCallback(callback)?.provider, key);
@@ -441,4 +447,19 @@ test("Google connector access rejects another application's provider grant", asy
   };
   const result=await resolveConnectorAccess(e,user,"google_drive",account);
   assert.deepEqual(result,{ok:false,code:"oauth_reconnect_required"});
+});
+
+
+test("Google connector grants require the exact Local Studio OAuth owner and client", () => {
+  const env = { GOOGLE_CLIENT_ID: "local-studio-google-client" };
+  const provider = connectorProvider("google_drive");
+  assert.equal(isLocalStudioProviderGrant({
+    metadata_json: JSON.stringify({ oauth_owner: "local-studio", oauth_client_id: env.GOOGLE_CLIENT_ID }),
+  }, env, provider), true);
+  assert.equal(isLocalStudioProviderGrant({
+    metadata_json: JSON.stringify({ product: "agentsam-work", oauth_client_id: env.GOOGLE_CLIENT_ID }),
+  }, env, provider), false);
+  assert.equal(isLocalStudioProviderGrant({
+    oauth_owner: "local-studio", oauth_client_id: "another-client", metadata_json: "{}",
+  }, env, provider), false);
 });
