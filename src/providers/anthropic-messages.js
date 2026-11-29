@@ -1,6 +1,7 @@
 import { createAgentEvent, createUsageSnapshot } from '../telemetry/index.js';
 import { calculateModelCost } from '../models/index.js';
 import { diagnosticFromError } from '../errors/index.js';
+import { toAnthropicMessages } from './multimodal-input.js';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function integer(value) { const n = Number(value ?? 0); return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0; }
@@ -150,9 +151,12 @@ export function createAnthropicMessagesAdapter(options = {}) {
 
   async function create(params = {}) {
     const prior = Array.isArray(params.providerState?.messages) ? params.providerState.messages : [];
-    const input = typeof params.input === 'string' ? params.input : JSON.stringify(params.input ?? '');
-    const messages = [...prior, { role: 'user', content: [{ type: 'text', text: input }] }];
-    return send(messages, params);
+    const input = Array.isArray(params.input)
+      ? params.input
+      : [{ role: 'user', content: typeof params.input === 'string' ? params.input : JSON.stringify(params.input ?? '') }];
+    const normalized = toAnthropicMessages(input, params.modelRecord || options.modelRecord);
+    const instructions = [params.instructions, normalized.instructions].filter(Boolean).join('\n\n');
+    return send([...prior, ...(normalized.messages || [])], { ...params, instructions });
   }
 
   async function continueWithToolOutputs(params = {}) {
