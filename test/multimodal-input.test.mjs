@@ -107,5 +107,5 @@ test('audio modality is advertised only when a real provider adapter exists', ()
   assert.equal(supportsAudioInput({ provider: 'gemini', capabilities: { audio_input: true } }), true);
   assert.equal(supportsAudioInput({ provider: 'openai', capabilities: { audio_input: true } }), false);
   const audioTurn = [{ role: 'user', content: 'Transcribe.', audio: [{ mimeType: 'audio/wav', dataUrl: 'data:audio/wav;base64,' + Buffer.from('wav').toString('base64') }] }];
-  assert.throws(() => toOpenAIResponsesInput(audioTurn, { provider: 'openai', capabilities: { audio_input: true } }), /provider_audio_input_not_supported_for_selected_provider/);
+  assert.throws(() => toOpenAIResponsesInput(audioTurn, { provider: 'openai', capabilities: { audio_input: true } }), /provider_audio_input_not_supported_for_selected_model/);
 });
