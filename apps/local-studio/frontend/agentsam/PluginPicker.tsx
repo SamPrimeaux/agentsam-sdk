@@ -86,7 +86,11 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   }, [open,section,revision]);
   const match=mentionFromComposer ? value.slice(0,cursor).match(/(?:^|\s)@([\w-]*)$/) : null;
   const commandMatch=commandFromComposer ? value.slice(0,cursor).match(/(?:^|\s)\/([\w-]*)$/) : null;
-  const filtered=filterComposerCatalog(entries,match ? match[1] : query);
+  // These are existing composer callbacks, not synthetic installed plugins.
+  const localActions: ComposerCatalogEntry[] = [];
+  if (match && onImage) localActions.push({id:'action:create-image',kind:'plugin',label:'Create image',mention:'@create-image',ready:true,status:'available',iconUrl:'/api/brand-assets/composer-actions/v1/create-image-64.webp',action:{type:'mention'}});
+  if (match && onWebSearch) localActions.push({id:'action:web-search',kind:'plugin',label:'Search',mention:'@web-search',ready:true,status:'available',iconUrl:'https://brand.inneranimalmedia.com/brands/agentsam/plugin-identities/v1/search.svg',action:{type:'mention'}});
+  const filtered=filterComposerCatalog([...localActions,...entries],match ? match[1] : query);
   const hasSearch=Boolean((match ? match[1] : query).trim());
   const shown=(hasSearch ? filtered : [...filtered].sort((a,b)=>Number(b.ready)-Number(a.ready))).slice(0,60);
   const commandQuery=(commandMatch?.[1] ?? query).toLowerCase();
@@ -167,6 +171,13 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
     });
   }
   function choose(entry:ComposerCatalogEntry){
+    if(entry.id==='action:create-image'||entry.id==='action:web-search'){
+      replaceMention(entry,false);
+      setOpen(false);
+      if(entry.id==='action:create-image')onImage?.();
+      else onWebSearch?.();
+      return;
+    }
     if(entry.action.type==='open-side-stage'&&entry.ready){
       const stage = sideStageRegistrySnapshot().actions.find(item => entry.id === 'widget:' + item.id);
       // An @ reference cannot manufacture a stage that the authenticated
@@ -327,7 +338,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         {onLibrary&&<PlusMenuRow icon={<Library size={17}/>} title="Add from Library" hint="Browse saved media and files" onClick={()=>{setOpen(false);onLibrary();}}/>}
         {onImage&&<PlusMenuRow icon={<img className="agentsam-composer-action-image" src="/api/brand-assets/composer-actions/v1/create-image-64.webp" alt="" aria-hidden="true" draggable={false}/>} iconImage title="Create image" hint="Visualize anything" onClick={()=>{setOpen(false);onImage();}}/>}
         <PlusMenuRow icon={<img className="agentsam-composer-action-image" src="/api/brand-assets/composer-actions/v1/browser-tabs-64.webp" alt="" aria-hidden="true" draggable={false}/>} iconImage desktopOnly title="Add browser tabs" hint="Use open browser tabs" onClick={openBrowserTabPicker}/>
-        {onWebSearch&&<PlusMenuRow icon={<Search size={17}/>} title="Web search" hint="Find current information" onClick={()=>{setOpen(false);onWebSearch();}}/>}
+        {onWebSearch&&<PlusMenuRow icon={<img className="agentsam-composer-action-image" src="https://brand.inneranimalmedia.com/brands/agentsam/plugin-identities/v1/search.svg" alt="" aria-hidden="true" draggable={false}/>} iconImage title="Web search" hint="Find current information" onClick={()=>{setOpen(false);onWebSearch();}}/>}
         {onProject&&<PlusMenuRow icon={<img className="agentsam-composer-action-image" src="/api/brand-assets/composer-actions/v1/work-in-a-project-64.webp" alt="" aria-hidden="true" draggable={false}/>} iconImage title="Work in a project" hint="Start or continue work in a project" onClick={()=>{setOpen(false);onProject();}}/>}
         <div className="agentsam-plugin-section-divider" />
         <PlusMenuRow icon={<Plug size={17}/>} title="Plugins" hint="Search installed tools and connected services" chevron
@@ -400,7 +411,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
             {!shown.length&&!loading&&<p className="agentsam-plugin-notice">No matching capabilities.</p>}
             {shown.map((entry,index)=><button type="button" key={entry.id} role="option" aria-selected={index===active} className="agentsam-plugin-row agentsam-plugin-row--compact" data-active={index===active} onClick={()=>choose(entry)}>
               {rowIcon(entry)}<span className="agentsam-plugin-row-copy"><strong>{entry.label}</strong><small>{entry.description||entry.status}</small></span>
-              {<small className="agentsam-plugin-row-meta">{!entry.ready?(entry.status==='enable'?'Enable':entry.status==='reconnect'?'Reconnect':'Set up'):({plugin:'Plugin',connection:'Connection',mcp:'MCP',widget:'App',skill:'Skill',agent:'Agent',command:'Command'} as const)[entry.kind]}</small>}
+              {<small className="agentsam-plugin-row-meta">{entry.id.startsWith('action:')?'Tool':!entry.ready?(entry.status==='enable'?'Enable':entry.status==='reconnect'?'Reconnect':'Set up'):({plugin:'Plugin',connection:'Connection',mcp:'MCP',widget:'App',skill:'Skill',agent:'Agent',command:'Command'} as const)[entry.kind]}</small>}
             </button>)}
           </div>
         </>}
