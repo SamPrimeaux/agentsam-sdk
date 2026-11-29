@@ -429,6 +429,27 @@ test("Cloudflare parent plugin connects through its registered host flow and pre
   assert.equal(registeredOAuthEntryUrl({...plugin,connectUrl:'https://evil.example/steal'},target.origin),null);
 });
 
+test("Cloudflare domain plugin connects through its registered host flow and preserves explicit pack selection",async()=>{
+  const plugin={
+    id:'plg_cfd3e10d2caa9011',plugin_key:'cloudflare-developer-platform',provider_key:'cloudflare',
+    plugin_kind:'oauth',auth_type:'oauth',
+    oauth_connect_url:'/api/connections/cloudflare/start?packs=cloudflare-developer-platform',
+    config_json:JSON.stringify({oauth_permissions:{version:1,default_packs:[],packs:[{id:'cloudflare-developer-platform',scopes:['workers-scripts.read']}]}}),
+  };
+  const e=envWithRegisteredPlugin(plugin);
+  const response=await handleConnectorWorkRequest(
+    post('/api/work/connect/plugins/'+plugin.id+'/start',{return_to:'/admin/agentsam',packs:['cloudflare-developer-platform']}),e,'au_test');
+  const body=await response.json();
+  assert.equal(response.status,200);
+  const target=new URL(body.authorize_url);
+  assert.equal(target.origin,'https://agentsam.inneranimalmedia.com');
+  assert.equal(target.pathname,'/api/connections/cloudflare/start');
+  assert.equal(target.searchParams.get('packs'),'cloudflare-developer-platform');
+  assert.equal(target.searchParams.get('return_to'),'/admin/agentsam');
+  assert.equal(registeredOAuthEntryUrl({...plugin,connectUrl:'https://evil.example/steal'},target.origin),null);
+});
+
+
 test("plugin resolver does not invent OAuth for unknown or non-OAuth plugin IDs",async()=>{
   const plugin={
     id:'plg_1234567890abcdef',plugin_key:'other',provider_key:'other',

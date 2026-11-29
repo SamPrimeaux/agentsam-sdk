@@ -40,6 +40,8 @@ export function normalizeProviderPermissionCatalog(input, providerKey = 'cloudfl
         description: String(pack.description || ''),
         scopes: strings(pack.scopes),
         capabilities: strings(pack.capabilities),
+        pluginKey: String(pack.pluginKey || pack.plugin_key || '').trim() || null,
+        pluginId: String(pack.pluginId || pack.plugin_id || '').trim() || null,
       };
     })
     .filter(Boolean);
@@ -51,6 +53,7 @@ export function normalizeProviderPermissionCatalog(input, providerKey = 'cloudfl
         id,
         label: String(capability.label || id),
         scopes: strings(capability.scopes),
+        pluginKeys: strings(capability.pluginKeys ?? capability.plugin_keys),
       };
     })
     .filter(Boolean);
@@ -92,6 +95,7 @@ export function normalizeProviderPermissionCatalog(input, providerKey = 'cloudfl
     capabilities,
     availablePermissions: [...permissionRows.values()].sort((a, b) => a.scope.localeCompare(b.scope)),
     availableScopes: allScopes,
+    pluginKeys: strings(input.pluginKeys ?? input.plugin_keys),
   };
 }
 
@@ -162,6 +166,7 @@ export function resolvePermissionScopes(catalog, { packs = [], capabilities = []
       scopes: [...catalog.availableScopes],
       packs: ['all'],
       capabilities: catalog.capabilities.map((capability) => capability.id),
+      ...(catalog.pluginKeys?.length ? { pluginKeys: catalog.pluginKeys } : {}),
     };
   }
   const useDefaults = !requestedPacks.length && !requestedCapabilities.length;
@@ -199,11 +204,21 @@ export function resolvePermissionScopes(catalog, { packs = [], capabilities = []
   for (const id of effectiveCapabilities) {
     for (const scope of capabilityMap.get(id)?.scopes || []) scopes.add(scope);
   }
+  const selectedPluginKeys = new Set();
+  for (const id of expanded.packs) {
+    const pluginKey = packMap.get(id)?.pluginKey;
+    if (pluginKey) selectedPluginKeys.add(pluginKey);
+  }
+  for (const id of resolvedCapabilities) {
+    const capability = capabilityMap.get(id);
+    for (const pluginKey of capability?.pluginKeys || []) selectedPluginKeys.add(pluginKey);
+  }
   return {
     ok: true,
     scopes: [...scopes],
     packs: expanded.packs,
     capabilities: [...resolvedCapabilities],
+    ...(selectedPluginKeys.size ? { pluginKeys: [...selectedPluginKeys] } : {}),
   };
 }
 

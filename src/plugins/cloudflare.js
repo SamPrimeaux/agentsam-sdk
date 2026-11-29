@@ -1,6 +1,6 @@
 import { normalizePluginManifest } from './contracts.js';
 
-export const AGENTSAM_MCP_PLUGIN_MANIFEST = normalizePluginManifest({
+export const CLOUDFLARE_PLUGIN_MANIFEST = normalizePluginManifest({
   plugin_key: 'cloudflare',
   provider_key: 'cloudflare',
   plugin_kind: 'oauth',
@@ -65,7 +65,57 @@ export const AGENTSAM_MCP_PLUGIN_MANIFEST = normalizePluginManifest({
 
 // Backward-compatible export name for early SDK adopters. The installed
 // identity is @cloudflare; Cloudflare is the provider and OAuth authority.
-export const CLOUDFLARE_PLUGIN_MANIFEST = AGENTSAM_MCP_PLUGIN_MANIFEST;
+// Deprecated source-level alias. The parent plugin identity is cloudflare; the internal runtime is cloudflare-api-runtime.
+export const AGENTSAM_MCP_PLUGIN_MANIFEST = CLOUDFLARE_PLUGIN_MANIFEST;
+
+export const CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST = normalizePluginManifest({
+  plugin_key: 'cloudflare-api-runtime',
+  provider_key: 'cloudflare',
+  plugin_kind: 'api',
+  category: 'developer_platform',
+  display_name: 'Cloudflare API Runtime',
+  short_name: 'Cloudflare API',
+  description: 'Internal Cloudflare API dispatcher. Domain-specific Cloudflare plugins own permission selection and connection status.',
+  mention_aliases: ['@cloudflare-api-runtime', 'cloudflare api runtime'],
+  endpoint_url: 'https://api.cloudflare.com/client/v4',
+  transport: 'http_rest',
+  auth_type: 'oauth',
+  oauth_connect_url: null,
+  // Capability definitions are seeded in agentsam_capabilities; this manifest
+  // only references those keys from its tool definitions.
+  capabilities: [],
+  tool_lanes: ['typed', 'mcp', 'api', 'codemode'],
+  resource_scope: { owner: 'account', oauth_connection_table: 'user_oauth_tokens' },
+  config: { token_source: 'user_oauth_tokens', permission_owner: 'cloudflare-domain-plugins' },
+  composer_visible: false,
+  settings_visible: false,
+
+  metadata: { execution_strategy: 'runtime_selected', code_mode_is_plugin: false, system_runtime: true, permission_owner: 'cloudflare-domain-plugins' },
+  health_strategy: 'oauth_probe',
+  tools: [
+    {
+      tool_key: 'cloudflare-api-runtime.docs', tool_name: 'cloudflare_api_runtime_docs', display_name: 'Cloudflare docs',
+      description: 'Search Cloudflare developer documentation.', dispatch_target: 'mcp',
+      capability_key: 'cloudflare.api.docs', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'docs' },
+      input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
+      risk_level: 'low', connector_access_class: 'read', intent_tags: ['cloudflare', 'docs', 'search'],
+    },
+    {
+      tool_key: 'cloudflare-api-runtime.search', tool_name: 'cloudflare_api_runtime_search', display_name: 'Search Cloudflare API',
+      description: 'Search Cloudflare’s current OpenAPI spec for operations before executing code.', dispatch_target: 'plugin',
+      capability_key: 'cloudflare.api.search', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'search', network: 'none' },
+      input_schema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false },
+      risk_level: 'low', connector_access_class: 'read', intent_tags: ['cloudflare', 'openapi', 'search'],
+    },
+    {
+      tool_key: 'cloudflare-api-runtime.execute', tool_name: 'cloudflare_api_runtime_execute', display_name: 'Execute Cloudflare API',
+      description: 'Run an approved AgentSam Cloudflare program with the connected OAuth token kept outside generated code.', dispatch_target: 'codemode',
+      capability_key: 'cloudflare.api.execute', handler_config: { server_url: 'https://mcp.cloudflare.com/mcp', remote_tool: 'execute', network: 'cloudflare_api_only' },
+      input_schema: { type: 'object', properties: { code: { type: 'string' }, account_id: { type: 'string' } }, required: ['code'], additionalProperties: false },
+      risk_level: 'high', requires_approval: true, requires_confirmation: true, connector_access_class: 'write', intent_tags: ['cloudflare', 'api', 'execute'],
+    },
+  ],
+});
 
 // Inner Animal Media Platform owns a separate confidential Cloudflare OAuth
 // client. It is a distinct installation from Local Studio's public PKCE client

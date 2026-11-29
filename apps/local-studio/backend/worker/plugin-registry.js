@@ -1,5 +1,4 @@
 import {
-  CLOUDFLARE_PLUGIN_MANIFEST,
   installPlugin,
   listPlugins,
   listPluginTools,
@@ -12,6 +11,7 @@ import { probeCloudflareConnection } from '@inneranimalmedia/agentsam-connector-
 import { callCloudflareMcpTool, executeAgentSamCloudflareProgram, searchCloudflareApi } from './cloudflare-code-mode.js';
 import { executeCompletefulNative } from './completeful-native.js';
 import { runRemotePluginTool } from './plugin-oauth.js';
+import { LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST } from './cloudflare-runtime-manifest.js';
 
 function withFailureOrigin(error, origin) {
   const failure = error && typeof error === 'object' ? error : new Error(String(error));
@@ -19,30 +19,157 @@ function withFailureOrigin(error, origin) {
   return failure;
 }
 
-// The one place the Cloudflare plugin key is read from; everything else imports this.
-export const CLOUDFLARE_PLUGIN_KEY = CLOUDFLARE_PLUGIN_MANIFEST.plugin_key;
-export const CLOUDFLARE_PLUGIN_NAME = CLOUDFLARE_PLUGIN_MANIFEST.display_name;
-
 const LOCAL_STUDIO_CLOUDFLARE_MANIFEST = Object.freeze({
-  ...CLOUDFLARE_PLUGIN_MANIFEST,
+  ...LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST,
   installation_key: 'local-studio-pkce',
 });
 
+export const CLOUDFLARE_PLUGIN_KEY = LOCAL_STUDIO_CLOUDFLARE_MANIFEST.plugin_key;
+export const CLOUDFLARE_PLUGIN_NAME = 'Cloudflare';
+
+function uniqueStrings(values) {
+  return [...new Set((Array.isArray(values) ? values : []).map(value => String(value || '').trim()).filter(Boolean))];
+}
+
+function parseJsonObject(value) {
+  try {
+    const parsed = JSON.parse(value || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 export async function materializeCloudflarePlugin(env, accountId, options = {}) {
-  const installed = await installPlugin(env.DB, {
+  const install = options.installPlugin || installPlugin;
+  const probeConnection = options.probeCloudflareConnection || probeCloudflareConnection;
+  const recordHealth = options.recordPluginHealthCheck || recordPluginHealthCheck;
+  const installed = await install(env.DB, {
     accountId,
     environment: options.environment || 'production',
     manifest: LOCAL_STUDIO_CLOUDFLARE_MANIFEST,
-    // A per-account install must never overwrite the shared plugin definition
-    // (including its OAuth permission catalog) or a user's enabled preference.
     preserveRegistry: true,
     preserveEnabled: true,
   });
-  const probe = options.connected ? await probeCloudflareConnection(env, accountId) : null;
+
+  // Domain plugins own scope packs. Their credentials remain one account-owned
+  // Local Studio token per Cloudflare account, never an InnerAnimalMedia grant.
+  const oauthClientId = String(options.oauthClientId || env.CLOUDFLARE_OAUTH_CLIENT_ID || '').trim();
+  const [pluginResult, tokenResult] = await Promise.all([
+    env.DB.prepare(
+      "SELECT id,plugin_key,config_json,composer_visible,settings_visible FROM agentsam_plugins " +
+      "WHERE provider_key='cloudflare' AND plugin_kind='oauth' AND plugin_key<>'cloudflare' " +
+      "AND json_type(config_json,'$.oauth_permissions')='object' ORDER BY sort_priority,plugin_key",
+    ).all(),
+    oauthClientId
+      ? env.DB.prepare(
+          "SELECT account_identifier,scopes,is_active,revoked_at,last_refresh_error_code,refresh_token_encrypted FROM user_oauth_tokens " +
+          "WHERE account_id=? AND LOWER(provider)='cloudflare' AND oauth_owner='local-studio' " +
+          "AND oauth_client_id IN (?, 'legacy-local-studio') " +
+          "AND length(account_identifier)=32 AND lower(account_identifier) NOT GLOB '*[^0-9a-f]*' " +
+          "ORDER BY updated_at DESC",
+        ).bind(accountId, oauthClientId).all()
+      : Promise.resolve({ results: [] }),
+  ]);
+  const plugins = pluginResult?.results || [];
+  const tokens = tokenResult?.results?.length
+    ? tokenResult.results
+    : [{ account_identifier: null, scopes: '', is_active: 0, revoked_at: null, last_refresh_error_code: null, refresh_token_encrypted: null }];
+  const materialized = [];
+
+  for (const plugin of plugins) {
+    const config = parseJsonObject(plugin.config_json);
+    const permissionCatalog = config.oauth_permissions || {};
+    const pack = (Array.isArray(permissionCatalog.packs) ? permissionCatalog.packs : [])
+      .find(item => item?.id === plugin.plugin_key) || permissionCatalog.packs?.[0] || {};
+    const requiredScopes = uniqueStrings([
+      ...(permissionCatalog.baseline_scopes || []),
+      ...(pack.scopes || []),
+      ...(pack.read_scopes || []),
+      ...(pack.write_scopes || []),
+    ]);
+    const defaultInstallation = await env.DB.prepare(
+      "SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key='default' LIMIT 1",
+    ).bind(accountId, plugin.id).first();
+    const globallyDisabled = defaultInstallation?.setup_status === 'disabled';
+
+    for (const token of tokens) {
+      const accountIdentifier = String(token.account_identifier || '').trim();
+      const instanceKey = accountIdentifier ? 'cloudflare:' + accountIdentifier : 'default';
+      const existingInstallation = accountIdentifier
+        ? await env.DB.prepare(
+            "SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key=? LIMIT 1",
+          ).bind(accountId, plugin.id, instanceKey).first()
+        : defaultInstallation;
+      const userDisabled = globallyDisabled || existingInstallation?.setup_status === 'disabled';
+      const grantedScopes = uniqueStrings(String(token.scopes || '').split(/\s+/));
+      const granted = new Set(grantedScopes);
+      const missingScopes = requiredScopes.filter(scope => !granted.has(scope));
+      const active = Boolean(token.is_active) && !token.revoked_at;
+      const connected = Boolean(accountIdentifier) && active && missingScopes.length === 0;
+      const enabled = connected && !userDisabled ? 1 : 0;
+      const setupStatus = userDisabled ? 'disabled' : !accountIdentifier ? 'unconfigured' : connected ? 'connected' : 'configured';
+      const hasRefreshToken = Boolean(token.refresh_token_encrypted);
+      const healthStatus = accountIdentifier && !active ? 'auth_error'
+        : accountIdentifier && missingScopes.length ? 'degraded'
+        : accountIdentifier && !hasRefreshToken ? 'degraded' : 'unknown';
+      const secretRef = accountIdentifier ? 'oauth:cloudflare:' + accountIdentifier : null;
+      const resourceScope = JSON.stringify({
+        owner: 'account',
+        provider: 'cloudflare',
+        oauth_connection_table: 'user_oauth_tokens',
+        account_identifier: accountIdentifier || null,
+        plugin_key: plugin.plugin_key,
+        permission_pack: pack.id || plugin.plugin_key,
+      });
+      const installationConfig = JSON.stringify({
+        permission_pack: pack.id || plugin.plugin_key,
+        required_scopes: requiredScopes,
+        granted_scope_count: grantedScopes.length,
+        missing_scopes: missingScopes,
+        refresh_token_available: hasRefreshToken,
+        last_refresh_error_code: token.last_refresh_error_code || null,
+        account_identifier: accountIdentifier || null,
+      });
+      const result = await env.DB.prepare(
+        "INSERT INTO agentsam_plugin_installations (" +
+        "account_id,plugin_id,instance_key,enabled,setup_status,secret_ref,resource_scope_json,config_json," +
+        "health_status,last_error_code,composer_visible,settings_visible" +
+        ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?) " +
+        "ON CONFLICT(account_id,plugin_id,instance_key) DO UPDATE SET " +
+        "enabled=CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 0 ELSE excluded.enabled END, " +
+        "secret_ref=excluded.secret_ref,resource_scope_json=excluded.resource_scope_json,config_json=excluded.config_json, " +
+        "setup_status=CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 'disabled' ELSE excluded.setup_status END, " +
+        "health_status=excluded.health_status,last_error_code=excluded.last_error_code, " +
+        "composer_visible=excluded.composer_visible,settings_visible=excluded.settings_visible,updated_at=unixepoch()",
+      ).bind(
+        accountId, plugin.id, instanceKey, enabled, setupStatus, secretRef, resourceScope, installationConfig,
+        healthStatus, active ? null : token.last_refresh_error_code || null,
+        Number(plugin.composer_visible ?? 1), Number(plugin.settings_visible ?? 1),
+      ).run();
+      materialized.push({
+        plugin_id: plugin.id,
+        plugin_key: plugin.plugin_key,
+        account_identifier: accountIdentifier || null,
+        setup_status: userDisabled ? 'disabled' : setupStatus,
+        enabled,
+        missing_scope_count: missingScopes.length,
+        result,
+      });
+    }
+
+    if (tokens.some(token => /^[a-f0-9]{32}$/i.test(String(token.account_identifier || '').trim())) && defaultInstallation) {
+      await env.DB.prepare(
+        "DELETE FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key='default'",
+      ).bind(accountId, plugin.id).run();
+    }
+  }
+
+  const probe = options.connected ? await probeConnection(env, accountId) : null;
   if (probe) {
-    await recordPluginHealthCheck(env.DB, {
+    await recordHealth(env.DB, {
       pluginId: installed.plugin_id,
-      pluginKey: CLOUDFLARE_PLUGIN_KEY,
+      pluginKey: 'cloudflare-api-runtime',
       accountId,
       environment: options.environment || 'production',
       checkKind: 'oauth_probe',
@@ -58,14 +185,13 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
       details: { account_id: probe.account_id || null, scopes: probe.scopes || [] },
     });
   }
-  await env.DB.prepare(`
-    UPDATE agentsam_plugin_installations SET setup_status=?,
-      health_status=CASE WHEN ? THEN health_status ELSE 'unknown' END,
-      last_error_code=CASE WHEN ? THEN last_error_code ELSE NULL END,
-      last_error_message=CASE WHEN ? THEN last_error_message ELSE NULL END,
-      updated_at=unixepoch()
-    WHERE plugin_id=? AND account_id=?
-  `).bind(
+  await env.DB.prepare(
+    "UPDATE agentsam_plugin_installations SET setup_status=?, " +
+    "health_status=CASE WHEN ? THEN health_status ELSE 'unknown' END, " +
+    "last_error_code=CASE WHEN ? THEN last_error_code ELSE NULL END, " +
+    "last_error_message=CASE WHEN ? THEN last_error_message ELSE NULL END, updated_at=unixepoch() " +
+    "WHERE plugin_id=? AND account_id=? AND instance_key='local-studio-pkce'",
+  ).bind(
     options.connected ? 'connected' : options.available === false ? 'unconfigured' : 'configured',
     options.connected ? 1 : 0,
     options.connected ? 1 : 0,
@@ -73,7 +199,7 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
     installed.plugin_id,
     accountId,
   ).run();
-  return { installed, probe };
+  return { installed, domainPlugins: materialized, probe };
 }
 
 export async function loadPluginRegistry(env, accountId, options = {}) {
@@ -121,20 +247,20 @@ async function recordToolHealth(env, accountId, plugin, status, startedAt, error
 
 export async function createLocalStudioPluginRuntime(env, accountId, options = {}) {
   let registry = await loadPluginRegistry(env, accountId);
-  let plugin = registry.plugins.find((row) => row.plugin_key === CLOUDFLARE_PLUGIN_KEY);
+  let plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
   if (!plugin) {
     await materializeCloudflarePlugin(env, accountId, { connected: true, checkSource: 'tool_call' });
     registry = await loadPluginRegistry(env, accountId);
-    plugin = registry.plugins.find((row) => row.plugin_key === CLOUDFLARE_PLUGIN_KEY);
+    plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
   }
   const dispatch = async ({ tool, args }) => {
     if (!plugin) throw new Error('cloudflare_plugin_not_installed');
     const startedAt = Date.now();
     try {
       let result;
-      if (tool.tool_key === `${CLOUDFLARE_PLUGIN_KEY}.docs` || tool.tool_key === `${CLOUDFLARE_PLUGIN_KEY}.search`) {
+      if (tool.tool_key === 'cloudflare-api-runtime.docs' || tool.tool_key === 'cloudflare-api-runtime.search') {
         result = await searchCloudflareApi(args.query || args.code);
-      } else if (tool.tool_key === `${CLOUDFLARE_PLUGIN_KEY}.execute`) {
+      } else if (tool.tool_key === 'cloudflare-api-runtime.execute') {
         result = await executeAgentSamCloudflareProgram(env, accountId, args.code);
       } else {
         throw new Error(`cloudflare_tool_unsupported:${tool.tool_key}`);

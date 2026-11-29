@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  AGENTSAM_MCP_PLUGIN_MANIFEST,
+  CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST,
   BROWSER_MCP_PLUGIN_MANIFEST,
   buildPluginQualityReceipt,
   inspectPluginProduct,
@@ -15,7 +15,7 @@ import { readMcpServer } from '../mcp/index.js';
 import { promptToOpenUrl } from '../lib/open-url.js';
 import { readAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
 
-const CATALOG = Object.freeze({ [AGENTSAM_MCP_PLUGIN_MANIFEST.plugin_key]: AGENTSAM_MCP_PLUGIN_MANIFEST, browsermcp: BROWSER_MCP_PLUGIN_MANIFEST });
+const CATALOG = Object.freeze({ 'cloudflare-api-runtime': CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST, browsermcp: BROWSER_MCP_PLUGIN_MANIFEST });
 const PLUGIN_MIGRATION = '0001_agentsam_plugin_runtime.sql';
 
 function statePath(cwd) { return path.join(path.resolve(cwd), '.agentsam', 'plugins.json'); }
@@ -39,7 +39,7 @@ function parse(argv) {
     action: argv[0] || 'list', key: '', cwd: process.cwd(), json: false,
     client: 'agentsam',
     origin: '', evidence: '',
-    timeoutMs: 180_000, noOpen: false,
+    timeoutMs: 180_000, noOpen: false, pack: '',
   };
   for (let i = 1; i < argv.length; i += 1) {
     if (argv[i] === '--cwd') out.cwd = argv[++i] || out.cwd;
@@ -49,6 +49,7 @@ function parse(argv) {
     else if (argv[i] === '--evidence') out.evidence = argv[++i] || out.evidence;
     else if (argv[i] === '--timeout') out.timeoutMs = Math.max(1_000, Number(argv[++i]) || out.timeoutMs);
     else if (argv[i] === '--no-open') out.noOpen = true;
+    else if (argv[i] === '--pack') out.pack = argv[++i] || out.pack;
     else if (!out.key) out.key = argv[i];
     else throw new Error(`unknown plugins option:${argv[i]}`);
   }
@@ -85,7 +86,7 @@ async function fetchConnector(opts, token, pathname, init = {}) {
 }
 
 async function connectPlugin(opts, key, hostOptions = {}) {
-  if (key !== AGENTSAM_MCP_PLUGIN_MANIFEST.plugin_key && key !== 'browsermcp') throw new Error(`plugin_connect_not_supported:${key}`);
+  if (key !== 'cloudflare-api-runtime' && key !== 'browsermcp') throw new Error(`plugin_connect_not_supported:${key}`);
   const state = readState(opts.cwd);
   if (!state.plugins[key]) {
     state.plugins[key] = { plugin_key: key, installed_at: new Date().toISOString(), manifest: CATALOG[key] };
@@ -114,14 +115,18 @@ async function connectPlugin(opts, key, hostOptions = {}) {
   }
 
   const { token } = await resolveCliBearer(opts);
-  const start = await fetchConnector(opts, token, '/api/connections/cloudflare/start');
+  const pack = String(opts.pack || '').trim();
+  if (!pack) throw new Error('cloudflare_permission_pack_required: pass --pack <plugin-key>');
+  const startPath = `/api/connections/cloudflare/start?packs=${encodeURIComponent(pack)}`;
+  const start = await fetchConnector(opts, token, startPath);
   const startBody = await start.json().catch(() => ({}));
   if (!start.ok || !startBody.authorize_url) {
     throw new Error(`plugin_connect_start_failed:${startBody.error || start.status}`);
   }
 
   if (!opts.json) {
-    console.log(`\n  Connect @${key} to Cloudflare`);
+    console.log('\n  Connect the Cloudflare API Runtime');
+    console.log(`  Permission pack: ${pack}`);
     console.log('  Your browser will ask you to approve the requested Cloudflare access.');
   }
   if (opts.noOpen) {
@@ -154,6 +159,8 @@ async function connectPlugin(opts, key, hostOptions = {}) {
       || statusBody?.connection?.cloudflare_account_id
       || null,
     scopes: statusBody?.scopes || statusBody?.connection?.scopes || [],
+    packs: startBody?.packs || [pack],
+    plugin_keys: startBody?.plugin_keys || [],
   };
   if (opts.json) writeJson(result);
   else console.log(connected ? `\n\n  ✓ Connected @${key}\n` : `\n\n  Authorization is still pending. Run \'agentsam plugins status @${key}\' to check again.\n`);
@@ -178,7 +185,7 @@ async function statusPlugin(opts, key, hostOptions = {}) {
     else console.log(`\n  @browsermcp: ${result.status} (${result.server_initialized ? 'MCP server initialized' : 'server not verified'}; browser pairing unverified)\n`);
     return result;
   }
-  if (key !== AGENTSAM_MCP_PLUGIN_MANIFEST.plugin_key) throw new Error(`unknown_plugin:${key}`);
+  if (key !== 'cloudflare-api-runtime') throw new Error(`unknown_plugin:${key}`);
   const { token } = await resolveCliBearer(opts);
   const response = await fetchConnector(opts, token, '/api/connections/cloudflare');
   const body = await response.json().catch(() => ({}));
@@ -228,7 +235,8 @@ export async function runPlugins(argv = [], hostOptions = {}) {
     else for (const row of rows) console.log(`  ${row.installed ? '✓' : '○'} @${row.plugin_key.padEnd(16)} ${row.description}`);
     return rows;
   }
-  const key = normalizePluginKey(opts.key || AGENTSAM_MCP_PLUGIN_MANIFEST.plugin_key);
+  if (!opts.key) throw new Error('plugin_key_required: pass an explicit plugin key');
+  const key = normalizePluginKey(opts.key);
   const manifest = CATALOG[key];
   if (!manifest) throw new Error(`unknown_plugin:${key}`);
   if (opts.action === 'connect') return connectPlugin(opts, key, hostOptions);

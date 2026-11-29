@@ -40,6 +40,8 @@ function dbFixture() {
   for(const file of ['0001_agentsam_plugin_runtime.sql','0022_agentsam_plugin_registry.sql','0023_agentsam_plugin_install_health.sql'])
     sqlite.exec(readFileSync(new URL('../../../migrations/d1/'+file,import.meta.url),'utf8'));
   sqlite.exec(readFileSync(new URL('../backend/migrations/1348_agentsam_public_plugin_oauth.sql',import.meta.url),'utf8'));
+  // Minimal owner-scoped provider token store for the Cloudflare runtime materializer.
+  sqlite.exec('CREATE TABLE user_oauth_tokens (account_id TEXT,provider TEXT,account_identifier TEXT,scopes TEXT,is_active INTEGER,revoked_at INTEGER,oauth_owner TEXT,oauth_client_id TEXT,metadata_json TEXT,access_token_encrypted TEXT,refresh_token_encrypted TEXT,expires_at INTEGER,last_refresh_error_code TEXT,updated_at INTEGER)');
   sqlite.exec('CREATE TABLE accounts(id TEXT PRIMARY KEY,email TEXT,display_name TEXT)');
   sqlite.prepare('INSERT INTO accounts(id,email,display_name) VALUES(?,?,?)').run(
     accountId,'studio-user@example.test','Studio User'
@@ -49,6 +51,16 @@ function dbFixture() {
   ) VALUES (?,?,'connections',?,'mcp','AgentSam Brand','remote_jsonrpc','oauth',?,'Productivity',0)`).run(
     pluginId,pluginKey,pluginKey,endpoint
   );
+  sqlite.prepare(`INSERT INTO agentsam_plugins(
+    id,plugin_key,family_key,provider_key,plugin_kind,display_name,transport,auth_type,endpoint_url,category,composer_visible
+  ) VALUES (?,'cloudflare-api-runtime','connections','cloudflare','api','Cloudflare API Runtime','http_rest','oauth','https://api.cloudflare.com/client/v4','Developer Platform',0)`)
+    .run('plg_cloudflare_runtime');
+  sqlite.prepare('INSERT INTO agentsam_capabilities(capability_key,domain,verb,description,is_mutating,is_active) VALUES (?,?,?,?,?,?)')
+    .run('cloudflare.api.docs','cloudflare','docs','Search Cloudflare documentation',0,1);
+  sqlite.prepare('INSERT INTO agentsam_capabilities(capability_key,domain,verb,description,is_mutating,is_active) VALUES (?,?,?,?,?,?)')
+    .run('cloudflare.api.search','cloudflare','search','Search Cloudflare API schema',0,1);
+  sqlite.prepare('INSERT INTO agentsam_capabilities(capability_key,domain,verb,description,is_mutating,is_active) VALUES (?,?,?,?,?,?)')
+    .run('cloudflare.api.execute','cloudflare','execute','Execute Cloudflare API operations',1,1);
   sqlite.prepare(`INSERT INTO agentsam_plugin_installations(account_id,plugin_id,instance_key,enabled,composer_visible)
     VALUES (?,?,'catalog-v1',0,0)`).run(accountId,pluginId);
   const DB={

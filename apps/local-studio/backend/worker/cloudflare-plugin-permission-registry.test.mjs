@@ -1,12 +1,49 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { DatabaseSync } from 'node:sqlite';
 import { createPluginOAuthPermissionRegistry } from './cloudflare-plugin-permission-registry.js';
 
-test('host adapter reads the configured Cloudflare provider plugin permission authority', async () => {
+function pluginRow(id, pluginKey, permissions) {
+  return {
+    id,
+    plugin_key: pluginKey,
+    display_name: pluginKey,
+    description: pluginKey,
+    category: 'connections',
+    config_json: JSON.stringify({ oauth_permissions: permissions }),
+  };
+}
+
+test('Cloudflare permission adapter aggregates multiple plugin-owned catalogs', async () => {
   let sql = '';
   let args = [];
+  const rows = [
+    pluginRow('plg_dev', 'cloudflare-developer-platform', {
+      version: 1,
+      baseline_scopes: ['offline_access'],
+      default_packs: [],
+      default_capabilities: [],
+      allow_full_catalog_opt_in: false,
+      aliases: { data: ['cloudflare-developer-platform'] },
+      packs: [{ id: 'cloudflare-developer-platform', label: 'Developer Platform', scopes: ['d1.read', 'd1.write'], capabilities: ['cloudflare.d1'] }],
+      capabilities: [{ id: 'cloudflare.d1', label: 'D1', scopes: ['d1.read', 'd1.write'] }],
+      available_permissions: [
+        { scope: 'd1.read', label: 'D1 Read', category: 'developer-platform' },
+        { scope: 'd1.write', label: 'D1 Write', category: 'developer-platform' },
+      ],
+    }),
+    pluginRow('plg_security', 'cloudflare-app-security', {
+      version: 1,
+      baseline_scopes: ['offline_access'],
+      default_packs: [],
+      default_capabilities: [],
+      allow_full_catalog_opt_in: false,
+      aliases: { security: ['cloudflare-app-security'] },
+      packs: [{ id: 'cloudflare-app-security', label: 'Application Security', scopes: ['access-policy.read'], capabilities: ['cloudflare.security'] }],
+      capabilities: [{ id: 'cloudflare.security', label: 'Security', scopes: ['access-policy.read'] }],
+      available_permissions: [{ scope: 'access-policy.read', label: 'Read Access Policies', category: 'app-security' }],
+    }),
+  ];
   const env = {
     DB: {
       prepare(statement) {
@@ -14,61 +51,39 @@ test('host adapter reads the configured Cloudflare provider plugin permission au
         return {
           bind(...values) {
             args = values;
-            return {
-              first: async () => ({
-                id: 'plg_root',
-                plugin_key: 'cloudflare',
-                config_json: JSON.stringify({
-                  oauth_permissions: {
-                    version: 1,
-                    baseline_scopes: ['offline_access'],
-                    default_packs: [],
-                    default_capabilities: ['cloudflare.r2'],
-                    allow_full_catalog_opt_in: true,
-                    aliases: { media: ['store', 'create'] },
-                    packs: [
-                      { id: 'watch', label: 'Watch', read_scopes: ['workers-tail.read'], write_scopes: [] },
-                      { id: 'store', label: 'Store', read_scopes: ['d1.read'], write_scopes: ['d1.write'] },
-                      { id: 'create', label: 'Create', read_scopes: ['images.read'], write_scopes: ['images.write'] },
-                    ],
-                    capabilities: [{ id: 'cloudflare.r2', scopes: ['workers-r2.read', 'workers-r2.write'] }],
-                    available_permissions: [{ scope: 'access-policy.read', label: 'Read Access Policies', category: 'zero-trust' }],
-                  },
-                }),
-              }),
-            };
+            return { all: async () => ({ results: rows }) };
           },
         };
       },
     },
   };
   const catalog = await createPluginOAuthPermissionRegistry(env).getOAuthPermissionCatalog('cloudflare');
-  assert.deepEqual(args, ['cloudflare', 'cloudflare']);
-  assert.match(sql, /plugin_key=\?/);
-  assert.equal(catalog.pluginId, 'plg_root');
-  assert.equal(catalog.pluginKey, 'cloudflare');
+  assert.deepEqual(args, ['cloudflare']);
+  assert.match(sql, /provider_key=\?/);
+  assert.match(sql, /plugin_kind='oauth'/);
+  assert.match(sql, /json_type\(config_json,'\$\.oauth_permissions'\)/);
+  assert.doesNotMatch(sql, /plugin_key=\?/);
+  assert.equal(catalog.pluginId, null);
+  assert.equal(catalog.pluginKey, 'cloudflare-domain-plugins');
+  assert.deepEqual(catalog.pluginKeys, ['cloudflare-developer-platform', 'cloudflare-app-security']);
   assert.deepEqual(catalog.baselineScopes, ['offline_access']);
   assert.deepEqual(catalog.defaultPacks, []);
-  assert.deepEqual(catalog.defaultCapabilities, ['cloudflare.r2']);
-  assert.equal(catalog.allowFullCatalogOptIn, true);
-  assert.deepEqual(catalog.packs.find((pack) => pack.id === 'store').scopes, ['d1.read', 'd1.write']);
-  assert.ok(catalog.availablePermissions.some((permission) => permission.scope === 'images.write'));
-  assert.ok(catalog.availablePermissions.some((permission) => permission.scope === 'access-policy.read' && permission.label === 'Read Access Policies'));
+  assert.deepEqual(catalog.defaultCapabilities, []);
+  assert.equal(catalog.allowFullCatalogOptIn, false);
+  assert.deepEqual(catalog.packs.map(pack => pack.id), ['cloudflare-app-security', 'cloudflare-developer-platform']);
+  assert.equal(catalog.packs.find(pack => pack.id === 'cloudflare-developer-platform').pluginKey, 'cloudflare-developer-platform');
+  assert.equal(catalog.packs.find(pack => pack.id === 'cloudflare-app-security').pluginId, 'plg_security');
+  assert.ok(catalog.availablePermissions.some(permission => permission.scope === 'access-policy.read' && permission.label === 'Read Access Policies'));
+  assert.deepEqual(catalog.availablePermissions.map(permission => permission.scope), ['access-policy.read', 'd1.read', 'd1.write', 'offline_access']);
 });
 
-test('host adapter fails closed if the configured plugin permission catalog is missing or malformed', async () => {
-  for (const row of [
-    null,
-    { id: 'plg_root', plugin_key: 'cloudflare', config_json: '{"oauth_permissions":{"version":2}}' },
-    { id: 'plg_root', plugin_key: 'cloudflare', config_json: '{invalid-json' },
+test('Cloudflare permission adapter fails closed when no valid plugin-owned catalog exists', async () => {
+  for (const rows of [
+    [],
+    [{ id: 'plg_bad', plugin_key: 'cloudflare-bad', config_json: '{invalid-json' }],
+    [{ id: 'plg_bad', plugin_key: 'cloudflare-bad', config_json: JSON.stringify({ oauth_permissions: { version: 2 } }) }],
   ]) {
-    const env = {
-      DB: {
-        prepare: () => ({
-          bind: () => ({ first: async () => row }),
-        }),
-      },
-    };
+    const env = { DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: rows }) }) }) } };
     assert.equal(await createPluginOAuthPermissionRegistry(env).getOAuthPermissionCatalog('cloudflare'), null);
   }
 });
@@ -81,16 +96,15 @@ test('host adapter can map another provider to a different registered plugin key
         bind: (...values) => {
           args = values;
           return {
-            first: async () => ({
-              id: 'plg_other',
-              plugin_key: 'my-google-connector',
-              config_json: JSON.stringify({
-                oauth_permissions: {
-                  version: 1,
-                  default_scopes: ['profile'],
-                  available_scopes: ['profile'],
-                },
-              }),
+            first: async () => pluginRow('plg_other', 'my-google-connector', {
+              version: 1,
+              baseline_scopes: ['profile'],
+              default_packs: [],
+              default_capabilities: [],
+              allow_full_catalog_opt_in: false,
+              packs: [],
+              capabilities: [],
+              available_permissions: [{ scope: 'profile', label: 'Profile', category: 'identity' }],
             }),
           };
         },
@@ -102,9 +116,10 @@ test('host adapter can map another provider to a different registered plugin key
   }).getOAuthPermissionCatalog('google');
   assert.deepEqual(args, ['my-google-connector', 'google']);
   assert.equal(catalog.pluginKey, 'my-google-connector');
+  assert.deepEqual(catalog.baselineScopes, ['profile']);
 });
 
-test('host adapter reads previously granted scopes for the exact active account', async () => {
+test('host adapter reads previously granted scopes for the exact active Cloudflare account', async () => {
   let sql = '';
   let args = [];
   const env = {
@@ -122,23 +137,19 @@ test('host adapter reads previously granted scopes for the exact active account'
     },
   };
   const scopes = await createPluginOAuthPermissionRegistry(env).getActiveGrantedScopes({
-    ownerId: 'user-1',
-    providerKey: 'cloudflare',
-    accountIdentifier: 'account-1',
+    ownerId: 'user-1', providerKey: 'cloudflare', accountIdentifier: 'account-1',
   });
   assert.deepEqual(args, ['user-1', 'cloudflare', 'account-1', 'cloudflare-client']);
   assert.match(sql, /FROM user_oauth_tokens/);
   assert.match(sql, /account_id=\?/);
   assert.match(sql, /account_identifier=\?/);
-  assert.match(sql, /oauth_owner/);
-  assert.match(sql, /oauth_client_id/);
+  assert.match(sql, /oauth_owner='local-studio'/);
+  assert.match(sql, /oauth_client_id IN/);
   assert.deepEqual(scopes, ['d1.read', 'images.read']);
 });
 
 test('host adapter returns an empty grant for no active token and null when the host store is unavailable', async () => {
-  const emptyEnv = {
-    DB: { prepare: () => ({ bind: () => ({ first: async () => null }) }) },
-  };
+  const emptyEnv = { CLOUDFLARE_OAUTH_CLIENT_ID: 'cloudflare-client', DB: { prepare: () => ({ bind: () => ({ first: async () => null }) }) } };
   assert.deepEqual(await createPluginOAuthPermissionRegistry(emptyEnv).getActiveGrantedScopes({
     ownerId: 'user-1', providerKey: 'cloudflare', accountIdentifier: 'account-1',
   }), []);
@@ -147,60 +158,65 @@ test('host adapter returns an empty grant for no active token and null when the 
   }), null);
 });
 
-test('plugin-owned migration preserves the Cloudflare catalog and the exact default grant', () => {
+test('historical migration contains the original Cloudflare permission inventory', () => {
   const sql = readFileSync(new URL('../migrations/1387_plugin_owned_oauth_permissions.sql', import.meta.url), 'utf8');
   const match = sql.match(/json\('({[\s\S]*?})'\)/);
-  assert.ok(match, 'expected a plugin-owned OAuth permission JSON payload');
+  assert.ok(match, 'expected the historical plugin-owned OAuth permission JSON payload');
   const catalog = JSON.parse(match[1]);
-  assert.deepEqual(catalog.packs.map((pack) => pack.id).sort(), ['build', 'create', 'publish', 'store', 'watch']);
-  assert.deepEqual(catalog.default_capabilities, [
-    'cloudflare.workers',
-    'cloudflare.d1',
-    'cloudflare.r2',
-    'cloudflare.pages',
-    'cloudflare.images',
-    'cloudflare.stream',
-    'cloudflare.vectorize',
-    'cloudflare.hyperdrive',
-    'cloudflare.mcp_portals',
-    'cloudflare.agents',
-    'cloudflare.workflows',
-  ]);
   assert.equal(catalog.capabilities.length, 39);
   assert.equal(catalog.available_permissions.length, 374);
-  assert.equal(catalog.allow_full_catalog_opt_in, true);
+});
+
+test('the migrated eight-plugin catalog aggregates to the full 374-scope provider catalog', async () => {
+  const sql = readFileSync(new URL('../migrations/1404_cloudflare_permission_plugin_families.sql', import.meta.url), 'utf8');
+  const payloads = [...sql.matchAll(/json\('(\{[^']*"oauth_permissions"[^']*\})'\)/gs)];
+  const rows = payloads.map((match, index) => {
+    const config = JSON.parse(match[1]);
+    const pack = config.oauth_permissions.packs[0];
+    return {
+      id: 'plg_' + String(index + 1).padStart(16, '0'),
+      plugin_key: pack.id,
+      display_name: pack.label,
+      description: pack.description,
+      category: 'cloudflare',
+      config_json: JSON.stringify(config),
+    };
+  });
+  const env = { DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: rows }) }) }) } };
+  const catalog = await createPluginOAuthPermissionRegistry(env).getOAuthPermissionCatalog('cloudflare');
+  assert.equal(catalog.packs.length, 8);
+  assert.equal(catalog.availablePermissions.length, 374);
+  assert.equal(new Set(catalog.availablePermissions.map(permission => permission.scope)).size, 374);
+  assert.equal(catalog.capabilities.length, 39);
+  assert.equal(catalog.pluginKeys.length, 8);
+  assert.deepEqual(catalog.defaultPacks, []);
+  assert.deepEqual(catalog.defaultCapabilities, []);
+  assert.equal(catalog.allowFullCatalogOptIn, false);
+});
+
+test('domain plugin migration partitions every Cloudflare scope and capability exactly once', () => {
+  const sql = readFileSync(new URL('../migrations/1404_cloudflare_permission_plugin_families.sql', import.meta.url), 'utf8');
+  const payloads = [...sql.matchAll(/json\('(\{[^']*"oauth_permissions"[^']*\})'\)/gs)];
+  assert.equal(payloads.length, 8, 'expected eight plugin-owned permission catalogs');
+  const catalogs = payloads.map(match => JSON.parse(match[1]).oauth_permissions);
+  const scopes = catalogs.flatMap(catalog => catalog.available_permissions.map(permission => permission.scope));
+  const capabilities = catalogs.flatMap(catalog => catalog.capabilities.map(capability => capability.id));
+  assert.equal(scopes.length, 374);
+  assert.equal(new Set(scopes).size, 374);
+  assert.equal(capabilities.length, 39);
+  assert.equal(new Set(capabilities).size, 39);
+  assert.ok(catalogs.every(catalog => catalog.default_packs.length === 0));
+  assert.ok(catalogs.every(catalog => catalog.default_capabilities.length === 0));
+  assert.ok(catalogs.every(catalog => catalog.allow_full_catalog_opt_in === false));
+  assert.deepEqual(catalogs[0].baseline_scopes, ['account-settings.read', 'user-details.read', 'memberships.read', 'offline_access']);
+  assert.match(sql, /plugin_key='cloudflare-api-runtime'/);
+  assert.match(sql, /oauth_connection_table/);
+  assert.equal((sql.match(/json\('\[\]'\),json\('\["typed","api"\]'\)/g) || []).length, 8);
+  assert.match(sql, /tool_name=replace\(tool_name,'agentsam_mcp_','cloudflare_api_runtime_'\)/);
+  assert.match(sql, /INSERT OR IGNORE INTO agentsam_capabilities/);
+  assert.doesNotMatch(sql, /DELETE FROM agentsam_plugin_oauth_grants/);
 });
 
 test('host adapter does not assume a database binding exists', async () => {
   assert.equal(await createPluginOAuthPermissionRegistry({}).getOAuthPermissionCatalog('cloudflare'), null);
-});
-
-
-
-test('parent Cloudflare migration restores the exact canonical catalog without rewriting the legacy MCP plugin', () => {
-  const legacySql = readFileSync(new URL('../migrations/1387_plugin_owned_oauth_permissions.sql', import.meta.url), 'utf8');
-  const restoreSql = readFileSync(new URL('../migrations/1400_restore_cloudflare_oauth_permission_catalog.sql', import.meta.url), 'utf8');
-  const extract = (sql) => {
-    const match = sql.match(/json\('(\{[\s\S]*?\})'\)/);
-    assert.ok(match, 'expected a Cloudflare OAuth permission catalog payload');
-    return JSON.parse(match[1]);
-  };
-  const canonical = extract(legacySql);
-  assert.deepEqual(extract(restoreSql), canonical);
-  assert.match(restoreSql, /WHERE plugin_key = 'cloudflare'\s+AND provider_key = 'cloudflare'\s+AND plugin_kind = 'oauth'/);
-  assert.doesNotMatch(restoreSql, /agentsam-mcp/);
-
-  const db = new DatabaseSync(':memory:');
-  db.exec(`CREATE TABLE agentsam_plugins (
-    plugin_key TEXT PRIMARY KEY, provider_key TEXT, plugin_kind TEXT,
-    config_json TEXT, updated_at INTEGER
-  )`);
-  db.prepare('INSERT INTO agentsam_plugins VALUES (?,?,?,?,0)').run('cloudflare', 'cloudflare', 'oauth', '{}');
-  db.prepare('INSERT INTO agentsam_plugins VALUES (?,?,?,?,0)').run('agentsam-mcp', 'cloudflare', 'oauth', '{}');
-  db.exec(restoreSql);
-  const parent = JSON.parse(db.prepare('SELECT config_json FROM agentsam_plugins WHERE plugin_key=?').get('cloudflare').config_json);
-  const legacy = JSON.parse(db.prepare('SELECT config_json FROM agentsam_plugins WHERE plugin_key=?').get('agentsam-mcp').config_json);
-  assert.deepEqual(parent.oauth_permissions, canonical);
-  assert.equal(legacy.oauth_permissions, undefined);
-  db.close();
 });
