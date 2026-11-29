@@ -41,68 +41,7 @@ test('media requests require the already-authenticated Local Studio principal', 
   assert.equal(env.calls.length, 0);
 });
 
-test('explicit InnerAnimalMedia provider still proxies image inventory through IAM_API', async () => {
-  const env = provider((upstream) => {
-    const url = new URL(upstream.url);
-    assert.equal(url.origin, 'https://inneranimalmedia.com');
-    assert.equal(url.pathname, '/api/images');
-    assert.equal(url.searchParams.get('source'), 'cf_images');
-    assert.equal(url.searchParams.get('page'), '2');
-    assert.equal(url.searchParams.get('per_page'), '7');
-    assert.equal(url.searchParams.get('q'), 'hero');
-    assert.equal(url.searchParams.get('workspace_id'), 'ws_media_demo');
-    assert.equal(url.searchParams.get('tenant_id'), 'tenant_media_demo');
-    assert.equal(url.searchParams.get('r2_bucket'), 'inneranimalmedia');
-    assert.equal(upstream.headers.get('cookie'), 'iam_session=account-session');
-    assert.equal(upstream.headers.get('authorization'), 'Bearer session-token');
-    assert.equal(upstream.headers.get('origin'), origin);
-    return jsonResponse({
-      ok: true,
-      items: [{ id: 'img_hero', filename: 'hero.png', mime_type: 'image/png', size_bytes: 42, url: 'https://inneranimalmedia.com/media/hero.png', tags: ['brand'] }],
-      total: 1,
-      r2_buckets: [{ name: 'inneranimalmedia' }],
-      r2_bucket: 'inneranimalmedia',
-    });
-  });
-  const request = mediaRequest('/api/admin/media?provider=inneranimalmedia&source=cf_images&page=2&page_size=7&q=hero&workspace_id=ws_media_demo&tenant_id=tenant_media_demo&r2_bucket=inneranimalmedia', {
-    headers: {
-      cookie: 'iam_session=account-session',
-      authorization: 'Bearer session-token',
-      origin,
-    },
-  });
-  const response = await handleStudioContentMediaApi(request, env, principal);
-  const data = await parseJson(response);
-  assert.equal(response.status, 200);
-  assert.equal(data.assets.length, 1);
-  assert.equal(data.assets[0].id, 'img_hero');
-  assert.equal(data.assets[0].content_type, 'image/png');
-  assert.deepEqual(data.assets[0].tags, ['brand']);
-  assert.equal(data.r2_buckets[0].bucket_name, 'inneranimalmedia');
-  assert.equal(data.pagination.page, 2);
-  assert.equal(env.calls.length, 1);
-});
 
-test('explicit InnerAnimalMedia provider video inventory uses Stream via IAM_API', async () => {
-  const env = provider((upstream) => {
-    const url = new URL(upstream.url);
-    assert.equal(url.pathname, '/api/stream/videos');
-    assert.equal(url.searchParams.get('limit'), '100');
-    assert.equal(url.searchParams.get('workspace_id'), 'ws_video_demo');
-    return jsonResponse({
-      videos: [{ uid: 'stream_uid_1', thumbnail: 'https://images.example/thumb.jpg', hls: 'https://video.example/master.m3u8', duration: 12.5, ready: true }],
-      total: 1,
-    });
-  });
-  const response = await handleStudioContentMediaApi(mediaRequest('/api/admin/media?provider=inneranimalmedia&kind=video&workspace_id=ws_video_demo'), env, principal);
-  const data = await parseJson(response);
-  assert.equal(response.status, 200);
-  assert.equal(data.source, 'stream');
-  assert.equal(data.counts.videos, 1);
-  assert.equal(data.assets[0].source, 'stream');
-  assert.equal(data.assets[0].folder, 'videos');
-  assert.equal(data.assets[0].duration_ms, 12500);
-});
 
 test('#419 default Cloudflare gallery never calls IAM_API when OAuth client is available', async () => {
   const env = {
@@ -235,33 +174,6 @@ test('#419 default gallery without OAuth does not fall back to IAM_API', async (
   assert.match(String(data.error || ''), /cloudflare_/);
 });
 
-test('explicit InnerAnimalMedia provider uploads retain the source in the canonical R2 bucket', async () => {
-  const env = provider(async (upstream) => {
-    assert.equal(new URL(upstream.url).pathname, '/api/images/upload');
-    assert.equal(new URL(upstream.url).searchParams.get('destination'), 'r2');
-    const form = await upstream.formData();
-    assert.equal(form.get('r2_bucket'), 'inneranimalmedia');
-    assert.equal(form.get('alt_text'), 'Workshop model');
-    assert.deepEqual(JSON.parse(form.get('tags')), ['project', 'models', 'derived', '3d']);
-    assert.equal(form.get('file').name, 'workshop.glb');
-    return jsonResponse({ ok: true, item: { id: 'asset_workshop', filename: 'workshop.glb', mime_type: 'model/gltf-binary', r2_bucket: 'inneranimalmedia', r2_key: 'models/workshop.glb' } });
-  });
-  const form = new FormData();
-  form.set('file', new File(['glb-bytes'], 'workshop.glb', { type: 'model/gltf-binary' }));
-  form.set('derivative_role', 'original');
-  form.set('folder', 'models');
-  form.set('source_media_asset_id', 'source_original_1');
-  form.set('tags', JSON.stringify(['project']));
-  form.set('alt_text', 'Workshop model');
-  const request = mediaRequest('/api/admin/media?provider=inneranimalmedia', { method: 'POST', body: form, headers: { cookie: 'iam_session=account-session', origin } });
-  const response = await handleStudioContentMediaApi(request, env, principal);
-  const data = await parseJson(response);
-  assert.equal(response.status, 200);
-  assert.equal(data.original_preserved, true);
-  assert.equal(data.uploaded_count, 1);
-  assert.equal(data.assets[0].r2_key, 'models/workshop.glb');
-  assert.equal(data.provider_api, 'inneranimalmedia');
-});
 
 test('Cloudflare Images uploads return provider-native IDs without mirroring inventory into D1', async () => {
   const calls = [];
@@ -471,24 +383,6 @@ test('video upload is routed to the explicit Stream direct-upload flow', async (
   assert.equal(env.calls.length, 0);
 });
 
-test('explicit InnerAnimalMedia Stream direct-upload still proxies when provider=inneranimalmedia', async () => {
-  const env = provider((upstream) => {
-    const url = new URL(upstream.url);
-    assert.equal(url.pathname, '/api/stream/direct-upload');
-    assert.equal(url.searchParams.get('workspace_id'), 'ws_stream_upload');
-    assert.equal(url.searchParams.get('tenant_id'), 'tenant_stream_upload');
-    assert.equal(upstream.method, 'POST');
-    assert.equal(upstream.headers.get('cookie'), 'iam_session=account-session');
-    return jsonResponse({ ok: true, uploadURL: 'https://upload.example/stream' }, 201);
-  });
-  const response = await handleStudioContentMediaApi(mediaRequest('/api/admin/media/stream/direct-upload?provider=inneranimalmedia&workspace_id=ws_stream_upload&tenant_id=tenant_stream_upload', {
-    method: 'POST', headers: { cookie: 'iam_session=account-session', origin }, body: '{}',
-  }), env, principal);
-  const data = await parseJson(response);
-  assert.equal(response.status, 201);
-  assert.equal(data.uploadURL, 'https://upload.example/stream');
-  assert.equal(data.provider_api, 'inneranimalmedia');
-});
 
 test('#419 Stream direct-upload uses Cloudflare OAuth without IAM_API', async () => {
   const env = {
@@ -568,19 +462,26 @@ test('unsupported media editing returns an explicit non-destructive response', a
   assert.equal(env.calls.length, 0);
 });
 
-test('explicit InnerAnimalMedia provider with unbound IAM_API returns 503 (no OAuth fallback)', async () => {
-  const env = {};
-  const response = await handleStudioContentMediaApi(
-    mediaRequest('/api/admin/media?provider=inneranimalmedia&source=cf_images'),
-    env,
-    principal,
-  );
-  const data = await parseJson(response);
-  assert.equal(response.status, 503);
-  assert.equal(data.error, 'iam_media_provider_unavailable');
+
+test('legacy InnerAnimalMedia media provider is rejected instead of borrowing another service identity', async () => {
+  let iamCalls = 0;
+  const env = { IAM_API: { fetch: async () => { iamCalls += 1; throw new Error('must not call IAM_API'); } } };
+  for (const providerId of ['inneranimalmedia', 'iam']) {
+    const response = await handleStudioContentMediaApi(
+      mediaRequest(`/api/admin/media?provider=${providerId}&source=cf_images`),
+      env,
+      principal,
+    );
+    const data = await parseJson(response);
+    assert.equal(response.status, 410);
+    assert.equal(data.error, 'legacy_media_provider_removed');
+    assert.match(data.connect_url, /connections\/cloudflare\/start/);
+    assert.equal(Object.hasOwn(data, 'provider_api'), false);
+  }
+  assert.equal(iamCalls, 0);
 });
 
-test('default Cloudflare media path with unbound IAM_API never falls back to IAM', async () => {
+test('default Cloudflare media path uses the signed-in user grant and never falls back to IAM_API', async () => {
   const env = { DB: null };
   const response = await handleStudioContentMediaApi(
     mediaRequest('/api/admin/media?provider=cloudflare&source=cf_images'),

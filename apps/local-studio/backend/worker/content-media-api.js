@@ -1,23 +1,11 @@
 import { scheduleStudioErrorLog } from "./studio-error-log.js";
 import { connectorStatus, resolveConnectorAccess } from "./connector-oauth.js";
 
-const IAM_ORIGIN = "https://inneranimalmedia.com";
 const MAX_PAGE_SIZE = 100;
 const GOOGLE_DRIVE_API = "https://www.googleapis.com/drive/v3";
 const GOOGLE_DRIVE_MEDIA_SCOPES = [
   "https://www.googleapis.com/auth/drive.readonly",
   "https://www.googleapis.com/auth/drive",
-];
-const ALLOWED_FORWARD_HEADERS = [
-  "cookie",
-  "authorization",
-  "origin",
-  "referer",
-  "user-agent",
-  "accept",
-  "accept-language",
-  "x-csrf-token",
-  "x-requested-with",
 ];
 
 function json(data, status = 200) {
@@ -149,39 +137,6 @@ function normalizeStreamAsset(video) {
     workspace_id: source.workspace_id || null,
     tenant_id: source.tenant_id || null,
   };
-}
-
-function addScopeQuery(target, incomingUrl) {
-  for (const key of ["workspace_id", "tenant_id"]) {
-    const value = incomingUrl.searchParams.get(key);
-    if (value) target.searchParams.set(key, value);
-  }
-  return target;
-}
-
-function forwardHeaders(request, body) {
-  const headers = new Headers();
-  for (const key of ALLOWED_FORWARD_HEADERS) {
-    const value = request.headers.get(key);
-    if (value) headers.set(key, value);
-  }
-  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
-  if (!isForm) {
-    const contentType = request.headers.get("content-type");
-    if (contentType) headers.set("content-type", contentType);
-    if (typeof body === "string" && !headers.has("content-type")) {
-      headers.set("content-type", "application/json");
-    }
-  }
-  return headers;
-}
-
-function mediaProviderPreference(url) {
-  const raw = String(url.searchParams.get("provider") || "").toLowerCase();
-  // Canonical explicit provider id is "inneranimalmedia". Legacy "iam" is accepted as an alias only.
-  if (raw === "inneranimalmedia" || raw === "iam") return "inneranimalmedia";
-  if (raw === "cloudflare" || raw === "cf" || raw === "oauth") return "cloudflare";
-  return "auto";
 }
 
 async function resolveOauthMediaClient(env, ownerId, url, capabilityId = "cloudflare.images") {
@@ -415,40 +370,6 @@ async function listViaCloudflareOauth(env, ownerId, url, { source, page, pageSiz
   });
 }
 
-async function callIam(env, request, path, options = {}) {
-  if (!env?.IAM_API || typeof env.IAM_API.fetch !== "function") {
-    return json({ ok: false, error: "iam_media_provider_unavailable" }, 503);
-  }
-  const method = String(options.method || request.method || "GET").toUpperCase();
-  let body;
-  if (Object.prototype.hasOwnProperty.call(options, "body")) {
-    body = options.body;
-  } else if (!["GET", "HEAD"].includes(method) && request.body) {
-    body = await request.clone().arrayBuffer();
-  }
-  const headers = forwardHeaders(request, body);
-  if (options.headers) {
-    for (const [key, value] of Object.entries(options.headers)) {
-      if (value != null) headers.set(key, String(value));
-    }
-  }
-  const target = new URL(path, IAM_ORIGIN);
-  const init = { method, headers };
-  if (!["GET", "HEAD"].includes(method) && body != null) init.body = body;
-  return env.IAM_API.fetch(new Request(target.toString(), init));
-}
-
-async function readJson(response) {
-  const text = await response.text();
-  let data = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { error: "iam_provider_returned_non_json" };
-  }
-  return { response, data };
-}
-
 function listResponseShape({ assets, page, pageSize, total, source, r2Buckets = [], r2Bucket = null, recovery = null }) {
   const pages = total > 0 ? Math.ceil(total / pageSize) : 0;
   return {
@@ -478,7 +399,7 @@ function listResponseShape({ assets, page, pageSize, total, source, r2Buckets = 
     albums: [],
     collections_supported: false,
     capabilities: {
-      provider_api: "inneranimalmedia",
+      provider_api: "cloudflare_oauth",
       can_upload_images: true,
       can_upload_videos: true,
       can_edit_metadata: true,
@@ -489,35 +410,6 @@ function listResponseShape({ assets, page, pageSize, total, source, r2Buckets = 
     },
     recovery,
   };
-}
-
-async function recoverDrafts(env, request, url, principal = null) {
-  if (mediaProviderPreference(url) !== "inneranimalmedia") {
-    // Draft recovery is an IAM-only concept; OAuth gallery has no draft queue.
-    return {
-      ok: true,
-      recovered: 0,
-      provider_api: "cloudflare_oauth",
-      message: "draft_recovery_not_applicable_for_cloudflare_oauth",
-    };
-  }
-  if (!env?.IAM_API) {
-    return { ok: false, error: "iam_media_provider_unavailable", status: 503 };
-  }
-  const target = addScopeQuery(new URL("/api/images/recover-drafts", IAM_ORIGIN), url);
-  const result = await readJson(await callIam(env, request, target.pathname + target.search, {
-    method: "POST",
-    body: "{}",
-    headers: { "content-type": "application/json" },
-  }));
-  if (!result.response.ok || result.data?.ok === false) {
-    return {
-      ok: false,
-      error: result.data?.error || "recovery_failed",
-      status: result.response.status,
-    };
-  }
-  return result.data;
 }
 
 async function resolveGoogleDriveConnection(env, ownerId, url) {
@@ -680,8 +572,12 @@ async function listMedia(env, request, url, principal = null) {
   const page = safePage(url.searchParams.get("page"), 1);
   const pageSize = safePageSize(url.searchParams.get("page_size") || url.searchParams.get("per_page"));
   const query = String(url.searchParams.get("q") || "").trim();
-  const providerPref = mediaProviderPreference(url);
-  let recovery = null;
+  const recovery = url.searchParams.get("sync") === "1" ? {
+    ok: true,
+    recovered: 0,
+    provider_api: "cloudflare_oauth",
+    message: "draft_recovery_not_applicable_for_cloudflare_oauth",
+  } : null;
 
   if (source === "drive" || source === "google_drive") {
     if (!principal?.id) return json({ ok: false, error: "authentication_required" }, 401);
@@ -689,146 +585,62 @@ async function listMedia(env, request, url, principal = null) {
     return result.ok ? json(result) : json(result, result.status || 502);
   }
 
-  // User Cloudflare media is the default. InnerAnimalMedia only when provider=inneranimalmedia.
-  // Never require IAM_API for user-owned CF Images / Stream / R2 gallery browsing (#419).
-  const iamAvailable = Boolean(env?.IAM_API && typeof env.IAM_API.fetch === "function");
-  if (providerPref !== "inneranimalmedia") {
-    if (!principal?.id) {
-      return json({ ok: false, error: "authentication_required" }, 401);
-    }
-    try {
-      const oauthSource = source === "all"
-        ? (kind === "video" || folder === "videos" ? "stream" : source === "r2" ? "r2" : "cf_images")
-        : source;
-      const oauthArgs = {
-        source: oauthSource === "all" ? "cf_images" : oauthSource,
-        page,
-        pageSize,
-        query,
-      };
-      let oauth = await listViaCloudflareOauth(env, principal.id, url, oauthArgs);
-      // Default (all-sources) view: if the grant lacks Images, show the storage it does cover instead of an error.
-      if (!oauth.ok && oauth.error === "cloudflare_scope_missing" && source === "all" && oauthArgs.source === "cf_images") {
-        const fallback = await listViaCloudflareOauth(env, principal.id, url, { ...oauthArgs, source: "r2" });
-        if (fallback.ok) oauth = fallback;
-      }
-      if (oauth.ok && oauth.shape) {
-        if (recovery) oauth.shape.recovery = recovery;
-        return json(oauth.shape);
-      }
-      return json({
-        ok: false,
-        error: oauth.error || "cloudflare_media_list_failed",
-        message: "Connect or re-authorize Cloudflare OAuth to browse your Images, Stream, and R2 media. InnerAnimalMedia is optional and only used when provider=inneranimalmedia.",
-        accounts: oauth.accounts,
-        missing_scopes: oauth.missing_scopes,
-        source: oauth.source,
-        connect_url: oauth.connect_url || "/api/connections/cloudflare/start?packs=media,data&return_to=/media",
-      }, oauth.status || 502);
-    } catch (err) {
-      // Never collapse provider failures into an empty library: say which layer failed.
-      const code = err?.code || "cloudflare_media_list_failed";
-      const providerHttp = Number(err?.httpStatus || 0) || null;
-      const layer = code === "cloudflare_permission_denied" ? "authorization"
-        : (code === "cloudflare_account_selection_required" ? "account_resolution"
-          : (code === "cloudflare_network_error" ? "network" : "provider_api"));
-      return json({
-        ok: false,
-        error: code,
-        layer,
-        message: String(err?.message || code).slice(0, 240),
-        http_status: providerHttp,
-        provider_errors: Array.isArray(err?.providerErrors) ? err.providerErrors.slice(0, 3) : undefined,
-        operation: err?.operation || undefined,
-        capability_id: err?.capabilityId || undefined,
-        remediation: err?.remediation || undefined,
-        accounts: err?.accounts,
-        connect_url: "/api/connections/cloudflare/start?packs=media,data&return_to=/media",
-      }, code === "cloudflare_account_selection_required" ? 409
-        : (code === "cloudflare_permission_denied" ? 403 : 502));
-    }
-  }
+  if (!principal?.id) return json({ ok: false, error: "authentication_required" }, 401);
 
-  if (!iamAvailable) {
-    return json({
-      ok: false,
-      error: "iam_media_provider_unavailable",
-      message: "InnerAnimalMedia (IAM) provider was selected but IAM_API is not bound. Use Cloudflare OAuth (default) instead.",
-      connect_url: "/api/connections/cloudflare/start?packs=media,data&return_to=/media",
-    }, 503);
-  }
-
-  if (url.searchParams.get("sync") === "1") {
-    recovery = await recoverDrafts(env, request, url);
-  }
-
-  const wantsStream = source === "stream" || (source === "all" && (kind === "video" || folder === "videos"));
-  if (wantsStream) {
-    const target = addScopeQuery(new URL("/api/stream/videos", IAM_ORIGIN), url);
-    target.searchParams.set("limit", String(MAX_PAGE_SIZE));
-    const result = await readJson(await callIam(env, request, target.pathname + target.search));
-    if (!result.response.ok) {
-      return json({ ok: false, error: result.data?.error || "stream_list_failed" }, result.response.status);
-    }
-    const raw = Array.isArray(result.data?.videos) ? result.data.videos : Array.isArray(result.data?.items) ? result.data.items : [];
-    let assets = raw.map(normalizeStreamAsset);
-    if (query) {
-      const q = query.toLowerCase();
-      assets = assets.filter((asset) => (asset.filename + " " + asset.id).toLowerCase().includes(q));
-    }
-    const total = Number(result.data?.total ?? assets.length) || 0;
-    const start = (page - 1) * pageSize;
-    const pageAssets = assets.slice(start, start + pageSize);
-    return json(listResponseShape({
-      assets: pageAssets,
+  try {
+    const oauthSource = source === "all"
+      ? (kind === "video" || folder === "videos" ? "stream" : "cf_images")
+      : source;
+    const allowedSources = new Set(["cf_images", "stream", "r2"]);
+    const oauthArgs = {
+      source: allowedSources.has(oauthSource) ? oauthSource : "cf_images",
       page,
       pageSize,
-      total,
-      source: "stream",
-      recovery,
-    }));
-  }
+      query,
+    };
+    let oauth = await listViaCloudflareOauth(env, principal.id, url, oauthArgs);
 
-  const allowedSources = new Set(["all", "cf_images", "r2", "drive"]);
-  const iamSource = allowedSources.has(source) ? source : "all";
-  const target = addScopeQuery(new URL("/api/images", IAM_ORIGIN), url);
-  target.searchParams.set("source", iamSource);
-  target.searchParams.set("page", String(page));
-  target.searchParams.set("per_page", String(pageSize));
-  for (const key of ["q", "tag", "project_id", "r2_bucket", "r2_prefix", "category"]) {
-    const value = url.searchParams.get(key);
-    if (value) target.searchParams.set(key, value);
+    // The overview can still show an account's R2 buckets when Images read is
+    // not granted; each fallback remains scoped to the same user's Cloudflare grant.
+    if (!oauth.ok && oauth.error === "cloudflare_scope_missing" && source === "all" && oauthArgs.source === "cf_images") {
+      const fallback = await listViaCloudflareOauth(env, principal.id, url, { ...oauthArgs, source: "r2" });
+      if (fallback.ok) oauth = fallback;
+    }
+    if (oauth.ok && oauth.shape) {
+      if (recovery) oauth.shape.recovery = recovery;
+      return json(oauth.shape);
+    }
+    return json({
+      ok: false,
+      error: oauth.error || "cloudflare_media_list_failed",
+      message: "Connect or re-authorize the Cloudflare account you want AgentSam to use for Images, Stream, and R2 media.",
+      accounts: oauth.accounts,
+      missing_scopes: oauth.missing_scopes,
+      source: oauth.source,
+      connect_url: oauth.connect_url || "/api/connections/cloudflare/start?packs=media,data&return_to=/media",
+    }, oauth.status || 502);
+  } catch (err) {
+    // Never collapse provider failures into an empty library: say which layer failed.
+    const code = err?.code || "cloudflare_media_list_failed";
+    const providerHttp = Number(err?.httpStatus || 0) || null;
+    const layer = code === "cloudflare_permission_denied" ? "authorization"
+      : (code === "cloudflare_account_selection_required" ? "account_resolution"
+        : (code === "cloudflare_network_error" ? "network" : "provider_api"));
+    return json({
+      ok: false,
+      error: code,
+      layer,
+      message: String(err?.message || code).slice(0, 240),
+      http_status: providerHttp,
+      provider_errors: Array.isArray(err?.providerErrors) ? err.providerErrors.slice(0, 3) : undefined,
+      operation: err?.operation || undefined,
+      capability_id: err?.capabilityId || undefined,
+      remediation: err?.remediation || undefined,
+      accounts: err?.accounts,
+      connect_url: "/api/connections/cloudflare/start?packs=media,data&return_to=/media",
+    }, code === "cloudflare_account_selection_required" ? 409
+      : (code === "cloudflare_permission_denied" ? 403 : 502));
   }
-  if (folder === "products" && !target.searchParams.has("category")) {
-    target.searchParams.set("category", "product");
-  }
-
-  const result = await readJson(await callIam(env, request, target.pathname + target.search));
-  const data = result.data || {};
-  const bucketList = Array.isArray(data.r2_buckets) ? data.r2_buckets.map((bucket) => ({
-    ...bucket,
-    name: bucket.name || bucket.bucket_name || bucket.binding || "",
-    bucket_name: bucket.bucket_name || bucket.name || bucket.binding || "",
-  })) : [];
-  if (!result.response.ok && data.error !== "r2_selection_required" && !data.r2_selection_required) {
-    return json({ ok: false, error: data.error || "image_list_failed" }, result.response.status);
-  }
-  const raw = Array.isArray(data.items) ? data.items : Array.isArray(data.images) ? data.images : [];
-  let assets = raw.map(normalizeImageAsset);
-  if (kind === "video") assets = assets.filter((asset) => asset.content_type.startsWith("video/"));
-  if (kind === "image") assets = assets.filter((asset) => asset.content_type.startsWith("image/"));
-  const total = Number(data.total ?? assets.length) || 0;
-
-  return json(listResponseShape({
-    assets,
-    page,
-    pageSize,
-    total,
-    source: iamSource,
-    r2Buckets: bucketList,
-    r2Bucket: data.r2_bucket || url.searchParams.get("r2_bucket") || null,
-    recovery,
-  }));
 }
 
 async function uploadMediaViaOauth(env, ownerId, url, form) {
@@ -867,7 +679,7 @@ async function uploadMediaViaOauth(env, ownerId, url, form) {
     return json({
       ok: false,
       error: "r2_bucket_required",
-      message: "Select an authorized R2 bucket for non-image / original-preserve uploads. Do not default to an IAM bucket.",
+      message: "Select an R2 bucket from the Cloudflare account connected to this AgentSam user. No platform or InnerAnimalMedia bucket is assumed.",
     }, 400);
   }
 
@@ -972,84 +784,12 @@ async function uploadMediaViaOauth(env, ownerId, url, form) {
   }, errors.length ? 207 : 200);
 }
 
-async function uploadMediaViaIam(env, request, url, form) {
-  const files = [...form.getAll("files"), ...form.getAll("file")].filter(isFile);
-  if (!files.length) return json({ ok: false, error: "no_files_provided" }, 400);
-  const videoFiles = files.filter((file) => String(file.type || "").startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(file.name));
-  if (videoFiles.length) {
-    return json({
-      ok: false,
-      error: "video_upload_requires_stream_direct_upload",
-      endpoint: "/api/admin/media/stream/direct-upload",
-    }, 400);
-  }
-
-  const role = String(form.get("derivative_role") || "").toLowerCase();
-  const policy = String(form.get("transform_policy") || "").toLowerCase();
-  const preserveOriginal = role === "original" || role === "master" || policy === "preserve";
-  const bucket = String(form.get("r2_bucket") || "inneranimalmedia").trim();
-  const folder = String(form.get("folder") || "").trim();
-  const baseTags = parseArray(form.get("tags"));
-  const sourceMediaAssetId = String(form.get("source_media_asset_id") || "").trim();
-  if (folder && folder !== "images" && folder !== "videos" && !baseTags.includes(folder)) baseTags.push(folder);
-  if (sourceMediaAssetId && !baseTags.includes("derived")) baseTags.push("derived");
-  const altText = String(form.get("alt_text") || "").trim();
-
-  const assets = [];
-  const errors = [];
-  for (const file of files) {
-    const isModelFile = /\.(glb|gltf|usdz)$/i.test(String(file.name || "")) || String(file.type || "").startsWith("model/");
-    const useR2 = preserveOriginal || isModelFile || !String(file.type || "").startsWith("image/");
-    const fileTags = [...baseTags];
-    if (isModelFile && !fileTags.includes("3d")) fileTags.push("3d");
-    const itemForm = new FormData();
-    itemForm.set("file", file, file.name);
-    if (altText) itemForm.set("alt_text", altText);
-    if (fileTags.length) itemForm.set("tags", JSON.stringify(fileTags));
-    if (useR2) itemForm.set("r2_bucket", bucket);
-
-    const path = useR2 ? "/api/images/upload?destination=r2" : "/api/images/upload";
-    const result = await readJson(await callIam(env, request, path, {
-      method: "POST",
-      body: itemForm,
-    }));
-    if (!result.response.ok || result.data?.ok === false) {
-      errors.push({
-        filename: file.name,
-        error: result.data?.error || "upload_failed",
-        status: result.response.status,
-      });
-      continue;
-    }
-    const item = result.data?.item || result.data?.image || result.data?.asset || result.data;
-    assets.push(normalizeImageAsset(item));
-  }
-
-  if (errors.length && !assets.length) {
-    return json({ ok: false, error: errors[0].error, errors, assets: [] }, errors[0].status || 502);
-  }
-  return json({
-    ok: errors.length === 0,
-    partial: errors.length > 0,
-    assets,
-    errors,
-    uploaded_count: assets.length,
-    failed_count: errors.length,
-    original_preserved: preserveOriginal,
-    provider_api: "inneranimalmedia",
-  }, errors.length ? 207 : 200);
-}
-
 async function uploadMedia(env, request, url, principal = null) {
   let form;
   try {
     form = await request.formData();
   } catch {
     return json({ ok: false, error: "multipart_form_required" }, 400);
-  }
-  if (mediaProviderPreference(url) === "inneranimalmedia") {
-    if (!env?.IAM_API) return json({ ok: false, error: "iam_media_provider_unavailable" }, 503);
-    return uploadMediaViaIam(env, request, url, form);
   }
   if (!principal?.id) return json({ ok: false, error: "authentication_required" }, 401);
   return uploadMediaViaOauth(env, principal.id, url, form);
@@ -1177,89 +917,8 @@ async function batchMediaViaOauth(env, ownerId, url, body) {
   return json({ ok: false, error: "batch_action_not_supported", action, provider_api: "cloudflare_oauth" }, 409);
 }
 
-async function batchMediaViaIam(env, request, url, body) {
-  const action = String(body.action || body.operation || "").toLowerCase();
-  const ids = Array.isArray(body.ids) ? body.ids.map((id) => String(id)).filter(Boolean) : [];
-  if (!ids.length) return json({ ok: false, error: "ids_required" }, 400);
-
-  if (action === "delete") {
-    const results = [];
-    for (const id of ids) {
-      const isStream = id.startsWith("stream_");
-      const upstreamPath = isStream
-        ? "/api/stream/videos/" + encodeURIComponent(id.slice("stream_".length))
-        : "/api/images/" + encodeURIComponent(id);
-      const result = await readJson(await callIam(env, request, upstreamPath, { method: "DELETE" }));
-      results.push({ id, ok: result.response.ok && result.data?.ok !== false, error: result.data?.error || null });
-    }
-    const failed = results.filter((item) => !item.ok);
-    return json({ ok: failed.length === 0, deleted_count: results.length - failed.length, failed_count: failed.length, results, provider_api: "inneranimalmedia" }, failed.length ? 207 : 200);
-  }
-
-  if (action === "move") {
-    const folder = String(body.folder || body.destination || "").trim().toLowerCase();
-    if (!folder) return json({ ok: false, error: "folder_required" }, 400);
-    const results = [];
-    for (const id of ids) {
-      if (id.startsWith("stream_")) {
-        results.push({ id, ok: folder === "videos", error: folder === "videos" ? null : "stream_assets_cannot_move_to_image_folders" });
-        continue;
-      }
-      if (folder === "videos") {
-        results.push({ id, ok: false, error: "image_assets_cannot_be_moved_to_stream" });
-        continue;
-      }
-      const category = folder === "images" ? null : folder === "products" ? "product" : folder;
-      const result = await readJson(await callIam(env, request, "/api/images/" + encodeURIComponent(id), {
-        method: "PATCH",
-        body: JSON.stringify({ category }),
-        headers: { "content-type": "application/json" },
-      }));
-      results.push({ id, ok: result.response.ok && result.data?.ok !== false, error: result.data?.error || null });
-    }
-    const failed = results.filter((item) => !item.ok);
-    return json({ ok: failed.length === 0, updated_count: results.length - failed.length, failed_count: failed.length, results, provider_api: "inneranimalmedia" }, failed.length ? 207 : 200);
-  }
-
-  if (action === "tag_add" || action === "tag_remove" || action === "tags") {
-    const tagsToChange = parseArray(body.tags || body.tag);
-    if (!tagsToChange.length) return json({ ok: false, error: "tag_required" }, 400);
-    const results = [];
-    for (const id of ids) {
-      if (id.startsWith("stream_")) {
-        results.push({ id, ok: false, error: "stream_tags_not_supported" });
-        continue;
-      }
-      const detail = await readJson(await callIam(env, request, "/api/images/" + encodeURIComponent(id)));
-      if (!detail.response.ok) {
-        results.push({ id, ok: false, error: detail.data?.error || "asset_read_failed" });
-        continue;
-      }
-      const currentItem = detail.data?.item || detail.data?.image || detail.data?.asset || detail.data;
-      const currentTags = parseArray(currentItem?.tags);
-      const nextTags = action === "tag_remove"
-        ? currentTags.filter((tag) => !tagsToChange.includes(tag))
-        : [...new Set([...currentTags, ...tagsToChange])];
-      const result = await readJson(await callIam(env, request, "/api/images/" + encodeURIComponent(id), {
-        method: "PATCH",
-        body: JSON.stringify({ tags: nextTags }),
-        headers: { "content-type": "application/json" },
-      }));
-      results.push({ id, ok: result.response.ok && result.data?.ok !== false, error: result.data?.error || null });
-    }
-    const failed = results.filter((item) => !item.ok);
-    return json({ ok: failed.length === 0, updated_count: results.length - failed.length, failed_count: failed.length, results, provider_api: "inneranimalmedia" }, failed.length ? 207 : 200);
-  }
-
-  return json({ ok: false, error: "batch_action_not_supported_by_iam_provider_adapter", action }, 409);
-}
-
 async function batchMedia(env, request, url, principal = null) {
   const body = await request.json().catch(() => ({}));
-  if (mediaProviderPreference(url) === "inneranimalmedia") {
-    if (!env?.IAM_API) return json({ ok: false, error: "iam_media_provider_unavailable" }, 503);
-    return batchMediaViaIam(env, request, url, body);
-  }
   if (!principal?.id) return json({ ok: false, error: "authentication_required" }, 401);
   return batchMediaViaOauth(env, principal.id, url, body);
 }
@@ -1381,54 +1040,12 @@ async function proxyAssetViaOauth(env, ownerId, request, url, assetId, suffix = 
   }
 }
 
-async function proxyAssetViaIam(env, request, url, assetId, suffix = "") {
-  const id = String(assetId || "");
-  const isStream = id.startsWith("stream_");
-  const cleanId = isStream ? id.slice("stream_".length) : id;
-  let path = isStream
-    ? "/api/stream/videos/" + encodeURIComponent(cleanId)
-    : "/api/images/" + encodeURIComponent(cleanId);
-  if (suffix) {
-    if (isStream) return json({ ok: false, error: "stream_subroute_not_supported" }, 409);
-    path += "/" + suffix.split("/").map(encodeURIComponent).join("/");
-  }
-  const target = addScopeQuery(new URL(path, IAM_ORIGIN), url);
-  for (const key of ["r2_bucket", "r2_key"]) {
-    const value = url.searchParams.get(key);
-    if (value) target.searchParams.set(key, value);
-  }
-  const response = await callIam(env, request, target.pathname + target.search);
-  if (request.method === "GET") {
-    const result = await readJson(response);
-    if (!result.response.ok) return json({ ok: false, error: result.data?.error || "asset_request_failed" }, result.response.status);
-    const data = result.data || {};
-    if (isStream) {
-      const video = data.video || data.item || data;
-      return json({ ...data, asset: normalizeStreamAsset(video), video, provider_api: "inneranimalmedia" });
-    }
-    const item = data.item || data.image || data.asset || data;
-    return json({ ...data, asset: normalizeImageAsset(item), item, provider_api: "inneranimalmedia" });
-  }
-  return response;
-}
-
 async function proxyAssetRequest(env, request, url, assetId, suffix = "", principal = null) {
-  if (mediaProviderPreference(url) === "inneranimalmedia") {
-    if (!env?.IAM_API) return json({ ok: false, error: "iam_media_provider_unavailable" }, 503);
-    return proxyAssetViaIam(env, request, url, assetId, suffix);
-  }
   if (!principal?.id) return json({ ok: false, error: "authentication_required" }, 401);
   return proxyAssetViaOauth(env, principal.id, request, url, assetId, suffix);
 }
 
 async function streamDirectUpload(env, request, url, principal = null) {
-  if (mediaProviderPreference(url) === "inneranimalmedia") {
-    if (!env?.IAM_API) return json({ ok: false, error: "iam_media_provider_unavailable" }, 503);
-    const target = addScopeQuery(new URL("/api/stream/direct-upload", IAM_ORIGIN), url);
-    const response = await callIam(env, request, target.pathname + target.search, { method: "POST" });
-    const result = await readJson(response);
-    return json({ ...result.data, provider_api: "inneranimalmedia" }, result.response.status);
-  }
   if (!principal?.id) return json({ ok: false, error: "authentication_required" }, 401);
   const { createCloudflareStreamDirectUpload } = await import("@inneranimalmedia/agentsam-connector-cloudflare/families/media");
   const resolved = await resolveOauthMediaClient(env, principal.id, url, "cloudflare.stream");
@@ -1656,6 +1273,15 @@ export async function handleStudioContentMediaApi(request, env, principal, url =
   const path = url.pathname.replace(/\/+$/, "") || "/";
   if (!path.startsWith("/api/admin/media")) return null;
   if (!principal?.id) return json({ ok: false, error: "authentication_required" }, 401);
+  const requestedProvider = String(url.searchParams.get("provider") || "").toLowerCase();
+  if (requestedProvider === "inneranimalmedia" || requestedProvider === "iam") {
+    return json({
+      ok: false,
+      error: "legacy_media_provider_removed",
+      message: "Local Studio no longer proxies media, Images, or Stream through InnerAnimalMedia. Connect the Cloudflare account that owns these resources.",
+      connect_url: "/api/connections/cloudflare/start?packs=media,data&return_to=/media",
+    }, 410);
+  }
 
   try {
     if (path === "/api/admin/media/image-models" && request.method === "GET") {
@@ -1679,8 +1305,16 @@ export async function handleStudioContentMediaApi(request, env, principal, url =
       return await uploadMedia(env, request, url, principal);
     }
     if (path === "/api/admin/media/sync" && request.method === "POST") {
-      const recovery = await recoverDrafts(env, request, url, principal);
-      return json({ ok: recovery?.ok !== false, recovery, synced: true });
+      return json({
+        ok: true,
+        synced: true,
+        recovery: {
+          ok: true,
+          recovered: 0,
+          provider_api: "cloudflare_oauth",
+          message: "draft_recovery_not_applicable_for_cloudflare_oauth",
+        },
+      });
     }
     if (path === "/api/admin/media/stream/direct-upload" && request.method === "POST") {
       return await streamDirectUpload(env, request, url, principal);
@@ -1710,7 +1344,7 @@ export async function handleStudioContentMediaApi(request, env, principal, url =
         error: "operation_not_connected_to_cloudflare_oauth_api",
         operation: unsupportedMatch[2],
         original_asset_preserved: true,
-        provider_api: mediaProviderPreference(url) === "inneranimalmedia" ? "inneranimalmedia" : "cloudflare_oauth",
+        provider_api: "cloudflare_oauth",
       }, 501);
     }
 

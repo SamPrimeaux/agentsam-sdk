@@ -332,9 +332,15 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
 
   const isCallback = url.pathname === CLOUDFLARE_CALLBACK_PATH && request.method === 'GET';
   const isStart = url.pathname === '/api/connections/cloudflare/start' && request.method === 'GET';
+  // Older reconnect links used account_id for the Cloudflare resource account.
+  // Keep it out of the principal resolver, which only accepts authenticated owners.
+  const legacyAccount = isStart ? url.searchParams.get('account_id') || '' : '';
+  const ownerUrl = new URL(url);
+  if (/^[a-f0-9]{32}$/i.test(legacyAccount)) ownerUrl.searchParams.delete('account_id');
+
   let ownerId = '';
   try {
-    ownerId = await resolveAuthenticatedOwner(request, env, url, body, {
+    ownerId = await resolveAuthenticatedOwner(request, env, ownerUrl, body, {
       app: options.app,
       routeRegistry: options.routeRegistry,
     });
@@ -451,7 +457,10 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     }
     // Only carry forward grants from the explicitly selected/preferred account.
     // Existing grants are preserved; new scopes can only come from the injected catalog.
-    const selectedAccountId = String(url.searchParams.get('account_id') || '').trim();
+    const selectedAccountId = String(url.searchParams.get('connection_id') || legacyAccount).trim();
+    if (selectedAccountId && !/^[a-f0-9]{32}$/i.test(selectedAccountId)) {
+      return json({ ok: false, error: 'cloudflare_invalid_account_id' }, 400);
+    }
     const existingConnection = await loadCloudflareConnectionRecord(
       env,
       ownerId,

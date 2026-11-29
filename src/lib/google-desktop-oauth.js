@@ -110,6 +110,7 @@ export async function exchangeGoogleDesktopCode({
   code,
   codeVerifier,
   clientId,
+  clientSecret,
   redirectUri,
   fetchImpl = fetch,
   timeoutMs = 20_000,
@@ -123,7 +124,7 @@ export async function exchangeGoogleDesktopCode({
     client_id: clientId || '',
     redirect_uri: redirectUri || '',
   });
-  // Desktop public clients: secret is optional / not a confidentiality boundary.
+  if (clean(clientSecret)) body.set('client_secret', clean(clientSecret));
   const signal = typeof AbortSignal?.timeout === 'function'
     ? AbortSignal.timeout(Math.max(1, Number(timeoutMs) || 20_000))
     : undefined;
@@ -173,7 +174,7 @@ export async function exchangeGoogleDesktopCode({
       const err = new Error(
         `google_token_exchange_failed: ${brokerDetail}. `
         + 'Desktop clients must be type "Desktop app" in Google Console (no secret). '
-        + 'Or set Worker secret GOOGLE_DESKTOP_CLIENT_SECRET for a Web-typed client id. '
+        + 'Set GOOGLE_DESKTOP_CLIENT_SECRET in the CLI environment if Google requires it. '
         + 'Web app login uses GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET on the Worker only.',
       );
       err.code = 'google_token_exchange_failed';
@@ -289,6 +290,8 @@ export async function runGoogleDesktopCloudLogin(options = {}) {
       codeVerifier: pkce.verifier,
       clientId,
       redirectUri: listener.redirectUri,
+      clientSecret: env.GOOGLE_DESKTOP_CLIENT_SECRET,
+      allowStudioBroker: false,
       fetchImpl: options.fetchImpl,
     });
 

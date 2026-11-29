@@ -107,7 +107,7 @@ export function registeredOAuthEntryUrl(plugin, origin, returnTo, requested = {}
     }
     const selected=connectionIdParts(requested.connection_id||requested.connectionId||'');
     if(selected.provider==='cloudflare' && /^[a-f0-9]{32}$/i.test(selected.accountIdentifier)) {
-      url.searchParams.set('account_id',selected.accountIdentifier);
+      url.searchParams.set('connection_id',selected.accountIdentifier);
     }
   }
   if (url.origin===new URL(origin).origin && returnTo) url.searchParams.set('return_to',safeReturnTo(returnTo));

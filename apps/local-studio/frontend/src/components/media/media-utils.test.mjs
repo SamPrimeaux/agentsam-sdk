@@ -15,18 +15,24 @@ test("only explicit Cloudflare OAuth errors request reconnect", () => {
   assert.equal(result.kind, "reconnect");
   assert.match(result.connectUrl || "", /^\/api\/connections\/cloudflare\/start/);
   assert.equal(toLibraryError(409, { error: "cloudflare_account_selection_required" }).kind, "account");
-  assert.equal(toLibraryError(403, { error: "cloudflare_permission_denied" }).kind, "generic");
+  assert.equal(toLibraryError(403, { error: "cloudflare_permission_denied" }).kind, "reconnect");
   assert.equal(toLibraryError(502, { error: "cloudflare_network_error" }).kind, "generic");
 });
 
 test("reconnect callback remains within app and preserves the media destination", () => {
   const result = mediaConnectUrl(
     "https://agentsam.inneranimalmedia.com/api/connections/cloudflare/start?packs=media,data",
-    "/media/images",
+    "/media/images?source=r2",
   );
-  assert.equal(new URL(result, "https://agentsam.inneranimalmedia.com").searchParams.get("return_to"), "/media/images");
+  assert.equal(new URL(result, "https://agentsam.inneranimalmedia.com").searchParams.get("return_to"), "/media/images?source=r2");
 });
 
+
+test("Google Drive errors do not supply a Cloudflare authorization link", () => {
+  const error = toLibraryError(403, { error: "google_drive_scope_missing" });
+  assert.equal(error.kind, "reconnect");
+  assert.equal(error.connectUrl, undefined);
+});
 
 test("asset menu only exposes provider-backed mutations", () => {
   for (const source of ["cf_images", "r2", "stream", "local", "drive", "intake"]) {
