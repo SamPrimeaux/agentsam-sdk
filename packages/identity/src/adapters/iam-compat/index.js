@@ -1,11 +1,18 @@
 import { SESSION_POLICY, shouldRenewDesktopSession } from '../../core/constants.js';
 import { NATIVE_HANDOFF_TTL_SECONDS, SESSION_TYPES } from '../../core/session-policy.js';
-import { IdentitySchemaError } from '../../contracts/identity-store.js';
-import { IDENTITY_STORE_SCHEMA_VERSION } from '../../contracts/identity-store.js';
+import { IdentitySchemaError, IDENTITY_STORE_SCHEMA_VERSION } from '../../contracts/identity-store.js';
+import { toUnixSeconds } from '../../core/account-security.js';
 import { newAccountIdentityId, newAuthUserId, newSessionId, newAuthEventId, nowUnix } from '../cloudflare-d1/ids.js';
 import { createAccountSecurityStore } from '../account-security-store.js';
 import { hasColumn, normalizeRevokeReason } from '../column-support.js';
 import { DEFAULT_COMPANY_ID, DEFAULT_COMPANY_SLUG, normalizeCompanyRow } from '../../contracts/company.js';
+
+async function runStatements(db, statements) {
+  if (typeof db.batch === 'function') return db.batch(statements);
+  const results = [];
+  for (const statement of statements) results.push(await statement.run());
+  return results;
+}
 
 
 /**
@@ -107,12 +114,16 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
         ).bind(userId).first();
         const sessions = await db.prepare(
           `SELECT COUNT(*) AS c FROM auth_sessions
-           WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?`,
+           WHERE user_id = ? AND revoked_at IS NULL
+             AND CASE
+               WHEN substr(CAST(expires_at AS TEXT), 5, 1) = '-' THEN unixepoch(expires_at)
+               ELSE CAST(expires_at AS REAL)
+             END > ?`,
         ).bind(userId, nowUnix()).first();
         return {
           loginCount: Number(logins?.c || 0),
           activeSessionCount: Number(sessions?.c || 0),
-          lastLoginAt: logins?.last_at != null ? Number(logins.last_at) : null,
+          lastLoginAt: toUnixSeconds(logins?.last_at),
         };
       } catch {
         return { loginCount: 0, activeSessionCount: 0, lastLoginAt: null };
@@ -121,16 +132,20 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
 
     async findUserByEmail(email) {
       const row = await db.prepare(
-        `SELECT id, email, display_name, password_hash, salt, status, created_at, updated_at
-         FROM auth_users WHERE email = ? COLLATE NOCASE LIMIT 1`,
+        `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status,
+                a.status AS account_status, u.created_at, u.updated_at
+         FROM auth_users u LEFT JOIN accounts a ON a.id = u.id
+         WHERE u.email = ? COLLATE NOCASE LIMIT 1`,
       ).bind(String(email || '').trim().toLowerCase()).first();
       return row || null;
     },
 
     async findUserById(userId) {
       const row = await db.prepare(
-        `SELECT id, email, display_name, password_hash, salt, status, created_at, updated_at
-         FROM auth_users WHERE id = ? LIMIT 1`,
+        `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status,
+                a.status AS account_status, u.created_at, u.updated_at
+         FROM auth_users u LEFT JOIN accounts a ON a.id = u.id
+         WHERE u.id = ? LIMIT 1`,
       ).bind(userId).first();
       return row || null;
     },
@@ -139,36 +154,53 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       const id = newAuthUserId();
       const ts = nowUnix();
       const normalizedEmail = String(email || '').trim().toLowerCase();
-      // accounts = SSOT; auth_users = login principal (1:1 id in portable scaffold).
-      await db.prepare(
-        `INSERT INTO accounts (id, email, display_name, status, created_at, updated_at)
-         VALUES (?, ?, ?, 'active', ?, ?)`,
-      ).bind(id, normalizedEmail, displayName || null, ts, ts).run();
-      await db.prepare(
-        `INSERT INTO auth_users (id, email, display_name, password_hash, salt, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
-      ).bind(id, normalizedEmail, displayName || null, passwordHash || null, salt || null, ts, ts).run();
+      const cleanDisplayName = String(displayName || '').trim() || normalizedEmail.split('@')[0] || 'AgentSam user';
+      const hasPassword = Boolean(passwordHash && salt);
+      if (Boolean(passwordHash) !== Boolean(salt)) {
+        throw new IdentitySchemaError(
+          'IDENTITY_PASSWORD_CREDENTIAL_INCOMPLETE',
+          'Password hash and salt must be supplied together',
+        );
+      }
+      // The hosted schema requires password_hash and salt to be NOT NULL. OAuth-only
+      // users use the established sentinel; the auth router recognizes it as passwordless.
+      const storedPasswordHash = hasPassword ? String(passwordHash) : 'oauth';
+      const storedSalt = hasPassword ? String(salt) : 'oauth';
+      // accounts is the production account SSOT; auth_users is its login principal.
+      // D1 batch keeps the 1:1 pair atomic so a failed principal insert cannot orphan an account.
+      await runStatements(db, [
+        db.prepare(
+          `INSERT INTO accounts (id, email, display_name, status, created_at, updated_at)
+           VALUES (?, ?, ?, 'active', ?, ?)`,
+        ).bind(id, normalizedEmail, cleanDisplayName, ts, ts),
+        db.prepare(
+          `INSERT INTO auth_users (id, email, display_name, password_hash, salt, status, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
+        ).bind(id, normalizedEmail, cleanDisplayName, storedPasswordHash, storedSalt, ts, ts),
+      ]);
       return this.findUserById(id);
     },
 
     async updateUserPassword(userId, passwordHash, salt) {
       const ts = nowUnix();
-      await db.prepare(
-        `UPDATE auth_users SET password_hash = ?, salt = ?, updated_at = ? WHERE id = ?`,
-      ).bind(passwordHash, salt, ts, userId).run();
-      await db.prepare(
-        `UPDATE accounts SET updated_at = ? WHERE id = ?`,
-      ).bind(ts, userId).run().catch(() => {});
+      await runStatements(db, [
+        db.prepare(
+          `UPDATE auth_users SET password_hash = ?, salt = ?, updated_at = ? WHERE id = ?`,
+        ).bind(passwordHash, salt, ts, userId),
+        db.prepare(
+          `UPDATE accounts SET updated_at = ? WHERE id = ?`,
+        ).bind(ts, userId),
+      ]);
     },
 
     async findUserByProvider(provider, providerSubject) {
       const row = await db.prepare(
-        `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status, u.created_at, u.updated_at
+        `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status,
+                a.status AS account_status, u.created_at, u.updated_at
          FROM account_identities ai
          JOIN accounts a ON a.id = ai.account_id
          JOIN auth_users u ON u.id = a.id
          WHERE ai.provider = ? AND ai.provider_subject = ?
-           AND COALESCE(a.status, 'active') = 'active'
          LIMIT 1`,
       ).bind(provider, providerSubject).first();
       return row || null;
@@ -189,7 +221,7 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
         ).bind(
           accountId,
           authUser.email,
-          authUser.display_name || null,
+          authUser.display_name || String(authUser.email || '').split('@')[0] || 'AgentSam user',
           authUser.created_at || ts,
           ts,
         ).run();
@@ -257,14 +289,19 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       if (!row) return null;
       if (row.revoked_at) return null;
       const now = nowUnix();
-      if (row.expires_at <= now) return null;
+      const storedExpiry = row.expires_at;
+      const expiresAt = toUnixSeconds(storedExpiry);
+      if (expiresAt === null || expiresAt <= now) return null;
+      // Hosted auth_sessions stores ISO text on older rows and epoch text on newer rows.
+      // Normalize before policy checks so ISO dates cannot bypass expiry or renewal logic.
+      row.expires_at = expiresAt;
       if (shouldRenewDesktopSession(row, now)) {
         const renewedExpiresAt = now + SESSION_POLICY.desktop.ttlSeconds;
         await db.prepare(
           `UPDATE auth_sessions
            SET expires_at = ?, last_active_at = ?
-           WHERE id = ? AND revoked_at IS NULL AND expires_at > ?`,
-        ).bind(renewedExpiresAt, now, sessionId, now).run();
+           WHERE id = ? AND revoked_at IS NULL AND expires_at = ?`,
+        ).bind(renewedExpiresAt, now, sessionId, storedExpiry).run();
         row.expires_at = renewedExpiresAt;
         row.last_active_at = now;
       }
@@ -325,8 +362,10 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
     async consumeOAuthTransaction(state) {
       let row;
       try {
+        // Claim state once. SELECT followed by DELETE allowed two concurrent callbacks
+        // to exchange the same authorization code and mint duplicate sessions.
         row = await db.prepare(
-          `SELECT * FROM identity_oauth_states WHERE state = ? LIMIT 1`,
+          `DELETE FROM identity_oauth_states WHERE state = ? RETURNING *`,
         ).bind(state).first();
       } catch (err) {
         throw new IdentitySchemaError(
@@ -336,8 +375,8 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
         );
       }
       if (!row) return null;
-      await db.prepare(`DELETE FROM identity_oauth_states WHERE state = ?`).bind(state).run();
-      if (row.expires_at <= nowUnix()) return null;
+      const expiresAt = toUnixSeconds(row.expires_at);
+      if (expiresAt === null || expiresAt <= nowUnix()) return null;
       if (!row.app_id) {
         throw new IdentitySchemaError(
           'IDENTITY_SCHEMA_MIGRATION_REQUIRED',
@@ -354,7 +393,7 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
         client_type: row.client_type ?? null,
         native_challenge: row.native_challenge ?? null,
         native_redirect: row.native_redirect ?? null,
-        expires_at: row.expires_at,
+        expires_at: expiresAt,
         created_at: row.created_at,
       };
     },
@@ -501,23 +540,35 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
     async upsertProviderConnection({
       userId, provider, credentialRef, grantedScopes = [], expiresAt = null, refreshable = false,
     }) {
-      if (!credentialRef) {
+      const cleanRef = String(credentialRef || '').trim();
+      const cleanProvider = String(provider || '').trim().toLowerCase();
+      if (!cleanRef) {
         throw new IdentitySchemaError(
           'PROVIDER_CREDENTIAL_REF_REQUIRED',
           'Provider connections store credential_ref only — never raw secrets',
         );
       }
+      if (!userId || !cleanProvider) {
+        throw new IdentitySchemaError(
+          'PROVIDER_CONNECTION_IDENTITY_REQUIRED',
+          'Provider connections require an account and provider identifier',
+        );
+      }
       const existing = await db.prepare(
         `SELECT id FROM identity_provider_connections WHERE user_id = ? AND provider = ? LIMIT 1`,
-      ).bind(userId, provider).first();
+      ).bind(userId, cleanProvider).first();
       const ts = nowUnix();
-      const scopesJson = JSON.stringify(Array.isArray(grantedScopes) ? grantedScopes : []);
+      const scopes = Array.isArray(grantedScopes)
+        ? grantedScopes.map((scope) => String(scope || '').trim()).filter(Boolean)
+        : [];
+      const scopesJson = JSON.stringify([...new Set(scopes)]);
+      const expiry = toUnixSeconds(expiresAt);
       if (existing?.id) {
         await db.prepare(
           `UPDATE identity_provider_connections
            SET granted_scopes_json = ?, credential_ref = ?, expires_at = ?, refreshable = ?, updated_at = ?
            WHERE id = ?`,
-        ).bind(scopesJson, credentialRef, expiresAt, refreshable ? 1 : 0, ts, existing.id).run();
+        ).bind(scopesJson, cleanRef, expiry, refreshable ? 1 : 0, ts, existing.id).run();
         return existing.id;
       }
       const id = `ipc_${crypto.randomUUID().replace(/-/g, '')}`;
@@ -525,7 +576,7 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
         `INSERT INTO identity_provider_connections
          (id, user_id, provider, granted_scopes_json, credential_ref, expires_at, refreshable, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(id, userId, provider, scopesJson, credentialRef, expiresAt, refreshable ? 1 : 0, ts, ts).run();
+      ).bind(id, userId, cleanProvider, scopesJson, cleanRef, expiry, refreshable ? 1 : 0, ts, ts).run();
       return id;
     },
 
@@ -543,7 +594,7 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
         provider: row.provider,
         granted_scopes: grantedScopes,
         credential_ref: row.credential_ref,
-        expires_at: row.expires_at,
+        expires_at: toUnixSeconds(row.expires_at),
         refreshable: Boolean(row.refreshable),
         created_at: row.created_at,
         updated_at: row.updated_at,

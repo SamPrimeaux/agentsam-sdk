@@ -30,6 +30,7 @@ function createMemoryAdapter() {
   const identities = new Map();
 
   return {
+    users,
     async findUserByEmail(email) {
       return [...users.values()].find((u) => u.email === email) || null;
     },
@@ -45,6 +46,7 @@ function createMemoryAdapter() {
         password_hash: passwordHash,
         salt,
         status: 'active',
+        account_status: 'active',
       };
       users.set(id, user);
       return user;
@@ -149,5 +151,35 @@ describe('identity service', () => {
       password: 'wrong',
     });
     assert.equal(bad.ok, false);
+  });
+
+  it('denies login, existing sessions, and OAuth linking for non-active IAM accounts', async () => {
+    const { app, routeRegistry } = createTestRouting();
+    const adapter = createMemoryAdapter();
+    const identity = createIdentityService({ adapter, app, routeRegistry });
+    const signup = await identity.signup({
+      email: 'suspended@example.com',
+      password: 'secret-pass',
+      displayName: 'Suspended',
+    });
+    assert.equal(signup.ok, true);
+
+    const user = adapter.users.get(signup.user.id);
+    user.account_status = 'suspended';
+    assert.equal((await identity.loginWithPassword({
+      email: 'suspended@example.com',
+      password: 'secret-pass',
+    })).ok, false);
+    assert.equal(await identity.sessionFromRequest(new Request('https://example.test/api/auth/me', {
+      headers: { Authorization: `Bearer ${signup.sessionId}` },
+    })), null);
+    await assert.rejects(
+      () => identity.provisionOAuthUser({
+        provider: 'github',
+        providerSubject: 'github-suspended',
+        email: 'suspended@example.com',
+      }),
+      (error) => error?.code === 'account_not_active',
+    );
   });
 });

@@ -66,6 +66,13 @@ export function createIdentityService(config) {
     return match ? match[1] : null;
   }
 
+  function isActiveUser(user) {
+    if (!user) return false;
+    if (Object.prototype.hasOwnProperty.call(user, 'status') && user.status !== 'active') return false;
+    if (Object.prototype.hasOwnProperty.call(user, 'account_status') && user.account_status !== 'active') return false;
+    return true;
+  }
+
   return Object.freeze({
     cookieName,
     app,
@@ -98,7 +105,7 @@ export function createIdentityService(config) {
     async loginWithPassword({ email, password }) {
       const normalized = String(email || '').trim().toLowerCase();
       const user = await adapter.findUserByEmail(normalized);
-      if (!user?.password_hash || !user?.salt) {
+      if (!isActiveUser(user) || !user?.password_hash || !user?.salt || user.password_hash === 'oauth') {
         return { ok: false, error: 'Invalid Identity or Access Key' };
       }
       const valid = await verifyPassword(password, user.salt, user.password_hash);
@@ -119,7 +126,7 @@ export function createIdentityService(config) {
       const session = await adapter.getSession(sessionId);
       if (!session) return null;
       const user = await adapter.findUserById(session.user_id);
-      if (!user) return null;
+      if (!isActiveUser(user)) return null;
       return { session, user, sessionId };
     },
 
@@ -134,6 +141,11 @@ export function createIdentityService(config) {
       let user = await adapter.findUserByProvider(provider, providerSubject);
       if (!user && email) {
         user = await adapter.findUserByEmail(email);
+      }
+      if (user && !isActiveUser(user)) {
+        const error = new Error('account_not_active');
+        error.code = 'account_not_active';
+        throw error;
       }
       if (!user) {
         user = await adapter.createUser({
