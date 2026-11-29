@@ -302,7 +302,7 @@ async function dispatchFamily(args, options) {
       };
       requested.forEach(visit);
       const selected = selectedIds.map((id) => packs.find((pack) => pack.pack_id === id)).filter(Boolean);
-      if (!selected.length) return { ok: false, error: 'cloudflare_permission_pack_unavailable', pack: args.pack };
+      if (!selected.length) return { ok: false, error: 'cloudflare_plugin_unavailable', plugin: args.pack };
       const scopes = [...new Set(selected.flatMap((pack) => pack.requested_scopes || []))];
       return {
         pack: args.pack,
