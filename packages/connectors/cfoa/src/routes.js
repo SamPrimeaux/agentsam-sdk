@@ -404,8 +404,9 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       // Offerable catalog scopes are never presented as granted permissions.
       available_permissions: available,
       registered_packs: catalog.packs.map((pack) => ({
-        plugin_id: catalog.pluginId,
-        plugin_key: catalog.pluginKey,
+        // Each permission pack is owned by one independently installable AgentSam plugin.
+        plugin_id: pack.pluginId || pack.plugin_id || null,
+        plugin_key: pack.pluginKey || pack.plugin_key || null,
         pack_id: pack.id,
         label: pack.label,
         description: pack.description,

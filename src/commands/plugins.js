@@ -50,7 +50,7 @@ function parse(argv) {
     else if (argv[i] === '--evidence') out.evidence = argv[++i] || out.evidence;
     else if (argv[i] === '--timeout') out.timeoutMs = Math.max(1_000, Number(argv[++i]) || out.timeoutMs);
     else if (argv[i] === '--no-open') out.noOpen = true;
-    else if (argv[i] === '--pack') out.pack = argv[++i] || out.pack;
+    else if (argv[i] === '--plugin' || argv[i] === '--plugins' || argv[i] === '--pack') out.pack = argv[++i] || out.pack;
     else if (!out.key) out.key = argv[i];
     else throw new Error(`unknown plugins option:${argv[i]}`);
   }
@@ -117,7 +117,7 @@ async function connectPlugin(opts, key, hostOptions = {}) {
 
   const { token } = await resolveCliBearer(opts);
   const pack = String(opts.pack || '').trim();
-  if (!pack) throw usageError('cloudflare_permission_pack_required: pass --pack <plugin-key>', { command: 'agentsam plugins connect' });
+  if (!pack) throw usageError('cloudflare_plugin_required: pass --plugin <cloudflare-domain-plugin-key>', { command: 'agentsam plugins connect' });
   const startPath = `/api/connections/cloudflare/start?packs=${encodeURIComponent(pack)}`;
   const start = await fetchConnector(opts, token, startPath);
   const startBody = await start.json().catch(() => ({}));
