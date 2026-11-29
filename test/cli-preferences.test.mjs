@@ -25,7 +25,7 @@ test('CLI preferences persist local model/runtime controls without becoming rout
   assert.equal(identity.project, 'demo-project');
   assert.equal(identity.root, root);
   const summary = renderBootSummary({ identity, preferences: written });
-  assert.match(summary, /Agent Sam/);
+  assert.match(summary, /AgentSam/);
   assert.match(summary, /demo-project/);
   assert.match(summary, /openai:gpt-6-astra/);
   assert.match(summary, /high/);

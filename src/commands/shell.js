@@ -10,9 +10,9 @@ import { runContext } from './context.js';
 import { runDb } from './db.js';
 import { runDeploy } from './deploy.js';
 import { runStatus } from './status.js';
-import { runModels } from './models.js';
+import { collectModelsStatus, runModels } from './models.js';
 import { runProviders } from './providers.js';
-import { configureCliPreferences } from './preferences.js';
+import { configureCliPreferences, modelOptions } from './preferences.js';
 import { runCloudflare } from './cloudflare.js';
 import { runConnections } from './connections.js';
 import { runTunnel } from './tunnel.js';
@@ -269,11 +269,14 @@ function spawnGit(cwd, args) {
   if (result.status !== 0) throw new Error(`git exited ${result.status}`);
 }
 
-export function selectedModel(cwd, state = null) {
+export function selectedModel(cwd, state = null, options = {}) {
   const saved = readCliPreferences(cwd) || {};
   const sessionConfig = state?.hookEffectiveConfig || {};
   const preferences = {
     ...saved,
+    modelPreference: saved.modelPreference || 'auto',
+    reasoningEffort: saved.reasoningEffort || 'auto',
+    serviceTier: saved.serviceTier || 'default',
     ...(sessionConfig.model_key ? { modelPreference: sessionConfig.model_key } : {}),
     ...(sessionConfig.reasoning_effort ? { reasoningEffort: sessionConfig.reasoning_effort } : {}),
     ...(sessionConfig.requested_service_tier ? { serviceTier: sessionConfig.requested_service_tier } : {}),
@@ -302,53 +305,95 @@ export function selectedModel(cwd, state = null) {
       };
     }
   }
-  if (!model && (preferences.modelPreference === 'auto' || !preferences.modelPreference)) {
-    // Never silently choose the first catalog entry (which may be an embedding
-    // model or an unconfigured provider). Auto may restore only a verified choice.
+  const automatic = preferences.modelPreference === 'auto' || !preferences.modelPreference;
+  if (!model && automatic) {
+    // Automatic may restore a verified snapshot. If none exists, the first turn
+    // resolves one from this user's live provider inventory rather than failing.
     const last = mergeModelReference(saved.modelSnapshot);
     model = last?.availability === 'available' ? last : null;
   }
-  if (!model) throw new Error('No verified chat model selected. Use /model to choose from your connected providers; local embeddings are not a chat-model fallback.');
+  if (!model && automatic && options.allowAutoUnresolved === true) return { preferences, model: null };
+  if (!model) {
+    throw new Error('No verified chat model selected. Use /model to choose from your connected providers; local embeddings are not a chat-model fallback.');
+  }
   return { preferences, model };
 }
 
-async function resolveModelForTurn(cwd, state) {
-  const selected = selectedModel(cwd, state);
+export async function resolveAutomaticModel(cwd, state = {}, excludedModelKeys = []) {
+  const status = state.modelInventory || await collectModelsStatus({
+    home: state.home,
+    env: state.env || process.env,
+    providerFetchImpl: state.providerFetchImpl || fetch,
+    fetchImpl: state.providerFetchImpl || fetch,
+  });
+  const excluded = new Set(excludedModelKeys);
+  const option = modelOptions(status).find((row) => row.model && !excluded.has(row.model.model_key));
+  if (!option?.model) {
+    throw createToolError({
+      tool: 'models',
+      domain: 'model',
+      reason: 'model_unavailable',
+      stage: 'resolve',
+      message: 'No verified chat-capable model is available for the configured credentials.',
+      remediation: { message: 'Add a provider with agentsam providers add <provider>, then retry.' },
+    });
+  }
+  const model = option.model;
+  updateCliPreferences(cwd, { modelSnapshot: model });
+  return model;
+}
+
+export async function resolveModelForTurn(cwd, state) {
+  const selected = selectedModel(cwd, state, { allowAutoUnresolved: true });
   const { preferences } = selected;
+  const automatic = preferences.modelPreference === 'auto' || !preferences.modelPreference;
   let model = selected.model;
+  if (!model && automatic) model = await resolveAutomaticModel(cwd, state);
 
   if (model.provider === 'ollama') {
-    const config = resolveOllamaConfig({}, process.env);
+    const config = resolveOllamaConfig({}, state.env || process.env);
     const probe = await probeOllamaModel(model.provider_model_id, config, state.providerFetchImpl || fetch);
-    if (!probe.ok) throw new Error(`ollama_model_probe_failed:${model.provider_model_id}:${probe.error || 'unknown'}`);
+    if (!probe.ok) throw new Error('ollama_model_probe_failed:' + model.provider_model_id + ':' + (probe.error || 'unknown'));
     model = {
       ...model,
       context_window: probe.context_window,
       context_window_source: probe.context_window_source || 'unknown',
       capabilities: { ...(model.capabilities || {}), local_runtime: true, ...(Object.fromEntries((probe.capabilities || []).map((name) => [name, true]))) },
     };
-    updateCliPreferences(cwd, { modelPreference: model.model_key, modelSnapshot: model });
-    return { preferences: { ...(readCliPreferences(cwd) || preferences), reasoningEffort: preferences.reasoningEffort, serviceTier: preferences.serviceTier }, model, credential: null, verification: 'local_runtime' };
+    updateCliPreferences(cwd, automatic ? { modelSnapshot: model } : { modelPreference: model.model_key, modelSnapshot: model });
+    return {
+      preferences: { ...(readCliPreferences(cwd) || preferences), reasoningEffort: preferences.reasoningEffort, serviceTier: preferences.serviceTier },
+      model,
+      credential: null,
+      verification: 'local_runtime',
+    };
   }
 
-  const credential = resolveProviderCredential(model.provider, { home: state.home });
+  const credential = resolveProviderCredential(model.provider, { home: state.home, env: state.env || process.env });
   if (!credential.configured) {
-    throw new Error(`provider_credential_unavailable:${model.provider}:${credential.error || credential.env || 'not_configured'}`);
+    throw new Error('provider_credential_unavailable:' + model.provider + ':' + (credential.error || credential.env || 'not_configured'));
   }
 
   const discovery = await discoverProviderModels(model.provider, credential, { fetchImpl: state.providerFetchImpl || fetch });
   if (discovery.ok) {
     const live = discovery.models.find((row) => row.provider_model_id === model.provider_model_id || row.model_key === model.model_key);
-    if (!live) throw new Error(`selected_model_not_available_for_credential:${model.provider}:${model.provider_model_id}`);
+    if (!live) {
+      throw new Error('selected_model_not_available_for_credential:' + model.provider + ':' + model.provider_model_id);
+    }
     model = live;
-    updateCliPreferences(cwd, { modelPreference: live.model_key, modelSnapshot: live });
-    return { preferences: { ...(readCliPreferences(cwd) || preferences), reasoningEffort: preferences.reasoningEffort, serviceTier: preferences.serviceTier }, model, credential, verification: 'provider_api' };
+    updateCliPreferences(cwd, automatic ? { modelSnapshot: live } : { modelPreference: live.model_key, modelSnapshot: live });
+    return {
+      preferences: { ...(readCliPreferences(cwd) || preferences), reasoningEffort: preferences.reasoningEffort, serviceTier: preferences.serviceTier },
+      model,
+      credential,
+      verification: 'provider_api',
+    };
   }
 
   if (preferences.modelSnapshot?.availability === 'available') {
     return { preferences, model, credential, verification: 'cached_provider_snapshot', discoveryError: discovery.error || null };
   }
-  throw new Error(`provider_model_discovery_failed:${model.provider}:${discovery.error || 'unknown'}`);
+  throw new Error('provider_model_discovery_failed:' + model.provider + ':' + (discovery.error || 'unknown'));
 }
 
 async function chooseReasoning(cwd, args, state) {
@@ -397,7 +442,8 @@ async function showCommandPicker(state) {
     return;
   }
   const choice = await select({
-    message: 'Agent Sam commands',
+    message: 'Commands',
+    maxItems: 8,
     options: SLASH_COMMANDS.map((row) => ({ value: row.cmd, label: row.cmd, hint: row.description })),
   });
   if (isCancel(choice)) return;
@@ -966,6 +1012,9 @@ export async function dispatchShellLine(line, state = {}) {
           const configured = await configureCliPreferences({ cwd: state.cwd, firstRun: false, section: 'model', home: state.home });
           state.cwd = configured.identity.root;
           state.projectRoot = findCliProjectRoot(state.cwd);
+        } catch (error) {
+          if (error?.code !== 'AGENTSAM_SETUP_CANCELLED') throw error;
+          writeLine(write, '  Model setup cancelled; existing preferences were left unchanged.');
         } finally {
           if (process.stdin.isPaused()) process.stdin.resume();
           state.rl?.resume?.();
@@ -1084,6 +1133,9 @@ export async function dispatchShellLine(line, state = {}) {
           const configured = await configureCliPreferences({ cwd: state.cwd, firstRun: false, home: state.home });
           state.cwd = configured.identity.root;
           state.projectRoot = findCliProjectRoot(state.cwd);
+        } catch (error) {
+          if (error?.code !== 'AGENTSAM_SETUP_CANCELLED') throw error;
+          writeLine(write, '  Settings cancelled; existing preferences were left unchanged.');
         } finally {
           if (process.stdin.isPaused()) process.stdin.resume();
           state.rl?.resume?.();

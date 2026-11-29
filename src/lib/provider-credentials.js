@@ -13,6 +13,7 @@ export { hydrateSecureCredentials };
 
 export const PROVIDER_CREDENTIALS = Object.freeze({
   openai: Object.freeze({ label: 'OpenAI', env: 'OPENAI_API_KEY', files: ['openai.env'], modelProvider: 'openai' }),
+  meta: Object.freeze({ label: 'Meta Model API (Muse)', env: 'MODEL_API_KEY', envAliases: ['MUSE_API_KEY'], files: ['meta.env', 'muse.env'], legacyIds: ['muse'], modelProvider: 'meta' }),
   anthropic: Object.freeze({ label: 'Anthropic', env: 'ANTHROPIC_API_KEY', files: ['anthropic.env'], modelProvider: 'anthropic' }),
   gemini: Object.freeze({ label: 'Gemini', env: 'GEMINI_API_KEY', files: ['gemini.env'], modelProvider: 'gemini' }),
   cursor: Object.freeze({ label: 'Cursor', env: 'CURSOR_API_KEY', files: ['cursor.env'], modelProvider: 'cursor' }),
@@ -34,6 +35,7 @@ export const PROVIDER_CREDENTIALS = Object.freeze({
 });
 
 const PROVIDER_ALIASES = Object.freeze({
+  muse: 'meta',
   grok: 'xai',
   iam: 'inneranimalmedia',
   inneranimal: 'inneranimalmedia',
@@ -259,6 +261,7 @@ export function removeProviderCredential(provider, options = {}) {
   const spec = providerCredentialSpec(provider);
   if (!spec) throw new Error(`unsupported_provider:${normalizeProviderId(provider)}`);
   deleteSecureProviderKey(spec.provider, options);
+  for (const legacyId of spec.legacyIds || []) deleteSecureProviderKey(legacyId, options);
   const dir = agentEnvDirectory(options);
   let removed = false;
   for (const basename of spec.files) {
@@ -270,7 +273,7 @@ export function removeProviderCredential(provider, options = {}) {
     removed = true;
   }
   if (typeof process !== 'undefined' && process.env) {
-    delete process.env[spec.env];
+    for (const envName of [spec.env, ...(spec.envAliases || [])]) delete process.env[envName];
   }
   return Object.freeze({ provider: spec.provider, removed });
 }
@@ -280,14 +283,16 @@ export function resolveProviderCredential(provider, options = {}) {
   if (!spec) return Object.freeze({ provider: normalizeProviderId(provider), configured: false, source: null, error: 'unsupported_provider', value: '' });
   const env = options.env || process.env;
   const accountIdFromEnv = firstRuntimeValue(env, spec.accountEnv || []);
-  const fromEnv = clean(env?.[spec.env]);
+  const envNames = [spec.env, ...(spec.envAliases || [])];
+  const runtimeName = envNames.find((name) => clean(env?.[name]));
+  const fromEnv = runtimeName ? clean(env[runtimeName]) : '';
   if (fromEnv) {
-    const prefixError = spec.tokenPrefix && !fromEnv.startsWith(spec.tokenPrefix) ? `credential_prefix_required:${spec.tokenPrefix}` : null;
+    const prefixError = spec.tokenPrefix && !fromEnv.startsWith(spec.tokenPrefix) ? 'credential_prefix_required:' + spec.tokenPrefix : null;
     return Object.freeze({
       provider: spec.provider,
       configured: !prefixError,
       source: 'environment',
-      env: spec.env,
+      env: runtimeName || spec.env,
       file: null,
       error: prefixError,
       value: prefixError ? '' : fromEnv,
@@ -295,10 +300,20 @@ export function resolveProviderCredential(provider, options = {}) {
     });
   }
 
-  const secure = getSecureProviderKey(spec.provider, options);
+  let secure = null;
+  let secureError = false;
+  for (const secureId of [spec.provider, ...(spec.legacyIds || [])]) {
+    try {
+      secure = getSecureProviderKey(secureId, options);
+    } catch {
+      secureError = true;
+      continue;
+    }
+    if (secure && clean(secure.value)) break;
+  }
   if (secure && clean(secure.value)) {
     const val = clean(secure.value);
-    const prefixError = spec.tokenPrefix && !val.startsWith(spec.tokenPrefix) ? `credential_prefix_required:${spec.tokenPrefix}` : null;
+    const prefixError = spec.tokenPrefix && !val.startsWith(spec.tokenPrefix) ? 'credential_prefix_required:' + spec.tokenPrefix : null;
     return Object.freeze({
       provider: spec.provider,
       configured: !prefixError,
@@ -312,23 +327,41 @@ export function resolveProviderCredential(provider, options = {}) {
   }
 
   const dir = agentEnvDirectory({ ...options, env });
+  let missingProfile = null;
   for (const basename of spec.files) {
     const filename = path.join(dir, basename);
     if (!fs.existsSync(filename)) continue;
     try {
       const safety = secureFile(filename);
-      if (!safety.ok) return Object.freeze({ provider: spec.provider, configured: false, source: 'agentsam_env_file', env: spec.env, file: filename, error: safety.error, value: '' });
+      if (!safety.ok) {
+        return Object.freeze({ provider: spec.provider, configured: false, source: 'agentsam_env_file', env: spec.env, file: filename, error: safety.error, value: '' });
+      }
       const source = fs.readFileSync(filename, 'utf8');
-      const value = clean(parseEnvValue(source, spec.env));
+      const envName = envNames.find((name) => clean(parseEnvValue(source, name))) || spec.env;
+      const value = firstEnvValue(source, envNames);
       const accountId = accountIdFromEnv || firstEnvValue(source, spec.accountEnv || []);
-      const prefixError = spec.tokenPrefix && value && !value.startsWith(spec.tokenPrefix) ? `credential_prefix_required:${spec.tokenPrefix}` : null;
-      if (value && !prefixError) return Object.freeze({ provider: spec.provider, configured: true, source: 'agentsam_env_file', env: spec.env, file: filename, error: null, value, account_id: accountId || null });
-      return Object.freeze({ provider: spec.provider, configured: false, source: 'agentsam_env_file', env: spec.env, file: filename, error: prefixError || 'credential_variable_missing', value: '' });
+      const prefixError = spec.tokenPrefix && value && !value.startsWith(spec.tokenPrefix) ? 'credential_prefix_required:' + spec.tokenPrefix : null;
+      if (value && !prefixError) {
+        return Object.freeze({ provider: spec.provider, configured: true, source: 'agentsam_env_file', env: envName, file: filename, error: null, value, account_id: accountId || null });
+      }
+      if (prefixError) {
+        return Object.freeze({ provider: spec.provider, configured: false, source: 'agentsam_env_file', env: envName, file: filename, error: prefixError, value: '' });
+      }
+      missingProfile = filename;
     } catch (error) {
       return Object.freeze({ provider: spec.provider, configured: false, source: 'agentsam_env_file', env: spec.env, file: filename, error: error?.message || String(error), value: '' });
     }
   }
-  return Object.freeze({ provider: spec.provider, configured: false, source: null, env: spec.env, file: null, error: null, value: '', account_id: accountIdFromEnv || null });
+  return Object.freeze({
+    provider: spec.provider,
+    configured: false,
+    source: secureError ? 'local_vault' : (missingProfile ? 'agentsam_env_file' : null),
+    env: spec.env,
+    file: missingProfile,
+    error: secureError ? 'secure_credential_unavailable' : (missingProfile ? 'credential_variable_missing' : null),
+    value: '',
+    account_id: accountIdFromEnv || null,
+  });
 }
 
 export function describeProviderCredential(provider, options = {}) {

@@ -17,7 +17,7 @@ function fakeRunner() {
     }
     return { stdout: JSON.stringify(blocks) };
   };
-  return { runner, calls };
+  return { runner, calls, db };
 }
 const target = { root: process.cwd(), storage: { database: 'my-db' } };
 const gen = (id, big = '') => ({ id, scope_key: 's1', created_at: '2026-11-22T00:00:00Z', files: [{ p: 'a' }], chunks: [{ text: `é'"${big}` }], config: { embedding: { provider: 'none', model: 'none' }, scope: { name: 'x' } } });
@@ -43,6 +43,15 @@ test('publish is compare-and-swap', async () => {
   assert.equal((await store.history('s1')).length, 2);
 });
 
+test('compare-and-swap refuses to recreate a missing active pointer when an expected generation was supplied', async () => {
+  const { runner, db } = fakeRunner();
+  const store = await openD1Store(target, { runner });
+  await store.publish(gen('g1'), null);
+  db.prepare("DELETE FROM knowledge_active WHERE scope='s1'").run();
+  await assert.rejects(() => store.publish(gen('g2'), 'g1'), /concurrently/);
+  assert.equal(await store.active('s1'), null);
+});
+
 test('cache and observations', async () => {
   const { runner } = fakeRunner();
   const store = await openD1Store(target, { runner });
@@ -57,4 +66,77 @@ test('read-only open of an empty database returns null; no database name is reje
   const { runner } = fakeRunner();
   assert.equal(await openD1Store(target, { runner, readOnly: true }), null);
   await assert.rejects(() => openD1Store({ root: '.', storage: {} }, { runner }), /requires_database/);
+});
+
+function fakeMcpBridge({ writable = true } = {}) {
+  const db = new DatabaseSync(':memory:');
+  const calls = [];
+  const allowedTools = ['agentsam_cf_d1_list', 'agentsam_d1_query', ...(writable ? ['agentsam_d1_write', 'agentsam_d1_delete'] : [])];
+  const bridge = {
+    available: true,
+    source: 'mcp_oauth',
+    allowedTools,
+    async invoke(tool, args) {
+      calls.push({ tool, args });
+      if (tool === 'agentsam_d1_query') {
+        return { success: true, results: db.prepare(args.sql).all(), meta: { changes: 0 } };
+      }
+      if (tool === 'agentsam_d1_write') {
+        const result = db.prepare(args.sql).run();
+        return { success: true, results: [], meta: { changes: Number(result.changes) } };
+      }
+      throw new Error('unexpected_mcp_tool:' + tool);
+    },
+  };
+  return { bridge, calls, db };
+}
+
+const mcpTarget = {
+  root: process.cwd(),
+  storage: {
+    driver: 'd1',
+    database: 'inneranimalmedia-business',
+    database_id: '00000000-0000-4000-8000-000000000001',
+    transport: 'mcp',
+  },
+};
+
+test('MCP-backed D1 knowledge store persists generations through the authorized account database tools', async () => {
+  const { bridge, calls } = fakeMcpBridge();
+  const store = await openD1Store(mcpTarget, { bridge });
+  const generation = gen('mcp-g1', 'account-connected');
+  await store.publish(generation, null);
+  assert.deepEqual(await store.active('s1'), generation);
+  assert.equal((await store.scopeStatus('s1')).active_id, 'mcp-g1');
+  assert.ok(calls.some((call) => call.tool === 'agentsam_d1_query'));
+  assert.ok(calls.some((call) => call.tool === 'agentsam_d1_write'));
+  assert.ok(calls.every((call) => call.args.database_id === mcpTarget.storage.database_id));
+});
+
+test('MCP-backed D1 knowledge writes require the separately granted iam:agent scope', async () => {
+  const { bridge, calls } = fakeMcpBridge({ writable: false });
+  await assert.rejects(() => openD1Store(mcpTarget, { bridge }), /d1_mcp_write_scope_required/);
+  assert.equal(calls.length, 0);
+});
+
+test('MCP-backed D1 read-only open does not require write scope or create missing tables', async () => {
+  const { bridge, calls } = fakeMcpBridge({ writable: false });
+  assert.equal(await openD1Store(mcpTarget, { bridge, readOnly: true }), null);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].tool, 'agentsam_d1_query');
+});
+
+
+test('MCP-backed D1 blob writes stay under the MCP SQL payload limit and reads are paginated', async () => {
+  const { bridge, calls } = fakeMcpBridge();
+  const store = await openD1Store(mcpTarget, { bridge });
+  const generation = gen('mcp-quotes', "'".repeat(90_000));
+  await store.publish(generation, null);
+  assert.deepEqual(await store.active('s1'), generation);
+  const writes = calls.filter((call) => call.tool === 'agentsam_d1_write');
+  assert.ok(writes.length > 10, 'large payload is split into multiple D1 writes');
+  assert.ok(writes.every((call) => call.args.sql.length <= 12_000), 'every write fits the MCP D1 SQL input limit');
+  const blobReads = calls.filter((call) => call.tool === 'agentsam_d1_query' && /SELECT body FROM knowledge_blobs/.test(call.args.sql));
+  assert.ok(blobReads.length > 1, 'large payload is read in bounded pages');
+  assert.ok(blobReads.every((call) => /LIMIT 8 OFFSET \d+$/.test(call.args.sql)));
 });

@@ -46,24 +46,25 @@ Current controls include:
 
 ```text
 /model       exact model + reasoning + processing selectors
-/reasoning   change the selected model's reasoning effort
 /fast        request the model's Fast processing tier
+/providers   configure and verify machine-local provider credentials
+/connections live account / terminal / Worker / Cloudflare connection evidence
+/status      account / models / machine / deployment health
+/context     context economics and current active-context information
+/db          local SQLite + authorized account-connected Cloudflare D1
+/settings    project/runtime/terminal/model preferences
+/reasoning   change the selected model's reasoning effort
 /flex        request Flex processing when supported
 /standard    return to Standard processing
-/context     context economics and current active-context information
 /models      safe credential/provider/model inventory
 /whoami      authenticated IAM identity + safe credential status
 /session     current cumulative token/cost/resume receipt
 /cf          bounded Cloudflare/Workers operations
-/connections live account / terminal / Worker / Cloudflare connection evidence
 /tunnel      real Cloudflare Tunnel picker backed by Wrangler
-/status      local project / DB / Git / PTY health
-/settings    project/runtime/terminal/model preferences
 /pwd         working directory
 /cd          change working directory
 /git         Git operations
 /diff        Git diff
-/db          local SQLite
 /agent       local Agent Sam dev-server request
 /logs        local execution events
 /deploy      intentional deployment flow
@@ -84,6 +85,8 @@ Agent Sam resolves credentials in this order:
 2. the current process environment;
 3. the user's secure Agent Sam provider files under `~/.agentsam/env.d/`.
 
+Account-vault credentials are a separate, account-owned source. When the CLI has a scoped AgentSam API key, agentsam models requests the sanitized account inventory from the AgentSam SDK Worker. The Worker resolves encrypted user_secrets and account model-visibility preferences; provider secret values are never returned to the CLI. The account-vault inventory is displayed separately from machine-local credentials. Use agentsam models --local-only to skip the account request.
+
 Provider files are machine-local and must not be group/world-readable on POSIX systems. Agent Sam parses the expected variable from the file rather than evaluating the file as shell code.
 
 `agentsam models` uses the credential internally for safe provider discovery but never returns the secret. Its public status reports only safe facts such as provider, configured state, source class, and provider-verified model availability.
@@ -96,6 +99,14 @@ agentsam whoami --json
 ```
 
 `whoami` can show safe identity/account information and whether provider credentials are available. It never prints API-key or SDK-bearer values.
+
+## Database sources
+
+The database command distinguishes project-local SQLite from account-connected Cloudflare D1. agentsam db sources combines project declarations with live databases available through the authenticated AgentSam MCP connection. agentsam db inspect <database> and agentsam db query <database> "SELECT ..." use the authorized MCP bridge for remote reads. Mutations use agentsam db write <database> "CREATE/INSERT/UPDATE/ALTER ..." or agentsam db delete <database> "DELETE FROM ..."; destructive DROP/TRUNCATE operations are not exposed through these commands.
+
+Read access uses the resource-scoped MCP grant. D1 writes and deletes require the separately consented iam:agent grant, requested with agentsam mcp connect inneranimalmedia --write. The bridge only advertises write tools when that grant is present; it does not silently reuse a broader account token. The init and migrate subcommands remain explicitly project-local SQLite operations.
+
+The knowledge index can select an account-connected D1 database with agentsam db select knowledge d1 <database>. Its D1 store then uses the same MCP connection and database UUID for reads and writes; it does not require Wrangler credentials or a project-local SQLite substitute. Indexing into that remote store requires the iam:agent grant. A connected D1 database is not made local merely because the CLI is running on the user's machine.
 
 ## Execution approval
 

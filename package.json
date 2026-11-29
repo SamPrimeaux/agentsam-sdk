@@ -336,6 +336,7 @@
     "test": "node scripts/with-ephemeral-tmpdir.mjs -- npm run test:run",
     "test:brand": "npm --prefix packages/agentsam-brand test",
     "brand:mark": "node scripts/generate-mark-ansi.mjs",
+    "brand:primetech-mark": "node scripts/generate-mark-ansi.mjs --source packages/agentsam-brand/assets/iconography/families/primetech/v1/source/core-mono-bare-p-master.svg --output src/ui/brand/primetech-mark.generated.js --export PRIMETECH_MARK --label PrimeTech",
     "brand:scan": "python3 scripts/brand-compliance/brand_compliance.py scan",
     "brand:check": "python3 scripts/brand-compliance/brand_compliance.py check",
     "brand:apply": "python3 scripts/brand-compliance/brand_compliance.py apply",

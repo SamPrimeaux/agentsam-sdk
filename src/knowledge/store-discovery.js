@@ -5,6 +5,7 @@ import { parseWranglerTomlBindings } from './wrangler-binding-discovery.js';
 import { findCliProjectRoot } from '../lib/cli-preferences.js';
 import { runtimeDatabasePath } from '../local/runtime-store.js';
 import { getRepositoryId, portableRepositoryIdFromGit, tryReadProjectConfig } from '../lib/project-config.js';
+import { createMcpD1Bridge } from '../capabilities/mcp-d1-bridge.js';
 
 // Configuration evidence only. No connection probes, credential reads, or schema writes.
 export async function discoverProjectStores(cwd, env = process.env) {
@@ -63,18 +64,99 @@ export async function discoverProjectStores(cwd, env = process.env) {
   return { root, candidates, warnings, knowledge_config: CONFIG_PATH };
 }
 
-export async function resolveD1Storage(cwd, selector) {
-  const found = (await discoverProjectStores(cwd)).candidates.filter((c) => c.driver === 'd1' && c.role === 'application' && c.name);
-  const pick = selector ? found.filter((c) => c.binding === selector || c.name === selector) : found;
-  if (pick.length !== 1) {
-    const names = found.map((c) => `${c.binding} (${c.name})`).join(', ');
-    throw new Error(pick.length ? `d1_binding_ambiguous: choose one of ${names}; e.g. /db select knowledge d1 <binding>` : `d1_binding_not_found: ${found.length ? `declared bindings: ${names}` : 'no D1 database is declared in this project\'s wrangler config'}`);
-  }
-  const [d1] = pick;
-  return { driver: 'd1', database: d1.name, binding: d1.binding, config: d1.source, ...(d1.environment ? { environment: d1.environment } : {}) };
+function normalizeConnectedD1Databases(response) {
+  const rows = Array.isArray(response?.result)
+    ? response.result
+    : Array.isArray(response?.databases)
+      ? response.databases
+      : Array.isArray(response)
+        ? response
+        : [];
+  return rows.map((row) => ({
+    name: String(row?.name || row?.database_name || '').trim(),
+    database_id: String(row?.uuid || row?.database_id || row?.id || '').trim(),
+  })).filter((row) => row.name && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(row.database_id));
 }
 
-export async function selectKnowledgeStore(cwd, driver, selector) {
+export async function discoverConnectedD1Databases(options = {}) {
+  const bridge = options.bridge || createMcpD1Bridge({ home: options.home });
+  if (!bridge?.available || typeof bridge.invoke !== 'function') {
+    return { available: false, reason: bridge?.reason || 'mcp_d1_connection_unavailable', databases: [] };
+  }
+  try {
+    const response = await bridge.invoke('agentsam_cf_d1_list', {});
+    if (response?.ok === false || response?.success === false) {
+      throw new Error(response.error || response.code || 'cloudflare_d1_list_failed');
+    }
+    return { available: true, source: bridge.source || 'mcp_oauth', databases: normalizeConnectedD1Databases(response) };
+  } catch (error) {
+    return { available: false, reason: String(error?.code || error?.message || 'cloudflare_d1_list_failed').slice(0, 180), databases: [] };
+  }
+}
+
+export async function resolveD1Storage(cwd, selector, options = {}) {
+  const inventory = await discoverProjectStores(cwd);
+  const declared = inventory.candidates.filter((c) => c.driver === 'd1' && c.role === 'application' && c.name);
+  const connection = await discoverConnectedD1Databases(options);
+  const connected = connection.databases;
+
+  const selected = String(selector || '').trim();
+  let localMatches = selected
+    ? declared.filter((c) => c.binding === selected || c.name === selected)
+    : declared;
+  const remoteMatches = selected
+    ? connected.filter((c) => c.name === selected || c.database_id === selected)
+    : [];
+
+  let chosen = null;
+  if (remoteMatches.length === 1) {
+    chosen = remoteMatches[0];
+  } else if (remoteMatches.length > 1) {
+    throw new Error('d1_database_ambiguous: ' + selected);
+  } else if (!selected && connected.length === 1) {
+    chosen = connected[0];
+  } else if (localMatches.length) {
+    const distinct = [...new Map(localMatches.map((row) => [row.name, row])).values()];
+    if (distinct.length !== 1) {
+      const names = [...new Set(localMatches.map((c) => c.binding + ' (' + c.name + ')'))].join(', ');
+      throw new Error('d1_binding_ambiguous: choose one of ' + names + '; e.g. agentsam db select knowledge d1 <database-name>');
+    }
+    const local = distinct[0];
+    chosen = connected.find((row) => row.name === local.name) || null;
+    if (!chosen) {
+      return {
+        driver: 'd1',
+        database: local.name,
+        binding: local.binding,
+        config: local.source,
+        ...(local.environment ? { environment: local.environment } : {}),
+        transport: 'wrangler',
+      };
+    }
+    localMatches = [local];
+  }
+
+  if (!chosen) {
+    const names = connected.map((row) => row.name).join(', ');
+    const declaredNames = declared.map((row) => row.binding + ' (' + row.name + ')').join(', ');
+    throw new Error('d1_binding_not_found: ' + (selected
+      ? 'no connected or declared D1 database matches ' + selected
+      : (declaredNames || names || 'no D1 database is declared or connected')));
+  }
+
+  const local = declared.find((row) => row.name === chosen.name) || null;
+  return {
+    driver: 'd1',
+    database: chosen.name,
+    database_id: chosen.database_id,
+    transport: 'mcp',
+    ...(local?.binding ? { binding: local.binding } : {}),
+    ...(local?.source ? { config: local.source } : {}),
+    ...(local?.environment ? { environment: local.environment } : {}),
+  };
+}
+
+export async function selectKnowledgeStore(cwd, driver, selector, options = {}) {
   const root = findCliProjectRoot(cwd);
   if (!['sqlite', 'd1', 'postgres'].includes(driver)) throw new Error('knowledge_store_adapter_unavailable: choose sqlite, d1 or postgres');
   const filename = path.join(root, CONFIG_PATH);
@@ -86,7 +168,7 @@ export async function selectKnowledgeStore(cwd, driver, selector) {
     config = defaultConfig({ repositoryId });
   }
   if (driver === 'd1') {
-    config.storage = await resolveD1Storage(cwd, selector);
+    config.storage = await resolveD1Storage(cwd, selector, options);
   } else if (driver === 'postgres') {
     if (!selector) throw new Error('postgres_connection_env_required: Postgres is opt-in; name the environment variable that holds your connection string, e.g. agentsam db storage postgres MY_DATABASE_URL');
     config.storage = { driver, connection_env: selector };

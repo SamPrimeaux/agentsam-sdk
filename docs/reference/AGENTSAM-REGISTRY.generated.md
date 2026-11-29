@@ -39,7 +39,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam context` | work | Git + bridge context from any repo |
 | `agentsam create` | create | Scaffold a new AgentSam project from a preset |
 | `agentsam credentials` | start | Audit credentials, drift, and failure remediation (never prints secrets) |
-| `agentsam db` | runtime | Discover local and remote stores, inspect explicit remote D1 schemas, or manage local AgentSam SQLite |
+| `agentsam db` | runtime | Discover account-connected stores; query D1 and perform explicitly authorized writes; manage project SQLite |
 | `agentsam deploy` | runtime | Graduate intentionally to cloud |
 | `agentsam deploy-receipt` | runtime | Merkle deploy/checkpoint receipts |
 | `agentsam dev` | work | Run this project’s npm dev script |
@@ -69,14 +69,14 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam merch` | work | Preflight designs against portable manufacturing profiles |
 | `agentsam merkle` | work | File integrity snapshots and explorer |
 | `agentsam mini` | create | Create a small local gadget |
-| `agentsam models` | start | Probe hosted/local model availability |
+| `agentsam models` | start | Discover machine-local provider models and signed-in account-vault model inventory |
 | `agentsam ollama` | runtime | Local Ollama setup/status/models |
 | `agentsam open` | start | Open AgentSam Local Studio (desktop app) here or at a directory |
 | `agentsam package` | work | Audit, verify, and plan publication of distributable packages |
 | `agentsam plan` | work | Durable project-local work plans + domain plans |
 | `agentsam plugin` | create | Inspect and verify governed plugin products |
 | `agentsam plugins` | create | Install and manage AgentSam plugins |
-| `agentsam providers` | start | Configure machine provider credentials |
+| `agentsam providers` | start | Configure machine-local provider credentials using secure OS-backed storage; account vault credentials remain Worker-owned |
 | `agentsam py` | runtime | Manage and use the native Python SDK through the main AgentSam CLI |
 | `agentsam receipts` | runtime | Inspect receipt proofs and prune ephemeral AgentSam workdirs |
 | `agentsam recon` | work | Bounded-worker packets + finding reports |

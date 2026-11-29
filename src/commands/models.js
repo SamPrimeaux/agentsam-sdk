@@ -4,6 +4,7 @@ import { probeOllama, resolveOllamaConfig } from './ollama.js';
 import { listModelCatalog } from '../models/catalog.js';
 import { discoverProviderModels } from '../models/discovery.js';
 import { resolveProviderCredential } from '../lib/provider-credentials.js';
+import { getAccountModelInventory } from './account-model-inventory.js';
 import { providerChoices, promptAndConfigureProvider } from './providers.js';
 import {
   WORKERS_AI_CURATED_MODEL_IDS,
@@ -15,6 +16,7 @@ export { WORKERS_AI_CURATED_MODEL_IDS, filterWorkersAiCurated, sanitizeInventory
 
 export const API_PROVIDERS = Object.freeze([
   { id: 'openai', label: 'OpenAI', credential: 'OPENAI_API_KEY' },
+  { id: 'meta', label: 'Meta Model API (Muse)', credential: 'MODEL_API_KEY' },
   { id: 'anthropic', label: 'Anthropic', credential: 'ANTHROPIC_API_KEY' },
   { id: 'gemini', label: 'Gemini', credential: 'GEMINI_API_KEY' },
   { id: 'xai', label: 'Grok / xAI', credential: 'XAI_API_KEY' },
@@ -105,6 +107,21 @@ export async function collectModelsStatus(options = {}) {
   });
 
   const shouldDiscover = options.discoverRemote !== false;
+  const accountInventoryPromise = options.accountInventory
+    ? Promise.resolve(options.accountInventory)
+    : options.includeAccount === true
+      ? getAccountModelInventory({
+          home: options.home,
+          env,
+          root: options.root,
+          fetchImpl: options.accountFetchImpl || fetch,
+          authority: options.accountAuthority,
+          resolveAuthority: options.resolveAccountAuthority,
+          timeoutMs: options.accountTimeoutMs,
+        }).then((result) => result.ok
+          ? { ok: true, source: result.source, ...(result.inventory || {}) }
+          : { ok: false, error: result.error || 'account_inventory_unavailable', status: result.status || 0 })
+      : Promise.resolve(null);
   const discovery = {};
   const providerModels = {};
 
@@ -156,6 +173,7 @@ export async function collectModelsStatus(options = {}) {
     };
   }
 
+  const accountInventory = await accountInventoryPromise;
   return {
     schemaVersion: 'agentsam-model-inventory-v3',
     generatedAt: new Date().toISOString(),
@@ -167,6 +185,7 @@ export async function collectModelsStatus(options = {}) {
     catalogModels,
     availableModels: exactAvailable,
     local,
+    accountInventory,
   };
 }
 
@@ -219,6 +238,27 @@ export function renderModelsStatus(status) {
     if (models.length > visible.length) lines.push(`    ${pc.dim(`… ${models.length - visible.length} more`)}`);
   }
 
+  const account = status.accountInventory;
+  if (account?.ok) {
+    const accountModels = Array.isArray(account.availableModels) ? account.availableModels : [];
+    lines.push('');
+    lines.push('  ' + pc.bold('Account vault') + ' ' + pc.dim('· ' + accountModels.length + ' available models'));
+    for (const provider of account.providers || []) {
+      const models = account.providerModels?.[provider.id]
+        || accountModels.filter((model) => model.provider === provider.id);
+      if (!provider.configured && !models.length) continue;
+      lines.push('    ' + pc.cyan(provider.label || provider.id) + ' ' + pc.dim('· ' + models.length + ' models'));
+      if (models.length) {
+        const labels = models.slice(0, 4).map((model) => model.label || model.provider_model_id || model.model_key);
+        lines.push('      ' + pc.dim(labels.join(' · ')));
+      }
+    }
+    lines.push('    ' + pc.dim('Account credentials stay in the AgentSam Worker vault; this list is separate from machine-local credentials.'));
+  } else if (account && account.ok === false) {
+    lines.push('');
+    lines.push('  ' + pc.bold('Account vault') + ' ' + pc.dim('· unavailable · ' + (account.error || 'not connected')));
+  }
+
   const local = status.local;
   const localState = local.online ? pc.green('online') : pc.dim('offline');
   lines.push('');
@@ -230,7 +270,8 @@ export function renderModelsStatus(status) {
   }
 
   const unconfiguredCount = status.providers.filter((p) => !p.configured).length;
-  if (unconfiguredCount > 0) {
+  const accountHasModels = Boolean(status.accountInventory?.ok && status.accountInventory.availableModels?.length);
+  if (unconfiguredCount > 0 && !accountHasModels) {
     lines.push(`  ${pc.yellow('Tip:')} Select your preferred provider to continue, or run 'agentsam providers'.`);
   }
   lines.push('');
@@ -242,23 +283,25 @@ export function renderModelsStatus(status) {
 export async function runModels(argv = [], options = {}) {
   if (argv.some((arg) => arg === '--help' || arg === '-h')) {
     const text = [
-      'agentsam models [--json] [--no-discover] [--setup]',
+      'agentsam models [--json] [--no-discover] [--setup] [--local-only]',
       '',
-      'Probe the provider accounts configured on this machine and list the models visible to those exact credentials.',
-      'Context/output limits are taken from provider metadata when available; otherwise Agent Sam reports unknown or a clearly-labeled SDK reference.',
+      'List models verified with machine credentials and, when signed in, the account-vault inventory from the AgentSam Worker.',
+      'Account-vault model metadata is separate from machine-local credentials; secrets are never returned to the CLI.',
+      'Context/output limits are provider-derived when exposed; otherwise AgentSam reports unknown or a clearly-labeled SDK reference.',
       '',
     ].join('\n');
     (options.write || process.stdout.write.bind(process.stdout))(text);
     return;
   }
 
-  const allowed = new Set(['--json', '--no-discover', '--setup']);
+  const allowed = new Set(['--json', '--no-discover', '--setup', '--local-only']);
   const unknown = argv.filter((arg) => !allowed.has(arg));
   if (unknown.length) throw new Error(`unknown models option: ${unknown[0]}`);
 
   const status = await collectModelsStatus({
     ...options,
     discoverRemote: !argv.includes('--no-discover'),
+    includeAccount: !argv.includes('--local-only'),
   });
   const write = options.write || ((text) => process.stdout.write(text));
   if (argv.includes('--json')) {
@@ -285,6 +328,7 @@ export async function runModels(argv = [], options = {}) {
         const updated = await collectModelsStatus({
           ...options,
           discoverRemote: !argv.includes('--no-discover'),
+          includeAccount: !argv.includes('--local-only'),
         });
         write(renderModelsStatus(updated));
         return updated;

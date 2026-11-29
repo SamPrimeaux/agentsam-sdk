@@ -2111,16 +2111,21 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
 
     if (!isVault && url.pathname !== "/health") {
-      // Nitro-bound Studio chat and model inventory run per-user vault BYOK downstream:
-      // bind the client-asserted user to the validated session when one exists.
+      // Nitro-bound chat and account model inventory accept a browser session,
+      // a scoped AgentSam CLI bearer key, or the explicit service bridge.
       if (
         (url.pathname === "/api/chat" && request.method === "POST") ||
         (url.pathname === "/api/llm/inventory" && request.method === "GET")
       ) {
         const sid = await sessionUser();
+        let cliAccountId = null;
+        if (!sid) {
+          try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
+        }
+        const bridgeOk = sid || cliAccountId ? false : (await requireBridgeKey(request, env)).ok;
         const decision = decideChatIdentity({
-          sessionUserId: sid,
-          bridgeOk: sid ? false : (await requireBridgeKey(request, env)).ok,
+          sessionUserId: sid || cliAccountId,
+          bridgeOk,
           headerUserId: request.headers.get("x-user-id"),
         });
         if (decision.action === "deny") {
@@ -2214,16 +2219,23 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
 
     // PATCH /api/llm/inventory: account-owned model visibility preference.
+    // Browser sessions and scoped AgentSam CLI bearer keys resolve to the owning account.
     if (isLlmInventory && request.method === "PATCH") {
-      const gate = await requireBridgeKey(request, env);
       const sid = await sessionUser();
-      if (!gate.ok && !sid) return json({ ok: false, error: gate.error }, gate.status, headers);
-      const userId = sid || (request.headers.get("x-user-id") || "").trim();
-      if (!userId || userId.length < 3) {
-        return json({ ok: false, error: "account_id required (session or X-User-Id)" }, 400, headers);
+      let cliAccountId = null;
+      if (!sid) {
+        try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
+      }
+      const gate = sid || cliAccountId ? { ok: false } : await requireBridgeKey(request, env);
+      if (!gate.ok && !sid && !cliAccountId) return json({ ok: false, error: gate.error || "unauthorized" }, gate.status || 401, headers);
+      const accountId = sid
+        ? await resolveStudioAccountIdForUser(env.DB, sid)
+        : cliAccountId || (gate.ok ? (request.headers.get("x-user-id") || "").trim() : "");
+      if (!accountId || accountId.length < 3) {
+        return json({ ok: false, error: "account_id_required" }, 400, headers);
       }
       try {
-        const res = await handleLlmModelPreference(env, userId, request);
+        const res = await handleLlmModelPreference(env, accountId, request);
         Object.entries(headers).forEach(([k, v]) => res.headers.set(k, v));
         return res;
       } catch (err) {
@@ -2232,17 +2244,23 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       }
     }
 
-    // GET /api/llm/inventory: session or AGENTSAM_BRIDGE_KEY. Session account wins.
+    // GET /api/llm/inventory: browser session, scoped AgentSam CLI bearer key, or bridge.
     if (isLlmInventory && request.method === "GET") {
-      const gate = await requireBridgeKey(request, env);
       const sid = await sessionUser();
-      if (!gate.ok && !sid) return json({ ok: false, error: gate.error }, gate.status, headers);
-      const userId = sid || (request.headers.get("x-user-id") || "").trim();
-      if (!userId || userId.length < 3) {
-        return json({ ok: false, error: "account_id required (session or X-User-Id)" }, 400, headers);
+      let cliAccountId = null;
+      if (!sid) {
+        try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
+      }
+      const gate = sid || cliAccountId ? { ok: false } : await requireBridgeKey(request, env);
+      if (!gate.ok && !sid && !cliAccountId) return json({ ok: false, error: gate.error || "unauthorized" }, gate.status || 401, headers);
+      const accountId = sid
+        ? await resolveStudioAccountIdForUser(env.DB, sid)
+        : cliAccountId || (gate.ok ? (request.headers.get("x-user-id") || "").trim() : "");
+      if (!accountId || accountId.length < 3) {
+        return json({ ok: false, error: "account_id_required" }, 400, headers);
       }
       try {
-        const res = await handleLlmInventory(env, userId, request);
+        const res = await handleLlmInventory(env, accountId, request);
         Object.entries(headers).forEach(([k, v]) => res.headers.set(k, v));
         return res;
       } catch (err) {
