@@ -33,8 +33,10 @@ export function listIDEGithubRepos(account:string,page=1) {
 export function listIDEGithubBranches(account:string,repo:string,page=1) {
   return remoteIdeRequest<GithubBranches>('/api/work/ide/github/branches?'+new URLSearchParams({account,repo,page:String(page)}));
 }
-export function listIDER2Buckets(account:string) {
-  return remoteIdeRequest<Buckets>('/api/work/ide/r2/buckets?account='+encodeURIComponent(account));
+export function listIDER2Buckets(account:string,cursor='') {
+  const params=new URLSearchParams({account});
+  if(cursor)params.set('cursor',cursor);
+  return remoteIdeRequest<Buckets>('/api/work/ide/r2/buckets?'+params);
 }
 export function listIDEContainers(account:string) {
   return remoteIdeRequest<Containers>('/api/work/ide/containers/applications?account='+encodeURIComponent(account));

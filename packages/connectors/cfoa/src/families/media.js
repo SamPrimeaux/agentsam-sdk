@@ -105,6 +105,7 @@ export async function listCloudflareR2Buckets(client, opts = {}) {
       name: String(row.name || row.id || ''),
       creation_date: row.creation_date || row.created_on || null,
       location: row.location || row.jurisdiction || null,
+      jurisdiction: row.jurisdiction || null,
       storage_class: row.storage_class || null,
     })).filter((b) => b.name),
     cursor: info.cursor || info.cursors?.after || null,
