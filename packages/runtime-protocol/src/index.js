@@ -100,6 +100,7 @@ export function substrateFromLegacyKind(kind) {
   if (k === 'local_device') return { substrate: 'host', target_lane: 'local' };
   if (k === 'vm') return { substrate: 'vm', target_lane: 'remote' };
   if (k === 'sandbox') return { substrate: 'sandbox', target_lane: 'sandbox' };
+  if (k === 'container') return { substrate: 'container', target_lane: null };
   return { substrate: null, target_lane: null };
 }
 
