@@ -10,9 +10,6 @@
  */
 
 import { createIdentityService, createCloudflareD1Adapter } from '../../../identity/src/server/worker-router.js';
-import { fetchIamProfile } from '../../../identity/src/providers/iam/profile.js';
-import { normalizeIamIdentity } from '../../../identity/src/providers/iam/mapper.js';
-import { resolveIamIssuer } from '../../../identity/src/contracts/auth-config.js';
 import { lookupAccountApiKey } from '../../../identity/src/core/account-api-key.js';
 
 const UNTRUSTED = new Set(['account_id', 'user_id', 'owner_id', 'workspace_id']);
@@ -70,29 +67,27 @@ export async function resolveAuthenticatedOwner(request, env, url, body, options
   const adapter = createCloudflareD1Adapter(env.DB);
   const identity = createIdentityService({ adapter, env, app, routeRegistry });
   const ctx = await identity.sessionFromRequest(request);
-  if (ctx?.user?.id) return String(ctx.user.id);
+  if (ctx?.user?.id) {
+    const account = await env.DB.prepare(
+      "SELECT id FROM accounts WHERE id=? AND status='active' LIMIT 1",
+    ).bind(ctx.user.id).first();
+    if (account?.id) return String(account.id);
+    const err = new Error('unauthenticated');
+    err.code = 'unauthenticated';
+    throw err;
+  }
 
-  // Native CLI OAuth / platform access token — resolve via IAM userinfo, then
-  // map verified IAM subject to the local auth user. No caller-supplied owner.
+  // Native CLI sessions are local auth_sessions IDs and have already been
+  // checked by identity.sessionFromRequest above. Reusable account API keys
+  // are verified locally against this Worker's own D1; no IAM userinfo fallback.
   const bearer = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
-  if (bearer) {
-    // Reusable aak_* account API keys are verified by hash in D1 (same table as whoami).
-    if (bearer.startsWith('aak_')) {
-      try {
-        const key = await lookupAccountApiKey(env.DB, bearer);
-        if (key) return key.accountId;
-      } catch {
-        /* fall through to IAM profile */
-      }
-    }
-    const profile = await fetchIamProfile({
-      issuer: resolveIamIssuer(env),
-      accessToken: bearer,
-    });
-    const identityProfile = profile ? normalizeIamIdentity(profile) : null;
-    if (identityProfile?.subject) {
-      const user = await adapter.findUserByProvider('iam', identityProfile.subject);
-      if (user?.id) return String(user.id);
+  if (bearer.startsWith('aak_')) {
+    const key = await lookupAccountApiKey(env.DB, bearer);
+    if (key) {
+      const account = await env.DB.prepare(
+        "SELECT id FROM accounts WHERE id=? AND status='active' LIMIT 1",
+      ).bind(key.accountId).first();
+      if (account?.id) return String(account.id);
     }
   }
 

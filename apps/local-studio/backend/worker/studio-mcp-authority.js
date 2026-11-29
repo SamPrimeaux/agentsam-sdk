@@ -1,4 +1,3 @@
-import { resolveIamIssuer } from '@inneranimalmedia/agentsam-identity/contracts/auth-config';
 import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 import { createAccountWorkspacePolicy } from '@inneranimalmedia/agentsam-identity/server/mcp-workspace-policy';
 
@@ -10,30 +9,26 @@ async function localApiKeyContext(env,bearer){
   return key?{auth_type:'agentsam_api_key',owner_account_id:key.accountId,tokenPermissions:key.scopes}:null;
 }
 
-// Local Studio is its own authority: aak_ keys resolve here, and interactive
-// sessions resolve through Studio Identity before this is called. A remote
-// platform issuer is an optional compatibility adapter, used only when configured.
-// MCP resource tokens and service credentials are deliberately not accepted here.
-export async function resolveMcpCliAccount(request, env, purpose, fetcher=fetch) {
+// Interactive sessions are resolved by Studio Identity before this fallback.
+// Non-interactive callers must present an account API key issued and stored by
+// Local Studio. Platform IAM tokens, MCP resource tokens and service keys are
+// never introspected or accepted as Local Studio account authority.
+export async function resolveMcpCliAccount(request, env, purpose) {
   const authorization=request.headers.get('authorization')||'';
-  if(!/^Bearer\s+\S+$/i.test(authorization)||!env.DB)return null;
+  if(!/^Bearer\s+\S+$/i.test(authorization)||!env?.DB)return null;
   const bearer=authorization.replace(/^Bearer\s+/i,'').trim();
-  let context=await localApiKeyContext(env,bearer);
-  if(!context){
-    if(!env.IAM_OAUTH_ISSUER)return null;
-    const response=await fetcher(new URL('/api/sdk/context',resolveIamIssuer(env)),{
-      headers:{authorization,accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000),
-    });
-    if(!response.ok)return null;
-    context=await response.json();
-  }
-  const type=context.auth_type;
-  if(!['agentsam_browser_oauth','agentsam_api_key'].includes(type)||!context.owner_account_id)return null;
-  const scopes=new Set(Array.isArray(context.tokenPermissions)?context.tokenPermissions:
-    Array.isArray(context.credential?.scopes)?context.credential.scopes:[]);
-  if(purpose==='register' && !(type==='agentsam_browser_oauth' && scopes.has('iam:agent')))return null;
-  if(purpose==='workspace' && !(scopes.has('terminal:exec:local') && (scopes.has('account:read')||scopes.has('iam:workspaces'))))return null;
-  const account=await env.DB.prepare("SELECT id FROM accounts WHERE id=? AND status='active'").bind(context.owner_account_id).first();
+  const context=await localApiKeyContext(env,bearer);
+  if(!context || context.auth_type!=='agentsam_api_key')return null;
+
+  const scopes=new Set(context.tokenPermissions);
+  // MCP registration is an interactive account action. The caller resolves a
+  // validated Local Studio session before reaching this API-key-only fallback.
+  if(purpose==='register')return null;
+  if(purpose!=='workspace')return null;
+  if(!(scopes.has('terminal:exec:local') && (scopes.has('account:read')||scopes.has('iam:workspaces'))))return null;
+
+  const account=await env.DB.prepare("SELECT id FROM accounts WHERE id=? AND status='active'")
+    .bind(context.owner_account_id).first();
   return account?.id||null;
 }
 

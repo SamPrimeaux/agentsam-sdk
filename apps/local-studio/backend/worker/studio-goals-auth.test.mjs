@@ -2,61 +2,89 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { resolveStudioGoalsCliAccount } from './studio-goals-auth.js';
 
-const request = (token = 'fixture') => new Request('https://agentsam.inneranimalmedia.com/api/agent-control/v1/runs', {
+const KEY = 'aak_' + '0'.repeat(48);
+const KEY_HASH = Array.from(
+  new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(KEY))),
+  (byte) => byte.toString(16).padStart(2, '0'),
+).join('');
+
+const request = (token = KEY) => new Request('https://agentsam.inneranimalmedia.com/api/agent-control/v1/runs', {
   headers: { authorization: `Bearer ${token}` },
 });
 
-function fixture({ activeAccount = true } = {}) {
-  const env = {
-    IAM_OAUTH_ISSUER: 'https://issuer.example',
+const keyRow = (overrides = {}) => ({
+  account_id: 'account_fixture',
+  authority_type: 'account',
+  scopes_json: JSON.stringify(['agentsam:context', 'models:invoke']),
+  expires_at_unix: null,
+  revoked_at_unix: null,
+  ...overrides,
+});
+
+function fixture({ row = keyRow(), activeAccount = true } = {}) {
+  const queries = [];
+  return {
+    queries,
     DB: {
       prepare(sql) {
-        assert.match(sql, /SELECT id FROM accounts/);
-        return { bind(id) { return { async first() { return activeAccount ? { id } : null; } }; } };
+        queries.push(sql);
+        return {
+          bind(value) {
+            return {
+              async first() {
+                if (/agentsam_api_credentials/.test(sql)) return value === KEY_HASH ? row : null;
+                if (/SELECT id FROM accounts/.test(sql)) return activeAccount ? { id: value } : null;
+                throw new Error(`unexpected SQL: ${sql}`);
+              },
+            };
+          },
+        };
       },
     },
   };
-  const fetchImpl = async (url, init) => {
-    assert.equal(String(url), 'https://issuer.example/api/sdk/context');
-    assert.equal(init.headers.authorization, 'Bearer fixture');
-    return Response.json({
-      auth_type: 'agentsam_api_key',
-      owner_account_id: 'account_fixture',
-      tokenPermissions: ['account:read', 'agentsam:context', 'models:invoke'],
-    });
-  };
-  return { env, fetchImpl };
 }
 
-test('AgentSam account OAuth sessions remain authorized for the control plane', async () => {
-  const { env } = fixture();
-  const fetchImpl = async () => Response.json({ auth_type: 'agentsam_browser_oauth', owner_account_id: 'account_fixture' });
-  assert.equal(await resolveStudioGoalsCliAccount(request(), env, fetchImpl), 'account_fixture');
+test('scoped Local Studio account API keys can control AgentSam runs', async () => {
+  const env = fixture();
+  assert.equal(await resolveStudioGoalsCliAccount(request(), env), 'account_fixture');
 });
 
-test('scoped AgentSam API keys with context and model-invocation grants can use the control plane', async () => {
-  const { env, fetchImpl } = fixture();
-  assert.equal(await resolveStudioGoalsCliAccount(request(), env, fetchImpl), 'account_fixture');
-});
-
-test('API keys without both required grants and unrelated OAuth clients are rejected', async () => {
-  const { env } = fixture();
-  for (const permissions of [
-    ['account:read'],
+test('API keys without both context and model invocation grants are rejected', async () => {
+  for (const scopes of [
     ['agentsam:context'],
     ['models:invoke'],
     ['account:read', 'terminal:exec:local'],
   ]) {
-    const fetchImpl = async () => Response.json({
-      auth_type: 'agentsam_api_key', owner_account_id: 'account_fixture', tokenPermissions: permissions,
-    });
-    assert.equal(await resolveStudioGoalsCliAccount(request(), env, fetchImpl), null);
+    const env = fixture({ row: keyRow({ scopes_json: JSON.stringify(scopes) }) });
+    assert.equal(await resolveStudioGoalsCliAccount(request(), env), null);
   }
-  const foreign = async () => Response.json({ auth_type: 'mcp_oauth', owner_account_id: 'account_fixture', tokenPermissions: ['*'] });
-  assert.equal(await resolveStudioGoalsCliAccount(request(), env, foreign), null);
 });
 
-test('inactive account records remain denied even with valid token permissions', async () => {
-  const { env, fetchImpl } = fixture({ activeAccount: false });
-  assert.equal(await resolveStudioGoalsCliAccount(request(), env, fetchImpl), null);
+test('revoked, expired, service and unknown API keys are rejected', async () => {
+  for (const overrides of [
+    { revoked_at_unix: 1 },
+    { expires_at_unix: 1 },
+    { authority_type: 'service' },
+  ]) {
+    assert.equal(
+      await resolveStudioGoalsCliAccount(request(), fixture({ row: keyRow(overrides) })),
+      null,
+    );
+  }
+  assert.equal(await resolveStudioGoalsCliAccount(request('aak_' + '1'.repeat(48)), fixture()), null);
+});
+
+test('inactive Local Studio accounts remain denied', async () => {
+  assert.equal(
+    await resolveStudioGoalsCliAccount(request(), fixture({ activeAccount: false })),
+    null,
+  );
+});
+
+test('platform IAM bearer tokens are not introspected, even when a legacy issuer is configured', async () => {
+  const env = fixture();
+  env.IAM_OAUTH_ISSUER = 'https://inneranimalmedia.com';
+  env.queries.length = 0;
+  assert.equal(await resolveStudioGoalsCliAccount(request('iam_access_token'), env), null);
+  assert.deepEqual(env.queries, []);
 });
