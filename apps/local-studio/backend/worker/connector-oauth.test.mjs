@@ -340,15 +340,20 @@ test("Cloudflare parent plugin connects through its registered host flow and pre
     config_json:JSON.stringify({oauth_permissions:{version:1,default_packs:['store','build','create']}}),
   };
   const e=envWithRegisteredPlugin(plugin);
+  const cloudflareAccount = 'a'.repeat(32);
   const response=await handleConnectorWorkRequest(
-    post('/api/work/connect/plugins/'+plugin.id+'/start',{return_to:'/admin/agentsam',packs:['create']}),e,'au_test');
+    post('/api/work/connect/plugins/'+plugin.id+'/start',{
+      return_to:'/media?source=r2',packs:['create'],connection_id:'cloudflare:'+cloudflareAccount,
+    }),e,'au_test');
   const body=await response.json();
   assert.equal(response.status,200);
   const target=new URL(body.authorize_url);
   assert.equal(target.origin,'https://agentsam.inneranimalmedia.com');
   assert.equal(target.pathname,'/api/connections/cloudflare/start');
   assert.equal(target.searchParams.get('packs'),'create');
-  assert.equal(target.searchParams.get('return_to'),'/admin/agentsam');
+  assert.equal(target.searchParams.get('return_to'),'/media?source=r2');
+  assert.equal(target.searchParams.get('connection_id'),cloudflareAccount);
+  assert.equal(target.searchParams.has('account_id'),false);
   assert.equal(registeredOAuthEntryUrl({...plugin,connectUrl:'https://evil.example/steal'},target.origin),null);
 });
 

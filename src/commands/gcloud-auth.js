@@ -1,8 +1,8 @@
 /**
  * Agent Sam Google auth for CLI.
  *
- * Default: Local Studio Web OAuth broker (GOOGLE_CLIENT_ID + Worker secret).
- * Optional: --desktop native Desktop PKCE · --web identity login · --sdk gcloud ADC.
+ * Default: native Desktop PKCE (GOOGLE_DESKTOP_CLIENT_ID).
+ * Optional: --brokered Local Studio Web OAuth · --web identity login · --sdk gcloud ADC.
  */
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -85,12 +85,13 @@ function printBanner(write, title, detailLines = []) {
 
 function printAuthHelp(write) {
   printBanner(write, 'Agent Sam · Google auth', [
-    'Default: Local Studio Web OAuth broker (Worker holds GOOGLE_CLIENT_SECRET).',
-    'Use --desktop for native Desktop PKCE (no secret; requires a true Desktop client Google accepts).',
+    'Default: native Desktop PKCE (GOOGLE_DESKTOP_CLIENT_ID).',
+    'Use --brokered for the Local Studio web OAuth flow.',
     'Use --web for hosted identity login, --sdk for native gcloud ADC.',
   ]);
   writeLine(write, '  agentsam gcloud auth login');
   writeLine(write, '  agentsam gcloud auth login --desktop');
+  writeLine(write, '  agentsam gcloud auth login --brokered');
   writeLine(write, '  agentsam gcloud auth login --web');
   writeLine(write, '  agentsam gcloud auth login --sdk');
   writeLine(write, '  agentsam gcloud auth login --permissions');
@@ -327,7 +328,7 @@ export async function runGcloudAuth(argv = [], options = {}) {
     }
     const useSdk = pass.includes('--sdk') || pass.includes('--gcloud-sdk');
     const useWeb = pass.includes('--web') || pass.includes('--hosted');
-    const useDesktop = pass.includes('--desktop') || pass.includes('--pkce');
+    const useBroker = pass.includes('--brokered');
     const noLaunch = pass.includes('--no-launch-browser');
     const cleanPass = pass.filter(
       (a) =>
@@ -335,6 +336,7 @@ export async function runGcloudAuth(argv = [], options = {}) {
         && a !== '--gcloud-sdk'
         && a !== '--web'
         && a !== '--hosted'
+        && a !== '--brokered'
         && a !== '--desktop'
         && a !== '--pkce'
         && a !== '--no-launch-browser'
@@ -363,41 +365,23 @@ export async function runGcloudAuth(argv = [], options = {}) {
     }
 
     try {
-      if (useDesktop) {
-        await runGoogleDesktopCloudLogin({
-          write,
-          env,
-          json,
-          noLaunchBrowser: noLaunch,
-          home: options.home,
-          promptToOpenUrlImpl: options.promptToOpenUrlImpl,
-          openImpl: options.openImpl,
-          input: options.input,
-          output: options.output,
-          fetchImpl: options.fetchImpl,
-          createServerImpl: options.createServerImpl,
-          disableOsStore: options.disableOsStore,
-          storeCredential: options.storeCredential,
-          writeConnection: options.writeConnection,
-        });
-      } else {
-        await runGoogleStudioBrokeredCloudLogin({
-          write,
-          env,
-          json,
-          noLaunchBrowser: noLaunch,
-          home: options.home,
-          promptToOpenUrlImpl: options.promptToOpenUrlImpl,
-          openImpl: options.openImpl,
-          input: options.input,
-          output: options.output,
-          fetchImpl: options.fetchImpl,
-          createServerImpl: options.createServerImpl,
-          disableOsStore: options.disableOsStore,
-          storeCredential: options.storeCredential,
-          writeConnection: options.writeConnection,
-        });
-      }
+      const login = useBroker ? runGoogleStudioBrokeredCloudLogin : runGoogleDesktopCloudLogin;
+      await login({
+        write,
+        env,
+        json,
+        noLaunchBrowser: noLaunch,
+        home: options.home,
+        promptToOpenUrlImpl: options.promptToOpenUrlImpl,
+        openImpl: options.openImpl,
+        input: options.input,
+        output: options.output,
+        fetchImpl: options.fetchImpl,
+        createServerImpl: options.createServerImpl,
+        disableOsStore: options.disableOsStore,
+        storeCredential: options.storeCredential,
+        writeConnection: options.writeConnection,
+      });
       return 0;
     } catch (error) {
       writeLine(write, '');

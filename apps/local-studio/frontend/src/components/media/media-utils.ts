@@ -73,6 +73,7 @@ export function mediaConnectUrl(raw?: string | null, returnTo = "/admin/media") 
   if (!raw) return fallback;
   try {
     const url = new URL(raw, typeof window !== "undefined" ? window.location.origin : "https://agentsam.local");
+    if (url.pathname !== "/api/connections/cloudflare/start") return fallback;
     url.searchParams.set("return_to", returnTo);
     return `${url.pathname}${url.search}`;
   } catch {
@@ -192,7 +193,8 @@ export function sortAssets(list: MediaAsset[], key: SortKey) {
 
 export function toLibraryError(status: number, body: Record<string, unknown> | null | undefined): LibraryError {
   const b = body || {};
-  const connectUrl = mediaConnectUrl(String(b.connect_url || b.reconnect_url || "") || null);
+  const connectUrl = typeof b.connect_url === "string" ? b.connect_url
+    : typeof b.reconnect_url === "string" ? b.reconnect_url : undefined;
   const code = String(b.error || "");
   // Provider auth text must never surface as a raw error: treat it as a storage reconnect.
   if (/authentication error|invalid.*token|unauthori[sz]ed.*cloudflare/i.test(code) && status !== 409) {

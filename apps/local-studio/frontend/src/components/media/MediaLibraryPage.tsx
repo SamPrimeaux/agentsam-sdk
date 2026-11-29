@@ -173,10 +173,19 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
     return qs;
   }, [cfAccountId]);
 
-  // Route changes must not reset the authorized account or chosen provider.
+  const cloudflareSource = source !== "drive" && source !== "local" && source !== "intake";
+  const providerReturnTo = returnTo + "?source=" + encodeURIComponent(source);
+
+  // Restore the selected provider after the OAuth callback.
   useEffect(() => {
     const requested = new URLSearchParams(window.location.search).get("source");
-    setSource(requested === "drive" ? "drive" : requested === "local" && surface.kind === "all" ? "local" : intakeReady && (requested === "intake" || !requested) ? "intake" : surface.source);
+    if (requested === "drive" || requested === "r2" || requested === "stream" || requested === "cf_images") {
+      setSource(requested);
+    } else if (requested === "local" && surface.kind === "all") {
+      setSource("local");
+    } else {
+      setSource(intakeReady && (requested === "intake" || !requested) ? "intake" : surface.source);
+    }
   }, [surface.source, surface.kind, intakeReady]);
   useEffect(() => {
     if (!["localhost", "127.0.0.1"].includes(window.location.hostname)) return;
@@ -229,11 +238,11 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
 
   /* ---- account + connection resources (also the full R2 bucket list) ---- */
   useEffect(() => {
-    if (!preferencesReady) return;
+    if (!preferencesReady || !cloudflareSource) return;
     let cancelled = false;
     (async () => {
       try {
-        const qs = accountQs("connection_id", new URLSearchParams({ per_page: "200", return_to: "/admin/media" }));
+        const qs = accountQs("connection_id", new URLSearchParams({ per_page: "200", return_to: providerReturnTo }));
         const first = await getJson(`/api/connections/cloudflare/resources?${qs}`);
         if (cancelled) return;
         if (!first.res.ok) {
@@ -250,7 +259,7 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
         let cursor: string | null = first.body?.r2?.cursor || null;
         // Follow cursors so the picker offers every bucket, not just the first page.
         for (let i = 0; i < 8 && cursor && first.body?.r2?.truncated !== false; i += 1) {
-          const next = accountQs("connection_id", new URLSearchParams({ per_page: "200", return_to: "/admin/media", cursor }));
+          const next = accountQs("connection_id", new URLSearchParams({ per_page: "200", return_to: providerReturnTo, cursor }));
           const page = await getJson(`/api/connections/cloudflare/resources?${next}`);
           if (cancelled) return;
           const more: R2Bucket[] = Array.isArray(page.body?.r2?.buckets) ? page.body.r2.buckets : [];
@@ -272,7 +281,7 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
       }
     })();
     return () => { cancelled = true; };
-  }, [accountQs, refreshTick, preferencesReady]);
+  }, [accountQs, refreshTick, preferencesReady, cloudflareSource, providerReturnTo]);
 
   const pickLocalFolder = useCallback(async (useSaved = false) => {
     setLocalBusy(true);
@@ -470,9 +479,9 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
 
   const viewerIndex = visible.findIndex((a) => a.id === viewerId);
   const viewing = viewerIndex >= 0 ? visible[viewerIndex] : null;
-  const connectUrl = mediaConnectUrl(resources?.connect_url || resources?.reconnect_url, returnTo);
+  const connectUrl = mediaConnectUrl(error?.connectUrl || resources?.connect_url || resources?.reconnect_url, providerReturnTo);
   // Only a truly missing connection takes the page; a missing permission is an inline banner so tabs and other sources stay usable.
-  const notConnected = source !== "local" && source !== "intake" && source !== "drive" && resources?.status === "not_connected";
+  const notConnected = cloudflareSource && resources?.status === "not_connected";
 
   const counts = {
     cf_images: resources?.images?.count ?? null,
@@ -640,6 +649,8 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
   const chooseSource = (next: MediaSource) => {
     if (next === source) return;
     setSource(next);
+    setError(null);
+    setNotice(null);
     setQuery("");
     setViewerId(null);
     setViewerIntent("details");
@@ -648,7 +659,7 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
   const connectGoogleDrive = async () => {
     setDriveConnecting(true);
     try {
-      const result = await beginLocalStudioConnectorOAuth("google_drive", "/media?source=drive", {
+      const result = await beginLocalStudioConnectorOAuth("google_drive", providerReturnTo, {
         ...(driveAccountId ? { connectionId: driveAccountId } : {}),
         requestedScopes: ["https://www.googleapis.com/auth/drive.readonly"],
       });
@@ -795,7 +806,7 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
                 : "Authorize Cloudflare to browse your Images, Stream videos and R2 buckets here."}
             </p>
             <div className="agentsam-media-connect-actions">
-              <a className="agentsam-media-btn is-primary" href={error?.connectUrl || connectUrl}>
+              <a className="agentsam-media-btn is-primary" href={connectUrl}>
                 {error?.kind === "reconnect" ? "Reconnect" : "Connect Cloudflare"}
               </a>
               <button type="button" className="agentsam-media-btn" onClick={() => chooseSource("local")}>
@@ -915,10 +926,10 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
           {error?.kind === "reconnect" && source !== "local" && source !== "intake" && source !== "drive" ? (
             <div className="agentsam-media-banner" role="status">
               <span>{error.message}</span>
-              <a className="agentsam-media-btn is-primary" href={error.connectUrl || connectUrl}>Grant permission</a>
+              <a className="agentsam-media-btn is-primary" href={connectUrl}>Grant permission</a>
             </div>
           ) : null}
-          {resources?.status === "needs_scope" ? (
+          {cloudflareSource && resources?.status === "needs_scope" && error?.kind !== "reconnect" ? (
             <div className="agentsam-media-banner" role="status">
               Some Cloudflare permissions are missing.{" "}
               <a href={connectUrl}>Reconnect to expand scopes</a>
