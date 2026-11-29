@@ -61,7 +61,7 @@ The JSON report is itself a derivative of the original video. Frame and report w
 
 ## Audio transcription behavior
 
-`media.audio.transcribe` reads an owned audio asset (up to 25 MiB), invokes the exact selected audio-capable model and stores a source-linked transcript sidecar. The current generic provider adapters support audio input through OpenAI Responses and Gemini GenerateContent when the discovered model explicitly declares `audio_input: true`. Other providers are not advertised as transcription-capable unless a real adapter is installed. Provider-generated segment timing is preserved; plain model text is marked `untimed` rather than inventing timecodes.
+`media.audio.transcribe` reads an owned audio asset (up to 25 MiB), invokes the exact selected audio-capable model and stores a source-linked transcript sidecar. The current provider adapter supports audio input through Gemini GenerateContent when the discovered model explicitly declares `audio_input: true`. OpenAI Responses and other providers are not advertised as transcription-capable until a dedicated, tested audio adapter is installed. Provider-generated segment timing is preserved; plain model text is marked `untimed` rather than inventing timecodes.
 
 ## Provider-neutral image input
 
@@ -93,5 +93,5 @@ This path is wired into the desktop local-provider bridge and Local Studio chat 
 
 ```bash
 python/.venv/bin/python -m unittest discover -s python/tests -p test_opencv_media.py -v
-node --test test/integration/sam-opencv-media.test.mjs test/integration/sam-media-intelligence.test.mjs test/multimodal-input.test.mjs
+node --test test/integration/sam-opencv-media.test.mjs test/integration/sam-media-intelligence.test.mjs test/integration/multimodal-input.test.mjs
 ```
