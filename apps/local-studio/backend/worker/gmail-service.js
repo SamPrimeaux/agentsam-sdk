@@ -1,5 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
+  googleGrantOwnerPredicate,
+  googleOauthTokenColumns,
+  googleProviderStorageKeys,
+  isLocalStudioGoogleGrant,
+  localStudioGoogleGrantKey,
+} from "./oauth-grant-provider.js";
+import {
   oauthAad,
   sealOauthToken,
   unsealOauthToken,
@@ -187,48 +194,37 @@ function gmailMetadata(row) {
 }
 
 export function isLocalStudioGmailGrant(row, env) {
-  const metadata = gmailMetadata(row);
-  const clientId = clean(env?.GOOGLE_CLIENT_ID);
-  const owner = clean(row?.oauth_owner || metadata.oauth_owner);
-  const grantClientId = clean(row?.oauth_client_id || metadata.oauth_client_id);
-  return Boolean(clientId) && owner === "local-studio" &&
-    (grantClientId === clientId || grantClientId === "legacy-local-studio");
+  return isLocalStudioGoogleGrant(row, clean(env?.GOOGLE_CLIENT_ID));
 }
 
 async function oauthTokenColumns(env) {
-  const statement = env.DB.prepare("PRAGMA table_info(user_oauth_tokens)");
-  let result = null;
-  if (typeof statement?.all === "function") {
-    result = await statement.all();
-  } else if (typeof statement?.bind === "function") {
-    const bound = statement.bind();
-    if (typeof bound?.all === "function") result = await bound.all();
-  }
-  return new Set((result?.results || []).map((row) => clean(row?.name)).filter(Boolean));
+  return googleOauthTokenColumns(env);
 }
 
 async function activeRow(env, userId, accountIdentifier = "") {
   try {
+    const columns = await oauthTokenColumns(env);
+    const hasOwnerColumns = columns.has("oauth_owner") && columns.has("oauth_client_id");
+    const ownerFilter = googleGrantOwnerPredicate(hasOwnerColumns);
+    const [storageProvider, legacyProvider] = googleProviderStorageKeys(PROVIDER);
+    const ownerSelect = hasOwnerColumns ? ", oauth_owner, oauth_client_id " : "";
     if (clean(accountIdentifier)) {
       const row = await env.DB.prepare(
         "SELECT account_id, provider, account_identifier, access_token_encrypted, refresh_token_encrypted, " +
-          "scopes, expires_at, json_extract(metadata_json, '$.display') AS account_display, metadata_json, created_at, updated_at " +
-          "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ? " +
-          "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) " +
-          "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
-          "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END IN (?, 'legacy-local-studio') LIMIT 1"
-      ).bind(userId, PROVIDER, clean(accountIdentifier), clean(env.GOOGLE_CLIENT_ID)).first();
+          "scopes, expires_at, json_extract(metadata_json, '$.display') AS account_display, metadata_json, created_at, updated_at " + ownerSelect +
+          "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) IN (?,?) AND account_identifier = ? " +
+          "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) AND " + ownerFilter +
+          " ORDER BY LOWER(provider)=? DESC LIMIT 1"
+      ).bind(userId, storageProvider, legacyProvider, clean(accountIdentifier), clean(env.GOOGLE_CLIENT_ID), storageProvider).first();
       return isLocalStudioGmailGrant(row, env) ? row : null;
     }
     const result = await env.DB.prepare(
       "SELECT account_id, provider, account_identifier, access_token_encrypted, refresh_token_encrypted, " +
-        "scopes, expires_at, json_extract(metadata_json, '$.display') AS account_display, metadata_json, created_at, updated_at " +
-        "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) = ? " +
-        "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) " +
-        "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
-        "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END IN (?, 'legacy-local-studio') " +
-        "ORDER BY account_identifier COLLATE NOCASE ASC"
-    ).bind(userId, PROVIDER, clean(env.GOOGLE_CLIENT_ID)).all();
+        "scopes, expires_at, json_extract(metadata_json, '$.display') AS account_display, metadata_json, created_at, updated_at " + ownerSelect +
+        "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) IN (?,?) " +
+        "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) AND " + ownerFilter +
+        " ORDER BY account_identifier COLLATE NOCASE ASC, LOWER(provider)=? DESC"
+    ).bind(userId, storageProvider, legacyProvider, clean(env.GOOGLE_CLIENT_ID), storageProvider).all();
     return (result?.results || []).find((row) => isLocalStudioGmailGrant(row, env)) || null;
   } catch {
     return null;
@@ -237,22 +233,33 @@ async function activeRow(env, userId, accountIdentifier = "") {
 
 export async function listGmailConnections(env, userId) {
   try {
+    const columns = await oauthTokenColumns(env);
+    const hasOwnerColumns = columns.has("oauth_owner") && columns.has("oauth_client_id");
+    const ownerFilter = googleGrantOwnerPredicate(hasOwnerColumns);
+    const [storageProvider, legacyProvider] = googleProviderStorageKeys(PROVIDER);
+    const ownerSelect = hasOwnerColumns ? ", oauth_owner, oauth_client_id " : "";
     const result = await env.DB.prepare(
-      "SELECT account_identifier, json_extract(metadata_json, '$.display') AS account_display, scopes, updated_at, metadata_json " +
-        "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) = ? " +
-        "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) " +
-        "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
-        "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END IN (?, 'legacy-local-studio') " +
-        "ORDER BY account_identifier COLLATE NOCASE ASC"
-    ).bind(userId, PROVIDER, clean(env.GOOGLE_CLIENT_ID)).all();
-    return (result?.results || []).filter((row) => isLocalStudioGmailGrant(row, env)).map((row) => {
+      "SELECT account_identifier, json_extract(metadata_json, '$.display') AS account_display, scopes, " +
+        "refresh_token_encrypted, updated_at, metadata_json " + ownerSelect +
+        "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) IN (?,?) " +
+        "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) AND " + ownerFilter +
+        " ORDER BY account_identifier COLLATE NOCASE ASC, LOWER(provider)=? DESC"
+    ).bind(userId, storageProvider, legacyProvider, clean(env.GOOGLE_CLIENT_ID), storageProvider).all();
+    const seen = new Set();
+    return (result?.results || []).filter((row) => isLocalStudioGmailGrant(row, env)).filter((row) => {
+      const account = clean(row.account_identifier).toLowerCase();
+      if (!account || seen.has(account)) return false;
+      seen.add(account);
+      return true;
+    }).map((row) => {
       const capabilities = gmailCapabilities(null, row.scopes);
       return {
         id: PROVIDER + ":" + clean(row.account_identifier),
         provider: PROVIDER,
         label: "Gmail",
         kind: "mailbox",
-        status: capabilities.includes("mail.read") ? "connected" : "needs_scope",
+        status: !row.refresh_token_encrypted ? "reconnect_required"
+          : capabilities.includes("mail.read") ? "connected" : "needs_scope",
         accountLabel: clean(row.account_display || row.account_identifier),
         accountIdentifier: clean(row.account_identifier),
         capabilities,
@@ -286,13 +293,14 @@ async function persistGrant(env, userId, tokens, email) {
   const existing = await activeRow(env, userId, account);
   const tokenColumns = await oauthTokenColumns(env);
   const hasOwnerColumns = tokenColumns.has("oauth_owner") && tokenColumns.has("oauth_client_id");
+  // Local Studio Google resource grants use their own namespaced provider key.
+  // Existing InnerAnimalMedia/unprefixed records remain untouched and independent.
+  const storageProvider = clean(existing?.provider) || localStudioGoogleGrantKey(PROVIDER);
   const anyExistingSql =
     "SELECT metadata_json,refresh_token_encrypted" +
     (hasOwnerColumns ? ",oauth_owner,oauth_client_id" : "") +
     " FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? LIMIT 1";
-  const anyExisting = await env.DB.prepare(anyExistingSql).bind(userId, PROVIDER, account).first();
-  // Never adopt or overwrite an unowned/foreign legacy row based on a product
-  // label. Only a grant for this exact Local Studio OAuth client may be reused.
+  const anyExisting = await env.DB.prepare(anyExistingSql).bind(userId, storageProvider, account).first();
   if (anyExisting && !isLocalStudioGmailGrant(anyExisting, env)) {
     throw new Error("oauth_token_owner_conflict");
   }
@@ -327,12 +335,12 @@ async function persistGrant(env, userId, tokens, email) {
   const insertValues = [
     userId,
     ...(hasOwnerColumns ? ["local-studio", clientId] : []),
-    PROVIDER, account, accessEnc, refreshEnc, scopes, expiresAt, metadata, 1, now, now, null, 0,
+    storageProvider, account, accessEnc, refreshEnc, scopes, expiresAt, metadata, 1, now, now, null, 0,
   ];
   const conflictTarget = hasOwnerColumns
     ? "account_id, oauth_owner, provider, account_identifier"
     : "account_id, provider, account_identifier";
-  await env.DB.prepare(
+  const stored = await env.DB.prepare(
     "INSERT INTO user_oauth_tokens (" + insertColumns.join(", ") + ") " +
     "VALUES (" + insertColumns.map(() => "?").join(", ") + ") " +
     "ON CONFLICT(" + conflictTarget + ") DO UPDATE SET " +
@@ -341,8 +349,9 @@ async function persistGrant(env, userId, tokens, email) {
       "refresh_token_encrypted = excluded.refresh_token_encrypted, " +
       "scopes = excluded.scopes, expires_at = excluded.expires_at, " +
       "metadata_json = excluded.metadata_json, is_active = 1, " +
-      "revoked_at = NULL, refresh_failure_count = 0, updated_at = excluded.updated_at"
+      "revoked_at = NULL, refresh_failure_count = 0, last_refresh_error_code = NULL, updated_at = excluded.updated_at"
   ).bind(...insertValues).run();
+  if (stored?.meta?.changes === 0) throw new Error("oauth_token_owner_conflict");
 }
 
 export async function beginGmailOAuth(request, env, userId) {
@@ -356,7 +365,11 @@ export async function beginGmailOAuth(request, env, userId) {
   const state = "gmail_" + b64url(randomBytes(18));
   const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
   const returnTo = safeReturnTo(body.return_to || "/admin/mail");
-  await saveOauthState(env, { state, userId, verifier, returnTo });
+  await saveOauthState(env, {
+    state, userId, verifier, returnTo,
+    resource: PROVIDER,
+    metadata: { oauth_owner: "local-studio", oauth_client_id: clientId, provider: PROVIDER },
+  });
 
   const url = new URL(request.url);
   const redirectUri = url.origin + "/api/oauth/google/callback";
@@ -389,6 +402,12 @@ export async function completeGmailOAuth(request, env) {
   const pending = await consumeOauthState(env, state);
   if (!pending) {
     return new Response("Gmail authorization expired. Return to AgentSam and retry.", { status: 400 });
+  }
+
+  if (pending.metadata?.oauth_owner !== "local-studio" ||
+      pending.metadata?.oauth_client_id !== clean(env.GOOGLE_CLIENT_ID) ||
+      pending.metadata?.provider !== PROVIDER) {
+    return new Response("Google provider authorization belongs to a different OAuth client. Reconnect from AgentSam.", { status: 409 });
   }
 
   const redirectUri = url.origin + "/api/oauth/google/callback";
@@ -432,6 +451,19 @@ export async function completeGmailOAuth(request, env) {
   return Response.redirect(target.toString(), 302);
 }
 
+async function markGmailGrantReconnectRequired(env, userId, row, code) {
+  const columns = await oauthTokenColumns(env);
+  const hasOwnerColumns = columns.has("oauth_owner") && columns.has("oauth_client_id");
+  const ownerFilter = googleGrantOwnerPredicate(hasOwnerColumns);
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.prepare(
+    "UPDATE user_oauth_tokens SET is_active=0, last_refresh_error_code=?, " +
+      "refresh_failure_count=COALESCE(refresh_failure_count,0)+1, updated_at=? " +
+      "WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? AND " + ownerFilter
+  ).bind(code, now, userId, clean(row?.provider || localStudioGoogleGrantKey(PROVIDER)),
+    clean(row?.account_identifier), clean(env.GOOGLE_CLIENT_ID)).run();
+}
+
 async function accessToken(env, userId, accountIdentifier = "") {
   const row = await activeRow(env, userId, accountIdentifier);
   if (!row) return { row: null, token: "" };
@@ -447,7 +479,10 @@ async function accessToken(env, userId, accountIdentifier = "") {
   }
 
   const refresh = await readStoredOauthToken(material, row, "refresh", aad);
-  if (!refresh) return { row, token: "" };
+  if (!refresh) {
+    await markGmailGrantReconnectRequired(env, userId, row, "GOOGLE_REFRESH_TOKEN_MISSING");
+    return { row, token: "", code: "gmail_reconnect_required" };
+  }
   const response = await fetch(GOOGLE_TOKEN_URL, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -459,20 +494,31 @@ async function accessToken(env, userId, accountIdentifier = "") {
     }),
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok || !payload.access_token) return { row, token: "" };
+  if (!response.ok || !payload.access_token) {
+    if (payload.error === "invalid_grant" || payload.error === "unauthorized_client") {
+      await markGmailGrantReconnectRequired(env, userId, row, "GOOGLE_REFRESH_TOKEN_REVOKED");
+      return { row, token: "", code: "gmail_reconnect_required" };
+    }
+    return { row, token: "", code: "gmail_refresh_unavailable" };
+  }
   const encrypted = await sealOauthToken(material, payload.access_token, aad);
+  const columns = await oauthTokenColumns(env);
+  const ownerFilter = googleGrantOwnerPredicate(columns.has("oauth_owner") && columns.has("oauth_client_id"));
+  let refreshEncrypted = null;
+  if (clean(payload.refresh_token)) refreshEncrypted = await sealOauthToken(material, payload.refresh_token, aad);
   await env.DB.prepare(
-    "UPDATE user_oauth_tokens SET access_token_encrypted = ?, expires_at = ?, updated_at = ?, " +
-      "last_refresh_at = ?, last_refresh_error_code = NULL WHERE account_id = ? AND provider = ? AND account_identifier = ? " +
-      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio' " +
-      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END IN (?, 'legacy-local-studio')"
+    "UPDATE user_oauth_tokens SET access_token_encrypted = ?, " +
+      "refresh_token_encrypted = COALESCE(?, refresh_token_encrypted), expires_at = ?, updated_at = ?, " +
+      "last_refresh_at = ?, last_refresh_error_code = NULL, refresh_failure_count=0 " +
+      "WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ? AND " + ownerFilter
   ).bind(
     encrypted,
+    refreshEncrypted,
     now + Math.max(60, Number(payload.expires_in || 3600)),
     now,
     now,
     userId,
-    PROVIDER,
+    clean(row.provider),
     account,
     clean(env.GOOGLE_CLIENT_ID)
   ).run();
@@ -481,18 +527,19 @@ async function accessToken(env, userId, accountIdentifier = "") {
 
 export async function gmailConnectionStatus(env, userId, accountIdentifier = "") {
   const row = await activeRow(env, userId, accountIdentifier);
-  return row
-    ? {
-        id: PROVIDER + ":" + clean(row.account_identifier),
-        provider: PROVIDER,
-        label: "Gmail",
-        kind: "mailbox",
-        status: "connected",
-        accountLabel: clean(row.account_display || row.account_identifier),
-        accountIdentifier: clean(row.account_identifier),
-        capabilities: ["mail.read", "mail.send", "mail.modify"],
-      }
-    : null;
+  if (!row) return null;
+  const capabilities = gmailCapabilities(null, row.scopes);
+  return {
+    id: PROVIDER + ":" + clean(row.account_identifier),
+    provider: PROVIDER,
+    label: "Gmail",
+    kind: "mailbox",
+    status: !row.refresh_token_encrypted ? "reconnect_required"
+      : capabilities.includes("mail.read") ? "connected" : "needs_scope",
+    accountLabel: clean(row.account_display || row.account_identifier),
+    accountIdentifier: clean(row.account_identifier),
+    capabilities,
+  };
 }
 
 function header(message, name) {
@@ -600,17 +647,22 @@ export async function sendGmailMessage(env, userId, input = {}, accountIdentifie
 export async function disconnectGmail(env, userId, accountIdentifier = "") {
   const account = clean(accountIdentifier);
   if (!account) throw new Error("mail_connection_required");
+  const columns = await oauthTokenColumns(env);
+  const hasOwnerColumns = columns.has("oauth_owner") && columns.has("oauth_client_id");
+  const ownerFilter = googleGrantOwnerPredicate(hasOwnerColumns);
+  const [storageProvider, legacyProvider] = googleProviderStorageKeys(PROVIDER);
+  const ownerSelect = hasOwnerColumns ? ", oauth_owner, oauth_client_id " : "";
   const existing = await env.DB.prepare(
-    "SELECT metadata_json FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? LIMIT 1"
-  ).bind(userId, PROVIDER, account).first();
+    "SELECT provider, metadata_json " + ownerSelect +
+      "FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider) IN (?,?) AND account_identifier=? AND " +
+      ownerFilter + " ORDER BY LOWER(provider)=? DESC LIMIT 1"
+  ).bind(userId, storageProvider, legacyProvider, account, clean(env.GOOGLE_CLIENT_ID), storageProvider).first();
   if (!isLocalStudioGmailGrant(existing, env)) throw new Error("oauth_connection_owner_mismatch");
   const now = Math.floor(Date.now() / 1000);
   await env.DB.prepare(
     "UPDATE user_oauth_tokens SET is_active = 0, revoked_at = ?, " +
       "access_token_encrypted = NULL, refresh_token_encrypted = NULL, updated_at = ? " +
-      "WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ? " +
-      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio' " +
-      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END IN (?, 'legacy-local-studio')"
-  ).bind(now, now, userId, PROVIDER, account, clean(env.GOOGLE_CLIENT_ID)).run();
+      "WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ? AND " + ownerFilter
+  ).bind(now, now, userId, clean(existing.provider), account, clean(env.GOOGLE_CLIENT_ID)).run();
   return { ok: true };
 }

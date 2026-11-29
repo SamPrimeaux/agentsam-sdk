@@ -42,6 +42,39 @@ function settingsRedirect(url, result, error = '', returnTo = '') {
   return redirect(destination.toString());
 }
 
+/** Build the immutable authorization facts stored with a one-time PKCE state. */
+export function buildCloudflareOAuthStateMetadata({ scopes = [], selection = {}, selectedAccountId = '' } = {}) {
+  return {
+    requested_scopes: Array.isArray(scopes) ? scopes.filter(Boolean) : [],
+    requested_capabilities: Array.isArray(selection.capabilities) ? selection.capabilities : [],
+    requested_packs: Array.isArray(selection.packs) ? selection.packs : [],
+    requested_plugin_keys: Array.isArray(selection.pluginKeys) ? selection.pluginKeys : [],
+    selected_account_id: String(selectedAccountId || '').trim().toLowerCase() || null,
+  };
+}
+
+/** Resolve callback account identity without allowing the selected account to drift. */
+export function resolveCloudflareAccountSelection(requestedMeta = {}, tokens = {}) {
+  const selectedAccountId = String(requestedMeta?.selected_account_id || '').trim().toLowerCase();
+  const tokenAccountId = String(tokens?.account_id || '').trim().toLowerCase();
+  if (selectedAccountId && !/^[a-f0-9]{32}$/.test(selectedAccountId)) {
+    return { ok: false, error: 'cloudflare_invalid_account_id' };
+  }
+  if (tokenAccountId && !/^[a-f0-9]{32}$/.test(tokenAccountId)) {
+    return { ok: false, error: 'cloudflare_invalid_account_id' };
+  }
+  if (selectedAccountId && tokenAccountId && selectedAccountId !== tokenAccountId) {
+    return { ok: false, error: 'cloudflare_account_mismatch' };
+  }
+  return {
+    ok: true,
+    accountId: tokenAccountId || selectedAccountId || null,
+    // A provider-returned account_id is authoritative. A state-selected ID
+    // without one must be checked against the token's /accounts response.
+    accountIdVerified: Boolean(tokenAccountId),
+  };
+}
+
 function resolveReturnTo(url) {
   const raw = url.searchParams.get('return_to') || '';
   if (!raw) return '';
@@ -483,12 +516,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       ownerId,
       verifier,
       returnTo,
-      metadata: {
-        requested_scopes: scopes,
-        requested_capabilities: selection.capabilities,
-        requested_packs: selection.packs,
-        requested_plugin_keys: selection.pluginKeys || [],
-      },
+      metadata: buildCloudflareOAuthStateMetadata({ scopes, selection, selectedAccountId }),
     });
     if (!saved.ok) {
       return json({
@@ -585,6 +613,16 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     const requestedCapabilities = Array.isArray(requestedMeta.requested_capabilities)
       ? requestedMeta.requested_capabilities.filter(Boolean)
       : [];
+    const requestedPacks = Array.isArray(requestedMeta.requested_packs)
+      ? requestedMeta.requested_packs.filter(Boolean)
+      : [];
+    const requestedPluginKeys = Array.isArray(requestedMeta.requested_plugin_keys)
+      ? requestedMeta.requested_plugin_keys.filter(Boolean)
+      : [];
+    const accountSelection = resolveCloudflareAccountSelection(requestedMeta, tokens);
+    if (!accountSelection.ok) {
+      return settingsRedirect(url, 'error', accountSelection.error, stored.return_to || '');
+    }
     // OAuth may omit 'scope' when the issued grant is identical to the
     // request. The only valid fallback is THIS saved PKCE state's scope set,
     // never current host defaults or a previous token's permissions.
@@ -603,12 +641,15 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       refreshToken: tokens.refresh_token || null,
       scopes: grantedScopeStr,
       scopeSource,
-      accountId: tokens.account_id || null,
+      accountId: accountSelection.accountId,
+      accountIdVerified: accountSelection.accountIdVerified,
       expiresAt: tokens.expires_in
         ? Math.floor(Date.now() / 1000) + Number(tokens.expires_in)
         : null,
       clientId: String(env.CLOUDFLARE_OAUTH_CLIENT_ID || ''),
       capabilitySet,
+      requestedPacks,
+      requestedPluginKeys,
     };
     let spine = null;
     try {

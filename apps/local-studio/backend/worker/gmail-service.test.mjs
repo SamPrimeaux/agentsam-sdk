@@ -61,6 +61,7 @@ function fixture({ legacyGrant = false } = {}) {
       DB,
       GOOGLE_CLIENT_ID: CLIENT_ID,
       GOOGLE_CLIENT_SECRET: CLIENT_SECRET,
+      GOOGLE_AGENT_DESKTOP_CLIENT_ID: "agent-desktop-identity-client",
       VAULT_MASTER_KEY: VAULT_KEY,
     },
   };
@@ -114,6 +115,7 @@ test("Gmail OAuth requests offline consent from the Local Studio Google client",
   try {
     const url = await startOAuth(env);
     assert.equal(url.searchParams.get("client_id"), CLIENT_ID);
+    assert.notEqual(url.searchParams.get("client_id"), env.GOOGLE_AGENT_DESKTOP_CLIENT_ID);
     assert.equal(url.searchParams.get("access_type"), "offline");
     assert.equal(url.searchParams.get("prompt"), "consent");
     assert.equal(url.searchParams.get("code_challenge_method"), "S256");
@@ -124,10 +126,10 @@ test("Gmail OAuth requests offline consent from the Local Studio Google client",
   }
 });
 
-test("Gmail OAuth never overwrites a legacy or foreign OAuth grant", async () => {
+test("Gmail OAuth preserves a foreign provider row and stores a separate Local Studio grant", async () => {
   const { env, sqlite } = fixture({ legacyGrant: true });
   const before = sqlite.prepare(
-    "SELECT access_token_encrypted,refresh_token_encrypted,metadata_json FROM user_oauth_tokens WHERE account_id=?",
+    "SELECT access_token_encrypted,refresh_token_encrypted,metadata_json FROM user_oauth_tokens WHERE account_id=? AND provider='google_gmail'",
   ).get("au_test");
   try {
     const authorize = await startOAuth(env);
@@ -136,11 +138,18 @@ test("Gmail OAuth never overwrites a legacy or foreign OAuth grant", async () =>
         encodeURIComponent(authorize.searchParams.get("state")),
     );
     const response = await withGoogleFetch(providerFetch(), () => completeGmailOAuth(callback, env));
-    assert.equal(response.status, 409);
+    assert.equal(response.status, 302);
     const after = sqlite.prepare(
-      "SELECT access_token_encrypted,refresh_token_encrypted,metadata_json FROM user_oauth_tokens WHERE account_id=?",
+      "SELECT access_token_encrypted,refresh_token_encrypted,metadata_json FROM user_oauth_tokens WHERE account_id=? AND provider='google_gmail'",
     ).get("au_test");
     assert.deepEqual(after, before);
+    const local = sqlite.prepare(
+      "SELECT provider,metadata_json,refresh_token_encrypted FROM user_oauth_tokens WHERE account_id=? AND provider='local-studio:google_gmail'",
+    ).get("au_test");
+    assert.ok(local);
+    assert.ok(local.refresh_token_encrypted);
+    assert.equal(JSON.parse(local.metadata_json).oauth_owner, "local-studio");
+    assert.equal(JSON.parse(local.metadata_json).oauth_client_id, CLIENT_ID);
   } finally {
     sqlite.close();
   }
@@ -173,5 +182,8 @@ test("Gmail grant ownership requires the exact Local Studio OAuth client", () =>
     oauth_owner: "local-studio",
     oauth_client_id: "another-google-client",
     metadata_json: "{}",
+  }, { GOOGLE_CLIENT_ID: CLIENT_ID }), false);
+  assert.equal(isLocalStudioGmailGrant({
+    metadata_json: JSON.stringify({ oauth_owner: "local-studio", oauth_client_id: "legacy-local-studio" }),
   }, { GOOGLE_CLIENT_ID: CLIENT_ID }), false);
 });

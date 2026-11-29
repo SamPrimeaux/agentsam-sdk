@@ -82,7 +82,7 @@ Owned areas: `connector-oauth.js`, Google desktop PKCE, native provider handoff,
 
 Deliver:
 - Finish real Google, GitHub and Cloudflare account linking, refresh, disconnect and reconnect on web and Tauri; distinguish identity login from a user-authorized provider resource connection.
-- Audit `GOOGLE_AGENT_DESKTOP_CLIENT_ID/SECRET` against the existing `GOOGLE_DESKTOP_CLIENT_ID` path: verify exact use, redirect, PKCE, token and resource audiences. Do not assume a new client ID is wired because Wrangler contains it.
+- Preserve the currently wired native Tauri client (`GOOGLE_AGENT_DESKTOP_CLIENT_ID`) and CLI client (`GOOGLE_DESKTOP_CLIENT_ID`) as separate identities. The Chrome extension manifest does not yet configure `chrome.identity`; verify the Google Cloud Console application type before splitting or reassigning the Agent Desktop client. Verify each redirect, PKCE flow, token audience and permission boundary independently.
 - Reconcile Gmail MCP endpoint/consent, required granted scopes, installation projection and error handling without weakening real provider authorization.
 - Replace silent failed installation upserts with attributable error codes and safe logs, preserving credentials and user-visible recovery.
 

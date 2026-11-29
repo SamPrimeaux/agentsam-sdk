@@ -68,10 +68,24 @@ test(`recovers false-inactive ${recoveryCode} grants only after provider-verifie
       },
     },
   };
-  let requests = 0;
+  let tokenRefreshRequests = 0;
+  let accountVerificationRequests = 0;
   const recovered = await loadCloudflareFromUserOauthTokens(env, owner, {
-    fetchImpl: async (_url, init) => {
-      requests++;
+    fetchImpl: async (url, init = {}) => {
+      if (String(url).includes('/client/v4/accounts?')) {
+        accountVerificationRequests++;
+        return {
+          ok: true,
+          async json() {
+            return {
+              success: true,
+              result: [{ id: account, name: 'Test Cloudflare account' }],
+              result_info: { total_pages: 1 },
+            };
+          },
+        };
+      }
+      tokenRefreshRequests++;
       const body = new URLSearchParams(init.body);
       assert.equal(body.get('client_id'), 'pkce-test-client');
       assert.equal(body.get('refresh_token'), 'valid-refresh');
@@ -84,7 +98,8 @@ test(`recovers false-inactive ${recoveryCode} grants only after provider-verifie
   });
   assert.equal(recovered.bearerToken, 'fresh-access');
   assert.equal(row.is_active, 1);
-  assert.equal(requests, 1);
+  assert.equal(tokenRefreshRequests, 1);
+  assert.equal(accountVerificationRequests, 1);
 });
 }
 

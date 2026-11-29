@@ -60,39 +60,58 @@ async function userOauthTokenColumns(env) {
 }
 
 /**
- * Resolve Cloudflare account id from token via /v4/accounts (best-effort).
+ * List the Cloudflare accounts this exact access token can reach.
+ * A 32-character account ID supplied by the caller is not authorization.
  * @param {string} accessToken
  * @param {{ fetchImpl?: typeof fetch }} [opts]
  */
-export async function resolveCloudflareAccountId(accessToken, opts = {}) {
+export async function listCloudflareAccounts(accessToken, opts = {}) {
   const token = clean(accessToken);
-  if (!token) return null;
+  if (!token) return { ok: false, error: 'cloudflare_access_token_required', accounts: [] };
   const fetchImpl = opts.fetchImpl || fetch;
   try {
-    const res = await fetchImpl('https://api.cloudflare.com/client/v4/accounts?per_page=50', {
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
-    });
-    if (!res.ok) return null;
-    const body = await res.json().catch(() => null);
-    const accounts = (Array.isArray(body?.result) ? body.result : [])
-      .map((account) => ({
-        id: clean(account?.id),
-        name: clean(account?.name) || null,
-      }))
-      .filter((account) => /^[a-f0-9]{32}$/i.test(account.id));
-    if (accounts.length === 1) return accounts[0];
-    if (accounts.length > 1) {
-      return {
-        id: null,
-        name: null,
-        error: 'cloudflare_account_selection_required',
-        accounts,
-      };
+    const accounts = [];
+    let totalPages = 1;
+    for (let page = 1; page <= totalPages && page <= 20; page += 1) {
+      const res = await fetchImpl(`https://api.cloudflare.com/client/v4/accounts?per_page=50&page=${page}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok || body?.success === false) {
+        return { ok: false, error: 'cloudflare_account_lookup_failed', status: res.status, accounts: [] };
+      }
+      accounts.push(...(Array.isArray(body?.result) ? body.result : [])
+        .map((account) => ({
+          id: clean(account?.id).toLowerCase(),
+          name: clean(account?.name) || null,
+        }))
+        .filter((account) => /^[a-f0-9]{32}$/.test(account.id)));
+      const reportedPages = Number(body?.result_info?.total_pages);
+      totalPages = Number.isInteger(reportedPages) && reportedPages > 0 ? reportedPages : page;
     }
-    return null;
+    if (totalPages > 20) {
+      return { ok: false, error: 'cloudflare_account_list_incomplete', accounts: [] };
+    }
+    return { ok: true, accounts: [...new Map(accounts.map((account) => [account.id, account])).values()] };
   } catch {
-    return null;
+    return { ok: false, error: 'cloudflare_account_lookup_failed', accounts: [] };
   }
+}
+
+/** Resolve a single account, or explicitly return the available choices. */
+export async function resolveCloudflareAccountId(accessToken, opts = {}) {
+  const listed = await listCloudflareAccounts(accessToken, opts);
+  if (!listed.ok) return { id: null, name: null, error: listed.error, accounts: [] };
+  if (listed.accounts.length === 1) return listed.accounts[0];
+  if (listed.accounts.length > 1) {
+    return {
+      id: null,
+      name: null,
+      error: 'cloudflare_account_selection_required',
+      accounts: listed.accounts,
+    };
+  }
+  return { id: null, name: null, error: 'cloudflare_account_identifier_required', accounts: [] };
 }
 
 /**
@@ -127,10 +146,11 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
     return { ok: false, error: 'user_id_and_access_token_required' };
   }
 
-  let accountId = clean(input.accountId);
+  let accountId = clean(input.accountId).toLowerCase();
   let accountDisplay = clean(input.accountDisplay) || null;
+  const fetchImpl = input.fetchImpl || fetch;
   if (!accountId) {
-    const resolved = await resolveCloudflareAccountId(accessToken);
+    const resolved = await resolveCloudflareAccountId(accessToken, { fetchImpl });
     if (resolved?.id) {
       accountId = resolved.id;
       accountDisplay = accountDisplay || resolved.name || null;
@@ -141,8 +161,21 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
         accounts: Array.isArray(resolved.accounts) ? resolved.accounts : [],
       };
     }
+  } else if (input.accountIdVerified !== true) {
+    if (!/^[a-f0-9]{32}$/.test(accountId)) {
+      return { ok: false, error: 'cloudflare_account_identifier_required' };
+    }
+    const listed = await listCloudflareAccounts(accessToken, { fetchImpl });
+    if (!listed.ok) {
+      return { ok: false, error: 'cloudflare_account_access_verification_failed' };
+    }
+    const authorized = listed.accounts.find((account) => account.id === accountId);
+    if (!authorized) {
+      return { ok: false, error: 'cloudflare_account_not_authorized' };
+    }
+    accountDisplay = accountDisplay || authorized.name || null;
   }
-  if (!/^[a-f0-9]{32}$/i.test(accountId)) {
+  if (!/^[a-f0-9]{32}$/.test(accountId)) {
     return { ok: false, error: 'cloudflare_account_identifier_required' };
   }
 
@@ -224,6 +257,15 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
     if (accountDisplay) next.display = accountDisplay;
     if (clientId) next.connected_via_client_id = clientId;
     if (capabilitySet.length) next.granted_at_capability_set = capabilitySet;
+    // Record the exact plugin/pack context that initiated this authorization.
+    // These are request-provenance fields, not claims that every requested scope
+    // was granted; plugin readiness is still computed from the actual token scopes.
+    if (Array.isArray(input.requestedPacks)) {
+      next.last_requested_permission_packs = [...new Set(input.requestedPacks.map(clean).filter(Boolean))];
+    }
+    if (Array.isArray(input.requestedPluginKeys)) {
+      next.last_requested_plugin_keys = [...new Set(input.requestedPluginKeys.map(clean).filter(Boolean))];
+    }
     if (input.scopeSource === 'token_response' || input.scopeSource === 'request_equivalence') {
       next.scope_provenance = input.scopeSource;
     }
@@ -339,12 +381,23 @@ export async function upsertCloudflareOauthForDiscoveredAccounts(env, input = {}
     return { ok: false, error: 'cloudflare_accounts_required', accounts: [] };
   }
 
+  const authorized = await listCloudflareAccounts(input.accessToken, { fetchImpl: input.fetchImpl || fetch });
+  if (!authorized.ok) {
+    return { ok: false, error: 'cloudflare_account_access_verification_failed', accounts: [] };
+  }
+  const authorizedById = new Map(authorized.accounts.map((account) => [account.id, account]));
+  if (list.some((account) => !authorizedById.has(account.id))) {
+    return { ok: false, error: 'cloudflare_account_not_authorized', accounts: [] };
+  }
+
   const results = [];
   for (const account of list) {
+    const authorizedAccount = authorizedById.get(account.id);
     const spine = await upsertCloudflareUserOauthToken(env, {
       ...input,
       accountId: account.id,
-      accountDisplay: account.name || input.accountDisplay || null,
+      accountIdVerified: true,
+      accountDisplay: account.name || authorizedAccount?.name || input.accountDisplay || null,
     });
     if (!spine?.ok) {
       return {

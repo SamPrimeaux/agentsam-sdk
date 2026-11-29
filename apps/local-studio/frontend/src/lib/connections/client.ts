@@ -201,7 +201,7 @@ export async function updateSideStageVisibility(pluginId: string, enabled: boole
 
 export async function startLocalStudioProviderConnection(
   provider: string,
-  options: { returnTo?: string; packs?: string[]; capabilities?: string[] } = {},
+  options: { returnTo?: string; packs?: string[]; capabilities?: string[]; connectionId?: string } = {},
 ) {
   const providerId = String(provider || "").trim().toLowerCase();
   if (!/^[a-z0-9_-]+$/.test(providerId)) {
@@ -213,6 +213,11 @@ export async function startLocalStudioProviderConnection(
   if (options.packs?.length) query.set("packs", options.packs.join(","));
   if (options.capabilities?.length) {
     query.set("capabilities", options.capabilities.join(","));
+  }
+  if (options.connectionId) {
+    const connectionId = String(options.connectionId).trim();
+    if (!/^[a-f0-9]{32}$/i.test(connectionId)) throw new Error("cloudflare_account_identifier_required");
+    query.set("connection_id", connectionId);
   }
 
   const suffix = query.toString() ? "?" + query.toString() : "";
