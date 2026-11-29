@@ -1,5 +1,6 @@
 import nitroWorker from "../../.output/server/index.mjs";
 import { serveCadChessAsset } from "./cad-chess-assets.js";
+import { handleComposerActionAssetRequest } from "./composer-action-assets.js";
 import { handleStudioNotifications } from "./studio-notifications.js";
 import { handleStudioConversationShares, handlePublicConversationShare } from "./studio-conversation-shares.js";
 import { handleStudioQueueObservability } from "./studio-queue-observability.js";
@@ -899,6 +900,11 @@ export default {
   ...nitroWorker,
   async fetch(request, env, context) {
     const url = new URL(request.url);
+
+    // Public composer-action icons are served from the private WEBSITE_ASSETS R2
+    // bucket through an explicit allowlist; source masters remain private.
+    const composerActionAsset = await handleComposerActionAssetRequest(request, env);
+    if (composerActionAsset) return composerActionAsset;
 
     // Hosted ACP always persists to the authenticated account's canonical D1
     // rows. Resolve either the browser session or the existing CLI bearer

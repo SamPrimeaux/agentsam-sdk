@@ -1,7 +1,7 @@
 import { IconAction } from "@/components/ui/icon-action";
 import { AddKeyModal } from "@/components/settings/AddKeyModal";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { Bot, Box, Check, ChevronRight, Command as CommandIcon, Database, FileCode, Film, Folder, FolderOpen, Globe, ImagePlus, KeyRound, Layers, Library, PanelsTopLeft, Plug, Plus, Search, Settings2, ShieldCheck, Sparkles, SquareTerminal, Target, Upload, Users, Wrench, X } from 'lucide-react';
+import { Bot, Box, Check, ChevronRight, Command as CommandIcon, Database, FileCode, Film, Folder, Globe, KeyRound, Layers, Library, Plug, Plus, Search, Settings2, ShieldCheck, Sparkles, SquareTerminal, Target, Upload, Users, Wrench, X } from 'lucide-react';
 import type { AgentRunMode } from '@inneranimalmedia/agentsam-contracts';
 import { filterComposerCatalog, projectComposerCatalog, type ComposerCatalogEntry } from '@inneranimalmedia/agentsam-workbench/capabilities';
 import { loadComposerCatalog } from './plugins';
@@ -15,9 +15,9 @@ import { toast } from 'sonner';
 import { announceModelInventoryChanged } from '@/lib/work/model-inventory';
 
 /** A single compact capability/context picker for both + and typed @. */
-function PlusMenuRow({ icon, title, hint, onClick, meta, desktopOnly = false, chevron = false }: { icon: ReactNode; title: string; hint: string; onClick: () => void; meta?: string; desktopOnly?: boolean; chevron?: boolean }) {
+function PlusMenuRow({ icon, title, hint, onClick, meta, desktopOnly = false, chevron = false, iconImage = false }: { icon: ReactNode; title: string; hint: string; onClick: () => void; meta?: string; desktopOnly?: boolean; chevron?: boolean; iconImage?: boolean }) {
   return <button type="button" className="agentsam-plugin-row agentsam-plugin-row--compact" data-desktop-only={desktopOnly || undefined} onClick={onClick}>
-    <span className="agentsam-plus-action-icon">{icon}</span>
+    <span className={iconImage ? "agentsam-plus-action-icon agentsam-plus-action-icon--image" : "agentsam-plus-action-icon"}>{icon}</span>
     <span className="agentsam-plugin-row-copy"><strong>{title}</strong><small>{hint}</small></span>
     {meta ? <small className="agentsam-plugin-row-meta">{meta}</small> : null}
     {chevron ? <ChevronRight className="agentsam-plugin-row-chevron" size={16} aria-hidden="true"/> : null}
@@ -62,7 +62,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   const [mentionFromComposer,setMentionFromComposer] = useState(false);
   const [commandFromComposer,setCommandFromComposer] = useState(false);
   const [addProviderSecretOpen,setAddProviderSecretOpen] = useState(false);
-  const [skills,setSkills] = useState<Array<{id:string;name:string;trigger:string;description?:string}>>([]);
+  const [skills,setSkills] = useState<Array<{id:string;name:string;trigger:string;description?:string;icon?:string}>>([]);
   const [skillsError,setSkillsError] = useState('');
   const [skillsLoading,setSkillsLoading] = useState(false);
   useEffect(() => {
@@ -323,10 +323,10 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       {section==='root' ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
         {onAttach&&<PlusMenuRow icon={<Upload size={17}/>} title="Add photos & files" hint="Upload from computer" onClick={()=>{setOpen(false);onAttach();}}/>}
         {onLibrary&&<PlusMenuRow icon={<Library size={17}/>} title="Add from Library" hint="Browse saved media and files" onClick={()=>{setOpen(false);onLibrary();}}/>}
-        {onImage&&<PlusMenuRow icon={<ImagePlus size={17}/>} title="Create image" hint="Visualize anything" onClick={()=>{setOpen(false);onImage();}}/>}
-        <PlusMenuRow icon={<PanelsTopLeft size={17}/>} desktopOnly title="Add browser tabs" hint="Use open browser tabs" onClick={openBrowserTabPicker}/>
+        {onImage&&<PlusMenuRow icon={<img className="agentsam-composer-action-image" src="/api/brand-assets/composer-actions/v1/create-image-64.webp" alt="" aria-hidden="true" draggable={false}/>} iconImage title="Create image" hint="Visualize anything" onClick={()=>{setOpen(false);onImage();}}/>}
+        <PlusMenuRow icon={<img className="agentsam-composer-action-image" src="/api/brand-assets/composer-actions/v1/browser-tabs-64.webp" alt="" aria-hidden="true" draggable={false}/>} iconImage desktopOnly title="Add browser tabs" hint="Use open browser tabs" onClick={openBrowserTabPicker}/>
         {onWebSearch&&<PlusMenuRow icon={<Search size={17}/>} title="Web search" hint="Find current information" onClick={()=>{setOpen(false);onWebSearch();}}/>}
-        {onProject&&<PlusMenuRow icon={<FolderOpen size={17}/>} title="Work in a project" hint="Start or continue work in a project" onClick={()=>{setOpen(false);onProject();}}/>}
+        {onProject&&<PlusMenuRow icon={<img className="agentsam-composer-action-image" src="/api/brand-assets/composer-actions/v1/work-in-a-project-64.webp" alt="" aria-hidden="true" draggable={false}/>} iconImage title="Work in a project" hint="Start or continue work in a project" onClick={()=>{setOpen(false);onProject();}}/>}
         <div className="agentsam-plugin-section-divider" />
         <PlusMenuRow icon={<CommandIcon size={17}/>} title="Slash commands" hint="Search actions and commands" chevron onClick={()=>{setCommandFromComposer(false);setMentionFromComposer(false);setSection('commands');setQuery('');setActive(0);}}/>
         <PlusMenuRow icon={<Plug size={17}/>} title="Plugins" hint="Search installed tools and connected services" chevron
@@ -382,7 +382,13 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
           {skillsLoading&&<p role="status" className="agentsam-plugin-notice">Loading your skills…</p>}
           {skillsError&&<p role="alert" className="agentsam-plugin-notice">{skillsError} <button type="button" onClick={()=>setRevision(n=>n+1)}>Retry</button></p>}
           {!skillsLoading&&!skillsError&&!skills.length&&<p className="agentsam-plugin-notice">No private skills yet. Create one in Settings.</p>}
-          {skills.filter(skill=>(skill.name+' '+skill.description+' '+skill.trigger).toLowerCase().includes(query.toLowerCase())).map(skill=><button type="button" key={skill.id} aria-label={skill.name} className="agentsam-plugin-row agentsam-plugin-row--compact" onClick={()=>{onChange(value+(value?' ':'')+'[skill:'+skill.id+'] '+skill.trigger+' ');setOpen(false);}}><Sparkles size={17}/><span className="agentsam-plugin-row-copy">{skill.name}<small>{skill.description||skill.trigger}</small></span></button>)}
+          {skills.filter(skill=>(skill.name+' '+skill.description+' '+skill.trigger).toLowerCase().includes(query.toLowerCase())).map(skill=>{
+            const iconUrl=typeof skill.icon==='string'&&skill.icon.startsWith('/api/brand-assets/composer-actions/v1/')?skill.icon:null;
+            return <button type="button" key={skill.id} aria-label={skill.name} className="agentsam-plugin-row agentsam-plugin-row--compact" onClick={()=>{onChange(value+(value?' ':'')+'[skill:'+skill.id+'] '+skill.trigger+' ');setOpen(false);}}>
+              <span className={iconUrl?"agentsam-plus-action-icon agentsam-plus-action-icon--image":"agentsam-plus-action-icon"}>{iconUrl?<img className="agentsam-composer-action-image" src={iconUrl} alt="" aria-hidden="true" draggable={false}/>:<Sparkles size={17}/>}</span>
+              <span className="agentsam-plugin-row-copy">{skill.name}<small>{skill.description||skill.trigger}</small></span>
+            </button>;
+          })}
           <a className="agentsam-plugin-row agentsam-plugin-row--compact" href="/admin/settings/skills"><Wrench size={17}/><span className="agentsam-plugin-row-copy"><strong>Manage skills</strong></span></a>
         </div> : <>
           <div className="agentsam-plugin-results" role="listbox" aria-label="Available plugins and tools">

@@ -3,13 +3,13 @@
  * No tenant, new table, or client-side localStorage authority is introduced.
  */
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'cache-control':'no-store'}});
-const skillFields='id,name,slash_trigger,description,content_markdown,version,is_active,access_mode,updated_at';
+const skillFields='id,name,slash_trigger,description,content_markdown,version,is_active,access_mode,icon,updated_at';
 // Skills are archived on delete and only active ones are listed, so there is no separate toggle.
 const ACCESS=Object.freeze({create:true,update:true,remove:true,toggle:false});
 const validTrigger=value=>typeof value==='string'&&/^\/[a-z0-9][a-z0-9-]{0,48}$/.test(value);
 const display=row=>({
   id:row.id,name:row.name,trigger:row.slash_trigger,
-  description:row.description,content:row.content_markdown,
+  description:row.description,content:row.content_markdown,icon:row.icon||'',
   version:row.version,updatedAt:row.updated_at,
   readOnly:false, // Account-owned records are editable; platform-wide templates live outside this account listing.
 });
