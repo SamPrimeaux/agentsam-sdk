@@ -288,8 +288,16 @@ function renderInventory(inventory, items, write) {
   writeLine(write, '  Provider-neutral runtime inventory · Docker is optional; My Computer is native.');
   writeLine(write, '');
   writeLine(write, `  Local host       ${inventory.sources.local_host.selectable ? 'online' : inventory.sources.local_host.installed ? 'daemon offline' : 'daemon not installed'}`);
-  writeLine(write, `  Docker Engine    ${inventory.sources.docker.connected ? `verified · ${inventory.sources.docker.context}` : inventory.sources.docker.installed ? 'installed · engine not verified' : 'not installed'}`);
-  writeLine(write, `  Account registry ${inventory.sources.account_registry.connected ? `${inventory.sources.account_registry.runtime_count} active runtime(s)` : 'not connected'}`);
+  const dockerSummary = inventory.sources.docker.connected
+    ? `verified · ${inventory.sources.docker.context}`
+    : inventory.sources.docker.installed
+      ? `installed · engine not verified${inventory.sources.docker.error ? ` · ${inventory.sources.docker.error}` : ''}`
+      : 'not installed';
+  const registrySummary = inventory.sources.account_registry.connected
+    ? `${inventory.sources.account_registry.runtime_count} registered runtime(s)`
+    : `not connected${inventory.sources.account_registry.error ? ` · ${inventory.sources.account_registry.error}` : ''}`;
+  writeLine(write, `  Docker Engine    ${dockerSummary}`);
+  writeLine(write, `  Account registry ${registrySummary}`);
   writeLine(write, '');
   if (!items.length) {
     writeLine(write, '  No matching compute resources.');
