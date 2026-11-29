@@ -34,7 +34,8 @@
     "Capturing procedure, entrypoint, input, output and artifact hashes with verification receipts",
     "Developing brand identity systems, icon families, custom typefaces and character sprite production",
     "Packaging creative assets, design systems and EPUB 3 publications with verified outputs",
-    "Mapping, implementing and visually validating responsive UI/UX flows and demos"
+    "Mapping, implementing and visually validating responsive UI/UX flows and demos",
+    "Analyzing owned screenshots, screen recordings and audio with OCR, multimodal models and source-linked evidence"
   ],
   "avoid_when": [
     "Creating a replacement SAM kernel, terminal daemon, scheduler, or global registry",
@@ -58,7 +59,12 @@
     "design-systems",
     "visual-qa",
     "digital-publishing",
-    "agentsam-skills"
+    "agentsam-skills",
+    "media-intelligence",
+    "ocr",
+    "video-analysis",
+    "audio-transcription",
+    "multimodal"
   ],
   "registry": {
     "kind": "npm",
