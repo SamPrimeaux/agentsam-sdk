@@ -44,8 +44,8 @@
 .asi-side-header { display:flex; align-items:center; justify-content:space-between; padding:9px 12px; color:var(--asi-ink); text-transform:uppercase; letter-spacing:.055em; font-size:11px; }
 .asi-side-header div { display:flex; gap:3px; }
 .asi-side-header button { font-size:17px; min-width:24px; min-height:24px; border-radius:5px; }
-.asi-tree { display:flex; flex-direction:column; }
-.asi-tree button { display:flex; align-items:center; gap:7px; text-align:left; padding:5px 9px; min-height:30px; min-width:0; }
+.asi-tree { display:flex; flex-direction:column; height:var(--asi-tree-height); position:relative; }
+.asi-tree button { display:flex; align-items:center; gap:7px; text-align:left; padding:5px 9px; min-height:30px; min-width:0; height:var(--asi-tree-row-height); top:var(--asi-tree-row-top); position:absolute; left:0; right:0; padding-left:var(--asi-tree-row-indent); }
 .asi-tree button>span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .asi-tree button>span:first-child { flex:none; width:14px; color:var(--asi-muted); text-align:center; }
 .asi-tree button[data-kind=folder] { font-weight:600; }

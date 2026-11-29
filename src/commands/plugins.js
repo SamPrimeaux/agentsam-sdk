@@ -14,6 +14,7 @@ import { runMcp } from './mcp.js';
 import { readMcpServer } from '../mcp/index.js';
 import { promptToOpenUrl } from '../lib/open-url.js';
 import { readAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
+import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 
 const CATALOG = Object.freeze({ 'cloudflare-api-runtime': CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST, browsermcp: BROWSER_MCP_PLUGIN_MANIFEST });
 const PLUGIN_MIGRATION = '0001_agentsam_plugin_runtime.sql';
@@ -116,7 +117,7 @@ async function connectPlugin(opts, key, hostOptions = {}) {
 
   const { token } = await resolveCliBearer(opts);
   const pack = String(opts.pack || '').trim();
-  if (!pack) throw new Error('cloudflare_permission_pack_required: pass --pack <plugin-key>');
+  if (!pack) throw usageError('cloudflare_permission_pack_required: pass --pack <plugin-key>', { command: 'agentsam plugins connect' });
   const startPath = `/api/connections/cloudflare/start?packs=${encodeURIComponent(pack)}`;
   const start = await fetchConnector(opts, token, startPath);
   const startBody = await start.json().catch(() => ({}));
@@ -235,7 +236,7 @@ export async function runPlugins(argv = [], hostOptions = {}) {
     else for (const row of rows) console.log(`  ${row.installed ? '✓' : '○'} @${row.plugin_key.padEnd(16)} ${row.description}`);
     return rows;
   }
-  if (!opts.key) throw new Error('plugin_key_required: pass an explicit plugin key');
+  if (!opts.key) throw usageError('plugin_key_required: pass an explicit plugin key', { command: 'agentsam plugins' });
   const key = normalizePluginKey(opts.key);
   const manifest = CATALOG[key];
   if (!manifest) throw new Error(`unknown_plugin:${key}`);
