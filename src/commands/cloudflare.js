@@ -102,8 +102,10 @@ function parse(argv = []) {
     else if (arg === '--hide-original-ip') out.hideOriginalIp = true;
     else if (arg === '--forward-original-ip') out.hideOriginalIp = false;
     else if (arg === '--no-setup-tag') out.setUpTag = false;
-    else if (arg === '--capability') out.capability = argv[++i] || '';
-    else if (arg === '--pack' || arg === '--packs') out.pack = argv[++i] || '';
+    else if (arg === '--capability' || arg === '--capabilities') out.capability = argv[++i] || '';
+    else if (arg.startsWith('--capability=') || arg.startsWith('--capabilities=')) out.capability = arg.slice(arg.indexOf('=') + 1);
+    else if (arg === '--plugin' || arg === '--plugins' || arg === '--pack' || arg === '--packs') out.pack = argv[++i] || '';
+    else if (arg.startsWith('--plugin=') || arg.startsWith('--plugins=') || arg.startsWith('--pack=')) out.pack = arg.slice(arg.indexOf('=') + 1);
     else if (arg === '--resource') out.resource = argv[++i] || '';
     else if (arg === '--tag') out.tag = argv[++i] || '';
     else if (arg === '--status') out.status = argv[++i] || '';
@@ -121,11 +123,13 @@ const help = `Agent Sam · Cloudflare
 
 Account & access
   agentsam cloudflare status [--json]
-  agentsam cloudflare login --pack agentsam   # agentsam_cf_browser_oauth (ENTER to open)
-  agentsam cloudflare login --list-packs
-  agentsam cloudflare authorize --pack data   # alias of login
-  agentsam cloudflare permissions [--capability ID] [--json]
+  agentsam cloudflare login --plugin cloudflare-developer-platform
+  agentsam cloudflare login --plugin cloudflare-ai-services
+  agentsam cloudflare login --list-plugins
+  agentsam cloudflare authorize --plugin cloudflare-zone-management  # alias of login
+  agentsam cloudflare permissions [--plugin PLUGIN_KEY] [--json]
   agentsam cloudflare capabilities [--json]
+  agentsam cloudflare plugins [--json]
   agentsam cloudflare commands [--json]
 
 Compute
@@ -151,12 +155,13 @@ Native (Wrangler reads)
   agentsam cloudflare cpu analyze <profile.cpuprofile> [--json]
 
 Auth lanes
-  agentsam_api_key / agentsam_browser_oauth  → Inner Animal Media identity
-  agentsam_cf_browser_oauth                  → Cloudflare OAuth scopes from plugin-owned permission packs
-  CLOUDFLARE_API_TOKEN                       → optional direct token (still supported)
+  AGENTSAM_API_KEY / AgentSam account session → Local Studio control-plane access only
+  agentsam_cf_browser_oauth                   → Cloudflare consent through the Local Studio Cloudflare OAuth client
+  CLOUDFLARE_API_TOKEN                        → optional direct BYOK token (separate from OAuth)
 
-Scope mitigation: never dump 300+ CF permissions — authorize by pack
-  (data | compute | ai | web | media | security | agentsam).
+The AgentSam account key is not a Cloudflare API token. Cloudflare permission
+selection is owned by the eight registered agentsam_plugins domain identities.
+Authorize only the selected plugin(s) or capability; no full-catalog default.
 `;
 
 function clientFromArgs(args, options = {}) {
@@ -259,14 +264,17 @@ async function dispatchFamily(args, options) {
     const capabilities = catalog.available_capabilities || [];
     if (family === 'capabilities' || action === 'list' || (!args.capability && !args.pack)) {
       return {
-        schema: 'agentsam.cloudflare.plugin_permissions.v1',
+        schema: 'agentsam.cloudflare.plugin_permissions.v2',
         provider: catalog.provider || 'cloudflare',
         baseline_scopes: catalog.baseline_scopes || [],
         default_packs: catalog.default_packs || [],
         default_capabilities: catalog.default_capabilities || [],
         full_catalog_opt_in: catalog.full_catalog_opt_in === true,
         aliases: catalog.aliases || {},
-        feature_packs: packs,
+        plugins: packs,
+        plugin_keys: packs.map((plugin) => plugin.plugin_key || plugin.pack_id),
+        permission_packs: packs,
+        feature_packs: packs, // compatibility alias
         capabilities,
         tag_vocabulary: TAG_VOCAB,
         source: 'agentsam_plugins.config_json.oauth_permissions',
@@ -281,7 +289,7 @@ async function dispatchFamily(args, options) {
           full_catalog_opt_in: true,
           scopes_to_request: scopes,
           scope_count: scopes.length,
-          authorize: 'agentsam cloudflare login --pack all',
+          authorize: 'agentsam cloudflare login --plugin all',
           authorize_url_hint: '/api/connections/cloudflare/start?packs=all',
         };
       }
@@ -302,7 +310,8 @@ async function dispatchFamily(args, options) {
         packs: selected,
         scopes_to_request: scopes,
         scope_count: scopes.length,
-        authorize: 'agentsam cloudflare login --pack ' + args.pack,
+        plugin_keys: selected.map((plugin) => plugin.plugin_key || plugin.pack_id),
+        authorize: 'agentsam cloudflare login --plugin ' + args.pack,
         authorize_url_hint: '/api/connections/cloudflare/start?packs=' + encodeURIComponent(args.pack),
       };
     }
@@ -311,6 +320,7 @@ async function dispatchFamily(args, options) {
     return {
       ...capability,
       scopes_to_request: capability.scopes || [],
+      plugin_keys: capability.pluginKeys || [],
       authorize: 'agentsam cloudflare login --capability ' + args.capability,
       authorize_url_hint: '/api/connections/cloudflare/start?capabilities=' + encodeURIComponent(args.capability),
     };
@@ -459,8 +469,8 @@ async function dispatchFamily(args, options) {
 export async function runCloudflare(argv = [], options = {}) {
   const familyPeek = String(argv[0] || 'status').trim().toLowerCase();
   if (isCloudflareLoginFamily(familyPeek)) {
-    const loginArgv = familyPeek === 'packs'
-      ? ['--list-packs', ...argv.slice(1)]
+    const loginArgv = familyPeek === 'packs' || familyPeek === 'plugins'
+      ? ['--list-plugins', ...argv.slice(1)]
       : argv.slice(1);
     return runCloudflareBrowserOAuthLogin(loginArgv, options);
   }
