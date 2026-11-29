@@ -1,0 +1,64 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Design Canvas · clean shell
+   One final layer that makes every surface behave the same on a phone, a laptop
+   and a very large display: one type scale, one bar height, one content width.
+   It only restates layout and sizing; colors still come from the host theme tokens.
+   ───────────────────────────────────────────────────────────────────────────── */
+.dcx-root{--dcx-bar:48px;--dcx-gap:12px;--dcx-radius:10px;--dcx-content:1240px;--dcx-scale:1}
+
+/* Large displays: scale the whole workspace instead of leaving 13px UI on a 4K canvas. */
+@media(min-width:1700px){.dcx-root{zoom:1.2;height:calc(100dvh / 1.2)}}
+@media(min-width:2200px){.dcx-root{zoom:1.45;height:calc(100dvh / 1.45)}}
+@media(min-width:3000px){.dcx-root{zoom:1.9;height:calc(100dvh / 1.9)}}
+
+/* App bar: back + name on the left, one primary action on the right. No second copy of the title. */
+.dw-document-heading strong{display:none}
+.dw-document-heading{max-width:none}
+.dcx-appbar,.dcx-root .dw-command-bar{height:var(--dcx-bar);min-height:var(--dcx-bar)}
+.dcx-back-button .dcx-breadcrumb-separator,.dcx-back-button span:last-child:not(:first-of-type){opacity:.6}
+
+/* Home: a wide, responsive grid that uses the width it is given. */
+.dcx-root.is-gallery .dcx-gallery{width:min(var(--dcx-content),calc(100% - 48px));padding:28px 0 64px}
+.dcx-root.is-gallery .dcx-artifact-grid:not(.is-list){display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:20px 16px}
+.dcx-root.is-gallery .dcx-artifact-grid.is-list{display:flex;flex-direction:column;gap:6px}
+
+/* Sheets: a real grid, full bleed, fixed columns, content-sized (Claude Sheets and Google Sheets feel). */
+.dcx-spreadsheet-grid-wrap{max-width:none;width:100%;margin:0;border:0;border-radius:0;background:var(--dcx-bg)}
+.dcx-spreadsheet-grid{width:max-content;min-width:0;font-size:13px}
+.dcx-spreadsheet-grid th,.dcx-spreadsheet-grid td{height:30px;min-width:150px;width:150px}
+.dcx-spreadsheet-grid thead th{height:34px;position:sticky;top:0;z-index:2}
+.dcx-spreadsheet-grid thead th span{display:none}
+.dcx-spreadsheet-grid td input,.dcx-spreadsheet-grid td select{height:29px;font-size:13px}
+.dcx-spreadsheet-grid .dcx-spreadsheet-row-number{width:46px;min-width:46px;position:sticky;left:0;z-index:1}
+.dcx-spreadsheet-formula-bar{min-height:36px}
+
+/* Docs and pages: one centered reading column, generous type, toolbar docked below the page. */
+.dcx-document-paper,.dcx-page-paper{width:min(780px,100% - 32px);margin-inline:auto;border:0;background:transparent;box-shadow:none}
+.dcx-structured-stage.dcx-document-stage,.dcx-structured-stage.dcx-page-stage{align-items:center;padding-top:40px}
+.dcx-structured-title{font-size:clamp(30px,4vw,44px);letter-spacing:-.02em}
+.dcx-structured-subtitle{font-size:clamp(15px,1.4vw,18px)}
+
+/* Floating formatting toolbar, shared by Sheets, Docs and Pages. */
+.dcx-structured-toolbar{position:sticky;bottom:14px;margin:0 auto;width:max-content;max-width:calc(100% - 20px);overflow-x:auto;scrollbar-width:none;border:1px solid var(--dcx-line);border-radius:14px;background:color-mix(in srgb,var(--dcx-panel) 92%,transparent);box-shadow:0 10px 30px #0006;backdrop-filter:blur(10px)}
+.dcx-structured-toolbar::-webkit-scrollbar{display:none}
+
+/* Tablet and below. */
+@media(max-width:980px){
+  .dcx-root{--dcx-content:100%}
+  .dcx-root.is-gallery .dcx-gallery{width:calc(100% - 32px)}
+}
+/* Phone: one bar, icon-only actions, toolbars anchored to the bottom edge, no stray fullscreen box. */
+@media(max-width:680px){
+  .dcx-root{--dcx-bar:52px}
+  .dcx-back-button span{display:none}
+  .dcx-topbar-icon[aria-label*="ullscreen"]{display:none}
+  .dcx-root .dcx-topbar-actions .dcx-create-label,.dcx-appbar .dcx-create-label{display:none}
+  .dcx-structured-toolbar{position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));width:auto;max-width:none;z-index:30}
+  .dcx-root.is-gallery .dcx-artifact-grid:not(.is-list){grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}
+  .dcx-spreadsheet-grid th,.dcx-spreadsheet-grid td{min-width:112px;width:112px}
+}
+
+/* Brand tile on the Design home: same footprint as the cover tiles, drawn from theme tokens. */
+.dcx-create-tile .dcx-create-brand{display:grid;place-items:center;width:100%;aspect-ratio:10/7;border-radius:12px;overflow:visible;transition:transform .16s ease,filter .16s ease;background:linear-gradient(135deg,color-mix(in srgb,var(--dcx-blue) 70%,#000),color-mix(in srgb,var(--dcx-blue) 30%,var(--dcx-panel)));color:#fff}
+@media(max-width:680px){.dcx-structured-stage:not(.dcx-workbook){padding-bottom:84px}}
+.dcx-create-tile:hover .dcx-create-brand{transform:translateY(-2px);filter:brightness(1.08)}

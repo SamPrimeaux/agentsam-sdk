@@ -130,3 +130,8 @@
 .dca-app.is-compact .dca-top-actions { gap:3px; }
 .dca-app.is-compact .dca-top-actions .dca-secondary { display:inline-flex; font-size:0; width:36px; height:40px; padding:0; gap:0; }
 .dca-app.is-compact .dca-top-actions .dca-secondary svg { flex:none; }
+
+/* Flexfit boards: one source, previewed at each manifest viewport. */
+.dca-viewports{display:flex;align-items:center;gap:2px;padding:2px;border-radius:7px;background:#2a2d34}
+.dca-viewports button{display:inline-flex;align-items:center;gap:5px}
+.dca-app.is-compact .dca-viewports button span{display:none}

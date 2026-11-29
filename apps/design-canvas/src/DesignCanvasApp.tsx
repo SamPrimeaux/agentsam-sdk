@@ -13,6 +13,7 @@ import type { DesignCanvasAgentContext } from './creative-model';
 import { sanitizeInlineSvg } from './svg';
 export type { DesignCanvasAgentContext } from './creative-model';
 import { SourceLibraryApp } from './SourceLibraryApp';
+import { BrandCanvasApp } from './BrandCanvasApp';
 import {
   Artboard, AssetToken, CodeDocument, ColorToken, CreativeArtifact, CreativeObject, CreativeType, CreativeComment, ChartType,
   DesignDocument, DesignSystemDocument, PageDocument, TextDocument, SpreadsheetDocument, ScaleToken, ShadowToken, Slide, SlidesDocument,
@@ -24,6 +25,7 @@ import { SelectionFormattingToolbar } from './components/SelectionFormattingTool
 import { useCanvasZoom } from './components/canvas-zoom';
 import '@inneranimalmedia/agentsam-workbench/design/design-workspace.css';
 import './design-canvas.css';
+import './design-canvas-clean.css';
 import { CREATIVE_WIDGET_COVERS } from '@inneranimalmedia/agentsam-workbench/creative-covers';
 import { TemplateBrowserDialog, type TemplateBrowserItem } from './components/TemplateBrowserDialog';
 import { PageEditor, DocumentEditor, SpreadsheetEditor } from './components/StructuredEditors';
@@ -53,7 +55,7 @@ export type DesignCanvasAppProps = {
   initialWorkspace?: CreativeType;
   initialName?: string;
   initialActiveId?: string;
-  initialRoute?: 'gallery' | 'references';
+  initialRoute?: 'gallery' | 'references' | 'brands';
   onArtifactsChange?: (artifacts: CreativeArtifact[]) => void;
   onActiveArtifactChange?: (artifactId: string | null, artifact?: CreativeArtifact | null) => void;
   onOpenCode?: (context?: AskContext) => void;
@@ -1230,7 +1232,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
       ));
       return { artifacts: [artifact, ...loaded], activeId: artifact.id, route: 'editor' as const };
     }
-    return { artifacts: loaded, activeId: '', route: initialRoute === 'references' ? 'references' as const : 'gallery' as const };
+    return { artifacts: loaded, activeId: '', route: initialRoute === 'references' ? 'references' as const : initialRoute === 'brands' ? 'brands' as const : 'gallery' as const };
   });
   const [artifacts, setArtifacts] = useState<CreativeArtifact[]>(initialState.artifacts);
   const remoteStore = embedded && !onArtifactsChange;
@@ -1239,7 +1241,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
   const remoteSnapshotsRef = useRef<Map<string, string>>(new Map());
   const remoteSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [activeId, setActiveId] = useState(initialState.activeId);
-  const [route, setRoute] = useState<'gallery' | 'editor' | 'references'>(initialState.route);
+  const [route, setRoute] = useState<'gallery' | 'editor' | 'references' | 'brands'>(initialState.route);
   const [tab, setTab] = useState<'all' | 'pinned' | 'yours' | 'shared'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [query, setQuery] = useState('');
@@ -1655,6 +1657,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
             : active.type === 'code'
               ? <AgentSamBuildEditor artifact={active} leading={leading} documentActions={documentActions} onOpenCode={onOpenCode}/>
               : <DesignEditor artifact={active} onChange={updateActive} onOpenReferences={() => setRoute('references')} onAsk={ask} {...editorChrome}/> : null;
+  if (route === 'brands') return <BrandCanvasApp onExit={() => setRoute(active ? 'editor' : 'gallery')}/>;
   if (route === 'references') return <SourceLibraryApp assetsBase={embedded ? '/design-canvas/sources' : './sources'} onExit={() => setRoute(active ? 'editor' : 'gallery')}/>;
   return <div ref={rootRef} className={'dcx-root' + (embedded ? ' is-embedded' : '') + (route === 'gallery' ? ' is-gallery' : '') + (fullscreen ? ' is-fullscreen' : '')}>
     <main className="dcx-main">
@@ -1666,6 +1669,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
           <MenuPopover label="Create" align="end" className="dcx-gallery-create-menu" triggerClassName="dcx-gallery-create" trigger={<Plus size={22}/>}>
             {close => <>
               {([{type:'page',label:'Page',Icon:FileText},{type:'document',label:'Document',Icon:FileText},{type:'slides',label:'Slides',Icon:Presentation},{type:'spreadsheet',label:'Sheets',Icon:Table2},{type:'design',label:'Design',Icon:Palette},{type:'system',label:'Design system',Icon:Component},{type:'whiteboard',label:'Whiteboard',Icon:StickyNote},{type:'code',label:'Create in Code',Icon:Code2}] as const).map(({type,label,Icon})=><MenuAction close={close} key={type} label={label} icon={<Icon size={19}/>} onClick={()=>{if(type==='code')selectCreation(type);else createFromScratch(type);}}/>)}
+              <MenuAction close={close} label="Brand" icon={<SwatchBook size={19}/>} onClick={()=>setRoute('brands')}/>
               <MenuAction close={close} label="Image" icon={<Image size={19}/>} onClick={()=>{openTemplateBrowser();setTemplateInitialCategory('images');}}/>
               <MenuDivider/>
               <MenuAction close={close} label="Browse templates" icon={<Layers size={19}/>} onClick={()=>{openTemplateBrowser();}}/>
@@ -1699,6 +1703,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
             <button className="dcx-create-tile slides" onClick={() => selectCreation('slides')}><img src={slidesCover} alt=""/><span>Slides</span></button>
             <button className="dcx-create-tile code" onClick={() => selectCreation('code')}><img src={codeCover} alt=""/><span>Create in Code</span></button>
             <button className="dcx-create-tile system" onClick={() => selectCreation('system')}><img src={systemCover} alt=""/><span>Design System</span></button>
+            <button className="dcx-create-tile brand" onClick={() => setRoute('brands')}><span className="dcx-create-brand" aria-hidden="true"><SwatchBook size={30}/></span><span>Brand</span></button>
             <button className="dcx-create-tile whiteboard" onClick={() => selectCreation('whiteboard')}><img src={whiteboardCover} alt=""/><span>Whiteboard <i>Beta</i></span></button>
           </div>
         </section>
@@ -1713,6 +1718,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
             <div className="dcx-library-nav-heading"><strong>Design</strong><button onClick={() => setNavOpen(false)} aria-label="Close navigation"><X size={16}/></button></div>
             <button onClick={() => { setRoute('gallery'); setActiveId(''); setNavOpen(false); }}><LayoutGrid size={16}/> All work</button>
             <div className="dcx-library-nav-label">Library</div>
+            <button onClick={() => { setRoute('brands'); setNavOpen(false); }}><SwatchBook size={16}/> Brand Canvas</button>
             <button onClick={() => { setRoute('references'); setNavOpen(false); }}><Library size={16}/> Reference library</button>
           </nav>
         </div> : null}
@@ -1728,7 +1734,8 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
           <button onClick={() => selectCreation('whiteboard')}><StickyNote size={16}/> Whiteboard</button>
           <button onClick={() => selectCreation('code')}><Code2 size={16}/> Open Code</button>
           <div className="dcx-library-nav-label">Library</div>
-          <button onClick={() => { setRoute('references'); setNavOpen(false); }}><Library size={16}/> Reference library</button>
+          <button onClick={() => { setRoute('brands'); setNavOpen(false); }}><SwatchBook size={16}/> Brand Canvas</button>
+            <button onClick={() => { setRoute('references'); setNavOpen(false); }}><Library size={16}/> Reference library</button>
         </nav>
       </div> : null}
       {storageInfoOpen && active ? <div className="dcx-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setStorageInfoOpen(false); }}><div className="dcx-modal" role="dialog" aria-modal="true" aria-labelledby="dcx-storage-title"><div className="dcx-modal-heading"><strong id="dcx-storage-title">Document storage</strong><button type="button" aria-label="Close storage details" onClick={() => setStorageInfoOpen(false)}><X size={16}/></button></div><p>{onArtifactsChange ? 'This document is stored in your AgentSam Creative Workspace and synchronized through the host artifact service.' : 'This document is stored in this browser’s local Design Canvas workspace.'}</p>{onArtifactsChange ? <Field label="Persistence"><input readOnly value="AgentSam Creative Workspace"/></Field> : <Field label="Storage key"><input readOnly value={STORAGE_KEY}/></Field>}<Field label="Document"><input readOnly value={active.name}/></Field><Field label="Artifact ID"><input readOnly value={active.id}/></Field><Field label="Approximate record size"><input readOnly value={(JSON.stringify(active).length).toLocaleString() + ' characters'}/></Field><div className="dcx-modal-actions"><button type="button" className="dcx-secondary-button" onClick={() => setStorageInfoOpen(false)}>Close</button><button type="button" className="dcx-primary-button" onClick={() => { download(active.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.json', active); setStorageInfoOpen(false); }}>Export backup</button></div></div></div> : null}
