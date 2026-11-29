@@ -603,6 +603,22 @@
       "package_version": "2.6.20"
     },
     {
+      "id": "primetech-media-intelligence",
+      "aliases": [
+        "primetech_media_intelligence",
+        "media-intelligence",
+        "recording-analysis"
+      ],
+      "title": "PrimeTech · Media intelligence and recording analysis",
+      "description": "Analyze owned screenshots, recordings and audio with deterministic OCR, change-aware frame sampling and explicitly selected multimodal models.",
+      "entry": "primetech-media-intelligence/SKILL.md",
+      "references": [],
+      "user_invocable": true,
+      "package_root": "@inneranimalmedia/primetech-procedures",
+      "package_name": "@inneranimalmedia/primetech-procedures",
+      "package_version": "2.6.20"
+    },
+    {
       "id": "primetech-type-design",
       "aliases": [
         "primetech_type_design",
