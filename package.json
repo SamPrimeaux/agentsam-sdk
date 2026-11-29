@@ -346,7 +346,7 @@
     "test:unit": "node scripts/with-ephemeral-tmpdir.mjs -- npm run test:unit:run",
     "test:cli": "node scripts/with-ephemeral-tmpdir.mjs -- npm run test:cli:run",
     "test:integration:mock": "node scripts/with-ephemeral-tmpdir.mjs -- npm run test:integration:mock:run",
-    "verify:cms:canonical": "node apps/ecommerce-cms-agentsam/scripts/verify-cms-product.mjs && node apps/local-studio/scripts/verify-cms-architecture.mjs && node --test apps/local-studio/backend/worker/cms-pages-site-identity-migration.test.mjs apps/local-studio/backend/worker/cms-db.test.mjs apps/local-studio/backend/worker/cms-owned-sites.test.mjs apps/local-studio/backend/worker/cms-source.test.mjs apps/local-studio/backend/worker/cms-source-host.test.mjs",
+    "verify:cms:canonical": "node apps/ecommerce-cms-agentsam/scripts/verify-cms-product.mjs && node apps/local-studio/scripts/verify-cms-architecture.mjs && node --test apps/local-studio/scripts/primetech-media-intelligence-migration.test.mjs apps/local-studio/backend/worker/cms-pages-site-identity-migration.test.mjs apps/local-studio/backend/worker/cms-db.test.mjs apps/local-studio/backend/worker/cms-owned-sites.test.mjs apps/local-studio/backend/worker/cms-source.test.mjs apps/local-studio/backend/worker/cms-source-host.test.mjs",
     "test:terminal:mock": "node scripts/with-ephemeral-tmpdir.mjs -- npm run test:terminal:mock:run",
     "test:live:terminal": "node --test test/live/*.live.test.mjs",
     "test:identity": "npm --prefix packages/identity test",
