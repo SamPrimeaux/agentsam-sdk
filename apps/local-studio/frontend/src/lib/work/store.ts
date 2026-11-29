@@ -10,6 +10,7 @@ import { emptyGit } from "@/lib/work/git";
 import { pickRestoredProjectId } from "@/lib/work/workspace-restore";
 import { normalizeSideDock, reorderSideTabs, type SideDock } from "@/lib/work/side-stage-layout";
 import { streamChat } from "@/lib/work/stream";
+import { saveAccountChatTranscript } from "@/lib/work/account-chats";
 import { selectStudioWorkspaceForTurn } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
 import { localStudioRuntimeVisuals } from "@/lib/runtime-visuals/local-studio-runtime";
 import type {
@@ -1306,6 +1307,36 @@ export const useWorkStore = create<WorkState>()(
           }));
         }
 
+        // Work is the authoring surface. Persist its transcript directly to
+        // Local Studio's account-owned D1/R2 store, never through IAM_API.
+        const persistTranscript = () => {
+          if (typeof window === "undefined") return;
+          if (targetKind === "chat") {
+            if (targetId === WELCOME_ID) return; // static welcome shell is not an account conversation
+            const chat = get().chats.find((item) => item.id === targetId);
+            if (!chat) return;
+            const title = chat.title === "Studio" || chat.title === "New chat"
+              ? titleFromText(draft) : chat.title;
+            void saveAccountChatTranscript(targetId, title, chat.messages.filter((message) => message.id !== "welcome-msg"), {
+              sessionKind: "chat",
+              lastModelKey: context?.modelSelection?.model_id ? `${context.modelSelection.provider}:${context.modelSelection.model_id}` : null,
+            }).then((ok) => {
+              if (!ok) console.warn("agentsam_account_chat_persist_failed", targetId);
+            }).catch(() => console.warn("agentsam_account_chat_persist_failed", targetId));
+            return;
+          }
+          const tab = get().sideTabs.find((item) => item.id === targetId);
+          if (!tab || tab.kind !== "chat" || tab.ephemeral) return;
+          void saveAccountChatTranscript(targetId, tab.title, tab.messages, {
+            sessionKind: "side_chat",
+            parentConversationId: tab.parentChatId,
+            lastModelKey: context?.modelSelection?.model_id ? `${context.modelSelection.provider}:${context.modelSelection.model_id}` : null,
+          }).then((ok) => {
+            if (!ok) console.warn("agentsam_account_chat_persist_failed", targetId);
+          }).catch(() => console.warn("agentsam_account_chat_persist_failed", targetId));
+        };
+        persistTranscript();
+
         const controller = new AbortController();
         aborts.set(targetId, controller);
 
@@ -1467,6 +1498,7 @@ export const useWorkStore = create<WorkState>()(
             },
           });
           write(assembled, true);
+          persistTranscript();
           localStudioRuntimeVisuals.progressPoints(
             visualOperationId,
             targetKind === "side" ? "verification" : "verification",

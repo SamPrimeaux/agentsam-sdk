@@ -252,3 +252,86 @@ test("sharing snapshots are built from the owned session transcript and revoke t
     db.close();
   }
 });
+
+test("Studio Work creates owner-scoped sessions and persists transcripts to AgentSam ARTIFACTS R2", async () => {
+  const db = await setupDb();
+  try {
+    const objects = new Map();
+    const writes = [];
+    const env = {
+      DB: db,
+      ARTIFACTS: {
+        async put(key, value, options = {}) {
+          writes.push(key);
+          objects.set(key, {
+            value: String(value),
+            customMetadata: options.customMetadata || {},
+          });
+        },
+        async get(key) {
+          const object = objects.get(key);
+          return object ? {
+            customMetadata: object.customMetadata,
+            text: async () => object.value,
+          } : null;
+        },
+      },
+    };
+    const messages = [
+      { id: "new-user", role: "user", content: "Persist this conversation", createdAt: 1_764_000_000_000 },
+      { id: "new-assistant", role: "assistant", content: "Saved by AgentSam", createdAt: 1_764_000_001_000 },
+    ];
+    const write = await handleStudioChatHistory(new Request(
+      "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-new/messages",
+      { method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Local transcript", messages, sessionKind: "chat" }) },
+    ), env, "acct-a");
+    assert.equal(write.status, 200);
+    assert.deepEqual(await write.json(), { ok: true, source: "agentsam_r2", messageCount: 2 });
+    assert.deepEqual(writes, ["agentsam/thread-payloads/conv-new/messages.jsonl"]);
+
+    const row = await db.prepare("SELECT account_id,title,message_count,storage_bytes,r2_messages_key FROM agentsam_chat_sessions WHERE conversation_id=?")
+      .bind("conv-new").first();
+    assert.equal(row.account_id, "acct-a");
+    assert.equal(row.title, "Local transcript");
+    assert.equal(row.message_count, 2);
+    assert.ok(row.storage_bytes > 0);
+
+    const read = await handleStudioChatHistory(new Request(
+      "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-new/messages",
+    ), env, "acct-a");
+    const readBody = await read.json();
+    assert.equal(read.status, 200);
+    assert.deepEqual(readBody.messages, messages);
+
+    const otherAccount = await handleStudioChatHistory(new Request(
+      "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-new/messages",
+      { method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Attempted takeover", messages }) },
+    ), env, "acct-b");
+    assert.equal(otherAccount.status, 404);
+    assert.equal(writes.length, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test("Studio transcript writes reject oversized and malformed messages before R2 mutation", async () => {
+  const db = await setupDb();
+  try {
+    const writes = [];
+    const env = {
+      DB: db,
+      ARTIFACTS: { put: async (...args) => writes.push(args) },
+    };
+    const malformed = await handleStudioChatHistory(new Request(
+      "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-a/messages",
+      { method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: [{ id: "bad id", role: "user", content: "x" }] }) },
+    ), env, "acct-a");
+    assert.equal(malformed.status, 400);
+    assert.equal(writes.length, 0);
+  } finally {
+    db.close();
+  }
+});

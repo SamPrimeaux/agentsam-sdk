@@ -4,11 +4,12 @@
  * route reads owner-scoped D1 rows and AgentSam's own R2 transcript objects.
  */
 import {
+  createChatSession,
   getChatSession,
   listChatSessions,
   updateChatSession,
 } from "@inneranimalmedia/agentsam-cms/chat-storage";
-import { readAgentSamChatTranscript } from "./studio-chat-transcript.js";
+import { readAgentSamChatTranscript, writeAgentSamChatTranscript } from "./studio-chat-transcript.js";
 
 const ID = /^[a-zA-Z0-9_-]{1,128}$/;
 const CHAT_PATH = /^\/api\/studio\/chats(?:\/([a-zA-Z0-9_-]+)(?:\/(messages))?)?$/;
@@ -70,6 +71,46 @@ export async function handleStudioChatHistory(request, env, accountId) {
     if (!id && method === "POST") return json({ error: "use_agentsam_chat_runtime" }, 405);
     if (!id || !ID.test(id)) return json({ error: "invalid_chat_id" }, 400);
 
+    if (isMessages && method === "PUT") {
+      let body = {};
+      try { body = await request.json(); }
+      catch { return json({ error: "invalid_request" }, 400); }
+      if (!body || typeof body !== "object" || Array.isArray(body) || !Array.isArray(body.messages)) {
+        return json({ error: "chat_messages_required" }, 400);
+      }
+      const sessionKind = ["chat", "side_chat", "subagent"].includes(body.sessionKind)
+        ? body.sessionKind : "chat";
+      const title = clean(body.title, 160) || "New chat";
+      let row = await getChatSession(env.DB, accountId, id);
+      if (!row) {
+        // Never let a caller claim a conversation id already owned by another account.
+        const collision = await env.DB.prepare(
+          "SELECT conversation_id FROM agentsam_chat_sessions WHERE conversation_id = ? LIMIT 1"
+        ).bind(id).first();
+        if (collision) return json({ error: "chat_not_found" }, 404);
+        let parentConversationId = clean(body.parentConversationId, 128) || null;
+        if (parentConversationId && !await getChatSession(env.DB, accountId, parentConversationId)) {
+          parentConversationId = null;
+        }
+        row = await createChatSession(env.DB, {
+          conversationId: id,
+          accountId,
+          title,
+          sessionKind,
+          parentConversationId,
+        });
+      }
+      if (!row || row.state === "trashed" || row.expires_at != null) {
+        return json({ error: "chat_not_found" }, 404);
+      }
+      if (row.session_kind !== sessionKind) return json({ error: "chat_session_kind_mismatch" }, 409);
+      const saved = await writeAgentSamChatTranscript(env, row, body.messages, {
+        title,
+        lastModelKey: body.lastModelKey,
+      });
+      return json({ ok: true, source: "agentsam_r2", messageCount: saved.messageCount });
+    }
+
     const row = await getChatSession(env.DB, accountId, id);
     if (!row) return json({ error: "chat_not_found" }, 404);
 
@@ -123,6 +164,9 @@ export async function handleStudioChatHistory(request, env, accountId) {
     }
     return json({ error: "method_not_allowed" }, 405);
   } catch (error) {
+    if (error instanceof TypeError && /^chat_/.test(String(error.message || ""))) {
+      return json({ error: String(error.message) }, 400);
+    }
     console.error("studio_chat_history_failed", method, url.pathname, String(error?.name || "error"));
     return json({ error: "chats_unavailable" }, 503);
   }
