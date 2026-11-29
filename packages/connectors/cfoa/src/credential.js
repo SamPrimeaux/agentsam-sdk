@@ -305,6 +305,7 @@ export async function refreshCloudflareUserOauthToken(env, ownerId, row, options
       ? Math.floor(Date.now() / 1000) + Number(tokens.expires_in)
       : null,
     clientId,
+    fetchImpl: options.fetchImpl || fetch,
   });
   if (!spine?.ok) return { ok: false, error: spine?.error || 'cloudflare_token_persist_failed' };
 

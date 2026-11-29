@@ -102,7 +102,7 @@ const env = (db = fakeDb()) => ({
   DB: db,
   VAULT_MASTER_KEY: "a".repeat(64),
   GOOGLE_CLIENT_ID: "gid", GOOGLE_CLIENT_SECRET: "gsecret",
-  GOOGLE_AGENT_DESKTOP_CLIENT_ID: "agent-desktop-client",
+  GOOGLE_CHROME_EXTENSION_CLIENT_ID: "agent-desktop-client",
   GITHUB_CLIENT_ID: "ghid", GITHUB_CLIENT_SECRET: "ghsecret",
 });
 
@@ -390,11 +390,47 @@ function envWithRegisteredPlugin(plugin) {
   return e;
 }
 
+test("registered plugin OAuth rejects InnerAnimalMedia IAM routes and oauth_via_iam", async () => {
+  const base = {
+    id: 'plg_abcdef123456', plugin_key: 'google-drive', provider_key: 'google_drive',
+    plugin_kind: 'oauth', config_json: '{}',
+  };
+  const iamUrlEnv = envWithRegisteredPlugin({
+    ...base, auth_type: 'oauth',
+    oauth_connect_url: 'https://inneranimalmedia.com/api/integrations/google_drive/connect',
+  });
+  const iamUrlPlugin = await resolveRegisteredOAuthPlugin(iamUrlEnv, base.id);
+  assert.ok(iamUrlPlugin);
+  assert.equal(registeredOAuthEntryUrl(iamUrlPlugin, 'https://agentsam.inneranimalmedia.com', '/admin'), null);
+
+  const iamAuthType = envWithRegisteredPlugin({
+    ...base, auth_type: 'oauth_via_iam',
+    oauth_connect_url: '/api/oauth/google/start',
+  });
+  assert.equal(await resolveRegisteredOAuthPlugin(iamAuthType, base.id), null);
+});
+
+test("registered plugin OAuth permits only same-origin Local Studio entrypoints", () => {
+  const origin = 'https://agentsam.inneranimalmedia.com';
+  assert.equal(
+    registeredOAuthEntryUrl({ connectUrl: '/api/oauth/custom/start' }, origin, '/admin'),
+    `${origin}/api/oauth/custom/start?return_to=%2Fadmin`,
+  );
+  assert.equal(
+    registeredOAuthEntryUrl({ connectUrl: 'https://inneranimalmedia.com/api/oauth/custom/start' }, origin, '/admin'),
+    null,
+  );
+  assert.equal(
+    registeredOAuthEntryUrl({ connectUrl: '/api/integrations/google_drive/connect' }, origin, '/admin'),
+    null,
+  );
+});
+
 test("Google Drive plugin ID resolves the existing OAuth flow instead of hardcoded UI URLs",async()=>{
   const plugin={
     id:'plg_2ca659475bd1ee6a',
     plugin_key:'google-drive',provider_key:'google_drive',plugin_kind:'oauth',auth_type:'oauth',
-    oauth_connect_url:'https://inneranimalmedia.com/api/integrations/google_drive/connect',
+    oauth_connect_url:'/api/oauth/google/start',
     config_json:'{}',
   };
   const e=envWithRegisteredPlugin(plugin);
@@ -569,4 +605,13 @@ test("Google connector grants require the exact Local Studio OAuth owner and cli
   assert.equal(isLocalStudioProviderGrant({
     metadata_json: JSON.stringify({ oauth_owner: "local-studio", oauth_client_id: "legacy-local-studio" }),
   }, env, provider), false);
+});
+
+
+test("OAuth token persistence leaves plugin health unknown until a provider probe", async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('./connector-oauth.js', import.meta.url), 'utf8');
+  assert.match(source, /VALUES \(\?, \?, \?, 1, 'connected', \?, 'unknown', NULL, NULL/);
+  assert.match(source, /health_status = 'unknown'/);
+  assert.match(source, /last_health_at = NULL, last_healthy_at = NULL/);
 });

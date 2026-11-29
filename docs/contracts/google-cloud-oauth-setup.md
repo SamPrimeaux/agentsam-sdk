@@ -15,7 +15,20 @@ agentsam gcloud auth login
 `client_secret is missing` on token exchange even though Console shows Type=Desktop —
 that is a Google classification quirk, not something AgentSam can invent a secret for.
 
-**AgentSam Desktop account sign-in is a separate client:** `GOOGLE_AGENT_DESKTOP_CLIENT_ID` is exposed as `google_agent_desktop_client_id` by Local Studio `/api/public-config`. The Tauri desktop shell uses it for native PKCE at `/api/oauth/google/desktop-login-exchange`; the Worker validates the ID-token audience and creates a Local Studio desktop session. If Google requires a client secret for this registration, the matching `GOOGLE_AGENT_DESKTOP_CLIENT_SECRET` stays in Worker secrets only. This client must be registered for the loopback redirect used by the desktop shell. It does not replace `GOOGLE_DESKTOP_CLIENT_ID` for CLI Google Cloud access or `GOOGLE_CLIENT_ID` for web provider connections.
+**Google client roles currently wired in Local Studio:**
+
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`: Local Studio web provider connections for Drive, Gmail and Calendar.
+- `GOOGLE_DESKTOP_CLIENT_ID` / `GOOGLE_DESKTOP_CLIENT_SECRET`: Google Cloud CLI / `gcloud` PKCE.
+- `GOOGLE_AGENT_DESKTOP_CLIENT_ID` / `GOOGLE_AGENT_DESKTOP_CLIENT_SECRET`: native AgentSam Desktop (Tauri) account sign-in via loopback PKCE and `/api/oauth/google/desktop-login-exchange`.
+
+The Chrome extension currently has a separate browser-tab/deep-link integration; its manifest does not yet configure `chrome.identity` or a Chrome OAuth client. Do not relabel or repurpose the existing Agent Desktop client until its Google Cloud Console application type is verified. If it is a Chrome Extension client, register a distinct Tauri desktop client before changing the Tauri flow. Agent runtimes are not Google OAuth clients: they should receive delegated, capability-scoped operations rather than provider refresh tokens.
+
+- `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`: Local Studio web connections for Drive, Gmail and Calendar.
+- `GOOGLE_DESKTOP_CLIENT_ID` / optional `GOOGLE_DESKTOP_CLIENT_SECRET`: Google Cloud CLI / `gcloud` PKCE.
+- `GOOGLE_CHROME_EXTENSION_CLIENT_ID`: Chrome Extension / AgentSam browser identity. `GOOGLE_AGENT_DESKTOP_CLIENT_ID` remains a deprecated compatibility alias for this role only; it is not accepted by CLI or Tauri exchanges.
+- `GOOGLE_TAURI_DESKTOP_CLIENT_ID` / optional `GOOGLE_TAURI_DESKTOP_CLIENT_SECRET`: native Tauri AgentSam Desktop sign-in. This must be a separate desktop-app registration with the loopback redirect used by the Tauri shell.
+
+The Worker exposes only the public Chrome and Tauri client IDs through `/api/public-config`; client secrets remain Worker-only. The Chrome extension flow must use the Chrome identity contract and must not reuse the Tauri loopback exchange. Agent runtimes are not Google OAuth clients: they receive delegated, capability-scoped operations through Local Studio rather than provider refresh tokens.
 
 **Default CLI path (recommended):** Studio Web OAuth broker — uses `GOOGLE_CLIENT_ID` +
 Worker `GOOGLE_CLIENT_SECRET`, then hands tokens to the CLI over loopback.

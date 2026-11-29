@@ -77,7 +77,7 @@ export async function resolveRegisteredOAuthPlugin(env, pluginId) {
       "SELECT id,plugin_key,provider_key,plugin_kind,auth_type,oauth_connect_url,config_json " +
       "FROM agentsam_plugins WHERE id=? AND plugin_kind='oauth' LIMIT 1"
     ).bind(id).first();
-    if (!row || !['oauth','oauth_via_iam'].includes(row.auth_type)) return null;
+    if (!row || row.auth_type !== 'oauth') return null;
     let config = {};
     try { config=JSON.parse(row.config_json || '{}'); } catch { return null; }
     return {
@@ -95,9 +95,11 @@ export function registeredOAuthEntryUrl(plugin, origin, returnTo, requested = {}
   if (!raw) return null;
   let url;
   try { url=new URL(raw,origin); } catch { return null; }
-  const allowed=new Set([new URL(origin).origin,'https://inneranimalmedia.com','https://agentsam.inneranimalmedia.com']);
-  if (url.protocol!=='https:' && url.origin!==new URL(origin).origin) return null;
-  if (!allowed.has(url.origin) || !/^\/api\/(oauth|integrations|connections)\//.test(url.pathname)) return null;
+  const localOrigin = new URL(origin).origin;
+  // Registered OAuth URLs are Local Studio entrypoints, never IAM redirects
+  // or arbitrary provider URLs. Relative paths are preferred.
+  if (url.origin !== localOrigin) return null;
+  if (!url.pathname.startsWith('/api/oauth/') && !url.pathname.startsWith('/api/connections/')) return null;
   if (plugin.packId && !url.searchParams.has('packs') && url.pathname.endsWith('/cloudflare/start')) {
     url.searchParams.set('packs',plugin.packId);
   }
@@ -462,14 +464,14 @@ async function persistConnectorGrant(env, userId, def, tokens, profile, requeste
       await env.DB.prepare(
         "INSERT INTO agentsam_plugin_installations (account_id, plugin_id, instance_key, enabled, setup_status, secret_ref, " +
           "health_status, last_health_at, last_healthy_at, consecutive_failures, last_error_code, created_at, updated_at) " +
-        "VALUES (?, ?, ?, 1, 'connected', ?, 'healthy', ?, ?, 0, NULL, ?, ?) " +
+        "VALUES (?, ?, ?, 1, 'connected', ?, 'unknown', NULL, NULL, 0, NULL, ?, ?) " +
         "ON CONFLICT(account_id, plugin_id, instance_key) DO UPDATE SET " +
           (def.kind === "github" ? "enabled = 1, " : "") +
-          "setup_status = 'connected', secret_ref = excluded.secret_ref, health_status = 'healthy', " +
-          "last_health_at = excluded.last_health_at, last_healthy_at = excluded.last_healthy_at, " +
+          "setup_status = 'connected', secret_ref = excluded.secret_ref, health_status = 'unknown', " +
+          "last_health_at = NULL, last_healthy_at = NULL, " +
           "consecutive_failures = 0, last_error_code = NULL, updated_at = excluded.updated_at"
       ).bind(
-        userId, plugin.id, account, "oauth:" + def.provider + ":" + account, now, now, now, now
+        userId, plugin.id, account, "oauth:" + def.provider + ":" + account, now, now
       ).run();
     }
   } catch {

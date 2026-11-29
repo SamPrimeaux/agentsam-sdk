@@ -35,6 +35,41 @@ describe('oauth-persist spine', () => {
     assert.equal(result?.accounts?.length, 2);
   });
 
+  it('rejects a selected account id that the OAuth token cannot access', async () => {
+    const selected = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const other = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const result = await upsertCloudflareUserOauthToken(
+      { DB: { prepare() { throw new Error('must reject before persistence'); } } },
+      {
+        userId: 'au_1',
+        accessToken: 'token',
+        accountId: selected,
+        clientId: 'cloudflare-client',
+        fetchImpl: async () => ({
+          ok: true,
+          async json() { return { success: true, result: [{ id: other, name: 'Other account' }] }; },
+        }),
+      },
+    );
+    assert.equal(result.ok, false);
+    assert.equal(result.error, 'cloudflare_account_not_authorized');
+  });
+
+  it('fails closed when selected-account access cannot be verified', async () => {
+    const result = await upsertCloudflareUserOauthToken(
+      { DB: { prepare() { throw new Error('must reject before persistence'); } } },
+      {
+        userId: 'au_1',
+        accessToken: 'token',
+        accountId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        clientId: 'cloudflare-client',
+        fetchImpl: async () => ({ ok: false, status: 403, async json() { return { success: false }; } }),
+      },
+    );
+    assert.equal(result.ok, false);
+    assert.equal(result.error, 'cloudflare_account_access_verification_failed');
+  });
+
   it('rejects provider labels and synthetic values as account identifiers', async () => {
     const result = await upsertCloudflareUserOauthToken(
       { DB: { prepare() { throw new Error('should not query'); } } },
@@ -90,6 +125,7 @@ describe('oauth-persist spine', () => {
       accessToken: 'tok1',
       scopes: 'd1.read offline_access',
       accountId: 'abc123abc123abc123abc123abc123ab',
+      accountIdVerified: true,
       clientId: 'c0704bd7a7aab7216b362603e1985499',
       capabilitySet: ['cloudflare.d1'],
     });
@@ -115,6 +151,7 @@ describe('oauth-persist spine', () => {
       accessToken: 'tok2',
       scopes: 'workers-scripts.write',
       accountId: 'abc123abc123abc123abc123abc123ab',
+      accountIdVerified: true,
       clientId: 'c0704bd7a7aab7216b362603e1985499',
       capabilitySet: ['cloudflare.workers'],
     });
@@ -160,6 +197,7 @@ describe('oauth-persist spine', () => {
       refreshToken: 'cloudflare-refresh',
       scopes: 'd1.read offline_access',
       accountId: 'cccccccccccccccccccccccccccccccc',
+      accountIdVerified: true,
       clientId: env.CLOUDFLARE_OAUTH_CLIENT_ID,
     });
     assert.equal(result.ok, true);
@@ -206,6 +244,7 @@ describe('oauth-persist spine', () => {
       refreshToken: 'new-refresh',
       scopes: 'd1.read',
       accountId: 'dddddddddddddddddddddddddddddddd',
+      accountIdVerified: true,
       clientId: 'current-client',
     });
     assert.equal(result.ok, false);
@@ -282,6 +321,10 @@ describe('oauth-persist spine', () => {
         accessToken: 'tok-multi',
         scopes: 'd1.read offline_access',
         clientId: 'c0704bd7a7aab7216b362603e1985499',
+        fetchImpl: async () => ({
+          ok: true,
+          async json() { return { success: true, result: [{ id: a, name: 'Account A' }, { id: b, name: 'Account B' }] }; },
+        }),
       },
       [
         { id: a, name: 'Account A' },
