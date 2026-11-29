@@ -4,6 +4,7 @@ import {
   buildStudioInventory,
   platformCredentials,
   WORKERS_AI_CURATED,
+  WORKERS_AI_VISION,
 } from "@inneranimalmedia/agentsam-local-shared/studio-inventory";
 import {
   buildStudioSystemMessages,
@@ -249,7 +250,7 @@ export const Route = createFileRoute("/api/chat")({
 
         // Binding-only Workers AI candidates do not currently expose per-model
         // image-input facts. Image turns require credential-scoped model discovery.
-        const viaWorkersAI = shouldUseWorkersAI(providerId, bindings.workersAI) && images.length === 0;
+        const viaWorkersAI = shouldUseWorkersAI(providerId, bindings.workersAI);
         let selectedCapabilities: Record<string, unknown> = {};
         let credential: (typeof credentialRecords)[number] | null = null;
         let apiKey = "";
@@ -270,6 +271,10 @@ export const Route = createFileRoute("/api/chat")({
             if (!(WORKERS_AI_CURATED as readonly string[]).includes(modelId)) {
               throw new Error("selected_model_not_available_for_credential:" + providerId + ":" + modelId);
             }
+            selectedCapabilities = {
+              vision: WORKERS_AI_VISION.has(modelId),
+              image_input: WORKERS_AI_VISION.has(modelId),
+            };
           } else {
             const providers = await loadModelProviderDefinitions(bindings.db);
             if (!providers.length) throw new Error("provider_model_discovery_registry_empty");
