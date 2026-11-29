@@ -4,7 +4,7 @@ import { probeOllama, resolveOllamaConfig } from './ollama.js';
 import { listModelCatalog } from '../models/catalog.js';
 import { discoverProviderModels } from '../models/discovery.js';
 import { resolveProviderCredential } from '../lib/provider-credentials.js';
-import { getStudioModelInventory } from '../lib/studio-client.js';
+import { getAccountModelInventory } from './account-model-inventory.js';
 import { providerChoices, promptAndConfigureProvider } from './providers.js';
 import {
   WORKERS_AI_CURATED_MODEL_IDS,
@@ -110,7 +110,7 @@ export async function collectModelsStatus(options = {}) {
   const accountInventoryPromise = options.accountInventory
     ? Promise.resolve(options.accountInventory)
     : options.includeAccount === true
-      ? getStudioModelInventory({
+      ? getAccountModelInventory({
           home: options.home,
           env,
           root: options.root,

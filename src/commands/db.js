@@ -469,7 +469,7 @@ export async function runDb(argv = [], opts = {}) {
     throw usageError('db_command_unknown:' + sub, {
       command: 'agentsam db',
       hints: {
-        example: 'agentsam db sources | agentsam db inspect inneranimalmedia-business | agentsam db query inneranimalmedia-business "SELECT name FROM sqlite_schema" | agentsam db write inneranimalmedia-business "CREATE TABLE ..."',
+        example: 'agentsam db sources | agentsam db inspect inneranimalmedia-business | agentsam db query inneranimalmedia-business "SELECT name FROM sqlite_schema" | agentsam db write inneranimalmedia-business "INSERT INTO example_table (id) VALUES (1)"',
         note: 'init and migrate operate on project-local SQLite. Connected D1 writes/deletes require the separately consented MCP iam:agent scope.',
       },
     });

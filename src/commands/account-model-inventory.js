@@ -1,5 +1,5 @@
-import { resolveLocalStudioHostOrigin } from './app-authority.js';
-import { resolveAccountAuthority } from './auth.js';
+import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
+import { resolveAccountAuthority } from '../lib/auth.js';
 
 function clean(value) {
   return value == null ? '' : String(value).trim();
@@ -10,7 +10,7 @@ function clean(value) {
  * Provider secrets stay in the account vault; only sanitized model metadata returns
  * to the local CLI.
  */
-export async function getStudioModelInventory(options = {}) {
+export async function getAccountModelInventory(options = {}) {
   let authority;
   try {
     authority = options.authority || await (options.resolveAuthority || resolveAccountAuthority)({
