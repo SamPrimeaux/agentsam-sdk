@@ -168,7 +168,7 @@ export function createPluginOAuthPermissionRegistry(env, options = {}) {
           const result = await env.DB.prepare(
             "SELECT id,plugin_key,display_name,description,category,config_json " +
             "FROM agentsam_plugins WHERE provider_key=? AND plugin_kind='oauth' " +
-            "AND json_type(config_json,'$.oauth_permissions')='object' ORDER BY sort_priority,plugin_key",
+            "AND plugin_key<>'cloudflare' AND json_type(config_json,'$.oauth_permissions')='object' ORDER BY sort_priority,plugin_key",
           ).bind(normalizedProvider).all();
           return mergeCatalogRows(normalizedProvider, result?.results || []);
         }
