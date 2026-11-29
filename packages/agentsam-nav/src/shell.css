@@ -670,7 +670,7 @@
   }
   .as-nav-mobile-push-shell .as-nav-sidenav-head { gap: 12px; padding: 8px 16px; }
   .as-nav-mobile-push-shell .as-nav-current-app {
-    font-size: 21px; font-weight: 650; letter-spacing: -.025em;
+    font-size: var(--text-xl, 21px); font-weight: var(--fw-heading, 600); letter-spacing: -.025em;
   }
   .as-nav-mobile-push-shell .as-nav-sidenav-main {
     overflow-y: auto; overscroll-behavior: contain;
@@ -696,7 +696,7 @@
     border: 1px solid var(--nav-border);
     background: var(--nav-surface); box-shadow: none;
   }
-  .as-nav-mode-switch button { font-size: 15px; font-weight: 500; }
+  .as-nav-mode-switch button { font-size: var(--nav-meta-size, 15px); font-weight: var(--fw-heading, 500); }
   .as-nav-mode-switch button[aria-pressed="true"] {
     background: var(--nav-canvas); color: var(--nav-text);
   }
