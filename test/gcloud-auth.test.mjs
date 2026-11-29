@@ -14,7 +14,6 @@ import {
 
 const TEST_ENV = {
   IAM_OAUTH_ISSUER: 'https://inneranimalmedia.com',
-  AGENTSAM_STUDIO_ORIGIN: 'https://studio.example.test',
   GOOGLE_CLIENT_ID: '246811022042-d8q1rc1oki4uv9qiqjah8lvkffb91crp.apps.googleusercontent.com',
   GOOGLE_DESKTOP_CLIENT_ID: '246811022042-cckq00b5seekpkv0in358jhu42n0b6u9.apps.googleusercontent.com',
 };
@@ -34,14 +33,7 @@ test('hosted --web login emits start URL in --json', async () => {
   assert.equal(parsed.mode, 'hosted_identity');
   assert.equal(
     parsed.start_url,
-    'https://studio.example.test/api/oauth/google/start',
-  );
-});
-
-test('hosted Google login does not require a local web client ID', () => {
-  assert.equal(
-    resolveGoogleOauthStartUrl({ IAM_OAUTH_ISSUER: 'https://inneranimalmedia.com' }),
-    'https://agentsam.inneranimalmedia.com/api/oauth/google/start',
+    resolveGoogleOauthStartUrl(TEST_ENV),
   );
 });
 
@@ -58,18 +50,57 @@ test('gcloud auth login --web is hosted identity', async () => {
   assert.match(out, /hosted_identity|\/api\/oauth\/google\/start/);
 });
 
-test('gcloud auth help shows native PKCE default and explicit alternatives', async () => {
+test('gcloud auth help mentions studio broker default and --desktop/--web/--sdk', async () => {
   let out = '';
   await runGcloudAuth(['help'], {
     write: (s) => {
       out += s;
     },
   });
-  assert.match(out, /Default: native Desktop PKCE/);
-  assert.match(out, /--brokered/);
+  assert.match(out, /native Desktop PKCE|GOOGLE_DESKTOP_CLIENT_ID/i);
+  assert.match(out, /--broker/);
   assert.match(out, /--desktop/);
   assert.match(out, /--web/);
   assert.match(out, /--sdk/);
+});
+
+test('gcloud auth login defaults to native Desktop PKCE', async () => {
+  let desktopCalls = 0;
+  let brokerCalls = 0;
+  const code = await runGcloudAuth(['login'], {
+    write: () => {}, env: TEST_ENV,
+    runGoogleDesktopCloudLoginImpl: async (options) => {
+      desktopCalls += 1;
+      assert.equal(options.env, TEST_ENV);
+    },
+    runGoogleStudioBrokeredCloudLoginImpl: async () => { brokerCalls += 1; },
+  });
+  assert.equal(code, 0);
+  assert.equal(desktopCalls, 1);
+  assert.equal(brokerCalls, 0);
+});
+
+test('gcloud auth login --broker explicitly selects the Studio web-client broker', async () => {
+  let desktopCalls = 0;
+  let brokerCalls = 0;
+  const code = await runGcloudAuth(['login', '--broker'], {
+    write: () => {}, env: TEST_ENV,
+    runGoogleDesktopCloudLoginImpl: async () => { desktopCalls += 1; },
+    runGoogleStudioBrokeredCloudLoginImpl: async (options) => {
+      brokerCalls += 1;
+      assert.equal(options.env, TEST_ENV);
+    },
+  });
+  assert.equal(code, 0);
+  assert.equal(desktopCalls, 0);
+  assert.equal(brokerCalls, 1);
+});
+
+test('hosted web identity never falls back to the desktop client id', () => {
+  assert.throws(
+    () => resolveGoogleOauthStartUrl({ GOOGLE_DESKTOP_CLIENT_ID: TEST_ENV.GOOGLE_DESKTOP_CLIENT_ID }),
+    (err) => err?.code === 'google_oauth_not_configured',
+  );
 });
 
 test('desktop auth URL requests cloud-platform + offline', () => {

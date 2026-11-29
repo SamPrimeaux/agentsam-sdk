@@ -1,20 +1,37 @@
 # Google Cloud OAuth setup for AgentSam
 
-Google Cloud authorization, AgentSam Desktop sign-in, and Local Studio web connections each have a Google client.
+Two different Google login paths. Do not conflate them.
 
 ## Path A — CLI operator auth
 
-### Default: native Desktop PKCE
+### Default: Agent Sam hosted Google (`agentsam gcloud auth login`)
 
 ```bash
 agentsam gcloud auth login
 ```
 
-Register `GOOGLE_DESKTOP_CLIENT_ID` as a Google Desktop app. The CLI uses a local loopback callback and exchanges the authorization code directly with Google. Set `GOOGLE_DESKTOP_CLIENT_SECRET` in the CLI environment if Google requires it. `--desktop` selects the same flow explicitly.
+**Desktop PKCE (`--desktop`):** loopback using `GOOGLE_DESKTOP_CLIENT_ID` (Console type
+**Desktop app**, no secret). Some Google Auth Platform Desktop clients still return
+`client_secret is missing` on token exchange even though Console shows Type=Desktop —
+that is a Google classification quirk, not something AgentSam can invent a secret for.
 
-Use `agentsam gcloud auth login --brokered` to opt into the Local Studio web client. The Worker holds `GOOGLE_CLIENT_SECRET` and returns the completed authorization to the CLI. Register the existing Studio callback `https://agentsam.inneranimalmedia.com/api/oauth/google/callback`.
+**AgentSam Desktop account sign-in is a separate client:** `GOOGLE_AGENT_DESKTOP_CLIENT_ID` is exposed as `google_agent_desktop_client_id` by Local Studio `/api/public-config`. The Tauri desktop shell uses it for native PKCE at `/api/oauth/google/desktop-login-exchange`; the Worker validates the ID-token audience and creates a Local Studio desktop session. If Google requires a client secret for this registration, the matching `GOOGLE_AGENT_DESKTOP_CLIENT_SECRET` stays in Worker secrets only. This client must be registered for the loopback redirect used by the desktop shell. It does not replace `GOOGLE_DESKTOP_CLIENT_ID` for CLI Google Cloud access or `GOOGLE_CLIENT_ID` for web provider connections.
 
-AgentSam Desktop account sign-in uses `GOOGLE_AGENT_DESKTOP_CLIENT_ID` and `GOOGLE_AGENT_DESKTOP_CLIENT_SECRET`. The shell uses the public client ID and PKCE. The Local Studio Worker exchanges the code at `/api/oauth/google/agent-desktop-login-exchange` and validates the ID token audience before creating a desktop session.
+**Default CLI path (recommended):** Studio Web OAuth broker — uses `GOOGLE_CLIENT_ID` +
+Worker `GOOGLE_CLIENT_SECRET`, then hands tokens to the CLI over loopback.
+
+Uses the **same** Authorized redirect URI as Studio login (no extra Console URI):
+
+```text
+https://agentsam.inneranimalmedia.com/api/oauth/google/callback
+```
+
+CLI broker states are prefixed `cli_` so the Worker can share that path with identity login.
+
+```bash
+agentsam gcloud auth login              # Studio Web broker (default)
+agentsam gcloud auth login --desktop    # native Desktop PKCE
+```
 
 ### Hosted identity (`agentsam gcloud auth login --web`)
 

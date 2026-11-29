@@ -214,7 +214,7 @@ pub async fn google_desktop_identity_login(
             .map_err(|error| format!("loopback_task_failed:{error}"))??;
 
     let response = client
-        .post(format!("{origin}/api/oauth/google/agent-desktop-login-exchange"))
+        .post(format!("{origin}/api/oauth/google/desktop-login-exchange"))
         .header("Accept", "application/json")
         .json(&serde_json::json!({
             "code": code,

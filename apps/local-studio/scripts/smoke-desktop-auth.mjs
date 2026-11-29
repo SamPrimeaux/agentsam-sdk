@@ -67,7 +67,7 @@ requireSource(source.portal.includes("Continue with Google"), "google_provider_r
 requireSource(source.portal.includes("Continue with GitHub"), "github_provider_removed");
 requireSource(source.portal.includes("Continue with Cloudflare"), "cloudflare_provider_removed");
 requireSource(source.portal.includes("portalToBody"), "desktop_account_dialog_body_portal_missing");
-requireSource(source.googleDesktopRust.includes("/api/oauth/google/agent-desktop-login-exchange"), "google_desktop_identity_exchange_missing");
+requireSource(source.googleDesktopRust.includes("/api/oauth/google/desktop-login-exchange"), "google_desktop_identity_exchange_missing");
 requireSource(source.googleDesktopWorker.includes("GOOGLE_AGENT_DESKTOP_CLIENT_ID"), "google_agent_desktop_worker_client_gate_missing");
 requireSource(source.googleDesktopWorker.includes("sessionType: SESSION_TYPES.DESKTOP"), "google_desktop_session_type_missing");
 requireSource(googleAccountWorker.includes("desktop_public_pkce_native_exchange"), "google_desktop_native_session_handoff_missing");

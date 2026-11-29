@@ -2,13 +2,14 @@
  * Agent Sam Google auth for CLI.
  *
  * Default: native Desktop PKCE (GOOGLE_DESKTOP_CLIENT_ID).
- * Optional: --brokered Local Studio Web OAuth · --web identity login · --sdk gcloud ADC.
+ * Alternatives: --broker Studio web-client exchange · --web identity-only · --sdk gcloud ADC.
  */
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import readline from 'node:readline/promises';
 import { stdin as input, stdout as output } from 'node:process';
 import { promptToOpenUrl, openExternalUrl } from '../lib/open-url.js';
+import { resolveIamIssuer } from '../../packages/identity/src/contracts/auth-config.js';
 import {
   googleCloudPermissionChecklist,
   runGoogleDesktopCloudLogin,
@@ -22,13 +23,23 @@ function clean(value) {
 }
 
 /**
- * Local Studio owns hosted Google identity and its web credentials.
+ * Hosted Google identity start URL — IAM issuer + /api/oauth/google/start.
+ * Requires GOOGLE_CLIENT_ID (or GOOGLE_DESKTOP_CLIENT_ID) in env; server holds secrets.
+ * No AGENTSAM_GOOGLE_OAUTH_START / hardcoded product host.
  */
 export function resolveGoogleOauthStartUrl(env = process.env, explicit = '') {
   const fromExplicit = clean(explicit);
   if (fromExplicit) return fromExplicit;
-  const studioOrigin = clean(env.AGENTSAM_STUDIO_ORIGIN) || 'https://agentsam.inneranimalmedia.com';
-  return new URL('/api/oauth/google/start', studioOrigin).toString();
+  const googleId = clean(env.GOOGLE_CLIENT_ID);
+  if (!googleId) {
+    const err = new Error(
+      'GOOGLE_CLIENT_ID is not configured for hosted web identity. GOOGLE_DESKTOP_CLIENT_ID is reserved for native Google Cloud CLI login.',
+    );
+    err.code = 'google_oauth_not_configured';
+    throw err;
+  }
+  const issuer = resolveIamIssuer(env);
+  return new URL('/api/oauth/google/start', `${issuer}/`).toString();
 }
 
 function writeLine(write, value = '') {
@@ -74,13 +85,13 @@ function printBanner(write, title, detailLines = []) {
 
 function printAuthHelp(write) {
   printBanner(write, 'Agent Sam · Google auth', [
-    'Default: native Desktop PKCE (GOOGLE_DESKTOP_CLIENT_ID).',
-    'Use --brokered for the Local Studio web OAuth flow.',
-    'Use --web for hosted identity login, --sdk for native gcloud ADC.',
+    'Default: native Desktop PKCE using GOOGLE_DESKTOP_CLIENT_ID for Google Cloud scopes.',
+    'Use --broker for the Local Studio web-client exchange (Worker holds GOOGLE_CLIENT_SECRET).',
+    'Use --web for hosted identity-only login, --sdk for native gcloud ADC.',
   ]);
   writeLine(write, '  agentsam gcloud auth login');
   writeLine(write, '  agentsam gcloud auth login --desktop');
-  writeLine(write, '  agentsam gcloud auth login --brokered');
+  writeLine(write, '  agentsam gcloud auth login --broker');
   writeLine(write, '  agentsam gcloud auth login --web');
   writeLine(write, '  agentsam gcloud auth login --sdk');
   writeLine(write, '  agentsam gcloud auth login --permissions');
@@ -90,8 +101,8 @@ function printAuthHelp(write) {
   writeLine(write, '  agentsam gcloud auth application-default login');
   writeLine(write, '');
   writeLine(write, `  Hosted identity URL ( --web )`);
-  writeLine(write, `    \${AGENTSAM_STUDIO_ORIGIN}/api/oauth/google/start`);
-  writeLine(write, `    uses the Local Studio web OAuth client`);
+  writeLine(write, `    \${IAM_OAUTH_ISSUER}/api/oauth/google/start`);
+  writeLine(write, `    requires GOOGLE_CLIENT_ID (web client only)`);
   writeLine(write, '');
 }
 
@@ -158,7 +169,7 @@ async function waitForEnter(message, { inputStream = input, outputStream = outpu
 }
 
 /**
- * Hosted Google identity uses the Local Studio web client.
+ * Hosted Google OAuth identity — uses IAM_OAUTH_ISSUER + GOOGLE_CLIENT_ID lane.
  */
 export async function runAgentsamGoogleOauthLogin(options = {}) {
   const write = options.write || ((s) => process.stdout.write(s));
@@ -317,17 +328,24 @@ export async function runGcloudAuth(argv = [], options = {}) {
     }
     const useSdk = pass.includes('--sdk') || pass.includes('--gcloud-sdk');
     const useWeb = pass.includes('--web') || pass.includes('--hosted');
-    const useBroker = pass.includes('--brokered');
+    const useDesktopFlag = pass.includes('--desktop') || pass.includes('--pkce');
+    const useBroker = pass.includes('--broker') || pass.includes('--studio-broker');
     const noLaunch = pass.includes('--no-launch-browser');
+    const selectedModes = [useSdk, useWeb, useBroker].filter(Boolean).length;
+    if (selectedModes > 1 || (useDesktopFlag && (useWeb || useBroker || useSdk))) {
+      writeLine(write, '  ✕ Choose one Google auth mode: Desktop Cloud, --broker, --web, or --sdk.');
+      return 1;
+    }
     const cleanPass = pass.filter(
       (a) =>
         a !== '--sdk'
         && a !== '--gcloud-sdk'
         && a !== '--web'
         && a !== '--hosted'
-        && a !== '--brokered'
         && a !== '--desktop'
         && a !== '--pkce'
+        && a !== '--broker'
+        && a !== '--studio-broker'
         && a !== '--no-launch-browser'
         && a !== '--permissions'
         && a !== '--scopes',
@@ -354,23 +372,43 @@ export async function runGcloudAuth(argv = [], options = {}) {
     }
 
     try {
-      const login = useBroker ? runGoogleStudioBrokeredCloudLogin : runGoogleDesktopCloudLogin;
-      await login({
-        write,
-        env,
-        json,
-        noLaunchBrowser: noLaunch,
-        home: options.home,
-        promptToOpenUrlImpl: options.promptToOpenUrlImpl,
-        openImpl: options.openImpl,
-        input: options.input,
-        output: options.output,
-        fetchImpl: options.fetchImpl,
-        createServerImpl: options.createServerImpl,
-        disableOsStore: options.disableOsStore,
-        storeCredential: options.storeCredential,
-        writeConnection: options.writeConnection,
-      });
+      if (!useBroker) {
+        const runDesktopLogin = options.runGoogleDesktopCloudLoginImpl || runGoogleDesktopCloudLogin;
+        await runDesktopLogin({
+          write,
+          env,
+          json,
+          noLaunchBrowser: noLaunch,
+          home: options.home,
+          promptToOpenUrlImpl: options.promptToOpenUrlImpl,
+          openImpl: options.openImpl,
+          input: options.input,
+          output: options.output,
+          fetchImpl: options.fetchImpl,
+          createServerImpl: options.createServerImpl,
+          disableOsStore: options.disableOsStore,
+          storeCredential: options.storeCredential,
+          writeConnection: options.writeConnection,
+        });
+      } else {
+        const runBrokeredLogin = options.runGoogleStudioBrokeredCloudLoginImpl || runGoogleStudioBrokeredCloudLogin;
+        await runBrokeredLogin({
+          write,
+          env,
+          json,
+          noLaunchBrowser: noLaunch,
+          home: options.home,
+          promptToOpenUrlImpl: options.promptToOpenUrlImpl,
+          openImpl: options.openImpl,
+          input: options.input,
+          output: options.output,
+          fetchImpl: options.fetchImpl,
+          createServerImpl: options.createServerImpl,
+          disableOsStore: options.disableOsStore,
+          storeCredential: options.storeCredential,
+          writeConnection: options.writeConnection,
+        });
+      }
       return 0;
     } catch (error) {
       writeLine(write, '');
