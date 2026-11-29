@@ -91,6 +91,32 @@ test('compute inventory combines native host, optional Docker and registered pro
   assert.equal(inventory.sources.docker.connected, true);
 });
 
+test('native host does not inherit Docker capability from CLI presence alone', async () => {
+  let observedCapabilities;
+  const inventory = await collectComputeInventory({
+    runRuntimeImpl: async (_argv, options) => {
+      options.write(JSON.stringify({
+        facts: {
+          host: { hostname: 'sam-imac', platform: 'darwin', arch: 'arm64' },
+          agentsamd: { installed: true },
+          tools: { docker: true },
+          available_capabilities: { exec: true, filesystem: true, docker: true },
+        },
+        probe: { ok: true, body: {} },
+      }));
+      return 0;
+    },
+    collectDockerRuntime: async (local) => {
+      observedCapabilities = local.runtime.capabilities;
+      return { installed: true, connected: false, runtime: null };
+    },
+    collectTerminal: async () => ({ connected: false, instances: [], connections: [] }),
+  });
+  assert.equal(observedCapabilities.docker, undefined);
+  assert.equal(inventory.items[0].capabilities.docker, undefined);
+  assert.equal(inventory.items[0].selectable, true);
+});
+
 test('native host remains usable when Docker is absent', async () => {
   const inventory = await collectComputeInventory({
     collectLocalRuntime: async () => ({
