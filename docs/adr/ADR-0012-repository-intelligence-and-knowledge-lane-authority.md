@@ -1,0 +1,120 @@
+# ADR-0012: Repository Intelligence and Knowledge Lane Authority
+
+**Status:** Proposed
+**Date:** 2026-11-29
+
+## Context
+
+AgentSam has several related but non-identical repository-intelligence capabilities:
+
+1. Live AST and resource inspection against the current working tree.
+2. Persistent structural repository graphs and code relationships.
+3. Repository knowledge generations containing source snapshots, chunks, symbols, edges, and receipts.
+4. Semantic embedding and vector retrieval.
+
+The architecture has evolved beyond a local-SQLite-only implementation. The SDK has SQLite, D1, and Postgres knowledge-store adapters; D1 became a first-class codebaseindex store in PR #760 (b09b7500a, 2026-11-22). The configuration validator accepts knowledge config versions 1 and 2, storage drivers sqlite, d1, and postgres, and separate retrieval lanes including Postgres/pgvector, Supabase/pgvector, and Cloudflare Vectorize.
+
+However, the adapters and discovery/execution surfaces have not kept one consistent contract:
+
+- src/commands/codebaseindex.js and src/commands/knowledge.js route D1, while the local execution path in src/commands/autorag.js opens only SQLite/Postgres and refuses a selected non-local lane. Its separate hosted Supabase/Node API route does not share the D1 project-store adapter.
+- protocol/knowledge/index-config.schema.json still describes version 1 and omits D1 even though the runtime validator accepts version 2 and D1.
+- src/knowledge/runtime-discovery.js does not expose the full configured D1/Postgres knowledge-store selection as a first-class runtime lane.
+- src/knowledge/store-discovery.js discovers Wrangler D1 bindings as application resources; resolveD1Storage can select a binding explicitly, but discovery and selection are not presented as one complete authority model.
+- src/knowledge/engine.js can upsert vectors to Cloudflare Vectorize during indexing, while retrieve() ranks through store.rankVectors() or vectors cached in the generation store. It does not currently invoke a matching Vectorize query adapter.
+- protocol/knowledge/LIFECYCLE.md still describes D1 application bindings as unavailable to the knowledge adapter, a statement made stale by the D1 store implementation.
+
+The result is not that remote storage is wholly absent. The problem is that live inspection, persistent storage, vector indexing, retrieval, and authorization are only partially joined.
+
+## Decision
+
+### 1. Preserve separate source and storage planes
+
+| Plane | Responsibility | Authority |
+| --- | --- | --- |
+| Live source/AST | Current files, symbols, syntax, and dirty working-tree evidence | Current authorized repository checkout |
+| Structural graph | Persistent file/symbol/dependency relationships and repository graph metadata | Explicitly selected relational/graph store or hosted AgentSam graph service |
+| Knowledge generation store | Versioned source snapshots, chunks, symbols, edges, caches, and index receipts | Explicitly selected SQLite, D1, or Postgres adapter |
+| Semantic vector lane | Embedding vectors and similarity retrieval | Explicitly selected compatible vector backend |
+| Runtime/session state | Agent sessions, plans, approvals, execution receipts | Project runtime store, independent of application data |
+
+Live AST must remain useful without a database. Persistent graph and knowledge stores must add durable, cross-session retrieval without becoming a requirement for reading the current working tree.
+
+D1 is a relational storage option and may also host structural graph/control-plane records. It is not synonymous with a vector-search service. Postgres/pgvector and Cloudflare Vectorize are vector capabilities, not substitutes for application identity or project configuration.
+
+### 2. Storage and vector selection are separate decisions
+
+knowledge.storage.driver selects where generation metadata, source snapshots, chunks, symbols, edges, and reusable cache records live.
+
+knowledge.lane.backend selects how semantic retrieval is performed. A storage driver must not imply a vector backend, and a vector backend must not silently change the generation store.
+
+The supported configuration should explicitly describe provider, resource/binding, environment, schema/table where applicable, embedding model/revision/dimensions, metric, repository scope, and authenticated account/project ownership. Secrets are injected by the authorized host or secure local credential store, never stored in the project manifest.
+
+### 3. Discover and reuse before creating
+
+Discovery must report configured resources separately from connected, authorized, selected, executable, and verified resources.
+
+An existing project-selected D1, Postgres, Supabase, or Vectorize resource must be preserved. AgentSam must not silently replace it with .agentsam/knowledge/index.sqlite, create a duplicate index, migrate data, or mirror records between stores.
+
+A new offline/local-only project may choose SQLite as its initial knowledge store. That default is not permission to override a resource already selected by the project or user.
+
+### 4. Never silently fall back from an explicit selection
+
+If a selected remote store or vector backend is unavailable, return a structured failure with the selected resource and missing authorization/configuration. Do not report local execution as successful on behalf of the selected remote backend.
+
+A discovered resource is not automatically selected. A selected resource is not automatically authorized. A successful index write is not proof that semantic retrieval used the intended vector backend.
+
+### 5. Retrieval must preserve provenance and freshness
+
+Every persistent generation and retrieval result must retain repository identity, scope, source hashes, revision/branch evidence where available, embedding profile, generation identity, and source path/line references.
+
+Live working-tree evidence and indexed evidence must be distinguishable. A stale generation must not be presented as current source truth. Structural retrieval and semantic retrieval may be composed, but their provenance and backend must remain visible.
+
+### 6. Keep account and repository scope explicit
+
+Account identity comes from authenticated host context. Repository identity comes from the project manifest or a portable repository identity resolver. Workspace and project keys may further scope a lane, but must not be treated as interchangeable with account identity.
+
+The same repository may be accessed from different machines and runtimes without being forced into a machine-local database. A local cache may accelerate access; it is not the cross-machine authority unless the user explicitly chooses it.
+
+## Consequences
+
+- The public knowledge configuration schema must catch up with the runtime contract, including version 2 and D1 where supported.
+- codebaseindex, knowledge, and autorag must share the same store resolver and fail-closed selection semantics.
+- Runtime discovery must surface the selected generation store and vector lane, including D1 and configured Postgres/Supabase resources.
+- Vectorize must have a verified query path before the system describes it as an active semantic retrieval backend; indexing/upsert alone is insufficient.
+- The older knowledge lifecycle and discovery documents need a dated reconciliation against PR #760 and the current implementation.
+- Tests must cover selected-remote failure, no silent SQLite fallback, D1 generation persistence, Postgres ranking, Vectorize upsert and query, account/repository isolation, and stale-generation reporting.
+- No single database is made mandatory for every application, customer, or repository.
+
+## Implementation gaps observed on 2026-11-29
+
+| Gap | Current evidence | Required follow-through |
+| --- | --- | --- |
+| Schema drift | Runtime accepts v2 and D1; published schema remains v1 with sqlite/postgres only | Publish and test the matching v2 schema while preserving v1 compatibility |
+| Store-routing drift | codebaseindex/knowledge support D1; autorag local execution does not share that D1 routing, while hosted Supabase execution is a separate path | One shared store resolver and explicit hosted adapters |
+| Incomplete discovery | Runtime discovery does not report all selected D1/Postgres knowledge stores | Report observed/configured/authorized/selected/executable/verified states |
+| Vectorize retrieval | Indexing has an upsert path; retrieve() has no Vectorize query adapter | Implement and verify query parity before claiming Vectorize retrieval |
+| Stale architecture notes | Knowledge lifecycle still says the D1 adapter is not available | Reconcile historical design notes with the shipped D1 adapter |
+
+## Rejected alternatives
+
+- Treating all repository intelligence as a local SQLite feature.
+- Treating one global D1, Postgres, or Vectorize resource as mandatory for every project.
+- Treating D1 relational storage and Vectorize similarity search as the same capability.
+- Automatically adopting every detected resource without explicit selection and authorization.
+- Silently falling back to local SQLite when a selected remote resource fails.
+- Treating an indexed snapshot as fresher than the current authorized working tree.
+
+## References
+
+- Knowledge config validator: ../../src/knowledge/config.js
+- Knowledge engine: ../../src/knowledge/engine.js
+- Store discovery: ../../src/knowledge/store-discovery.js
+- Runtime discovery: ../../src/knowledge/runtime-discovery.js
+- D1 knowledge store: ../../src/knowledge/stores/d1.js
+- Codebaseindex command: ../../src/commands/codebaseindex.js
+- Autorag command: ../../src/commands/autorag.js
+- Knowledge config schema: ../../protocol/knowledge/index-config.schema.json
+- Knowledge lifecycle: ../../protocol/knowledge/LIFECYCLE.md
+- Canonical discovery architecture: ../architecture/AGENTSAM-CANONICAL-DISCOVERY-FIRST-SLICE.md
+- Live AST and resource graph: ../architecture/LIVE_AST_AND_CREATIVE_RESOURCE_GRAPH.md
+- Guided Codebaseindex path: ../architecture/CODEBASEINDEX_GUIDED_PATH.md

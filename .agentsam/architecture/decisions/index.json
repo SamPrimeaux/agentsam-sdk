@@ -1,0 +1,32 @@
+{
+  "schema": "agentsam.architecture-decision-index.v1",
+  "version": 1,
+  "scope": "repository",
+  "canonical_source": {
+    "directory": "../../../docs/adr/",
+    "index": "../../../docs/adr/README.md",
+    "record_pattern": "ADR-*.md",
+    "record_bodies_are_authoritative": true
+  },
+  "load_policy": {
+    "read_index_first": true,
+    "read_relevant_full_records": true,
+    "accepted_is_binding_architecture": true,
+    "proposed_is_nonbinding": true,
+    "superseded_and_deprecated_are_historical": true,
+    "implementation_status_must_be_verified_separately": true
+  },
+  "trust_boundaries": {
+    "project_preferences": ".agentsam/config.json",
+    "user_machine_preferences": "~/.agentsam/",
+    "identity_and_authorization": "authenticated_host_context",
+    "credentials": "secure_os_storage_or_server_side_vault",
+    "local_runtime_state": ".agentsam/data/",
+    "local_knowledge_cache": ".agentsam/knowledge/"
+  },
+  "duplicate_policy": "Use complete filenames as record identifiers. Numeric-only references are ambiguous while historical ADR-0003 filename collision remains unresolved.",
+  "runtime_integration": {
+    "status": "manual_discovery",
+    "note": "This index is not yet automatically loaded by every AgentSam runtime."
+  }
+}
