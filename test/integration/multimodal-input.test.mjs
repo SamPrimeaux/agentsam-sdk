@@ -99,6 +99,7 @@ test('resolves modality from normalized provider facts while respecting runtime 
   }), false);
   assert.equal(supportsImageInput({ provider: 'gemini', capabilities: { vision: true } }), true);
   assert.equal(supportsImageInput({ provider: 'unknown', capabilities: { vision: true } }), false);
+  assert.equal(supportsImageInput({ provider: 'ollama', capabilities: ['completion', 'vision'] }), true);
   assert.equal(supportsAudioInput({ provider: 'gemini', capabilities: { audio_input: true } }), true);
   assert.equal(supportsAudioInput({ provider: 'cloudflare', capabilities: { audio_input: true } }), false);
 });
