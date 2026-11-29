@@ -114,7 +114,7 @@ export function createAudioTranscriptionOperations({
       id: 'media.audio.transcribe', version: 1, module: 'media', action: 'audio.transcribe',
       summary: 'Transcribe an owned audio asset with the exact selected audio-capable model and save a source-linked transcript.',
       description: 'Requires a model whose provider/runtime explicitly supports audio input. No other model is silently substituted.',
-      execution: { lanes: ['local'], model: 'required', network: 'optional', sideEffects: 'billable' },
+      execution: { lanes: ['local'], model: 'required', network: 'required', sideEffects: 'billable' },
       risk: 'write', capabilities: ['media.audio.read', 'media.audio.write'],
       input_schema: INPUT, handler: execute,
     }),
