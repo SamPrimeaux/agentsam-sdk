@@ -4,7 +4,7 @@ import {handleStudioSkills} from "./studio-skills.js";
 
 function stubDb(){
   const rows=[
-    {id:"skill_own",account_id:"acct_a",name:"My skill",slash_trigger:"/mine",description:"my saved skill",content_markdown:"my instructions",version:2,is_active:1,access_mode:"read_only",updated_at:"now"},
+    {id:"skill_own",account_id:"acct_a",name:"My skill",slash_trigger:"/mine",description:"my saved skill",content_markdown:"my instructions",version:2,is_active:1,access_mode:"read_only",icon:"/api/brand-assets/composer-actions/v1/deep-research-128.webp",updated_at:"now"},
     {id:"skill_other",account_id:"acct_b",name:"Other skill",slash_trigger:"/other",description:"other",content_markdown:"other instructions",version:2,is_active:1,access_mode:"read_only",updated_at:"now"},
   ];
   return {rows,prepare(sql){return {bind(...args){return {
@@ -32,6 +32,7 @@ test("only account-owned skills appear and are editable regardless of legacy rea
   assert.equal(list.skills.length,1);
   assert.equal(list.skills[0].readOnly,false);
   assert.equal(list.skills[0].name,"My skill");
+  assert.equal(list.skills[0].icon,"/api/brand-assets/composer-actions/v1/deep-research-128.webp");
   const patch={name:"Edited skill",trigger:"/edited",description:"mine",content:"Long enough instructions"};
   assert.equal((await call(db,"acct_a","PUT","/api/settings/skills/skill_own",patch)).status,200);
   assert.equal(db.rows[0].name,"Edited skill");

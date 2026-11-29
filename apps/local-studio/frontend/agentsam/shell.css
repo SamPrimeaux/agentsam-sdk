@@ -1318,6 +1318,8 @@
   display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border-radius:11px;
   background:color-mix(in srgb,var(--nav-accent) 11%,var(--nav-selected));color:var(--nav-accent)
 }
+.agentsam-shell .agentsam-plus-action-icon--image {background:transparent;color:inherit}
+.agentsam-shell .agentsam-composer-action-image {display:block;width:34px;height:34px;object-fit:contain;flex:0 0 auto}
 .agentsam-shell .agentsam-plugin-row-chevron {flex:0 0 auto;margin-inline-start:auto;color:var(--nav-muted)}
 .agentsam-shell .agentsam-plugin-icon {display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;border:1px solid var(--nav-border);border-radius:9px;background:var(--nav-surface)}
 .agentsam-shell .agentsam-plugin-icon img {width:21px;height:21px;object-fit:contain}
