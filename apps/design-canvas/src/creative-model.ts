@@ -150,10 +150,11 @@ export function blankDocument(): TextDocument {
   return { title: 'Untitled document', subtitle: '', blocks: [] };
 }
 export function blankSpreadsheet(): SpreadsheetDocument {
-  const columns: SpreadsheetColumn[] = ['Column A', 'Column B', 'Column C'].map((label, index) => ({
-    id: makeId('column'), label, width: index === 0 ? 260 : 180, type: 'text',
+  // A real working grid from the first click: enough columns and rows to fill a large screen.
+  const columns: SpreadsheetColumn[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((label) => ({
+    id: makeId('column'), label: 'Column ' + label, width: 150, type: 'text',
   }));
-  const rows: SpreadsheetRow[] = Array.from({ length: 10 }, () => ({
+  const rows: SpreadsheetRow[] = Array.from({ length: 40 }, () => ({
     id: makeId('row'), cells: Object.fromEntries(columns.map((column) => [column.id, ''])),
   }));
   const sheet = { id: makeId('sheet'), name: 'Sheet 1', columns, rows };
