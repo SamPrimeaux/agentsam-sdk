@@ -59,7 +59,21 @@ The CLI does not claim generic provisioning or command execution where a provide
 
 ## ACP integration
 
-`createTerminalRuntimeRegistry()` reads the authenticated `/api/terminal/instances` and `/api/terminal/connections` endpoints and normalizes their active connection pairs into `agentsam.runtime.v1` candidates. `createTerminalRuntimeSelector()` exposes that registry to ACP. `createAgentRunJobHandler({ runtimeRegistry })` can now select a registered runtime before execution and always requires the `exec` capability.
+`createTerminalRuntimeRegistry()` reads the authenticated `/api/terminal/instances` and `/api/terminal/connections` endpoints and normalizes their active connection pairs into `agentsam.runtime.v1` candidates. `createTerminalRuntimeSelector()` exposes that registry to ACP. A production handler can bind it directly:
+
+```js
+import {
+  createAgentRunJobHandler,
+  createTerminalRuntimeRegistry,
+} from '@inneranimalmedia/agentsam-sdk/acp';
+
+const handleAgentRun = createAgentRunJobHandler({
+  execute: runAgent,
+  runtimeRegistry: createTerminalRuntimeRegistry(),
+});
+```
+
+The handler selects a registered runtime before execution and always requires the `exec` capability.
 
 The registry is account-scoped through the existing account authority. No parallel `runtime_*` tables, duplicate provider inventory, or new daemon are introduced.
 
