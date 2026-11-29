@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import path from "node:path";
 
 const migrationPath = fileURLToPath(new URL("../backend/migrations/1396_primetech_media_intelligence.sql", import.meta.url));
 
