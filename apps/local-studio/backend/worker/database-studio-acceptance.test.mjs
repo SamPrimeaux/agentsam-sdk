@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildCreateTableSql } from '../../../../packages/agentsam-database-editor/src/ui/create-table-sql.js';
-import { isDatabaseRequest } from './database-service.js';
+import { isDatabaseRequest, resolveCloudflareD1Connections } from './database-service.js';
 
 describe('database studio acceptance contracts', () => {
   it('registers the authorized DDL route', () => {
@@ -29,6 +29,44 @@ describe('database studio acceptance contracts', () => {
     assert.match(insert, /INSERT INTO/);
     assert.match(select, /SELECT id, body/);
     assert.match(drop, /DROP TABLE/);
+  });
+
+
+  it('attempts provider-verified OAuth recovery before treating an inactive Cloudflare grant as absent', async () => {
+    const inactive = { cloudflareAccountId: 'account-1', status: 'expired', preferred: true };
+    const recovered = { cloudflareAccountId: 'account-1', status: 'connected', preferred: true };
+    let activeRecords = [];
+    let recoveryCalls = 0;
+    const result = await resolveCloudflareD1Connections({ marker: true }, 'owner-1', {
+      listRecords: async (_env, _owner, options = {}) =>
+        options.includeInactive ? [inactive] : activeRecords,
+      resolveCredential: async (request) => {
+        recoveryCalls += 1;
+        assert.equal(request.authMode, 'oauth');
+        assert.equal(request.capabilityId, 'cloudflare.d1');
+        activeRecords = [recovered];
+        return { status: 'ready', accountId: 'account-1' };
+      },
+    });
+
+    assert.equal(recoveryCalls, 1);
+    assert.deepEqual(result.records, [recovered]);
+    assert.deepEqual(result.inactiveRecords, []);
+  });
+
+  it('preserves inactive Cloudflare connection metadata when provider recovery cannot restore it', async () => {
+    const inactive = { cloudflareAccountId: 'account-1', status: 'expired', preferred: true };
+    const result = await resolveCloudflareD1Connections({}, 'owner-1', {
+      listRecords: async (_env, _owner, options = {}) => options.includeInactive ? [inactive] : [],
+      resolveCredential: async () => ({
+        status: 'authorization_required',
+        error: 'cloudflare_reconnect_required',
+      }),
+    });
+
+    assert.deepEqual(result.records, []);
+    assert.deepEqual(result.inactiveRecords, [inactive]);
+    assert.equal(result.credential.error, 'cloudflare_reconnect_required');
   });
 
   it('keeps unknown storage wording contract for overview empty metrics', async () => {

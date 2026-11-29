@@ -156,9 +156,69 @@ async function resolveCloudflareAccountId(credential) {
   return clean(accounts[0]?.id);
 }
 
+export async function resolveCloudflareD1Connections(env, ownerId, dependencies = {}) {
+  const listRecords = dependencies.listRecords || listCloudflareConnectionRecords;
+  const resolveCredential = dependencies.resolveCredential || resolveCloudflareCredential;
+  let records = await listRecords(env, ownerId);
+  let credential = null;
+  let recoveryError = null;
+
+  // The connector already knows how to recover the narrowly-scoped
+  // ACCESS_EXPIRED_NO_REFRESH / REFRESH_TOKEN_MISSING cross-host state. Run
+  // that provider-verified recovery before treating an existing grant as absent.
+  if (!records.length) {
+    try {
+      credential = await resolveCredential({
+        env,
+        ownerId,
+        authMode: 'oauth',
+        capabilityId: 'cloudflare.d1',
+      });
+    } catch (error) {
+      recoveryError = error;
+    }
+    records = await listRecords(env, ownerId);
+  }
+
+  const inactiveRecords = records.length
+    ? []
+    : await listRecords(env, ownerId, { includeInactive: true });
+  return { records, inactiveRecords, credential, recoveryError };
+}
+
 async function listCloudflareD1Sources(env, accountId) {
-  const records = await listCloudflareConnectionRecords(env, accountId);
+  const { records, inactiveRecords, credential, recoveryError } =
+    await resolveCloudflareD1Connections(env, accountId);
   const sources = [], accounts = [];
+
+  if (!records.length && inactiveRecords.length) {
+    const needsSelection = inactiveRecords.length > 1 && !inactiveRecords.some((record) => record.preferred);
+    const message = needsSelection
+      ? 'Multiple Cloudflare accounts are saved. Choose the account to use in Connections before discovering D1 databases.'
+      : 'Your existing Cloudflare authorization is expired or inactive. Reconnect Cloudflare to rediscover your D1 databases.';
+    return {
+      sources,
+      accounts: inactiveRecords.map((record) => ({
+        id: record.cloudflareAccountId,
+        name: record.accountLabel || record.cloudflareAccountId,
+        writable: false,
+        error: record.status || 'inactive',
+      })),
+      connection: {
+        provider: 'cloudflare',
+        status: needsSelection ? 'configuration_required' : 'authorization_required',
+        error: message,
+        recovery_error: credential?.error || recoveryError?.message || undefined,
+        connect_url: needsSelection
+          ? '/admin/settings/integrations'
+          : '/api/connections/cloudflare/start?packs=data&return_to=/database',
+        reconnect_url: needsSelection
+          ? '/admin/settings/integrations'
+          : '/api/connections/cloudflare/start?packs=data&return_to=/database',
+      },
+    };
+  }
+
   for (const record of records) {
     const cfId = record.cloudflareAccountId;
     if (!cfId) continue;
