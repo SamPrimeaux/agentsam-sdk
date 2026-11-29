@@ -1,0 +1,91 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { authenticateViaBrowser } from '../../src/lib/auth.js';
+import { readAccountSession } from '../../src/lib/account-session.js';
+import { collectWhoami } from '../../src/commands/whoami.js';
+
+const b64u = (buf) => buf.toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+
+/** A stand-in Local Studio host speaking the real native-handoff contract. */
+async function fakeStudio() {
+  const handoffs = new Map();
+  const seen = { startUrl: null, bearerOnMe: null };
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/api/oauth/google/start') {
+      seen.startUrl = url;
+      const redirect = new URL(url.searchParams.get('native_redirect'));
+      const code = 'handoff-' + handoffs.size;
+      handoffs.set(code, url.searchParams.get('native_challenge'));
+      redirect.searchParams.set('handoff', code);
+      res.writeHead(302, { location: redirect.toString() }); return res.end();
+    }
+    if (url.pathname === '/api/oauth/native/exchange' && req.method === 'POST') {
+      let raw = ''; for await (const c of req) raw += c;
+      const { handoff, code_verifier } = JSON.parse(raw);
+      const challenge = handoffs.get(handoff); handoffs.delete(handoff);
+      const ok = challenge && b64u(createHash('sha256').update(code_verifier, 'ascii').digest()) === challenge;
+      res.writeHead(ok ? 200 : 400, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify(ok
+        ? { ok: true, session_id: 'sess_fixture', expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: 'usr_1', email: 'user@example.test' } }
+        : { ok: false, error: 'pkce_verification_failed' }));
+    }
+    if (url.pathname === '/api/auth/me') {
+      seen.bearerOnMe = req.headers.authorization;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ ok: true, user: { id: 'usr_1', email: 'user@example.test' } }));
+    }
+    res.writeHead(404); res.end();
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { origin: `http://127.0.0.1:${server.address().port}`, seen, close: () => new Promise((r) => server.close(r)) };
+}
+
+test('agentsam login signs in through the Local Studio host via native handoff, with no platform issuer', async () => {
+  const studio = await fakeStudio();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-login-'));
+  try {
+    const session = await authenticateViaBrowser({
+      home, env: {}, studioHost: studio.origin, loginProvider: 'google',
+      // Stand in for the browser: follow the start URL, which redirects to the CLI loopback listener.
+      promptToOpenUrlImpl: async (url) => { setTimeout(() => { fetch(url).catch(() => {}); }, 20); },
+      timeoutMs: 5000,
+    });
+    assert.equal(session.access_token, 'sess_fixture');
+    assert.equal(session.host_origin, studio.origin);
+    assert.equal(studio.seen.startUrl.searchParams.get('client'), 'native');
+    assert.match(studio.seen.startUrl.searchParams.get('native_redirect'), /^http:\/\/127\.0\.0\.1:\d+\//);
+    assert.equal(readAccountSession({ home }).host_origin, studio.origin);
+
+    // whoami resolves identity from the session's own host, not a platform issuer.
+    const who = await collectWhoami({ home, env: {}, discoverRemote: false });
+    assert.equal(studio.seen.bearerOnMe, 'Bearer sess_fixture');
+    assert.equal(who.active_auth?.kind, 'agentsam_browser_oauth');
+  } finally {
+    await studio.close(); fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('a rejected PKCE exchange fails login and stores no session', async () => {
+  const studio = await fakeStudio();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-login-'));
+  try {
+    await assert.rejects(authenticateViaBrowser({
+      home, env: {}, studioHost: studio.origin, loginProvider: 'google', timeoutMs: 5000,
+      promptToOpenUrlImpl: async (url) => { setTimeout(() => { fetch(url).catch(() => {}); }, 20); },
+      fetchImpl: (u, init) => fetch(u, { ...init, body: JSON.stringify({ ...JSON.parse(init.body), code_verifier: 'wrong' }) }),
+    }), /native_exchange_failed: pkce_verification_failed/);
+    assert.equal(readAccountSession({ home }), null);
+  } finally {
+    await studio.close(); fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('an invalid --host is rejected before anything opens', async () => {
+  await assert.rejects(authenticateViaBrowser({ env: {}, studioHost: 'not a url', loginProvider: 'google' }), /local_studio_host_invalid/);
+});

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { AGENTSAM_MCP_PLUGIN_MANIFEST } from './plugins/index.js';
 import pkg from '../package.json' with { type: 'json' };
 import { cancel, intro, isCancel, outro, select, text } from '@clack/prompts';
 import path from 'node:path';
@@ -402,7 +403,7 @@ if (command === 'ast') {
   try { await runPlugins(rest); }
   catch (e) { reportCliError(e); process.exitCode = 1; }
 } else if (command === 'install' && rest[0] === 'plugins') {
-  try { await runPlugins(['install', rest[1] || 'agentsam-mcp', ...rest.slice(2)]); }
+  try { await runPlugins(['install', rest[1] || AGENTSAM_MCP_PLUGIN_MANIFEST.plugin_key, ...rest.slice(2)]); }
   catch (e) { reportCliError(e); process.exitCode = 1; }
 } else if (command === 'dev') {
   try { await runDev(rest); }

@@ -16,7 +16,7 @@ test('host adapter reads the configured Cloudflare provider plugin permission au
             return {
               first: async () => ({
                 id: 'plg_root',
-                plugin_key: 'agentsam-mcp',
+                plugin_key: 'cloudflare',
                 config_json: JSON.stringify({
                   oauth_permissions: {
                     version: 1,
@@ -42,10 +42,10 @@ test('host adapter reads the configured Cloudflare provider plugin permission au
     },
   };
   const catalog = await createPluginOAuthPermissionRegistry(env).getOAuthPermissionCatalog('cloudflare');
-  assert.deepEqual(args, ['agentsam-mcp', 'cloudflare']);
+  assert.deepEqual(args, ['cloudflare', 'cloudflare']);
   assert.match(sql, /plugin_key=\?/);
   assert.equal(catalog.pluginId, 'plg_root');
-  assert.equal(catalog.pluginKey, 'agentsam-mcp');
+  assert.equal(catalog.pluginKey, 'cloudflare');
   assert.deepEqual(catalog.baselineScopes, ['offline_access']);
   assert.deepEqual(catalog.defaultPacks, []);
   assert.deepEqual(catalog.defaultCapabilities, ['cloudflare.r2']);
@@ -58,8 +58,8 @@ test('host adapter reads the configured Cloudflare provider plugin permission au
 test('host adapter fails closed if the configured plugin permission catalog is missing or malformed', async () => {
   for (const row of [
     null,
-    { id: 'plg_root', plugin_key: 'agentsam-mcp', config_json: '{"oauth_permissions":{"version":2}}' },
-    { id: 'plg_root', plugin_key: 'agentsam-mcp', config_json: '{invalid-json' },
+    { id: 'plg_root', plugin_key: 'cloudflare', config_json: '{"oauth_permissions":{"version":2}}' },
+    { id: 'plg_root', plugin_key: 'cloudflare', config_json: '{invalid-json' },
   ]) {
     const env = {
       DB: {

@@ -129,6 +129,40 @@ function clientCreds(env, def) {
     : { id: clean(env.GOOGLE_CLIENT_ID), secret: clean(env.GOOGLE_CLIENT_SECRET), missing: "google_web_client_not_configured" };
 }
 
+function grantMetadata(row) {
+  try {
+    const value = JSON.parse(row?.metadata_json || "{}");
+    return value && typeof value === "object" ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+async function oauthTokenColumns(env) {
+  const statement = env.DB.prepare("PRAGMA table_info(user_oauth_tokens)");
+  let result = null;
+  if (typeof statement?.all === "function") {
+    result = await statement.all();
+  } else if (typeof statement?.bind === "function") {
+    const bound = statement.bind();
+    if (typeof bound?.all === "function") result = await bound.all();
+  }
+  return new Set((result?.results || []).map((row) => clean(row?.name)).filter(Boolean));
+}
+
+export function isLocalStudioProviderGrant(row, env, def) {
+  const metadata = grantMetadata(row);
+  const clientId = clientCreds(env, def).id;
+  return Boolean(clientId) &&
+    metadata.oauth_owner === "local-studio" &&
+    metadata.oauth_client_id === clientId;
+}
+
+function isLegacyLocalStudioProviderGrant(row) {
+  const metadata = grantMetadata(row);
+  return !metadata.oauth_owner && metadata.product === "agentsam-work";
+}
+
 /** Resolve which provider a callback belongs to from its one-time state prefix. */
 export function connectorForCallback(request) {
   const url = new URL(request.url);
@@ -205,10 +239,16 @@ async function scopesForSelectedConnector(env,userId,def,connectionId,requestedS
     // A reconnect must request the selected account's existing grants too,
     // rather than silently downgrading broad Drive access to drive.file.
     const row=await env.DB.prepare(
-      "SELECT scopes FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? " +
-      "AND account_identifier=? AND is_active=1 AND revoked_at IS NULL LIMIT 1"
-    ).bind(userId,def.provider,selected.accountIdentifier).first();
-    if (row?.scopes) prior=clean(row.scopes).split(/[\s,]+/).filter(Boolean);
+      "SELECT scopes,metadata_json FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? " +
+      "AND account_identifier=? AND is_active=1 AND revoked_at IS NULL " +
+      "AND ((CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
+      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END=?) " +
+      "OR (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.product') END='agentsam-work' " +
+      "AND COALESCE(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,'')='')) LIMIT 1"
+    ).bind(userId,def.provider,selected.accountIdentifier,clientCreds(env,def).id).first();
+    if (row?.scopes && (isLocalStudioProviderGrant(row, env, def) || isLegacyLocalStudioProviderGrant(row))) {
+      prior=clean(row.scopes).split(/[\s,]+/).filter(Boolean);
+    }
   }
   if (!requested.length && !prior.length) return catalog.defaults;
 
@@ -307,12 +347,26 @@ async function persistConnectorGrant(env, userId, def, tokens, profile, requeste
   if (!material) throw new Error("vault_required");
   const account = profile.identifier;
   const aad = oauthAad(def.provider, userId, account);
-  const existing = await env.DB.prepare(
-    "SELECT refresh_token_encrypted, access_token_encrypted FROM user_oauth_tokens " +
-      "WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ? LIMIT 1"
-  ).bind(userId, def.provider, account).first();
+  const tokenColumns = await oauthTokenColumns(env);
+  const hasOwnerColumn = tokenColumns.has("oauth_owner");
+  const existingSql = hasOwnerColumn
+    ? "SELECT refresh_token_encrypted, access_token_encrypted, metadata_json, oauth_owner FROM user_oauth_tokens " +
+      "WHERE account_id=? AND oauth_owner='local-studio' AND LOWER(provider)=? AND account_identifier=? LIMIT 1"
+    : "SELECT refresh_token_encrypted, access_token_encrypted, metadata_json FROM user_oauth_tokens " +
+      "WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? LIMIT 1";
+  const existing = await env.DB.prepare(existingSql).bind(userId, def.provider, account).first();
+  const existingMetadata = grantMetadata(existing);
+  const existingIsLocalStudio = hasOwnerColumn
+    ? existing?.oauth_owner === "local-studio" && isLocalStudioProviderGrant(existing, env, def)
+    : isLocalStudioProviderGrant(existing, env, def);
+  if (!hasOwnerColumn && existing && existingMetadata.oauth_owner && existingMetadata.oauth_owner !== "local-studio") {
+    throw new Error("oauth_token_owner_conflict");
+  }
+  if (!hasOwnerColumn && existing && !existingMetadata.oauth_owner && !isLegacyLocalStudioProviderGrant(existing)) {
+    throw new Error("oauth_token_owner_conflict");
+  }
   const refreshToken = clean(tokens.refresh_token)
-    || (def.kind !== "github" && existing ? await readStoredOauthToken(material, existing, "refresh", aad) : "");
+    || (def.kind !== "github" && existingIsLocalStudio ? await readStoredOauthToken(material, existing, "refresh", aad) : "");
   const accessEnc = await sealOauthToken(material, clean(tokens.access_token), aad);
   const refreshEnc = refreshToken ? await sealOauthToken(material, refreshToken, aad) : null;
   const tokenScopes=clean(tokens.scope).replace(/,/g, " ");
@@ -325,24 +379,39 @@ async function persistConnectorGrant(env, userId, def, tokens, profile, requeste
   const expiresAt = tokens.expires_in ? now + Math.max(60, Number(tokens.expires_in)) : null;
   const metadata = JSON.stringify({
     status: "connected", product: "agentsam-work", provider: def.provider,
+    oauth_owner: "local-studio", oauth_client_id: clientCreds(env, def).id,
     email: profile.email || null, display: profile.display,
-    ...(def.kind === "github" ? { oauth_client_id:clientCreds(env,def).id, oauth_owner:"local-studio", github_account_id:profile.githubAccountId||null } : {}),
+    ...(def.kind === "github" ? { github_account_id:profile.githubAccountId||null } : {}),
     scope_provenance: def.kind==='github'?'github_installation_permissions'
       :(tokenScopes?'token_response':'request_equivalence'),
   });
 
+  const insertColumns = [
+    "account_id",
+    ...(hasOwnerColumn ? ["oauth_owner", "oauth_client_id"] : []),
+    "provider", "account_identifier", "access_token_encrypted", "refresh_token_encrypted",
+    "scopes", "expires_at", "metadata_json", "is_active", "created_at", "updated_at",
+    "revoked_at", "refresh_failure_count",
+  ];
+  const insertValues = [
+    userId,
+    ...(hasOwnerColumn ? ["local-studio", clientCreds(env, def).id] : []),
+    def.provider, account, accessEnc, refreshEnc, scopes, expiresAt, metadata, 1, now, now, null, 0,
+  ];
+  const conflictTarget = hasOwnerColumn
+    ? "account_id, oauth_owner, provider, account_identifier"
+    : "account_id, provider, account_identifier";
   await env.DB.prepare(
-    "INSERT INTO user_oauth_tokens (" +
-      "account_id, provider, account_identifier, access_token_encrypted, refresh_token_encrypted, " +
-      "scopes, expires_at, metadata_json, is_active, created_at, updated_at, revoked_at, refresh_failure_count" +
-    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, 0) " +
-    "ON CONFLICT(account_id, provider, account_identifier) DO UPDATE SET " +
+    "INSERT INTO user_oauth_tokens (" + insertColumns.join(", ") + ") " +
+    "VALUES (" + insertColumns.map(() => "?").join(", ") + ") " +
+    "ON CONFLICT(" + conflictTarget + ") DO UPDATE SET " +
+      (hasOwnerColumn ? "oauth_client_id = excluded.oauth_client_id, " : "") +
       "access_token_encrypted = excluded.access_token_encrypted, " +
       (def.kind === "github" ? "refresh_token_encrypted = excluded.refresh_token_encrypted, " : "refresh_token_encrypted = COALESCE(excluded.refresh_token_encrypted, user_oauth_tokens.refresh_token_encrypted), ") +
       "scopes = excluded.scopes, expires_at = excluded.expires_at, " +
       "metadata_json = excluded.metadata_json, is_active = 1, " +
       "revoked_at = NULL, refresh_failure_count = 0, last_refresh_error_code = NULL, updated_at = excluded.updated_at"
-  ).bind(userId, def.provider, account, accessEnc, refreshEnc, scopes, expiresAt, metadata, now, now).run();
+  ).bind(...insertValues).run();
 
   // Installation row is a non-fatal projection: connection state is also derived from the token row.
   try {
@@ -386,8 +455,10 @@ async function completedConnectorReturn(env, state, def, origin) {
   const grant = await env.DB.prepare(
     "SELECT 1 AS granted FROM user_oauth_tokens " +
     "WHERE account_id = ? AND LOWER(provider) = ? AND is_active = 1 " +
-    "AND (revoked_at IS NULL OR revoked_at = 0) AND updated_at >= ? LIMIT 1"
-  ).bind(row.user_id, def.provider, row.consumed_at).first();
+    "AND (revoked_at IS NULL OR revoked_at = 0) AND updated_at >= ? " +
+    "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio' " +
+    "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ? LIMIT 1"
+  ).bind(row.user_id, def.provider, row.consumed_at, clientCreds(env, def).id).first();
   if (!grant?.granted) return null;
   const target = new URL(safeReturnTo(row.redirect_after), origin);
   if (target.origin !== origin) return null;
@@ -421,7 +492,14 @@ export async function completeConnectorOAuth(request, env) {
   const requestedScopes = Array.isArray(pending.metadata?.requested_scopes)
     ? pending.metadata.requested_scopes
     : (await loadRegisteredOAuthPermissions(env, def.provider)).defaults;
-  await persistConnectorGrant(env, clean(pending.user_id), def, tokens, profile, requestedScopes);
+  try {
+    await persistConnectorGrant(env, clean(pending.user_id), def, tokens, profile, requestedScopes);
+  } catch (error) {
+    if (error?.message === "oauth_token_owner_conflict") {
+      return new Response("This provider account is already owned by a different OAuth application. The existing connection was not overwritten.", { status: 409 });
+    }
+    throw error;
+  }
   const target = new URL(safeReturnTo(pending.return_to), url.origin);
   target.searchParams.set("provider", def.provider);
   target.searchParams.set("result", "connected");
@@ -432,12 +510,23 @@ export async function disconnectConnector(env, userId, connectionId) {
   const { provider, accountIdentifier } = connectionIdParts(connectionId);
   const def = connectorProvider(provider);
   if (!def || !accountIdentifier) throw new Error("connection_required");
+  const clientId = clientCreds(env, def).id;
+  const tokenColumns = await oauthTokenColumns(env);
+  const existingSql = tokenColumns.has("oauth_owner")
+    ? "SELECT metadata_json,oauth_owner FROM user_oauth_tokens WHERE account_id=? AND oauth_owner='local-studio' AND LOWER(provider)=? AND account_identifier=? LIMIT 1"
+    : "SELECT metadata_json FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? LIMIT 1";
+  const existing = await env.DB.prepare(existingSql).bind(userId, def.provider, accountIdentifier).first();
+  if ((tokenColumns.has("oauth_owner") && existing?.oauth_owner !== "local-studio") ||
+      !isLocalStudioProviderGrant(existing, env, def)) throw new Error("oauth_connection_owner_mismatch");
   const now = Math.floor(Date.now() / 1000);
   await env.DB.prepare(
     "UPDATE user_oauth_tokens SET is_active = 0, revoked_at = ?, " +
       "access_token_encrypted = NULL, refresh_token_encrypted = NULL, updated_at = ? " +
-      "WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ?"
-  ).bind(now, now, userId, def.provider, accountIdentifier).run();
+      "WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ? " +
+      (tokenColumns.has("oauth_owner") ? "AND oauth_owner='local-studio' " : "") +
+      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio' " +
+      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?"
+  ).bind(now, now, userId, def.provider, accountIdentifier, clientId).run();
   try {
     await env.DB.prepare(
       "UPDATE agentsam_plugin_installations SET setup_status = 'unconfigured', health_status = 'unknown', updated_at = ? " +
@@ -462,14 +551,17 @@ export async function resolveConnectorAccess(env, userId, provider, accountIdent
   let row;
   try {
     row = await env.DB.prepare(
-      "SELECT account_identifier, access_token_encrypted, refresh_token_encrypted, scopes, expires_at " +
+      "SELECT account_identifier, access_token_encrypted, refresh_token_encrypted, scopes, expires_at, metadata_json " +
       "FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? " +
-      "AND COALESCE(is_active,1)=1 AND (revoked_at IS NULL OR revoked_at=0) LIMIT 1"
-    ).bind(userId, def.provider, accountIdentifier).first();
+      "AND COALESCE(is_active,1)=1 AND (revoked_at IS NULL OR revoked_at=0) " +
+      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
+      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END=? LIMIT 1"
+    ).bind(userId, def.provider, accountIdentifier, clientCreds(env, def).id).first();
   } catch {
     return { ok: false, code: "oauth_storage_unavailable" };
   }
   if (!row) return { ok: false, code: "oauth_not_connected" };
+  if (!isLocalStudioProviderGrant(row, env, def)) return { ok: false, code: "oauth_reconnect_required" };
   const granted = clean(row.scopes).split(/[,\s]+/).filter(Boolean);
   const catalog = await loadRegisteredOAuthPermissions(env, def.provider);
   const allowed = Array.isArray(options.requiredScopes) && options.requiredScopes.length
@@ -513,8 +605,10 @@ export async function resolveConnectorAccess(env, userId, provider, accountIdent
   await env.DB.prepare(
     "UPDATE user_oauth_tokens SET access_token_encrypted=?, expires_at=?, updated_at=?, " +
     "last_refresh_at=?, last_refresh_error_code=NULL, refresh_failure_count=0 " +
-    "WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? AND COALESCE(is_active,1)=1"
-  ).bind(accessEncrypted, nextExpiry, now, now, userId, def.provider, accountIdentifier).run();
+    "WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? AND COALESCE(is_active,1)=1 " +
+    "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio' " +
+    "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?"
+  ).bind(accessEncrypted, nextExpiry, now, now, userId, def.provider, accountIdentifier, clientCreds(env, def).id).run();
   return { ok: true, accessToken: clean(result.access_token), grantedScopes: granted };
 }
 
@@ -526,8 +620,8 @@ export function isStudioGithubGrant(row, clientId) {
   let meta;
   try { meta=JSON.parse(row?.metadata_json||"{}"); } catch { return false; }
   return meta.scope_provenance==="github_installation_permissions" &&
-    (!meta.oauth_owner || meta.oauth_owner==="local-studio") &&
-    (!meta.oauth_client_id || meta.oauth_client_id===clientId);
+    meta.oauth_owner==="local-studio" &&
+    Boolean(clientId) && meta.oauth_client_id===clientId;
 }
 
 export async function resolveGithubConnectorAccess(env, userId, account, options={}) {
@@ -536,8 +630,10 @@ export async function resolveGithubConnectorAccess(env, userId, account, options
   const read=()=>env.DB.prepare(
     "SELECT access_token_encrypted, refresh_token_encrypted, expires_at, scopes, metadata_json, last_refresh_at " +
     "FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)='github' AND account_identifier=? " +
-    "AND COALESCE(is_active,1)=1 AND (revoked_at IS NULL OR revoked_at=0) LIMIT 1"
-  ).bind(userId,account).first();
+    "AND COALESCE(is_active,1)=1 AND (revoked_at IS NULL OR revoked_at=0) " +
+    "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
+    "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END=? LIMIT 1"
+  ).bind(userId,account,creds.id).first();
   let row;
   try { row=await read(); } catch {return {ok:false,code:"github_oauth_storage_unavailable"};}
   if(!row)return {ok:false,code:"github_oauth_required"};
@@ -562,8 +658,8 @@ export async function resolveGithubConnectorAccess(env, userId, account, options
   // GitHub rotates refresh tokens. Acquire an atomic short lease in the existing
   // refresh timestamp column before any provider request; competing readers must
   // not submit the same refresh token. Compare the old sealed value on every write.
-  const where=" WHERE account_id=? AND LOWER(provider)='github' AND account_identifier=? AND refresh_token_encrypted=? AND expires_at=? AND COALESCE(is_active,1)=1 AND (revoked_at IS NULL OR revoked_at=0)";
-  const key=[userId,account,row.refresh_token_encrypted,row.expires_at];
+  const where=" WHERE account_id=? AND LOWER(provider)='github' AND account_identifier=? AND refresh_token_encrypted=? AND expires_at=? AND COALESCE(is_active,1)=1 AND (revoked_at IS NULL OR revoked_at=0) AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END=?";
+  const key=[userId,account,row.refresh_token_encrypted,row.expires_at,creds.id];
   try {
     const lock=await env.DB.prepare("UPDATE user_oauth_tokens SET last_refresh_at=?"+where+" AND (last_refresh_at IS NULL OR last_refresh_at<=?)").bind(now,...key,now-45).run();
     if(lock?.meta?.changes!==1){
@@ -619,13 +715,13 @@ export async function connectorStatus(env, userId, key) {
   if (!def) return [];
   try {
     const result = await env.DB.prepare(
-      "SELECT account_identifier, json_extract(metadata_json, '$.display') AS account_display, scopes " +
+      "SELECT account_identifier, json_extract(metadata_json, '$.display') AS account_display, scopes, metadata_json " +
         "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) = ? " +
         "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) " +
-        (def.kind === "github" ? "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.scope_provenance') END = 'github_installation_permissions' " : "") +
         "ORDER BY account_identifier COLLATE NOCASE ASC"
     ).bind(userId, def.provider).all();
-    return (result?.results || []).map((row) => ({
+    return (result?.results || []).filter((row) => isLocalStudioProviderGrant(row, env, def) &&
+      (def.kind !== "github" || isStudioGithubGrant(row, clientCreds(env, def).id))).map((row) => ({
       id: def.provider + ":" + clean(row.account_identifier),
       provider: def.provider,
       label: def.label,

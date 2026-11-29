@@ -4,6 +4,7 @@ import { oauthAad, sealOauthToken } from "../../../../packages/agentsam-vault/sr
 import {
   listGitHubConnectionRepositories,
   resolveGithubConnectorAccess,
+  resolveConnectorAccess,
   beginConnectorOAuth,
   completeConnectorOAuth,
   connectorForCallback,
@@ -40,6 +41,12 @@ function fakeDb() {
             async first() {
               log.push({ sql, args });
               if (/FROM oauth_state_nonces/.test(sql)) return nonce && nonce.state_hash === args[0] && nonce.provider === args[1] ? nonce : null;
+              if (/SELECT metadata_json FROM user_oauth_tokens/.test(sql)) {
+                return { metadata_json: JSON.stringify({
+                  oauth_owner: "local-studio",
+                  oauth_client_id: args[1] === "github" ? "ghid" : "gid",
+                }) };
+              }
               if (/FROM user_oauth_tokens/.test(sql) && /AS granted/.test(sql)) return grantPersisted && nonce?.consumed_at && args[0] === nonce.user_id && args[1] === nonce.provider.replace('connector_', '') ? { granted: 1 } : null;
               if (/FROM agentsam_plugins/.test(sql)) return { id: "plg_test_" + args[0] };
               return null;
@@ -110,6 +117,13 @@ for (const [key, authHost, cb, prefix] of [
 ]) {
   test(`${key}: start -> callback persists encrypted grant and installation`, async (t) => {
     const e = env();
+    const hasOwnerColumn = key === "google_drive";
+    if (hasOwnerColumn) {
+      const originalPrepare = e.DB.prepare.bind(e.DB);
+      e.DB.prepare = (sql) => sql.includes("PRAGMA table_info(user_oauth_tokens)")
+        ? { all: async () => ({ results: [{ name: "oauth_owner" }, { name: "oauth_client_id" }] }) }
+        : originalPrepare(sql);
+    }
     const res = await beginConnectorOAuth(post(`/api/work/connect/${key}/start`, { return_to: "/admin/settings/customize?view=plugins" }), e, "au_test", key);
     const { authorize_url } = await res.json();
     const auth = new URL(authorize_url);
@@ -139,9 +153,21 @@ for (const [key, authHost, cb, prefix] of [
 
     const upsert = e.DB.log.find((l) => /INSERT INTO user_oauth_tokens/.test(l.sql));
     assert.ok(upsert, "token upsert ran");
-    assert.equal(upsert.args[1], key);
-    assert.equal(upsert.args[2], key === "github" ? "SamPrimeaux" : "info@inneranimals.com");
-    assert.notEqual(upsert.args[3], "at", "access token is sealed, not plaintext");
+    const providerIndex = hasOwnerColumn ? 3 : 1;
+    const accountIndex = hasOwnerColumn ? 4 : 2;
+    const accessIndex = hasOwnerColumn ? 5 : 3;
+    const metadataIndex = hasOwnerColumn ? 9 : 7;
+    if (hasOwnerColumn) {
+      assert.equal(upsert.args[1], "local-studio");
+      assert.equal(upsert.args[2], e.GOOGLE_CLIENT_ID);
+      assert.match(upsert.sql, /ON CONFLICT\(account_id, oauth_owner, provider, account_identifier\)/);
+    }
+    assert.equal(upsert.args[providerIndex], key);
+    assert.equal(upsert.args[accountIndex], key === "github" ? "SamPrimeaux" : "info@inneranimals.com");
+    assert.notEqual(upsert.args[accessIndex], "at", "access token is sealed, not plaintext");
+    const grantMetadata = JSON.parse(upsert.args[metadataIndex]);
+    assert.equal(grantMetadata.oauth_owner, "local-studio");
+    assert.equal(grantMetadata.oauth_client_id, key === "github" ? e.GITHUB_CLIENT_ID : e.GOOGLE_CLIENT_ID);
     assert.ok(e.DB.log.some((l) => /INSERT INTO agentsam_plugin_installations/.test(l.sql)));
 
     // The authorization code is single-use. A repeated browser callback may
@@ -179,7 +205,7 @@ test("GitHub repository read uses only the account-bound sealed grant and never 
     assert.match(sql,/account_id\s*=\s*\?/);
     return {bind(...args){lookedUpAccount=args[0];lookedUpUser=args[1];return {async first(){
       if(args[0]!==account||args[1]!=="user23")return null;
-      return {account_identifier:"user23",access_token_encrypted:encoded,expires_at:null,metadata_json:JSON.stringify({scope_provenance:"github_installation_permissions"})};
+      return {account_identifier:"user23",access_token_encrypted:encoded,expires_at:null,metadata_json:JSON.stringify({scope_provenance:"github_installation_permissions",oauth_owner:"local-studio",oauth_client_id:"ghid"})};
     }};}};
   }};
   const read=async (url, options)=>{
@@ -210,7 +236,7 @@ test("GitHub repository read rejects missing grants and revoked provider respons
   const missing=await listGitHubConnectionRepositories(new Request("https://agentsam.inneranimalmedia.com/api/work/github/repos?connection_id=github%3Anope"),e,"au_missing",async()=>{throw new Error("network should not be called");});
   assert.equal(missing.status,404);
   const encoded=await sealOauthToken(e.VAULT_MASTER_KEY,"test_revoke_token",oauthAad("github","au_one","owner"));
-  e.DB={prepare(sql){return {bind(){return {async first(){return {account_identifier:"owner",access_token_encrypted:encoded,expires_at:null,metadata_json:JSON.stringify({scope_provenance:"github_installation_permissions"})};}};}};}};
+  e.DB={prepare(sql){return {bind(){return {async first(){return {account_identifier:"owner",access_token_encrypted:encoded,expires_at:null,metadata_json:JSON.stringify({scope_provenance:"github_installation_permissions",oauth_owner:"local-studio",oauth_client_id:"ghid"})};}};}};}};
   const revoked=await listGitHubConnectionRepositories(new Request("https://agentsam.inneranimalmedia.com/api/work/github/repos?connection_id=github%3Aowner"),e,"au_one",async()=>Response.json({message:"Requires reauthorization"},{status:401}));
   assert.equal(revoked.status,403);
   assert.equal((await revoked.json()).error,"github_repository_access_denied");
@@ -227,8 +253,8 @@ test("expired GitHub App user token refreshes before the account-scoped reposito
   e.DB={prepare(sql){return {bind(...args){return {
     async first(){
       assert.match(sql,/account_id=\?/);
-      assert.deepEqual(args,[owner,account]);
-      return {account_identifier:account,access_token_encrypted:oldAccess,refresh_token_encrypted:refresh,expires_at:oldExpiry,metadata_json:JSON.stringify({scope_provenance:"github_installation_permissions"})};
+      assert.deepEqual(args,[owner,account,"ghid"]);
+      return {account_identifier:account,access_token_encrypted:oldAccess,refresh_token_encrypted:refresh,expires_at:oldExpiry,metadata_json:JSON.stringify({scope_provenance:"github_installation_permissions",oauth_owner:"local-studio",oauth_client_id:"ghid"})};
     },
     async run(){
       events.push({sql,args});
@@ -258,7 +284,7 @@ test("expired GitHub App user token refreshes before the account-scoped reposito
 test("repository transport failure is redacted but distinguishes timeout",async()=>{
   const e=env(),owner="au_timeout",account="ExampleOwner";
   const encrypted=await sealOauthToken(e.VAULT_MASTER_KEY,"existing-account-token",oauthAad("github",owner,account));
-  e.DB={prepare(){return {bind(){return {async first(){return {access_token_encrypted:encrypted,expires_at:null,metadata_json:JSON.stringify({scope_provenance:"github_installation_permissions"})};}};}};}};
+  e.DB={prepare(){return {bind(){return {async first(){return {access_token_encrypted:encrypted,expires_at:null,metadata_json:JSON.stringify({scope_provenance:"github_installation_permissions",oauth_owner:"local-studio",oauth_client_id:"ghid"})};}};}};}};
   const response=await listGitHubConnectionRepositories(new Request(
     "https://agentsam.inneranimalmedia.com/api/work/github/repos?connection_id=github%3AExampleOwner"
   ),e,owner,async()=>{const error=new Error("sensitive upstream URL and bearer text");error.name="TimeoutError";throw error;});
@@ -302,7 +328,7 @@ test("Google Drive plugin ID resolves the existing OAuth flow instead of hardcod
 
 test("Cloudflare parent plugin connects through its registered host flow and preserves explicit pack selection",async()=>{
   const plugin={
-    id:'plg_7e87811e8fc59e99',plugin_key:'agentsam-mcp',provider_key:'cloudflare',
+    id:'plg_7e87811e8fc59e99',plugin_key:'cloudflare',provider_key:'cloudflare',
     plugin_kind:'oauth',auth_type:'oauth',
     oauth_connect_url:'/api/connections/cloudflare/start',
     config_json:JSON.stringify({oauth_permissions:{version:1,default_packs:['store','build','create']}}),
@@ -336,9 +362,9 @@ test('Drive reconnect retains the selected account full-drive permission instead
   const e=env();
   const old=e.DB.prepare.bind(e.DB);
   e.DB.prepare=(sql)=>{
-    if(sql.includes('SELECT scopes FROM user_oauth_tokens WHERE account_id=?'))return {
+    if(sql.includes('SELECT scopes,metadata_json FROM user_oauth_tokens WHERE account_id=?'))return {
       bind:(owner,provider,account)=>({first:async()=>owner==='au_test'&&provider==='google_drive'&&account==='connected@example.com'
-        ? {scopes:'https://www.googleapis.com/auth/drive'} : null}),
+        ? {scopes:'https://www.googleapis.com/auth/drive',metadata_json:JSON.stringify({oauth_owner:'local-studio',oauth_client_id:'gid'})} : null}),
     };
     return old(sql);
   };
@@ -391,4 +417,28 @@ test('GitHub refresh lease contention prevents replaying a rotating refresh toke
   e.DB={prepare(){return {bind(){return {async first(){return row},async run(){return {meta:{changes:0}}}}}}}};
   const result=await resolveGithubConnectorAccess(e,'au_fixture','owner',{fetchImpl:async()=>{throw Error('refresh token must not be replayed')}});
   assert.equal(result.code,'github_oauth_refresh_concurrent_retry');
+});
+
+
+test("Google connector access rejects another application's provider grant", async () => {
+  const e=env();
+  const account="drive@example.com", user="au_fixture";
+  const aad=oauthAad("google_drive",user,account);
+  const encrypted=await sealOauthToken(e.VAULT_MASTER_KEY,"foreign-access",aad);
+  const original=e.DB.prepare.bind(e.DB);
+  e.DB.prepare=(sql)=>{
+    if(sql.includes("SELECT account_identifier, access_token_encrypted")) return {
+      bind:()=>({first:async()=>({
+        account_identifier:account,
+        access_token_encrypted:encrypted,
+        refresh_token_encrypted:null,
+        scopes:"https://www.googleapis.com/auth/drive.file",
+        expires_at:null,
+        metadata_json:JSON.stringify({oauth_owner:"inneranimalmedia",oauth_client_id:"iam-google-client"}),
+      })}),
+    };
+    return original(sql);
+  };
+  const result=await resolveConnectorAccess(e,user,"google_drive",account);
+  assert.deepEqual(result,{ok:false,code:"oauth_reconnect_required"});
 });

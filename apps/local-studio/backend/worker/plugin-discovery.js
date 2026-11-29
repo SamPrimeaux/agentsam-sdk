@@ -4,7 +4,9 @@
  * and registers NO executable tools until a real auth/connection flow exists.
  */
 import { installPlugin, updatePluginPreferences } from '@inneranimalmedia/agentsam-sdk/plugins';
-import { loadPluginRegistry } from './plugin-registry.js';
+import { CLOUDFLARE_PLUGIN_KEY, loadPluginRegistry } from './plugin-registry.js';
+import { connectorProvider } from './connector-oauth.js';
+import { PROVIDER as GMAIL_PROVIDER } from './gmail-service.js';
 import { normalizeCatalogSideStage } from './plugin-side-stages.js';
 import { validatePluginCatalogEndpoint } from './plugin-discovery-policy.js';
 import { ENTERTAINMENT_PLUGIN_KEYS, installFirstPartyEntertainment, removeFirstPartyEntertainment } from './first-party-entertainment.js';
@@ -192,6 +194,15 @@ export async function discoverPublicPlugins(env, requestFetch = fetch) {
   };
 }
 
+/** The single server-side answer to "can this app start OAuth for this plugin?".
+ * The UI renders its Connect action from this flag and keeps no provider list. */
+export function platformPluginConnectable(row) {
+  if (row?.plugin_kind !== 'oauth' || row?.auth_type !== 'oauth') return false;
+  if (row.plugin_key === CLOUDFLARE_PLUGIN_KEY) return true;
+  const provider = String(row.provider_key || '').trim().toLowerCase();
+  return Boolean(connectorProvider(provider)) || provider === GMAIL_PROVIDER;
+}
+
 export function projectPlatformPluginDefinitions(rows, tools = []) {
   return (Array.isArray(rows)?rows:[]).map(row=>{
     let metadata={},capabilities=[];
@@ -200,13 +211,14 @@ export function projectPlatformPluginDefinitions(rows, tools = []) {
     const installedCount=Number(row.installations||0);
     const isStage=metadata?.side_stage?.renderer==='builtin';
     return {
-      pluginKey:row.plugin_key,name:row.display_name,description:row.description||'',
+      id:row.id,pluginKey:row.plugin_key,name:row.display_name,description:row.description||'',
       kind:row.plugin_kind,category:row.category,provider:row.provider_key,
       version:row.version,capabilities,installed:installedCount>0,
       enabled:Number(row.enabled)===1,setupStatus:row.setup_status||'not_installed',
       surface:isStage?'side_stage':metadata?.app?'app':'integration',
       // 'declared' is NOT the same as a verified executable tool or healthy connection.
       readiness:tools.some(tool=>tool.plugin_key===row.plugin_key)?'tools_registered':'definition_only',
+      connectable:platformPluginConnectable(row),
     };
   });
 }
@@ -223,8 +235,8 @@ export async function listCatalogForAccount(env, accountId, fetcher = fetch) {
   // Platform definitions are authoritative catalog entries, whether or not
   // this account has installed them. Do not fabricate an OAuth grant or tool.
   const registryRows = await env.DB.prepare(`
-    SELECT p.plugin_key,p.display_name,p.description,p.plugin_kind,p.category,
-           p.version,p.provider_key,p.capabilities_json,p.metadata_json,
+    SELECT p.id,p.plugin_key,p.display_name,p.description,p.plugin_kind,p.category,
+           p.version,p.provider_key,p.auth_type,p.capabilities_json,p.metadata_json,
            SUM(CASE WHEN i.id IS NOT NULL THEN 1 ELSE 0 END) AS installations,
            MAX(CASE WHEN i.enabled=1 THEN 1 ELSE 0 END) AS enabled,
            MAX(CASE WHEN i.enabled=1 THEN i.setup_status ELSE NULL END) AS setup_status

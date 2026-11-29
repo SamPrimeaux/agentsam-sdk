@@ -1596,12 +1596,11 @@ export default {
     if (isStudioMcps) {
       try {
         if(url.pathname==="/api/settings/mcps/workspace-policy"){
-          const accountId=await resolveMcpCliAccount(request,env,"workspace");
+          const accountId=await sessionAccount()||await resolveMcpCliAccount(request,env,"workspace");
           return await handleMcpWorkspacePolicy(request,env,accountId);
         }
-        const accountId=request.headers.has("authorization")
-          ? await resolveMcpCliAccount(request,env,"register")
-          : await sessionAccount();
+        const accountId=await sessionAccount()
+          ||(request.headers.has("authorization") ? await resolveMcpCliAccount(request,env,"register") : null);
         return await handleStudioMcps(request,env,accountId);
       } catch(error) {
         console.warn('studio_mcps_error',String(error?.message||error).slice(0,150));

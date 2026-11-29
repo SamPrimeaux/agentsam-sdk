@@ -9,7 +9,7 @@ export const LOGIN_PROVIDERS = Object.freeze([
   { id: 'google', label: 'Google', aliases: ['1', 'google'] },
   { id: 'github', label: 'GitHub', aliases: ['2', 'github', 'gh'] },
   { id: 'cloudflare', label: 'Cloudflare', aliases: ['3', 'cloudflare', 'cf'] },
-  { id: 'inneranimalmedia', label: 'Inner Animal Media account', aliases: ['4', 'iam', 'inneranimalmedia', 'agentsam'] },
+  { id: 'inneranimalmedia', label: 'Inner Animal Media account (optional)', aliases: ['4', 'iam', 'inneranimalmedia'] },
 ]);
 
 export function resolveLoginProvider(value) {
@@ -30,8 +30,8 @@ export async function promptLoginProvider(options = {}) {
   const preset = resolveLoginProvider(options.provider);
   if (preset) return preset;
 
-  // Non-interactive / CI: default to the AgentSam CLI OAuth client.
-  if (!input?.isTTY || !output?.isTTY || options.skipPrompt === true) return 'inneranimalmedia';
+  // Non-interactive / CI: sign in through the Local Studio host with Google.
+  if (!input?.isTTY || !output?.isTTY || options.skipPrompt === true) return 'google';
 
   writeLine(write, '');
   writeLine(write, '  Sign in with');
@@ -53,10 +53,10 @@ export async function promptLoginProvider(options = {}) {
 }
 
 export async function runLogin(argv = [], options = {}) {
-  const allowed = new Set(['--json', '--provider', '--iam', '--google', '--github', '--cloudflare']);
+  const allowed = new Set(['--json', '--provider', '--iam', '--google', '--github', '--cloudflare', '--host']);
   const unknown = argv.filter((arg) => {
     if (allowed.has(arg)) return false;
-    if (arg.startsWith('--provider=')) return false;
+    if (arg.startsWith('--provider=') || arg.startsWith('--host=')) return false;
     return true;
   });
   if (unknown.length) throw new Error(`unknown login option: ${unknown[0]}`);
@@ -64,12 +64,14 @@ export async function runLogin(argv = [], options = {}) {
   const authenticate = options.authenticateImpl || authenticateViaBrowser;
 
   let providerFlag = null;
+  let hostFlag = '';
   for (const arg of argv) {
     if (arg === '--iam') providerFlag = 'inneranimalmedia';
     if (arg === '--google') providerFlag = 'google';
     if (arg === '--github') providerFlag = 'github';
     if (arg === '--cloudflare') providerFlag = 'cloudflare';
     if (arg.startsWith('--provider=')) providerFlag = arg.slice('--provider='.length);
+    if (arg.startsWith('--host=')) hostFlag = arg.slice('--host='.length);
   }
 
   const provider = await promptLoginProvider({
@@ -93,6 +95,7 @@ export async function runLogin(argv = [], options = {}) {
     input: options.input,
     output: options.output,
     loginProvider: provider,
+    studioHost: hostFlag || options.studioHost,
   });
   if (!String(session?.access_token || '').trim()) throw new Error('Agent Sam login did not return a browser session credential');
   // authenticateViaBrowser persists by default. Keep injected transports/test flows equivalent.

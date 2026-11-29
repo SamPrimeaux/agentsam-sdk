@@ -19,6 +19,10 @@ function withFailureOrigin(error, origin) {
   return failure;
 }
 
+// The one place the Cloudflare plugin key is read from; everything else imports this.
+export const CLOUDFLARE_PLUGIN_KEY = CLOUDFLARE_PLUGIN_MANIFEST.plugin_key;
+export const CLOUDFLARE_PLUGIN_NAME = CLOUDFLARE_PLUGIN_MANIFEST.display_name;
+
 const LOCAL_STUDIO_CLOUDFLARE_MANIFEST = Object.freeze({
   ...CLOUDFLARE_PLUGIN_MANIFEST,
   installation_key: 'local-studio-pkce',
@@ -37,7 +41,7 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
   if (probe) {
     await recordPluginHealthCheck(env.DB, {
       pluginId: installed.plugin_id,
-    pluginKey: 'agentsam-mcp',
+      pluginKey: CLOUDFLARE_PLUGIN_KEY,
       accountId,
       environment: options.environment || 'production',
       checkKind: 'oauth_probe',
@@ -116,20 +120,20 @@ async function recordToolHealth(env, accountId, plugin, status, startedAt, error
 
 export async function createLocalStudioPluginRuntime(env, accountId, options = {}) {
   let registry = await loadPluginRegistry(env, accountId);
-  let plugin = registry.plugins.find((row) => row.plugin_key === 'agentsam-mcp');
+  let plugin = registry.plugins.find((row) => row.plugin_key === CLOUDFLARE_PLUGIN_KEY);
   if (!plugin) {
     await materializeCloudflarePlugin(env, accountId, { connected: true, checkSource: 'tool_call' });
     registry = await loadPluginRegistry(env, accountId);
-    plugin = registry.plugins.find((row) => row.plugin_key === 'agentsam-mcp');
+    plugin = registry.plugins.find((row) => row.plugin_key === CLOUDFLARE_PLUGIN_KEY);
   }
   const dispatch = async ({ tool, args }) => {
     if (!plugin) throw new Error('cloudflare_plugin_not_installed');
     const startedAt = Date.now();
     try {
       let result;
-      if (tool.tool_key === 'agentsam-mcp.docs' || tool.tool_key === 'agentsam-mcp.search') {
+      if (tool.tool_key === `${CLOUDFLARE_PLUGIN_KEY}.docs` || tool.tool_key === `${CLOUDFLARE_PLUGIN_KEY}.search`) {
         result = await searchCloudflareApi(args.query || args.code);
-      } else if (tool.tool_key === 'agentsam-mcp.execute') {
+      } else if (tool.tool_key === `${CLOUDFLARE_PLUGIN_KEY}.execute`) {
         result = await executeAgentSamCloudflareProgram(env, accountId, args.code);
       } else {
         throw new Error(`cloudflare_tool_unsupported:${tool.tool_key}`);

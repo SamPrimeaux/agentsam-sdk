@@ -24,9 +24,12 @@ export function createPluginOAuthPermissionRegistry(env, options = {}) {
     async getOAuthPermissionCatalog(providerKey) {
       if (!env?.DB?.prepare) return null;
       const normalizedProvider = String(providerKey || '').trim().toLowerCase();
-      const pluginKey = String(options.pluginKeys?.[normalizedProvider] || (
-        normalizedProvider === 'cloudflare' ? 'agentsam-mcp' : ''
-      )).trim();
+      // The manifest owns the default Cloudflare plugin key. Loaded lazily so importing this
+      // module (e.g. from the queue route) never requires the SDK package to be resolvable.
+      const defaultKey = normalizedProvider === 'cloudflare'
+        ? (await import('@inneranimalmedia/agentsam-sdk/plugins')).CLOUDFLARE_PLUGIN_MANIFEST.plugin_key
+        : '';
+      const pluginKey = String(options.pluginKeys?.[normalizedProvider] || defaultKey).trim();
       if (!pluginKey) return null;
 
       let row;
@@ -125,8 +128,12 @@ export function createPluginOAuthPermissionRegistry(env, options = {}) {
       try {
         const row = await env.DB.prepare(
           'SELECT scopes FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=LOWER(?) ' +
-          'AND account_identifier=? AND is_active=1 AND revoked_at IS NULL LIMIT 1',
-        ).bind(String(ownerId), String(providerKey), String(accountIdentifier)).first();
+          'AND account_identifier=? AND is_active=1 AND revoked_at IS NULL ' +
+          "AND ((CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
+          "AND COALESCE(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END, " +
+          "CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END)=?) " +
+          "OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END=?) LIMIT 1",
+        ).bind(String(ownerId), String(providerKey), String(accountIdentifier), String(env?.CLOUDFLARE_OAUTH_CLIENT_ID || '').trim(), String(env?.CLOUDFLARE_OAUTH_CLIENT_ID || '').trim()).first();
         if (!row) return [];
         return unique(String(row.scopes || '').split(/\s+/));
       } catch {

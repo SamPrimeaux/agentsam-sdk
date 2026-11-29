@@ -1,7 +1,7 @@
 /**
  * Canonical Cloudflare connection writer → user_oauth_tokens (SSOT).
  *
- * One row per (account_id, provider=cloudflare, account_identifier).
+ * One row per (account_id, oauth_owner=local-studio, provider=cloudflare, account_identifier).
  * Scopes are the granted set from the current OAuth token response only —
  * never a historical union of prior grants (stale scopes must not inflate auth).
  * Provenance is the real OAuth client_id only — no invented app-name enum.
@@ -12,7 +12,7 @@
  * - scopes            → scopes column
  */
 
-import { oauthAad, sealOauthToken } from '../../../agentsam-vault/src/crypto/oauth-envelope.js';
+import { oauthAad, sealOauthToken, unsealOauthToken } from '../../../agentsam-vault/src/crypto/oauth-envelope.js';
 import { getCloudflareCapability } from './capabilities.js';
 
 const PROVIDER = 'cloudflare';
@@ -44,6 +44,18 @@ function parseMeta(raw) {
 
 function vaultMaterial(env) {
   return clean(env?.VAULT_MASTER_KEY || env?.VAULT_KEY);
+}
+
+async function userOauthTokenColumns(env) {
+  const statement = env.DB.prepare("PRAGMA table_info(user_oauth_tokens)");
+  let result = null;
+  if (typeof statement?.all === "function") {
+    result = await statement.all();
+  } else if (typeof statement?.bind === "function") {
+    const bound = statement.bind();
+    if (typeof bound?.all === "function") result = await bound.all();
+  }
+  return new Set((result?.results || []).map((row) => clean(row?.name)).filter(Boolean));
 }
 
 /**
@@ -135,14 +147,20 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
 
   const now = Math.floor(Date.now() / 1000);
   const incomingScopes = splitScopes(input.scopes);
+  const tokenColumns = await userOauthTokenColumns(env);
+  const hasOwnerColumn = tokenColumns.has('oauth_owner');
   let existing = null;
   try {
-    existing = await env.DB.prepare(
-      `SELECT scopes, metadata_json, access_token_encrypted, refresh_token_encrypted, created_at
-       FROM user_oauth_tokens
-       WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ?
-       LIMIT 1`,
-    ).bind(userId, PROVIDER, accountId).first();
+    const existingSql = hasOwnerColumn
+      ? `SELECT scopes, metadata_json, access_token_encrypted, refresh_token_encrypted, created_at, oauth_owner
+         FROM user_oauth_tokens
+         WHERE account_id = ? AND oauth_owner = 'local-studio' AND LOWER(provider) = ? AND account_identifier = ?
+         LIMIT 1`
+      : `SELECT scopes, metadata_json, access_token_encrypted, refresh_token_encrypted, created_at
+         FROM user_oauth_tokens
+         WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ?
+         LIMIT 1`;
+    existing = await env.DB.prepare(existingSql).bind(userId, PROVIDER, accountId).first();
   } catch (err) {
     return { ok: false, error: 'user_oauth_tokens_unavailable', detail: String(err?.message || err) };
   }
@@ -155,7 +173,21 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
   const scopesStr = grantedScopes.join(' ') || null;
 
   const priorMeta = parseMeta(existing?.metadata_json);
-  const clientId = clean(input.clientId) || clean(priorMeta.connected_via_client_id) || null;
+  const clientId = clean(input.clientId) || clean(priorMeta.oauth_client_id) || clean(priorMeta.connected_via_client_id) || null;
+  const existingClientId = clean(priorMeta.oauth_client_id) || clean(priorMeta.connected_via_client_id);
+  const sameLocalClient = Boolean(existing && clientId && existingClientId === clientId &&
+    (hasOwnerColumn ? existing.oauth_owner === 'local-studio' : (
+      priorMeta.oauth_owner === 'local-studio' || priorMeta.connected_via_client_id === clientId ||
+      (!priorMeta.oauth_owner && priorMeta.product === 'agentsam-work')
+    )));
+  if (!hasOwnerColumn && existing) {
+    const existingOwner = clean(priorMeta.oauth_owner);
+    const sameLocalClient = clientId && clean(priorMeta.connected_via_client_id || priorMeta.oauth_client_id) === clientId;
+    const legacyLocalStudio = !existingOwner && priorMeta.product === 'agentsam-work';
+    if ((existingOwner && existingOwner !== 'local-studio') || (!existingOwner && !sameLocalClient && !legacyLocalStudio)) {
+      return { ok: false, error: 'oauth_token_owner_conflict' };
+    }
+  }
   // A capability is recorded as granted only when every scope it needs is in the token's real scopes.
   // Requested-but-denied capabilities (e.g. Images/Stream) must not be advertised as available.
   const grantedSet = new Set(grantedScopes);
@@ -177,6 +209,8 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
       ...priorMeta,
       cloudflare_account_id: accountId,
       status: 'connected',
+      oauth_owner: 'local-studio',
+      ...(clientId ? { oauth_client_id: clientId } : {}),
       last_connected_at: now,
     };
     if (accountDisplay) next.display = accountDisplay;
@@ -191,37 +225,59 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
     metadataJson = JSON.stringify({
       cloudflare_account_id: accountId,
       status: 'connected',
-      ...(clientId ? { connected_via_client_id: clientId } : {}),
+      oauth_owner: 'local-studio',
+      ...(clientId ? { oauth_client_id: clientId, connected_via_client_id: clientId } : {}),
     });
   }
 
   const expiresAt = input.expiresAt != null ? Number(input.expiresAt) : null;
-  const refreshToken = clean(input.refreshToken) || null;
 
   const material = vaultMaterial(env);
   if (!material) return { ok: false, error: 'vault_required' };
+  const aad = oauthAad(PROVIDER, userId, accountId);
+  let refreshToken = clean(input.refreshToken) || null;
+  if (!refreshToken && sameLocalClient && existing?.refresh_token_encrypted) {
+    try {
+      refreshToken = clean(await unsealOauthToken(material, existing.refresh_token_encrypted, aad)) || null;
+    } catch {
+      // A refresh token from another vault/client generation is never reused.
+    }
+  }
 
   let accessEnc = null;
   let refreshEnc = null;
   try {
-    const aad = oauthAad(PROVIDER, userId, accountId);
     accessEnc = await sealOauthToken(material, accessToken, aad);
     refreshEnc = refreshToken ? await sealOauthToken(material, refreshToken, aad) : null;
   } catch (err) {
     return { ok: false, error: err?.code || 'vault_unavailable', detail: String(err?.message || err) };
   }
 
-  // Keep other Cloudflare account rows active. The composite PK supports one
-  // row per (account_id, provider, account_identifier).
+  // Keep other Cloudflare account rows active. The owner-scoped composite key
+  // allows the same provider account to exist independently for IAM and Local Studio.
   try {
+    const insertColumns = [
+      'account_id',
+      ...(hasOwnerColumn ? ['oauth_owner', 'oauth_client_id'] : []),
+      'provider', 'account_identifier',
+      'access_token_encrypted', 'refresh_token_encrypted',
+      'scopes', 'expires_at', 'metadata_json', 'is_active', 'created_at', 'updated_at',
+      'revoked_at', 'refresh_failure_count',
+    ];
+    const insertValues = [
+      userId,
+      ...(hasOwnerColumn ? ['local-studio', clientId] : []),
+      PROVIDER, accountId, accessEnc, refreshEnc, scopesStr, expiresAt, metadataJson,
+      1, existing ? Number(existing.created_at) || now : now, now, null, 0,
+    ];
+    const conflictTarget = hasOwnerColumn
+      ? 'account_id, oauth_owner, provider, account_identifier'
+      : 'account_id, provider, account_identifier';
     await env.DB.prepare(
-      `INSERT INTO user_oauth_tokens (
-         account_id, provider, account_identifier,
-         access_token_encrypted, refresh_token_encrypted,
-         scopes, expires_at, metadata_json, is_active, created_at, updated_at,
-         revoked_at, refresh_failure_count
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, NULL, 0)
-       ON CONFLICT(account_id, provider, account_identifier) DO UPDATE SET
+      `INSERT INTO user_oauth_tokens (${insertColumns.join(', ')})
+       VALUES (${insertColumns.map(() => '?').join(', ')})
+       ON CONFLICT(${conflictTarget}) DO UPDATE SET
+         ${hasOwnerColumn ? 'oauth_client_id = excluded.oauth_client_id, ' : ''}
          access_token_encrypted = excluded.access_token_encrypted,
          refresh_token_encrypted = COALESCE(excluded.refresh_token_encrypted, user_oauth_tokens.refresh_token_encrypted),
          scopes = excluded.scopes,
@@ -233,18 +289,7 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
          refresh_failure_count = 0,
          last_refresh_at = NULL,
          updated_at = excluded.updated_at`,
-    ).bind(
-      userId,
-      PROVIDER,
-      accountId,
-      accessEnc,
-      refreshEnc,
-      scopesStr,
-      expiresAt,
-      metadataJson,
-      existing ? Number(existing.created_at) || now : now,
-      now,
-    ).run();
+    ).bind(...insertValues).run();
   } catch (err) {
     return { ok: false, error: 'upsert_failed', detail: String(err?.message || err) };
   }

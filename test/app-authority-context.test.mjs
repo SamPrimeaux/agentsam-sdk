@@ -18,7 +18,8 @@ test('Local Studio context resolves from nearest agentsam.app.json', () => {
     cwd: path.join(ROOT, 'apps/local-studio/frontend'),
   });
   assert.equal(context.app_id, 'local-studio');
-  assert.equal(context.host_origin, null);
+  // The manifest declares its own host registration; nothing is aliased to a platform issuer.
+  assert.equal(context.host_origin, 'https://agentsam.inneranimalmedia.com');
   assert.match(context.source || '', /apps\/local-studio\/agentsam\.app\.json$/);
 });
 

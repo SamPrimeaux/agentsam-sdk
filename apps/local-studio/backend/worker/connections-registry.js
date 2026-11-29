@@ -2,7 +2,7 @@ import {
   cloudflareConnectionSafeStatus,
   loadCloudflareConnectionRecord,
 } from "@inneranimalmedia/agentsam-connector-cloudflare";
-import { loadPluginRegistry, materializeCloudflarePlugin } from "./plugin-registry.js";
+import { CLOUDFLARE_PLUGIN_KEY, CLOUDFLARE_PLUGIN_NAME, loadPluginRegistry, materializeCloudflarePlugin } from "./plugin-registry.js";
 import { listAccountSideStages } from "./plugin-side-stages.js";
 
 export const BYOK_PROVIDER_DEFINITIONS = Object.freeze([
@@ -48,17 +48,29 @@ export function parseOauthConnectionRef(secretRef) {
  * state from the matching user_oauth_tokens row (via the install's secret_ref), never
  * from the catalog-v1 MCP flow.
  */
-export function applyOauthPluginState(plugin, tokenRows = []) {
+export function applyOauthPluginState(plugin, tokenRows = [], env = {}) {
   // Cloudflare has its own connection and health authority. Only these
   // generic OAuth connectors should derive status from user_oauth_tokens.
   if (plugin?.plugin_kind !== "oauth" || !["google_gmail","google_drive","google_calendar","github"].includes(plugin.provider_key)) return plugin;
   const ref = parseOauthConnectionRef(plugin.secret_ref);
+  const expectedClientId = plugin.provider_key === "github"
+    ? String(env.GITHUB_CLIENT_ID || "").trim()
+    : String(env.GOOGLE_CLIENT_ID || "").trim();
   const token = ref
-    ? tokenRows.find((row) => String(row.provider).toLowerCase() === ref.provider
-        && String(row.account_identifier) === ref.accountIdentifier)
+    ? tokenRows.find((row) => {
+        const metadata = parseMetadata(row?.metadata_json);
+        return String(row.provider).toLowerCase() === ref.provider
+          && String(row.account_identifier) === ref.accountIdentifier
+          && metadata.oauth_owner === "local-studio"
+          && metadata.oauth_client_id === expectedClientId;
+      })
     : null;
-  const live = token && Number(token.is_active) === 1 && !token.revoked_at;
-  const failing = token && !token.revoked_at && token.last_refresh_error_code;
+  const metadata = parseMetadata(token?.metadata_json);
+  const ownerMatches = Boolean(expectedClientId) && Boolean(token)
+    && metadata.oauth_owner === "local-studio"
+    && metadata.oauth_client_id === expectedClientId;
+  const live = ownerMatches && Number(token?.is_active) === 1 && !token?.revoked_at;
+  const failing = ownerMatches && token && !token.revoked_at && token.last_refresh_error_code;
   return {
     ...plugin,
     connection_ref: ref ? ref.provider + ":" + ref.accountIdentifier : null,
@@ -145,14 +157,17 @@ export async function loadConnectionsRegistry(env, userId) {
       }),
     env.DB.prepare(`SELECT LOWER(provider) AS provider,COUNT(*) AS active_count
       FROM user_oauth_tokens
-      WHERE account_id=? AND is_active=1 AND LOWER(provider) IN ('github','google_drive','google_gmail')
-      GROUP BY provider`).bind(userId).all().then(value=>({available:true,rows:value.results||[]}),
+      WHERE account_id=? AND is_active=1 AND LOWER(provider) IN ('github','google_drive','google_calendar','google_gmail')
+        AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
+        AND ((LOWER(provider)='github' AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?)
+          OR (LOWER(provider) IN ('google_drive','google_calendar','google_gmail') AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?))
+      GROUP BY provider`).bind(userId, env.GITHUB_CLIENT_ID || "", env.GOOGLE_CLIENT_ID || "").all().then(value=>({available:true,rows:value.results||[]}),
       ()=>({available:false,rows:[]})),
     env.DB.prepare(`SELECT id,provider,owner,name,repo_full_name,default_branch,is_active
       FROM code_repositories WHERE account_id=? AND is_active=1
       ORDER BY updated_at DESC LIMIT 75`).bind(userId).all().then(value=>({available:true,rows:value.results||[]}),
       ()=>({available:false,rows:[]})),
-    env.DB.prepare(`SELECT LOWER(provider) AS provider,account_identifier,is_active,revoked_at,last_refresh_error_code
+    env.DB.prepare(`SELECT LOWER(provider) AS provider,account_identifier,is_active,revoked_at,last_refresh_error_code,metadata_json
       FROM user_oauth_tokens WHERE account_id=?`).bind(userId).all()
       .then(value=>value.results||[],()=>[]),
   ]);
@@ -179,8 +194,8 @@ export async function loadConnectionsRegistry(env, userId) {
     });
   const sideStages = allSideStages.filter(stage => stage.enabled);
   const pluginRegistry = await loadPluginRegistry(env, userId, { includeDisabled: true });
-  pluginRegistry.plugins = pluginRegistry.plugins.map((row) => applyOauthPluginState(row, oauthTokenRows));
-  const cloudflarePlugin = pluginRegistry.plugins.find((row) => row.plugin_key === "agentsam-mcp") || null;
+  pluginRegistry.plugins = pluginRegistry.plugins.map((row) => applyOauthPluginState(row, oauthTokenRows, env));
+  const cloudflarePlugin = pluginRegistry.plugins.find((row) => row.plugin_key === CLOUDFLARE_PLUGIN_KEY) || null;
   const nativeSideStage = row =>
     row.family_key === 'core' && row.plugin_kind === 'native' &&
     row.metadata?.side_stage?.renderer === 'builtin';
@@ -244,8 +259,8 @@ export async function loadConnectionsRegistry(env, userId) {
     connections: [
       {
         provider: "cloudflare",
-        plugin_key: "agentsam-mcp",
-        display_name: "AgentSam MCP",
+        plugin_key: CLOUDFLARE_PLUGIN_KEY,
+        display_name: CLOUDFLARE_PLUGIN_NAME,
         kind: "oauth",
         status: oauthConnected ? "connected" : "not_configured",
         available: cloudflare.configured,

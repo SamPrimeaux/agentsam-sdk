@@ -10,6 +10,7 @@ import {
   manageD1Resource,
   readPostgresMetrics,
 } from '@inneranimalmedia/agentsam-database-editor/backend';
+import { lookupAccountApiKey, sha256Hex } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 import { resolveCloudflareCredential as resolveCloudflareConnectorCredential } from '@inneranimalmedia/agentsam-connector-cloudflare/credential';
 import { scheduleStudioErrorLog } from './studio-error-log.js';
 import { listCloudflareConnectionRecords } from '@inneranimalmedia/agentsam-connector-cloudflare/credential';
@@ -41,17 +42,6 @@ function splitScopes(value) {
   return clean(value).split(/[\s,]+/).filter(Boolean);
 }
 
-async function sha256Hex(value) {
-  const bytes = await crypto.subtle.digest(
-    'SHA-256',
-    new TextEncoder().encode(String(value || '')),
-  );
-  return [...new Uint8Array(bytes)]
-    .map((byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-
 const OAUTH_D1_CAPABILITIES = Object.freeze([
   'schema', 'read', 'query', 'insert', 'update', 'delete', 'metrics',
 ]);
@@ -79,20 +69,13 @@ function withSourceProvenance(source, provenance) {
   };
 }
 
+// The deployment's own AGENTSAM_API_KEY (an aak_ account key) names the account that owns
+// the bound database. Hashing, revocation, expiry and the service-key rule live in identity.
 async function resolveDeploymentOwnerAccount(env) {
   const token = clean(env?.AGENTSAM_API_KEY);
   if (!token || !env?.DB?.prepare) return null;
   try {
-    const hash = await sha256Hex(token);
-    const row = await env.DB.prepare(
-      `SELECT account_id
-         FROM agentsam_api_credentials
-        WHERE credential_hash = ?
-          AND revoked_at_unix IS NULL
-          AND (expires_at_unix IS NULL OR expires_at_unix > unixepoch())
-        LIMIT 1`,
-    ).bind(hash).first();
-    return clean(row?.account_id) || null;
+    return (await lookupAccountApiKey(env.DB, token))?.accountId || null;
   } catch {
     return null;
   }

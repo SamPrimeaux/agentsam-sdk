@@ -15,6 +15,7 @@ import type {
   SettingsNotificationProfile,
   SettingsNotificationProfileUpdate,
   SettingsPlugin,
+  SettingsPlatformPlugin,
   SettingsSnapshot,
   SettingsStorageTarget,
   SettingsStoragePreferenceInput,
@@ -777,6 +778,29 @@ export const localStudioSettingsHost: SettingsHost = {
       return;
     }
     throw new Error("plugin_setup_url_unsupported");
+  },
+  async beginPlatformPluginSetup(plugin: SettingsPlatformPlugin) {
+    const provider = String(plugin.provider || "").trim().toLowerCase();
+    const pluginsView = "/admin/settings/customize?view=plugins";
+    const returnTo = isPackagedDesktop()
+      ? buildConnectionReturnUrl(provider, pluginsView)
+      : pluginsView;
+
+    // The server decides which plugins this app can connect (`connectable`); the host keeps no list.
+    if (!plugin.connectable) throw new Error("platform_plugin_not_connectable");
+    // Cloudflare has its own PKCE/account-selection flow. Every other connectable
+    // plugin goes through the registered-plugin OAuth endpoint, which re-validates it server-side.
+    if (provider === "cloudflare") {
+      await startLocalStudioProviderConnection("cloudflare", { returnTo });
+      return;
+    }
+    if (!plugin.id) throw new Error("platform_plugin_id_missing");
+
+    const response = await beginLocalStudioRegisteredPluginOAuth(plugin.id, returnTo);
+    if (!response?.authorize_url?.startsWith("https://")) {
+      throw new Error("plugin_oauth_url_invalid");
+    }
+    await openExternalUrl(response.authorize_url);
   },
   async disconnectPlugin(id) {
     const registry = await loadPluginSettings();

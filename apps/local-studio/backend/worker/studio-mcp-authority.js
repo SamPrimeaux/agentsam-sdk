@@ -1,16 +1,32 @@
 import { resolveIamIssuer } from '@inneranimalmedia/agentsam-identity/contracts/auth-config';
+import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 import { createAccountWorkspacePolicy } from '@inneranimalmedia/agentsam-identity/server/mcp-workspace-policy';
 
-// A CLI bearer is resolved at IAM, never treated as an arbitrary account ID.
+// An aak_ account key is verified against this worker's own agentsam_api_credentials.
+// The shared identity helper owns hashing, revocation, expiry and the service-key rule.
+async function localApiKeyContext(env,bearer){
+  if(!bearer.startsWith('aak_'))return null;
+  const key=await lookupAccountApiKey(env.DB,bearer);
+  return key?{auth_type:'agentsam_api_key',owner_account_id:key.accountId,tokenPermissions:key.scopes}:null;
+}
+
+// Local Studio is its own authority: aak_ keys resolve here, and interactive
+// sessions resolve through Studio Identity before this is called. A remote
+// platform issuer is an optional compatibility adapter, used only when configured.
 // MCP resource tokens and service credentials are deliberately not accepted here.
 export async function resolveMcpCliAccount(request, env, purpose, fetcher=fetch) {
   const authorization=request.headers.get('authorization')||'';
-  if(!/^Bearer\s+\S+$/i.test(authorization)||!env.DB||!env.IAM_OAUTH_ISSUER)return null;
-  const response=await fetcher(new URL('/api/sdk/context',resolveIamIssuer(env)),{
-    headers:{authorization,accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000),
-  });
-  if(!response.ok)return null;
-  const context=await response.json();
+  if(!/^Bearer\s+\S+$/i.test(authorization)||!env.DB)return null;
+  const bearer=authorization.replace(/^Bearer\s+/i,'').trim();
+  let context=await localApiKeyContext(env,bearer);
+  if(!context){
+    if(!env.IAM_OAUTH_ISSUER)return null;
+    const response=await fetcher(new URL('/api/sdk/context',resolveIamIssuer(env)),{
+      headers:{authorization,accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000),
+    });
+    if(!response.ok)return null;
+    context=await response.json();
+  }
   const type=context.auth_type;
   if(!['agentsam_browser_oauth','agentsam_api_key'].includes(type)||!context.owner_account_id)return null;
   const scopes=new Set(Array.isArray(context.tokenPermissions)?context.tokenPermissions:

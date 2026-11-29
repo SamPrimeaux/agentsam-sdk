@@ -130,20 +130,31 @@ describe("connections registry", () => {
 describe("oauth-kind plugin state", () => {
   const plugin = { id: "plg_g", plugin_kind: "oauth", provider_key: "google_gmail", secret_ref: "oauth:google_gmail:a@b.c", setup_status: "unconfigured" };
   it("derives connection state from the matching user_oauth_tokens row", () => {
-    const live = applyOauthPluginState(plugin, [{ provider: "google_gmail", account_identifier: "a@b.c", is_active: 1, revoked_at: null, last_refresh_error_code: null }]);
+    const localStudioEnv = { GOOGLE_CLIENT_ID: "google-web-client" };
+    const localStudioGrant = {
+      provider: "google_gmail",
+      account_identifier: "a@b.c",
+      is_active: 1,
+      revoked_at: null,
+      last_refresh_error_code: null,
+      metadata_json: JSON.stringify({ oauth_owner: "local-studio", oauth_client_id: "google-web-client" }),
+    };
+    const live = applyOauthPluginState(plugin, [localStudioGrant], localStudioEnv);
     assert.equal(live.setup_status, "connected");
     assert.equal(live.health_status, "healthy");
     assert.equal(live.connection_ref, "google_gmail:a@b.c");
-    const failing = applyOauthPluginState(plugin, [{ provider: "google_gmail", account_identifier: "a@b.c", is_active: 1, revoked_at: null, last_refresh_error_code: "http_401" }]);
+    const failing = applyOauthPluginState(plugin, [{ ...localStudioGrant, last_refresh_error_code: "http_401" }], localStudioEnv);
     assert.equal(failing.health_status, "auth_error");
-    const inactive = applyOauthPluginState(plugin, [{ provider: "google_gmail", account_identifier: "a@b.c", is_active: 0, revoked_at: null, last_refresh_error_code: "PROVIDER_REFRESH_FAILED" }]);
+    const inactive = applyOauthPluginState(plugin, [{ ...localStudioGrant, is_active: 0, last_refresh_error_code: "PROVIDER_REFRESH_FAILED" }], localStudioEnv);
     assert.equal(inactive.setup_status, "configured");
     assert.equal(inactive.health_status, "auth_error");
     assert.equal(inactive.last_error_code, "PROVIDER_REFRESH_FAILED");
-    assert.equal(applyOauthPluginState(plugin, []).setup_status, "unconfigured");
-    assert.equal(applyOauthPluginState({ ...plugin, plugin_kind: "mcp" }, []).setup_status, "unconfigured");
+    assert.equal(applyOauthPluginState(plugin, [], localStudioEnv).setup_status, "unconfigured");
+    const iamGrant = { ...localStudioGrant, metadata_json: JSON.stringify({ oauth_owner: "inneranimalmedia", oauth_client_id: "iam-google-client" }) };
+    assert.equal(applyOauthPluginState(plugin, [iamGrant], localStudioEnv).setup_status, "unconfigured");
+    assert.equal(applyOauthPluginState({ ...plugin, plugin_kind: "mcp" }, [], localStudioEnv).setup_status, "unconfigured");
     const cloudflare = { ...plugin, provider_key:"cloudflare", plugin_kind:"oauth", setup_status:"connected", health_status:"healthy" };
-    assert.equal(applyOauthPluginState(cloudflare, []).setup_status, "connected");
-    assert.equal(applyOauthPluginState(cloudflare, []).health_status, "healthy");
+    assert.equal(applyOauthPluginState(cloudflare, [], localStudioEnv).setup_status, "connected");
+    assert.equal(applyOauthPluginState(cloudflare, [], localStudioEnv).health_status, "healthy");
   });
 });

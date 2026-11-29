@@ -23,6 +23,6 @@ test('picker text exposes no env var names and honors the choice', async () => {
   }
 });
 
-test('non-interactive default stays on the CLI client', async () => {
-  assert.equal(await promptLoginProvider({ input: { isTTY: false }, output: { isTTY: false } }), 'inneranimalmedia');
+test('non-interactive default signs in through the Local Studio host, not the platform issuer', async () => {
+  assert.equal(await promptLoginProvider({ input: { isTTY: false }, output: { isTTY: false } }), 'google');
 });
