@@ -74,11 +74,12 @@ export function toOpenAIResponsesInput(input, modelRecord) {
     if (typeof row.content === "string" && row.content.trim()) content.push({ type: "input_text", text: row.content });
     for (const image of row.images || []) content.push({ type: "input_image", image_url: image.dataUrl });
     for (const audio of row.audio || []) {
+      if (modelRecord?.provider !== "openai") {
+        throw new Error("provider_audio_input_not_supported_for_selected_provider");
+      }
       const format = audio.mimeType === "audio/mpeg" || audio.mimeType === "audio/mp3" ? "mp3"
-        : audio.mimeType === "audio/wav" || audio.mimeType === "audio/x-wav" ? "wav"
-        : audio.mimeType === "audio/ogg" || audio.mimeType === "audio/opus" ? "ogg"
-        : audio.mimeType === "audio/flac" ? "flac"
-        : audio.mimeType === "audio/aac" ? "aac" : "mp4";
+        : audio.mimeType === "audio/wav" || audio.mimeType === "audio/x-wav" ? "wav" : null;
+      if (!format) throw new Error("provider_audio_format_not_supported_for_selected_model");
       content.push({ type: "input_audio", input_audio: { data: audio.data, format } });
     }
     const { images, audio, ...rest } = row;
