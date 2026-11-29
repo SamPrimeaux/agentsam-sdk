@@ -102,6 +102,7 @@ const env = (db = fakeDb()) => ({
   DB: db,
   VAULT_MASTER_KEY: "a".repeat(64),
   GOOGLE_CLIENT_ID: "gid", GOOGLE_CLIENT_SECRET: "gsecret",
+  GOOGLE_AGENT_DESKTOP_CLIENT_ID: "agent-desktop-client",
   GITHUB_CLIENT_ID: "ghid", GITHUB_CLIENT_SECRET: "ghsecret",
 });
 
@@ -162,6 +163,11 @@ for (const [key, authHost, cb, prefix] of [
     const res = await beginConnectorOAuth(post(`/api/work/connect/${key}/start`, { return_to: "/admin/settings/customize?view=plugins" }), e, "au_test", key);
     const { authorize_url } = await res.json();
     const auth = new URL(authorize_url);
+    const stateWrite = e.DB.log.find((entry) => /INSERT INTO oauth_state_nonces/.test(entry.sql));
+    assert.ok(stateWrite, "PKCE state was persisted");
+    const stateMetadata = JSON.parse(stateWrite.args[6]);
+    assert.equal(stateMetadata.oauth_owner, "local-studio");
+    assert.equal(stateMetadata.oauth_client_id, key === "github" ? e.GITHUB_CLIENT_ID : e.GOOGLE_CLIENT_ID);
     assert.equal(auth.host, authHost);
     assert.equal(auth.searchParams.get("redirect_uri"), "https://agentsam.inneranimalmedia.com" + cb);
     const state = auth.searchParams.get("state");
@@ -559,5 +565,8 @@ test("Google connector grants require the exact Local Studio OAuth owner and cli
   }, env, provider), false);
   assert.equal(isLocalStudioProviderGrant({
     oauth_owner: "local-studio", oauth_client_id: "another-client", metadata_json: "{}",
+  }, env, provider), false);
+  assert.equal(isLocalStudioProviderGrant({
+    metadata_json: JSON.stringify({ oauth_owner: "local-studio", oauth_client_id: "legacy-local-studio" }),
   }, env, provider), false);
 });
