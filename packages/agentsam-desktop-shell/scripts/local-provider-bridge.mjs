@@ -11,8 +11,9 @@ import { createProviderAdapter } from '../../../src/providers/factory.js';
 import { resolveProviderCredential } from '../../../src/lib/provider-credentials.js';
 import { findCliProjectRoot, readCliPreferences, updateCliPreferences } from '../../../src/lib/cli-preferences.js';
 import { getModelRecord, mergeModelReference } from '../../../src/models/index.js';
+import { supportsImageInput } from '../../../src/providers/multimodal-input.js';
 
-const DEVICE_PROVIDERS = Object.freeze(['openai', 'anthropic', 'gemini', 'cursor', 'xai', 'cloudflare']);
+const DEVICE_PROVIDERS = Object.freeze(['openai', 'anthropic', 'gemini', 'meta', 'cursor', 'xai', 'cloudflare']);
 
 function credentialMap(raw = {}) {
   const map = new Map();
@@ -83,27 +84,34 @@ function safeFailure(error, provider = null) {
   return { ok: false, error: 'local_provider_request_failed', provider };
 }
 
-export function prepareLocalChatMessages(rows, provider) {
+export function prepareLocalChatMessages(rows, provider, modelRecord = null) {
   if (!Array.isArray(rows)) return [];
-  return rows
+  const prepared = rows
     .filter((row) => row && ['system', 'user', 'assistant'].includes(String(row.role)) && typeof row.content === 'string')
     .map((row) => {
       const images = Array.isArray(row.images) ? row.images : [];
       if (!images.length) return { role: String(row.role), content: row.content };
-      if (provider !== 'openai' || row.role !== 'user' || images.length > 4) {
-        throw new Error('provider_image_input_not_supported');
+      if (row.role !== 'user' || images.length > 4 || !supportsImageInput(modelRecord)) {
+        throw new Error('provider_image_input_not_supported_for_selected_model');
       }
-      const content = [{ type: 'input_text', text: row.content || 'Describe the attached image.' }];
-      for (const image of images) {
-        const mime = String(image.mimeType || '');
+      const validated = images.map((image) => {
+        const mime = String(image.mimeType || '').toLowerCase();
         const data = String(image.dataUrl || '');
+        const prefix = 'data:' + mime + ';base64,';
         if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime)
-            || !data.startsWith('data:' + mime + ';base64,')
-            || data.length > 7_100_000) throw new Error('provider_image_data_invalid');
-        content.push({ type: 'input_image', image_url: data });
-      }
-      return { role: 'user', content };
+            || !data.startsWith(prefix)
+            || data.length > 7_100_000
+            || !/^[A-Za-z0-9+/]+={0,2}$/.test(data.slice(prefix.length))) {
+          throw new Error('provider_image_data_invalid');
+        }
+        const encoded = data.slice(prefix.length);
+        const bytes = Math.floor(encoded.length * 3 / 4) - (encoded.endsWith('==') ? 2 : encoded.endsWith('=') ? 1 : 0);
+        if (bytes < 1 || bytes > 5 * 1024 * 1024) throw new Error('provider_image_size_invalid');
+        return { mimeType: mime, dataUrl: data };
+      });
+      return { role: 'user', content: row.content || 'Describe the attached image.', images: validated };
     });
+  return prepared;
 }
 
 export async function executeLocalProviderBridge(input = {}, options = {}) {
@@ -152,7 +160,7 @@ export async function executeLocalProviderBridge(input = {}, options = {}) {
       }
 
       const adapter = createProviderAdapter({ modelRecord, credential, fetchImpl });
-      const messages = prepareLocalChatMessages(input.messages, provider);
+      const messages = prepareLocalChatMessages(input.messages, provider, modelRecord);
       if (!messages.length) return { ok: false, error: 'messages_required', provider };
 
       const result = await adapter.create({
