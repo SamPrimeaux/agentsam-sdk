@@ -100,7 +100,7 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
       const operation = analyze ? 'media.video.analyze' : saveFrames ? 'media.video.sample_frames' : 'media.video.inspect';
       const granted = await authorize({
         operation, input, identity,
-        policy: { effect: analyze && visionAnalyze ? 'external' : saveFrames ? 'media_derivative_create' : 'media_asset_read', target_scope: 'owned_media' },
+        policy: { effect: analyze && visionAnalyze ? 'billable' : saveFrames ? 'media_derivative_create' : 'media_asset_read', target_scope: 'owned_media' },
       });
       if (granted !== true && granted?.allow !== true) throw new Error('capability_or_resource_denied');
       const source = await assetStore.getOwnedAsset({
@@ -264,7 +264,7 @@ export function createOpenCvVideoOperations({ assetStore, resolveTrustedContext,
       id: 'media.video.analyze', version: 1, module: 'media', action: 'video.analyze',
       summary: 'Analyze an owned video with timecoded OpenCV frames, optional Tesseract OCR and the exact selected vision-capable model.',
       description: 'Saves immutable frame derivatives and a source-linked JSON report. Semantic analysis is used only when the selected model explicitly supports image input.',
-      execution: { lanes: ['local'], model: visionAnalyze ? 'optional' : 'never', network: visionAnalyze ? 'optional' : 'never', sideEffects: visionAnalyze ? 'external' : 'local_write' },
+      execution: { lanes: ['local'], model: visionAnalyze ? 'optional' : 'never', network: visionAnalyze ? 'optional' : 'never', sideEffects: visionAnalyze ? 'billable' : 'local_write' },
       risk: 'write', capabilities: ['media.video.read', 'media.video.write'],
       input_schema: OPTIONS,
       handler: (input, runtime) => execute(input, runtime, true, true),
