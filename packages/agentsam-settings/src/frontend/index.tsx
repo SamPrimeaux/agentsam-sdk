@@ -1261,15 +1261,17 @@ function PluginCustomizeView({
                   className="h-9 w-full rounded-full border border-border bg-muted/15 pl-9 pr-3 text-[12px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-foreground/40 focus-visible:ring-2 focus-visible:ring-foreground/10"
                 />
               </label>
-              <button
-                type="button"
-                aria-label="Manage personal plugins"
-                title="Manage personal plugins"
-                onClick={() => { setDirectoryTab("personal"); setSearchTerm(""); }}
-                className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30"
-              >
-                <Settings className="size-4"/>
-              </button>
+              <Tooltip text="Manage personal plugins">
+                <button
+                  type="button"
+                  aria-label="Manage personal plugins"
+                  title="Manage personal plugins"
+                  onClick={() => { setDirectoryTab("personal"); setSearchTerm(""); }}
+                  className="flex size-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/30"
+                >
+                  <Settings className="size-4"/>
+                </button>
+              </Tooltip>
               <details className="relative shrink-0">
                 <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-full border border-border bg-foreground px-3.5 text-[12px] font-medium text-background transition hover:opacity-90 [&::-webkit-details-marker]:hidden">
                   <Plus className="size-3.5"/> Add <ChevronDown className="size-3.5"/>
@@ -1365,22 +1367,24 @@ function PluginCustomizeView({
                               </span>
                             </button>
                             {showAdd ? (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                aria-label={"Add " + entry.name}
-                                title={canConnectPlatform ? "Connect " + entry.name : "Add " + entry.name}
-                                onClick={() => void run(async () => {
-                                  if (canInstallCatalog && host.installPluginFromCatalog) {
-                                    await host.installPluginFromCatalog(entry.pluginKey);
-                                  } else if (canConnectPlatform && entry.platform && host.beginPlatformPluginSetup) {
-                                    await host.beginPlatformPluginSetup(entry.platform);
-                                  }
-                                })}
-                                className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted/50 hover:text-foreground disabled:opacity-40"
-                              >
-                                <Plus className="size-4"/>
-                              </button>
+                              <Tooltip text={canConnectPlatform ? "Connect " + entry.name : "Add " + entry.name}>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  aria-label={"Add " + entry.name}
+                                  title={canConnectPlatform ? "Connect " + entry.name : "Add " + entry.name}
+                                  onClick={() => void run(async () => {
+                                    if (canInstallCatalog && host.installPluginFromCatalog) {
+                                      await host.installPluginFromCatalog(entry.pluginKey);
+                                    } else if (canConnectPlatform && entry.platform && host.beginPlatformPluginSetup) {
+                                      await host.beginPlatformPluginSetup(entry.platform);
+                                    }
+                                  })}
+                                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted/50 hover:text-foreground disabled:opacity-40"
+                                >
+                                  <Plus className="size-4"/>
+                                </button>
+                              </Tooltip>
                             ) : (
                               <PluginOverflowMenu
                                 name={entry.name}

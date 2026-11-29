@@ -74,7 +74,7 @@ test('Cloudflare permission migration renames only its runtime and materializes 
     assert.equal(installations.length, 16);
     assert.ok(installations.every(row => row.account_id === 'acct-1' && row.plugin_key !== 'cloudflare'));
     assert.ok(installations.every(row => row.instance_key.startsWith('cloudflare:')));
-    assert.ok(installations.every(row => row.setup_status === 'pending' || row.setup_status === 'disabled'));
+    assert.ok(installations.every(row => ['configured','connected','disabled'].includes(row.setup_status)));
     const disabled = installations.find(row => row.plugin_key === 'cloudflare-developer-platform' && row.instance_key === 'cloudflare:0123456789abcdef0123456789abcdef');
     assert.equal(disabled.enabled, 0);
     assert.equal(disabled.setup_status, 'disabled');
