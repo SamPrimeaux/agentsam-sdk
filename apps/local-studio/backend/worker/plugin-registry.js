@@ -33,8 +33,9 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
     accountId,
     environment: options.environment || 'production',
     manifest: LOCAL_STUDIO_CLOUDFLARE_MANIFEST,
-    // Registry refreshes should update manifest metadata without silently
-    // undoing a user's Settings-level enable/disable preference.
+    // A per-account install must never overwrite the shared plugin definition
+    // (including its OAuth permission catalog) or a user's enabled preference.
+    preserveRegistry: true,
     preserveEnabled: true,
   });
   const probe = options.connected ? await probeCloudflareConnection(env, accountId) : null;

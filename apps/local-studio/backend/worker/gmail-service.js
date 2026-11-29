@@ -127,7 +127,7 @@ export async function saveOauthState(env, { state, userId, verifier, returnTo, p
     stateHash,
     encrypted,
     returnTo || null,
-    JSON.stringify({ product: "agentsam-work", resource, ...(metadata && typeof metadata === "object" ? metadata : {}) }),
+    JSON.stringify({ product: "local-studio", resource, ...(metadata && typeof metadata === "object" ? metadata : {}) }),
     now + OAUTH_STATE_TTL_SECONDS,
     now,
   ).run();
@@ -186,12 +186,12 @@ function gmailMetadata(row) {
   }
 }
 
-function isLocalStudioGmailGrant(row, env) {
+export function isLocalStudioGmailGrant(row, env) {
   const metadata = gmailMetadata(row);
   const clientId = clean(env?.GOOGLE_CLIENT_ID);
-  return Boolean(clientId) &&
-    metadata.oauth_owner === "local-studio" &&
-    metadata.oauth_client_id === clientId;
+  const owner = clean(row?.oauth_owner || metadata.oauth_owner);
+  const grantClientId = clean(row?.oauth_client_id || metadata.oauth_client_id);
+  return Boolean(clientId) && owner === "local-studio" && grantClientId === clientId;
 }
 
 async function oauthTokenColumns(env) {
@@ -204,11 +204,6 @@ async function oauthTokenColumns(env) {
     if (typeof bound?.all === "function") result = await bound.all();
   }
   return new Set((result?.results || []).map((row) => clean(row?.name)).filter(Boolean));
-}
-
-function isLegacyLocalStudioGmailGrant(row) {
-  const metadata = gmailMetadata(row);
-  return !metadata.oauth_owner && metadata.product === "agentsam-work";
 }
 
 async function activeRow(env, userId, accountIdentifier = "") {
@@ -285,57 +280,64 @@ async function persistGrant(env, userId, tokens, email) {
   if (!material) throw new Error("vault_required");
   const account = clean(email).toLowerCase();
   if (!account) throw new Error("gmail_email_required");
+  const clientId = clean(env.GOOGLE_CLIENT_ID);
   const aad = oauthAad(PROVIDER, userId, account);
   const existing = await activeRow(env, userId, account);
   const tokenColumns = await oauthTokenColumns(env);
-  const hasOwnerColumn = tokenColumns.has("oauth_owner");
-  const anyExistingSql = hasOwnerColumn
-    ? "SELECT metadata_json,oauth_owner FROM user_oauth_tokens WHERE account_id=? AND oauth_owner='local-studio' AND LOWER(provider)=? AND account_identifier=? LIMIT 1"
-    : "SELECT metadata_json FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? LIMIT 1";
+  const hasOwnerColumns = tokenColumns.has("oauth_owner") && tokenColumns.has("oauth_client_id");
+  const anyExistingSql =
+    "SELECT metadata_json,refresh_token_encrypted" +
+    (hasOwnerColumns ? ",oauth_owner,oauth_client_id" : "") +
+    " FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? LIMIT 1";
   const anyExisting = await env.DB.prepare(anyExistingSql).bind(userId, PROVIDER, account).first();
-  const existingMetadata = gmailMetadata(anyExisting);
-  if (!hasOwnerColumn && anyExisting && existingMetadata.oauth_owner && existingMetadata.oauth_owner !== "local-studio") {
+  // Never adopt or overwrite an unowned/foreign legacy row based on a product
+  // label. Only a grant for this exact Local Studio OAuth client may be reused.
+  if (anyExisting && !isLocalStudioGmailGrant(anyExisting, env)) {
     throw new Error("oauth_token_owner_conflict");
   }
-  if (!hasOwnerColumn && anyExisting && !existingMetadata.oauth_owner && !isLegacyLocalStudioGmailGrant(anyExisting)) {
-    throw new Error("oauth_token_owner_conflict");
-  }
+
+  // Reuse only the refresh token already owned by this exact Local Studio client.
+  // A legacy row with a matching product label is not an authorization grant.
   const refreshToken = clean(tokens.refresh_token) || (isLocalStudioGmailGrant(existing, env)
     ? await readStoredOauthToken(material, existing, "refresh", aad)
     : "");
-  const accessEnc = await sealOauthToken(material, clean(tokens.access_token), aad);
-  const refreshEnc = refreshToken ? await sealOauthToken(material, refreshToken, aad) : null;
+  if (!refreshToken) throw new Error("gmail_oauth_refresh_token_missing");
+
+  const accessToken = clean(tokens.access_token);
+  if (!accessToken) throw new Error("gmail_oauth_access_token_missing");
+  const accessEnc = await sealOauthToken(material, accessToken, aad);
+  const refreshEnc = await sealOauthToken(material, refreshToken, aad);
   const scopes = clean(tokens.scope) || GMAIL_SCOPES.join(" ");
   const now = Math.floor(Date.now() / 1000);
   const expiresAt = now + Math.max(60, Number(tokens.expires_in || 3600));
   const metadata = JSON.stringify({
-    status: "connected", product: "agentsam-work", provider: PROVIDER,
-    oauth_owner: "local-studio", oauth_client_id: clean(env.GOOGLE_CLIENT_ID),
+    status: "connected", product: "local-studio", provider: PROVIDER,
+    oauth_owner: "local-studio", oauth_client_id: clientId,
     email: account, display: account,
   });
 
   const insertColumns = [
     "account_id",
-    ...(hasOwnerColumn ? ["oauth_owner", "oauth_client_id"] : []),
+    ...(hasOwnerColumns ? ["oauth_owner", "oauth_client_id"] : []),
     "provider", "account_identifier", "access_token_encrypted", "refresh_token_encrypted",
     "scopes", "expires_at", "metadata_json", "is_active", "created_at", "updated_at",
     "revoked_at", "refresh_failure_count",
   ];
   const insertValues = [
     userId,
-    ...(hasOwnerColumn ? ["local-studio", clean(env.GOOGLE_CLIENT_ID)] : []),
+    ...(hasOwnerColumns ? ["local-studio", clientId] : []),
     PROVIDER, account, accessEnc, refreshEnc, scopes, expiresAt, metadata, 1, now, now, null, 0,
   ];
-  const conflictTarget = hasOwnerColumn
+  const conflictTarget = hasOwnerColumns
     ? "account_id, oauth_owner, provider, account_identifier"
     : "account_id, provider, account_identifier";
   await env.DB.prepare(
     "INSERT INTO user_oauth_tokens (" + insertColumns.join(", ") + ") " +
     "VALUES (" + insertColumns.map(() => "?").join(", ") + ") " +
     "ON CONFLICT(" + conflictTarget + ") DO UPDATE SET " +
-      (hasOwnerColumn ? "oauth_client_id = excluded.oauth_client_id, " : "") +
+      (hasOwnerColumns ? "oauth_client_id = excluded.oauth_client_id, " : "") +
       "access_token_encrypted = excluded.access_token_encrypted, " +
-      "refresh_token_encrypted = COALESCE(excluded.refresh_token_encrypted, user_oauth_tokens.refresh_token_encrypted), " +
+      "refresh_token_encrypted = excluded.refresh_token_encrypted, " +
       "scopes = excluded.scopes, expires_at = excluded.expires_at, " +
       "metadata_json = excluded.metadata_json, is_active = 1, " +
       "revoked_at = NULL, refresh_failure_count = 0, updated_at = excluded.updated_at"
@@ -418,6 +420,9 @@ export async function completeGmailOAuth(request, env) {
   } catch (persistError) {
     if (persistError?.message === "oauth_token_owner_conflict") {
       return new Response("This Google account is already owned by a different OAuth application. The existing connection was not overwritten.", { status: 409 });
+    }
+    if (persistError?.message === "gmail_oauth_refresh_token_missing") {
+      return new Response("Google did not return a refresh token for Local Studio. Retry the connection and approve offline access; existing credentials were not reused.", { status: 409 });
     }
     throw persistError;
   }

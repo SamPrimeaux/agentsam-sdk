@@ -153,14 +153,9 @@ async function oauthTokenColumns(env) {
 export function isLocalStudioProviderGrant(row, env, def) {
   const metadata = grantMetadata(row);
   const clientId = clientCreds(env, def).id;
-  return Boolean(clientId) &&
-    metadata.oauth_owner === "local-studio" &&
-    metadata.oauth_client_id === clientId;
-}
-
-function isLegacyLocalStudioProviderGrant(row) {
-  const metadata = grantMetadata(row);
-  return !metadata.oauth_owner && metadata.product === "agentsam-work";
+  const owner = clean(row?.oauth_owner || metadata.oauth_owner);
+  const grantClientId = clean(row?.oauth_client_id || metadata.oauth_client_id);
+  return Boolean(clientId) && owner === "local-studio" && grantClientId === clientId;
 }
 
 /** Resolve which provider a callback belongs to from its one-time state prefix. */
@@ -236,18 +231,17 @@ async function scopesForSelectedConnector(env,userId,def,connectionId,requestedS
   }
   let prior=[];
   if (selected.provider) {
-    // A reconnect must request the selected account's existing grants too,
-    // rather than silently downgrading broad Drive access to drive.file.
-    const row=await env.DB.prepare(
-      "SELECT scopes,metadata_json FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? " +
-      "AND account_identifier=? AND is_active=1 AND revoked_at IS NULL " +
-      "AND ((CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
-      "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END=?) " +
-      "OR (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.product') END='agentsam-work' " +
-      "AND COALESCE(CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,'')='')) LIMIT 1"
-    ).bind(userId,def.provider,selected.accountIdentifier,clientCreds(env,def).id).first();
-    if (row?.scopes && (isLocalStudioProviderGrant(row, env, def) || isLegacyLocalStudioProviderGrant(row))) {
-      prior=clean(row.scopes).split(/[\s,]+/).filter(Boolean);
+    // Only the exact Local Studio owner/client grant may influence a reconnect.
+    // Legacy product labels are not proof of credential ownership.
+    const tokenColumns = await oauthTokenColumns(env);
+    const hasOwnerColumns = tokenColumns.has("oauth_owner") && tokenColumns.has("oauth_client_id");
+    const row = await env.DB.prepare(
+      "SELECT scopes,metadata_json" + (hasOwnerColumns ? ",oauth_owner,oauth_client_id" : "") +
+      " FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? " +
+      "AND account_identifier=? AND is_active=1 AND revoked_at IS NULL LIMIT 1"
+    ).bind(userId, def.provider, selected.accountIdentifier).first();
+    if (row?.scopes && isLocalStudioProviderGrant(row, env, def)) {
+      prior = clean(row.scopes).split(/[\s,]+/).filter(Boolean);
     }
   }
   if (!requested.length && !prior.length) return catalog.defaults;
@@ -345,69 +339,78 @@ async function fetchProfile(def, accessToken) {
 async function persistConnectorGrant(env, userId, def, tokens, profile, requestedScopes = []) {
   const material = vaultMaterial(env);
   if (!material) throw new Error("vault_required");
-  const account = profile.identifier;
+  const account = clean(profile?.identifier);
+  if (!account) throw new Error("oauth_account_identifier_missing");
+  const clientId = clientCreds(env, def).id;
   const aad = oauthAad(def.provider, userId, account);
   const tokenColumns = await oauthTokenColumns(env);
-  const hasOwnerColumn = tokenColumns.has("oauth_owner");
-  const existingSql = hasOwnerColumn
-    ? "SELECT refresh_token_encrypted, access_token_encrypted, metadata_json, oauth_owner FROM user_oauth_tokens " +
-      "WHERE account_id=? AND oauth_owner='local-studio' AND LOWER(provider)=? AND account_identifier=? LIMIT 1"
-    : "SELECT refresh_token_encrypted, access_token_encrypted, metadata_json FROM user_oauth_tokens " +
-      "WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? LIMIT 1";
+  const hasOwnerColumns = tokenColumns.has("oauth_owner") && tokenColumns.has("oauth_client_id");
+  const existingSql =
+    "SELECT refresh_token_encrypted,access_token_encrypted,metadata_json" +
+    (hasOwnerColumns ? ",oauth_owner,oauth_client_id" : "") +
+    " FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? LIMIT 1";
   const existing = await env.DB.prepare(existingSql).bind(userId, def.provider, account).first();
-  const existingMetadata = grantMetadata(existing);
-  const existingIsLocalStudio = hasOwnerColumn
-    ? existing?.oauth_owner === "local-studio" && isLocalStudioProviderGrant(existing, env, def)
-    : isLocalStudioProviderGrant(existing, env, def);
-  if (!hasOwnerColumn && existing && existingMetadata.oauth_owner && existingMetadata.oauth_owner !== "local-studio") {
+  const existingIsLocalStudio = isLocalStudioProviderGrant(existing, env, def);
+
+  // An existing row without an exact Local Studio owner/client grant is not ours
+  // to adopt or overwrite, even when its legacy product label looks familiar.
+  if (existing && !existingIsLocalStudio) {
     throw new Error("oauth_token_owner_conflict");
   }
-  if (!hasOwnerColumn && existing && !existingMetadata.oauth_owner && !isLegacyLocalStudioProviderGrant(existing)) {
-    throw new Error("oauth_token_owner_conflict");
+
+  // Never adopt an unowned legacy refresh token. A fresh Google consent must
+  // return one; only an existing grant for this exact Local Studio client can
+  // supply a missing refresh token during a normal reconnect.
+  const refreshToken = clean(tokens.refresh_token) ||
+    (def.kind !== "github" && existingIsLocalStudio
+      ? await readStoredOauthToken(material, existing, "refresh", aad)
+      : "");
+  if (def.kind !== "github" && !refreshToken) {
+    throw new Error("oauth_refresh_token_missing");
   }
-  const refreshToken = clean(tokens.refresh_token)
-    || (def.kind !== "github" && existingIsLocalStudio ? await readStoredOauthToken(material, existing, "refresh", aad) : "");
-  const accessEnc = await sealOauthToken(material, clean(tokens.access_token), aad);
+
+  const accessToken = clean(tokens.access_token);
+  if (!accessToken) throw new Error("oauth_access_token_missing");
+  const accessEnc = await sealOauthToken(material, accessToken, aad);
   const refreshEnc = refreshToken ? await sealOauthToken(material, refreshToken, aad) : null;
-  const tokenScopes=clean(tokens.scope).replace(/,/g, " ");
+  const tokenScopes = clean(tokens.scope).replace(/,/g, " ");
   const catalogDefaults = requestedScopes.length
     ? requestedScopes
     : (await loadRegisteredOAuthPermissions(env, def.provider)).defaults;
   const scopes = def.kind === "github" ? "" : (tokenScopes || catalogDefaults.join(" "));
   const now = Math.floor(Date.now() / 1000);
-  // GitHub App user tokens may expire; persist expiry/refresh token when GitHub returns them.
   const expiresAt = tokens.expires_in ? now + Math.max(60, Number(tokens.expires_in)) : null;
   const metadata = JSON.stringify({
-    status: "connected", product: "agentsam-work", provider: def.provider,
-    oauth_owner: "local-studio", oauth_client_id: clientCreds(env, def).id,
+    status: "connected", product: "local-studio", provider: def.provider,
+    oauth_owner: "local-studio", oauth_client_id: clientId,
     email: profile.email || null, display: profile.display,
-    ...(def.kind === "github" ? { github_account_id:profile.githubAccountId||null } : {}),
-    scope_provenance: def.kind==='github'?'github_installation_permissions'
-      :(tokenScopes?'token_response':'request_equivalence'),
+    ...(def.kind === "github" ? { github_account_id: profile.githubAccountId || null } : {}),
+    scope_provenance: def.kind === "github" ? "github_installation_permissions"
+      : (tokenScopes ? "token_response" : "request_equivalence"),
   });
 
   const insertColumns = [
     "account_id",
-    ...(hasOwnerColumn ? ["oauth_owner", "oauth_client_id"] : []),
+    ...(hasOwnerColumns ? ["oauth_owner", "oauth_client_id"] : []),
     "provider", "account_identifier", "access_token_encrypted", "refresh_token_encrypted",
     "scopes", "expires_at", "metadata_json", "is_active", "created_at", "updated_at",
     "revoked_at", "refresh_failure_count",
   ];
   const insertValues = [
     userId,
-    ...(hasOwnerColumn ? ["local-studio", clientCreds(env, def).id] : []),
+    ...(hasOwnerColumns ? ["local-studio", clientId] : []),
     def.provider, account, accessEnc, refreshEnc, scopes, expiresAt, metadata, 1, now, now, null, 0,
   ];
-  const conflictTarget = hasOwnerColumn
+  const conflictTarget = hasOwnerColumns
     ? "account_id, oauth_owner, provider, account_identifier"
     : "account_id, provider, account_identifier";
   await env.DB.prepare(
     "INSERT INTO user_oauth_tokens (" + insertColumns.join(", ") + ") " +
     "VALUES (" + insertColumns.map(() => "?").join(", ") + ") " +
     "ON CONFLICT(" + conflictTarget + ") DO UPDATE SET " +
-      (hasOwnerColumn ? "oauth_client_id = excluded.oauth_client_id, " : "") +
+      (hasOwnerColumns ? "oauth_client_id = excluded.oauth_client_id, " : "") +
       "access_token_encrypted = excluded.access_token_encrypted, " +
-      (def.kind === "github" ? "refresh_token_encrypted = excluded.refresh_token_encrypted, " : "refresh_token_encrypted = COALESCE(excluded.refresh_token_encrypted, user_oauth_tokens.refresh_token_encrypted), ") +
+      "refresh_token_encrypted = excluded.refresh_token_encrypted, " +
       "scopes = excluded.scopes, expires_at = excluded.expires_at, " +
       "metadata_json = excluded.metadata_json, is_active = 1, " +
       "revoked_at = NULL, refresh_failure_count = 0, last_refresh_error_code = NULL, updated_at = excluded.updated_at"
@@ -437,12 +440,6 @@ async function persistConnectorGrant(env, userId, def, tokens, profile, requeste
   }
 }
 
-/**
- * A browser back/reload may repeat the completed Google callback. OAuth codes
- * remain strictly single-use; a replay can only reopen the original same-origin
- * return page after the first exchange has already persisted an active grant.
- * Never exchange the code again, install plugins, or reveal tokens.
- */
 async function completedConnectorReturn(env, state, def, origin) {
   const hash = createHash("sha256").update(state).digest("hex");
   const row = await env.DB.prepare(
@@ -498,6 +495,9 @@ export async function completeConnectorOAuth(request, env) {
     if (error?.message === "oauth_token_owner_conflict") {
       return new Response("This provider account is already owned by a different OAuth application. The existing connection was not overwritten.", { status: 409 });
     }
+    if (error?.message === "oauth_refresh_token_missing") {
+      return new Response("Google did not return a refresh token for Local Studio. Retry the connection and approve offline access; existing credentials were not reused.", { status: 409 });
+    }
     throw error;
   }
   const target = new URL(safeReturnTo(pending.return_to), url.origin);
@@ -512,21 +512,20 @@ export async function disconnectConnector(env, userId, connectionId) {
   if (!def || !accountIdentifier) throw new Error("connection_required");
   const clientId = clientCreds(env, def).id;
   const tokenColumns = await oauthTokenColumns(env);
-  const existingSql = tokenColumns.has("oauth_owner")
-    ? "SELECT metadata_json,oauth_owner FROM user_oauth_tokens WHERE account_id=? AND oauth_owner='local-studio' AND LOWER(provider)=? AND account_identifier=? LIMIT 1"
-    : "SELECT metadata_json FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? LIMIT 1";
+  const hasOwnerColumns = tokenColumns.has("oauth_owner") && tokenColumns.has("oauth_client_id");
+  const existingSql = "SELECT metadata_json" + (hasOwnerColumns ? ",oauth_owner,oauth_client_id" : "") +
+    " FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? LIMIT 1";
   const existing = await env.DB.prepare(existingSql).bind(userId, def.provider, accountIdentifier).first();
-  if ((tokenColumns.has("oauth_owner") && existing?.oauth_owner !== "local-studio") ||
-      !isLocalStudioProviderGrant(existing, env, def)) throw new Error("oauth_connection_owner_mismatch");
+  if (!isLocalStudioProviderGrant(existing, env, def)) throw new Error("oauth_connection_owner_mismatch");
   const now = Math.floor(Date.now() / 1000);
   await env.DB.prepare(
     "UPDATE user_oauth_tokens SET is_active = 0, revoked_at = ?, " +
       "access_token_encrypted = NULL, refresh_token_encrypted = NULL, updated_at = ? " +
       "WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ? " +
-      (tokenColumns.has("oauth_owner") ? "AND oauth_owner='local-studio' " : "") +
+      (hasOwnerColumns ? "AND oauth_owner='local-studio' AND oauth_client_id=? " : "") +
       "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio' " +
       "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?"
-  ).bind(now, now, userId, def.provider, accountIdentifier, clientId).run();
+  ).bind(now, now, userId, def.provider, accountIdentifier, ...(hasOwnerColumns ? [clientId] : []), clientId).run();
   try {
     await env.DB.prepare(
       "UPDATE agentsam_plugin_installations SET setup_status = 'unconfigured', health_status = 'unknown', updated_at = ? " +
