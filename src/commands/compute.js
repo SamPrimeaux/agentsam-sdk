@@ -68,8 +68,11 @@ function localHostRuntime(status = {}) {
   const probe = status.probe || {};
   const healthy = probe.ok === true;
   const capabilities = healthy
-    ? objectValue(probe.body?.capabilities || facts.available_capabilities)
+    ? { ...objectValue(probe.body?.capabilities || facts.available_capabilities) }
     : {};
+  // Docker is a separate runtime candidate. A discovered CLI binary does not
+  // prove the daemon/context is healthy, so never copy that flag onto the host.
+  delete capabilities.docker;
   const hostname = clean(host.hostname || os.hostname());
   const installed = facts.agentsamd?.installed === true;
   return Object.freeze({
