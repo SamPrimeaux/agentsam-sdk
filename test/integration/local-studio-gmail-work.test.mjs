@@ -84,6 +84,6 @@ test("Gmail provider connection metadata is owned by the Local Studio Google web
   const { readFile } = await import("node:fs/promises");
   const source = await readFile(new URL("../../apps/local-studio/backend/worker/gmail-service.js", import.meta.url), "utf8");
   assert.match(source, /oauth_owner: "local-studio"/);
-  assert.match(source, /oauth_client_id: clean\(env\.GOOGLE_CLIENT_ID\)/);
+  assert.match(source, /const clientId = clean\(env\.GOOGLE_CLIENT_ID\)/);\n  assert.match(source, /oauth_client_id: clientId/);
   assert.match(source, /isLocalStudioGmailGrant\(row, env\)/);
 });
