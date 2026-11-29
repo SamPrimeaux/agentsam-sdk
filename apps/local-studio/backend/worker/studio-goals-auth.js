@@ -9,8 +9,11 @@ export async function resolveStudioGoalsCliAccount(request, env, fetchImpl = fet
   const url = new URL('/api/sdk/context',resolveIamIssuer(env));
   const response = await fetchImpl(url,{
     headers: { authorization, accept: 'application/json' },
-    redirect: 'error', signal: AbortSignal.timeout(8000),
+    // Cloudflare Workers do not implement redirect:'error'. Manual mode
+    // preserves the no-redirect security boundary without rejecting every fetch.
+    redirect: 'manual', signal: AbortSignal.timeout(8000),
   });
+  if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) return null;
   if (response.status === 401 || response.status === 403) return null;
   if (!response.ok) throw new Error('account_authority_unavailable');
   const context = await response.json();

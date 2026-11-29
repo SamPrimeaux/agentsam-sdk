@@ -22,8 +22,12 @@ export async function resolveMcpCliAccount(request, env, purpose, fetcher=fetch)
   if(!context){
     if(!env.IAM_OAUTH_ISSUER)return null;
     const response=await fetcher(new URL('/api/sdk/context',resolveIamIssuer(env)),{
-      headers:{authorization,accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000),
+      headers:{authorization,accept:'application/json'},
+      // Cloudflare Workers do not implement redirect:'error'. Manual mode keeps
+      // the IAM bearer from following redirects to another authority.
+      redirect:'manual',signal:AbortSignal.timeout(8000),
     });
+    if(response.type==='opaqueredirect'||(response.status>=300&&response.status<400))return null;
     if(!response.ok)return null;
     context=await response.json();
   }

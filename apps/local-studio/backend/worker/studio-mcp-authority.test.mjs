@@ -47,3 +47,15 @@ test('a non-aak_ bearer without a configured remote issuer is rejected without a
   const never=async()=>{throw new Error('issuer must not be called');};
   assert.equal(await resolveMcpCliAccount(request('','GET','opaque-token'),keyEnv(keyRow()),'workspace',never),null);
 });
+
+
+test('remote MCP account authority rejects redirects without forwarding the bearer',async()=>{
+  let calls=0;
+  const fetcher=async(_url,init)=>{
+    calls+=1;
+    assert.equal(init.redirect,'manual');
+    return new Response(null,{status:302,headers:{location:'https://attacker.example/collect'}});
+  };
+  assert.equal(await resolveMcpCliAccount(request(),env,'workspace',fetcher),null);
+  assert.equal(calls,1);
+});

@@ -19,6 +19,7 @@ function fixture({ activeAccount = true } = {}) {
   const fetchImpl = async (url, init) => {
     assert.equal(String(url), 'https://issuer.example/api/sdk/context');
     assert.equal(init.headers.authorization, 'Bearer fixture');
+    assert.equal(init.redirect, 'manual');
     return Response.json({
       auth_type: 'agentsam_api_key',
       owner_account_id: 'account_fixture',
@@ -59,4 +60,20 @@ test('API keys without both required grants and unrelated OAuth clients are reje
 test('inactive account records remain denied even with valid token permissions', async () => {
   const { env, fetchImpl } = fixture({ activeAccount: false });
   assert.equal(await resolveStudioGoalsCliAccount(request(), env, fetchImpl), null);
+});
+
+
+test('CLI account resolution rejects redirects without following them', async () => {
+  const { env } = fixture();
+  let calls = 0;
+  const fetchImpl = async (_url, init) => {
+    calls += 1;
+    assert.equal(init.redirect, 'manual');
+    return new Response(null, {
+      status: 302,
+      headers: { location: 'https://attacker.example/collect' },
+    });
+  };
+  assert.equal(await resolveStudioGoalsCliAccount(request(), env, fetchImpl), null);
+  assert.equal(calls, 1);
 });
