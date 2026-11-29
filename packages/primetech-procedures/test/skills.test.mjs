@@ -15,6 +15,8 @@ const knownOperations = [
   'primetech.icon-family.build','primetech.typeface.package','primetech.sprite-atlas.build',
   'primetech.visuals.compare','primetech.design-system.package','primetech.assets.package',
   'primetech.ebook.package','primetech.production-board.manage',
+  'primetech.media.image.ocr','primetech.media.image.analyze',
+  'primetech.media.video.analyze','primetech.media.audio.transcribe',
 ];
 const knownCapabilities = [
   'primetech.procedure.run','media.generate','media.transform','media.status','media.render','media.export',
@@ -24,10 +26,10 @@ const knownCapabilities = [
 
 test('all PrimeTech skills load from the package root and satisfy the AgentSam skill contract', async () => {
   const skills = await loadPrimeTechSkillCatalog();
-  assert.equal(skills.length, 9);
-  const validation = await validatePrimeTechSkillPackage({ knownTools, knownOperations, knownCapabilities, expectedCount: 9 });
+  assert.equal(skills.length, 10);
+  const validation = await validatePrimeTechSkillPackage({ knownTools, knownOperations, knownCapabilities, expectedCount: 10 });
   assert.equal(validation.valid, true, JSON.stringify(validation.skills.filter(skill => !skill.valid)));
-  assert.equal(validation.validCount, 9);
+  assert.equal(validation.validCount, 10);
   assert.equal(validation.invalidCount, 0);
   assert.ok(skills.every(skill => skill.manifest.execution.mode === 'turn'));
   assert.ok(skills.every(skill => skill.manifest.instructions.ref === 'SKILL.md'));
