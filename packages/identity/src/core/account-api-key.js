@@ -1,5 +1,7 @@
 import { sha256Hex } from './account-security.js';
 
+export { sha256Hex };
+
 /**
  * Resolve an `aak_*` account API key against `agentsam_api_credentials`.
  * Keys are stored hash-only (sha256 hex of the full key). Revoked, expired and

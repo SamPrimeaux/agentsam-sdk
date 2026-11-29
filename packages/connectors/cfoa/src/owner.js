@@ -13,6 +13,7 @@ import { createIdentityService, createCloudflareD1Adapter } from '../../../ident
 import { fetchIamProfile } from '../../../identity/src/providers/iam/profile.js';
 import { normalizeIamIdentity } from '../../../identity/src/providers/iam/mapper.js';
 import { resolveIamIssuer } from '../../../identity/src/contracts/auth-config.js';
+import { lookupAccountApiKey } from '../../../identity/src/core/account-api-key.js';
 
 const UNTRUSTED = new Set(['account_id', 'user_id', 'owner_id', 'workspace_id']);
 
@@ -78,16 +79,8 @@ export async function resolveAuthenticatedOwner(request, env, url, body, options
     // Reusable aak_* account API keys are verified by hash in D1 (same table as whoami).
     if (bearer.startsWith('aak_')) {
       try {
-        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(bearer));
-        const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-        const row = await env.DB.prepare(
-          `SELECT account_id FROM agentsam_api_credentials
-            WHERE credential_hash = ?
-              AND revoked_at_unix IS NULL
-              AND (expires_at_unix IS NULL OR expires_at_unix > ?)
-            LIMIT 1`,
-        ).bind(hash, Math.floor(Date.now() / 1000)).first();
-        if (row?.account_id) return String(row.account_id);
+        const key = await lookupAccountApiKey(env.DB, bearer);
+        if (key) return key.accountId;
       } catch {
         /* fall through to IAM profile */
       }
