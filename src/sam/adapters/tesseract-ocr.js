@@ -6,7 +6,6 @@
 import { spawnSync, execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { promisify } from 'node:util';
@@ -181,7 +180,7 @@ export function createTesseractOcrOperations({
     const identity = requireIdentity(await resolveTrustedContext(runtime));
     const granted = await authorize({
       operation, input, identity,
-      policy: { effect: withVision ? 'billable' : 'media_derivative_create', target_scope: 'owned_media' },
+      policy: { effect: withVision ? 'billable' : 'local_write', target_scope: 'owned_media' },
     });
     if (granted !== true && granted?.allow !== true) throw new Error('capability_or_resource_denied');
     const source = await assetStore.getOwnedAsset({
