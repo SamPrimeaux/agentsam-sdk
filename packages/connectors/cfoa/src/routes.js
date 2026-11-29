@@ -486,6 +486,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
         requested_scopes: scopes,
         requested_capabilities: selection.capabilities,
         requested_packs: selection.packs,
+        requested_plugin_keys: selection.pluginKeys || [],
       },
     });
     if (!saved.ok) {
@@ -520,6 +521,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       callback: CLOUDFLARE_CALLBACK_PATH,
       capabilities: selection.capabilities,
       packs: selection.packs,
+      plugin_keys: selection.pluginKeys || [],
       scopes,
     });
   }

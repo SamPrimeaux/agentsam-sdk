@@ -71,7 +71,7 @@ export {
 export { searchToolCards, toToolCard, hydrateToolSchemas } from './tools/index.js';
 export {
   AGENTSAM_PLUGIN_SCHEMA_VERSION,
-  AGENTSAM_MCP_PLUGIN_MANIFEST,
+  CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST,
   CLOUDFLARE_PLUGIN_MANIFEST,
   normalizePluginKey,
   normalizePluginManifest,

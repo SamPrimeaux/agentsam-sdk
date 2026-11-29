@@ -166,3 +166,26 @@ test('active grants fail closed when the host cannot verify the existing account
     accountIdentifier: 'account-1',
   }), null);
 });
+
+test('selected permission packs retain the plugin that owns their OAuth scopes', () => {
+  const catalog = normalizeProviderPermissionCatalog({
+    providerKey: 'cloudflare',
+    pluginKeys: ['cloudflare-developer-platform', 'cloudflare-app-security'],
+    baselineScopes: ['offline_access'],
+    packs: [
+      { id: 'cloudflare-developer-platform', pluginKey: 'cloudflare-developer-platform', scopes: ['d1.read'] },
+      { id: 'cloudflare-app-security', pluginKey: 'cloudflare-app-security', scopes: ['access-policy.read'] },
+    ],
+    capabilities: [
+      { id: 'cloudflare.d1', scopes: ['d1.read'], pluginKeys: ['cloudflare-developer-platform'] },
+      { id: 'cloudflare.security', scopes: ['access-policy.read'], pluginKeys: ['cloudflare-app-security'] },
+    ],
+  });
+  assert.deepEqual(resolvePermissionScopes(catalog, { packs: ['cloudflare-developer-platform'] }), {
+    ok: true,
+    scopes: ['offline_access', 'd1.read'],
+    packs: ['cloudflare-developer-platform'],
+    capabilities: [],
+    pluginKeys: ['cloudflare-developer-platform'],
+  });
+});

@@ -1,46 +1,91 @@
 # AgentSam plugins
 
-AgentSam plugins are account-scoped installations recorded in the canonical
-`agentsam_plugins` row. A plugin owns user-facing connection state and exposes
-capabilities through `agentsam_tools`; it does not own raw OAuth tokens.
+AgentSam plugins are account-scoped installations recorded in `agentsam_plugins`
+and `agentsam_plugin_installations`. Plugin manifests own capabilities and
+permission metadata; provider credentials remain in the provider token store.
 
-The first reusable connection is `@agentsam-mcp`:
+## Cloudflare provider plugin family
 
-- `provider_key`: `cloudflare`
-- OAuth authority: Cloudflare OAuth (`c0704bd7a7aab7216b362603e1985499`)
-- token storage: the consuming Worker’s `user_oauth_tokens`
-  (`provider=cloudflare`), sealed with that Worker’s `VAULT_MASTER_KEY`
-- tool keys: `agentsam-mcp.docs`, `agentsam-mcp.search`, and
-  `agentsam-mcp.execute`
+Cloudflare is not one generic `agentsam-mcp` connection. The Local Studio
+Cloudflare OAuth catalog is divided into eight database-owned plugins. Each
+plugin owns its own `config_json.oauth_permissions` pack and its own account
+installation, while sharing the Cloudflare provider grant for the same
+Cloudflare account.
 
-The sandbox package commonly called Code Mode is an execution primitive, not a
-connected plugin and not AgentSam’s reasoning loop. The execute tool uses
-`dispatch_target = 'codemode'` internally; users connect AgentSam MCP and
-never need to install an `@codemode` provider.
+| Plugin key | Scope inventory | OAuth permission bundles | Responsibility |
+|---|---:|---:|---|
+| `cloudflare-developer-platform` | 65 | 19 | Workers, Pages, D1, R2, KV, Queues, Pipelines, Containers and developer tooling |
+| `cloudflare-ai-services` | 24 | 5 | Workers AI, AI Gateway, AI Search, Agents Gateway and AutoRAG |
+| `cloudflare-zone-management` | 67 | 5 | DNS, zones, rules, SSL, cache and traffic configuration |
+| `cloudflare-app-security` | 60 | 2 | WAF, bot management, DDoS, URL scanning and application protection |
+| `cloudflare-zero-trust` | 74 | 1 | Access, identity, policies, devices, service tokens and tunnels |
+| `cloudflare-network-observability` | 46 | 1 | Network services, load balancing, health checks, analytics and logs |
+| `cloudflare-media-messaging` | 20 | 5 | Images, Stream, Calls, Realtime and email services |
+| `cloudflare-account-resources` | 18 | 1 | Account settings, memberships, registrar, notifications and shared resources |
+| **Total** | **374** | **39** | **All supplied Cloudflare OAuth scopes are assigned exactly once** |
 
-`inneranimalmedia-cf-oauth` is a separate, host-owned confidential Cloudflare
-OAuth installation for Inner Animal Media Platform. It uses
-`https://inneranimalmedia.com/api/oauth/cloudflare/start` and its callback is
-`https://inneranimalmedia.com/api/oauth/cloudflare/callback`. It is not a
-replacement for Local Studio's PKCE `agentsam-mcp` installation and has no
-SDK-dispatched tool rows.
+The 374 entries are Cloudflare OAuth **permission scopes**, not 374
+implemented AgentSam tools. The 39 entries are named OAuth permission bundles
+from the earlier catalog, represented by the connector catalog capabilities
+field. They expand to scopes; they are not 39 registered AgentSam runtime tools.
+Scope availability does not claim that every Cloudflare API operation already
+has a typed AgentSam tool.
 
-Install the portable D1 contract and local plugin manifest in an application:
+The four baseline scopes are `account-settings.read`, `user-details.read`,
+`memberships.read` and `offline_access`. No plugin requests a default pack or a
+default capability. Full-catalog opt-in is disabled. Connecting a pack requests
+its own scope subset plus those baseline scopes.
+
+### Shared token, separate plugin installations
+
+- `user_oauth_tokens` remains the SSOT for Cloudflare provider credentials.
+- Its identity is the Local Studio `account_id`, provider `cloudflare`, and
+  Cloudflare `account_identifier`.
+- Each Cloudflare domain plugin gets a separate
+  `agentsam_plugin_installations` row for that account, referencing the same
+  provider token through `secret_ref` and `resource_scope_json`.
+- Reauthorizing another pack unions its requested scopes with the active scopes
+  already granted for that same Cloudflare account.
+- The plugin-owned catalog is aggregated by
+  `cloudflare-plugin-permission-registry.js`; runtime installation must use
+  `preserveRegistry: true` so it cannot overwrite database-owned permissions.
+- `agentsam_plugin_oauth_grants` remains for remote MCP OAuth grants, where
+  `resource_url` and `issuer_url` are part of the authorization identity. It is
+  not the Cloudflare provider-token store.
+
+`cloudflare-api-runtime` is the hidden Local Studio dispatcher for the existing
+Cloudflare docs/search/execute tools. It is not the owner of OAuth permissions
+and is not an AgentSam-hosted MCP server. The old Cloudflare row named
+`agentsam-mcp` is migrated to this clearer runtime identity; the `agentsam-mcp`
+name remains reserved for AgentSam's own MCP product namespace.
+
+### AgentSam-hosted MCPs remain separate
+
+The existing custom MCP integrations keep their own endpoints and resource
+identities:
+
+- `agentsam-brand`, `agentsam-campaign` and `agentsam-sales` use their
+  respective paths under `https://plugins.inneranimalmedia.com/mcp/`.
+- `inneranimalmedia-mcp-server` uses
+  `https://mcp.inneranimalmedia.com/mcp` and its own IAM authorization.
+
+Do not rewrite these resource URLs to the Cloudflare API endpoint or assume
+that every Local Studio OAuth integration uses the public plugins host.
+`inneranimalmedia-cf-oauth` is also a separate host-owned Cloudflare OAuth lane.
+
+### CLI
+
+Connect one Cloudflare permission family at a time:
 
 ```sh
-agentsam plugins install @agentsam-mcp
+agentsam plugins install @cloudflare-api-runtime
+agentsam plugins connect @cloudflare-api-runtime --pack cloudflare-developer-platform
+agentsam plugins connect @cloudflare-api-runtime --pack cloudflare-ai-services
 ```
 
-That writes `.agentsam/plugins.json` and copies
-`migrations/d1/0001_agentsam_plugin_runtime.sql`. The consuming application
-then materializes its account row with `installPlugin()` and records real
-probes in `agentsam_plugin_health_checks`. `agentsam_plugins.health_status` is
-only the materialized latest result.
-
-`@inneranimalmedia-mcp-server` is a separate IAM-authorized MCP service at
-`https://mcp.inneranimalmedia.com/mcp` with client
-`iam_mcp_inneranimalmedia`. It must not be conflated with the Cloudflare OAuth
-client used by `@agentsam-mcp`.
+Use another pack key from the table with `--pack` when needed. The shared
+Cloudflare token accumulates the granted scopes for that same Cloudflare
+account; each plugin's installation status is calculated against its own pack.
 
 ## Browser MCP — local Chrome extension
 
