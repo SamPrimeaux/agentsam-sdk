@@ -347,3 +347,20 @@
   .work-files-workspace-action-label,
   .work-files-workspace-status { display:none; }
 }
+
+/* One source picker, one scroll owner. The disconnected explorer is a real setup view. */
+.asi-source-connect { padding:12px; min-width:0; }
+.asi-source-connect .asi-source-connection-panel>strong { font-size:15px; }
+.asi-source-connect .asi-source-connection-panel>p { padding:0; font-size:13px; }
+.asi-source-connect select { min-width:0; min-height:44px; max-width:100%; }
+.asi-source-connect button { min-height:44px; font-size:13px; }
+.asi-source-change { display:block; margin:8px 12px; padding:9px 10px; border:1px solid var(--asi-border); border-radius:7px; text-align:left; font-size:12px; }
+.asi-source-change:hover { background:var(--asi-hover); }
+.asi-ide[data-has-file=false] .asi-status { display:none; }
+.asi-side-header strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; min-width:0; }
+@container (max-width:720px) {
+  .asi-source-rail { flex-wrap:nowrap; overflow-x:auto; padding:6px; gap:6px; }
+  .asi-source-rail button { flex:1 0 44px; max-width:52px; }
+  .asi-source-change { min-height:44px; }
+  .asi-source-connect { padding:16px; }
+}

@@ -251,7 +251,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
         <FolderOpen className="mr-1 inline size-3.5"/>Open local folder
       </button>
     </div> : null}
-    <div className="min-h-0 flex-1"><RemoteFilesSource source={source} onSelect={setSource}
+    <div className="min-h-0 flex-1"><RemoteFilesSource active={active} source={source} onSelect={setSource}
       palette={palette} hostConnected={Boolean(browserWorkspace||(project?.kind==='filesystem'&&ready))} /></div>
   </section>;
   const connectDialog = <Dialog open={active && connectOpen} onOpenChange={setConnectOpen}>

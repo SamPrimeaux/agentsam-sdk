@@ -35,6 +35,8 @@ export type WorkspaceEditorProps = {
   onUntitledDraftsChange?: (drafts: UntitledEditorDraft[]) => void;
   /** A host-owned reconnect / account picker, rendered without leaving Monaco. */
   connectionPanel?: ReactNode;
+  /** A connected source may still have an account/root selector. */
+  sourceSettingsPanel?: ReactNode;
   /** Host-owned full Markdown renderer; avoids bundling an untrusted parser into the portable IDE. */
   renderMarkdown?: (content:string) => ReactNode;
   onExit?: () => void;
@@ -50,7 +52,7 @@ export type UntitledEditorDraft = {
 type Tab = WorkspaceFile & { untitled?: boolean; targetDirectory?: string; value: string; status: SaveStatus; diagnostics: WorkspaceDiagnostic[]; editorDiagnostics: WorkspaceDiagnostic[]; error?: string; preview?: WorkspacePreview };
 type Panel = 'Explorer' | 'Search' | 'Timeline' | 'Problems' | 'Changes' | 'Snapshot' | 'References' | 'Dependencies';
 
-export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit, agent, lsp, onNavigate, onApplyWorkspaceEdit, sources, sourceId = 'local', onSourceSelect, showHostModes = false, renderMarkdown, onReconnect, onConnectionSettings, onActiveFileChange, initialFilePath, initialUntitledDrafts, onUntitledDraftsChange, connectionPanel}: WorkspaceEditorProps) {
+export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit, agent, lsp, onNavigate, onApplyWorkspaceEdit, sources, sourceId = 'local', onSourceSelect, showHostModes = false, renderMarkdown, onReconnect, onConnectionSettings, onActiveFileChange, initialFilePath, initialUntitledDrafts, onUntitledDraftsChange, connectionPanel, sourceSettingsPanel}: WorkspaceEditorProps) {
   const editorRoot = useRef<HTMLDivElement>(null);
   const [tree,setTree]=useState<WorkspaceEntry[]>([]);
   const [expanded,setExpanded]=useState<Set<string>>(()=>new Set());
@@ -83,6 +85,7 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
   const [cursor,setCursor]=useState({line:1,column:1});
   const [message,setMessage]=useState('');
   const [treeError,setTreeError]=useState('');
+  const [treeLoading,setTreeLoading]=useState(true);
   const [problemsOpen,setProblemsOpen]=useState(false);
   const [revealRequest,setRevealRequest]=useState<{path:string;line:number;column:number;requestId:number}|null>(null);
   const [sidebarWidth,setSidebarWidth]=useState(235);
@@ -177,8 +180,10 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
   }),[workspace]);
 
   const refresh=useCallback(async()=>{
+    setTreeLoading(true);
     try{setTree(await workspace.list());setTreeError('');setMessage('');}
     catch(e){const reason=e instanceof Error?e.message:String(e);setTree([]);setTreeError(reason);setMessage(reason);}
+    finally{setTreeLoading(false);}
   },[workspace]);
   useEffect(()=>{void refresh();},[refresh]);
 
@@ -481,12 +486,12 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
         {sources?.length ? <WorkspaceSourceRail sources={sources} sourceId={sourceId} onSelect={onSourceSelect} /> : null}
         <nav className="asi-sidebar-nav">{availablePanels.map(name=><button type="button" aria-current={panel===name} key={name} onClick={()=>name==='Timeline'?void showHistory():name==='Changes'?void showChanges():name==='Snapshot'?void showSnapshot():setPanel(name)}>{name}</button>)}</nav>
         <div className="asi-side-content">
-          {panel==='Explorer'&&connectionPanel?<div className="asi-source-connect">
-            <p>A file source is not attached.</p>
-            <button type="button" onClick={()=>setSourceSettingsOpen(true)}>Connect or manage source</button>
-          </div>:null}
-          {panel==='Explorer'&&<><div className="asi-side-header"><strong>Explorer</strong><div><button type="button" aria-label="New file" title="Create untitled file" onClick={()=>createUntitled()}>＋</button><button type="button" disabled={!canCreate} aria-label="New folder" onClick={()=>{setModal('folder');setPathInput('');}}>▣</button><button type="button" aria-label="Refresh files" onClick={()=>void refresh()}>↻</button></div></div>
+          {panel==='Explorer'&&connectionPanel&&!sourceSettingsOpen?<div className="asi-source-connect">{connectionPanel}</div>:null}
+          {panel==='Explorer'&&!connectionPanel&&<><div className="asi-side-header"><strong title={label}>{label}</strong><div><button type="button" aria-label="New file" title="Create untitled file" onClick={()=>createUntitled()}>＋</button><button type="button" disabled={!canCreate} aria-label="New folder" onClick={()=>{setModal('folder');setPathInput('');}}>▣</button><button type="button" aria-label="Refresh files" onClick={()=>void refresh()}>↻</button></div></div>
             {treeError&&<div className="asi-reconnect" role="alert"><strong>Files unavailable</strong><p>{treeError}</p><div>{onReconnect&&<button type="button" onClick={onReconnect}>Reconnect workspace</button>}{onConnectionSettings&&<button type="button" onClick={onConnectionSettings}>Runtime settings</button>}<button type="button" onClick={()=>void refresh()}>Retry files</button></div></div>}
+            {sourceSettingsPanel&&<button className="asi-source-change" type="button" onClick={()=>setSourceSettingsOpen(true)}>Change source location</button>}
+            {treeLoading&&!tree.length?<p role="status">Loading files…</p>:null}
+            {!treeLoading&&!treeError&&!tree.length?<p role="status">No files in this location.</p>:null}
             <WorkspaceTreeView entries={visibleTree} expanded={expanded} active={active}
               onFile={path=>void open(path)} onFolder={path=>void toggleFolder(path)}
               onMenu={(entry,point)=>setContextMenu({path:entry.path,x:Math.max(8,Math.min(point.x,window.innerWidth-220)),y:Math.max(8,Math.min(point.y,window.innerHeight-230))})}/></>}
@@ -538,7 +543,7 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
           </div>
           <small>⌘N New file · ⌘P Open file · ⌘⇧P Commands</small>
         </div>
-        {connectionPanel?<div className="asi-connection-empty">{connectionPanel}</div>:null}
+        {connectionPanel?<button type="button" className="asi-source-change" onClick={()=>{setCompactPane('files');setExplorerOpen(true);setPanel('Explorer');setSourceSettingsOpen(true);}}>Choose a file source</button>:null}
         </div>}
       </section>
     </div>
@@ -586,9 +591,9 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
       {dialogError&&<p className="asi-field-error" role="alert">{dialogError}</p>}
       <div className="asi-dialog-actions"><button type="button" onClick={()=>{setModal(null);setDialogError('');}}>Cancel</button><button className="asi-action-primary" type="submit" disabled={savingDraft||!pathInput.trim()}>{savingDraft?'Saving…':modal==='saveAs'?'Create & save':'Confirm'}</button></div>
     </form></div>}
-    {sourceSettingsOpen&&connectionPanel&&<div className="asi-overlay">
+    {sourceSettingsOpen&&(sourceSettingsPanel||connectionPanel)&&<div className="asi-overlay">
       <section className="asi-dialog asi-connection-dialog" role="dialog" aria-modal="true" aria-label="File source connections">
-        {connectionPanel}
+        {sourceSettingsPanel||connectionPanel}
         <div className="asi-dialog-actions"><button type="button" onClick={()=>setSourceSettingsOpen(false)}>Close</button></div>
       </section>
     </div>}

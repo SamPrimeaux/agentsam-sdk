@@ -25,9 +25,9 @@ function r2BucketId(bucket: {name:string; jurisdiction:string}) {
   return bucket.jurisdiction + ':' + bucket.name;
 }
 
-export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
+export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=true}:{
   source:IDEFileSourceId;onSelect:(s:IDEFileSourceId)=>void;
-  palette:AgentSamEditorPalette;hostConnected:boolean;
+  palette:AgentSamEditorPalette;hostConnected:boolean;active?:boolean;
 }){
   const [catalog,setCatalog]=useState<IDESourceDiscovery>(empty);
   const [loading,setLoading]=useState(false);
@@ -127,19 +127,28 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
       else window.location.assign(result.authorize_url);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
   };
-  const loadRepos=async()=>{
-    setError('');
-    try{
-      const all:Array<{fullName:string;defaultBranch:string;private:boolean;canPush:boolean}>=[];
-      for(let page=1;page<=10;page++){
-        const data=await listIDEGithubRepos(account,page);
-        all.push(...data.repositories);
-        if(data.truncated)throw Error('GitHub returned more than 1,000 repositories. Narrow your connected account.');
-        if(!data.nextPage)break;
-      }
-      setRepos(all);
-    }catch(e){setError(e instanceof Error?e.message:String(e));}
-  };
+  const [reposLoading,setReposLoading]=useState(false);
+  const [repoRefresh,setRepoRefresh]=useState(0);
+  useEffect(()=>{
+    if(source!=='github'||!selected){setReposLoading(false);return;}
+    let live=true;
+    setReposLoading(true);setError('');
+    void (async()=>{
+      try{
+        const all:Array<{fullName:string;defaultBranch:string;private:boolean;canPush:boolean}>=[];
+        for(let page=1;page<=10;page++){
+          const data=await listIDEGithubRepos(account,page);
+          if(!live)return;
+          all.push(...data.repositories);
+          if(data.truncated||(page===10&&data.nextPage))throw Error('GitHub returned more than 1,000 repositories. Narrow your connected account.');
+          if(!data.nextPage)break;
+        }
+        if(live)setRepos(all);
+      }catch(e){if(live)setError(e instanceof Error?e.message:String(e));}
+      finally{if(live)setReposLoading(false);}
+    })();
+    return ()=>{live=false;};
+  },[source,selected,account,repoRefresh]);
   useEffect(()=>{
     if(source!=='github'||!selected||!repository)return;
     let live=true;
@@ -222,12 +231,9 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
       sources={filesystemSources} sourceId={source} onSourceSelect={onSelect}
       palette={palette} showHostModes renderMarkdown={renderIDEWorkspaceMarkdown}
       error={error || monacoFailure || undefined}
-      onContextChange={context => window.dispatchEvent(
-        new CustomEvent('agentsam:filesystem-context', {detail:context}),
-      )}
-      setup={remote
-        ? (!monacoReady ? <p className="p-4 text-xs">Initializing Monaco language workers…</p> : null)
-        : <div className="min-h-0 flex-1 overflow-y-auto p-4 text-xs">
+      onContextChange={context => { if(active)window.dispatchEvent(new CustomEvent('agentsam:filesystem-context', {detail:context})); }}
+      setup={<div className="min-w-0 text-xs">
+        {remote&&!monacoReady?<p role="status">Initializing editor…</p>:null}
       <div className="mx-auto flex max-w-lg flex-col gap-4">
         <div><h2 className="text-base font-semibold">{sources.find(s=>s.id===source)?.label}</h2>
           <p className="mt-1 text-muted-foreground">{info[source]}</p></div>
@@ -244,11 +250,12 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected}:{
           <div className="flex flex-wrap gap-2">
             {!(source==='r2'&&selected)&&<button className="rounded border border-border px-3 py-2" onClick={()=>void connect()}>
               {source==='drive'?'Connect Google Drive':source==='github'?'Connect GitHub':'Connect Cloudflare'}</button>}
-            {source==='github'&&selected?<button className="rounded border border-border px-3 py-2" onClick={()=>void loadRepos()}>Browse repositories</button>:null}
+            {source==='github'&&selected?<button className="rounded border border-border px-3 py-2" disabled={reposLoading} onClick={()=>setRepoRefresh(n=>n+1)}>{reposLoading?'Loading repositories…':'Refresh repositories'}</button>:null}
             {source==='container'&&selected?<button className="rounded border border-border px-3 py-2" onClick={()=>void loadContainers()}>Browse applications</button>:null}
           </div>
           {!loading&&!accounts.length?<p className="text-muted-foreground">No authorized account found.</p>:null}
           {source==='drive'?<p className="text-muted-foreground">Drive's drive.file scope only exposes files this app is authorized to access. Files open as read-only text while conditional writes are being verified.</p>:null}
+          {source==='github'&&selected&&!reposLoading&&!error&&!repos.length?<p role="status">No repositories available for this connection.</p>:null}
           {source==='github'&&repos.length?<label className="flex items-center gap-2">Repository
             <select className="min-w-0 flex-1 rounded border border-border bg-background p-2" value={repository} onChange={e=>{setRepository(e.target.value);setBranch('');setBranches([]);}}>
               <option value="">Choose a repository</option>

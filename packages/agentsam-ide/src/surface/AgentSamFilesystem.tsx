@@ -111,7 +111,7 @@ export function AgentSamFilesystem({
     <p>{error||source?.detail||'New untitled files can be edited immediately. Connect a source when you need to browse or save files.'}</p>
     <div className="asi-source-connection-actions">
       {source?.connect&&<button type="button" onClick={()=>void source.connect?.()}>Connect {source.label}</button>}
-      {source?.reconnect&&<button type="button" onClick={()=>void source.reconnect?.()}>Reconnect</button>}
+      {source?.reconnect&&(!setup||source.id==='local')&&<button type="button" onClick={()=>void source.reconnect?.()}>Reconnect</button>}
       {source?.manageConnection&&<button type="button" onClick={source.manageConnection}>Manage connection</button>}
     </div>
     {setup}
@@ -131,5 +131,6 @@ export function AgentSamFilesystem({
     initialUntitledDrafts={drafts}
     onUntitledDraftsChange={setDrafts}
     connectionPanel={connectionPanel}
+    sourceSettingsPanel={authorized&&setup?<div className="asi-source-connection-panel" role="group" aria-label="Choose source location">{setup}</div>:null}
   />;
 }

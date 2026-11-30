@@ -16,6 +16,9 @@ test('Files source remains a real Monaco workbench without an authorized provide
   }));
   assert.match(html,/New file/);
   assert.match(html,/Connect GitHub/);
+  assert.match(html,/asi-source-connect/);
+  assert.doesNotMatch(html,/role="tree"/);
+  assert.equal((html.match(/Connect GitHub/g)||[]).length,1);
   assert.match(html,/Your editor is ready/);
   assert.match(html,/Commands/);
   assert.match(html,/data-compact-pane="files"/);
@@ -39,7 +42,11 @@ test('Existing untitled document is visible when the editor is remounted',()=>{
       },
     }],
     onSourceSelect:()=>{},
+    setup:React.createElement("select",{ "aria-label":"Choose account" }),
   }));
   assert.match(html,/New file/);
   assert.match(html,/Open file/);
+  assert.match(html,/Change source location/);
+  assert.match(html,/Loading files/);
+  assert.match(html,/role="tree"/);
 });
