@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {readFileSync} from "node:fs";
 import {DatabaseSync} from "node:sqlite";
 import {handleStudioAgentSettings} from "../backend/worker/studio-agents-settings.js";
 
 const base="https://agentsam.inneranimalmedia.com";
 function fixture(){
  const sqlite=new DatabaseSync(":memory:");
- sqlite.exec(`CREATE TABLE agentsam_subagent_profile(
+ sqlite.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY); INSERT INTO accounts VALUES ('au_owner'),('au_other'); CREATE TABLE agentsam_subagent_profile(
   id TEXT PRIMARY KEY,user_id TEXT NOT NULL,workspace_id TEXT NOT NULL DEFAULT '',
   slug TEXT NOT NULL,display_name TEXT NOT NULL,instructions_markdown TEXT,
   allowed_tool_globs TEXT,default_model_id TEXT,is_active INTEGER NOT NULL DEFAULT 1,
@@ -20,6 +21,8 @@ function fixture(){
  );
  CREATE TABLE agentsam_user_policy (
  user_id TEXT NOT NULL,workspace_id TEXT NOT NULL DEFAULT '',
+ auto_run_mode TEXT DEFAULT 'allowlist',web_search_enabled INTEGER DEFAULT 1,web_fetch_enabled INTEGER DEFAULT 1,browser_protection INTEGER DEFAULT 0,
+ tool_risk_level_max TEXT DEFAULT 'high',max_tool_chain_depth INTEGER DEFAULT 8,max_cost_per_call_usd REAL,max_cost_per_session_usd REAL,allow_platform_fallback INTEGER DEFAULT 0,terminal_ai_enabled INTEGER DEFAULT 0,allowed_model_tier_max INTEGER DEFAULT 4,
  allow_subagent_spawn INTEGER NOT NULL DEFAULT 0,
  allow_fanout_execution INTEGER NOT NULL DEFAULT 0,
  max_spawn_depth INTEGER NOT NULL DEFAULT 1,
@@ -29,6 +32,15 @@ function fixture(){
  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
  PRIMARY KEY (user_id,workspace_id)
  );`);
+ sqlite.exec(readFileSync(new URL("../backend/migrations/1410_agentsam_account_policy.sql",import.meta.url),"utf8"));
+ sqlite.exec(`CREATE TABLE agentsam_plugins(id TEXT PRIMARY KEY,plugin_key TEXT);
+ CREATE TABLE agentsam_plugin_installations(plugin_id TEXT,account_id TEXT,enabled INTEGER);
+ CREATE TABLE agentsam_tools(id TEXT PRIMARY KEY,tool_key TEXT,tool_name TEXT,risk_level TEXT,connector_access_class TEXT,requires_approval INTEGER,requires_confirmation INTEGER,max_calls_per_session INTEGER,plugin_key TEXT,account_id TEXT,is_active INTEGER);
+ CREATE TABLE agentsam_mcp_allowlist(id TEXT PRIMARY KEY,user_id TEXT,workspace_id TEXT,tool_key TEXT,agentsam_tools_id TEXT,notes TEXT,is_allowed INTEGER,requires_approval INTEGER,preference TEXT,granted_by TEXT,max_calls_per_day INTEGER,agent_id TEXT,risk_level_override TEXT,UNIQUE(user_id,workspace_id,tool_key));
+ INSERT INTO agentsam_plugins VALUES('p','fixture');
+ INSERT INTO agentsam_plugin_installations VALUES('p','au_owner',1);
+ INSERT INTO agentsam_tools VALUES('t','fixture.read','Read fixture','low','read',0,0,NULL,'fixture',NULL,1),('w','fixture.write','Write fixture','low','write',1,0,NULL,'fixture',NULL,1);
+ `);
  return {sqlite,env:{DB:{prepare(sql){
    const stmt=sqlite.prepare(sql);let args=[];
    const b={bind(...values){args=values;return b},
@@ -101,8 +113,33 @@ test("reject malformed agent writes and cross-site mutation attempts",async()=>{
 });
 test("policy is an existing account record, not a simulated UI toggle",async()=>{
  const {env}=fixture();
- const policy={allowSubagentSpawn:true,allowFanoutExecution:false,maxSpawnDepth:2,requireAllowlistForMcp:true,externalFileProtection:true,fileDeletionProtection:true,mcpToolsProtection:true,ignoreSymlinks:true,canRunPty:true};
+ const policy={approvalMode:"auto",networkEnabled:true,mcpEnabled:true,allowSubagentSpawn:true,allowFanoutExecution:false,maxSpawnDepth:2,requireAllowlistForMcp:true,externalFileProtection:true,fileDeletionProtection:true,mcpToolsProtection:true,ignoreSymlinks:true,canRunPty:true};
  assert.equal((await request(env,"au_owner","/policy","PUT",policy)).status,200);
  assert.deepEqual((await (await request(env,"au_owner","/policy")).json()).policy,policy);
  assert.equal((await (await request(env,"au_other","/policy")).json()).policy.allowSubagentSpawn,false);
+});
+
+test("approval preference patches preserve other account policies and reject invalid modes",async()=>{
+ const {env,sqlite}=fixture();
+ assert.equal((await request(env,"au_owner","/policy","PUT",{approvalMode:"auto"})).status,200);
+ assert.equal((await request(env,"au_owner","/policy","PUT",{approvalMode:"unrestricted"})).status,400);
+ const stored=sqlite.prepare("SELECT approval_mode,terminal_enabled,version FROM agentsam_account_policy WHERE account_id=?").get("au_owner");
+ assert.equal(stored.approval_mode,"auto");assert.equal(stored.terminal_enabled,0);assert.equal(stored.version,2);
+ assert.equal((await(await request(env,"au_other","/policy")).json()).policy.approvalMode,"ask");
+});
+
+test("trusted actions persist and revoke account-owned routine read grants",async()=>{
+ const {env,sqlite}=fixture();
+ const path="/policy/trusted-actions";
+ const view=async account=>(await(await request(env,account,path)).json()).actions;
+ assert.equal((await view("au_owner")).length,1);
+ assert.deepEqual(await view("au_other"),[]);
+ assert.equal((await request(env,"au_other",path,"PUT",{toolKey:"fixture.read",trusted:true})).status,403);
+ assert.equal((await request(env,"au_owner",path,"PUT",{toolKey:"fixture.write",trusted:true})).status,403);
+ assert.equal((await request(env,"au_owner",path,"PUT",{toolKey:"fixture.read",trusted:true})).status,200);
+ assert.equal((await view("au_owner"))[0].trusted,true);
+ assert.equal(sqlite.prepare("SELECT count(*) AS count FROM agentsam_mcp_allowlist").get().count,1);
+ assert.equal((await request(env,"au_owner",path,"PUT",{toolKey:"fixture.read",trusted:false})).status,200);
+ assert.equal((await view("au_owner"))[0].trusted,false);
+ assert.equal(sqlite.prepare("SELECT count(*) AS count FROM agentsam_mcp_allowlist").get().count,0);
 });

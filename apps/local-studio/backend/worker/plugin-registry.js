@@ -1,3 +1,4 @@
+import { accountPolicyFor, evaluateAccountToolPolicy, getAccountToolGrants } from "./account-policy.js";
 import {
   installPlugin,
   listPlugins,
@@ -309,6 +310,9 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
     }
     throw new Error(`native_handler_unavailable:${tool.handler_key || 'unknown'}`);
   };
+  // Scope the account policy check to the authenticated Studio execution path.
+  const policy = options.enforceAccountPolicy ? await accountPolicyFor(env.DB,accountId) : null;
+  const evaluate = async tool => evaluateAccountToolPolicy(policy,tool,await getAccountToolGrants(env.DB,accountId,tool.tool_key));
   return createPluginRuntime({
     tools: registry.tools,
     accountId,
@@ -321,11 +325,13 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
       const requestedAccount = entry.context?.accountId;
       if (requestedAccount && requestedAccount !== accountId) return false;
       if (entry.tool?.account_id && entry.tool.account_id !== accountId) return false;
+      if(options.enforceAccountPolicy && !(await evaluate(entry.tool)).allowed)return false;
       return typeof options.authorizeTool === 'function'
         ? options.authorizeTool(entry)
         : true;
     },
     requireApproval: options.requireApproval,
+    needsApproval: options.enforceAccountPolicy ? async entry=>(await evaluate(entry.tool)).needsApproval : undefined,
     resolveCost: options.resolveCost,
   });
 }

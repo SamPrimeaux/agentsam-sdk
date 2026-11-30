@@ -119,6 +119,7 @@ export type SettingsGeneralPreferences = {
 };
 
 export type SettingsAgentPolicy = {
+  approvalMode?: "ask" | "auto" | "custom";networkEnabled?: boolean;mcpEnabled?: boolean;
   allowSubagentSpawn: boolean;allowFanoutExecution: boolean;
   maxSpawnDepth: number;requireAllowlistForMcp: boolean;
   externalFileProtection?: boolean;fileDeletionProtection?: boolean;

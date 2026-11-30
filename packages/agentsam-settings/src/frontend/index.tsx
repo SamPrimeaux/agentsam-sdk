@@ -2675,7 +2675,15 @@ function AgentsView({snapshot,view,host,onChanged}:{
     return <Section title="Agent execution policy" description="Control when AgentSam can delegate work, run in parallel, and call connected MCP tools.">
       {snapshot.agentError?<p role="alert" className="text-[12px] text-[var(--settings-warning-ink)]">{snapshot.agentError}</p>:null}
       <div className="space-y-4 rounded-xl border border-border/70 p-4">
+        <label className="block space-y-2 text-[12px]">
+          <span className="font-medium">Default approval mode</span>
+          <select className={formClass} value={policy.approvalMode||"ask"} onChange={event=>setPolicy(current=>({...current,approvalMode:event.target.value as SettingsAgentPolicy["approvalMode"]}))}>
+            <option value="ask">Ask for approval</option><option value="auto">Auto (allowlisted actions)</option><option value="custom">Custom policy</option>
+          </select>
+        </label>
         {([
+          ["networkEnabled","Network access","Account policy for network-capable tools."],
+          ["mcpEnabled","MCP tools","Account policy for registered MCP tools."],
           ["allowSubagentSpawn","Allow subagent spawning","Permit approved agent profiles to delegate work."],
           ["allowFanoutExecution","Allow parallel agent execution","Enable authorized fanout across eligible agent profiles."],
           ["requireAllowlistForMcp","Require MCP allowlist","Only permit MCP tool calls through explicit registration/allowlist."],
@@ -2697,7 +2705,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
           <span className="font-medium">Maximum spawn depth</span>
           <select className={formClass} value={policy.maxSpawnDepth}
             onChange={event=>setPolicy(current=>({...current,maxSpawnDepth:Number(event.target.value)}))}>
-            {[1,2,3,4,5].map(value=><option key={value} value={value}>{value}</option>)}
+            {[0,1,2,3,4,5].map(value=><option key={value} value={value}>{value}</option>)}
           </select>
         </label>
         {error?<p role="alert" className="text-[11px] text-[var(--settings-danger-ink)]">{error}</p>:null}

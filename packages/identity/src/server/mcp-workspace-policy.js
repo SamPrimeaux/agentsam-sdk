@@ -27,7 +27,9 @@ export function createAccountWorkspacePolicy({ db, accountId, workspaceId, conne
         db.prepare("SELECT w.id,w.root_path FROM agentsam_workspace w JOIN workspace_members m ON m.workspace_id=w.id AND m.tenant_id=w.tenant_id WHERE w.id=? AND m.user_id=? AND m.is_active=1 LIMIT 1").bind(workspaceId,accountId).first(),
       ]);
       if (!account || !connection || blocked || !workspace?.root_path) return deny('mcp_workspace_context_denied');
-      const policy = policies.results || [];
+      const accountPolicy = await db.prepare("SELECT mcp_enabled,max_tool_risk FROM agentsam_account_policy WHERE account_id=?").bind(accountId).first();
+      if (accountPolicy?.mcp_enabled === 0) return deny('mcp_account_policy_denied');
+      const policy = [...(policies.results || []), ...(accountPolicy ? [{tool_risk_level_max:accountPolicy.max_tool_risk}] : [])];
       const allow = grants.results || [];
       const registered = tools.results || [];
       // Explicit account policy and an unambiguous active registration required.

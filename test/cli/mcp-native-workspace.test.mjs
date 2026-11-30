@@ -19,6 +19,7 @@ function fixture(root) {
     CREATE TABLE agentsam_workspace(id TEXT,tenant_id TEXT,root_path TEXT);
     CREATE TABLE workspace_members(workspace_id TEXT,tenant_id TEXT,user_id TEXT,is_active INTEGER);
     CREATE TABLE agentsam_workspace_blocklist(workspace_id TEXT,owner_user_id TEXT);
+    CREATE TABLE agentsam_account_policy(account_id TEXT PRIMARY KEY,mcp_enabled INTEGER,max_tool_risk TEXT);
     CREATE TABLE agentsam_user_policy(user_id TEXT,workspace_id TEXT,require_allowlist_for_mcp INTEGER,mcp_tools_protection INTEGER,external_file_protection INTEGER,tool_risk_level_max TEXT);
     CREATE TABLE agentsam_mcp_allowlist(user_id TEXT,workspace_id TEXT,tool_key TEXT,is_allowed INTEGER,requires_approval INTEGER,agent_id TEXT,max_calls_per_day INTEGER,risk_level_override TEXT);
     CREATE TABLE agentsam_tools(id TEXT,tool_key TEXT,is_active INTEGER,account_id TEXT,risk_level TEXT,requires_approval INTEGER,requires_confirmation INTEGER,max_calls_per_session INTEGER);
