@@ -37,7 +37,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  const [group,setGroup]=useState(initialBoard?.category||groups[0]);
  const [family,setFamily]=useState<'all'|'agentsam'|'onboarding'|'onboarding-exports'|'media'|'reference'|'stock'>('all');
  const [query,setQuery]=useState('');
- const previousFilter=useRef(group+'\u0000'+family);
+ const previousFilter=useRef(JSON.stringify([group,family]));
  const [selected,setSelected]=useState(initialBoard?.id||'agentsam:Shell.dc.html');
  const [zoom,setZoom]=useState(()=>typeof window!=='undefined'&&window.innerWidth<=480?.24:.48);
  const [viewport,setViewport]=useState<string>('all');
@@ -87,7 +87,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  const currentDraft=active?drafts[active.id]:undefined;
  useEffect(()=>{if(!persistent)return;try{localStorage.setItem(persistKey,JSON.stringify(drafts));}catch{setMessage('Could not save changes. Export a copy to keep them.');}},[drafts,persistent]);
  useEffect(()=>{if(!persistent)return;try{localStorage.setItem(persistKey+'.notes',JSON.stringify(notes));}catch{}},[notes,persistent]);
- useEffect(()=>{const key=group+'\u0000'+family;if(previousFilter.current===key)return;previousFilter.current=key;setFocus(false);setInteract(false);setSelected(visible[0]?.id||'');if(scrollRef.current)scrollRef.current.scrollTo({left:0,top:0});},[group,family]);
+ useEffect(()=>{const key=JSON.stringify([group,family]);if(previousFilter.current===key)return;previousFilter.current=key;setFocus(false);setInteract(false);setSelected(visible[0]?.id||'');if(scrollRef.current)scrollRef.current.scrollTo({left:0,top:0});},[group,family]);
  useEffect(()=>{
   if(!active){setSource('');setEditing('');return;}
   const content=documents[active.family+'/'+active.filename]||'';
