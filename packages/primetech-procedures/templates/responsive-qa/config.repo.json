@@ -1,0 +1,20 @@
+{
+  "workflowCollectionPath": "packages/primetech-procedures/assets/visual-qa/workflows.json",
+  "workflowId": "responsive-device-matrix",
+  "targetPreset": "agentsam",
+  "deviceProfileIds": [
+    "phone-standard",
+    "phone-landscape",
+    "tablet-820",
+    "tablet-landscape",
+    "laptop-standard",
+    "desktop-fullhd",
+    "ultrawide"
+  ],
+  "outputDir": ".agentsam/visual-qa/runs",
+  "baselineDir": ".agentsam/visual-qa/baselines",
+  "settleMs": 500,
+  "timeoutMs": 30000,
+  "colorScheme": "dark",
+  "headless": true
+}

@@ -135,7 +135,7 @@ export function ChatWorkspace({ chat }: { chat: Chat }) {
   const workspacePanes = !sideOpen ? [chatPane] : chatDock === "left" ? [chatPane, splitHandle, sidePane] : [sidePane, splitHandle, chatPane];
 
   return (
-    <div className="studio-workspace flex h-full min-h-0">
+    <div className="studio-workspace flex h-full min-h-0" data-qa-region="chat-workspace">
       <aside
         className="studio-pane hidden h-full min-w-0 shrink-0 md:block"
         style={{ width: railW, flexBasis: railW }}
@@ -152,8 +152,8 @@ export function ChatWorkspace({ chat }: { chat: Chat }) {
         onDoubleClick={() => setRailW(288)}
       />
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex min-h-12 shrink-0 items-center gap-1 border-b border-border px-2">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-qa-region="chat-pane">
+        <header className="flex min-h-12 shrink-0 items-center gap-1 border-b border-border px-2" data-qa-region="work-header">
           <Button asChild size="icon" variant="ghost" className="size-11 text-foreground md:hidden md:size-8">
             <Link to="/admin/chats" aria-label="Back to chats">
               <ArrowLeft className="size-4" />
@@ -265,7 +265,7 @@ export function ChatWorkspace({ chat }: { chat: Chat }) {
           </Tooltip> : null}
         </header>
 
-        <div className="studio-workspace flex min-h-0 min-w-0 flex-1">{workspacePanes}</div>
+        <div className="studio-workspace flex min-h-0 min-w-0 flex-1" data-qa-region="workspace-panels">{workspacePanes}</div>
       </div>
       <ComputerFullscreen open={stageFull} onClose={() => setStageFull(false)} />
     </div>

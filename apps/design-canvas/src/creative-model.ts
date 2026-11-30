@@ -2,7 +2,7 @@ export type CreativeType = 'page' | 'document' | 'spreadsheet' | 'slides' | 'des
 export type CreativeWorkspace = CreativeType;
 export type DesignCanvasAgentContext = {
   artifactId?: string;
-  artifactType: CreativeType;
+  artifactType: CreativeType | 'automation';
   title: string;
   selection?: { id: string; kind: string; label?: string; source?: string };
   comment?: string;

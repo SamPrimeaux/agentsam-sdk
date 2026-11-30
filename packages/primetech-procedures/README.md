@@ -201,3 +201,43 @@ The nine original skill rows are currently active in the account-scoped `agentsa
 - The package is not published from a feature branch. Follow the manual release-from-main policy after merge and acceptance; then attach the published npm package name/version to the D1 skill records.
 
 The current package suite covers the original runtime plus creative builders, production-board persistence, AgentSam skill validation and the private SAM procedure invocation path. A successful local test run is not a claim that the package has been published or deployed to the remote Worker.
+
+## Responsive Interface QA Suite
+
+PrimeTech now includes a model-independent, Playwright-powered responsive QA product. The workflow collection and original preview artwork are shipped under `assets/visual-qa/` and mirrored to the production `theme-store` R2 bucket for the Studio Templates browser.
+
+The suite includes ten editable workflows:
+
+- Responsive Device Matrix
+- Shared Shell & Navigation
+- Commerce & Product Journey
+- Creative Workspace & Artboards
+- Media Library & Asset Formats
+- Data Workspace & Visualization
+- Connected Source Sync & Import
+- Visual Regression & Baselines
+- Accessibility & Interaction
+- Release Gate & Evidence Report
+
+The default device catalog covers 19 browser viewport profiles from compact phones through portrait/landscape tablets, 2-in-1s, laptops, Full HD/QHD desktops and ultrawide screens. These are reproducible viewport profiles, not a claim of physical-device certification.
+
+### Run a workflow
+
+Install Playwright and its Chromium browser in the target project, copy `templates/responsive-qa/config.example.json` to `.agentsam/visual-qa/config.json`, then edit the target preset and route list:
+
+```bash
+npx playwright install chromium
+npx primetech-visual-qa --config .agentsam/visual-qa/config.json
+```
+
+The command writes JSON and HTML evidence plus one screenshot per route/device pair under `.agentsam/visual-qa/runs/`. Use `--workflow <id>` to select another workflow, `--url <url>` to override the base URL, and `--storage-state <path>` for an approved Playwright storage-state file when testing authenticated routes. Do not commit storage-state files or credentials.
+
+The first run is evidence-only and reports missing approved baselines as **Review**, not Pass. Visual baselines are read-only: the runner never silently replaces them. Review screenshots and findings before approving or changing a reference. OAuth, publish, payment, destructive and external sync actions must remain operator-gated; steps marked `requiresOperator` are recorded but not clicked automatically.
+
+### AgentSam internal target
+
+For this repository, `templates/responsive-qa/config.repo.json` selects the AgentSam route preset. Authenticated routes require a local Playwright storage-state file; add its path to the config only after creating it through an authorized browser session. The workflow payload is editable in `assets/visual-qa/workflows.json` and mirrored to `theme-store/studio-templates/automations/responsive-qa/v1/workflows.json`.
+
+### Workflow contract
+
+Each workflow defines its route list, target presets, viewport profile IDs, journey steps, manual acceptance checks, assertion severities, visual thresholds and editable fields. Add `data-qa-region` to major shell/workspace regions to enable geometric overlap checks. Mark intentionally overlapping regions with `data-qa-overlap-allowed` only when the overlap is part of the approved design.

@@ -85,7 +85,7 @@ const sourceTemplates: TemplateBrowserItem[] = sourceManifest.boards.map(board =
   payloadUrl: null,
   specs: { sourceBoardId: board.id, width: board.width, height: board.height, family: board.family, filename: board.filename },
 }));
-type StudioTemplatePayload = { type?: string; prompt?: string; data?: unknown };
+type StudioTemplatePayload = { type?: string; prompt?: string; data?: unknown; workflows?: Array<Record<string, unknown>>; collection?: Record<string, unknown> };
 
 
 function snapshotFor(artifact: CreativeArtifact, selection?: { id: string; kind: string }): DesignWorkspaceSnapshot {
@@ -1583,6 +1583,28 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
         throw new Error(`The saved template could not be loaded (${reason}).`);
       }
       const payload = await response.json() as StudioTemplatePayload;
+      if (template.kind === 'automation_template') {
+        const workflowId = String(template.specs?.workflow_id || '');
+        const workflow = (payload.workflows || []).find(item => item && String(item.id || '') === workflowId);
+        if (!workflowId || !workflow) throw new Error('The automation workflow is missing from its registered workflow collection.');
+        if (!onAskAgentSam) throw new Error('The shared AgentSam composer is unavailable in this surface.');
+        const workflowJson = JSON.stringify(workflow, null, 2);
+        const comment = [
+          'Use this saved PrimeTech automation product from the shared Studio Templates catalog.',
+          `Collection: Responsive Interface QA Suite (${String(template.specs?.collection_slug || 'responsive-interface-qa-suite')}).`,
+          `Product: ${template.title} · ${String(template.specs?.product_slug || workflowId)} · product id ${String(template.specs?.product_id || 'unavailable')}.`,
+          `Workflow ID: ${workflowId}.`,
+          `Runner: ${String(template.specs?.runner_package || '@inneranimalmedia/primetech-procedures')}@${String(template.specs?.runner_version || '2.6.21')} · ${String(template.specs?.runner_procedure || 'primetech.visual-qa.responsive')}.`,
+          'This is deterministic Playwright browser automation; do not invoke an image model. Use targetPreset "agentsam" unless the user chooses another target. Ask for a base URL or approved storage-state file only if the selected preset does not supply the required context.',
+          'Never execute OAuth, publish, payment, destructive or external sync actions without explicit operator approval. Steps marked requiresOperator are intentionally not auto-clicked.',
+          'Workflow definition:',
+          workflowJson,
+        ].join('\n\n');
+        onAskAgentSam({ artifactType: 'automation', title: template.title, comment });
+        setTemplateBrowserOpen(false);
+        setNavOpen(false);
+        return true;
+      }
       if (template.kind === 'image_generation_template') {
         const prompt = typeof payload.prompt === 'string' ? payload.prompt : '';
         if (!prompt.trim()) throw new Error('The saved prompt is empty.');

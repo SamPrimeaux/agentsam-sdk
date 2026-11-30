@@ -1,0 +1,8 @@
+# Playwright storage state contains authenticated browser cookies and must stay local.
+storage-state*.json
+storage-state/
+
+# Generated screenshots, traces, diffs and HTML/JSON run reports.
+runs/
+reports/
+smoke-test/

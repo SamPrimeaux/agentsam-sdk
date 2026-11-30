@@ -155,3 +155,15 @@ export function compareVisuals(options: CompareVisualsOptions): Promise<VisualCo
 export function buildDesignSystemPackage(options: BuildDesignSystemPackageOptions): Promise<DesignSystemPackageResult>;
 export function packageCreativeAssets(options: PackageCreativeAssetsOptions): Promise<CreativeAssetPackageResult>;
 export function buildEpubPackage(options: BuildEpubPackageOptions): Promise<EpubPackageResult>;
+
+export type {
+  ResponsiveQaDeviceProfile,
+  ResponsiveQaWorkflow,
+  ResponsiveQaRunInput,
+  ResponsiveQaRunResult,
+} from '../index.js';
+export {
+  RESPONSIVE_QA_DEVICE_PROFILES,
+  validateResponsiveQaWorkflow,
+  runResponsiveVisualQa,
+} from '../index.js';

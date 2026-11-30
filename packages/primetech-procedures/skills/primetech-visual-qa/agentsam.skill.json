@@ -22,7 +22,8 @@
     ],
     "operations": [
       "primetech.visuals.compare",
-      "primetech.production-board.manage"
+      "primetech.production-board.manage",
+      "primetech.visual-qa.responsive"
     ],
     "capabilities": [
       "primetech.procedure.run",
@@ -45,7 +46,11 @@
       "visual_qa",
       "design_review",
       "render_comparison",
-      "visual_regression"
+      "visual_regression",
+      "responsive_testing",
+      "device_matrix",
+      "browser_acceptance",
+      "automation_workflows"
     ],
     "route_keys": [
       "primetech_visual_qa",

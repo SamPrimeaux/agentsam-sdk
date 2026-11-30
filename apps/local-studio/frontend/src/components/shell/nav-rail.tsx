@@ -53,7 +53,7 @@ export function NavRail() {
   const cliActive = terminalOpen || sideCli;
 
   return (
-    <Nav>
+    <Nav data-qa-region="global-navigation" data-qa-overlap-allowed="">
       <Nav.Header className="flex items-center justify-between">
         <IconAction label="Studio home" hint="Return to AgentSam home" className="flex size-10 items-center justify-center rounded-xl text-accent" onClick={() => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/agentsam" } }))}>
           <StudioMark className="size-7" />

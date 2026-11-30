@@ -2,7 +2,7 @@
   "schema": "agentsam.package.v1",
   "id": "primetech-procedures",
   "name": "@inneranimalmedia/primetech-procedures",
-  "version": "2.6.20",
+  "version": "2.6.21",
   "catalog_status": "classified",
   "class": "package",
   "status": "public-package",
@@ -35,7 +35,8 @@
     "Developing brand identity systems, icon families, custom typefaces and character sprite production",
     "Packaging creative assets, design systems and EPUB 3 publications with verified outputs",
     "Mapping, implementing and visually validating responsive UI/UX flows and demos",
-    "Analyzing owned screenshots, screen recordings and audio with OCR, multimodal models and source-linked evidence"
+    "Analyzing owned screenshots, screen recordings and audio with OCR, multimodal models and source-linked evidence",
+    "Running deterministic browser acceptance across device matrices, route journeys, visual baselines and accessibility gates"
   ],
   "avoid_when": [
     "Creating a replacement SAM kernel, terminal daemon, scheduler, or global registry",
@@ -64,7 +65,12 @@
     "ocr",
     "video-analysis",
     "audio-transcription",
-    "multimodal"
+    "multimodal",
+    "responsive-testing",
+    "browser-automation",
+    "playwright",
+    "visual-regression",
+    "accessibility"
   ],
   "registry": {
     "kind": "npm",
@@ -78,7 +84,8 @@
       "packages/primetech-procedures/test/procedure.test.mjs",
       "packages/primetech-procedures/test/test_inventory.py",
       "packages/primetech-procedures/test/creative-tools.test.mjs",
-      "packages/primetech-procedures/test/production-board.test.mjs"
+      "packages/primetech-procedures/test/production-board.test.mjs",
+      "packages/primetech-procedures/test/responsive-qa.test.mjs"
     ],
     "runtime_proof": "terminal-exec-and-sam-runtime-integration-fixtures",
     "host_integration": "sdk-cli-bound"

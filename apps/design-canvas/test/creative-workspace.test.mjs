@@ -32,7 +32,7 @@ test('all eight workspace destinations create independent editable document type
   assert.equal(artifacts[1].data.title, 'Untitled document');
   assert.deepEqual(artifacts[1].data.blocks, []);
   assert.equal(artifacts[2].data.sheets.length, 1);
-  assert.equal(artifacts[2].data.sheets[0].rows.length, 10);
+  assert.equal(artifacts[2].data.sheets[0].rows.length, 40);
   assert.equal(artifacts[3].data.slides.length, 1);
   assert.equal(artifacts[4].data.artboards.length, 0);
   assert.equal(artifacts[5].data.files[0].name, 'index.html');
@@ -185,10 +185,13 @@ test('Design Canvas template browser reads studio_templates and applies real sto
   const app = await readFile(appPath, 'utf8');
   const browser = await readFile(new URL('../src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes("fetch('/api/work/cad/catalog?app=design-canvas'"));
-  for (const kind of ['presentation_template', 'slide_template', 'image_generation_template']) assert.ok(browser.includes(kind));
+  for (const kind of ['presentation_template', 'slide_template', 'image_generation_template', 'automation_template']) assert.ok(browser.includes(kind));
   assert.ok(app.includes('fetch(template.payloadUrl'));
   assert.ok(browser.includes('onSelectTemplate(template)'));
   assert.ok(browser.includes('Image generation presets'));
+  assert.ok(browser.includes("{ id: 'automations', label: 'Automations' }"));
+  assert.ok(app.includes("template.kind === 'automation_template'"));
+  assert.ok(app.includes("onAskAgentSam({ artifactType: 'automation'"));
   assert.ok(app.includes('label="Browse templates"'));
   assert.ok(!browser.includes('dcx-template-start-card'));
   assert.ok(app.includes('Prompt: '));

@@ -17,6 +17,7 @@ const knownOperations = [
   'primetech.ebook.package','primetech.production-board.manage',
   'primetech.media.image.ocr','primetech.media.image.analyze',
   'primetech.media.video.analyze','primetech.media.audio.transcribe',
+  'primetech.visual-qa.responsive'
 ];
 const knownCapabilities = [
   'primetech.procedure.run','media.generate','media.transform','media.status','media.render','media.export',

@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/primetech-procedures",
-  "version": "2.6.20",
+  "version": "2.6.21",
   "type": "module",
   "description": "PrimeTech creative-production procedures, portable AgentSam/OpenAI skills, deterministic asset builders, OCR, multimodal media intelligence, approval-aware execution and evidence receipts.",
   "exports": {
@@ -20,6 +20,8 @@
     "prepack": "npm test"
   },
   "files": [
+    "templates/",
+    "bin/",
     "plugin.README.md",
     "companion.json",
     "assets/",
@@ -54,5 +56,8 @@
     "opentype.js": "^1.3.4",
     "sharp": "^0.35.5"
   },
-  "types": "./src/index.d.ts"
+  "types": "./src/index.d.ts",
+  "bin": {
+    "primetech-visual-qa": "./bin/visual-qa.mjs"
+  }
 }

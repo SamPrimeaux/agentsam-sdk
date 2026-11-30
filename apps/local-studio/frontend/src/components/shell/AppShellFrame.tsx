@@ -134,14 +134,14 @@ export function AppShellFrame() {
   return (
     <TooltipProvider>
       <Nav.Provider value={{mode:cadHostMode,onModeChange:setCadHostMode}} defaultOpen mobileBreakpoint={768} peekable resizable>
-        <div className="flex h-dvh overflow-hidden bg-background text-foreground" data-agentsam-app-shell="local-studio">
+        <div className="flex h-dvh overflow-hidden bg-background text-foreground" data-agentsam-app-shell="local-studio" data-qa-region="application-shell">
           <NavRail />
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <header className="flex h-14 shrink-0 items-center border-b border-border px-3 md:hidden">
+            <header className="flex h-14 shrink-0 items-center border-b border-border px-3 md:hidden" data-qa-region="global-mobile-header">
               <Nav.Trigger />
             </header>
             <OfflineBanner />
-            <main className="relative min-h-0 flex-1 overflow-hidden">
+            <main className="relative min-h-0 flex-1 overflow-hidden" data-qa-region="main-workspace">
               <div className="relative z-10 h-full min-h-0">
                 <Outlet />
               </div>

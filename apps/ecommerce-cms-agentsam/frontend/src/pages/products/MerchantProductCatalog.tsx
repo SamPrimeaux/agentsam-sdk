@@ -10,6 +10,8 @@ type MerchantProduct = {
   slug: string;
   description?: string;
   product_kind?: string;
+  catalog_kind?: string | null;
+  metadata_json?: string | null;
   status: string;
   image_url?: string | null;
   site_id: string;
@@ -20,11 +22,34 @@ type MerchantProduct = {
 };
 type CatalogKind = "all" | "applications" | "automations" | "templates" | "apparel" | "accessories";
 
+function productMetadata(product: MerchantProduct): Record<string, unknown> {
+  try {
+    const value = product.metadata_json ? JSON.parse(product.metadata_json) : {};
+    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+function isAutomationProduct(product: MerchantProduct) {
+  const metadata = productMetadata(product);
+  return metadata.product_family === "automation"
+    || metadata.automation_collection === true
+    || metadata.automation_workflow === true
+    || ["automation", "workflow", "agent", "procedure"].includes(product.product_kind || "");
+}
+
+function productKindLabel(product: MerchantProduct) {
+  if (isAutomationProduct(product)) return product.catalog_kind === "collection" ? "Automation collection" : "Automation workflow";
+  return (product.product_kind || "product").replaceAll("_", " ");
+}
+
 function matchesKind(product: MerchantProduct, kind: CatalogKind) {
   const actual = product.product_kind || "";
-  if (kind === "applications") return ["app", "app_embed", "plugin", "service", "subscription"].includes(actual);
-  if (kind === "automations") return ["automation", "workflow", "agent", "procedure"].includes(actual);
-  if (kind === "templates") return ["theme", "template", "digital_download"].includes(actual);
+  const automation = isAutomationProduct(product);
+  if (kind === "applications") return !automation && ["app", "app_embed", "plugin", "service", "subscription"].includes(actual);
+  if (kind === "automations") return automation;
+  if (kind === "templates") return !automation && ["theme", "template", "digital_download"].includes(actual);
   return true;
 }
 
@@ -109,7 +134,7 @@ export default function MerchantProductCatalog({ kind, search, refresh, productI
       {visible.map(p => <button type="button" className="ps-product-card ps-platform-card" key={p.id} onClick={() => openProduct(p.site_id, p.id)} aria-label={`Edit ${p.title}`}>
         <div className="ps-product-photo">{p.image_url ? <img src={p.image_url} alt="" loading="lazy" /> : <span className="ps-platform-initials" aria-hidden="true">{p.title.split(/\s+/).slice(0, 2).map(w => w[0]).join("").toUpperCase()}</span>}
           <span className="ps-card-arrow" aria-hidden="true">↗</span></div>
-        <div className="ps-product-copy"><small>{(p.product_kind || "product").replaceAll("_", " ")}</small><h3>{p.title}</h3>
+        <div className="ps-product-copy"><small>{productKindLabel(p)}</small><h3>{p.title}</h3>
           <div><span>{p.status}</span><span>{p.site_name || p.site_id}</span></div>
         </div>
       </button>)}

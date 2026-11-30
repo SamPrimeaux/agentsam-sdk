@@ -15,7 +15,7 @@ export type TemplateBrowserItem = {
   renderer?: string | null;
 };
 
-export type TemplateCategory = 'for-you' | 'design' | 'pages' | 'documents' | 'slides' | 'sheets' | 'images' | 'code';
+export type TemplateCategory = 'for-you' | 'design' | 'pages' | 'documents' | 'slides' | 'sheets' | 'images' | 'code' | 'automations';
 type Props = {
   open: boolean;
   initialCategory?: TemplateCategory;
@@ -37,6 +37,7 @@ const categories: Array<{ id: TemplateCategory; label: string }> = [
   { id: 'sheets', label: 'Sheets' },
   { id: 'images', label: 'Images' },
   { id: 'code', label: 'Code & UI' },
+  { id: 'automations', label: 'Automations' },
 ];
 const kinds: Record<Exclude<TemplateCategory, 'for-you'>, string[]> = {
   design: ['design_template','design_system_template','whiteboard_template'],
@@ -46,6 +47,7 @@ const kinds: Record<Exclude<TemplateCategory, 'for-you'>, string[]> = {
   sheets: ['sheet_template', 'spreadsheet_template'],
   images: ['image_generation_template', 'image_template'],
   code: ['source_reference'],
+  automations: ['automation_template'],
 };
 
 function readColor(value: unknown, fallback: string): string {
@@ -160,7 +162,7 @@ export function TemplateBrowserDialog({ open, initialCategory = 'for-you', templ
     const prompts = visible.filter(item => item.kind === 'image_generation_template' || item.kind === 'image_template');
     const native = visible.filter(item => !stock.includes(item) && !prompts.includes(item));
     return [
-      { title: category === 'slides' ? 'Complete presentations' : 'Editable templates', items: native },
+      { title: category === 'slides' ? 'Complete presentations' : category === 'automations' ? 'Automation workflows' : 'Editable templates', items: native },
       { title: 'Reusable stock slides', items: stock },
       { title: 'Image generation presets', items: prompts },
     ].filter(group => group.items.length);
@@ -213,7 +215,9 @@ export function TemplateBrowserDialog({ open, initialCategory = 'for-you', templ
         ? 'No Slides templates match this search.'
         : category === 'images'
           ? 'No Image templates match this search.'
-          : 'No templates match this search.';
+          : category === 'automations'
+            ? 'No automation workflows match this search.'
+            : 'No templates match this search.';
 
   return createPortal(
     <div ref={backdropRef} className="dcx-template-browser-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -233,9 +237,9 @@ export function TemplateBrowserDialog({ open, initialCategory = 'for-you', templ
           <section className="dcx-template-results" aria-label={`${category} templates`}>
             {loading && !visible.length && category !== 'code' ? <div className="dcx-template-loading" role="status"><span/><span/><span/><small>Loading shared templates…</small></div>
                 : visible.length ? <div className="dcx-template-groups">{groups.map(group => <section key={group.title} className="dcx-template-group" aria-label={group.title}><div className="dcx-template-group-heading" hidden={group.title === 'Editable templates'}><h3>{group.title}</h3><span>{group.items.length}</span></div><div className="dcx-template-card-grid">{group.items.map((template) => <article className="dcx-template-card" key={template.id}>
-                  <button type="button" className="dcx-template-card-select" onClick={() => void onSelectTemplate(template)} disabled={busyId === template.id || (!template.payloadUrl && template.kind !== 'source_reference')} aria-label={`${template.kind === 'source_reference' ? 'Open reference' : 'Use'} ${template.title}`} aria-busy={busyId === template.id}>
+                  <button type="button" className="dcx-template-card-select" onClick={() => void onSelectTemplate(template)} disabled={busyId === template.id || (!template.payloadUrl && template.kind !== 'source_reference')} aria-label={`${template.kind === 'source_reference' ? 'Open reference' : template.kind === 'automation_template' ? 'Use automation' : 'Use'} ${template.title}`} aria-busy={busyId === template.id}>
                     <TemplateVisual template={template}/>
-                    <span className="dcx-template-card-copy"><strong>{template.title}</strong><small>{template.kind === 'source_reference' ? 'HTML source reference' : template.kind === 'presentation_template' ? (Number(template.specs?.slide_count) > 0 ? `${Number(template.specs?.slide_count)} editable slides` : 'Presentation') : template.kind === 'slide_template' ? 'Reusable slide layout' : template.kind === 'page_template' || template.kind === 'page' ? 'Page' : template.kind === 'document_template' ? 'Document' : template.kind === 'spreadsheet_template' || template.kind === 'sheet_template' ? 'Spreadsheet' : 'Image preset'}</small>{template.description ? <span>{template.description}</span> : null}</span>
+                    <span className="dcx-template-card-copy"><strong>{template.title}</strong><small>{template.kind === 'source_reference' ? 'HTML source reference' : template.kind === 'automation_template' ? `${Number(template.specs?.device_profile_count) || 0} device profiles · ${Number(template.specs?.stage_count) || 0} stages` : template.kind === 'presentation_template' ? (Number(template.specs?.slide_count) > 0 ? `${Number(template.specs?.slide_count)} editable slides` : 'Presentation') : template.kind === 'slide_template' ? 'Reusable slide layout' : template.kind === 'page_template' || template.kind === 'page' ? 'Page' : template.kind === 'document_template' ? 'Document' : template.kind === 'spreadsheet_template' || template.kind === 'sheet_template' ? 'Spreadsheet' : 'Image preset'}</small>{template.description ? <span>{template.description}</span> : null}</span>
 
                   </button>
                   {!template.payloadUrl && template.kind !== 'source_reference' ? <span className="dcx-template-card-unavailable">Template payload not registered</span> : null}

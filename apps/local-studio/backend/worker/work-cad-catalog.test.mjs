@@ -13,11 +13,11 @@ test('tab comes from specs.tab, else a structural rule, and no kind is dropped',
   assert.deepEqual(toCatalogItem({ ...base, resource_kind: 'x', compatible_apps_json: '["*","a"]' }).compatibleApps, ['*', 'a']);
 });
 
-test('Page, Document, Spreadsheet, Slides and Image templates all use the template catalog tab', () => {
+test('Page, Document, Spreadsheet, Slides, Image and Automation templates all use the template catalog tab', () => {
   for (const kind of [
     'page_template', 'page', 'document_template', 'spreadsheet_template',
     'sheet_template', 'presentation_template', 'slide_template',
-    'image_generation_template', 'image_template',
+    'image_generation_template', 'image_template', 'automation_template',
   ]) {
     const item = toCatalogItem({
       id: 'tpl_example', app_id: 'design-canvas', resource_kind: kind,

@@ -1,0 +1,1032 @@
+{
+  "schema": "agentsam.visual-qa.workflow-collection.v1",
+  "id": "responsive-interface-qa-suite",
+  "title": "Responsive Interface QA Suite",
+  "version": "1.0.0",
+  "package": "@inneranimalmedia/primetech-procedures",
+  "procedure": "primetech.visual-qa.responsive",
+  "description": "Model-independent, Playwright-powered responsive acceptance and visual evidence workflows.",
+  "deviceProfiles": [
+    {
+      "id": "phone-compact",
+      "label": "Compact phone",
+      "width": 360,
+      "height": 800,
+      "deviceScaleFactor": 3,
+      "isMobile": true,
+      "hasTouch": true
+    },
+    {
+      "id": "phone-se",
+      "label": "iPhone SE",
+      "width": 375,
+      "height": 667,
+      "deviceScaleFactor": 2,
+      "isMobile": true,
+      "hasTouch": true
+    },
+    {
+      "id": "phone-standard",
+      "label": "iPhone",
+      "width": 390,
+      "height": 844,
+      "deviceScaleFactor": 3,
+      "isMobile": true,
+      "hasTouch": true
+    },
+    {
+      "id": "phone-pixel",
+      "label": "Pixel",
+      "width": 412,
+      "height": 915,
+      "deviceScaleFactor": 2.625,
+      "isMobile": true,
+      "hasTouch": true
+    },
+    {
+      "id": "phone-large",
+      "label": "Large phone",
+      "width": 430,
+      "height": 932,
+      "deviceScaleFactor": 3,
+      "isMobile": true,
+      "hasTouch": true
+    },
+    {
+      "id": "phone-landscape",
+      "label": "Phone landscape",
+      "width": 844,
+      "height": 390,
+      "deviceScaleFactor": 3,
+      "isMobile": true,
+      "hasTouch": true
+    },
+    {
+      "id": "tablet-mini",
+      "label": "Small tablet",
+      "width": 768,
+      "height": 1024,
+      "deviceScaleFactor": 2,
+      "isMobile": false,
+      "hasTouch": true
+    },
+    {
+      "id": "tablet-820",
+      "label": "Tablet",
+      "width": 820,
+      "height": 1180,
+      "deviceScaleFactor": 2,
+      "isMobile": false,
+      "hasTouch": true
+    },
+    {
+      "id": "tablet-pro",
+      "label": "Large tablet",
+      "width": 1024,
+      "height": 1366,
+      "deviceScaleFactor": 2,
+      "isMobile": false,
+      "hasTouch": true
+    },
+    {
+      "id": "tablet-landscape",
+      "label": "Tablet landscape",
+      "width": 1180,
+      "height": 820,
+      "deviceScaleFactor": 2,
+      "isMobile": false,
+      "hasTouch": true
+    },
+    {
+      "id": "surface-portrait",
+      "label": "2-in-1 portrait",
+      "width": 912,
+      "height": 1368,
+      "deviceScaleFactor": 1.5,
+      "isMobile": false,
+      "hasTouch": true
+    },
+    {
+      "id": "surface-landscape",
+      "label": "2-in-1 landscape",
+      "width": 1368,
+      "height": 912,
+      "deviceScaleFactor": 1.5,
+      "isMobile": false,
+      "hasTouch": true
+    },
+    {
+      "id": "laptop-compact",
+      "label": "Compact laptop",
+      "width": 1280,
+      "height": 720,
+      "deviceScaleFactor": 1,
+      "isMobile": false,
+      "hasTouch": false
+    },
+    {
+      "id": "laptop-standard",
+      "label": "Laptop",
+      "width": 1366,
+      "height": 768,
+      "deviceScaleFactor": 1,
+      "isMobile": false,
+      "hasTouch": false
+    },
+    {
+      "id": "laptop-air",
+      "label": "Laptop high density",
+      "width": 1440,
+      "height": 900,
+      "deviceScaleFactor": 2,
+      "isMobile": false,
+      "hasTouch": false
+    },
+    {
+      "id": "laptop-pro",
+      "label": "Pro laptop",
+      "width": 1512,
+      "height": 982,
+      "deviceScaleFactor": 2,
+      "isMobile": false,
+      "hasTouch": false
+    },
+    {
+      "id": "desktop-fullhd",
+      "label": "Desktop Full HD",
+      "width": 1920,
+      "height": 1080,
+      "deviceScaleFactor": 1,
+      "isMobile": false,
+      "hasTouch": false
+    },
+    {
+      "id": "desktop-qhd",
+      "label": "Desktop QHD",
+      "width": 2560,
+      "height": 1440,
+      "deviceScaleFactor": 1,
+      "isMobile": false,
+      "hasTouch": false
+    },
+    {
+      "id": "ultrawide",
+      "label": "Ultrawide",
+      "width": 3440,
+      "height": 1440,
+      "deviceScaleFactor": 1,
+      "isMobile": false,
+      "hasTouch": false
+    }
+  ],
+  "workflows": [
+    {
+      "id": "responsive-device-matrix",
+      "title": "Responsive Device Matrix",
+      "category": "responsive",
+      "description": "Run every selected route across phone, tablet, 2-in-1, laptop, desktop and ultrawide viewport profiles.",
+      "preview": "device-matrix.svg",
+      "stageCount": 4,
+      "deviceProfileIds": [
+        "phone-compact",
+        "phone-se",
+        "phone-standard",
+        "phone-pixel",
+        "phone-large",
+        "phone-landscape",
+        "tablet-mini",
+        "tablet-820",
+        "tablet-pro",
+        "tablet-landscape",
+        "surface-portrait",
+        "surface-landscape",
+        "laptop-compact",
+        "laptop-standard",
+        "laptop-air",
+        "laptop-pro",
+        "desktop-fullhd",
+        "desktop-qhd",
+        "ultrawide"
+      ],
+      "routes": [
+        {
+          "id": "home",
+          "name": "Home",
+          "path": "/"
+        }
+      ],
+      "assertions": {
+        "noHorizontalOverflow": true,
+        "noClippedInteractive": true,
+        "accessibleNames": true,
+        "imageAlt": true,
+        "regionOverlaps": true,
+        "minTouchTarget": 44,
+        "minFontSize": 12
+      },
+      "editableFields": [
+        "baseUrl",
+        "targetPreset",
+        "routes",
+        "deviceProfileIds",
+        "assertions",
+        "storageStatePath",
+        "outputDir"
+      ],
+      "targetPresets": {
+        "generic": {
+          "baseUrl": "https://your-app.example",
+          "routes": [
+            {
+              "id": "home",
+              "name": "Home",
+              "path": "/"
+            }
+          ]
+        },
+        "agentsam": {
+          "baseUrl": "https://agentsam.inneranimalmedia.com",
+          "routes": [
+            {
+              "id": "home",
+              "name": "Home",
+              "path": "/admin/home"
+            },
+            {
+              "id": "work",
+              "name": "Chat and Work",
+              "path": "/admin/agentsam"
+            },
+            {
+              "id": "library",
+              "name": "Artifacts library",
+              "path": "/admin/library"
+            },
+            {
+              "id": "media",
+              "name": "Media library",
+              "path": "/admin/media"
+            },
+            {
+              "id": "products",
+              "name": "Product catalog",
+              "path": "/admin/products/create"
+            },
+            {
+              "id": "design-canvas",
+              "name": "Design canvas",
+              "path": "/admin/design-canvas"
+            },
+            {
+              "id": "data",
+              "name": "Analytics and data",
+              "path": "/admin/analytics/overview"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "shared-shell-navigation",
+      "title": "Shared Shell & Navigation",
+      "category": "shell",
+      "description": "Check global navigation, responsive headers, drawers, side stages, menus and persistent composers without stacked or clipped panels.",
+      "preview": "shell-navigation.svg",
+      "stageCount": 5,
+      "deviceProfileIds": [
+        "phone-standard",
+        "phone-landscape",
+        "tablet-820",
+        "tablet-landscape",
+        "laptop-standard",
+        "laptop-air",
+        "desktop-fullhd",
+        "ultrawide"
+      ],
+      "routes": [
+        {
+          "id": "home",
+          "name": "Home",
+          "path": "/"
+        }
+      ],
+      "assertions": {
+        "noHorizontalOverflow": true,
+        "noClippedInteractive": true,
+        "regionOverlaps": true,
+        "regionSelectors": [
+          "[data-qa-region]"
+        ],
+        "minTouchTarget": 44,
+        "focusVisible": true
+      },
+      "editableFields": [
+        "routes",
+        "deviceProfileIds",
+        "regionSelectors",
+        "expectedRegions",
+        "overlapAllowlist",
+        "assertions"
+      ],
+      "targetPresets": {
+        "generic": {
+          "baseUrl": "https://your-app.example",
+          "routes": [
+            {
+              "id": "home",
+              "name": "Home",
+              "path": "/"
+            }
+          ]
+        },
+        "agentsam": {
+          "baseUrl": "https://agentsam.inneranimalmedia.com",
+          "routes": [
+            {
+              "id": "home",
+              "name": "Home",
+              "path": "/admin/home"
+            },
+            {
+              "id": "work",
+              "name": "Chat and Work",
+              "path": "/admin/agentsam"
+            },
+            {
+              "id": "library",
+              "name": "Artifacts library",
+              "path": "/admin/library"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "commerce-product-journey",
+      "title": "Commerce & Product Journey",
+      "category": "journey",
+      "description": "Exercise catalog discovery, category switching, product detail, variant selection and the primary create or purchase action.",
+      "preview": "commerce-journey.svg",
+      "stageCount": 6,
+      "deviceProfileIds": [
+        "phone-standard",
+        "tablet-820",
+        "laptop-standard",
+        "desktop-fullhd"
+      ],
+      "routes": [
+        {
+          "id": "catalog",
+          "name": "Product catalog",
+          "path": "/"
+        }
+      ],
+      "assertions": {
+        "noHorizontalOverflow": true,
+        "noClippedInteractive": true,
+        "accessibleNames": true,
+        "minTouchTarget": 44
+      },
+      "editableFields": [
+        "routes",
+        "journeySteps",
+        "requiredTexts",
+        "requiredSelectors",
+        "deviceProfileIds",
+        "assertions"
+      ],
+      "targetPresets": {
+        "generic": {
+          "baseUrl": "https://your-app.example",
+          "routes": [
+            {
+              "id": "catalog",
+              "name": "Catalog",
+              "path": "/"
+            }
+          ]
+        },
+        "agentsam": {
+          "baseUrl": "https://agentsam.inneranimalmedia.com",
+          "routes": [
+            {
+              "id": "catalog",
+              "name": "Product catalog",
+              "path": "/admin/products/create",
+              "requiredTexts": [
+                "Create & explore",
+                "My products"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "creative-workspace",
+      "title": "Creative Workspace & Artboards",
+      "category": "creative",
+      "description": "Validate canvas sizing, toolbars, layer panels, artboard navigation, creation menus and responsive editor controls.",
+      "preview": "creative-workspace.svg",
+      "stageCount": 7,
+      "deviceProfileIds": [
+        "phone-standard",
+        "phone-landscape",
+        "tablet-820",
+        "tablet-landscape",
+        "laptop-standard",
+        "laptop-air",
+        "desktop-fullhd",
+        "ultrawide"
+      ],
+      "routes": [
+        {
+          "id": "workspace",
+          "name": "Creative workspace",
+          "path": "/"
+        }
+      ],
+      "assertions": {
+        "noHorizontalOverflow": true,
+        "noClippedInteractive": true,
+        "accessibleNames": true,
+        "regionOverlaps": true,
+        "minTouchTarget": 40
+      },
+      "editableFields": [
+        "routes",
+        "canvasSelectors",
+        "toolbarSelectors",
+        "panelSelectors",
+        "deviceProfileIds",
+        "assertions"
+      ],
+      "targetPresets": {
+        "generic": {
+          "baseUrl": "https://your-app.example",
+          "routes": [
+            {
+              "id": "workspace",
+              "name": "Creative workspace",
+              "path": "/"
+            }
+          ]
+        },
+        "agentsam": {
+          "baseUrl": "https://agentsam.inneranimalmedia.com",
+          "routes": [
+            {
+              "id": "design-canvas",
+              "name": "Design canvas",
+              "path": "/admin/design-canvas"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "media-asset-pipeline",
+      "title": "Media Library & Asset Formats",
+      "category": "media",
+      "description": "Inspect image grids, metadata workspaces, source and delivery tabs, crop variants, format selection and preview scaling.",
+      "preview": "media-pipeline.svg",
+      "stageCount": 6,
+      "deviceProfileIds": [
+        "phone-standard",
+        "tablet-820",
+        "laptop-standard",
+        "desktop-fullhd"
+      ],
+      "routes": [
+        {
+          "id": "media",
+          "name": "Media library",
+          "path": "/"
+        }
+      ],
+      "assertions": {
+        "noHorizontalOverflow": true,
+        "noClippedInteractive": true,
+        "imageAlt": true,
+        "accessibleNames": true,
+        "minTouchTarget": 40
+      },
+      "editableFields": [
+        "routes",
+        "requiredSelectors",
+        "requiredTexts",
+        "imageVariantSelectors",
+        "deviceProfileIds",
+        "assertions"
+      ],
+      "targetPresets": {
+        "generic": {
+          "baseUrl": "https://your-app.example",
+          "routes": [
+            {
+              "id": "media",
+              "name": "Media library",
+              "path": "/"
+            }
+          ]
+        },
+        "agentsam": {
+          "baseUrl": "https://agentsam.inneranimalmedia.com",
+          "routes": [
+            {
+              "id": "media",
+              "name": "Media library",
+              "path": "/admin/media"
+            },
+            {
+              "id": "library",
+              "name": "Artifacts library",
+              "path": "/admin/library"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "data-workspace",
+      "title": "Data Workspace & Visualization",
+      "category": "data",
+      "description": "Check dashboard grids, chart containers, tables, filters, empty states and data-source setup across breakpoints.",
+      "preview": "data-workspace.svg",
+      "stageCount": 5,
+      "deviceProfileIds": [
+        "phone-standard",
+        "tablet-820",
+        "laptop-standard",
+        "desktop-fullhd"
+      ],
+      "routes": [
+        {
+          "id": "dashboard",
+          "name": "Dashboard",
+          "path": "/"
+        }
+      ],
+      "assertions": {
+        "noHorizontalOverflow": true,
+        "noClippedInteractive": true,
+        "accessibleNames": true,
+        "regionOverlaps": true
+      },
+      "editableFields": [
+        "routes",
+        "chartSelectors",
+        "tableSelectors",
+        "emptyStateSelectors",
+        "deviceProfileIds",
+        "assertions"
+      ],
+      "targetPresets": {
+        "generic": {
+          "baseUrl": "https://your-app.example",
+          "routes": [
+            {
+              "id": "dashboard",
+              "name": "Dashboard",
+              "path": "/"
+            }
+          ]
+        },
+        "agentsam": {
+          "baseUrl": "https://agentsam.inneranimalmedia.com",
+          "routes": [
+            {
+              "id": "analytics",
+              "name": "Analytics overview",
+              "path": "/admin/analytics/overview"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "connected-source-sync",
+      "title": "Connected Source Sync & Import",
+      "category": "integrations",
+      "description": "Verify GitHub and connected-source setup, progress, result, empty and error states. Includes a guided acceptance checklist; mutating sync actions remain operator-gated.",
+      "preview": "source-sync.svg",
+      "stageCount": 5,
+      "deviceProfileIds": [
+        "phone-standard",
+        "tablet-820",
+        "laptop-standard",
+        "desktop-fullhd"
+      ],
+      "routes": [
+        {
+          "id": "sources",
+          "name": "Connected sources & design-system import",
+          "path": "/",
+          "manualChecks": [
+            {
+              "area": "entry",
+              "check": "Open a saved Design System artifact in the shared workbench and inspect the Bring your existing work in panel."
+            },
+            {
+              "area": "github-sync",
+              "check": "Verify repository selection, requested permissions, progress/loading state, completion summary, and actionable retry/error state. Do not start a sync automatically."
+            },
+            {
+              "area": "connected-sources",
+              "check": "Confirm Build from connected sources lists actual approved brand resources with source provenance rather than redirecting to a generic plugin gallery."
+            },
+            {
+              "area": "brand-upload",
+              "check": "Verify accepted file formats, upload progress, duplicate handling, the resulting media-library entry, and editable metadata/alt text."
+            },
+            {
+              "area": "design-tokens",
+              "check": "Test valid, malformed, and conflicting token imports; inspect the preview/diff and verify failure cannot leave a partial write."
+            },
+            {
+              "area": "failure-states",
+              "check": "Exercise disconnected, connected, permission-denied, empty-repository, revoked-token, and network-failure states; every failure should explain the next action."
+            }
+          ]
+        }
+      ],
+      "assertions": {
+        "noHorizontalOverflow": true,
+        "noClippedInteractive": true,
+        "accessibleNames": true,
+        "regionOverlaps": true
+      },
+      "editableFields": [
+        "routes",
+        "connectionStateSelectors",
+        "progressSelectors",
+        "successSelectors",
+        "errorSelectors",
+        "operatorGatedSteps",
+        "deviceProfileIds",
+        "assertions"
+      ],
+      "targetPresets": {
+        "generic": {
+          "baseUrl": "https://your-app.example",
+          "routes": [
+            {
+              "id": "sources",
+              "name": "Connected sources & design-system import",
+              "path": "/",
+              "manualChecks": [
+                {
+                  "area": "entry",
+                  "check": "Open a saved Design System artifact in the shared workbench and inspect the Bring your existing work in panel."
+                },
+                {
+                  "area": "github-sync",
+                  "check": "Verify repository selection, requested permissions, progress/loading state, completion summary, and actionable retry/error state. Do not start a sync automatically."
+                },
+                {
+                  "area": "connected-sources",
+                  "check": "Confirm Build from connected sources lists actual approved brand resources with source provenance rather than redirecting to a generic plugin gallery."
+                },
+                {
+                  "area": "brand-upload",
+                  "check": "Verify accepted file formats, upload progress, duplicate handling, the resulting media-library entry, and editable metadata/alt text."
+                },
+                {
+                  "area": "design-tokens",
+                  "check": "Test valid, malformed, and conflicting token imports; inspect the preview/diff and verify failure cannot leave a partial write."
+                },
+                {
+                  "area": "failure-states",
+                  "check": "Exercise disconnected, connected, permission-denied, empty-repository, revoked-token, and network-failure states; every failure should explain the next action."
+                }
+              ]
+            }
+          ]
+        },
+        "agentsam": {
+          "baseUrl": "https://agentsam.inneranimalmedia.com",
+          "routes": [
+            {
+              "id": "sources",
+              "name": "Connected sources & design-system import",
+              "path": "/admin/agentsam",
+              "manualChecks": [
+                {
+                  "area": "entry",
+                  "check": "Open a saved Design System artifact in the shared workbench and inspect the Bring your existing work in panel."
+                },
+                {
+                  "area": "github-sync",
+                  "check": "Verify repository selection, requested permissions, progress/loading state, completion summary, and actionable retry/error state. Do not start a sync automatically."
+                },
+                {
+                  "area": "connected-sources",
+                  "check": "Confirm Build from connected sources lists actual approved brand resources with source provenance rather than redirecting to a generic plugin gallery."
+                },
+                {
+                  "area": "brand-upload",
+                  "check": "Verify accepted file formats, upload progress, duplicate handling, the resulting media-library entry, and editable metadata/alt text."
+                },
+                {
+                  "area": "design-tokens",
+                  "check": "Test valid, malformed, and conflicting token imports; inspect the preview/diff and verify failure cannot leave a partial write."
+                },
+                {
+                  "area": "failure-states",
+                  "check": "Exercise disconnected, connected, permission-denied, empty-repository, revoked-token, and network-failure states; every failure should explain the next action."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "visual-regression-baselines",
+      "title": "Visual Regression & Baselines",
+      "category": "regression",
+      "description": "Capture deterministic route/device screenshots and compare them with approved references using measurable pixel evidence.",
+      "preview": "visual-regression.svg",
+      "stageCount": 4,
+      "deviceProfileIds": [
+        "phone-standard",
+        "phone-landscape",
+        "tablet-820",
+        "tablet-landscape",
+        "laptop-standard",
+        "laptop-air",
+        "desktop-fullhd",
+        "ultrawide"
+      ],
+      "routes": [
+        {
+          "id": "home",
+          "name": "Home",
+          "path": "/"
+        }
+      ],
+      "assertions": {
+        "noHorizontalOverflow": true,
+        "noClippedInteractive": true,
+        "regionOverlaps": true,
+        "requireBaselines": true
+      },
+      "visualThresholds": {
+        "pixelThreshold": 24,
+        "maxMeanAbsoluteError": 4,
+        "maxChangedPixelRatio": 0.025
+      },
+      "editableFields": [
+        "routes",
+        "deviceProfileIds",
+        "baselineDir",
+        "visualThresholds",
+        "assertions"
+      ],
+      "targetPresets": {
+        "generic": {
+          "baseUrl": "https://your-app.example",
+          "routes": [
+            {
+              "id": "home",
+              "name": "Home",
+              "path": "/"
+            }
+          ]
+        },
+        "agentsam": {
+          "baseUrl": "https://agentsam.inneranimalmedia.com",
+          "routes": [
+            {
+              "id": "home",
+              "name": "Home",
+              "path": "/admin/home"
+            },
+            {
+              "id": "work",
+              "name": "Chat and Work",
+              "path": "/admin/agentsam"
+            },
+            {
+              "id": "library",
+              "name": "Artifacts library",
+              "path": "/admin/library"
+            },
+            {
+              "id": "media",
+              "name": "Media library",
+              "path": "/admin/media"
+            },
+            {
+              "id": "products",
+              "name": "Product catalog",
+              "path": "/admin/products/create"
+            },
+            {
+              "id": "design-canvas",
+              "name": "Design canvas",
+              "path": "/admin/design-canvas"
+            },
+            {
+              "id": "data",
+              "name": "Analytics and data",
+              "path": "/admin/analytics/overview"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "accessibility-interaction",
+      "title": "Accessibility & Interaction",
+      "category": "accessibility",
+      "description": "Audit accessible names, keyboard focus visibility, touch target sizing, readable text, image alternatives and keyboard reachability.",
+      "preview": "accessibility.svg",
+      "stageCount": 6,
+      "deviceProfileIds": [
+        "phone-standard",
+        "tablet-820",
+        "laptop-standard",
+        "desktop-fullhd"
+      ],
+      "routes": [
+        {
+          "id": "home",
+          "name": "Home",
+          "path": "/"
+        }
+      ],
+      "assertions": {
+        "noHorizontalOverflow": true,
+        "accessibleNames": true,
+        "imageAlt": true,
+        "focusVisible": true,
+        "minTouchTarget": 44,
+        "minFontSize": 12,
+        "touchTargetSeverity": "warning",
+        "accessibilitySeverity": "warning"
+      },
+      "editableFields": [
+        "routes",
+        "deviceProfileIds",
+        "minTouchTarget",
+        "minFontSize",
+        "focusVisible",
+        "accessibilitySeverity",
+        "assertions"
+      ],
+      "targetPresets": {
+        "generic": {
+          "baseUrl": "https://your-app.example",
+          "routes": [
+            {
+              "id": "home",
+              "name": "Home",
+              "path": "/"
+            }
+          ]
+        },
+        "agentsam": {
+          "baseUrl": "https://agentsam.inneranimalmedia.com",
+          "routes": [
+            {
+              "id": "home",
+              "name": "Home",
+              "path": "/admin/home"
+            },
+            {
+              "id": "work",
+              "name": "Chat and Work",
+              "path": "/admin/agentsam"
+            },
+            {
+              "id": "library",
+              "name": "Artifacts library",
+              "path": "/admin/library"
+            },
+            {
+              "id": "media",
+              "name": "Media library",
+              "path": "/admin/media"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "release-gate-evidence",
+      "title": "Release Gate & Evidence Report",
+      "category": "release",
+      "description": "Run the full route/device matrix, enforce approved baselines and critical acceptance gates, and produce a shareable evidence report.",
+      "preview": "release-gate.svg",
+      "stageCount": 8,
+      "deviceProfileIds": [
+        "phone-compact",
+        "phone-se",
+        "phone-standard",
+        "phone-pixel",
+        "phone-large",
+        "phone-landscape",
+        "tablet-mini",
+        "tablet-820",
+        "tablet-pro",
+        "tablet-landscape",
+        "surface-portrait",
+        "surface-landscape",
+        "laptop-compact",
+        "laptop-standard",
+        "laptop-air",
+        "laptop-pro",
+        "desktop-fullhd",
+        "desktop-qhd",
+        "ultrawide"
+      ],
+      "routes": [
+        {
+          "id": "home",
+          "name": "Home",
+          "path": "/"
+        }
+      ],
+      "assertions": {
+        "noHorizontalOverflow": true,
+        "noClippedInteractive": true,
+        "accessibleNames": true,
+        "imageAlt": true,
+        "regionOverlaps": true,
+        "consoleErrors": true,
+        "focusVisible": true,
+        "minTouchTarget": 44,
+        "minFontSize": 12,
+        "touchTargetSeverity": "error",
+        "accessibilitySeverity": "error",
+        "requireBaselines": true
+      },
+      "visualThresholds": {
+        "pixelThreshold": 18,
+        "maxMeanAbsoluteError": 2.5,
+        "maxChangedPixelRatio": 0.01
+      },
+      "editableFields": [
+        "routes",
+        "deviceProfileIds",
+        "baselineDir",
+        "visualThresholds",
+        "assertions",
+        "releaseSeverity"
+      ],
+      "targetPresets": {
+        "generic": {
+          "baseUrl": "https://your-app.example",
+          "routes": [
+            {
+              "id": "home",
+              "name": "Home",
+              "path": "/"
+            }
+          ]
+        },
+        "agentsam": {
+          "baseUrl": "https://agentsam.inneranimalmedia.com",
+          "routes": [
+            {
+              "id": "home",
+              "name": "Home",
+              "path": "/admin/home"
+            },
+            {
+              "id": "work",
+              "name": "Chat and Work",
+              "path": "/admin/agentsam"
+            },
+            {
+              "id": "library",
+              "name": "Artifacts library",
+              "path": "/admin/library"
+            },
+            {
+              "id": "media",
+              "name": "Media library",
+              "path": "/admin/media"
+            },
+            {
+              "id": "products",
+              "name": "Product catalog",
+              "path": "/admin/products/create"
+            },
+            {
+              "id": "design-canvas",
+              "name": "Design canvas",
+              "path": "/admin/design-canvas"
+            },
+            {
+              "id": "data",
+              "name": "Analytics and data",
+              "path": "/admin/analytics/overview"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -657,6 +657,7 @@ export { buildIconFamily, PRIMETECH_ICON_COLORWAY_IDS, PRIMETECH_ICON_SHAPES, PR
 export { buildTypefacePackage } from './creative/typeface.js';
 export { buildSpriteAtlas } from './creative/sprite-atlas.js';
 export { compareVisuals } from './creative/visual-qa.js';
+export { RESPONSIVE_QA_DEVICE_PROFILES, validateResponsiveQaWorkflow, runResponsiveVisualQa } from './creative/responsive-qa.js';
 export { buildDesignSystemPackage } from './creative/design-system.js';
 export { packageCreativeAssets } from './creative/asset-package.js';
 export { buildEpubPackage } from './creative/ebook.js';

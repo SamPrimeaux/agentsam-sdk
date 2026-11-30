@@ -159,3 +159,33 @@ export function createPrimeTechProcedureHandler(options?: PrimeTechProcedureHand
 export * from './creative/index.js';
 export * from './production-board.js';
 export * from './skills.js';
+
+
+export interface ResponsiveQaDeviceProfile {
+  id: string; label: string; width: number; height: number;
+  deviceScaleFactor?: number; isMobile?: boolean; hasTouch?: boolean;
+}
+export interface ResponsiveQaWorkflow extends JsonObject {
+  id: string; title: string; routes: JsonObject[];
+  deviceProfileIds?: string[]; assertions?: JsonObject;
+}
+export interface ResponsiveQaRunInput {
+  projectRoot?: string; baseUrl?: string; workflow?: ResponsiveQaWorkflow;
+  workflowCollectionPath?: string; workflowId?: string; targetPreset?: string;
+  routes?: Array<Record<string, unknown>>; deviceProfileIds?: string[];
+  storageStatePath?: string; outputDir?: string; baselineDir?: string;
+  browserName?: 'chromium' | 'firefox' | 'webkit'; headless?: boolean;
+  browserExecutablePath?: string; timeoutMs?: number; settleMs?: number;
+  fullPage?: boolean; colorScheme?: 'light' | 'dark' | 'no-preference';
+  locale?: string; extraHTTPHeaders?: Record<string, string>;
+  assertions?: Record<string, unknown>;
+}
+export interface ResponsiveQaRunResult {
+  ok: boolean; status: 'pass' | 'review' | 'fail'; workflowId: string; runId: string;
+  reportPath: string; htmlReportPath: string;
+  summary: { totalCases: number; passed: number; errors: number; warnings: number; baselineMissing: number; deviceCount: number; routeCount: number };
+  findings: Array<Record<string, unknown>>;
+}
+export declare const RESPONSIVE_QA_DEVICE_PROFILES: readonly ResponsiveQaDeviceProfile[];
+export declare function validateResponsiveQaWorkflow(workflow: unknown): { valid: boolean; errors: string[] };
+export declare function runResponsiveVisualQa(input?: ResponsiveQaRunInput): Promise<ResponsiveQaRunResult>;

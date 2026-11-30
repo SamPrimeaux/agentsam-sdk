@@ -15,6 +15,7 @@ const TEMPLATE_KINDS = new Set([
   'spreadsheet_template', 'sheet_template',
   'presentation_template', 'slide_template',
   'image_generation_template', 'image_template',
+  'automation_template',
 ]);
 const SLUG = /^[a-z0-9][a-z0-9_.-]{0,63}$/i;
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'private, max-age=60' } });

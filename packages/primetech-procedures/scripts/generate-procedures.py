@@ -44,6 +44,27 @@ schemas = {
         "maxChangedPixelRatio":{"type":"number","minimum":0,"maximum":1}
     }
 },
+"primetech.visual-qa.responsive": {
+    "required":[],
+    "properties":{
+        "baseUrl":{"type":"string","pattern":"^https?://","maxLength":2048},
+        "workflowId":{"type":"string","pattern":"^[a-z0-9][a-z0-9-]{1,79}$"},
+        "workflowCollectionPath":string,
+        "workflow":{"type":"object","additionalProperties":True},
+        "targetPreset":{"type":"string","minLength":1,"maxLength":80},
+        "routes":{"type":"array","maxItems":80,"items":{"type":"object","additionalProperties":True}},
+        "deviceProfileIds":{"type":"array","maxItems":24,"uniqueItems":True,"items":{"type":"string","minLength":1,"maxLength":80}},
+        "assertions":{"type":"object","additionalProperties":True},
+        "storageStatePath":string,"outputDir":string,"baselineDir":string,
+        "browserName":{"type":"string","enum":["chromium","firefox","webkit"]},
+        "browserExecutablePath":string,"headless":{"type":"boolean"},"fullPage":{"type":"boolean"},
+        "timeoutMs":{"type":"integer","minimum":1000,"maximum":120000},
+        "settleMs":{"type":"integer","minimum":0,"maximum":5000},
+        "locale":{"type":"string","minLength":2,"maxLength":32},
+        "colorScheme":{"type":"string","enum":["light","dark","no-preference"]},
+        "extraHTTPHeaders":{"type":"object","additionalProperties":True}
+    }
+},
 "primetech.design-system.package": {
     "required":["tokensPath"],
     "properties":{"tokensPath":string,"outputDir":string,"projectName":{"type":"string","minLength":1,"maxLength":160}}
@@ -87,6 +108,7 @@ summaries = {
 "primetech.typeface.package":"Validate Typeface Studio glyph geometry and produce a verified static TTF, source package and specimen.",
 "primetech.sprite-atlas.build":"Pack ordered character or pet frames into a transparent sprite atlas with frame metadata and preview.",
 "primetech.visuals.compare":"Compare reference and rendered images and write diff, overlay, metrics and evidence report.",
+"primetech.visual-qa.responsive":"Run a configurable Playwright viewport matrix with responsive geometry, accessibility, interaction, visual-baseline and screenshot evidence.",
 "primetech.design-system.package":"Validate design tokens, calculate contrast and package CSS variables and documentation.",
 "primetech.assets.package":"Package approved creative assets with source hashes, metadata and delivery manifest.",
 "primetech.ebook.package":"Build and validate an EPUB 3 archive with navigation, preview and source provenance.",
@@ -106,7 +128,7 @@ for operation, schema in schemas.items():
         "input_schema":{"type":"object",**schema,"additionalProperties":False},
         "output_schema":output,
         "verification":{"kind":"output_schema"},
-        "flags":{"network":False,"physical_hardware":False,"requires_operator_review":True}
+        "flags":{"network":operation == "primetech.visual-qa.responsive","physical_hardware":False,"requires_operator_review":True}
     }
     (directory / "procedure.json").write_text(json.dumps(manifest,indent=2)+"\n")
 print(json.dumps({"count":len(schemas),"procedures":list(schemas)},indent=2))

@@ -5,6 +5,7 @@ import {
   buildTypefacePackage,
   buildSpriteAtlas,
   compareVisuals,
+  runResponsiveVisualQa,
   buildDesignSystemPackage,
   packageCreativeAssets,
   buildEpubPackage,
@@ -22,6 +23,7 @@ export const PRIMETECH_CREATIVE_OPERATION_IDS = Object.freeze([
   'primetech.typeface.package',
   'primetech.sprite-atlas.build',
   'primetech.visuals.compare',
+  'primetech.visual-qa.responsive',
   'primetech.design-system.package',
   'primetech.assets.package',
   'primetech.ebook.package',
@@ -86,6 +88,28 @@ export const PRIMETECH_CREATIVE_INPUT_SCHEMAS = Object.freeze({
       maxChangedPixelRatio: { type: 'number', minimum: 0, maximum: 1 },
     }, additionalProperties: false,
   },
+  responsiveQa: {
+    type: 'object',
+    properties: {
+      baseUrl: { type: 'string', pattern: '^https?://', maxLength: 2048 },
+      workflowId: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{1,79}$' },
+      workflowCollectionPath: optionalPath,
+      workflow: { type: 'object', additionalProperties: true },
+      targetPreset: { type: 'string', minLength: 1, maxLength: 80 },
+      routes: { type: 'array', maxItems: 80, items: { type: 'object', additionalProperties: true } },
+      deviceProfileIds: { type: 'array', maxItems: 24, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 80 } },
+      assertions: { type: 'object', additionalProperties: true },
+      storageStatePath: optionalPath, outputDir: optionalPath, baselineDir: optionalPath,
+      browserName: { type: 'string', enum: ['chromium', 'firefox', 'webkit'] },
+      browserExecutablePath: optionalPath,
+      headless: { type: 'boolean' }, fullPage: { type: 'boolean' },
+      timeoutMs: { type: 'integer', minimum: 1000, maximum: 120000 },
+      settleMs: { type: 'integer', minimum: 0, maximum: 5000 },
+      locale: { type: 'string', minLength: 2, maxLength: 32 },
+      colorScheme: { type: 'string', enum: ['light', 'dark', 'no-preference'] },
+      extraHTTPHeaders: { type: 'object', additionalProperties: true },
+    }, additionalProperties: false,
+  },
   designSystem: {
     type: 'object', required: ['tokensPath'],
     properties: { tokensPath: optionalPath, outputDir: optionalPath, projectName: { type: 'string', minLength: 1, maxLength: 160 } },
@@ -128,16 +152,16 @@ export const PRIMETECH_CREATIVE_INPUT_SCHEMAS = Object.freeze({
   },
 });
 
-function defineCreativeOperation({ id, action, summary, purpose, skill, capability, schema, handler }) {
+function defineCreativeOperation({ id, action, summary, purpose, skill, capability, schema, handler, execution, accepts, phases, artifacts, risk = 'write', status = 'experimental' }) {
   return defineSamOperation({
     id, module: 'primetech', action, summary, purpose, outcome: summary,
     description: summary,
     skill: { id: skill, help: true },
-    accepts: ['brand-assets', 'svg', 'png', 'jpeg', 'webp', 'typeface-json', 'sprite-frames', 'design-tokens', 'epub-source'],
-    phases: ['validate-input', 'produce-artifacts', 'verify-output', 'write-manifest'],
-    artifacts: ['manifest', 'source-preserving-derivatives', 'quality-evidence'],
-    execution: { lanes: ['local'], model: 'never', network: 'none', sideEffects: 'local_write', embedding: 'never', provider_spend: 'never' },
-    risk: 'write', status: 'experimental', capabilities: [capability],
+    accepts: accepts || ['brand-assets', 'svg', 'png', 'jpeg', 'webp', 'typeface-json', 'sprite-frames', 'design-tokens', 'epub-source'],
+    phases: phases || ['validate-input', 'produce-artifacts', 'verify-output', 'write-manifest'],
+    artifacts: artifacts || ['manifest', 'source-preserving-derivatives', 'quality-evidence'],
+    execution: execution || { lanes: ['local'], model: 'never', network: 'none', sideEffects: 'local_write', embedding: 'never', provider_spend: 'never' },
+    risk, status, capabilities: [capability],
     input_schema: schema, output_schema: outputSchema,
     handler,
   });
@@ -174,6 +198,15 @@ export function createPrimeTechCreativeOperations({ projectRoot } = {}) {
       purpose: 'Provide measurable visual regression evidence without claiming semantic quality from pixel similarity alone.',
       skill: 'primetech-visual-qa', capability: 'design.write', schema: PRIMETECH_CREATIVE_INPUT_SCHEMAS.visualCompare,
       handler: input => compareVisuals({ projectRoot: root, ...input }),
+    }),
+    defineCreativeOperation({
+      id: 'primetech.visual-qa.responsive', action: 'run-responsive-visual-qa',
+      summary: 'Run a configurable Playwright acceptance matrix across phone, tablet, laptop, desktop and ultrawide viewports; capture screenshots, inspect responsive geometry and interactions, compare approved baselines and write an evidence report.',
+      purpose: 'Replace single-width smoke checks with reusable, model-independent browser automation and explicit release evidence.',
+      skill: 'primetech-visual-qa', capability: 'browser.capture', schema: PRIMETECH_CREATIVE_INPUT_SCHEMAS.responsiveQa,
+      accepts: ['browser-url', 'responsive-workflow', 'playwright-storage-state', 'screenshot', 'visual-baseline'],
+      execution: { lanes: ['local'], model: 'never', network: 'optional', sideEffects: 'local_write', embedding: 'never', provider_spend: 'never' },
+      handler: input => runResponsiveVisualQa({ projectRoot: root, ...input }),
     }),
     defineCreativeOperation({
       id: 'primetech.design-system.package', action: 'package-design-system',

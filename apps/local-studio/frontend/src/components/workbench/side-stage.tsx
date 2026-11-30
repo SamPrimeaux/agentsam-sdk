@@ -150,7 +150,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   }, [registry.loaded, registry.error, visibleTabs, activeId, setActiveSideTab]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background">
+    <div className="flex h-full min-h-0 flex-col bg-background" data-qa-region="side-stage">
       <div data-desktop-stage-tabs="" className="flex h-12 items-center gap-1 border-b border-border px-2">
         <div className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {visibleTabs.map((item) => (
