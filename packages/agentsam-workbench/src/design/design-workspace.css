@@ -357,3 +357,26 @@
     background: var(--dw-border);
   }
 }
+
+/* A narrow editor's structure and properties are sheets, not desktop drawers. */
+.dw-mobile-panel-close {display:none}
+@container (max-width: 690px) {
+  .agentsam-design-workspace .dw-mobile-switcher button {min-height:44px;padding:6px 12px}
+  [data-mobile-pane="explorer"] .dw-explorer,
+  [data-mobile-pane="assistant"] .dw-assistant.dock-left,
+  [data-mobile-pane="assistant"] .dw-assistant.dock-right {
+    inset:auto 0 0; width:100%;max-width:100%;height:min(72%,560px);
+    border:0;border-top:1px solid var(--dw-border);border-radius:20px 20px 0 0;
+    animation:dw-sheet-enter 220ms ease-out both;
+    overscroll-behavior:contain;
+  }
+  [data-mobile-pane="inspector"] .dw-inspector {height:min(72%,660px);overscroll-behavior:contain}
+  .dw-mobile-panel-close {
+    display:flex;align-items:center;justify-content:flex-end;position:sticky;top:0;z-index:4;
+    min-height:44px;padding:0 12px;background:var(--dw-surface);border-bottom:1px solid var(--dw-border);
+  }
+  .dw-mobile-panel-close button {min-width:44px;min-height:44px}
+}
+@media(prefers-reduced-motion:reduce) {
+  .agentsam-design-workspace .dw-pane {animation:none}
+}
