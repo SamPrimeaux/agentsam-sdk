@@ -13,6 +13,7 @@ import type { DesignCanvasAgentContext } from './creative-model';
 import { sanitizeInlineSvg } from './svg';
 export type { DesignCanvasAgentContext } from './creative-model';
 import { SourceLibraryApp } from './SourceLibraryApp';
+import sourceManifest from '../public/sources/manifest.json';
 import { BrandCanvasApp } from './BrandCanvasApp';
 import {
   Artboard, AssetToken, CodeDocument, ColorToken, CreativeArtifact, CreativeObject, CreativeType, CreativeComment, ChartType,
@@ -27,7 +28,7 @@ import '@inneranimalmedia/agentsam-workbench/design/design-workspace.css';
 import './design-canvas.css';
 import './design-canvas-clean.css';
 import { CREATIVE_WIDGET_COVERS } from '@inneranimalmedia/agentsam-workbench/creative-covers';
-import { TemplateBrowserDialog, type TemplateBrowserItem } from './components/TemplateBrowserDialog';
+import { TemplateBrowserDialog, type TemplateBrowserItem, type TemplateCategory } from './components/TemplateBrowserDialog';
 import { PageEditor, DocumentEditor, SpreadsheetEditor } from './components/StructuredEditors';
 import { loadCreativeArtifacts, persistCreativeArtifact, archiveCreativeArtifact, type CreativeStorageRecord } from './creative-artifact-store';
 
@@ -75,6 +76,15 @@ type Tool = 'select' | 'hand' | 'text' | 'shape' | 'image' | 'media' | 'chart' |
 type AlignCommand = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
 type TokenModal = 'color' | 'type' | 'scale' | 'layout' | 'shadow' | 'component' | null;
 type StudioTemplate = TemplateBrowserItem;
+const sourceTemplates: TemplateBrowserItem[] = sourceManifest.boards.map(board => ({
+  id: 'source-reference:' + board.id,
+  kind: 'source_reference',
+  title: board.title,
+  category: board.category,
+  description: board.interactive ? 'Interactive source · preview, inspect and export HTML' : 'Source reference · preview and export',
+  payloadUrl: null,
+  specs: { sourceBoardId: board.id, width: board.width, height: board.height, family: board.family, filename: board.filename },
+}));
 type StudioTemplatePayload = { type?: string; prompt?: string; data?: unknown };
 
 
@@ -1312,7 +1322,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
       ));
       return { artifacts: [artifact, ...loaded], activeId: artifact.id, route: 'editor' as const };
     }
-    return { artifacts: loaded, activeId: '', route: initialRoute === 'references' ? 'references' as const : initialRoute === 'brands' ? 'brands' as const : 'gallery' as const };
+    return { artifacts: loaded, activeId: '', route: initialRoute === 'brands' ? 'brands' as const : 'gallery' as const };
   });
   const [artifacts, setArtifacts] = useState<CreativeArtifact[]>(initialState.artifacts);
   const remoteStore = embedded && !onArtifactsChange;
@@ -1338,8 +1348,9 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
   const [templatesError, setTemplatesError] = useState('');
   const [templateBusyId, setTemplateBusyId] = useState('');
   const [templateActionError, setTemplateActionError] = useState('');
-  const [templateInitialCategory, setTemplateInitialCategory] = useState<'for-you'|'images'>('for-you');
-  const [templateBrowserOpen, setTemplateBrowserOpen] = useState(initialState.route === 'gallery' && initialWorkspace === 'slides' && initialName === 'Brand Guidelines');
+  const [templateInitialCategory, setTemplateInitialCategory] = useState<TemplateCategory>(initialRoute === 'references' ? 'code' : 'for-you');
+  const [templateBrowserOpen, setTemplateBrowserOpen] = useState(initialState.route === 'gallery' && (initialRoute === 'references' || (initialWorkspace === 'slides' && initialName === 'Brand Guidelines')));
+  const [referenceBoardId, setReferenceBoardId] = useState<string>();
   const [pendingImageTemplate, setPendingImageTemplate] = useState<StudioTemplate | null>(null);
   const [pendingImagePrompt, setPendingImagePrompt] = useState('');
   const [integrationNotice, setIntegrationNotice] = useState('');
@@ -1461,6 +1472,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
   }).sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt.localeCompare(a.updatedAt)), [artifacts, tab, filterType, query]);
   const create = (artifact: CreativeArtifact) => { setArtifacts((items) => [artifact, ...items]); setActiveId(artifact.id); setRoute('editor'); };
   const openTemplateBrowser = () => { setTemplateInitialCategory('for-you'); setTemplateActionError(''); setTemplateBrowserOpen(true); setNavOpen(false); };
+  const openSourceTemplates = () => { openTemplateBrowser(); setTemplateInitialCategory('code'); };
   const selectCreation = (type: CreativeType) => {
     if (type === 'code') {
       setTemplateBrowserOpen(false);
@@ -1551,6 +1563,15 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
 
   const applyStudioTemplate = async (template: StudioTemplate): Promise<boolean> => {
     setTemplateActionError('');
+    if (template.kind === 'source_reference') {
+      const boardId = sourceTemplates.find(item => item.id === template.id)?.specs?.sourceBoardId;
+      if (typeof boardId !== 'string') { setTemplateActionError('This source reference is unavailable.'); return false; }
+      setReferenceBoardId(boardId);
+      setTemplateBrowserOpen(false);
+      setNavOpen(false);
+      setRoute('references');
+      return true;
+    }
     if (!template.payloadUrl) { setTemplateActionError('This template has no registered R2 payload.'); return false; }
     setTemplateBusyId(template.id);
     try {
@@ -1736,9 +1757,9 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
             ? <DesignSystemEditor artifact={active} onChange={updateActive} onAsk={ask} {...editorChrome}/>
             : active.type === 'code'
               ? <AgentSamBuildEditor artifact={active} leading={leading} documentActions={documentActions} onOpenCode={onOpenCode}/>
-              : <DesignEditor artifact={active} onChange={updateActive} onOpenReferences={() => setRoute('references')} onAsk={ask} {...editorChrome}/> : null;
+              : <DesignEditor artifact={active} onChange={updateActive} onOpenReferences={openSourceTemplates} onAsk={ask} {...editorChrome}/> : null;
   if (route === 'brands') return <BrandCanvasApp onExit={() => setRoute(active ? 'editor' : 'gallery')}/>;
-  if (route === 'references') return <SourceLibraryApp assetsBase={embedded ? '/design-canvas/sources' : './sources'} onExit={() => setRoute(active ? 'editor' : 'gallery')}/>;
+  if (route === 'references') return <SourceLibraryApp key={referenceBoardId} initialBoardId={referenceBoardId} assetsBase={embedded ? '/design-canvas/sources' : './sources'} onExit={() => { setRoute(active ? 'editor' : 'gallery'); openSourceTemplates(); }}/>;
   return <div ref={rootRef} className={'dcx-root' + (embedded ? ' is-embedded' : '') + (route === 'gallery' ? ' is-gallery' : '') + (fullscreen ? ' is-fullscreen' : '')}>
     <main className="dcx-main">
       {route === 'gallery' ? (
@@ -1799,7 +1820,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
             <button onClick={() => { setRoute('gallery'); setActiveId(''); setNavOpen(false); }}><LayoutGrid size={16}/> All work</button>
             <div className="dcx-library-nav-label">Library</div>
             <button onClick={() => { setRoute('brands'); setNavOpen(false); }}><SwatchBook size={16}/> Brand Canvas</button>
-            <button onClick={() => { setRoute('references'); setNavOpen(false); }}><Library size={16}/> Reference library</button>
+            <button onClick={openSourceTemplates}><Library size={16}/> Reference library</button>
           </nav>
         </div> : null}
       </section> : active && editor ? <section className="dcx-editor-view">{editor}</section> : null}
@@ -1815,7 +1836,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
           <button onClick={() => selectCreation('code')}><Code2 size={16}/> Open Code</button>
           <div className="dcx-library-nav-label">Library</div>
           <button onClick={() => { setRoute('brands'); setNavOpen(false); }}><SwatchBook size={16}/> Brand Canvas</button>
-            <button onClick={() => { setRoute('references'); setNavOpen(false); }}><Library size={16}/> Reference library</button>
+            <button onClick={openSourceTemplates}><Library size={16}/> Reference library</button>
         </nav>
       </div> : null}
       {storageInfoOpen && active ? <div className="dcx-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setStorageInfoOpen(false); }}><div className="dcx-modal" role="dialog" aria-modal="true" aria-labelledby="dcx-storage-title"><div className="dcx-modal-heading"><strong id="dcx-storage-title">Document storage</strong><button type="button" aria-label="Close storage details" onClick={() => setStorageInfoOpen(false)}><X size={16}/></button></div><p>{onArtifactsChange ? 'This document is stored in your AgentSam Creative Workspace and synchronized through the host artifact service.' : 'This document is stored in this browser’s local Design Canvas workspace.'}</p>{onArtifactsChange ? <Field label="Persistence"><input readOnly value="AgentSam Creative Workspace"/></Field> : <Field label="Storage key"><input readOnly value={STORAGE_KEY}/></Field>}<Field label="Document"><input readOnly value={active.name}/></Field><Field label="Artifact ID"><input readOnly value={active.id}/></Field><Field label="Approximate record size"><input readOnly value={(JSON.stringify(active).length).toLocaleString() + ' characters'}/></Field><div className="dcx-modal-actions"><button type="button" className="dcx-secondary-button" onClick={() => setStorageInfoOpen(false)}>Close</button><button type="button" className="dcx-primary-button" onClick={() => { download(active.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.json', active); setStorageInfoOpen(false); }}>Export backup</button></div></div></div> : null}
@@ -1826,10 +1847,10 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
       <TemplateBrowserDialog
         open={templateBrowserOpen}
         initialCategory={templateInitialCategory}
-        templates={studioTemplates.map((template): TemplateBrowserItem => ({
+        templates={[...studioTemplates.map((template): TemplateBrowserItem => ({
           ...template,
           cover: template.title.trim().toLowerCase() === 'brand guidelines' ? CREATIVE_WIDGET_COVERS['brand-guidelines'] : undefined,
-        }))}
+        })), ...sourceTemplates]}
         loading={templatesLoading}
         error={templatesError}
         actionError={templateActionError}
