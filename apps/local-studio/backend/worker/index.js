@@ -110,6 +110,8 @@ import { handleBrowserPage } from "./browser-page.js";
 import { handleAgentSamFormsApi, handleAgentSamFormsPublic } from "./agentsam-forms.js";
 import { servePackagedConsole, shouldServeProductCatalogView } from "./packaged-console.js";
 import { handleAdminApi as handleEcommerceAdminApi } from "../../../ecommerce-cms-agentsam/backend/admin/api.js";
+import { ensureAssetStorage } from "../../../ecommerce-cms-agentsam/backend/assets/runtime.js";
+import { handleMediaServe } from "../../../ecommerce-cms-agentsam/backend/assets/media-serve.js";
 import { handleStudioContentMediaApi, resolveCloudflareProductMediaReference } from "./content-media-api.js";
 import { handleCompletefulWebhook } from "../../../ecommerce-cms-agentsam/backend/webhooks/completeful.js";
 import { serveCatalogImage } from "../../../ecommerce-cms-agentsam/backend/completeful/images.js";
@@ -192,6 +194,7 @@ function isSiteScopedCmsAdminApi(pathname, request) {
     || /^\/api\/admin\/collections(?:\/[A-Za-z0-9_-]+(?:\/items)?)?$/.test(pathname)
     || /^\/api\/admin\/(?:products\/\d+(?:\/variants|\/images(?:\/[A-Za-z0-9_-]+(?:\/primary)?)?)?|variants\/\d+(?:\/inventory)?|inventory)$/.test(pathname);
   return siteCommerceRoute
+    || pathname.startsWith("/api/admin/product-studio/")
     || pathname.startsWith("/api/admin/theme-editor/")
     || pathname.startsWith("/api/admin/store/themes/")
     || pathname.startsWith("/api/admin/cms/");
@@ -877,6 +880,14 @@ export default {
     const composerActionAsset = await handleComposerActionAssetRequest(request, env);
     if (composerActionAsset) return composerActionAsset;
 
+    // Media-library files are public storefront assets, but WEBSITE_ASSETS is a
+    // shared bucket: only keys registered in media_assets are served.
+    if (url.pathname.startsWith("/media/") && env.WEBSITE_ASSETS && env.DB) {
+      const key = decodeURIComponent(url.pathname.slice("/media/".length));
+      return handleMediaServe(request, env, key, async (k) =>
+        !k.includes("..") && Boolean(await env.DB.prepare("SELECT 1 AS ok FROM media_assets WHERE r2_key = ? LIMIT 1").bind(k).first()));
+    }
+
     // Hosted ACP always persists to the authenticated account's canonical D1
     // rows. Resolve either the browser session or the existing CLI bearer
     // authority before exposing run, event, queue, or timeout operations.
@@ -1198,6 +1209,9 @@ export default {
         hostUrl.pathname = "/api/cms/sites";
         return handleCmsWorkerRequest(new Request(hostUrl, request), env, principal.id);
       }
+      // The media library derives its delivery URLs from this; the standalone worker
+      // configures it at startup, the hosted worker must do it per isolate too.
+      await ensureAssetStorage(env, request).catch(() => null);
       let cmsSite = null;
       const themeAuthoringRoute = /^\/api\/admin\/cms\/(?:theme-projects(?:\/|$)|themes\/[a-z0-9-]+\/install$)/.test(url.pathname);
       const explicitThemeSite = themeAuthoringRoute ? await readCmsSiteSelector(request) : null;
