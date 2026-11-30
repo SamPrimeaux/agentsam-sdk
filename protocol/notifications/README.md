@@ -11,7 +11,7 @@ Portable spine for user-visible notices and multi-channel delivery.
 | Delivery / retry queue | `notification_outbox` |
 | Web Push device endpoints | `agentsam_hook` (`handler_type = web_push`) — not duplicated here |
 | Approval decisions | `agentsam_approval_queue` — not duplicated here |
-| iMessage Mac poll/token state | host adapter (may thin into outbox later) |
+| iMessage ask/answer state | `notification_outbox` rows (`channel = 'imessage'`, token in `payload_json`); decision on `agentsam_approval_queue` |
 
 Shared hosts (Inner Animal Media) map `account_id` / `recipient_id` to `accounts.id`. Local Studio reads inbox history from `notifications` for the verified session account.
 
@@ -29,8 +29,8 @@ Do not reintroduce `tenant_id` / `workspace_id` on these tables.
 |---|---|---|---|
 | `in_app` | yes | no | Local Studio / dashboard menu |
 | `email` | optional mirror | yes | Resend / mail worker |
-| `push` | yes | optional | VAPID via `agentsam_hook` web_push |
-| `imessage` | yes | yes | Mac Messages daemon |
+| `push` | yes | yes | Web Push (VAPID); devices on `agentsam_hook` web_push |
+| `imessage` | yes | yes | `agentsamd` `/v1/imessage/*` on the Mac; a pump claims outbox rows and reports results |
 | `system` / `sms` / `webhook` | host-defined | yes | host adapters |
 
 ## Write pattern

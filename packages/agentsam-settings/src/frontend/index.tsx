@@ -57,6 +57,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
+  Fragment,
+  useCallback,
   useEffect,
   useId,
   useMemo,
@@ -79,6 +81,8 @@ import type {
   SettingsModel,
   SettingsNotificationChannels,
   SettingsNotificationProfile,
+  SettingsPushDevice,
+  SettingsPushDeviceState,
   SettingsPlugin,
   SettingsDiscoveredPlugin,
   SettingsPluginDiscovery,
@@ -3051,12 +3055,12 @@ const CHANNEL_ROWS: Array<{
   {
     id: "push",
     label: "Web push",
-    description: "Browser or device push when a hook endpoint is registered.",
+    description: "Alerts on your phone or computer, even when Agent Sam is closed.",
   },
   {
     id: "imessage",
     label: "iMessage / SMS",
-    description: "Route to the phone number saved below when the host adapter is available.",
+    description: "Text approvals and alerts to the number above from your Mac.",
   },
 ];
 
@@ -3069,6 +3073,71 @@ function defaultNotificationProfile(snapshot: SettingsSnapshot): SettingsNotific
     channels: { email: true, push: false, imessage: false, in_app: true },
     events: snapshot.notifications,
   };
+}
+
+function PushDeviceRow({
+  device,
+  disabled,
+  onEnabled,
+}: {
+  device: SettingsPushDevice;
+  disabled: boolean;
+  onEnabled: () => Promise<void>;
+}) {
+  const [state, setState] = useState<SettingsPushDeviceState | null>(null);
+  const [working, setWorking] = useState(false);
+  const [note, setNote] = useState("");
+  const refresh = useCallback(async () => {
+    try { setState(await device.state()); } catch { setState(null); }
+  }, [device]);
+  useEffect(() => { void refresh(); }, [refresh]);
+
+  async function run(action: () => Promise<void>, done: string) {
+    setWorking(true);
+    setNote("");
+    try {
+      await action();
+      setNote(done);
+    } catch (e) {
+      setNote(e instanceof Error ? friendlyPushError(e.message) : "Something went wrong");
+    } finally {
+      setWorking(false);
+      await refresh();
+    }
+  }
+
+  if (!state) return null;
+  const blocked = !state.supported || state.permission === "denied" || !state.configured;
+  const status = !state.supported
+    ? "This browser can't receive push alerts."
+    : state.permission === "denied"
+      ? "Alerts are blocked for this site in your browser settings."
+      : !state.configured
+        ? "Push alerts aren't set up for this workspace yet."
+        : state.subscribed
+          ? "This device is receiving alerts."
+          : "This device isn't receiving alerts yet.";
+  const button = "rounded-lg border border-border px-3 py-1.5 text-[11px] font-medium hover:bg-muted/40 disabled:opacity-50";
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-border/50 py-3">
+      <p className="min-w-0 flex-1 text-[11px] text-muted-foreground">{note || status}</p>
+      {state.subscribed ? (
+        <>
+          <button type="button" className={button} disabled={working || disabled} onClick={() => void run(() => device.sendTest(), "Test alert sent.")}>Send test</button>
+          <button type="button" className={button} disabled={working || disabled} onClick={() => void run(() => device.disable(), "Alerts turned off on this device.")}>Turn off here</button>
+        </>
+      ) : (
+        <button type="button" className={button} disabled={blocked || working || disabled} onClick={() => void run(async () => { await device.enable(); await onEnabled(); }, "Alerts are on for this device.")}>Turn on for this device</button>
+      )}
+    </div>
+  );
+}
+
+function friendlyPushError(code: string) {
+  if (code === "permission_denied") return "Alerts are blocked for this site in your browser settings.";
+  if (code === "vapid_not_configured") return "Push alerts aren't set up for this workspace yet.";
+  if (code === "no_devices") return "No device is registered for alerts yet.";
+  return "Couldn't update alerts on this device.";
 }
 
 function NotificationsView({
@@ -3089,16 +3158,16 @@ function NotificationsView({
     setProfile(defaultNotificationProfile(snapshot));
   }, [snapshot.notificationProfile, snapshot.notifications, snapshot.notificationProfileError]);
 
-  async function save() {
+  async function persist(next: SettingsNotificationProfile) {
     if (!host.updateNotificationSettings) return;
     setBusy(true);
     setError("");
     try {
       await host.updateNotificationSettings({
-        email: profile.email,
-        phone: profile.phone,
-        channels: profile.channels,
-        events: profile.events.map(({ id, enabled }) => ({ id, enabled })),
+        email: next.email,
+        phone: next.phone,
+        channels: next.channels,
+        events: next.events.map(({ id, enabled }) => ({ id, enabled })),
       });
       await onChanged();
     } catch (e) {
@@ -3107,6 +3176,7 @@ function NotificationsView({
       setBusy(false);
     }
   }
+  const save = () => persist(profile);
 
   const canSave = !!host.updateNotificationSettings && !snapshot.notificationProfileError;
 
@@ -3135,7 +3205,7 @@ function NotificationsView({
           <label className="block space-y-1.5">
             <span className="text-[12px] font-medium">Notification email</span>
             <span className="block text-[10px] text-muted-foreground">
-              Stored on accounts.notification_email for outbox delivery.
+              Where email alerts are sent.
             </span>
             <input
               type="email"
@@ -3152,7 +3222,7 @@ function NotificationsView({
           <label className="block space-y-1.5">
             <span className="text-[12px] font-medium">Phone / iMessage handle</span>
             <span className="block text-[10px] text-muted-foreground">
-              Saved on accounts.meta_json.notifications for SMS or Messages adapters.
+              Used for iMessage approvals and alerts.
             </span>
             <input
               type="tel"
@@ -3172,22 +3242,34 @@ function NotificationsView({
       <Section title="Channels" description="Choose which transports may deliver for this account.">
         <div className="rounded-lg border border-border/70 px-3">
           {CHANNEL_ROWS.map((row) => (
-            <PreferenceRow
-              key={row.id}
-              label={row.label}
-              description={row.description}
-              trailing={
-                <Toggle
-                  enabled={profile.channels[row.id]}
-                  onChange={(enabled) =>
-                    setProfile((current) => ({
-                      ...current,
-                      channels: { ...current.channels, [row.id]: enabled },
-                    }))
-                  }
+            <Fragment key={row.id}>
+              <PreferenceRow
+                label={row.label}
+                description={row.description}
+                trailing={
+                  <Toggle
+                    enabled={profile.channels[row.id]}
+                    onChange={(enabled) =>
+                      setProfile((current) => ({
+                        ...current,
+                        channels: { ...current.channels, [row.id]: enabled },
+                      }))
+                    }
+                  />
+                }
+              />
+              {row.id === "push" && host.pushDevice ? (
+                <PushDeviceRow
+                  device={host.pushDevice}
+                  disabled={busy}
+                  onEnabled={() => {
+                    const next = { ...profile, channels: { ...profile.channels, push: true } };
+                    setProfile(next);
+                    return persist(next);
+                  }}
                 />
-              }
-            />
+              ) : null}
+            </Fragment>
           ))}
         </div>
       </Section>
