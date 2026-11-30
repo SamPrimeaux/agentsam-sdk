@@ -458,6 +458,10 @@ export default defineConfig(({ command, isPreview }) => ({
         replacement: resolvePath(keyManagerPackageRoot, "src/index.js"),
       },
       {
+        find: /^@inneranimalmedia\/agentsam-key-manager\/SettingsKeysPage$/,
+        replacement: resolvePath(keyManagerPackageRoot, "src/pages/SettingsKeysPage.tsx"),
+      },
+      {
         find: /^@inneranimalmedia\/agentsam-key-manager\/KeysPage$/,
         replacement: resolvePath(keyManagerPackageRoot, "src/pages/KeysPage.jsx"),
       },

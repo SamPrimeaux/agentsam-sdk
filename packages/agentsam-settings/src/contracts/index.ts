@@ -82,6 +82,60 @@ export type SettingsCredential = {
   createdBy: string;
   permissions: string;
   monthlySpend: string;
+  /** Safe projections from agentsam_api_credentials; never contains the plaintext key. */
+  prefix?: string;
+  env?: string;
+  authorityType?: "delegated" | "service";
+  clientType?: "cli" | "ci" | "agent" | "integration";
+  subjectType?: "account";
+  subjectId?: string;
+  scopes?: string[];
+  createdAtUnix?: number;
+  expiresAtUnix?: number | null;
+  lastUsedAtUnix?: number | null;
+  rotatedFrom?: string | null;
+};
+
+export type SettingsSecret = {
+  id: string;
+  name: string;
+  service: string;
+  type: "api_key" | "password" | "token" | "credential" | "certificate" | "custom";
+  description?: string | null;
+  isActive: boolean;
+  expiresAt?: number | null;
+  lastUsedAt?: number | null;
+  usageCount: number;
+  createdAt?: number;
+  updatedAt?: number;
+  last4?: string | null;
+};
+
+export type SettingsSecretInput = {
+  service: string;
+  name: string;
+  value: string;
+  type: SettingsSecret["type"];
+  description?: string;
+};
+
+export type SettingsService = {
+  serviceName: string;
+  label: string;
+  kind: string;
+  description?: string | null;
+  credentialType: SettingsSecret["type"];
+  credentialFields: Array<{ key: string; label: string; type?: string; required?: boolean }>;
+  capabilities: string[];
+  metadata: Record<string, unknown>;
+  isActive: boolean;
+  isSystem: boolean;
+  sortPriority: number;
+};
+
+export type SettingsServiceRegistry = {
+  services: SettingsService[];
+  canManage: boolean;
 };
 
 export type SettingsAgent = {
@@ -517,6 +571,7 @@ export type SettingsPermissionOption = {
   verb: string;
   description: string;
   mutating: boolean;
+  serviceSupported: boolean;
 };
 
 export type SettingsMintInput = {
@@ -525,6 +580,7 @@ export type SettingsMintInput = {
   expiration: "never" | "30 days" | "90 days" | "1 year";
   access: "all" | "read-only" | "custom";
   scopes?: string[];
+  clientType?: "cli" | "ci" | "agent" | "integration";
 };
 
 export type SettingsMintResult = {
@@ -559,7 +615,12 @@ export interface SettingsHost {
   listCredentials?(): Promise<SettingsCredential[]>;
   listPermissionOptions?(): Promise<SettingsPermissionOption[]>;
   mintCredential?(input: SettingsMintInput): Promise<SettingsMintResult>;
+  rotateCredential?(id: string): Promise<SettingsMintResult>;
   revokeCredential?(id: string): Promise<void>;
+  listSecrets?(): Promise<SettingsSecret[]>;
+  createSecret?(input: SettingsSecretInput): Promise<void>;
+  revokeSecret?(id: string): Promise<void>;
+  listServices?(): Promise<SettingsServiceRegistry>;
   /** Billing data comes from the authenticated host, never package fixtures. */
   readBilling?(): Promise<import("./billing").SettingsBillingSnapshot>;
   /** Host generates a fresh provider session after checking account ownership. */

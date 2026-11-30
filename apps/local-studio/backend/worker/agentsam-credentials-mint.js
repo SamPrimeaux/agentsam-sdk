@@ -9,6 +9,19 @@ import appManifest from '../../agentsam.app.json' with { type: 'json' };
 const APP = Object.freeze(appManifest);
 const STUDIO_VAULT_ACTOR = APP.id;
 
+export const SERVICE_CREDENTIAL_CAPABILITIES = Object.freeze([
+  "models.list",
+  "models.invoke",
+  "models.visibility.write",
+  "health.diagnostics.read",
+  "mcp.servers.read",
+  "mcp.servers.write",
+  "workspace.read",
+  "workspace.stat",
+  "workspace.list",
+]);
+const SERVICE_CREDENTIAL_CAPABILITY_SET = new Set(SERVICE_CREDENTIAL_CAPABILITIES);
+
 function trim(value) {
   return value == null ? "" : String(value).trim();
 }
@@ -55,19 +68,28 @@ function parseScopes(value) {
 export async function resolveCredentialScopes(db, kind, input = {}) {
   const requested = Array.isArray(input.scopes) ? input.scopes.map(trim).filter(Boolean) : [];
   const preset = trim(input.permissions).toLowerCase();
-  if (!requested.length && preset !== "read-only") {
-    if (preset === "all" || (kind === "account" && preset !== "restricted")) return ["*"];
+
+  if (kind === "service") {
+    if (requested.includes("*")) throw new Error("service_wildcard_forbidden");
+    if (!requested.length && preset !== "read-only") throw new Error("scopes_required");
+  } else if (!requested.length && preset !== "read-only") {
+    if (preset === "all" || !preset) return ["*"];
     throw new Error("scopes_required");
   }
+
   const { results } = await db
     .prepare("SELECT capability_key, domain, is_mutating FROM agentsam_capabilities WHERE is_active = 1")
     .all();
-  const rows = results || [];
+  const registryRows = results || [];
+  const rows = kind === "service"
+    ? registryRows.filter((row) => SERVICE_CREDENTIAL_CAPABILITY_SET.has(row.capability_key))
+    : registryRows;
   if (!requested.length) {
     const readOnly = rows.filter((row) => !row.is_mutating).map((row) => row.capability_key).sort();
     if (!readOnly.length) throw new Error("no_read_only_capabilities");
     return readOnly;
   }
+
   const keys = new Set(rows.map((row) => row.capability_key));
   const domains = new Set();
   for (const row of rows) {
@@ -92,6 +114,7 @@ export async function resolveCredentialScopes(db, kind, input = {}) {
  *   mintedBy?: string,
  *   scopes?: string[],
  *   permissions?: 'all' | 'read-only',
+ *   rotatedFrom?: string | null,
  * }} input
  */
 export async function mintStudioCredential(env, input = {}) {
@@ -117,6 +140,11 @@ export async function mintStudioCredential(env, input = {}) {
       : "cli";
 
   const scopes = await resolveCredentialScopes(db, kind, input);
+  // Current service-key authorization is account-bound. Resource-bound subjects
+  // stay disabled until each consuming API can enforce the resource constraint.
+  const subjectType = "account";
+  const subjectId = accountId;
+  const rotatedFrom = trim(input.rotatedFrom) || null;
 
   const secret = randomToken(tokenPrefix, 24);
   if (!secret.startsWith(`${tokenPrefix}_`)) throw new Error("token_prefix_mismatch");
@@ -139,7 +167,7 @@ export async function mintStudioCredential(env, input = {}) {
         id, account_id, credential_hash, prefix, label,
         authority_type, client_type, subject_type, subject_id,
         scopes_json, created_at_unix, expires_at_unix, minted_by, rotated_from
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 'account', ?, ?, ?, ?, ?, NULL)`,
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -149,11 +177,13 @@ export async function mintStudioCredential(env, input = {}) {
       label,
       authorityType,
       clientType,
-      accountId,
+      subjectType,
+      subjectId,
       JSON.stringify(scopes),
       now,
       expiresAt,
       trim(input.mintedBy) || STUDIO_VAULT_ACTOR,
+      rotatedFrom,
     )
     .run();
 
@@ -166,6 +196,9 @@ export async function mintStudioCredential(env, input = {}) {
     env: envName,
     prefix,
     client_type: clientType,
+    subject_type: subjectType,
+    subject_id: subjectId,
+    rotated_from: rotatedFrom,
     created_at_unix: now,
     expires_at_unix: expiresAt,
     scopes,
@@ -181,7 +214,7 @@ export async function listStudioCredentials(env, accountId) {
   const now = Math.floor(Date.now() / 1000);
   const { results } = await db
     .prepare(
-      `SELECT id, account_id, prefix, label, authority_type, client_type, scopes_json,
+      `SELECT id, account_id, prefix, label, authority_type, client_type, subject_type, subject_id, rotated_from, scopes_json,
               created_at_unix, expires_at_unix, revoked_at_unix, last_used_at_unix
          FROM agentsam_api_credentials
         WHERE account_id = ?
@@ -196,7 +229,7 @@ export async function listStudioCredentials(env, accountId) {
     let status = "active";
     const expiresNum = row.expires_at_unix == null ? null : Number(row.expires_at_unix);
     if (row.revoked_at_unix) status = "revoked";
-    else if (expiresNum != null && expiresNum > 0 && expiresNum < now) status = "expired";
+    else if (expiresNum != null && expiresNum > 0 && expiresNum <= now) status = "expired";
     const created = Number(row.created_at_unix);
     return {
       id: row.id,
@@ -207,6 +240,9 @@ export async function listStudioCredentials(env, accountId) {
       env: kind === "service" ? "AGENTSAM_BRIDGE_KEY" : "AGENTSAM_API_KEY",
       prefix: row.prefix,
       client_type: row.client_type,
+      subject_type: row.subject_type || "account",
+      subject_id: row.subject_id || row.account_id,
+      rotated_from: row.rotated_from || null,
       status,
       created_at_unix: Number.isFinite(created) && created > 0 ? created : null,
       expires_at_unix: expiresNum != null && Number.isFinite(expiresNum) && expiresNum > 0 ? expiresNum : null,
@@ -216,6 +252,48 @@ export async function listStudioCredentials(env, accountId) {
       scopes: parseScopes(row.scopes_json),
     };
   });
+}
+
+export async function rotateStudioCredential(env, { accountId, credentialId }) {
+  const db = requireDb(env);
+  if (!db) throw new Error("database_unavailable");
+  const owner = trim(accountId);
+  const id = trim(credentialId);
+  if (!owner || !id) throw new Error("credential_not_found");
+
+  const current = await db.prepare(
+    "SELECT id, account_id, label, authority_type, client_type, subject_type, subject_id, " +
+      "scopes_json, expires_at_unix, revoked_at_unix FROM agentsam_api_credentials " +
+      "WHERE id = ? AND account_id = ? AND revoked_at_unix IS NULL LIMIT 1",
+  ).bind(id, owner).first();
+  if (!current) throw new Error("credential_not_found");
+  const now = Math.floor(Date.now() / 1000);
+  const expiresAtUnix = current.expires_at_unix == null ? null : Number(current.expires_at_unix);
+  if (expiresAtUnix && expiresAtUnix <= now) throw new Error("credential_expired");
+
+  const priorScopes = parseScopes(current.scopes_json);
+  if (!priorScopes.length) throw new Error("credential_scopes_invalid");
+
+  const replacement = await mintStudioCredential(env, {
+    accountId: owner,
+    kind: current.authority_type === "service" ? "service" : "account",
+    name: current.label,
+    clientType: current.client_type,
+    expiresAtUnix,
+    scopes: priorScopes,
+    permissions: "custom",
+    mintedBy: STUDIO_VAULT_ACTOR,
+    rotatedFrom: id,
+  });
+
+  try {
+    const revoked = await revokeStudioCredential(env, { accountId: owner, credentialId: id });
+    if (!revoked.ok) throw new Error("credential_rotation_conflict");
+  } catch (error) {
+    await revokeStudioCredential(env, { accountId: owner, credentialId: replacement.id }).catch(() => null);
+    throw error;
+  }
+  return replacement;
 }
 
 export async function revokeStudioCredential(env, { accountId, credentialId }) {

@@ -8,6 +8,7 @@ import { handleStudioQueueObservability } from "./studio-queue-observability.js"
 import { serveStudioNavigationAsset } from "./studio-navigation-asset.js";
 import { serveDesignCanvasAdminRoute } from "./design-canvas-admin-route.js";
 import { decideChatIdentity } from "./studio-chat-gate.js";
+import { requireStudioBridgeKey } from "./studio-bridge-auth.js";
 import { resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { resolveStudioGoalsCliAccount } from "./studio-goals-auth.js";
@@ -88,6 +89,8 @@ import { handleAnalyticsQueryRequest } from "./analytics-query-service.js";
 import {
   mintStudioCredential,
   listStudioCredentials,
+  SERVICE_CREDENTIAL_CAPABILITIES,
+  rotateStudioCredential,
   revokeStudioCredential,
 } from "./agentsam-credentials-mint.js";
 import localStudioApp from "../../agentsam.app.json";
@@ -298,26 +301,6 @@ async function decryptSecret(env, packedB64, aad, metadataJson = null) {
   return (await openVaultRow(env, { secret_value_encrypted: packedB64, metadata_json: metadataJson }, aad)).value;
 }
 
-async function constantTimeSecretEqual(left, right) {
-  const encoder = new TextEncoder();
-  const [leftHash, rightHash] = await Promise.all([
-    crypto.subtle.digest("SHA-256", encoder.encode(String(left || ""))),
-    crypto.subtle.digest("SHA-256", encoder.encode(String(right || ""))),
-  ]);
-  return crypto.subtle.timingSafeEqual(leftHash, rightHash);
-}
-
-async function requireBridgeKey(request, env) {
-  const expected = String(env.AGENTSAM_BRIDGE_KEY || "").trim();
-  if (!expected) return { ok: false, error: "AGENTSAM_BRIDGE_KEY not configured", status: 503 };
-  const auth = request.headers.get("authorization") || "";
-  const bearer = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
-  const token = (request.headers.get("x-bridge-key") || "").trim() || bearer;
-  if (!token || !(await constantTimeSecretEqual(token, expected))) {
-    return { ok: false, error: "unauthorized", status: 401 };
-  }
-  return { ok: true };
-}
 
 /**
  * Resolve the validated session user via the identity package (D1
@@ -1346,7 +1329,7 @@ export default {
 
     // IAM can request an owner-side refresh without receiving Studio secrets.
     if (url.pathname === "/api/internal/oauth/github/refresh") {
-      const gate=await requireBridgeKey(request,env);
+      const gate=await requireStudioBridgeKey(request,env,{allowServiceCredential:false});
       if(!gate.ok)return json({ok:false,error:"unauthorized"},gate.status||401);
       return refreshStudioGithubGrant(request,env);
     }
@@ -1591,8 +1574,9 @@ export default {
           const accountId=await sessionAccount()||await resolveMcpCliAccount(request,env,"workspace");
           return await handleMcpWorkspacePolicy(request,env,accountId);
         }
+        const hasMachineCredential = request.headers.has("authorization") || request.headers.has("x-bridge-key");
         const accountId=await sessionAccount()
-          ||(request.headers.has("authorization") ? await resolveMcpCliAccount(request,env,"register") : null);
+          ||(hasMachineCredential ? await resolveMcpCliAccount(request,env,"registry") : null);
         return await handleStudioMcps(request,env,accountId);
       } catch(error) {
         console.warn('studio_mcps_error',String(error?.message||error).slice(0,150));
@@ -1659,7 +1643,7 @@ export default {
 
       const accountId = await sessionAccount();
       if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
-      const gate = await requireBridgeKey(request, env);
+      const gate = await requireStudioBridgeKey(request, env, { allowServiceCredential: false });
       if (!gate.ok) {
         return json(
           { ok: false, error: gate.error || "unauthorized" },
@@ -2136,10 +2120,15 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         if (!sid) {
           try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
         }
-        const bridgeOk = sid || cliAccountId ? false : (await requireBridgeKey(request, env)).ok;
+        const bridgeGate = sid || cliAccountId
+          ? { ok: false }
+          : await requireStudioBridgeKey(request, env, {
+              requiredScope: url.pathname === "/api/chat" ? "models.invoke" : "models.list",
+            });
+        const bridgeAccountId = bridgeGate.ok ? bridgeGate.accountId || null : null;
         const decision = decideChatIdentity({
-          sessionUserId: sid || cliAccountId,
-          bridgeOk,
+          sessionUserId: sid || cliAccountId || bridgeAccountId,
+          bridgeOk: bridgeGate.ok,
           headerUserId: request.headers.get("x-user-id"),
         });
         if (decision.action === "deny") {
@@ -2184,7 +2173,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
 
     // Authenticated diagnostics (bridge or session).
     if (url.pathname === "/api/health/diagnostics") {
-      const gate = await requireBridgeKey(request, env);
+      const gate = await requireStudioBridgeKey(request, env, { requiredScope: "health.diagnostics.read" });
       const sid = await sessionUser();
       if (!gate.ok && !sid) {
         return json({ ok: false, error: gate.error || "unauthorized" }, gate.status || 401);
@@ -2246,11 +2235,11 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (!sid) {
         try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
       }
-      const gate = sid || cliAccountId ? { ok: false } : await requireBridgeKey(request, env);
+      const gate = sid || cliAccountId ? { ok: false } : await requireStudioBridgeKey(request, env, { requiredScope: request.method === "PATCH" ? "models.visibility.write" : "models.list" });
       if (!gate.ok && !sid && !cliAccountId) return json({ ok: false, error: gate.error || "unauthorized" }, gate.status || 401, headers);
       const accountId = sid
         ? await resolveStudioAccountIdForUser(env.DB, sid)
-        : cliAccountId || (gate.ok ? (request.headers.get("x-user-id") || "").trim() : "");
+        : cliAccountId || (gate.ok ? (gate.accountId || request.headers.get("x-user-id") || "").trim() : "");
       if (!accountId || accountId.length < 3) {
         return json({ ok: false, error: "account_id_required" }, 400, headers);
       }
@@ -2271,11 +2260,11 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (!sid) {
         try { cliAccountId = await resolveStudioGoalsCliAccount(request, env); } catch { cliAccountId = null; }
       }
-      const gate = sid || cliAccountId ? { ok: false } : await requireBridgeKey(request, env);
+      const gate = sid || cliAccountId ? { ok: false } : await requireStudioBridgeKey(request, env, { requiredScope: request.method === "PATCH" ? "models.visibility.write" : "models.list" });
       if (!gate.ok && !sid && !cliAccountId) return json({ ok: false, error: gate.error || "unauthorized" }, gate.status || 401, headers);
       const accountId = sid
         ? await resolveStudioAccountIdForUser(env.DB, sid)
-        : cliAccountId || (gate.ok ? (request.headers.get("x-user-id") || "").trim() : "");
+        : cliAccountId || (gate.ok ? (gate.accountId || request.headers.get("x-user-id") || "").trim() : "");
       if (!accountId || accountId.length < 3) {
         return json({ ok: false, error: "account_id_required" }, 400, headers);
       }
@@ -2291,7 +2280,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
 
     // Vault + mint: session or bridge. Session account wins over X-User-Id.
     const sessionId = await sessionUser();
-    const gate = await requireBridgeKey(request, env);
+    const gate = await requireStudioBridgeKey(request, env, { allowServiceCredential: false });
     if (!sessionId && !gate.ok) {
       return json({ ok: false, error: gate.error }, gate.status, headers);
     }
@@ -2334,9 +2323,9 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
 
       if (url.pathname === "/api/vault/services" && request.method === "GET") {
         const rows = await env.DB.prepare(
-          "SELECT service_name, label, kind FROM agentsam_service_registry ORDER BY label, service_name"
+          "SELECT service_name, label, kind, metadata_json, updated_at FROM agentsam_service_registry ORDER BY label, service_name"
         ).all();
-        return json({ ok: true, services: rows.results || [] }, 200, headers);
+        return json({ ok: true, services: rows.results || [], can_manage: false }, 200, headers);
       }
 
       if (url.pathname === "/api/vault/secrets" && request.method === "GET") {
@@ -2382,7 +2371,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           });
         } catch (error) {
           const message = String(error && error.message ? error.message : error);
-          if (/^(scopes_required|unknown_scopes:|no_read_only_capabilities)/.test(message)) {
+          if (/^(scopes_required|unknown_scopes:|no_read_only_capabilities|service_wildcard_forbidden)/.test(message)) {
             return json({ ok: false, error: message.split(":")[0], detail: message }, 400, headers);
           }
           throw error;
@@ -2397,6 +2386,9 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
               env: minted.env,
               prefix: minted.prefix,
               client_type: minted.client_type,
+              subject_type: minted.subject_type,
+              subject_id: minted.subject_id,
+              rotated_from: minted.rotated_from,
               created_at_unix: minted.created_at_unix,
               expires_at_unix: minted.expires_at_unix,
               scopes: minted.scopes,
@@ -2413,7 +2405,49 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const { results } = await env.DB.prepare(
           "SELECT capability_key, domain, verb, description, is_mutating FROM agentsam_capabilities WHERE is_active = 1 ORDER BY domain, verb",
         ).all();
-        return json({ ok: true, capabilities: results || [] }, 200, headers);
+        const serviceSupported = new Set(SERVICE_CREDENTIAL_CAPABILITIES);
+        const capabilities = (results || []).map((item) => ({
+          ...item,
+          service_supported: serviceSupported.has(item.capability_key),
+        }));
+        return json({ ok: true, capabilities }, 200, headers);
+      }
+
+      const rotatePrefix = "/api/vault/credentials/";
+      const rotateSuffix = "/rotate";
+      const rotateId = url.pathname.startsWith(rotatePrefix) && url.pathname.endsWith(rotateSuffix)
+        ? url.pathname.slice(rotatePrefix.length, -rotateSuffix.length)
+        : "";
+      if (rotateId && !rotateId.includes("/") && request.method === "POST") {
+        try {
+          const minted = await rotateStudioCredential(env, {
+            accountId: userId,
+            credentialId: decodeURIComponent(rotateId),
+          });
+          return json({
+            ok: true,
+            credential: {
+              id: minted.id,
+              name: minted.name,
+              kind: minted.kind,
+              env: minted.env,
+              prefix: minted.prefix,
+              client_type: minted.client_type,
+              subject_type: minted.subject_type,
+              subject_id: minted.subject_id,
+              rotated_from: minted.rotated_from,
+              created_at_unix: minted.created_at_unix,
+              expires_at_unix: minted.expires_at_unix,
+              scopes: minted.scopes,
+            },
+            secret_once: minted.secret_once,
+            env: minted.env,
+          }, 200, headers);
+        } catch (error) {
+          const message = String(error && error.message ? error.message : error);
+          const status = message === "credential_not_found" ? 404 : message === "credential_expired" ? 409 : 400;
+          return json({ ok: false, error: message.split(":")[0], detail: message }, status, headers);
+        }
       }
 
       const delCred = url.pathname.match(/^\/api\/vault\/credentials\/([^/]+)$/);

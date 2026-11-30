@@ -101,6 +101,7 @@ export const localStudioSettingsManifest = defineSettingsManifest({
       views: [
         { id: "credentials", label: "AgentSam keys" },
         { id: "secrets", label: "Provider secrets" },
+        { id: "services", label: "Service registry" },
       ],
     },
     {

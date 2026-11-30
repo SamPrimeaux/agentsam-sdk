@@ -6,3 +6,4 @@ export { CredentialCard } from './components/CredentialCard.jsx';
 export { CredentialDialog } from './components/CredentialDialog.jsx';
 export { KeysPage } from './pages/KeysPage.jsx';
 export { IntegrationsPage } from './pages/IntegrationsPage.jsx';
+export { SettingsKeysPage } from './pages/SettingsKeysPage.tsx';

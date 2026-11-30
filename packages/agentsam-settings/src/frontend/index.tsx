@@ -6,6 +6,7 @@ import { SettingsDesignSpecSheet } from "./design-spec";
 import { BrandPluginWorkspace } from "./brand-workspace";
 import { AgentInstructionsEditor } from "./agent-instructions-editor";
 import { SettingsStoragePanel } from "./storage";
+import { SettingsKeysPage } from "@inneranimalmedia/agentsam-key-manager/SettingsKeysPage";
 export { SettingsBillingPanel } from "./billing";
 import { SettingsThemeGallery } from "./themes";
 import { CatalogRegistryView, type CatalogRegistryKind } from "./catalog-registry";
@@ -2232,243 +2233,6 @@ function ModelTable({ models, host, onChanged }: {
     </div>
   );
 }
-function KeysView({ snapshot }: { snapshot: SettingsSnapshot }) {
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const [owner, setOwner] = useState<"you" | "service">("you");
-  const [permissions, setPermissions] = useState<"all" | "restricted" | "read-only">("all");
-  const [createdSecret, setCreatedSecret] = useState<string | null>(null);
-  const [query, setQuery] = useState("");
-
-  const filtered = snapshot.credentials.filter((credential) =>
-    [credential.name, credential.trackingId, credential.provider ?? ""]
-      .join(" ")
-      .toLowerCase()
-      .includes(query.toLowerCase()),
-  );
-
-  /** Inline template — do not rely on Tailwind scanning this package for arbitrary grid-cols. */
-  const KEYS_TABLE_GRID = {
-    display: "grid",
-    gridTemplateColumns: "1.4fr 0.8fr 1fr 1.15fr 0.9fr 0.8fr 0.9fr 0.9fr 0.7fr",
-    columnGap: "0.5rem",
-  } as const;
-
-  return (
-    <>
-      <Section
-        title="Credentials"
-        description="AgentSam-issued account keys, machine credentials and provider secrets."
-        action={
-          <button
-            type="button"
-            onClick={() => {
-              setCreatedSecret(null);
-              setSheetOpen(true);
-            }}
-            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-foreground px-3 text-[11px] font-medium text-background hover:opacity-90"
-          >
-            <Plus className="size-3.5" />
-            Create new secret key
-          </button>
-        }
-      >
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <label className="flex h-8 min-w-[220px] flex-1 items-center gap-2 rounded-md border border-border bg-muted/20 px-2.5 sm:max-w-[320px]">
-            <Search className="size-3.5 text-muted-foreground" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search keys"
-              className="min-w-0 flex-1 bg-transparent text-[11px] outline-none placeholder:text-muted-foreground"
-            />
-          </label>
-          <button type="button" className="h-8 rounded-md border border-border px-2.5 text-[10px] text-muted-foreground hover:bg-muted">
-            + Add filter
-          </button>
-        </div>
-
-        <div className="overflow-x-auto rounded-lg border border-border/70">
-          <div className="agentsam-settings-keys-table min-w-[980px]">
-            <div
-              className="agentsam-settings-keys-row agentsam-settings-keys-row--head border-b border-border/70 bg-muted/20 px-3 py-2 text-[9px] font-medium uppercase tracking-[0.09em] text-muted-foreground"
-              style={KEYS_TABLE_GRID}
-            >
-              <span>Name</span>
-              <span>Status</span>
-              <span>Tracking ID</span>
-              <span>Secret</span>
-              <span>Created</span>
-              <span>Expires</span>
-              <span>Last used</span>
-              <span>Permissions</span>
-              <span>Spend</span>
-            </div>
-            <div className="divide-y divide-border/60">
-              {filtered.map((credential) => (
-                <div
-                  key={credential.id}
-                  className="agentsam-settings-keys-row items-center px-3 py-3 text-[10px]"
-                  style={KEYS_TABLE_GRID}
-                >
-                  <div className="min-w-0 pr-2">
-                    <div className="truncate font-medium text-foreground">{credential.name}</div>
-                    <div className="mt-0.5 truncate text-[9px] capitalize text-muted-foreground">
-                      {credential.provider ?? credential.kind}
-                    </div>
-                  </div>
-                  <StatusPill status={credential.status} />
-                  <code className="truncate pr-2 text-muted-foreground">{credential.trackingId}</code>
-                  <code className="truncate pr-2 text-muted-foreground">{credential.secretPreview}</code>
-                  <span className="text-muted-foreground">{credential.created}</span>
-                  <span className="text-muted-foreground">{credential.expires}</span>
-                  <span className="text-muted-foreground">{credential.lastUsed}</span>
-                  <span className="text-muted-foreground">{credential.permissions}</span>
-                  <span className="text-muted-foreground">{credential.monthlySpend}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </Section>
-
-      <SettingsSheet
-        open={sheetOpen}
-        title={createdSecret ? "Copy your secret key" : "Create new secret key"}
-        description={
-          createdSecret
-            ? "This value is shown once in the production flow. Store it somewhere secure."
-            : "The Local Studio fixture proves the interaction only; it does not mint a real credential."
-        }
-        onClose={() => setSheetOpen(false)}
-      >
-        {createdSecret ? (
-          <div className="space-y-5">
-            <div className="rounded-lg border border-amber-500/20 bg-amber-500/8 p-3 text-[11px] leading-5 text-[var(--settings-warning-ink)]">
-              You will not be able to view this key again after closing this sheet.
-            </div>
-            <SensitiveInput
-              label="AgentSam API key"
-              value={createdSecret}
-              description="Use as AGENTSAM_API_KEY for account credentials."
-            />
-            <button
-              type="button"
-              onClick={() => setSheetOpen(false)}
-              className="h-9 w-full rounded-md bg-foreground text-[11px] font-medium text-background"
-            >
-              Done
-            </button>
-          </div>
-        ) : (
-          <form
-            className="space-y-5"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setCreatedSecret(
-                owner === "you"
-                  ? "aak_demo_localhost_7fc2d918"
-                  : "brk_demo_localhost_93a1c4ef",
-              );
-            }}
-          >
-            <div>
-              <span className="mb-1.5 block text-[11px] font-medium">Owned by</span>
-              <div className="inline-flex rounded-md border border-border bg-muted/20 p-0.5">
-                {[
-                  ["you", "You"],
-                  ["service", "Service account"],
-                ].map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setOwner(value as "you" | "service")}
-                    className={cx(
-                      "rounded px-2.5 py-1.5 text-[10px] font-medium",
-                      owner === value ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <p className="mt-2 text-[10px] leading-4 text-muted-foreground">
-                {owner === "you"
-                  ? "Account credentials are human-owned and use AGENTSAM_API_KEY."
-                  : "Machine credentials are registered to a caller and use AGENTSAM_BRIDGE_KEY."}
-              </p>
-            </div>
-
-            <label className="block">
-              <span className="mb-1.5 block text-[11px] font-medium">Name</span>
-              <input
-                defaultValue={owner === "you" ? "Dev machine · CLI" : "Local Studio prod"}
-                className="h-9 w-full rounded-md border border-border bg-muted/25 px-3 text-[11px] outline-none focus:border-foreground/30"
-              />
-            </label>
-
-            <label className="block">
-              <span className="mb-1.5 block text-[11px] font-medium">Project</span>
-              <select className="h-9 w-full rounded-md border border-border bg-muted/25 px-3 text-[11px] outline-none">
-                <option>Current project</option>
-                <option>Account-wide</option>
-              </select>
-            </label>
-
-            <label className="block">
-              <span className="mb-1.5 block text-[11px] font-medium">Expiration</span>
-              <select className="h-9 w-full rounded-md border border-border bg-muted/25 px-3 text-[11px] outline-none">
-                <option>Never</option>
-                <option>30 days</option>
-                <option>90 days</option>
-                <option>1 year</option>
-              </select>
-            </label>
-
-            <div>
-              <span className="mb-1.5 block text-[11px] font-medium">Permissions</span>
-              <div className="inline-flex flex-wrap rounded-md border border-border bg-muted/20 p-0.5">
-                {[
-                  ["all", "All"],
-                  ["restricted", "Restricted"],
-                  ["read-only", "Read only"],
-                ].map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    onClick={() => setPermissions(value as typeof permissions)}
-                    className={cx(
-                      "rounded px-2.5 py-1.5 text-[10px] font-medium",
-                      permissions === value ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 border-t border-border/70 pt-4">
-              <button
-                type="button"
-                onClick={() => setSheetOpen(false)}
-                className="h-8 rounded-md border border-border px-3 text-[10px] text-muted-foreground hover:bg-muted"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                className="h-8 rounded-md bg-foreground px-3 text-[10px] font-medium text-background"
-              >
-                Create secret key
-              </button>
-            </div>
-          </form>
-        )}
-      </SettingsSheet>
-    </>
-  );
-}
-
 function ThemesView({ themes, host, onChanged }: { themes: SettingsTheme[]; host: SettingsHost; onChanged: () => void }) {
   return <SettingsThemeGallery themes={themes} host={host} onChanged={onChanged} />;
 }
@@ -3469,51 +3233,8 @@ function DocsView({host}: {host:SettingsHost}) {
   </>;
 }
 
-function KeysSubView({ view, snapshot }: { view: string; snapshot: SettingsSnapshot }) {
-  if (view === "credentials") return <KeysView snapshot={snapshot} />;
-
-  if (view === "secrets") {
-    return (
-      <Section title="Personal secrets" description="BYOK provider values are encrypted at rest and revealed only when the product explicitly permits it.">
-        <div className="space-y-3">
-          <SensitiveInput label="OpenAI" value="sk-demo-not-a-real-key" description="Fixture only · service=openai · type=api_key" />
-          <SensitiveInput label="Cloudflare" value="cf-demo-not-a-real-token" description="Fixture only · service=cloudflare · type=token" />
-        </div>
-      </Section>
-    );
-  }
-
-  if (view === "sessions") {
-    return (
-      <Section title="Sessions & security" description="Active product sessions and security evidence live beside credential management, not inside the credential table.">
-        <div className="rounded-lg border border-border/70 px-3">
-          <PreferenceRow label="Local Studio · browser" description="Current authenticated web session." value="Active now" />
-          <PreferenceRow label="Dev machine · CLI" description="Native CLI authorization." value="18 min ago" />
-          <PreferenceRow label="Revoke other sessions" description="Keep the current session and invalidate the rest." value="Review" />
-        </div>
-      </Section>
-    );
-  }
-
-  return (
-    <Section title="Security audit" description="Credential events should be attributable without logging plaintext values.">
-      <div className="divide-y divide-border/60 rounded-lg border border-border/70">
-        {[
-          ["API key used", "Dev machine · CLI", "2 min ago"],
-          ["Provider secret updated", "OpenAI · default", "Yesterday"],
-          ["Service credential rotated", "Local Studio prod", "Sep 24"],
-        ].map(([action, target, time]) => (
-          <div key={action + target} className="grid grid-cols-[1fr_auto] gap-4 px-3 py-3">
-            <div>
-              <div className="text-[11px] font-medium">{action}</div>
-              <div className="mt-0.5 text-[10px] text-muted-foreground">{target}</div>
-            </div>
-            <div className="text-[10px] text-muted-foreground">{time}</div>
-          </div>
-        ))}
-      </div>
-    </Section>
-  );
+function KeysSubView({ view, host, onChanged }: { view: string; host: SettingsHost; onChanged: () => Promise<void> }) {
+  return <SettingsKeysPage view={view} host={host} onChanged={onChanged} />;
 }
 
 function renderUnit(
@@ -3543,7 +3264,7 @@ function renderUnit(
     case "storage":
       return <StorageView snapshot={snapshot} host={host} onChanged={onChanged} />;
     case "keys":
-      return <KeysSubView snapshot={snapshot} view={view} />;
+      return <KeysSubView host={host} view={view} onChanged={onChanged} />;
     case "usage":
       return <UsageView snapshot={snapshot} host={host} />;
     case "notifications":
