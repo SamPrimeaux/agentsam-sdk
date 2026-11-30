@@ -939,7 +939,7 @@ export default {
     // the hosted app's verified brand icon is served from its own asset root.
     if ((request.method === "GET" || request.method === "HEAD") && url.pathname === "/shared/app-icon.png") {
       return new Response(null, { status: 302, headers: {
-        location: new URL("/brand/agentsam-local-studio-icon.png", url).toString(),
+        location: new URL("/__agentsam/pwa/icon-512.png", url).toString(),
         "cache-control": "no-store",
       } });
     }

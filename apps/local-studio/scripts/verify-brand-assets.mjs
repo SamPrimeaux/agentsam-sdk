@@ -48,15 +48,13 @@ assert.equal(
   'desktop manifest must consume canonical AgentSam mark',
 );
 
-// The Local Studio shell intentionally uses the approved Geaux mascot as
-// its live brand mark; the canonical monochrome marks remain the app/PWA
-// identity assets checked above and in the desktop manifest.
-const shellMascotPath = '/brand/agentsam-gorilla/v1/pet/ledge/ledge-idle.svg';
-assert.match(brandConfig, new RegExp(`logo: '${shellMascotPath.replaceAll('/', '\\/')}'`));
-assert.match(brandConfig, new RegExp(`lightLogo: '${shellMascotPath.replaceAll('/', '\\/')}'`));
-const shellMascot = await read('apps/local-studio/frontend/public' + shellMascotPath);
-assert.match(shellMascot, /<svg[\s>]/i, 'AgentSam shell mascot must resolve to a local SVG asset');
-assert.doesNotMatch(brandConfig, /https?:\/\/|imagedelivery/);
+// Shell identity uses the approved symbol, not companion art.
+assert.ok(brandConfig.includes("logo: '/brand/agentsam-mark-on-dark.svg'"));
+assert.ok(brandConfig.includes("lightLogo: '/brand/agentsam-mark-on-light.svg'"));
+assert.doesNotMatch(brandConfig, /agentsam-gorilla|https?:\/\/|imagedelivery/);
+const copyPortal = await read('apps/local-studio/scripts/copy-auth-portal.mjs');
+assert.ok(copyPortal.includes('frontend/public/__agentsam/pwa/icon-512.png'));
+assert.doesNotMatch(copyPortal, /trackedGorillaIcon|gorilla-app-256/);
 
 const canonicalRaster = await read(
   'packages/agentsam-desktop-shell/icons/local-studio/icon.png',
