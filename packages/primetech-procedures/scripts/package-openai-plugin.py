@@ -31,8 +31,8 @@ def main() -> int:
         raise SystemExit('OpenAI listing metadata does not satisfy the listing constraints.')
 
     skill_dirs = sorted(p for p in (package_root / 'skills').iterdir() if p.is_dir() and (p / 'SKILL.md').is_file())
-    if len(skill_dirs) != 9:
-        raise SystemExit(f'Expected exactly nine canonical skills, found {len(skill_dirs)}.')
+    if len(skill_dirs) != 10:
+        raise SystemExit(f'Expected exactly ten canonical skills, found {len(skill_dirs)}.')
     names: set[str] = set()
     files: list[tuple[Path, str]] = []
 

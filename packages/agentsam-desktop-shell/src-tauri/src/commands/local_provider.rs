@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use tauri::{AppHandle, Manager};
 
-const PROVIDERS: &[&str] = &["openai", "anthropic", "gemini", "cursor", "xai", "cloudflare"];
+const PROVIDERS: &[&str] = &["openai", "anthropic", "gemini", "meta", "cursor", "xai", "cloudflare"];
 const MAX_BRIDGE_OUTPUT_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
@@ -122,7 +122,7 @@ fn child_payload(request: LocalProviderBridgeRequest) -> Result<Value, String> {
         .unwrap_or_default()
         .into_iter()
         .map(|row| {
-            if row.images.len() > 4 || (!row.images.is_empty() && (row.role != "user" || provider != Some("openai"))) {
+            if row.images.len() > 4 || (!row.images.is_empty() && row.role != "user") {
                 return Err("local_provider_image_input_not_supported".to_string());
             }
             let images = row.images.into_iter().map(|image| {

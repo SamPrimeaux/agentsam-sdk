@@ -13,8 +13,8 @@ export const INVENTORY_API_PROVIDERS = Object.freeze([
   { id: 'cloudflare', label: 'Cloudflare', service: 'cloudflare', env: 'CLOUDFLARE_API_TOKEN' },
 ]);
 
-import { WORKERS_AI_CURATED_MODEL_IDS } from '../../protocol/models/workers-ai-curated.mjs';
-export { WORKERS_AI_CURATED_MODEL_IDS } from '../../protocol/models/workers-ai-curated.mjs';
+import { WORKERS_AI_CURATED_MODEL_IDS, WORKERS_AI_VISION_MODEL_IDS } from '../../protocol/models/workers-ai-curated.mjs';
+export { WORKERS_AI_CURATED_MODEL_IDS, WORKERS_AI_VISION_MODEL_IDS } from '../../protocol/models/workers-ai-curated.mjs';
 
 const CURATED = new Set(WORKERS_AI_CURATED_MODEL_IDS);
 export const PROVIDER_MODEL_SNAPSHOT_SCHEMA = 'agentsam.provider-model-snapshot.v1';

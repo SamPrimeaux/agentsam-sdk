@@ -2,6 +2,7 @@ import { compileToolSchema } from './tool-schema.js';
 import { calculateModelCost, getModelRecord } from '../models/index.js';
 import { createAgentEvent, createUsageSnapshot } from '../telemetry/index.js';
 import { createOpenAIHttpError, diagnosticFromError } from '../errors/index.js';
+import { toOpenAIResponsesInput } from './multimodal-input.js';
 
 const DEFAULT_BASE_URL = 'https://api.openai.com/v1';
 
@@ -237,7 +238,7 @@ export function createOpenAIResponsesAdapter(options = {}) {
     const meta = { runId: params.runId, sequence: params.sequence };
     const tools = normalizeTools(params.tools || [], providerId, record.capabilities || {});
     const previousResponseId = clean(params.previousResponseId || params.providerState?.previous_response_id);
-    const requestInput = !previousResponseId && Array.isArray(params.providerState?.compacted_input)
+    const requestInputSource = !previousResponseId && Array.isArray(params.providerState?.compacted_input)
       ? [...structuredClone(params.providerState.compacted_input), ...historyItems(params.input)]
       : providerId === 'grok'
       && !previousResponseId
@@ -245,6 +246,7 @@ export function createOpenAIResponsesAdapter(options = {}) {
       && params.providerState.compaction_input.length
       ? [...structuredClone(params.providerState.compaction_input), ...historyItems(params.input)]
       : params.input ?? '';
+    const requestInput = toOpenAIResponsesInput(requestInputSource, record);
 
     const body = {
       model,

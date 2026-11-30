@@ -1,5 +1,6 @@
 import { createAgentEvent, createUsageSnapshot } from '../telemetry/index.js';
 import { diagnosticFromError } from '../errors/index.js';
+import { toOllamaMessages } from './multimodal-input.js';
 import { resolveOllamaEndpoint } from '../../packages/agentsam-knowledge/src/providers/ollama-endpoint.js';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
@@ -102,11 +103,13 @@ export function createOllamaChatAdapter(options = {}) {
 
   async function create(params = {}) {
     const prior = Array.isArray(params.providerState?.messages) ? params.providerState.messages : [];
-    const messages = [...prior];
+    const input = Array.isArray(params.input)
+      ? params.input
+      : [{ role: 'user', content: typeof params.input === 'string' ? params.input : JSON.stringify(params.input ?? '') }];
+    const messages = [...prior, ...toOllamaMessages(input, params.modelRecord || options.modelRecord)];
     if (clean(params.instructions) && !messages.some((row) => row.role === 'system')) {
       messages.push({ role: 'system', content: String(params.instructions) });
     }
-    messages.push({ role: 'user', content: typeof params.input === 'string' ? params.input : JSON.stringify(params.input ?? '') });
     return send(messages, params);
   }
 

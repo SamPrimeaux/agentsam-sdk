@@ -55,5 +55,5 @@ test('Gemini provider description keeps TTS visible outside the chat picker', as
   assert.equal(row.model_id, 'gemini-tts-fixture');
   assert.equal(row.chat_eligible, false);
   assert.equal(row.eligibility_reason, 'specialized_output_model');
-  assert.equal(row.eligibility_source, 'provider_api');
+  assert.equal(row.eligibility_source, 'provider_api_gemini_model_family_contract');
 });

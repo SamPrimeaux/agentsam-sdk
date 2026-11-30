@@ -1,5 +1,6 @@
 import { createAgentEvent, createUsageSnapshot } from '../telemetry/index.js';
 import { diagnosticFromError } from '../errors/index.js';
+import { toChatCompletionsMessages } from './multimodal-input.js';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function integer(value) { const n = Number(value ?? 0); return Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0; }
@@ -134,11 +135,13 @@ export function createCloudflareChatAdapter(options = {}) {
 
   async function create(params = {}) {
     const prior = Array.isArray(params.providerState?.messages) ? params.providerState.messages : [];
-    const messages = [...prior];
+    const input = Array.isArray(params.input)
+      ? params.input
+      : [{ role: 'user', content: typeof params.input === 'string' ? params.input : JSON.stringify(params.input ?? '') }];
+    const messages = [...prior, ...toChatCompletionsMessages(input, params.modelRecord || options.modelRecord)];
     if (clean(params.instructions) && !messages.some((row) => row.role === 'system')) {
       messages.unshift({ role: 'system', content: String(params.instructions) });
     }
-    messages.push({ role: 'user', content: typeof params.input === 'string' ? params.input : JSON.stringify(params.input ?? '') });
     return send(messages, params);
   }
 

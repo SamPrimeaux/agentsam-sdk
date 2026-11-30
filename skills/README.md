@@ -25,10 +25,10 @@ List or open them with `agentsam skills`; aliases such as `quick-bytes`, `no-reg
 
 ## PrimeTech package skills
 
-The nine `primetech-*` entries in `skills/catalog.json` are a catalog projection of the npm package `@inneranimalmedia/primetech-procedures`; the package owns the canonical `SKILL.md` and adjacent `agentsam.skill.json` files. In the SDK distribution, those paths resolve through `node_modules/@inneranimalmedia/primetech-procedures/skills/` rather than a second vendored copy.
+The ten `primetech-*` entries in `skills/catalog.json` are a catalog projection of the npm package `@inneranimalmedia/primetech-procedures`; the package owns the canonical `SKILL.md` and adjacent `agentsam.skill.json` files. In the SDK distribution, those paths resolve through `node_modules/@inneranimalmedia/primetech-procedures/skills/` rather than a second vendored copy.
 
 - `agentsam skills` lists and loads the package skills directly from the installed dependency.
-- `agentsam skill install @inneranimalmedia/primetech-procedures` imports all nine into the user's local skill registry.
+- `agentsam skill install @inneranimalmedia/primetech-procedures` imports all ten into the user's local skill registry.
 - Updating a package skill updates the existing canonical package file and the matching `agentsam_skill` row; it does not create a duplicate skill identity.
 
 The SDK package declares the PrimeTech npm dependency explicitly. If it is absent, the catalog omits those package-backed skills instead of advertising unavailable instructions.

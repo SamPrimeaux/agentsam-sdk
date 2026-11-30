@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeBoundWorkersAIInventory } from "../backend/worker/bound-workers-inventory.js";
-import { WORKERS_AI_CURATED_MODEL_IDS } from "../../../protocol/models/workers-ai-curated.mjs";
+import { WORKERS_AI_CURATED_MODEL_IDS, WORKERS_AI_VISION_MODEL_IDS } from "../../../protocol/models/workers-ai-curated.mjs";
 
 const binding = { async run() { return { response: "ok" }; } };
 
@@ -15,6 +15,11 @@ test("host binding enables curated Workers AI options without a user Cloudflare 
   assert.equal(result.availableModels.length, WORKERS_AI_CURATED_MODEL_IDS.length);
   assert.ok(result.availableModels.every((row) => row.chat_eligible && row.eligibility_source === "host_workers_ai_binding_allowlist"));
   assert.ok(result.availableModels.every((row) => row.availability === "binding_configured"));
+  for (const id of WORKERS_AI_VISION_MODEL_IDS) {
+    const row = result.availableModels.find((model) => model.model_id === id);
+    assert.equal(row?.capabilities?.vision, true);
+    assert.equal(row?.capabilities?.image_input, true);
+  }
 });
 
 test("user-discovered models remain available and binding models do not duplicate them", () => {

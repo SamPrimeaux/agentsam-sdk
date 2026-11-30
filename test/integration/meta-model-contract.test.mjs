@@ -26,6 +26,8 @@ describe('Meta Model API through shared credential-scoped inventory', () => {
     assert.equal(discovered.models.length, 3);
     assert.equal(discovered.models[0].model_key, 'meta:muse-spark-1.3');
     assert.equal(discovered.models[2].capabilities.chat_completions, false);
+    assert.equal(discovered.models[0].capabilities.vision, true);
+    assert.equal(discovered.models[0].capabilities.image_input, true);
   });
 
   it('shares one verified reasoning contract across Settings and model dispatch', async () => {
@@ -41,7 +43,7 @@ describe('Meta Model API through shared credential-scoped inventory', () => {
     assert.equal(inventory.availableModels[2].chat_eligible, false);
     const selected = resolveDiscoveredModelExecution(inventory, 'meta', 'muse-spark-1.3', { reasoningEffort: 'max' });
     assert.equal(selected.reasoning_effort, 'max');
-    assert.equal(selected.capability_source, 'provider_documentation_and_credential_discovery');
+    assert.equal(selected.capability_source, 'provider_api_modalities_or_muse_family_contract');
     assert.equal(resolveDiscoveredModelExecution(inventory, 'meta', 'muse-spark-1.3').reasoning_effort, null);
     assert.throws(
       () => resolveDiscoveredModelExecution(inventory, 'meta', 'muse-spark-1.3', { reasoningEffort: 'none' }),
@@ -85,12 +87,13 @@ describe('Meta Model API through shared credential-scoped inventory', () => {
       },
     });
     const result = await adapter.create({
-      input: [{ role: 'user', content: 'Verify a change' }],
+      input: [{ role: 'user', content: 'Verify a change', images: [{ mimeType: 'image/png', dataUrl: 'data:image/png;base64,cG5n' }] }],
       reasoningEffort: 'low',
     });
     assert.equal(result.provider, 'meta');
     assert.equal(result.output_text, 'Verified');
     assert.equal(requestBody.model, 'muse-spark-1.3');
+    assert.deepEqual(requestBody.input[0].content[1], { type: 'input_image', image_url: 'data:image/png;base64,cG5n' });
     assert.equal(requestBody.reasoning.effort, 'low');
     assert.equal(Object.hasOwn(requestBody, 'temperature'), false);
     assert.equal(Object.hasOwn(requestBody, 'top_p'), false);

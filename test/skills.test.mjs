@@ -61,7 +61,7 @@ test('PrimeTech package skills are all built into the SDK CLI at the matching pa
   const agentPackage = JSON.parse(fs.readFileSync(`${sdkRoot}packages/primetech-procedures/agentsam.package.json`, 'utf8'));
   const primeTech = listSkills().filter((skill) => skill.package_name === '@inneranimalmedia/primetech-procedures');
 
-  assert.equal(primeTech.length, 9);
+  assert.equal(primeTech.length, 10);
   assert.equal(agentPackage.version, packageJson.version);
   for (const skill of primeTech) {
     assert.equal(skill.package_version, packageJson.version, `${skill.id}: stale SDK catalog package version`);

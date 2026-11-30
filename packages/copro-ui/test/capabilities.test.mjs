@@ -45,3 +45,13 @@ test('an advertised AI video handler cannot run without its actual provider adap
   assert.equal(canDo(runtime,'generation.video.create','agent').reason,'provider');
   assert.equal(canDo({...runtime,providerCapabilities:new Set(['video.generate'])},'generation.video.create','agent').enabled,true);
 });
+
+test('media intelligence requires its installed handler, model capability, verification and approval',()=>{
+  const handlers=new Set(['media.image.ocr','media.image.analyze','media.video.analyze']);
+  const runtime={handlers,verified:new Set(['media.image.analyze','media.video.analyze']),granted:new Set(['media.image.analyze','media.video.analyze']),providerCapabilities:new Set(['media.ocr'])};
+  assert.equal(canDo(runtime,'media.image.ocr','agent').reason,'approval');
+  assert.equal(canDo(runtime,'media.image.analyze','agent').reason,'provider');
+  const ready={...runtime,providerCapabilities:new Set(['media.ocr','media.image.analyze','video.analyze'])};
+  assert.equal(canDo(ready,'media.image.analyze','agent').enabled,true);
+  assert.equal(canDo(ready,'media.video.analyze','agent').enabled,true);
+});

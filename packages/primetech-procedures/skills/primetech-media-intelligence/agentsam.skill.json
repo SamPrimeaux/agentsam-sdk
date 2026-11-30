@@ -1,0 +1,57 @@
+{
+  "schema": "agentsam.skill.v1",
+  "package": "@inneranimalmedia/primetech-procedures",
+  "id": "primetech-media-intelligence",
+  "name": "PrimeTech · Media intelligence and recording analysis",
+  "description": "Analyze owned screenshots, recordings and audio with deterministic OCR, change-aware frame sampling and explicitly selected multimodal models.",
+  "icon": "scan-search",
+  "slash": {
+    "suggested": "/primetech-media-intelligence"
+  },
+  "instructions": {
+    "source": "local_file",
+    "ref": "SKILL.md"
+  },
+  "execution": {
+    "mode": "turn",
+    "tools": [],
+    "operations": [
+      "primetech.media.image.ocr",
+      "primetech.media.image.analyze",
+      "primetech.media.video.analyze",
+      "primetech.media.audio.transcribe",
+      "primetech.visuals.compare"
+    ],
+    "capabilities": [
+      "primetech.procedure.run",
+      "media.generate",
+      "media.transform",
+      "media.status",
+      "media.render",
+      "media.export"
+    ]
+  },
+  "provenance": {
+    "source": "PrimeTech Creative Engineering",
+    "status": "authored",
+    "notice": "Uses the shared AgentSam media-intelligence operations and exact selected provider/model. No Muse-specific dependency."
+  },
+  "metadata": {
+    "skill_domain": "media",
+    "task_types": [
+      "recording_analysis",
+      "screenshot_analysis",
+      "ocr",
+      "video_scene_analysis",
+      "ui_state_analysis",
+      "audio_transcription",
+      "media_evidence"
+    ],
+    "route_keys": [
+      "primetech_media_intelligence",
+      "media_intelligence",
+      "recording_analysis",
+      "video_analysis"
+    ]
+  }
+}

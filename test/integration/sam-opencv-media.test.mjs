@@ -14,13 +14,13 @@ const ffmpegAvailable = spawnSync('ffmpeg', ['-version'], { timeout: 3000, stdio
 const ffprobeAvailable = spawnSync('ffprobe', ['-version'], { timeout: 3000, stdio: 'ignore' }).status === 0;
 const python = findOpenCvPython();
 
-function testHost(root, accountId, authorize = async () => true) {
+function testHost(root, accountId, authorize = async () => true, extra = {}) {
   const home = path.join(root, 'home-' + accountId);
   const trustedIdentity = { accountId, actorId: 'actor_' + accountId,
     installationId: projectInstallationId(root) };
   return {
     adapter: createShellSamAdapter({
-      state: { home, cwd: root, projectRoot: root }, trustedIdentity, authorize,
+      state: { home, cwd: root, projectRoot: root }, trustedIdentity, authorize, ...extra,
     }),
     trustedIdentity,
   };
@@ -67,7 +67,7 @@ test('real owned video import → OpenCV inspect → timestamped derivative fram
     assert.equal(sampled.ok, true, JSON.stringify(sampled.error));
     assert.equal(sampled.data.originalPreserved, true);
     assert.equal(sampled.data.frames.length, 4);
-    assert.ok(sampled.data.frames.every(row => row.assetId && row.assetId !== originalId && row.timestamp_estimated));
+    assert.ok(sampled.data.frames.every(row => row.assetId && row.assetId !== originalId && typeof row.timestamp_estimated === 'boolean'));
     const store = createLocalMediaStore({ root: path.join(root, '.agentsam', 'media') });
     const original = await store.getOwnedAsset({ assetId: originalId, ...host.trustedIdentity });
     assert.equal(original.sha256, imported.data.sha256);
@@ -87,6 +87,43 @@ test('real owned video import → OpenCV inspect → timestamped derivative fram
     const denied = await other.adapter.invoke('media.video.inspect', { assetId: originalId });
     assert.equal(denied.ok, false, 'asset is not visible to a different account');
     assert.match(JSON.stringify(denied.error), /not_found_or_forbidden/);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('video analysis combines sampled frames with the exact selected vision model and saves a report', { skip: !python || !ffmpegAvailable || !ffprobeAvailable }, async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sam-opencv-analysis-'));
+  try {
+    makeVideo(path.join(root, 'recording.mp4'));
+    const { adapter, trustedIdentity } = testHost(root, 'acct_analysis', async () => true, {
+      modelIdentity: { provider: 'gemini', model: 'gemini-vision-exact' },
+      visionAnalyze: async ({ images, context }) => {
+        assert.equal(images.length, 1);
+        return {
+          provider: 'gemini', model: 'gemini-vision-exact',
+          text: 'Visible frame ' + context.frameIndex + ' of a browser recording.',
+        };
+      },
+    });
+    assert.equal(adapter.canInvoke('media.video.analyze'), true);
+    const imported = await adapter.invoke('media.local.import', { relativePath: 'recording.mp4' });
+    assert.equal(imported.ok, true, JSON.stringify(imported.error));
+    const analyzed = await adapter.invoke('media.video.analyze', {
+      assetId: imported.data.assetId, sampleCount: 4,
+    });
+    assert.equal(analyzed.ok, true, JSON.stringify(analyzed.error));
+    assert.equal(analyzed.data.analysis.schema, 'agentsam.media.video-analysis.v1');
+    assert.equal(analyzed.data.analysis.model.model, 'gemini-vision-exact');
+    assert.equal(analyzed.data.frames.length, 4);
+    assert.ok(analyzed.data.frames.every(frame => frame.visualAnalysis?.text.includes('browser recording')));
+    assert.ok(analyzed.data.analysisAssetId);
+    const store = createLocalMediaStore({ root: path.join(root, '.agentsam', 'media') });
+    const report = await store.getOwnedAsset({ assetId: analyzed.data.analysisAssetId, ...trustedIdentity });
+    assert.equal(report.contentType, 'application/vnd.agentsam.media-analysis+json');
+    assert.equal(JSON.parse(Buffer.from(report.bytes).toString('utf8')).sourceAssetId, imported.data.assetId);
+    const original = await store.getOwnedAsset({ assetId: imported.data.assetId, ...trustedIdentity });
+    assert.equal(original.sha256, imported.data.sha256);
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }

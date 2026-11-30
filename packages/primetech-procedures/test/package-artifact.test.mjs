@@ -55,7 +55,7 @@ test('npm tarball includes AgentSam and OpenAI manifests, skills, and TypeScript
   assert.equal(ui.logo, './assets/primetech-design-studio.svg');
   const skillDirs = fs.readdirSync(path.join(packageRoot, 'skills'), { withFileTypes: true })
     .filter(entry => entry.isDirectory() && fs.existsSync(path.join(packageRoot, 'skills', entry.name, 'SKILL.md')));
-  assert.equal(skillDirs.length, 9, 'expected nine canonical skills');
+  assert.equal(skillDirs.length, 10, 'expected ten canonical skills');
   for (const skillDir of skillDirs) {
     assert.ok(files.has(`skills/${skillDir.name}/SKILL.md`), `missing skill from npm tarball: ${skillDir.name}`);
     assert.ok(files.has(`skills/${skillDir.name}/agentsam.skill.json`), `missing AgentSam skill manifest from npm tarball: ${skillDir.name}`);
@@ -63,7 +63,7 @@ test('npm tarball includes AgentSam and OpenAI manifests, skills, and TypeScript
 });
 
 
-test('OpenAI plugin archive contains the nine canonical skills without AgentSam-only manifests or a fake MCP endpoint', () => {
+test('OpenAI plugin archive contains the ten canonical skills without AgentSam-only manifests or a fake MCP endpoint', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'primetech-plugin-'));
   const archivePath = path.join(tempDir, 'primetech-design-studio-0.3.0.zip');
   try {
@@ -75,7 +75,7 @@ test('OpenAI plugin archive contains the nine canonical skills without AgentSam-
     assert.equal(summary.plugin, 'primetech-design-studio');
     assert.equal(summary.display_name, 'PrimeTech Design Studio');
     assert.equal(summary.version, '0.3.0');
-    assert.equal(summary.skills, 9);
+    assert.equal(summary.skills, 10);
     assert.equal(summary.uploaded, false);
 
     const listing = spawnSync('python3', ['-c',
@@ -93,7 +93,7 @@ test('OpenAI plugin archive contains the nine canonical skills without AgentSam-
       'primetech-design-studio/skills/primetech-brand-kit/SKILL.md',
       'primetech-design-studio/skills/primetech-visual-qa/SKILL.md',
     ]) assert.ok(paths.has(required), `missing from OpenAI plugin archive: ${required}`);
-    assert.equal([...paths].filter(name => /\/skills\/[^/]+\/SKILL\.md$/.test(name)).length, 9);
+    assert.equal([...paths].filter(name => /\/skills\/[^/]+\/SKILL\.md$/.test(name)).length, 10);
     assert.equal([...paths].some(name => name.endsWith('agentsam.skill.json')), false);
     assert.equal([...paths].some(name => name.endsWith('/mcp.json')), false);
   } finally {

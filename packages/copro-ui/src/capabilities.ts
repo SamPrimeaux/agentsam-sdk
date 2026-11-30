@@ -19,7 +19,7 @@ export type CapabilitySpec = {
   approval: CapabilityApproval;
   effect: CapabilityEffect;
   handler: string;
-  providerCapability?: "video.generate" | "media.transcribe" | "render.video" | "media.store" | "media.stream" | "media.convert";
+  providerCapability?: "video.generate" | "video.analyze" | "media.inspect" | "media.transcribe" | "media.ocr" | "media.image.analyze" | "render.video" | "media.store" | "media.stream" | "media.convert";
   requires?: readonly string[];
   help: string;
 };
@@ -34,6 +34,9 @@ export const CAPABILITIES = {
   "media.library.browse": {surface:"media", actors:["user","agent"], scope:"workspace",gate:"supported",approval:"none",effect:"read",handler:"media.library.browse",help:"Browse authorized original and prepared assets."},
   "media.source.import": {surface:"media", actors:["user","agent"], scope:"project",gate:"supported",approval:"user",effect:"write",handler:"media.source.import",help:"Import authorized video, images or audio, preserving originals."},
   "media.source.inspect": {surface:"media", actors:["user","agent"], scope:"asset",gate:"supported",approval:"none",effect:"read",handler:"media.source.inspect",help:"Read media metadata and source references."},
+  "media.image.ocr": {surface:"media",actors:["user","agent"],scope:"asset",gate:"supported",approval:"user",effect:"write",handler:"media.image.ocr",providerCapability:"media.ocr",help:"Extract visible text and bounding boxes with the installed deterministic OCR engine."},
+  "media.image.analyze": {surface:"media",actors:["user","agent"],scope:"asset",gate:"verified",approval:"external",effect:"external",handler:"media.image.analyze",providerCapability:"media.image.analyze",help:"Interpret an owned image using the exact selected vision-capable model and optional OCR."},
+  "media.video.analyze": {surface:"media",actors:["user","agent"],scope:"asset",gate:"verified",approval:"external",effect:"external",handler:"media.video.analyze",providerCapability:"video.analyze",help:"Analyze timecoded video frames with OCR and the exact selected vision-capable model."},
   "media.source.relink": {surface:"media", actors:["user","agent"], scope:"asset",gate:"verified",approval:"user",effect:"write",handler:"media.source.relink",help:"Relink missing original footage after obtaining file access."},
   "media.source.prepare": {surface:"media", actors:["user","agent"], scope:"asset",gate:"verified",approval:"user",effect:"write",handler:"media.source.prepare",help:"Create thumbnails, proxies and waveforms while preserving originals."},
   "capture.screen.record": {surface:"capture", actors:["user","agent"], scope:"project",gate:"verified",approval:"user",effect:"write",handler:"capture.screen.record",help:"Request OS/browser screen-sharing consent before recording."},

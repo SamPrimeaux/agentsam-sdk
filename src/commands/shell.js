@@ -27,6 +27,7 @@ import { discoverProviderModels } from '../models/discovery.js';
 import { detectCliProject, findCliProjectRoot, readCliPreferences, updateCliPreferences } from '../lib/cli-preferences.js';
 import { buildContextEconomicsReport, renderContextEconomics } from './context-economics.js';
 import { createProviderAdapter } from '../providers/index.js';
+import { supportsImageInput, supportsAudioInput } from '../providers/multimodal-input.js';
 import { createCapabilityAdapter, runResponsesAgent } from '../agent/index.js';
 import { createMcpD1Bridge } from '../capabilities/mcp-d1-bridge.js';
 import { createPrimeTechProcedureHandler, createProcedureCatalog } from '@inneranimalmedia/primetech-procedures';
@@ -739,6 +740,77 @@ async function runInteractiveModelTurn(prompt, state) {
     endpoint: model.provider === 'ollama' ? (process.env.AGENTSAM_OLLAMA_ENDPOINT || process.env.OLLAMA_BASE_URL || process.env.OLLAMA_HOST) : undefined,
     fetchImpl: state.providerFetchImpl,
   });
+  const mediaUsage = {
+    calls: 0,
+    input_tokens: 0, output_tokens: 0, cached_input_tokens: 0,
+    cache_write_tokens: 0, reasoning_tokens: 0,
+    totalCostUsd: 0,
+    costBreakdown: { input: 0, cached_input: 0, cache_write: 0, output: 0 },
+  };
+  let mediaRunId = state.session?.id || undefined;
+  let mediaModelEventHandler = () => {};
+  const modelIdentity = { provider: model.provider, model: model.provider_model_id };
+  const recordMediaModelUsage = result => {
+    const delta = result?.usage_delta || {};
+    for (const key of ['input_tokens', 'output_tokens', 'cached_input_tokens', 'cache_write_tokens', 'reasoning_tokens']) {
+      mediaUsage[key] += Math.max(0, Number(delta[key]) || 0);
+    }
+    const cost = result?.cost;
+    if (cost && Number.isFinite(Number(cost.total_usd))) {
+      mediaUsage.totalCostUsd += Number(cost.total_usd);
+      for (const key of ['input', 'cached_input', 'cache_write', 'output']) {
+        mediaUsage.costBreakdown[key] += Math.max(0, Number(cost.components_usd?.[key]) || 0);
+      }
+    }
+    mediaUsage.calls += 1;
+  };
+  const runMediaModel = async ({ input, maxOutputTokens = 1800, timeoutMs = 60000 }) => {
+    const result = await provider.create({
+      model: model.provider_model_id,
+      modelRecord: model,
+      input,
+      tools: [],
+      maxOutputTokens,
+      timeoutMs,
+      store: false,
+      emit: mediaModelEventHandler,
+      runId: mediaRunId,
+    });
+    recordMediaModelUsage(result);
+    return {
+      provider: model.provider,
+      model: model.provider_model_id,
+      text: String(result?.output_text || '').trim(),
+      usage: result?.usage_delta || null,
+      cost: result?.cost || null,
+    };
+  };
+  const visionAnalyze = supportsImageInput(model) ? async ({ prompt, images }) => {
+    const attachments = (images || []).map(image => ({
+      mimeType: image.mimeType,
+      dataUrl: 'data:' + image.mimeType + ';base64,' + Buffer.from(image.bytes).toString('base64'),
+    }));
+    if (!attachments.length) throw new Error('sam_media_vision_image_required');
+    const result = await runMediaModel({
+      input: [{ role: 'user', content: String(prompt || 'Describe this image.'), images: attachments }],
+      maxOutputTokens: 1800,
+    });
+    if (!result.text) throw new Error('sam_media_vision_response_empty');
+    return result;
+  } : null;
+  const transcribeAudio = supportsAudioInput(model) && model.provider === 'gemini'
+    ? async ({ bytes, mimeType, language, prompt }) => {
+      const dataUrl = 'data:' + mimeType + ';base64,' + Buffer.from(bytes).toString('base64');
+      const instruction = [prompt || 'Transcribe the spoken words faithfully.', language ? 'Language: ' + language : ''].filter(Boolean).join('\n');
+      const result = await runMediaModel({
+        input: [{ role: 'user', content: instruction, audio: [{ mimeType, dataUrl }] }],
+        maxOutputTokens: 8192,
+        timeoutMs: 120000,
+      });
+      if (!result.text) throw new Error('sam_audio_transcription_empty');
+      return { ...result, language: language || null, timing: 'untimed' };
+    }
+    : null;
   const trustedSamIdentity = await resolveShellSamIdentity({state});
   const procedureCatalog = createProcedureCatalog();
   const procedureOperationIds = procedureCatalog.list().flatMap(row => {
@@ -748,6 +820,7 @@ async function runInteractiveModelTurn(prompt, state) {
   });
   const samAdapter = createShellSamAdapter({
     state, trustedIdentity: trustedSamIdentity, procedureOperationIds,
+    visionAnalyze, transcribeAudio, modelIdentity,
     authorize: request => approveToolExecution(request, state),
   });
   const procedureProjectRoot = path.resolve(state.projectRoot || state.cwd);
@@ -810,6 +883,11 @@ async function runInteractiveModelTurn(prompt, state) {
   });
   state.activity = activity;
   const presenter = createCliRuntimePresenter({ activity, write: state.write, state });
+  mediaRunId = runtimeRunId || state.session?.id || undefined;
+  mediaModelEventHandler = event => {
+    presenter.handle(event);
+    if (event?.type === 'usage.snapshot') state.usageSnapshot = event.payload;
+  };
   const startingCostUsd = Number(state.session?.total_cost_usd || 0);
   const startingCostBreakdown = { ...state.session?.cost_breakdown_usd };
   const startedAt = Date.now();
@@ -877,7 +955,36 @@ async function runInteractiveModelTurn(prompt, state) {
     throw error;
   }
 
-  activity.succeed(result.tool_receipts?.length ? `Done · ${result.tool_receipts.length} tool call${result.tool_receipts.length === 1 ? '' : 's'}` : 'Done');
+  if (mediaUsage.calls > 0) {
+    const prior = result.cumulative_usage || result.usage_snapshot?.cumulative || {};
+    const cumulative = Object.fromEntries(
+      ['input_tokens', 'output_tokens', 'cached_input_tokens', 'cache_write_tokens', 'reasoning_tokens']
+        .map(key => [key, Math.max(0, Number(prior[key]) || 0) + mediaUsage[key]]),
+    );
+    const costBreakdown = Object.fromEntries(
+      ['input', 'cached_input', 'cache_write', 'output'].map(key => [
+        key, Math.max(0, Number(result.cost_breakdown_usd?.[key]) || 0) + mediaUsage.costBreakdown[key],
+      ]),
+    );
+    result = {
+      ...result,
+      cumulative_usage: cumulative,
+      usage_snapshot: result.usage_snapshot ? { ...result.usage_snapshot, cumulative } : result.usage_snapshot,
+      total_cost_usd: Math.max(0, Number(result.total_cost_usd) || 0) + mediaUsage.totalCostUsd,
+      cost_breakdown_usd: costBreakdown,
+      media_analysis_usage: {
+        calls: mediaUsage.calls,
+        usage: {
+          input_tokens: mediaUsage.input_tokens, output_tokens: mediaUsage.output_tokens,
+          cached_input_tokens: mediaUsage.cached_input_tokens,
+          cache_write_tokens: mediaUsage.cache_write_tokens, reasoning_tokens: mediaUsage.reasoning_tokens,
+        },
+        cost_usd: mediaUsage.totalCostUsd,
+      },
+    };
+  }
+
+    activity.succeed(result.tool_receipts?.length ? `Done · ${result.tool_receipts.length} tool call${result.tool_receipts.length === 1 ? '' : 's'}` : 'Done');
   state.activity = null;
 
   const compacted = presenter.compactionReceipt();

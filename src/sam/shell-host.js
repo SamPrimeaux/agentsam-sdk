@@ -20,6 +20,8 @@ import { readMediaStorageSelection } from './media/environment.js';
 import { createLocalScriptStore } from './adapters/local-script-store.js';
 import { createLocalScriptRuntime, isLocalBashAvailable } from './adapters/local-script-runtime.js';
 import { findOpenCvPython, createOpenCvVideoOperations } from './adapters/opencv-video.js';
+import { findTesseract, createTesseractOcrEngine, createTesseractOcrOperations } from './adapters/tesseract-ocr.js';
+import { createAudioTranscriptionOperations } from './adapters/audio-transcription.js';
 import { createWorkspaceMediaImportOperation, projectInstallationId } from './adapters/workspace-media.js';
 import { createPrimeTechCreativeOperations } from './packs/primetech-creative.js';
 
@@ -31,6 +33,8 @@ const LOCAL_MEDIA_OPERATIONS = Object.freeze([
   'media.local.import',
   'media.asset.inspect',
   'media.image.inspect',
+  'media.image.ocr',
+  'media.image.analyze',
   'media.image.background.remove',
   'media.image.optimize',
   'media.image.resize',
@@ -42,6 +46,8 @@ const LOCAL_MEDIA_OPERATIONS = Object.freeze([
   'media.model.validate',
   'media.video.inspect',
   'media.video.sample_frames',
+  'media.video.analyze',
+  'media.audio.transcribe',
 ]);
 
 /**
@@ -67,7 +73,7 @@ export async function resolveShellSamIdentity({ state, authorityLoader = resolve
   } catch { return null; }
 }
 
-export function createShellSamAdapter({ state, authorize, trustedIdentity = null, mediaBindings = null, procedureOperationIds = [], r2InventoryHandler = null } = {}) {
+export function createShellSamAdapter({ state, authorize, trustedIdentity = null, mediaBindings = null, procedureOperationIds = [], r2InventoryHandler = null, visionAnalyze = null, transcribeAudio = null, modelIdentity = null } = {}) {
   if (!state?.cwd || typeof authorize !== 'function') return null;
   const readTrustedIdentity = () => {
     const session = readAccountSession({home:state.home});
@@ -123,10 +129,24 @@ export function createShellSamAdapter({ state, authorize, trustedIdentity = null
     samOS.install([createWorkspaceMediaImportOperation({
       root, assetStore, resolveTrustedContext: resolvePrincipal, authorize: permit,
     })]);
+    const tesseractExecutable = findTesseract();
+    const ocrEngine = tesseractExecutable ? createTesseractOcrEngine({ executable: tesseractExecutable }) : null;
+    if (ocrEngine || visionAnalyze) {
+      samOS.install(createTesseractOcrOperations({
+        assetStore, resolveTrustedContext: resolvePrincipal, authorize: permit,
+        ocrEngine, visionAnalyze, modelIdentity,
+      }));
+    }
+    if (transcribeAudio) {
+      samOS.install(createAudioTranscriptionOperations({
+        assetStore, resolveTrustedContext: resolvePrincipal, authorize: permit,
+        transcribeAudio, modelIdentity,
+      }));
+    }
     const opencvPython = findOpenCvPython();
     if (opencvPython) samOS.install(createOpenCvVideoOperations({
       assetStore, resolveTrustedContext: resolvePrincipal, authorize: permit,
-      pythonExecutable: opencvPython,
+      pythonExecutable: opencvPython, ocrEngine, visionAnalyze, modelIdentity,
     }));
   }
   const procedureAllow = new Set(procedureOperationIds.filter(id => !!samOS.get(id)));

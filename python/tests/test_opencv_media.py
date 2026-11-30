@@ -61,10 +61,16 @@ class RealOpenCvVideoTests(unittest.TestCase):
             self.assertEqual(result['video']['duration_ms_estimated'], 2000)
             self.assertEqual(result['sampling']['decoded'], 4)
             indices = [row['frame_index'] for row in result['samples']]
-            self.assertEqual(indices, [0, 3, 6, 9])
+            self.assertEqual(indices[0], 0)
+            self.assertEqual(indices[-1], 9)
+            self.assertIn(5, indices, 'change-aware sampling should retain the transition frame')
+            self.assertEqual(result['sampling']['strategy'], 'change_aware_peaks')
             self.assertIsNone(result['samples'][0]['visual_change_score'])
-            self.assertGreater(result['samples'][2]['visual_change_score'], 0.9)
-            self.assertLess(result['samples'][3]['visual_change_score'], 0.05)
+            transition = next(row for row in result['samples'] if row['frame_index'] == 5)
+            self.assertGreater(transition['visual_change_score'], 0.9)
+            self.assertTrue(all(isinstance(row['timestamp_estimated'], bool) for row in result['samples']))
+            uniform = inspect_video(source, sample_count=4, sampling_strategy='uniform')
+            self.assertEqual([row['frame_index'] for row in uniform['samples']], [0, 3, 6, 9])
             for row in result['samples']:
                 self.assertTrue(base64.b64decode(row['jpeg_base64']).startswith(b'\xff\xd8'))
 
@@ -72,7 +78,9 @@ class RealOpenCvVideoTests(unittest.TestCase):
             self.assertTrue(all('jpeg_base64' not in row for row in metadata_only['samples']))
             cli = subprocess.run([sys.executable, str(Path(__file__).resolve().parents[1] / 'agentsam_sdk' / 'media' / 'opencv.py'),
                                   '--input', str(source), '--samples', '3'], check=True, capture_output=True, text=True)
-            self.assertEqual(json.loads(cli.stdout)['sampling']['decoded'], 3)
+            cli_result = json.loads(cli.stdout)
+            self.assertEqual(cli_result['sampling']['decoded'], 3)
+            self.assertEqual(cli_result['sampling']['strategy'], 'change_aware_peaks')
 
 
 if __name__ == '__main__':

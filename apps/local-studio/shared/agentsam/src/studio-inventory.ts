@@ -10,6 +10,7 @@ import {
   collectCredentialScopedInventory,
   sanitizeInventoryForClient,
   WORKERS_AI_CURATED_MODEL_IDS,
+  WORKERS_AI_VISION_MODEL_IDS,
 } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 import {
   type StudioCredential,
@@ -18,6 +19,7 @@ import {
 } from "./studio-vault.ts";
 
 export const WORKERS_AI_CURATED = WORKERS_AI_CURATED_MODEL_IDS;
+export const WORKERS_AI_VISION = new Set(WORKERS_AI_VISION_MODEL_IDS);
 
 export function platformCredentials(env: NodeJS.ProcessEnv) {
   const map = new Map<string, StudioCredential>();
@@ -128,6 +130,8 @@ export function mergeBoundWorkersAIInventory(
         workers_ai: true,
         agent_runtime: true,
         text_output: true,
+        vision: WORKERS_AI_VISION.has(id),
+        image_input: WORKERS_AI_VISION.has(id),
       },
       chat_eligible: true,
       eligibility_reason: null,

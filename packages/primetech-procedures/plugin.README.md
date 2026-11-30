@@ -2,9 +2,9 @@
 
 **Creative system:** PrimeTech
 **Companion:** Architect — great horned owl
-**Workbench:** brand identity, iconography, typography, character and sprite production, design systems, UI/UX, visual QA, creative delivery and digital publishing
+**Workbench:** brand identity, iconography, typography, character and sprite production, design systems, UI/UX, visual QA, media intelligence, creative delivery and digital publishing
 
-PrimeTech is an agent-native creative-production system, not a thin wrapper around Figma or another design provider. Its nine reusable skills define the creative workflows; the `@inneranimalmedia/primetech-procedures` package supplies AgentSam procedure manifests, local execution adapters, builders and evidence contracts.
+PrimeTech is an agent-native creative-production system, not a thin wrapper around Figma or another design provider. Its ten reusable skills define the creative workflows; the `@inneranimalmedia/primetech-procedures` package supplies AgentSam procedure manifests, local execution adapters, builders and evidence contracts.
 
 ## Included skills
 
@@ -17,6 +17,8 @@ PrimeTech is an agent-native creative-production system, not a thin wrapper arou
 - `primetech-type-design` — develop type systems, custom letterforms, wordmarks and production-ready font packages.
 - `primetech-ui-ux-prototypes` — audit, map, implement and verify responsive product flows and interactive demos in the actual application codebase.
 - `primetech-visual-qa` — compare approved references and rendered outputs with measurable image evidence and a separate semantic review.
+- `primetech-media-intelligence` — analyze screenshots, recordings and audio with OCR, supported multimodal models and source-linked evidence.
+- `primetech-media-intelligence` — analyze screenshots, recordings and audio with OCR, supported multimodal models and source-linked evidence.
 
 ## Execution model
 

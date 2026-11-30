@@ -70,7 +70,7 @@ const resume = resumeProductionBoard({ projectRoot: '/tmp/primetech-project', bo
 const performance = summarizeProcedureRuns({ receiptDir: '/tmp/primetech-project/.agentsam/receipts' });
 const skill: Promise<PrimeTechSkill | null> = getPrimeTechSkill({ id: 'primetech-iconography' });
 const skills: Promise<PrimeTechSkill[]> = loadPrimeTechSkillCatalog();
-const skillValidation = validatePrimeTechSkillPackage({ expectedCount: 9 });
+const skillValidation = validatePrimeTechSkillPackage({ expectedCount: 10 });
 const boardType: ProductionBoard | undefined = (await board).board;
 
 void [validation, entries, procedureRun, iconBuild, typefaceBuild, spriteBuild, visualCheck, designSystem, assets, ebook,

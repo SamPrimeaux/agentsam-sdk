@@ -74,7 +74,7 @@ Remotion adapter, preview composition, render jobs, cancellation, progress, expo
 
 ## Sprint 4 — high-value MovieMode harvest
 
-Streaming adapter, transcription, semantic media search, video generation, conversion and useful live-input concepts.
+Streaming adapter, semantic media search/embeddings, video generation, conversion and useful live-input concepts. Transcription and timecoded video analysis are now implemented as shared SAM media operations, with PrimeTech procedures and a CoPro provider bridge; see `docs/sam/opencv-media.md`.
 
 ## Sprint 5 — hardening
 

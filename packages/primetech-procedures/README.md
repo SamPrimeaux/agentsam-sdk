@@ -7,7 +7,7 @@ PrimeTech Procedures is **not** another agent, scheduler, terminal, shell provid
 ## Package and plugin distribution
 
 - `agentsam.package.json` is the AgentSam package-install manifest and is included in the npm tarball.
-- `plugin.json` is the portable Agent Plugins 1.0 manifest. It packages the same nine canonical `skills/` workflows for OpenAI-compatible skill hosts; implicit skill invocation is enabled in `agents/openai.yaml`.
+- `plugin.json` is the portable Agent Plugins 1.0 manifest. It packages the same ten canonical `skills/` workflows for OpenAI-compatible skill hosts; implicit skill invocation is enabled in `agents/openai.yaml`.
 - The `skills/` directory is the single source of truth. AgentSam-specific `agentsam.skill.json` metadata remains beside each portable `SKILL.md`; the OpenAI plugin consumes those same `SKILL.md` files rather than maintaining a second copy.
 - The OpenAI distribution is intentionally skills-first and has no `mcp.json`: it does not advertise a remote PrimeTech tool server that does not yet exist. ChatGPT uses the host's available tools; the local AgentSam CLI remains the execution host for the packaged procedure runner. Build an approval-ready plugin update archive with `python3 scripts/package-openai-plugin.py`.
 - The official AgentSam remote plugin-catalog listing is a separate product lifecycle and is not claimed by this npm package manifest.
@@ -21,14 +21,14 @@ import { getPrimeTechSkill } from '@inneranimalmedia/primetech-procedures/skills
 
 ### AgentSam SDK and CLI
 
-The AgentSam SDK consumes this npm package as the single canonical source for the nine PrimeTech skills; it does not vendor a second copy of their instructions. The SDK's `skills/catalog.json` points into the installed npm dependency.
+The AgentSam SDK consumes this npm package as the single canonical source for the ten PrimeTech skills; it does not vendor a second copy of their instructions. The SDK's `skills/catalog.json` points into the installed npm dependency.
 
 ```sh
-# List and load the nine PrimeTech skills already bundled with the SDK
+# List and load the ten PrimeTech skills already bundled with the SDK
 agentsam skills
 agentsam skills primetech-design-systems
 
-# Register all nine package skills in the user's local slash-skill registry
+# Register all ten package skills in the user's local slash-skill registry
 agentsam skill install @inneranimalmedia/primetech-procedures
 agentsam skill list
 ```
@@ -55,6 +55,10 @@ These are workflow categories, **not claims that every procedure exists today**.
 | `arch.assembly.calculate@0.1.0` | `sam_operation` | Calls `arch.assembly.thickness` and reports exact summed thickness from supplied layers; **not** a building-code approval |
 | `media.asset.preflight@0.1.0` | `native_tool` | Invokes the host-bound `media.asset.inspect` operation against an owned asset and reports the stored bytes/hash |
 | `media.image.optimize-asset@0.1.0` | `native_tool` | **Approved write:** optimizes an installation-owned image, saves a new derivative and keeps the original unchanged; requires operator approval |
+| `primetech.media.image.ocr@0.1.0` | `sam_operation` | Deterministic Tesseract OCR with text, boxes, confidence and source-linked evidence |
+| `primetech.media.image.analyze@0.1.0` | `sam_operation` | Exact selected vision model plus optional OCR and a persistent analysis derivative |
+| `primetech.media.video.analyze@0.1.0` | `sam_operation` | Change-aware timecoded frames, optional OCR, selected-model descriptions and a persistent report |
+| `primetech.media.audio.transcribe@0.1.0` | `sam_operation` | Exact selected audio-capable model transcription and a persistent transcript derivative |
 | `cad.motor-bearing-end-plate@0.1.0` | `python` | Specialist FreeCAD/CAM review candidate with a source-inclusive delivery bundle; CAM is simulation/review-only and not approved for machining |
 
 The catalog lists **packaged** procedures. An actual host can run one only when its required operation/tool is available, with a trusted project root and appropriate authorization. **Procedures are not read-only:** native and SAM writes are allowed when a real executor is installed and the host approves the effect. Additional SAM operations discovered from procedure manifests are not automatically granted privileged access; the SDK shell only auto-exposes extra read-only core operations. Already installed and explicitly authorized write operations such as `media.image.optimize` remain usable. Catalog availability is not proof of an installed native engine.
@@ -149,7 +153,7 @@ The package now includes a real creative-production runtime, not just category n
 
 ## Packaged AgentSam skills
 
-Nine authored skills ship with the package. Each has an agentsam.skill.v1 manifest and a complete SKILL.md workflow with trigger conditions, inputs, prerequisites, production steps, artifact contract, quality gates, persistence, iteration, handoff and failure handling.
+Ten authored skills ship with the package. Each has an agentsam.skill.v1 manifest and a complete SKILL.md workflow with trigger conditions, inputs, prerequisites, production steps, artifact contract, quality gates, persistence, iteration, handoff and failure handling.
 
 | Skill | Slash trigger | Focus |
 |---|---|---|
@@ -160,6 +164,7 @@ Nine authored skills ship with the package. Each has an agentsam.skill.v1 manife
 | PrimeTech Design Systems | /primetech-design-systems | Semantic tokens, accessible palettes and reusable UI foundations |
 | PrimeTech UI/UX Prototypes | /primetech-ui-ux-prototypes | High-fidelity responsive flows and runnable demos in the actual codebase |
 | PrimeTech Visual QA | /primetech-visual-qa | Reference comparison, pixel evidence and semantic design review |
+| PrimeTech Media Intelligence | /primetech-media-intelligence | OCR, recording analysis, audio transcription and source-linked evidence across supported models |
 | PrimeTech Creative Delivery | /primetech-creative-delivery | Source-preserving, checksummed creative handoff packages |
 | PrimeTech Digital Publishing | /primetech-digital-publishing | Structured content to validated EPUB 3 |
 
@@ -185,7 +190,7 @@ The local SDK shell installs the eight creative SAM operations. Write-capable op
 
 The generic procedure capability is available in the local AgentSam CLI. The separate Cloudflare D1 tool row for primetech.procedure.run remains inactive because a Worker-native handler for Node filesystem and native image/font packaging has not been implemented. The active D1 skill records can guide AgentSam chat, and the existing cloud image, illustration, Meshy and MovieMode tools remain their own registered tools; this does not falsely claim that local filesystem packaging is already available to remote Work.
 
-The nine existing skill rows are active in the account-scoped `agentsam_skill` registry and use R2-backed Markdown bodies. Their current production metadata points to the published `@inneranimalmedia/primetech-procedures@2.6.19` package. The next package release is staged as 2.6.20 to correct the embedded `agentsam.package.json` version; it reuses the same nine skill rows and unchanged skill bodies. After that release is published, update the existing rows' package-version metadata in place—do not create duplicate skill or revision records.
+The nine original skill rows are currently active in the account-scoped `agentsam_skill` registry and use R2-backed Markdown bodies. This branch adds a tenth source skill and four versioned SAM-backed procedures; they are not yet registered in the production registry. The package release and a matching additive D1 migration must add the new skill and procedure metadata without duplicating or rewriting the nine existing rows. Do not publish or deploy this branch until both package and registry acceptance pass.
 
 ## Build, validate and release
 
