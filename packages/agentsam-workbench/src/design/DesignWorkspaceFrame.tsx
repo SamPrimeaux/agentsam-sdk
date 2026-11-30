@@ -16,6 +16,7 @@ import {
   PanelLeftClose,
   PanelRight,
   PanelRightClose,
+  X,
 } from "lucide-react";
 import type { DesignWorkspaceSnapshot } from "@inneranimalmedia/agentsam-contracts";
 import { ResizableStageHandle } from "../shell/ResizableStage";
@@ -358,6 +359,7 @@ export function DesignWorkspaceFrame({
         {explorer ? (
           <>
             <aside className="dw-explorer dw-pane" data-dw-pane="explorer" aria-label="Document structure">
+              <div className="dw-mobile-panel-close"><button className="dw-icon-button" type="button" aria-label="Close structure" onClick={() => setMobilePane('stage')}><X size={18}/></button></div>
               {explorer}
             </aside>
             <ResizableStageHandle
@@ -384,6 +386,7 @@ export function DesignWorkspaceFrame({
               onDoubleClick={() => setInspectorWidth(268)}
             />
             <aside className="dw-inspector dw-pane" data-dw-pane="inspector" aria-label="Selected object properties">
+              <div className="dw-mobile-panel-close"><button className="dw-icon-button" type="button" aria-label="Close properties" onClick={() => { if (inspectorSheetOpen) onInspectorSheetDismiss?.(); setMobilePane('stage'); }}><X size={18}/></button></div>
               {inspector}
             </aside>
           </>
