@@ -172,9 +172,10 @@ export function toOllamaMessages(input, modelRecord) {
   const normalized = normalizeMultimodalMessages(input, modelRecord);
   if (!Array.isArray(normalized.messages)) return normalized.messages;
   return normalized.messages.map((row) => {
-    if (!row || typeof row !== "object" || (!row.images?.length && !row.audio?.length)) return row;
-    if (row.audio?.length) throw new Error("provider_audio_input_not_supported_for_selected_model");
-    const { images, ...rest } = row;
+    if (!row || typeof row !== "object") return row;
+    const { images, audio, ...rest } = row;
+    if (audio?.length) throw new Error("provider_audio_input_not_supported_for_selected_model");
+    if (!images?.length) return rest;
     return { ...rest, images: images.map((image) => image.data) };
   });
 }

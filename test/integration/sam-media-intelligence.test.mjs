@@ -66,10 +66,10 @@ test('Tesseract OCR creates a source-linked report with text, boxes and confiden
     assert.ok(operation);
     const result = await operation.handler({ assetId: 'image_1', language: 'eng' }, {});
     assert.equal(result.schema, 'agentsam.media.ocr.v1');
-    assert.equal(result.text, 'Settings Menu');
-    assert.equal(result.wordCount, 2);
-    assert.equal(result.meanConfidence, 95.25);
-    assert.deepEqual(result.words[0].box, { x: 10, y: 20, width: 50, height: 15 });
+    assert.equal(result.ocr.text, 'Settings Menu');
+    assert.equal(result.ocr.wordCount, 2);
+    assert.equal(result.ocr.meanConfidence, 95.25);
+    assert.deepEqual(result.ocr.words[0].box, { x: 10, y: 20, width: 50, height: 15 });
     assert.equal(result.analysisAssetId, 'derivative_1');
     assert.equal(result.originalPreserved, true);
     const saved = JSON.parse(store.writes[0].bytes.toString('utf8'));

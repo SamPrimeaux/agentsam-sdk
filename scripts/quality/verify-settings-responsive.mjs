@@ -218,7 +218,12 @@ try{
     const additionalScreens=[];
     for(const [unit,heading] of [['git-prs','Git & PRs'],['general','Account'],['customize','Customize']]){
       await page.evaluate(value=>window.__setQualityUnit(value),unit);
-      await page.getByRole('heading',{name:heading,exact:true}).first().waitFor({timeout:10000});
+      if(unit==='customize'){
+        // Customize intentionally owns its gallery hierarchy and omits the generic unit heading.
+        await page.getByRole('button',{name:'Plugins',exact:true}).first().waitFor({timeout:10000});
+      }else{
+        await page.getByRole('heading',{name:heading,exact:true}).first().waitFor({timeout:10000});
+      }
       const measured=await checkContrast(page);
       const viewport=await page.evaluate(()=>({
         scrollWidth:document.documentElement.scrollWidth,viewportWidth:window.innerWidth,

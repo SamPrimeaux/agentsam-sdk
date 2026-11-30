@@ -790,12 +790,20 @@ async function runInteractiveModelTurn(prompt, state) {
       mimeType: image.mimeType,
       dataUrl: 'data:' + image.mimeType + ';base64,' + Buffer.from(image.bytes).toString('base64'),
     }));
-    if (!attachments.length) throw new Error('sam_media_vision_image_required');
+    if (!attachments.length) throw createToolError({
+      tool: 'sam.media.vision', domain: 'media', reason: 'sam_media_vision_image_required',
+      stage: 'validate', message: 'An image is required for visual analysis.',
+      remediation: { message: 'Attach an image and retry.' },
+    });
     const result = await runMediaModel({
       input: [{ role: 'user', content: String(prompt || 'Describe this image.'), images: attachments }],
       maxOutputTokens: 1800,
     });
-    if (!result.text) throw new Error('sam_media_vision_response_empty');
+    if (!result.text) throw createToolError({
+      tool: 'sam.media.vision', domain: 'media', reason: 'sam_media_vision_response_empty',
+      stage: 'execute', message: 'The selected vision model returned an empty response.',
+      remediation: { message: 'Retry the analysis or select another vision-capable model.' },
+    });
     return result;
   } : null;
   const transcribeAudio = supportsAudioInput(model) && model.provider === 'gemini'
@@ -807,7 +815,11 @@ async function runInteractiveModelTurn(prompt, state) {
         maxOutputTokens: 8192,
         timeoutMs: 120000,
       });
-      if (!result.text) throw new Error('sam_audio_transcription_empty');
+      if (!result.text) throw createToolError({
+        tool: 'sam.media.transcribe', domain: 'media', reason: 'sam_audio_transcription_empty',
+        stage: 'execute', message: 'The transcription provider returned no text.',
+        remediation: { message: 'Retry the transcription or select another audio-capable model.' },
+      });
       return { ...result, language: language || null, timing: 'untimed' };
     }
     : null;
