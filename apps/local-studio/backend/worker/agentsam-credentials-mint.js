@@ -4,7 +4,7 @@
  * Local Studio Worker only — no IAM package imports.
  */
 
-import appManifest from '../../agentsam.app.json';
+import appManifest from '../../agentsam.app.json' with { type: 'json' };
 
 const APP = Object.freeze(appManifest);
 const STUDIO_VAULT_ACTOR = APP.id;

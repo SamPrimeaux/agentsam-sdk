@@ -12,6 +12,7 @@ import { resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDoc
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { resolveStudioGoalsCliAccount } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
+import { handleStudioMcpServer, ensureStudioMcpDefinition } from "./studio-mcp-server.js";
 import { serveIncludedWasmAsset } from "./included-wasm-assets.js";
 import installScript from "../../../../scripts/install.sh";
 import { handleCloudflareConnectionRequest, isCloudflareConnectionPath } from "@inneranimalmedia/agentsam-connector-cloudflare/routes";
@@ -121,6 +122,13 @@ const PROVIDER_REGISTRY = createProviderRegistry();
 const LOGIN_PATH = ROUTE_REGISTRY.resolve(APP.id, IDENTITY_ROUTE_IDS.LOGIN);
 const SIGNUP_PATH = ROUTE_REGISTRY.resolve(APP.id, IDENTITY_ROUTE_IDS.SIGNUP);
 const RESET_PATH = ROUTE_REGISTRY.resolve(APP.id, IDENTITY_ROUTE_IDS.RESET);
+// The studio's own MCP server and its OAuth endpoints are declared in the app manifest.
+const MCP_SERVER_ROUTES = Object.freeze({
+  endpoint:ROUTE_REGISTRY.resolve(APP.id,'mcp.endpoint'),
+  authorize:ROUTE_REGISTRY.resolve(APP.id,'mcp.oauth.authorize'),
+  token:ROUTE_REGISTRY.resolve(APP.id,'mcp.oauth.token'),
+  register:ROUTE_REGISTRY.resolve(APP.id,'mcp.oauth.register'),
+});
 const MERCHANT_ROUTES = Object.freeze({
   entry:ROUTE_REGISTRY.resolve(APP.id,'commerce.merchant.start'),
   identity:{
@@ -1485,6 +1493,11 @@ export default {
       return sessionAccountId;
     }
 
+    const mcpServerResponse = await handleStudioMcpServer(request, env, {
+      routes: MCP_SERVER_ROUTES, loginPath: LOGIN_PATH, sessionUser, sessionAccount,
+    });
+    if (mcpServerResponse) return mcpServerResponse;
+
     if (isBrandRegistry) {
       const accountId = await sessionAccount();
       const userId = await sessionUser();
@@ -1988,6 +2001,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const userId = await sessionUser();
       if (!userId) return json({ok:false,error:"unauthorized"},401);
       try {
+        try { await ensureStudioMcpDefinition(env,userId,url.origin,MCP_SERVER_ROUTES); }
+        catch (error) { console.error("studio_mcp_definition_error",String(error?.message||error)); }
         const catalog = await listCatalogForAccount(env,userId);
         return json({ok:true,...catalog});
       } catch (error) {

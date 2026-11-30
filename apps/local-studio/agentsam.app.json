@@ -66,6 +66,18 @@
     "app.home": {
       "path": "/admin/agentsam"
     },
+    "mcp.endpoint": {
+      "path": "/mcp"
+    },
+    "mcp.oauth.authorize": {
+      "path": "/mcp-oauth/authorize"
+    },
+    "mcp.oauth.token": {
+      "path": "/mcp-oauth/token"
+    },
+    "mcp.oauth.register": {
+      "path": "/mcp-oauth/register"
+    },
     "identity.login": {
       "path": "/auth/login"
     },

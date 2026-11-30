@@ -15,7 +15,8 @@ export function entryFromDefinition(row) {
   if (!row || row.plugin_kind !== 'mcp' || row.auth_type !== 'oauth' || !row.endpoint_url) fail('plugin_catalog_entry_not_found');
   const config = json(row.config_json, {});
   const metadata = json(row.metadata_json, {});
-  const standard = metadata.custom_mcp === true;
+  // Standards-based servers (RFC 9728/8414 discovery, DCR) are either account-added or published as such.
+  const standard = metadata.custom_mcp === true || metadata.standard_mcp === true;
   const identityMode = metadata.identity_mode === 'oauth_state_bound' ? 'oauth_state_bound' : 'studio_handoff';
   if (standard && identityMode !== 'oauth_state_bound') fail('plugin_catalog_permissions_unavailable');
   const toolPermissions = (Array.isArray(config.tool_permissions) ? config.tool_permissions : []).map(item => ({
