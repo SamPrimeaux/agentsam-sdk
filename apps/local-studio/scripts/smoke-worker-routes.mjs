@@ -258,7 +258,7 @@ try {
   }
   const icon = await request('/shared/app-icon.png');
   const iconRedirect = icon.status === 302 &&
-    new URL(icon.headers.get('location'), base).pathname === '/brand/agentsam-local-studio-icon.png';
+    new URL(icon.headers.get('location'), base).pathname === '/__agentsam/pwa/icon-512.png';
   const iconAsset = icon.status === 200 && (icon.headers.get('content-type') || '').includes('image/png');
   if (!iconRedirect && !iconAsset) {
     throw new Error(`AgentSam login icon is unavailable: ${icon.status} ${icon.headers.get('content-type')}`);
