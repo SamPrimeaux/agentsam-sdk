@@ -76,45 +76,47 @@ test('one Products route with Create and bundled Completeful discovered from man
 });
 
 
-test('global Chat/Work header remains centered through every conversation and workspace state', () => {
+test('Local Studio global shell has one navigation toggle and keeps AgentSam controls in its conversation home', () => {
   const host = readFileSync(new URL('../frontend/public/admin/host-config.js', import.meta.url), 'utf8');
+  const legacyShell = readFileSync(new URL('../frontend/public/admin/js/shell.js', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../frontend/agentsam/shared-nav-host.css', import.meta.url), 'utf8');
   const page = readFileSync(new URL('../frontend/agentsam/AgentSamPage.tsx', import.meta.url), 'utf8');
   const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
+  const frame = readFileSync(new URL('../frontend/agentsam/PackagedConsoleFrame.tsx', import.meta.url), 'utf8');
   const pageCss = readFileSync(new URL('../frontend/agentsam/shell.css', import.meta.url), 'utf8');
-  const nav = readFileSync(new URL('../../../packages/agentsam-nav/src/Surfaces.tsx', import.meta.url), 'utf8');
+  const appShell = readFileSync(new URL('../frontend/src/components/shell/AppShellFrame.tsx', import.meta.url), 'utf8');
 
-  assert.match(host, /data-shared-nav-toggle/, 'single global navigation trigger stays owned by hosted shell');
-  assert.match(css, /body\.agentsam-shared-navigation \.console-topbar \{\s*background: var\(--c-bg\);\s*border-bottom: 0;/);
-  assert.match(css, /\[data-shared-nav-toggle\] \{[^}]*aspect-ratio: 1;/s, 'mobile leading control is a circular bubble');
-  assert.match(page, /hostLeadingSlot && !isMobile \? createPortal\(leadingControls/, 'mobile does not suppress the global host nav toggle with an empty portal');
-  assert.match(page, /const headerActions = isMobile \? \(mobileStageVisible \? <MobileStageActions \/> : empty \? null : <div/, 'mobile workspace actions take precedence; empty conversations have no thread actions');
-  assert.match(page, /className="agentsam-mobile-header-action-pill"/);
-  assert.match(page, /label="New chat" hint="New chat \(⌘N\)"/);
-  assert.doesNotMatch(page, /id="agentsam-start-actions"/);
-  assert.match(page, /const mobileHeaderState = mobileWorkOpen \? 'surface' : empty \? 'start' : 'conversation'/);
-  assert.match(page, /const globalModeControl = <div className="agentsam-mode-host agentsam-global-mode-control"/);
-  assert.match(page, /createPortal\(globalModeControl, hostModeSlot\)/, 'hosted conversation routes always render the shared mode control');
-  assert.match(shell, /agentsam-mode-host agentsam-global-mode-control/, 'non-conversation routes use the same global mode control');
-  assert.match(shell, /<div className="agentsam-global-mode-control"><Nav\.ModeSwitcher \/>/, 'standalone AgentSam shell uses the same centered mode control');
-  assert.doesNotMatch(shell, /agentsam-mobile-companion-identity/, 'the companion is not pinned in the global header');
-  assert.match(shell, /<Nav\.ModeSwitcher \/>/);
-  assert.doesNotMatch(css, /data-mobile-header-state="conversation".*display:none/s, 'active conversations never hide the global mode switch');
-  assert.match(css, /:has\(\.agentsam-global-mode-control\) \.console-topbar-center \{[^}]*left:50%/s);
+  assert.match(host, /data-shared-nav-toggle/, 'the hosted shell owns one navigation toggle');
+  assert.match(host, /defaultOpen:\s*false/);
+  assert.match(host, /peekable:\s*false/);
+  assert.doesNotMatch(host, /breadcrumbs:\s*leading/, 'route breadcrumbs are not mounted in the global header');
+  assert.doesNotMatch(host, /console-route-label/);
+  assert.match(css, /\.as-nav-sidenav-reserve \{ width:0!important; \}/, 'closed navigation leaves no permanent icon rail');
+  assert.match(css, /\.console-topbar-spacer \{[^}]*width:48px; min-width:48px/s, 'the topbar keeps only the compact menu toggle');
+
+  assert.doesNotMatch(legacyShell, /id="agentsam-toggle"/, 'the floating AgentSam pointer is not a global header control');
+  assert.doesNotMatch(legacyShell, /id="console-notifications-trigger"/, 'the placeholder notification bell is not global');
+  assert.doesNotMatch(frame, /agentsam:assistant:activate/, 'the packaged shell does not install a global miniAgentSam trigger');
+  assert.match(shell, /isAgentSamHome \? <AgentSamStatusBuddy \/> : null/);
+  assert.match(shell, /isAgentSamHome \? <AgentSamDuoHandoff \/> : null/);
+
+  assert.match(page, /isAgentSamHome && hostModeSlot \? createPortal\(globalModeControl, hostModeSlot\)/, 'Chat/Work is hosted only by /admin/agentsam');
+  assert.match(page, /isAgentSamHome \? <NotificationsMenu \/> : null/, 'the real notification menu belongs to /admin/agentsam');
   assert.match(pageCss, /agentsam-header-enter 180ms/);
   assert.match(page, /<Nav\.ConversationActions additionalActions=\{mobileMoreActions\}/);
-  assert.match(pageCss, /\.agentsam-mobile-header-action-pill \{[^}]*border-radius: 999px/s);
-  assert.match(nav, /additionalActions\.forEach/, 'More retains existing conversation actions while adding browser and annotation commands');
   assert.match(page, /id: 'annotate-page'/);
   assert.match(page, /id: 'new-browser-tab'/);
   assert.match(page, /id: 'assistant'/);
   assert.match(page, /id: 'pinned-resources'/);
   assert.match(page, /\.\.\.\(pinned\.outputActions \|\| \[\]\)/);
   assert.match(page, /\.\.\.\(pinned\.sourceActions \|\| \[\]\)/);
+
+  assert.match(pageCss, /#console-app\[data-agentsam-context="application"\].*agentsam-console-actions-slot/s);
+  assert.doesNotMatch(appShell, /cadHostMode|onModeChange/, 'the application shell does not own a Chat/Work mode state');
 });
 
 
-test('mobile reveal moves hosted header and workspace together and keeps Chat/Work as two modes', () => {
+test('mobile navigation reveal moves the hosted header and workspace together', () => {
   const css = readFileSync(new URL('../frontend/agentsam/shared-nav-host.css', import.meta.url), 'utf8');
   const host = readFileSync(new URL('../frontend/public/admin/host-config.js', import.meta.url), 'utf8');
   const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
@@ -137,4 +139,23 @@ test('Library uses the shared page frame instead of a route-specific header layo
   assert.match(library, /<PageChrome/);
   assert.match(library, /headerClassName="agentsam-library-header"/);
   assert.match(library, /contentClassName="agentsam-library-content"/);
+});
+
+test('Files opens as the primary workspace and keeps the shared IDE chrome compact', () => {
+  const files = readFileSync(new URL('../frontend/src/components/workbench/files.tsx', import.meta.url), 'utf8');
+  const sideStage = readFileSync(new URL('../frontend/src/components/workbench/side-stage.tsx', import.meta.url), 'utf8');
+  const ideCss = readFileSync(new URL('../../../packages/agentsam-ide/src/surface/workspace-editor.css', import.meta.url), 'utf8');
+  const stage = files.slice(files.indexOf('export function FilesStage'), files.indexOf('function FilesContent'));
+
+  assert.match(files, /onRequestFocus\?: \(\) => void/);
+  assert.match(files, /if \(!focusRequested\.current\)/);
+  assert.match(sideStage, /onRequestFocus=\{\(\) => \{ if \(!workFocused\) onFocusToggle\?\.\(\); \}\}/);
+  assert.doesNotMatch(stage, /<header/, 'the Files tab does not add a duplicate project-title toolbar');
+  assert.match(files, /work-files-workspace-bar/);
+  assert.match(files, /work-files-workspace-action/);
+  assert.match(files, /if \(active\) window\.dispatchEvent\(new CustomEvent\('agentsam:filesystem-context'/, 'inactive file tabs do not overwrite the active filesystem context');
+  assert.match(ideCss, /width:100%; height:100%; min-height:0/);
+  assert.match(ideCss, /work-files-stage \.asi-toolbar-identity \{ display:none; \}/);
+  assert.match(ideCss, /scrollbar-width:none/);
+  assert.match(ideCss, /\.asi-side-content:has\(\.asi-tree-viewport\) \{ overflow:hidden; \}/);
 });

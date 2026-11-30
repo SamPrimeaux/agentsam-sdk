@@ -2,8 +2,8 @@
  * Side Stage Files is a host of the shared @inneranimalmedia/agentsam-ide UI.
  * It must not maintain a second explorer/Monaco implementation.
  */
-import { useEffect, useMemo, useState } from 'react';
-import { FolderOpen, MoreHorizontal, RefreshCw, Settings2, SquareTerminal } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FolderOpen, FolderPlus, RefreshCw, Settings2, SquareTerminal } from 'lucide-react';
 import { AgentSamFilesystem, type AgentSamFilesystemSource, type AgentSamFilesystemContext, type IDEFileSource, type IDEFileSourceId } from '@inneranimalmedia/agentsam-ide/surface';
 import type { AgentSamEditorPalette } from '@inneranimalmedia/agentsam-ide/monaco';
 import { HttpLspTransport, workspaceRootFileUri } from '@inneranimalmedia/agentsam-ide/lsp';
@@ -25,7 +25,6 @@ import { RemoteFilesSource } from '@/components/workbench/remote-files-source';
 import { useTerminalSessionStore } from '@/lib/work/terminal-sessions';
 import { TerminalPane } from '@/components/workbench/terminal';
 import { IconAction } from '@/components/ui/icon-action';
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import type { SideTab } from '@inneranimalmedia/agentsam-local-shared';
 import { createChatFileWorkspace } from '@/lib/work/chat-file-workspace';
 
@@ -38,12 +37,29 @@ const descriptions: Record<IDEFileSourceId, string> = {
   docker: 'Docker — requires an authorized host Docker engine',
 };
 
-export function FilesStage({ tab, active = true }: { tab: SideTab; active?: boolean }) {
+export function FilesStage({ tab, active = true, onRequestFocus }: {
+  tab: SideTab;
+  active?: boolean;
+  onRequestFocus?: () => void;
+}) {
   const project = useActiveProject();
-  const openSideTab = useWorkStore(state => state.openSideTab);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalSourceUnavailable, setTerminalSourceUnavailable] = useState(true);
-  const canOpenTerminal = !terminalSourceUnavailable && project?.kind === 'filesystem' && isAuthorizedHostProject(project) && !tab.attachedResource;
+  const canOpenTerminal = !terminalSourceUnavailable && project?.kind === 'filesystem'
+    && isAuthorizedHostProject(project) && !tab.attachedResource;
+  const focusRequested = useRef(false);
+
+  useEffect(() => {
+    if (!active) {
+      focusRequested.current = false;
+      return;
+    }
+    if (!focusRequested.current) {
+      focusRequested.current = true;
+      onRequestFocus?.();
+    }
+  }, [active, onRequestFocus]);
+
   function toggleWorkspaceTerminal() {
     if (!terminalOpen && project?.workspaceRoot) {
       const terminal = useTerminalSessionStore.getState();
@@ -56,34 +72,23 @@ export function FilesStage({ tab, active = true }: { tab: SideTab; active?: bool
   }
 
   return <section className="flex h-full min-h-0 min-w-0 flex-col bg-background" aria-label="Files workspace">
-    <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1">
-      <span className="min-w-0 flex-1 truncate text-sm font-medium" title={tab.attachedResource?.name || project?.name}>
-        {tab.attachedResource?.name || project?.name || 'Files'}
-      </span>
-      {canOpenTerminal && <IconAction type="button" variant="ghost" label={terminalOpen ? 'Hide workspace terminal' : 'Show workspace terminal'}
-        aria-expanded={terminalOpen} onClick={toggleWorkspaceTerminal}>
-        <SquareTerminal className="size-4" />
-      </IconAction>}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <IconAction type="button" variant="ghost" label="Files workspace tools"><MoreHorizontal className="size-4" /></IconAction>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => openSideTab('artifacts', { ephemeral: false })}>Project outputs</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => window.dispatchEvent(new CustomEvent('agentsam:navigate', {
-            detail: { to: '/admin/settings/customize?view=plugins' },
-          }))}>Manage plugins</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </header>
-    <div className="min-h-0 flex-1"><FilesContent tab={tab} active={active} onTerminalAvailabilityChange={setTerminalSourceUnavailable} /></div>
-    {active && canOpenTerminal && terminalOpen && <section className="h-[36%] min-h-28 shrink-0 border-t border-border" aria-label="Workspace terminal">
+    <div className="min-h-0 flex-1">
+      <FilesContent
+        tab={tab}
+        active={active}
+        terminalOpen={terminalOpen}
+        canOpenTerminal={canOpenTerminal}
+        onToggleTerminal={toggleWorkspaceTerminal}
+        onTerminalAvailabilityChange={setTerminalSourceUnavailable}
+      />
+    </div>
+    {active && canOpenTerminal && terminalOpen ? <section className="h-[36%] min-h-28 shrink-0 border-t border-border" aria-label="Workspace terminal">
       <TerminalPane variant="side" />
-    </section>}
+    </section> : null}
   </section>;
 }
 
-function FilesContent({ tab, active, onTerminalAvailabilityChange }: { tab: SideTab; active: boolean; onTerminalAvailabilityChange: (unavailable: boolean) => void }) {
+function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange }: { tab: SideTab; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: () => void; onTerminalAvailabilityChange: (unavailable: boolean) => void }) {
   const project = useActiveProject();
   const { user, isPending: identityPending } = useCurrentUserState();
   const browserScope = !identityPending && user?.id ? user.id : '';
@@ -239,8 +244,16 @@ function FilesContent({ tab, active, onTerminalAvailabilityChange }: { tab: Side
       initialFilePath={path} renderMarkdown={renderIDEWorkspaceMarkdown}
       palette={palette} onContextChange={publishFilesystemContext}/>;
   }
-  if(source!=='local')return <RemoteFilesSource source={source} onSelect={setSource}
-    palette={palette} hostConnected={Boolean(browserWorkspace||(project?.kind==='filesystem'&&ready))} />;
+  if(source!=='local')return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" aria-label="Connected file source">
+    {browserFsaReady ? <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs">
+      <span className="min-w-0 truncate text-muted-foreground">{descriptions[source]}</span>
+      <button type="button" className="shrink-0 rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" onClick={()=>void openBrowserFolder()}>
+        <FolderOpen className="mr-1 inline size-3.5"/>Open local folder
+      </button>
+    </div> : null}
+    <div className="min-h-0 flex-1"><RemoteFilesSource source={source} onSelect={setSource}
+      palette={palette} hostConnected={Boolean(browserWorkspace||(project?.kind==='filesystem'&&ready))} /></div>
+  </section>;
   const connectDialog = <Dialog open={active && connectOpen} onOpenChange={setConnectOpen}>
     <DialogContent>
       <DialogTitle className="sr-only">Connect a project</DialogTitle>
@@ -252,6 +265,7 @@ function FilesContent({ tab, active, onTerminalAvailabilityChange }: { tab: Side
     <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 text-xs">
       <strong className="truncate font-medium">Browser folder · {browserWorkspaceName}</strong>
       <span className="ml-auto truncate text-[10px] text-muted-foreground">Manual Save · Browser File System Access · No PTY/LSP</span>
+      <button type="button" className="rounded-md border border-border px-2 py-1" onClick={()=>void openBrowserFolder()}>Change folder</button>
       <button type="button" className="rounded-md border border-border px-2 py-1" onClick={()=>{setBrowserWorkspace(null);setBrowserWorkspaceName('');setConnectOpen(true);}}>Connect native host</button>
     </div>
     <div className="min-h-0 flex-1">
@@ -297,7 +311,7 @@ function FilesContent({ tab, active, onTerminalAvailabilityChange }: { tab: Side
             <FolderOpen className="size-4"/>Connect a local workspace</button>}
         </div>
       </section>
-      {browserFsaReady&&<button type="button" className="mx-3 mt-2 rounded-md border border-border px-3 py-2 text-left" onClick={()=>void openBrowserFolder()}>Open browser folder</button>}
+      {browserFsaReady&&<button type="button" className="mx-3 mt-2 rounded-md border border-border px-3 py-2 text-left" onClick={()=>void openBrowserFolder()}>Open local folder</button>}
       </>} />
       {connectDialog}
     </div>;
@@ -306,14 +320,16 @@ function FilesContent({ tab, active, onTerminalAvailabilityChange }: { tab: Side
   if (monacoFailure) return <p role="alert" className="p-4 text-sm text-destructive">IDE runtime unavailable: {monacoFailure}</p>;
   if (!monacoReady) return <p role="status" className="p-4 text-sm text-muted-foreground">Initializing Monaco and language workers…</p>;
   return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" aria-label="AgentSam IDE Files">
-    <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-sidebar/50 px-2 py-1.5 text-xs">
-      <label htmlFor="asi-active-workspace" className="text-muted-foreground">Workspace</label>
-      <select id="asi-active-workspace" className="min-w-0 max-w-[55%] rounded border border-border bg-background px-2 py-1"
+    <div className="work-files-workspace-bar flex min-h-10 shrink-0 items-center gap-2 border-b border-border bg-sidebar/50 px-3 py-1.5 text-xs">
+      <select id="asi-active-workspace" aria-label="Workspace" title="Select workspace" className="work-files-workspace-select rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
         value={project.id} onChange={event=>{setSourceNotice('');selectProject(event.target.value);}}>
         {projects.filter(item=>isAuthorizedHostProject(item)||isSampleProject(item)).map(item=><option key={item.id} value={item.id}>{item.name}{isSampleProject(item)?' (tutorial)':''}</option>)}
       </select>
-      <button className="rounded border border-border px-2 py-1" type="button" onClick={()=>setConnectOpen(true)}>Connect workspace</button>
-      <span className="ml-auto truncate text-[10px] text-muted-foreground">{isSampleProject(project)?'Tutorial only':'Authorized host'}</span>
+      <button className="work-files-workspace-action rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" type="button" onClick={()=>setConnectOpen(true)}><FolderPlus className="size-3.5 shrink-0"/><span className="work-files-workspace-action-label">Connect workspace</span></button>
+      {browserFsaReady ? <button className="work-files-workspace-action rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" type="button" onClick={()=>void openBrowserFolder()}><FolderOpen className="size-3.5 shrink-0"/><span className="work-files-workspace-action-label">Open local folder</span></button> : null}
+      <span className="work-files-workspace-status ml-auto min-w-0 truncate text-[10px] text-muted-foreground">{isSampleProject(project)?'Tutorial only':'Authorized host'}</span>
+      {canOpenTerminal ? <IconAction type="button" variant="ghost" label={terminalOpen ? 'Hide workspace terminal' : 'Show workspace terminal'}
+        aria-expanded={terminalOpen} onClick={onToggleTerminal}><SquareTerminal className="size-4" /></IconAction> : null}
     </div>
     {sourceNotice ? <div role="status" className="border-b border-border px-3 py-2 text-xs text-muted-foreground">{sourceNotice}
       <button type="button" className="ml-3 underline" onClick={()=>setSourceNotice('')}>Dismiss</button></div> : null}

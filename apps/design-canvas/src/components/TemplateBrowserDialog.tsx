@@ -13,6 +13,7 @@ export type TemplateBrowserItem = {
   cover?: string;
   specs?: Record<string, unknown>;
   renderer?: string | null;
+  sortOrder?: number;
 };
 
 export type TemplateCategory = 'for-you' | 'design' | 'pages' | 'documents' | 'slides' | 'sheets' | 'images' | 'code';
@@ -45,7 +46,7 @@ const kinds: Record<Exclude<TemplateCategory, 'for-you'>, string[]> = {
   slides: ['presentation_template', 'slide_template'],
   sheets: ['sheet_template', 'spreadsheet_template'],
   images: ['image_generation_template', 'image_template'],
-  code: ['source_reference'],
+  code: ['code_template'],
 };
 
 function readColor(value: unknown, fallback: string): string {
@@ -106,6 +107,9 @@ function TemplateVisual({ template }: { template: TemplateBrowserItem }) {
   if (template.kind === 'source_reference') return <div className="dcx-template-card-art dcx-template-art-document" style={style}>
     <div className="dcx-template-document-preview"><small>HTML SOURCE · {String(specs.width)} × {String(specs.height)}</small><Code2 size={24} aria-hidden="true"/><strong>{template.title}</strong><small>{template.category}</small><small>Open interactive reference</small></div>
   </div>;
+  if (template.kind === 'code_template') return <div className="dcx-template-card-art dcx-template-art-document" style={style}>
+    <div className="dcx-template-document-preview"><small>EDITABLE ARTBOARD</small><Code2 size={24} aria-hidden="true"/><strong>{template.title}</strong><small>HTML · linked source files</small><small>Creates a saved code project</small></div>
+  </div>;
   if (template.cover) return <div className="dcx-template-card-art dcx-template-card-art-cover"><img src={template.cover} alt="" loading="lazy" decoding="async"/></div>;
   if (template.kind === 'image_generation_template' || template.kind === 'image_template') {
     const needsReference = String(specs.reference_input || '') === 'required-upload';
@@ -142,16 +146,16 @@ export function TemplateBrowserDialog({ open, initialCategory = 'for-you', templ
   useEffect(() => { onCloseRef.current = onClose; }, [onClose]);
   useEffect(() => { if (open) { setCategory(initialCategory); setQuery(''); } }, [open, initialCategory]);
   const visible = useMemo(() => {
-    const categoryItems = category === 'for-you' ? templates.filter(item => item.kind !== 'source_reference') : templates.filter((item) => kinds[category].includes(item.kind) || (category === 'design' && item.kind !== 'source_reference' && /design|brand|creative|portfolio|moodboard/i.test([item.category,item.title].join(' '))));
+    const categoryItems = category === 'for-you' ? templates.filter(item => item.kind !== 'source_reference' && item.kind !== 'code_template') : templates.filter((item) => kinds[category].includes(item.kind) || (category === 'design' && item.kind !== 'source_reference' && /design|brand|creative|portfolio|moodboard/i.test([item.category,item.title].join(' '))));
     const search = query.trim().toLowerCase();
     return categoryItems.filter((item) => !search || [item.title, item.description, item.category || '', item.kind].join(' ').toLowerCase().includes(search))
-      .sort((a, b) => Number(Boolean(b.payloadUrl && b.previewUrl)) - Number(Boolean(a.payloadUrl && a.previewUrl)));
+      .sort((a, b) => Number(Boolean(b.payloadUrl && b.previewUrl)) - Number(Boolean(a.payloadUrl && a.previewUrl)) || (a.sortOrder ?? 999999) - (b.sortOrder ?? 999999) || a.title.localeCompare(b.title));
   }, [category, query, templates]);
   const groups = useMemo(() => {
     if (category === 'code') {
       const byCategory = new Map<string, TemplateBrowserItem[]>();
       for (const item of visible) {
-        const name = item.category || 'Other references';
+        const name = item.category || 'Other artboards';
         byCategory.set(name, [...(byCategory.get(name) || []), item]);
       }
       return Array.from(byCategory, ([title, items]) => ({ title, items }));
@@ -213,7 +217,9 @@ export function TemplateBrowserDialog({ open, initialCategory = 'for-you', templ
         ? 'No Slides templates match this search.'
         : category === 'images'
           ? 'No Image templates match this search.'
-          : 'No templates match this search.';
+          : category === 'code'
+            ? 'No editable code templates match this search.'
+            : 'No templates match this search.';
 
   return createPortal(
     <div ref={backdropRef} className="dcx-template-browser-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -226,16 +232,16 @@ export function TemplateBrowserDialog({ open, initialCategory = 'for-you', templ
         </nav>
         <div className="dcx-template-browser-toolbar">
           <div className="dcx-template-browser-search"><Search size={16}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search templates" aria-label="Search templates"/></div>
-          <span className="dcx-template-count">{loading ? 'Loading catalog…' : ''}</span>
+          <span className="dcx-template-count">{loading ? 'Loading catalog…' : visible.length ? visible.length + ' templates' : ''}</span>
         </div>
         {(error || actionError) ? <div className="dcx-template-browser-alert" role="alert">{actionError || error}</div> : null}
         <div className="dcx-template-browser-scroll">
           <section className="dcx-template-results" aria-label={`${category} templates`}>
-            {loading && !visible.length && category !== 'code' ? <div className="dcx-template-loading" role="status"><span/><span/><span/><small>Loading shared templates…</small></div>
+            {loading && !visible.length ? <div className="dcx-template-loading" role="status"><span/><span/><span/><small>Loading shared templates…</small></div>
                 : visible.length ? <div className="dcx-template-groups">{groups.map(group => <section key={group.title} className="dcx-template-group" aria-label={group.title}><div className="dcx-template-group-heading" hidden={group.title === 'Editable templates'}><h3>{group.title}</h3><span>{group.items.length}</span></div><div className="dcx-template-card-grid">{group.items.map((template) => <article className="dcx-template-card" key={template.id}>
-                  <button type="button" className="dcx-template-card-select" onClick={() => void onSelectTemplate(template)} disabled={busyId === template.id || (!template.payloadUrl && template.kind !== 'source_reference')} aria-label={`${template.kind === 'source_reference' ? 'Open reference' : 'Use'} ${template.title}`} aria-busy={busyId === template.id}>
+                  <button type="button" className="dcx-template-card-select" onClick={() => void onSelectTemplate(template)} disabled={busyId === template.id || (!template.payloadUrl && template.kind !== 'source_reference')} aria-label={(template.kind === 'code_template' ? 'Create editable project' : template.kind === 'source_reference' ? 'Open reference' : 'Use') + ' ' + template.title} aria-busy={busyId === template.id}>
                     <TemplateVisual template={template}/>
-                    <span className="dcx-template-card-copy"><strong>{template.title}</strong><small>{template.kind === 'source_reference' ? 'HTML source reference' : template.kind === 'presentation_template' ? (Number(template.specs?.slide_count) > 0 ? `${Number(template.specs?.slide_count)} editable slides` : 'Presentation') : template.kind === 'slide_template' ? 'Reusable slide layout' : template.kind === 'page_template' || template.kind === 'page' ? 'Page' : template.kind === 'document_template' ? 'Document' : template.kind === 'spreadsheet_template' || template.kind === 'sheet_template' ? 'Spreadsheet' : 'Image preset'}</small>{template.description ? <span>{template.description}</span> : null}</span>
+                    <span className="dcx-template-card-copy"><strong>{template.title}</strong><small>{template.kind === 'code_template' ? 'Editable code project' : template.kind === 'source_reference' ? 'HTML source reference' : template.kind === 'presentation_template' ? (Number(template.specs?.slide_count) > 0 ? `${Number(template.specs?.slide_count)} editable slides` : 'Presentation') : template.kind === 'slide_template' ? 'Reusable slide layout' : template.kind === 'page_template' || template.kind === 'page' ? 'Page' : template.kind === 'document_template' ? 'Document' : template.kind === 'spreadsheet_template' || template.kind === 'sheet_template' ? 'Spreadsheet' : 'Image preset'}</small>{template.description ? <span>{template.description}</span> : null}</span>
 
                   </button>
                   {!template.payloadUrl && template.kind !== 'source_reference' ? <span className="dcx-template-card-unavailable">Template payload not registered</span> : null}

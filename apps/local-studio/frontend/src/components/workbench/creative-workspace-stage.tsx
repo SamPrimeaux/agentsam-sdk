@@ -5,6 +5,8 @@ import type { SideTab } from "@inneranimalmedia/agentsam-local-shared";
 import { useNav } from "@inneranimalmedia/agentsam-nav";
 import {
   DesignCanvasApp,
+  makeId,
+  reidentifyCreativeData,
   type CreativeArtifact,
   type CreativeType,
 } from "@inneranimalmedia/agentsam-design-canvas/react";
@@ -432,6 +434,61 @@ function CreativeDocumentStage({ tab }: { tab: SideTab }) {
     failed.current = false;
     void flushRef.current();
   };
+  const saveUnsavedAsCopy = async () => {
+    const queued = pending.current;
+    if (!queued?.length) return;
+    const changed = queued.filter(item => records.current.get(item.id)?.serialized !== JSON.stringify(item));
+    if (!changed.length) return;
+    setSaveState("saving");
+    setLoadingError("");
+    try {
+      const copies: CreativeArtifact[] = [];
+      for (const artifact of changed) {
+        const now = new Date().toISOString();
+        const copy: CreativeArtifact = {
+          ...artifact,
+          id: makeId("canvas"),
+          name: artifact.name + " copy",
+          createdAt: now,
+          updatedAt: now,
+          pinned: false,
+          shared: false,
+          data: reidentifyCreativeData(artifact.data),
+        };
+        const document = toCanvasDocument(copy, project ? { id: project.id, name: project.name } : null);
+        const response = await fetch(API, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id: copy.id, document }),
+        });
+        const payload = await readJson<CanvasResponse>(response);
+        const etag = response.headers.get("etag") || (payload.canvas?.contentHash ? '"' + payload.canvas.contentHash + '"' : "");
+        if (!etag) throw new Error("canvas_revision_missing");
+        records.current.set(copy.id, {
+          etag,
+          serialized: JSON.stringify(copy),
+          serverSerialized: JSON.stringify(payload.document?.creativeWorkspace?.artifact ?? copy),
+        });
+        copies.push(copy);
+      }
+      const activeId = new URL(tab.url || "/canvas", window.location.origin).searchParams.get("canvas");
+      const activeCopy = changed.findIndex(item => item.id === activeId);
+      const selected = copies[activeCopy >= 0 ? activeCopy : 0];
+      if (!selected) throw new Error("canvas_copy_missing");
+      pending.current = null;
+      failed.current = false;
+      urlPinned.current = true;
+      setTabUrl(tab.id, "/canvas?workspace=creative&canvas=" + encodeURIComponent(selected.id));
+      useWorkStore.getState().setTabTitle(tab.id, selected.name);
+      setSaveState("saved");
+      setLoadAttempt(value => value + 1);
+      setDocumentActionMessage("Saved your edits as a new document. The newer shared revision was left untouched.");
+    } catch (error) {
+      setSaveState("error");
+      setLoadingError(error instanceof Error ? error.message : "creative_workspace_copy_failed");
+    }
+  };
   const exportUnsaved = () => {
     if (!pending.current) return;
     const changed = pending.current.filter(item => records.current.get(item.id)?.serialized !== JSON.stringify(item));
@@ -465,6 +522,7 @@ function CreativeDocumentStage({ tab }: { tab: SideTab }) {
 
   return <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
     <div className="min-h-0 min-w-0 flex-1 overflow-hidden"><DesignCanvasApp
+      key={loadAttempt}
       embedded
       {...(localFallback ? {} : { initialArtifacts, onArtifactsChange })}
       initialWorkspace={initialWorkspace}
@@ -543,7 +601,7 @@ function CreativeDocumentStage({ tab }: { tab: SideTab }) {
     {saveState === "error" ? <div role="alert" className="shrink-0 border-t border-destructive/40 bg-background px-3 py-2 text-xs">
       <p className="text-destructive">{loadingError === "revision_conflict" ? "A newer revision exists. Your unsaved edits are retained while this editor is open; export them before closing." : "Could not save changes. Your edits remain in this editor."}</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" className="rounded-md border border-border px-3 py-2" onClick={retrySave}>Retry save</button>
+        {loadingError === "revision_conflict" ? <button type="button" className="rounded-md border border-border px-3 py-2" onClick={() => void saveUnsavedAsCopy()}>Save my edits as a new copy</button> : <button type="button" className="rounded-md border border-border px-3 py-2" onClick={retrySave}>Retry save</button>}
         <button type="button" className="rounded-md border border-border px-3 py-2" onClick={exportUnsaved}>Export unsaved edits</button>
       </div>
     </div> : null}

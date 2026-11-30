@@ -16,7 +16,7 @@ const preferredGroups = ['Desktop GPT shell','Design canvas','Side Assistant','m
 // Collections come from the manifest; the preferred order only sorts the ones it knows.
 const groups = [...preferredGroups.filter(name=>boards.some(b=>b.category===name)),...Array.from(new Set(boards.map(b=>b.category))).filter(name=>!preferredGroups.includes(name))];
 const groupLabels:Record<string,string> = {'Video editor':'Video editor','Desktop GPT shell':'Workspace shell','Side Assistant':'Assistant','miniAgentSam':'Assistant widget','Canvas & library':'Canvas references','Light & responsive':'Responsive layouts','Browser & control':'Browser tools','Platform stock':'Platform templates'};
-const familyLabels:Record<string,string> = {agentsam:'AgentSam designs',onboarding:'Onboarding', 'onboarding-exports':'Onboarding templates',reference:'References',media:'Media',stock:'Platform templates'};
+const familyLabels:Record<string,string> = {agentsam:'AgentSam designs',onboarding:'Onboarding', 'onboarding-exports':'Onboarding templates',reference:'References',media:'Media',stock:'Platform templates','uploaded-artboards':'AgentSam artboards'};
 const persistKey = 'iam.design-canvas.app.v1';
 function readDrafts():Record<string,Draft>{try{return JSON.parse(localStorage.getItem(persistKey)||'{}')||{};}catch{return {};}}
 function download(name:string,body:string,type:string){const blob=new Blob([body],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
@@ -125,7 +125,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
     'var originalFetch=window.fetch.bind(window),counter=0,waiting=new Map(),own='+own+';',
     'window.addEventListener("message",function(e){var d=e.data;if(e.source!==window.parent||!d||d.__agentsam_canvas_document!==1)return;var r=waiting.get(d.id);if(!r)return;waiting.delete(d.id);r.resolve(new Response(d.body,{status:200,headers:{"content-type":"text/html"}}));});',
     'window.fetch=function(input,init){var raw=typeof input==="string"?input:(input&&input.url)||"",path="";',
-    'if(raw==="about:srcdoc"||raw===location.href){path=own;}else{try{var u=new URL(raw,document.baseURI),p=u.pathname.split("/").filter(Boolean),i=p.lastIndexOf("sources"),q=p.slice(i+1),f=q[q.length-1];if(i>=0&&/^[a-zA-Z0-9_.-]+[.]html$/.test(f)&&((q.length===2&&["agentsam","onboarding","onboarding-exports","reference","media"].indexOf(q[0])>=0)||(q.length===3&&q[0]==="stock"&&/^[a-z0-9-]+$/.test(q[1]))))path=q.join("/");}catch(e){}}',
+    'if(raw==="about:srcdoc"||raw===location.href){path=own;}else{try{var u=new URL(raw,document.baseURI),p=u.pathname.split("/").filter(Boolean),i=p.lastIndexOf("sources"),q=p.slice(i+1),f=q[q.length-1];if(i>=0&&/^[a-zA-Z0-9_.-]+[.]html$/.test(f)&&((q.length===2&&["agentsam","onboarding","onboarding-exports","reference","media","uploaded-artboards"].indexOf(q[0])>=0)||(q.length===3&&q[0]==="stock"&&/^[a-z0-9-]+$/.test(q[1]))))path=q.join("/");}catch(e){}}',
     'if(!path)return originalFetch(input,init);',
     'return new Promise(function(resolve,reject){var id=++counter;waiting.set(id,{resolve:resolve,reject:reject});window.parent.postMessage({__agentsam_canvas_need:1,id:id,path:path},"*");setTimeout(function(){var p=waiting.get(id);if(p){waiting.delete(id);reject(Error("Reference could not be loaded."));}},4000);});};',
     '})();</scr'+'ipt>'
@@ -143,7 +143,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
   const area=scrollRef.current;
   if(!area||!active)return;
   const next=Math.max(.04,Math.min(1.5,(area.clientWidth-24-fitExtra)/(fitWidth||active.width),(area.clientHeight-100)/(fitHeight||active.height)));
-  setZoom(Math.floor(next*100)/100);setFocus(true);setInteract(false);
+  setZoom(Math.floor(next*100)/100);setFocus(true);
  }
  useEffect(()=>{
   if(active&&(compact||active.flex||active.id===initialBoardId))fitReference();
@@ -206,7 +206,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
         <div className="dca-board-head"><span>{String(i+1).padStart(2,'0')} / {b.title}{f.label?' · '+f.label:''}</span><span>{f.width} × {f.height}</span></div>
         <div className="dca-frame-wrap" style={{'--dca-frame-width':f.width*zoom+'px','--dca-frame-height':f.height*zoom+'px'} as CSSProperties}>
          <iframe title={b.title+(f.label?' ('+f.label+')':'')} srcDoc={srcDoc(b)} loading={focus?'eager':'lazy'} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" className="dca-source-iframe" style={{'--dca-natural-width':f.width+'px','--dca-natural-height':f.height+'px','--dca-scale':String(zoom),'--dca-events':interact&&selectedBoard?'auto':'none'} as CSSProperties}/>
-         {!(interact&&selectedBoard)?<button className="dca-frame-select" aria-label={'Open '+b.title} onClick={()=>select(b)}><span>Open artboard <ArrowRight size={13}/></span></button>:null}
+         {!(interact&&selectedBoard)?<button className="dca-frame-select" aria-label={'Open '+b.title} onClick={()=>{setSelected(b.id);setFocus(true);setInteract(true);setInspector('details');if(compact)setRight(false);}}><span>Open artboard <ArrowRight size={13}/></span></button>:null}
         </div>
        </article>;
       })}

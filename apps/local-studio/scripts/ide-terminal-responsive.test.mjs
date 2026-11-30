@@ -5,8 +5,8 @@ const read = path=>readFileSync(new URL(path,import.meta.url),'utf8');
 test('Files never embeds launcher widgets as a disconnected editor setup',()=>{
  const source=read('../frontend/src/components/workbench/files.tsx');
  assert.doesNotMatch(source,/<NewTabStage/);
- assert.match(source,/Connect a local workspace/);
- assert.match(source,/Open browser folder/);
+ assert.match(source,/Connect workspace/);
+ assert.match(source,/Open local folder/);
 });
 test('Terminal keeps the shared dock and does not duplicate the safe area',()=>{
  const page=read('../frontend/agentsam/AgentSamPage.tsx');

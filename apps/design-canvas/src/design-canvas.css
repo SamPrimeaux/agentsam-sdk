@@ -1337,6 +1337,39 @@ button{cursor:pointer}
 .dcx-menu-popover[aria-label="Create"] .dcx-menu-action-icon{color:var(--dcx-create-muted,#9aa2ad)}
 .dcx-menu-popover[aria-label="Create"] .dcx-menu-action:hover,.dcx-menu-popover[aria-label="Create"] .dcx-menu-action:focus-visible{background:var(--dcx-create-hover,#292e35);color:inherit}
 
+/* Templates is a workspace on large displays, not a centered dialog. */
+@media (min-width: 1024px) {
+  .dcx-template-browser-backdrop {
+    display: grid;
+    place-items: stretch;
+    padding: 0;
+    background: var(--dcx-bg);
+    backdrop-filter: none;
+  }
+  .dcx-template-browser {
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: 100dvh;
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .dcx-template-browser-header { padding: 20px clamp(24px, 3vw, 56px) 12px; }
+  .dcx-template-browser-tabs { padding: 0 clamp(24px, 3vw, 56px) 14px; }
+  .dcx-template-browser-toolbar { padding: 14px clamp(24px, 3vw, 56px) 12px; }
+  .dcx-template-browser-alert { margin-left: clamp(24px, 3vw, 56px); margin-right: clamp(24px, 3vw, 56px); }
+  .dcx-template-browser-scroll { padding: 8px clamp(24px, 3vw, 56px) 36px; }
+  .dcx-template-groups { max-width: 1800px; margin: 0 auto; }
+  .dcx-template-card-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 24px 18px; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  .dcx-template-browser-backdrop { padding: 12px; }
+  .dcx-template-browser { width: 100%; height: calc(100dvh - 24px); max-height: calc(100dvh - 24px); border-radius: 16px; }
+  .dcx-template-card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
 /* Brand-grade design system overview: every visual sample is derived from recorded tokens. */
 .dcx-system-stage{background:var(--dcx-bg);color:var(--dcx-text)}
 .dcx-system-document{width:min(1040px,100%)}

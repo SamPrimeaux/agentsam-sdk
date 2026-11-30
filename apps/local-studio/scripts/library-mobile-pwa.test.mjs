@@ -28,7 +28,9 @@ test('Library media actions are reachable without a permanent provider toolbar',
   assert.match(page, /aria-label="Library options"/);
   assert.match(page, /<ConnectionStatus/);
   assert.match(page, /Cloudflare account/);
-  assert.match(page, /Open MovieMode/);
+  assert.doesNotMatch(page, /Open MovieMode/, 'MovieMode is a separate application, not a permanent media-library toolbar action');
+  const navHost = read('../frontend/public/admin/host-config.js');
+  assert.ok(navHost.includes('"/admin/moviemode"'), 'MovieMode remains available through the application navigation');
   assert.match(page, /className="agentsam-media-options__view"/);
   assert.match(page, /aria-label="Mobile layout"/);
   assert.match(page, /aria-label="Mobile media sort"/);

@@ -15,7 +15,7 @@ test('tab comes from specs.tab, else a structural rule, and no kind is dropped',
 
 test('Page, Document, Spreadsheet, Slides and Image templates all use the template catalog tab', () => {
   for (const kind of [
-    'page_template', 'page', 'document_template', 'spreadsheet_template',
+    'page_template', 'page', 'document_template', 'code_template', 'spreadsheet_template',
     'sheet_template', 'presentation_template', 'slide_template',
     'image_generation_template', 'image_template',
   ]) {
@@ -32,6 +32,7 @@ test('payload slug and preview url come from the row', () => {
   assert.equal(payloadSlug('studio-templates/cad-creator/platform/modern_villa/v1/project.json'), 'modern_villa');
   const item = toCatalogItem({ id: 'tpl_x', app_id: 'samsketch', resource_kind: 'source_part', category: 'p', title: 'T', preview_bucket_id: 'r2_cad', preview_r2_key: 'k.webp', specs_json: 'not json' });
   assert.equal(item.previewUrl, '/api/work/cad/catalog/tpl_x/preview');
+  assert.equal(item.sortOrder, 0);
   assert.deepEqual(item.specs, {});
   const bim = toCatalogItem({ id: 'tpl_bim_example', app_id: 'shared', resource_kind: 'bim_starter', category: 'bim', title: 'Example', payload_bucket_id: 'r2_cad', payload_r2_key: 'library/bim-starters/example/manifest.json', specs_json: '{"tab":"scenes"}' });
   assert.equal(bim.ref, null);

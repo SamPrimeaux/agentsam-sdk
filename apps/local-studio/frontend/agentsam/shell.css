@@ -771,7 +771,15 @@
   }
 }
 
-.console-topbar:has(.agentsam-global-mode-control) #agentsam-toggle { display:none; }
+/* Legacy console triggers are scoped to the focused AgentSam conversation.
+   The static bell is replaced by the account-backed React NotificationsMenu. */
+#console-app .console-topbar #console-notifications-trigger,
+#console-app .console-topbar #console-notifications-menu { display:none !important; }
+#console-app[data-agentsam-context="application"] .console-topbar #agentsam-toggle,
+#console-app[data-agentsam-context="application"] .console-topbar #agentsam-console-mode-slot,
+#console-app[data-agentsam-context="application"] .console-topbar #agentsam-console-actions-slot { display:none !important; }
+.agentsam-hosted-header-actions { display:flex; align-items:center; justify-content:flex-end; gap:8px; min-width:0; }
+@media (max-width:767px) { .agentsam-hosted-header-actions { gap:4px; } }
 
 @media (max-width:767px) {
   .agentsam-unified-library .agentsam-media-item__more {

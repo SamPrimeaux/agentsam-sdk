@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from '@tanstack/react-router';
+import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { ArrowLeft, ArrowRight, BookOpen, Bot, Compass, Files, GripVertical, Maximize2, Minimize2, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Plus, Plug, Search, SquarePen, Paperclip, X } from 'lucide-react';
 import { Nav, useNav, type NavAction } from '@inneranimalmedia/agentsam-nav';
 import { useWorkStore } from '@/lib/work/store';
@@ -9,6 +9,7 @@ import { MessageList } from '@/components/workbench/thread';
 import { Composer } from '@/components/workbench/composer';
 import { SideStage, MobileStageActions } from '@/components/workbench/side-stage';
 import { WorkProjectSelect } from '@/components/workbench/work-project-select';
+import { NotificationsMenu } from './NotificationsMenu';
 
 import { useActiveCompanion, useCompanionSettings } from './CompanionContext';
 import { companionStateAsset } from './companions';
@@ -48,6 +49,8 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
     return () => media.removeEventListener('change', sync);
   }, []);
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: state => state.location.pathname });
+  const isAgentSamHome = pathname === '/admin/agentsam';
   const state = useWorkStore();
   const companion = useActiveCompanion();
   const { settings: companionSettings, loading: companionSettingsLoading } = useCompanionSettings();
@@ -281,7 +284,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
       {hasConversation ? <Nav.ConversationActions additionalActions={mobileMoreActions} mobile /> : null}
     </div>
   </div>) : <div className="agentsam-header-utilities">
-    {data.mode === 'work' ? <WorkProjectSelect /> : null}
+    {isAgentSamHome && data.mode === 'work' ? <WorkProjectSelect /> : null}
     <div className="agentsam-topbar-browser-actions" role="group" aria-label="Workspace panel">
       <IconAction
         type="button"
@@ -299,15 +302,16 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
       <Nav.PinnedSummary />
     </div>}
   </div>;
+  const hostedHeaderActions = <div className="agentsam-hosted-header-actions">{headerActions}{isAgentSamHome ? <NotificationsMenu /> : null}</div>;
   return <div className="agentsam-page-layout" data-composer-mode={data.mode} data-work-remaster="true" data-work-surface={workSurface} data-mobile-stage-focused={mobileFocusedStage ? "true" : undefined}>
-    {hostModeSlot ? createPortal(globalModeControl, hostModeSlot) : null}
-    {hostLeadingSlot && !isMobile ? createPortal(leadingControls, hostLeadingSlot) : null}
-    {hostActionsSlot ? createPortal(headerActions ?? <span className="agentsam-blank-conversation-actions" data-mobile-header-state={mobileHeaderState} aria-hidden="true" />, hostActionsSlot) : null}
+    {isAgentSamHome && hostModeSlot ? createPortal(globalModeControl, hostModeSlot) : null}
+    {isAgentSamHome && hostLeadingSlot && !isMobile ? createPortal(leadingControls, hostLeadingSlot) : null}
+    {isAgentSamHome && hostActionsSlot ? createPortal(hostedHeaderActions, hostActionsSlot) : null}
     {!hostModeSlot ? <Nav.Topbar className={"agentsam-conversation-topbar" + (empty ? " is-empty-thread" : " is-active-thread")}>
       {leadingControls}
-      {globalModeControl}
+      {isAgentSamHome ? globalModeControl : null}
       <span className="flex-1" aria-hidden="true" />
-      {!hostActionsSlot ? headerActions : null}
+      {!hostActionsSlot ? <>{headerActions}{isAgentSamHome ? <NotificationsMenu /> : null}</> : null}
     </Nav.Topbar> : null}
     <div ref={workspaceRef} className={"agentsam-workspace" + (sideStageFirst ? " is-side-stage-first" : "") + (workFocused ? " is-work-focused" : "") + (leadComposerDetached ? " has-detached-composer" : "")}>
       <section className="agentsam-conversation" aria-label="Conversation" inert={mobileWorkOpen || (isMobile && state.sideOpen) || workFocused} style={workFocused || mobileWorkOpen ? { display:"none" } : undefined}>

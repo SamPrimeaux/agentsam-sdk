@@ -33,11 +33,13 @@ test('phone shell reserves a dock band only when a dock is mounted', () => {
 
 test('Slides creation opens the existing creative editor and retains the active conversation', () => {
   const launch = source('frontend/src/lib/work/artifact-launcher.ts');
-  assert.match(launch, /kind === "design" \|\| kind === "whiteboard" \|\| kind === "slides"/);
   const route = source("frontend/src/routes/(apps)/admin/canvas.tsx");
-  assert.match(launch, /navigateApp\("\/admin\/canvas\?host=" \+ kind/);
+  assert.ok(launch.includes('const workspace = kind === "docs" ? "document" : kind === "sheets" ? "spreadsheet" : kind'));
+  assert.ok(launch.includes('work.setSideOpen(false)'));
+  assert.ok(launch.includes('navigateApp("/admin/canvas?host=" + encodeURIComponent(workspace))'));
   assert.match(route, /parentChatId: work.activeChatId/);
-  assert.match(route, /openSideTab\("design"[\s\S]*?"workspace"\)/);
+  assert.match(route, /work\.openSideTab\("design"/);
+  assert.match(route, /work\.setSideOpen\(false\)/, 'the tab retains its conversation association while the editor opens as the primary surface');
   assert.doesNotMatch(launch, /slides: "Start a new presentation artifact/);
 });
 

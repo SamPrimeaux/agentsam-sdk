@@ -19,7 +19,7 @@ import {
   Artboard, AssetToken, CodeDocument, ColorToken, CreativeArtifact, CreativeObject, CreativeType, CreativeComment, ChartType,
   DesignDocument, DesignSystemDocument, PageDocument, TextDocument, SpreadsheetDocument, ScaleToken, ShadowToken, Slide, SlidesDocument,
   TypeToken, artifactHasImages, contrastRatio, duplicateArtifact, makeArtifact, makeId, makeSlidePreset, reorderSlides,
-  normalizeArtifacts, readArtifacts, writeArtifacts, STORAGE_KEY, isPageDocument, isTextDocument, isSpreadsheetDocument, reidentifyCreativeData
+  normalizeArtifacts, readArtifacts, writeArtifacts, STORAGE_KEY, isPageDocument, isTextDocument, isSpreadsheetDocument, isCodeDocument, reidentifyCreativeData
 } from './creative-model';
 import { ArtboardMenu, CreationMenu, DocumentActionsMenu, InsertMenu, PresentMenu, SlideInsertToolbar, SlideLayoutMenu, ViewMenu, ZoomControls, MenuPopover, MenuAction, MenuDivider, type ShapeKind } from './components/EditorMenus';
 import { SelectionFormattingToolbar } from './components/SelectionFormattingToolbar';
@@ -1472,7 +1472,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
   }).sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt.localeCompare(a.updatedAt)), [artifacts, tab, filterType, query]);
   const create = (artifact: CreativeArtifact) => { setArtifacts((items) => [artifact, ...items]); setActiveId(artifact.id); setRoute('editor'); };
   const openTemplateBrowser = () => { setTemplateInitialCategory('for-you'); setTemplateActionError(''); setTemplateBrowserOpen(true); setNavOpen(false); };
-  const openSourceTemplates = () => { openTemplateBrowser(); setTemplateInitialCategory('code'); };
+  const openSourceTemplates = () => { setTemplateBrowserOpen(false); setRoute('references'); setNavOpen(false); };
   const selectCreation = (type: CreativeType) => {
     if (type === 'code') {
       setTemplateBrowserOpen(false);
@@ -1609,6 +1609,15 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
         create(makeArtifact('document', template.title, reidentifyCreativeData(payload.data)));
         setTemplateBrowserOpen(false);
         setNavOpen(false);
+        return true;
+      }
+      if (template.kind === 'code_template') {
+        if (payload.type !== 'code' || !isCodeDocument(payload.data)) throw new Error('The saved Code & UI template does not contain a valid editable CodeDocument.');
+        const codeDocument = reidentifyCreativeData(payload.data) as CodeDocument;
+        create(makeArtifact('code', template.title, codeDocument));
+        setTemplateBrowserOpen(false);
+        setNavOpen(false);
+        setRoute('editor');
         return true;
       }
       if (template.kind === 'spreadsheet_template' || template.kind === 'sheet_template') {
@@ -1759,7 +1768,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
               ? <AgentSamBuildEditor artifact={active} leading={leading} documentActions={documentActions} onOpenCode={onOpenCode}/>
               : <DesignEditor artifact={active} onChange={updateActive} onOpenReferences={openSourceTemplates} onAsk={ask} {...editorChrome}/> : null;
   if (route === 'brands') return <BrandCanvasApp onExit={() => setRoute(active ? 'editor' : 'gallery')}/>;
-  if (route === 'references') return <SourceLibraryApp key={referenceBoardId} initialBoardId={referenceBoardId} assetsBase={embedded ? '/design-canvas/sources' : './sources'} onExit={() => { setRoute(active ? 'editor' : 'gallery'); openSourceTemplates(); }}/>;
+  if (route === 'references') return <SourceLibraryApp key={referenceBoardId} initialBoardId={referenceBoardId} assetsBase={embedded ? '/design-canvas/sources' : './sources'} onExit={() => { setRoute(active ? 'editor' : 'gallery'); }}/>;
   return <div ref={rootRef} data-focused-creative={route === 'editor' ? 'true' : undefined} className={'dcx-root' + (embedded ? ' is-embedded' : '') + (route === 'gallery' ? ' is-gallery' : '') + (fullscreen ? ' is-fullscreen' : '')}>
     <main className="dcx-main">
       {route === 'gallery' ? (
