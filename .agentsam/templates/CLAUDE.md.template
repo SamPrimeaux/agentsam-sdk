@@ -1,0 +1,9 @@
+# Agent instructions
+
+This repository uses `AGENTSAM.md` as its canonical agent/runtime instruction contract.
+
+Before planning, editing files, running commands, or making architectural decisions, read and follow `./AGENTSAM.md`.
+
+Do not duplicate AgentSam guidance in this compatibility file.
+
+If this file and `AGENTSAM.md` conflict, `AGENTSAM.md` is authoritative.

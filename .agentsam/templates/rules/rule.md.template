@@ -1,0 +1,30 @@
+---
+# PROPOSED AUTHORING FORMAT ONLY — not consumed by the current SDK rule loader.
+id: <stable-kebab-case-id>
+title: <short descriptive title>
+description: <one-sentence summary>
+scope:
+  paths:
+    - "<repository-relative-path-glob>"
+  tasks:
+    - "<relevant-task-type>"
+activation: when_relevant
+priority: 50
+---
+
+# <Rule title>
+
+## Guidance
+
+- [State the preferred behavior in clear, actionable language.]
+- [Explain the reason only when it changes the decision.]
+- [Link to a canonical reference instead of copying a long document.]
+
+## Examples
+
+- Prefer: [desired approach]
+- Avoid: [undesired approach]
+
+## Boundaries
+
+This document provides task-relevant guidance only. It does not grant permissions, require approvals, block operations, or override the user's configured authority.

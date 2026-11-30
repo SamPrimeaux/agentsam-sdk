@@ -1,0 +1,36 @@
+# Project guidance
+
+> Starter for the currently supported repository-root `.agentsamrules` file. Keep only guidance that is genuinely useful across tasks in this repository.
+
+## Project conventions
+
+- Primary languages and frameworks: [list]
+- Package manager and workspace conventions: [describe]
+- Canonical architecture and ownership references: [link]
+- Generated files and sources of truth: [describe]
+
+## Implementation preferences
+
+- Inspect the existing implementation and reuse canonical components and services before adding new ones.
+- Keep changes focused and avoid parallel registries, duplicated state, and unnecessary dependencies.
+- Follow established naming, formatting, accessibility, and testing conventions.
+- [Add repository-specific implementation guidance.]
+
+## Verification
+
+- Focused tests: [command]
+- Typecheck/lint/build: [commands]
+- Host-level smoke test: [command or procedure]
+- [Add any important regression checks.]
+
+## Delivery notes
+
+- Distinguish local changes, committed changes, merged changes, and deployed changes.
+- Preserve unrelated work and do not claim an outcome without relevant evidence.
+- [Add project-specific release or handoff guidance.]
+
+## References
+
+- Architecture: [path]
+- Development setup: [path]
+- Testing: [path]

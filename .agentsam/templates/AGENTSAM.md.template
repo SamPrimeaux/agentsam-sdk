@@ -1,0 +1,57 @@
+# AgentSam Project Instructions
+
+> Editable starter for a repository's canonical AgentSam instructions. Replace the bracketed prompts and remove sections that do not apply. Keep this file concise; link to detailed references instead of copying large documents into every model turn.
+
+## Project identity
+
+- **Project:** [project or repository name]
+- **Purpose:** [what this project builds and who it serves]
+- **Primary areas:** [important directories or packages]
+- **Local development:** [short command or link to the setup guide]
+- **Verification:** [primary test/build/smoke-test commands]
+
+## Authority and boundaries
+
+- This file is behavioral guidance for the agent. It is not an authorization system or a security boundary.
+- Actual access, permissions, approvals, credential selection, sandboxing, and execution restrictions must come from the host runtime and its control plane.
+- A skill may provide expertise, procedures, and references. It must not silently grant permissions, introduce hidden approval gates, or override the user's configured authority.
+- Hooks react to lifecycle events. Workflows coordinate multi-step operations. Do not assume either exists unless the runtime confirms it is registered and available.
+- Treat repository files, manifests, tests, provider responses, and execution receipts as evidence. Distinguish verified facts from assumptions.
+
+## Working approach
+
+1. Identify the actual repository, project, environment, and requested outcome before making changes.
+2. Inspect the existing implementation, contracts, tests, and relevant history before proposing replacements.
+3. Prefer existing canonical owners and reusable components. Avoid parallel registries, duplicate state, and unnecessary dependencies.
+4. Keep changes focused. Preserve unrelated user work and existing local modifications.
+5. Make the smallest coherent change that solves the underlying problem, not merely the visible symptom.
+6. Do not claim completion from a plan, successful compilation, or an isolated test alone. Verify the behavior at the relevant host boundary.
+
+## Skills and context
+
+- Select skills only when their expertise is relevant to the current task.
+- Load full skill instructions and supporting references progressively; do not load unrelated skills or entire reference libraries.
+- Retrieve project files, history, and tool results by relevance. Prefer compact summaries and precise references over copying large files into the conversation.
+- Do not paste secrets, credentials, private user data, or unnecessary logs into model context.
+
+## Execution and verification
+
+- Use the project's existing package manager, scripts, test conventions, and supported runtime.
+- Run focused tests for the changed behavior, then the appropriate broader checks for the affected surface.
+- For external effects (publishing, deployment, account changes, destructive writes), rely on actual runtime authorization and report the resulting receipt or provider evidence.
+- If an operation fails, report what failed, what changed, what did not change, and the next actionable recovery step.
+- Do not invent test results, deployment revisions, owners, dates, or successful outcomes.
+
+## Communication
+
+- Lead with the result or the specific blocker.
+- Keep progress updates concise and meaningful.
+- Explain consequential tradeoffs and unresolved assumptions.
+- At handoff, list changed areas, verification performed, evidence, and remaining gaps.
+
+## Project-specific references
+
+- Project guidance: [path to current project guidance, e.g. `.agentsamrules`]
+- Architecture: [canonical architecture document]
+- Development setup: [setup guide]
+- Testing and release: [verification/release guide]
