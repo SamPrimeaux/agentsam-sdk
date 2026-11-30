@@ -17,12 +17,12 @@ test('merchant cards use the owned products catalog and site-scoped product edit
   assert.doesNotMatch(merchant, /scrollIntoView/);
 });
 
-test('registered AgentSam products do not enter Completeful catalog detail or design canvas', () => {
+test('owned products (numeric or registered prod_ ids) do not enter Completeful catalog detail or design canvas', () => {
   const product = source('pages/products/ProductStudioPage.tsx');
-  assert.match(product, /registeredProductId\s*=\s*productId\s*&&\s*\/\^prod_/);
-  assert.match(product, /if \(!productId \|\| registeredProductId\) return;/);
-  assert.match(product, /registeredProductId \? \(/);
-  assert.match(product, /registryId=\{registeredProductId\}/);
+  assert.match(product, /productRecordId\s*=\s*productId\s*&&\s*\(\/\^\\d\+\$\/\.test\(productId\)\s*\|\|\s*\/\^prod_/);
+  assert.match(product, /if \(!productId \|\| productRecordId\) return;/);
+  assert.match(product, /productRecordId \? \(/);
+  assert.match(product, /productId=\{productRecordId\}/);
   assert.match(product, /: designing && detail \? \(/);
 });
 
