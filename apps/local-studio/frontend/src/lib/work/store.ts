@@ -709,6 +709,7 @@ export const useWorkStore = create<WorkState>()(
               parentTitle,
               parentExcerpt,
               workspace: workspacePayload(project),
+              codeProject: after.codeSessionIds.includes(item.targetId) ? project : undefined,
               signal: controller.signal,
               operationId: visualOperationId,
               onActivity: (event) => localStudioRuntimeVisuals.reportRuntimeEvent(event, item.targetId),
@@ -1414,7 +1415,7 @@ export const useWorkStore = create<WorkState>()(
           }));
 
         const projectId = context?.projectId ?? (after.codeSessionIds.includes(targetId) ? after.chats.find(c=>c.id===targetId)?.projectId ?? "" : after.activeProjectId);
-        const project = after.projects.find((p) => p.id === projectId) ?? after.projects[0] ?? null;
+        const project = after.projects.find((p) => p.id === projectId) ?? (after.codeSessionIds.includes(targetId) ? null : after.projects[0] ?? null);
 
         const write = (content: string, done = false) => {
           if (targetKind === "chat") {
@@ -1445,7 +1446,7 @@ export const useWorkStore = create<WorkState>()(
           if (done) {
             const captured = extractArtifacts(content, targetId);
             if (captured.length) {
-              const parentId = get().activeProjectId;
+              const parentId = projectId;
               set((s) => ({
                 projects: s.projects.map((p) =>
                   p.id === parentId ? { ...p, files: mergeArtifacts(p.files, captured), updatedAt: Date.now() } : p,
@@ -1519,6 +1520,7 @@ export const useWorkStore = create<WorkState>()(
             parentTitle,
             parentExcerpt,
             workspace: visualWorkspace,
+            codeProject: after.codeSessionIds.includes(targetId) ? project : undefined,
             signal: controller.signal,
             operationId: visualOperationId,
             onActivity: (event) => localStudioRuntimeVisuals.reportRuntimeEvent(event, targetId),

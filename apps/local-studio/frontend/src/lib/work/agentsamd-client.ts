@@ -50,7 +50,7 @@ export type ExecResult = { ok: boolean; exit_code: number; stdout: string; stder
 export async function agentsamdExec(
   command: string,
   args: string[],
-  options: { timeoutMs?: number; cwd?: string; token?: string | null; fetchImpl?: FetchLike; store?: TokenStore | null } = {},
+  options: { timeoutMs?: number; cwd?: string; signal?: AbortSignal; token?: string | null; fetchImpl?: FetchLike; store?: TokenStore | null } = {},
 ): Promise<ExecResult> {
   const store = options.store === undefined ? defaultStore() : options.store;
   const token = options.token === undefined ? getAgentsamdToken(store) : options.token;
@@ -62,8 +62,10 @@ export async function agentsamdExec(
       method: "POST",
       headers: { "content-type": "application/json", [TOKEN_HEADER]: token },
       body: JSON.stringify({ command, args, cwd: options.cwd, timeout_ms: options.timeoutMs ?? 30000 }),
+      signal: options.signal,
     });
-  } catch {
+  } catch (error) {
+    if (options.signal?.aborted) throw new DOMException("Aborted","AbortError");
     throw new AgentsamdError("agentsamd_unreachable", "AgentSam cannot reach this computer.");
   }
   if (response.status === 401) {

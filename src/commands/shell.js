@@ -730,8 +730,12 @@ async function ensureShellHookExperience(state) {
 
 async function runInteractiveModelTurn(prompt, state) {
   const hookExperience = await ensureShellHookExperience(state);
-  const resolved = await resolveModelForTurn(state.cwd, state.execModelKey
-    ? { ...state, hookEffectiveConfig: { ...(state.hookEffectiveConfig || {}), model_key: state.execModelKey } }
+  const resolved = await resolveModelForTurn(state.cwd, state.execModelKey || state.execReasoningEffort || state.execServiceTier
+    ? { ...state, hookEffectiveConfig: { ...(state.hookEffectiveConfig || {}),
+        ...(state.execModelKey ? {model_key:state.execModelKey} : {}),
+        ...(state.execReasoningEffort ? {reasoning_effort:state.execReasoningEffort} : {}),
+        ...(state.execServiceTier ? {requested_service_tier:state.execServiceTier} : {}),
+      } }
     : state);
   const { preferences, model, credential } = resolved;
   const provider = createProviderAdapter({
@@ -1469,7 +1473,7 @@ export async function runShell(argv = [], options = {}) {
     const prompt = promptFile ? fs.readFileSync(path.resolve(state.cwd, promptFile), 'utf8') : directPrompt;
     if (!prompt.trim()) throw new TypeError('exec prompt is empty');
     if (prompt.length > 200000) throw new TypeError('exec prompt exceeds 200000 characters');
-    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--approval-mode', '--json']);
+    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--json']);
     for (let i = 1; i < argv.length; i++) {
       if (argv[i] === '--json') continue;
       if (!allowedFlags.has(argv[i]) || argv[i] === '--exec') throw new TypeError(`unknown exec argument: ${argv[i]}`);
@@ -1479,6 +1483,8 @@ export async function runShell(argv = [], options = {}) {
     state.interactive = false;
     state.persistFooter = false;
     if (modelKey) state.execModelKey = modelKey;
+    state.execReasoningEffort = value('--reasoning-effort');
+    state.execServiceTier = value('--service-tier');
     state.execApprovalMode = approvalMode;
     const json = argv.includes('--json');
     // A headless call cannot click an approval dialog. Existing project grants

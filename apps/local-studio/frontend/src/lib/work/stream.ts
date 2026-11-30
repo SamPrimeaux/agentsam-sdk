@@ -1,4 +1,6 @@
 import type { AgentMessage as ChatMessage, AgentRunMode } from "@inneranimalmedia/agentsam-contracts";
+import type { Project } from "@inneranimalmedia/agentsam-local-shared";
+import { runLocalCodeAgent } from "./code-agent-runtime";
 import { resolveChatImages, resolveChatFileContext, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import type { RawRuntimeEvent } from "@inneranimalmedia/agentsam-loading-scene";
 import { buildStudioSystemMessages, type StudioChatSurface } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
@@ -16,6 +18,7 @@ export async function streamChat(opts: {
   parentTitle?: string | null;
   parentExcerpt?: string | null;
   workspace?: { path: string; content: string }[];
+  codeProject?: Project | null;
   signal: AbortSignal;
   operationId?: string;
   onActivity?: (event: RawRuntimeEvent) => void;
@@ -55,6 +58,15 @@ export async function streamChat(opts: {
     };
   }));
 
+  // The Code surface invokes the existing agentic CLI loop for an authorized
+  // local workspace. A failed local execution must never look like a chat reply.
+  if(opts.codeProject?.kind==="filesystem" && ["agent","debug","multitask"].includes(opts.runMode)){
+    emitActivity("provider.pending.local","Running AgentSam Code",opts.codeProject.name);
+    const output=await runLocalCodeAgent({project:opts.codeProject,messages:modelMessages,provider:opts.provider,modelId:opts.model_id,reasoningEffort:opts.reasoning_effort,serviceTier:opts.service_tier,signal:opts.signal});
+    if(opts.signal.aborted)throw new DOMException("Aborted","AbortError");
+    opts.onDelta(output);
+    return output;
+  }
   const requestBody = {
     messages: modelMessages,
     surface: opts.surface,

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { listLocalStudioConnections, type RegisteredMachineConnection } from "@/lib/connections/client";
+import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 import { ChevronDown, FolderOpen, GitBranch, Laptop, PanelRight, Plus } from "lucide-react";
 import { Composer } from "@/components/workbench/composer";
 import { CodeBranchPicker } from "./code-branch-picker";
@@ -37,6 +39,28 @@ export function CodeWorkspace({ active = true }: Props) {
     .filter((chat): chat is NonNullable<typeof chat> => Boolean(chat)), [codeSessionIds, chats]);
 
   const [connectOpen, setConnectOpen] = useState(false);
+  const [machines,setMachines]=useState<RegisteredMachineConnection[]>([]);
+  const [machineError,setMachineError]=useState("");
+  const [selectedMachine,setSelectedMachine]=useState<string|null>(null);
+  useEffect(()=>{
+    if(!connectOpen)return;
+    let active=true;
+    setMachineError("");
+    listLocalStudioConnections().then(result=>{
+      if(!active)return;
+      setMachines(result.machines?.items || []);
+      if(result.machines?.available!==true)setMachineError("Registered computers are unavailable.");
+    }).catch(e=>{if(active)setMachineError(e instanceof Error?e.message:String(e));});
+    return ()=>{active=false;};
+  },[connectOpen]);
+  function openMachineTerminal(machine:RegisteredMachineConnection){
+    if(!machine.connection_id)return;
+    useTerminalSessionStore.getState().createSession({connectionId:machine.connection_id,instanceId:machine.id,title:machine.name,lane:"local",cwdMode:"machine"});
+    openSideTab("terminal",{ephemeral:false,title:"Terminal"});
+    setSideOpen(true);
+    setConnectOpen(false);
+  }
+
   const [connectNew, setConnectNew] = useState(false);
   const [pendingProject, setPendingProject] = useState<string|null>(null);
   useEffect(() => {
@@ -53,7 +77,7 @@ export function CodeWorkspace({ active = true }: Props) {
   const newSession = () => {
     createCodeSession();
   };
-  const openEnvironmentPicker = () => { setPendingProject(activeCodeProjectId); setConnectNew(false); setConnectOpen(true); };
+  const openEnvironmentPicker = () => { setPendingProject(activeCodeProjectId); setSelectedMachine(null); setConnectNew(false); setConnectOpen(true); };
 
   return (
     <section className="code-workspace" data-code-workspace="true" data-active={active ? "true" : "false"} aria-label="Code workspace">
@@ -106,6 +130,14 @@ export function CodeWorkspace({ active = true }: Props) {
         <DialogContent className="code-workspace__connect-dialog">
           <DialogTitle>Choose environment</DialogTitle>
           <DialogDescription>Select an authorized project for this Code session.</DialogDescription>
+          <div className="code-environment-machines" aria-label="Registered environments">
+            <button type="button" className="code-environment-machine" aria-pressed={selectedMachine===null} onClick={()=>setSelectedMachine(null)}>Workspaces</button>
+            {machines.map(machine=><button type="button" key={machine.connection_id || machine.id} className="code-environment-machine" aria-pressed={selectedMachine===(machine.connection_id || machine.id)} onClick={()=>setSelectedMachine(machine.connection_id || machine.id)}><Laptop size={16}/><span>{machine.name}</span><small>{machine.health_status || "Unknown"}</small></button>)}
+          </div>
+          {machineError&&<p role="status" className="text-sm text-muted-foreground">{machineError}</p>}
+          {selectedMachine!==null ? <div className="code-workspace__environment-list">
+            {machines.filter(machine=>(machine.connection_id||machine.id)===selectedMachine).map(machine=><div className="p-3" key={machine.connection_id||machine.id}><strong>{machine.name}</strong><p className="text-sm text-muted-foreground">Open the registered computer's terminal to access its own workspace. Remote Code project binding is not available yet.</p><button type="button" className="code-workspace__confirm" disabled={!machine.connection_id} onClick={()=>openMachineTerminal(machine)}>Open terminal</button></div>)}
+          </div> : <>
           <div className="code-workspace__environment-list">
             <button className="code-workspace__environment-row" type="button" onClick={()=>setPendingProject(null)}><FolderOpen/>Work without a folder {pendingProject===null ? <span className="ml-auto">✓</span>:null}</button>
             {projectOptions.map(project=><button className="code-workspace__environment-row" type="button" key={project.id} onClick={()=>setPendingProject(project.id)}><FolderOpen/><span className="truncate">{project.name}</span>{pendingProject===project.id ? <span className="ml-auto">✓</span>:null}</button>)}
@@ -113,6 +145,7 @@ export function CodeWorkspace({ active = true }: Props) {
           <button type="button" className="code-workspace__context-chip" onClick={()=>setConnectNew(value=>!value)}>Connect another workspace</button>
           {connectNew ? <WorkspaceGate project={null} force application="code" onProjectSelect={id => { setPendingProject(id); setConnectNew(false); }} /> : null}
           <button type="button" className="code-workspace__confirm" onClick={()=>{chooseProject(pendingProject || "");setConnectOpen(false);}}>Confirm selection</button>
+          </>}
         </DialogContent>
       </Dialog>
     </section>
