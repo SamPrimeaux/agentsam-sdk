@@ -6,7 +6,7 @@ import './source-library.css';
 
 type Board = { id:string;filename:string;family:string;title:string;category:string;page:string;width:number;height:number;x:number;y:number;interactive:boolean;stock_asset_id?:string;flex?:boolean };
 type Viewport = { id:string;label:string;width:number;height:number };
-type Props = { assetsBase?:string; onNativeCanvas?:()=>void; onExit?:()=>void };
+type Props = { assetsBase?:string; onNativeCanvas?:()=>void; onExit?:()=>void; initialBoardId?:string };
 type Draft = { content:string; updatedAt:string };
 const boards = manifest.boards as Board[];
 const documents = sourceDocuments as Record<string,string>;
@@ -32,14 +32,16 @@ function safeFile(name:string){return name.replace(/[^a-z0-9_.-]+/gi,'-');}
 function Tooltip({label,children}:{label:string;children:ReactNode}){
  return <span className="dca-help-wrap">{children}<span className="dca-help-tip" role="tooltip">{label}</span></span>;
 }
-export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit}:Props){
- const [group,setGroup]=useState(groups[0]);
+export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,initialBoardId}:Props){
+ const initialBoard=boards.find(board=>board.id===initialBoardId);
+ const [group,setGroup]=useState(initialBoard?.category||groups[0]);
  const [family,setFamily]=useState<'all'|'agentsam'|'onboarding'|'onboarding-exports'|'media'|'reference'|'stock'>('all');
  const [query,setQuery]=useState('');
- const [selected,setSelected]=useState('agentsam:Shell.dc.html');
+ const previousFilter=useRef(JSON.stringify([group,family]));
+ const [selected,setSelected]=useState(initialBoard?.id||'agentsam:Shell.dc.html');
  const [zoom,setZoom]=useState(()=>typeof window!=='undefined'&&window.innerWidth<=480?.24:.48);
  const [viewport,setViewport]=useState<string>('all');
- const [focus,setFocus]=useState(false);
+ const [focus,setFocus]=useState(Boolean(initialBoard));
  const [interact,setInteract]=useState(false);
  const [left,setLeft]=useState(false);
  const [right,setRight]=useState(false);
@@ -85,7 +87,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit}:
  const currentDraft=active?drafts[active.id]:undefined;
  useEffect(()=>{if(!persistent)return;try{localStorage.setItem(persistKey,JSON.stringify(drafts));}catch{setMessage('Could not save changes. Export a copy to keep them.');}},[drafts,persistent]);
  useEffect(()=>{if(!persistent)return;try{localStorage.setItem(persistKey+'.notes',JSON.stringify(notes));}catch{}},[notes,persistent]);
- useEffect(()=>{setFocus(false);setInteract(false);setSelected(visible[0]?.id||'');if(scrollRef.current)scrollRef.current.scrollTo({left:0,top:0});},[group,family]);
+ useEffect(()=>{const key=JSON.stringify([group,family]);if(previousFilter.current===key)return;previousFilter.current=key;setFocus(false);setInteract(false);setSelected(visible[0]?.id||'');if(scrollRef.current)scrollRef.current.scrollTo({left:0,top:0});},[group,family]);
  useEffect(()=>{
   if(!active){setSource('');setEditing('');return;}
   const content=documents[active.family+'/'+active.filename]||'';
@@ -144,7 +146,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit}:
   setZoom(Math.floor(next*100)/100);setFocus(true);setInteract(false);
  }
  useEffect(()=>{
-  if(active&&(compact||active.flex))fitReference();
+  if(active&&(compact||active.flex||active.id===initialBoardId))fitReference();
  },[compact,active?.id,viewport]);
  const count=boards.filter(b=>b.category===group).length;
  return <div ref={rootRef} className={"dca-app"+(compact?" is-compact":"")}>
