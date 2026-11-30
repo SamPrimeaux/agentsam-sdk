@@ -46,6 +46,27 @@ agentsam cloudflare permissions authorize --packs agentsam
 agentsam cloudflare permissions authorize --packs all
 ```
 
+## Remote reach
+
+agentsamd stays on loopback. Two transports carry `agentsam.runtime.v1` to it when you are away from the machine.
+
+**Outbound relay (`direct_wss`)** — for machines behind NAT or a firewall. agentsamd dials out; nothing listens publicly.
+
+```bash
+agentsamd --relay-url wss://<relay>/connect   # credential is re-read from ~/.agentsam/relay.token on every dial
+curl -H "X-Agentsamd-Token: $(cat ~/.agentsam/agentsamd.token)" http://127.0.0.1:18765/v1/relay/status
+```
+
+Reconnects with jittered backoff, replaces half-open sockets via ping/pong, and stops in state `auth_failed` (instead of retrying) when the relay rejects the credential. `exec` and PTY streams are proxied into the same local handlers as a local call. `/v1/pair/*` is never relayed: approving a new client always happens on the machine itself.
+
+**SSH (`ssh`)** — for servers you can already `ssh` into that run agentsamd.
+
+```bash
+agentsamd tunnel --target user@server [--local 127.0.0.1:28765] [--remote 127.0.0.1:18765] [-- <ssh args, e.g. -p 2222 -i key>]
+```
+
+Uses your system `ssh` (so `~/.ssh/config`, agents and ProxyJump work), reports `up` only after the far agentsamd answers `/health` through the tunnel, and restarts the forward when the link dies. `BatchMode` is on: use keys or an agent, never a password prompt.
+
 ## Enroll (next)
 
 Studio/IAM mint via `agentsam terminal enroll`; daemon consume of enrollment tokens is the next cut after health/runtime MVP.
