@@ -2040,18 +2040,19 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (request.method !== "POST") {
         return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
       }
-      const userId = await sessionUser();
+      const userId = await sessionAccount();
       if (!userId) return json({ ok: false, error: "unauthorized" }, 401);
       const body = await request.json().catch(() => ({}));
       const toolKey = String(body?.tool_key || "").trim();
       if (!toolKey) return json({ ok: false, error: "tool_key_required" }, 400);
       try {
         const runtime = await createLocalStudioPluginRuntime(env, userId, {
+          toolKey,
           authorizeTool: ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
             // not a hard-coded provider allowlist, decides which installed
             // plugin may execute.
-            allowed: tool.account_id === userId && Boolean(tool.plugin_key),
+            allowed: (tool.account_id == null || tool.account_id === userId) && Boolean(tool.plugin_key),
           }),
           requireApproval: () => body?.approved === true,
         });

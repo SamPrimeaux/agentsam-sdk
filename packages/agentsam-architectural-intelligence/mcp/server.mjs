@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { calculateAssemblyThickness } from './assembly.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const profiles=JSON.parse(fs.readFileSync(path.resolve(here,'../data/materials.json'),'utf8'));
@@ -29,14 +30,7 @@ export function execute(name,a={}) {
     classification:profiles.classification,scope:profiles.limitations,authority:profiles.authority,
     source:profiles.source,source_reviewed:profiles.source_reviewed};
  }
- if(name==='arch.assembly.thickness'){
-  if(!Array.isArray(a.layers)||!a.layers.length||a.layers.length>128)fail('nonempty layers required, maximum 128');
-  let total=0;
-  for(const l of a.layers){if(!l||typeof l.name!=='string'||!l.name.trim())fail('layer name required');let v=num(l.thickness_in,'thickness');if(v<0)fail('negative thickness');total+=v;}
-  total=Math.round(total*1e9)/1e9;
-  return {status:'calculated_from_inputs',total_in:total,total_mm:Math.round(total*25.4*1e6)/1e6,
-     source:'supplied_layers',warning:'No independent evidence that layers form a valid real assembly.'};
- }
+ if(name==='arch.assembly.thickness')return calculateAssemblyThickness(a);
  if(name==='arch.qa.compare_dimensions'){
   const e=num(a.expected_in,'expected_in'),m=num(a.measured_in,'measured_in'),tol=num(a.tolerance_in,'tolerance_in');
   if(tol<0)fail('negative tolerance');

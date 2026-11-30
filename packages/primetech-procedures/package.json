@@ -8,6 +8,9 @@
       "types": "./src/index.d.ts",
       "import": "./src/index.js"
     },
+    "./hosted": {
+      "import": "./src/hosted.js"
+    },
     "./skills": {
       "types": "./src/skills.d.ts",
       "import": "./src/skills.js"

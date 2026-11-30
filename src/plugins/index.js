@@ -34,3 +34,5 @@ export {
 } from './productization.js';
 
 export { GSAP_CREATIVE_PLUGIN, installGSAPCreativePlugin, createGSAPCreativeDispatcher } from './creative.js';
+
+export { executeHostedPrimeTechProcedure, listHostedPrimeTechProcedures } from './primetech-hosted.js';

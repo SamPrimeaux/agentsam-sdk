@@ -6,11 +6,13 @@ import {
   recordPluginHealthCheck,
   createPluginRuntime,
   executeVectorizeTool,
+  executeHostedPrimeTechProcedure,
 } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { probeCloudflareConnection } from '@inneranimalmedia/agentsam-connector-cloudflare';
 import { callCloudflareMcpTool, executeAgentSamCloudflareProgram, searchCloudflareApi } from './cloudflare-code-mode.js';
 import { executeCompletefulNative } from './completeful-native.js';
 import { runRemotePluginTool } from './plugin-oauth.js';
+import { inspectOwnedPrimeTechArtifact } from './primetech-hosted-media.js';
 import { LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST } from './cloudflare-runtime-manifest.js';
 
 function withFailureOrigin(error, origin) {
@@ -248,7 +250,7 @@ async function recordToolHealth(env, accountId, plugin, status, startedAt, error
 export async function createLocalStudioPluginRuntime(env, accountId, options = {}) {
   let registry = await loadPluginRegistry(env, accountId);
   let plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
-  if (!plugin) {
+  if (!plugin && (!options.toolKey || options.toolKey.startsWith('cloudflare-api-runtime.'))) {
     await materializeCloudflarePlugin(env, accountId, { connected: true, checkSource: 'tool_call' });
     registry = await loadPluginRegistry(env, accountId);
     plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
@@ -296,6 +298,9 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
     const { tool, args, context } = entry;
     const registeredHandler = options.handlers?.[tool.handler_key];
     if (typeof registeredHandler === 'function') return registeredHandler(entry);
+    if (tool.handler_key === 'primetech_procedure' && tool.plugin_key === 'primetech-design-studio') {
+      return executeHostedPrimeTechProcedure(env, accountId, args, { inspectAsset: input => inspectOwnedPrimeTechArtifact(env, accountId, input.assetId) });
+    }
     if (tool.handler_config?.executor === 'vectorize' || tool.handler_key === 'vectorize') {
       return executeVectorizeTool({ tool, args, context: { ...context, env } });
     }
