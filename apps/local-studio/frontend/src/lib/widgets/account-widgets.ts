@@ -1,8 +1,11 @@
+import type { AgentSamWidgetProvider } from "@inneranimalmedia/agentsam-contracts/widgets";
+
 /** Local Studio host adapter for the portable Workbench widget catalog and D1 state. */
 export type AccountWidget = {
   key: string;
   title: string;
   ownerPackage: string | null;
+  requiredProvider?: AgentSamWidgetProvider;
   description: string;
   category: string;
   icon: string | null;

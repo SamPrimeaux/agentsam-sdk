@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
-import { createPortal } from 'react-dom';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { ArrowLeft, ArrowRight, BookOpen, Bot, Compass, Files, GripVertical, Maximize2, Minimize2, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Plus, Plug, Search, SquarePen, Paperclip, X } from 'lucide-react';
 import { Nav, useNav, type NavAction } from '@inneranimalmedia/agentsam-nav';
@@ -7,19 +6,15 @@ import { useWorkStore } from '@/lib/work/store';
 import { IconAction } from '@/components/ui/icon-action';
 import { MessageList } from '@/components/workbench/thread';
 import { Composer } from '@/components/workbench/composer';
-import { SideStage, MobileStageActions } from '@/components/workbench/side-stage';
+import { MobileStageActions } from '@/components/workbench/side-stage';
 import { WorkProjectSelect } from '@/components/workbench/work-project-select';
 import { NotificationsMenu } from './NotificationsMenu';
 
 import { useActiveCompanion, useCompanionSettings } from './CompanionContext';
 import { companionStateAsset } from './companions';
 import { emitCompanionHandoff } from './companion-events';
-import { SplitHandle } from '@/components/shell/split-handle';
 import { AgentConversationSurface } from '@inneranimalmedia/agentsam-workbench/agent';
 import '@/components/workbench/work-layout.css';
-
-const WORK_PANEL_MIN = 380;
-const CHAT_PANEL_MIN = 380;
 
 // Session-local visited-thread history; unlike browser history, these arrows
 // never navigate the user out of AgentSam into an unrelated site or route.
@@ -40,19 +35,11 @@ function rememberThread(id: string, accountId: string) {
 
 export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const { data, isMobile } = useNav();
-  const [compactWorkLayout, setCompactWorkLayout] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 1099px)').matches);
-  useEffect(() => {
-    const media = window.matchMedia('(max-width: 1099px)');
-    const sync = () => setCompactWorkLayout(media.matches);
-    sync();
-    media.addEventListener('change', sync);
-    return () => media.removeEventListener('change', sync);
-  }, []);
+  const [compactWorkLayout, setCompactWorkLayout] = useState(false);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: state => state.location.pathname });
   const isAgentSamHome = pathname === '/admin/agentsam';
   const state = useWorkStore();
-  const isCodeApplication = isAgentSamHome && state.workSurface === 'code';
   const companion = useActiveCompanion();
   const { settings: companionSettings, loading: companionSettingsLoading } = useCompanionSettings();
   const previousMode = useRef(data.mode);
@@ -63,18 +50,19 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
       emitCompanionHandoff({ fromId: 'geaux', toId: 'bella', context: 'strategy-to-execution', message: 'Geaux sets the direction. Bella is ready to carry the next step.' });
     }
   }, [data.mode, companion.id]);
-  const [hostModeSlot, setHostModeSlot] = useState<HTMLElement | null>(null);
-  const [hostActionsSlot, setHostActionsSlot] = useState<HTMLElement | null>(null);
-  const [hostLeadingSlot, setHostLeadingSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    setHostModeSlot(document.getElementById('agentsam-console-mode-slot'));
-    setHostActionsSlot(document.getElementById('agentsam-console-actions-slot'));
-    setHostLeadingSlot(document.getElementById('agentsam-console-leading-slot'));
-  }, []);
-  const [workFocused, setWorkFocused] = useState(false);
+  const workFocused = state.sideFocused;
   const [floatingMinimized, setFloatingMinimized] = useState(false);
   const [floatingPosition, setFloatingPosition] = useState<{ x: number; y: number } | null>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const element = workspaceRef.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const update = () => setCompactWorkLayout(element.getBoundingClientRect().width < 920);
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    update();
+    return () => observer.disconnect();
+  }, []);
   const floatingChatRef = useRef<HTMLElement>(null);
   const floatingDrag = useRef<{ pointerId: number; startX: number; startY: number; x: number; y: number } | null>(null);
 
@@ -131,17 +119,6 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
     observer.observe(panel);
     return () => observer.disconnect();
   }, [workFocused, floatingMinimized]);
-  const [panelWidth, setPanelWidth] = useState(() => {
-    if (typeof window === 'undefined') return 780;
-    try {
-      const saved = Number(window.localStorage.getItem('agentsam.studio.agentPanelWidth'));
-      return Number.isFinite(saved) && saved >= WORK_PANEL_MIN && saved <= 1120 ? saved : Math.max(480, Math.min(1060, Math.round(window.innerWidth * 0.54)));
-    } catch { return 780; }
-  });
-  useEffect(() => {
-    try { window.localStorage.setItem('agentsam.studio.agentPanelWidth', String(panelWidth)); }
-    catch { /* Resizing remains available without localStorage. */ }
-  }, [panelWidth]);
   const [findChatOpen, setFindChatOpen] = useState(false);
   const [showChatFiles, setShowChatFiles] = useState(false);
   const [findChatQuery, setFindChatQuery] = useState('');
@@ -152,7 +129,6 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
     rememberThread(chat.id, data.account?.id ?? 'local');
     setThreadHistory({ index: visitedThreads.index, total: visitedThreads.ids.length });
   }, [chat?.id, data.account?.id]);
-  useEffect(() => { if (!state.sideOpen && workFocused) setWorkFocused(false); }, [state.sideOpen, workFocused]);
   const visitThread = (direction: -1 | 1) => {
     const nextIndex = visitedThreads.index + direction;
     const id = visitedThreads.ids[nextIndex];
@@ -169,13 +145,12 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   };
   const openBrowserTab = (fullView: boolean) => {
     state.openSideTab('browser', { ephemeral: false });
-    setWorkFocused(fullView);
+    state.setSideFocused(fullView);
   };
   // Global top-right control ONLY toggles the side workspace. Focus / full view
   // is a second, contextual action in the stage header once the panel is open.
   const toggleSideWorkspace = () => {
     if (state.sideOpen) {
-      setWorkFocused(false);
       state.setSideOpen(false);
       return;
     }
@@ -208,14 +183,14 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
           if (!state.sideTabs.length) state.openSideTab('browser', { ephemeral: false });
           else state.setSideOpen(true);
         }
-        setWorkFocused(focused => !focused);
+        state.setSideFocused(!workFocused);
       } },
     { id: 'annotate-page', label: 'Annotate page', icon: <MousePointer2 />,
       onSelect: () => window.dispatchEvent(new Event('agentsam:annotate')) },
     { id: 'assistant', label: 'Open AgentSam assistant', icon: <Bot />,
       onSelect: () => window.dispatchEvent(new Event('agentsam:assistant:activate')) },
-    { id: 'files-and-sources', label: 'Files and sources', icon: <Files />,
-      onSelect: () => { state.openSideTab('files', { ephemeral: false }); state.setSideOpen(true); } },
+    { id: 'files-and-sources', label: 'Open Code workspace', icon: <Files />,
+      onSelect: () => { state.setActiveApplication('code'); void navigate({ to: '/admin/agentsam' }); } },
     ...(pinnedItems.length ? [{ id: 'pinned-resources', label: 'Sources and outputs',
       icon: <BookOpen />, children: pinnedItems }] : []),
   ];
@@ -247,13 +222,9 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const mobileWorkOpen = compactWorkLayout && (state.sideOpen || workSurface !== 'chat');
   const mobileHeaderState = mobileWorkOpen ? 'surface' : empty ? 'start' : 'conversation';
   // Chat/Work is a global shell control, not a blank-chat-only affordance.
-  const globalModeControl = isCodeApplication ? null : <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state={mobileHeaderState}>
+  const globalModeControl = <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state={mobileHeaderState}>
     <Nav.ModeSwitcher />
   </div>;
-  // Preserve the familiar mode defaults, but let the user choose and persist
-  // the Side Stage dock independently of Chat/Work mode.
-  const sideStageDock = state.sideDock === 'auto' ? (data.mode === 'work' ? 'left' : 'right') : state.sideDock;
-  const sideStageFirst = sideStageDock === 'left' && state.sideOpen && !workFocused && !compactWorkLayout;
   const leadComposerDetached = workFocused || mobileWorkOpen || (isMobile && state.sideOpen);
   const floatingChatStyle = {
     '--agentsam-chat-left': floatingPosition ? floatingPosition.x + 'px' : 'auto',
@@ -266,15 +237,13 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const slidesContext = (state.sideOpen || mobileWorkOpen) && activeStage?.kind === 'design' && stageParams.get('type') === 'slides' && stageParams.get('canvas')
     ? { id: stageParams.get('canvas')!, title: activeStage.title }
     : undefined;
-  const leadComposer = <Composer artifactContext={isMobile ? slidesContext : undefined} workMode={data.mode === 'work'} showWorkShortcuts={data.mode === 'work' && (workFocused || !leadComposerDetached)} targetId={chat.id} targetKind="chat" placeholder={isCodeApplication ? 'Work on code with ' + companion.name : data.mode === 'work' ? 'Work with ' + companion.name : 'Ask ' + companion.name} />;
+  const leadComposer = <Composer artifactContext={isMobile ? slidesContext : undefined} workMode={data.mode === 'work'} showWorkShortcuts={data.mode === 'work' && (workFocused || !leadComposerDetached)} targetId={chat.id} targetKind="chat" placeholder={data.mode === 'work' ? 'Work with ' + companion.name : 'Ask ' + companion.name} />;
   // One set of controls is portalled into hosted chrome or rendered locally.
   const leadingControls = <div className="agentsam-topbar-leading" role="group" aria-label="Thread and workspace navigation">
     {!isMobile ? <>
       <IconAction label="Previous thread" hint="Previous visited conversation" disabled={threadHistory.index <= 0} onClick={() => visitThread(-1)}><ArrowLeft size={17} /></IconAction>
       <IconAction label="Next thread" hint="Next visited conversation" disabled={threadHistory.index >= threadHistory.total - 1} onClick={() => visitThread(1)}><ArrowRight size={17} /></IconAction>
     </> : null}
-    {/* The hosted topbar already owns the one global menu bubble. */}
-    {!hostLeadingSlot ? <Nav.Trigger aria-label="Toggle global navigation" /> : null}
   </div>;
   // Blank chats have no conversation overflow or empty Sources & Outputs panel.
   const mobileStageVisible = isMobile && (mobileWorkOpen || state.sideOpen);
@@ -303,18 +272,15 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
       <Nav.PinnedSummary />
     </div>}
   </div>;
-  const hostedHeaderActions = <div className="agentsam-hosted-header-actions">{headerActions}{isAgentSamHome ? <NotificationsMenu /> : null}</div>;
-  return <div className="agentsam-page-layout" data-composer-mode={data.mode} data-work-remaster="true" data-work-surface={workSurface} data-application-context={isCodeApplication ? 'code' : 'agentsam'} data-mobile-stage-focused={mobileFocusedStage ? "true" : undefined}>
-    {isAgentSamHome && !isCodeApplication && globalModeControl && hostModeSlot ? createPortal(globalModeControl, hostModeSlot) : null}
-    {isAgentSamHome && hostLeadingSlot && !isMobile ? createPortal(leadingControls, hostLeadingSlot) : null}
-    {isAgentSamHome && hostActionsSlot ? createPortal(hostedHeaderActions, hostActionsSlot) : null}
-    {!hostModeSlot ? <Nav.Topbar className={"agentsam-conversation-topbar" + (empty ? " is-empty-thread" : " is-active-thread")}>
+  return <div className="agentsam-page-layout" data-composer-mode={data.mode} data-work-remaster="true" data-work-surface={workSurface} data-application-context="agentsam" data-mobile-stage-focused={mobileFocusedStage ? "true" : undefined}>
+    <header className={"agentsam-conversation-topbar" + (empty ? " is-empty-thread" : " is-active-thread")}>
       {leadingControls}
-      {isAgentSamHome && !isCodeApplication ? globalModeControl : null}
+      {isAgentSamHome ? globalModeControl : null}
       <span className="flex-1" aria-hidden="true" />
-      {!hostActionsSlot ? <>{headerActions}{isAgentSamHome ? <NotificationsMenu /> : null}</> : null}
-    </Nav.Topbar> : null}
-    <div ref={workspaceRef} className={"agentsam-workspace" + (sideStageFirst ? " is-side-stage-first" : "") + (workFocused ? " is-work-focused" : "") + (leadComposerDetached ? " has-detached-composer" : "")}>
+      {headerActions}
+      {isAgentSamHome ? <NotificationsMenu /> : null}
+    </header>
+    <div ref={workspaceRef} className={"agentsam-workspace" + (workFocused ? " is-work-focused" : "") + (leadComposerDetached ? " has-detached-composer" : "")}>
       <section className="agentsam-conversation" aria-label="Conversation" inert={mobileWorkOpen || (isMobile && state.sideOpen) || workFocused} style={workFocused || mobileWorkOpen ? { display:"none" } : undefined}>
         {findChatOpen && <div className="agentsam-chat-find" role="region" aria-label={showChatFiles ? 'Uploaded files' : 'Find in chat'}>
           <div className="agentsam-chat-find-head">
@@ -347,26 +313,18 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
           composerClassName="agentsam-conversation-dock"
         />
       </section>
-      {(state.sideOpen || mobileWorkOpen) && !workFocused && !compactWorkLayout && <SplitHandle label="Resize Work Panel" onDrag={(delta) => setPanelWidth((width) => Math.max(WORK_PANEL_MIN, Math.min(1500, width + (sideStageFirst ? delta : -delta), window.innerWidth - CHAT_PANEL_MIN)))} onDoubleClick={() => setPanelWidth(Math.max(480, Math.round(window.innerWidth * 0.54)))} />}
-      <aside id="agentsam-side-stage" hidden={!(state.sideOpen || mobileWorkOpen)} className="agentsam-side-panel" style={{ "--agentsam-panel-width": panelWidth + "px" } as CSSProperties} aria-label="Work Panel"><SideStage
-          visible={state.sideOpen || mobileWorkOpen}
-          workFocused={workFocused}
-          sideDock={sideStageDock}
-          onDockChange={(dock) => state.setSideDock(dock)}
-          onFocusToggle={() => setWorkFocused(focused => !focused)}
-        /></aside>
       {leadComposerDetached && workFocused && !compactWorkLayout ? (
         <section
           ref={floatingChatRef}
           className="agentsam-floating-lead-chat"
-          aria-label={isCodeApplication ? 'Movable Code workspace' : 'Movable AgentSam chat'}
+          aria-label='Movable AgentSam chat'
           style={floatingChatStyle}
         >
           <header className="agentsam-floating-chat-header">
             <IconAction type="button" className="agentsam-floating-chat-minimize" label={floatingMinimized ? 'Expand chat' : 'Minimize chat'} aria-expanded={!floatingMinimized} onClick={() => setFloatingMinimized(minimized => !minimized)}>
               {floatingMinimized ? <Plus size={14} /> : <Minus size={14} />}
             </IconAction>
-            <span>{isCodeApplication ? 'Code' : 'Chat'}</span>
+            <span>Chat</span>
             <IconAction type="button" className="agentsam-floating-chat-grip" label="Drag chat panel" hint="Drag chat panel. Arrow keys move the panel."
               onPointerDown={onFloatingDragStart} onPointerMove={onFloatingDragMove}
               onPointerUp={onFloatingDragEnd} onPointerCancel={onFloatingDragEnd}
@@ -390,10 +348,11 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
           </>}
         </section>
       ) : leadComposerDetached && !compactWorkLayout && (
-        <div className="agentsam-focused-lead-composer" aria-label={isCodeApplication ? 'Code workspace composer' : 'Lead AgentSam composer'}>
+        <div className="agentsam-focused-lead-composer" aria-label='Lead AgentSam composer'>
           {leadComposer}
         </div>
       )}
+      {leadComposerDetached && compactWorkLayout ? <div className="agentsam-mobile-detached-composer">{leadComposer}</div> : null}
     </div>
   </div>;
 }

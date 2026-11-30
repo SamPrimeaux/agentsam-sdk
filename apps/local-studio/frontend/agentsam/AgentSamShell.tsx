@@ -20,6 +20,7 @@ import { Toaster, toast } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CommandPalette } from '@/components/workbench/command-palette';
 import { SideStage, MobileStageActions } from '@/components/workbench/side-stage';
+import { CodeWorkspace } from '@/components/workbench/code-workspace';
 import { SplitHandle } from '@/components/shell/split-handle';
 import { CliDrawer } from '@/components/shell/cli-drawer';
 import { OfflineBanner } from '@/components/shell/offline-banner';
@@ -197,8 +198,12 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     window.dispatchEvent(new CustomEvent('agentsam:cms-site-changed', { detail: { site_id: id } }));
     go('/admin/store?site_id=' + encodeURIComponent(id));
   };
-  const [globalAssistantFocused, setGlobalAssistantFocused] = useState(false);
-  const [globalAssistantWidth, setGlobalAssistantWidth] = useState(390);
+  const [globalAssistantWidth, setGlobalAssistantWidth] = useState(() => {
+    if (typeof window === 'undefined') return 390;
+    try { const stored = Number(localStorage.getItem('agentsam.studio.agentPanelWidth')); return Number.isFinite(stored) && stored >= 280 && stored <= 760 ? stored : 390; } catch { return 390; }
+  });
+  useEffect(() => { try { localStorage.setItem('agentsam.studio.agentPanelWidth', String(globalAssistantWidth)); } catch {} }, [globalAssistantWidth]);
+  const globalAssistantFocused = state.sideFocused;
   const hydratedRef = useRef(state.hydrated);
   const pendingChromeShares = useRef<ChromeTabShare[]>([]);
   hydratedRef.current = state.hydrated;
@@ -268,9 +273,12 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     window.addEventListener('agentsam:projects-changed',refresh);
     return () => {cancelled=true;window.removeEventListener('agentsam:projects-changed',refresh);};
   },[historyRevision,user?.id]);
-  const isAgentSamHome = pathname === '/admin/agentsam';
+  const isCodeApplication = pathname === '/admin/agentsam' && state.activeApplication === 'code';
+  const isAgentSamHome = pathname === '/admin/agentsam' && state.activeApplication === 'agentsam';
+  const [codeVisited, setCodeVisited] = useState(isCodeApplication);
+  useEffect(() => { if (isCodeApplication) setCodeVisited(true); }, [isCodeApplication]);
   const isConversation = isAgentSamHome || pathname.startsWith('/admin/chats');
-  const isCodeApplication = isAgentSamHome && state.workSurface === 'code';
+  useEffect(() => { if (pathname.startsWith('/admin/chats') && state.activeApplication !== 'agentsam') state.setActiveApplication('agentsam'); }, [pathname, state.activeApplication, state.setActiveApplication]);
   const isMerchantRoute = /^\/admin\/(?:home|products|collections|inventory|orders|discounts|store|themes|pages|preferences|sites|analytics|subscribers|growth)(?:\/|$)/.test(pathname);
   const isCadRoute = pathname === '/admin/cad' || pathname.startsWith('/admin/cad/');
   const isSamSketchRoute = pathname === '/admin/samsketch' || pathname.startsWith('/admin/samsketch/');
@@ -578,7 +586,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     ? new URLSearchParams(searchStr).get('page') || pathname
     : pathname + searchStr;
   const value: NavValue = {
-    brand: isCodeApplication ? { ...brand, name: 'Code', icon: <Code2 /> } : (() => {
+    brand: isCodeApplication ? { ...brand, name: 'Code', icon: <img src="/brand/agentsam-code.svg" alt="" className="size-6" /> } : (() => {
       const active = installedAppNodes.find(app => app.href &&
         (app.href.includes('?')
           ? navPathname === app.href
@@ -595,11 +603,11 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
         window.open(item.open,'_blank','noopener,noreferrer');
       } else go('/admin/artifacts?view=starred');
     },
-    projects: workProjects.map(item => ({id:item.id,name:item.name,pinned:item.starred,updatedAt:item.updatedAt ? Date.parse(item.updatedAt) : undefined})),
+    projects: isCodeApplication ? state.projects.map(item => ({id:item.id,name:item.name,pinned:item.pinned,updatedAt:item.updatedAt})) : workProjects.map(item => ({id:item.id,name:item.name,pinned:item.starred,updatedAt:item.updatedAt ? Date.parse(item.updatedAt) : undefined})),
     historyStatus,onRetryHistory:()=>setHistoryRevision(value=>value+1),
-    conversations: [
-      ...accountChats.map(chat => ({id:chat.id,title:chat.title,projectId:chat.projectId || undefined,pinned:chat.pinned,updatedAt:chat.updatedAt * 1000})),
-      ...state.chats.filter(item => item.id !== 'chat-studio' && item.messages.some(message => message.role === 'user')
+    conversations: isCodeApplication ? state.chats.filter(item => state.codeSessionIds.includes(item.id)).map(item => ({id:item.id,title:item.title,projectId:item.projectId || undefined,pinned:item.pinned,updatedAt:item.updatedAt})) : [
+      ...accountChats.filter(chat => !state.codeSessionIds.includes(chat.id)).map(chat => ({id:chat.id,title:chat.title,projectId:chat.projectId || undefined,pinned:chat.pinned,updatedAt:chat.updatedAt * 1000})),
+      ...state.chats.filter(item => item.id !== 'chat-studio' && !state.codeSessionIds.includes(item.id) && item.messages.some(message => message.role === 'user')
         && !accountChats.some(chat => chat.id === item.id))
         .map(item => ({id:item.id,title:item.title,projectId:item.workProjectId,pinned:item.pinned,updatedAt:item.updatedAt})),
     ],
@@ -607,7 +615,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     showSidebarHeader: true,
     // New conversation is the first entry; product destinations follow below.
     showHistory: true,
-    mobileNavigationPresentation: isMerchantRoute ? 'immersive' : 'drawer',
+    mobileNavigationPresentation: 'immersive',
     destinations: [
       {id:'code',label:'Code',icon:'code'},
       // Render the platform-owned business destinations first. These are the
@@ -618,7 +626,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       {id:'installed-apps',label:'Apps',icon:'apps',children:installedAppChildren},
       ...(navigation.utilities || []),
     ].map(destination).map(item => item.id === 'code' ? {
-      ...item, icon: <Code2 />, onSelect: () => { setMode('work'); state.setWorkSurface('code'); go('/admin/agentsam'); },
+      ...item, icon: <img src="/brand/agentsam-code.svg" alt="" className="size-5" />, onSelect: () => { state.setActiveApplication('code'); go('/admin/agentsam'); },
     } : item.id === 'installed-apps' ? {
       ...item,
       action: { label: 'Install apps', onSelect: openAppsInstaller },
@@ -626,13 +634,16 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     } : item),
     onNavigate: go,
     onSearch: () => window.dispatchEvent(new Event('agentsam:open-command-palette')),
-    onCreateConversation: () => { state.setWorkSurface('chat'); setMode('chat'); state.startChat(); go('/admin/agentsam'); },
+    onCreateConversation: () => { if (isCodeApplication) { state.createCodeSession(); return; } state.setActiveApplication('agentsam'); state.setWorkSurface('chat'); setMode('chat'); state.startChat(); go('/admin/agentsam'); },
     onSelectConversation: (id) => {
+      if (isCodeApplication && state.codeSessionIds.includes(id)) { state.setActiveCodeSession(id); return; }
+      state.setActiveApplication('agentsam');
       if (state.chats.some(item => item.id === id)) state.setActiveChat(id);
       go('/admin/chats/' + encodeURIComponent(id));
     },
-    onSelectProject: (id) => go('/admin/projects/'+encodeURIComponent(id)),
+    onSelectProject: (id) => { if (isCodeApplication) state.setActiveCodeProject(id); else go('/admin/projects/'+encodeURIComponent(id)); },
     onPinProject: (id) => {
+      if (isCodeApplication) { state.pinProject(id); return; }
       const selected=workProjects.find(item=>item.id===id);
       if (!selected) return;
       void import('@/components/work/LocalStudioWorkPage').then(async ({sharedLiveWorkHost}) => {
@@ -642,6 +653,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       }).catch(()=>toast.error('Project pin could not be saved.'));
     },
     onRenameProject: (id, name) => {
+      if (isCodeApplication) { state.renameProject(id, name); return; }
       const normalized = name.trim();
       if (!normalized) return;
       void import('@/components/work/LocalStudioWorkPage').then(async ({sharedLiveWorkHost}) => {
@@ -722,7 +734,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     ],
     projectActions: [
       { id: 'home', label: 'Project home', icon: <Folder />, onSelect: () => go('/admin/projects') },
-      { id: 'files', label: 'Project files', icon: <Files />, onSelect: () => state.openSideTab('files') },
+      { id: 'files', label: 'Project files', icon: <Files />, onSelect: () => { state.setActiveApplication('code'); go('/admin/agentsam'); } },
     ],
     // Conversation actions are about the conversation, not a second app or panel launcher.
     // Installed apps and native Side Stage surfaces live in the Side Stage + menu.
@@ -753,13 +765,13 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
         { id: 'edit-site', label: 'Create or edit a site', icon: <Globe />, onSelect: () => go('/admin/sites') },
       ],
       sourceActions: [
-        { id: 'browse-files', label: 'Browse files', icon: <Files />, onSelect: () => { state.openSideTab('files', { ephemeral: false }); state.setSideOpen(true); } },
-        { id: 'open-files-library', label: 'Open file library', icon: <Folder />, onSelect: () => go('/admin/files') },
+        { id: 'browse-files', label: 'Browse files', icon: <Files />, onSelect: () => { state.setActiveApplication('code'); go('/admin/agentsam'); } },
+        { id: 'open-files-library', label: 'Open file library', icon: <Folder />, onSelect: () => { state.setActiveApplication('code'); go('/admin/agentsam'); } },
       ],
     } : undefined,
     resourceActions: [
       { id: 'outputs', label: 'Outputs', icon: <BookOpen />, onSelect: () => state.openSideTab('artifacts') },
-      { id: 'files', label: 'Files & sources', icon: <Files />, onSelect: () => state.openSideTab('files') },
+      { id: 'files', label: 'Files & sources', icon: <Files />, onSelect: () => { state.setActiveApplication('code'); go('/admin/agentsam'); } },
       { id: 'site', label: 'Create or edit a site', icon: <Globe />, onSelect: () => go('/admin/cms') },
     ],
   };
@@ -770,30 +782,31 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     window.dispatchEvent(new Event('agentsam:workspace-navigation'));
     return () => {if(host.__agentsamWorkspaceNavigation===projection)delete host.__agentsamWorkspaceNavigation;};
   },[state.chats,state.activeChatId,workProjects,historyStatus]);
-  return <CompanionProvider accountKey={user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={false} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (user && !user.isDevFallback ? user.id : "local")}>
+  return <CompanionProvider accountKey={user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={false} mobileBreakpoint={760} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (user && !user.isDevFallback ? user.id : "local")}>
     <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-platform-console="true" data-conversation={isConversation ? "true" : "false"} data-application-context={isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
-      {!embedded ? <Nav.Sidenav /> : null}
+      <Nav.Sidenav />
       <div className="agentsam-main">
-        {!embedded && isAgentSamHome ? <Nav.Topbar className="platform-console-topbar">
-          <Nav.Trigger aria-label="Toggle sidebar" />
+        <Nav.Topbar className="platform-console-topbar" data-global-header="true">
+          <Nav.Trigger aria-label="Open main navigation" />
           <Nav.TopbarSpacer />
-          {isCodeApplication
-            ? <div className="agentsam-code-context" aria-label="Code application"><Code2 size={16} /><span>Code</span></div>
-            : <div className="agentsam-global-mode-control"><Nav.ModeSwitcher /></div>}
-          {!isCanvasRoute && state.sideOpen ? <MobileStageActions desktopHidden /> : null}
-          <NotificationsMenu />
-        </Nav.Topbar> : null}
+        </Nav.Topbar>
         <OfflineBanner />
-        <div className="platform-console-stage" data-assistant-focused={!isConversation && !isCanvasRoute && globalAssistantFocused && state.sideOpen ? "true" : "false"}>
-          <main className="agentsam-route">{pathname === '/admin/home'
+        <div className="platform-console-stage" data-code-context={isCodeApplication ? "true" : "false"} data-side-dock={state.sideDock} data-side-open={state.sideOpen ? "true" : "false"} data-assistant-focused={globalAssistantFocused && state.sideOpen ? "true" : "false"}>
+          {state.sideOpen && !isCanvasRoute && state.sideDock === 'left' ? <>
+            <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties}>
+              <SideStage workFocused={globalAssistantFocused} onFocusToggle={() => state.setSideFocused(!globalAssistantFocused)} sideDock="left" onDockChange={state.setSideDock} />
+            </aside>
+            {!globalAssistantFocused && <SplitHandle label="Resize Side Stage" onDrag={(delta) => setGlobalAssistantWidth((width) => Math.max(isCodeApplication ? 180 : 280, Math.min(760, width + delta)))} onDoubleClick={() => setGlobalAssistantWidth(390)} />}
+          </> : null}
+          <main className="agentsam-route" hidden={isCodeApplication}>{pathname === '/admin/home'
             ? <iframe ref={embeddedHomeFrame} title="AgentSam admin home" src="/ecommerce-cms-agentsam/admin/home.html?__agentsamEmbedded=1"
                 className="agentsam-embedded-home-frame h-full min-h-0 w-full flex-1 border-0" />
             : <Outlet />}</main>
-          {!isConversation && !isCanvasRoute && state.sideOpen ? <>
-            {!globalAssistantFocused && <SplitHandle label="Resize AgentSam panel" onDrag={(delta) => setGlobalAssistantWidth((width) => Math.max(320, Math.min(720, width - delta)))} onDoubleClick={() => setGlobalAssistantWidth(390)} />}
-            <aside className="platform-console-assistant" aria-label="AgentSam Side Assistant"
-              style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties}>
-              <SideStage workFocused={globalAssistantFocused} onFocusToggle={() => setGlobalAssistantFocused((focused) => !focused)} />
+          {codeVisited ? <div className="agentsam-code-route" hidden={!isCodeApplication}><CodeWorkspace active={isCodeApplication} /></div> : null}
+          {state.sideOpen && !isCanvasRoute && state.sideDock !== 'left' ? <>
+            {!globalAssistantFocused && <SplitHandle label="Resize Side Stage" onDrag={(delta) => setGlobalAssistantWidth((width) => Math.max(isCodeApplication ? 180 : 280, Math.min(760, width - delta)))} onDoubleClick={() => setGlobalAssistantWidth(390)} />}
+            <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties}>
+              <SideStage workFocused={globalAssistantFocused} onFocusToggle={() => state.setSideFocused(!globalAssistantFocused)} sideDock="right" onDockChange={state.setSideDock} />
             </aside>
           </> : null}
         </div>
@@ -834,7 +847,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       <DesktopStartupOverlay />
       {isAgentSamHome ? <AgentSamStatusBuddy /> : null}
       {isAgentSamHome ? <AgentSamDuoHandoff /> : null}
-      <AnnotationHelper key={JSON.stringify([pathname, state.activeChatId, state.activeSideTabId, state.sideOpen, state.workSurface])} />
+      <AnnotationHelper key={JSON.stringify([pathname, state.activeChatId, state.activeCodeSessionId, state.activeApplication, state.activeSideTabId, state.sideOpen, state.sideFocused, state.workSurface])} />
       <Toaster theme={theme === 'light' ? 'light' : 'dark'} position="bottom-center" />
     </Nav.Scope>
   </Nav.Provider></TooltipProvider></ToolPermissionProvider></CompanionProvider>;

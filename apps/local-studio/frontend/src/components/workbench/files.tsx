@@ -14,7 +14,7 @@ import '@inneranimalmedia/agentsam-ide/surface/workspace-editor.css';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 const renderIDEWorkspaceMarkdown = (content:string) => <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>;
-import { useActiveProject, useWorkStore } from '@/lib/work/store';
+import { useWorkStore } from '@/lib/work/store';
 import { isAuthorizedHostProject, projectNeedsConnection } from '@/lib/work/workspace-restore';
 import { createRuntimeIDEWorkspace } from '@/lib/work/ide-workspace';
 import { browserFsaAvailable, chooseBrowserFsaIDEWorkspace, restoreBrowserFsaIDEWorkspace, reconnectBrowserFsaIDEWorkspace, type FileWorkspace, type BrowserFsaRestore } from '@inneranimalmedia/agentsam-ide/workspace';
@@ -37,12 +37,14 @@ const descriptions: Record<IDEFileSourceId, string> = {
   docker: 'Docker — requires an authorized host Docker engine',
 };
 
-export function FilesStage({ tab, active = true, onRequestFocus }: {
+export function FilesStage({ tab, active = true, onRequestFocus, projectId, onProjectSelect }: {
   tab: SideTab;
   active?: boolean;
   onRequestFocus?: () => void;
+  projectId?: string | null;
+  onProjectSelect?: (id: string) => void;
 }) {
-  const project = useActiveProject();
+  const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [terminalSourceUnavailable, setTerminalSourceUnavailable] = useState(true);
   const canOpenTerminal = !terminalSourceUnavailable && project?.kind === 'filesystem'
@@ -80,6 +82,8 @@ export function FilesStage({ tab, active = true, onRequestFocus }: {
         canOpenTerminal={canOpenTerminal}
         onToggleTerminal={toggleWorkspaceTerminal}
         onTerminalAvailabilityChange={setTerminalSourceUnavailable}
+        projectId={projectId}
+        onProjectSelect={onProjectSelect}
       />
     </div>
     {active && canOpenTerminal && terminalOpen ? <section className="h-[36%] min-h-28 shrink-0 border-t border-border" aria-label="Workspace terminal">
@@ -88,12 +92,13 @@ export function FilesStage({ tab, active = true, onRequestFocus }: {
   </section>;
 }
 
-function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange }: { tab: SideTab; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: () => void; onTerminalAvailabilityChange: (unavailable: boolean) => void }) {
-  const project = useActiveProject();
+function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect }: { tab: SideTab; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: () => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void }) {
+  const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const { user, isPending: identityPending } = useCurrentUserState();
   const browserScope = !identityPending && user?.id ? user.id : '';
   const projects = useWorkStore(state => state.projects);
-  const selectProject = useWorkStore(state => state.setActiveProject);
+  const setActiveProject = useWorkStore(state => state.setActiveProject);
+  const selectProject = onProjectSelect ?? setActiveProject;
   const [connectOpen, setConnectOpen] = useState(false);
   const openRuntimeSettings = () => window.dispatchEvent(new CustomEvent('agentsam:navigate', { detail: { to: '/admin/settings/runtime' } }));
   const rememberedProjects = projects.filter(item => item.kind === 'filesystem' && (item.workspaceRoot || item.name));
@@ -256,7 +261,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     <DialogContent>
       <DialogTitle className="sr-only">Connect a project</DialogTitle>
       <DialogDescription className="sr-only">Connect an authorized project or open a folder.</DialogDescription>
-      <WorkspaceGate project={project} force onOpenBrowserFolder={browserFsaReady?openBrowserFolder:undefined} />
+      <WorkspaceGate project={project} force application="code" onProjectSelect={selectProject} onOpenBrowserFolder={browserFsaReady?openBrowserFolder:undefined} />
     </DialogContent>
   </Dialog>;
   if(browserWorkspace) return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" aria-label="Authorized browser folder IDE">

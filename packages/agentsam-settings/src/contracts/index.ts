@@ -596,7 +596,7 @@ export interface SettingsHost {
   /** Provider-scoped live repository read; no tokens returned to Settings. */
   listPluginRepositories?(pluginId: string): Promise<{repositories:SettingsPluginRepository[];hasMore:boolean}>;
   setPluginEnabled?(id: string, enabled: boolean): Promise<void>;
-  beginPluginSetup?(id: string, options?: {allowWrites?: boolean;fullCloudflareAccess?:boolean}): Promise<void>;
+  beginPluginSetup?(id: string, options?: {allowWrites?: boolean;fullCloudflareAccess?:boolean;returnTo?:string}): Promise<void>;
   beginPlatformPluginSetup?(plugin: SettingsPlatformPlugin): Promise<void>;
   disconnectPlugin?(id: string): Promise<void>;
   setPluginPresentation?(id: string, patch: {composerVisible?:boolean;settingsVisible?:boolean}): Promise<void>;

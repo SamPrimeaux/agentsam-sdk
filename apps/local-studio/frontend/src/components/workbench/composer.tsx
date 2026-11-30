@@ -44,6 +44,7 @@ export function Composer({
   showWorkShortcuts = false,
   artifactContext,
   contextual = false,
+  codeMode = false,
 }: {
   targetId: string;
   targetKind: "chat" | "side";
@@ -58,6 +59,7 @@ export function Composer({
   artifactContext?: { id: string; title: string };
   /** Compact contextual composer; retains the canonical model and plugin picker. */
   contextual?: boolean;
+  codeMode?: boolean;
 }) {
   const value = useWorkStore((s) => s.drafts[targetId] ?? "");
   const { user } = useCurrentUserState();
@@ -85,6 +87,8 @@ export function Composer({
   const runMode = useWorkStore((s) => s.runModes[targetId] ?? defaultRunModeForTarget(targetKind));
   const setRunMode = useWorkStore((s) => s.setRunMode);
   const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const photosRef = useRef<HTMLInputElement>(null);
   const goal = useWorkStore((s) => targetKind === "chat" ? s.goals[targetId] : undefined);
   const clearGoal = useWorkStore((s) => s.clearGoal);
   const toggleGoalPaused = useWorkStore((s) => s.toggleGoalPaused);
@@ -401,6 +405,10 @@ export function Composer({
           event.target.value = "";
         }}
       />
+      {codeMode && <>
+        <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event=>{void onFiles(event.target.files);event.target.value="";}} />
+        <input ref={photosRef} type="file" accept="image/*" multiple className="hidden" onChange={event=>{void onFiles(event.target.files);event.target.value="";}} />
+      </>}
       {!contextual && goal ? (
         <GoalStatusStrip
           className="mx-auto mb-2 w-full max-w-6xl rounded-xl bg-card/70 px-3 py-2 text-foreground shadow-hairline backdrop-blur"
@@ -458,6 +466,10 @@ export function Composer({
         onProject={targetKind === 'chat' ? openProject : undefined}
         activeMode={runMode}
         onModeChange={mode => setRunMode(targetId,mode)}
+        codeMode={codeMode}
+        onCamera={codeMode ? ()=>cameraRef.current?.click() : undefined}
+        onPhotos={codeMode ? ()=>photosRef.current?.click() : undefined}
+        onGoal={codeMode ? ()=>openSideTab("goal",{title:"Pursue goal",parentChatId:targetId,ephemeral:false}) : undefined}
         contextLabel={contextLabel}>{({ trigger, onKeyDown, onSelect, openPlugins }) => <>
         <AgentComposer
         value={value}
@@ -468,9 +480,9 @@ export function Composer({
         streaming={streaming}
         queueWhileStreaming={!onSubmit && !pendingAttachments.length}
         hasPendingContent={pendingAnnotations.length > 0 || pendingAttachments.length > 0}
-        placeholder={imageMode ? 'Describe the image to create…' : streaming && !onSubmit ? 'Follow up' : artifactContext ? "Ask about these slides…" : targetKind === "side" ? placeholder : !workMode ? "Ask AgentSam" : RUN_MODE_PLACEHOLDERS[runMode]}
+        placeholder={imageMode ? 'Describe the image to create…' : streaming && !onSubmit ? 'Follow up' : artifactContext ? "Ask about these slides…" : targetKind === "side" || codeMode ? placeholder : !workMode ? "Ask AgentSam" : RUN_MODE_PLACEHOLDERS[runMode]}
         toolbarStart={<>{trigger}{imageMode ? <button type="button" className="as-work-mode-indicator" onClick={() => setImageMode(false)} title="Leave image creation mode"><ImagePlus size={14}/> Image creation <X size={13}/></button> : null}</>}
-        toolbarEnd={<><ModelSelect workStyle /><IconAction type="button" size="icon-sm" className="as-composer-dictate" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
+        toolbarEnd={<><ModelSelect workStyle gauge={codeMode} /><IconAction type="button" size="icon-sm" className="as-composer-dictate" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
         attachmentPreview={attachmentPreview}
         sendControl={sendControl}
         cancelControl={cancelControl}

@@ -1,4 +1,3 @@
-import { loadProviderWidgetData } from "@/lib/widgets/provider-widget-data";
 import { listStudioThemes, themeManagement } from "@/lib/themes/inventory";
 import { studioAccountHost } from "@/lib/account/account-host";
 import { THEME_PROJECTS_CHANGED } from "@/lib/themes/projects";

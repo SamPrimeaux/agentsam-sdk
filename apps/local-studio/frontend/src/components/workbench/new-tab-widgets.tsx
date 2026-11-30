@@ -129,7 +129,7 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
     if(key==='artifact-preview'){work.setSideOpen(false);navigateApp('/admin/library');return;}
     if(key==='design-entry'){work.setSideOpen(false);navigateApp('/admin/canvas?workspace=creative');return;}
     if(key==='slides-entry'||key==='whiteboard-entry'){startArtifactCreation(key==='slides-entry'?'slides':'whiteboard');return;}
-    if(key==='code-entry'){work.setWorkSurface('code');return;}
+    if(key==='code-entry'){work.setActiveApplication('code');window.dispatchEvent(new CustomEvent('agentsam:navigate',{detail:{to:'/admin/agentsam'}}));return;}
     if(key==='design-system-entry'||key==='brand-guidelines-entry'){work.setSideOpen(false);navigateApp(key==='design-system-entry'?'/admin/canvas?host=system':'/admin/canvas?host=slides&template=brand-guidelines');}
   },openArtifact(id){const a=artifactItems.find(item=>item.id===id);if(a)openLibraryArtifact(a);}};
   const reorder = (sourceKey: string, targetKey: string) => {

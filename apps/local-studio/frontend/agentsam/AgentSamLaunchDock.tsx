@@ -12,6 +12,8 @@ export function AgentSamLaunchDock() {
   const navigate = useNavigate();
   const setSideOpen = useWorkStore((state) => state.setSideOpen);
   const workSurface = useWorkStore((state) => state.workSurface);
+  const activeApplication = useWorkStore(state => state.activeApplication);
+  const sideOpen = useWorkStore(state => state.sideOpen);
   const terminalStageActive = useWorkStore(state => state.sideOpen && state.sideTabs.some(tab => tab.id === state.activeSideTabId && tab.kind === "terminal"));
   const setWorkSurface = useWorkStore((state) => state.setWorkSurface);
   const [path, routeSearch = ''] = (data.pathname ?? '').split('?');
@@ -28,11 +30,12 @@ export function AgentSamLaunchDock() {
   const storeRoute = ['/admin/store','/admin/pages','/admin/preferences','/admin/products','/admin/orders'].includes(storePath);
   // The sidebar drawer takes precedence. Beyond the nav provider's 901px
   // mobile threshold, only Work opts into the 902–1099px compact dock.
-  if ((isMobile && open && storeRoute) || (!launchRoute && !conversationRoute && !libraryRoute && !storeRoute)) return null;
+  if ((isMobile && open) || sideOpen || (conversationRoute && activeApplication === 'code') || (!launchRoute && !conversationRoute && !libraryRoute && !storeRoute)) return null;
   const showPage = (path: string) => {
     setOpen(false);
     // A dedicated route must not open a second SideStage over itself.
     setSideOpen(false);
+    if (path === '/admin/agentsam') useWorkStore.getState().setActiveApplication('agentsam');
     data.onNavigate?.(path);
   };
 
@@ -70,8 +73,8 @@ export function AgentSamLaunchDock() {
   if (conversationRoute) {
     return <Nav.LaunchDock coverage="tablet" label="Work surfaces" items={[
       { id: 'chat', label: 'Chat', icon: <MessageCircle />, active: !terminalStageActive && workSurface === 'chat', onSelect: () => setWorkSurface('chat') },
-      { id: 'files', label: 'Files', icon: <Folder />, active: !terminalStageActive && workSurface === 'files', onSelect: () => setWorkSurface('files') },
-      { id: 'code', label: 'Code', icon: <FileCode />, active: !terminalStageActive && workSurface === 'code', onSelect: () => setWorkSurface('code') },
+      { id: 'files', label: 'Files', icon: <Folder />, active: false, onSelect: () => useWorkStore.getState().openSideTab('files') },
+      { id: 'code', label: 'Code', icon: <FileCode />, active: false, onSelect: () => { useWorkStore.getState().setActiveApplication('code'); data.onNavigate?.('/admin/agentsam'); } },
       { id: 'terminal', label: 'Terminal', icon: <SquareTerminal />, active: terminalStageActive || workSurface === 'terminal', onSelect: () => setWorkSurface('terminal') },
       { id: 'preview', label: 'Preview', icon: <MonitorPlay />, active: !terminalStageActive && workSurface === 'preview', onSelect: () => setWorkSurface('preview') },
     ]} />;

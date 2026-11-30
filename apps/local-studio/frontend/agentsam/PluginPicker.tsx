@@ -1,7 +1,7 @@
 import { IconAction } from "@/components/ui/icon-action";
 import { AddKeyModal } from "@/components/settings/AddKeyModal";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { Bot, Box, Check, ChevronRight, Command as CommandIcon, Database, FileCode, Film, Folder, Globe, KeyRound, Layers, Library, Plug, Plus, Search, Settings2, ShieldCheck, Sparkles, SquareTerminal, Target, Upload, Users, Wrench, X } from 'lucide-react';
+import { Camera, Image, Paperclip, ListTodo, Bot, Box, Check, ChevronRight, Command as CommandIcon, Database, FileCode, Film, Folder, Globe, KeyRound, Layers, Library, Plug, Plus, Search, Settings2, ShieldCheck, Sparkles, SquareTerminal, Target, Upload, Users, Wrench, X } from 'lucide-react';
 import type { AgentRunMode } from '@inneranimalmedia/agentsam-contracts';
 import { filterComposerCatalog, projectComposerCatalog, type ComposerCatalogEntry } from '@inneranimalmedia/agentsam-workbench/capabilities';
 import { loadComposerCatalog } from './plugins';
@@ -24,7 +24,7 @@ function PlusMenuRow({ icon, title, hint, onClick, meta, desktopOnly = false, ch
   </button>;
 }
 
-export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrary, onImage, onWebSearch, onProject, activeMode, onModeChange, contextLabel, children }: {
+export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrary, onImage, onWebSearch, onProject, activeMode, onModeChange, contextLabel, codeMode, onCamera, onPhotos, onGoal, children }: {
   targetChatId?: string;
   value: string;
   onChange: (value: string) => void;
@@ -36,6 +36,10 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   activeMode?: AgentRunMode;
   onModeChange?: (mode: AgentRunMode) => void;
   contextLabel?: string;
+  codeMode?: boolean;
+  onCamera?: () => void;
+  onPhotos?: () => void;
+  onGoal?: () => void;
   children: (controls: {
     trigger: ReactNode;
     onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
@@ -326,14 +330,21 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         setOpen(typingMention||typingCommand);
       },
     })}
-    {open&&<div className="agentsam-plugin-menu" id={id} role="dialog" aria-label="Add to your message" data-placement={placement} data-section={section} data-typed-mention={Boolean(match)} data-typed-command={Boolean(commandMatch)} style={{'--agentsam-plugin-menu-max-height':`${menuMaxHeight}px`} as CSSProperties}>
+    {open&&<div className="agentsam-plugin-menu" id={id} role="dialog" aria-label="Add to your message" data-placement={placement} data-section={section} data-code-menu={codeMode ? "true" : undefined} data-typed-mention={Boolean(match)} data-typed-command={Boolean(commandMatch)} style={{'--agentsam-plugin-menu-max-height':`${menuMaxHeight}px`} as CSSProperties}>
       {section!=='root'&&<div className="agentsam-plugin-heading">
         {!(section==='mention' && match) && !(section==='commands' && commandMatch) && <button type="button" className="as-nav-button" aria-label="Back to add menu" onClick={()=>{setSection('root');setQuery('');setMentionFromComposer(false);setCommandFromComposer(false);setActive(0);}}>Back</button>}
         <strong>{section==='more'?'More':section==='skills'?'Skills':section==='commands'?'Slash commands':section==='credentials'?'Keys & secrets':section==='modes'?'Agent mode':section==='browser-tabs'?'Add browser tabs':'Plugins and tools'}</strong>
         <IconAction type="button" className="as-nav-button" label="Close capabilities" onClick={()=>setOpen(false)}><X size={16}/></IconAction>
       </div>}
       {section==='mention' && match && !match[1] && <div className="agentsam-plugin-mention-hint">Type to search plugins and tools</div>}
-      {section==='root' ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
+      {section==='root' && codeMode ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
+        {onCamera && <PlusMenuRow icon={<Camera/>} title="Camera" hint="" onClick={()=>{setOpen(false);onCamera();}}/>}
+        {onPhotos && <PlusMenuRow icon={<Image/>} title="Photos" hint="" onClick={()=>{setOpen(false);onPhotos();}}/>}
+        {onAttach && <PlusMenuRow icon={<Paperclip/>} title="Files" hint="" onClick={()=>{setOpen(false);onAttach();}}/>}
+        <PlusMenuRow icon={<Plug/>} title="Plugins" hint="" onClick={()=>{setSection('mention');setMentionFromComposer(false);setQuery('');setActive(0);}}/>
+        <PlusMenuRow icon={<ListTodo/>} title="Plan mode" hint="" meta={activeMode==='plan'?'On':undefined} onClick={()=>{onModeChange?.(activeMode==='plan'?'agent':'plan');setOpen(false);}}/>
+        {onGoal && <PlusMenuRow icon={<Target/>} title="Pursue goal" hint="" onClick={()=>{setOpen(false);onGoal();}}/>}
+      </div> : section==='root' ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
         {onAttach&&<PlusMenuRow icon={<Upload size={17}/>} title="Add photos & files" hint="Upload from computer" onClick={()=>{setOpen(false);onAttach();}}/>}
         {onLibrary&&<PlusMenuRow icon={<Library size={17}/>} title="Add from Library" hint="Browse saved media and files" onClick={()=>{setOpen(false);onLibrary();}}/>}
         {onImage&&<PlusMenuRow icon={<img className="agentsam-composer-action-image" src="/api/brand-assets/composer-actions/v1/create-image-64.webp" alt="" aria-hidden="true" draggable={false}/>} iconImage title="Create image" hint="Visualize anything" onClick={()=>{setOpen(false);onImage();}}/>}

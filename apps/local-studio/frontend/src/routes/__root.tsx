@@ -1,6 +1,5 @@
 import { createRootRoute, HeadContent, Outlet, Scripts, useRouterState } from "@tanstack/react-router";
 import { AgentSamShell } from "../../agentsam/AgentSamShell";
-import { PackagedConsoleFrame } from "../../agentsam/PackagedConsoleFrame";
 import { AuthProvider } from "@/lib/auth/provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
@@ -88,14 +87,10 @@ function RootDocument() {
 function ApplicationOutlet() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   if (pathname === "/admin/home") {
-    // Canonical signed-in Home remains /admin/home on web and desktop.
-    // Its existing Ecommerce page mounts within the shared host, so opening Home
-    // does not silently replace the global navigation and companion.
-    return <PackagedConsoleFrame><AgentSamShell embedded /></PackagedConsoleFrame>;
+    // The React AgentSam shell owns global navigation and the application frame.
+    // The legacy Home content remains an embedded product surface, not a shell host.
+    return <AgentSamShell />;
   }
-  // Installed pages keep the existing navigation/runtime context even though
-  // the product owns its one visible console frame.
-  if (pathname === '/admin/apps/ecommerce-cms-agentsam') return <AgentSamShell embedded />;
   const isApp = pathname === "/" || /^\/(agentsam|chats|cms|sites|store|content|media|cad|samsketch|samspeaks|samsculpt|database|projects|artifacts|mail|tickets|collaborate|files|browse|cli|ship|widgets|goalguru|ideas|library|settings|docs|help)(\/|$)/.test(pathname);
-  return (isApp || isStudioShellAdminPath(pathname)) ? <PackagedConsoleFrame><AgentSamShell embedded /></PackagedConsoleFrame> : <Outlet />;
+  return (isApp || isStudioShellAdminPath(pathname)) ? <AgentSamShell /> : <Outlet />;
 }

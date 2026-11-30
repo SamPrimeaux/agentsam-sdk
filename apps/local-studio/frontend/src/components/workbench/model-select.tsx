@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, Cpu, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, Cpu, Gauge, RefreshCw } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,7 +37,7 @@ function eligibilityLabel(reason?: string | null) {
   return "Chat capability not reported";
 }
 
-export function ModelSelect({ compact = false, workStyle = false }: { compact?: boolean; workStyle?: boolean }) {
+export function ModelSelect({ compact = false, workStyle = false, gauge = false }: { compact?: boolean; workStyle?: boolean; gauge?: boolean }) {
   const selection = useWorkStore((s) => s.modelSelection);
   const selectionMode = useWorkStore((s) => s.modelSelectionMode);
   const setModelSelection = useWorkStore((s) => s.setModelSelection);
@@ -135,12 +135,13 @@ export function ModelSelect({ compact = false, workStyle = false }: { compact?: 
           className={cn(
             "inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground",
             compact && "size-8 shrink-0 justify-center p-0",
-            workStyle && "max-w-[170px] rounded-lg bg-muted/50 text-foreground/90 hover:bg-muted/80",
+            workStyle && !gauge && "max-w-[170px] rounded-lg bg-muted/50 text-foreground/90 hover:bg-muted/80",
+            gauge && "size-10 justify-center p-0",
           )}
           aria-label={`Select model: ${triggerLabel}`}
           title={`Model: ${triggerLabel}. Click to choose.`}
         >
-          {compact ? <Cpu className="size-4" aria-hidden="true" /> : <><Cpu className="size-3.5 shrink-0 opacity-75" aria-hidden="true"/><span className="max-w-40 truncate">{triggerLabel}</span><ChevronDown className="size-3 opacity-70" /></>}
+          {gauge ? <Gauge className="size-5" aria-hidden="true" /> : compact ? <Cpu className="size-4" aria-hidden="true" /> : <><Cpu className="size-3.5 shrink-0 opacity-75" aria-hidden="true"/><span className="max-w-40 truncate">{triggerLabel}</span><ChevronDown className="size-3 opacity-70" /></>}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={workStyle ? 'end' : 'start'} className={cn("max-h-[420px] w-80 overflow-y-auto p-1.5", workStyle && "w-72 rounded-xl border-border/70 bg-popover/95 shadow-xl backdrop-blur-xl")}>

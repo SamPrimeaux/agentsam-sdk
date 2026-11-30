@@ -2,7 +2,7 @@ import { useState } from "react";
 import { FolderGit2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useWorkStore } from "@/lib/work/store";
+import { useWorkStore, type StudioApplication } from "@/lib/work/store";
 import { isAuthorizedHostProject, projectNeedsConnection } from "@/lib/work/workspace-restore";
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
 
@@ -11,10 +11,12 @@ type Props = {
   force?: boolean;
   /** Explicit user gesture to open a Chromium web/PWA File System Access folder. */
   onOpenBrowserFolder?: () => Promise<void>;
+  application?: StudioApplication;
+  onProjectSelect?: (id: string) => void;
 };
 
 /** Connects the editor to a real, authorized filesystem. */
-export function WorkspaceGate({ project, force = false, onOpenBrowserFolder }: Props) {
+export function WorkspaceGate({ project, force = false, onOpenBrowserFolder, application = "agentsam", onProjectSelect }: Props) {
   const connectHost = useWorkStore((s) => s.createFilesystemProject);
   const projects = useWorkStore((s) => s.projects);
   const setActiveProject = useWorkStore((s) => s.setActiveProject);
@@ -34,11 +36,13 @@ export function WorkspaceGate({ project, force = false, onOpenBrowserFolder }: P
     setBusy(true);
     setError(null);
     try {
-      await connectHost({
+      const projectId = await connectHost({
         root: "",
         name: name.trim() || undefined,
         runtimeBaseUrl: runtimeUrl.trim(),
+        application,
       });
+      onProjectSelect?.(projectId);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -66,7 +70,7 @@ export function WorkspaceGate({ project, force = false, onOpenBrowserFolder }: P
                 variant={host.id === project?.id ? "default" : "outline"}
                 size="sm"
                 className="w-full justify-start"
-                onClick={() => setActiveProject(host.id)}
+                onClick={() => { if (onProjectSelect) onProjectSelect(host.id); else setActiveProject(host.id); }}
               >
                 <FolderGit2 className="size-3.5" />
                 <span className="truncate">{host.name}</span>
