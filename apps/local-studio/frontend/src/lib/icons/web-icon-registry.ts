@@ -55,7 +55,8 @@ export const WEB_ICON_REGISTRY: Partial<Record<string, LucideIcon>> = {
   inspect: Search,
   search: Search,
   code: Code2,
-  terminal: TerminalIcon,
+  // The custom forwarded SVG icon crosses the linked workspace's duplicate React types.
+  terminal: TerminalIcon as unknown as LucideIcon,
   browser: Globe,
   workflow: Workflow,
   database: Database,

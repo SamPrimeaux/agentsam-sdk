@@ -8,6 +8,9 @@ export function SplitHandle({
   onDoubleClick,
   label,
   className,
+  value,
+  min,
+  max,
 }: {
   axis?: "x" | "y";
   onDrag: (deltaPx: number) => void;
@@ -15,6 +18,9 @@ export function SplitHandle({
   onDoubleClick?: () => void;
   label: string;
   className?: string;
+  value?: number;
+  min?: number;
+  max?: number;
 }) {
   return (
     <ResizableStageHandle
@@ -23,6 +29,9 @@ export function SplitHandle({
       onDragEnd={onDragEnd}
       onDoubleClick={onDoubleClick}
       label={label}
+      value={value}
+      min={min}
+      max={max}
       className={cn("studio-separator", axis === "y" && "is-row", className)}
       bodyResizeAttribute="data-resizing"
       bodyHoverAttribute="data-split-hover"

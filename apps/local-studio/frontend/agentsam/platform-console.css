@@ -40,17 +40,22 @@
 .platform-console-stage > :is(.agentsam-route,.agentsam-code-route) { display:flex; flex: 1 1 0%; width: 0; min-width: 0; min-height: 0; overflow: hidden; }
 .platform-console-stage > :is(.agentsam-route,.agentsam-code-route)[hidden] { display:none; }
 .platform-console-stage > .agentsam-route > iframe { display: block; width: 100%; max-width: 100%; height: 100%; min-width: 0; border: 0; }
-.platform-console-assistant { flex: 0 0 min(var(--platform-assistant-width, 390px), 46%); min-width: 0; max-width: 46%; display: flex; flex-direction: column; overflow: hidden; background: var(--nav-canvas); border-left: 1px solid var(--nav-border); }
+.platform-console-assistant { flex: 0 0 min(var(--platform-assistant-width, 390px), 76%); min-width: 0; max-width: 76%; display: flex; flex-direction: column; overflow: hidden; background: var(--nav-canvas); border-left: 1px solid var(--nav-border); }
 .platform-console-stage[data-assistant-focused="true"] > :is(.agentsam-route,.agentsam-code-route) { display: none; }
 .platform-console-stage[data-assistant-focused="true"] > .platform-console-assistant { flex: 1 1 auto; max-width: none; min-width: 0; }
 .platform-console-stage > .studio-separator { flex: 0 0 12px; }
 /* Keep tablet and half-desktop layouts split; an overlay at 850px used
    to hide half of Home instead of letting its container-responsive cards reflow. */
 @container studio-stage (max-width: 760px) {
-  .platform-console-assistant { position: absolute; z-index: 50; inset: 0 0 0 auto; width: min(100%, 420px); max-width: 100%; min-width: 0; box-shadow: -10px 0 30px #0003; }
-  .platform-console-stage > .studio-separator { display: none; }
+  .platform-console-assistant { position:absolute; z-index:50; inset:0 0 0 auto; width:min(var(--platform-assistant-width,390px),78%); max-width:78%; min-width:0; box-shadow:-10px 0 30px #0003; }
+  .platform-console-stage > .studio-separator { display:flex; position:absolute; z-index:51; top:0; bottom:0; width:16px; flex:0 0 16px; margin:0; }
+  .platform-console-stage[data-side-dock="right"] > .studio-separator { right:calc(min(var(--platform-assistant-width,390px),78%) - 8px); left:auto; }
+  .platform-console-stage[data-side-dock="left"] > .studio-separator { left:calc(min(var(--platform-assistant-width,390px),78%) - 8px); right:auto; }
 }
-@container studio-stage (max-width: 640px) { .platform-console-assistant { width: 100%; inset: 0; border: 0; } }
+@container studio-stage (max-width: 640px) {
+  .platform-console-assistant { width:100%; max-width:100%; inset:0; border:0; }
+  .platform-console-stage > .studio-separator { display:none; }
+}
 
 /* Shared AgentSam PET affordance; intentionally does not replace the inspector composer. */
 .platform-console .agentsam-pet-trigger {
@@ -92,18 +97,29 @@
 @container studio-stage (max-width:760px) { .platform-console-stage[data-side-dock="left"] > .platform-console-assistant { inset:0 auto 0 0; } }
 @container studio-stage (max-width:640px) { .platform-console-stage[data-side-dock="left"] > .platform-console-assistant { inset:0; border:0; } }
 
-/* A narrow desktop window is not a phone. Keep the browser/editor docked
-   next to Code even when the OS window occupies only half the display. */
-@media (min-width:761px) {
+/* Code keeps its desktop Codex split, while phone tools become a bottom sheet.
+   The conversation stays mounted and usable above the sheet. */
+@container studio-stage (max-width:640px) {
   .platform-console-stage[data-code-context="true"] > .platform-console-assistant {
-    position:relative; inset:auto; z-index:auto; width:0; min-width:0;
-    flex:0 0 min(var(--platform-assistant-width,390px),46%); max-width:46%;
-    box-shadow:none;
+    position:absolute;
+    z-index:50;
+    inset:auto 0 0;
+    width:100%;
+    height:min(76dvh,640px);
+    max-height:100%;
+    max-width:100%;
+    min-width:0;
+    min-height:220px;
+    flex:0 0 auto;
+    overflow:hidden;
+    border:1px solid var(--nav-border);
+    border-bottom:0;
+    border-radius:20px 20px 0 0;
+    background:var(--nav-canvas);
+    box-shadow:0 -16px 36px color-mix(in srgb,var(--nav-text) 14%,transparent);
   }
-  .platform-console-stage[data-code-context="true"] > .studio-separator {
-    display:flex; flex:0 0 6px;
-  }
-  .platform-console-stage[data-code-context="true"][data-assistant-focused="true"] > .platform-console-assistant {
-    flex:1 1 auto; max-width:none;
+  .platform-console-stage[data-code-context="true"] > .platform-console-assistant > [data-qa-region="side-stage"] {
+    border-radius:inherit;
+    overflow:hidden;
   }
 }

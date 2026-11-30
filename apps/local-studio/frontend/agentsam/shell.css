@@ -973,6 +973,45 @@
   background:var(--nav-selected); color:var(--nav-accent);
 }
 
+
+/* Local Studio's global header owns the conversation context and session actions. */
+.agentsam-shell[data-application-context="agentsam"] .as-nav-current-app,
+.agentsam-shell[data-application-context="code"] .as-nav-current-app { display:none; }
+.agentsam-global-mode-slot { display:contents; }
+.agentsam-global-chat-context {
+  display:flex; align-items:center; gap:8px; min-width:0; max-width:min(48vw,560px);
+}
+.agentsam-global-chat-context .agentsam-topbar-leading { flex:0 0 auto; }
+.agentsam-global-chat-title {
+  min-width:0; max-width:clamp(110px,32vw,420px); overflow:hidden;
+  color:var(--nav-text); font-size:14px; font-weight:600; text-overflow:ellipsis; white-space:nowrap;
+}
+.agentsam-global-chat-actions {
+  display:flex; align-items:center; justify-content:flex-end; gap:8px; min-width:0;
+}
+.platform-console-topbar .agentsam-active-companion-control {
+  position:absolute; inset-block-start:50%; inset-inline-start:50%; transform:translate(-50%,-50%);
+  display:flex; align-items:center; justify-content:center; gap:8px; min-width:0;
+  max-width:min(44vw,320px); padding:4px 10px; border:1px solid var(--nav-border);
+  border-radius:999px; background:color-mix(in srgb,var(--nav-surface) 88%,transparent);
+  color:var(--nav-text); font-size:13px; font-weight:600; white-space:nowrap;
+  box-shadow:0 2px 10px color-mix(in srgb,#000 12%,transparent);
+}
+.agentsam-active-companion-control img,
+.agentsam-active-companion-fallback {
+  display:block; flex:0 0 28px; width:28px; height:28px; border-radius:50%;
+  object-fit:cover; background:var(--nav-selected);
+}
+.agentsam-active-companion-fallback { display:grid; place-items:center; font-size:12px; }
+.agentsam-active-companion-control > span:last-child { overflow:hidden; text-overflow:ellipsis; }
+@media(max-width:640px) {
+  .agentsam-global-chat-context { gap:5px; max-width:48vw; }
+  .agentsam-global-chat-title { max-width:26vw; font-size:13px; }
+  .platform-console-topbar .agentsam-active-companion-control { max-width:36vw; gap:5px; padding:3px 7px; font-size:12px; }
+  .agentsam-active-companion-control img,
+  .agentsam-active-companion-fallback { flex-basis:24px; width:24px; height:24px; }
+}
+
 /* The Work project control belongs in the header, not in a competing bottom dock. */
 .agentsam-work-project-select-wrap {
   position: relative; display: inline-flex; align-items: center; gap: 6px;

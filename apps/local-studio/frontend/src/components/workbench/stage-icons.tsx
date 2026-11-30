@@ -4,9 +4,12 @@ import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { AdminAppMark } from "@inneranimalmedia/agentsam-nav";
 import type { LocalStudioPluginRecord, LocalStudioSideStageRecord } from "@/lib/connections/client";
 
+// The linked app and workspace resolve separate React type declarations; the
+// custom icon is runtime-compatible with Lucide's forwarded SVG component.
+const TerminalGlyph = TerminalIcon as unknown as typeof Layers;
 const GLYPHS: Record<string, typeof Layers> = {
   target: Target, users: Users, globe: Globe, "file-code": FileCode, box: Box, layers: Layers,
-  layout: Layers, film: Film, database: Database, "square-terminal": TerminalIcon,
+  layout: Layers, film: Film, database: Database, "square-terminal": TerminalGlyph,
   plug: Plug, "panel-right": PanelRight, settings: Settings2, apps: LayoutGrid,
 };
 

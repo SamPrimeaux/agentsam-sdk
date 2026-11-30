@@ -83,19 +83,42 @@ test('built-in character overlay extends animation gallery without modifying pac
   assert.equal(companionStateAsset(extended, 'celebrating'), '/brand/custom/bella-celebrating.png');
 });
 
-test('Chat/Work, notifications, and the miniAgentSam trigger are scoped to /admin/agentsam', () => {
+test('Chat/Work stays conversational while Code owns a separate workspace header', () => {
   const shell = readFileSync(new URL('./AgentSamShell.tsx', import.meta.url), 'utf8');
   const page = readFileSync(new URL('./AgentSamPage.tsx', import.meta.url), 'utf8');
   const frame = readFileSync(new URL('./PackagedConsoleFrame.tsx', import.meta.url), 'utf8');
   const styles = readFileSync(new URL('./shell.css', import.meta.url), 'utf8');
-  assert.match(shell, /const isAgentSamHome = pathname === '\/admin\/agentsam'/);
-  assert.match(shell, /!embedded && isAgentSamHome/);
+  assert.match(shell, /const isCodeApplication = pathname === '\/admin\/agentsam' && state\.activeApplication === 'code'/);
+  assert.match(shell, /const isAgentSamHome = pathname === '\/admin\/agentsam' && state\.activeApplication === 'agentsam'/);
+  assert.match(shell, /const isConversation = isAgentSamHome \|\| pathname\.startsWith\('\/admin\/chats'\)/);
+  assert.match(shell, /isCodeApplication \? null : isConversation \? <div id="agentsam-chat-header-context-slot" \/>/);
+  assert.match(shell, /isConversation \? <div id="agentsam-chat-header-mode-slot"/);
   assert.doesNotMatch(shell, /HostedGlobalModeHeader/);
-  assert.match(page, /isAgentSamHome && hostModeSlot \? createPortal\(globalModeControl, hostModeSlot\)/);
-  assert.match(page, /hostedHeaderActions.*isAgentSamHome \? <NotificationsMenu \/> : null/s);
+  assert.match(page, /const globalModeControl = isAgentSamHome && empty \?/);
+  assert.match(page, /const activeCompanionControl = isAgentSamConversationRoute && !empty/);
+  assert.match(page, /createPortal\(globalModeControl \|\| activeCompanionControl, globalHeaderTargets\.mode\)/);
+  assert.match(page, /createPortal\(chatHeaderActions, globalHeaderTargets\.actions\)/);
   assert.match(shell, /isAgentSamHome \? <AgentSamStatusBuddy \/> : null/);
   assert.match(frame, /pathname === '\/admin\/agentsam' \? 'conversation' : 'application'/);
   assert.match(styles, /data-agentsam-context="application"[^\n]*agentsam-toggle/);
   assert.match(styles, /#console-notifications-trigger/);
   assert.match(styles, /display:none !important/);
+});
+
+test('Code owns a two-row workspace header and keeps its companion stage closed until requested', () => {
+  const shell = readFileSync(new URL('./AgentSamShell.tsx', import.meta.url), 'utf8');
+  const code = readFileSync(new URL('../src/components/workbench/code-workspace.tsx', import.meta.url), 'utf8');
+  const layout = readFileSync(new URL('./platform-console.css', import.meta.url), 'utf8');
+  const codeStyles = readFileSync(new URL('../src/components/workbench/code-workspace.css', import.meta.url), 'utf8');
+  assert.match(shell, /isCodeApplication \? null : isConversation/);
+  assert.doesNotMatch(shell, /agentsam-code-header-context-slot|agentsam-code-header-actions-slot/);
+  assert.match(code, /<header className="code-workspace__header">/);
+  assert.match(code, /className="code-workspace__identity"/);
+  assert.match(code, /New workspace/);
+  assert.match(code, /aria-label="Code session"/);
+  assert.match(code, /label="Open files"/);
+  assert.match(code, /label=\{sideOpen \? "Close Side Stage" : "Open Side Stage"\}/);
+  assert.doesNotMatch(code, /matchMedia|workspace\.openSideTab\("newtab"/);
+  assert.match(codeStyles, /@container code-workspace \(max-width:640px\)[\s\S]*flex-wrap:wrap/);
+  assert.match(layout, /@container studio-stage \(max-width:640px\)[\s\S]*data-code-context="true"[\s\S]*height:min\(76dvh,640px\)/);
 });

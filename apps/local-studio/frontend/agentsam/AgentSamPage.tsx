@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { ArrowLeft, ArrowRight, BookOpen, Bot, Compass, Files, GripVertical, Maximize2, Minimize2, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Plus, Plug, Search, SquarePen, Paperclip, X } from 'lucide-react';
 import { Nav, useNav, type NavAction } from '@inneranimalmedia/agentsam-nav';
@@ -38,8 +39,18 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const [compactWorkLayout, setCompactWorkLayout] = useState(false);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: state => state.location.pathname });
-  const isAgentSamHome = pathname === '/admin/agentsam';
   const state = useWorkStore();
+  const isAgentSamHome = pathname === '/admin/agentsam' && state.activeApplication === 'agentsam';
+  const isAgentSamConversationRoute = isAgentSamHome || (pathname.startsWith('/admin/chats/') && state.activeApplication === 'agentsam');
+  const [globalHeaderTargets, setGlobalHeaderTargets] = useState<{ context: HTMLElement | null; mode: HTMLElement | null; actions: HTMLElement | null }>({ context: null, mode: null, actions: null });
+  useEffect(() => {
+    if (!isAgentSamConversationRoute) return;
+    setGlobalHeaderTargets({
+      context: document.getElementById('agentsam-chat-header-context-slot'),
+      mode: document.getElementById('agentsam-chat-header-mode-slot'),
+      actions: document.getElementById('agentsam-chat-header-actions-slot'),
+    });
+  }, [isAgentSamConversationRoute, pathname]);
   const companion = useActiveCompanion();
   const { settings: companionSettings, loading: companionSettingsLoading } = useCompanionSettings();
   const previousMode = useRef(data.mode);
@@ -140,8 +151,12 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   useEffect(() => { if (conversationId && state.chats.some((item) => item.id === conversationId)) state.setActiveChat(conversationId); }, [conversationId, state.setActiveChat, state.chats]);
 
   const startNewChat = () => {
-    const id = state.startChat();
-    void navigate({ to: '/admin/chats/$chatId', params: { chatId: id } });
+    state.setActiveApplication('agentsam');
+    state.setWorkSurface('chat');
+    state.setSideOpen(false);
+    state.setSideFocused(false);
+    state.startChat();
+    void navigate({ to: '/admin/agentsam' });
   };
   const openBrowserTab = (fullView: boolean) => {
     state.openSideTab('browser', { ephemeral: false });
@@ -221,10 +236,15 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const workSurface = state.workSurface;
   const mobileWorkOpen = compactWorkLayout && (state.sideOpen || workSurface !== 'chat');
   const mobileHeaderState = mobileWorkOpen ? 'surface' : empty ? 'start' : 'conversation';
-  // Chat/Work is a global shell control, not a blank-chat-only affordance.
-  const globalModeControl = <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state={mobileHeaderState}>
+  // The Chat/Work switch belongs to the empty AgentSam home state only.
+  // Once a session starts, the active companion takes the same global header slot.
+  const globalModeControl = isAgentSamHome && empty ? <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state="start">
     <Nav.ModeSwitcher />
-  </div>;
+  </div> : null;
+  const activeCompanionControl = isAgentSamConversationRoute && !empty ? <div className="agentsam-active-companion-control" data-mobile-header-state={mobileHeaderState} aria-label={'Active companion: ' + companion.name}>
+    {companionArt ? <img src={companionArt} alt="" /> : <span className="agentsam-active-companion-fallback" aria-hidden="true">{companion.name.slice(0, 1)}</span>}
+    <span>{companion.name}</span>
+  </div> : null;
   const leadComposerDetached = workFocused || mobileWorkOpen || (isMobile && state.sideOpen);
   const floatingChatStyle = {
     '--agentsam-chat-left': floatingPosition ? floatingPosition.x + 'px' : 'auto',
@@ -250,11 +270,12 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const mobileFocusedStage = mobileStageVisible && !!activeStage && !["newtab", "files", "artifacts", "apps", "terminal"].includes(activeStage.kind);
   const headerActions = isMobile ? (mobileStageVisible ? <MobileStageActions /> : empty ? null : <div className="agentsam-header-utilities">
     <div className="agentsam-mobile-header-action-pill" role="group" aria-label="Conversation and workspace actions">
-      <IconAction className="agentsam-header-action" label="New chat" hint="New chat (⌘N)" onClick={startNewChat}><SquarePen size={20} aria-hidden="true" /></IconAction>
       {hasConversation ? <Nav.ConversationActions additionalActions={mobileMoreActions} mobile /> : null}
+      {hasConversation ? <Nav.ShareButton /> : null}
+      {hasConversation ? <Nav.PinnedSummary /> : null}
     </div>
   </div>) : <div className="agentsam-header-utilities">
-    {isAgentSamHome && data.mode === 'work' ? <WorkProjectSelect /> : null}
+    {isAgentSamConversationRoute && data.mode === 'work' ? <WorkProjectSelect /> : null}
     <div className="agentsam-topbar-browser-actions" role="group" aria-label="Workspace panel">
       <IconAction
         type="button"
@@ -266,20 +287,33 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
       >{state.sideOpen ? <PanelRightClose size={18} /> : <PanelRightOpen size={18} />}</IconAction>
     </div>
     {hasConversation && <div className="agentsam-header-action-pill" role="group" aria-label="Conversation actions">
-      <IconAction className="agentsam-header-action" label="New chat" hint="New chat (⌘N)" onClick={startNewChat}><SquarePen size={20} aria-hidden="true" /></IconAction>
       <Nav.ConversationActions />
       <Nav.ShareButton />
       <Nav.PinnedSummary />
     </div>}
   </div>;
+  const chatHeaderContext = <div className="agentsam-global-chat-context">
+    <IconAction className="agentsam-header-action" label="New chat" hint="New chat (⌘N)" onClick={startNewChat}><SquarePen size={19} aria-hidden="true" /></IconAction>
+    {leadingControls}
+    <div className="agentsam-global-chat-title" title={empty ? 'AgentSam' : chat.title}>
+      <span>{empty ? 'AgentSam' : chat.title}</span>
+    </div>
+  </div>;
+  const chatHeaderActions = <div className="agentsam-global-chat-actions">
+    {headerActions}
+    <NotificationsMenu />
+  </div>;
   return <div className="agentsam-page-layout" data-composer-mode={data.mode} data-work-remaster="true" data-work-surface={workSurface} data-application-context="agentsam" data-mobile-stage-focused={mobileFocusedStage ? "true" : undefined}>
-    <header className={"agentsam-conversation-topbar" + (empty ? " is-empty-thread" : " is-active-thread")}>
+    {isAgentSamConversationRoute && globalHeaderTargets.context ? createPortal(chatHeaderContext, globalHeaderTargets.context) : null}
+    {isAgentSamConversationRoute && globalHeaderTargets.mode ? createPortal(globalModeControl || activeCompanionControl, globalHeaderTargets.mode) : null}
+    {isAgentSamConversationRoute && globalHeaderTargets.actions ? createPortal(chatHeaderActions, globalHeaderTargets.actions) : null}
+    {!isAgentSamConversationRoute ? <header className={"agentsam-conversation-topbar" + (empty ? " is-empty-thread" : " is-active-thread")}>
       {leadingControls}
-      {isAgentSamHome ? globalModeControl : null}
+      {globalModeControl}
       <span className="flex-1" aria-hidden="true" />
       {headerActions}
-      {isAgentSamHome ? <NotificationsMenu /> : null}
-    </header>
+      <NotificationsMenu />
+    </header> : null}
     <div ref={workspaceRef} className={"agentsam-workspace" + (workFocused ? " is-work-focused" : "") + (leadComposerDetached ? " has-detached-composer" : "")}>
       <section className="agentsam-conversation" aria-label="Conversation" inert={mobileWorkOpen || (isMobile && state.sideOpen) || workFocused} style={workFocused || mobileWorkOpen ? { display:"none" } : undefined}>
         {findChatOpen && <div className="agentsam-chat-find" role="region" aria-label={showChatFiles ? 'Uploaded files' : 'Find in chat'}>
