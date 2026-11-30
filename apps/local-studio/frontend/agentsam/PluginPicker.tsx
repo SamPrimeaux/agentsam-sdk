@@ -1,7 +1,8 @@
 import { IconAction } from "@/components/ui/icon-action";
 import { AddKeyModal } from "@/components/settings/AddKeyModal";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { Camera, Image, Paperclip, ListTodo, Bot, Box, Check, ChevronRight, Command as CommandIcon, Database, FileCode, Film, Folder, Globe, KeyRound, Layers, Library, Plug, Plus, Search, Settings2, ShieldCheck, Sparkles, SquareTerminal, Target, Upload, Users, Wrench, X } from 'lucide-react';
+import { Camera, Image, Paperclip, ListTodo, Bot, Box, Check, ChevronRight, Command as CommandIcon, Database, FileCode, Film, Folder, Globe, KeyRound, Layers, Library, Plug, Plus, Search, Settings2, ShieldCheck, Sparkles, Target, Upload, Users, Wrench, X } from 'lucide-react';
+import { TerminalAppIcon } from "@/lib/icons/terminal-icon";
 import type { AgentRunMode } from '@inneranimalmedia/agentsam-contracts';
 import { filterComposerCatalog, projectComposerCatalog, type ComposerCatalogEntry } from '@inneranimalmedia/agentsam-workbench/capabilities';
 import { loadComposerCatalog } from './plugins';
@@ -295,7 +296,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   const icons={
     globe:Globe,browser:Globe,files:FileCode,'file-code':FileCode,
     artifacts:Box,box:Box,ship:Upload,cad:Layers,layers:Layers,layout:Layers,
-    database:Database,cli:SquareTerminal,'square-terminal':SquareTerminal,
+    database:Database,cli:TerminalAppIcon,terminal:TerminalAppIcon,'square-terminal':TerminalAppIcon,
     coworker:Users,users:Users,target:Target,film:Film,plug:Plug,
   };
   function rowIcon(entry:ComposerCatalogEntry){

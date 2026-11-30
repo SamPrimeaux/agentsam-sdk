@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Command } from "cmdk";
-import { Box, FileCode, FolderGit2, Globe, MessageSquare, Plus, Search, SquareTerminal } from "lucide-react";
+import { Box, FileCode, FolderGit2, Globe, MessageSquare, Plus, Search } from "lucide-react";
+import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { useWorkStore } from "@/lib/work/store";
 import { openBrowserSideStage } from "@/lib/work/open-browser-side-stage";
 import { navigateApp } from "@/lib/work/navigate";
@@ -81,7 +82,7 @@ export function CommandPalette() {
               setOpen(false);
             }}
           >
-            <SquareTerminal className="size-4" />
+            <TerminalIcon className="size-4" />
             Toggle CLI drawer
           </Command.Item>
           <Command.Item
@@ -136,7 +137,7 @@ export function CommandPalette() {
                 setTimeout(() => void runCommand(command.id), 0);
               }}
             >
-              <SquareTerminal className="size-4" />
+              <TerminalIcon className="size-4" />
               {command.title}
             </Command.Item>
           ))}

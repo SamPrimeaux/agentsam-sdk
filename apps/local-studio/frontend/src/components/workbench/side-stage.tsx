@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
 import { AgentConversationSurface } from "@inneranimalmedia/agentsam-workbench/agent";
-import { Box, Database, ExternalLink, FileCode, Film, Globe, Layers, Columns2, Maximize2, Minimize2, MoreHorizontal, Plus, SquareTerminal, Target, Users, X, LayoutGrid, ArrowLeft, ArrowLeftRight, GripVertical, LoaderCircle, CheckCircle2 } from "lucide-react";
+import { Box, Database, ExternalLink, FileCode, Film, Globe, Layers, Columns2, Maximize2, Minimize2, MoreHorizontal, Plus, Target, Users, X, LayoutGrid, ArrowLeft, ArrowLeftRight, GripVertical, LoaderCircle, CheckCircle2 } from "lucide-react";
+import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { Button } from "@/components/ui/button";
 import { SplitHandle } from "@/components/shell/split-handle";
 import { IconAction } from "@/components/ui/icon-action";
@@ -47,7 +48,7 @@ function TabIcon({ kind, icon }: { kind: string; icon?: string | null }) {
   if (kind === "database" || kind === "data") return <Database className="size-3.5" />;
   if (kind === "apps") return <LayoutGrid className="size-3.5" />;
   if (kind === "newtab") return <LayoutGrid className="size-3.5" />;
-  if (kind === "terminal") return <SquareTerminal className="size-3.5" />;
+  if (kind === "terminal") return <TerminalIcon className="size-3.5" />;
   return <FileCode className="size-3.5" />;
 }
 
@@ -248,7 +249,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
                 const Icon = {
                   target: Target, users: Users, globe: Globe, "file-code": FileCode,
                   box: Box, layers: Layers, layout: Layers, film: Film,
-                  database: Database, "square-terminal": SquareTerminal,
+                  database: Database, "square-terminal": TerminalIcon,
                 }[stage.icon] || Layers;
                 return (
                   <DropdownMenuItem key={stage.id} onSelect={() => {

@@ -1,4 +1,5 @@
-import { Bot, Menu, Package, Search, ShoppingBag, BookOpen, Clock3, FileCode, Files, Folder, House, Images, Lightbulb, MessageCircle, MonitorPlay, SquareCheckBig, SquareTerminal, UserRound, Users } from 'lucide-react';
+import { Bot, Menu, Package, Search, ShoppingBag, BookOpen, Clock3, FileCode, Files, Folder, House, Images, Lightbulb, MessageCircle, MonitorPlay, SquareCheckBig, UserRound, Users } from 'lucide-react';
+import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { Nav, useNav } from '@inneranimalmedia/agentsam-nav';
 import { useNavigate } from '@tanstack/react-router';
 import { useWorkStore } from '@/lib/work/store';
@@ -75,7 +76,7 @@ export function AgentSamLaunchDock() {
       { id: 'chat', label: 'Chat', icon: <MessageCircle />, active: !terminalStageActive && workSurface === 'chat', onSelect: () => setWorkSurface('chat') },
       { id: 'files', label: 'Files', icon: <Folder />, active: false, onSelect: () => useWorkStore.getState().openSideTab('files') },
       { id: 'code', label: 'Code', icon: <FileCode />, active: false, onSelect: () => { useWorkStore.getState().setActiveApplication('code'); data.onNavigate?.('/admin/agentsam'); } },
-      { id: 'terminal', label: 'Terminal', icon: <SquareTerminal />, active: terminalStageActive || workSurface === 'terminal', onSelect: () => setWorkSurface('terminal') },
+      { id: 'terminal', label: 'Terminal', icon: <TerminalIcon />, active: terminalStageActive || workSurface === 'terminal', onSelect: () => setWorkSurface('terminal') },
       { id: 'preview', label: 'Preview', icon: <MonitorPlay />, active: !terminalStageActive && workSurface === 'preview', onSelect: () => setWorkSurface('preview') },
     ]} />;
   }

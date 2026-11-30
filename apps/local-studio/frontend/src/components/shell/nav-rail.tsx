@@ -15,8 +15,8 @@ import {
   Palette,
   PawPrint,
   Settings,
-  SquareTerminal,
 } from "lucide-react";
+import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { toast } from "sonner";
 import { isPackagedDesktop, toggleAgentSamPet } from "@/lib/desktop/tauri";
 import { Nav } from "@inneranimalmedia/agentsam-nav";
@@ -72,13 +72,13 @@ export function NavRail() {
             ))}
             <Nav.MenuItem>
               <Nav.MenuButton
-                icon={SquareTerminal}
+                icon={TerminalIcon}
                 active={cliActive}
                 itemId="cli"
                 onClick={() => toggleTerminal()}
                 onDoubleClick={() => openSideTab("terminal", { ephemeral: false })}
               >
-                CLI
+                Terminal
               </Nav.MenuButton>
             </Nav.MenuItem>
           </Nav.Menu>

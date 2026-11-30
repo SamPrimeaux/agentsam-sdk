@@ -95,7 +95,7 @@ const SIDE_TITLES: Record<SideKind, string> = {
   chat: "Co-worker",
   browser: "Browser",
   files: "Files",
-  terminal: "CLI",
+  terminal: "Terminal",
   artifacts: "Artifacts",
   deploy: "Ship",
   app: "PrimeTech",
@@ -1281,7 +1281,7 @@ export const useWorkStore = create<WorkState>()(
             id: noteId,
             role: "assistant",
             content:
-              "Saved on this device — you're offline. Open **CLI** from the rail to keep shipping locally. This message will retry when you're back online.",
+              "Saved on this device — you're offline. Open **Terminal** from the rail to keep shipping locally. This message will retry when you're back online.",
             createdAt: Date.now(),
           };
           if (targetKind === "chat") {
