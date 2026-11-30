@@ -98,7 +98,7 @@ export function studioNavigationProjection({ repoRoot = ROOT, manifestPath = pat
     source: "included_apps_and_screen_manifests",
     primary: [
       { id: "home", label: "Home", href: "/admin/home", icon: "home" },
-      { id: "library", label: "Library", href: "/media", icon: "library", children: [
+      { id: "library", label: "Library", href: "/library", icon: "library", children: [
         { id: "images", label: "Images", href: "/media/images" },
         { id: "videos", label: "Videos", href: "/media/videos" },
         { id: "models", label: "Models", href: "/media/models" },

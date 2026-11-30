@@ -16,7 +16,10 @@ export function listLocalWorkspaceArtifacts(projects: Project[], chats: Chat[]):
       projectId,
       kind: /\.(png|jpe?g|gif|webp|avif|svg)$/i.test(file.path) ? "image" as const :
         /\.(zip|tar|gz|7z)$/i.test(file.path) ? "archive" as const :
-        /\.(ts|tsx|js|jsx|json|py|rs|scad|css|html|ifc|step|stp|fcstd)$/i.test(file.path) ? "code" as const : "document" as const,
+        /\.(ifc|step|stp|fcstd|stl|obj|glb|gltf|dwg|dxf|3mf|blend)$/i.test(file.path) ? "model" as const :
+        /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.path) ? "video" as const :
+        /\.(mp3|wav|m4a|flac|ogg|aac)$/i.test(file.path) ? "audio" as const :
+        /\.(ts|tsx|js|jsx|json|py|rs|scad|css|html)$/i.test(file.path) ? "code" as const : "document" as const,
       updatedAt: file.updatedAt,
       updatedLabel: file.updatedAt ? new Date(file.updatedAt).toLocaleDateString() : null,
       preview: null, // Private local files require an authorized editor, never a fabricated public URL.

@@ -69,6 +69,8 @@ export function WorkProduct({
   knowledgeAction,
   onCreateArtifact,
   artifactView,
+  artifactId,
+  onClearArtifactFocus,
 }: {
   host: WorkHost;
   surface: WorkSurfaceId;
@@ -86,6 +88,8 @@ export function WorkProduct({
   onCreateArtifact?: (kind: WorkArtifactCreateKind) => void;
   /** Host-controlled Library filtering; shared with route-specific navigation. */
   artifactView?: 'all' | 'yours' | 'shared' | 'recent' | 'starred' | 'trash';
+  artifactId?: string | null;
+  onClearArtifactFocus?: () => void;
 }) {
   const [range, setRange] = useState<{ from?: string; to?: string }>({});
   const calendarRange = surface === "calendar" && range.from ? range : {};
@@ -395,13 +399,15 @@ export function WorkProduct({
       /> : null}
       {surface === "artifacts" ? <ArtifactsSurface
         artifacts={snapshot.artifacts}
+        initialFocusedId={artifactId}
+        onClearFocus={onClearArtifactFocus}
         onCreateArtifact={onCreateArtifact}
         onOpenArtifact={host.openArtifact}
         onRefresh={async () => { await refreshSnapshot(); }}
         initialSource={(() => {
           if (typeof window === "undefined") return "all";
           const value = new URLSearchParams(window.location.search).get("source");
-          return value === "r2" || value === "local" || value === "google-drive" || value === "shared-drives" || value === "artifacts"
+          return value === "r2" || value === "local" || value === "google-drive" || value === "shared-drives" || value === "artifacts" || value === "cf_images" || value === "stream"
             ? value : "all";
         })()}
         initialView={(() => {

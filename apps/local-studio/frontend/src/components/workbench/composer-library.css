@@ -85,3 +85,16 @@
 }
 .as-composer-library-load-more:hover:not(:disabled) {background:var(--nav-selected);color:var(--nav-text)}
 .as-composer-library-load-more:disabled {opacity:.55;cursor:wait}
+
+/* Native top layer avoids transformed shell and floating-dock stacking contexts. */
+dialog.as-composer-library-backdrop { width:100%; height:100%; max-width:none; max-height:none; margin:0; border:0; box-sizing:border-box; background:transparent; }
+dialog.as-composer-library-backdrop:not([open]) { display:none; }
+dialog.as-composer-library-backdrop::backdrop { background:color-mix(in srgb, var(--nav-canvas) 70%, transparent); backdrop-filter:blur(6px); }
+.as-composer-library-dialog { min-height:0; min-width:0; box-sizing:border-box; }
+.as-composer-library-grid { align-content:start; }
+@media(max-width:640px) {
+  dialog.as-composer-library-backdrop { height:100dvh; padding-top:env(safe-area-inset-top,0px); }
+  .as-composer-library-dialog { max-height:calc(100dvh - env(safe-area-inset-top,0px)); padding-bottom:max(14px,env(safe-area-inset-bottom,0px)); }
+  .as-composer-library-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .as-composer-library-search input { font-size:16px; }
+}

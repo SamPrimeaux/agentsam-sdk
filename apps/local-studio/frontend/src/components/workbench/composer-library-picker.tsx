@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import "./composer-library.css";
 import { Box, Check, FileText, Film, FolderOpen, Image as ImageIcon, Paperclip, Search, X } from 'lucide-react';
 import { classifyAsset, formatBytes, guessMime, previewUrl, providerLabel, providerOf, type MediaAsset, type MediaKind } from '@/components/media/media-utils';
@@ -59,6 +59,12 @@ export function ComposerLibraryPicker({ open, onClose, onAttach }: {
   const [sourcePages, setSourcePages] = useState<Record<string, { page: number; hasMore: boolean; cursor?: string | null }>>({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (open && dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -239,8 +245,8 @@ export function ComposerLibraryPicker({ open, onClose, onAttach }: {
 
   if (!open) return null;
   return (
-    <div className="as-composer-library-backdrop" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget && !attaching) onClose(); }}>
-      <section className="as-composer-library-dialog" role="dialog" aria-modal="true" aria-label="Add from library">
+    <dialog ref={dialogRef} className="as-composer-library-backdrop" aria-label="Add from library" onCancel={event => { event.preventDefault(); if (!attaching) onClose(); }} onPointerDown={event => { if (event.target === event.currentTarget && !attaching) onClose(); }}>
+      <section className="as-composer-library-dialog">
         <header className="as-composer-library-header">
           <div>
             <strong><FolderOpen size={18} aria-hidden="true" /> Add from library</strong>
@@ -251,7 +257,7 @@ export function ComposerLibraryPicker({ open, onClose, onAttach }: {
 
         <label className="as-composer-library-search">
           <Search size={16} aria-hidden="true" />
-          <input autoFocus type="search" placeholder="Search names and sources…" aria-label="Search your library" value={query} onChange={event => setQuery(event.target.value)} />
+          <input type="search" placeholder="Search names and sources…" aria-label="Search your library" value={query} onChange={event => setQuery(event.target.value)} />
         </label>
 
         <nav className="as-composer-library-filters" aria-label="Filter library files">
@@ -304,13 +310,13 @@ export function ComposerLibraryPicker({ open, onClose, onAttach }: {
         <footer className="as-composer-library-footer">
           <span><Paperclip size={14} aria-hidden="true" /> {selectedIds.size} selected · up to {MAX_SELECTED} files</span>
           <div>
-            <a href="/admin/media" target="_blank" rel="noreferrer">Open full Library</a>
+            <a href="/admin/library" target="_blank" rel="noreferrer">Open full Library</a>
             <button type="button" className="as-composer-library-attach" disabled={!selectedIds.size || attaching} onClick={() => void attachSelected()}>
               {attaching ? 'Attaching…' : selectedIds.size ? `Attach ${selectedIds.size} file${selectedIds.size === 1 ? '' : 's'}` : 'Attach selected'}
             </button>
           </div>
         </footer>
       </section>
-    </div>
+    </dialog>
   );
 }

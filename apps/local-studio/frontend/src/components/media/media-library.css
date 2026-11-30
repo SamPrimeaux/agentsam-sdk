@@ -667,3 +667,17 @@
     color: var(--foreground, inherit);
   }
 }
+
+/* Adapt to the actual workspace width, including a narrow split-screen window. */
+.agentsam-media-library { container-type: inline-size; min-width: 0; }
+@container (max-width: 900px) {
+  .agentsam-media-viewer__body { flex-direction: column; overflow-y: auto; }
+  .agentsam-media-viewer__stage { flex: 1 0 52dvh; min-height: min(18rem, 48dvh); }
+  .agentsam-media-viewer__aside { flex: 0 0 auto; width: auto; max-height: 42dvh; border-left: 0; border-top: 1px solid var(--ml-border); }
+}
+@container (max-width: 560px) {
+  .agentsam-media-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agentsam-media-header { padding-inline: 12px; }
+  .agentsam-media-item { min-width: 0; }
+  .agentsam-media-viewer__stage { min-height: 0; }
+}

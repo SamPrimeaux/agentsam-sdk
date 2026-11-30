@@ -3,13 +3,16 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 const source = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
-test('native Data creation stays in Side Stage and shares the existing conversation', () => {
+test('native Data creation opens its main workspace and shares the existing conversation', () => {
   const launch = source('frontend/src/lib/work/artifact-launcher.ts');
   const side = source('frontend/src/components/workbench/side-stage.tsx');
   const stage = source('frontend/src/components/workbench/data-artifact-stage.tsx');
   const css = source('frontend/src/components/workbench/data-artifact-stage.css');
   assert.match(launch, /kind === "data"/);
-  assert.match(launch, /openSideTab\("data"/);
+  const route = source("frontend/src/routes/(apps)/admin/artifacts/index.tsx");
+  assert.match(launch, /navigateApp\("\/admin\/artifacts\?create=data"\)/);
+  assert.match(route, /openSideTab\("data"[\s\S]*?"workspace"\)/);
+  assert.match(route, /<DataArtifactStage tab=\{tab\}/);
   assert.doesNotMatch(launch, /data: "Start a new data artifact/);
   assert.match(side, /<DataArtifactStage tab=\{tab\}/);
   for (const format of ['dashboard', 'visual-analysis', 'scrollyteller', 'visual-short'])
@@ -31,9 +34,10 @@ test('phone shell reserves a dock band only when a dock is mounted', () => {
 test('Slides creation opens the existing creative editor and retains the active conversation', () => {
   const launch = source('frontend/src/lib/work/artifact-launcher.ts');
   assert.match(launch, /kind === "design" \|\| kind === "whiteboard" \|\| kind === "slides"/);
-  assert.match(launch, /const chatId = work.activeChatId \|\| work.startChat\(\)/);
-  assert.match(launch, /openSideTab\("design", \{/);
-  assert.match(launch, /url: "\/canvas\?host=" \+ kind/);
+  const route = source("frontend/src/routes/(apps)/admin/canvas.tsx");
+  assert.match(launch, /navigateApp\("\/admin\/canvas\?host=" \+ kind/);
+  assert.match(route, /parentChatId: work.activeChatId/);
+  assert.match(route, /openSideTab\("design"[\s\S]*?"workspace"\)/);
   assert.doesNotMatch(launch, /slides: "Start a new presentation artifact/);
 });
 
