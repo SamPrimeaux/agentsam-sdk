@@ -1,5 +1,8 @@
 export type CredentialPlane = "machine" | "studio_vault" | "mixed" | "platform" | string;
 
+export const WORKERS_AI_CURATED_MODEL_IDS: readonly string[];
+export const WORKERS_AI_VISION_MODEL_IDS: readonly string[];
+
 export interface ProviderCredentialResolution {
   configured: boolean;
   value?: string;
