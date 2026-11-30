@@ -270,6 +270,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   },[historyRevision,user?.id]);
   const isAgentSamHome = pathname === '/admin/agentsam';
   const isConversation = isAgentSamHome || pathname.startsWith('/admin/chats');
+  const isCodeApplication = isAgentSamHome && state.workSurface === 'code';
   const isMerchantRoute = /^\/admin\/(?:home|products|collections|inventory|orders|discounts|store|themes|pages|preferences|sites|analytics|subscribers|growth)(?:\/|$)/.test(pathname);
   const isCadRoute = pathname === '/admin/cad' || pathname.startsWith('/admin/cad/');
   const isSamSketchRoute = pathname === '/admin/samsketch' || pathname.startsWith('/admin/samsketch/');
@@ -577,7 +578,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     ? new URLSearchParams(searchStr).get('page') || pathname
     : pathname + searchStr;
   const value: NavValue = {
-    brand: (() => {
+    brand: isCodeApplication ? { ...brand, name: 'Code', icon: <Code2 /> } : (() => {
       const active = installedAppNodes.find(app => app.href &&
         (app.href.includes('?')
           ? navPathname === app.href
@@ -625,7 +626,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     } : item),
     onNavigate: go,
     onSearch: () => window.dispatchEvent(new Event('agentsam:open-command-palette')),
-    onCreateConversation: () => { state.startChat(); go('/admin/agentsam'); },
+    onCreateConversation: () => { state.setWorkSurface('chat'); setMode('chat'); state.startChat(); go('/admin/agentsam'); },
     onSelectConversation: (id) => {
       if (state.chats.some(item => item.id === id)) state.setActiveChat(id);
       go('/admin/chats/' + encodeURIComponent(id));
@@ -770,13 +771,15 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     return () => {if(host.__agentsamWorkspaceNavigation===projection)delete host.__agentsamWorkspaceNavigation;};
   },[state.chats,state.activeChatId,workProjects,historyStatus]);
   return <CompanionProvider accountKey={user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={false} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (user && !user.isDevFallback ? user.id : "local")}>
-    <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-platform-console="true" data-conversation={isConversation ? "true" : "false"} data-embedded={embedded ? "true" : undefined}>
+    <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-platform-console="true" data-conversation={isConversation ? "true" : "false"} data-application-context={isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
       {!embedded ? <Nav.Sidenav /> : null}
       <div className="agentsam-main">
         {!embedded && isAgentSamHome ? <Nav.Topbar className="platform-console-topbar">
           <Nav.Trigger aria-label="Toggle sidebar" />
           <Nav.TopbarSpacer />
-          <div className="agentsam-global-mode-control"><Nav.ModeSwitcher /></div>
+          {isCodeApplication
+            ? <div className="agentsam-code-context" aria-label="Code application"><Code2 size={16} /><span>Code</span></div>
+            : <div className="agentsam-global-mode-control"><Nav.ModeSwitcher /></div>}
           {!isCanvasRoute && state.sideOpen ? <MobileStageActions desktopHidden /> : null}
           <NotificationsMenu />
         </Nav.Topbar> : null}

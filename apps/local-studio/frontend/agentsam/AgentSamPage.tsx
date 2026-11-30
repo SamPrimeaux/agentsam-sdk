@@ -52,6 +52,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const pathname = useRouterState({ select: state => state.location.pathname });
   const isAgentSamHome = pathname === '/admin/agentsam';
   const state = useWorkStore();
+  const isCodeApplication = isAgentSamHome && state.workSurface === 'code';
   const companion = useActiveCompanion();
   const { settings: companionSettings, loading: companionSettingsLoading } = useCompanionSettings();
   const previousMode = useRef(data.mode);
@@ -246,7 +247,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const mobileWorkOpen = compactWorkLayout && (state.sideOpen || workSurface !== 'chat');
   const mobileHeaderState = mobileWorkOpen ? 'surface' : empty ? 'start' : 'conversation';
   // Chat/Work is a global shell control, not a blank-chat-only affordance.
-  const globalModeControl = <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state={mobileHeaderState}>
+  const globalModeControl = isCodeApplication ? null : <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state={mobileHeaderState}>
     <Nav.ModeSwitcher />
   </div>;
   // Preserve the familiar mode defaults, but let the user choose and persist
@@ -265,7 +266,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const slidesContext = (state.sideOpen || mobileWorkOpen) && activeStage?.kind === 'design' && stageParams.get('type') === 'slides' && stageParams.get('canvas')
     ? { id: stageParams.get('canvas')!, title: activeStage.title }
     : undefined;
-  const leadComposer = <Composer artifactContext={isMobile ? slidesContext : undefined} workMode={data.mode === 'work'} showWorkShortcuts={data.mode === 'work' && (workFocused || !leadComposerDetached)} targetId={chat.id} targetKind="chat" placeholder={data.mode === 'work' ? 'Work with ' + companion.name : 'Ask ' + companion.name} />;
+  const leadComposer = <Composer artifactContext={isMobile ? slidesContext : undefined} workMode={data.mode === 'work'} showWorkShortcuts={data.mode === 'work' && (workFocused || !leadComposerDetached)} targetId={chat.id} targetKind="chat" placeholder={isCodeApplication ? 'Work on code with ' + companion.name : data.mode === 'work' ? 'Work with ' + companion.name : 'Ask ' + companion.name} />;
   // One set of controls is portalled into hosted chrome or rendered locally.
   const leadingControls = <div className="agentsam-topbar-leading" role="group" aria-label="Thread and workspace navigation">
     {!isMobile ? <>
@@ -303,13 +304,13 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
     </div>}
   </div>;
   const hostedHeaderActions = <div className="agentsam-hosted-header-actions">{headerActions}{isAgentSamHome ? <NotificationsMenu /> : null}</div>;
-  return <div className="agentsam-page-layout" data-composer-mode={data.mode} data-work-remaster="true" data-work-surface={workSurface} data-mobile-stage-focused={mobileFocusedStage ? "true" : undefined}>
-    {isAgentSamHome && hostModeSlot ? createPortal(globalModeControl, hostModeSlot) : null}
+  return <div className="agentsam-page-layout" data-composer-mode={data.mode} data-work-remaster="true" data-work-surface={workSurface} data-application-context={isCodeApplication ? 'code' : 'agentsam'} data-mobile-stage-focused={mobileFocusedStage ? "true" : undefined}>
+    {isAgentSamHome && !isCodeApplication && globalModeControl && hostModeSlot ? createPortal(globalModeControl, hostModeSlot) : null}
     {isAgentSamHome && hostLeadingSlot && !isMobile ? createPortal(leadingControls, hostLeadingSlot) : null}
     {isAgentSamHome && hostActionsSlot ? createPortal(hostedHeaderActions, hostActionsSlot) : null}
     {!hostModeSlot ? <Nav.Topbar className={"agentsam-conversation-topbar" + (empty ? " is-empty-thread" : " is-active-thread")}>
       {leadingControls}
-      {isAgentSamHome ? globalModeControl : null}
+      {isAgentSamHome && !isCodeApplication ? globalModeControl : null}
       <span className="flex-1" aria-hidden="true" />
       {!hostActionsSlot ? <>{headerActions}{isAgentSamHome ? <NotificationsMenu /> : null}</> : null}
     </Nav.Topbar> : null}
@@ -358,14 +359,14 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
         <section
           ref={floatingChatRef}
           className="agentsam-floating-lead-chat"
-          aria-label="Movable AgentSam chat"
+          aria-label={isCodeApplication ? 'Movable Code workspace' : 'Movable AgentSam chat'}
           style={floatingChatStyle}
         >
           <header className="agentsam-floating-chat-header">
             <IconAction type="button" className="agentsam-floating-chat-minimize" label={floatingMinimized ? 'Expand chat' : 'Minimize chat'} aria-expanded={!floatingMinimized} onClick={() => setFloatingMinimized(minimized => !minimized)}>
               {floatingMinimized ? <Plus size={14} /> : <Minus size={14} />}
             </IconAction>
-            <span>Chat</span>
+            <span>{isCodeApplication ? 'Code' : 'Chat'}</span>
             <IconAction type="button" className="agentsam-floating-chat-grip" label="Drag chat panel" hint="Drag chat panel. Arrow keys move the panel."
               onPointerDown={onFloatingDragStart} onPointerMove={onFloatingDragMove}
               onPointerUp={onFloatingDragEnd} onPointerCancel={onFloatingDragEnd}
@@ -389,7 +390,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
           </>}
         </section>
       ) : leadComposerDetached && !compactWorkLayout && (
-        <div className="agentsam-focused-lead-composer" aria-label="Lead AgentSam composer">
+        <div className="agentsam-focused-lead-composer" aria-label={isCodeApplication ? 'Code workspace composer' : 'Lead AgentSam composer'}>
           {leadComposer}
         </div>
       )}

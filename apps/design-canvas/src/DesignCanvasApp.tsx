@@ -347,6 +347,7 @@ function SlideInspector({ slide, selected, commentsOpen, onSlide, onObject, onAd
 }) {
   const [comment, setComment] = useState('');
   const [commentQuery, setCommentQuery] = useState('');
+  const commentInputRef = useRef<HTMLTextAreaElement>(null);
   const [svgDraft, setSvgDraft] = useState(selected?.type === 'svg' ? selected.svgMarkup || '' : '');
   const [svgError, setSvgError] = useState('');
   useEffect(() => {
@@ -356,10 +357,10 @@ function SlideInspector({ slide, selected, commentsOpen, onSlide, onObject, onAd
   if (commentsOpen) {
     const visibleComments = slide.comments.filter((item) => !commentQuery || item.text.toLowerCase().includes(commentQuery.toLowerCase()));
     return <div className="dcx-inspector-content">
-      <div className="dcx-inspector-heading"><strong>Comments</strong><button onClick={onToggleComments} aria-label="Close comments"><X size={15}/></button></div>
+      <div className="dcx-inspector-heading dcx-comments-heading"><button onClick={onToggleComments} aria-label="Close comments"><X size={17}/></button><strong>Comments ({slide.comments.length})</strong><button className="dcx-comment-add" onClick={() => commentInputRef.current?.focus()} aria-label="Add comment"><Plus size={18}/></button></div>
       <div className="dcx-comment-search"><Search size={14}/><input value={commentQuery} onChange={(event) => setCommentQuery(event.target.value)} placeholder="Search comments"/></div>
       {visibleComments.length ? <div className="dcx-comment-list">{visibleComments.map((item) => <div className="dcx-comment" key={item.id}><p>{item.text}</p><small>{item.targetId ? 'Attached to selected object' : 'Slide comment'} · {formatDate(item.createdAt)}</small></div>)}</div> : <EmptyState title={slide.comments.length ? 'No matching comments' : 'No comments yet'} description={slide.comments.length ? 'Try another search.' : 'Add a comment to start a conversation on this slide.'} icon={<MessageSquare size={18}/>} />}
-      <form className="dcx-comment-entry" onSubmit={(event) => { event.preventDefault(); if (comment.trim()) { onAddComment(comment.trim()); setComment(''); } }}><div className="dcx-comment-target">{slide.name}{selected ? ' › ' + (selected.name || selected.type) : ''}</div><div className="dcx-comment-composer"><textarea aria-label="Add a comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Add a comment" rows={2}/><div className="dcx-comment-actions"><button className="dcx-comment-submit" type="submit" aria-label="Add comment" disabled={!comment.trim()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></div></form>
+      <form className="dcx-comment-entry" onSubmit={(event) => { event.preventDefault(); if (comment.trim()) { onAddComment(comment.trim()); setComment(''); } }}><div className="dcx-comment-target">{slide.name}{selected ? ' › ' + (selected.name || selected.type) : ''}</div><div className="dcx-comment-composer"><textarea ref={commentInputRef} aria-label="Add a comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Add a comment" rows={2}/><div className="dcx-comment-actions"><button className="dcx-comment-submit" type="submit" aria-label="Add comment" disabled={!comment.trim()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></div></form>
     </div>;
   }
   const tableRows = selected?.tableData || [];

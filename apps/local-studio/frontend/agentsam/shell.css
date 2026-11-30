@@ -1306,6 +1306,16 @@
 }
 .agentsam-shell .agentsam-plus-action-icon--image {background:transparent;color:inherit}
 .agentsam-shell .agentsam-composer-action-image {display:block;width:34px;height:34px;object-fit:contain;flex:0 0 auto}
+
+/* The Code destination is an application context with its own identity. */
+.agentsam-shell .agentsam-code-context {
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;
+  padding:0 14px;border:1px solid color-mix(in srgb,var(--nav-accent) 24%,var(--nav-border));
+  border-radius:999px;background:color-mix(in srgb,var(--nav-accent) 8%,var(--nav-surface));
+  color:var(--nav-text);font:600 12px/1 var(--nav-font,inherit);letter-spacing:.01em;
+}
+.agentsam-shell .agentsam-code-context svg {color:var(--nav-accent)}
+.agentsam-shell[data-application-context="code"] .agentsam-global-mode-control {display:none}
 .agentsam-shell .agentsam-plugin-row-chevron {flex:0 0 auto;margin-inline-start:auto;color:var(--nav-muted)}
 .agentsam-shell .agentsam-plugin-icon {display:grid;place-items:center;flex:0 0 30px;width:30px;height:30px;border:1px solid var(--nav-border);border-radius:9px;background:var(--nav-surface)}
 .agentsam-shell .agentsam-plugin-icon img {width:21px;height:21px;object-fit:contain}
