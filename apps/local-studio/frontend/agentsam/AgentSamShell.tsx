@@ -200,7 +200,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   };
   const [globalAssistantWidth, setGlobalAssistantWidth] = useState(() => {
     if (typeof window === 'undefined') return 390;
-    try { const stored = Number(localStorage.getItem('agentsam.studio.agentPanelWidth')); return Number.isFinite(stored) && stored >= 280 && stored <= 760 ? stored : 390; } catch { return 390; }
+    try { const stored = Number(localStorage.getItem('agentsam.studio.agentPanelWidth')); return Number.isFinite(stored) && stored >= 180 && stored <= 760 ? stored : 390; } catch { return 390; }
   });
   useEffect(() => { try { localStorage.setItem('agentsam.studio.agentPanelWidth', String(globalAssistantWidth)); } catch {} }, [globalAssistantWidth]);
   const globalAssistantFocused = state.sideFocused;
@@ -278,6 +278,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   const [codeVisited, setCodeVisited] = useState(isCodeApplication);
   useEffect(() => { if (isCodeApplication) setCodeVisited(true); }, [isCodeApplication]);
   const isConversation = isAgentSamHome || pathname.startsWith('/admin/chats');
+  const resolvedSideDock = state.sideDock === 'auto' ? (isConversation && mode === 'work' ? 'left' : 'right') : state.sideDock;
   useEffect(() => { if (pathname.startsWith('/admin/chats') && state.activeApplication !== 'agentsam') state.setActiveApplication('agentsam'); }, [pathname, state.activeApplication, state.setActiveApplication]);
   const isMerchantRoute = /^\/admin\/(?:home|products|collections|inventory|orders|discounts|store|themes|pages|preferences|sites|analytics|subscribers|growth)(?:\/|$)/.test(pathname);
   const isCadRoute = pathname === '/admin/cad' || pathname.startsWith('/admin/cad/');
@@ -791,8 +792,8 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
           <Nav.TopbarSpacer />
         </Nav.Topbar>
         <OfflineBanner />
-        <div className="platform-console-stage" data-code-context={isCodeApplication ? "true" : "false"} data-side-dock={state.sideDock} data-side-open={state.sideOpen ? "true" : "false"} data-assistant-focused={globalAssistantFocused && state.sideOpen ? "true" : "false"}>
-          {state.sideOpen && !isCanvasRoute && state.sideDock === 'left' ? <>
+        <div className="platform-console-stage" data-code-context={isCodeApplication ? "true" : "false"} data-side-dock={resolvedSideDock} data-side-open={state.sideOpen ? "true" : "false"} data-assistant-focused={globalAssistantFocused && state.sideOpen ? "true" : "false"}>
+          {state.sideOpen && !isCanvasRoute && resolvedSideDock === 'left' ? <>
             <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties}>
               <SideStage workFocused={globalAssistantFocused} onFocusToggle={() => state.setSideFocused(!globalAssistantFocused)} sideDock="left" onDockChange={state.setSideDock} />
             </aside>
@@ -803,7 +804,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
                 className="agentsam-embedded-home-frame h-full min-h-0 w-full flex-1 border-0" />
             : <Outlet />}</main>
           {codeVisited ? <div className="agentsam-code-route" hidden={!isCodeApplication}><CodeWorkspace active={isCodeApplication} /></div> : null}
-          {state.sideOpen && !isCanvasRoute && state.sideDock !== 'left' ? <>
+          {state.sideOpen && !isCanvasRoute && resolvedSideDock === 'right' ? <>
             {!globalAssistantFocused && <SplitHandle label="Resize Side Stage" onDrag={(delta) => setGlobalAssistantWidth((width) => Math.max(isCodeApplication ? 180 : 280, Math.min(760, width - delta)))} onDoubleClick={() => setGlobalAssistantWidth(390)} />}
             <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties}>
               <SideStage workFocused={globalAssistantFocused} onFocusToggle={() => state.setSideFocused(!globalAssistantFocused)} sideDock="right" onDockChange={state.setSideDock} />

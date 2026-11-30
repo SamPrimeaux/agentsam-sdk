@@ -43,7 +43,9 @@ test('native viewport stays aligned with resized Side Stage and hides during dia
 });
 
 test('legacy /browse is a redirect, never a standalone browser workspace', () => {
-  const route = read('../frontend/src/routes/(apps)/browse.tsx');
+  const alias = read('../frontend/src/routes/(apps)/browse.tsx');
+  assert.match(alias, /Navigate to="\/admin\/browse"/);
+  const route = read('../frontend/src/routes/(apps)/admin/browse.tsx');
   const commands = read('../frontend/src/components/desktop/NativeCommandBridge.tsx');
   const home = read('../../ecommerce-cms-agentsam/frontend/static/home.html');
   const shell = read('../../ecommerce-cms-agentsam/frontend/shell.js');

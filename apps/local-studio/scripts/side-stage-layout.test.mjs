@@ -28,17 +28,18 @@ test("Side Stage tabs support native drag-and-drop and keyboard reordering", asy
 });
 
 test("Side Stage layout can dock left or right while retaining resize and full-view controls", async () => {
-  const page = await read("frontend/agentsam/AgentSamPage.tsx");
+  const shell = await read("frontend/agentsam/AgentSamShell.tsx");
   const stage = await read("frontend/src/components/workbench/side-stage.tsx");
-  const css = await read("frontend/agentsam/shell.css");
-  assert.match(page, /state\.sideDock === 'auto'/);
-  assert.match(page, /is-side-stage-first/);
-  assert.match(page, /onDockChange=\{\(dock\) => state\.setSideDock\(dock\)\}/);
-  assert.match(page, /agentsam\.studio\.agentPanelWidth/);
+  const css = await read("frontend/agentsam/platform-console.css");
+  assert.match(shell, /state\.sideDock === 'auto'/);
+  assert.match(shell, /resolvedSideDock === 'left'/);
+  assert.match(shell, /resolvedSideDock === 'right'/);
+  assert.match(shell, /onDockChange=\{state\.setSideDock\}/);
+  assert.match(shell, /agentsam\.studio\.agentPanelWidth/);
   assert.match(stage, /Move Side Stage to/);
   assert.match(stage, /Expand to full view/);
   assert.match(stage, /Close Side Stage/);
-  assert.match(css, /\.agentsam-workspace\.is-side-stage-first/);
+  assert.match(css, /data-side-dock="left"/);
 });
 
 test("Work project selection no longer competes with the global breadcrumb slot", async () => {

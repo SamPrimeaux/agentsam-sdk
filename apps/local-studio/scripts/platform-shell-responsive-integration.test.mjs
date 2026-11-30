@@ -15,9 +15,10 @@ test('AgentSam hosted breadcrumbs stay beside the hamburger instead of drifting 
 test('Side Stage shrinks Home at desktop and tablet widths before using a phone overlay', () => {
   const css = read('../frontend/agentsam/platform-console.css');
   const shell = read('../frontend/agentsam/AgentSamShell.tsx');
-  assert.match(css, /\.platform-console-stage\s*>\s*\.agentsam-route\s*\{[^}]*flex:\s*1\s+1\s+0%/s);
+  assert.match(css, /\.platform-console-stage\s*>\s*:is\(\.agentsam-route,\.agentsam-code-route\)\s*\{[^}]*flex:\s*1\s+1\s+0%/s);
   assert.match(css, /\.agentsam-route\s*>\s*iframe\s*\{[^}]*width:\s*100%/s);
-  assert.match(css, /@media\s*\(max-width:\s*760px\)[\s\S]*\.platform-console-assistant\s*\{\s*position:\s*absolute/);
+  assert.match(css, /@container studio-stage \(max-width:\s*760px\)[\s\S]*\.platform-console-assistant\s*\{\s*position:\s*absolute/);
+  assert.match(css, /@media \(min-width:761px\)[\s\S]*data-code-context="true"[\s\S]*position:relative/);
   assert.match(shell, /<iframe[^>]*title="AgentSam admin home"[^>]*src="\/ecommerce-cms-agentsam\/admin\/home\.html\?__agentsamEmbedded=1"/s);
 });
 
