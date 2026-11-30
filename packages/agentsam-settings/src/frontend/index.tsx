@@ -10,6 +10,7 @@ export { SettingsBillingPanel } from "./billing";
 import { SettingsThemeGallery } from "./themes";
 import { CatalogRegistryView, type CatalogRegistryKind } from "./catalog-registry";
 import { BuiltinWidget, creativeWidgetCover } from "@inneranimalmedia/agentsam-workbench/widgets";
+import type { AgentSamWidgetProviderData } from "@inneranimalmedia/agentsam-contracts/widgets";
 export { SettingsThemeGallery } from "./themes";
 import {
   AlertTriangle,

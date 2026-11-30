@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { AgentSamWidgetProviderData } from '@inneranimalmedia/agentsam-contracts/widgets';
 
 type Queue = {
   queue_id: string;
@@ -38,7 +39,12 @@ function errorMessage(code: string | null) {
   }
 }
 
-export function QueueDepthWidget({ compact = false, interactive = true }: { compact?: boolean; interactive?: boolean }) {
+export function QueueDepthWidget({ compact = false, interactive = true, data, onLoadHistory }: {
+  compact?: boolean; interactive?: boolean;
+  /** Host-resolved data; when set the widget does not fetch. */
+  data?: AgentSamWidgetProviderData;
+  onLoadHistory?: (queueId: string) => Promise<AgentSamWidgetProviderData>;
+}) {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [state, setState] = useState<'loading' | 'ready' | 'unavailable'>('loading');
@@ -47,6 +53,7 @@ export function QueueDepthWidget({ compact = false, interactive = true }: { comp
   const [history, setHistory] = useState<Snapshot['history']>(undefined);
 
   useEffect(() => {
+    if (data) return;
     const controller = new AbortController();
     const load = async () => {
       try {
@@ -72,12 +79,32 @@ export function QueueDepthWidget({ compact = false, interactive = true }: { comp
     void load();
     const polling = setInterval(() => void load(), 30_000);
     return () => { controller.abort(); clearInterval(polling); };
-  }, []);
+  }, [data]);
+
+  useEffect(() => {
+    if (!data) return;
+    if (data.status !== 'ready' || !Array.isArray((data.data as { queues?: unknown })?.queues)) {
+      setErrorCode(data.status === 'not_connected' ? 'cloudflare_oauth_required' : null);
+      setSnapshot(null); setState(data.status === 'loading' ? 'loading' : 'unavailable'); return;
+    }
+    const next = { ok: true, collected_at: String((data.data as { collected_at?: unknown }).collected_at || data.updatedAt || new Date().toISOString()),
+      queues: (data.data as { queues: Queue[] }).queues } as Snapshot;
+    setSnapshot(next); setErrorCode(null);
+    setSelectedId(previous => next.queues.some(queue => queue.queue_id === previous) ? previous : next.queues[0]?.queue_id || '');
+    setState('ready');
+  }, [data]);
 
   useEffect(() => {
     if (!showHistory || !selectedId) { setHistory(undefined); return; }
     const controller = new AbortController();
     setHistory(undefined);
+    if (data) {
+      if (!onLoadHistory) { setHistory({ state: 'unavailable', points: [] }); return; }
+      void onLoadHistory(selectedId).then(result => {
+        if (!controller.signal.aborted) setHistory((result.data as { history?: Snapshot['history'] } | undefined)?.history || { state: 'unavailable', points: [] });
+      }).catch(() => { if (!controller.signal.aborted) setHistory({ state: 'unavailable', points: [] }); });
+      return () => controller.abort();
+    }
     void (async () => {
       try {
         const response = await fetch(
@@ -92,7 +119,7 @@ export function QueueDepthWidget({ compact = false, interactive = true }: { comp
       }
     })();
     return () => controller.abort();
-  }, [showHistory, selectedId]);
+  }, [showHistory, selectedId, data, onLoadHistory]);
 
   if (state === 'loading') return <p role="status" className="text-xs text-muted-foreground">Loading Cloudflare Queues…</p>;
   if (state === 'unavailable' || !snapshot)
