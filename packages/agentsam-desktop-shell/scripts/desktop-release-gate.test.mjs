@@ -53,6 +53,7 @@ test('the native app, desktop manifest, lockfiles and updater share the desktop 
   const pkg = json('package.json');
   const app = json('../../apps/local-studio/agentsam.app.json');
   const studioPackage = json('../../apps/local-studio/package.json');
+  const studioLock = json('../../apps/local-studio/package-lock.json');
   const tauri = json('src-tauri/tauri.conf.json');
   const shellLock = json('package-lock.json');
   const rootLock = json('../../package-lock.json');
@@ -61,7 +62,6 @@ test('the native app, desktop manifest, lockfiles and updater share the desktop 
   for (const [name, actual] of Object.entries({
     desktopManifest: manifest.version,
     appManifest: app.version,
-    studioHostPackage: studioPackage.version,
     tauriConfig: tauri.version,
     desktopLock: shellLock.version,
     desktopLockRoot: shellLock.packages[''].version,
@@ -69,6 +69,8 @@ test('the native app, desktop manifest, lockfiles and updater share the desktop 
   })) {
     assert.equal(actual, version, `${name} must match desktop version ${version}`);
   }
+  assert.equal(studioLock.version, studioPackage.version, 'Local Studio host package and lock must match independently of the desktop wrapper version');
+  assert.equal(studioLock.packages[''].version, studioPackage.version, 'Local Studio lock root must match its host package');
   assert.equal(tauri.identifier, manifest.bundle_identifier);
   assert.ok(manifest.included_apps.includes('ecommerce-cms-agentsam'), 'the CMS editor must be included in the desktop bundle');
   assert.deepEqual(tauri.plugins.updater.endpoints, [
