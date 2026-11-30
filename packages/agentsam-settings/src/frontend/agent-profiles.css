@@ -169,3 +169,12 @@
 }
 .agent-instructions-canvas__save:disabled { opacity: .45; cursor: not-allowed; }
 .agent-instructions-canvas__error { margin: 0 0 18px; padding: 10px 12px; border: 1px solid color-mix(in srgb, #d46b6b 45%, transparent); border-radius: 8px; color: #e5a0a0; font-size: 12px; }
+
+.agent-instructions-canvas__tip { position: relative; display: inline-flex; }
+.agent-instructions-canvas__tip-text {
+  position: absolute; top: 100%; left: 50%; z-index: 30; margin-top: 4px; transform: translateX(-50%);
+  display: none; white-space: nowrap; pointer-events: none; padding: 4px 8px; border-radius: 6px; font-size: 11px;
+  color: inherit; background: var(--profile-surface, var(--background, #111)); border: 1px solid var(--profile-outline, var(--border, #343a36));
+}
+.agent-instructions-canvas__tip:hover > .agent-instructions-canvas__tip-text,
+.agent-instructions-canvas__tip:focus-within > .agent-instructions-canvas__tip-text { display: block; }

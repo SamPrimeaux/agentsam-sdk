@@ -72,6 +72,16 @@ function markdownPreview(markdown: string): ReactNode[] {
   return blocks;
 }
 
+/** Hover and keyboard-focus help for icon-only controls. */
+function Tooltip({ text, children }: { text: string; children: ReactNode }) {
+  return (
+    <span className="agent-instructions-canvas__tip">
+      {children}
+      <span role="tooltip" className="agent-instructions-canvas__tip-text">{text}</span>
+    </span>
+  );
+}
+
 export function AgentInstructionsEditor({ open, title, value, onChange, onClose, onSave, saving, saveDisabled, error }: Props) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const [preview, setPreview] = useState(false);
@@ -125,25 +135,25 @@ export function AgentInstructionsEditor({ open, title, value, onChange, onClose,
   return (
     <div className="agent-instructions-canvas" role="dialog" aria-modal="true" aria-label={`Edit ${title}`}>
       <header className="agent-instructions-canvas__header">
-        <button type="button" className="agent-instructions-canvas__icon" onClick={onClose} aria-label="Close document editor" title="Close">
+        <Tooltip text="Close document editor"><button type="button" className="agent-instructions-canvas__icon" onClick={onClose} aria-label="Close document editor" title="Close">
           <X size={19} />
-        </button>
+        </button></Tooltip>
         <div className="agent-instructions-canvas__file">
           <strong>{title}</strong>
           <span>Agent profile · draft changes</span>
         </div>
         <div className="agent-instructions-canvas__toolbar" role="toolbar" aria-label="Document formatting">
-          <button type="button" onClick={() => wrapSelection("**")} disabled={preview} aria-label="Bold" title="Bold"><Bold size={17} /></button>
-          <button type="button" onClick={() => wrapSelection("*")} disabled={preview} aria-label="Italic" title="Italic"><Italic size={17} /></button>
+          <Tooltip text="Bold"><button type="button" onClick={() => wrapSelection("**")} disabled={preview} aria-label="Bold" title="Bold"><Bold size={17} /></button></Tooltip>
+          <Tooltip text="Italic"><button type="button" onClick={() => wrapSelection("*")} disabled={preview} aria-label="Italic" title="Italic"><Italic size={17} /></button></Tooltip>
           <span className="agent-instructions-canvas__separator" />
-          <button type="button" onClick={() => prefixLines("# ")} disabled={preview} aria-label="Heading 1" title="Heading 1"><Heading1 size={17} /></button>
-          <button type="button" onClick={() => prefixLines("## ")} disabled={preview} aria-label="Heading 2" title="Heading 2"><Heading2 size={17} /></button>
-          <button type="button" onClick={() => prefixLines("### ")} disabled={preview} aria-label="Heading 3" title="Heading 3"><Heading3 size={17} /></button>
+          <Tooltip text="Heading 1"><button type="button" onClick={() => prefixLines("# ")} disabled={preview} aria-label="Heading 1" title="Heading 1"><Heading1 size={17} /></button></Tooltip>
+          <Tooltip text="Heading 2"><button type="button" onClick={() => prefixLines("## ")} disabled={preview} aria-label="Heading 2" title="Heading 2"><Heading2 size={17} /></button></Tooltip>
+          <Tooltip text="Heading 3"><button type="button" onClick={() => prefixLines("### ")} disabled={preview} aria-label="Heading 3" title="Heading 3"><Heading3 size={17} /></button></Tooltip>
           <span className="agent-instructions-canvas__separator" />
-          <button type="button" onClick={() => prefixLines("- ")} disabled={preview} aria-label="Bulleted list" title="Bulleted list"><List size={17} /></button>
-          <button type="button" onClick={() => prefixLines("1. ")} disabled={preview} aria-label="Numbered list" title="Numbered list"><ListOrdered size={17} /></button>
-          <button type="button" onClick={() => prefixLines("> ")} disabled={preview} aria-label="Quote" title="Quote"><Quote size={17} /></button>
-          <button type="button" onClick={() => wrapSelection("`")} disabled={preview} aria-label="Inline code" title="Inline code"><Code size={17} /></button>
+          <Tooltip text="Bulleted list"><button type="button" onClick={() => prefixLines("- ")} disabled={preview} aria-label="Bulleted list" title="Bulleted list"><List size={17} /></button></Tooltip>
+          <Tooltip text="Numbered list"><button type="button" onClick={() => prefixLines("1. ")} disabled={preview} aria-label="Numbered list" title="Numbered list"><ListOrdered size={17} /></button></Tooltip>
+          <Tooltip text="Quote"><button type="button" onClick={() => prefixLines("> ")} disabled={preview} aria-label="Quote" title="Quote"><Quote size={17} /></button></Tooltip>
+          <Tooltip text="Inline code"><button type="button" onClick={() => wrapSelection("`")} disabled={preview} aria-label="Inline code" title="Inline code"><Code size={17} /></button></Tooltip>
         </div>
         <div className="agent-instructions-canvas__actions">
           <button type="button" className="agent-instructions-canvas__preview" onClick={() => setPreview((current) => !current)}>
