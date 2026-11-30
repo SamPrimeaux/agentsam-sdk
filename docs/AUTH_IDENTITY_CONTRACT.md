@@ -13,11 +13,25 @@ Full env naming / alias / storage law: [`docs/contracts/environment-vocabulary.m
 | `IAM_CLIENT_ID` | OAuth client id for an application using IAM identity. |
 | `IAM_CLIENT_SECRET` | OAuth client secret. Keep it server-side. |
 | `AGENTSAM_API_KEY` | Reusable account/delegated API credential. Raw values use the `aak_` prefix and are sent as `Authorization: Bearer …`. |
-| `AGENTSAM_BRIDGE_KEY` | Infrastructure/machine integration trust. It is never a substitute for account authentication. |
+| `AGENTSAM_BRIDGE_KEY` | Caller-side service/machine integration credential (`brk_*`); the host resolves its hash, authority and scopes from `agentsam_api_credentials`. It is never a substitute for account authentication. |
 
 The host-side durable verifier for reusable AgentSam API credentials is `agentsam_api_credentials`. The SDK defines the public credential semantics; the host owns credential issuance, hashing, storage, revocation, and authorization.
 
 Interactive browser login is intentionally separate from `AGENTSAM_API_KEY`. The CLI stores an opaque machine-local browser session under `~/.agentsam/auth/session.json`; it does not turn that session into a reusable API key.
+
+Service automation uses the same credential registry, not per-Worker shared-secret variables:
+
+```text
+service/automation lane
+  brk_* bearer
+    -> SHA-256 hash
+    -> agentsam_api_credentials (authority_type=service; hash only)
+    -> exact scopes_json entry + active agentsam_capabilities row
+    -> expiry/revocation and last-used tracking in D1
+```
+
+A service credential grants only its explicitly assigned active capability. A
+wildcard does not substitute for a privileged publication scope.
 
 ## Migration compatibility
 
