@@ -552,6 +552,24 @@
 .agentsam-conversation-topbar { justify-content: space-between; }
 .agentsam-conversation-topbar > .agentsam-nav__trigger { flex-shrink: 0; border-radius: 50%; }
 .agentsam-topbar-mode { min-width: 0; }
+.agentsam-global-mode-control {
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  min-width:0; max-width:100%;
+}
+.agentsam-global-mode-control .as-nav-mode-switch {
+  width:184px; min-width:0; min-height:40px; box-sizing:border-box;
+}
+.agentsam-conversation-topbar .agentsam-global-mode-control {
+  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  max-width:calc(100% - 112px);
+}
+.platform-console-topbar .agentsam-global-mode-control {
+  position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+  max-width:calc(100% - 112px);
+}
+@media(max-width:900px) {
+  .agentsam-global-mode-control .as-nav-mode-switch { width:160px; min-height:44px; }
+}
 .agentsam-topbar-thread-title {
   min-width: 0; max-width: min(36vw, 320px);
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
@@ -697,29 +715,10 @@
 }
 
 
-/* Host center identity is always driven by the saved InnerAnimal companion. */
-.agentsam-mobile-companion-identity {
-  display: flex; align-items: center; justify-content: center; gap: 7px;
-  min-width: 0; color: #f4f4f5; font-size: 13px; font-weight: 650;
-}
-.agentsam-mobile-companion-identity .agentsam-pet-trigger {
-  display: grid; place-items: center; min-width: 38px; width: 38px; height: 38px; padding: 3px;
-  border: none; border-radius: 50%; background: rgba(255,255,255,.07);
-}
-.agentsam-mobile-companion-identity .agentsam-pet-trigger picture,
-.agentsam-mobile-companion-identity .agentsam-pet-trigger picture img {
-  display: block; width: 32px; height: 32px; object-fit: contain;
-}
+/* The shared shell uses one compact topbar for the global Chat/Work control. */
 @media(max-width:767px) {
-  .agentsam-mobile-companion-identity { flex-direction:row; gap:4px; font-size:14px; line-height:1.2; color:var(--nav-text,var(--c-ink)); }
-  .agentsam-mobile-companion-identity .agentsam-pet-trigger { height:44px; width:44px; min-width:44px; padding:0; background:transparent; }
-  .agentsam-mobile-companion-identity .agentsam-pet-trigger picture,
-  .agentsam-mobile-companion-identity .agentsam-pet-trigger picture img { height:32px; width:32px; }
-  .agentsam-mobile-companion-identity > span { padding:0; white-space:nowrap; }
-  .platform-console .platform-console-topbar:has(.agentsam-mobile-companion-identity) { height:56px; min-height:56px; }
-
+  .platform-console .platform-console-topbar:has(.agentsam-global-mode-control) { height:56px; min-height:56px; }
 }
-
 
 /* Library phone layout: two useful content types, no oversized asset cards,
    horizontal overflow, or second fixed toolbar competing with the launch dock. */
@@ -772,7 +771,7 @@
   }
 }
 
-.console-topbar:has(.agentsam-mobile-companion-identity) #agentsam-toggle { display:none; }
+.console-topbar:has(.agentsam-global-mode-control) #agentsam-toggle { display:none; }
 
 @media (max-width:767px) {
   .agentsam-unified-library .agentsam-media-item__more {
@@ -1321,38 +1320,7 @@
   .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy small {display:block;font-size:11px}
 }
 
-/* Conversation-only identity floats over the transcript. The control row
-   remains 56px; the scroll content, not the viewport, clears the identity. */
-.agentsam-conversation-companion { display:none; }
-@media(max-width:767px) {
-  .agentsam-conversation-companion {
-    display:flex; position:relative; flex-direction:column; align-items:center;
-    width:max-content; max-width:calc(100vw - 200px); pointer-events:none;
-    color:var(--nav-text,var(--c-ink)); gap:0;
-  }
-  .agentsam-conversation-companion .agentsam-pet-trigger {
-    display:grid; place-items:center; width:68px; height:68px; min-width:68px;
-    border-radius:50%; padding:0; background:var(--nav-canvas,var(--c-bg));
-    border:1px solid var(--nav-border,var(--c-line)); pointer-events:auto;
-    z-index:1; overflow:hidden;
-  }
-  .agentsam-conversation-companion .agentsam-pet-trigger picture,
-  .agentsam-conversation-companion .agentsam-pet-trigger img {
-    display:block; width:68px; height:68px; object-fit:contain;
-  }
-  .agentsam-conversation-companion-label {
-    margin-top:-6px; padding:8px 14px; display:flex; flex-direction:column;
-    align-items:center; border:1px solid var(--nav-border,var(--c-line));
-    border-radius:18px; background:color-mix(in srgb,var(--nav-surface,var(--c-surface)) 88%,transparent);
-    backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
-    white-space:nowrap; font:600 16px/1.2 var(--nav-font,system-ui);
-  }
-  .agentsam-conversation-companion-label span { font-size:13px; font-weight:400; color:var(--nav-muted,var(--c-ink-2)); }
-  .agentsam-conversation-topbar:has(.agentsam-conversation-companion) { overflow:visible; z-index:40; height:56px; min-height:56px; }
-  .agentsam-conversation-topbar > .agentsam-conversation-companion { position:absolute; top:4px; left:50%; transform:translateX(-50%); }
-  .agentsam-page-layout[data-conversation-companion="idle"] [data-agent-thread] { padding-top:64px; scroll-padding-top:64px; }
-  .agentsam-page-layout[data-conversation-companion="working"] [data-agent-thread] { padding-top:82px; scroll-padding-top:82px; }
-}
+/* The global Chat/Work control owns the same compact header geometry on every route. */
 
 @media(max-width:767px) {
   .platform-console:has([data-design-workspace="canvas"] .dcx-phone-design-frame .dcx-back-button) .platform-console-topbar { display:none; }
@@ -1404,3 +1372,39 @@
 }
 
 .agentsam-side-panel[hidden] { display: none !important; }
+
+/* Standalone Local Studio uses the same reveal geometry as the packaged
+   console. All page chrome (including the composer) stays inside the moving
+   foreground, with no second menu layout. */
+@media (max-width: 900px) {
+  .agentsam-shell:not([data-embedded]):has(> .as-nav-mobile-push-shell) {
+    --agentsam-mobile-push-width: min(82dvw,20rem);
+  }
+  .agentsam-shell:not([data-embedded]):has(> .as-nav-mobile-push-shell) > .agentsam-main {
+    min-width: 0;
+    transition: transform 230ms cubic-bezier(.2,.8,.2,1), border-radius 230ms ease;
+  }
+  .agentsam-shell:not([data-embedded]):has(> .as-nav-mobile-push-shell[data-open="true"]) > .agentsam-main {
+    transform: translate3d(var(--agentsam-mobile-push-width),0,0);
+    border-radius: 24px 0 0 24px;
+    overflow: clip;
+  }
+}
+@media (max-width: 767px) {
+  .agentsam-shell .agentsam-main:has(.as-nav-launch-dock:not([aria-label="Merchant navigation"])) {
+    padding-bottom: calc(54px + max(4px, env(safe-area-inset-bottom, 0px) - 8px));
+  }
+  .agentsam-shell:not([data-embedded]) :is(.platform-console-topbar,.agentsam-conversation-topbar) {
+    min-height: 64px;
+  }
+  .agentsam-shell .agentsam-page-layout .agentsam-composer-surface:not(.has-draft):not(:focus-within) {
+    box-shadow: none;
+    background: var(--nav-surface);
+    border-color: var(--nav-border);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+@media (max-width: 900px) and (prefers-reduced-motion: reduce) {
+  .agentsam-shell:not([data-embedded]) > .agentsam-main { transition-duration: 0ms; }
+}

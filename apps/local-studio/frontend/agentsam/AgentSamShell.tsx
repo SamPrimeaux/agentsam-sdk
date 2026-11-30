@@ -15,7 +15,7 @@ import {
   writeStudioAppearanceCache,
   clearStudioAppearanceCache,
 } from '../../shared/shell-appearance.mjs';
-import { MessageSquare as MessageSquareIcon, BookOpen, Film, Database, Folder, Globe, Home, Layers3, Settings, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Box, ShoppingBag, Package, Store, Tag, Ticket, TrendingUp, BarChart3, Users, Mail, CircleHelp, Plus, Check } from "lucide-react";
+import { MessageSquare as MessageSquareIcon, BookOpen, Film, Database, Folder, Globe, Home, Layers3, Settings, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Box, ShoppingBag, Package, Store, Tag, Ticket, TrendingUp, BarChart3, Users, Mail, CircleHelp, Plus, Check, Code2 } from "lucide-react";
 import { Toaster, toast } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CommandPalette } from '@/components/workbench/command-palette';
@@ -39,12 +39,11 @@ import { DesktopStartupOverlay } from '@/components/desktop/DesktopStartupOverla
 import { ToolPermissionProvider } from '@/components/workbench/ToolPermissionProvider';
 import { isPackagedDesktop, listenDeepLinks, emitTauriEvent, listenTauriEvent, toggleAgentSamPet } from "@/lib/desktop/tauri";
 import { formatChromeTabShare, parseChromeTabShare, type ChromeTabShare } from '@/lib/desktop/chrome-share';
-import { AgentSamPetTrigger } from './AgentSamPetTrigger';
 import { AgentSamStatusBuddy } from './AgentSamStatusBuddy';
 import { AgentSamDuoHandoff } from './AgentSamDuoHandoff';
 import { emitCompanionStatus } from './companion-events';
 import { AgentSamLaunchDock } from './AgentSamLaunchDock';
-import { CompanionProvider, useActiveCompanion } from './CompanionContext';
+import { CompanionProvider } from './CompanionContext';
 import { NotificationsMenu } from './NotificationsMenu';
 import { ChatShareDialog } from './ChatShareDialog';
 import { shareAttachmentMetadata } from '@/lib/content/share-attachment-metadata';
@@ -85,10 +84,10 @@ function initialCachedAppearance() {
   return bootstrappedAppearance;
 }
 
-/** The selected pet belongs to the shared header, not to a specific page.
- * Mount into the existing packaged Console slot without creating another bar. */
-function HostedCompanionHeader({ state, assistantOpen = false }: { state: 'idle' | 'working'; assistantOpen?: boolean }) {
-  const companion = useActiveCompanion();
+/** Shared header control: Chat/Work remains available on every route.
+ * The companion trigger stays alongside it on roomy layouts; mobile keeps the
+ * mode control uncluttered and uses the existing assistant action surface. */
+function HostedGlobalModeHeader({ assistantOpen = false }: { assistantOpen?: boolean }) {
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [actionsTarget, setActionsTarget] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -99,10 +98,8 @@ function HostedCompanionHeader({ state, assistantOpen = false }: { state: 'idle'
     return () => observer.disconnect();
   }, []);
   return <>{target ? createPortal(
-    <div className="agentsam-mobile-companion-identity" title={companion.name + ' · ' + state}>
-      <AgentSamPetTrigger state={state}
-        onActivate={() => window.dispatchEvent(new Event('agentsam:assistant:activate'))} />
-      <span>AgentSam</span>
+    <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state="global">
+      <Nav.ModeSwitcher />
     </div>, target
   ) : null}{assistantOpen && actionsTarget ? createPortal(<MobileStageActions desktopHidden />, actionsTarget) : null}</>;
 }
@@ -629,6 +626,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     showHistory: true,
     mobileNavigationPresentation: isMerchantRoute ? 'immersive' : 'drawer',
     destinations: [
+      {id:'code',label:'Code',icon:'code'},
       // Render the platform-owned business destinations first. These are the
       // canonical primary entries from the same host projection as installed apps.
       ...(navigation.primary || []),
@@ -636,7 +634,9 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       ...(navigation.channels?.length ? [{id:'sales-channels',label:'Sales channels',icon:'store',children:navigation.channels}] : []),
       {id:'installed-apps',label:'Apps',icon:'apps',children:installedAppChildren},
       ...(navigation.utilities || []),
-    ].map(destination).map(item => item.id === 'installed-apps' ? {
+    ].map(destination).map(item => item.id === 'code' ? {
+      ...item, icon: <Code2 />, onSelect: () => { setMode('work'); state.setWorkSurface('code'); go('/admin/agentsam'); },
+    } : item.id === 'installed-apps' ? {
       ...item,
       action: { label: 'Install apps', onSelect: openAppsInstaller },
       onSelect: openAppsInstaller,
@@ -781,7 +781,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     ],
   };
   useEffect(() => {
-    const projection = {onCreateConversation:value.onCreateConversation,projects:value.projects,conversations:value.conversations,project:value.project,conversation:value.conversation,historyStatus:value.historyStatus,onRetryHistory:value.onRetryHistory,onSelectConversation:value.onSelectConversation,onSelectProject:value.onSelectProject,onPinConversation:value.onPinConversation,onAssignConversationToProject:value.onAssignConversationToProject,onDeleteConversation:value.onDeleteConversation,onShare:value.onShare,conversationActions:value.conversationActions,onPinProject:value.onPinProject,onRenameConversation:value.onRenameConversation,onRenameProject:value.onRenameProject};
+    const projection = {codeDestination:value.destinations?.find(item=>item.id==='code'),onCreateConversation:value.onCreateConversation,projects:value.projects,conversations:value.conversations,project:value.project,conversation:value.conversation,historyStatus:value.historyStatus,onRetryHistory:value.onRetryHistory,onSelectConversation:value.onSelectConversation,onSelectProject:value.onSelectProject,onPinConversation:value.onPinConversation,onAssignConversationToProject:value.onAssignConversationToProject,onDeleteConversation:value.onDeleteConversation,onShare:value.onShare,conversationActions:value.conversationActions,onPinProject:value.onPinProject,onRenameConversation:value.onRenameConversation,onRenameProject:value.onRenameProject};
     const host=window as Window & {__agentsamWorkspaceNavigation?:typeof projection};
     host.__agentsamWorkspaceNavigation=projection;
     window.dispatchEvent(new Event('agentsam:workspace-navigation'));
@@ -790,12 +790,12 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   return <CompanionProvider accountKey={user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (user && !user.isDevFallback ? user.id : "local")}>
     <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-platform-console="true" data-conversation={isConversation ? "true" : "false"} data-embedded={embedded ? "true" : undefined}>
       {!embedded ? <Nav.Sidenav /> : null}
-      {embedded && !isConversation ? <HostedCompanionHeader state={petState} assistantOpen={!isCanvasRoute && state.sideOpen} /> : null}
+      {embedded && !isConversation ? <HostedGlobalModeHeader assistantOpen={!isCanvasRoute && state.sideOpen} /> : null}
       <div className="agentsam-main">
         {!embedded && !isConversation ? <Nav.Topbar className="platform-console-topbar">
           <Nav.Trigger aria-label="Toggle sidebar" />
           <Nav.TopbarSpacer />
-          <div className="agentsam-mobile-companion-identity"><AgentSamPetTrigger state={petState} onActivate={() => window.dispatchEvent(new Event('agentsam:assistant:activate'))} /><span>AgentSam</span></div>
+          <div className="agentsam-global-mode-control"><Nav.ModeSwitcher /></div>
           {!isCanvasRoute && state.sideOpen ? <MobileStageActions desktopHidden /> : null}
           <NotificationsMenu />
         </Nav.Topbar> : null}

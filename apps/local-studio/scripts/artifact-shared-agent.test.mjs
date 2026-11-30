@@ -87,10 +87,12 @@ test('artifact layouts use one filter state, and Slides use the existing lead co
 test('phone geometry shares a compact header and accounts for the safe area once', () => {
   const shell = source('frontend/agentsam/shell.css');
   const host = source('frontend/agentsam/shared-nav-host.css');
+  const nav = source('../../packages/agentsam-nav/src/shell.css');
   const store = source('frontend/src/components/store/OnlineStorePage.tsx');
-  assert.match(shell, /\.platform-console-topbar:has\(\.agentsam-mobile-companion-identity\)\s*\{\s*height:56px; min-height:56px;/);
+  assert.match(shell, /\.platform-console-topbar:has\(\.agentsam-global-mode-control\)\s*\{\s*height:56px; min-height:56px;/);
   assert.match(host, /--c-topbar-h:calc\(56px \+ env\(safe-area-inset-top,0px\)\)/);
-  assert.match(host, /data-mobile-header-state="start"\]\) \.console-topbar-center\s*\{\s*top:calc\(50% \+ env\(safe-area-inset-top,0px\) \/ 2\)!important/);
+  assert.match(nav, /@media \(max-width: 767px\) \{\s*\.as-nav-mobile-push-shell \.as-nav-mobile-drawer[\s\S]*?\.as-nav-launch-dock:not\(\[aria-label="Merchant navigation"\]\)\s*\{[^}]*width: auto; max-width: 340px; margin-inline: auto;[^}]*transform: none;/, 'mobile dock must not retain the generic translateX(-50%) after safe-area left/right insets are applied');
+  assert.match(host, /agentsam-global-mode-control\) \.console-topbar-center\s*\{\s*top:calc\(50% \+ env\(safe-area-inset-top,0px\) \/ 2\)!important/);
   assert.match(host, /agentsam-native-store-route \.console-body\s*\{\s*box-sizing:border-box; padding-top:env\(safe-area-inset-top,0px\)/);
   assert.match(host, /\/\* A zero transform still creates a containing block for fixed docks\. \*\/\s*transform: none;/);
   assert.match(shell, /aria-label="Merchant navigation"\]\)\s*\{\s*padding-bottom: calc\(66px \+ max\(9px, env\(safe-area-inset-bottom, 0px\)\)\);/);

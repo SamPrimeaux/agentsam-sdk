@@ -2,16 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read = path => readFileSync(new URL(path, import.meta.url),'utf8');
-test('active mobile conversation overlays the account companion without increasing the 56px control row',()=>{
+test('active mobile conversation keeps the global Chat/Work control in the shared 56px header',()=>{
  const page=read('../frontend/agentsam/AgentSamPage.tsx');
  const css=read('../frontend/agentsam/shell.css');
  const host=read('../frontend/agentsam/shared-nav-host.css');
- assert.match(page,/showConversationCompanion = isMobile && mobileHeaderState === 'conversation' && !findChatOpen/);
- assert.match(page,/<AgentSamPetTrigger state=\{streaming \? "working" : "idle"\}/);
- assert.match(css,/\.agentsam-conversation-companion \.agentsam-pet-trigger\s*\{[^}]+width:68px; height:68px/s);
- assert.match(css,/\.agentsam-conversation-topbar:has\(\.agentsam-conversation-companion\)\s*\{[^}]+height:56px/s);
- assert.match(css,/data-conversation-companion="working"\] \[data-agent-thread\]\s*\{ padding-top:82px/);
- assert.match(host,/top:calc\(4px \+ env\(safe-area-inset-top,0px\)\)!important/);
+ assert.match(page,/const globalModeControl = <div className="agentsam-mode-host agentsam-global-mode-control"/);
+ assert.match(page,/createPortal\(globalModeControl, hostModeSlot\)/);
+ assert.match(page,/<Nav\.ModeSwitcher \/>/);
+ assert.doesNotMatch(page,/AgentSamPetTrigger/, 'the companion remains free-floating instead of being pinned into the global topbar');
+ assert.match(css,/\.agentsam-global-mode-control \.as-nav-mode-switch \{ width:160px; min-height:44px; \}/);
+ assert.match(host,/body\.agentsam-conversation-route \.console-topbar:has\(\.agentsam-global-mode-control\) \.console-topbar-center/);
+ assert.doesNotMatch(host,/data-mobile-header-state="conversation".*display:none/s);
 });
 test('focused creative editor uses compact phone controls, preserves desktop tools and exposes properties as a sheet',()=>{
  const editor=read('../../design-canvas/src/DesignCanvasApp.tsx');

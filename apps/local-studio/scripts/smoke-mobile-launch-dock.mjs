@@ -108,7 +108,7 @@ try {
   assert.equal(await page.frameLocator('iframe[title="AgentSam admin home"]')
     .locator('.console-topbar').count(),
     0, 'Home must not render a second global toolbar');
-  await page.locator('.console-topbar-center .agentsam-mobile-companion-identity [data-companion-id]')
+  await page.locator('.console-topbar-center .agentsam-global-mode-control .as-nav-mode-switch')
     .waitFor({ state: 'visible' });
   assert.equal(await dock.isVisible(), true, 'Home must retain the app launch dock');
   const homeMetrics = await page.frameLocator('iframe[title="AgentSam admin home"]').locator('.fnf-home-stage').evaluate((stage) => {
@@ -150,7 +150,7 @@ try {
   await page.getByText('A focused goal description').waitFor({ state: 'visible' });
   await page.getByText('Review a concrete step').waitFor({ state: 'visible' });
   await page.getByRole('button', { name: 'All Life goals' }).click();
-  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  await page.getByRole('group', { name: 'Goal areas' }).getByRole('button', { name: 'Work', exact: true }).click();
   await page.getByRole('button', { name: 'Open goal: Engineering Focus QA' }).click();
   await page.getByRole('region', { name: 'Goal details: Engineering Focus QA' }).waitFor({ state: 'visible' });
   assert.ok(page.url().includes('/admin/goalguru'), 'focus must remain on Goals instead of navigating to Work');

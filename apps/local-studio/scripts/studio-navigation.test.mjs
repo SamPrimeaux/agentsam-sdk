@@ -76,10 +76,11 @@ test('one Products route with Create and bundled Completeful discovered from man
 });
 
 
-test('mobile header switches from centered Chat/Work to active conversation actions', () => {
+test('global Chat/Work header remains centered through every conversation and workspace state', () => {
   const host = readFileSync(new URL('../frontend/public/admin/host-config.js', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../frontend/agentsam/shared-nav-host.css', import.meta.url), 'utf8');
   const page = readFileSync(new URL('../frontend/agentsam/AgentSamPage.tsx', import.meta.url), 'utf8');
+  const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
   const pageCss = readFileSync(new URL('../frontend/agentsam/shell.css', import.meta.url), 'utf8');
   const nav = readFileSync(new URL('../../../packages/agentsam-nav/src/Surfaces.tsx', import.meta.url), 'utf8');
 
@@ -87,16 +88,19 @@ test('mobile header switches from centered Chat/Work to active conversation acti
   assert.match(css, /body\.agentsam-shared-navigation \.console-topbar \{\s*background: var\(--c-bg\);\s*border-bottom: 0;/);
   assert.match(css, /\[data-shared-nav-toggle\] \{[^}]*aspect-ratio: 1;/s, 'mobile leading control is a circular bubble');
   assert.match(page, /hostLeadingSlot && !isMobile \? createPortal\(leadingControls/, 'mobile does not suppress the global host nav toggle with an empty portal');
-  assert.match(page, /const headerActions = isMobile \? \(mobileHeaderState !== 'conversation' \? null : <div/, 'only active mobile conversations have conversation actions');
+  assert.match(page, /const headerActions = isMobile \? \(mobileStageVisible \? <MobileStageActions \/> : empty \? null : <div/, 'mobile workspace actions take precedence; empty conversations have no thread actions');
   assert.match(page, /className="agentsam-mobile-header-action-pill"/);
   assert.match(page, /label="New chat" hint="New chat \(⌘N\)"/);
   assert.doesNotMatch(page, /id="agentsam-start-actions"/);
   assert.match(page, /const mobileHeaderState = mobileWorkOpen \? 'surface' : empty \? 'start' : 'conversation'/);
-  assert.match(page, /const showModeSwitcher = empty && \(!isMobile \|\| mobileHeaderState === 'start'\)/);
-  assert.match(page, /hostModeSlot \? createPortal\(showModeSwitcher/);
-  assert.match(page, /headerActions \?\? <span className="agentsam-blank-conversation-actions"/, 'blank slot suppresses generic host actions');
-  assert.match(css, /:has\(\.agentsam-mode-host\[data-mobile-header-state="start"\]\) \.console-topbar-center \{[^}]*left:50%/s);
-  assert.match(css, /\[data-mobile-header-state="conversation"\], \[data-mobile-header-state="surface"\]\) \.console-topbar-center \{[^}]*display:none/s);
+  assert.match(page, /const globalModeControl = <div className="agentsam-mode-host agentsam-global-mode-control"/);
+  assert.match(page, /createPortal\(globalModeControl, hostModeSlot\)/, 'hosted conversation routes always render the shared mode control');
+  assert.match(shell, /agentsam-mode-host agentsam-global-mode-control/, 'non-conversation routes use the same global mode control');
+  assert.match(shell, /<div className="agentsam-global-mode-control"><Nav\.ModeSwitcher \/>/, 'standalone AgentSam shell uses the same centered mode control');
+  assert.doesNotMatch(shell, /agentsam-mobile-companion-identity/, 'the companion is not pinned in the global header');
+  assert.match(shell, /<Nav\.ModeSwitcher \/>/);
+  assert.doesNotMatch(css, /data-mobile-header-state="conversation".*display:none/s, 'active conversations never hide the global mode switch');
+  assert.match(css, /:has\(\.agentsam-global-mode-control\) \.console-topbar-center \{[^}]*left:50%/s);
   assert.match(pageCss, /agentsam-header-enter 180ms/);
   assert.match(page, /<Nav\.ConversationActions additionalActions=\{mobileMoreActions\}/);
   assert.match(pageCss, /\.agentsam-mobile-header-action-pill \{[^}]*border-radius: 999px/s);
@@ -107,4 +111,30 @@ test('mobile header switches from centered Chat/Work to active conversation acti
   assert.match(page, /id: 'pinned-resources'/);
   assert.match(page, /\.\.\.\(pinned\.outputActions \|\| \[\]\)/);
   assert.match(page, /\.\.\.\(pinned\.sourceActions \|\| \[\]\)/);
+});
+
+
+test('mobile reveal moves hosted header and workspace together and keeps Chat/Work as two modes', () => {
+  const css = readFileSync(new URL('../frontend/agentsam/shared-nav-host.css', import.meta.url), 'utf8');
+  const host = readFileSync(new URL('../frontend/public/admin/host-config.js', import.meta.url), 'utf8');
+  const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
+  assert.match(css, /data-open="true"\]\) \.console-topbar \{\s*transform: translate3d\(var\(--agentsam-mobile-push-width\),0,0\)/);
+  assert.match(css, /data-open="true"\]\) \.console-workspace \{\s*transform: translate3d\(var\(--agentsam-mobile-push-width\),0,0\)/);
+  assert.match(host, /closest\?\.\('\.console-workspace, \.console-topbar'\)/);
+  assert.match(shell, /destinations: \[\s*\{id:'code',label:'Code'/);
+  assert.match(shell, /state\.setWorkSurface\('code'\)/);
+});
+
+test('Library uses the shared page frame instead of a route-specific header layout', () => {
+  const chrome = readFileSync(new URL('../frontend/src/components/shell/page-chrome.tsx', import.meta.url), 'utf8');
+  const library = readFileSync(new URL('../frontend/src/components/media/UnifiedLibraryPage.tsx', import.meta.url), 'utf8');
+  assert.match(chrome, /headerClassName\?: string/);
+  assert.match(chrome, /contentClassName\?: string/);
+  assert.match(chrome, /toolbar\?: ReactNode/);
+  assert.match(chrome, /dataAttributes\?: Record/);
+  assert.match(library, /data-library-view': view/);
+  assert.match(library, /import \{ PageChrome \}/);
+  assert.match(library, /<PageChrome/);
+  assert.match(library, /headerClassName="agentsam-library-header"/);
+  assert.match(library, /contentClassName="agentsam-library-content"/);
 });
