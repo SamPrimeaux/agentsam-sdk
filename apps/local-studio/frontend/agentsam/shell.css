@@ -1408,3 +1408,10 @@
 @media (max-width: 900px) and (prefers-reduced-motion: reduce) {
   .agentsam-shell:not([data-embedded]) > .agentsam-main { transition-duration: 0ms; }
 }
+
+/* Focused creative editors own the phone navigation row. The app shell
+   stays mounted (session, routing and assistant context are unchanged). */
+@media(max-width:900px) {
+  .agentsam-shell:has([data-focused-creative="true"]:not([hidden] *)) :is(.platform-console-topbar,.agentsam-conversation-topbar,.as-nav-launch-dock) {display:none}
+  .agentsam-shell .agentsam-main:has([data-focused-creative="true"]:not([hidden] *)) {padding-bottom:env(safe-area-inset-bottom,0px)}
+}

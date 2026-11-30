@@ -90,3 +90,24 @@
 }
 /* Embedded editors use their host's available height rather than the device viewport. */
 .dcx-root.is-embedded {height:100%;min-height:0;zoom:1}
+
+/* Focused phone editing: back to work, not a second global navigation menu. */
+@media(max-width:900px) {
+  .dcx-root[data-focused-creative="true"] .dcx-leading-actions .dcx-editor-desktop-menu {display:none}
+  .dcx-root[data-focused-creative="true"] .dcx-leading-actions .dcx-editor-back {
+    display:grid;place-items:center;flex:0 0 44px;min-width:44px;height:44px;padding:0;
+  }
+  .dcx-root[data-focused-creative="true"] .dcx-editor-back span {display:none}
+  .dcx-root[data-focused-creative="true"] .dcx-leading-actions .dcx-menu-anchor {min-width:0;flex:1}
+  .dcx-root[data-focused-creative="true"] .dcx-slide-overview-leading .dcx-leading-actions {display:flex;min-width:0;width:100%}
+  .dcx-root[data-focused-creative="true"] .dcx-library-nav-backdrop {display:none}
+  .dcx-root[data-focused-creative="true"] .dcx-topbar-actions > :is(.dcx-topbar-icon,.dcx-menu-anchor) {flex-shrink:0}
+  .dcx-root[data-focused-creative="true"] .dcx-topbar-actions .dcx-topbar-icon[aria-label="Share document"] {display:none}
+  .dcx-root[data-focused-creative="true"] .dcx-topbar-actions .dcx-menu-anchor {display:none}
+}
+.dcx-slide-list .dcx-thumb-preview {
+  display:block;position:relative;container-type:inline-size;width:100%;height:auto;aspect-ratio:16/9;padding:0;overflow:hidden;
+}
+.dcx-slide-list .dcx-thumb-preview .dcx-slide-thumb-surface {
+  width:100%;height:100%;max-width:none;max-height:none;margin:0;box-shadow:none;pointer-events:none;touch-action:auto;
+}

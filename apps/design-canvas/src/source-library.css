@@ -135,3 +135,13 @@
 .dca-viewports{display:flex;align-items:center;gap:2px;padding:2px;border-radius:7px;background:#2a2d34}
 .dca-viewports button{display:inline-flex;align-items:center;gap:5px}
 .dca-app.is-compact .dca-viewports button span{display:none}
+
+.dca-reference-back {display:grid;place-items:center;flex:none;width:44px;height:44px;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer}
+.dca-app.is-compact .dca-toolbar {height:auto;min-height:0;flex-wrap:wrap;padding:4px 8px;gap:2px}
+.dca-app.is-compact .dca-route {flex:1 1 100%;min-height:38px}
+.dca-app.is-compact .dca-tools {display:flex;flex:1 1 100%;min-width:0;overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
+.dca-app.is-compact .dca-tools > * {flex-shrink:0}
+.dca-app.is-compact .dca-tools button {width:44px;min-height:44px}
+.dca-app.is-compact .dca-top-actions .dca-secondary,.dca-app.is-compact .dca-top-actions .dca-primary {width:44px;height:44px}
+.dca-app.is-compact .dca-inspector,.dca-app.is-compact .dca-sidebar {height:min(78%,600px);overflow:hidden}
+.dca-app.is-compact .dca-inspector-body {min-height:0;overflow:auto;overscroll-behavior:contain;padding-bottom:max(16px,env(safe-area-inset-bottom,0px))}

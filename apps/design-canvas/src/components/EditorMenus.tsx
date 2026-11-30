@@ -165,11 +165,12 @@ export function MenuPopover({ label, trigger, children, align = 'start', side = 
     };
   }, [open]);
 
+  const mobileSheet = className.includes('dcx-phone-menu') || label === 'Insert' || label === 'Document menu';
   const popover = open ? <div
     ref={menuRef}
     id={menuId}
     className={'dcx-menu-popover align-' + placement.align + ' side-' + placement.side}
-    data-phone-sheet={className.includes("dcx-phone-menu") || label === "Insert" ? "true" : undefined}
+    data-phone-sheet={mobileSheet ? 'true' : undefined}
     role="menu"
     aria-label={label}
     style={{
@@ -199,7 +200,7 @@ export function MenuPopover({ label, trigger, children, align = 'start', side = 
         {trigger}
       </button>
     </div>
-    {popover && typeof document !== 'undefined' ? createPortal(<>{(className.includes("dcx-phone-menu") || label === "Insert") && typeof window !== 'undefined' && window.matchMedia('(max-width:767px)').matches ? <button type="button" className="dcx-phone-menu-backdrop" aria-label="Close menu" onClick={close}/> : null}{popover}</>, document.body) : popover}
+    {popover && typeof document !== 'undefined' ? createPortal(<>{mobileSheet && typeof window !== 'undefined' && window.matchMedia('(max-width:767px)').matches ? <button type="button" className="dcx-phone-menu-backdrop" aria-label="Close menu" onClick={close}/> : null}{popover}</>, document.body) : popover}
   </>;
 }
 
