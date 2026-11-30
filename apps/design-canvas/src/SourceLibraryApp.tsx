@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowRight, Code2, Download, ExternalLink, FileCode2, Grid2X2, Hand, LayoutGrid, Maximize2, Minus, MousePointer2, PanelLeftClose, PanelRightClose, Plus, RotateCcw, Save, Search, Smartphone, Tablet, Monitor, Columns3, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Code2, Download, ExternalLink, FileCode2, Grid2X2, Hand, LayoutGrid, Maximize2, Minus, MousePointer2, PanelLeftClose, PanelRightClose, Plus, RotateCcw, Save, Search, Smartphone, Tablet, Monitor, Columns3, Upload, X } from 'lucide-react';
 import manifest from '../public/sources/manifest.json';
 import sourceDocuments from './source-documents.generated.json';
 import './source-library.css';
@@ -149,12 +149,12 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
   if(active&&(compact||active.flex||active.id===initialBoardId))fitReference();
  },[compact,active?.id,viewport]);
  const count=boards.filter(b=>b.category===group).length;
- return <div ref={rootRef} className={"dca-app"+(compact?" is-compact":"")}>
+ return <div ref={rootRef} data-focused-creative={onExit ? 'true' : undefined} className={"dca-app"+(compact?" is-compact":"")}>
   <header className="dca-topbar">
-   <div className="dca-mark" aria-hidden="true"><LayoutGrid size={17}/></div>
+   {onExit ? <button type="button" className="dca-reference-back" aria-label="Back to templates" onClick={onExit}><ArrowLeft size={20}/></button> : <div className="dca-mark" aria-hidden="true"><LayoutGrid size={17}/></div>}
    <div className="dca-heading"><strong>Reference Library</strong><span>Browse and refine design references</span></div>
    <div className="dca-top-actions">
-    {onExit?<button className="dca-secondary" aria-label="Back to Design" title="Back to Design" onClick={onExit}><LayoutGrid size={15}/> Back to Design</button>:null}
+    
     {onNativeCanvas?<button className="dca-secondary" aria-label="Native Canvas" title="Native Canvas" onClick={onNativeCanvas}><Grid2X2 size={15}/> Native Canvas</button>:null}
     <button className="dca-secondary" aria-label="Import changes" title="Import changes" onClick={()=>fileInput.current?.click()}><Upload size={15}/> Import changes</button>
     <button className="dca-primary" aria-label="Export changes" title="Export changes" onClick={exportAll}><Download size={15}/> Export changes</button>
