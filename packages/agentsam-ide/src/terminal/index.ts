@@ -20,7 +20,7 @@ export function buildBootBanner(opts: {
     opts.backend === 'agentsamd_pty'
       ? [
           `AgentSam CLI v${version} · agentsamd PTY`,
-          'Type help · agentsam setup (first-time tutorial, one step at a time)',
+          'Type help · agentsam setup (guided first-time setup, one step at a time)',
         ]
       : [
           `AgentSam CLI v${version} · Scratch (virtual)`,
