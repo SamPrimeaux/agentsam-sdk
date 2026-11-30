@@ -9,6 +9,9 @@ const prefix = "/ecommerce-cms-agentsam/admin/";
 const filePattern = /^\/admin\/(?:css|js|partials|brand|assets|dock|profile-popup|media-kit|workbench|theme-previews|_spa|analytics)\/[\w./-]+$/;
 
 export function resolveConsoleFile(pathname, { allowEmbeddedHome = false } = {}) {
+  // Old Theme Editor bookmarks are redirected by the Worker to the Store.
+  // Keep the packaged asset resolver from bypassing that canonical host route.
+  if (["/admin/theme-editor", "/admin/theme-editor.html", "/admin/theme-editor/"].includes(pathname)) return null;
   if (pathname === "/admin/host-config.js") return null;
   if (pathname === "/admin/theme-editor/embed-catalog.json") return "theme-editor/embed-catalog.json";
   const route = resolveLocalStudioEcommerceAdminRoute(pathname);

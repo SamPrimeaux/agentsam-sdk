@@ -100,7 +100,7 @@ test('Local Studio owns exactly one navigation surface without nested Ecommerce 
   assert.equal((shell.match(/<Nav\.Sidenav \/>/g) || []).length, 1);
   assert.doesNotMatch(shell, /includeMobileDrawer|renderShell\(/);
   assert.doesNotMatch(shell, /href: '\/cli'/);
-  assert.match(shell, /defaultOpen mobileBreakpoint=\{901\} resizable/);
+  assert.match(shell, /defaultOpen=\{false\} mobileBreakpoint=\{901\} resizable/);
   assert.doesNotMatch(shell, /defaultOpen peekable/);
   assert.doesNotMatch(shell, /fetch\('\/admin\/data\/navigation\.json'/, 'static manifest data must not bypass account installation checks');
   assert.match(shell, /navigation\.primary/);
