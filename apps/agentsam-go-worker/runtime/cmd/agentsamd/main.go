@@ -17,6 +17,7 @@ import (
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/dockerapi"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/execapi"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/health"
+	"github.com/inneranimalmedia/agentsam-go-worker/internal/imessage"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/localauth"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/pairing"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/runtimeinfo"
@@ -50,6 +51,11 @@ func main() {
 	}
 	checkQueryAuth := func(token string) bool {
 		return tokenStore.Verify(token)
+	}
+
+	messages, err := imessage.New(imessage.Config{})
+	if err != nil {
+		log.Fatalf("agentsamd: imessage init failed: %v", err)
 	}
 
 	mux := http.NewServeMux()
@@ -134,6 +140,7 @@ func main() {
 			caps[k] = v.Status
 		}
 		langMu.Unlock()
+		caps["imessage"] = messages.CapabilityState(r.Context())
 		writeJSON(w, http.StatusOK, map[string]any{
 			"schema":       "agentsam.runtime.v1",
 			"capabilities": caps,
@@ -157,6 +164,8 @@ func main() {
 		}
 		return dockerapi.NewClient(sock), nil
 	}))
+
+	mux.Handle("/v1/imessage/", imessage.Handler(messages, checkHeaderAuth))
 
 	relayClient := startRelay(ctx, *listen, tokenStore.Token(), *relayURL, *relayTokenFile)
 	mux.HandleFunc("/v1/relay/status", relayStatusHandler(relayClient, checkHeaderAuth))

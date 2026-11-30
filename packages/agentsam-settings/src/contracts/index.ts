@@ -520,6 +520,23 @@ export type SettingsMintResult = {
   env: string;
 };
 
+/** Push state of the device running this UI (not of the account). */
+export type SettingsPushDeviceState = {
+  supported: boolean;
+  permission: "default" | "granted" | "denied" | "unsupported";
+  subscribed: boolean;
+  /** Server has VAPID keys, so subscribing can succeed. */
+  configured: boolean;
+  deviceCount: number;
+};
+
+export interface SettingsPushDevice {
+  state(): Promise<SettingsPushDeviceState>;
+  enable(): Promise<void>;
+  disable(): Promise<void>;
+  sendTest(): Promise<void>;
+}
+
 export interface SettingsHost {
   documentationHref?: string;
   /** Self-service account (profile, password, sessions, backup codes). */
@@ -546,6 +563,7 @@ export interface SettingsHost {
   updateGeneralPreferences?(preferences: SettingsGeneralPreferences): Promise<void>;
   updateStoragePreference?(preference: SettingsStoragePreferenceInput): Promise<void>;
   updateNotificationSettings?(settings: SettingsNotificationProfileUpdate): Promise<void>;
+  pushDevice?: SettingsPushDevice;
   openSettingsUnit?(unit: SettingsUnitId): void;
   /** Navigate to an authenticated installed plugin workspace; does not grant new permissions. */
   openPluginWorkspace?(pluginKey: string, brandSlug?: string): void;

@@ -14,6 +14,7 @@ import type {
   SettingsModel,
   SettingsNotificationProfile,
   SettingsNotificationProfileUpdate,
+  SettingsPushDevice,
   SettingsPlugin,
   SettingsPlatformPlugin,
   SettingsSnapshot,
@@ -224,6 +225,52 @@ async function settingsRequest<T extends {ok?:boolean;error?:string}>(
   if(response.status>=400||payload.ok!==true)throw new Error(payload.error||"settings_request_failed_"+response.status);
   return payload;
 }
+
+const PUSH_WORKER_URL="/push-sw.js";
+function pushSupported(){
+  return typeof window!=="undefined"&&"serviceWorker" in navigator&&"PushManager" in window&&"Notification" in window;
+}
+function applicationServerKey(publicKey:string){
+  const pad="=".repeat((4-publicKey.length%4)%4);
+  const raw=atob((publicKey+pad).replace(/-/g,"+").replace(/_/g,"/"));
+  return Uint8Array.from(raw,c=>c.charCodeAt(0));
+}
+async function pushRegistration(){
+  return navigator.serviceWorker.register(PUSH_WORKER_URL,{scope:"/",updateViaCache:"none"}).then(()=>navigator.serviceWorker.ready);
+}
+/** Push for this device. The server owns VAPID; the browser only ever sees the public key. */
+const pushDevice:SettingsPushDevice={
+  async state(){
+    if(!pushSupported())return{supported:false,permission:"unsupported",subscribed:false,configured:false,deviceCount:0};
+    const [key,devices,registration]=await Promise.all([
+      settingsRequest<{ok?:boolean;error?:string;public_key?:string}>("/api/push/vapid-key").catch(()=>null),
+      settingsRequest<{ok?:boolean;error?:string;count?:number}>("/api/push/devices").catch(()=>null),
+      navigator.serviceWorker.getRegistration(PUSH_WORKER_URL).catch(()=>undefined),
+    ]);
+    const subscription=await registration?.pushManager.getSubscription();
+    return{supported:true,permission:Notification.permission,subscribed:!!subscription,configured:!!key?.public_key,deviceCount:devices?.count??0};
+  },
+  async enable(){
+    if(!pushSupported())throw new Error("push_unsupported");
+    const key=await settingsRequest<{ok?:boolean;error?:string;public_key?:string}>("/api/push/vapid-key");
+    const permission=Notification.permission==="granted"?"granted":await Notification.requestPermission();
+    if(permission!=="granted")throw new Error("permission_denied");
+    const registration=await pushRegistration();
+    const existing=await registration.pushManager.getSubscription();
+    const subscription=existing||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:applicationServerKey(String(key.public_key))});
+    await settingsRequest("/api/push/subscribe","POST",{subscription:subscription.toJSON(),label:navigator.platform||null});
+  },
+  async disable(){
+    const registration=await navigator.serviceWorker.getRegistration(PUSH_WORKER_URL);
+    const subscription=await registration?.pushManager.getSubscription();
+    if(!subscription)return;
+    await settingsRequest("/api/push/subscribe","DELETE",{endpoint:subscription.endpoint});
+    await subscription.unsubscribe();
+  },
+  async sendTest(){
+    await settingsRequest("/api/push/test","POST",{});
+  },
+};
 /** Read the real account-scoped tool ledger, never a fixture cost estimate. */
 async function readAccountToolUsage(){
   try{
@@ -643,6 +690,7 @@ export const localStudioSettingsHost: SettingsHost = {
     await settingsRequest("/api/settings/storage","PUT",preference);
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
   },
+  pushDevice,
   async updateNotificationSettings(settings:SettingsNotificationProfileUpdate){
     await settingsRequest("/api/settings/notifications","PUT",settings);
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));

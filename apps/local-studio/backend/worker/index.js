@@ -2,6 +2,7 @@ import nitroWorker from "../../.output/server/index.mjs";
 import { serveCadChessAsset } from "./cad-chess-assets.js";
 import { handleComposerActionAssetRequest } from "./composer-action-assets.js";
 import { handleStudioNotifications } from "./studio-notifications.js";
+import { createNotifyHost, handleNotifyRoutes } from "./notify-host.js";
 import { handleStudioConversationShares, handlePublicConversationShare } from "./studio-conversation-shares.js";
 import { handleStudioQueueObservability } from "./studio-queue-observability.js";
 import { serveStudioNavigationAsset } from "./studio-navigation-asset.js";
@@ -76,7 +77,7 @@ import { handleStudioAgentSettings } from "./studio-agents-settings.js";
 import { handleStudioUserPreferences, handleStudioNewTabPreferences, handleStudioAccountAvatar, handleStudioCompanionSettings, getStudioModelVisibilityPreferences, setStudioModelVisibilityPreference } from "./studio-user-preferences.js";
 import { handleStudioLivingPlan } from "./studio-living-plan.js";
 import { handleStudioStorageSettings } from "./studio-storage-settings.js";
-import { handleStudioNotificationSettings } from "./studio-notification-settings.js";
+import { handleStudioNotificationSettings, assertMutationGuards } from "./studio-notification-settings.js";
 import { readPluginWorkspace } from "./plugin-workspace.js";
 import { handleBrandRegistryRequest } from "./brand-registry.js";
 import { emitAnalyticsFact } from "./analytics-service.js";
@@ -2036,28 +2037,38 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       }
     }
 
+    if (url.pathname.startsWith("/api/push/") || url.pathname.startsWith("/api/notify/")) {
+      const userId = await sessionUser();
+      if (!userId) return json({ ok: false, error: "unauthorized" }, 401);
+      const blocked = request.method === "GET" ? null : assertMutationGuards(request);
+      if (blocked) return blocked;
+      const handled = await handleNotifyRoutes(request, env, userId);
+      if (handled) return handled;
+    }
+
     if (isPluginToolExecute) {
       if (request.method !== "POST") {
         return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
       }
-      const userId = await sessionAccount();
-      if (!userId) return json({ ok: false, error: "unauthorized" }, 401);
+      const accountId = await sessionAccount();
+      if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
       const body = await request.json().catch(() => ({}));
       const toolKey = String(body?.tool_key || "").trim();
       if (!toolKey) return json({ ok: false, error: "tool_key_required" }, 400);
       try {
-        const runtime = await createLocalStudioPluginRuntime(env, userId, {
+        const runtime = await createLocalStudioPluginRuntime(env, accountId, {
           toolKey,
+          handlers: createNotifyHost(env, { origin: url.origin }).handlers,
           authorizeTool: ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
             // not a hard-coded provider allowlist, decides which installed
             // plugin may execute.
-            allowed: (tool.account_id == null || tool.account_id === userId) && Boolean(tool.plugin_key),
+            allowed: (tool.account_id == null || tool.account_id === accountId) && Boolean(tool.plugin_key),
           }),
           requireApproval: () => body?.approved === true,
         });
         const result = await runtime.execute(toolKey, body?.arguments || {}, {
-          accountId: userId,
+          accountId,
           agentRunId: body?.agent_run_id || null,
           conversationId: body?.conversation_id || null,
           callIndex: body?.call_index,

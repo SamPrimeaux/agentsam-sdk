@@ -525,7 +525,7 @@
       "user_invocable": true,
       "package_root": "@inneranimalmedia/primetech-procedures",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.20"
+      "package_version": "2.6.21"
     },
     {
       "id": "primetech-character-sprites",
@@ -540,7 +540,7 @@
       "user_invocable": true,
       "package_root": "@inneranimalmedia/primetech-procedures",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.20"
+      "package_version": "2.6.21"
     },
     {
       "id": "primetech-creative-delivery",
@@ -555,7 +555,7 @@
       "user_invocable": true,
       "package_root": "@inneranimalmedia/primetech-procedures",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.20"
+      "package_version": "2.6.21"
     },
     {
       "id": "primetech-design-systems",
@@ -570,7 +570,7 @@
       "user_invocable": true,
       "package_root": "@inneranimalmedia/primetech-procedures",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.20"
+      "package_version": "2.6.21"
     },
     {
       "id": "primetech-digital-publishing",
@@ -585,7 +585,7 @@
       "user_invocable": true,
       "package_root": "@inneranimalmedia/primetech-procedures",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.20"
+      "package_version": "2.6.21"
     },
     {
       "id": "primetech-iconography",
@@ -600,7 +600,7 @@
       "user_invocable": true,
       "package_root": "@inneranimalmedia/primetech-procedures",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.20"
+      "package_version": "2.6.21"
     },
     {
       "id": "primetech-media-intelligence",
@@ -616,7 +616,7 @@
       "user_invocable": true,
       "package_root": "@inneranimalmedia/primetech-procedures",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.20"
+      "package_version": "2.6.21"
     },
     {
       "id": "primetech-type-design",
@@ -631,7 +631,7 @@
       "user_invocable": true,
       "package_root": "@inneranimalmedia/primetech-procedures",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.20"
+      "package_version": "2.6.21"
     },
     {
       "id": "primetech-ui-ux-prototypes",
@@ -646,7 +646,7 @@
       "user_invocable": true,
       "package_root": "@inneranimalmedia/primetech-procedures",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.20"
+      "package_version": "2.6.21"
     },
     {
       "id": "primetech-visual-qa",
@@ -661,7 +661,7 @@
       "user_invocable": true,
       "package_root": "@inneranimalmedia/primetech-procedures",
       "package_name": "@inneranimalmedia/primetech-procedures",
-      "package_version": "2.6.20"
+      "package_version": "2.6.21"
     }
   ]
 }

@@ -113,7 +113,7 @@ function profileFromAccount(account) {
   };
 }
 
-function assertMutationGuards(request) {
+export function assertMutationGuards(request) {
   const origin = request.headers.get("origin");
   if (origin && origin !== new URL(request.url).origin) {
     return answer({ ok: false, error: "origin_not_allowed" }, 403);

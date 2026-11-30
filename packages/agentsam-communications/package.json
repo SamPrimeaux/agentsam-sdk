@@ -1,13 +1,15 @@
 {
   "name": "@inneranimalmedia/agentsam-communications",
   "version": "2.6.18",
-  "description": "Portable account-scoped communications with pluggable email transports and notification outbox support",
+  "description": "Portable account-scoped communications with pluggable email transports, an iMessage channel and notification outbox support",
   "type": "module",
   "exports": {
     ".": "./src/index.js",
     "./adapters": "./src/adapters.js",
     "./outbox": "./src/outbox.js",
-    "./samspeaks": "./src/samspeaks-runtime.js"
+    "./samspeaks": "./src/samspeaks-runtime.js",
+    "./imessage": "./src/imessage.js",
+    "./push": "./src/push.js"
   },
   "files": [
     "src",

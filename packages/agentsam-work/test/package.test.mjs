@@ -89,7 +89,7 @@ test('mobile work flow exposes real Quick Create actions while preserving five-i
   for (const nav of ['calendar', 'tickets', 'mail', 'projects', 'artifacts']) assert.match(shell, new RegExp('id: "' + nav + '" as const'));
 });
 
-test('desktop WorkHost uses identical CRUD routes as browser and Rust permits every write', () => {
+test('desktop WorkHost transports the same CRUD API paths through the authenticated generic bridge', () => {
   const localStudio = readFileSync(new URL('../../../apps/local-studio/frontend/src/components/work/LocalStudioWorkPage.tsx', import.meta.url), 'utf8');
   const bridge = readFileSync(new URL('../../agentsam-desktop-shell/src-tauri/src/commands/local_identity.rs', import.meta.url), 'utf8');
   const client = readFileSync(new URL('../src/client/index.ts', import.meta.url), 'utf8');
@@ -97,9 +97,13 @@ test('desktop WorkHost uses identical CRUD routes as browser and Rust permits ev
   assert.match(localStudio, /snapshotRequest.from/);
   assert.match(localStudio, /snapshotRequest.to/);
   for (const prefix of ['/api/projects', '/api/calendar/events', '/api/tickets']) {
-    assert.ok(client.includes(prefix), 'browser missing route ' + prefix);
-    assert.ok(bridge.includes(prefix), 'desktop missing route ' + prefix);
+    assert.ok(client.includes(prefix), 'shared Work client missing route ' + prefix);
   }
+  // Desktop deliberately transports the same-origin /api namespace generically;
+  // it must not maintain a second, incomplete app-specific route allowlist.
+  assert.match(bridge, /path\.starts_with\("\/api\/"\)/);
+  assert.match(bridge, /studio_service_api_path_invalid/);
+  assert.match(bridge, /generic_api_transport_accepts_same_origin_api_paths_without_app_route_allowlists/);
   for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) assert.match(bridge, new RegExp('"'+ method + '" => Method::' + method));
 });
 
@@ -215,9 +219,13 @@ test('Artifacts is a shared Library with six focused creation routes and respons
   assert.doesNotMatch(stage, /NewTabStage|if \(!project\)/);
   assert.match(stage, /onOpenArtifact=\{openLibraryArtifact\}/);
   assert.match(launcher, /artifactType === "design-canvas"/);
-  assert.match(launcher, /CREATION_PROMPTS/);
+  assert.match(launcher, /export function startArtifactCreation/);
+  assert.match(launcher, /if \(kind === "data"\)/);
+  assert.match(launcher, /export function openLibraryArtifact/);
+  assert.match(launcher, /localArtifactTarget/);
+  assert.match(launcher, /setSideOpen\(false\)/);
   assert.match(launcher, /navigateApp\("\/admin\/canvas\?host="/);
-  assert.match(launcher, /setDraft\(chatId/);
+  assert.doesNotMatch(launcher, /CREATION_PROMPTS|setDraft\(chatId/);
   assert.match(mapper, /row\.artifact_type === 'design-canvas'/);
   assert.match(css, /@media\(max-width:900px\)/);
   assert.match(css, /@media\(max-width:560px\)/);
