@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Box, Cloud, Container, Cpu, Loader2, Monitor, RefreshCw, TerminalSquare } from "lucide-react";
+import { Box, Cloud, Container, Cpu, Loader2, Monitor, RefreshCw } from "lucide-react";
+import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { Button } from "@/components/ui/button";
 import { listLocalStudioConnections, type LocalStudioConnectionsResponse } from "@/lib/connections/client";
 import { DockerConnectionPanel } from "./DockerConnectionPanel";
@@ -162,7 +163,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                 </button>
                 {usable && runtime.capabilities.includes("pty") ? (
                   <Button type="button" size="sm" onClick={() => { setTerminalCwd(""); setTerminalTarget(runtime.id); }}>
-                    <TerminalSquare className="size-4" /> {runtime.activeSession ? "New terminal" : "Connect terminal"}
+                    <TerminalIcon className="size-4" /> {runtime.activeSession ? "New terminal" : "Connect terminal"}
                   </Button>
                 ) : runtime.id === "gcp" || runtime.id.startsWith("cf-") ? (
                   <a className="inline-flex min-h-9 items-center rounded-md border border-border px-3 text-xs hover:bg-muted" href="/admin/settings/customize?view=plugins">Provider settings</a>

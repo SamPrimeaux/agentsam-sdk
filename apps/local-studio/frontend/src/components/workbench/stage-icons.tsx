@@ -1,11 +1,12 @@
 import { useSyncExternalStore } from "react";
-import { Box, Database, FileCode, Film, Globe, Layers, LayoutGrid, PanelRight, Plug, Settings2, SquareTerminal, Target, Users } from "lucide-react";
+import { Box, Database, FileCode, Film, Globe, Layers, LayoutGrid, PanelRight, Plug, Settings2, Target, Users } from "lucide-react";
+import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { AdminAppMark } from "@inneranimalmedia/agentsam-nav";
 import type { LocalStudioPluginRecord, LocalStudioSideStageRecord } from "@/lib/connections/client";
 
 const GLYPHS: Record<string, typeof Layers> = {
   target: Target, users: Users, globe: Globe, "file-code": FileCode, box: Box, layers: Layers,
-  layout: Layers, film: Film, database: Database, "square-terminal": SquareTerminal,
+  layout: Layers, film: Film, database: Database, "square-terminal": TerminalIcon,
   plug: Plug, "panel-right": PanelRight, settings: Settings2, apps: LayoutGrid,
 };
 

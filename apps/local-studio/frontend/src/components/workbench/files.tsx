@@ -3,7 +3,8 @@
  * It must not maintain a second explorer/Monaco implementation.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderOpen, FolderPlus, RefreshCw, Settings2, SquareTerminal } from 'lucide-react';
+import { FolderOpen, FolderPlus, RefreshCw, Settings2 } from 'lucide-react';
+import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { AgentSamFilesystem, type AgentSamFilesystemSource, type AgentSamFilesystemContext, type IDEFileSource, type IDEFileSourceId } from '@inneranimalmedia/agentsam-ide/surface';
 import type { AgentSamEditorPalette } from '@inneranimalmedia/agentsam-ide/monaco';
 import { HttpLspTransport, workspaceRootFileUri } from '@inneranimalmedia/agentsam-ide/lsp';
@@ -327,7 +328,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
       {browserFsaReady ? <button className="work-files-workspace-action rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" type="button" onClick={()=>void openBrowserFolder()}><FolderOpen className="size-3.5 shrink-0"/><span className="work-files-workspace-action-label">Open local folder</span></button> : null}
       <span className="work-files-workspace-status ml-auto min-w-0 truncate text-[10px] text-muted-foreground">Connected</span>
       {canOpenTerminal ? <IconAction type="button" variant="ghost" label={terminalOpen ? 'Hide workspace terminal' : 'Show workspace terminal'}
-        aria-expanded={terminalOpen} onClick={onToggleTerminal}><SquareTerminal className="size-4" /></IconAction> : null}
+        aria-expanded={terminalOpen} onClick={onToggleTerminal}><TerminalIcon className="size-4" /></IconAction> : null}
     </div>
     {sourceNotice ? <div role="status" className="border-b border-border px-3 py-2 text-xs text-muted-foreground">{sourceNotice}
       <button type="button" className="ml-3 underline" onClick={()=>setSourceNotice('')}>Dismiss</button></div> : null}

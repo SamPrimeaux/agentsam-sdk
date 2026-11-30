@@ -25,7 +25,6 @@ import {
   Settings,
   Shield,
   Sparkles,
-  SquareTerminal,
   Fingerprint,
   Circle,
   Workflow,
@@ -39,6 +38,7 @@ import {
   Rocket,
   ScrollText,
 } from "lucide-react";
+import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import {
   createIconRenderer,
   normalizeIconKey,
@@ -55,7 +55,7 @@ export const WEB_ICON_REGISTRY: Partial<Record<string, LucideIcon>> = {
   inspect: Search,
   search: Search,
   code: Code2,
-  terminal: SquareTerminal,
+  terminal: TerminalIcon,
   browser: Globe,
   workflow: Workflow,
   database: Database,

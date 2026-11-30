@@ -1,4 +1,5 @@
-import { Box, Database, FileCode, Film, Globe, Layers, LayoutGrid, SquareTerminal, Target, Users } from "lucide-react";
+import { Box, Database, FileCode, Film, Globe, Layers, LayoutGrid, Target, Users } from "lucide-react";
+import { TerminalIcon } from "@/lib/icons/terminal-icon";
 
 /**
  * Native Side Stage tools. Available even when optional plugin discovery is
@@ -13,6 +14,6 @@ export const NATIVE_STAGE_ITEMS = [
   { kind: "design", label: "Canvas", icon: Layers },
   { kind: "media", label: "MovieMode", icon: Film },
   { kind: "database", label: "Database", icon: Database },
-  { kind: "terminal", label: "Terminal", icon: SquareTerminal },
+  { kind: "terminal", label: "Terminal", icon: TerminalIcon },
   { kind: "goal", label: "Goals", icon: Target },
 ] as const;

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent, type CSSProperties } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowLeftRight, Columns2, Maximize2, Settings, Share, SquareTerminal, Users } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Columns2, Maximize2, Settings, Share, Users } from "lucide-react";
+import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -205,7 +206,7 @@ export function ChatWorkspace({ chat }: { chat: Chat }) {
                 aria-label="Toggle CLI drawer"
                 onClick={toggleTerminal}
               >
-                <SquareTerminal className="size-4" />
+                <TerminalIcon className="size-4" />
               </Button>
             </TooltipTrigger>
             <TooltipContent>CLI drawer</TooltipContent>
