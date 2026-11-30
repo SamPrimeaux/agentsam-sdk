@@ -6,20 +6,15 @@ import { dirname, join } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 
-test("LocalStudioWorkPage defaults to HTTP WorkHost, not populated fixture", () => {
+test("LocalStudioWorkPage uses the live account-owned HTTP or desktop host without fixtures", () => {
   const source = readFileSync(
     join(root, "apps/local-studio/frontend/src/components/work/LocalStudioWorkPage.tsx"),
     "utf8",
   );
   assert.match(source, /createHttpWorkHost/);
-  assert.match(source, /resolveWorkHostMode/);
-  assert.match(source, /VITE_WORK_FIXTURE/);
-  // Fixture must be opt-in only
-  assert.match(source, /fixture === "populated"/);
-  assert.doesNotMatch(
-    source,
-    /createFixtureWorkHost\(populatedWorkFixture\)\s*,\s*\[\s*\]/,
-  );
+  assert.match(source, /function sharedLiveWorkHost\(/);
+  assert.match(source, /const host = sharedLiveWorkHost\(\)/);
+  assert.doesNotMatch(source, /resolveWorkHostMode|VITE_WORK_FIXTURE|fixture === ["']populated|createFixtureWorkHost|populatedWorkFixture/);
 });
 
 test("agentsam-work theme does not hardcode Inter", () => {
