@@ -704,6 +704,8 @@ export const useWorkStore = create<WorkState>()(
               runMode: item.runMode ?? after.runModes[item.targetId] ?? defaultRunModeForTarget(item.targetKind),
               provider: after.modelSelection?.provider,
               model_id: after.modelSelection?.model_id,
+              reasoning_effort: after.modelSelection?.reasoning_effort,
+              service_tier: after.modelSelection?.service_tier,
               parentTitle,
               parentExcerpt,
               workspace: workspacePayload(project),
@@ -1242,7 +1244,7 @@ export const useWorkStore = create<WorkState>()(
             targetId,
             targetKind,
             text: draft.slice(0, 12000),
-            projectId: state.activeProjectId,
+            projectId: context?.projectId ?? (state.codeSessionIds.includes(targetId) ? state.chats.find(c=>c.id===targetId)?.projectId ?? "" : state.activeProjectId),
             modelSelection: { ...state.modelSelection },
             runMode: context?.runMode ?? state.runModes[targetId] ?? defaultRunModeForTarget(targetKind),
             createdAt: Date.now(),
@@ -1411,7 +1413,7 @@ export const useWorkStore = create<WorkState>()(
               ? m.metadata.attachments as ChatAttachmentReference[] : [],
           }));
 
-        const projectId = context?.projectId ?? after.activeProjectId;
+        const projectId = context?.projectId ?? (after.codeSessionIds.includes(targetId) ? after.chats.find(c=>c.id===targetId)?.projectId ?? "" : after.activeProjectId);
         const project = after.projects.find((p) => p.id === projectId) ?? after.projects[0] ?? null;
 
         const write = (content: string, done = false) => {
@@ -1512,6 +1514,8 @@ export const useWorkStore = create<WorkState>()(
             runMode: turnMode,
             provider: context?.modelSelection?.provider ?? after.modelSelection?.provider,
             model_id: context?.modelSelection?.model_id ?? after.modelSelection?.model_id,
+            reasoning_effort: (context?.modelSelection ?? after.modelSelection)?.reasoning_effort,
+            service_tier: (context?.modelSelection ?? after.modelSelection)?.service_tier,
             parentTitle,
             parentExcerpt,
             workspace: visualWorkspace,

@@ -11,6 +11,8 @@ export async function streamChat(opts: {
   runMode: AgentRunMode;
   provider?: string;
   model_id?: string;
+  reasoning_effort?: string;
+  service_tier?: string;
   parentTitle?: string | null;
   parentExcerpt?: string | null;
   workspace?: { path: string; content: string }[];
@@ -59,6 +61,8 @@ export async function streamChat(opts: {
     run_mode: opts.runMode,
     provider: opts.provider,
     model_id: opts.model_id,
+    reasoning_effort: opts.reasoning_effort,
+    service_tier: opts.service_tier,
     parentTitle: opts.parentTitle ?? undefined,
     parentExcerpt: opts.parentExcerpt ?? undefined,
     workspace: opts.workspace,
@@ -97,6 +101,8 @@ export async function streamChat(opts: {
         provider: opts.provider,
         model_id: opts.model_id,
         messages: localMessages,
+        reasoning_effort: opts.reasoning_effort,
+        service_tier: opts.service_tier,
       });
       if (local.ok === true) {
         if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");

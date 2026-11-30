@@ -117,6 +117,12 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
   const current = eligibleModels.find(
     (model) => model.provider === selection?.provider && model.model_id === selection?.model_id,
   );
+  const [gaugeAdvanced,setGaugeAdvanced]=useState(false);
+  const efforts=useMemo(()=>["auto",...new Set((current?.reasoning_efforts || []).filter(v=>v!=="auto"))],[current]);
+  const tiers=useMemo(()=>["default",...new Set((current?.service_tiers || []).filter(v=>v!=="default"))],[current]);
+  const effort=efforts.includes(selection.reasoning_effort || "auto") ? (selection.reasoning_effort || "auto") : "auto";
+  const tier=tiers.includes(selection.service_tier || "default") ? (selection.service_tier || "default") : "default";
+  const changeControls=(patch:Partial<StudioModelSelection>)=>{setModelSelectionMode("manual");setModelSelection({...selection,...patch});};
   const triggerLabel = selectionMode === "auto"
     ? "Auto"
     : current
@@ -145,6 +151,14 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={workStyle ? 'end' : 'start'} className={cn("max-h-[420px] w-80 overflow-y-auto p-1.5", workStyle && "w-72 rounded-xl border-border/70 bg-popover/95 shadow-xl backdrop-blur-xl")}>
+        {gauge && <div className="code-gauge-controls" onKeyDown={e=>e.stopPropagation()}>
+          <button type="button" className="code-gauge-heading" onClick={()=>setGaugeAdvanced(v=>!v)}>{current?.label || triggerLabel} <span>{effort}</span><ChevronDown size={16}/></button>
+          {!gaugeAdvanced && <input aria-label="Intelligence" type="range" min={0} max={efforts.length-1} value={efforts.indexOf(effort)} disabled={efforts.length<2} onChange={e=>changeControls({reasoning_effort:efforts[Number(e.target.value)]})}/>}
+          {gaugeAdvanced && <div className="code-gauge-advanced">
+            <label>Intelligence<select value={effort} onChange={e=>changeControls({reasoning_effort:e.target.value})}>{efforts.map(v=><option key={v}>{v}</option>)}</select></label>
+            <label>Speed<select value={tier} onChange={e=>changeControls({service_tier:e.target.value})}>{tiers.map(v=><option key={v} value={v}>{v==="default"?"Standard":v}</option>)}</select></label>
+          </div>}
+        </div>}
         <div className="flex items-center justify-between px-2 py-1">
           <DropdownMenuLabel className="p-0">Model</DropdownMenuLabel>
           <button

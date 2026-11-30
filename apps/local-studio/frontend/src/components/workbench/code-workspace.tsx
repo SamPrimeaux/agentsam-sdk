@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, FolderOpen, GitBranch, Laptop, PanelRight, Plus } from "lucide-react";
 import { Composer } from "@/components/workbench/composer";
+import { CodeBranchPicker } from "./code-branch-picker";
 import { MessageList } from "@/components/workbench/thread";
 import { WorkspaceGate } from "@/components/workbench/workspace-gate";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -94,7 +95,7 @@ export function CodeWorkspace({ active = true }: Props) {
                   <ChevronDown aria-hidden="true" />
                 </button>
                 {codeProject?.kind === "filesystem" ? <span className="code-workspace__branch"><Laptop aria-hidden="true" />Work locally</span> : null}
-                {codeProject?.git?.branch ? <span className="code-workspace__branch"><GitBranch aria-hidden="true" />{codeProject.git.branch}</span> : null}
+                {codeProject?.kind==="filesystem" ? <CodeBranchPicker key={codeProject.id} project={codeProject}/> : null}
               </div>
               {codeChat ? <Composer targetId={codeChat.id} targetKind="chat" workMode codeMode showWorkShortcuts={false} placeholder="Ask AgentSam…" /> : null}
             </div>

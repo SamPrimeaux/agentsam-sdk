@@ -155,3 +155,24 @@
 .agentsam-plugin-menu[data-code-menu="true"][data-typed-mention="true"] .agentsam-plugin-heading,.agentsam-plugin-menu[data-code-menu="true"][data-typed-mention="true"] .agentsam-plugin-mention-hint { display:none; }
 .agentsam-plugin-menu[data-code-menu="true"][data-section="mention"] .agentsam-plugin-row-copy small { display:block; }
 @media(max-width:640px) { .code-workspace__connect-dialog { width:calc(100vw - 12px); height:calc(100dvh - 40px); max-height:none; display:flex; flex-direction:column; } .code-workspace__environment-list { flex:1; } }
+
+.code-gauge-controls { display:flex;flex-direction:column;gap:12px;padding:10px 12px;border-bottom:1px solid var(--border); }
+.code-gauge-heading { display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:600; }
+.code-gauge-heading span { color:var(--muted-foreground);font-weight:400; }
+.code-gauge-controls input[type=range] { width:100%;accent-color:var(--primary); }
+.code-gauge-advanced { display:flex;flex-direction:column;gap:12px; }
+.code-gauge-advanced label { display:flex;align-items:center;justify-content:space-between;gap:8px; }
+.code-gauge-advanced select { background:var(--muted);color:var(--foreground);padding:6px;border-radius:6px; }
+
+.code-approval-trigger { display:inline-grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;color:var(--muted-foreground); }
+.code-approval-trigger:hover { background:var(--muted);color:var(--foreground); }
+.code-approval-sheet { width:min(430px,calc(100vw - 24px)); }
+.code-approval-options { display:flex;flex-direction:column;border-radius:18px;background:var(--muted); }
+.code-approval-option { display:flex;text-align:left;align-items:flex-start;gap:12px;padding:14px;min-height:64px;border-bottom:1px solid var(--border); }
+.code-approval-option:last-child { border-bottom:0; }
+.code-approval-option svg { flex:none; }
+.code-approval-option span { display:flex;flex:1;flex-direction:column;gap:4px; }
+.code-approval-option strong { font-size:15px;font-weight:500; }
+.code-approval-option small { font-size:12px;color:var(--muted-foreground); }
+.code-approval-option:disabled { opacity:.6;cursor:not-allowed; }
+@media(max-width:640px){.code-approval-sheet { top:auto!important;bottom:0;left:50%;transform:translateX(-50%)!important;width:100%;max-width:none;border-radius:24px 24px 0 0;padding-bottom:max(24px,env(safe-area-inset-bottom)); }}
