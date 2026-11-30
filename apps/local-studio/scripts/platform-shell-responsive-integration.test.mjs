@@ -18,7 +18,7 @@ test('Side Stage shrinks Home at desktop and tablet widths before using a phone 
   assert.match(css, /\.platform-console-stage\s*>\s*\.agentsam-route\s*\{[^}]*flex:\s*1\s+1\s+0%/s);
   assert.match(css, /\.agentsam-route\s*>\s*iframe\s*\{[^}]*width:\s*100%/s);
   assert.match(css, /@media\s*\(max-width:\s*760px\)[\s\S]*\.platform-console-assistant\s*\{\s*position:\s*absolute/);
-  assert.match(shell, /<iframe title="AgentSam admin home" src="\/ecommerce-cms-agentsam\/admin\/home\.html\?__agentsamEmbedded=1"/);
+  assert.match(shell, /<iframe[^>]*title="AgentSam admin home"[^>]*src="\/ecommerce-cms-agentsam\/admin\/home\.html\?__agentsamEmbedded=1"/s);
 });
 
 test('Local Studio marks hosted Ecommerce routes so the packaged app does not mount a second global shell', () => {

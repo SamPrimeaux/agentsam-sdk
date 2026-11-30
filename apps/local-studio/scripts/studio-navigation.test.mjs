@@ -100,7 +100,7 @@ test('Local Studio global shell has one navigation toggle and keeps AgentSam con
   assert.match(shell, /isAgentSamHome \? <AgentSamStatusBuddy \/> : null/);
   assert.match(shell, /isAgentSamHome \? <AgentSamDuoHandoff \/> : null/);
 
-  assert.match(page, /isAgentSamHome && hostModeSlot \? createPortal\(globalModeControl, hostModeSlot\)/, 'Chat/Work is hosted only by /admin/agentsam');
+  assert.match(page, /isAgentSamHome && !isCodeApplication && globalModeControl && hostModeSlot \? createPortal\(globalModeControl, hostModeSlot\)/, 'Chat/Work is hosted only by the AgentSam application context');
   assert.match(page, /isAgentSamHome \? <NotificationsMenu \/> : null/, 'the real notification menu belongs to /admin/agentsam');
   assert.match(pageCss, /agentsam-header-enter 180ms/);
   assert.match(page, /<Nav\.ConversationActions additionalActions=\{mobileMoreActions\}/);

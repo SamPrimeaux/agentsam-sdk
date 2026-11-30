@@ -34,6 +34,10 @@ import { loadCreativeArtifacts, persistCreativeArtifact, archiveCreativeArtifact
 
 const slidesCover=CREATIVE_WIDGET_COVERS.slides,designCover=CREATIVE_WIDGET_COVERS.design,codeCover=CREATIVE_WIDGET_COVERS['design-in-code'],systemCover=CREATIVE_WIDGET_COVERS['design-system'],whiteboardCover=CREATIVE_WIDGET_COVERS.whiteboard;
 
+function Tooltip({ label, children }: { label: string; children: ReactNode }) {
+  return <span className="dcx-help-wrap">{children}<span className="dcx-help-tip" role="tooltip">{label}</span></span>;
+}
+
 type AskContext = DesignCanvasAgentContext;
 type EditorChromeProps = {
   leading?: ReactNode;
@@ -347,6 +351,7 @@ function SlideInspector({ slide, selected, commentsOpen, onSlide, onObject, onAd
 }) {
   const [comment, setComment] = useState('');
   const [commentQuery, setCommentQuery] = useState('');
+  const commentInputRef = useRef<HTMLTextAreaElement>(null);
   const [svgDraft, setSvgDraft] = useState(selected?.type === 'svg' ? selected.svgMarkup || '' : '');
   const [svgError, setSvgError] = useState('');
   useEffect(() => {
@@ -356,10 +361,10 @@ function SlideInspector({ slide, selected, commentsOpen, onSlide, onObject, onAd
   if (commentsOpen) {
     const visibleComments = slide.comments.filter((item) => !commentQuery || item.text.toLowerCase().includes(commentQuery.toLowerCase()));
     return <div className="dcx-inspector-content">
-      <div className="dcx-inspector-heading"><strong>Comments</strong><button onClick={onToggleComments} aria-label="Close comments"><X size={15}/></button></div>
+      <div className="dcx-inspector-heading dcx-comments-heading"><Tooltip label="Close comments"><button onClick={onToggleComments} aria-label="Close comments"><X size={17}/></button></Tooltip><strong>Comments ({slide.comments.length})</strong><Tooltip label="Add comment"><button className="dcx-comment-add" onClick={() => commentInputRef.current?.focus()} aria-label="Add comment"><Plus size={18}/></button></Tooltip></div>
       <div className="dcx-comment-search"><Search size={14}/><input value={commentQuery} onChange={(event) => setCommentQuery(event.target.value)} placeholder="Search comments"/></div>
       {visibleComments.length ? <div className="dcx-comment-list">{visibleComments.map((item) => <div className="dcx-comment" key={item.id}><p>{item.text}</p><small>{item.targetId ? 'Attached to selected object' : 'Slide comment'} · {formatDate(item.createdAt)}</small></div>)}</div> : <EmptyState title={slide.comments.length ? 'No matching comments' : 'No comments yet'} description={slide.comments.length ? 'Try another search.' : 'Add a comment to start a conversation on this slide.'} icon={<MessageSquare size={18}/>} />}
-      <form className="dcx-comment-entry" onSubmit={(event) => { event.preventDefault(); if (comment.trim()) { onAddComment(comment.trim()); setComment(''); } }}><div className="dcx-comment-target">{slide.name}{selected ? ' › ' + (selected.name || selected.type) : ''}</div><div className="dcx-comment-composer"><textarea aria-label="Add a comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Add a comment" rows={2}/><div className="dcx-comment-actions"><button className="dcx-comment-submit" type="submit" aria-label="Add comment" disabled={!comment.trim()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></div></form>
+      <form className="dcx-comment-entry" onSubmit={(event) => { event.preventDefault(); if (comment.trim()) { onAddComment(comment.trim()); setComment(''); } }}><div className="dcx-comment-target">{slide.name}{selected ? ' › ' + (selected.name || selected.type) : ''}</div><div className="dcx-comment-composer"><textarea ref={commentInputRef} aria-label="Add a comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Add a comment" rows={2}/><div className="dcx-comment-actions"><Tooltip label="Send comment"><button className="dcx-comment-submit" type="submit" aria-label="Add comment" disabled={!comment.trim()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></Tooltip></div></div></form>
     </div>;
   }
   const tableRows = selected?.tableData || [];

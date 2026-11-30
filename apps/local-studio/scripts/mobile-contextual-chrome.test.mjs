@@ -2,13 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read = path => readFileSync(new URL(path, import.meta.url),'utf8');
-test('active mobile conversation keeps the global Chat/Work control in the shared 56px header',()=>{
+test('AgentSam keeps Chat/Work in its shared header while Code has a separate application context',()=>{
  const page=read('../frontend/agentsam/AgentSamPage.tsx');
+ const shell=read('../frontend/agentsam/AgentSamShell.tsx');
  const css=read('../frontend/agentsam/shell.css');
  const host=read('../frontend/agentsam/shared-nav-host.css');
- assert.match(page,/const globalModeControl = <div className="agentsam-mode-host agentsam-global-mode-control"/);
- assert.match(page,/createPortal\(globalModeControl, hostModeSlot\)/);
+ assert.match(page,/const isCodeApplication = isAgentSamHome && state\.workSurface === 'code'/);
+ assert.match(page,/const globalModeControl = isCodeApplication \? null : <div className="agentsam-mode-host agentsam-global-mode-control"/);
+ assert.match(page,/!isCodeApplication && globalModeControl && hostModeSlot \? createPortal\(globalModeControl, hostModeSlot\)/);
  assert.match(page,/<Nav\.ModeSwitcher \/>/);
+ assert.match(page,/data-application-context=\{isCodeApplication \? 'code' : 'agentsam'\}/);
+ assert.match(shell,/data-application-context=\{isCodeApplication \? 'code' : isConversation \? 'agentsam' : 'apps'\}/);
+ assert.match(shell,/agentsam-code-context/);
+ assert.match(css,/\.agentsam-shell\[data-application-context="code"\] \.agentsam-global-mode-control \{display:none\}/);
  assert.doesNotMatch(page,/AgentSamPetTrigger/, 'the companion remains free-floating instead of being pinned into the global topbar');
  assert.match(css,/\.agentsam-global-mode-control \.as-nav-mode-switch \{ width:160px; min-height:44px; \}/);
  assert.match(host,/body\.agentsam-conversation-route \.console-topbar:has\(\.agentsam-global-mode-control\) \.console-topbar-center/);
@@ -28,4 +34,13 @@ test('focused creative editor uses compact phone controls, preserves desktop too
  assert.match(css,/\.dcx-menu-popover\[data-phone-sheet="true"\] \{[^}]+bottom:0!important/s);
  assert.match(menus,/data-phone-sheet=/);
  assert.match(host,/not\(\.agentsam-conversation-route\):has\(\[data-design-workspace="canvas"\]/);
+});
+test('mobile canvas comments use a counted glass sheet with a pinned composer',()=>{
+ const editor=read('../../design-canvas/src/DesignCanvasApp.tsx');
+ const css=read('../../design-canvas/src/design-canvas.css');
+ assert.match(editor,/Comments \(\{slide\.comments\.length\}\)/);
+ assert.match(editor,/className="dcx-comment-add" onClick=\{\(\) => commentInputRef\.current\?\.focus\(\)\}/);
+ assert.match(editor,/ref=\{commentInputRef\} aria-label="Add a comment"/);
+ assert.match(css,/\.agentsam-design-workspace\[data-contextual-inspector="true"\]\[data-mobile-pane="inspector"\] \.dw-inspector\{[^}]+backdrop-filter:blur\(26px\)/);
+ assert.match(css,/\.dcx-inspector-content:has\(\.dcx-comment-entry\) \.dcx-comment-entry\{flex:0 0 auto;margin:0/);
 });

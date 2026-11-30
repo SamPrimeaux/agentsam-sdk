@@ -876,6 +876,13 @@ button{cursor:pointer}
 .dcx-comment-agent-toggle input:checked:before{left:19px}
 .dcx-comment-submit{display:grid;place-items:center;border:0;border-radius:50%;width:44px;height:44px;flex:none;background:var(--nav-accent,var(--dcx-blue));color:var(--nav-accent-ink,#fff);cursor:pointer}
 .dcx-comment-submit:disabled{opacity:.45;cursor:default}
+.dcx-help-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center}
+.dcx-help-tip{position:absolute;pointer-events:none;left:50%;bottom:calc(100% + 9px);transform:translateX(-50%);z-index:30;opacity:0;visibility:hidden;white-space:nowrap;padding:5px 8px;border:1px solid #5a6473;border-radius:5px;background:#252a31;color:#f1f4fa;font-size:11px;font-weight:500;box-shadow:0 4px 14px #0008;transition:opacity .14s}
+.dcx-help-wrap:focus-within .dcx-help-tip,.dcx-help-wrap:hover .dcx-help-tip{opacity:1;visibility:visible}
+.dcx-comments-heading{gap:12px}
+.dcx-comments-heading strong{flex:1;text-align:center;font-size:16px;font-weight:620}
+.dcx-comments-heading button{width:42px;height:42px;border:1px solid color-mix(in srgb,var(--dcx-text) 18%,var(--dcx-line));border-radius:50%;background:color-mix(in srgb,var(--dcx-text) 7%,transparent);color:var(--dcx-text)}
+.dcx-comments-heading .dcx-comment-add{display:grid;place-items:center;background:var(--nav-accent,var(--dcx-blue));border-color:transparent;color:var(--nav-accent-ink,#fff)}
 @media(max-width:767px){.dcx-comment-entry textarea{font-size:16px}.dcx-comment-target{font-size:14px}.dcx-comment-agent-toggle{font-size:13px}}
 
 /* Comment sheet uses the same theme accent and translucent material. */
@@ -884,6 +891,24 @@ button{cursor:pointer}
 .dcx-comment-agent-toggle input:checked,.dcx-comment-submit{background:var(--nav-accent,var(--dcx-blue))}
 .dcx-comment-agent-toggle{gap:8px;min-width:0}
 @media(prefers-reduced-transparency:reduce){.dcx-comment-entry .dcx-comment-composer{background:var(--dcx-panel);backdrop-filter:none;-webkit-backdrop-filter:none}}
+
+@container (max-width:690px){
+ .agentsam-design-workspace[data-contextual-inspector="true"][data-mobile-pane="inspector"] .dw-mobile-switcher{display:none}
+ .agentsam-design-workspace[data-contextual-inspector="true"][data-mobile-pane="inspector"] .dw-inspector{border:1px solid color-mix(in srgb,var(--dcx-text) 18%,var(--dcx-line));border-bottom:0;background:linear-gradient(180deg,color-mix(in srgb,var(--dcx-text) 7%,transparent),transparent 48%),color-mix(in srgb,var(--nav-popover,var(--dcx-panel)) 94%,transparent);backdrop-filter:blur(26px) saturate(140%);-webkit-backdrop-filter:blur(26px) saturate(140%);box-shadow:0 -18px 64px #0008}
+ .agentsam-design-workspace[data-contextual-inspector="true"] .dw-inspector::before{top:9px;width:42px;height:4px;background:color-mix(in srgb,var(--dcx-text) 42%,transparent)}
+ .dcx-inspector-content:has(.dcx-comment-entry){display:flex;flex-direction:column;gap:8px;overflow:hidden;padding:20px 16px max(10px,env(safe-area-inset-bottom,0px))}
+ .dcx-inspector-content:has(.dcx-comment-entry) .dcx-comments-heading{position:sticky;top:0;flex:0 0 auto;min-height:48px;margin:0;padding:0 0 8px;border-bottom:1px solid color-mix(in srgb,var(--dcx-text) 10%,transparent)}
+ .dcx-inspector-content:has(.dcx-comment-entry) .dcx-comment-search{flex:0 0 42px;height:42px;margin:0;border-radius:999px;padding-inline:14px}
+ .dcx-inspector-content:has(.dcx-comment-entry) .dcx-comment-search input{font-size:14px}
+ .dcx-inspector-content:has(.dcx-comment-entry) .dcx-comment-list{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:2px 0 8px}
+ .dcx-inspector-content:has(.dcx-comment-entry) .dcx-comment{padding:14px 16px;border-radius:18px;background:color-mix(in srgb,var(--dcx-text) 5%,var(--dcx-panel));border-color:color-mix(in srgb,var(--dcx-text) 12%,var(--dcx-line))}
+ .dcx-inspector-content:has(.dcx-comment-entry) .dcx-comment p{font-size:15px;line-height:1.45}
+ .dcx-inspector-content:has(.dcx-comment-entry) .dcx-comment small{font-size:11px}
+ .dcx-inspector-content:has(.dcx-comment-entry) .dcx-comment-entry{flex:0 0 auto;margin:0;padding-top:8px;background:linear-gradient(180deg,transparent,var(--dcx-panel) 18%)}
+ .dcx-inspector-content:has(.dcx-comment-entry) .dcx-comment-target{font-size:12px}
+ .dcx-inspector-content:has(.dcx-comment-entry) .dcx-comment-entry .dcx-comment-composer{padding:8px 10px;border-radius:24px}
+ .dcx-inspector-content:has(.dcx-comment-entry) .dcx-comment-entry textarea{min-height:44px;max-height:120px;resize:none}
+}
 
 /* Compact selection controls keep the action row inside the visible canvas.
    Every existing format control remains available from the expandable group. */
