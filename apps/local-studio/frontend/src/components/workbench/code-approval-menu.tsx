@@ -1,0 +1,92 @@
+import { Hand, Settings2, ShieldAlert, ShieldCheck, Check, Settings, RefreshCw } from "lucide-react";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { useEffect, useState } from "react";
+
+type Approval={id:string;conversationId?:string;sessionId?:string;actionSummary?:string;toolName?:string;toolKey?:string;riskLevel?:string;sanitizedInput?:Record<string,unknown>};
+const endpoint="/api/agent-control/v1/approvals";
+const policyEndpoint="/api/settings/agents/policy";
+type ApprovalMode="ask"|"auto"|"custom";
+type TrustedAction={toolKey:string;label:string;trusted:boolean;editable:boolean};
+export function CodeApprovalMenu({sessionId}:{sessionId:string}){
+  const [open,setOpen]=useState(false);
+  const [items,setItems]=useState<Approval[]>([]);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [revision,setRevision]=useState(0);
+  const [mode,setMode]=useState<ApprovalMode|null>(null);
+  const [actions,setActions]=useState<TrustedAction[]>([]);
+  const [actionsOpen,setActionsOpen]=useState(false);
+  useEffect(()=>{
+    if(!open)return;
+    const abort=new AbortController();
+    setBusy(true);setError("");
+    setMode(null);
+    fetch(policyEndpoint,{credentials:"same-origin",signal:abort.signal}).then(async response=>{if(!response.ok)throw Error("Policy service unavailable");const body=await response.json();if(!["ask","auto","custom"].includes(body.policy?.approvalMode))throw Error("Invalid policy response");setMode(body.policy.approvalMode);}).catch(e=>{if(!abort.signal.aborted)setError(e.message);});
+    fetch(endpoint+"?status=pending&limit=100",{credentials:"same-origin",signal:abort.signal}).then(async response=>{
+      if(!response.ok)throw Error("Approval service unavailable ("+response.status+")");
+      const body=await response.json();
+      if(!Array.isArray(body))throw Error("Unexpected approval response");
+      setItems(body.filter((item:Approval)=>item.conversationId===sessionId || item.sessionId===sessionId));
+    }).catch(e=>{if(!abort.signal.aborted)setError(e instanceof Error?e.message:String(e));}).finally(()=>{if(!abort.signal.aborted)setBusy(false);});
+    return ()=>abort.abort();
+  },[open,sessionId,revision]);
+  useEffect(()=>{
+    if(!open||!actionsOpen)return;
+    const abort=new AbortController();
+    fetch(policyEndpoint+"/trusted-actions",{credentials:"same-origin",signal:abort.signal})
+      .then(async r=>{if(!r.ok)throw Error("Trusted actions unavailable");const b=await r.json();setActions(b.actions||[]);})
+      .catch(e=>{if(!abort.signal.aborted)setError(e.message);});
+    return ()=>abort.abort();
+  },[open,actionsOpen,revision]);
+  async function trustAction(action:TrustedAction){
+    setBusy(true);setError("");
+    try {
+      const r=await fetch(policyEndpoint+"/trusted-actions",{method:"PUT",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({toolKey:action.toolKey,trusted:!action.trusted})});
+      if(!r.ok)throw Error("Trusted action could not be updated");
+      const b=await r.json();setActions(b.actions||[]);
+    }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
+  }
+  async function saveMode(next:ApprovalMode){
+    setBusy(true);setError("");
+    try{
+      const response=await fetch(policyEndpoint,{method:"PUT",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({approvalMode:next})});
+      if(!response.ok)throw Error("Could not save account policy");
+      const body=await response.json();if(body.policy?.approvalMode!==next)throw Error("Policy update could not be verified");
+      setMode(next);
+    }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
+  }
+  async function decide(id:string,decision:"approved"|"denied"){
+    setBusy(true);setError("");
+    try{
+      const response=await fetch(endpoint+"/"+encodeURIComponent(id)+"/decision",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({decision})});
+      if(!response.ok)throw Error("Could not record decision ("+response.status+")");
+      setRevision(v=>v+1);
+    }catch(e){setError(e instanceof Error?e.message:String(e));setBusy(false);}
+  }
+  return <>
+    <button type="button" className="code-approval-trigger" onClick={()=>setOpen(true)} aria-label="Action approval policy"><Settings size={19}/></button>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent className="code-approval-sheet">
+        <DialogTitle>How should AgentSam actions be approved?</DialogTitle>
+        <DialogDescription>Existing tool authorization and confirmation requirements remain enforced.</DialogDescription>
+        <div className="code-approval-options">
+          <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("ask")}><Hand size={21}/><span><strong>Ask for approval</strong><small>Confirm actions that require permission.</small></span>{mode==="ask"&&<Check size={19}/>}</button>
+          <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("auto")}><ShieldCheck size={21}/><span><strong>Approve for me</strong><small>Save the account default for allowlisted actions. Required confirmations remain enforced.</small></span>{mode==="auto"&&<Check size={19}/>}</button>
+          <button type="button" className="code-approval-option" disabled><ShieldAlert size={21}/><span><strong>Full access</strong><small>Unrestricted execution is not available.</small></span></button>
+          <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("custom")}><Settings2 size={21}/><span><strong>Custom</strong><small>Use configured agent policies.</small></span>{mode==="custom"&&<Check size={19}/>}</button>
+        </div>
+        <button type="button" className="code-approval-option" onClick={()=>setActionsOpen(v=>!v)}><ShieldCheck size={18}/><span><strong>Trusted actions</strong><small>Manage eligible low-risk read-only actions.</small></span></button>
+        {actionsOpen&&<div className="code-approval-request"><div className="max-h-48 overflow-auto">{actions.map(action=><label key={action.toolKey} className="flex items-center gap-2 py-2"><input type="checkbox" checked={action.trusted} disabled={busy||!action.editable} onChange={()=>void trustAction(action)}/><span className="min-w-0 break-words">{action.label}</span></label>)}{!actions.length&&<small>No eligible installed tools found.</small>}</div></div>}
+        <div className="flex items-center justify-between"><strong>Session approvals</strong><button type="button" aria-label="Refresh pending approvals" disabled={busy} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button></div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {!items.length&&!busy&&!error&&<p className="text-sm text-muted-foreground">No pending approvals for this session.</p>}
+        {items.map(item=><div key={item.id} className="code-approval-request">
+          <strong>{item.actionSummary || item.toolName || item.toolKey || "Action approval"}</strong>
+          <small>{item.riskLevel || "Review required"}</small>
+          {item.sanitizedInput&&<pre>{JSON.stringify(item.sanitizedInput,null,2)}</pre>}
+          <div className="flex justify-end gap-2"><button type="button" disabled={busy} onClick={()=>void decide(item.id,"denied")}>Deny</button><button type="button" disabled={busy} onClick={()=>void decide(item.id,"approved")}>Approve this action</button></div>
+        </div>)}
+      </DialogContent>
+    </Dialog>
+  </>;
+}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, Cpu, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, Cpu, Gauge, RefreshCw } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,7 +37,7 @@ function eligibilityLabel(reason?: string | null) {
   return "Chat capability not reported";
 }
 
-export function ModelSelect({ compact = false, workStyle = false }: { compact?: boolean; workStyle?: boolean }) {
+export function ModelSelect({ compact = false, workStyle = false, gauge = false }: { compact?: boolean; workStyle?: boolean; gauge?: boolean }) {
   const selection = useWorkStore((s) => s.modelSelection);
   const selectionMode = useWorkStore((s) => s.modelSelectionMode);
   const setModelSelection = useWorkStore((s) => s.setModelSelection);
@@ -117,6 +117,12 @@ export function ModelSelect({ compact = false, workStyle = false }: { compact?: 
   const current = eligibleModels.find(
     (model) => model.provider === selection?.provider && model.model_id === selection?.model_id,
   );
+  const [gaugeAdvanced,setGaugeAdvanced]=useState(false);
+  const efforts=useMemo(()=>["auto",...new Set((current?.reasoning_efforts || []).filter(v=>v!=="auto"))],[current]);
+  const tiers=useMemo(()=>["default",...new Set((current?.service_tiers || []).filter(v=>v!=="default"))],[current]);
+  const effort=efforts.includes(selection.reasoning_effort || "auto") ? (selection.reasoning_effort || "auto") : "auto";
+  const tier=tiers.includes(selection.service_tier || "default") ? (selection.service_tier || "default") : "default";
+  const changeControls=(patch:Partial<StudioModelSelection>)=>{setModelSelectionMode("manual");setModelSelection({...selection,...patch});};
   const triggerLabel = selectionMode === "auto"
     ? "Auto"
     : current
@@ -135,15 +141,24 @@ export function ModelSelect({ compact = false, workStyle = false }: { compact?: 
           className={cn(
             "inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground",
             compact && "size-8 shrink-0 justify-center p-0",
-            workStyle && "max-w-[170px] rounded-lg bg-muted/50 text-foreground/90 hover:bg-muted/80",
+            workStyle && !gauge && "max-w-[170px] rounded-lg bg-muted/50 text-foreground/90 hover:bg-muted/80",
+            gauge && "size-10 justify-center p-0",
           )}
           aria-label={`Select model: ${triggerLabel}`}
           title={`Model: ${triggerLabel}. Click to choose.`}
         >
-          {compact ? <Cpu className="size-4" aria-hidden="true" /> : <><Cpu className="size-3.5 shrink-0 opacity-75" aria-hidden="true"/><span className="max-w-40 truncate">{triggerLabel}</span><ChevronDown className="size-3 opacity-70" /></>}
+          {gauge ? <Gauge className="size-5" aria-hidden="true" /> : compact ? <Cpu className="size-4" aria-hidden="true" /> : <><Cpu className="size-3.5 shrink-0 opacity-75" aria-hidden="true"/><span className="max-w-40 truncate">{triggerLabel}</span><ChevronDown className="size-3 opacity-70" /></>}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={workStyle ? 'end' : 'start'} className={cn("max-h-[420px] w-80 overflow-y-auto p-1.5", workStyle && "w-72 rounded-xl border-border/70 bg-popover/95 shadow-xl backdrop-blur-xl")}>
+        {gauge && <div className="code-gauge-controls" onKeyDown={e=>e.stopPropagation()}>
+          <button type="button" className="code-gauge-heading" onClick={()=>setGaugeAdvanced(v=>!v)}>{current?.label || triggerLabel} <span>{effort}</span><ChevronDown size={16}/></button>
+          {!gaugeAdvanced && <input aria-label="Intelligence" type="range" min={0} max={efforts.length-1} value={efforts.indexOf(effort)} disabled={efforts.length<2} onChange={e=>changeControls({reasoning_effort:efforts[Number(e.target.value)]})}/>}
+          {gaugeAdvanced && <div className="code-gauge-advanced">
+            <label>Intelligence<select value={effort} onChange={e=>changeControls({reasoning_effort:e.target.value})}>{efforts.map(v=><option key={v}>{v}</option>)}</select></label>
+            <label>Speed<select value={tier} onChange={e=>changeControls({service_tier:e.target.value})}>{tiers.map(v=><option key={v} value={v}>{v==="default"?"Standard":v}</option>)}</select></label>
+          </div>}
+        </div>}
         <div className="flex items-center justify-between px-2 py-1">
           <DropdownMenuLabel className="p-0">Model</DropdownMenuLabel>
           <button

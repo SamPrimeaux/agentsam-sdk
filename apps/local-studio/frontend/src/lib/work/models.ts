@@ -1,6 +1,8 @@
 export type StudioModelSelection = {
   provider: string;
   model_id: string;
+  reasoning_effort?: string;
+  service_tier?: string;
 };
 
 export type StudioInventoryModel = {

@@ -1,4 +1,6 @@
 import type { AgentMessage as ChatMessage, AgentRunMode } from "@inneranimalmedia/agentsam-contracts";
+import type { Project } from "@inneranimalmedia/agentsam-local-shared";
+import { runLocalCodeAgent } from "./code-agent-runtime";
 import { resolveChatImages, resolveChatFileContext, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import type { RawRuntimeEvent } from "@inneranimalmedia/agentsam-loading-scene";
 import { buildStudioSystemMessages, type StudioChatSurface } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
@@ -11,9 +13,12 @@ export async function streamChat(opts: {
   runMode: AgentRunMode;
   provider?: string;
   model_id?: string;
+  reasoning_effort?: string;
+  service_tier?: string;
   parentTitle?: string | null;
   parentExcerpt?: string | null;
   workspace?: { path: string; content: string }[];
+  codeProject?: Project | null;
   signal: AbortSignal;
   operationId?: string;
   onActivity?: (event: RawRuntimeEvent) => void;
@@ -53,12 +58,23 @@ export async function streamChat(opts: {
     };
   }));
 
+  // The Code surface invokes the existing agentic CLI loop for an authorized
+  // local workspace. A failed local execution must never look like a chat reply.
+  if(opts.codeProject?.kind==="filesystem" && ["agent","debug","multitask"].includes(opts.runMode)){
+    emitActivity("provider.pending.local","Running AgentSam Code",opts.codeProject.name);
+    const output=await runLocalCodeAgent({project:opts.codeProject,messages:modelMessages,provider:opts.provider,modelId:opts.model_id,reasoningEffort:opts.reasoning_effort,serviceTier:opts.service_tier,signal:opts.signal});
+    if(opts.signal.aborted)throw new DOMException("Aborted","AbortError");
+    opts.onDelta(output);
+    return output;
+  }
   const requestBody = {
     messages: modelMessages,
     surface: opts.surface,
     run_mode: opts.runMode,
     provider: opts.provider,
     model_id: opts.model_id,
+    reasoning_effort: opts.reasoning_effort,
+    service_tier: opts.service_tier,
     parentTitle: opts.parentTitle ?? undefined,
     parentExcerpt: opts.parentExcerpt ?? undefined,
     workspace: opts.workspace,
@@ -97,6 +113,8 @@ export async function streamChat(opts: {
         provider: opts.provider,
         model_id: opts.model_id,
         messages: localMessages,
+        reasoning_effort: opts.reasoning_effort,
+        service_tier: opts.service_tier,
       });
       if (local.ok === true) {
         if (opts.signal.aborted) throw new DOMException("Aborted", "AbortError");

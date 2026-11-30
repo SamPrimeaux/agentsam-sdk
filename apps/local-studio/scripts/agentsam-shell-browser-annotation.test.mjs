@@ -18,8 +18,9 @@ test('AgentSam conversation header owns browser actions and keeps them scoped to
   assert.match(page, /New browser tab in full view/);
   assert.match(page, /const isAgentSamHome = pathname === '\/admin\/agentsam'/);
   assert.match(page, /openBrowserTab\(true\)/);
-  assert.match(page, /isAgentSamHome && hostActionsSlot \? createPortal\(hostedHeaderActions/);
-  assert.match(page, /hostActionsSlot\)/);
+  assert.match(page, /aria-controls="agentsam-side-stage"/);
+  const shell = read('../frontend/agentsam/AgentSamShell.tsx');
+  assert.match(shell, /id="agentsam-side-stage"/);
   const stage = read('../frontend/src/components/workbench/side-stage.tsx');
   assert.match(stage, /item\.kind === 'browser' && item\.id === activeId && <AnnotationToggle\s*\/>/);
 });

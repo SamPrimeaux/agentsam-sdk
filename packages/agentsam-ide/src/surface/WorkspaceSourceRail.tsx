@@ -24,14 +24,20 @@ export function WorkspaceSourceRail({sources, sourceId, onSelect, trailing}: {
   trailing?: ReactNode;
 }) {
   return <div className="asi-source-rail" aria-label="Workspace filesystem sources">
-    {sources.map(source => <button key={source.id} type="button"
+    <label className="asi-source-picker">
+      <span>Source</span>
+      <select aria-label="Workspace filesystem source" value={sourceId} onChange={event => onSelect?.(event.target.value as IDEFileSourceId)}>
+        {sources.map(source => <option key={source.id} value={source.id}>{source.label}{source.state === 'disconnected' ? ' — not connected' : source.state === 'connecting' ? ' — connecting' : ''}</option>)}
+      </select>
+    </label>
+    <div className="asi-source-icons">{sources.map(source => <button key={source.id} type="button"
       title={source.label + ': ' + (source.detail || source.state)}
       aria-label={source.label + ' (' + source.state + ')'}
       aria-pressed={sourceId === source.id}
       data-source={source.id} data-state={source.state}
       onClick={() => onSelect?.(source.id)}>
       <img alt="" aria-hidden="true" src={ICONS[source.id]} />
-    </button>)}
+    </button>)}</div>
     {trailing}
   </div>;
 }

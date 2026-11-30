@@ -2099,6 +2099,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       try {
         const runtime = await createLocalStudioPluginRuntime(env, accountId, {
           toolKey,
+          enforceAccountPolicy:true,
           handlers: createNotifyHost(env, { origin: url.origin }).handlers,
           authorizeTool: ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,

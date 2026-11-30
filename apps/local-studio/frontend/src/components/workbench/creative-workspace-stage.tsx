@@ -587,7 +587,7 @@ function CreativeDocumentStage({ tab }: { tab: SideTab }) {
         const store = useWorkStore.getState();
         const current = store.sideTabs.find((item) => item.id === store.activeSideTabId);
         if (current?.kind === "files") store.setActiveSideTab(tab.id);
-        else store.setWorkSurface("files");
+        else store.openSideTab("files", { ephemeral: false });
       }}
     /></div>
     {documentActionMessage ? <div role="status" className="shrink-0 border-t border-border/70 bg-background px-3 py-2 text-xs text-muted-foreground">{documentActionMessage}</div> : null}

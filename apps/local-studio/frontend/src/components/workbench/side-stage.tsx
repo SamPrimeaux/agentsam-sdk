@@ -60,6 +60,9 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   onDockChange?: (dock: "left" | "right") => void;
 }) {
   const tabs = useWorkStore((s) => s.sideTabs);
+  const codeActive = useWorkStore(s => s.activeApplication === "code");
+  const codeProjectId = useWorkStore(s => s.activeCodeProjectId);
+  const setCodeProject = useWorkStore(s => s.setActiveCodeProject);
   const [splitCoworkerId, setSplitCoworkerId] = useState<string | null>(null);
   const [coworkerWidth, setCoworkerWidth] = useState(330);
   const activeId = useWorkStore((s) => s.activeSideTabId);
@@ -343,7 +346,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
           const active = tab?.id === item.id;
           return <div key={item.id} hidden={!active} className="h-full min-h-0 min-w-0">
             <div className="flex h-full min-h-0 min-w-0">
-              <div className="min-w-0 flex-1"><FilesStage tab={item} active={active} onRequestFocus={() => { if (!workFocused) onFocusToggle?.(); }} /></div>
+              <div className="min-w-0 flex-1"><FilesStage tab={item} active={active} projectId={codeActive ? codeProjectId : undefined} onProjectSelect={codeActive ? setCodeProject : undefined} onRequestFocus={() => { if (!codeActive && !workFocused) onFocusToggle?.(); }} /></div>
               {active && splitCoworker ? <>
                 <SplitHandle axis="x" className="hidden xl:flex" label="Resize editor and co-worker"
                   onDrag={delta=>setCoworkerWidth(width=>Math.max(260,Math.min(520,width-delta)))}

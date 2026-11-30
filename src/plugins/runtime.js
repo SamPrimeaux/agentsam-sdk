@@ -70,7 +70,7 @@ export async function executeAgentSamTool(options = {}) {
         throw error;
       }
     }
-    if (Boolean(tool.requires_approval) || Boolean(tool.requires_confirmation)) {
+    if (Boolean(tool.requires_approval) || Boolean(tool.requires_confirmation) || (typeof options.needsApproval === "function" && await options.needsApproval({ tool,args,context }))) {
       const approved = typeof options.requireApproval === 'function'
         ? await options.requireApproval({ tool, args, context })
         : false;
@@ -152,7 +152,7 @@ export function createPluginRuntime(options = {}) {
       return executeAgentSamTool({
         tool, args, context, accountId: options.accountId, db: options.db, dispatchers: options.dispatchers,
         handlers: options.handlers, resolveDispatcher: options.resolveDispatcher,
-        authorizeTool: options.authorizeTool, requireApproval: options.requireApproval,
+        authorizeTool: options.authorizeTool, requireApproval: options.requireApproval, needsApproval:options.needsApproval,
         resolveCost: options.resolveCost, costUsd: options.costUsd, costBasis: options.costBasis,
       });
     },

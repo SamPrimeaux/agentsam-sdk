@@ -182,6 +182,8 @@ export async function invokeLocalProvider<T = Record<string, unknown>>(payload: 
   provider?: string;
   model_id?: string;
   messages?: Array<{ role: string; content: string; images?: Array<{ mimeType: string; dataUrl: string }> }>;
+  reasoning_effort?: string;
+  service_tier?: string;
   cwd?: string;
 }): Promise<T> {
   const invoke = getTauriInvoke();

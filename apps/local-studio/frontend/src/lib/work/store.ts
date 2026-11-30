@@ -46,7 +46,8 @@ const STARTER_CHAT: Chat = {
   projectId: "",
 };
 
-export type WorkSurface = "chat" | "files" | "code" | "terminal" | "preview";
+export type StudioApplication = "agentsam" | "code";
+export type WorkSurface = "chat" | "terminal" | "preview";
 
 function normalizeProject(raw: Project): Project {
   return {
@@ -198,6 +199,10 @@ type WorkState = {
   hydrated: boolean;
   projects: Project[];
   activeProjectId: string;
+  activeCodeProjectId: string | null;
+  activeApplication: StudioApplication;
+  codeSessionIds: string[];
+  activeCodeSessionId: string | null;
   chats: Chat[];
   activeChatId: string;
   drafts: Record<string, string>;
@@ -206,6 +211,7 @@ type WorkState = {
   sidebarOpen: boolean;
   mobileNavOpen: boolean;
   sideOpen: boolean;
+  sideFocused: boolean;
   sideDock: SideDock;
   terminalOpen: boolean;
   /** CLI drawer height as a fraction of the viewport (0.22–0.88). */
@@ -228,6 +234,10 @@ type WorkState = {
   pausedQueueTargets: string[];
   goals: Record<string, WorkGoal>;
   setWorkSurface: (surface: WorkSurface) => void;
+  setActiveApplication: (application: StudioApplication) => void;
+  setActiveCodeProject: (projectId: string | null) => void;
+  createCodeSession: () => string;
+  setActiveCodeSession: (id: string) => void;
   setGoal: (chatId: string, title: string, preview?: string) => void;
   updateGoal: (chatId: string, patch: Pick<WorkGoal, "title" | "preview">) => void;
   clearGoal: (chatId: string) => void;
@@ -245,6 +255,7 @@ type WorkState = {
   setSidebarOpen: (open: boolean) => void;
   setMobileNavOpen: (open: boolean) => void;
   setSideOpen: (open: boolean) => void;
+  setSideFocused: (focused: boolean) => void;
   setSideDock: (dock: SideDock) => void;
   setTerminalOpen: (open: boolean) => void;
   setTerminalHeight: (height: number) => void;
@@ -263,7 +274,7 @@ type WorkState = {
   /** Assign a Local Studio conversation to Work without moving its filesystem workspace. */
   assignChatToWorkProject: (chatId: string, workProjectId: string | null) => void;
   createProject: (name?: string) => string;
-  createFilesystemProject: (opts: { root: string; name?: string; runtimeBaseUrl?: string }) => Promise<string>;
+  createFilesystemProject: (opts: { root: string; name?: string; runtimeBaseUrl?: string; application?: StudioApplication }) => Promise<string>;
   createProjectForChat: (chatId: string, name?: string) => string;
   renameProject: (id: string, name: string) => void;
   pinProject: (id: string) => void;
@@ -303,11 +314,16 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
   WorkState,
   | "projects"
   | "activeProjectId"
+  | "activeCodeProjectId"
+  | "activeApplication"
+  | "codeSessionIds"
+  | "activeCodeSessionId"
   | "chats"
   | "activeChatId"
   | "drafts"
   | "sidebarOpen"
   | "sideOpen"
+  | "sideFocused"
   | "sideDock"
   | "terminalOpen"
   | "terminalHeight"
@@ -328,6 +344,8 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
   );
   const projects = storedProjects.filter((project) => !removedProjectIds.has(project.id));
   const activeProjectId = pickRestoredProjectId(projects, raw?.activeProjectId);
+  const legacySurface = (raw as { workSurface?: string } | undefined)?.workSurface;
+  const activeApplication: StudioApplication = raw?.activeApplication === "code" || legacySurface === "code" || legacySurface === "files" ? "code" : "agentsam";
 
   const storedChats = raw?.chats?.length ? raw.chats : [STARTER_CHAT];
   const retainedChats = storedChats.filter((chat) =>
@@ -351,23 +369,25 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
     }
   }
 
-  const workSurface: WorkSurface =
-    raw?.workSurface === "files" ||
-    raw?.workSurface === "code" ||
-    raw?.workSurface === "terminal" ||
-    raw?.workSurface === "preview" ||
-    raw?.workSurface === "chat"
-      ? raw.workSurface
-      : "chat";
+  const workSurface: WorkSurface = legacySurface === "terminal" || legacySurface === "preview" ? legacySurface : "chat";
+  const legacyCodeSessionId = legacySurface === "code" && raw?.activeChatId && chats.some(chat => chat.id === raw.activeChatId) ? raw.activeChatId : null;
+  const codeSessionIds = [...new Set([...(raw?.codeSessionIds ?? []), ...(legacyCodeSessionId ? [legacyCodeSessionId] : [])])].filter(id => chats.some(chat => chat.id === id));
+  const activeCodeSessionId = raw?.activeCodeSessionId && codeSessionIds.includes(raw.activeCodeSessionId) ? raw.activeCodeSessionId : codeSessionIds[0] ?? null;
+  const activeCodeProjectId = raw?.activeCodeProjectId && projects.some(project => project.id === raw.activeCodeProjectId) ? raw.activeCodeProjectId : null;
 
   return {
     projects,
     activeProjectId,
+    activeCodeProjectId,
+    activeApplication,
+    codeSessionIds,
+    activeCodeSessionId,
     chats,
     activeChatId: chats.some((t) => t.id === raw?.activeChatId) ? raw!.activeChatId! : chats[0]!.id,
     drafts: raw?.drafts ?? {},
     sidebarOpen: raw?.sidebarOpen ?? true,
     sideOpen: raw?.sideOpen ?? false,
+    sideFocused: raw?.sideFocused ?? false,
     sideDock: normalizeSideDock(raw?.sideDock),
     terminalOpen: raw?.terminalOpen ?? false,
     terminalHeight:
@@ -419,12 +439,7 @@ export const useWorkStore = create<WorkState>()(
       setWorkSurface: (surface) => {
         const openSideTab = get().openSideTab;
         if (surface === "chat") {
-          set({ workSurface: "chat", sideOpen: false });
-          return;
-        }
-        if (surface === "files" || surface === "code") {
-          openSideTab("files", { ephemeral: false });
-          set({ workSurface: surface, sideOpen: true, terminalOpen: false });
+          set({ workSurface: "chat" });
           return;
         }
         if (surface === "terminal") {
@@ -434,6 +449,31 @@ export const useWorkStore = create<WorkState>()(
         }
         openSideTab("browser", { ephemeral: false });
         set({ workSurface: "preview", sideOpen: true, terminalOpen: false });
+      },
+      setActiveApplication: (activeApplication) => set({ activeApplication }),
+      setActiveCodeProject: (activeCodeProjectId) => {
+        const exists = activeCodeProjectId === null || get().projects.some(project => project.id === activeCodeProjectId);
+        if (!exists) return;
+        set(state => ({
+          activeCodeProjectId,
+          chats: state.activeCodeSessionId ? state.chats.map(chat => chat.id === state.activeCodeSessionId
+            ? { ...chat, projectId: activeCodeProjectId ?? "", updatedAt: Date.now() } : chat) : state.chats,
+        }));
+      },
+      createCodeSession: () => {
+        const state = get();
+        const chat = newChat({ title: "New code session", projectId: state.activeCodeProjectId ?? "" });
+        set(current => ({
+          chats: [chat, ...current.chats],
+          codeSessionIds: [chat.id, ...current.codeSessionIds.filter(id => id !== chat.id)],
+          activeCodeSessionId: chat.id,
+          activeApplication: "code",
+        }));
+        return chat.id;
+      },
+      setActiveCodeSession: (id) => {
+        const chat = get().chats.find(item => item.id === id);
+        if (get().codeSessionIds.includes(id) && chat) set({ activeCodeSessionId: id, activeCodeProjectId: chat.projectId || null, activeApplication: "code" });
       },
       setGoal: (chatId, title, preview = "") => {
         const now = Date.now();
@@ -487,7 +527,8 @@ export const useWorkStore = create<WorkState>()(
       toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
       setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
       setMobileNavOpen: (mobileNavOpen) => set({ mobileNavOpen }),
-      setSideOpen: (sideOpen) => set({ sideOpen }),
+      setSideOpen: (sideOpen) => set({ sideOpen, ...(sideOpen ? {} : { sideFocused: false }) }),
+      setSideFocused: (sideFocused) => set(state => ({ sideFocused, sideOpen: sideFocused ? true : state.sideOpen })),
       setSideDock: (sideDock) => set({ sideDock }),
       setTerminalOpen: (terminalOpen) => set({ terminalOpen }),
       setTerminalHeight: (terminalHeight) =>
@@ -663,9 +704,12 @@ export const useWorkStore = create<WorkState>()(
               runMode: item.runMode ?? after.runModes[item.targetId] ?? defaultRunModeForTarget(item.targetKind),
               provider: after.modelSelection?.provider,
               model_id: after.modelSelection?.model_id,
+              reasoning_effort: after.modelSelection?.reasoning_effort,
+              service_tier: after.modelSelection?.service_tier,
               parentTitle,
               parentExcerpt,
               workspace: workspacePayload(project),
+              codeProject: after.codeSessionIds.includes(item.targetId) ? project : undefined,
               signal: controller.signal,
               operationId: visualOperationId,
               onActivity: (event) => localStudioRuntimeVisuals.reportRuntimeEvent(event, item.targetId),
@@ -756,9 +800,12 @@ export const useWorkStore = create<WorkState>()(
           const chats = s.chats.filter((t) => t.id !== id);
           const fallback = chats[0] ?? newChat({ projectId: s.activeProjectId });
           const nextTrails = chats.length ? chats : [fallback];
+          const codeSessionIds = s.codeSessionIds.filter(sessionId => sessionId !== id);
           return {
             chats: nextTrails,
             activeChatId: s.activeChatId === id ? nextTrails[0]!.id : s.activeChatId,
+            codeSessionIds,
+            activeCodeSessionId: s.activeCodeSessionId === id ? codeSessionIds[0] ?? null : s.activeCodeSessionId,
           };
         });
       },
@@ -804,7 +851,7 @@ export const useWorkStore = create<WorkState>()(
         }));
         return project.id;
       },
-      createFilesystemProject: async ({ root, name, runtimeBaseUrl }) => {
+      createFilesystemProject: async ({ root, name, runtimeBaseUrl, application = "agentsam" }) => {
         const { probeLocalRuntime } = await import("@/lib/work/workspace-fs");
         const base = (runtimeBaseUrl || "http://127.0.0.1:3099").replace(/\/$/, "");
         const probe = await probeLocalRuntime(base);
@@ -841,7 +888,8 @@ export const useWorkStore = create<WorkState>()(
               "Start the new runtime from a separate Git worktree to avoid overlapping writes."
             );
           }
-          set({ activeProjectId: attached.id });
+          if (application === "code") set({ activeCodeProjectId: attached.id, activeApplication: "code" });
+          else set({ activeProjectId: attached.id });
           return attached.id;
         }
         const project = newFilesystemProject({
@@ -854,17 +902,21 @@ export const useWorkStore = create<WorkState>()(
         if (!project.workspaceRoot) {
           throw new Error("filesystem workspace requires an absolute root path");
         }
-        const chat = newChat({ projectId: project.id, title: project.name, pinned: false });
-        set((s) => ({
-          projects: [project, ...s.projects],
-          chats: [chat, ...s.chats],
-          activeProjectId: project.id,
-          activeChatId: chat.id,
-          navView: "chats",
-          workSurface: "files",
-          sideOpen: true,
-        }));
-        get().openSideTab("files", { ephemeral: false });
+        if (application === "code") {
+          set((s) => ({ projects: [project, ...s.projects], activeCodeProjectId: project.id, activeApplication: "code" }));
+          get().openSideTab("files", { ephemeral: false, title: "Files" }, "workspace");
+        } else {
+          const chat = newChat({ projectId: project.id, title: project.name, pinned: false });
+          set((s) => ({
+            projects: [project, ...s.projects],
+            chats: [chat, ...s.chats],
+            activeProjectId: project.id,
+            activeChatId: chat.id,
+            navView: "chats",
+            sideOpen: true,
+          }));
+          get().openSideTab("files", { ephemeral: false });
+        }
         return project.id;
       },
       createProjectForChat: (chatId, name) => {
@@ -1193,7 +1245,7 @@ export const useWorkStore = create<WorkState>()(
             targetId,
             targetKind,
             text: draft.slice(0, 12000),
-            projectId: state.activeProjectId,
+            projectId: context?.projectId ?? (state.codeSessionIds.includes(targetId) ? state.chats.find(c=>c.id===targetId)?.projectId ?? "" : state.activeProjectId),
             modelSelection: { ...state.modelSelection },
             runMode: context?.runMode ?? state.runModes[targetId] ?? defaultRunModeForTarget(targetKind),
             createdAt: Date.now(),
@@ -1362,8 +1414,8 @@ export const useWorkStore = create<WorkState>()(
               ? m.metadata.attachments as ChatAttachmentReference[] : [],
           }));
 
-        const projectId = context?.projectId ?? after.activeProjectId;
-        const project = after.projects.find((p) => p.id === projectId) ?? after.projects[0] ?? null;
+        const projectId = context?.projectId ?? (after.codeSessionIds.includes(targetId) ? after.chats.find(c=>c.id===targetId)?.projectId ?? "" : after.activeProjectId);
+        const project = after.projects.find((p) => p.id === projectId) ?? (after.codeSessionIds.includes(targetId) ? null : after.projects[0] ?? null);
 
         const write = (content: string, done = false) => {
           if (targetKind === "chat") {
@@ -1394,7 +1446,7 @@ export const useWorkStore = create<WorkState>()(
           if (done) {
             const captured = extractArtifacts(content, targetId);
             if (captured.length) {
-              const parentId = get().activeProjectId;
+              const parentId = projectId;
               set((s) => ({
                 projects: s.projects.map((p) =>
                   p.id === parentId ? { ...p, files: mergeArtifacts(p.files, captured), updatedAt: Date.now() } : p,
@@ -1463,9 +1515,12 @@ export const useWorkStore = create<WorkState>()(
             runMode: turnMode,
             provider: context?.modelSelection?.provider ?? after.modelSelection?.provider,
             model_id: context?.modelSelection?.model_id ?? after.modelSelection?.model_id,
+            reasoning_effort: (context?.modelSelection ?? after.modelSelection)?.reasoning_effort,
+            service_tier: (context?.modelSelection ?? after.modelSelection)?.service_tier,
             parentTitle,
             parentExcerpt,
             workspace: visualWorkspace,
+            codeProject: after.codeSessionIds.includes(targetId) ? project : undefined,
             signal: controller.signal,
             operationId: visualOperationId,
             onActivity: (event) => localStudioRuntimeVisuals.reportRuntimeEvent(event, targetId),
@@ -1622,11 +1677,16 @@ export const useWorkStore = create<WorkState>()(
             : p,
         ),
         activeProjectId: s.activeProjectId,
+        activeCodeProjectId: s.activeCodeProjectId,
+        activeApplication: s.activeApplication,
+        codeSessionIds: s.codeSessionIds,
+        activeCodeSessionId: s.activeCodeSessionId,
         chats: s.chats,
         activeChatId: s.activeChatId,
         drafts: s.drafts,
         sidebarOpen: s.sidebarOpen,
         sideOpen: s.sideOpen,
+        sideFocused: s.sideFocused,
         sideDock: s.sideDock,
         terminalOpen: s.terminalOpen,
         terminalHeight: s.terminalHeight,

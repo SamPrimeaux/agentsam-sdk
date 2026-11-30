@@ -41,6 +41,7 @@ const Body = z.object({
   provider: z.string().min(1).max(40),
   model_id: z.string().min(1).max(160),
   reasoning_effort: z.string().min(1).max(20).optional(),
+  service_tier: z.string().min(1).max(20).optional(),
   parentTitle: z.string().max(200).optional(),
   parentExcerpt: z.string().max(8000).optional(),
   workspace: z
@@ -285,6 +286,7 @@ export const Route = createFileRoute("/api/chat")({
             });
             const selectedRecord = (inventory.availableModels || []).find((row: any) =>
               row.provider === providerId && (row.model_id === modelId || row.provider_model_id === modelId));
+            if (parsed.service_tier && parsed.service_tier !== "default" && (providerId !== "openai" || !selectedRecord?.service_tiers?.includes(parsed.service_tier))) throw new Error("service_tier_not_verified_for_model");
             selectedCapabilities = selectedRecord?.capabilities && typeof selectedRecord.capabilities === "object"
               ? selectedRecord.capabilities as Record<string, unknown> : {};
             credential = credentialRecords.find((row) => row.id === selected.credential_id) || null;
@@ -369,10 +371,12 @@ export const Route = createFileRoute("/api/chat")({
           maxTokens,
           messages,
         });
-        if (providerId === "meta" && parsed.reasoning_effort && parsed.reasoning_effort !== "auto") {
+        if (["meta", "openai"].includes(providerId) && parsed.reasoning_effort && parsed.reasoning_effort !== "auto") {
           // Meta's documented Chat Completions parameter; validated against discovery above.
           chatBody.reasoning_effort = parsed.reasoning_effort;
         }
+
+        if (providerId === "openai" && parsed.service_tier && parsed.service_tier !== "default") chatBody.service_tier = parsed.service_tier;
 
         const plainHeaders = {
           "Content-Type": "text/plain; charset=utf-8",

@@ -117,7 +117,9 @@ test('Sandboxed HTML preview retains the generated page and a cooperative annota
 test('composer root stays compact; advanced actions and setup do not crowd typed mentions',()=>{
  const picker=read('../frontend/agentsam/PluginPicker.tsx');
  const css=read('../frontend/agentsam/shell.css');
- const root=picker.slice(picker.indexOf("{section==='root' ?"),picker.indexOf("section==='more' ? <div"));
+ const codeRoot=picker.slice(picker.indexOf("section==='root' && codeMode"),picker.indexOf("section==='root' ?"));
+ assert.deepEqual([...codeRoot.matchAll(/title="([^"]+)"/g)].map(m=>m[1]),["Camera","Photos","Files","Plugins","Plan mode","Pursue goal"]);
+ const root=picker.slice(picker.indexOf("section==='root' ?"),picker.indexOf("section==='more' ? <div"));
  assert.match(root,/title="Plugins"/);
  assert.match(root,/title="More"/);
  assert.doesNotMatch(root,/title="(?:Slash commands|Keys & secrets|Manage plugins|Skills)"/);

@@ -82,7 +82,7 @@ test('Settings subpages stay in one canonical shell and use router navigation',(
  assert.ok(host.includes('return_to=%2Fadmin%2Fsettings%2Fstorage'));
  assert.ok(host.includes('startsWith("/admin/settings/storage")'));
  const apps=readFileSync(path.join(root,'frontend/src/components/settings/AppsManagementPage.tsx'),'utf8');
- assert.ok(apps.includes('openAccountApp(href)'));
+ assert.match(apps,/openAccountApp\(href(?:,\s*app)?\)/);
  assert.ok(!apps.includes('window.location.assign'));
  const identity=readFileSync(path.join(root,'frontend/src/lib/desktop/tauri.ts'),'utf8');
  assert.ok(identity.includes('getDesktopIdentityStatus'));

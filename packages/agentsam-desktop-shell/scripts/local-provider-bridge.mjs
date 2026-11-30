@@ -5,6 +5,7 @@ import {
   collectCredentialScopedInventory,
   makeMapCredentialResolver,
   modelChatEligibility,
+  resolveDiscoveredModelExecution,
   sanitizeInventoryForClient,
 } from '../../../src/models/inventory-core.js';
 import { createProviderAdapter } from '../../../src/providers/factory.js';
@@ -163,10 +164,15 @@ export async function executeLocalProviderBridge(input = {}, options = {}) {
       const messages = prepareLocalChatMessages(input.messages, provider, modelRecord);
       if (!messages.length) return { ok: false, error: 'messages_required', provider };
 
+      const selected = resolveDiscoveredModelExecution(inventory, provider, modelId, {reasoningEffort: input.reasoning_effort});
+      const tier = String(input.service_tier || 'default');
+      if (tier !== 'default' && !(modelRecord.service_tiers || []).includes(tier)) return {ok:false,error:'service_tier_not_verified_for_model',provider};
       const result = await adapter.create({
         model: modelId,
         modelRecord,
         input: messages,
+        reasoningEffort: selected.reasoning_effort || undefined,
+        serviceTier: tier,
         timeoutMs: 60_000,
       });
       return {
