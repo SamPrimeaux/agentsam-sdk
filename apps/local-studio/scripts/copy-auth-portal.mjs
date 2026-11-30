@@ -46,19 +46,9 @@ if (existsSync(markSource)) {
   console.log(`[copy-auth-portal] AgentSam mark -> ${path.relative(appRoot, outPublic)}/shared/agentsam-mark.svg`);
 }
 
-// Same composed master the downloadable .app uses (Finder / dock). Branding SSOT for auth logo.
-const composedAppIcon = path.resolve(
-  appRoot,
-  "../../packages/agentsam-desktop-shell/src-tauri/icons/composed/macos-1024.png",
-);
-const trackedGorillaIcon = path.resolve(
-  appRoot,
-  "../../assets/brand/agentsam-gorilla/v1/app-icons/agentsam-gorilla-app-256.png",
-);
-const appIconSource = existsSync(composedAppIcon) ? composedAppIcon : trackedGorillaIcon;
-if (!existsSync(appIconSource)) {
-  throw new Error("AgentSam login icon missing: expected composed or tracked gorilla icon");
-}
+// Match the actual installed PWA identity; companion artwork is not a product icon.
+const appIconSource = path.join(appRoot, "frontend/public/__agentsam/pwa/icon-512.png");
+if (!existsSync(appIconSource)) throw new Error("AgentSam PWA icon missing");
 cpSync(appIconSource, path.join(outPublic, "shared/app-icon.png"));
 console.log(`[copy-auth-portal] app icon -> ${path.relative(appRoot, outPublic)}/shared/app-icon.png`);
 
