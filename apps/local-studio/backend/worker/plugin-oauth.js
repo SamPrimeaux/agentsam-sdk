@@ -1,6 +1,8 @@
 /** Studio-owned public MCP OAuth 2.1 PKCE broker. No OAuth credentials enter the WebView. */
 import { importVaultMasterKey, encryptVaultSecret, decryptVaultSecret } from '@inneranimalmedia/agentsam-vault';
-import { discoverPublicPlugins, fetchPluginResource } from './plugin-discovery.js';
+import { fetchPluginResource } from './plugin-discovery.js';
+import { entryFromDefinition, genericToolPermission } from './plugin-entry.js';
+import { discoverMcpAuth } from './mcp-discovery.js';
 import { listRemoteMcpTools, callRemoteMcpTool } from './plugin-mcp-client.js';
 import { validateStateBoundOAuthScopes } from './plugin-oauth-state-bound.js';
 
@@ -33,7 +35,12 @@ async function httpJson(url,options={},fetcher=fetch){
   return parsed;
 }
 /** Trust the first-party plugin resource's own advertised OAuth issuer. */
-async function oauthServer(resource,fetcher=fetch,{allowMissingUserinfo=false}={}){
+async function oauthServer(resource,fetcher=fetch,{allowMissingUserinfo=false,standard=false}={}){
+  if(standard){
+    const found=await discoverMcpAuth(resource,fetcher);
+    if(found.resource!==resource)fail('plugin_oauth_issuer_untrusted');
+    return found.server;
+  }
   let origin;
   try{
     const parsed=new URL(resource);
@@ -69,21 +76,8 @@ async function oauthServer(resource,fetcher=fetch,{allowMissingUserinfo=false}={
     token:metadata.token_endpoint,registration:metadata.registration_endpoint,userinfo,
     tokenEndpointAuthMethodsSupported};
 }
-async function catalogEntry(env,pluginKey,fetcher){
-  const catalog=await discoverPublicPlugins(env,fetcher);
-  const entry=catalog.plugins.find(item=>item.pluginKey===pluginKey);
-  if(!entry)fail('plugin_catalog_entry_not_found');
-  const ids=entry.tools;
-  if(!entry.oauthResource || !entry.readOnlyScopes?.length || !entry.toolPermissions?.length
-    || ids.length!==entry.toolPermissions.length || new Set(entry.toolPermissions.map(p=>p.id)).size!==ids.length
-    || entry.toolPermissions.some(p=>!ids.includes(p.id)||!p.scopes?.length||p.requiresApproval===p.readOnly))
-    fail('plugin_catalog_permissions_unavailable');
-  const all=[...new Set(entry.toolPermissions.flatMap(p=>p.scopes))].sort();
-  const read=[...new Set(entry.toolPermissions.filter(p=>p.readOnly).flatMap(p=>p.scopes))].sort();
-  if(JSON.stringify(all)!==JSON.stringify([...entry.oauthScopes].sort())
-    ||JSON.stringify(read)!==JSON.stringify([...entry.readOnlyScopes].sort()))fail('plugin_catalog_permissions_mismatch');
-  return entry;
-}
+/** The entry is derived from the installed plugin's own definition row. */
+function catalogEntry(installed){return entryFromDefinition(installed)}
 export async function getOwnedCatalogPlugin(db,accountId,pluginId){
   if(!/^plg_[a-z0-9]+$/i.test(pluginId))fail('plugin_id_invalid');
   const row=await db.prepare(
@@ -105,6 +99,7 @@ export async function getOwnedCatalogPluginByKey(db,accountId,pluginKey){
   return row;
 }
 function scopesFor(entry,allowWrites){
+  if(entry.generic)return entry.oauthScopes;
   return allowWrites ? entry.oauthScopes : entry.readOnlyScopes;
 }
 function codeVerifier(){return base64url(bytes())}
@@ -120,7 +115,7 @@ async function registerOAuthClient(server,redirectUri,scope,logoUri,fetcher=fetc
       token_endpoint_auth_method:'none',
       grant_types:['authorization_code','refresh_token'],
       response_types:['code'],
-      scope:scope.join(' '),
+      ...(scope.length?{scope:scope.join(' ')}:{}),
     }),
   },fetcher);
   if(typeof response.client_id!=='string'||!/^[-A-Za-z0-9._:]{6,250}$/.test(response.client_id))fail('plugin_oauth_registration_invalid');
@@ -136,12 +131,11 @@ async function registerOAuthClient(server,redirectUri,scope,logoUri,fetcher=fetc
 }
 export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher=fetch){
   const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
-  const entry=await catalogEntry(env,installed.plugin_key,fetcher);
-  if(installed.endpoint_url!==entry.endpointUrl)fail('plugin_endpoint_changed_requires_reconnect');
+  const entry=catalogEntry(installed);
   const scopes=scopesFor(entry,options.allowWrites===true);
   const pluginFetch=boundFetch(env,fetcher);
   const stateBound=entry.identityMode==='oauth_state_bound';
-  const server=await oauthServer(entry.oauthResource,pluginFetch,{allowMissingUserinfo:stateBound});
+  const server=await oauthServer(entry.oauthResource,pluginFetch,{allowMissingUserinfo:stateBound,standard:entry.standard});
   const redirectUri=options.callbackUrl;
   if(typeof redirectUri!=='string'||!redirectUri.startsWith('https://')
     ||new URL(redirectUri).pathname!=='/api/plugins/oauth/callback')fail('plugin_oauth_callback_untrusted');
@@ -151,7 +145,7 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
   const verifier=codeVerifier();
   const challenge=await digest(verifier);
   const oauthState={verifier,clientSecret:client.clientSecret,
-    tokenEndpointAuthMethod:client.tokenEndpointAuthMethod,identityMode:entry.identityMode};
+    tokenEndpointAuthMethod:client.tokenEndpointAuthMethod,identityMode:entry.identityMode,standard:entry.standard};
   const sealed=await seal(env,oauthState,aadState(accountId,hash));
   await env.DB.prepare(`INSERT INTO agentsam_plugin_oauth_states (
     state_hash,account_id,plugin_id,client_id,verifier_ciphertext,scopes_json,resource_url,
@@ -163,7 +157,8 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
 
   const url=new URL(server.authorization);
   for(const [key,value] of Object.entries({
-    client_id:client.clientId,response_type:'code',redirect_uri:redirectUri,scope:scopes.join(' '),
+    client_id:client.clientId,response_type:'code',redirect_uri:redirectUri,
+    ...(scopes.length?{scope:scopes.join(' ')}:{}),
     resource:entry.oauthResource,state,code_challenge:challenge,code_challenge_method:'S256',
   }))url.searchParams.set(key,value);
 
@@ -199,7 +194,7 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
 }
 async function exchangeCode(pending,oauthState,code,fetcher){
   const server=await oauthServer(pending.resource_url,fetcher,{
-    allowMissingUserinfo:oauthState.identityMode==='oauth_state_bound',
+    allowMissingUserinfo:oauthState.identityMode==='oauth_state_bound',standard:oauthState.standard===true,
   });
   const body=new URLSearchParams({
     grant_type:'authorization_code',client_id:pending.client_id,code,
@@ -215,6 +210,11 @@ async function exchangeCode(pending,oauthState,code,fetcher){
 }
 async function identityFor(payload,pending,entry,fetcher){
   const requested=JSON.parse(pending.scopes_json||'[]');
+  if(entry.standard){
+    // Standard servers may legitimately grant fewer scopes than requested (RFC 6749 3.3).
+    return typeof payload?.scope==='string'&&payload.scope.trim()
+      ? [...new Set(payload.scope.trim().split(/\s+/))] : requested;
+  }
   if(entry.identityMode==='oauth_state_bound'){
     // The OAuth callback state and PKCE verifier are bound to the authenticated
     // AgentSam account. A provider userinfo endpoint is not required; the
@@ -232,6 +232,12 @@ async function identityFor(payload,pending,entry,fetcher){
   return granted;
 }
 function checkedTools(tools,entry,granted){
+  if(entry.generic){
+    // No curated allow-list: register what the server advertises; MCP annotations
+    // decide approval (readOnlyHint true => read, anything else => write + approval).
+    return tools.filter(tool=>tool.inputSchema&&typeof tool.inputSchema==='object')
+      .map(tool=>({...tool,permission:{...genericToolPermission(tool),requiredScopes:[]}}));
+  }
   const allow=new Map(entry.toolPermissions.map(permission=>[permission.id,permission]));
   const result=[];
   for(const tool of tools){
@@ -264,7 +270,7 @@ function toolStatements(db,entry,installed,accountId,tools){
       String(tool.title||tool.permission.title||tool.name).slice(0,140),'integrations',
       String(tool.description||'').slice(0,700),JSON.stringify(tool.inputSchema),
       tool.outputSchema?JSON.stringify(tool.outputSchema):null,
-      JSON.stringify({remote_tool:tool.name,server_url:entry.endpointUrl,required_scopes:tool.permission.requiredScopes||tool.permission.scopes}),
+      JSON.stringify({remote_tool:tool.name,server_url:entry.endpointUrl,required_scopes:tool.permission.requiredScopes||tool.permission.scopes,...(entry.generic?{generic:true}:{})}),
       JSON.stringify([installed.plugin_key]),isWrite?'high':'low',
       isWrite?1:0,isWrite?1:0,1,1,isWrite?'write':'read','mcp',tool.name
     ));
@@ -274,8 +280,8 @@ function toolStatements(db,entry,installed,accountId,tools){
 async function finishAuthorizedConnection(env,pending,payload,oauthState,fetcher=fetch){
   if(typeof payload.access_token!=='string'||payload.access_token.length<20)fail('plugin_oauth_access_missing');
   const installed=await getOwnedCatalogPlugin(env.DB,pending.account_id,pending.plugin_id);
-  const entry=await catalogEntry(env,installed.plugin_key,fetcher);
-  if(entry.oauthResource!==pending.resource_url||entry.endpointUrl!==installed.endpoint_url
+  const entry=catalogEntry(installed);
+  if(entry.oauthResource!==pending.resource_url
     ||entry.identityMode!==(oauthState.identityMode||'studio_handoff'))fail('plugin_oauth_resource_changed');
   const scopes=await identityFor(payload,pending,entry,boundFetch(env,fetcher));
   const listed=await listRemoteMcpTools(entry.endpointUrl,entry.oauthResource,payload.access_token,
@@ -289,7 +295,7 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,fetcher
     identity_mode:entry.identityMode,
   },aadGrant(pending.account_id,pending.plugin_id));
   const oauth=await oauthServer(pending.resource_url,boundFetch(env,fetcher),{
-    allowMissingUserinfo:entry.identityMode==='oauth_state_bound',
+    allowMissingUserinfo:entry.identityMode==='oauth_state_bound',standard:entry.standard,
   });
   const statements=[
     env.DB.prepare('DELETE FROM agentsam_tools WHERE account_id = ? AND plugin_key = ?').bind(pending.account_id,installed.plugin_key),
@@ -346,10 +352,10 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch)
   ).bind(accountId,pluginId).first();
   if(!grant)fail('plugin_oauth_not_connected');
   const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
-  const entry=await catalogEntry(env,installed.plugin_key,fetcher);
+  const entry=catalogEntry(installed);
   const pluginFetch=boundFetch(env,fetcher);
   const server=await oauthServer(grant.resource_url,pluginFetch,{
-    allowMissingUserinfo:entry.identityMode==='oauth_state_bound',
+    allowMissingUserinfo:entry.identityMode==='oauth_state_bound',standard:entry.standard,
   });
   if(grant.issuer_url!==server.issuer)fail('plugin_oauth_issuer_mismatch');
   const tokens=await unseal(env,grant.credentials_ciphertext,aadGrant(accountId,pluginId));
@@ -390,8 +396,7 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch)
 export async function ensureRemotePluginToolRegistered(env,accountId,pluginId,toolName,fetcher=fetch){
   const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
   if(installed.is_enabled!==1||installed.setup_status!=='connected')fail('plugin_oauth_not_connected');
-  const entry=await catalogEntry(env,installed.plugin_key,fetcher);
-  if(entry.endpointUrl!==installed.endpoint_url)fail('plugin_oauth_resource_changed');
+  const entry=catalogEntry(installed);
   const grant=await getRemotePluginToken(env,accountId,pluginId,fetcher);
   if(grant.resource!==entry.oauthResource)fail('plugin_oauth_resource_changed');
   const listed=await listRemoteMcpTools(entry.endpointUrl,entry.oauthResource,grant.token,
@@ -410,6 +415,7 @@ export async function ensureRemotePluginToolRegistered(env,accountId,pluginId,to
     remote_tool:tool.name,
     server_url:entry.endpointUrl,
     required_scopes:tool.permission.requiredScopes||tool.permission.scopes,
+    ...(entry.generic?{generic:true}:{}),
   });
   const intentTags=JSON.stringify([installed.plugin_key]);
   const existing=await env.DB.prepare(`SELECT id,is_active FROM agentsam_tools
@@ -441,7 +447,7 @@ export async function runRemotePluginTool(env,accountId,tool,args,fetcher=fetch)
   if(metadata.server_url!==installed.endpoint_url||metadata.remote_tool!==tool.tool_key)fail('plugin_oauth_tool_mismatch');
   const grant=await getRemotePluginToken(env,accountId,installed.id,fetcher);
   const required=Array.isArray(metadata.required_scopes)?metadata.required_scopes:[];
-  if(required.length===0||!required.every(scope=>grant.scopes.includes(scope)))fail('plugin_oauth_scope_missing');
+  if(metadata.generic!==true&&(required.length===0||!required.every(scope=>grant.scopes.includes(scope))))fail('plugin_oauth_scope_missing');
   return callRemoteMcpTool(installed.endpoint_url,grant.resource,grant.token,tool.tool_key,args,
     (url,options)=>fetchPluginResource(env,url,options,fetcher));
 }

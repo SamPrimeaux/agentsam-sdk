@@ -388,6 +388,13 @@ export function installLocalStudioPublicPlugin(pluginKey: string) {
     'POST','/api/plugins/install',{plugin_key:pluginKey}
   );
 }
+export function registerLocalStudioMcpServer(input:{url:string;name?:string}) {
+  return pluginCatalogRequest<{ok:true;pluginId:string;pluginKey:string;status:string}>('POST','/api/plugins/mcp',input);
+}
+export function checkLocalStudioPluginHealth(pluginId:string) {
+  if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
+  return pluginCatalogRequest<{ok:true;status:string;toolCount:number|null}>('POST','/api/plugins/'+encodeURIComponent(pluginId)+'/health',{});
+}
 export function removeLocalStudioPublicPlugin(pluginId: string) {
   if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
   return pluginCatalogRequest<{ok:true;removed:true}>('DELETE','/api/plugins/'+encodeURIComponent(pluginId));

@@ -42,6 +42,8 @@ import { verifiedModelControls } from "@inneranimalmedia/agentsam-sdk/models/inv
 import {
   discoverLocalStudioPlugins,
   installLocalStudioPublicPlugin,
+  registerLocalStudioMcpServer,
+  checkLocalStudioPluginHealth,
   removeLocalStudioPublicPlugin,
   beginLocalStudioRegisteredPluginOAuth,
   disconnectLocalStudioConnector,
@@ -738,6 +740,18 @@ export const localStudioSettingsHost: SettingsHost = {
       window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
       window.dispatchEvent(new Event("agentsam:plugins-changed"));
     }
+  },
+  async registerMcpServer(input) {
+    await registerLocalStudioMcpServer(input);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
+      window.dispatchEvent(new Event("agentsam:plugins-changed"));
+    }
+  },
+  async checkPluginHealth(id) {
+    const result = await checkLocalStudioPluginHealth(id);
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
+    return { status: result.status, toolCount: result.toolCount };
   },
   async removeCatalogPlugin(pluginId) {
     await removeLocalStudioPublicPlugin(pluginId);

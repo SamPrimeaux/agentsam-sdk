@@ -898,17 +898,47 @@ function PluginDetailPage({open,title,description,onBack,children,agentProfile=f
  * manifest-driven catalog. Neither a discovery card nor D1 installation is
  * proof of a connected, executable tool.
  */
+function AddMcpServerForm({ busy, onAdd }: { busy: boolean; onAdd: (input: { name?: string; url: string }) => Promise<void> }) {
+  const [url, setUrl] = useState("");
+  const [name, setName] = useState("");
+  return (
+    <form
+      className="flex flex-col gap-2 rounded-xl border border-border bg-muted/10 p-3 md:flex-row md:items-center"
+      aria-label="Add MCP server"
+      onSubmit={event => {
+        event.preventDefault();
+        void onAdd({ url: url.trim(), name: name.trim() || undefined }).then(() => { setUrl(""); setName(""); }).catch(() => undefined);
+      }}
+    >
+      <input type="url" required value={url} onChange={event => setUrl(event.target.value)} aria-label="MCP server URL"
+        placeholder="https://example.com/mcp"
+        className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40"/>
+      <input type="text" value={name} onChange={event => setName(event.target.value)} aria-label="Display name (optional)"
+        placeholder="Name (optional)" maxLength={80}
+        className="h-9 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40 md:w-[180px]"/>
+      <button type="submit" disabled={busy || !url.trim()}
+        className="h-9 shrink-0 rounded-lg bg-foreground px-4 text-[12px] font-medium text-background transition hover:opacity-90 disabled:opacity-50">
+        Add server
+      </button>
+    </form>
+  );
+}
+
 function PluginCustomizeView({
-  plugins,
+  plugins: allPlugins,
   pluginsError,
   host,
   onChanged,
+  mcpOnly = false,
 }: {
   plugins: SettingsPlugin[];
   pluginsError?: string | null;
   host: SettingsHost;
   onChanged: () => Promise<void>;
+  /** The MCPs view is this same view limited to MCP servers, plus add-by-URL. */
+  mcpOnly?: boolean;
 }) {
+  const plugins = useMemo(() => mcpOnly ? allPlugins.filter(plugin => plugin.kind === "mcp") : allPlugins, [allPlugins, mcpOnly]);
   const [catalog, setCatalog] = useState<SettingsPluginDiscovery | null>(null);
   const [darkTheme, setDarkTheme] = useState(() => typeof document === "undefined" || document.documentElement.dataset.theme !== "light");
   useEffect(() => {
@@ -957,7 +987,7 @@ function PluginCustomizeView({
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const discovered = catalog?.plugins || [];
-  const platformDefinitions = catalog?.platformPlugins || [];
+  const platformDefinitions = useMemo(() => (catalog?.platformPlugins || []).filter(plugin => !mcpOnly || plugin.kind === "mcp"), [catalog, mcpOnly]);
   const installed = plugins.find(plugin => plugin.id === selectedKey || plugin.pluginKey === selectedKey) ?? null;
   const selectedCatalog = discovered.find(plugin =>
     plugin.pluginKey === selectedKey || plugin.pluginKey === installed?.pluginKey
@@ -1251,8 +1281,8 @@ function PluginCustomizeView({
         <section className="mx-auto w-full max-w-[860px] space-y-6 pb-10" aria-label="Plugin directory">
           <header className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
             <div className="space-y-1">
-              <h2 className="text-[22px] font-semibold tracking-[-0.035em] text-foreground">Plugins</h2>
-              <p className="text-[12px] text-muted-foreground">Connect plugins to let AgentSam work across your tools.</p>
+              <h2 className="text-[22px] font-semibold tracking-[-0.035em] text-foreground">{mcpOnly ? "MCP servers" : "Plugins"}</h2>
+              <p className="text-[12px] text-muted-foreground">{mcpOnly ? "Connect any remote MCP server by URL. AgentSam discovers how to sign in." : "Connect plugins to let AgentSam work across your tools."}</p>
             </div>
             <div className="flex w-full items-center gap-2 md:w-auto md:justify-end">
               <label className="relative min-w-0 flex-1 md:w-[230px] md:flex-none">
@@ -1295,6 +1325,9 @@ function PluginCustomizeView({
             </div>
           </header>
 
+          {mcpOnly && host.registerMcpServer ? (
+            <AddMcpServerForm busy={busy} onAdd={input => run(() => host.registerMcpServer!(input))} />
+          ) : null}
           <div role="tablist" aria-label="Plugin directory" className="flex items-center gap-5 border-b border-border/70">
             {(["public", "personal"] as const).map(tab => (
               <button
@@ -1663,6 +1696,11 @@ function PluginCustomizeView({
                   className="h-9 w-full text-[11px] text-muted-foreground underline underline-offset-4 hover:text-foreground">
                   Remove installation
                 </button>
+              ) : null}
+              {installed?.kind==="mcp" && installed?.setupStatus==="connected" && host.checkPluginHealth ? (
+                <button type="button" disabled={busy}
+                  onClick={()=>void run(async()=>{const result=await host.checkPluginHealth!(installed.id);setNotice(result.status==="healthy"?`Healthy · ${result.toolCount??0} tools`:`Check failed: ${result.status}`);})}
+                  className="h-9 w-full rounded-lg border border-border px-4 text-[11px] text-muted-foreground hover:bg-muted">Check connection</button>
               ) : null}
               {(installed?.disconnectUrl || installed?.kind==="oauth" || installed?.installationKey==="catalog-v1") && installed?.setupStatus==="connected" && host.disconnectPlugin ? (
                 <button type="button" disabled={busy} onClick={()=>void run(()=>host.disconnectPlugin!(installed.id))}
@@ -2737,6 +2775,9 @@ function CustomizeView({
 }) {
   if (view === "plugins") {
     return <PluginCustomizeView plugins={snapshot.plugins} pluginsError={snapshot.pluginsError} host={host} onChanged={onChanged} />;
+  }
+  if (view === "mcps") {
+    return <PluginCustomizeView plugins={snapshot.plugins} pluginsError={snapshot.pluginsError} host={host} onChanged={onChanged} mcpOnly />;
   }
   if (view === "widgets") {
     return <WidgetCustomizeView widgets={snapshot.widgets} host={host} onChanged={onChanged} />;

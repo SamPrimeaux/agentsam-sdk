@@ -270,6 +270,8 @@ export type SettingsPlatformPlugin = {
   iconUrl?:string|null;iconDarkUrl?:string|null;iconAlt?:string|null;iconFit?:'contain'|'cover';
   installed:boolean;enabled:boolean;setupStatus:string;
   surface:'side_stage'|'app'|'integration';readiness:'tools_registered'|'definition_only';
+  /** A server the account added by URL; ownership is the account's installation. */
+  custom?:boolean;endpointUrl?:string|null;healthStatus?:string;lastHealthAt?:number|null;
 };
 export type SettingsPluginDiscovery = {
   platformPlugins?: SettingsPlatformPlugin[];
@@ -583,6 +585,10 @@ export interface SettingsHost {
   discoverPlugins?(): Promise<SettingsPluginDiscovery>;
   installPluginFromCatalog?(pluginKey: string): Promise<void>;
   removeCatalogPlugin?(pluginId: string): Promise<void>;
+  /** Add an MCP server by URL. The host discovers its OAuth requirements; no code change or deploy. */
+  registerMcpServer?(input: { name?: string; url: string }): Promise<void>;
+  /** Real MCP handshake (initialize + tools/list) against an installed server. */
+  checkPluginHealth?(id: string): Promise<{ status: string; toolCount: number | null }>;
   readPluginWorkspace?(pluginId: string, options?: { brandSlug?: string }): Promise<{pluginKey:string;contextTool:string;result:unknown}>;
   /** Authenticated CRUD for the existing shared brands registry. Slugs remain stable on rename. */
   createBrand?(input: Record<string, unknown>): Promise<unknown>;
