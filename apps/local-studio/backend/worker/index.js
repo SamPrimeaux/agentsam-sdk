@@ -69,6 +69,7 @@ import { completeGmailOAuth, isGmailOAuthCallbackRequest } from "./gmail-service
 import { completeConnectorOAuth, isConnectorOAuthCallbackRequest, refreshStudioGithubGrant } from "./connector-oauth.js";
 import { createLocalStudioPluginRuntime, loadPluginRegistry, updateLocalStudioPluginPreferences } from "./plugin-registry.js";
 import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } from "./plugin-discovery.js";
+import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioMcps } from "./studio-mcps.js";
@@ -992,6 +993,8 @@ export default {
       return new Response(null, { status: 204, headers: marketplaceInstallCorsHeaders(marketplaceInstallOrigin) });
     }
     const isPluginOAuthCallback = url.pathname === "/api/plugins/oauth/callback";
+    const isCustomMcpRegister = url.pathname === "/api/plugins/mcp";
+    const pluginHealthMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/health$/i.exec(url.pathname);
     const pluginOAuthMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/oauth\/(start|disconnect)$/i.exec(url.pathname);
     const pluginSettingsMatch = /^\/api\/plugins\/([^/]+)$/.exec(url.pathname);
     const isDatabaseApi = isDatabaseRequest(url.pathname);
@@ -1825,6 +1828,24 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         });
       }
     }
+    if (isCustomMcpRegister || pluginHealthMatch) {
+      if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
+      const accountId=await sessionUser();
+      if(!accountId)return json({ok:false,error:'unauthorized'},401);
+      const origin=request.headers.get('origin');
+      if(origin&&origin!==url.origin)return json({ok:false,error:'origin_not_allowed'},403);
+      const body=await request.json().catch(()=>({}));
+      try {
+        const result=isCustomMcpRegister
+          ? await registerCustomMcp(env,accountId,{name:body?.name,url:body?.url})
+          : await checkMcpHealth(env,accountId,pluginHealthMatch[1]);
+        return json({ok:true,...result},isCustomMcpRegister?201:200);
+      } catch(error) {
+        const code=String(error?.code||error?.message||'mcp_request_failed').slice(0,120);
+        console.warn('custom_mcp_failed',code);
+        return json({ok:false,error:code},code.includes('not_found')?404:code.includes('unavailable')||code.includes('discovery_failed')?422:400);
+      }
+    }
     if (pluginOAuthMatch) {
       if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
       const accountId=await sessionUser();
@@ -2010,13 +2031,18 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const origin = request.headers.get("origin");
         if (origin && origin !== url.origin) return json({ok:false,error:"origin_not_allowed"},403);
         try {
-          return json({ok:true,...(await removeCatalogInstallation(env,userId,pluginId))});
+          const owned=await isCustomMcp(env.DB,userId,pluginId);
+          return json({ok:true,...(owned?await removeCustomMcp(env,userId,pluginId):await removeCatalogInstallation(env,userId,pluginId))});
         } catch(error) {
           const code=String(error?.message||'plugin_remove_failed');
           return json({ok:false,error:code.slice(0,120)},code.includes('not_found')?404:400);
         }
       }
       const body = await request.json().catch(() => ({}));
+      if (typeof body?.name === "string" && Object.keys(body).length === 1) {
+        try { return json({ok:true,...(await renameCustomMcp(env,userId,pluginId,body.name))}); }
+        catch(error) { const code=String(error?.code||error?.message||"rename_failed").slice(0,120); return json({ok:false,error:code},code.includes("not_found")?404:400); }
+      }
       const allowedKeys = new Set(["enabled", "composer_visible", "settings_visible"]);
       if (Object.keys(body || {}).some((key) => !allowedKeys.has(key))) {
         return json({ ok: false, error: "plugin_preference_field_invalid" }, 400);

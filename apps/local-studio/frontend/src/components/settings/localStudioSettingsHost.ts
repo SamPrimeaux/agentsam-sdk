@@ -1,3 +1,4 @@
+import { loadProviderWidgetData } from "@/lib/widgets/provider-widget-data";
 import { listStudioThemes, themeManagement } from "@/lib/themes/inventory";
 import { studioAccountHost } from "@/lib/account/account-host";
 import { THEME_PROJECTS_CHANGED } from "@/lib/themes/projects";
@@ -41,6 +42,8 @@ import { verifiedModelControls } from "@inneranimalmedia/agentsam-sdk/models/inv
 import {
   discoverLocalStudioPlugins,
   installLocalStudioPublicPlugin,
+  registerLocalStudioMcpServer,
+  checkLocalStudioPluginHealth,
   removeLocalStudioPublicPlugin,
   beginLocalStudioRegisteredPluginOAuth,
   disconnectLocalStudioConnector,
@@ -180,6 +183,7 @@ function settingsWidgets(catalog: AccountWidget[] | null = null): SettingsWidget
     tags: [...(widget.tags ?? [])],
     availability: widget.availability,
     ownerPackage: widget.ownerPackage,
+    requiredProvider: 'requiredProvider' in widget ? widget.requiredProvider : undefined,
     installed: false,
     installable: false,
   }));
@@ -201,6 +205,7 @@ function settingsWidgets(catalog: AccountWidget[] | null = null): SettingsWidget
       tags: [...(definition?.tags ?? [])],
       availability: widget.available ? 'ready' as const : 'demo' as const,
       ownerPackage: widget.ownerPackage ?? definition?.ownerPackage,
+      requiredProvider: widget.requiredProvider ?? (definition && 'requiredProvider' in definition ? definition.requiredProvider : undefined),
       installed: widget.installed,
       installable: widget.available,
       pinned: widget.pinned,
@@ -436,7 +441,6 @@ async function loadStorageTargets(): Promise<SettingsStorageTarget[]> {
 
 function emptySnapshot(): SettingsSnapshot {
   return {
-    fixtureName: "local-studio-live",
     environmentLabel: "AgentSam",
     repositoryLabel: "Local runtime",
     health: "unknown",
@@ -737,6 +741,18 @@ export const localStudioSettingsHost: SettingsHost = {
       window.dispatchEvent(new Event("agentsam:plugins-changed"));
     }
   },
+  async registerMcpServer(input) {
+    await registerLocalStudioMcpServer(input);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
+      window.dispatchEvent(new Event("agentsam:plugins-changed"));
+    }
+  },
+  async checkPluginHealth(id) {
+    const result = await checkLocalStudioPluginHealth(id);
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
+    return { status: result.status, toolCount: result.toolCount };
+  },
   async removeCatalogPlugin(pluginId) {
     await removeLocalStudioPublicPlugin(pluginId);
     if (typeof window !== "undefined") {
@@ -787,6 +803,7 @@ export const localStudioSettingsHost: SettingsHost = {
     if (!plugin) throw new Error("plugin_not_found");
     // Cloudflare owns a dedicated PKCE + resource-account connection; route it BEFORE
     // the generic OAuth adapters, which intentionally support only Google/GitHub.
+    const settingsReturnTo = options.returnTo || `/settings/plugins-settings/${encodeURIComponent(id)}`;
     if (plugin.providerKey === "cloudflare") {
       const pluginsView = "/admin/settings/customize?view=plugins";
       const accountRef = String(plugin.connectionRef || "");
@@ -809,8 +826,8 @@ export const localStudioSettingsHost: SettingsHost = {
     if (plugin.kind === "oauth") {
       // Provider-connection plugins use the host's existing connect routes.
       const returnTo = isPackagedDesktop()
-        ? buildConnectionReturnUrl(plugin.providerKey, "/admin/settings/customize?view=plugins")
-        : "/admin/settings/customize?view=plugins";
+        ? buildConnectionReturnUrl(plugin.providerKey, settingsReturnTo)
+        : settingsReturnTo;
       // Settings and Files invoke the same account-owned registered plugin
       // broker. Google/Drive/GitHub/Gmail callbacks still stay in their proven
       // provider services; the host does not copy OAuth logic into the UI.
@@ -820,7 +837,7 @@ export const localStudioSettingsHost: SettingsHost = {
       await openExternalUrl(response.authorize_url);
       return;
     }
-    if (plugin.installationKey === "catalog-v1") {
+    if (plugin.installationKey === "catalog-v1" || (plugin.kind === "mcp" && plugin.authType === "oauth")) {
       const response = await beginLocalStudioPublicPluginOAuth(plugin.id, options.allowWrites === true);
       if (!response?.authorize_url?.startsWith("https://")) throw new Error("plugin_oauth_url_invalid");
       await openExternalUrl(response.authorize_url);
@@ -882,7 +899,7 @@ export const localStudioSettingsHost: SettingsHost = {
       else await disconnectLocalStudioConnector(raw.connection_ref);
       return;
     }
-    if (plugin.installationKey === "catalog-v1") {
+    if (plugin.installationKey === "catalog-v1" || (plugin.kind === "mcp" && plugin.authType === "oauth")) {
       await disconnectLocalStudioPublicPlugin(plugin.id);
       return;
     }

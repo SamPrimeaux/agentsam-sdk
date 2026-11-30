@@ -5,7 +5,7 @@ const PREFERRED='2025-11-25';
 function boundedUrl(endpoint,resource) {
   const u=new URL(endpoint),r=new URL(resource);
   if(u.protocol!=='https:'||r.protocol!=='https:'||u.origin!==r.origin
-    ||!/^\/mcp(?:\/|$)/.test(u.pathname)||u.search||u.hash||u.username||u.password
+    ||!(u.pathname===r.pathname||u.pathname.startsWith(r.pathname.replace(/\/$/,'')+'/'))||u.search||u.hash||u.username||u.password
     ||r.username||r.password||r.search||r.hash)throw new Error('plugin_mcp_endpoint_invalid');
   return u.toString();
 }

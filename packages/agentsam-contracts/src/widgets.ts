@@ -37,6 +37,8 @@ export interface AgentSamWidgetDefinition {
   availability?: 'ready' | 'demo';
   /** Proposed package authority for graduating a donor widget. */
   ownerPackage?: string;
+  /** Provider whose host-resolved account data this widget renders. */
+  requiredProvider?: AgentSamWidgetProvider;
   /** Stable compiled renderer ID; catalog values never become dynamic imports. */
   componentKey?: string;
   data?: AgentSamWidgetDataSource;
@@ -70,3 +72,18 @@ export type AgentSamWidgetState =
   | AgentSamWidgetStaleState
   | AgentSamWidgetEmptyState
   | AgentSamWidgetErrorState;
+
+
+/** Providers whose account data a host may project into a widget. Credentials never cross this boundary. */
+export type AgentSamWidgetProvider = 'cloudflare' | 'github' | 'google_drive';
+
+/** Host-resolved, read-only provider data for a widget. `source: "fixture"` marks sample data. */
+export interface AgentSamWidgetProviderData {
+  provider: AgentSamWidgetProvider;
+  status: 'loading' | 'ready' | 'not_connected' | 'unsupported' | 'error';
+  source?: 'live' | 'fixture';
+  accountLabel?: string;
+  message?: string;
+  updatedAt?: string;
+  data?: Record<string, unknown>;
+}

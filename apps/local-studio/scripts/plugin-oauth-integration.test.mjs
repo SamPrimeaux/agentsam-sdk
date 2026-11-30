@@ -35,6 +35,12 @@ const metadata={
   oauth_resource:resource,oauth_scopes:[scope],read_only_scopes:[scope],
   tool_permissions:[{id:'brand.get_context',title:'Brand context',scopes:[scope],read_only:true,requires_approval:false}],
 };
+function setDefinition(sqlite,m,id=pluginId){
+  sqlite.prepare('UPDATE agentsam_plugins SET plugin_key=?,provider_key=?,endpoint_url=?,config_json=?,metadata_json=? WHERE id=?').run(
+    m.plugin_key,m.plugin_key,m.endpoint_url,
+    JSON.stringify({oauth_resource:m.oauth_resource,oauth_scopes:m.oauth_scopes,read_only_scopes:m.read_only_scopes,tool_permissions:m.tool_permissions}),
+    JSON.stringify({identity_mode:m.identity_mode,publisher_icon_url:m.publisher_icon_url}),id);
+}
 function dbFixture() {
   const sqlite=new DatabaseSync(':memory:');
   for(const file of ['0001_agentsam_plugin_runtime.sql','0022_agentsam_plugin_registry.sql','0023_agentsam_plugin_install_health.sql'])
@@ -61,6 +67,7 @@ function dbFixture() {
     .run('cloudflare.api.search','cloudflare','search','Search Cloudflare API schema',0,1);
   sqlite.prepare('INSERT INTO agentsam_capabilities(capability_key,domain,verb,description,is_mutating,is_active) VALUES (?,?,?,?,?,?)')
     .run('cloudflare.api.execute','cloudflare','execute','Execute Cloudflare API operations',1,1);
+  setDefinition(sqlite,metadata);
   sqlite.prepare(`INSERT INTO agentsam_plugin_installations(account_id,plugin_id,instance_key,enabled,composer_visible)
     VALUES (?,?,'catalog-v1',0,0)`).run(accountId,pluginId);
   const DB={
@@ -100,8 +107,7 @@ function mockFetcher(options={}) {
   const fetcher=async (url,init={})=>{
     const href=String(url);calls.push({href,init});
     let body,status=200;
-    if(href===origin+'/catalog/plugins')body={schema:'agentsam.plugin-catalog/v1',plugins:[options.metadata||metadata]};
-    else if(href===origin+'/.well-known/oauth-protected-resource')body={resource,authorization_servers:[origin],scopes_supported:options.scopesSupported||[scope]};
+    if(href===origin+'/.well-known/oauth-protected-resource')body={resource,authorization_servers:[origin],scopes_supported:options.scopesSupported||[scope]};
     else if(href===origin+'/.well-known/oauth-authorization-server')body={
       issuer:origin,authorization_endpoint:origin+'/oauth/authorize',token_endpoint:origin+'/oauth/token',
       registration_endpoint:origin+'/oauth/register',userinfo_endpoint:origin+'/oauth/userinfo',
@@ -128,7 +134,6 @@ function mockFetcher(options={}) {
 }
 const envFor=DB=>({
  DB,VAULT_MASTER_KEY:'v1.'+Buffer.alloc(32,7).toString('base64'),
- AGENTSAM_PLUGIN_CATALOG_URLS:JSON.stringify([origin+'/catalog/plugins']),
  STUDIO_HANDOFF_SECRET:'fixture-shared-studio-plugin-handoff-secret-long-enough-12345',
 });
 
@@ -190,8 +195,10 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
 
   await assert.rejects(completePluginOAuth(env,request,fetcher),/plugin_oauth_state_invalid/);
   await assert.rejects(getRemotePluginToken(env,'au_another',pluginId,fetcher),/plugin_oauth_not_connected/);
-  const catalog=await listCatalogForAccount(env,accountId,fetcher);
-  assert.equal(catalog.plugins[0].availability,'connected');
+  const catalog=await listCatalogForAccount(env,accountId);
+  const listed=catalog.platformPlugins.find(row=>row.pluginKey===pluginKey);
+  assert.equal(listed.setupStatus,'connected');
+  assert.equal(listed.connectable,true);
   const disconnected=await disconnectPublicPlugin(env,accountId,pluginId);
   assert.equal(disconnected.disconnected,true);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_tools WHERE plugin_key=?').get(pluginKey).count,0);
@@ -216,6 +223,7 @@ test('an existing OAuth grant can register a newly published plugin tool without
   options.metadata={...metadata,tools:['brand.get_context','brand.workspace.build'],tool_count:2,
     tool_permissions:[...metadata.tool_permissions,{id:'brand.workspace.build',title:'Brand workspace',scopes:[scope],read_only:true,requires_approval:false}]};
   options.tools=[fakeTool,workspaceTool];
+  setDefinition(sqlite,options.metadata);
 
   const registered=await ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.workspace.build',fetcher);
   assert.deepEqual(registered,{plugin_key:pluginKey,tool_name:'brand.workspace.build',registered:true});
@@ -252,6 +260,7 @@ test('lazy tool registration cannot elevate an existing OAuth grant to new write
     tool_permissions:[...metadata.tool_permissions,
       {id:'brand.workspace.write',title:'Write brand workspace',scopes:['brand:write'],read_only:false,requires_approval:true}]};
   options.tools=[writeTool];
+  setDefinition(sqlite,options.metadata);
   options.scopesSupported=['brand:read','brand:write'];
 
   await assert.rejects(
@@ -281,8 +290,9 @@ test('lazy tool registration never re-enables a tool the account disabled',async
 });
 
 test('OAuth client registration carries only validated catalog publisher branding',async()=>{
-  const {DB,sqlite}=dbFixture();const catalog=mockFetcher({metadata:{...metadata,
-    publisher_icon_url:origin+'/catalog/icons/agentsam.svg'}});
+  const {DB,sqlite}=dbFixture();
+  setDefinition(sqlite,{...metadata,publisher_icon_url:origin+'/catalog/icons/agentsam.svg'});
+  const catalog=mockFetcher();
   await beginPluginOAuth(envFor(DB),accountId,pluginId,{callbackUrl},catalog.fetcher);
   const registration=catalog.calls.find(c=>c.href.endsWith('/oauth/register'));
   assert.equal(JSON.parse(registration.init.body).logo_uri,origin+'/catalog/icons/agentsam.svg');
@@ -327,7 +337,6 @@ test('OAuth refuses a mismatched resource audience without enabling the plugin',
 test('Campaign keeps writes unavailable without scopes and requires approval after explicit upgrade',async()=>{
   const {DB,sqlite}=dbFixture();const env=envFor(DB);
   const campaignEndpoint=origin+'/mcp/campaign';
-  sqlite.prepare("UPDATE agentsam_plugins SET plugin_key='agentsam-campaign',provider_key='agentsam-campaign',endpoint_url=?,display_name='AgentSam Campaign' WHERE id=?").run(campaignEndpoint,pluginId);
   const campaign={
     ...metadata,plugin_key:'agentsam-campaign',display_name:'AgentSam Campaign',
     endpoint_url:campaignEndpoint,
@@ -339,6 +348,7 @@ test('Campaign keeps writes unavailable without scopes and requires approval aft
       {id:'campaign.brief.save',title:'Save campaign brief',scopes:['campaign:brief:write'],read_only:false,requires_approval:true},
     ],
   };
+  setDefinition(sqlite,campaign);
   const availableTools=campaign.tool_permissions.map(permission=>({
     name:permission.id,title:permission.title,inputSchema:{type:'object',properties:{}},
     annotations:{readOnlyHint:permission.read_only},

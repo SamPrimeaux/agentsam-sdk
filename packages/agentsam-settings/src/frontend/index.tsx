@@ -4,11 +4,13 @@ import { SettingsBillingPanel } from "./billing";
 import { SettingsAccountPanel } from "./account";
 import { SettingsDesignSpecSheet } from "./design-spec";
 import { BrandPluginWorkspace } from "./brand-workspace";
+import { AgentInstructionsEditor } from "./agent-instructions-editor";
 import { SettingsStoragePanel } from "./storage";
 export { SettingsBillingPanel } from "./billing";
 import { SettingsThemeGallery } from "./themes";
 import { CatalogRegistryView, type CatalogRegistryKind } from "./catalog-registry";
 import { BuiltinWidget, creativeWidgetCover } from "@inneranimalmedia/agentsam-workbench/widgets";
+import type { AgentSamWidgetProviderData } from "@inneranimalmedia/agentsam-contracts/widgets";
 export { SettingsThemeGallery } from "./themes";
 import {
   AlertTriangle,
@@ -409,7 +411,7 @@ export function SettingsShell({
   );
 
   return (
-    <div style={{'--settings-warning-ink':settingsTheme === 'light' ? '#8a5a00' : '#fcd34d','--settings-success-ink':settingsTheme === 'light' ? '#11643f' : '#6ee7b7','--settings-danger-ink':settingsTheme === 'light' ? '#b42323' : '#fca5a5'} as React.CSSProperties} className="flex h-full min-h-0 w-full bg-background text-foreground max-md:[&_button]:min-h-11">
+    <div style={{'--settings-warning-ink':settingsTheme === 'light' ? '#8a5a00' : '#fcd34d','--settings-success-ink':settingsTheme === 'light' ? '#11643f' : '#6ee7b7','--settings-danger-ink':settingsTheme === 'light' ? '#b42323' : '#fca5a5'} as React.CSSProperties} className="agentsam-settings-root flex h-full min-h-0 w-full bg-background text-foreground max-md:[&_button]:min-h-11">
       <aside
         className={cx(
           "hidden shrink-0 border-r border-border/70 bg-background md:block",
@@ -897,17 +899,47 @@ function PluginDetailPage({open,title,description,onBack,children,agentProfile=f
  * manifest-driven catalog. Neither a discovery card nor D1 installation is
  * proof of a connected, executable tool.
  */
+function AddMcpServerForm({ busy, onAdd }: { busy: boolean; onAdd: (input: { name?: string; url: string }) => Promise<void> }) {
+  const [url, setUrl] = useState("");
+  const [name, setName] = useState("");
+  return (
+    <form
+      className="flex flex-col gap-2 rounded-xl border border-border bg-muted/10 p-3 md:flex-row md:items-center"
+      aria-label="Add MCP server"
+      onSubmit={event => {
+        event.preventDefault();
+        void onAdd({ url: url.trim(), name: name.trim() || undefined }).then(() => { setUrl(""); setName(""); }).catch(() => undefined);
+      }}
+    >
+      <input type="url" required value={url} onChange={event => setUrl(event.target.value)} aria-label="MCP server URL"
+        placeholder="https://example.com/mcp"
+        className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40"/>
+      <input type="text" value={name} onChange={event => setName(event.target.value)} aria-label="Display name (optional)"
+        placeholder="Name (optional)" maxLength={80}
+        className="h-9 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40 md:w-[180px]"/>
+      <button type="submit" disabled={busy || !url.trim()}
+        className="h-9 shrink-0 rounded-lg bg-foreground px-4 text-[12px] font-medium text-background transition hover:opacity-90 disabled:opacity-50">
+        Add server
+      </button>
+    </form>
+  );
+}
+
 function PluginCustomizeView({
-  plugins,
+  plugins: allPlugins,
   pluginsError,
   host,
   onChanged,
+  mcpOnly = false,
 }: {
   plugins: SettingsPlugin[];
   pluginsError?: string | null;
   host: SettingsHost;
   onChanged: () => Promise<void>;
+  /** The MCPs view is this same view limited to MCP servers, plus add-by-URL. */
+  mcpOnly?: boolean;
 }) {
+  const plugins = useMemo(() => mcpOnly ? allPlugins.filter(plugin => plugin.kind === "mcp") : allPlugins, [allPlugins, mcpOnly]);
   const [catalog, setCatalog] = useState<SettingsPluginDiscovery | null>(null);
   const [darkTheme, setDarkTheme] = useState(() => typeof document === "undefined" || document.documentElement.dataset.theme !== "light");
   useEffect(() => {
@@ -956,7 +988,7 @@ function PluginCustomizeView({
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
   const discovered = catalog?.plugins || [];
-  const platformDefinitions = catalog?.platformPlugins || [];
+  const platformDefinitions = useMemo(() => (catalog?.platformPlugins || []).filter(plugin => !mcpOnly || plugin.kind === "mcp"), [catalog, mcpOnly]);
   const installed = plugins.find(plugin => plugin.id === selectedKey || plugin.pluginKey === selectedKey) ?? null;
   const selectedCatalog = discovered.find(plugin =>
     plugin.pluginKey === selectedKey || plugin.pluginKey === installed?.pluginKey
@@ -1250,8 +1282,8 @@ function PluginCustomizeView({
         <section className="mx-auto w-full max-w-[860px] space-y-6 pb-10" aria-label="Plugin directory">
           <header className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
             <div className="space-y-1">
-              <h2 className="text-[22px] font-semibold tracking-[-0.035em] text-foreground">Plugins</h2>
-              <p className="text-[12px] text-muted-foreground">Connect plugins to let AgentSam work across your tools.</p>
+              <h2 className="text-[22px] font-semibold tracking-[-0.035em] text-foreground">{mcpOnly ? "MCP servers" : "Plugins"}</h2>
+              <p className="text-[12px] text-muted-foreground">{mcpOnly ? "Connect any remote MCP server by URL. AgentSam discovers how to sign in." : "Connect plugins to let AgentSam work across your tools."}</p>
             </div>
             <div className="flex w-full items-center gap-2 md:w-auto md:justify-end">
               <label className="relative min-w-0 flex-1 md:w-[230px] md:flex-none">
@@ -1294,6 +1326,9 @@ function PluginCustomizeView({
             </div>
           </header>
 
+          {mcpOnly && host.registerMcpServer ? (
+            <AddMcpServerForm busy={busy} onAdd={input => run(() => host.registerMcpServer!(input))} />
+          ) : null}
           <div role="tablist" aria-label="Plugin directory" className="flex items-center gap-5 border-b border-border/70">
             {(["public", "personal"] as const).map(tab => (
               <button
@@ -1663,6 +1698,11 @@ function PluginCustomizeView({
                   Remove installation
                 </button>
               ) : null}
+              {installed?.kind==="mcp" && installed?.setupStatus==="connected" && host.checkPluginHealth ? (
+                <button type="button" disabled={busy}
+                  onClick={()=>void run(async()=>{const result=await host.checkPluginHealth!(installed.id);setNotice(result.status==="healthy"?`Healthy · ${result.toolCount??0} tools`:`Check failed: ${result.status}`);})}
+                  className="h-9 w-full rounded-lg border border-border px-4 text-[11px] text-muted-foreground hover:bg-muted">Check connection</button>
+              ) : null}
               {(installed?.disconnectUrl || installed?.kind==="oauth" || installed?.installationKey==="catalog-v1") && installed?.setupStatus==="connected" && host.disconnectPlugin ? (
                 <button type="button" disabled={busy} onClick={()=>void run(()=>host.disconnectPlugin!(installed.id))}
                   className="h-9 w-full rounded-lg border border-border px-4 text-[11px] text-muted-foreground hover:bg-muted">Disconnect</button>
@@ -1709,6 +1749,56 @@ function PluginCustomizeView({
         ) : null}
       </PluginDetailPage>
     </>
+  );
+}
+
+function ProviderWidgetDetail({ widget, host }: { widget: SettingsWidget; host: SettingsHost }) {
+  const [data, setData] = useState<AgentSamWidgetProviderData | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const provider = widget.requiredProvider!;
+  const providerName = provider === "google_drive" ? "Google Drive" : provider === "github" ? "GitHub" : "Cloudflare";
+  const settingsUnit = provider === "github" ? "git-prs" : "storage";
+
+  useEffect(() => {
+    let active = true;
+    setData({ provider, status: "loading" });
+    if (!host.readWidgetData) {
+      setData({ provider, status: "unsupported", message: "This application has not implemented the provider data adapter for this widget." });
+      return () => { active = false; };
+    }
+    void host.readWidgetData(widget.id, widget.configuration).then((result) => {
+      if (active) setData(result);
+    }).catch(() => {
+      if (active) setData({ provider, status: "error", message: "The host could not load this provider's account-scoped data." });
+    });
+    return () => { active = false; };
+  }, [host, provider, widget.id, widget.configuration, refreshKey]);
+
+  const statusLabel = data?.status === "ready"
+    ? data.source === "fixture" ? "Sample data" : "Connected"
+    : data?.status === "loading" ? "Checking connection" : data?.status === "not_connected" ? "Not connected" : data?.status === "unsupported" ? "Host adapter missing" : "Needs attention";
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-background/65 px-3 py-2">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium text-foreground">{providerName} account</p>
+          <p className="truncate text-[10px] text-muted-foreground">{data?.accountLabel || "Account connection is resolved by the host"}</p>
+        </div>
+        <span className={cx("rounded-full border px-2 py-1 text-[9px] font-medium", data?.status === "ready" && data.source !== "fixture" ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-400" : "border-border bg-muted/40 text-muted-foreground")}>{statusLabel}</span>
+      </div>
+      <div className="agentsam-widget rounded-xl border border-border/70 bg-background/65 p-3">
+        <BuiltinWidget widgetId={widget.id} configuration={widget.configuration} data={data ?? { provider, status: "loading" }} onLoadHistory={host.readWidgetData ? (queueId) => host.readWidgetData!("queues", { history: "24h", queueId }) : undefined} />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[9px] text-muted-foreground">Read-only account data · credentials remain in the host</p>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => setRefreshKey((value) => value + 1)} className="rounded-lg border border-border px-3 py-1.5 text-[10px] text-foreground hover:bg-muted">Refresh</button>
+          {data?.status === "not_connected" || data?.status === "unsupported" ? <button type="button" onClick={() => host.openSettingsUnit?.(settingsUnit)} className="rounded-lg bg-primary px-3 py-1.5 text-[10px] font-medium text-primary-foreground">Manage connection</button> : null}
+        </div>
+      </div>
+      {data?.source === "fixture" ? <p className="text-[9px] text-muted-foreground">This is explicitly labelled sample data from the standalone fixture host, not a live account.</p> : null}
+    </div>
   );
 }
 
@@ -1846,7 +1936,7 @@ function WidgetCustomizeView({
                     <div className="flex min-w-0 items-center justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate text-[12px] font-semibold tracking-[-0.015em] text-foreground">{widget.name}</p>
-                        <p className="mt-0.5 text-[10px] text-muted-foreground">{categoryLabel(widget.category)}</p>
+                        <p className="mt-0.5 text-[10px] text-muted-foreground">{categoryLabel(widget.category)}{widget.requiredProvider ? ` · ${widget.requiredProvider === "google_drive" ? "Google Drive" : widget.requiredProvider === "github" ? "GitHub" : "Cloudflare"}` : ""}</p>
                       </div>
                       <span className={cx(
                         "shrink-0 rounded-full border px-2 py-0.5 text-[9px] font-medium",
@@ -1886,9 +1976,9 @@ function WidgetCustomizeView({
           <div className="space-y-5">
             <div className="overflow-hidden rounded-2xl border border-border/70 bg-gradient-to-br from-muted/45 to-primary/[0.06] p-5">
               <div className="mb-4 flex items-center justify-between">
-                <span className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">{selected.availability === 'demo' ? 'Design preview' : 'Live widget'}</span>
+                <span className="text-[10px] uppercase tracking-[0.12em] text-muted-foreground">{selected.availability === 'demo' ? 'Design preview' : selected.requiredProvider ? 'Provider-backed widget' : 'Packaged widget'}</span>
                 <span className="rounded-full border border-border bg-background/75 px-2 py-0.5 text-[9px] text-muted-foreground">
-                  {selected.availability === "demo" ? "Concept · sample data" : "Packaged widget"}
+                  {selected.availability === "demo" ? "Concept · sample data" : selected.requiredProvider ? "Read-only provider data" : "Packaged widget"}
                 </span>
               </div>
               <div className="mx-auto min-h-40 max-w-sm"><div className="agentsam-widget"><BuiltinWidget widgetId={selected.id} configuration={selected.configuration} /></div></div>
@@ -2406,6 +2496,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
   const [draft,setDraft]=useState<SettingsAgentDraft>(freshAgent);
   const initialEditorDraft=useRef<SettingsAgentDraft>(freshAgent());
   const [editing,setEditing]=useState(false);
+  const [instructionsEditorOpen,setInstructionsEditorOpen]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [policy,setPolicy]=useState<SettingsAgentPolicy>(snapshot.agentPolicy||{
@@ -2431,11 +2522,11 @@ function AgentsView({snapshot,view,host,onChanged}:{
     initialEditorDraft.current=next;
     setSelected(null);
     setDraft(next);
-    setError("");setEditing(true);
+    setError("");setInstructionsEditorOpen(false);setEditing(true);
   }
   function startEdit(agent:SettingsAgent){
     initialEditorDraft.current=agentDraft(agent);
-    setSelected(agent);setDraft(agentDraft(agent));setError("");setEditing(true);
+    setSelected(agent);setDraft(agentDraft(agent));setError("");setInstructionsEditorOpen(false);setEditing(true);
   }
   async function saveAgent(){
     if(!host.saveAgent)return;
@@ -2490,10 +2581,17 @@ function AgentsView({snapshot,view,host,onChanged}:{
             {!availableModels.length?<p className="text-[10px] text-[var(--settings-warning-ink)]">No verified models discovered. You can save the agent, but cannot claim it is runnable yet.</p>:null}
           </label>
           <label className="block space-y-2">
-            <span className="text-[11px] font-medium">Agent instructions</span>
+            <span className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium">
+              <span>Agent instructions</span>
+              <button type="button" disabled={selected?.readOnly} onClick={()=>setInstructionsEditorOpen(true)}
+                className="agent-profile-action inline-flex min-h-9 items-center gap-2 rounded-lg border border-border px-3 text-[11px] disabled:opacity-40">
+                <ExternalLink size={13}/> Open document editor
+              </button>
+            </span>
             <textarea rows={11} value={draft.instructions}
               onChange={event=>setDraft(current=>({...current,instructions:event.target.value}))}
               className={cx(formClass,"min-h-[230px] resize-y leading-relaxed")} placeholder="Describe the role, task procedure and safeguards."/>
+            <span className="block text-[10px] text-muted-foreground">Edit the instructions here or open the fullscreen document canvas. Save the agent profile to persist changes.</span>
           </label>
           <label className="block space-y-2">
             <span className="text-[11px] font-medium">Allowed tool patterns (one per line)</span>
@@ -2537,6 +2635,17 @@ function AgentsView({snapshot,view,host,onChanged}:{
               className="agent-profile-primary agent-profile-confirm px-5 py-2 text-[14px] font-semibold disabled:opacity-40">Save agent</button>
           </div>
         </div>
+        <AgentInstructionsEditor
+          open={instructionsEditorOpen}
+          title="SOUL.md"
+          value={draft.instructions}
+          onChange={(instructions)=>setDraft(current=>({...current,instructions}))}
+          onClose={()=>setInstructionsEditorOpen(false)}
+          onSave={()=>void saveAgent()}
+          saving={busy}
+          saveDisabled={Boolean(selected?.readOnly)||!host.saveAgent}
+          error={error}
+        />
       </PluginDetailPage>
   );
   if(view==="models"){
@@ -2667,6 +2776,9 @@ function CustomizeView({
 }) {
   if (view === "plugins") {
     return <PluginCustomizeView plugins={snapshot.plugins} pluginsError={snapshot.pluginsError} host={host} onChanged={onChanged} />;
+  }
+  if (view === "mcps") {
+    return <PluginCustomizeView plugins={snapshot.plugins} pluginsError={snapshot.pluginsError} host={host} onChanged={onChanged} mcpOnly />;
   }
   if (view === "widgets") {
     return <WidgetCustomizeView widgets={snapshot.widgets} host={host} onChanged={onChanged} />;
@@ -3549,3 +3661,5 @@ export function SettingsProductPage({
 
 export { SettingsAccountPanel } from "./account";
 export { SettingsDesignSpecSheet } from "./design-spec";
+
+export { BrandPluginWorkspace } from "./brand-workspace";

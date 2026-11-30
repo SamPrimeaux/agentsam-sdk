@@ -10,7 +10,6 @@ import { LiveKeysSettingsPage } from "./LiveKeysSettingsPage";
 import { InnerAnimalCompanionsPage } from "../../../agentsam/InnerAnimalCompanionsPage";
 import { AppsManagementPage } from "./AppsManagementPage";
 import { BrowserSettings } from "./BrowserSettings";
-import { McpManagementPage } from "./McpManagementPage";
 import { RuntimeManagerPage } from "@/components/runtime/RuntimeManagerPage";
 import { PlatformNavigationSettings } from "./PlatformNavigationSettings";
 
@@ -75,7 +74,6 @@ export function LocalStudioSettingsPage({
         if (unit === "runtime") return <RuntimeManagerPage embedded />;
         if (unit === "themes" && view === "navigation") return <PlatformNavigationSettings />;
         if (unit === "customize" && view === "apps") return <AppsManagementPage />;
-        if (unit === "customize" && view === "mcps") return <McpManagementPage />;
         if (unit === "customize" && view === "companions") return <InnerAnimalCompanionsPage />;
         if (unit === "network" && view === "browser") return <BrowserSettings />;
         return null;

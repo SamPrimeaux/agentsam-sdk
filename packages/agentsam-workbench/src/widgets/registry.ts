@@ -5,6 +5,7 @@ export const BUILTIN_WIDGET_DEFINITIONS = Object.freeze([
   Object.freeze({
     id: 'queues',
     kind: 'queues',
+    requiredProvider: 'cloudflare',
     componentKey: 'QueueDepthWidget',
     title: 'Queue Depth',
     description: 'Cloudflare transport backlog, consumers, and 24h history',
@@ -148,6 +149,7 @@ export const WIDGET_GALLERY_DEFINITIONS = Object.freeze([
   Object.freeze({
     id: 'github-activity',
     kind: 'github-activity',
+    requiredProvider: 'github',
     title: 'GitHub Activity',
     description: 'Repository PR status, CI checks, branch sync, and commit feed',
     icon: 'git-branch',
