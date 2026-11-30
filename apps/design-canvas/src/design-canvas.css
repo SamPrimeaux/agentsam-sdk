@@ -1487,3 +1487,10 @@ button{cursor:pointer}
 .dcx-template-card-copy>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--dcx-muted);font-size:10px;line-height:1.45}
 @media(max-width:900px){.dcx-template-card-copy>span{display:-webkit-box}}
 @media(max-width:560px){.dcx-template-art-copy strong{font-size:clamp(13px,4vw,18px)}.dcx-template-art-meta,.dcx-template-art-footer{font-size:7px}.dcx-template-card-copy>span{-webkit-line-clamp:1}}
+
+@media(max-width:767px){
+ .dcx-menu-popover[data-phone-sheet="true"] .dcx-menu-action {gap:10px;text-align:left;white-space:normal}
+ .dcx-menu-popover[data-phone-sheet="true"] .dcx-menu-action > span:not(.dcx-menu-action-icon) {flex:1;min-width:0}
+ .dcx-menu-popover[data-phone-sheet="true"] .dcx-menu-action small {display:none}
+ .dcx-menu-popover[data-phone-sheet="true"] .dcx-menu-document-heading {position:sticky;top:0;flex:none;background:var(--card,var(--dcx-panel));color:var(--foreground,var(--dcx-text));z-index:1}
+}
