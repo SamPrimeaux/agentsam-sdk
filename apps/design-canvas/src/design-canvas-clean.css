@@ -14,7 +14,7 @@
 /* App bar: back + name on the left, one primary action on the right. No second copy of the title. */
 .dw-document-heading strong{display:none}
 .dw-document-heading{max-width:none}
-.dcx-appbar,.dcx-root .dw-command-bar{height:var(--dcx-bar);min-height:var(--dcx-bar)}
+.dcx-appbar,.dcx-root .dw-command-bar{min-height:var(--dcx-bar)}
 .dcx-back-button .dcx-breadcrumb-separator,.dcx-back-button span:last-child:not(:first-of-type){opacity:.6}
 
 /* Home: a wide, responsive grid that uses the width it is given. */
@@ -62,3 +62,31 @@
 .dcx-create-tile .dcx-create-brand{display:grid;place-items:center;width:100%;aspect-ratio:10/7;border-radius:12px;overflow:visible;transition:transform .16s ease,filter .16s ease;background:linear-gradient(135deg,color-mix(in srgb,var(--dcx-blue) 70%,#000),color-mix(in srgb,var(--dcx-blue) 30%,var(--dcx-panel)));color:#fff}
 @media(max-width:680px){.dcx-structured-stage:not(.dcx-workbook){padding-bottom:84px}}
 .dcx-create-tile:hover .dcx-create-brand{transform:translateY(-2px);filter:brightness(1.08)}
+
+/* Keep the shared frame's mobile title and commands in separate, measured rows.
+   The previous fixed bar height allowed row two to paint over the pane switcher. */
+@container (max-width: 690px) {
+  .dcx-root .dcx-shared-frame .dw-command-bar {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; grid-auto-rows:auto;
+    height:auto; min-height:52px; flex:0 0 auto; gap:4px; padding:4px 8px;
+    align-content:start; overflow:visible;
+  }
+  .dcx-root .dcx-shared-frame .dw-document-heading {display:none}
+  .dcx-root .dcx-shared-frame .dw-document-leading {grid-column:1;grid-row:1;max-width:none;min-width:0}
+  .dcx-root .dcx-shared-frame .dw-document-actions {grid-column:2;grid-row:1;min-width:0;justify-content:flex-end}
+  .dcx-root .dcx-shared-frame .dw-command-bar:has(.dw-assistant-reopen) {grid-template-columns:minmax(0,1fr) auto auto}
+  .dcx-root .dcx-shared-frame .dw-assistant-reopen {grid-column:3;grid-row:1}
+  .dcx-root .dcx-shared-frame .dw-command-actions:not(:empty) {
+    grid-column:1/-1;grid-row:2;width:100%;max-width:100%;min-width:0;
+    overflow-x:auto;overflow-y:hidden;justify-content:flex-start;
+  }
+  .dcx-root .dcx-shared-frame .dw-command-actions:empty {display:none}
+  .dcx-root .dcx-shared-frame .dw-mobile-switcher {position:relative;flex:0 0 auto;min-height:36px;height:auto}
+}
+@media(max-width:767px) {
+  .dcx-root .dcx-shared-frame .dw-command-bar {height:auto;flex:0 0 auto}
+  .dcx-root .dcx-shared-frame .dw-command-actions:not(:empty) {width:100%;max-width:100%;min-width:0;overflow-x:auto}
+  .dcx-root .dcx-structured-toolbar {position:sticky;left:auto;right:auto;bottom:0;width:100%;max-width:100%;z-index:3}
+}
+/* Embedded editors use their host's available height rather than the device viewport. */
+.dcx-root.is-embedded {height:100%;min-height:0;zoom:1}
