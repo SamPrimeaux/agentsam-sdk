@@ -876,6 +876,9 @@ button{cursor:pointer}
 .dcx-comment-agent-toggle input:checked:before{left:19px}
 .dcx-comment-submit{display:grid;place-items:center;border:0;border-radius:50%;width:44px;height:44px;flex:none;background:var(--nav-accent,var(--dcx-blue));color:var(--nav-accent-ink,#fff);cursor:pointer}
 .dcx-comment-submit:disabled{opacity:.45;cursor:default}
+.dcx-help-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center}
+.dcx-help-tip{position:absolute;pointer-events:none;left:50%;bottom:calc(100% + 9px);transform:translateX(-50%);z-index:30;opacity:0;visibility:hidden;white-space:nowrap;padding:5px 8px;border:1px solid #5a6473;border-radius:5px;background:#252a31;color:#f1f4fa;font-size:11px;font-weight:500;box-shadow:0 4px 14px #0008;transition:opacity .14s}
+.dcx-help-wrap:focus-within .dcx-help-tip,.dcx-help-wrap:hover .dcx-help-tip{opacity:1;visibility:visible}
 .dcx-comments-heading{gap:12px}
 .dcx-comments-heading strong{flex:1;text-align:center;font-size:16px;font-weight:620}
 .dcx-comments-heading button{width:42px;height:42px;border:1px solid color-mix(in srgb,var(--dcx-text) 18%,var(--dcx-line));border-radius:50%;background:color-mix(in srgb,var(--dcx-text) 7%,transparent);color:var(--dcx-text)}
