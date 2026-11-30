@@ -1,4 +1,5 @@
 import { useNavigate, useRouterState } from '@tanstack/react-router';
+import { PageChrome } from '@/components/shell/page-chrome';
 import { LocalStudioWorkPage } from '@/components/work/LocalStudioWorkPage';
 import { MediaLibraryPage } from './MediaLibraryPage';
 import { Files, Images } from 'lucide-react';
@@ -14,9 +15,14 @@ export function UnifiedLibraryPage({ view }: { view: 'artifacts' | 'media' }) {
       ? requested : 'all';
   }});
   return (
-    <div className="agentsam-unified-library" data-studio-product="library" data-library-view={view}>
-      <header className="agentsam-library-header">
-        <h1>Library</h1>
+    <PageChrome
+      className="agentsam-unified-library"
+      dataAttributes={{ 'data-studio-product': 'library', 'data-library-view': view }}
+      headerClassName="agentsam-library-header"
+      contentClassName="agentsam-library-content"
+      contentAriaLabel={view === 'artifacts' ? 'Artifacts' : 'Media'}
+      title={<h1>Library</h1>}
+      actions={
         <nav className="agentsam-library-switch" aria-label="Library sections">
           <button type="button" aria-current={view === 'artifacts' ? 'page' : undefined}
             aria-selected={view === 'artifacts'} className={view === 'artifacts' ? 'is-active' : undefined}
@@ -29,10 +35,9 @@ export function UnifiedLibraryPage({ view }: { view: 'artifacts' | 'media' }) {
             <Images size={17} aria-hidden="true" /> Media
           </button>
         </nav>
-      </header>
-      <section className="agentsam-library-content" aria-label={view === 'artifacts' ? 'Artifacts' : 'Media'}>
-        {view === 'artifacts' ? <LocalStudioWorkPage surface="artifacts" artifactView={artifactFilter} /> : <MediaLibraryPage />}
-      </section>
-    </div>
+      }
+    >
+      {view === 'artifacts' ? <LocalStudioWorkPage surface="artifacts" artifactView={artifactFilter} /> : <MediaLibraryPage />}
+    </PageChrome>
   );
 }

@@ -289,11 +289,11 @@ test('hosted AgentSam renders Chat/Work in its single packaged Console header', 
   assert.match(ecommerce, /id="console-search-trigger"/);
   assert.match(ecommerce, /id="console-notifications-trigger"/);
   assert.match(ecommerce, /id="console-notifications-menu"/);
-  assert.match(workspace, /hostModeSlot \? createPortal\(showModeSwitcher \?/);
-  assert.match(workspace, /!hostModeSlot \? <Nav\.Topbar className=\{"agentsam-conversation-topbar" \+ \(showModeSwitcher \? " is-empty-thread" : " is-active-thread"\)\}/);
-  assert.match(workspace, /showModeSwitcher \? <div className="agentsam-topbar-mode"><Nav\.ModeSwitcher \/><\/div>/);
+  assert.match(workspace, /hostModeSlot \? createPortal\(globalModeControl, hostModeSlot\)/);
+  assert.match(workspace, /!hostModeSlot \? <Nav\.Topbar className=\{"agentsam-conversation-topbar" \+ \(empty \? " is-empty-thread" : " is-active-thread"\)\}/);
+  assert.match(workspace, /const globalModeControl = <div className="agentsam-mode-host agentsam-global-mode-control"/);
   assert.match(workspace, /<Nav\.ModeSwitcher \/>/);
-  assert.doesNotMatch(workspace, /createPortal\(<Nav\.Scope className="agentsam-mode-host"/);
+  assert.doesNotMatch(workspace, /showModeSwitcher \? <div className="agentsam-topbar-mode"/);
   assert.match(host, /event\.stopImmediatePropagation\(\)/);
   assert.match(host, /agentsam:assistant:activate/);
   assert.doesNotMatch(headerCSS, /body\.agentsam-conversation-route \.console-topbar \{ display: none/);

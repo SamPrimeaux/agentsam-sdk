@@ -108,17 +108,13 @@ body.agentsam-shared-navigation .console-main { overscroll-behavior:contain; }
     box-shadow: inset 0 1px color-mix(in srgb, var(--c-ink) 9%, transparent),
       0 .25rem 1rem color-mix(in srgb, #000 14%, transparent);
   }
-  /* Explicit start state, not the absence of trailing actions, owns centering.
-     The console header is the containing block; the left and right actions
-     never contribute to the center slot's position. */
-  body.agentsam-conversation-route .console-topbar:has(.agentsam-mode-host[data-mobile-header-state="start"]) .console-topbar-center {
+  /* The global mode control stays centered through empty, active and surface states.
+     Left and right actions never contribute to the center slot position. */
+  body.agentsam-conversation-route .console-topbar:has(.agentsam-global-mode-control) .console-topbar-center {
     position:absolute!important; left:50%!important; top:50%!important;
     transform:translate(-50%,-50%)!important; width:max-content!important;
     max-width:calc(100% - 112px)!important; margin:0!important; padding:0!important;
     display:flex!important; justify-content:center; align-items:center;
-  }
-  body.agentsam-conversation-route .console-topbar:has([data-mobile-header-state="conversation"], [data-mobile-header-state="surface"]) .console-topbar-center {
-    display:none!important;
   }
   body.agentsam-conversation-route .console-topbar:has(.agentsam-blank-conversation-actions) .console-topbar-agent-actions {
     position:absolute; right:0; width:0; height:0; margin:0; padding:0; pointer-events:none;
@@ -127,7 +123,7 @@ body.agentsam-shared-navigation .console-main { overscroll-behavior:contain; }
     margin-left:auto; flex:0 0 auto; align-self:center;
   }
   body.agentsam-shared-navigation .console-topbar-center .as-nav-mode-switch {
-    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:158px;
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:160px;
     max-inline-size:100%; min-height:44px; box-sizing:border-box; border-radius:999px;
   }
   body.agentsam-shared-navigation .console-topbar-center .as-nav-mode-switch button {
@@ -234,13 +230,13 @@ body.agentsam-shared-navigation .console-topbar [data-shared-nav-toggle][aria-ex
 /* Chat and non-chat use the same 56px control row. The installed PWA
    adds the status-bar inset once; the drawer follows the flex body. */
 @media(max-width:767px) {
- body.agentsam-shared-navigation .console-shell:has(.console-topbar .agentsam-mobile-companion-identity) {
+ body.agentsam-shared-navigation .console-shell:has(.console-topbar .agentsam-global-mode-control) {
    --c-topbar-h:56px;
  }
- body.agentsam-shared-navigation .console-topbar:has(.agentsam-mobile-companion-identity) {
+ body.agentsam-shared-navigation .console-topbar:has(.agentsam-global-mode-control) {
    height:var(--c-topbar-h); min-height:var(--c-topbar-h); box-sizing:border-box;
  }
- body.agentsam-shared-navigation .console-topbar:has(.agentsam-mobile-companion-identity) .console-topbar-center {
+ body.agentsam-shared-navigation .console-topbar:has(.agentsam-global-mode-control) .console-topbar-center {
    top:50%; transform:translate(-50%,-50%);
  }
  body.agentsam-shared-navigation:not(.agentsam-native-store-route):has(.console-topbar [data-shared-nav-toggle]) .as-nav-mobile-drawer .as-nav-work-brand-toggle {
@@ -255,32 +251,19 @@ body.agentsam-shared-navigation .console-topbar [data-shared-nav-toggle][aria-ex
  }
 }
 @media(max-width:767px) and (display-mode:standalone) {
- #console-app:has(#agentsam-host-workspace) .console-shell:has(.console-topbar .agentsam-mobile-companion-identity) {
+ #console-app:has(#agentsam-host-workspace) .console-shell:has(.console-topbar .agentsam-global-mode-control) {
    --c-topbar-h:calc(56px + env(safe-area-inset-top,0px));
  }
  /* Online Store hides the global header, so its content owns the top inset. */
  body.agentsam-shared-navigation.agentsam-native-store-route .console-body {
    box-sizing:border-box; padding-top:env(safe-area-inset-top,0px);
  }
- #console-app:has(#agentsam-host-workspace) .console-topbar:has(.agentsam-mobile-companion-identity) .console-topbar-center,
- #console-app:has(#agentsam-host-workspace) .console-topbar:has(.agentsam-mode-host[data-mobile-header-state="start"]) .console-topbar-center {
+ #console-app:has(#agentsam-host-workspace) .console-topbar:has(.agentsam-global-mode-control) .console-topbar-center {
    top:calc(50% + env(safe-area-inset-top,0px) / 2)!important;
  }
 }
 
-/* Active conversations own a floating identity, not a second header row. */
-@media(max-width:767px) {
-  body.agentsam-conversation-route .console-topbar:has(.agentsam-conversation-companion) { overflow:visible; }
-  body.agentsam-conversation-route .console-topbar:has(.agentsam-conversation-companion) .console-topbar-center {
-    display:flex!important; top:4px!important; left:50%!important; transform:translateX(-50%)!important;
-    max-width:calc(100% - 200px)!important; width:max-content!important; pointer-events:none;
-  }
-}
-@media(max-width:767px) and (display-mode:standalone) {
-  body.agentsam-conversation-route .console-topbar:has(.agentsam-conversation-companion) .console-topbar-center {
-    top:calc(4px + env(safe-area-inset-top,0px))!important;
-  }
-}
+/* Active and empty conversations use the same centered global mode control. */
 
 /* Dedicated Canvas routes return to their gallery using the editor's own
    back action. The chat-hosted stage still needs its Return to chat control. */
@@ -366,7 +349,7 @@ body.agentsam-shared-navigation .console-topbar [data-shared-nav-toggle][aria-ex
   #console-app:has(#agentsam-host-workspace) .console-topbar {
     padding-top: env(safe-area-inset-top,0px);
   }
-  body.agentsam-conversation-route .console-topbar:has(.agentsam-mode-host[data-mobile-header-state="start"]) .console-topbar-center {
+  body.agentsam-conversation-route .console-topbar:has(.agentsam-global-mode-control) .console-topbar-center {
     top: calc(50% + env(safe-area-inset-top,0px) / 2) !important;
   }
 }
