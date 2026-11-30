@@ -136,6 +136,7 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [dropActive, setDropActive] = useState(false);
   const [error, setError] = useState<LibraryError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -607,7 +608,7 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
   const uploadAssets = async (files: FileList | File[] | null) => {
     if (!files?.length || uploading) return;
     if (source !== "cf_images" && source !== "r2") {
-      setNotice("Use the provider's dedicated upload workflow for this media type.");
+      setNotice("Choose Cloudflare Images or an R2 bucket in the source tabs before uploading files.");
       return;
     }
     if (source === "r2" && !activeBucket) {
@@ -689,7 +690,28 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
   const countLabel = total != null ? `${formatCount(total)} total` : `${formatCount(visible.length) ?? 0} shown`;
 
   return (
-    <div className={viewing ? "agentsam-media-library is-inspecting is-focused" : "agentsam-media-library"} data-agentsam-media-library={surface.kind}>
+    <div
+      className={(viewing ? "agentsam-media-library is-inspecting is-focused" : "agentsam-media-library") + (dropActive ? " is-drop-active" : "")}
+      data-agentsam-media-library={surface.kind}
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        if (source === "cf_images" || source === "r2") setDropActive(true);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropActive(false);
+      }}
+      onDrop={(event) => {
+        if (!event.dataTransfer.files.length) return;
+        event.preventDefault();
+        setDropActive(false);
+        void uploadAssets(event.dataTransfer.files);
+      }}
+    >
+      {dropActive ? <div className="agentsam-media-drop-overlay" role="status">
+        <strong>Drop files to upload</strong>
+        <span>{source === "cf_images" ? "Images will be added to Cloudflare Images." : "Files will be added to the selected R2 bucket."}</span>
+      </div> : null}
       <header className="agentsam-media-header">
         <div className="agentsam-media-header__titles">
           <h1>{surface.title}</h1>
@@ -862,7 +884,12 @@ function MediaLibraryBody({ surface, accountId, returnTo }: { surface: MediaSurf
                 <input ref={fileUploadRef} type="file" multiple className="agentsam-media-upload-input"
                   accept={source === "cf_images" ? "image/*" : undefined}
                   aria-label="Select files to upload"
-                  onChange={(event) => { void uploadAssets(event.currentTarget.files); }} />
+                  onChange={(event) => {
+                    const files = event.currentTarget.files;
+                    void uploadAssets(files);
+                    // Allow selecting the same file again after a failed or completed upload.
+                    event.currentTarget.value = "";
+                  }} />
                 <button type="button" className="agentsam-media-btn is-primary agentsam-media-add"
                   disabled={uploading || (source === "r2" && !activeBucket)}
                   title={source === "r2" && !activeBucket ? "Select an R2 bucket first" : "Add files to the selected provider"}

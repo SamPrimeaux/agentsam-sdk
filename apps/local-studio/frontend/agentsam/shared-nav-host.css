@@ -1,11 +1,15 @@
 /* Host geometry only; navigation visuals and interactions belong to agentsam-nav. */
 body.agentsam-shared-navigation .console-sidenav.admin-sidebar { display:block!important; position:relative!important; inset:auto!important; transform:none!important; flex:0 0 auto; width:auto!important; min-width:0!important; padding:0!important; opacity:1; pointer-events:auto; border:0; background:transparent; box-shadow:none; overflow:visible; }
 body.agentsam-shared-navigation .console-sidenav .as-nav-sidenav-reserve { height:100%; }
-body.agentsam-shared-navigation .console-topbar-spacer { display:flex; align-items:center; gap:8px; width:auto; min-width:140px; padding-left:10px; }
-body.agentsam-shared-navigation .console-route-label { font-size:13px; font-weight:500; color:var(--c-ink-2); white-space:nowrap; }
+body.agentsam-shared-navigation .console-topbar-spacer { display:flex; align-items:center; justify-content:flex-start; gap:0; width:48px; min-width:48px; padding-left:4px; }
+body.agentsam-shared-navigation .as-nav-brand img, body.agentsam-shared-navigation .as-nav-brand-mark { width:32px; height:32px; }
+body.agentsam-shared-navigation .as-nav-sidenav-reserve { width:0!important; }
+body.agentsam-shared-navigation .as-nav-sidenav-reserve[data-open="true"] { width:var(--nav-width)!important; }
+body.agentsam-shared-navigation .as-nav-sidenav-reserve[data-open="false"] .as-nav-sidenav { width:0!important; border-right:0!important; visibility:hidden; pointer-events:none; }
+body.agentsam-shared-navigation .as-nav-sidenav-reserve[data-open="true"] .as-nav-sidenav { width:var(--nav-width)!important; visibility:visible; pointer-events:auto; }
 body.agentsam-shared-navigation .console-nav-ghost-toggle, body.agentsam-shared-navigation .admin-drawer, body.agentsam-shared-navigation .admin-drawer-backdrop { display:none!important; }
 body.agentsam-shared-navigation .console-workspace { min-width:0; flex:1; }
-@media(max-width:900px) { body.agentsam-shared-navigation .console-sidenav.admin-sidebar { position:static!important; width:0!important; } body.agentsam-shared-navigation .console-route-label { display:none; } body.agentsam-shared-navigation .console-topbar-spacer { min-width:36px; } }
+@media(max-width:900px) { body.agentsam-shared-navigation .console-sidenav.admin-sidebar { position:static!important; width:0!important; } body.agentsam-shared-navigation .console-topbar-spacer { width:44px; min-width:44px; } }
 
 body.agentsam-shared-navigation .console-sidenav.admin-sidebar {height:calc(100dvh - var(--c-topbar-h,56px));min-height:0;}
 
@@ -16,7 +20,6 @@ body.agentsam-shared-navigation .console-sidenav.admin-sidebar {height:calc(100d
 body.agentsam-shared-navigation .console-topbar {background:var(--c-surface-2);color:var(--c-ink);border-bottom:1px solid var(--c-line);}
 body.agentsam-shared-navigation .console-topbar .console-icon-btn {color:var(--c-ink-2);}
 body.agentsam-shared-navigation .console-topbar .console-icon-btn:hover {background:var(--c-hover);color:var(--c-ink);}
-body.agentsam-shared-navigation .console-route-label {color:var(--c-ink);}
 
 /* Search remains an authorized command-palette trigger, but navigation is its
    sole visible entry point. No duplicate top-right search button. */
@@ -31,6 +34,17 @@ body.agentsam-shared-navigation .console-shell * { scrollbar-width:inherit; scro
 body.agentsam-shared-navigation .console-shell *::-webkit-scrollbar { width:8px; height:8px; }
 body.agentsam-shared-navigation .console-shell *::-webkit-scrollbar-track { background:transparent; }
 body.agentsam-shared-navigation .console-shell *::-webkit-scrollbar-thumb { background:color-mix(in srgb,var(--c-muted) 38%,transparent); border:2px solid transparent; background-clip:padding-box; border-radius:8px; }
+/* IDE tree/search panels own their scrolling; do not reintroduce nested tracks
+   through the outer console's generic scrollbar treatment. */
+body.agentsam-shared-navigation .console-shell :is(.asi-side-content,.asi-tree-viewport,.asi-source-rail,.asi-status) {
+  scrollbar-width:none;
+  -ms-overflow-style:none;
+}
+body.agentsam-shared-navigation .console-shell :is(.asi-side-content,.asi-tree-viewport,.asi-source-rail,.asi-status)::-webkit-scrollbar {
+  display:none;
+  width:0;
+  height:0;
+}
 body.agentsam-shared-navigation .console-main { overscroll-behavior:contain; }
 @media(forced-colors:active) { body.agentsam-shared-navigation .console-shell, body.agentsam-shared-navigation .console-shell * { scrollbar-color:auto; } }
 

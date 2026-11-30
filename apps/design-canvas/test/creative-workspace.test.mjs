@@ -32,6 +32,7 @@ test('all eight workspace destinations create independent editable document type
   assert.equal(artifacts[1].data.title, 'Untitled document');
   assert.deepEqual(artifacts[1].data.blocks, []);
   assert.equal(artifacts[2].data.sheets.length, 1);
+  // Blank workbooks intentionally start with the existing 40-row working grid.
   assert.equal(artifacts[2].data.sheets[0].rows.length, 40);
   assert.equal(artifacts[3].data.slides.length, 1);
   assert.equal(artifacts[4].data.artboards.length, 0);
@@ -229,6 +230,40 @@ test('document sharing and Save to Library use truthful host actions', async () 
   assert.ok(host.includes('onSaveToLibrary={(artifact) => { void saveArtifactToLibrary(artifact); }}'));
   assert.ok(host.includes('JSON.stringify({ starred: true })'));
   assert.ok(host.includes('Added to Library.'));
+});
+
+
+test('CodeDocument artboard templates validate and duplicate with a remapped active file', async () => {
+  const model = await loadModel();
+  const source = {
+    files: [
+      { id: 'file_source_index', name: 'index.html', language: 'html', content: '<main>Editable artboard</main>' },
+      { id: 'file_source_style', name: 'styles.css', language: 'css', content: 'main { display: grid; }' },
+    ],
+    activeFileId: 'file_source_index',
+    previewOpen: true,
+  };
+  assert.equal(model.isCodeDocument(source), true);
+  const artifact = model.makeArtifact('code', 'Editable artboard', source);
+  const copy = model.duplicateArtifact(artifact);
+  assert.notEqual(copy.data.files[0].id, artifact.data.files[0].id);
+  assert.notEqual(copy.data.files[1].id, artifact.data.files[1].id);
+  assert.equal(copy.data.activeFileId, copy.data.files[0].id);
+  assert.ok(copy.data.files.some((file) => file.id === copy.data.activeFileId));
+  assert.equal(model.isCodeDocument(copy.data), true);
+});
+
+test('Code & UI gallery is editable-template-first and full-screen on desktop', async () => {
+  const app = await readFile(appPath, 'utf8');
+  const dialog = await readFile(new URL('../src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../src/design-canvas.css', import.meta.url), 'utf8');
+  const sourceLibrary = await readFile(new URL('../src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
+  assert.ok(app.includes("template.kind === 'code_template'"));
+  assert.ok(app.includes("setRoute('references')"));
+  assert.ok(dialog.includes("code: ['code_template']"));
+  assert.ok(dialog.includes('Editable code project'));
+  assert.ok(css.includes('@media (min-width: 1024px)'));
+  assert.ok(sourceLibrary.includes('uploaded-artboards'));
 });
 
 test('new Design Systems start with real empty collections', async () => {
@@ -442,4 +477,26 @@ test('gallery artifact cards render native content previews and keep a three-col
   assert.match(source, /<ArtifactPreview artifact=\{artifact\}\/>/);
   assert.match(css, /\.dcx-artifact-grid\{display:grid;grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(css, /\.dcx-artifact-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:10px\}/);
+});
+
+test('Open artboard activates the selected sandbox preview instead of selecting the same card again', async () => {
+  const source = await readFile(new URL('../src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
+  assert.match(source, /setSelected\(b\.id\);setFocus\(true\);setInteract\(true\)/);
+  const fit = source.slice(source.indexOf('function fitReference'), source.indexOf('useEffect', source.indexOf('function fitReference')));
+  assert.doesNotMatch(fit, /setInteract\(false\)/);
+});
+
+test('Docs and Sheets quick-create open native editable workspaces, not chat prompts', async () => {
+  const launcher = await readFile(new URL('../../local-studio/frontend/src/lib/work/artifact-launcher.ts', import.meta.url), 'utf8');
+  assert.match(launcher, /kind === "docs" \? "document" : kind === "sheets" \? "spreadsheet"/);
+  assert.match(launcher, /navigateApp\("\/admin\/canvas\?host=" \+ encodeURIComponent\(workspace\)\)/);
+  assert.doesNotMatch(launcher, /CREATION_PROMPTS/);
+});
+
+test('revision conflicts can preserve unsaved work as a new private canvas copy', async () => {
+  const stage = await readFile(new URL('../../local-studio/frontend/src/components/workbench/creative-workspace-stage.tsx', import.meta.url), 'utf8');
+  assert.match(stage, /const saveUnsavedAsCopy = async/);
+  assert.match(stage, /Save my edits as a new copy/);
+  assert.match(stage, /newer shared revision was left untouched/);
+  assert.match(stage, /key=\{loadAttempt\}/);
 });

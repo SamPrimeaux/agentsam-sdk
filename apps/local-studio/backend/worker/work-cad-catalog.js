@@ -10,6 +10,7 @@ const BASE = /^\/api\/work\/cad\/catalog(?:\/([A-Za-z0-9_-]{3,100})\/(preview|pa
 const TABS = ['templates', 'objects', 'scenes'];
 const TEMPLATE_KINDS = new Set([
   'cad_project_template',
+  'code_template',
   'page_template', 'page',
   'document_template',
   'spreadsheet_template', 'sheet_template',
@@ -59,6 +60,7 @@ export function toCatalogItem(row) {
     specs,
     compatibleApps: parseList(row.compatible_apps_json),
     renderer: row.renderer_key || null,
+    sortOrder: Number(row.sort_order || 0),
     ref: payloadSlug(row.payload_r2_key),
     previewUrl: row.preview_r2_key && row.preview_bucket_id ? `/api/work/cad/catalog/${row.id}/preview` : null,
     payloadUrl: hasPayload ? `/api/work/cad/catalog/${row.id}/payload` : null,
@@ -102,7 +104,7 @@ export async function handleWorkCadCatalogRequest(request, env, owner, options =
     }
     const rows = await env.DB.prepare(
       `SELECT id, app_id, resource_kind, pack_slug, pack_title, category, title, description, specs_json,
-              compatible_apps_json, payload_bucket_id, payload_r2_key, preview_bucket_id, preview_r2_key, renderer_key
+              compatible_apps_json, payload_bucket_id, payload_r2_key, preview_bucket_id, preview_r2_key, renderer_key, sort_order
          FROM studio_templates
         WHERE ${where.join(' AND ')}
         ORDER BY sort_order, title`,

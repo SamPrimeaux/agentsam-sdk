@@ -84,26 +84,6 @@ function initialCachedAppearance() {
   return bootstrappedAppearance;
 }
 
-/** Shared header control: Chat/Work remains available on every route.
- * The companion trigger stays alongside it on roomy layouts; mobile keeps the
- * mode control uncluttered and uses the existing assistant action surface. */
-function HostedGlobalModeHeader({ assistantOpen = false }: { assistantOpen?: boolean }) {
-  const [target, setTarget] = useState<HTMLElement | null>(null);
-  const [actionsTarget, setActionsTarget] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    const find = () => { setTarget(document.getElementById('agentsam-console-mode-slot')); setActionsTarget(document.getElementById('agentsam-console-actions-slot')); };
-    find();
-    const observer = new MutationObserver(find);
-    observer.observe(document.body, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, []);
-  return <>{target ? createPortal(
-    <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state="global">
-      <Nav.ModeSwitcher />
-    </div>, target
-  ) : null}{assistantOpen && actionsTarget ? createPortal(<MobileStageActions desktopHidden />, actionsTarget) : null}</>;
-}
-
 /** App adapter: routing, persistence and business state stay out of agentsam-nav. */
 export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {}) {
   useEffect(() => {
@@ -288,7 +268,8 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     window.addEventListener('agentsam:projects-changed',refresh);
     return () => {cancelled=true;window.removeEventListener('agentsam:projects-changed',refresh);};
   },[historyRevision,user?.id]);
-  const isConversation = pathname === '/admin/agentsam' || pathname.startsWith('/admin/chats');
+  const isAgentSamHome = pathname === '/admin/agentsam';
+  const isConversation = isAgentSamHome || pathname.startsWith('/admin/chats');
   const isMerchantRoute = /^\/admin\/(?:home|products|collections|inventory|orders|discounts|store|themes|pages|preferences|sites|analytics|subscribers|growth)(?:\/|$)/.test(pathname);
   const isCadRoute = pathname === '/admin/cad' || pathname.startsWith('/admin/cad/');
   const isSamSketchRoute = pathname === '/admin/samsketch' || pathname.startsWith('/admin/samsketch/');
@@ -788,12 +769,11 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     window.dispatchEvent(new Event('agentsam:workspace-navigation'));
     return () => {if(host.__agentsamWorkspaceNavigation===projection)delete host.__agentsamWorkspaceNavigation;};
   },[state.chats,state.activeChatId,workProjects,historyStatus]);
-  return <CompanionProvider accountKey={user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (user && !user.isDevFallback ? user.id : "local")}>
+  return <CompanionProvider accountKey={user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={false} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (user && !user.isDevFallback ? user.id : "local")}>
     <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-platform-console="true" data-conversation={isConversation ? "true" : "false"} data-embedded={embedded ? "true" : undefined}>
       {!embedded ? <Nav.Sidenav /> : null}
-      {embedded && !isConversation ? <HostedGlobalModeHeader assistantOpen={!isCanvasRoute && state.sideOpen} /> : null}
       <div className="agentsam-main">
-        {!embedded && !isConversation ? <Nav.Topbar className="platform-console-topbar">
+        {!embedded && isAgentSamHome ? <Nav.Topbar className="platform-console-topbar">
           <Nav.Trigger aria-label="Toggle sidebar" />
           <Nav.TopbarSpacer />
           <div className="agentsam-global-mode-control"><Nav.ModeSwitcher /></div>
@@ -849,8 +829,8 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       </DialogContent></Dialog>
       <DesktopIdentityPortal open={identityOpen} onOpenChange={setIdentityOpen} />
       <DesktopStartupOverlay />
-      <AgentSamStatusBuddy />
-      <AgentSamDuoHandoff />
+      {isAgentSamHome ? <AgentSamStatusBuddy /> : null}
+      {isAgentSamHome ? <AgentSamDuoHandoff /> : null}
       <AnnotationHelper key={JSON.stringify([pathname, state.activeChatId, state.activeSideTabId, state.sideOpen, state.workSurface])} />
       <Toaster theme={theme === 'light' ? 'light' : 'dark'} position="bottom-center" />
     </Nav.Scope>

@@ -1,0 +1,14 @@
+/* Local Studio uses one topbar trigger to reveal the labeled navigation.
+   Do not leave an icon-only rail consuming workspace width when closed. */
+[data-qa-region="application-shell"] [data-qa-region="global-navigation"] .as-nav-sidenav-reserve[data-open="false"] {
+  width: 0 !important;
+}
+[data-qa-region="application-shell"] [data-qa-region="global-navigation"] .as-nav-sidenav-reserve[data-open="false"] .as-nav-sidenav {
+  width: 0 !important;
+  border-right: 0 !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+[data-qa-region="application-shell"] [data-qa-region="global-navigation"] .as-nav-sidenav-reserve[data-open="true"] {
+  width: var(--nav-width) !important;
+}

@@ -58,7 +58,6 @@ export function NavRail() {
         <IconAction label="Studio home" hint="Return to AgentSam home" className="flex size-10 items-center justify-center rounded-xl text-accent" onClick={() => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/agentsam" } }))}>
           <StudioMark className="size-7" />
         </IconAction>
-        <Nav.Trigger className="hidden md:inline-grid" />
       </Nav.Header>
       <Nav.Content>
         <Nav.Group>
@@ -138,7 +137,6 @@ export function NavRail() {
             <PawPrint className="size-4 shrink-0" /><span>Desktop pet</span>
           </button>
         ) : null}
-        <Nav.Trigger />
       </Nav.Footer>
     </Nav>
   );

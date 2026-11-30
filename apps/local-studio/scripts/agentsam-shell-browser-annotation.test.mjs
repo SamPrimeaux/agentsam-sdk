@@ -12,12 +12,13 @@ test('focused Side Stage overrides the tablet and desktop split-width clamps', (
   assert.match(css, /\.agentsam-workspace\.is-work-focused \.agentsam-side-panel\s*\{[^}]*max-width:\s*100%;/s);
 });
 
-test('new browser tab actions live in the global trailing header and offer full view', () => {
+test('AgentSam conversation header owns browser actions and keeps them scoped to its home', () => {
   const page = read('../frontend/agentsam/AgentSamPage.tsx');
   assert.match(page, /className="agentsam-topbar-browser-actions"/);
   assert.match(page, /New browser tab in full view/);
+  assert.match(page, /const isAgentSamHome = pathname === '\/admin\/agentsam'/);
   assert.match(page, /openBrowserTab\(true\)/);
-  assert.match(page, /createPortal\(headerActions/);
+  assert.match(page, /isAgentSamHome && hostActionsSlot \? createPortal\(hostedHeaderActions/);
   assert.match(page, /hostActionsSlot\)/);
   const stage = read('../frontend/src/components/workbench/side-stage.tsx');
   assert.match(stage, /item\.kind === 'browser' && item\.id === activeId && <AnnotationToggle\s*\/>/);

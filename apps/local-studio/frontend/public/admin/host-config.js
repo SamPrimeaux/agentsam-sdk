@@ -358,7 +358,7 @@
       ...workspaceNavigation(),
       ...(sharedNavPath.startsWith('/admin/settings') ? {breadcrumbs:[{id:'settings',label:'Settings',href:'/admin/settings/general'}]} : {}),
       ...(sharedNavPath.startsWith('/admin/products/help/artwork') || sharedNavPath.startsWith('/admin/settings/docs') ? {breadcrumbs:[{id:'settings',label:'Settings',href:'/admin/settings/general'},{id:'docs',label:'Documentation',href:'/admin/settings/docs'},...(sharedNavPath.includes('artwork')?[{id:'artwork-guide',label:'Artwork Help'}]:[])]} : {}),
-      brand: { name: activeApp?.label || 'InnerAnimalMedia', icon: appIcon,
+      brand: { name: activeApp?.label || 'AgentSam', icon: appIcon,
         logo: '/brand/agentsam-mark-on-dark.svg',
         lightLogo: '/brand/agentsam-mark-on-light.svg', home: '/admin/home' },
       destinations: [...(workspaceNavigation().codeDestination ? [workspaceNavigation().codeDestination] : []), ...[...nav.main.filter(entry => entry.id !== 'projects'), { id: 'sales-channels', label: 'Sales channels', icon: 'store', children: nav.channels },
@@ -476,12 +476,11 @@
     const leading = document.querySelector('.console-topbar-spacer');
     if (leading) {
       leading.removeAttribute('aria-hidden');
-      leading.innerHTML = '<button type="button" class="console-icon-btn" data-shared-nav-toggle aria-label="Open navigation" title="Open navigation" aria-controls="agentsam-global-navigation" aria-expanded="false"><span class="as-host-nav-morph" aria-hidden="true"><i></i><i></i><i></i></span></button><div class="console-route-label"></div>';
+      leading.innerHTML = '<button type="button" class="console-icon-btn" data-shared-nav-toggle aria-label="Open navigation" title="Open navigation" aria-controls="agentsam-global-navigation" aria-expanded="false"><span class="as-host-nav-morph" aria-hidden="true"><i></i><i></i><i></i></span></button>';
     }
     aside.id = 'agentsam-global-navigation';
     sharedNavigation = window.AgentSamNav.mountNav({
-      breadcrumbs: leading?.querySelector('.console-route-label'),
-      sidenav: aside, value: navigationValue(), resizable: true, mobileBreakpoint: 901,
+      sidenav: aside, value: navigationValue(), defaultOpen: false, peekable: false, resizable: true, mobileBreakpoint: 901,
       stateStore: window.__agentsamNavigationStore,
       onStateChange: ({open}) => {
         const toggle = leading?.querySelector('[data-shared-nav-toggle]');
@@ -510,7 +509,7 @@
     renderShell = function (active, html, options) {
       sharedNavigation?.unmount(); sharedNavigation = null;
       sharedNavPath = (active || window.location.pathname) + (active?.includes('?') ? '' : window.location.search);
-      const result = originalRender(active, html, options);
+      const result = originalRender(active, html, { ...options, hostOwnsAgentControls: true });
       // Ecommerce shell.js still paints a legacy rail synchronously. Drop it at once so
       // agentsam-nav (owner of navigation presentation) is never preceded by a second nav.
       const legacyRail = document.querySelector('.console-sidenav.admin-sidebar');
@@ -574,14 +573,6 @@
       image.src = user?.avatar_url && safeAvatarUrl(user.avatar_url) || '/brand/agentsam-gorilla/v1/pet/ledge/ledge-idle.svg';
     });
   };
-  if (desktopHost) {
-    document.addEventListener('click', event => {
-      if (!event.target?.closest?.('#agentsam-toggle')) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      desktopHost.activateAssistant();
-    }, true);
-  }
   if (desktop && !window.__agentsamConsoleLinks) {
     window.__agentsamConsoleLinks = true;
     document.addEventListener("click", function (event) {

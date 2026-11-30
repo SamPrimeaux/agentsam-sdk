@@ -203,7 +203,33 @@ export function makeArtifact(type: CreativeType, name?: string, data?: CreativeA
   return { id, type, workspace: workspace || type, name: name || defaultName, createdAt: now, updatedAt: now, data: initial };
 }
 
+export function isCodeDocument(value: unknown): value is CodeDocument {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<CodeDocument>;
+  if (!Array.isArray(candidate.files) || candidate.files.length === 0) return false;
+  const filesValid = candidate.files.every((file) => {
+    if (!file || typeof file !== 'object') return false;
+    const item = file as Record<string, unknown>;
+    return typeof item.id === 'string'
+      && typeof item.name === 'string'
+      && typeof item.content === 'string'
+      && ['html', 'css', 'javascript', 'json', 'markdown', 'svg'].includes(String(item.language));
+  });
+  return filesValid
+    && typeof candidate.activeFileId === 'string'
+    && candidate.files.some((file) => file.id === candidate.activeFileId)
+    && typeof candidate.previewOpen === 'boolean';
+}
+
 export function reidentifyCreativeData<T>(value: T): T {
+  if (isCodeDocument(value)) {
+    const fileIds = new Map(value.files.map((file) => [file.id, makeId('file')]));
+    return {
+      ...value,
+      files: value.files.map((file) => ({ ...file, id: fileIds.get(file.id)! })),
+      activeFileId: fileIds.get(value.activeFileId)!,
+    } as T;
+  }
   // Spreadsheet cell maps and activeSheetId reference IDs; copy those references
   // together with their owners instead of silently disconnecting populated cells.
   if (isSpreadsheetDocument(value)) {

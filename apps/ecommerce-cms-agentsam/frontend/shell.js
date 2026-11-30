@@ -817,6 +817,7 @@ function renderShell(activeHref, mainHtml, options = {}) {
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="m20 20-3.2-3.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
             </button>
           </div>
+          ${options.hostOwnsAgentControls ? "" : `
           <button type="button" class="console-icon-btn" id="agentsam-toggle" aria-label="Agent Sam" aria-expanded="false" title="Agent Sam">
             <img src="${AGENT_TRIGGER_ICON}" alt="" width="22" height="22" aria-hidden="true" style="display:block;border-radius:50%;object-fit:cover">
           </button>
@@ -828,6 +829,7 @@ function renderShell(activeHref, mainHtml, options = {}) {
             <strong>Notifications</strong>
             <p>No notification feed is connected to this installation yet.</p>
           </section>
+          `}
         </div>
       </header>
 `;

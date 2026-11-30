@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { INNERANIMAL_COMPANIONS, extendBuiltInCompanion, companionStateAsset } from './companions.ts';
 import { COMPANION_COSTUME_PACKS, COMPANION_DUO_DYNAMICS, COMPANION_HABITATS, COMPANION_QUIZ_QUESTIONS, recommendCompanionFromQuiz } from './companion-ecosystem.ts';
 
@@ -80,4 +81,21 @@ test('built-in character overlay extends animation gallery without modifying pac
   assert.equal(extended.galleryStates?.length, (before || 0) + 1);
   assert.equal(extended.galleryStates?.at(-1)?.id, 'celebrating');
   assert.equal(companionStateAsset(extended, 'celebrating'), '/brand/custom/bella-celebrating.png');
+});
+
+test('Chat/Work, notifications, and the miniAgentSam trigger are scoped to /admin/agentsam', () => {
+  const shell = readFileSync(new URL('./AgentSamShell.tsx', import.meta.url), 'utf8');
+  const page = readFileSync(new URL('./AgentSamPage.tsx', import.meta.url), 'utf8');
+  const frame = readFileSync(new URL('./PackagedConsoleFrame.tsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('./shell.css', import.meta.url), 'utf8');
+  assert.match(shell, /const isAgentSamHome = pathname === '\/admin\/agentsam'/);
+  assert.match(shell, /!embedded && isAgentSamHome/);
+  assert.doesNotMatch(shell, /HostedGlobalModeHeader/);
+  assert.match(page, /isAgentSamHome && hostModeSlot \? createPortal\(globalModeControl, hostModeSlot\)/);
+  assert.match(page, /hostedHeaderActions.*isAgentSamHome \? <NotificationsMenu \/> : null/s);
+  assert.match(shell, /isAgentSamHome \? <AgentSamStatusBuddy \/> : null/);
+  assert.match(frame, /pathname === '\/admin\/agentsam' \? 'conversation' : 'application'/);
+  assert.match(styles, /data-agentsam-context="application"[^\n]*agentsam-toggle/);
+  assert.match(styles, /#console-notifications-trigger/);
+  assert.match(styles, /display:none !important/);
 });

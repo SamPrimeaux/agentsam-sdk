@@ -343,7 +343,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
           const active = tab?.id === item.id;
           return <div key={item.id} hidden={!active} className="h-full min-h-0 min-w-0">
             <div className="flex h-full min-h-0 min-w-0">
-              <div className="min-w-0 flex-1"><FilesStage tab={item} active={active} /></div>
+              <div className="min-w-0 flex-1"><FilesStage tab={item} active={active} onRequestFocus={() => { if (!workFocused) onFocusToggle?.(); }} /></div>
               {active && splitCoworker ? <>
                 <SplitHandle axis="x" className="hidden xl:flex" label="Resize editor and co-worker"
                   onDrag={delta=>setCoworkerWidth(width=>Math.max(260,Math.min(520,width-delta)))}
