@@ -51,7 +51,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "@inneranimalmedia/agentsam-loading-scene": "2.6.18"
+    "@inneranimalmedia/agentsam-loading-scene": "2.6.19"
   },
   "peerDependencies": {
     "react": ">=18",
