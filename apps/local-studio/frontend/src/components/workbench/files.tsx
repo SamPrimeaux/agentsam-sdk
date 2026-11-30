@@ -15,8 +15,8 @@ import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 const renderIDEWorkspaceMarkdown = (content:string) => <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>;
 import { useActiveProject, useWorkStore } from '@/lib/work/store';
-import { isAuthorizedHostProject, isSampleProject, projectNeedsConnection } from '@/lib/work/workspace-restore';
-import { createRuntimeIDEWorkspace, createTutorialIDEWorkspace } from '@/lib/work/ide-workspace';
+import { isAuthorizedHostProject, projectNeedsConnection } from '@/lib/work/workspace-restore';
+import { createRuntimeIDEWorkspace } from '@/lib/work/ide-workspace';
 import { browserFsaAvailable, chooseBrowserFsaIDEWorkspace, restoreBrowserFsaIDEWorkspace, reconnectBrowserFsaIDEWorkspace, type FileWorkspace, type BrowserFsaRestore } from '@inneranimalmedia/agentsam-ide/workspace';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
 import { WorkspaceGate } from '@/components/workbench/workspace-gate';
@@ -96,7 +96,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   const selectProject = useWorkStore(state => state.setActiveProject);
   const [connectOpen, setConnectOpen] = useState(false);
   const openRuntimeSettings = () => window.dispatchEvent(new CustomEvent('agentsam:navigate', { detail: { to: '/admin/settings/runtime' } }));
-  const rememberedProjects = projects.filter(item => item.kind === 'filesystem' && !isSampleProject(item) && (item.workspaceRoot || item.name));
+  const rememberedProjects = projects.filter(item => item.kind === 'filesystem' && (item.workspaceRoot || item.name));
   const [source,setSource] = useState<IDEFileSourceId>(() => {
     if(typeof window==='undefined')return 'local';
     try {
@@ -143,7 +143,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     string:theme.tokens.stone,
     keyword:theme.tokens.foreground,
   }),[theme]);
-  const ready = Boolean(project && (isAuthorizedHostProject(project) || isSampleProject(project)));
+  const ready = Boolean(project && isAuthorizedHostProject(project));
   // Browser permissions are device-local and user-scoped. Query on mount; prompt only
   // when the user clicks Reconnect, never in an effect or across account changes.
   useEffect(()=>{
@@ -165,11 +165,9 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   // A successful connection closes the opt-in connect dialog.
   useEffect(()=>{ if(ready) setConnectOpen(false); },[ready,project?.id]);
   const workspace = useMemo(() => {
-    if (!project || !ready) return null;
-    if (project.kind === 'filesystem' && project.runtimeBaseUrl)
-      return createRuntimeIDEWorkspace(project.runtimeBaseUrl, project.runtimeCapability);
-    return createTutorialIDEWorkspace(project.id);
-  }, [project?.id, project?.kind, project?.runtimeBaseUrl, project?.runtimeCapability, ready]);
+    if (!project || !ready || !project.runtimeBaseUrl) return null;
+    return createRuntimeIDEWorkspace(project.runtimeBaseUrl, project.runtimeCapability);
+  }, [project?.id, project?.runtimeBaseUrl, project?.runtimeCapability, ready]);
   const lsp = useMemo(()=>{
     if(!project || project.kind!=='filesystem' || !ready || !project.workspaceRoot)return undefined;
     const workspaceRootUri=workspaceRootFileUri(project.workspaceRoot);
@@ -179,7 +177,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     return undefined;
   },[project?.id,project?.kind,project?.workspaceRoot,project?.runtimeBaseUrl,project?.runtimeCapability,ready]);
   const sources = useMemo<IDEFileSource[]>(() => ([
-    { id:'local', label:'Local', state: browserWorkspace || (project?.kind === 'filesystem' && ready) ? 'connected' : project && isSampleProject(project) ? 'sample' : 'disconnected', detail:browserWorkspace?'User-authorized browser folder (manual save; no PTY/LSP)':descriptions.local },
+    { id:'local', label:'Local', state: browserWorkspace || ready ? 'connected' : 'disconnected', detail:browserWorkspace?'User-authorized browser folder (manual save; no PTY/LSP)':descriptions.local },
     { id:'github', label:'GitHub', state:'disconnected', detail:descriptions.github },
     { id:'r2', label:'Cloudflare R2', state:'disconnected', detail:descriptions.r2 },
     { id:'drive', label:'Google Drive', state:'disconnected', detail:descriptions.drive },
@@ -323,11 +321,11 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     <div className="work-files-workspace-bar flex min-h-10 shrink-0 items-center gap-2 border-b border-border bg-sidebar/50 px-3 py-1.5 text-xs">
       <select id="asi-active-workspace" aria-label="Workspace" title="Select workspace" className="work-files-workspace-select rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
         value={project.id} onChange={event=>{setSourceNotice('');selectProject(event.target.value);}}>
-        {projects.filter(item=>isAuthorizedHostProject(item)||isSampleProject(item)).map(item=><option key={item.id} value={item.id}>{item.name}{isSampleProject(item)?' (tutorial)':''}</option>)}
+        {projects.filter(isAuthorizedHostProject).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
       <button className="work-files-workspace-action rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" type="button" onClick={()=>setConnectOpen(true)}><FolderPlus className="size-3.5 shrink-0"/><span className="work-files-workspace-action-label">Connect workspace</span></button>
       {browserFsaReady ? <button className="work-files-workspace-action rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" type="button" onClick={()=>void openBrowserFolder()}><FolderOpen className="size-3.5 shrink-0"/><span className="work-files-workspace-action-label">Open local folder</span></button> : null}
-      <span className="work-files-workspace-status ml-auto min-w-0 truncate text-[10px] text-muted-foreground">{isSampleProject(project)?'Tutorial only':'Authorized host'}</span>
+      <span className="work-files-workspace-status ml-auto min-w-0 truncate text-[10px] text-muted-foreground">Connected</span>
       {canOpenTerminal ? <IconAction type="button" variant="ghost" label={terminalOpen ? 'Hide workspace terminal' : 'Show workspace terminal'}
         aria-expanded={terminalOpen} onClick={onToggleTerminal}><SquareTerminal className="size-4" /></IconAction> : null}
     </div>

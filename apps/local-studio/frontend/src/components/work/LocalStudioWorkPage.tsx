@@ -1,5 +1,5 @@
 import { canonicalStudioPath } from "../../../../shared/studio-admin-routes.mjs";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { createHttpWorkHost, createWorkCrud } from "@inneranimalmedia/agentsam-work/client";
 import { useWorkStore } from "@/lib/work/store";
@@ -15,12 +15,7 @@ import { getDesktopWorkspaceContext } from "@/lib/desktop/tauri";
 import type { WorkHost, WorkSurfaceId, WorkProject, WorkProjectApp, WorkArtifact, WorkSnapshot } from "@inneranimalmedia/agentsam-work/contracts";
 import "@inneranimalmedia/agentsam-work/theme.css";
 
-/**
- * Production / hosted default: HTTP WorkHost → GET /api/work/snapshot.
- * Fixture host only when explicitly requested (?fixture=populated|demo) —
- * never the production default, and fixtures are lazy-loaded so they stay
- * out of the cold production authority path when unused.
- */
+/** Work reads from the live account-owned HTTP or desktop host. */
 
 /** Host-owned project app registration: project IDs always come from the Work registry. */
 function studioProjectApps(project: WorkProject): WorkProjectApp[] {
@@ -36,7 +31,6 @@ function studioProjectApps(project: WorkProject): WorkProjectApp[] {
 
 let sharedHttpWorkHost: WorkHost | null = null;
 let sharedDesktopWorkHost: WorkHost | null = null;
-let sharedFixtureHostPromise: Promise<WorkHost> | null = null;
 
 const WORK_MAIL_CONNECTION_KEY = "agentsam.work.mail.connection";
 const WORK_NAV_COLLAPSED_KEY = "agentsam.work.nav.collapsed";
@@ -307,38 +301,6 @@ export function sharedLiveWorkHost(): WorkHost {
   return sharedHttpWorkHost;
 }
 
-function resolveWorkHostMode(): "http" | "fixture" {
-  if (typeof window === "undefined") return "http";
-  const params = new URLSearchParams(window.location.search);
-  const fixture = params.get("fixture");
-  if (fixture === "populated" || fixture === "demo") return "fixture";
-  if (import.meta.env?.VITE_WORK_FIXTURE === "1") return "fixture";
-  return "http";
-}
-
-function useLocalStudioWorkHost(): WorkHost | null {
-  const mode = useMemo(() => resolveWorkHostMode(), []);
-  const [host, setHost] = useState<WorkHost | null>(() =>
-    mode === "http" ? sharedLiveWorkHost() : null,
-  );
-
-  useEffect(() => {
-    if (mode !== "fixture") return;
-    let cancelled = false;
-    sharedFixtureHostPromise ||= import("@inneranimalmedia/agentsam-work/fixtures").then((mod) =>
-      mod.createFixtureWorkHost(mod.populatedWorkFixture),
-    );
-    void sharedFixtureHostPromise.then((fixtureHost) => {
-      if (!cancelled) setHost({ ...fixtureHost, ...localStudioProjectChats });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [mode]);
-
-  return host;
-}
-
 export function LocalStudioWorkPage({
   surface,
   projectId,
@@ -352,8 +314,7 @@ export function LocalStudioWorkPage({
 }) {
   const navigate = useNavigate();
   const artifactId = useRouterState({ select: state => new URLSearchParams(state.location.searchStr).get("artifact") });
-  const host = useLocalStudioWorkHost();
-  const mode = resolveWorkHostMode();
+  const host = sharedLiveWorkHost();
   const [navCollapsed, setNavCollapsed] = useState(() => readStoredNavCollapsed());
 
   useEffect(() => {
@@ -404,7 +365,7 @@ export function LocalStudioWorkPage({
   }
 
   return (
-    <div className="local-studio-work-surface relative h-full min-h-0" data-work-host={mode}>
+    <div className="local-studio-work-surface relative h-full min-h-0" data-work-host="live">
 
       <AutoRagWorkflowDialog open={ragOpen} root={ragRoot} host={localStudioAutoRagHost} onClose={() => setRagOpen(false)} />
       <WorkProduct

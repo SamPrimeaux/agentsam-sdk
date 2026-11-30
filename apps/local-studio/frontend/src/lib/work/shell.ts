@@ -2,7 +2,7 @@ import { languageFromPath, uid } from "@/lib/utils";
 import { mergeArtifacts, printTree, renderAsciiTree } from "@/lib/work/files";
 import { commitStaged, dirtyPaths, emptyGit, headSnapshot, parseGithubRemote, statusLines, workingTree } from "@/lib/work/git";
 import { baseName, joinPath, parentDir, toStoragePath } from "@/lib/work/paths";
-import { slugify } from "@/lib/work/seed";
+import { slugify } from "@/lib/work/project-factory";
 import { buildWorkspacePreview } from "@/lib/work/workspace-preview";
 import type { Artifact, Project, ShellEffect } from "@inneranimalmedia/agentsam-local-shared";
 

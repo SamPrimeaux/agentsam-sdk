@@ -7,7 +7,6 @@ Portable AgentSam Work contracts and React product surfaces for projects, ticket
 - `@inneranimalmedia/agentsam-work` — combined public API
 - `@inneranimalmedia/agentsam-work/contracts` — host-neutral types and tokens
 - `@inneranimalmedia/agentsam-work/client` — HTTP host adapter
-- `@inneranimalmedia/agentsam-work/fixtures` — deterministic fixture host
 - `@inneranimalmedia/agentsam-work/frontend` — React product surface
 - `@inneranimalmedia/agentsam-work/theme.css` — theme token styles
 

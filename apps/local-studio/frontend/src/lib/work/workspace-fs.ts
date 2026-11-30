@@ -1,13 +1,12 @@
 /**
  * Workspace filesystem adapters for Local Studio.
  *
- * Scratch → in-memory Project.files (browser)
- * Runtime → authorized local PTY/FS HTTP (/v1/fs) — never localStorage authority
+ * Runtime → authorized local PTY/FS HTTP (/v1/fs); browser state is never filesystem authority
  */
 
 import { trustedLoopbackRuntimeOrigin } from "./workspace-origin";
 
-export type WorkspaceKind = "scratch" | "filesystem";
+export type WorkspaceKind = "filesystem";
 
 export type WorkspaceFileEntry = {
   path: string;
@@ -44,113 +43,6 @@ export interface WorkspaceAdapter {
   rename(from: string, to: string): Promise<WorkspaceAdapterResult<{ from: string; to: string }>>;
   remove(path: string, expectedVersion?: string | null): Promise<WorkspaceAdapterResult<{ path: string }>>;
   mkdir(path: string): Promise<WorkspaceAdapterResult<{ path: string }>>;
-}
-
-type ScratchFile = {
-  id: string;
-  path: string;
-  content: string;
-  language: string;
-  updatedAt: number;
-};
-
-export class ScratchWorkspaceAdapter implements WorkspaceAdapter {
-  kind: WorkspaceKind = "scratch";
-  constructor(private getFiles: () => ScratchFile[], private setFiles: (files: ScratchFile[]) => void) {}
-
-  async list(dir = ".") {
-    const prefix = dir === "." || dir === "/" || dir === "" ? "" : dir.replace(/^\//, "").replace(/\/$/, "");
-    const files = this.getFiles();
-    const dirs = new Set<string>();
-    const entries: WorkspaceFileEntry[] = [];
-    for (const f of files) {
-      const p = f.path.replace(/^\//, "");
-      if (prefix && !p.startsWith(prefix + "/") && p !== prefix) continue;
-      const rest = prefix ? p.slice(prefix.length + 1) : p;
-      if (!rest) continue;
-      const slash = rest.indexOf("/");
-      if (slash >= 0) {
-        const name = rest.slice(0, slash);
-        const full = prefix ? `${prefix}/${name}` : name;
-        if (!dirs.has(full)) {
-          dirs.add(full);
-          entries.push({ path: full, kind: "directory" });
-        }
-      } else {
-        entries.push({
-          path: p,
-          kind: "file",
-          size: f.content.length,
-          mtime: f.updatedAt,
-        });
-      }
-    }
-    return { ok: true as const, entries };
-  }
-
-  async read(filePath: string) {
-    const p = filePath.replace(/^\//, "");
-    const file = this.getFiles().find((f) => f.path.replace(/^\//, "") === p);
-    if (!file) return { ok: false as const, error: "not_found", code: "ENOENT" };
-    const version = `scratch:${file.updatedAt}:${file.content.length}`;
-    return {
-      ok: true as const,
-      path: p,
-      content: file.content,
-      version,
-      mtime: file.updatedAt,
-      content_hash: version,
-      language: file.language,
-    };
-  }
-
-  async write(filePath: string, content: string) {
-    const p = filePath.replace(/^\//, "");
-    const files = this.getFiles();
-    const idx = files.findIndex((f) => f.path.replace(/^\//, "") === p);
-    const now = Date.now();
-    if (idx >= 0) {
-      const next = [...files];
-      next[idx] = { ...next[idx]!, content, updatedAt: now };
-      this.setFiles(next);
-    } else {
-      this.setFiles([
-        ...files,
-        { id: `scratch-${now}`, path: p, content, language: "plaintext", updatedAt: now },
-      ]);
-    }
-    return { ok: true as const, version: `scratch:${now}:${content.length}`, mtime: now };
-  }
-
-  async create(filePath: string, content = "") {
-    const p = filePath.replace(/^\//, "");
-    if (this.getFiles().some((f) => f.path.replace(/^\//, "") === p)) {
-      return { ok: false as const, error: "already_exists", code: "already_exists" };
-    }
-    return this.write(p, content);
-  }
-
-  async rename(from: string, to: string) {
-    const a = from.replace(/^\//, "");
-    const b = to.replace(/^\//, "");
-    const files = this.getFiles();
-    const idx = files.findIndex((f) => f.path.replace(/^\//, "") === a);
-    if (idx < 0) return { ok: false as const, error: "not_found", code: "ENOENT" };
-    const next = [...files];
-    next[idx] = { ...next[idx]!, path: b, updatedAt: Date.now() };
-    this.setFiles(next);
-    return { ok: true as const, from: a, to: b };
-  }
-
-  async remove(filePath: string) {
-    const p = filePath.replace(/^\//, "");
-    this.setFiles(this.getFiles().filter((f) => f.path.replace(/^\//, "") !== p));
-    return { ok: true as const, path: p };
-  }
-
-  async mkdir() {
-    return { ok: true as const, path: "." };
-  }
 }
 
 export class RuntimeFilesystemAdapter implements WorkspaceAdapter {

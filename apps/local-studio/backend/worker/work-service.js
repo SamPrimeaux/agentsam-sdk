@@ -1,6 +1,5 @@
 /**
  * Hosted WorkHost API — real account-owned snapshot for Artifacts / Projects / Tickets.
- * Never returns populatedWorkFixture sample cards in production.
  */
 
 import { listAccountLibraryResources, serveAccountLibraryFile, mutateAccountLibraryArtifact } from './work-library-resources.js';

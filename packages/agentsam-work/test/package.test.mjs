@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readdirSync, readFileSync } from 'node:fs';
-import { createFixtureWorkHost, populatedWorkFixture } from '../dist/fixtures/index.js';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createFixtureWorkHost, populatedWorkFixture } from '../test/fixtures/work-host.ts';
 import { WORK_THEME_CSS_VARS } from '../dist/contracts/index.js';
 
 test('fixture host implements the portable WorkHost snapshot contract', async () => {
@@ -9,6 +9,15 @@ test('fixture host implements the portable WorkHost snapshot contract', async ()
   const snapshot = await host.snapshot();
   assert.equal(snapshot.currentProjectId, populatedWorkFixture.currentProjectId);
   assert.ok(snapshot.projects.length > 0);
+});
+
+
+test('fixture host is test-only and absent from the public package', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  const publicEntry = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  assert.equal(pkg.exports['./fixtures'], undefined);
+  assert.doesNotMatch(publicEntry, /fixtures/);
+  assert.equal(existsSync(new URL('../dist/fixtures/index.js', import.meta.url)), false);
 });
 
 test('work theme contract exposes stable CSS variable authority', () => {

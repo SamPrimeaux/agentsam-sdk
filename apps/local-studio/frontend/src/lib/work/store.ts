@@ -5,9 +5,9 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import { titleFromText, uid } from "@/lib/utils";
 import { extractArtifacts, mergeArtifacts } from "@/lib/work/files";
 import { DEFAULT_SELECTION, type StudioModelSelection } from "@/lib/work/models";
-import { emptyDeploy, newEmptyProject, newFilesystemProject, newSampleProject } from "@/lib/work/seed";
+import { emptyDeploy, newEmptyProject, newFilesystemProject } from "@/lib/work/project-factory";
 import { emptyGit } from "@/lib/work/git";
-import { pickRestoredProjectId } from "@/lib/work/workspace-restore";
+import { isLegacyTutorialProject, pickRestoredProjectId } from "@/lib/work/workspace-restore";
 import { normalizeSideDock, reorderSideTabs, type SideDock } from "@/lib/work/side-stage-layout";
 import { streamChat } from "@/lib/work/stream";
 import { saveAccountChatTranscript } from "@/lib/work/account-chats";
@@ -31,7 +31,7 @@ const WELCOME_MESSAGE: ChatMessage = {
   id: "welcome-msg",
   role: "assistant",
   content:
-    "You are in AgentSam Work.\n\nConnect an authorized host workspace (agentsam start-local) to edit real project files in Monaco and run a real PTY. Sample tutorials are available only when you opt in.\n\nWhat are you working on?",
+    "You are in AgentSam Work.\n\nConnect an authorized host workspace (agentsam start-local) to edit real project files and use its terminal.\n\nWhat are you working on?",
   createdAt: 1_746_000_000_000,
 };
 
@@ -258,7 +258,6 @@ type WorkState = {
   pinChat: (id: string) => void;
   deleteChat: (id: string) => void;
   setActiveProject: (id: string) => void;
-  createSampleProject: (name?: string) => string;
   createEmptyProject: (name?: string) => string;
   moveChatToProject: (chatId: string, projectId: string) => void;
   /** Assign a Local Studio conversation to Work without moving its filesystem workspace. */
@@ -321,15 +320,27 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
   | "workSurface"
   | "goals"
 > {
-  // Never invent a hardcoded Scratch project. Restore persisted workspaces only.
-  const projects = (Array.isArray(raw?.projects) ? raw!.projects! : []).map(normalizeProject);
+  // Remove the retired tutorial workspace from persisted state without discarding
+  // conversations the user wrote while it was active.
+  const storedProjects = (Array.isArray(raw?.projects) ? raw!.projects! : []).map(normalizeProject);
+  const removedProjectIds = new Set(
+    storedProjects.filter(isLegacyTutorialProject).map((project) => project.id),
+  );
+  const projects = storedProjects.filter((project) => !removedProjectIds.has(project.id));
   const activeProjectId = pickRestoredProjectId(projects, raw?.activeProjectId);
 
-  const chats = (raw?.chats?.length ? raw.chats : [STARTER_CHAT]).map((t) => ({
+  const storedChats = raw?.chats?.length ? raw.chats : [STARTER_CHAT];
+  const retainedChats = storedChats.filter((chat) =>
+    !(removedProjectIds.has(chat.projectId) && !chat.messages?.length && !chat.files?.length),
+  );
+  const chats = (retainedChats.length ? retainedChats : [STARTER_CHAT]).map((t) => ({
     ...STARTER_CHAT,
     ...t,
+    title: removedProjectIds.has(t.projectId) && (t.title || "").trim().toLowerCase() === "sample tutorial"
+      ? "Recovered conversation"
+      : t.title,
     files: t.files ?? [],
-    projectId: t.projectId || activeProjectId,
+    projectId: removedProjectIds.has(t.projectId) ? activeProjectId : (t.projectId || activeProjectId),
   }));
 
   const project = projects.find((p) => p.id === activeProjectId);
@@ -791,21 +802,6 @@ export const useWorkStore = create<WorkState>()(
           activeChatId: chat.id,
           navView: "chats",
         }));
-        return project.id;
-      },
-      createSampleProject: (name) => {
-        const project = newSampleProject(name?.trim() || "Sample tutorial");
-        const chat = newChat({ projectId: project.id, title: project.name, pinned: false });
-        set((s) => ({
-          projects: [project, ...s.projects],
-          chats: [chat, ...s.chats],
-          activeProjectId: project.id,
-          activeChatId: chat.id,
-          navView: "chats",
-          workSurface: "files",
-          sideOpen: true,
-        }));
-        get().openSideTab("files", { ephemeral: false });
         return project.id;
       },
       createFilesystemProject: async ({ root, name, runtimeBaseUrl }) => {
@@ -1566,7 +1562,9 @@ export const useWorkStore = create<WorkState>()(
       name: "agentsam-work-v1",
       storage: createJSONStorage(() => localStorage),
       skipHydration: true,
-      version: 5,
+      version: 6,
+      // Preserve saved Work data while merge removes only retired tutorial records.
+      migrate: (persisted) => persisted as Partial<WorkState>,
       merge: (persisted, current) => {
         // Legacy V1 used "trails" for conversations. Read that shape only to
         // migrate in place; never write the obsolete keys again. Retaining the
@@ -1589,6 +1587,12 @@ export const useWorkStore = create<WorkState>()(
           })),
         } as Partial<WorkState>;
         const shaped = ensureShape(normalized);
+        const removedProjectIds = new Set(
+          (Array.isArray(raw.projects) ? raw.projects : [])
+            .map(normalizeProject)
+            .filter(isLegacyTutorialProject)
+            .map((project) => project.id),
+        );
         return {
           ...current,
           ...shaped,
@@ -1596,7 +1600,9 @@ export const useWorkStore = create<WorkState>()(
             ...item, targetKind: (item.targetKind as string) === "trail" ? "chat" as const : item.targetKind,
           })) : [],
           followupQueue: Array.isArray(raw.followupQueue) ? raw.followupQueue.map(item => ({
-            ...item, targetKind: (item.targetKind as string) === "trail" ? "chat" as const : item.targetKind,
+            ...item,
+            targetKind: (item.targetKind as string) === "trail" ? "chat" as const : item.targetKind,
+            projectId: removedProjectIds.has(item.projectId) ? shaped.activeProjectId : item.projectId,
           })) : [],
           pausedQueueTargets: Array.isArray(raw.pausedQueueTargets) ? raw.pausedQueueTargets : [],
           goals: raw.goals && typeof raw.goals === "object"

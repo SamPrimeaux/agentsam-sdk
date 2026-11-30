@@ -10,7 +10,7 @@ import { languageFromPath, uid } from "@/lib/utils";
 import { promptPath, runCommand } from "@/lib/work/shell";
 import { readSecrets, writeSecrets } from "@/lib/work/secrets";
 import { navigateApp } from "@/lib/work/navigate";
-import { slugify } from "@/lib/work/seed";
+import { slugify } from "@/lib/work/project-factory";
 import { useWorkStore } from "@/lib/work/store";
 import { getDesktopWorkspaceContext, getTauriInvoke } from "@/lib/desktop/tauri";
 import { activeTerminalSession, useTerminalSessionStore } from "@/lib/work/terminal-sessions";

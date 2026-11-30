@@ -75,12 +75,11 @@ filesystem source assets.
 - The authorized RuntimeFilesystemAdapter supplies real versioned filesystem
   reads, writes, creates, renames and deletes. Local Studio passes its
   authenticated LSP transport into packaged Monaco.
-- Opt-in Sample Tutorial files are isolated memory state, not a host filesystem.
+- Local Studio mounts only authorized host or connected-provider workspaces; disconnected sources never fall back to synthetic files.
 - GitHub and Google Drive use explicit account-scoped OAuth-backed file adapters
   for authorized reads and guarded manual text writes; R2 supports authorized
   browsing and bounded text reads. Cloudflare containers expose management
   discovery only, and Docker has no authorized filesystem adapter yet.
-  Unconnected sources never substitute tutorial files.
 - Merkle comparison requires verified content hashes for every file. Runtime
   Snapshot captures a **session-only** baseline; Changes compares against it.
   Persisted D1/R2 snapshots require the existing account, repository and

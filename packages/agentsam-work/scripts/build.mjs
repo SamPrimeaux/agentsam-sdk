@@ -7,7 +7,7 @@ const cwd = fileURLToPath(new URL('../', import.meta.url));
 rmSync(`${cwd}/dist`, { recursive: true, force: true });
 await build({
   absWorkingDir: cwd,
-  entryPoints: { index: 'src/index.ts', 'contracts/index': 'src/contracts/index.ts', 'frontend/index': 'src/frontend/index.ts', 'client/index': 'src/client/index.ts', 'fixtures/index': 'src/fixtures/index.ts' },
+  entryPoints: { index: 'src/index.ts', 'contracts/index': 'src/contracts/index.ts', 'frontend/index': 'src/frontend/index.ts', 'client/index': 'src/client/index.ts' },
   outdir: 'dist',
   bundle: true,
   format: 'esm',

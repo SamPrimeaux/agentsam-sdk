@@ -1,29 +1,21 @@
 import { useState } from "react";
-import { FolderGit2, FlaskConical, RefreshCw } from "lucide-react";
+import { FolderGit2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useWorkStore } from "@/lib/work/store";
-import {
-  isAuthorizedHostProject,
-  isSampleProject,
-  projectNeedsConnection,
-} from "@/lib/work/workspace-restore";
+import { isAuthorizedHostProject, projectNeedsConnection } from "@/lib/work/workspace-restore";
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
 
 type Props = {
   project: Project | null;
-  /** When true, sample opt-in is offered even if a sample is already active. */
   force?: boolean;
   /** Explicit user gesture to open a Chromium web/PWA File System Access folder. */
   onOpenBrowserFolder?: () => Promise<void>;
 };
 
-/**
- * Real connect / open / sample gate. Never substitutes in-memory demo files for a host workspace.
- */
+/** Connects the editor to a real, authorized filesystem. */
 export function WorkspaceGate({ project, force = false, onOpenBrowserFolder }: Props) {
   const connectHost = useWorkStore((s) => s.createFilesystemProject);
-  const createSample = useWorkStore((s) => s.createSampleProject);
   const projects = useWorkStore((s) => s.projects);
   const setActiveProject = useWorkStore((s) => s.setActiveProject);
   const [runtimeUrl, setRuntimeUrl] = useState("http://127.0.0.1:3099");
@@ -32,11 +24,8 @@ export function WorkspaceGate({ project, force = false, onOpenBrowserFolder }: P
   const [error, setError] = useState<string | null>(null);
 
   const needsGate = force || projectNeedsConnection(project) || !project;
-  const hostNeedsReconnect =
-    project?.kind === "filesystem" && !isAuthorizedHostProject(project);
-  const showSampleNotice = project && isSampleProject(project) && !force;
-
-  if (!needsGate && !hostNeedsReconnect && !showSampleNotice) return null;
+  const hostNeedsReconnect = project?.kind === "filesystem" && !isAuthorizedHostProject(project);
+  if (!needsGate && !hostNeedsReconnect) return null;
 
   const hosts = projects.filter((item) => isAuthorizedHostProject(item));
 
@@ -63,8 +52,8 @@ export function WorkspaceGate({ project, force = false, onOpenBrowserFolder }: P
         <h2>{hostNeedsReconnect ? "Reconnect authorized host" : "Open a real project"}</h2>
         <p>
           {hostNeedsReconnect
-            ? "This lane remembers a host root, but the local runtime capability is missing or stale. Reconnect through agentsam start-local — do not use sample files as a stand-in."
-            : "AgentSam Work edits authorized project files and runs a real PTY. There is no default Scratch canvas."}
+            ? "This workspace remembers a host root, but its runtime connection is missing or stale. Reconnect the host to access its files and terminal."
+            : "Connect a host workspace to work with its actual files, language services, and terminal."}
         </p>
 
         {hosts.length ? (
@@ -89,50 +78,27 @@ export function WorkspaceGate({ project, force = false, onOpenBrowserFolder }: P
 
         <label className="work-workspace-gate__field">
           Display name
-          <Input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="agentsam-sdk"
-            maxLength={80}
-          />
+          <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="agentsam-sdk" maxLength={80} />
         </label>
         <label className="work-workspace-gate__field">
-          Loopback runtime
-          <Input
-            type="url"
-            required
-            value={runtimeUrl}
-            onChange={(event) => setRuntimeUrl(event.target.value)}
-            aria-label="Loopback runtime endpoint"
-          />
+          Local runtime
+          <Input type="url" required value={runtimeUrl} onChange={(event) => setRuntimeUrl(event.target.value)} aria-label="Local runtime endpoint" />
         </label>
         {error ? <p role="alert" className="work-workspace-gate__error">{error}</p> : null}
         <div className="work-workspace-gate__actions">
           <Button type="button" onClick={() => void connect()} disabled={busy}>
             <RefreshCw className={"size-3.5" + (busy ? " animate-spin" : "")} />
-            {busy ? "Checking runtime…" : hostNeedsReconnect ? "Reconnect host" : "Connect authorized root"}
+            {busy ? "Checking runtime…" : hostNeedsReconnect ? "Reconnect host" : "Connect host"}
           </Button>
-          {onOpenBrowserFolder ? <Button type="button" variant="outline" onClick={()=>void onOpenBrowserFolder()}>
-            <FolderGit2 className="size-3.5" /> Open browser folder
-          </Button> : null}
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => createSample("Sample tutorial")}
-            aria-label="Open opt-in sample tutorial workspace"
-          >
-            <FlaskConical className="size-3.5" />
-            Try sample tutorial
-          </Button>
+          {onOpenBrowserFolder ? (
+            <Button type="button" variant="outline" onClick={() => void onOpenBrowserFolder()}>
+              <FolderGit2 className="size-3.5" /> Open browser folder
+            </Button>
+          ) : null}
         </div>
         <p className="work-workspace-gate__hint">
-          Run <code>agentsam start-local</code> from a Git worktree, then connect for native filesystem, LSP and PTY. Browser folder access uses an explicit picker with manual saves and does not mount a runtime. Samples stay labeled.
+          Run <code>agentsam start-local</code> from the repository you want to work in. Local Studio attaches to that authorized root. Browser folder access uses the system folder picker and saves directly to the selected folder.
         </p>
-        {showSampleNotice ? (
-          <p className="work-workspace-gate__sample" role="status">
-            Active lane is a sample/tutorial workspace — connect a host for real files, LSP, and PTY against your repo.
-          </p>
-        ) : null}
       </div>
     </div>
   );

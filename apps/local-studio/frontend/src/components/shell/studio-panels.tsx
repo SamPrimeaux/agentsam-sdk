@@ -237,7 +237,6 @@ export function ProjectsPanel() {
   const projects = useWorkStore((s) => s.projects);
   const chats = useWorkStore((s) => s.chats);
   const activeProjectId = useWorkStore((s) => s.activeProjectId);
-  const createSampleProject = useWorkStore((s) => s.createSampleProject);
   const createFilesystemProject = useWorkStore((s) => s.createFilesystemProject);
   const renameProject = useWorkStore((s) => s.renameProject);
   const deleteProject = useWorkStore((s) => s.deleteProject);
@@ -289,7 +288,7 @@ export function ProjectsPanel() {
             >
               <span className="truncate text-sm">{item.name}</span>
               <span className="text-[11px] text-muted-foreground">
-                {item.kind === "filesystem" ? "Filesystem" : item.description?.toLowerCase().includes("sample") ? "Sample" : "Browser"} · {item.files.length} files ·{" "}
+                {item.kind === "filesystem" ? "Filesystem" : "Project"} · {item.files.length} files ·{" "}
                 {chats.filter((t) => t.projectId === item.id).length} chats
               </span>
             </button>
@@ -332,7 +331,7 @@ export function ProjectsPanel() {
         <DialogContent>
           <DialogTitle>New project</DialogTitle>
           <DialogDescription>
-            Connect an authorized host workspace for real files. Sample tutorials are opt-in only.
+            Connect an authorized host workspace to work with its real files, Git history, and terminal.
           </DialogDescription>
           <form
             className="mt-4 flex flex-col gap-3"
@@ -347,18 +346,6 @@ export function ProjectsPanel() {
             <div className="flex flex-wrap justify-end gap-2">
               <Button type="button" variant="ghost" onClick={() => setNewOpen(false)}>
                 Cancel
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  const id = createSampleProject(name || "Sample tutorial");
-                  setNewOpen(false);
-                  void navigate({ to: "/admin/chats" });
-                  void id;
-                }}
-              >
-                Try sample tutorial
               </Button>
               <Button type="submit">Connect host…</Button>
             </div>

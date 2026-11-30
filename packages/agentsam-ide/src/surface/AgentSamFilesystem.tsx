@@ -53,7 +53,7 @@ export function resolveAgentSamFilesystemSource(
 }
 
 export function canMountAgentSamFilesystemSource(source: AgentSamFilesystemSource | null): boolean {
-  return Boolean(source?.workspace && (source.state === 'connected' || source.state === 'sample'));
+  return Boolean(source?.workspace && source.state === 'connected');
 }
 
 export type AgentSamFilesystemProps = Omit<WorkspaceEditorProps,

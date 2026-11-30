@@ -30,8 +30,7 @@
 }
 
 .work-workspace-gate__card > p,
-.work-workspace-gate__hint,
-.work-workspace-gate__sample {
+.work-workspace-gate__hint {
   margin: 0;
   font-size: 13px;
   line-height: 1.45;

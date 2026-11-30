@@ -6,10 +6,8 @@
 import { hashWorkspaceEntries, diffWorkspaceSnapshots, mediaKindForPath, mimeTypeForPath, isTextPath, isLikelyTextBytes, type FileWorkspace, type WorkspaceEntry,
   type WorkspaceFile, type WorkspaceSearchHit, type WorkspaceWriteResult,
   type WorkspaceSnapshot } from '@inneranimalmedia/agentsam-ide/workspace';
-import { RuntimeFilesystemAdapter, ScratchWorkspaceAdapter } from './workspace-fs';
-import { useWorkStore } from './store';
+import { RuntimeFilesystemAdapter } from './workspace-fs';
 import { languageFromPath } from '@/lib/utils';
-import type { Artifact } from '@inneranimalmedia/agentsam-local-shared';
 
 function failure(error: string, code = 'unavailable'): never {
   throw Object.assign(new Error(error), { code });
@@ -138,63 +136,5 @@ export function createRuntimeIDEWorkspace(baseUrl: string, capability: string | 
     async history() { return failure('This filesystem runtime does not yet expose revision history.'); },
     async restore() { return failure('This filesystem runtime does not yet support restoring revisions.'); },
     configuration: { supportedLanguages: ['typescript','javascript','html','css','json','markdown','python','sql'] },
-  };
-}
-
-function sampleFiles(workspaceId: string): Artifact[] {
-  return useWorkStore.getState().projects.find(item => item.id === workspaceId)?.files || [];
-}
-
-export function createTutorialIDEWorkspace(workspaceId: string): FileWorkspace {
-  const adapter = new ScratchWorkspaceAdapter(
-    () => sampleFiles(workspaceId),
-    files => useWorkStore.getState().patchProject(workspaceId, project => ({
-      ...project, files: files.map(file => ({
-        ...file, kind: 'code' as const, origin: 'editor' as const,
-      })),
-    })),
-  );
-  const read = async (path: string): Promise<WorkspaceFile> => {
-    const result = await adapter.read(path);
-    if (!result.ok) return failure(result.error, result.code);
-    return { path: result.path, content: result.content, version: result.version, language: languageFromPath(path) };
-  };
-  return {
-    async list() {
-      return normalizeEntries(sampleFiles(workspaceId).map(file => ({
-        path: file.path, kind: 'file', size: file.content.length,
-      })));
-    },
-    read,
-    async write(path, content, expectedVersion) {
-      const previous = await adapter.read(path);
-      if (!previous.ok) return { ok: false as const, code: 'not_found', message: previous.error };
-      if (previous.version !== expectedVersion) return { ok: false as const, code: 'version_conflict', message: 'Tutorial document changed; reload before writing.' };
-      const result = await adapter.write(path, content);
-      return { ok: true as const, file: { path, content, version: result.version, language: languageFromPath(path) } };
-    },
-    async create(path, kind) {
-      if (kind === 'folder') return failure('Tutorial workspaces support files, not empty folders.');
-      const result = await adapter.create(path);
-      if (!result.ok) return failure(result.error, result.code);
-      return { path, kind: 'file' as const };
-    },
-    async rename(path, destination) {
-      const result = await adapter.rename(path, destination);
-      if (!result.ok) return failure(result.error, result.code);
-      return { path: destination, kind: 'file' as const };
-    },
-    async delete(path) {
-      const result = await adapter.remove(path);
-    },
-    async search(query) {
-      const q = query.toLowerCase();
-      return sampleFiles(workspaceId).flatMap(file => file.content.split(/\r?\n/).flatMap((line, i) => {
-        const column = line.toLowerCase().indexOf(q);
-        return column >= 0 && q ? [{ path:file.path, line:i+1, column:column+1, preview:line.slice(0,200) }] : [];
-      }));
-    },
-    async history() { return failure('Tutorial files have no persisted revision history.'); },
-    async restore() { return failure('Tutorial workspaces do not support restoring revisions.'); },
   };
 }

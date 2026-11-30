@@ -4,7 +4,7 @@ export type IDEFileSourceId = 'local' | 'github' | 'r2' | 'drive' | 'container' 
 export type IDEFileSource = {
   id: IDEFileSourceId;
   label: string;
-  state: 'connected' | 'disconnected' | 'connecting' | 'sample';
+  state: 'connected' | 'disconnected' | 'connecting';
   detail?: string;
 };
 

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createFixtureWorkHost, populatedWorkFixture } from "../src/fixtures/index";
+import { createFixtureWorkHost, populatedWorkFixture } from "../test/fixtures/work-host";
 import { WorkProduct } from "../src/frontend/WorkProduct";
 import "../src/frontend/theme.css";
 

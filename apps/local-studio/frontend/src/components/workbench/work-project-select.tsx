@@ -1,6 +1,6 @@
 import { Folder } from 'lucide-react';
 import { useWorkStore } from '@/lib/work/store';
-import { isAuthorizedHostProject, isSampleProject } from '@/lib/work/workspace-restore';
+import { isAuthorizedHostProject } from '@/lib/work/workspace-restore';
 
 /** Work project selection lives in conversation chrome, never a second dock. */
 export function WorkProjectSelect() {
@@ -17,7 +17,7 @@ export function WorkProjectSelect() {
       onChange={(event) => { if (event.target.value) setActiveProject(event.target.value); }}>
       {!projects.length ? <option value="">Connect a project…</option> : null}
       {projects.map((item) => <option key={item.id} value={item.id}>
-        {item.name}{isAuthorizedHostProject(item) ? ' · host' : isSampleProject(item) ? ' · sample' : ''}
+        {item.name}{isAuthorizedHostProject(item) ? ' · host' : ''}
       </option>)}
     </select>
   </label>;
