@@ -231,7 +231,7 @@ export function TemplateBrowserDialog({ open, initialCategory = 'for-you', templ
         {(error || actionError) ? <div className="dcx-template-browser-alert" role="alert">{actionError || error}</div> : null}
         <div className="dcx-template-browser-scroll">
           <section className="dcx-template-results" aria-label={`${category} templates`}>
-            {loading && !templates.length ? <div className="dcx-template-loading" role="status"><span/><span/><span/><small>Loading shared templates…</small></div>
+            {loading && !visible.length && category !== 'code' ? <div className="dcx-template-loading" role="status"><span/><span/><span/><small>Loading shared templates…</small></div>
                 : visible.length ? <div className="dcx-template-groups">{groups.map(group => <section key={group.title} className="dcx-template-group" aria-label={group.title}><div className="dcx-template-group-heading" hidden={group.title === 'Editable templates'}><h3>{group.title}</h3><span>{group.items.length}</span></div><div className="dcx-template-card-grid">{group.items.map((template) => <article className="dcx-template-card" key={template.id}>
                   <button type="button" className="dcx-template-card-select" onClick={() => void onSelectTemplate(template)} disabled={busyId === template.id || (!template.payloadUrl && template.kind !== 'source_reference')} aria-label={`${template.kind === 'source_reference' ? 'Open reference' : 'Use'} ${template.title}`} aria-busy={busyId === template.id}>
                     <TemplateVisual template={template}/>
