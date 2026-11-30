@@ -1,6 +1,6 @@
 # CAD execution storage and delivery
 
-**Authority:** `@inneranimalmedia/agentsam-sdk` owns CAD project/SAM contracts. CAD Creator owns its Worker routes and manifest. Existing `agentsam_cad_jobs`, `scene_snapshots`, and `agentsam_artifacts` D1 tables remain the database authority; no second schema or job registry is introduced.
+**Authority:** `@inneranimalmedia/agentsam-sdk` owns CAD project/SAM contracts. PrimeTech owns its Worker routes and manifest. Existing `agentsam_cad_jobs`, `scene_snapshots`, and `agentsam_artifacts` D1 tables remain the database authority; no second schema or job registry is introduced.
 
 ## Local CAD runtime and filesystem
 
@@ -20,7 +20,7 @@ Authenticated local HTTP file routes:
 
 All file operations require the CAD service's trusted bearer token. Traversal, unknown mounts and unbounded raw writes are rejected. A Docker volume persists across restart/container replacement but can still be lost if explicitly deleted by its owner; production systems should separately deliver durable artifacts to R2.
 
-## Hosted CAD Creator Worker
+## Hosted PrimeTech Worker
 
 Bindings are declared in `backend/wrangler.jsonc`: `DB` → `inneranimalmedia-business`, `WEBSITE_ASSETS` → `cad`. The installed application manifest declares the artifact prefix, bucket name, OAuth audience and required scopes.
 

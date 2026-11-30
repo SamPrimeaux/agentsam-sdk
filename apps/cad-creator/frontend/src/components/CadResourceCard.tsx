@@ -20,7 +20,7 @@ export interface CadResourceCardProps {
 }
 
 /**
- * Shared Creative Department resource-card grammar for CAD Creator.
+ * Shared Creative Department resource-card grammar for PrimeTech.
  * Lightweight previews only — never mounts a live 3D engine inside the card.
  */
 export function CadResourceCard({
@@ -42,13 +42,13 @@ export function CadResourceCard({
     <article
       className={`cad-resource-card${selected ? ' is-selected' : ''}${disabled ? ' is-disabled' : ''} ${className}`.trim()}
       data-preview-kind={previewKind}
-      aria-label={ariaLabel || `${title} · CAD Creator`}
+      aria-label={ariaLabel || `${title} · PrimeTech`}
     >
       <div className="cad-resource-card__preview" aria-hidden={false}>
         {preview}
         <span className="cad-resource-card__app">
           <Box size={12} aria-hidden="true" />
-          CAD Creator
+          PrimeTech
         </span>
         <span className="cad-resource-card__kind">{category}</span>
       </div>

@@ -1,7 +1,7 @@
 import {getTauriInvoke} from "./desktop/tauri";
 import type { DesignWorkspaceEvent } from "@inneranimalmedia/agentsam-workbench/design";
 /**
- * Host side of CAD Creator preview bridge (Local Studio owns conversation + write authority).
+ * Host side of PrimeTech preview bridge (Local Studio owns conversation + write authority).
  * Validates origin/source/channel/version. Guest messages are requests only:
  * cad.proposal is surfaced for host approval, never auto-applied by this module.
  */

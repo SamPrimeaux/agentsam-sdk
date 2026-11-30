@@ -1,4 +1,4 @@
-# CAD Creator — Creative Department Batch 1 (2026-11-01)
+# PrimeTech — Creative Department Batch 1 (2026-11-01)
 
 ## Decision: gallery / resource-card SSOT
 

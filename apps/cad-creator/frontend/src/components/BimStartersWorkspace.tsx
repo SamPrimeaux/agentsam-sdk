@@ -152,7 +152,7 @@ export function BimStartersWorkspace({ onReturn }: { onReturn: () => void }) {
     fetch('/api/cad/bim-starters', { signal: controller.signal })
       .then(async (r) => {
         if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) {
-          throw new Error('Native BIM library requires the local CAD runtime. Open standalone CAD Creator on this machine.');
+          throw new Error('Native BIM library requires the local CAD runtime. Open standalone PrimeTech on this machine.');
         }
         return r.json();
       })
@@ -222,7 +222,7 @@ export function BimStartersWorkspace({ onReturn }: { onReturn: () => void }) {
     {!active&&inspectedSource ? <CadSourceInspector source={inspectedSource} onBack={()=>setSelectedSourceId(null)}/> : !active ? <div className="cad-project-gallery flex-1">
       <header className="cad-project-gallery__head">
         <div>
-          <p className="cad-project-gallery__eyebrow">CAD Creator</p>
+          <p className="cad-project-gallery__eyebrow">PrimeTech</p>
           <h2>Native BIM starter library</h2>
           <p>Static thumbnails open into an inspectable mesh derivative. FreeCAD remains the editable source of truth.</p>
         </div>

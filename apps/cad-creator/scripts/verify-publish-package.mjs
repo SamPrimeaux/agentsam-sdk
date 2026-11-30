@@ -82,4 +82,4 @@ if (!Array.isArray(pkg.files) || pkg.files.some((entry) => entry.startsWith('ref
   throw new Error('reference/donor files must never be part of the publish whitelist');
 }
 
-console.log('CAD Creator publish package verification OK');
+console.log('PrimeTech publish package verification OK');

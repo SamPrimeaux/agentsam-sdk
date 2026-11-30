@@ -1,7 +1,7 @@
 {
   "schema": "agentsam.app.v1",
   "id": "cad-creator",
-  "name": "AgentSam CAD Creator",
+  "name": "PrimeTech",
   "kind": "app",
   "package": "@inneranimalmedia/agentsam-cad-creator",
   "version": "2.6.18",
@@ -220,7 +220,7 @@
       },
       "navigation": {
         "surface": "admin-nav",
-        "label": "CAD Creator",
+        "label": "PrimeTech",
         "icon": "box",
         "primary": true,
         "key": "cad-creator"

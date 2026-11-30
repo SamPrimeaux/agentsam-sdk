@@ -1,4 +1,4 @@
-# CAD Creator professional inspector
+# PrimeTech professional inspector
 
 The editor entry point is `frontend/src/app/CadCreatorApp.tsx`. The right dock selects families from the shared `@inneranimalmedia/agentsam-workbench/studio-panels` catalog. Native project records and imported scene elements retain separate edit paths. The active viewport registers its camera and renderer commands with `world-view-store.ts`.
 

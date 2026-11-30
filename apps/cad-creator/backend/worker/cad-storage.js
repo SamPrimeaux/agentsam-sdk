@@ -1,6 +1,6 @@
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
 /**
- * CAD Creator hosted artifact authority. The Worker holds D1/R2 bindings;
+ * PrimeTech hosted artifact authority. The Worker holds D1/R2 bindings;
  * neither the browser nor the CAD container receives Cloudflare credentials.
  * Authentication is delegated to the existing OAuth token verification service.
  */

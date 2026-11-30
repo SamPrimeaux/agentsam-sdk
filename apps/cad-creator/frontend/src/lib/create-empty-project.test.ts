@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest';
 import {applyDesignOperation,validateDesignOperation} from '@inneranimalmedia/agentsam-cad-shared';
 import {createEmptyCadProject} from './create-empty-project';
 
-describe('CAD Creator real authoring contracts',()=>{
+describe('PrimeTech real authoring contracts',()=>{
  it('starts an independent empty document with no forced example geometry',()=>{
   const a=createEmptyCadProject(),b=createEmptyCadProject();
   expect(a.id).not.toBe(b.id);

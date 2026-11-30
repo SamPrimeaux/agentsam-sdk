@@ -1,4 +1,4 @@
-# CAD Creator — Site, Landforms & Scenery
+# PrimeTech — Site, Landforms & Scenery
 
 ## Scope
 Terrain is a separate, editable, **metric** site document (`agentsam.cad.terrain.v1`) projected into the same Three.js world as the imported FreeCAD/Blender building. It is not a native BIM wall/roof operation. The source `.FCStd`, IFC, and published visual GLB are not rewritten when terrain is shaped.

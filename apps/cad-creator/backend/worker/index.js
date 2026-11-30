@@ -3,7 +3,7 @@ import appManifest from '../../agentsam.app.json';
 import { handleCadArtifact, handleCadEvidence } from './cad-storage.js';
 
 /**
- * Canonical Cloudflare Worker boundary for CAD Creator.
+ * Canonical Cloudflare Worker boundary for PrimeTech.
  *
  * The current application backend is not yet Worker-native. This checked-in
  * shell reserves the runtime boundary without silently pretending the Node or

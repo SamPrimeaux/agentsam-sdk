@@ -19,7 +19,7 @@ test('sidebar groups expand inline, not as portal menus or floating cards', () =
   const destinations = [
     { id: 'home', label: 'Home', href: '/' },
     { id: 'apps', label: 'Apps', active: true, children: [
-      { id: 'cad', label: 'CAD Creator', href: '/cad', active: true },
+      { id: 'cad', label: 'PrimeTech', href: '/cad', active: true },
       { id: 'sites', label: 'Sites', href: '/cms' },
     ] },
     { id: 'products', label: 'Products', children: [
@@ -31,7 +31,7 @@ test('sidebar groups expand inline, not as portal menus or floating cards', () =
   assert.match(html, /aria-expanded="true" aria-controls="as-nav-submenu-apps"/);
   assert.match(html, /role="group" aria-label="Apps pages"/);
   assert.match(html, /aria-current="page"/);
-  assert.match(html, /CAD Creator/);
+  assert.match(html, /PrimeTech/);
   assert.match(html, /aria-expanded="false" aria-controls="as-nav-submenu-products"/);
   assert.doesNotMatch(html, /as-nav-popover/, 'navigation should not use flyout card popovers');
   assert.doesNotMatch(html, /All products/, 'other groups remain collapsed');

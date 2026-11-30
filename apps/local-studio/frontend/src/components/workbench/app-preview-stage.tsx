@@ -121,7 +121,7 @@ export function AppPreviewStage({
               }`}
             />
             <Layers className="size-3.5 text-indigo-500" />
-            <span>CAD Creator</span>
+            <span>PrimeTech</span>
             {designSelection && <span className="max-w-36 truncate font-normal text-muted-foreground" title={`${designSelection.resourceId} / ${designSelection.kind} / ${designSelection.id}`}>Selected · {designSelection.kind}</span>}
           </div>
         </div>
@@ -166,7 +166,7 @@ export function AppPreviewStage({
           key={reloadKey}
           ref={iframeRef}
           src={url}
-          title="AgentSam CAD Creator Preview"
+          title="PrimeTech Preview"
           className="size-full border-0"
           allow="accelerometer; camera; gyroscope; microphone; cross-origin-isolated"
           onLoad={() => {

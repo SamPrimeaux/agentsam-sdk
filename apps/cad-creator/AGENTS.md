@@ -1,4 +1,4 @@
-# CAD Creator workspace rules
+# PrimeTech workspace rules
 
 `apps/cad-creator/` is an independent application workspace embedded in the SDK repository for development and export. It is not part of the SDK root npm workspace graph.
 
@@ -12,7 +12,7 @@
 
 ## Cross-product architecture
 
-CAD Creator must not import from `apps/local-studio/`. Product-neutral AgentSam UI/runtime contracts belong in top-level `packages/` packages. The intended extraction order is:
+PrimeTech must not import from `apps/local-studio/`. Product-neutral AgentSam UI/runtime contracts belong in top-level `packages/` packages. The intended extraction order is:
 
 1. `packages/agentsam-contracts/` for framework-neutral AgentSam messages/events/runs/tools/artifacts/context.
 2. `packages/agentsam-workbench/` for reusable React agent/workbench UI.

@@ -1,7 +1,7 @@
-# CAD Creator — Chess vs Franka (functional preview)
+# PrimeTech — Chess vs Franka (functional preview)
 
 ## Goal
-Open CAD Creator → Robotics and play White against the Franka Panda arm
+Open PrimeTech → Robotics and play White against the Franka Panda arm
 acting as Black. This extends the existing MuJoCo scene; there is no
 separate chess application or duplicate CAD editor.
 

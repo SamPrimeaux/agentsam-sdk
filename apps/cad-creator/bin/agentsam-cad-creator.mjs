@@ -19,7 +19,7 @@ const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 function usage() {
   console.log(`
-AgentSam CAD Creator
+PrimeTech
 
   agentsam-cad-creator [preview] [--port 3000]
   agentsam-cad-creator scaffold <directory>
@@ -133,7 +133,7 @@ function scaffold(targetArg) {
   }
 
   scaffoldRootPackage(targetRoot);
-  console.log(`Created AgentSam CAD Creator scaffold at ${targetRoot}`);
+  console.log(`Created PrimeTech scaffold at ${targetRoot}`);
   console.log('Next:');
   console.log(`  cd ${targetRoot}`);
   console.log('  npm install');
@@ -153,7 +153,7 @@ async function preview(args) {
   process.env.NODE_ENV = 'production';
   process.env.PORT = String(port);
   process.chdir(path.join(packageRoot, 'backend'));
-  console.log(`AgentSam CAD Creator → http://127.0.0.1:${port}`);
+  console.log(`PrimeTech → http://127.0.0.1:${port}`);
   console.log('Press Ctrl-C to stop.');
   await import(pathToFileURL(server).href);
 }
@@ -180,7 +180,7 @@ async function runDoctor(args = []) {
     return;
   }
 
-  console.log('AgentSam CAD Creator Doctor');
+  console.log('PrimeTech Doctor');
   console.log(`  Package root:   ${packageRoot}`);
   console.log(`  Frontend build: ${fs.existsSync(index) ? 'ready' : 'missing'}`);
   console.log(`  Backend build:  ${fs.existsSync(server) ? 'ready' : 'missing'}`);

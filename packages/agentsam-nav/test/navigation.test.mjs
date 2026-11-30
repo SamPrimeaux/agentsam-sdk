@@ -113,9 +113,9 @@ test('active project expands to show live conversations, without duplicating the
 });
 
 test('active installed app identity is host-owned and Chat / Work remains a task mode', () => {
-  const value = { brand:{name:'CAD Creator',icon:React.createElement('span',{'data-app-icon':'cad'},'CAD')}, mode:'work', onModeChange:()=>{} };
+  const value = { brand:{name:'PrimeTech',icon:React.createElement('span',{'data-app-icon':'cad'},'CAD')}, mode:'work', onModeChange:()=>{} };
   const html=renderToString(React.createElement(Nav.Provider,{value,defaultOpen:true},React.createElement(Nav.Sidenav),React.createElement(Nav.ModeSwitcher)));
-  assert.match(html,/CAD Creator/);
+  assert.match(html,/PrimeTech/);
   assert.match(html,/data-app-icon="cad"/);
   assert.match(html,/aria-label="Conversation mode"/);
   assert.match(html,/aria-pressed="true">Work/);

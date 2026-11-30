@@ -131,7 +131,7 @@ def build(source: Path, output: Path, *, deflection: float = 32.0, working: bool
                 objects[-1]["mesh_error"] = str(error)[:200]
         _pad(buffers)
         gltf = {
-            "asset": {"version": "2.0", "generator": "AgentSam CAD Creator / native FreeCAD mesh derivative"},
+            "asset": {"version": "2.0", "generator": "PrimeTech / native FreeCAD mesh derivative"},
             "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes,
             "materials": materials,
             "meshes": meshes, "buffers": [{"byteLength": len(buffers)}],

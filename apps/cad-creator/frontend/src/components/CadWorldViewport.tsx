@@ -678,7 +678,7 @@ export function CadWorldViewport({terrainHost,modelUrl,manifestUrl,sceneLabel,re
        orbit.current.distance=Math.max(minDistance,Math.min(maxDistance,orbit.current.distance*Math.exp(step*.0015)));
      }}/>
    <div className="cad-viewport-overlay" aria-label="3D viewport status">
-     <div className="cad-viewport-overlay__chip cad-viewport-overlay__identity"><span>CAD Creator</span><span className="cad-viewport-overlay__sep" aria-hidden="true">·</span><strong title={sceneLabel}>{sceneLabel}</strong></div>
+     <div className="cad-viewport-overlay__chip cad-viewport-overlay__identity"><span>PrimeTech</span><span className="cad-viewport-overlay__sep" aria-hidden="true">·</span><strong title={sceneLabel}>{sceneLabel}</strong></div>
      <div className="cad-viewport-overlay__chip"><span>Rev {revision}</span><span className="cad-viewport-overlay__sep" aria-hidden="true">·</span><span>{mode==='walk'?'Walk':'Orbit'}</span></div>
      {progress||error?null:<div className="cad-viewport-overlay__hint">Lightweight HUD · full GLB loads only in this workspace</div>}
    </div>

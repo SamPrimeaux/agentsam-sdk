@@ -29,7 +29,7 @@ export function CadViewportOverlay({
     <div className="cad-viewport-overlay" aria-label={`${mode === '2d' ? '2D' : '3D'} viewport status`}>
       <div className="cad-viewport-overlay__chip cad-viewport-overlay__identity">
         <Box size={12} aria-hidden="true" />
-        <span>CAD Creator</span>
+        <span>PrimeTech</span>
         <span className="cad-viewport-overlay__sep" aria-hidden="true">·</span>
         <strong title={projectName}>{projectName || 'Untitled'}</strong>
       </div>

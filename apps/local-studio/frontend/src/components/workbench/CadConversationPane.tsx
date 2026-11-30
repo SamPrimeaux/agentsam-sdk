@@ -25,5 +25,5 @@ export function WorkspaceConversationPane({workspace,selected}: {workspace:strin
 }
 
 export function CadConversationPane({selected}: {selected?:string}) {
-  return <WorkspaceConversationPane workspace="CAD Creator" selected={selected} />;
+  return <WorkspaceConversationPane workspace="PrimeTech" selected={selected} />;
 }

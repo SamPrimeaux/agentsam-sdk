@@ -459,7 +459,7 @@ If you want, I can also **put this directly into `SamPrimeaux/AgentSamCadCreatio
 
 ## Installable AgentSam app package
 
-CAD Creator is packaged independently from the core SDK as:
+PrimeTech is packaged independently from the core SDK as:
 
 ```text
 @inneranimalmedia/agentsam-cad-creator
@@ -513,7 +513,7 @@ From there it is source-ready for a Git repository:
 ```bash
 git init
 git add .
-git commit -m "Initial AgentSam CAD Creator app"
+git commit -m "Initial PrimeTech app"
 ```
 
 ### Cloudflare status
@@ -541,7 +541,7 @@ npm package
 The durable boundary is:
 
 ```text
-CAD Creator / Local Studio / CLI / MCP / workflows
+PrimeTech / Local Studio / CLI / MCP / workflows
                     │
                     ▼
           normalized AgentSam CAD tools
@@ -600,9 +600,9 @@ Project writes are revision-guarded. Builds and downstream artifacts are tied ba
 
 The canonical C++ OpenCascade engine lives in `packages/agentsam-occt/native/`; `services/cad/occt/` remains a compatibility CMake entrypoint. The local host build was tested with OpenCascade **7.9.3** and installed as `~/.agentsam/bin/agentsam-occt`. The package-owned `createOcctNativeProvider` implements actual kernel doctor, STEP export/reopen, volume inspection, and SHA-256 artifact verification.
 
-CAD Creator now consumes this engine **through the same `cad.project.v1` nine-tool vocabulary**. A saved editable `parametricObjects` entry with `generator: "occt"`, `generatorTemplate: "box"`, and `source: "occt:box"` can be built by `design_model_build` with `engine: "occt"` and its `parametric_object_id`. `design_model_inspect` and `design_model_export` with `format: "step"` then verify the exact revision and deliver its STEP artifact. The existing Blender scene build/render remains the default. This proves a **native precision solid**, not yet a complete IFC/BIM architectural compiler.
+PrimeTech now consumes this engine **through the same `cad.project.v1` nine-tool vocabulary**. A saved editable `parametricObjects` entry with `generator: "occt"`, `generatorTemplate: "box"`, and `source: "occt:box"` can be built by `design_model_build` with `engine: "occt"` and its `parametric_object_id`. `design_model_inspect` and `design_model_export` with `format: "step"` then verify the exact revision and deliver its STEP artifact. The existing Blender scene build/render remains the default. This proves a **native precision solid**, not yet a complete IFC/BIM architectural compiler.
 
-The actual `MiniAgentSam` component is consumed from `@inneranimalmedia/agentsam-workbench/agent` (v2.6.12). In Local Studio's embedded CAD Creator, bounded descriptive selections are submitted over the existing host-controlled conversation bridge, where authentication, approvals, proposals and writes remain host responsibilities. Standalone mode saves a copyable request draft, not an unapproved AI edit. Do not describe the copilot as an independently authorized model runner.
+The actual `MiniAgentSam` component is consumed from `@inneranimalmedia/agentsam-workbench/agent` (v2.6.12). In Local Studio's embedded PrimeTech, bounded descriptive selections are submitted over the existing host-controlled conversation bridge, where authentication, approvals, proposals and writes remain host responsibilities. Standalone mode saves a copyable request draft, not an unapproved AI edit. Do not describe the copilot as an independently authorized model runner.
 
 Host engine discovery is explicit: the verified local OCCT, OpenSCAD, and Blender engines are distinct from FreeCAD's currently failing CLI probe and absent build123d/IfcOpenShell Python dependencies. The company D1 inventory records these as **disabled host-scoped engine connections**, and the existing hosted CAD tools remain **inactive** pending deployed dispatcher authorization/verification. The draft `cad.occt_step_roundtrip` workflow is cataloged with validation, save, build, inspection, export and receipt stages.
 
@@ -727,15 +727,15 @@ Reusable CAD machinery must remain visible in the AgentSam registry:
 - `agentsam_capabilities` and tool-capability mappings describe what each tool can do.
 - `agentsam_workflows` owns reusable CAD workflows.
 - `agentsam_plugins`/engine inventory should represent installed or connectable execution engines.
-- `asset_relationships` links CAD Creator to its tools, workflows, command surface, repository, reusable packages, and engines.
+- `asset_relationships` links PrimeTech to its tools, workflows, command surface, repository, reusable packages, and engines.
 
 External engines such as IfcOpenShell, build123d, FreeCAD, OpenSCAD and Blender are dependencies/integrations, not InnerAnimalMedia products.
 
 ### Development rule
 
-**No new CAD Creator engine or provider integration should merge unless its reusable operation contract and adapter boundary already have an AgentSam SDK home.**
+**No new PrimeTech engine or provider integration should merge unless its reusable operation contract and adapter boundary already have an AgentSam SDK home.**
 
-Use CAD Creator as the production/reference host that proves the abstraction. When an operation survives real app usage, tests, failure cases, discovery, auth/authority rules and deployment, keep that machinery reusable rather than copying it into another app.
+Use PrimeTech as the production/reference host that proves the abstraction. When an operation survives real app usage, tests, failure cases, discovery, auth/authority rules and deployment, keep that machinery reusable rather than copying it into another app.
 
 This is the same product-development pattern used elsewhere in AgentSam: the SDK owns normalized contracts and execution machinery; real applications prove them.
 

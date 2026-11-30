@@ -35,7 +35,7 @@ export function CadStandaloneShell() {
     brand:{name:'AgentSam',home:'/cad',logo:'https://imagedelivery.net/g7wf09fCONpnidkRnR_5vw/d1864d11-4485-4a38-1849-168f567aa200/avatar'},
     project:{id:ownerLocal?'dreamhouse-v1-wip':'public-demo',name:activeProject},
     destinations:[
-      {id:'cad',label:'CAD Creator',href:'/cad',icon:<img src="/studio/samsketch-icon.png" alt="" width={20} height={20} className="rounded-md"/>,active:true},
+      {id:'cad',label:'PrimeTech',href:'/cad',icon:<img src="/studio/samsketch-icon.png" alt="" width={20} height={20} className="rounded-md"/>,active:true},
       {id:'dreamhouse',label:ownerLocal?'DreamHouse · V1 schematic':'DreamHouse · Public Example',href:'/cad/world',icon:<LayoutGrid/>},
       {id:'new',label:'New CAD project',href:'/cad/new',icon:<Plus/>},
       // Hosted AgentSam destinations only exist for the owner; the public studio never links out to another app.

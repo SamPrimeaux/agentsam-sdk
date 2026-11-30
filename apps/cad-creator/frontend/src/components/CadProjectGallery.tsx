@@ -63,10 +63,10 @@ export function CadProjectGallery({
   };
 
   return (
-    <div className="cad-project-gallery" aria-label="CAD Creator projects and revisions">
+    <div className="cad-project-gallery" aria-label="PrimeTech projects and revisions">
       <header className="cad-project-gallery__head">
         <div>
-          <p className="cad-project-gallery__eyebrow">CAD Creator</p>
+          <p className="cad-project-gallery__eyebrow">PrimeTech</p>
           <h2>Projects & revisions</h2>
           <p>Lightweight previews open into the real 2D / 3D workspace — no live engine in the gallery.</p>
         </div>

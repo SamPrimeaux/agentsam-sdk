@@ -86,7 +86,7 @@ export function CadStudioPage() {
       <div data-cad-editor-stage className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {chatOpen && <CadConversationPane selected={selection?.object.label} />}
         <div data-cad-iframe-region data-annotation-target="cad-viewport" aria-label="CAD viewport" className={"relative min-h-0 min-w-0 flex-1 overflow-hidden "+(chatOpen ? "hidden md:block" : "block")}>
-          <iframe ref={iframeRef} title="CAD Creator" src={cadEmbeddedUrl({ projectId: search.project, revision: search.revision })}
+          <iframe ref={iframeRef} title="PrimeTech" src={cadEmbeddedUrl({ projectId: search.project, revision: search.revision })}
             className="absolute inset-0 block h-full w-full border-0" allow="fullscreen" />
         </div>
       </div>

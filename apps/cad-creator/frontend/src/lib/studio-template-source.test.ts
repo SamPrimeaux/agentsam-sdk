@@ -16,7 +16,7 @@ function catalogItem(overrides: Partial<QuickAddItem>): QuickAddItem {
     tab: 'templates',
     kind: 'cad_project_template',
     category: 'architecture',
-    pack: 'CAD Creator',
+    pack: 'PrimeTech',
     title: 'Registered starter',
     description: 'A server-registered CAD starter',
     specs: {},

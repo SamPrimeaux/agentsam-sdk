@@ -196,7 +196,7 @@ export const ParametricEditor: React.FC<ParametricEditorProps> = ({
               </button>
             ))}
             {catalog.status === 'ready' && parametricTemplates.length === 0 && (
-              <p className="text-xs text-[var(--cad-muted)]">No parametric templates are registered for CAD Creator.</p>
+              <p className="text-xs text-[var(--cad-muted)]">No parametric templates are registered for PrimeTech.</p>
             )}
           </div>
         </div>

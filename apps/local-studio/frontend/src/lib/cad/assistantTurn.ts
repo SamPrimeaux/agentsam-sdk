@@ -21,7 +21,7 @@ export function formatCadAssistantPrompt(turn: CadAssistantTurn): string {
     ? `Selected CAD object: ${sel.object.label} (${sel.object.type}, ${sel.object.id}).
 Workspace: ${sel.workspace}. Project: ${sel.project_id}. Revision: ${sel.revision_ref || sel.revision || 'Unsaved draft'}. Units: ${sel.object.units}.`
     : "No CAD object selected.";
-  return `CAD Creator request:
+  return `PrimeTech request:
 ${turn.prompt.trim()}
 
 ${context}

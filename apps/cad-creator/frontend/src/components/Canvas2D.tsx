@@ -884,7 +884,7 @@ export const Canvas2D: React.FC<Props> = ({
 
   return (
     <div ref={containerRef} className="w-full h-full relative bg-[var(--cad-bg)] overflow-hidden flex flex-col select-none">
-      {/* Legacy dock is retained for other consumers; CAD Creator supplies the main direct-tool ribbon. */}
+      {/* Legacy dock is retained for other consumers; PrimeTech supplies the main direct-tool ribbon. */}
       {showToolToolbar && <div className="absolute top-2.5 left-2.5 z-10 flex items-center space-x-0.5 bg-[var(--cad-surface)] border border-[var(--cad-line)] p-1 rounded shadow-lg">
         {isViewer && (
           <div className="px-2 py-1 bg-[var(--cad-hover)] border border-[var(--cad-line)] rounded text-[length:var(--text-xs)] font-mono text-[var(--cad-accent-ink)] flex items-center space-x-1 mr-1">

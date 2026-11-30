@@ -76,7 +76,7 @@
     },
     {
       "id": "visual:cad-public",
-      "name": "CAD Creator \u2014 public preview",
+      "name": "PrimeTech \u2014 public preview",
       "group": "Products & Apps",
       "owner": "cad-creator",
       "source": "apps/cad-creator",
@@ -148,7 +148,7 @@
     },
     {
       "id": "visual:cad-editor",
-      "name": "CAD Creator \u2014 authenticated 3D editor",
+      "name": "PrimeTech \u2014 authenticated 3D editor",
       "group": "Products & Apps",
       "owner": "cad-creator",
       "source": "apps/cad-creator/frontend/src",

@@ -1,4 +1,4 @@
-# CAD Creator — Native OCCT Project Round-Trip Acceptance
+# PrimeTech — Native OCCT Project Round-Trip Acceptance
 
 Date: 2026-10-18 · Product: `cad-creator` · Canonical project contract: `cad.project.v1`
 
@@ -10,7 +10,7 @@ Date: 2026-10-18 · Product: `cad-creator` · Canonical project contract: `cad.p
 | C++ engine | `packages/agentsam-occt/native/main.cpp` + `native/CMakeLists.txt`; compatibility build entry `services/cad/occt/CMakeLists.txt`; native binary at `~/.agentsam/bin/agentsam-occt` | Compiled; `--doctor` passed |
 | SDK provider | `src/lib/cad/occt-native-provider.mjs` with bounded subprocess doctor, authorized artifact root, STEP reopen, SHA-256 | Verified locally |
 | Canonical project | `design_model_build`, `design_model_inspect`, `design_model_export` on saved `cad.project.v1` revision | Verified locally |
-| CAD Creator API | Local `/api/cad/project/tools/:name`, `native/doctor` and scoped artifact route | Real HTTP proof passed |
+| PrimeTech API | Local `/api/cad/project/tools/:name`, `native/doctor` and scoped artifact route | Real HTTP proof passed |
 | Reusable CAD copilot | `@inneranimalmedia/agentsam-workbench/agent` `MiniAgentSam`; embedded requests via existing Local Studio host bridge | Built; end-user visual acceptance pending |
 | Embedded packaging | CAD app built for `/cad-creator/` and staged into Local Studio public assets | Build passed locally |
 | Desktop installer | Complete Local Studio `desktop-dist` + Chrome smoke + signed app/DMG | **Blocked / not verified** |

@@ -52,7 +52,7 @@ try{
 if(process.env.COMPONENTS_ONLY==='1') { await browser.close(); await writeFile(join(folder,'component-manifest.json'),JSON.stringify(manifest,null,2)+'\n'); console.log('COMPONENT CAPTURES',manifest.items.map(x=>x.id+' '+x.status).join(' | '));process.exit(0);}
 const publicPages=[
  {name:'AgentSam — public site',slug:'agentsam-public',group:'Products & Apps',owner:'local-studio',source:'apps/local-studio',url:'https://agentsam.inneranimalmedia.com/'},
- {name:'CAD Creator — public preview',slug:'cad-public',group:'Products & Apps',owner:'cad-creator',source:'apps/cad-creator',url:'https://cad.inneranimalmedia.com/#aspiration'},
+ {name:'PrimeTech — public preview',slug:'cad-public',group:'Products & Apps',owner:'cad-creator',source:'apps/cad-creator',url:'https://cad.inneranimalmedia.com/#aspiration'},
  {name:'InnerAnimalMedia — website',slug:'inneranimal-public',group:'Commerce & Themes',owner:'inneranimalmedia',source:'apps/ecommerce-cms-agentsam',url:'https://inneranimalmedia.com/'},
  {name:'Theme packages — public preview',slug:'themes-public',group:'Commerce & Themes',owner:'ecommerce-cms-agentsam',source:'apps/ecommerce-cms-agentsam/frontend',url:'https://themes.inneranimalmedia.com/'},
  {name:'Growth — authenticated SPA',slug:'growth-app',group:'Products & Apps',owner:'ecommerce-cms-agentsam',source:'apps/ecommerce-cms-agentsam/apps/growth/agentsam.package.json',url:'https://agentsam.inneranimalmedia.com/apps/ecommerce-cms-agentsam?page=%2Fadmin%2Fgrowth'},

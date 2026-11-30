@@ -1,4 +1,4 @@
-/** Bridge between CAD Creator (iframe guest) and the host-owned AgentSam conversation.
+/** Bridge between PrimeTech (iframe guest) and the host-owned AgentSam conversation.
  * Mirrors lib/database/assistantContext: events can fire before chat mounts — buffer latest. */
 export interface CadAssistantPayload { request_id: string; prompt: string; selection: unknown }
 let pending: CadAssistantPayload | null = null;

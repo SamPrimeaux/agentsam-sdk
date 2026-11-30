@@ -6,7 +6,7 @@ const source = path.resolve(appRoot, '..', '..', 'protocol', 'cad', 'cad.project
 const destination = path.join(appRoot, 'schemas', 'cad.project.v2.schema.json');
 const expectedId = 'https://schemas.inneranimalmedia.com/apps/cad-creator/schemas/cad.project.v2.schema.json';
 
-// The SDK protocol is authoritative. CAD Creator packages the exact same
+// The SDK protocol is authoritative. PrimeTech packages the exact same
 // artifact so customers can validate locally or fetch it from the public R2 URL.
 if (!fs.existsSync(source)) {
   throw new Error('Missing SDK-owned CAD v2 protocol schema: ' + source);

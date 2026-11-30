@@ -1,4 +1,4 @@
--- Registers CAD Creator architectural stock fixtures in the canonical studio_templates catalog.
+-- Registers PrimeTech architectural stock fixtures in the canonical studio_templates catalog.
 -- Idempotent: deterministic ids, upsert on id.
 INSERT INTO studio_templates (id, sku, app_id, resource_kind, pack_slug, pack_title, category, title, description, specs_json, status, sort_order)
 VALUES

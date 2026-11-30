@@ -489,7 +489,7 @@ function CoworkerChat({ tabId }: { tabId: string }) {
       apply(detail);
     };
     window.addEventListener("agentsam:database-assistant-context", onContext);
-    // CAD Creator guest: prompt + structured selection arrive as conversation context/draft.
+    // PrimeTech guest: prompt + structured selection arrive as conversation context/draft.
     const applyCad = (detail: any) => {
       if (!detail?.prompt) return;
       const sel = detail.selection?.object ? ` [CAD selection: ${detail.selection.object.label} ${detail.selection.object.id}, project ${detail.selection.project_id} rev ${detail.selection.revision}, units in]` : "";

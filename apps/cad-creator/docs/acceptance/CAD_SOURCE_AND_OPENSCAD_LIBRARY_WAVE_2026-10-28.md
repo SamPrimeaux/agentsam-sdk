@@ -2,11 +2,11 @@
 
 Date: 2026-10-28
 Status: LOCAL VERIFIED — NOT MERGED OR DEPLOYED
-Versions: CAD Creator 2.6.15; Local Studio/Backend 2.6.15; OpenSCAD catalog contract agentsam.openscad-library.v2.
+Versions: PrimeTech 2.6.15; Local Studio/Backend 2.6.15; OpenSCAD catalog contract agentsam.openscad-library.v2.
 
 ## Implementation
 
-- Retained the original CAD Creator and the two existing native FreeCAD BIM starters.
+- Retained the original PrimeTech and the two existing native FreeCAD BIM starters.
 - Indexed 84 local project files: 80 DreamHouse and four AgentSam 3D Studio. Source roles are explicitly native, review or evidence.
 - Source inspector: GLB viewer using shared AgentSam 3D Viewer, image/text preview, original download and deliberate native-application actions for FreeCAD, Blender and OpenSCAD. Only stable indexed source IDs may be resolved.
 - D1 registry API is implemented in the actual Local Studio Worker, which hosts agentsam.inneranimalmedia.com. Account-session authorization for listing, superadmin approval for create/edit/deactivate with version conflict checks. D1 table: agentsam_openscad_libraries.

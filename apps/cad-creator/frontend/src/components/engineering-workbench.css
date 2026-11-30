@@ -1,4 +1,4 @@
-/* CAD workspace surfaces: the actual CAD Creator host owns this chrome and its behavior. */
+/* CAD workspace surfaces: the actual PrimeTech host owns this chrome and its behavior. */
 .cad-workspace-body{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden;background:var(--cad-bg)}
 .cad-workspace-stage{flex:1;min-width:0;min-height:0;position:relative;display:flex;overflow:hidden}
 .cad-work-pane{flex:0 0 auto;width:248px;min-width:184px;max-width:390px;resize:horizontal;overflow:hidden;display:flex;flex-direction:column;background:var(--cad-surface);color:var(--cad-ink);border-right:1px solid var(--cad-line);font:var(--fw-body) var(--text-sm)/var(--leading-normal) var(--font-sans)}

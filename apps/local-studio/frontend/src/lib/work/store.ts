@@ -97,7 +97,7 @@ const SIDE_TITLES: Record<SideKind, string> = {
   terminal: "CLI",
   artifacts: "Artifacts",
   deploy: "Ship",
-  app: "CAD Creator",
+  app: "PrimeTech",
   media: "MovieMode",
   goal: "Edit goal",
   database: "Database",
