@@ -95,3 +95,6 @@ func (s *Store) Token() string {
 	defer s.mu.RUnlock()
 	return s.token
 }
+
+// Dir is the agentsam state directory (~/.agentsam, or AGENTSAM_HOME).
+func Dir() (string, error) { return dir() }

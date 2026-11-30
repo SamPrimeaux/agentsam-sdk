@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -29,7 +30,14 @@ const tokenHeader = "X-Agentsamd-Token"
 
 func main() {
 	listen := flag.String("listen", envOr("AGENTSAMD_LISTEN", "127.0.0.1:18765"), "HTTP listen address")
+	relayURL := flag.String("relay-url", "", "wss:// relay endpoint agentsamd dials out to (transport direct_wss); empty disables")
+	relayTokenFile := flag.String("relay-token-file", "", "file holding the relay connection credential (default ~/.agentsam/relay.token)")
+	if len(os.Args) > 1 && os.Args[1] == "tunnel" {
+		os.Exit(runTunnel(os.Args[2:]))
+	}
 	flag.Parse()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	tokenStore, err := localauth.LoadOrCreate()
 	if err != nil {
@@ -150,6 +158,9 @@ func main() {
 		return dockerapi.NewClient(sock), nil
 	}))
 
+	relayClient := startRelay(ctx, *listen, tokenStore.Token(), *relayURL, *relayTokenFile)
+	mux.HandleFunc("/v1/relay/status", relayStatusHandler(relayClient, checkHeaderAuth))
+
 	handler := corsMiddleware(mux)
 
 	server := &http.Server{
@@ -168,6 +179,7 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
+	cancel()
 	_ = server.Close()
 	fmt.Fprintln(os.Stderr, "agentsamd stopped")
 }
