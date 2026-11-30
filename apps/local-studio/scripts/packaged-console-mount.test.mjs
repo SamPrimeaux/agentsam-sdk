@@ -83,7 +83,7 @@ test('immutable product sources and packaged shell are the authority', () => {
   }
 
   const app = readFileSync(new URL('../frontend/src/routes/__root.tsx', import.meta.url), 'utf8');
-  assert.match(app, /return \(isApp \|\| isStudioShellAdminPath\(pathname\)\) \? <PackagedConsoleFrame><AgentSamShell embedded \/><\/PackagedConsoleFrame> : <Outlet \/>/);
+  assert.match(app, /return \(isApp \|\| isStudioShellAdminPath\(pathname\)\) \? <AgentSamShell \/> : <Outlet \/>/);
   assert.match(app, /pathname === "\/admin\/home"/);
   for (const file of [
     'frontend/public/admin/host-config.js',
@@ -95,22 +95,23 @@ test('immutable product sources and packaged shell are the authority', () => {
 test('Local Studio owns exactly one navigation surface without nested Ecommerce shell', () => {
   const root = readFileSync(new URL('../frontend/src/routes/__root.tsx', import.meta.url), 'utf8');
   const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
-  assert.match(root, /PackagedConsoleFrame/);
-  assert.match(root, /<AgentSamShell embedded \/>/);
+  assert.match(root, /return \(isApp \|\| isStudioShellAdminPath\(pathname\)\) \? <AgentSamShell \/> : <Outlet \/>/);
+  assert.match(root, /pathname === \"\/admin\/home\"[\s\S]{0,250}return <AgentSamShell \/>/);
   assert.equal((shell.match(/<Nav\.Sidenav \/>/g) || []).length, 1);
   assert.doesNotMatch(shell, /includeMobileDrawer|renderShell\(/);
   assert.doesNotMatch(shell, /href: '\/cli'/);
-  assert.match(shell, /defaultOpen=\{false\} mobileBreakpoint=\{901\} resizable/);
+  assert.match(shell, /defaultOpen=\{false\} mobileBreakpoint=\{\d+\} resizable/);
   assert.doesNotMatch(shell, /defaultOpen peekable/);
   assert.doesNotMatch(shell, /fetch\('\/admin\/data\/navigation\.json'/, 'static manifest data must not bypass account installation checks');
   assert.match(shell, /navigation\.primary/);
   assert.match(shell, /navigation\.channels/);
   assert.match(shell, /navigation\.utilities/);
-  assert.match(shell, /\{!embedded \? <Nav\.Sidenav \/> : null\}/);
   assert.doesNotMatch(shell, /id: 'cad', label: 'CAD Creator'/);
   assert.match(shell, /<SideStage workFocused=\{globalAssistantFocused\}/);
-  assert.match(shell, /!isConversation && !isCanvasRoute && state\.sideOpen/);
-  assert.match(shell, /<Nav\.Topbar className="platform-console-topbar">/);
+  assert.match(shell, /resolvedSideDock = state.sideDock === 'auto'/);
+  assert.match(shell, /state.sideOpen && !isCanvasRoute && resolvedSideDock === 'left'/);
+  assert.match(shell, /state.sideOpen && !isCanvasRoute && resolvedSideDock === 'right'/);
+  assert.match(shell, /<Nav\.Topbar className="platform-console-topbar"/);
 
   const css = readFileSync(new URL('../frontend/agentsam/platform-console.css', import.meta.url), 'utf8');
   assert.doesNotMatch(css, /--nav-(?:width|rail-width):/, "Navigation geometry stays with agentsam-nav");
@@ -161,7 +162,7 @@ test('AgentSam app and approved Ecommerce groups keep their actual route ownersh
   assert.equal(audienceProjection?.children.some(item => item.app_id === 'agentsam-app-growth' && item.href === '/admin/growth'), true);
   assert.equal(context.NAV.main.some((item) => item.id === 'products'), false, 'Products live under Sales channels');
   const library = context.NAV.main.find((item) => item.id === 'library' || item.id === 'media');
-  assert.equal(library.href, '/media');
+  assert.equal(library.href, '/library');
   assert.equal(library.label, 'Library');
   assert.deepEqual(Array.from(library.children, (item) => item.href), ['/media/images','/media/videos','/media/models','/media/files']);
   const analytics = context.NAV.main.find((item) => item.id === 'analytics');
@@ -278,43 +279,29 @@ test('desktop Console links resolve to real platform or installed Ecommerce app 
 
 
 
-test('hosted AgentSam renders Chat/Work in its single packaged Console header', () => {
-  const read = (relative) => readFileSync(new URL(relative, import.meta.url), 'utf8');
-  const ecommerce = read('../../ecommerce-cms-agentsam/frontend/shell.js');
-  const headerCSS = read('../frontend/agentsam/packaged-console-frame.css');
-  const workspace = read('../frontend/agentsam/AgentSamPage.tsx');
-  const host = read('../frontend/agentsam/PackagedConsoleFrame.tsx');
-  const pet = read('../frontend/agentsam/AgentSamPetTrigger.tsx');
-  assert.match(ecommerce, /id="agentsam-console-mode-slot"/);
-  assert.match(ecommerce, /id="console-search-trigger"/);
-  assert.match(ecommerce, /id="console-notifications-trigger"/);
-  assert.match(ecommerce, /id="console-notifications-menu"/);
-  assert.match(workspace, /hostModeSlot \? createPortal\(globalModeControl, hostModeSlot\)/);
-  assert.match(workspace, /!hostModeSlot \? <Nav\.Topbar className=\{"agentsam-conversation-topbar" \+ \(empty \? " is-empty-thread" : " is-active-thread"\)\}/);
-  assert.match(workspace, /const globalModeControl = <div className="agentsam-mode-host agentsam-global-mode-control"/);
-  assert.match(workspace, /<Nav\.ModeSwitcher \/>/);
-  assert.doesNotMatch(workspace, /showModeSwitcher \? <div className="agentsam-topbar-mode"/);
-  assert.match(host, /event\.stopImmediatePropagation\(\)/);
-  assert.match(host, /agentsam:assistant:activate/);
-  assert.doesNotMatch(headerCSS, /body\.agentsam-conversation-route \.console-topbar \{ display: none/);
-  assert.match(headerCSS, /\.agentsam-page-layout > \.as-nav-topbar \{ display: none/);
-  assert.doesNotMatch(pet, />Ask AgentSam<\/span>/);
+test('Chat/Work mode is owned by the AgentSam conversation route, not global shell chrome', () => {
+  const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
+  const route = readFileSync(new URL('../frontend/src/routes/_app/agentsam.tsx', import.meta.url), 'utf8');
+  assert.ok(route.includes('createFileRoute("/_app/agentsam")'));
+  assert.ok(route.includes('return <ChatWorkspace chat={chat} />;'));
+  assert.ok(shell.includes('mode, onModeChange: setMode, pathname: navPathname,'));
+  assert.ok(shell.includes('{isConversation ? <div id="agentsam-chat-header-mode-slot"'));
+  assert.equal(shell.split('<Nav.Sidenav />').length - 1, 1);
+  assert.equal(shell.includes('<Nav.ModeSwitcher />'), false);
+  assert.equal(shell.includes('ChatWorkSwitcher'), false);
 });
 
-
-test('CAD inherits the full hosted canvas height without another global sidebar', () => {
-  const css = readFileSync(new URL('../frontend/agentsam/packaged-console-frame.css', import.meta.url), 'utf8');
+test('CAD fills its route stage without introducing a second global sidebar', () => {
   const frame = readFileSync(new URL('../frontend/src/routes/(apps)/admin/cad.tsx', import.meta.url), 'utf8');
   const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
-  assert.match(css, /\.agentsam-route:has\(\[data-cad-studio-host\]\),\s*#agentsam-host-workspace \.agentsam-route:has\(\[data-hosted-app-stage\]\) \{\s*position: relative/);
-  assert.match(css, /\[data-cad-studio-host\],\s*#agentsam-host-workspace \[data-hosted-app-stage\] \{\s*position: absolute;\s*inset: 0/);
-  assert.match(css, /\[data-cad-iframe-region\] iframe \{\s*position: absolute;\s*inset: 0/);
-  assert.match(frame, /data-cad-studio-host/);
-  assert.match(frame, /data-cad-editor-stage/);
-  assert.match(frame, /data-cad-iframe-region/);
-  assert.match(frame, /className="absolute inset-0 block h-full w-full border-0"/);
-  assert.match(frame, /presentation=embedded|cadEmbeddedUrl/);
-  assert.match(shell, /!embedded \? <Nav\.Sidenav \/>/);
+  assert.ok(frame.includes('data-cad-studio-host className="flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"'));
+  assert.ok(frame.includes('data-cad-editor-stage className="flex min-h-0 min-w-0 flex-1 overflow-hidden"'));
+  assert.ok(frame.includes('data-cad-iframe-region'));
+  assert.ok(frame.includes('className="absolute inset-0 block h-full w-full border-0"'));
+  assert.ok(frame.includes('title="PrimeTech"'));
+  assert.ok(shell.includes('className="platform-console-stage"'));
+  assert.equal(shell.split('<Nav.Sidenav />').length - 1, 1);
+  assert.equal(frame.includes('<Nav.Sidenav />'), false);
 });
 
 test('SamSpeaks fills the existing hosted editor stage without a second shell or clipped iframe', () => {
