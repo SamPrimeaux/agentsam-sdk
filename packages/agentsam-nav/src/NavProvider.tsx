@@ -29,6 +29,26 @@ export type NavContextValue = {
 
 const NavContext = createContext<NavContextValue | null>(null);
 
+/** One viewport contract, including webviews that emit resize rather than media changes. */
+export function useCompactNavigation(breakpoint = 901, serverCompact = false): boolean {
+  const read = useCallback(() => window.matchMedia(`(max-width: ${breakpoint - 1}px)`).matches, [breakpoint]);
+  const subscribe = useCallback((notify: () => void) => {
+    const query = window.matchMedia(`(max-width: ${breakpoint - 1}px)`);
+    if (query.addEventListener) query.addEventListener('change', notify);
+    else query.addListener(notify);
+    window.addEventListener('resize', notify);
+    window.visualViewport?.addEventListener('resize', notify);
+    return () => {
+      if (query.removeEventListener) query.removeEventListener('change', notify);
+      else query.removeListener(notify);
+      window.removeEventListener('resize', notify);
+      window.visualViewport?.removeEventListener('resize', notify);
+    };
+  }, [breakpoint]);
+  return useSyncExternalStore(subscribe, read, () => serverCompact);
+}
+
+
 export type NavProviderProps = PropsWithChildren<{
   value?: NavValue;
   tokens?: NavTokens;
@@ -69,7 +89,8 @@ export function NavProvider({
   // external snapshots once per store identity before subscribing to them.
   const stateStore = useMemo(() => suppliedStore ? stabilizeNavStateStore(suppliedStore) : ownedStore, [suppliedStore, ownedStore]);
   const getServerSnapshot = useMemo(() => createNavState({ desktopOpen: defaultOpen }).getSnapshot, [defaultOpen]);
-  const { menu, desktopOpen, mobileOpen, isMobile, isPeeking, width } = useSyncExternalStore(stateStore.subscribe, stateStore.getSnapshot, getServerSnapshot);
+  const isMobile = useCompactNavigation(mobileBreakpoint, suppliedStore?.getSnapshot().isMobile ?? false);
+  const { menu, desktopOpen, mobileOpen, isPeeking, width } = useSyncExternalStore(stateStore.subscribe, stateStore.getSnapshot, getServerSnapshot);
   const setMenu = useCallback((menu: string | null) => stateStore.setState({ menu }), [stateStore]);
   const setPeeking = useCallback((isPeeking: boolean) => stateStore.setState({ isPeeking }), [stateStore]);
   const [loadedKey, setLoadedKey] = useState<string | undefined>();
@@ -90,22 +111,17 @@ export function NavProvider({
   }, [storageKey, loadedKey, desktopOpen, width]);
 
   useEffect(() => {
-    const query = window.matchMedia(`(max-width: ${mobileBreakpoint - 1}px)`);
-    const update = () => {
-      if (stateStore.getSnapshot().isMobile === query.matches) return;
-      stateStore.setState(query.matches ? { isMobile: true, mobileOpen: false, isPeeking: false } : { isMobile: false, isPeeking: false });
-    };
-    update();
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, [mobileBreakpoint, stateStore]);
+    if (stateStore.getSnapshot().isMobile !== isMobile) {
+      stateStore.setState(isMobile ? { isMobile, mobileOpen: false, isPeeking: false } : { isMobile, isPeeking: false });
+    }
+  }, [isMobile, stateStore]);
 
   const open = isMobile ? mobileOpen : desktopOpen;
   const setOpen = useCallback((next: boolean) => {
-    stateStore.setState(state => state.isMobile ? { mobileOpen: next } : { desktopOpen: next });
-  }, [stateStore]);
+    stateStore.setState(isMobile ? { mobileOpen: next } : { desktopOpen: next });
+  }, [stateStore, isMobile]);
   const close = useCallback(() => setOpen(false), [setOpen]);
-  const toggle = useCallback(() => stateStore.setState(state => state.isMobile ? { mobileOpen: !state.mobileOpen } : { desktopOpen: !state.desktopOpen }), [stateStore]);
+  const toggle = useCallback(() => stateStore.setState(state => isMobile ? { mobileOpen: !state.mobileOpen } : { desktopOpen: !state.desktopOpen }), [stateStore, isMobile]);
   const setWidth = useCallback((next: number) => {
     if (Number.isFinite(next)) stateStore.setState({ width: next });
   }, [stateStore]);

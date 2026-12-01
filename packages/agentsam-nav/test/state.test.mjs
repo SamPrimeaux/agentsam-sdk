@@ -74,3 +74,17 @@ test('a separately bundled host returning new objects cannot force a React snaps
   assert.match(html, /data-open="true"/);
   unsubscribe();
 });
+
+test('stabilized host delivers every change to every subscriber', () => {
+  const base = createNavState();
+  const store = stabilizeNavStateStore({ ...base, getSnapshot: () => ({ ...base.getSnapshot() }) });
+  const first = [], second = [];
+  const a = store.subscribe(() => first.push(store.getSnapshot()));
+  const b = store.subscribe(() => second.push(store.getSnapshot()));
+  store.setState({isMobile:true});
+  store.setState({mobileOpen:true});
+  assert.equal(first.length, 2);
+  assert.equal(second.length, 2);
+  assert.equal(second[1].mobileOpen, true);
+  a(); b();
+});
