@@ -23,7 +23,7 @@ export type ChatAttachmentReference = ChatImageReference | ChatFileReference;
 export type ChatImagePayload = { mimeType: string; dataUrl: string };
 
 const TEXT_FILE_PATTERN = /\.(txt|text|md|markdown|mdx|csv|tsv|json|jsonl|ipynb|yaml|yml|toml|ini|cfg|conf|properties|env|log|lock|diff|patch|html?|xml|svg|css|scss|sass|less|tsx?|jsx?|mjs|cjs|vue|svelte|astro|graphql|gql|proto|py|pyi|rs|go|sql|sh|zsh|bash|ps1|bat|cmd|java|kt|kts|swift|c|h|cc|cpp|hpp|m|mm|rb|php|pl|r|lua|ex|exs|erl|hrl|clj|cljs|scala|dart|elm|sol|tf|hcl|gradle)$/i;
-const TEXT_BASENAME_PATTERN = /^(dockerfile|containerfile|makefile|gemfile|procfile|justfile|readme|license|changelog)(\..*)?$/i;
+const TEXT_BASENAME_PATTERN = /^(dockerfile|containerfile|dockerignore|makefile|gemfile|procfile|justfile|readme|license|changelog)(\..*)?$/i;
 const TEXT_DOTFILE_PATTERN = /^\.(env|gitignore|gitattributes|editorconfig|npmrc|nvmrc|prettierrc|eslintrc)(\..*)?$/i;
 const ACCEPTED_VISION_IMAGES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const IMAGE_FILE_PATTERN = /\.(png|jpe?g|webp|gif|avif|bmp|ico|tiff?|heic|heif|svg)$/i;
@@ -42,7 +42,7 @@ export const CHAT_ATTACHMENT_ACCEPT = [
   ".ppt", ".pptx", ".pptm", ".odp", ".key",
   ".xls", ".xlsx", ".xlsm", ".ods", ".numbers",
   ".txt", ".text", ".md", ".markdown", ".mdx", ".csv", ".tsv",
-  ".json", ".jsonl", ".ipynb", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".env", ".log", ".lock", ".diff", ".patch", ".dockerfile", ".makefile",
+  ".json", ".jsonl", ".ipynb", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".env", ".gitignore", ".gitattributes", ".editorconfig", ".npmrc", ".nvmrc", ".prettierrc", ".eslintrc", ".dockerignore", ".log", ".lock", ".diff", ".patch", ".dockerfile", ".makefile",
   ".html", ".htm", ".xml", ".svg", ".css", ".scss", ".sass", ".less",
   ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro",
   ".graphql", ".gql", ".proto", ".py", ".pyi", ".rs", ".go", ".sql", ".sh", ".zsh", ".bash", ".ps1", ".bat", ".cmd",
