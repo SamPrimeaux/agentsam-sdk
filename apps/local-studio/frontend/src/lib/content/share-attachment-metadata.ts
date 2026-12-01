@@ -12,7 +12,7 @@ export function shareAttachmentMetadata(message: Pick<ChatMessage, "metadata">):
     if (attachment.kind !== "image" || typeof attachment.name !== "string") return [];
     const name = attachment.name.trim().slice(0, 255);
     if (!name) return [];
-    const mimeType = typeof attachment.mimeType === "string" && /^image\/(png|jpeg|webp)$/.test(attachment.mimeType)
+    const mimeType = typeof attachment.mimeType === "string" && /^image\/(png|jpeg|webp|avif|svg\+xml)$/.test(attachment.mimeType)
       ? attachment.mimeType : "image/*";
     return [{ name, mimeType }];
   });
