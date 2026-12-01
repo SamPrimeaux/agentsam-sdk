@@ -7,7 +7,8 @@ import { CREATIVE_TEMPLATES, createCreativeProject, listProjectTemplates, render
 import { importEvidencePackage } from "./evidence-import";
 import { CoProEditorSession } from "@inneranimalmedia/copro-editor";
 import { createCoProProject, createTrack, createClip, serializeCoProProject } from "@inneranimalmedia/copro-project";
-import { BrowserLocalStorageProjectStore, BrowserIndexedDbMediaStore } from "@inneranimalmedia/copro-storage";
+import { BrowserIndexedDbMediaStore } from "@inneranimalmedia/copro-storage";
+import { createMovieModeProjectStore } from "./project-store";
 import { extractBrowserAudioWaveform, createBrowserVideoThumbnails } from "@inneranimalmedia/copro-media";
 import {
   CoProProjectsScreen,
@@ -77,7 +78,7 @@ function installCoProBrandIcons() {
   setLink("apple-touch-icon", "medium");
 }
 
-const store = new BrowserLocalStorageProjectStore({ prefix:"agentsam.copro.project:" });
+const store = createMovieModeProjectStore();
 // Browser-level source authority: project JSON stores IDs, original File bytes live in IndexedDB.
 const sourceStore = typeof globalThis.indexedDB === "undefined" ? null :
   new BrowserIndexedDbMediaStore({ name:"agentsam.copro.media.v1" });
@@ -722,8 +723,8 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
   async function deleteSavedProject(id: string) {
     const target = await store.load(id);
     const allProjects = await store.list();
-    const targetAssetIds = new Set((target?.tracks ?? []).flatMap((track:any)=>(track.clips ?? []).map((clip:any)=>clip.assetId)));
-    const sharedAssetIds = new Set(allProjects.filter((entry:any)=>entry.id!==id).flatMap((entry:any)=>(entry.tracks ?? []).flatMap((track:any)=>(track.clips ?? []).map((clip:any)=>clip.assetId))));
+    const targetAssetIds = new Set<string>((target?.tracks ?? []).flatMap((track:any)=>(track.clips ?? []).map((clip:any)=>clip.assetId).filter((assetId:unknown):assetId is string=>typeof assetId==="string")));
+    const sharedAssetIds = new Set<string>(allProjects.filter((entry:any)=>entry.id!==id).flatMap((entry:any)=>(entry.tracks ?? []).flatMap((track:any)=>(track.clips ?? []).map((clip:any)=>clip.assetId).filter((assetId:unknown):assetId is string=>typeof assetId==="string"))));
     await store.remove(id);
     if(sessionRef.current.project.id===id) {
       autosaveProjectId.current=null;
