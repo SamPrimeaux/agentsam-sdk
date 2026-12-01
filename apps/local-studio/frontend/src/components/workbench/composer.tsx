@@ -425,7 +425,7 @@ export function Composer({
           event.target.value = "";
         }}
       />
-      {codeMode && <>
+      {<>
         <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={event=>{void onFiles(event.target.files);event.target.value="";}} />
         <input ref={photosRef} type="file" accept="image/*" multiple className="hidden" onChange={event=>{void onFiles(event.target.files);event.target.value="";}} />
       </>}
@@ -479,6 +479,7 @@ export function Composer({
           {!streaming ? <button type="button" onClick={() => resumeFollowups(targetId)}>{queuePaused ? "Resume queued follow-ups" : "Send next queued follow-up"}</button> : null}
         </div>
       ) : null}
+      {!contextual && workMode && !codeMode && !showWorkShortcuts && targetKind === 'chat' ? <button type="button" className="agentsam-mobile-workspace-pill" onClick={openProject}><FolderOpen size={20}/><span>{activeProjectName ?? 'Choose workspace'}</span></button> : null}
       <PluginPicker targetChatId={targetKind === "chat" ? targetId : undefined} value={value} onChange={(next) => setDraft(targetId, next)} onAttach={() => fileRef.current?.click()}
         onLibrary={() => setLibraryOpen(true)}
         onImage={() => setImageMode(true)}
@@ -487,8 +488,8 @@ export function Composer({
         activeMode={runMode}
         onModeChange={mode => setRunMode(targetId,mode)}
         codeMode={codeMode}
-        onCamera={codeMode ? ()=>cameraRef.current?.click() : undefined}
-        onPhotos={codeMode ? ()=>photosRef.current?.click() : undefined}
+        onCamera={()=>cameraRef.current?.click()}
+        onPhotos={()=>photosRef.current?.click()}
         onGoal={codeMode ? ()=>openSideTab("goal",{title:"Pursue goal",parentChatId:targetId,ephemeral:false}) : undefined}
         contextLabel={contextLabel}>{({ trigger, onKeyDown, onSelect, openPlugins }) => <>
         <AgentComposer

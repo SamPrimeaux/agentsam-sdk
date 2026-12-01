@@ -72,10 +72,10 @@ export function NavOverflowMenu({ label = 'More options', actions = [], children
 }
 
 export function NavTopbarLogo({ variant = 'mark', onClick, toggle = false }: { variant?: 'mark' | 'expanded'; onClick?: () => void; toggle?: boolean }) {
-  const { data, open, toggle: toggleNavigation } = useNav();
+  const { data, open, isMobile, toggle: toggleNavigation } = useNav();
   const [logoFailed, setLogoFailed] = useState(false);
   const label = toggle ? (open ? 'Close sidebar' : 'Open sidebar') : (data.brand?.name ?? 'Home');
-  if (toggle) return <button type="button" className="as-nav-work-brand-toggle" aria-label={label}
+  if (toggle) return <button type="button" className="as-nav-work-brand-toggle" data-mobile={isMobile || undefined} aria-label={label}
     title={label + ' (⌘⇧S)'} aria-keyshortcuts="Meta+Shift+S" aria-expanded={open} onClick={toggleNavigation}>
       <span className="as-nav-work-brand-toggle__mark as-nav-brand-mark" aria-hidden="true">
         {data.brand?.icon ? data.brand.icon : data.brand?.logo && !logoFailed ? <>
@@ -84,7 +84,7 @@ export function NavTopbarLogo({ variant = 'mark', onClick, toggle = false }: { v
             src={data.brand.lightLogo ?? data.brand.logo} alt="" onError={() => setLogoFailed(true)} />
         </> : <PanelLeft />}
       </span>
-      <span className="as-nav-work-brand-toggle__control" aria-hidden="true">{open ? <X size={20}/> : <PanelLeft size={20}/>}</span>
+      <span className="as-nav-work-brand-toggle__control" aria-hidden="true">{open ? <X size={20}/> : isMobile ? <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 8h10M4 16h14"/></svg> : <PanelLeft size={20}/>}</span>
     </button>;
   return <button type="button" className="as-nav-button as-nav-brand" aria-label={label} title={label} onClick={onClick ?? (() => data.brand?.home && data.onNavigate?.(data.brand.home))}>
     <span className="as-nav-brand-mark">{data.brand?.logo && !logoFailed ? <><img className="as-nav-logo-dark" src={data.brand.logo} alt="" onError={() => setLogoFailed(true)} /><img className="as-nav-logo-light" data-fallback={!data.brand.lightLogo || undefined} src={data.brand.lightLogo ?? data.brand.logo} alt="" onError={() => setLogoFailed(true)} /></> : <PanelLeft />}</span>

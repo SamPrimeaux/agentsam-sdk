@@ -10,7 +10,6 @@ import { useWorkStore } from '@/lib/work/store';
 import { IconAction } from '@/components/ui/icon-action';
 import { MessageList } from '@/components/workbench/thread';
 import { Composer } from '@/components/workbench/composer';
-import { MobileStageActions } from '@/components/workbench/side-stage';
 import { NotificationsMenu } from './NotificationsMenu';
 
 import { useActiveCompanion } from './CompanionContext';
@@ -62,7 +61,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
       emitCompanionHandoff({ fromId: 'geaux', toId: 'bella', context: 'strategy-to-execution', message: 'Geaux sets the direction. Bella is ready to carry the next step.' });
     }
   }, [data.mode, companion.id]);
-  const workFocused = state.sideFocused;
+  const workFocused = !isMobile && state.sideFocused;
   const activeStage = state.sideTabs.find(tab => tab.id === state.activeSideTabId);
   const [canvasChatHost, setCanvasChatHost] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -243,18 +242,18 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const companionArt = companionStateAsset(companion, streaming ? 'working' : 'idle');
   const workSurface = state.workSurface;
   const creativeSplit = state.sideOpen && !workFocused && activeStage?.kind === 'design' && !isMobile;
-  const mobileWorkOpen = !creativeSplit && compactWorkLayout && (state.sideOpen || workSurface !== 'chat');
+  const mobileWorkOpen = false;
   const mobileHeaderState = mobileWorkOpen ? 'surface' : empty ? 'start' : 'conversation';
   // The Chat/Work switch belongs to the empty AgentSam home state only.
   // Once a session starts, the active companion takes the same global header slot.
-  const globalModeControl = isAgentSamHome && empty ? <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state="start">
+  const globalModeControl = isAgentSamConversationRoute && empty ? <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state="start">
     <Nav.ModeSwitcher />
   </div> : null;
-  const activeCompanionControl = isAgentSamConversationRoute && !empty ? <div className="agentsam-active-companion-control" data-mobile-header-state={mobileHeaderState} aria-label={'Active companion: ' + companion.name}>
+  const activeCompanionControl = isAgentSamConversationRoute && !empty && !isMobile ? <div className="agentsam-active-companion-control" data-mobile-header-state={mobileHeaderState} aria-label={'Active companion: ' + companion.name}>
     {companionArt ? <img src={companionArt} alt="" /> : <span className="agentsam-active-companion-fallback" aria-hidden="true">{companion.name.slice(0, 1)}</span>}
     <span>{isMobile ? (data.mode === 'work' ? 'Work' : 'Chat') : companion.name}</span>
   </div> : null;
-  const leadComposerDetached = workFocused || mobileWorkOpen || (isMobile && state.sideOpen);
+  const leadComposerDetached = workFocused || mobileWorkOpen ;
   const floatingChatStyle = {
     '--agentsam-chat-left': floatingPosition ? floatingPosition.x + 'px' : 'auto',
     '--agentsam-chat-top': floatingPosition ? floatingPosition.y + 'px' : 'auto',
@@ -265,7 +264,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const slidesContext = (state.sideOpen || mobileWorkOpen) && activeStage?.kind === 'design' && stageParams.get('type') === 'slides' && stageParams.get('canvas')
     ? { id: stageParams.get('canvas')!, title: activeStage.title }
     : undefined;
-  const leadComposer = <Composer artifactContext={isMobile ? slidesContext : undefined} workMode={data.mode === 'work'} showWorkShortcuts={data.mode === 'work' && !canvasChatHost && (workFocused || !leadComposerDetached)} targetId={chat.id} targetKind="chat" placeholder={data.mode === 'work' ? 'Work with ' + companion.name : 'Ask ' + companion.name} />;
+  const leadComposer = <Composer artifactContext={isMobile ? slidesContext : undefined} workMode={data.mode === 'work'} showWorkShortcuts={!isMobile && data.mode === 'work' && !canvasChatHost && (workFocused || !leadComposerDetached)} targetId={chat.id} targetKind="chat" placeholder={data.mode === 'work' ? 'Work with ' + companion.name : 'Ask ' + companion.name} />;
   // One set of controls is portalled into hosted chrome or rendered locally.
   const leadingControls = <div className="agentsam-topbar-leading" role="group" aria-label="Thread and workspace navigation">
     {!isMobile ? <>
@@ -276,9 +275,9 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   // Blank chats have no conversation overflow or empty Sources & Outputs panel.
   const mobileStageVisible = isMobile && (mobileWorkOpen || state.sideOpen);
   const mobileFocusedStage = mobileStageVisible && !!activeStage && !["newtab", "files", "artifacts", "apps", "terminal"].includes(activeStage.kind);
-  const headerActions = isMobile && empty ? <MobileStageActions /> : empty ? <div className="agentsam-start-stage-toggle"><IconAction variant="ghost" label={state.sideOpen ? 'Close side workspace' : 'Open side workspace'} aria-expanded={state.sideOpen} aria-controls="agentsam-side-stage" onClick={toggleSideWorkspace}>{state.sideOpen ? <PanelRightClose size={18}/> : <PanelRightOpen size={18}/>}</IconAction></div> : isMobile ? (mobileStageVisible ? <MobileStageActions /> : empty ? null : <div className="agentsam-header-utilities">
+  const headerActions = isMobile && empty ? <IconAction label="New chat" onClick={startNewChat}><SquarePen size={20}/></IconAction> : empty ? <div className="agentsam-start-stage-toggle"><IconAction variant="ghost" label={state.sideOpen ? 'Close side workspace' : 'Open side workspace'} aria-expanded={state.sideOpen} aria-controls="agentsam-side-stage" onClick={toggleSideWorkspace}>{state.sideOpen ? <PanelRightClose size={18}/> : <PanelRightOpen size={18}/>}</IconAction></div> : isMobile ? (empty ? null : <div className="agentsam-header-utilities">
     <div className="agentsam-mobile-header-action-pill" role="group" aria-label="Conversation and workspace actions">
-      {hasConversation ? <Nav.ConversationActions additionalActions={mobileMoreActions} mobile /> : null}
+      {hasConversation ? <Nav.ConversationActions additionalActions={mobileMoreActions.filter(action => action.id !== 'workspace-actions')} mobile /> : null}
       <IconAction label="New chat" onClick={startNewChat}><SquarePen size={20}/></IconAction>
     </div>
   </div>) : <div className="agentsam-header-utilities">
@@ -298,7 +297,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
       <Nav.PinnedSummary />
     </div>}
   </div>;
-  const chatHeaderContext = empty ? null : <div className="agentsam-global-chat-context">
+  const chatHeaderContext = empty || isMobile ? null : <div className="agentsam-global-chat-context">
     <IconAction className="agentsam-header-action" label="New chat" hint="New chat (⌘N)" onClick={startNewChat}><SquarePen size={19} aria-hidden="true" /></IconAction>
     {leadingControls}
     <div className="agentsam-global-chat-title" title={empty ? 'AgentSam' : chat.title}>
@@ -307,7 +306,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   </div>;
   const chatHeaderActions = <div className="agentsam-global-chat-actions">
     {headerActions}
-    {!empty ? <NotificationsMenu /> : null}
+    {!empty && !isMobile ? <NotificationsMenu /> : null}
   </div>;
   const floatingChat = leadComposerDetached && workFocused && (canvasChatHost || !compactWorkLayout) ? (
         <section
@@ -356,7 +355,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
       <NotificationsMenu />
     </header> : null}
     <div ref={workspaceRef} className={"agentsam-workspace" + (workFocused ? " is-work-focused" : "") + (leadComposerDetached ? " has-detached-composer" : "")}>
-      <section className="agentsam-conversation" aria-label="Conversation" inert={mobileWorkOpen || (isMobile && state.sideOpen) || workFocused} style={workFocused || mobileWorkOpen ? { display:"none" } : undefined}>
+      <section className="agentsam-conversation" aria-label="Conversation" inert={mobileWorkOpen || workFocused} style={workFocused || mobileWorkOpen ? { display:"none" } : undefined}>
         <Dialog open={findChatOpen && showChatFiles} onOpenChange={open => { if (!open) setFindChatOpen(false); }}>
           <DialogContent className="agentsam-uploaded-files-sheet">
             <DialogTitle>Uploaded files</DialogTitle>

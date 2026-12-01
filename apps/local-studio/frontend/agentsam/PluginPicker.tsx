@@ -159,12 +159,13 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         visibleTop: (visual?.offsetTop ?? 0) + 64,
         visibleBottom: (visual ? visual.offsetTop + visual.height : window.innerHeight) - 12,
       });
-      const preferredWidth = section === 'mention' ? 520 : 440;
+      const compact = window.matchMedia('(max-width:900px)').matches;
+      const preferredWidth = section === 'mention' ? (compact ? rect.width : 520) : compact ? 276 : 440;
       const viewportLeft = visual?.offsetLeft ?? 0;
       const viewportWidth = visual?.width ?? window.innerWidth;
       const maxWidth = Math.max(0, viewportWidth - 24);
       const width = Math.min(preferredWidth, Math.max(200, rect.width), maxWidth);
-      const desiredLeft = rect.left - hostRect.left;
+      const desiredLeft = rect.left - hostRect.left + (compact && section === 'root' ? 14 : 0);
       const minLeft = Math.max(0, viewportLeft - hostRect.left + 12);
       const maxLeft = Math.max(minLeft, viewportLeft + viewportWidth - width - 12 - hostRect.left);
       const left = Math.max(minLeft, Math.min(desiredLeft, maxLeft));
@@ -172,8 +173,8 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       setMenuMaxHeight(maxHeight);
       setMenuPosition({
         left,
-        top: nextPlacement === 'below' ? Math.max(0, rect.bottom - hostRect.top + 8) : null,
-        bottom: nextPlacement === 'above' ? Math.max(0, hostRect.bottom - rect.top + 8) : null,
+        top: nextPlacement === 'below' ? Math.max(0, rect.bottom - hostRect.top + (section === 'mention' ? 12 : 8)) : null,
+        bottom: nextPlacement === 'above' ? Math.max(0, hostRect.bottom - rect.top + (section === 'mention' ? 12 : 8)) : null,
         width,
       });
     };
@@ -387,21 +388,21 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       </div>}
       {section==='mention' && match && !match[1] && <div className="agentsam-plugin-mention-hint">Type to search plugins and tools</div>}
       {section==='root' ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
-        {codeMode && onCamera && <PlusMenuRow icon={<Camera size={17}/>} title="Camera" hint="Capture an image" onClick={()=>{setOpen(false);onCamera();}}/>}
-        {codeMode && onPhotos && <PlusMenuRow icon={<Image size={17}/>} title="Photos" hint="Choose images" onClick={()=>{setOpen(false);onPhotos();}}/>}
-        {onAttach&&<PlusMenuRow icon={<Upload size={17}/>} title="Add photos & files" hint="Upload from computer" onClick={()=>{setOpen(false);onAttach();}}/>}
+        {onCamera && <PlusMenuRow icon={<Camera size={17}/>} title="Camera" hint="Capture an image" onClick={()=>{setOpen(false);onCamera();}}/>}
+        {onPhotos && <PlusMenuRow icon={<Image size={17}/>} title="Photos" hint="Choose images" onClick={()=>{setOpen(false);onPhotos();}}/>}
+        {onAttach&&<PlusMenuRow icon={<Upload size={17}/>} title="Files" hint="Upload from computer" onClick={()=>{setOpen(false);onAttach();}}/>}
         {onLibrary&&<PlusMenuRow icon={<Library size={17}/>} title="Add from Library" hint="Browse saved media and files" onClick={()=>{setOpen(false);onLibrary();}}/>}
-        {onImage&&<PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/create-image-64.webp" fallback={<Image size={17}/>}/>} iconImage title="Create image" hint="Visualize anything" onClick={()=>{setOpen(false);onImage();}}/>}
+        {onImage&&<PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/create-image-64.webp" fallback={<Image size={17}/>}/>} iconImage desktopOnly title="Create image" hint="Visualize anything" onClick={()=>{setOpen(false);onImage();}}/>}
         <PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/browser-tabs-64.webp" fallback={<Layers size={17}/>}/>} iconImage desktopOnly title="Add browser tabs" hint="Use open browser tabs" onClick={openBrowserTabPicker}/>
-        {onWebSearch&&<PlusMenuRow icon={<ActionImage src="https://brand.inneranimalmedia.com/brands/agentsam/plugin-identities/v1/search.svg" fallback={<Globe size={17}/>}/>} iconImage title="Web search" hint="Find current information" onClick={()=>{setOpen(false);onWebSearch();}}/>}
-        {onProject&&<PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/work-in-a-project-64.webp" fallback={<Folder size={17}/>}/>} iconImage title="Work in a project" hint="Start or continue work in a project" onClick={()=>{setOpen(false);onProject();}}/>}
+        {onWebSearch&&<PlusMenuRow icon={<ActionImage src="https://brand.inneranimalmedia.com/brands/agentsam/plugin-identities/v1/search.svg" fallback={<Globe size={17}/>}/>} iconImage desktopOnly title="Web search" hint="Find current information" onClick={()=>{setOpen(false);onWebSearch();}}/>}
+        {onProject&&<PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/work-in-a-project-64.webp" fallback={<Folder size={17}/>}/>} iconImage desktopOnly title="Work in a project" hint="Start or continue work in a project" onClick={()=>{setOpen(false);onProject();}}/>}
         {codeMode && onModeChange && <>
           <div className="agentsam-plugin-section-divider" />
           <PlusMenuRow icon={<ListTodo size={17}/>} title="Plan mode" hint="Switch between agent and plan mode" meta={activeMode==='plan'?'On':undefined} onClick={()=>{onModeChange(activeMode==='plan'?'agent':'plan');setOpen(false);}}/>
           {onGoal && <PlusMenuRow icon={<Target size={17}/>} title="Pursue goal" hint="Create a goal for this workspace" onClick={()=>{setOpen(false);onGoal();}}/>}
         </>}
         <div className="agentsam-plugin-section-divider" />
-        <PlusMenuRow icon={<Plug size={17}/>} title="Plugins & apps" hint="Installed plugins, connected services and MCP tools" chevron
+        <PlusMenuRow icon={<Plug size={17}/>} title="Plugins" hint="Installed plugins, connected services and MCP tools" chevron
           onClick={()=>{setMentionFromComposer(false);setCommandFromComposer(false);setSection('mention');setQuery('');setActive(0);}}/>
         <PlusMenuRow icon={<Settings2 size={17}/>} title="More" hint="Commands, skills, modes and settings" chevron onClick={()=>setSection('more')}/>
       </div> : section==='more' ? <div className="agentsam-plugin-sections">
