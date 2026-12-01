@@ -28,6 +28,8 @@
   overflow: hidden;
 }
 
+.platform-console-stage > :is(.agentsam-route,.agentsam-code-route)[hidden] { display: none !important; }
+
 .agentsam-route > iframe {
   display: block;
   width: 100%;
@@ -138,7 +140,7 @@
 .platform-console-code-controls { position:absolute; z-index:60; top:8px; right:12px; display:flex; align-items:center; gap:8px; }
 .platform-console-code-controls > .as-nav-button { border:1px solid var(--nav-border); background:var(--nav-surface); backdrop-filter:blur(16px); }
 .platform-console-code-mobile-menu { display:none; }
-@media (max-width:767px) {
+@media (max-width:900px) {
   .platform-console-code-controls { left:10px; right:10px; justify-content:space-between; }
   .platform-console-code-mobile-menu { display:flex; align-items:center; gap:8px; min-width:0; }
   /* Keep the contextual top-right control; it opens the tools bottom sheet. */
@@ -314,4 +316,9 @@
 }
 @media (pointer: coarse) {
   .studio-canvas-tools .studio-canvas-tool { width: 40px; height: 40px; }
+}
+
+/* The navigation trigger must remain available at every drawer breakpoint. */
+@media (min-width: 901px) {
+  .platform-console .agentsam-nav-compact-only { display: none; }
 }

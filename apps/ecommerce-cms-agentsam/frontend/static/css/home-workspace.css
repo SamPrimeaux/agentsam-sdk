@@ -27,7 +27,7 @@
 .fnf-site-preview__label{position:absolute;left:7px;top:-12px;padding:3px 9px;background:var(--home-card);border:1px solid var(--home-line);border-radius:999px;z-index:3;font-size:10px;font-weight:600;color:var(--home-ink-soft)}
 .fnf-site-preview__browser{position:absolute;left:48px;right:5px;top:-12px;height:19px;z-index:2;background:var(--home-card);display:flex;align-items:center;justify-content:center;border-radius:9px 9px 0 0;border:1px solid var(--home-line);font:10px/1 var(--font,system-ui);color:var(--home-muted);box-sizing:border-box}
 .fnf-site-preview__browser-dots{position:absolute;right:10px;font-size:14px;line-height:0}
-.fnf-site-preview__viewport{position:absolute;inset:0;overflow:hidden;background:#f2f0ed;border:1px solid var(--home-line);border-radius:12px}
+.fnf-site-preview__viewport{position:absolute;inset:0;overflow:hidden;background:var(--home-card);border:1px solid var(--home-line);border-radius:12px}
 .fnf-site-preview iframe{border:0;position:absolute;top:0;left:0;width:1200px;height:690px;transform:scale(.2917);transform-origin:top left;pointer-events:none;user-select:none;background:#fff}
 .fnf-site-preview iframe[hidden],.fnf-site-preview__empty[hidden]{display:none}
 .fnf-site-preview__empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
