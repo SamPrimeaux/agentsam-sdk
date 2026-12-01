@@ -8,13 +8,33 @@
   min-height: 56px; height: 56px; background: var(--nav-sidebar);
   border-bottom: 1px solid var(--nav-border); color: var(--nav-text);
 }
-/* The shell is the single owner of shared Side Stage layout. */
-.platform-console-stage { display: flex; flex: 1; min-height: 0; min-width: 0; overflow: hidden; position: relative; container: studio-stage / inline-size; }
-/* Zero-width flex basis is intentional: a hosted route must remeasure when
-   Side Stage takes space, rather than retain its old desktop iframe width. */
-.platform-console-stage > :is(.agentsam-route,.agentsam-code-route) { display:flex; flex: 1 1 0%; width: 0; min-width: 0; min-height: 0; overflow: hidden; }
-.platform-console-stage > :is(.agentsam-route,.agentsam-code-route)[hidden] { display:none; }
-.platform-console-stage > .agentsam-route > iframe { display: block; width: 100%; max-width: 100%; height: 100%; min-width: 0; border: 0; }
+
+/* The stage is the flexible viewport between global chrome and the launch dock.
+   Give it a definite height before percentage-sized Code/Chat surfaces mount. */
+.platform-console-stage {
+  position: relative;
+  display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  container-name: studio-stage;
+  container-type: inline-size;
+}
+.platform-console-stage > :is(.agentsam-route,.agentsam-code-route) {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.agentsam-route > iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  border: 0;
+}
 .platform-console-assistant { flex: 0 0 min(var(--platform-assistant-width, 390px), calc(100% - 12px)); min-width: 0; max-width: calc(100% - 12px); display: flex; flex-direction: column; overflow: hidden; background: var(--nav-canvas); border-left: 1px solid var(--nav-border); }
 .platform-console-stage[data-assistant-focused="true"] > :is(.agentsam-route,.agentsam-code-route) { display: none; }
 .platform-console-stage[data-assistant-focused="true"] > .platform-console-assistant { flex: 1 1 auto; max-width: none; min-width: 0; }
@@ -99,6 +119,15 @@
   }
 }
 
+
+/* A wide device keeps Code as a real split pane even when the app is
+   displayed in a narrow desktop window; only phone-sized viewports overlay it. */
+@media (min-width:761px) {
+  .platform-console-stage[data-code-context="true"] > .platform-console-assistant {
+    position: relative;
+    inset: auto;
+  }
+}
 
 /* Desktop navigation lives at the top of the rail, directly above New chat. */
 @media (min-width: 768px) {

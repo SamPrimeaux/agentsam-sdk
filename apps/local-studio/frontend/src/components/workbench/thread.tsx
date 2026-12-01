@@ -18,6 +18,23 @@ import type { ChatMessage } from "@inneranimalmedia/agentsam-local-shared";
 import { Button } from "@/components/ui/button";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
 
+
+function artifactMimeType(path: string): string {
+  const value = path.toLowerCase();
+  if (value.endsWith('.md') || value.endsWith('.markdown')) return 'text/markdown';
+  if (value.endsWith('.txt')) return 'text/plain';
+  if (value.endsWith('.html') || value.endsWith('.htm')) return 'text/html';
+  if (value.endsWith('.json')) return 'application/json';
+  if (value.endsWith('.css')) return 'text/css';
+  if (value.endsWith('.js') || value.endsWith('.mjs') || value.endsWith('.cjs')) return 'text/javascript';
+  if (value.endsWith('.ts') || value.endsWith('.tsx')) return 'text/typescript';
+  if (value.endsWith('.svg')) return 'image/svg+xml';
+  if (value.endsWith('.png')) return 'image/png';
+  if (value.endsWith('.jpg') || value.endsWith('.jpeg')) return 'image/jpeg';
+  if (value.endsWith('.webp')) return 'image/webp';
+  return 'application/octet-stream';
+}
+
 const STARTERS = [
   "Sketch a dual-pane React layout with an ephemeral helper chat",
   "Add a landing hero to index.html and preview it",
@@ -84,10 +101,13 @@ function ConversationImage({ refInfo, chatId }: { refInfo: ChatImageReference; c
   ) : <span className="grid aspect-[4/3] place-items-center rounded-xl border border-border/50 bg-muted px-2 text-center text-xs opacity-70">{refInfo.name} · image stored locally</span>;
 }
 
-function WorkOutputCards({ files }: {files: Artifact[]}) {
+function WorkOutputCards({ files, projectId }: {files: Artifact[]; projectId?: string | null}) {
   const openSideTab = useWorkStore(state => state.openSideTab);
   const { user } = useCurrentUserState();
-  const projectFiles = useWorkStore(state => state.projects.find(project => project.id === state.activeProjectId)?.files) ?? [];
+  const projectFiles = useWorkStore(state => {
+    const selectedProjectId = projectId === undefined ? state.activeProjectId : projectId;
+    return selectedProjectId ? state.projects.find(project => project.id === selectedProjectId)?.files ?? [] : [];
+  });
   if (!files.length) return null;
   async function open(file: Artifact) {
     const inProject = projectFiles.find(item=>item.path===file.path);
@@ -97,13 +117,13 @@ function WorkOutputCards({ files }: {files: Artifact[]}) {
       if (!user?.id) throw new Error('Sign in to open this output in Files.');
       // A generated message output is a resource, not necessarily a saved project
       // file. View the original bytes without silently assigning it to a project.
-      const ref = await stageChatFile(new File([file.content],file.path.split('/').pop()||'output.txt',{type:'text/plain'}), user.id);
+      const ref = await stageChatFile(new File([file.content],file.path.split('/').pop()||'output.txt',{type:artifactMimeType(file.path)}), user.id);
       openChatAttachment(ref);
     }
     useWorkStore.getState().setSideOpen(true);
   }
   function download(file: Artifact) {
-    const blob = new Blob([file.content], {type:/\\.(md|txt|markdown)$/.test(file.path)?'text/plain':'text/html'});
+    const blob = new Blob([file.content], {type:artifactMimeType(file.path)});
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href=url;link.download=file.path.split('/').pop() || 'document';
@@ -113,7 +133,7 @@ function WorkOutputCards({ files }: {files: Artifact[]}) {
   return <div className="agentsam-work-output-cards" aria-label="Created outputs">
     {files.slice(-8).map(file => {
       const inProject = projectFiles.some(item=>item.path===file.path);
-      const document = /\\.(md|txt|markdown|agentdoc\\.html)$/.test(file.path);
+      const document = /\.(md|txt|markdown|agentdoc\.html)$/i.test(file.path);
       return <div key={file.id} className="agentsam-work-output-card">
         <button type="button" className="agentsam-work-output-card__main"
           onClick={()=>{void open(file).catch(error=>toast.error(error instanceof Error?error.message:'Could not open output'));}}
@@ -136,12 +156,14 @@ function MessageBubble({
   streaming,
   activityLabel,
   outputs,
+  projectId,
 }: {
   message: ChatMessage;
   chatId?: string;
   streaming?: boolean;
   activityLabel?: string;
   outputs?: Artifact[];
+  projectId?: string | null;
 }) {
   if (message.role === "user") {
     const refs = Array.isArray(message.metadata?.attachments)
@@ -169,8 +191,8 @@ function MessageBubble({
   return (
     <div className="space-y-2">
       {message.content ? <MessageMarkdown content={message.content} chatId={chatId} messageId={message.id} streaming={streaming} /> : null}
-      {streaming ? <AgentActivityLine active label={activityLabel || "Working"} icon={<img src="/brand/inneranimal-companions/v1/geaux/animations/geaux-idle.png" alt="Geaux"/>}/> : null}
-      {!streaming && outputs?.length ? <WorkOutputCards files={outputs}/> : null}
+      {streaming ? <AgentActivityLine active label={activityLabel || "Preparing response"} icon={<img src="/brand/agentsam-mark.svg" alt=""/>}/> : null}
+      {!streaming && outputs?.length ? <WorkOutputCards files={outputs} projectId={projectId}/> : null}
     </div>
   );
 }
@@ -181,25 +203,31 @@ export function MessageList({
   streaming,
   readingMode = false,
   runtimeSurfaceId,
+  projectId,
+  showOutputs = false,
 }: {
   messages: ChatMessage[];
   chatId?: string;
   streaming: boolean;
   readingMode?: boolean;
   runtimeSurfaceId?: string;
+  projectId?: string | null;
+  showOutputs?: boolean;
 }) {
   const scene = useLoadingScene(localStudioRuntimeVisuals.controllerFor(runtimeSurfaceId ?? chatId));
   const chatFiles = useWorkStore(s => s.chats.find(chat => chat.id === chatId)?.files) ?? [];
-  const projectFiles = useWorkStore(s => s.projects.find(project => project.id === s.activeProjectId)?.files) ?? [];
+  const projectFiles = useWorkStore(s => {
+    const selectedProjectId = projectId === undefined ? s.activeProjectId : projectId;
+    return selectedProjectId ? s.projects.find(project => project.id === selectedProjectId)?.files ?? [] : [];
+  });
   const documents = [...chatFiles,...projectFiles.filter(file=>file.chatId===chatId)]
     .filter((file,index,rows)=>rows.findIndex(other=>other.path===file.path)===index)
-    .filter(file => /\\.(md|txt|markdown|agentdoc\\.html)$/.test(file.path));
+    .filter(file => /\.(md|txt|markdown|agentdoc\.html)$/i.test(file.path));
   const lastAssistantIndex = messages.reduce((index,message,at)=>message.role==='assistant' && message.id!=='welcome-msg' && message.content.trim() ? at:index,-1);
   return (
     <AgentThread
       messages={messages}
       streaming={streaming}
-      activity={streaming && messages[messages.length - 1]?.role !== "assistant" ? <AgentActivityLine active label="Working" icon={<img src="/brand/inneranimal-companions/v1/geaux/animations/geaux-idle.png" alt="Geaux"/>}/> : undefined}
       scrollerClassName="scrollbar-thin flex-1 overflow-y-auto px-4 py-6"
       listClassName={readingMode ? "agentsam-work-reading mx-auto flex w-full max-w-[70ch] flex-col gap-6" : "mx-auto flex w-full max-w-6xl flex-col gap-6"}
       renderMessage={(message, index) => (
@@ -207,9 +235,10 @@ export function MessageList({
         <MessageBubble
           message={message as ChatMessage}
           chatId={chatId}
+          projectId={projectId}
           streaming={streaming && index === messages.length - 1 && message.role === "assistant"}
           activityLabel={scene.status === "running" || scene.status === "waiting" ? scene.label : undefined}
-          outputs={readingMode && index===lastAssistantIndex ? documents : undefined}
+          outputs={(readingMode || showOutputs) && index===lastAssistantIndex ? documents : undefined}
         />
         </div>
       )}

@@ -16,9 +16,10 @@ test('Side Stage shrinks Home at desktop and tablet widths before using a phone 
   const css = read('../frontend/agentsam/platform-console.css');
   const shell = read('../frontend/agentsam/AgentSamShell.tsx');
   assert.match(css, /\.platform-console-stage\s*>\s*:is\(\.agentsam-route,\.agentsam-code-route\)\s*\{[^}]*flex:\s*1\s+1\s+0%/s);
+  assert.match(css, /\.platform-console-stage\s*\{[^}]*display:\s*flex[^}]*flex:\s*1\s+1\s+0%[^}]*min-height:\s*0[^}]*container-name:\s*studio-stage[^}]*container-type:\s*inline-size/s);
   assert.match(css, /\.agentsam-route\s*>\s*iframe\s*\{[^}]*width:\s*100%/s);
   assert.match(css, /@container studio-stage \(max-width:\s*760px\)[\s\S]*\.platform-console-assistant\s*\{\s*position:\s*absolute/);
-  assert.match(css, /@media \(min-width:761px\)[\s\S]*data-code-context="true"[\s\S]*position:relative/);
+  assert.match(css, /@media \(min-width:761px\)[\s\S]*data-code-context="true"[\s\S]*position:\s*relative/);
   assert.match(shell, /<iframe[^>]*title="AgentSam admin home"[^>]*src="\/ecommerce-cms-agentsam\/admin\/home\.html\?__agentsamEmbedded=1"/s);
 });
 

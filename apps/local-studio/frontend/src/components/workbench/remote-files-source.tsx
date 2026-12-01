@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 const renderIDEWorkspaceMarkdown = (content:string) => <Markdown remarkPlugins={[remarkGfm]}>{content}</Markdown>;
@@ -14,7 +14,8 @@ import { DockerConnectionPanel } from '@/components/runtime/DockerConnectionPane
 import { createDockerIDEWorkspace, type DockerSelection } from '@/lib/work/docker-ide-workspace';
 const empty:IDESourceDiscovery={ok:true,googleDrive:[],github:[],cloudflare:[],connectionPlugins:{googleDrive:null,github:null,cloudflare:null}};
 const info:Record<IDEFileSourceId,string>={
-  local:'Authorized local filesystem',
+  local:'Native machine filesystem via the AgentSam local workspace service',
+  'browser-folder':'Browser File System Access folder; independent from the native machine runtime',
   github:'GitHub repositories from your existing Local Studio OAuth connection',
   r2:'Choose a bucket to open in Files.',
   drive:'Google Drive files authorized to this OAuth app',
@@ -25,9 +26,10 @@ function r2BucketId(bucket: {name:string; jurisdiction:string}) {
   return bucket.jurisdiction + ':' + bucket.name;
 }
 
-export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=true}:{
+export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=true,toolbarContext,toolbarActions,hideSourceRail=false}:{
   source:IDEFileSourceId;onSelect:(s:IDEFileSourceId)=>void;
   palette:AgentSamEditorPalette;hostConnected:boolean;active?:boolean;
+  toolbarContext?:ReactNode;toolbarActions?:ReactNode;hideSourceRail?:boolean;
 }){
   const [catalog,setCatalog]=useState<IDESourceDiscovery>(empty);
   const [loading,setLoading]=useState(false);
@@ -230,6 +232,7 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
     <AgentSamFilesystem
       sources={filesystemSources} sourceId={source} onSourceSelect={onSelect}
       palette={palette} showHostModes renderMarkdown={renderIDEWorkspaceMarkdown}
+      toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail={hideSourceRail}
       error={error || monacoFailure || undefined}
       onContextChange={context => { if(active)window.dispatchEvent(new CustomEvent('agentsam:filesystem-context', {detail:context})); }}
       setup={<div className="min-w-0 text-xs">

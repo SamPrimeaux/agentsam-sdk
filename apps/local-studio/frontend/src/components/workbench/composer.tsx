@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, ArrowUp, FolderOpen, ImagePlus, Maximize2, Mic, FileText, Monitor, Palette, Paperclip, Pause, Play, Plug, Square, Target, Trash2, X } from "lucide-react";
+import { AudioLines, ArrowUp, FolderOpen, ImagePlus, Maximize2, Mic, FileCode, FileText, Monitor, Palette, Paperclip, Pause, Play, Plug, Square, Target, Trash2, X } from "lucide-react";
 import { AgentComposer, GoalStatusStrip } from "@inneranimalmedia/agentsam-workbench/agent";
 import { Button } from "@/components/ui/button";
 import { IconAction } from "@/components/ui/icon-action";
@@ -12,8 +12,8 @@ import { PluginPicker } from '../../../agentsam/PluginPicker';
 import { ProjectPicker } from '../../../agentsam/ProjectPicker';
 import { toast } from "sonner";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { resolveChatImages, stageChatImage, stageChatFile, MAX_CHAT_IMAGE_BYTES, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
-import { mediaKindForPath } from "@inneranimalmedia/agentsam-ide/workspace";
+import { resolveChatImages, stageChatImage, stageChatFile, CHAT_ATTACHMENT_ACCEPT, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, isVisionChatImage, isTextChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
+import { mediaKindForPath, mimeTypeForPath } from "@inneranimalmedia/agentsam-ide/workspace";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
 import { CHAT_IMAGE_DROP_EVENT, takeChatImages } from "@/lib/content/chat-drop-queue";
 import { ComposerLibraryPicker } from "./composer-library-picker";
@@ -116,36 +116,49 @@ export function Composer({
     const next: typeof pendingAttachments = [];
     try {
       const currentAttachments = useWorkStore.getState().pendingComposerAttachments[targetId] ?? pendingAttachments;
-      const capacity = Math.max(0, 20 - currentAttachments.length);
+      const capacity = Math.max(0, MAX_CHAT_ATTACHMENTS_PER_MESSAGE - currentAttachments.length);
       const selected = Array.from(files);
       if (!capacity) {
-        toast.error("A message can include up to 20 attachments.");
+        toast.error(`A message can include up to ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} attachments.`);
         return;
       }
-      if (selected.length > capacity) toast.message(`Only the first ${capacity} file(s) were added. The limit is 20 per message.`);
+      if (selected.length > capacity) toast.message(`Only the first ${capacity} file(s) were added. The limit is ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} per message.`);
+      let imageCount = currentAttachments.filter(attachment => isChatImageFile({ name: attachment.name, type: attachment.mimeType })).length;
+      let attachedNonVisionImage = false;
       for (const file of selected.slice(0, capacity)) {
+        const inferredMime = file.type || mimeTypeForPath(file.name);
+        const stagedFile = file.type === inferredMime ? file : new File([file], file.name, { type: inferredMime });
+        const imageFile = isChatImageFile(stagedFile);
+        let countedImage = false;
         try {
-          const visionImage = ['image/png', 'image/jpeg', 'image/webp'].includes(file.type)
-            && file.size <= MAX_CHAT_IMAGE_BYTES;
-          if (visionImage) {
-            const image = await stageChatImage(file, user?.id || '');
-            next.push({ ...image, previewUrl: URL.createObjectURL(file) });
+          if (imageFile && imageCount >= MAX_CHAT_IMAGES_PER_MESSAGE) {
+            toast.error(`A message can include up to ${MAX_CHAT_IMAGES_PER_MESSAGE} images.`);
             continue;
           }
-          // Every file stays a real attachment. Browser-renderable media also gets
-          // a local preview URL; large/unsupported vision images remain file refs.
-          const attachment = await stageChatFile(file, user?.id || '');
-          const previewKind = mediaKindForPath(file.name, file.type);
+          if (imageFile) { imageCount += 1; countedImage = true; }
+          const visionImage = isVisionChatImage(stagedFile);
+          if (visionImage) {
+            const image = await stageChatImage(stagedFile, user?.id || '');
+            next.push({ ...image, previewUrl: URL.createObjectURL(stagedFile) });
+            continue;
+          }
+          // Keep every supported file as an account-local attachment. Browser-renderable
+          // images, video, audio and PDFs also receive a local preview.
+          if (imageFile) attachedNonVisionImage = true;
+          const attachment = await stageChatFile(stagedFile, user?.id || '');
+          const previewKind = mediaKindForPath(stagedFile.name, stagedFile.type);
           let previewUrl: string | undefined;
           if (previewKind) {
-            try { previewUrl = URL.createObjectURL(file); } catch { /* Keep the attachment even if a preview URL is unavailable. */ }
+            try { previewUrl = URL.createObjectURL(stagedFile); } catch { /* Keep the attachment even if a preview URL is unavailable. */ }
           }
           next.push({ ...attachment, ...(previewUrl ? { previewUrl } : {}) });
         } catch (reason) {
+          if (countedImage) imageCount = Math.max(0, imageCount - 1);
           toast.error(reason instanceof Error ? reason.message : 'Could not attach ' + file.name);
         }
       }
-      setPendingAttachments((previous) => [...previous, ...next].slice(0, 20));
+      setPendingAttachments((previous) => [...previous, ...next].slice(0, MAX_CHAT_ATTACHMENTS_PER_MESSAGE));
+      if (attachedNonVisionImage) toast.message('Some image formats were attached as files. PNG, JPEG, WebP, AVIF and SVG images up to 5 MB are sent as visual context.');
     } catch (error) {
       for (const image of next) if (image.previewUrl) URL.revokeObjectURL(image.previewUrl);
       toast.error(error instanceof Error ? error.message : "Could not attach this image.");
@@ -281,9 +294,13 @@ export function Composer({
       const bytes = Uint8Array.from(decoded, char => char.charCodeAt(0));
       const mime = String(body.ai.mime_type || 'image/png');
       const file = new File([bytes], 'agentsam-generated-' + Date.now() + (mime === 'image/jpeg' ? '.jpg' : '.png'), { type: mime });
-      if (file.size > 5_000_000) throw new Error('The image exceeds the 5 MB message attachment limit.');
+      const currentAttachments = useWorkStore.getState().pendingComposerAttachments[targetId] ?? [];
+      const imageCount = currentAttachments.filter(attachment => isChatImageFile({ name: attachment.name, type: attachment.mimeType })).length;
+      if (currentAttachments.length >= MAX_CHAT_ATTACHMENTS_PER_MESSAGE) throw new Error(`A message can include up to ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} attachments.`);
+      if (imageCount >= MAX_CHAT_IMAGES_PER_MESSAGE) throw new Error(`A message can include up to ${MAX_CHAT_IMAGES_PER_MESSAGE} images.`);
+      if (file.size > MAX_CHAT_IMAGE_BYTES) throw new Error('The image exceeds the 5 MB message attachment limit.');
       const asset = await stageChatImage(file, user?.id || '');
-      setPendingAttachments(items => [...items, { ...asset, previewUrl: URL.createObjectURL(file) }].slice(0,20));
+      setPendingAttachments(items => [...items, { ...asset, previewUrl: URL.createObjectURL(file) }].slice(0,MAX_CHAT_ATTACHMENTS_PER_MESSAGE));
       if (useWorkStore.getState().drafts[targetId] === value) setDraft(targetId, '');
       setImageMode(false);
       toast.success('Image generated and attached for review.');
@@ -292,8 +309,8 @@ export function Composer({
   }
 
   const attachmentPreview = (pendingAttachments.length || pendingAnnotations.length) ? (
-    <div className="px-2 pt-2 pb-1" role="group" aria-label="Message context and attached files">
-      <div className="flex max-h-[260px] flex-wrap items-start gap-2 overflow-y-auto pr-1">
+    <div className="as-composer-attachment-preview" role="group" aria-label="Message context and attached files">
+      <div className="as-composer-attachment-grid">
         {pendingAnnotations.map(annotation => annotation.tag === "design-code-handoff" ? (
           <div key={annotation.id} className="as-composer-context-chip" title="Design Canvas context" data-composer-context="design">
             <Palette size={14} aria-hidden="true" />
@@ -323,8 +340,10 @@ export function Composer({
           const imagePreview=Boolean(attachment.previewUrl&&mediaKind==='image');
           const videoPreview=Boolean(attachment.previewUrl&&mediaKind==='video');
           const audioPreview=Boolean(attachment.previewUrl&&mediaKind==='audio');
-          return <div key={attachment.id} title={attachment.name} data-attachment-kind={mediaKind||'file'}
-            className={cn('group relative flex h-[66px] max-w-64 min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-2 pr-8 text-foreground shadow-sm',audioPreview&&'min-w-[230px]')}>
+          const codePreview=!mediaKind&&isTextChatFile(attachment.name,attachment.mimeType);
+          const fileExtension=attachment.name.split('.').pop()?.slice(0,8).toUpperCase()||'FILE';
+          return <div key={attachment.id} title={attachment.name} data-attachment-kind={mediaKind||'file'} data-preview-kind={mediaKind||'file'} data-file-extension={fileExtension}
+            className={cn('as-composer-attachment-card group relative flex h-[66px] w-full min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-2 pr-8 text-foreground shadow-sm',audioPreview&&'as-composer-attachment-card--audio')}>
             {imagePreview ? (contextual ? (
               <img src={attachment.previewUrl} alt={attachment.name} className="size-12 shrink-0 rounded-md bg-muted object-cover" />
             ) : (
@@ -351,9 +370,9 @@ export function Composer({
             ) : mediaKind==='pdf'&&attachment.previewUrl ? (
               <a href={attachment.previewUrl} target="_blank" rel="noreferrer" aria-label={'Open '+attachment.name}
                 className="grid size-12 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"><FileText size={27}/></a>
-            ) : <FileText className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" />}
+            ) : codePreview ? <FileCode className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" /> : <FileText className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" />}
             <div className="min-w-0"><span className="block truncate text-xs font-medium">{attachment.name}</span>
-              <span className="text-[10px] text-muted-foreground">{mediaKind ? mediaKind.toUpperCase() : attachment.kind === 'image' ? 'Image' : 'File'} · {Math.ceil(attachment.size / 1024)} KB</span></div>
+              <span className="text-[10px] text-muted-foreground">{mediaKind ? mediaKind.toUpperCase() : attachment.kind === 'image' ? 'Image' : fileExtension} · {Math.ceil(attachment.size / 1024)} KB</span></div>
             <IconAction type="button" size="icon-sm" variant="ghost" className="absolute right-1 top-1 size-6 rounded-md" label={`Remove ${attachment.name}`} onClick={() => removeAttachment(attachment.id)}>
               <X className="size-3.5" />
             </IconAction>
@@ -393,12 +412,11 @@ export function Composer({
   );
 
   return (
-    <div className="agentsam-composer-shell w-full min-w-0 px-[clamp(.4rem,1.2cqi,1rem)] pb-[max(.75rem,env(safe-area-inset-bottom))]" data-qa-region="work-composer" data-composer-variant={codeMode ? "code" : workMode ? "work" : "chat"}
-      onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
-      onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); void onFiles(event.dataTransfer.files); } }}>
+    <div className="agentsam-composer-shell w-full min-w-0 px-[clamp(.4rem,1.2cqi,1rem)] pb-[max(.75rem,env(safe-area-inset-bottom))]" data-qa-region="work-composer" data-composer-variant={codeMode ? "code" : workMode ? "work" : "chat"}>
       <input
         ref={fileRef}
         type="file"
+        accept={CHAT_ATTACHMENT_ACCEPT}
         className="hidden"
         suppressHydrationWarning
         multiple
@@ -484,8 +502,10 @@ export function Composer({
         hasPendingContent={pendingAnnotations.length > 0 || pendingAttachments.length > 0}
         placeholder={imageMode ? 'Describe the image to create…' : streaming && !onSubmit ? 'Follow up' : artifactContext ? "Ask about these slides…" : targetKind === "side" || codeMode ? placeholder : !workMode ? "Ask AgentSam" : RUN_MODE_PLACEHOLDERS[runMode]}
         toolbarStart={<>{trigger}{codeMode && <CodeApprovalMenu sessionId={targetId}/>}{imageMode ? <button type="button" className="as-work-mode-indicator" onClick={() => setImageMode(false)} title="Leave image creation mode"><ImagePlus size={14}/> Image creation <X size={13}/></button> : null}</>}
-        toolbarEnd={<><ModelSelect workStyle gauge displayLabel={workMode || codeMode ? "GPT-6 Sol Light" : undefined} /><IconAction type="button" size="icon-sm" variant="ghost" className="as-composer-dictate rounded-full" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
+        toolbarEnd={<><ModelSelect workStyle gauge /><IconAction type="button" size="icon-sm" variant="ghost" className="as-composer-dictate rounded-full" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
         attachmentPreview={attachmentPreview}
+        onFilesDrop={files => onFiles(files)}
+        dropHint="Drop files to attach"
         sendControl={sendControl}
         cancelControl={cancelControl}
         containerClassName={cn('agentsam-composer-surface mx-auto flex w-full min-w-0 max-w-6xl flex-col rounded-2xl bg-card p-2 pl-3 shadow-hairline', contextual && 'as-image-context-composer', workMode && 'as-work-composer-surface', codeMode && 'as-code-composer-surface', artifactContext && 'as-artifact-composer', (value.trim() || pendingAttachments.length || pendingAnnotations.length) && 'has-draft')}

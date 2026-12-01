@@ -1,4 +1,5 @@
 import { WorkspaceSourceRail, type IDEFileSource, type IDEFileSourceId } from './WorkspaceSourceRail.js';
+import { AlertCircle, Camera, Code2, Files, GitBranch, History, Link2, MoreHorizontal, Package, PanelLeftClose, PanelLeftOpen, Plus, Save, Search } from 'lucide-react';
 import { isMarkdownPath, isHtmlPath } from '../workspace/media.js';
 import { WorkspaceTreeView } from './WorkspaceTreeView.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -37,6 +38,16 @@ export type WorkspaceEditorProps = {
   connectionPanel?: ReactNode;
   /** A connected source may still have an account/root selector. */
   sourceSettingsPanel?: ReactNode;
+  /** Optional host context rendered inside the single IDE toolbar. */
+  toolbarContext?: ReactNode;
+  /** Optional host actions rendered alongside the editor actions. */
+  toolbarActions?: ReactNode;
+  /** Hide the provider rail when the embedding workspace owns source selection. */
+  hideSourceRail?: boolean;
+  /** Host mirrors successful saves into its project/artifact index. */
+  onFileSaved?: (file: WorkspaceFile) => void;
+  onFileRenamed?: (from: string, to: string) => void;
+  onFileDeleted?: (path: string) => void;
   /** Host-owned full Markdown renderer; avoids bundling an untrusted parser into the portable IDE. */
   renderMarkdown?: (content:string) => ReactNode;
   onExit?: () => void;
@@ -52,7 +63,7 @@ export type UntitledEditorDraft = {
 type Tab = WorkspaceFile & { untitled?: boolean; targetDirectory?: string; value: string; status: SaveStatus; diagnostics: WorkspaceDiagnostic[]; editorDiagnostics: WorkspaceDiagnostic[]; error?: string; preview?: WorkspacePreview };
 type Panel = 'Explorer' | 'Search' | 'Timeline' | 'Problems' | 'Changes' | 'Snapshot' | 'References' | 'Dependencies';
 
-export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit, agent, lsp, onNavigate, onApplyWorkspaceEdit, sources, sourceId = 'local', onSourceSelect, showHostModes = false, renderMarkdown, onReconnect, onConnectionSettings, onActiveFileChange, initialFilePath, initialUntitledDrafts, onUntitledDraftsChange, connectionPanel, sourceSettingsPanel}: WorkspaceEditorProps) {
+export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit, agent, lsp, onNavigate, onApplyWorkspaceEdit, sources, sourceId = 'local', onSourceSelect, showHostModes = false, renderMarkdown, onReconnect, onConnectionSettings, onActiveFileChange, initialFilePath, initialUntitledDrafts, onUntitledDraftsChange, connectionPanel, sourceSettingsPanel, toolbarContext, toolbarActions, hideSourceRail = false, onFileSaved, onFileRenamed, onFileDeleted}: WorkspaceEditorProps) {
   const editorRoot = useRef<HTMLDivElement>(null);
   const [tree,setTree]=useState<WorkspaceEntry[]>([]);
   const [expanded,setExpanded]=useState<Set<string>>(()=>new Set());
@@ -64,6 +75,7 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
   const [active,setActive]=useState(()=>initialUntitledDrafts?.[0]?.path||'');
   const [panel,setPanel]=useState<Panel>('Explorer');
   const [query,setQuery]=useState('');
+  const [treeFilter,setTreeFilter]=useState('');
   const [hits,setHits]=useState<WorkspaceSearchHit[]>([]);
   const [history,setHistory]=useState<WorkspaceRevision[]>([]);
   const [modal,setModal]=useState<'folder'|'rename'|'saveAs'|null>(null);
@@ -110,6 +122,14 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
   },[tabs,onUntitledDraftsChange]);
   const menuEntry=contextMenu?tree.find(entry=>entry.path===contextMenu.path):null;
   const visibleTree=useMemo(()=>visibleWorkspaceTree(tree,expanded),[tree,expanded]);
+  const filteredTree=useMemo(()=>{
+    const needle=treeFilter.trim().toLowerCase();
+    if(!needle)return visibleTree;
+    const matches=tree.filter(entry=>entry.path.toLowerCase().includes(needle));
+    const keep=new Set<string>();
+    for(const entry of matches){keep.add(entry.path);for(const parent of workspaceParents(entry.path))keep.add(parent);}
+    return tree.filter(entry=>keep.has(entry.path));
+  },[tree,visibleTree,treeFilter]);
   const loadedFolders=useRef<Set<string>>(new Set());
   const readonly=workspace.configuration?.readonly===true;
   const operations=workspace.configuration?.capabilities;
@@ -176,8 +196,11 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
       setTabs(prev=>prev.map(tab=>tab.path===path?{...tab,status,error}:tab));
       if(error)setMessage(error);
     },
-    onCommitted:(path,_text,result)=>setTabs(prev=>prev.map(tab=>tab.path===path?{...tab,version:result.version}:tab)),
-  }),[workspace]);
+    onCommitted:(path,text,result)=>{
+      setTabs(prev=>prev.map(tab=>tab.path===path?{...tab,version:result.version}:tab));
+      onFileSaved?.({path,content:text,version:result.version,language:languageIdFromPath(path)});
+    },
+  }),[workspace,onFileSaved]);
 
   const refresh=useCallback(async()=>{
     setTreeLoading(true);
@@ -290,6 +313,7 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
       if(!result.ok){setMessage(result.message);return;}
       queue.discardDraft(current.path,result.file.version);
       setTabs(prev=>prev.map(t=>t.path===current.path?{...result.file,value:result.file.content,status:'saved',diagnostics:[],editorDiagnostics:[]}:t));
+      onFileSaved?.(result.file);
       setMessage('Revision restored.');setHistory(await workspace.history(current.path));
     }catch(e){setMessage(String(e));}
   };
@@ -311,6 +335,7 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
         setModal(null);
         setPathInput('');
         setMessage('File created and saved: '+saved.path);
+        onFileSaved?.(saved);
         await refresh();
       }catch(error){
         // Never discard the untitled buffer when a provider denies or fails a write.
@@ -325,7 +350,7 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
       const path=normalizeWorkspacePath(pathInput,modal==='folder'?'folder':'file');
       if(modal==='rename'&&current&&!current.untitled){
         if(current.status!=='saved')throw Error('Save before renaming.');
-        await workspace.rename(current.path,path);closeTab(current.path);await open(path);
+        await workspace.rename(current.path,path);onFileRenamed?.(current.path,path);closeTab(current.path);await open(path);
       }else if(modal==='folder'){
         await workspace.create(path,'folder');
       }
@@ -334,7 +359,7 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
   };
   const remove=async()=>{
     if(!canDelete||!current||current.untitled||current.status!=='saved')return;
-    try{await workspace.delete(current.path,current.version);closeTab(current.path);await refresh();}
+    try{await workspace.delete(current.path,current.version);onFileDeleted?.(current.path);closeTab(current.path);await refresh();}
     catch(error){setMessage(error instanceof Error?error.message:String(error));}
   };
   const ask=async()=>{
@@ -443,15 +468,16 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
   }, [onActiveFileChange, current?.path, current?.version]);
   const dirty=current&&current.status!=='saved';
   return <div ref={editorRoot} className="asi-ide" data-compact-pane={compactPane} data-has-file={Boolean(current)}>
-    <header className="asi-toolbar">
+    <header className="asi-toolbar" data-has-context={Boolean(toolbarContext)}>
       <div className="asi-toolbar-identity"><strong title={label}>{label}</strong></div>
+      {toolbarContext ? <div className="asi-toolbar-context">{toolbarContext}</div> : null}
       <nav aria-label="Editor actions">
-        <button className="asi-compact-switch" type="button" aria-label="Show files" aria-pressed={compactPane==='files'} onClick={()=>{setCompactPane('files');setExplorerOpen(true);}}>Files</button>
-        <button className="asi-compact-switch" type="button" aria-label="Show editor" aria-pressed={compactPane==='editor'} onClick={()=>setCompactPane('editor')}>Editor</button>
-        <button className="asi-action-primary" type="button" aria-label="New file" title="New file (⌘N / Ctrl+N)" onClick={()=>createUntitled()}>＋ New file</button>
-        <button className="asi-wide-only" type="button" aria-pressed={explorerOpen} onClick={()=>setExplorerOpen(value=>!value)}>{explorerOpen?'Hide files':'Show files'}</button>
-        <button className="asi-wide-only" type="button" onClick={()=>setPaletteMode('file')}>Open file</button>
-        <button type="button" className="asi-action-overflow" aria-label="More editor actions" aria-expanded={actionsOpen} onClick={()=>setActionsOpen(value=>!value)}>•••</button>
+        <button className="asi-compact-switch" type="button" aria-label="Show files" aria-pressed={compactPane==='files'} onClick={()=>{setCompactPane('files');setExplorerOpen(true);}}><Files size={16}/><span>Files</span></button>
+        <button className="asi-compact-switch" type="button" aria-label="Show editor" aria-pressed={compactPane==='editor'} onClick={()=>setCompactPane('editor')}><Code2 size={16}/><span>Editor</span></button>
+        <button className="asi-action-primary" type="button" aria-label="New file" title="New file (⌘N / Ctrl+N)" onClick={()=>createUntitled()}><Plus size={15}/><span>New file</span></button>
+        <button className="asi-wide-only" type="button" aria-label={explorerOpen?'Hide files':'Show files'} title={explorerOpen?'Hide files':'Show files'} aria-pressed={explorerOpen} onClick={()=>setExplorerOpen(value=>!value)}>{explorerOpen?<PanelLeftClose size={16}/>:<PanelLeftOpen size={16}/>}</button>
+        <button className="asi-wide-only" type="button" aria-label="Open file" title="Open file (⌘P)" onClick={()=>setPaletteMode('file')}><Search size={16}/></button>
+        <button type="button" className="asi-action-overflow" aria-label="More editor actions" aria-expanded={actionsOpen} onClick={()=>setActionsOpen(value=>!value)}><MoreHorizontal size={18}/></button>
         {actionsOpen&&<button type="button" className="asi-actions-dismiss" aria-label="Dismiss editor actions" onClick={()=>setActionsOpen(false)}><span className="asi-visually-hidden">Dismiss editor actions</span></button>}
         <div className="asi-extra-actions" data-open={actionsOpen} onKeyDown={event=>{if(event.key==='Escape')setActionsOpen(false);}}>
         <button className="asi-compact-only" type="button" onClick={()=>{setPaletteMode('file');setActionsOpen(false);}}>Open file</button>
@@ -463,8 +489,8 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
         <button type="button" aria-label="Editor appearance" aria-expanded={appearanceOpen} onClick={()=>{setAppearanceOpen(value=>!value);setActionsOpen(false);}}>Font</button>
         {onExit&&<button type="button" onClick={()=>{if(tabs.some(t=>t.status!=='saved')){setMessage('Save all changes before exiting.');return;}setActionsOpen(false);onExit();}}>Close</button>}
         </div>
-        <button className="asi-save-action" type="button" disabled={!current||current.readonly||(readonly&&!current.untitled)} onClick={()=>current&&void save(current.path)}>{current?.status==='saving'?'Saving…':'Save'}</button>
-
+        <button className="asi-save-action" type="button" disabled={!current||current.readonly||(readonly&&!current.untitled)} onClick={()=>current&&void save(current.path)}><Save size={14}/><span>{current?.status==='saving'?'Saving…':'Save'}</span></button>
+        {toolbarActions ? <div className="asi-toolbar-actions">{toolbarActions}</div> : null}
       </nav>
     </header>
     {appearanceOpen&&<div className="asi-appearance-panel" role="group" aria-label="Editor appearance">
@@ -483,16 +509,24 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
     <div className={'asi-main'+(explorerOpen?'':' asi-explorer-collapsed')}
       style={{'--asi-sidebar-width':sidebarWidth+'px'} as CSSProperties}>
       <aside className="asi-aside" aria-label="Editor sidebar">
-        {sources?.length ? <WorkspaceSourceRail sources={sources} sourceId={sourceId} onSelect={onSourceSelect} /> : null}
-        <nav className="asi-sidebar-nav">{availablePanels.map(name=><button type="button" aria-current={panel===name} key={name} onClick={()=>name==='Timeline'?void showHistory():name==='Changes'?void showChanges():name==='Snapshot'?void showSnapshot():setPanel(name)}>{name}</button>)}</nav>
+        {!hideSourceRail && sources?.length ? <WorkspaceSourceRail sources={sources} sourceId={sourceId} onSelect={onSourceSelect} /> : null}
+        <nav className="asi-sidebar-nav" aria-label="Workspace views">{availablePanels.map(name=>{
+          const Icon=name==='Explorer'?Files:name==='Search'?Search:name==='Timeline'?History:name==='Problems'?AlertCircle:name==='Changes'?GitBranch:name==='Snapshot'?Camera:name==='References'?Link2:Package;
+          const activate=()=>name==='Timeline'?void showHistory():name==='Changes'?void showChanges():name==='Snapshot'?void showSnapshot():setPanel(name);
+          return <button type="button" aria-label={name} title={name} aria-current={panel===name} key={name} onClick={activate}><Icon size={17} strokeWidth={1.8}/><span>{name}</span></button>;
+        })}</nav>
         <div className="asi-side-content">
           {panel==='Explorer'&&connectionPanel&&!sourceSettingsOpen?<div className="asi-source-connect">{connectionPanel}</div>:null}
           {panel==='Explorer'&&!connectionPanel&&<><div className="asi-side-header"><strong title={label}>{label}</strong><div><button type="button" aria-label="New file" title="Create untitled file" onClick={()=>createUntitled()}>＋</button><button type="button" disabled={!canCreate} aria-label="New folder" onClick={()=>{setModal('folder');setPathInput('');}}>▣</button><button type="button" aria-label="Refresh files" onClick={()=>void refresh()}>↻</button></div></div>
             {treeError&&<div className="asi-reconnect" role="alert"><strong>Files unavailable</strong><p>{treeError}</p><div>{onReconnect&&<button type="button" onClick={onReconnect}>Reconnect workspace</button>}{onConnectionSettings&&<button type="button" onClick={onConnectionSettings}>Runtime settings</button>}<button type="button" onClick={()=>void refresh()}>Retry files</button></div></div>}
             {sourceSettingsPanel&&<button className="asi-source-change" type="button" onClick={()=>setSourceSettingsOpen(true)}>Change source location</button>}
+            <label className="asi-tree-filter"><Search size={14} aria-hidden="true"/><input
+              aria-label="Filter workspace files" placeholder="Filter files" value={treeFilter}
+              onChange={event=>setTreeFilter(event.target.value)}/>{treeFilter?<button type="button" aria-label="Clear file filter" onClick={()=>setTreeFilter('')}>×</button>:null}</label>
             {treeLoading&&!tree.length?<p role="status">Loading files…</p>:null}
             {!treeLoading&&!treeError&&!tree.length?<p role="status">No files in this location.</p>:null}
-            <WorkspaceTreeView entries={visibleTree} expanded={expanded} active={active}
+            {!treeLoading&&!treeError&&tree.length>0&&!filteredTree.length?<p role="status">No files match “{treeFilter}”.</p>:null}
+            <WorkspaceTreeView entries={filteredTree} expanded={expanded} active={active}
               onFile={path=>void open(path)} onFolder={path=>void toggleFolder(path)}
               onMenu={(entry,point)=>setContextMenu({path:entry.path,x:Math.max(8,Math.min(point.x,window.innerWidth-220)),y:Math.max(8,Math.min(point.y,window.innerHeight-230))})}/></>}
           {panel==='Search'&&<><div className="asi-side-header"><strong>Find in files</strong></div><form className="asi-search" onSubmit={e=>{e.preventDefault();void find();}}><input value={query} aria-label="Search workspace" onChange={e=>setQuery(e.target.value)}/><button type="submit">Find</button></form>{hits.map((hit,i)=><button key={i} className="asi-hit" type="button" onClick={()=>void open(hit.path)}><strong>{hit.path}:{hit.line}</strong><span>{hit.preview}</span></button>)}</>}
@@ -534,14 +568,15 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
         {theirs!==null&&<div className="asi-diff"><div><strong>Saved version</strong><pre>{theirs}</pre></div><div><strong>Your changes</strong><pre>{current.value}</pre></div><button type="button" onClick={()=>setTheirs(null)}>Close comparison</button></div>}
         {proposal?.path===current.path&&<div className="asi-alert"><strong>{proposal.explanation}</strong><button type="button" onClick={()=>{edit(current.path,proposal.content);setProposal(null);}}>Apply patch to buffer</button><button type="button" onClick={()=>setProposal(null)}>Discard</button></div>}
         </>:<div className="asi-welcome"><div className="asi-empty-workspace">
-          <div className="asi-empty-icon" aria-hidden="true">⌘</div>
-          <h2>Your editor is ready</h2>
-          <p>Write a new file or open one from your connected sources. Drafts don't touch the filesystem until you save them.</p>
+          <div className="asi-empty-icon" aria-hidden="true"><Files size={27} strokeWidth={1.5}/></div>
+          <h2>Open a file or start building</h2>
+          <p>Your project workspace is ready. Open an existing file, create a new one, or ask AgentSam to make changes in this workspace.</p>
           <div className="asi-empty-actions">
             <button type="button" className="asi-action-primary" onClick={()=>createUntitled()}>＋ New file</button>
-            <button type="button" onClick={()=>{setPaletteMode('file');setPaletteQuery('');}}>Open file</button>
+            <button type="button" onClick={()=>{setPaletteMode('file');setPaletteQuery('');}}>Open file <kbd>⌘P</kbd></button>
+            <button type="button" onClick={()=>{setPaletteMode('command');setPaletteQuery('');}}>Commands <kbd>⌘⇧P</kbd></button>
           </div>
-          <small>⌘N New file · ⌘P Open file · ⌘⇧P Commands</small>
+          <small>Changes are saved to the selected workspace, not to a browser-only draft.</small>
         </div>
         {connectionPanel?<button type="button" className="asi-source-change" onClick={()=>{setCompactPane('files');setExplorerOpen(true);setPanel('Explorer');setSourceSettingsOpen(true);}}>Choose a file source</button>:null}
         </div>}

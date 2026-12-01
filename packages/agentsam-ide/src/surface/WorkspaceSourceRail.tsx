@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-export type IDEFileSourceId = 'local' | 'github' | 'r2' | 'drive' | 'container' | 'docker';
+export type IDEFileSourceId = 'local' | 'browser-folder' | 'github' | 'r2' | 'drive' | 'container' | 'docker';
 export type IDEFileSource = {
   id: IDEFileSourceId;
   label: string;
@@ -10,6 +10,7 @@ export type IDEFileSource = {
 
 const ICONS: Record<IDEFileSourceId, string> = {
   local: new URL('./icons/local.svg', import.meta.url).href,
+  'browser-folder': new URL('./icons/local.svg', import.meta.url).href,
   github: new URL('./icons/github.svg', import.meta.url).href,
   r2: new URL('./icons/r2.svg', import.meta.url).href,
   drive: new URL('./icons/googledrive.svg', import.meta.url).href,

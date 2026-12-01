@@ -1,7 +1,7 @@
 import type { AgentMessage as ChatMessage, AgentRunMode } from "@inneranimalmedia/agentsam-contracts";
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
 import { runLocalCodeAgent } from "./code-agent-runtime";
-import { resolveChatImages, resolveChatFileContext, type ChatAttachmentReference } from "@/lib/content/chat-images";
+import { resolveChatImages, resolveChatFileContext, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import type { RawRuntimeEvent } from "@inneranimalmedia/agentsam-loading-scene";
 import { buildStudioSystemMessages, type StudioChatSurface } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
 import { identitySessionExists, invokeLocalProvider, invokeStudioChat, isPackagedDesktop } from "@/lib/desktop/tauri";
@@ -46,8 +46,8 @@ export async function streamChat(opts: {
 
   // Rehydrate account-scoped original bytes only at the trusted request boundary.
   // Content-local references, not data URLs, remain in persisted chat history.
-  if (opts.messages.some((message) => (message.attachments?.length || 0) > 20)) {
-    throw new Error("Send up to 20 attachments per message.");
+  if (opts.messages.some((message) => (message.attachments?.length || 0) > MAX_CHAT_ATTACHMENTS_PER_MESSAGE)) {
+    throw new Error(`Send up to ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} attachments per message.`);
   }
   const modelMessages = await Promise.all(opts.messages.map(async (m) => {
     const originalFiles = await resolveChatFileContext(m.attachments ?? [], opts.accountId || '');
