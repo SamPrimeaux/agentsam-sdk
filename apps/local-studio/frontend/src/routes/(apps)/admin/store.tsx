@@ -2,6 +2,8 @@ import { createFileRoute, Navigate } from '@tanstack/react-router';
 import { EcommerceAppView } from './apps/ecommerce-cms-agentsam';
 import { themeStoreTrySelection } from '@/lib/apps/theme-store-selection';
 import { OnlineStorePage } from '@/components/store/OnlineStorePage';
+import { useCurrentUserState } from '@/lib/auth/use-current-user';
+import { RedirectToSignIn } from '@/lib/auth/gates';
 
 /**
  * Online Store is a native page in the global shell. Only a Theme Store
@@ -20,6 +22,9 @@ export const Route = createFileRoute('/(apps)/admin/store')({
   }),
   component: function InstalledOnlineStore() {
     const search = Route.useSearch();
+    const { user, isPending } = useCurrentUserState();
+    if (isPending) return <p role="status" className="p-8 text-sm text-muted-foreground">Checking your AgentSam account…</p>;
+    if (!user) return <RedirectToSignIn />;
     const selected = themeStoreTrySelection(search);
     // Never mount the full embedded Ecommerce CMS for a public Add handoff.
     // /admin/sites executes one authenticated install request without previews.
