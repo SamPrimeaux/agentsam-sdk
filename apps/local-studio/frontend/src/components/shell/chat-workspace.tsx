@@ -41,7 +41,12 @@ export function ChatWorkspace({ chat }: { chat: Chat }) {
   const toggleTerminal = useWorkStore((s) => s.toggleTerminal);
   const setSettingsOpen = useWorkStore((s) => s.setSettingsOpen);
   const [railW, setRailW] = useState(() => restorePaneWidth("agentsam.studio.railWidth", 288, 200, 420));
-  const [sideW, setSideW] = useState(() => restorePaneWidth("agentsam.studio.sideWidth", 420, 280, 1100));
+  const [sideW, setSideW] = useState(() => restorePaneWidth(
+    "agentsam.studio.sideWidth",
+    typeof window === "undefined" ? 480 : Math.round(window.innerWidth * 0.31),
+    240,
+    1100,
+  ));
   const sideWRef = useRef(sideW);
   const dockChangedDuringDrag = useRef(false);
   const [chatDock, setChatDock] = useState<"left" | "right">(() => restorePaneDock("agentsam.studio.chatDock"));
@@ -200,7 +205,7 @@ export function ChatWorkspace({ chat }: { chat: Chat }) {
       className="hidden md:flex"
       onDrag={(delta) => {
         const minPrimaryWidth = Math.max(360, Math.min(560, window.innerWidth * 0.36));
-        const maxSideWidth = Math.max(280, Math.min(1100, window.innerWidth - railW - minPrimaryWidth));
+        const maxSideWidth = Math.max(240, Math.min(1100, window.innerWidth - railW - minPrimaryWidth));
         const next = calculateChatDockResize(chatDock, sideWRef.current, delta, maxSideWidth, dockChangedDuringDrag.current);
         if (next.docked) {
           dockChangedDuringDrag.current = true;
@@ -210,7 +215,11 @@ export function ChatWorkspace({ chat }: { chat: Chat }) {
         setSideW(next.width);
       }}
       onDragEnd={() => { dockChangedDuringDrag.current = false; }}
-      onDoubleClick={() => { sideWRef.current = 420; setSideW(420); }}
+      onDoubleClick={() => {
+        const next = Math.max(240, Math.round(window.innerWidth * 0.31));
+        sideWRef.current = next;
+        setSideW(next);
+      }}
     />
   ) : null;
   const workspacePanes = !sideOpen

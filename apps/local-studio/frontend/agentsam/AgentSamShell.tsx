@@ -69,7 +69,7 @@ async function accountAvatarRequest(options: RequestInit = {}) {
 }
 
 type MerchantStore = { id: string; name?: string; slug?: string; page_count?: number };
-type StudioNavigationNode = {id:string;label:string;href?:string;icon?:string;hidden?:boolean;host_core?:boolean;app_id?:string;screen_id?:string;source?:string;pluginKey?:string;children?:StudioNavigationNode[]};
+type StudioNavigationNode = {id:string;label:string;href?:string;icon?:string;hidden?:boolean;host_core?:boolean;app_id?:string;screen_id?:string;source?:string;pluginKey?:string;onSelect?:()=>void;children?:StudioNavigationNode[]};
 type StudioNavigationProjection = {primary?:StudioNavigationNode[];work?:StudioNavigationNode[];channels?:StudioNavigationNode[];apps?:StudioNavigationNode[];utilities?:StudioNavigationNode[]};
 const primeTechPath = '/admin/canvas?workspace=creative';
 function isPrimeTechDestination(node: StudioNavigationNode) {
@@ -442,9 +442,17 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   const [navigation, setNavigation] = useState<StudioNavigationProjection>({});
   const [navigationLoaded, setNavigationLoaded] = useState(false);
   const [navigationError, setNavigationError] = useState(false);
+  const [navigationRevision, setNavigationRevision] = useState(0);
+  const retryNavigation = () => {
+    setNavigationLoaded(false);
+    setNavigationError(false);
+    setNavigationRevision(revision => revision + 1);
+  };
   useEffect(() => {
     const controller = new AbortController();
+    let request = 0;
     const loadNavigation = async () => {
+      const currentRequest = ++request;
       try {
         const response = await fetch('/api/studio/navigation', { credentials: 'same-origin', signal: controller.signal });
         if (!response.ok) throw new Error('Application navigation unavailable');
@@ -452,13 +460,13 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
         if (projection.schema !== 'agentsam.host-navigation.v1' || !Array.isArray(projection.apps)) {
           throw new Error('Application navigation invalid');
         }
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && currentRequest === request) {
           setNavigation({ ...projection, apps: dedupeAppNavigation(projection.apps) });
           setNavigationError(false);
           setNavigationLoaded(true);
         }
       } catch {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && currentRequest === request) {
           setNavigationError(true);
           setNavigationLoaded(true);
         }
@@ -469,7 +477,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     window.addEventListener('agentsam:plugins-changed', loadNavigation);
     window.addEventListener('agentsam:apps-changed', loadNavigation);
     return () => { controller.abort(); window.removeEventListener('agentsam:navigation-changed', loadNavigation); window.removeEventListener('agentsam:plugins-changed', loadNavigation); window.removeEventListener('agentsam:apps-changed', loadNavigation); };
-  }, []);
+  }, [navigationRevision]);
   // The authenticated navigation projection is the single source for Apps,
   // including installed plugins and per-account visibility/order overrides.
   const installedAppNodes: StudioNavigationNode[] = (navigation.apps || [])
@@ -479,7 +487,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     .map(app => ({ id: app.id, label: app.label, href: app.href, icon: app.icon || 'apps', source: app.source, pluginKey: app.pluginKey }));
   const installedAppChildren: StudioNavigationNode[] = navigationLoaded && !navigationError
     ? installedAppNodes
-    : [{ id: 'apps-verification', label: navigationError ? 'Apps unavailable — retry' : 'Verifying installed Apps…', icon: 'apps' }];
+    : [{ id: 'apps-verification', label: navigationError ? 'Apps unavailable' : 'Verifying installed Apps…', icon: 'apps' }];
 
   const isMovieModeRoute = pathname === '/admin/moviemode' || pathname.startsWith('/admin/moviemode/');
   // When a SideStage preview becomes the dedicated editor, close only its
@@ -792,6 +800,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     destinations: [
       {id:'code',label:'Code',icon:'code'},
       {id:'primetech',label:'PrimeTech',icon:'canvas',href:primeTechPath},
+      ...(navigationError ? [{ id:'navigation-retry', label:'Navigation unavailable — retry', icon:'refresh-cw', onSelect:retryNavigation }] : []),
       // Render the platform-owned business destinations first. These are the
       // canonical primary entries from the same host projection as installed apps.
       ...(navigation.primary || []).filter(item => !isPrimeTechDestination(item)),
