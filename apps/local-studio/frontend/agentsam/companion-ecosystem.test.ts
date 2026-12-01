@@ -129,7 +129,13 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   assert.match(code, /data-code-primary=\"conversation\"/);
   assert.match(code, /code-workspace__start-thread/);
   assert.match(code, /<MessageList/);
-  assert.match(code, /code-workspace__composer-label/);
+  assert.doesNotMatch(code, /Recent engineering sessions|code-workspace__recent|code-workspace__composer-label|Ask AgentSam|Work in|Choose workspace/);
+  assert.match(code, /<strong>Workspace<\/strong>/);
+  assert.match(code, /title=\{codeProject \? `Workspace: \$\{codeProject\.name\}` : "Select workspace"\}/);
+  assert.match(code, /data-has-project=\{codeProject \? "true" : "false"\}/);
+  assert.doesNotMatch(codeStyles, /code-workspace__recent|code-workspace__composer-label|work-in-label|work-in-project/);
+  assert.match(codeStyles, /code-workspace__context-chip\[data-has-project="false"\]/);
+  assert.match(codeStyles, /code-workspace__workspace-name/);
   assert.match(code, /<Composer/);
   assert.match(code, /CodeBranchPicker/);
   assert.match(code, /Choose where AgentSam works/);
