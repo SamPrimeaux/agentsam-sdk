@@ -12,7 +12,7 @@ type Props = { active?: boolean };
 
 /**
  * Code is an agentic workspace, not a permanently open editor.
- * Conversation and the shared composer are the primary canvas.
+ * Conversation and the Ask AgentSam composer are the primary canvas.
  * Files, Monaco, terminal, browser, previews and diffs open in the shared Side Stage.
  */
 export function CodeWorkspace({ active = true }: Props) {
@@ -20,14 +20,23 @@ export function CodeWorkspace({ active = true }: Props) {
   const projects = useWorkStore(state => state.projects);
   const activeCodeProjectId = useWorkStore(state => state.activeCodeProjectId);
   const activeCodeSessionId = useWorkStore(state => state.activeCodeSessionId);
+  const codeSessionIds = useWorkStore(state => state.codeSessionIds);
   const chats = useWorkStore(state => state.chats);
   const setActiveCodeProject = useWorkStore(state => state.setActiveCodeProject);
+  const setActiveCodeSession = useWorkStore(state => state.setActiveCodeSession);
   const createCodeSession = useWorkStore(state => state.createCodeSession);
 
   const codeProject = projects.find(project => project.id === activeCodeProjectId) ?? null;
   const codeChat = chats.find(chat => chat.id === activeCodeSessionId) ?? null;
   const streaming = useWorkStore(state => Boolean(activeCodeSessionId && state.streamingIds.includes(activeCodeSessionId)));
 
+  const codeSessions = useMemo(() => codeSessionIds
+    .map(id => chats.find(chat => chat.id === id))
+    .filter((chat): chat is NonNullable<typeof chat> => Boolean(chat))
+    .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)), [codeSessionIds, chats]);
+  const recentSessions = useMemo(() => codeSessions
+    .filter(session => session.id !== activeCodeSessionId && session.messages.some(message => message.role === "user"))
+    .slice(0, 4), [codeSessions, activeCodeSessionId]);
   const projectOptions = useMemo(() => [...projects].sort((a, b) =>
     Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (b.updatedAt || 0) - (a.updatedAt || 0)), [projects]);
   const filesystemProjects = projectOptions.filter(project => project.kind === "filesystem");
@@ -77,6 +86,27 @@ export function CodeWorkspace({ active = true }: Props) {
             </div>
           )}
 
+          {!showThread && recentSessions.length ? (
+            <section className="code-workspace__recent" aria-label="Recent engineering sessions">
+              <div className="code-workspace__recent-heading">Recent engineering sessions</div>
+              <div className="code-workspace__recent-list">
+                {recentSessions.map(session => (
+                  <button
+                    type="button"
+                    key={session.id}
+                    className="code-workspace__recent-item"
+                    onClick={() => setActiveCodeSession(session.id)}
+                    title={session.title || "Open Code session"}
+                  >
+                    <span className="code-workspace__recent-mark" aria-hidden="true" />
+                    <span className="code-workspace__recent-title">{session.title || "Untitled session"}</span>
+                    <span className="code-workspace__recent-open">Open</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          ) : null}
+
           <div className="code-workspace__start-composer">
             <div className="code-workspace__context-row">
               <DropdownMenu
@@ -88,20 +118,11 @@ export function CodeWorkspace({ active = true }: Props) {
                 }}
               >
                 <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    className="code-workspace__context-chip"
-                    aria-label={codeProject ? `Workspace: ${codeProject.name}` : "Select workspace"}
-                    title={codeProject ? `Workspace: ${codeProject.name}` : "Select workspace"}
-                    data-has-project={codeProject ? "true" : "false"}
-                  >
-                    <FolderOpen aria-hidden="true" />
-                    {codeProject ? (
-                      <>
-                        <span className="code-workspace__workspace-name">{codeProject.name}</span>
-                        <ChevronDown aria-hidden="true" />
-                      </>
-                    ) : null}
+                  <button type="button" className="code-workspace__context-chip" aria-label="Choose where AgentSam works">
+                    <Laptop aria-hidden="true" />
+                    <span className="code-workspace__work-in-label">Work in</span>
+                    <span className="code-workspace__work-in-project">{codeProject?.name || "Choose workspace"}</span>
+                    <ChevronDown aria-hidden="true" />
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -111,8 +132,8 @@ export function CodeWorkspace({ active = true }: Props) {
                   onCloseAutoFocus={event => event.preventDefault()}
                 >
                   <div className="code-workspace__connect-menu-heading">
-                    <strong>Workspace</strong>
-                    <span>Select the files and terminal workspace for this Code session.</span>
+                    <strong>Work in</strong>
+                    <span>Choose the workspace AgentSam can use for files and terminal work.</span>
                   </div>
 
                   <div className="code-workspace__environment-list">
@@ -215,6 +236,7 @@ export function CodeWorkspace({ active = true }: Props) {
               ) : null}
             </div>
 
+            <div className="code-workspace__composer-label">Ask AgentSam</div>
             {codeChat ? (
               <Composer
                 targetId={codeChat.id}

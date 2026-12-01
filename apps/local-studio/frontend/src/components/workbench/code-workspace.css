@@ -79,6 +79,74 @@
   line-height: 1.5;
 }
 
+.code-workspace__recent {
+  width: min(100%, 620px);
+  max-height: 150px;
+  flex: 0 0 auto;
+  align-self: center;
+  padding: 10px 4px 2px;
+  border-top: 1px solid var(--border);
+}
+
+.code-workspace__recent-heading {
+  margin: 0 0 5px 8px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .02em;
+}
+
+.code-workspace__recent-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
+.code-workspace__recent-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--foreground);
+  background: transparent;
+  text-align: left;
+  gap: 9px;
+}
+
+.code-workspace__recent-item:hover {
+  border-color: var(--border);
+  background: var(--muted);
+}
+
+.code-workspace__recent-mark {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+  opacity: .65;
+}
+
+.code-workspace__recent-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.code-workspace__recent-open {
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
 .code-workspace__start-thread {
   width: min(100%, 900px);
   min-width: 0;
@@ -143,14 +211,12 @@
   color: var(--muted-foreground);
 }
 
-.code-workspace__context-chip[data-has-project="false"] {
-  width: 32px;
-  min-width: 32px;
-  padding: 0;
-  justify-content: center;
+.code-workspace__work-in-label {
+  flex: 0 0 auto;
+  color: var(--muted-foreground);
 }
 
-.code-workspace__workspace-name {
+.code-workspace__work-in-project {
   max-width: min(38vw, 280px);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -173,6 +239,13 @@
 .code-workspace__runtime-chip svg {
   width: 13px;
   height: 13px;
+}
+
+.code-workspace__composer-label {
+  margin: 0 0 -2px 5px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .code-workspace__loading {
@@ -469,6 +542,15 @@
     font-size: 11px;
   }
 
+  .code-workspace__recent {
+    max-height: 112px;
+    padding-top: 7px;
+  }
+
+  .code-workspace__recent-item {
+    min-height: 29px;
+  }
+
   .code-workspace__start-thread {
     padding: 0 0 12px;
   }
@@ -493,6 +575,14 @@
   .code-workspace__runtime-chip,
   .code-workspace__branch {
     flex: 0 0 auto;
+  }
+
+  .code-workspace__work-in-project {
+    max-width: 42vw;
+  }
+
+  .code-workspace__composer-label {
+    font-size: 11px;
   }
 
   .code-workspace__connect-menu {
