@@ -22,20 +22,59 @@ export type ChatFileReference = {
 export type ChatAttachmentReference = ChatImageReference | ChatFileReference;
 export type ChatImagePayload = { mimeType: string; dataUrl: string };
 
-const TEXT_FILE_PATTERN = /\.(txt|md|markdown|csv|tsv|json|jsonl|yaml|yml|html?|xml|css|scss|tsx?|jsx?|mjs|cjs|py|rs|go|sql|sh|zsh|svg|toml|ini|log|java|kt|swift|c|h|cpp|hpp)$/i;
+const TEXT_FILE_PATTERN = /\.(txt|text|md|markdown|mdx|csv|tsv|json|jsonl|ipynb|yaml|yml|toml|ini|properties|env|log|diff|patch|html?|xml|svg|css|scss|sass|less|tsx?|jsx?|mjs|cjs|vue|svelte|astro|graphql|gql|proto|py|pyi|rs|go|sql|sh|zsh|bash|ps1|bat|cmd|java|kt|kts|swift|c|h|cc|cpp|hpp|m|mm|rb|php|pl|r|lua|ex|exs|erl|hrl|clj|cljs|scala|dart|elm|sol|tf|hcl|gradle)$/i;
+const ACCEPTED_VISION_IMAGES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const IMAGE_FILE_PATTERN = /\.(png|jpe?g|webp|gif|avif|bmp|ico|tiff?|heic|heif|svg)$/i;
+const VIDEO_FILE_PATTERN = /\.(mp4|webm|mov|m4v|avi|mkv|mpeg|mpg|ogv|3gp)$/i;
+const AUDIO_FILE_PATTERN = /\.(mp3|wav|m4a|aac|oga|ogg|flac|opus|mid|midi)$/i;
+
+export const MAX_CHAT_ATTACHMENTS_PER_MESSAGE = 20;
+export const MAX_CHAT_IMAGES_PER_MESSAGE = 10;
 export const MAX_CHAT_FILE_BYTES = 20 * 1024 * 1024;
+export const MAX_CHAT_VIDEO_BYTES = 50 * 1024 * 1024;
+export const MAX_CHAT_AUDIO_BYTES = 25 * 1024 * 1024;
+export const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
+export const CHAT_ATTACHMENT_ACCEPT = [
+  "image/*", "video/*", "audio/*", "application/pdf",
+  ".doc", ".docx", ".docm", ".odt", ".rtf", ".pages",
+  ".ppt", ".pptx", ".pptm", ".odp", ".key",
+  ".xls", ".xlsx", ".xlsm", ".ods", ".numbers",
+  ".txt", ".text", ".md", ".markdown", ".mdx", ".csv", ".tsv",
+  ".json", ".jsonl", ".ipynb", ".yaml", ".yml", ".toml", ".ini", ".properties", ".env", ".log", ".diff", ".patch",
+  ".html", ".htm", ".xml", ".svg", ".css", ".scss", ".sass", ".less",
+  ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro",
+  ".graphql", ".gql", ".proto", ".py", ".pyi", ".rs", ".go", ".sql", ".sh", ".zsh", ".bash", ".ps1", ".bat", ".cmd",
+  ".java", ".kt", ".kts", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".m", ".mm",
+  ".rb", ".php", ".pl", ".r", ".lua", ".ex", ".exs", ".erl", ".hrl", ".clj", ".cljs", ".scala", ".dart", ".elm", ".sol",
+  ".tf", ".hcl", ".gradle", ".zip", ".tar", ".gz", ".7z",
+  ".glb", ".gltf", ".obj", ".fbx", ".stl", ".blend",
+].join(",");
+
 export function isTextChatFile(name: string, mime: string): boolean {
-  return TEXT_FILE_PATTERN.test(name) || /^(text\/|application\/(json|xml|javascript)$)/.test(mime);
+  return TEXT_FILE_PATTERN.test(name) || /^(text\/|application\/(json|xml|javascript|x-javascript|yaml|x-yaml|toml|x-toml|x-sh|x-python)$)/.test(mime.toLowerCase());
+}
+export function isChatImageFile(file: Pick<File, "name" | "type">): boolean {
+  return file.type.toLowerCase().startsWith("image/") || IMAGE_FILE_PATTERN.test(file.name);
+}
+export function isVisionChatImage(file: Pick<File, "type" | "size">): boolean {
+  return ACCEPTED_VISION_IMAGES.has(file.type.toLowerCase()) && file.size > 0 && file.size <= MAX_CHAT_IMAGE_BYTES;
+}
+export function maxChatFileBytes(file: Pick<File, "name" | "type">): number {
+  const mime = file.type.toLowerCase();
+  if (mime.startsWith("video/") || VIDEO_FILE_PATTERN.test(file.name)) return MAX_CHAT_VIDEO_BYTES;
+  if (mime.startsWith("audio/") || AUDIO_FILE_PATTERN.test(file.name)) return MAX_CHAT_AUDIO_BYTES;
+  return MAX_CHAT_FILE_BYTES;
 }
 export function acceptsChatFile(name: string, mime: string): boolean {
-  // Attachments are opaque account-local blobs. The 20 MB limit is enforced by
-  // stageChatFile; unknown media and project file types must not be rejected here.
+  // Preserve the original file as an account-local blob. Type-specific size
+  // limits are enforced by stageChatFile; unknown project formats stay attachable.
   return Boolean(name.trim() || mime.trim());
 }
 export async function stageChatFile(file: File, accountId: string): Promise<ChatFileReference> {
   if (!accountId) throw new Error('Sign in before attaching a file.');
   if (!acceptsChatFile(file.name, file.type)) throw new Error('Unsupported file type: ' + file.name);
-  if (!file.size || file.size > MAX_CHAT_FILE_BYTES) throw new Error('File must be 20 MB or smaller.');
+  const maxBytes = maxChatFileBytes(file);
+  if (!file.size || file.size > maxBytes) throw new Error(`File must be ${Math.round(maxBytes / (1024 * 1024))} MB or smaller.`);
   const mimeType = file.type || 'application/octet-stream';
   const { provider } = createIndexedDbContentStorage(accountId);
   const uploaded = await provider.upload({
@@ -78,13 +117,9 @@ export async function resolveChatFileContext(refs: ChatAttachmentReference[], ac
 }
 
 
-const ACCEPTED = new Set(["image/png", "image/jpeg", "image/webp"]);
-export const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
-
 export async function stageChatImage(file: File, accountId: string): Promise<ChatImageReference> {
   if (!accountId) throw new Error("Sign in before attaching images.");
-  if (!ACCEPTED.has(file.type)) throw new Error("Use a PNG, JPEG, or WebP screenshot.");
-  if (!file.size || file.size > MAX_CHAT_IMAGE_BYTES) throw new Error("Image must be 5 MB or smaller.");
+  if (!isVisionChatImage(file)) throw new Error("Use a PNG, JPEG, or WebP image no larger than 5 MB.");
   const { provider } = createIndexedDbContentStorage(accountId);
   const uploaded = await provider.upload({
     name: file.name,
@@ -106,13 +141,14 @@ export async function stageChatImage(file: File, accountId: string): Promise<Cha
 export async function resolveChatImages(
   refs: ChatAttachmentReference[], accountId: string,
 ): Promise<ChatImagePayload[]> {
-  if (!refs.length) return [];
+  const imageRefs = refs.filter((item): item is ChatImageReference => item.kind === "image");
+  if (!imageRefs.length) return [];
   if (!accountId) throw new Error("Sign in to reopen this image attachment.");
-  if (refs.length > 20) throw new Error("Send up to 20 images per message.");
+  if (imageRefs.length > MAX_CHAT_IMAGES_PER_MESSAGE) throw new Error("Send up to 10 images per message.");
   const { provider } = createIndexedDbContentStorage(accountId);
   const resolved: ChatImagePayload[] = [];
-  for (const ref of refs.filter((item): item is ChatImageReference => item.kind === "image")) {
-    if (ref.source?.type !== "blob" || !ACCEPTED.has(ref.mimeType)) {
+  for (const ref of imageRefs) {
+    if (ref.source?.type !== "blob" || !ACCEPTED_VISION_IMAGES.has(ref.mimeType)) {
       throw new Error("Unsupported attachment. Select a PNG, JPEG, or WebP image.");
     }
     const head = await provider.head(ref.source.blobId);
