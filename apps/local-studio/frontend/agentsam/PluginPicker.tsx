@@ -15,6 +15,12 @@ import { COMMANDS, runCommand } from '@/lib/commands/native-commands';
 import { toast } from 'sonner';
 import { announceModelInventoryChanged } from '@/lib/work/model-inventory';
 
+/** Brand action art when the asset server has it; a themed icon otherwise (local dev, offline, SDK installs). */
+function ActionImage({ src, fallback }: { src: string; fallback: ReactNode }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? <>{fallback}</> : <img className="agentsam-composer-action-image" src={src} alt="" aria-hidden="true" draggable={false} onError={() => setFailed(true)} />;
+}
+
 /** A single compact capability/context picker for both + and typed @. */
 function PlusMenuRow({ icon, title, hint, onClick, meta, desktopOnly = false, chevron = false, iconImage = false }: { icon: ReactNode; title: string; hint: string; onClick: () => void; meta?: string; desktopOnly?: boolean; chevron?: boolean; iconImage?: boolean }) {
   return <button type="button" className="agentsam-plugin-row agentsam-plugin-row--compact" data-desktop-only={desktopOnly || undefined} onClick={onClick}>
@@ -124,8 +130,10 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
     const close=(event:PointerEvent)=>{
       if(!root.current?.contains(event.target as Node))setOpen(false);
     };
+    const escape=(event:globalThis.KeyboardEvent)=>{ if(event.key==='Escape') setOpen(false); };
     document.addEventListener('pointerdown',close);
-    return ()=>document.removeEventListener('pointerdown',close);
+    document.addEventListener('keydown',escape);
+    return ()=>{ document.removeEventListener('pointerdown',close); document.removeEventListener('keydown',escape); };
   },[]);
   useEffect(() => {
     if (!open) return;
@@ -348,10 +356,10 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       </div> : section==='root' ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
         {onAttach&&<PlusMenuRow icon={<Upload size={17}/>} title="Add photos & files" hint="Upload from computer" onClick={()=>{setOpen(false);onAttach();}}/>}
         {onLibrary&&<PlusMenuRow icon={<Library size={17}/>} title="Add from Library" hint="Browse saved media and files" onClick={()=>{setOpen(false);onLibrary();}}/>}
-        {onImage&&<PlusMenuRow icon={<img className="agentsam-composer-action-image" src="/api/brand-assets/composer-actions/v1/create-image-64.webp" alt="" aria-hidden="true" draggable={false}/>} iconImage title="Create image" hint="Visualize anything" onClick={()=>{setOpen(false);onImage();}}/>}
-        <PlusMenuRow icon={<img className="agentsam-composer-action-image" src="/api/brand-assets/composer-actions/v1/browser-tabs-64.webp" alt="" aria-hidden="true" draggable={false}/>} iconImage desktopOnly title="Add browser tabs" hint="Use open browser tabs" onClick={openBrowserTabPicker}/>
-        {onWebSearch&&<PlusMenuRow icon={<img className="agentsam-composer-action-image" src="https://brand.inneranimalmedia.com/brands/agentsam/plugin-identities/v1/search.svg" alt="" aria-hidden="true" draggable={false}/>} iconImage title="Web search" hint="Find current information" onClick={()=>{setOpen(false);onWebSearch();}}/>}
-        {onProject&&<PlusMenuRow icon={<img className="agentsam-composer-action-image" src="/api/brand-assets/composer-actions/v1/work-in-a-project-64.webp" alt="" aria-hidden="true" draggable={false}/>} iconImage title="Work in a project" hint="Start or continue work in a project" onClick={()=>{setOpen(false);onProject();}}/>}
+        {onImage&&<PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/create-image-64.webp" fallback={<Image size={17}/>}/>} iconImage title="Create image" hint="Visualize anything" onClick={()=>{setOpen(false);onImage();}}/>}
+        <PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/browser-tabs-64.webp" fallback={<Layers size={17}/>}/>} iconImage desktopOnly title="Add browser tabs" hint="Use open browser tabs" onClick={openBrowserTabPicker}/>
+        {onWebSearch&&<PlusMenuRow icon={<ActionImage src="https://brand.inneranimalmedia.com/brands/agentsam/plugin-identities/v1/search.svg" fallback={<Globe size={17}/>}/>} iconImage title="Web search" hint="Find current information" onClick={()=>{setOpen(false);onWebSearch();}}/>}
+        {onProject&&<PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/work-in-a-project-64.webp" fallback={<Folder size={17}/>}/>} iconImage title="Work in a project" hint="Start or continue work in a project" onClick={()=>{setOpen(false);onProject();}}/>}
         <div className="agentsam-plugin-section-divider" />
         <PlusMenuRow icon={<Plug size={17}/>} title="Plugins" hint="Search installed tools and connected services" chevron
           onClick={()=>{setMentionFromComposer(false);setCommandFromComposer(false);setSection('mention');setQuery('');setActive(0);}}/>

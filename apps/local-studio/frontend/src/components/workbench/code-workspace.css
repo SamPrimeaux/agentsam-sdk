@@ -174,13 +174,6 @@
 .agentsam-plugin-menu[data-code-menu="true"][data-section="mention"] .agentsam-plugin-row-copy small { display:block; }
 @media(max-width:640px) { .code-workspace__connect-menu { width:calc(100vw - 16px); max-height:68dvh; } .code-workspace__environment-list { flex:1; } }
 
-.code-gauge-controls { display:flex;flex-direction:column;gap:12px;padding:10px 12px;border-bottom:1px solid var(--border); }
-.code-gauge-heading { display:flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:600; }
-.code-gauge-heading span { color:var(--muted-foreground);font-weight:400; }
-.code-gauge-controls input[type=range] { width:100%;accent-color:var(--primary); }
-.code-gauge-advanced { display:flex;flex-direction:column;gap:12px; }
-.code-gauge-advanced label { display:flex;align-items:center;justify-content:space-between;gap:8px; }
-.code-gauge-advanced select { background:var(--muted);color:var(--foreground);padding:6px;border-radius:6px; }
 
 .code-approval-trigger { display:inline-grid;place-items:center;flex:none;width:40px;height:40px;border-radius:50%;color:var(--muted-foreground); }
 .code-approval-trigger:hover { background:var(--muted);color:var(--foreground); }
@@ -327,3 +320,43 @@
     margin:0 0 6px;
   }
 }
+/* Keep the Code canvas and composer calm as the Side Stage flexes. */
+.code-workspace__header { height:38px; min-height:38px; background:var(--nav-canvas,var(--background)); }
+.code-workspace__header-action,.code-workspace__header-actions > .code-workspace__header-action { width:32px; height:32px; min-width:32px; min-height:32px; background:var(--nav-surface,var(--secondary)); color:var(--nav-text,var(--foreground)); border:1px solid var(--nav-border,var(--border)); }
+.code-workspace__header-action:hover { background:var(--nav-hover,var(--secondary)); }
+.code-workspace__start-composer { width:min(760px,100%); margin-bottom:0; }
+.code-workspace__start-composer [data-agent-composer] { border-radius:18px; }
+
+/* Reference geometry: 960px shell, 52px rail, 736px composer. */
+.agentsam-shell[data-application-context="code"] { --nav-rail-width:52px; }
+.code-workspace .code-workspace__start { position:relative; padding:40px 16px 15px; gap:0; }
+.code-workspace .code-workspace__hero { position:absolute; inset:0 16px 138px; width:auto; justify-content:center; gap:32px; padding-bottom:0; }
+.code-workspace .code-workspace__cloud { width:48px; height:48px; opacity:.4; }
+.code-workspace .code-workspace__hero h1 { font-size:28px; line-height:34px; font-weight:400; letter-spacing:-.035em; }
+.code-workspace .code-workspace__start-composer { position:relative; width:min(736px,100%); max-width:736px; margin:auto auto 0; z-index:1; }
+.code-workspace .code-workspace__context-row { height:42px; min-height:42px; margin:0 13px -2px; padding:0 12px 4px; gap:16px; flex-direction:row; flex-wrap:nowrap; border-radius:16px 16px 0 0; background:var(--nav-surface,var(--muted)); }
+.code-workspace .code-workspace__context-chip { min-width:0; min-height:30px; height:30px; padding:0; gap:7px; border:0; background:transparent; font-size:12px; box-shadow:none; }
+.code-workspace .code-workspace__context-chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.code-workspace .code-workspace__choose-project { color:var(--nav-muted,var(--muted-foreground)); }
+.agentsam-shell .code-workspace .agentsam-composer-surface { display:flex; flex-direction:column; min-height:99px; padding:8px 12px; border:1px solid var(--nav-border,var(--border)); border-radius:20px; background:var(--nav-popover,var(--card)); box-shadow:none; }
+.agentsam-shell .code-workspace .agentsam-composer-surface textarea { width:100%; min-height:44px; padding:6px 0; font-size:13px; line-height:20px; }
+.agentsam-shell .code-workspace .agentsam-composer-surface .agentsam-composer-actions { display:flex; width:100%; min-height:30px; gap:6px; padding-top:0; }
+.agentsam-shell .code-workspace .agentsam-composer-surface :is([aria-label="Add tools and plugins"],.as-composer-dictate,[data-composer-send],[data-composer-stop],.as-composer-mobile-voice) { width:28px; height:28px; min-width:28px; min-height:28px; border-radius:50%; background:transparent; color:var(--nav-text,var(--foreground)); }
+.agentsam-shell .code-workspace .agentsam-composer-surface [data-composer-send] { background:var(--nav-accent); color:var(--nav-accent-ink); }
+.code-workspace .code-approval-trigger { width:28px; height:28px; padding:5px; }
+@container code-workspace (max-width:420px) {
+ .code-workspace .code-workspace__hero h1 { font-size:23px; line-height:28px; }
+ .code-workspace .code-workspace__context-row { gap:10px; margin-inline:10px; }
+}
+
+/* Code start: context lip tucked behind a 16px two-row composer; approval policy as a text label. */
+.code-workspace__start-composer{width:min(720px,100%)}
+.code-workspace__context-row{margin:0;padding:8px 14px 20px;gap:6px;border-radius:16px 16px 0 0;background:color-mix(in srgb,var(--nav-surface,var(--card)) 70%,var(--background))}
+.code-workspace__context-chip{border-color:transparent;background:transparent;font-size:13px;min-height:30px;border-radius:999px}
+.code-workspace__context-chip:hover{background:color-mix(in srgb,var(--nav-text,var(--foreground)) 8%,transparent)}
+.code-workspace__start-composer [data-agent-composer]{position:relative;z-index:1;margin-top:-12px}
+.code-approval-trigger:has(.code-approval-trigger__label){width:auto;gap:6px;padding:0 10px;border-radius:999px;font-size:14px;font-weight:500;white-space:nowrap}
+.code-workspace .code-approval-trigger:has(.code-approval-trigger__label){width:auto;height:32px}
+.code-approval-trigger[data-mode="full"]{color:var(--warning,var(--destructive))}
+@container (max-width: 30rem){.code-approval-trigger__label{display:none}}
+.code-approval-trigger{display:inline-flex;flex-direction:row;align-items:center;justify-content:center}

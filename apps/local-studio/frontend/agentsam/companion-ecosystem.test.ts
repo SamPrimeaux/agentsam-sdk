@@ -83,7 +83,7 @@ test('built-in character overlay extends animation gallery without modifying pac
   assert.equal(companionStateAsset(extended, 'celebrating'), '/brand/custom/bella-celebrating.png');
 });
 
-test('Chat/Work stays conversational while Code owns a separate workspace header', () => {
+test('Chat/Work stays in AgentSam while Code uses the shared shell and corner controls', () => {
   const shell = readFileSync(new URL('./AgentSamShell.tsx', import.meta.url), 'utf8');
   const page = readFileSync(new URL('./AgentSamPage.tsx', import.meta.url), 'utf8');
   const frame = readFileSync(new URL('./PackagedConsoleFrame.tsx', import.meta.url), 'utf8');
@@ -91,11 +91,14 @@ test('Chat/Work stays conversational while Code owns a separate workspace header
   assert.match(shell, /const isCodeApplication = pathname === '\/admin\/agentsam' && state\.activeApplication === 'code'/);
   assert.match(shell, /const isAgentSamHome = pathname === '\/admin\/agentsam' && state\.activeApplication === 'agentsam'/);
   assert.match(shell, /const isConversation = isAgentSamHome \|\| pathname\.startsWith\('\/admin\/chats'\)/);
-  assert.match(shell, /isCodeApplication \? null : isConversation \? <div id="agentsam-chat-header-context-slot" \/>/);
-  assert.match(shell, /isConversation \? <div id="agentsam-chat-header-mode-slot"/);
+  assert.match(shell, /isConversation \? \(/);
+  assert.match(shell, /isCodeApplication \? null : \(/);
+  assert.match(shell, /<div id="agentsam-chat-header-context-slot" \/>/);
+  assert.match(shell, /id="agentsam-chat-header-mode-slot"/);
   assert.doesNotMatch(shell, /HostedGlobalModeHeader/);
   assert.match(page, /const globalModeControl = isAgentSamHome && empty \?/);
   assert.match(page, /const activeCompanionControl = isAgentSamConversationRoute && !empty/);
+  assert.match(page, /const headerActions = isMobile && empty \? <MobileStageActions \/>/);
   assert.match(page, /createPortal\(globalModeControl \|\| activeCompanionControl, globalHeaderTargets\.mode\)/);
   assert.match(page, /createPortal\(chatHeaderActions, globalHeaderTargets\.actions\)/);
   assert.match(shell, /isAgentSamHome \? <AgentSamStatusBuddy \/> : null/);
@@ -105,30 +108,60 @@ test('Chat/Work stays conversational while Code owns a separate workspace header
   assert.match(styles, /display:none !important/);
 });
 
-test('Code owns the IDE canvas and an adjacent AgentSam coding thread', () => {
+test('Code owns the IDE canvas, a tabbed coding thread, and a clean global Side Stage control', () => {
   const shell = readFileSync(new URL('./AgentSamShell.tsx', import.meta.url), 'utf8');
   const code = readFileSync(new URL('../src/components/workbench/code-workspace.tsx', import.meta.url), 'utf8');
   const files = readFileSync(new URL('../src/components/workbench/files.tsx', import.meta.url), 'utf8');
   const sideStage = readFileSync(new URL('../src/components/workbench/side-stage.tsx', import.meta.url), 'utf8');
   const layout = readFileSync(new URL('./platform-console.css', import.meta.url), 'utf8');
   const codeStyles = readFileSync(new URL('../src/components/workbench/code-workspace.css', import.meta.url), 'utf8');
-  assert.match(shell, /isCodeApplication \? null : isConversation/);
+  const composer = readFileSync(new URL('../src/components/workbench/composer.tsx', import.meta.url), 'utf8');
+  const modelSelect = readFileSync(new URL('../src/components/workbench/model-select.tsx', import.meta.url), 'utf8');
+  assert.match(shell, /isCodeApplication \? null : \(/);
   assert.doesNotMatch(shell, /agentsam-code-header-context-slot|agentsam-code-header-actions-slot/);
-  assert.match(code, /<header className="code-workspace__header">/);
-  assert.match(code, /className="code-workspace__identity"/);
-  assert.match(code, /New workspace/);
-  assert.match(code, /aria-label="Code session"/);
-  assert.match(code, /<main className="code-workspace__ide"/);
+  assert.match(shell, /platform-console-code-controls/);
+  assert.match(shell, /<SidePanelToggle \/>/);
+  assert.match(shell, /state\.sideTabs\.some\(tab => tab\.kind !== \"files\"\)/);
+  assert.match(shell, /matchMedia\?\.\('\(max-width: 767px\)'\)/);
+  assert.match(shell, /data-side-stage=\{state\.sideOpen/);
+  assert.match(shell, /<Dialog open=\{compactViewport && state\.sideOpen && !isCanvasRoute\}/);
+  assert.doesNotMatch(code, /code-workspace__header|code-workspace__session-picker|aria-label=\"Code session\"/);
+  assert.match(code, /<main className=\"code-workspace__ide\"/);
   assert.match(code, /<FilesStage tab=\{filesTab\} active[\s\S]*hideWorkspacePicker/);
-  assert.match(code, /<aside className="code-workspace__assistant" aria-label="Ask AgentSam">/);
+  assert.match(code, /<aside className=\"code-workspace__assistant\" aria-label=\"Ask AgentSam\">/);
   assert.match(code, /<span>Ask AgentSam<\/span>/);
-  assert.doesNotMatch(code, /label="Open files"/);
-  assert.match(code, /openSideTab\("files", \{ ephemeral: false, title: "Files" \}, "workspace"\)/);
-  assert.match(code, /label=\{sideOpen \? "Close Side Stage" : "Open Side Stage"\}/);
-  assert.doesNotMatch(code, /matchMedia|workspace\.openSideTab\("newtab"/);
+  assert.match(code, /code-workspace__choose-project/);
+  assert.match(composer, /displayLabel=\{workMode \|\| codeMode \? "GPT-6 Sol Light"/);
+  assert.match(modelSelect, /triggerDisplayLabel/);
+  assert.match(code, /This computer/);
+  assert.doesNotMatch(code, /label=\{sideOpen \? \"Close Side Stage\"/);
+  assert.match(code, /openSideTab\(\"files\", \{ ephemeral: false, title: \"Files\" \}, \"workspace\"\)/);
   assert.match(files, /hideWorkspacePicker\?: boolean/);
-  assert.match(sideStage, /filter\(item => !codeActive \|\| item\.kind !== "files"\)/);
-  assert.match(codeStyles, /@container code-workspace \(max-width:640px\)[\s\S]*flex-wrap:wrap/);
-  assert.match(codeStyles, /\.code-workspace__ide[\s\S]*\.code-workspace__assistant/);
-  assert.match(layout, /@container studio-stage \(max-width:640px\)[\s\S]*data-code-context="true"[\s\S]*height:min\(76dvh,640px\)/);
+  assert.match(sideStage, /filter\(item => !codeActive \|\| item\.kind !== \"files\"\)/);
+  assert.match(sideStage, /data-side-tab-id=\{codeChatTabId\}/);
+  assert.match(sideStage, /data-code-primary-chat=\"true\"/);
+  assert.match(sideStage, /data-full-view-chat=/);
+  assert.match(sideStage, /<NewTabStage/);
+  assert.match(layout, /platform-console-code-controls/);
+  assert.match(layout, /Keep the contextual top-right control/);
+  assert.match(layout, /agentsam-mobile-tool-sheet/);
+  assert.match(codeStyles, /@container code-workspace \(max-width:420px\)/);
+  assert.match(codeStyles, /code-workspace__context-row/);
+});
+
+test('AgentSam host-core app remains in Apps and the global selector switches AgentSam and Code', () => {
+  const shell = readFileSync(new URL('./AgentSamShell.tsx', import.meta.url), 'utf8');
+  const manifest = JSON.parse(readFileSync(new URL('../../agentsam.app.json', import.meta.url), 'utf8'));
+  const agentSamScreen = manifest.screens.find((item: { id: string }) => item.id === 'local-studio.chat');
+
+  assert.ok(agentSamScreen);
+  assert.equal(agentSamScreen.host_core, true);
+  assert.equal(agentSamScreen.installation_required, false);
+  assert.equal(agentSamScreen.route, '/admin/agentsam');
+  assert.doesNotMatch(shell, /app\.host_core !== true/);
+  assert.match(shell, /app\.hidden !== true/);
+  assert.match(shell, /withProductDestination/);
+  assert.match(shell, /state\.setActiveApplication\('agentsam'\); go\('\/admin\/agentsam'\)/);
+  assert.match(shell, /sidebarBrandSlot: <AgentSamProductSwitcher/);
+  assert.match(shell, /<AgentSamProductMark product="code" \/>/);
 });

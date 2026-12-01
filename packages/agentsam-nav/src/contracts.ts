@@ -15,6 +15,8 @@ export interface NavBreadcrumb { id: string; label: string; href?: string }
 /** Consumer-owned application context. Only optional shell preferences are persisted. */
 export interface NavValue {
   brand?: NavBrand;
+  /** Optional host-owned product selector replacing the active-app label in the sidebar header. */
+  sidebarBrandSlot?: ReactNode;
   mode?: NavMode;
   project?: NavProject;
   conversation?: NavConversation;

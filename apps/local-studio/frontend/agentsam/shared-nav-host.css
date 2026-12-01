@@ -370,3 +370,31 @@ body.agentsam-shared-navigation .console-topbar [data-shared-nav-toggle][aria-ex
 @media (prefers-reduced-motion: reduce) {
   body.agentsam-shared-navigation:has(.as-nav-mobile-push-shell) .console-topbar { transition-duration: 0ms; }
 }
+
+/* The compact mobile navigation affordance is the only topbar control on non-chat routes. */
+body.agentsam-shared-navigation .agentsam-nav__topbar .as-nav-work-brand-toggle,
+body.agentsam-shared-navigation .platform-console-code-mobile-menu .as-nav-work-brand-toggle {
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 1px solid var(--nav-glass-border);
+  border-radius: 1rem;
+  background: var(--nav-glass-bg);
+  color: var(--dashboard-text, var(--color-foreground));
+  backdrop-filter: blur(var(--nav-glass-blur, 18px)) saturate(160%);
+  -webkit-backdrop-filter: blur(var(--nav-glass-blur, 18px)) saturate(160%);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+body.agentsam-shared-navigation .agentsam-nav__topbar .as-nav-work-brand-toggle:hover,
+body.agentsam-shared-navigation .agentsam-nav__topbar .as-nav-work-brand-toggle:focus-visible,
+body.agentsam-shared-navigation .platform-console-code-mobile-menu .as-nav-work-brand-toggle:hover,
+body.agentsam-shared-navigation .platform-console-code-mobile-menu .as-nav-work-brand-toggle:focus-visible {
+  border-color: color-mix(in srgb, var(--nav-glass-border) 70%, var(--dashboard-text, var(--color-foreground)));
+  background: color-mix(in srgb, var(--nav-glass-bg) 76%, var(--dashboard-text, var(--color-foreground)) 4%);
+}
+
+body.agentsam-shared-navigation:has(.agentsam-nav__topbar .as-nav-work-brand-toggle) .agentsam-nav__sidenav[data-mobile="true"] .as-nav-work-brand-toggle {
+  display: none !important;
+}
+body.agentsam-shared-navigation:has(.platform-console-code-mobile-menu .as-nav-work-brand-toggle) .agentsam-nav__sidenav[data-mobile="true"] .as-nav-work-brand-toggle {
+  display: none !important;
+}

@@ -1,17 +1,19 @@
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ConversationAttachmentCard } from "@/components/workbench/thread";
+import type { ChatAttachmentReference } from "@/lib/content/chat-images";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useRouterState } from '@tanstack/react-router';
-import { ArrowLeft, ArrowRight, BookOpen, Bot, Compass, Files, GripVertical, Maximize2, Minimize2, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Plus, Plug, Search, SquarePen, Paperclip, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, BookOpen, Bot, Files, GripVertical, Maximize2, Minimize2, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Plus, Plug, Search, SquarePen, Paperclip, X } from 'lucide-react';
 import { Nav, useNav, type NavAction } from '@inneranimalmedia/agentsam-nav';
 import { useWorkStore } from '@/lib/work/store';
 import { IconAction } from '@/components/ui/icon-action';
 import { MessageList } from '@/components/workbench/thread';
 import { Composer } from '@/components/workbench/composer';
 import { MobileStageActions } from '@/components/workbench/side-stage';
-import { WorkProjectSelect } from '@/components/workbench/work-project-select';
 import { NotificationsMenu } from './NotificationsMenu';
 
-import { useActiveCompanion, useCompanionSettings } from './CompanionContext';
+import { useActiveCompanion } from './CompanionContext';
 import { companionStateAsset } from './companions';
 import { emitCompanionHandoff } from './companion-events';
 import { AgentConversationSurface } from '@inneranimalmedia/agentsam-workbench/agent';
@@ -52,7 +54,6 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
     });
   }, [isAgentSamConversationRoute, pathname]);
   const companion = useActiveCompanion();
-  const { settings: companionSettings, loading: companionSettingsLoading } = useCompanionSettings();
   const previousMode = useRef(data.mode);
   useEffect(() => {
     const fromMode = previousMode.current;
@@ -243,7 +244,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   </div> : null;
   const activeCompanionControl = isAgentSamConversationRoute && !empty ? <div className="agentsam-active-companion-control" data-mobile-header-state={mobileHeaderState} aria-label={'Active companion: ' + companion.name}>
     {companionArt ? <img src={companionArt} alt="" /> : <span className="agentsam-active-companion-fallback" aria-hidden="true">{companion.name.slice(0, 1)}</span>}
-    <span>{companion.name}</span>
+    <span>{isMobile ? (data.mode === 'work' ? 'Work' : 'Chat') : companion.name}</span>
   </div> : null;
   const leadComposerDetached = workFocused || mobileWorkOpen || (isMobile && state.sideOpen);
   const floatingChatStyle = {
@@ -268,14 +269,12 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   // Blank chats have no conversation overflow or empty Sources & Outputs panel.
   const mobileStageVisible = isMobile && (mobileWorkOpen || state.sideOpen);
   const mobileFocusedStage = mobileStageVisible && !!activeStage && !["newtab", "files", "artifacts", "apps", "terminal"].includes(activeStage.kind);
-  const headerActions = isMobile ? (mobileStageVisible ? <MobileStageActions /> : empty ? null : <div className="agentsam-header-utilities">
+  const headerActions = isMobile && empty ? <MobileStageActions /> : empty ? <div className="agentsam-start-stage-toggle"><IconAction label={state.sideOpen ? 'Close side workspace' : 'Open side workspace'} aria-expanded={state.sideOpen} aria-controls="agentsam-side-stage" onClick={toggleSideWorkspace}>{state.sideOpen ? <PanelRightClose size={18}/> : <PanelRightOpen size={18}/>}</IconAction></div> : isMobile ? (mobileStageVisible ? <MobileStageActions /> : empty ? null : <div className="agentsam-header-utilities">
     <div className="agentsam-mobile-header-action-pill" role="group" aria-label="Conversation and workspace actions">
       {hasConversation ? <Nav.ConversationActions additionalActions={mobileMoreActions} mobile /> : null}
-      {hasConversation ? <Nav.ShareButton /> : null}
-      {hasConversation ? <Nav.PinnedSummary /> : null}
+      <IconAction label="New chat" onClick={startNewChat}><SquarePen size={20}/></IconAction>
     </div>
   </div>) : <div className="agentsam-header-utilities">
-    {isAgentSamConversationRoute && data.mode === 'work' ? <WorkProjectSelect /> : null}
     <div className="agentsam-topbar-browser-actions" role="group" aria-label="Workspace panel">
       <IconAction
         type="button"
@@ -292,7 +291,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
       <Nav.PinnedSummary />
     </div>}
   </div>;
-  const chatHeaderContext = <div className="agentsam-global-chat-context">
+  const chatHeaderContext = empty ? null : <div className="agentsam-global-chat-context">
     <IconAction className="agentsam-header-action" label="New chat" hint="New chat (⌘N)" onClick={startNewChat}><SquarePen size={19} aria-hidden="true" /></IconAction>
     {leadingControls}
     <div className="agentsam-global-chat-title" title={empty ? 'AgentSam' : chat.title}>
@@ -301,7 +300,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   </div>;
   const chatHeaderActions = <div className="agentsam-global-chat-actions">
     {headerActions}
-    <NotificationsMenu />
+    {!empty ? <NotificationsMenu /> : null}
   </div>;
   return <div className="agentsam-page-layout" data-composer-mode={data.mode} data-work-remaster="true" data-work-surface={workSurface} data-application-context="agentsam" data-mobile-stage-focused={mobileFocusedStage ? "true" : undefined}>
     {isAgentSamConversationRoute && globalHeaderTargets.context ? createPortal(chatHeaderContext, globalHeaderTargets.context) : null}
@@ -316,7 +315,18 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
     </header> : null}
     <div ref={workspaceRef} className={"agentsam-workspace" + (workFocused ? " is-work-focused" : "") + (leadComposerDetached ? " has-detached-composer" : "")}>
       <section className="agentsam-conversation" aria-label="Conversation" inert={mobileWorkOpen || (isMobile && state.sideOpen) || workFocused} style={workFocused || mobileWorkOpen ? { display:"none" } : undefined}>
-        {findChatOpen && <div className="agentsam-chat-find" role="region" aria-label={showChatFiles ? 'Uploaded files' : 'Find in chat'}>
+        <Dialog open={findChatOpen && showChatFiles} onOpenChange={open => { if (!open) setFindChatOpen(false); }}>
+          <DialogContent className="agentsam-uploaded-files-sheet">
+            <DialogTitle>Uploaded files</DialogTitle>
+            <div className="agentsam-uploaded-files-grid">
+              {chat.messages.flatMap(message => Array.isArray(message.metadata?.attachments) ? message.metadata.attachments as ChatAttachmentReference[] : [])
+                .filter((file,index,rows) => file && rows.findIndex(other => other?.id === file.id) === index)
+                .map(file => <ConversationAttachmentCard key={file.id} refInfo={file} chatId={chat.id}/>)}
+            </div>
+            {!chat.messages.some(message => Array.isArray(message.metadata?.attachments) && message.metadata.attachments.length) ? <p>No uploaded files in this conversation.</p> : null}
+          </DialogContent>
+        </Dialog>
+        {findChatOpen && !showChatFiles && <div className="agentsam-chat-find" role="region" aria-label={showChatFiles ? 'Uploaded files' : 'Find in chat'}>
           <div className="agentsam-chat-find-head">
             {showChatFiles ? <strong>Uploaded files</strong> : <input autoFocus aria-label="Find in chat" placeholder="Find in chat" value={findChatQuery} onChange={event => setFindChatQuery(event.target.value)} />}
             <IconAction label="Close" onClick={() => setFindChatOpen(false)}><X size={18}/></IconAction>
@@ -339,11 +349,11 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
               </div>
               <div className="agentsam-work-welcome-copy">
                 <h1>What should we work on?</h1>
-                {!companionSettingsLoading && !companionSettings.onboarding?.completedAt ? <button type="button" onClick={() => { window.location.href = '/onboarding/companion'; }} className="mt-3 inline-flex h-8 items-center gap-2 rounded-lg border border-emerald-400/25 bg-emerald-400/[.06] px-3 text-[10px] font-medium text-emerald-200 hover:bg-emerald-400/10"><Compass className="size-3.5" /> Discover your InnerAnimal <ArrowRight className="size-3" /></button> : null}
+
               </div>
-            </div> : <div><h1>Where should we begin?</h1>{!companionSettingsLoading && !companionSettings.onboarding?.completedAt ? <button type="button" onClick={() => { window.location.href = '/onboarding/companion'; }} className="mt-3 inline-flex h-8 items-center gap-2 rounded-lg border border-emerald-400/25 bg-emerald-400/[.06] px-3 text-[10px] font-medium text-emerald-200 hover:bg-emerald-400/10"><Compass className="size-3.5" /> Discover your InnerAnimal <ArrowRight className="size-3" /></button> : null}</div>}
+            </div> : <div><h1>Where should we begin?</h1></div>}
           </div>}
-          composer={leadComposerDetached ? null : leadComposer}
+          composer={leadComposerDetached ? null : <>{leadComposer}</>}
           composerClassName="agentsam-conversation-dock"
         />
       </section>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { listLocalStudioConnections, type RegisteredMachineConnection } from "@/lib/connections/client";
 import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
-import { ChevronDown, FolderOpen, Laptop, PanelRight, Plus } from "lucide-react";
+import { ChevronDown, FolderOpen, Laptop } from "lucide-react";
 import { Composer } from "@/components/workbench/composer";
 import { CodeBranchPicker } from "./code-branch-picker";
 import { MessageList } from "@/components/workbench/thread";
@@ -9,7 +9,6 @@ import { WorkspaceGate } from "@/components/workbench/workspace-gate";
 import { FilesStage } from "@/components/workbench/files";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useWorkStore } from "@/lib/work/store";
-import { IconAction } from "@/components/ui/icon-action";
 import "./code-workspace.css";
 
 type Props = { active?: boolean };
@@ -25,22 +24,16 @@ export function CodeWorkspace({ active = true }: Props) {
   const projects = useWorkStore(state => state.projects);
   const activeCodeProjectId = useWorkStore(state => state.activeCodeProjectId);
   const activeCodeSessionId = useWorkStore(state => state.activeCodeSessionId);
-  const codeSessionIds = useWorkStore(state => state.codeSessionIds);
   const chats = useWorkStore(state => state.chats);
   const sideTabs = useWorkStore(state => state.sideTabs);
-  const sideOpen = useWorkStore(state => state.sideOpen);
   const setSideOpen = useWorkStore(state => state.setSideOpen);
   const setActiveCodeProject = useWorkStore(state => state.setActiveCodeProject);
-  const setActiveCodeSession = useWorkStore(state => state.setActiveCodeSession);
   const createCodeSession = useWorkStore(state => state.createCodeSession);
   const openSideTab = useWorkStore(state => state.openSideTab);
   const codeProject = projects.find(project => project.id === activeCodeProjectId) ?? null;
   const filesTab = sideTabs.find(tab => tab.kind === "files") ?? null;
   const codeChat = chats.find(chat => chat.id === activeCodeSessionId) ?? null;
   const streaming = useWorkStore(state => Boolean(activeCodeSessionId && state.streamingIds.includes(activeCodeSessionId)));
-  const codeSessions = useMemo(() => codeSessionIds
-    .map(id => chats.find(chat => chat.id === id))
-    .filter((chat): chat is NonNullable<typeof chat> => Boolean(chat)), [codeSessionIds, chats]);
   const [connectOpen, setConnectOpen] = useState(false);
   const [machines,setMachines]=useState<RegisteredMachineConnection[]>([]);
   const [machineError,setMachineError]=useState("");
@@ -77,9 +70,6 @@ export function CodeWorkspace({ active = true }: Props) {
   }), [projects]);
 
   const chooseProject = (id: string) => setActiveCodeProject(id || null);
-  const newSession = () => {
-    createCodeSession();
-  };
   const openEnvironmentPicker = () => { setPendingProject(activeCodeProjectId); setSelectedMachine(null); setConnectNew(false); setConnectOpen(true); };
 
   // Code owns the shared IDE surface while this application is active. Reuse
@@ -88,29 +78,8 @@ export function CodeWorkspace({ active = true }: Props) {
     if (!active) return;
     openSideTab("files", { ephemeral: false, title: "Files" }, "workspace");
   }, [active, openSideTab]);
-
-  const headerActions = <div className="code-workspace__header-actions">
-    <label className="code-workspace__session-picker">
-      <span className="sr-only">Code session</span>
-      <select value={activeCodeSessionId ?? ""} onChange={event => setActiveCodeSession(event.target.value)} aria-label="Code session">
-        {codeSessions.length ? codeSessions.map(session => <option key={session.id} value={session.id}>{session.title || "New code session"}</option>) : <option value="">New code session</option>}
-      </select>
-      <ChevronDown aria-hidden="true" />
-    </label>
-    <IconAction className="code-workspace__header-action code-workspace__header-new-session" variant="secondary" size="icon" label="New code session" onClick={newSession}><Plus className="size-4" /></IconAction>
-    <IconAction className="code-workspace__header-action code-workspace__header-side-stage" variant="secondary" size="icon" label={sideOpen ? "Close Side Stage" : "Open Side Stage"} aria-pressed={sideOpen} onClick={() => setSideOpen(!sideOpen)}><PanelRight className="size-4" /></IconAction>
-  </div>;
-
   return (
     <section className="code-workspace" data-code-workspace="true" data-active={active ? "true" : "false"} aria-label="Code workspace">
-      <header className="code-workspace__header">
-        <div className="code-workspace__header-start">
-          <div className="code-workspace__identity"><img src="/brand/agentsam-code.svg" alt="" /><span>Code</span></div>
-          <span className="code-workspace__crumb" aria-hidden="true">/</span>
-          <span className="code-workspace__current" title={codeProject?.name ?? "New workspace"}>{codeProject?.name ?? "New workspace"}</span>
-        </div>
-        {headerActions}
-      </header>
       <div className="code-workspace__body">
         <main className="code-workspace__ide" aria-label="Code editor and file workspace">
           {active && filesTab ? <FilesStage tab={filesTab} active projectId={activeCodeProjectId} onProjectSelect={chooseProject} hideWorkspacePicker /> : null}
@@ -132,7 +101,7 @@ export function CodeWorkspace({ active = true }: Props) {
                   <DropdownMenuTrigger asChild>
                     <button type="button" className="code-workspace__context-chip">
                   <Laptop aria-hidden="true" />
-                  <span>{codeProject ? codeProject.name : "Choose environment"}</span>
+                  <span>{codeProject?.kind === "filesystem" ? "This computer" : codeProject ? codeProject.name : "Choose environment"}</span>
                     <ChevronDown aria-hidden="true" />
                     </button>
                   </DropdownMenuTrigger>
@@ -159,10 +128,11 @@ export function CodeWorkspace({ active = true }: Props) {
                     </>}
                   </DropdownMenuContent>
                 </DropdownMenu>
+                <button type="button" className="code-workspace__context-chip code-workspace__choose-project" onClick={openEnvironmentPicker}><FolderOpen aria-hidden="true" /><span>{codeProject?.name || "Choose project"}</span></button>
                 {codeProject?.kind === "filesystem" ? <span className="code-workspace__branch"><Laptop aria-hidden="true" />Work locally</span> : null}
                 {codeProject?.kind==="filesystem" ? <CodeBranchPicker key={codeProject.id} project={codeProject}/> : null}
               </div>
-              {codeChat ? <Composer targetId={codeChat.id} targetKind="chat" workMode codeMode showWorkShortcuts={false} placeholder="Ask AgentSam…" /> : null}
+              {codeChat ? <Composer targetId={codeChat.id} targetKind="chat" workMode codeMode showWorkShortcuts={false} placeholder="Ask AgentSam" /> : null}
             </div>
           </div>
         </aside>

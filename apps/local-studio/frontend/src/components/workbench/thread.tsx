@@ -33,7 +33,7 @@ function openChatAttachment(ref: ChatAttachmentReference) {
   store.setSideOpen(true);
 }
 
-function ConversationAttachmentCard({ refInfo, chatId }: {refInfo: ChatAttachmentReference; chatId?: string}) {
+export function ConversationAttachmentCard({ refInfo, chatId }: {refInfo: ChatAttachmentReference; chatId?: string}) {
   if (refInfo.kind === 'image') return <div className="min-w-0 w-[130px] rounded-xl border border-border bg-card p-1.5 text-foreground shadow-sm">
     <ConversationImage refInfo={refInfo} chatId={chatId} />
     <button type="button" className="mt-1 flex w-full min-w-0 items-center gap-1 rounded-md px-1 py-0.5 text-left text-[11px] hover:bg-muted"
@@ -169,7 +169,7 @@ function MessageBubble({
   return (
     <div className="space-y-2">
       {message.content ? <MessageMarkdown content={message.content} chatId={chatId} messageId={message.id} streaming={streaming} /> : null}
-      {streaming ? <AgentActivityLine active label={activityLabel || "Preparing response"} icon={<img src="/brand/agentsam-mark.svg" alt=""/>}/> : null}
+      {streaming ? <AgentActivityLine active label={activityLabel || "Working"} icon={<img src="/brand/inneranimal-companions/v1/geaux/animations/geaux-idle.png" alt="Geaux"/>}/> : null}
       {!streaming && outputs?.length ? <WorkOutputCards files={outputs}/> : null}
     </div>
   );
@@ -199,6 +199,7 @@ export function MessageList({
     <AgentThread
       messages={messages}
       streaming={streaming}
+      activity={streaming && messages[messages.length - 1]?.role !== "assistant" ? <AgentActivityLine active label="Working" icon={<img src="/brand/inneranimal-companions/v1/geaux/animations/geaux-idle.png" alt="Geaux"/>}/> : undefined}
       scrollerClassName="scrollbar-thin flex-1 overflow-y-auto px-4 py-6"
       listClassName={readingMode ? "agentsam-work-reading mx-auto flex w-full max-w-[70ch] flex-col gap-6" : "mx-auto flex w-full max-w-6xl flex-col gap-6"}
       renderMessage={(message, index) => (
