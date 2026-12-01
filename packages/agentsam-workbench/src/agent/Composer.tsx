@@ -80,18 +80,19 @@ export function AgentComposer({
     event.dataTransfer.dropEffect = 'copy';
   }
   function handleDragLeave(event: DragEvent<HTMLDivElement>) {
-    if (!isFileDrag(event)) return;
+    if (!onFilesDrop || !dragActive) return;
     event.preventDefault();
     dragDepth.current = Math.max(0, dragDepth.current - 1);
     if (!dragDepth.current) setDragActive(false);
   }
   function handleDrop(event: DragEvent<HTMLDivElement>) {
-    if (!onFilesDrop || !event.dataTransfer?.files?.length) return;
+    if (!onFilesDrop) return;
     event.preventDefault();
     event.stopPropagation();
     dragDepth.current = 0;
     setDragActive(false);
-    void onFilesDrop(Array.from(event.dataTransfer.files));
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length) void onFilesDrop(files);
   }
 
   // Controlled draft changes (history restore, mode changes, attachments) must resize too.
