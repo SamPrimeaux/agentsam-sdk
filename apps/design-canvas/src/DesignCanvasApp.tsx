@@ -360,15 +360,16 @@ function useSelectionToolbarAnchor(areaRef: { current: HTMLDivElement | null }, 
   return anchor;
 }
 
-function SlideInspector({ slide, selected, commentsOpen, onSlide, onObject, onAddComment, onToggleComments, onUploadImage, onUploadSvg, onUploadBackground, onGenerateBackground, onAsk, onAlign }: {
+function SlideInspector({ slide, selected, commentsOpen, onSlide, onObject, onAddComment, onToggleComments, onUploadImage, onUploadSvg, onUploadBackground, onGenerateBackground, onAsk, onAskComment, onAlign }: {
   slide: Slide; selected?: CreativeObject; commentsOpen: boolean;
   onSlide: (patch: Partial<Slide>) => void; onObject: (patch: Partial<CreativeObject>) => void;
   onAddComment: (text: string) => void; onToggleComments: () => void; onUploadImage: () => void; onUploadSvg: () => void; onUploadBackground: () => void;
-  onGenerateBackground?: () => void; onAsk?: () => void; onAlign: (alignment: AlignCommand) => void;
+  onGenerateBackground?: () => void; onAsk?: () => void; onAskComment?: (text: string) => void; onAlign: (alignment: AlignCommand) => void;
 }) {
   const [comment, setComment] = useState('');
   const [commentQuery, setCommentQuery] = useState('');
   const commentInputRef = useRef<HTMLTextAreaElement>(null);
+  const [sendToAgent, setSendToAgent] = useState(false);
   const [svgDraft, setSvgDraft] = useState(selected?.type === 'svg' ? selected.svgMarkup || '' : '');
   const [svgError, setSvgError] = useState('');
   useEffect(() => {
@@ -378,10 +379,27 @@ function SlideInspector({ slide, selected, commentsOpen, onSlide, onObject, onAd
   if (commentsOpen) {
     const visibleComments = slide.comments.filter((item) => !commentQuery || item.text.toLowerCase().includes(commentQuery.toLowerCase()));
     return <div className="dcx-inspector-content">
-      <div className="dcx-inspector-heading dcx-comments-heading"><Tooltip label="Close comments"><button onClick={onToggleComments} aria-label="Close comments"><X size={17}/></button></Tooltip><strong>Comments ({slide.comments.length})</strong><Tooltip label="Add comment"><button className="dcx-comment-add" onClick={() => commentInputRef.current?.focus()} aria-label="Add comment"><Plus size={18}/></button></Tooltip></div>
+      <div className="dcx-inspector-heading dcx-comments-heading"><Tooltip label="Close comments"><button onClick={onToggleComments} aria-label="Close comments"><X size={17}/></button></Tooltip><strong>Comments ({slide.comments.length})</strong><Tooltip label="Add comment"><button className="dcx-comment-add" onClick={() => commentInputRef.current?.focus()} aria-label="Focus comment composer"><Plus size={18}/></button></Tooltip></div>
       <div className="dcx-comment-search"><Search size={14}/><input value={commentQuery} onChange={(event) => setCommentQuery(event.target.value)} placeholder="Search comments"/></div>
       {visibleComments.length ? <div className="dcx-comment-list">{visibleComments.map((item) => <div className="dcx-comment" key={item.id}><p>{item.text}</p><small>{item.targetId ? 'Attached to selected object' : 'Slide comment'} · {formatDate(item.createdAt)}</small></div>)}</div> : <EmptyState title={slide.comments.length ? 'No matching comments' : 'No comments yet'} description={slide.comments.length ? 'Try another search.' : 'Add a comment to start a conversation on this slide.'} icon={<MessageSquare size={18}/>} />}
-      <form className="dcx-comment-entry" onSubmit={(event) => { event.preventDefault(); if (comment.trim()) { onAddComment(comment.trim()); setComment(''); } }}><div className="dcx-comment-target">{slide.name}{selected ? ' › ' + (selected.name || selected.type) : ''}</div><div className="dcx-comment-composer"><textarea ref={commentInputRef} aria-label="Add a comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Add a comment" rows={2}/><div className="dcx-comment-actions"><Tooltip label="Send comment"><button className="dcx-comment-submit" type="submit" aria-label="Add comment" disabled={!comment.trim()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></Tooltip></div></div></form>
+      <form className="dcx-comment-entry" onSubmit={(event) => {
+        event.preventDefault();
+        const value = comment.trim();
+        if (!value) return;
+        onAddComment(value);
+        if (sendToAgent) onAskComment?.(value);
+        setComment('');
+        setSendToAgent(false);
+      }}>
+        <div className="dcx-comment-target">{slide.name}{selected ? ' › ' + (selected.name || selected.type) : ''}</div>
+        <div className="dcx-comment-composer">
+          <textarea ref={commentInputRef} aria-label="Add a comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Add a comment" rows={2}/>
+          <div className="dcx-comment-actions">
+            {onAskComment ? <label className="dcx-comment-agent-toggle"><input type="checkbox" role="switch" checked={sendToAgent} onChange={(event) => setSendToAgent(event.target.checked)}/> Send to AgentSam</label> : null}
+            <Tooltip label="Send comment"><button className="dcx-comment-submit" type="submit" aria-label="Add comment" disabled={!comment.trim()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></Tooltip>
+          </div>
+        </div>
+      </form>
     </div>;
   }
   const tableRows = selected?.tableData || [];
@@ -484,6 +502,11 @@ function SlideEditor({ artifact, onChange, onAsk, leading, documentActions, assi
   const documentColors = Array.from(new Set((slide?.objects || []).flatMap((item) => [item.color, item.fill, item.borderColor].filter((value): value is string => !!value))));
   const presentSlide = doc.slides[presentIndex] || doc.slides[0];
   useEffect(() => { if (!doc.slides.some((item) => item.id === slideId)) setSlideId(doc.slides[0]?.id || ''); }, [doc.slides, slideId]);
+  useEffect(() => {
+    const openComments = () => { setCommentsOpen(true); setInspectorOpen(true); };
+    window.addEventListener('agentsam:design-open-comments', openComments);
+    return () => window.removeEventListener('agentsam:design-open-comments', openComments);
+  }, []);
   useEffect(() => {
     if (!present) return;
     const onKey = (event: KeyboardEvent) => {
@@ -656,7 +679,10 @@ function SlideEditor({ artifact, onChange, onAsk, leading, documentActions, assi
     </>}
   </div>;
   const inspector = inspectorOpen ? <div className="dcx-inspector-shell">
-    <SlideInspector slide={slide} selected={selected} commentsOpen={commentsOpen} onSlide={updateSlide} onObject={(patch) => selected && updateObject(selected.id, patch)} onAddComment={addComment} onToggleComments={() => setCommentsOpen(!commentsOpen)} onUploadImage={uploadImage} onUploadSvg={uploadSvg} onUploadBackground={uploadBackground} onGenerateBackground={onAsk ? () => onAsk({ artifactId: artifact.id, artifactType: 'slides', title: artifact.name, selection: { id: slide.id, kind: 'slide-background', label: 'Generate background image' } }) : undefined} onAsk={onAsk && selected ? () => onAsk({ artifactId: artifact.id, artifactType: 'slides', title: artifact.name, selection: { id: selected.id, kind: selected.type, label: selected.name, source: selected.type === 'svg' ? selected.svgMarkup?.slice(0, 12000) : undefined } }) : undefined} onAlign={alignSelected}/>
+    <SlideInspector slide={slide} selected={selected} commentsOpen={commentsOpen} onSlide={updateSlide} onObject={(patch) => selected && updateObject(selected.id, patch)} onAddComment={addComment} onToggleComments={() => {
+      if (commentsOpen) { setCommentsOpen(false); setInspectorOpen(false); }
+      else { setCommentsOpen(true); setInspectorOpen(true); }
+    }} onUploadImage={uploadImage} onUploadSvg={uploadSvg} onUploadBackground={uploadBackground} onGenerateBackground={onAsk ? () => onAsk({ artifactId: artifact.id, artifactType: 'slides', title: artifact.name, selection: { id: slide.id, kind: 'slide-background', label: 'Generate background image' } }) : undefined} onAsk={onAsk && selected ? () => onAsk({ artifactId: artifact.id, artifactType: 'slides', title: artifact.name, selection: { id: selected.id, kind: selected.type, label: selected.name, source: selected.type === 'svg' ? selected.svgMarkup?.slice(0, 12000) : undefined } }) : undefined} onAskComment={onAsk ? (comment) => onAsk({ artifactId: artifact.id, artifactType: 'slides', title: artifact.name, selection: selected ? { id: selected.id, kind: selected.type, label: selected.name } : { id: slide.id, kind: 'slide', label: slide.name }, comment }) : undefined} onAlign={alignSelected}/>
   </div> : undefined;
   const commands = <>
     <div className="dcx-command-group">
@@ -714,6 +740,13 @@ function SlideEditor({ artifact, onChange, onAsk, leading, documentActions, assi
           {selected && selectionAnchor && !quickComment ? <SelectionFormattingToolbar object={selected} anchor={selectionAnchor} colors={documentColors} onChange={(patch) => updateObject(selected.id, patch)} onMore={() => setInspectorOpen(true)} onComment={() => { setQuickComment(true); setCommentDraft(""); }} onAlign={alignSelected} onAsk={onAsk ? () => onAsk({ artifactId: artifact.id, artifactType: 'slides', title: artifact.name, selection: { id: selected.id, kind: selected.type, label: selected.name, source: selected.type === 'svg' ? selected.svgMarkup?.slice(0, 12000) : undefined } }) : undefined}/> : null}
           {quickComment&&selected&&selectionAnchor&&<form className="dcx-slide-comment-popover" style={{left:selectionAnchor.left,top:selectionAnchor.top}} onPointerDown={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();const text=commentDraft.trim();if(!text)return;addComment(text);if(sendCommentToAgent&&onAsk)onAsk({artifactId:artifact.id,artifactType:'slides',title:artifact.name,selection:{id:selected.id,kind:selected.type,label:selected.name},comment:text});setQuickComment(false);setCommentDraft("");}}><textarea aria-label="Comment on selected slide object" autoFocus value={commentDraft} onChange={e=>setCommentDraft(e.target.value)} placeholder="Suggest an edit or leave a comment"/><div>{onAsk ? <label><input type="checkbox" checked={sendCommentToAgent} onChange={e=>setSendCommentToAgent(e.target.checked)}/> Send to AgentSam</label> : null}<button type="button" aria-label="Cancel comment" onClick={()=>setQuickComment(false)}><X size={14}/></button><button type="submit" disabled={!commentDraft.trim()} aria-label="Save comment"><span aria-hidden="true">↑</span></button></div></form>}
         </div>
+        <nav className="dcx-mobile-filmstrip" aria-label="Slides">
+          {doc.slides.map((item, index) => <button type="button" key={item.id} className={'dcx-mobile-filmstrip-item' + (item.id === slide.id ? ' active' : '')} aria-current={item.id === slide.id ? 'page' : undefined} aria-label={'Select slide ' + (index + 1) + ': ' + item.name} onClick={() => { setSlideId(item.id); setSelectedId(''); setCommentsOpen(false); }}>
+            <span className="dcx-mobile-filmstrip-label">{index + 1} · {item.name}</span>
+            <span className="dcx-mobile-filmstrip-preview"><ArtifactPreviewSurface width={1200} height={675} background={item.backgroundImage ? 'url("' + (safeWidgetMediaUrl(item.backgroundImage) || '') + '") center / cover no-repeat' : item.background} objects={item.objects || []}/></span>
+          </button>)}
+          <button type="button" className="dcx-mobile-filmstrip-add" aria-label="Add slide" onClick={() => addSlide('Blank')}><Plus size={18}/></button>
+        </nav>
         {notesOpen ? <div className="dcx-speaker-notes"><textarea aria-label="Speaker notes" value={slide.notes} onChange={(event) => updateSlide({ notes: event.target.value })} placeholder="Add speaker notes for this slide"/></div> : null}
         <div className="dcx-stage-footer"><span>Slide {doc.slides.findIndex((item) => item.id === slide.id) + 1} of {doc.slides.length}</span><button onClick={() => setNotesOpen(!notesOpen)}>{notesOpen ? 'Hide speaker notes' : 'Speaker notes'}</button><span>16:9 · {zoom}%</span></div>
       </div> : <EmptyState title="No slides yet" action={<button className="dcx-primary-button" onClick={() => addSlide('Blank')}><Plus size={15}/> Add a slide</button>}/>}
@@ -733,17 +766,18 @@ function DesignCommentsPanel({ comments, selected, targetLabel, onAddComment, on
   const [comment, setComment] = useState('');
   const [query, setQuery] = useState('');
   const [askAgent, setAskAgent] = useState(false);
+  const commentInputRef = useRef<HTMLTextAreaElement>(null);
   const visible = comments.filter((item) => !query || item.text.toLowerCase().includes(query.toLowerCase()));
   return <div className="dcx-inspector-content">
-    <div className="dcx-inspector-heading"><strong>Comments <span className="dcx-comment-count">{comments.length}</span></strong><button onClick={onClose} aria-label="Close comments"><X size={15}/></button></div>
+    <div className="dcx-inspector-heading dcx-comments-heading"><button onClick={onClose} aria-label="Close comments"><X size={17}/></button><strong>Comments ({comments.length})</strong><button className="dcx-comment-add" onClick={() => commentInputRef.current?.focus()} aria-label="Focus comment composer"><Plus size={18}/></button></div>
     <div className="dcx-comment-search"><Search size={14}/><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search comments"/></div>
     {visible.length ? <div className="dcx-comment-list">{visible.map((item) => <div className={'dcx-comment' + (item.resolved ? ' is-resolved' : '')} key={item.id}><p>{item.text}</p><small>{item.targetId ? 'Attached to selected object' : 'Canvas comment'} · {formatDate(item.createdAt)}</small><button className="dcx-inline-action" onClick={() => onResolve(item.id)}>{item.resolved ? 'Reopen' : 'Resolve'}</button></div>)}</div> : <EmptyState title={comments.length ? 'No matching comments' : 'No comments yet'} description={comments.length ? 'Try another search.' : 'Add a comment to start a conversation on this canvas.'} icon={<MessageSquare size={18}/>}/>}
     <form className="dcx-comment-entry" onSubmit={(event) => { event.preventDefault(); const text = comment.trim(); if (text) { onAddComment(text); if (askAgent) onAskComment?.(text); setComment(''); setAskAgent(false); } }}>
       <div className="dcx-comment-target">{targetLabel}{selected ? ' › ' + (selected.name || selected.type) : ''}</div>
       <div className="dcx-comment-composer">
-        <textarea aria-label="Add a comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Add a comment" rows={2}/>
+        <textarea ref={commentInputRef} aria-label="Add a comment" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Add a comment" rows={2}/>
         <div className="dcx-comment-actions">
-          {onAskComment ? <label className="dcx-comment-agent-toggle"><input type="checkbox" role="switch" checked={askAgent} onChange={(event) => setAskAgent(event.target.checked)}/> Add to AgentSam chat</label> : null}
+          {onAskComment ? <label className="dcx-comment-agent-toggle"><input type="checkbox" role="switch" checked={askAgent} onChange={(event) => setAskAgent(event.target.checked)}/> Send to AgentSam</label> : null}
           <button type="submit" className="dcx-comment-submit" aria-label="Add comment" disabled={!comment.trim()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
         </div>
       </div>
@@ -807,6 +841,11 @@ function DesignEditor({ artifact, onChange, onOpenReferences, onAsk, leading, do
   const selectionAnchor = useSelectionToolbarAnchor(canvasAreaRef, selected?.id || '', [zoom, selected?.x, selected?.y, selected?.w, selected?.h].join(':'));
   const documentColors = Array.from(new Set((board?.objects || []).flatMap((item) => [item.color, item.fill, item.borderColor].filter((value): value is string => !!value))));
   useEffect(() => { if (!doc.artboards.some((item) => item.id === boardId)) setBoardId(doc.artboards[0]?.id || ''); }, [doc.artboards, boardId]);
+  useEffect(() => {
+    const openComments = () => { setCommentsOpen(true); setInspectorOpen(true); };
+    window.addEventListener('agentsam:design-open-comments', openComments);
+    return () => window.removeEventListener('agentsam:design-open-comments', openComments);
+  }, []);
   const updateDoc = (next: DesignDocument) => {
     const nextHistory = [...history.slice(0, historyIndex + 1), next];
     setHistory(nextHistory); setHistoryIndex(nextHistory.length - 1); onChange(next);
@@ -886,7 +925,7 @@ function DesignEditor({ artifact, onChange, onOpenReferences, onAsk, leading, do
       <button className={!selected?'active':''} onClick={()=>setSelectedId('')}><Layers size={14}/><span>{board.name}</span></button>
       {board.objects.map(object=><button key={object.id} className={object.id===selectedId?'active':''} onClick={()=>setSelectedId(object.id)}><span className="dcx-layer-indent"/>{object.type==='text'?<Type size={13}/>:<Shapes size={13}/>}<span>{object.name}</span></button>)}
     </div>
-    {commentsOpen?<DesignCommentsPanel comments={board.comments || []} selected={selected} targetLabel={board.name} onAskComment={onAsk ? (text) => onAsk({ artifactId: artifact.id, artifactType: artifact.type, title: artifact.name, selection: { id: selected?.id || board.id, kind: selected?.type || 'artboard', label: selected?.name || board.name }, comment: text }) : undefined} onAddComment={(value) => addComment(value)} onResolve={(id) => updateBoard({ comments: (board.comments || []).map((item) => item.id === id ? { ...item, resolved: !item.resolved } : item) })} onClose={() => setCommentsOpen(false)}/>:inspectorView==='adjustments'?<div className="dcx-inspector-content dcx-adjustments"><h3>Adjustments</h3><p>Fine-tune the selected design without editing its source. Properties are available now; ask AgentSam to expose additional controls for colors, typography, spacing or component behavior.</p>{onAsk&&<button className="dcx-command-button" onClick={()=>onAsk({artifactId:artifact.id,artifactType:artifact.type,title:artifact.name,selection:{id:selected?.id||board.id,kind:selected?.type||'artboard',label:selected?.name||board.name},comment:'Expose editable adjustment controls for this selection.'})}><AgentSamMark size={14}/> Ask AgentSam</button>}</div>:<>
+    {commentsOpen?<DesignCommentsPanel comments={board.comments || []} selected={selected} targetLabel={board.name} onAskComment={onAsk ? (text) => onAsk({ artifactId: artifact.id, artifactType: artifact.type, title: artifact.name, selection: { id: selected?.id || board.id, kind: selected?.type || 'artboard', label: selected?.name || board.name }, comment: text }) : undefined} onAddComment={(value) => addComment(value)} onResolve={(id) => updateBoard({ comments: (board.comments || []).map((item) => item.id === id ? { ...item, resolved: !item.resolved } : item) })} onClose={() => { setCommentsOpen(false); setInspectorOpen(false); }}/>:inspectorView==='adjustments'?<div className="dcx-inspector-content dcx-adjustments"><h3>Adjustments</h3><p>Fine-tune the selected design without editing its source. Properties are available now; ask AgentSam to expose additional controls for colors, typography, spacing or component behavior.</p>{onAsk&&<button className="dcx-command-button" onClick={()=>onAsk({artifactId:artifact.id,artifactType:artifact.type,title:artifact.name,selection:{id:selected?.id||board.id,kind:selected?.type||'artboard',label:selected?.name||board.name},comment:'Expose editable adjustment controls for this selection.'})}><AgentSamMark size={14}/> Ask AgentSam</button>}</div>:<>
       {(inspectorView==='properties'||splitSource)&&<DesignInspector board={board} selected={selected} onBoard={updateBoard} onObject={(patch) => selected && updateObject(selected.id, patch)} onDelete={() => selected && updateObject(selected.id, { name: '__delete__' })} onUploadImage={uploadImage} onAlign={alignSelected} onToggleComments={() => { setCommentsOpen(true); setInspectorOpen(true); }} commentsCount={(board.comments || []).length}/>}
       {inspectorView==='code'&&<NativeSelectionCode key={selected?.id||board.id} value={selected||board} split={splitSource} onSplit={()=>setSplitSource(v=>!v)} onApply={patch=>selected?updateObject(selected.id,patch as Partial<CreativeObject>):updateBoard(patch as Partial<Artboard>)}/>}
     </>}
@@ -941,6 +980,13 @@ function DesignEditor({ artifact, onChange, onOpenReferences, onAsk, leading, do
           {selected && selectionAnchor ? <SelectionFormattingToolbar object={selected} anchor={selectionAnchor} colors={documentColors} onChange={(patch) => updateObject(selected.id, patch)} onMore={() => setInspectorOpen(true)} onComment={openCommentsForSelection} onAlign={alignSelected} onAsk={onAsk ? () => onAsk({ artifactId: artifact.id, artifactType: artifact.type === 'whiteboard' ? 'whiteboard' : 'design', title: artifact.name, selection: { id: selected.id, kind: selected.type, label: selected.name } }) : undefined}/> : null}
         </div>
         <ToolBar active={tool} onChange={handleToolChange} includeDesignTools={artifact.type === 'design'} includeWhiteboardTools={artifact.type === 'whiteboard'}/>
+        <nav className="dcx-mobile-filmstrip" aria-label="Artboards">
+          {doc.artboards.map((item, index) => <button type="button" key={item.id} className={'dcx-mobile-filmstrip-item' + (item.id === board.id ? ' active' : '')} aria-current={item.id === board.id ? 'page' : undefined} aria-label={'Select artboard ' + (index + 1) + ': ' + item.name} onClick={() => { setBoardId(item.id); setSelectedId(''); }}>
+            <span className="dcx-mobile-filmstrip-label">{index + 1} · {item.name}</span>
+            <span className="dcx-mobile-filmstrip-preview"><ArtifactPreviewSurface width={item.width} height={item.height} background={item.background} objects={item.objects || []}/></span>
+          </button>)}
+          <button type="button" className="dcx-mobile-filmstrip-add" aria-label="Add artboard" onClick={() => addBoard('portrait')}><Plus size={18}/></button>
+        </nav>
         <div className="dcx-stage-footer"><span>{board.name}</span><span>{board.width} × {board.height} · {zoom}% · {(board.comments || []).length} comments</span></div>
       </div> : <div className="dcx-design-empty-wrap"><EmptyState title="Start with a blank artboard" description="Create an artboard and begin shaping your design." icon={<PenTool size={20}/>} action={<><ArtboardMenu onAdd={addBoard}/><button className="dcx-secondary-button" onClick={onOpenReferences}><Library size={15}/> Browse source artboards</button></>}/></div>}
     </DesignWorkspaceFrame>
@@ -1794,6 +1840,12 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   } : undefined;
   const requestDelete = (id: string) => setDeleteId(id);
   const workspaceLabel = active ? active.type === 'page' ? 'Page' : active.type === 'document' ? 'Document' : active.type === 'spreadsheet' ? 'Spreadsheet' : active.type === 'slides' ? 'Slides' : active.type === 'system' ? 'Design System' : active.type === 'code' ? 'Create in Code' : active.type === 'whiteboard' ? 'Whiteboard' : 'Design' : '';
+  const activeCommentCount = active?.type === 'slides'
+    ? (active.data as SlidesDocument).slides.reduce((total, item) => total + (item.comments?.length || 0), 0)
+    : active?.type === 'design' || active?.type === 'whiteboard'
+      ? (active.data as DesignDocument).artboards.reduce((total, item) => total + (item.comments?.length || 0), 0)
+      : 0;
+  const supportsCanvasComments = active?.type === 'slides' || active?.type === 'design' || active?.type === 'whiteboard';
   const leading = active ? (
     <div className="dcx-leading-actions">
       <button className="dcx-back-button dcx-editor-back" type="button" aria-label="Back to all work" onClick={() => { setRoute('gallery'); setActiveId(''); }}>
@@ -1805,6 +1857,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   const [shareDocumentOpen,setShareDocumentOpen]=useState(false);
   const documentActions = active ? (
     <div className="dcx-topbar-actions">
+      {supportsCanvasComments ? <button className="dcx-topbar-icon dcx-topbar-comments" type="button" title={'Comments (' + activeCommentCount + ')'} aria-label={'Comments (' + activeCommentCount + ')'} onClick={() => window.dispatchEvent(new Event('agentsam:design-open-comments'))}><MessageSquare size={16}/><span className="dcx-topbar-comment-count">{activeCommentCount}</span></button> : null}
       <button className="dcx-topbar-icon" type="button" title={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} onClick={() => void toggleFullscreen()}>
         {fullscreen ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
       </button>

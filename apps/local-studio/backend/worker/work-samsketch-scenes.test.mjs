@@ -5,7 +5,7 @@ import {handleSamSketchSceneRequest,isSamSketchSceneRequest,validateSamSketchDoc
 const id='sketch_aaaaaaaaaaaa';
 const url=(suffix='')=>'https://studio.example/api/work/samsketch/scenes'+suffix;
 const sample=()=>({version:1,name:'Working scene',brand:'agentsam',chapter:0,items:[]});
-const req=(method,path='',body,hash)=>new Request(url(path),{method,headers:{...(body?{'content-type':'application/json'}:{}),...(hash?{'if-match':'"'+hash+'"'}:{})},body:body&&method!=='GET'&&method!=='HEAD'?JSON.stringify(body):undefined});
+const req=(method,path='',body,hash)=>new Request(url(path),{method,headers:{...(body?{'content-type':'application/json'}:{}),...(hash?{'if-match':hash==='*'||hash.startsWith('W/')||hash.startsWith('"')?hash:'"'+hash+'"'}:{})},body:body&&method!=='GET'&&method!=='HEAD'?JSON.stringify(body):undefined});
 function harness(){
  const rows=new Map(),objects=new Map();
  let brokenReads=false;
@@ -106,13 +106,16 @@ test('update uses optimistic hash, rejects stale writer and retains saved revisi
  const oldHash=(await first.json()).scene.contentHash;
  let updated=await handleSamSketchSceneRequest(req('PUT','/'+id,{document:{...sample(),name:'Revised'}},'incorrect'),h.env,'owner_one');
  assert.equal(updated.status,409);
- updated=await handleSamSketchSceneRequest(req('PUT','/'+id,{document:{...sample(),name:'Revised'}},oldHash),h.env,'owner_one');
+ updated=await handleSamSketchSceneRequest(req('PUT','/'+id,{document:{...sample(),name:'Revised'}},`W/"${oldHash}"`),h.env,'owner_one');
  assert.equal(updated.status,200);
  assert.equal((await updated.json()).scene.revision,2);
  const stale=await handleSamSketchSceneRequest(req('PUT','/'+id,{document:sample()},oldHash),h.env,'owner_one');
  assert.equal(stale.status,409);
+ const wildcard=await handleSamSketchSceneRequest(req('PUT','/'+id,{document:{...sample(),name:'Wildcard update'}},'*'),h.env,'owner_one');
+ assert.equal(wildcard.status,200);
+ assert.equal((await wildcard.json()).scene.revision,3);
  const reopen=await handleSamSketchSceneRequest(req('GET','/'+id),h.env,'owner_one');
- assert.equal((await reopen.json()).document.name,'Revised');
+ assert.equal((await reopen.json()).document.name,'Wildcard update');
 });
 test('missing R2 asset fails rather than returning an invented scene',async()=>{
  const h=harness();await handleSamSketchSceneRequest(req('POST','',{id,document:sample()}),h.env,'owner_one');

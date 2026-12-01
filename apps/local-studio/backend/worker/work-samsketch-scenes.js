@@ -1,3 +1,5 @@
+import { ifMatches } from './http-preconditions.js';
+
 /**
  * Account-owned SamSketch documents. Reuses agentsam_artifacts + ARTIFACTS R2.
  * Every request is passed a verified auth_users.id by work-service.
@@ -274,7 +276,7 @@ export async function handleSamSketchSceneRequest(request,env,owner){
    return respond({ok:true});
   }
   if(method==='PUT'){
-   if(request.headers.get('if-match')!=='"'+row.content_hash+'"')return respond({ok:false,error:'revision_conflict'},409);
+   if(!ifMatches(request.headers.get('if-match'),row.content_hash))return respond({ok:false,error:'revision_conflict'},409);
    const {data,document,bytes}=await payload(request);
    const revision=(Number(safeMeta(row).revision)||1)+1,key=objectKey(owner,id,revision),digest=await sha(bytes);
    await bucket.put(key,bytes,{httpMetadata:{contentType:'application/json'}});

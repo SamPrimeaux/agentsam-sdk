@@ -29,6 +29,9 @@ export const Route = createFileRoute("/(apps)/admin/canvas")({
 function CanvasPage() {
   const search = Route.useSearch();
   const hydrated = useWorkStore(state => state.hydrated);
+  const sideOpen = useWorkStore(state => state.sideOpen);
+  const [primaryChatVisible, setPrimaryChatVisible] = useState(false);
+  const [compactViewport, setCompactViewport] = useState(false);
   const [targetTab, setTargetTab] = useState<{ id: string; target: string } | null>(null);
   const tab = useWorkStore(state => state.sideTabs.find(item => item.id === targetTab?.id));
   const initialized = useRef<string | null>(null);
@@ -36,14 +39,42 @@ function CanvasPage() {
   const [chatVisible, setChatVisible] = useState(false);
   const [chatMounted, setChatMounted] = useState(false);
   const [chatWidth, setChatWidth] = useState(360);
+  useEffect(() => {
+    const showPrimaryChat = () => setPrimaryChatVisible(true);
+    const showToolTab = () => setPrimaryChatVisible(false);
+    window.addEventListener("agentsam:side-stage-primary-chat-selected", showPrimaryChat);
+    window.addEventListener("agentsam:side-stage-tool-selected", showToolTab);
+    return () => {
+      window.removeEventListener("agentsam:side-stage-primary-chat-selected", showPrimaryChat);
+      window.removeEventListener("agentsam:side-stage-tool-selected", showToolTab);
+    };
+  }, []);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 900px)");
+    const update = () => setCompactViewport(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const openChat = useCallback(() => {
     const work = useWorkStore.getState();
     if (!work.chats.some(chat => chat.id === work.activeChatId)) work.startChat();
-    setChatMounted(true);
-    setChatVisible(true);
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      setChatMounted(true);
+      setChatVisible(true);
+      return;
+    }
+    setChatVisible(false);
+    setPrimaryChatVisible(true);
+    work.setSideOpen(true);
+    window.dispatchEvent(new Event("agentsam:side-stage-show-primary-chat"));
   }, []);
   const closeChat = () => {
     setChatVisible(false);
+    setPrimaryChatVisible(false);
+    if (!window.matchMedia("(max-width: 900px)").matches) {
+      useWorkStore.getState().setSideOpen(false);
+    }
     requestAnimationFrame(() => layout.current?.querySelector<HTMLElement>('[aria-label="Show AgentSam chat"]')?.focus());
   };
   useEffect(() => {
@@ -80,8 +111,14 @@ function CanvasPage() {
     }
     setTargetTab({ id, target });
   }, [hydrated, search]);
-  const otherCanvas = search.site_id || (search.host && !["slides","design","code","system","whiteboard"].includes(search.host));
-  const showChat = chatVisible && !otherCanvas;
+  const creativeHosts = ["page", "document", "spreadsheet", "slides", "design", "code", "system", "whiteboard"];
+  const otherCanvas = search.site_id || (search.host && !creativeHosts.includes(search.host));
+  const showChat = compactViewport && chatVisible && !otherCanvas;
+  const stageChatVisible = compactViewport ? showChat : sideOpen && primaryChatVisible;
+  const toggleChat = () => {
+    if (compactViewport ? showChat : sideOpen && primaryChatVisible) closeChat();
+    else openChat();
+  };
   return <div ref={layout} className="studio-canvas-layout" data-canvas-chat={showChat ? "visible" : "hidden"}
     style={{ "--studio-canvas-chat-width": chatWidth + "px" } as CSSProperties}>
     {chatMounted && <aside className="studio-canvas-chat" aria-label="AgentSam canvas chat" hidden={!showChat}>
@@ -97,7 +134,7 @@ function CanvasPage() {
     <div className="studio-canvas-editor" data-design-workspace="canvas">
       {tab ? (otherCanvas
         ? <CanvasEntryStage tab={tab} openSources={search.library === "sources"} />
-        : <CreativeWorkspaceStage key={targetTab?.target} tab={tab} chatVisible={showChat} onShowChat={openChat} onToggleChat={showChat ? closeChat : openChat} />)
+        : <CreativeWorkspaceStage key={targetTab?.target} tab={tab} chatVisible={stageChatVisible} onShowChat={openChat} onToggleChat={toggleChat} />)
         : <div role="status" className="grid h-full place-items-center text-sm text-muted-foreground">Opening Canvas…</div>}
     </div>
   </div>;

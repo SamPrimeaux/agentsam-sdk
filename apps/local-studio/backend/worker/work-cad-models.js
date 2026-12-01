@@ -1,3 +1,5 @@
+import { ifMatches } from './http-preconditions.js';
+
 /**
  * Account-scoped CAD project representations. The D1 project and registered
  * project_storage prefix are authority; neither a URL slug nor a GLB is.
@@ -206,7 +208,7 @@ async function saveDesignDocument(request, env, { owner, project, prefix, bindin
   const active = revisions.find(row => row.revision === 'current');
   if (current && active) {
     const expected = active.documents[0]?.contentHash || active.models[0]?.contentHash;
-    if (request.headers.get('if-match') !== expected || (base !== 'current' && base !== current.documentRevision))
+    if (!ifMatches(request.headers.get('if-match'), expected) || (base !== 'current' && base !== current.documentRevision))
       return response({ ok: false, error: 'cad_revision_conflict' }, 409);
   }
   const revision = 'd' + Date.now().toString(36) + crypto.randomUUID().slice(0, 4);

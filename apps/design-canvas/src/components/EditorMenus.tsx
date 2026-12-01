@@ -120,11 +120,30 @@ export function MenuPopover({ label, trigger, children, align = 'start', side = 
           : best.align === 'start' ? triggerRect.top : triggerRect.bottom - height;
       const maxLeft = Math.max(minLeft, maxRight - width);
       const maxTop = Math.max(minTop, maxBottom - height);
+      let resolvedLeft = Math.min(maxLeft, Math.max(minLeft, candidateLeft));
+      let resolvedTop = Math.min(maxTop, Math.max(minTop, candidateTop));
+      const avoid = effectiveAvoidRect;
+      if (avoid) {
+        const overlapsAvoidRect = resolvedLeft < avoid.right + 10 && resolvedLeft + width > avoid.left - 10
+          && resolvedTop < avoid.bottom + 10 && resolvedTop + height > avoid.top - 10;
+        if (overlapsAvoidRect) {
+          const below = avoid.bottom + 10;
+          const above = avoid.top - height - 10;
+          if (below + height <= maxBottom) resolvedTop = below;
+          else if (above >= minTop) resolvedTop = above;
+          else {
+            const leftOf = avoid.left - width - 10;
+            const rightOf = avoid.right + 10;
+            if (leftOf >= minLeft) resolvedLeft = leftOf;
+            else if (rightOf + width <= maxRight) resolvedLeft = rightOf;
+          }
+        }
+      }
       setPlacement({
         align: best.align,
         side: best.side,
-        left: Math.min(maxLeft, Math.max(minLeft, candidateLeft)),
-        top: Math.min(maxTop, Math.max(minTop, candidateTop)),
+        left: Math.min(maxLeft, Math.max(minLeft, resolvedLeft)),
+        top: Math.min(maxTop, Math.max(minTop, resolvedTop)),
         maxWidth: Math.min(340, availableWidth),
         maxHeight: Math.min(560, availableHeight),
         ready: true,
@@ -406,6 +425,22 @@ export function SlideInsertToolbar({ activeTool, onToolChange, onText, onImage, 
     <button type="button" className={'dcx-slide-insert-action' + (activeTool === 'select' ? ' active' : '')} aria-pressed={activeTool === 'select'} aria-label="Select" title="Select" onClick={() => onToolChange('select')}><MousePointer2 size={16}/><span>Select</span></button>
     <button type="button" className={'dcx-slide-insert-action' + (activeTool === 'hand' ? ' active' : '')} aria-pressed={activeTool === 'hand'} aria-label="Hand" title="Hand" onClick={() => onToolChange('hand')}><Hand size={16}/><span>Hand</span></button>
     <span className="dcx-slide-insert-divider" aria-hidden="true"/>
+    <MenuPopover label="Insert" className="dcx-mobile-insert-anchor dcx-phone-menu" trigger={<Plus size={17}/>} triggerClassName="dcx-slide-insert-action dcx-mobile-insert-trigger">
+      {(close) => <>
+        <MenuAction label="Text" icon={<Type size={15}/>} onClick={onText} close={close}/>
+        <MenuAction label="Image" icon={<Image size={15}/>} onClick={onImage} close={close}/>
+        <MenuAction label="SVG" icon={<Code2 size={15}/>} onClick={onNewSvg} close={close}/>
+        <MenuAction label="Media" icon={<Play size={15}/>} onClick={onMedia} close={close}/>
+        <MenuAction label="Table" icon={<Table2 size={15}/>} onClick={onTable} close={close}/>
+        <MenuDivider/>
+        <div className="dcx-menu-section-label">Shapes</div>
+        {shapes.map((item) => <MenuAction key={item.kind} label={item.label} icon={item.icon} onClick={() => onShape(item.kind)} close={close}/>)}
+        <MenuDivider/>
+        <div className="dcx-menu-section-label">Charts</div>
+        {charts.map(([type,label]) => <MenuAction key={type} label={label} icon={<BarChart3 size={14}/>} onClick={() => onChart(type)} close={close}/>)}
+        {onAsk ? <><MenuDivider/><MenuAction label="Ask AgentSam" icon={<Sparkles size={14}/>} onClick={onAsk} close={close}/></> : null}
+      </>}
+    </MenuPopover>
     <button type="button" className="dcx-slide-insert-action" aria-label="Insert text" title="Insert text" onClick={onText}><Type size={16}/><span>Text</span></button>
     <button type="button" className="dcx-slide-insert-action" aria-label="Insert image" title="Insert image" onClick={onImage}><Image size={16}/><span>Image</span></button>
     <button type="button" className="dcx-slide-insert-action" aria-label="Insert SVG" title="Insert SVG" onClick={onNewSvg}><Code2 size={16}/><span>SVG</span></button>
