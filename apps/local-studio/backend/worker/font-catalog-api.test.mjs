@@ -77,11 +77,12 @@ function createR2Options(themeStore, userFonts) {
     fetchImpl: async (input, init = {}) => {
       const url = new URL(input);
       const method = String(init.method || 'GET').toUpperCase();
+      const requestHeaders = new Headers(init.headers);
       calls.push({
         method,
         url: url.toString(),
-        authorization: init.headers?.authorization || init.headers?.Authorization || '',
-        cacheControl: init.headers?.['Cache-Control'] || init.headers?.['cache-control'] || '',
+        authorization: requestHeaders.get('authorization') || '',
+        cacheControl: requestHeaders.get('cache-control') || '',
       });
       const match = url.pathname.match(/\/accounts\/[^/]+\/r2\/buckets\/([^/]+)\/objects(?:\/(.+))?$/);
       if (!match) return new Response(null, { status: 404 });
