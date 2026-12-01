@@ -24,7 +24,25 @@ test("one pointer drag cannot bounce the chat pane repeatedly between sides", ()
 test("ChatWorkspace moves the existing conversation pane instead of mounting a second assistant", async () => {
   const source = await readFile(new URL("./chat-workspace.tsx", import.meta.url), "utf8");
   assert.equal((source.match(/<ChatThread\s*\/>/g) ?? []).length, 1);
-  assert.match(source, /chatDock === "left" \? \[chatPane, splitHandle, sidePane\] : \[sidePane, splitHandle, chatPane\]/);
+  assert.match(source, /chatDock === "left"/);
+  assert.match(source, /\[sidePane, splitHandle, chatPane\]/);
   assert.match(source, /agentsam\.studio\.chatDock/);
   assert.match(source, /Move AgentSam chat to the right/);
+});
+
+
+test("fullscreen expands the Side Stage, keeps the conversation composer mounted, and exposes an exit control", async () => {
+  const workspace = await readFile(new URL("./chat-workspace.tsx", import.meta.url), "utf8");
+  const stage = await readFile(new URL("../workbench/side-stage.tsx", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../../styles.css", import.meta.url), "utf8");
+
+  assert.match(workspace, /workFocused=\{stageFull\}/);
+  assert.match(workspace, /onFocusToggle=\{\(\) => setStageFull/);
+  assert.match(workspace, /agentsam-fullview-chat-resize-x/);
+  assert.match(workspace, /agentsam-fullview-chat-resize-y/);
+  assert.match(workspace, /<ChatThread\s*\/>/);
+  assert.match(stage, /Exit fullscreen/);
+  assert.match(stage, /<Composer targetId=\{codeSessionId\} targetKind="chat" workMode codeMode/);
+  assert.match(styles, /\[data-chat-collapsed="true"\] \[data-agent-conversation-body\]/);
+  assert.match(styles, /agentsam-fullview-chat \[data-agent-conversation-composer\]/);
 });

@@ -506,6 +506,103 @@ body[data-split-hover] .studio-pane::after {
   }
 }
 
+/* Full-view conversation dock: the stage owns the viewport while the
+   existing AgentSam conversation remains a resizable, persistent overlay. */
+.agentsam-fullview-chat {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--agentsam-fullview-chat-width, 440px), calc(100% - 24px));
+  height: min(var(--agentsam-fullview-chat-height, 520px), calc(100% - 24px));
+  min-width: min(320px, calc(100% - 24px));
+  min-height: 0;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: var(--color-background);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.38);
+}
+
+.agentsam-fullview-chat[data-chat-collapsed="true"] {
+  height: auto;
+  min-height: 0;
+}
+
+.agentsam-fullview-chat[data-chat-collapsed="true"] .agentsam-fullview-chat__content {
+  flex: 0 0 auto;
+}
+
+.agentsam-fullview-chat [data-agent-conversation-surface] {
+  height: 100%;
+  min-height: 0;
+}
+
+.agentsam-fullview-chat[data-chat-collapsed="true"] [data-agent-conversation-body],
+.agentsam-fullview-chat[data-chat-collapsed="true"] [data-agent-conversation-status] {
+  display: none !important;
+}
+
+.agentsam-fullview-chat [data-agent-conversation-composer] {
+  flex-shrink: 0;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-background);
+}
+
+.agentsam-fullview-chat-resize-x {
+  position: absolute !important;
+  top: 8px;
+  bottom: 8px;
+  left: 0;
+  z-index: 90;
+  display: flex;
+  width: 12px !important;
+  margin: 0 !important;
+  flex: 0 0 12px !important;
+  align-self: auto !important;
+}
+
+.agentsam-fullview-chat-resize-y {
+  position: absolute !important;
+  top: 0;
+  right: 8px;
+  left: 8px;
+  z-index: 90;
+  display: flex;
+  width: auto !important;
+  height: 12px !important;
+  min-height: 12px !important;
+  margin: 0 !important;
+  flex: 0 0 12px !important;
+  align-self: auto !important;
+}
+
+@media (max-width: 767px) {
+  .agentsam-fullview-chat {
+    position: fixed;
+    right: 12px;
+    bottom: 12px;
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+    min-width: 0;
+    height: min(var(--agentsam-fullview-chat-height, 520px), calc(100dvh - 24px));
+    max-height: calc(100dvh - 24px);
+  }
+
+  .agentsam-fullview-chat[data-chat-collapsed="true"] {
+    height: auto;
+  }
+
+  .agentsam-fullview-chat-resize-x,
+  .agentsam-fullview-chat-resize-y {
+    display: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .thinking {
     animation: none;
