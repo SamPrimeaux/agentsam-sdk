@@ -54,10 +54,11 @@ async function readRpc(response,id) {
 }
 async function withMcpSession(endpoint,resource,accessToken,fetcher,operation) {
   const url=boundedUrl(endpoint,resource);
-  if(typeof accessToken!=='string'||accessToken.length<12)throw new Error('plugin_mcp_token_missing');
+  if(accessToken!==null&&(typeof accessToken!=='string'||accessToken.length<12))throw new Error('plugin_mcp_token_missing');
   let session='',version='';
   const request=async(httpMethod,body,timeout=15000)=>{
-    const headers={'content-type':'application/json',accept:'application/json, text/event-stream',authorization:'Bearer '+accessToken};
+    const headers={'content-type':'application/json',accept:'application/json, text/event-stream'};
+    if(typeof accessToken==='string')headers.authorization='Bearer '+accessToken;
     if(session)headers['mcp-session-id']=session;
     if(version)headers['mcp-protocol-version']=version;
     const response=await fetcher(url,{method:httpMethod,redirect:'manual',headers,

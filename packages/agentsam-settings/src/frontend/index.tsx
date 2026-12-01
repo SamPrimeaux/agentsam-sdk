@@ -74,6 +74,8 @@ import type {
   HealthState,
   SettingsCatalogItem,
   SettingsCatalogKind,
+  SettingsBreadcrumb,
+  SettingsMcpRegistrationInput,
   SettingsCredential,
   SettingsHost,
   SettingsAgent,
@@ -324,6 +326,7 @@ export function SettingsShell({
   railStatus,
   rootLabel = manifest.productName,
   onExit,
+  breadcrumbs,
 }: {
   manifest: SettingsManifest;
   activeUnit: SettingsUnitId;
@@ -335,11 +338,13 @@ export function SettingsShell({
   rootLabel?: string;
   /** Returns to the host product without coupling Settings to a router. */
   onExit?: () => void;
+  breadcrumbs?: SettingsBreadcrumb[];
 }) {
   const {theme:settingsTheme} = useShellAppearance();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const activeLabel = manifest.units.find((unit) => unit.id === activeUnit)?.label ?? "Settings";
+  const trail = breadcrumbs?.length ? breadcrumbs : [{ label: "Settings" }, { label: activeLabel }];
   const status = railStatus ?? {
     title: activeUnit === "keys" ? "Account vault" : manifest.productName,
     detail:
@@ -445,10 +450,22 @@ export function SettingsShell({
           ) : (
             <span className="px-1.5 py-1 font-medium text-muted-foreground">{rootLabel}</span>
           )}
-          <ChevronRight className="size-3 text-muted-foreground/70" />
-          <span className="px-1 py-1 font-medium text-foreground">Settings</span>
-          <ChevronRight className="hidden size-3 text-muted-foreground/70 sm:block" />
-          <span className="hidden truncate px-1 py-1 text-muted-foreground sm:block">{activeLabel}</span>
+          {trail.map((item, index) => (
+            <Fragment key={item.label + ":" + index}>
+              <ChevronRight className="size-3 shrink-0 text-muted-foreground/70" />
+              {item.onClick ? (
+                <button type="button" onClick={item.onClick}
+                  className="max-w-[140px] shrink-0 truncate rounded px-1.5 py-1 font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
+                  {item.label}
+                </button>
+              ) : (
+                <span aria-current={index === trail.length - 1 ? "page" : undefined}
+                  className={cx("min-w-0 truncate px-1 py-1", index === trail.length - 1 ? "font-medium text-foreground" : "text-muted-foreground")}>
+                  {item.label}
+                </span>
+              )}
+            </Fragment>
+          ))}
         </div>
         <div className="min-h-0 flex-1">{children}</div>
       </div>
@@ -900,32 +917,75 @@ function PluginDetailPage({open,title,description,onBack,children,agentProfile=f
  * manifest-driven catalog. Neither a discovery card nor D1 installation is
  * proof of a connected, executable tool.
  */
-function AddMcpServerForm({ busy, onAdd }: { busy: boolean; onAdd: (input: { name?: string; url: string }) => Promise<void> }) {
+function AddMcpServerForm({ busy, onAdd }: { busy: boolean; onAdd: (input: SettingsMcpRegistrationInput) => Promise<void> }) {
   const [url, setUrl] = useState("");
   const [name, setName] = useState("");
+  const [authMode, setAuthMode] = useState<SettingsMcpRegistrationInput["authMode"]>("oauth");
+  const [connectionMode, setConnectionMode] = useState<SettingsMcpRegistrationInput["connectionMode"]>("server_url");
+  const [riskAcknowledged, setRiskAcknowledged] = useState(false);
   return (
     <form
-      className="flex flex-col gap-2 rounded-xl border border-border bg-muted/10 p-3 md:flex-row md:items-center"
+      className="grid gap-3 rounded-xl border border-border bg-muted/10 p-3 md:grid-cols-2"
       aria-label="Add MCP server"
       onSubmit={event => {
         event.preventDefault();
-        void onAdd({ url: url.trim(), name: name.trim() || undefined }).then(() => { setUrl(""); setName(""); }).catch(() => undefined);
+        if (!riskAcknowledged) return;
+        void onAdd({
+          url: url.trim(),
+          name: name.trim() || undefined,
+          authMode,
+          connectionMode,
+          riskAcknowledged: true,
+        }).then(() => {
+          setUrl("");
+          setName("");
+          setRiskAcknowledged(false);
+        }).catch(() => undefined);
       }}
     >
-      <input type="url" required value={url} onChange={event => setUrl(event.target.value)} aria-label="MCP server URL"
-        placeholder="https://example.com/mcp"
-        className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40"/>
-      <input type="text" value={name} onChange={event => setName(event.target.value)} aria-label="Display name (optional)"
-        placeholder="Name (optional)" maxLength={80}
-        className="h-9 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40 md:w-[180px]"/>
-      <button type="submit" disabled={busy || !url.trim()}
-        className="h-9 shrink-0 rounded-lg bg-foreground px-4 text-[12px] font-medium text-background transition hover:opacity-90 disabled:opacity-50">
-        Add server
-      </button>
+      <label className="grid min-w-0 gap-1.5 md:col-span-2">
+        <span className="text-[11px] font-medium text-muted-foreground">Server URL</span>
+        <input type="url" required value={url} onChange={event => setUrl(event.target.value)} aria-label="MCP server URL"
+          placeholder="https://example.com/mcp"
+          className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40"/>
+      </label>
+      <label className="grid min-w-0 gap-1.5">
+        <span className="text-[11px] font-medium text-muted-foreground">Display name</span>
+        <input type="text" value={name} onChange={event => setName(event.target.value)} aria-label="Display name (optional)"
+          placeholder="Name (optional)" maxLength={80}
+          className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40"/>
+      </label>
+      <label className="grid min-w-0 gap-1.5">
+        <span className="text-[11px] font-medium text-muted-foreground">Authentication</span>
+        <select value={authMode} onChange={event => setAuthMode(event.target.value as SettingsMcpRegistrationInput["authMode"])}
+          className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40">
+          <option value="oauth">OAuth required</option>
+          <option value="optional">OAuth optional</option>
+          <option value="none">No authentication</option>
+        </select>
+      </label>
+      <label className="grid min-w-0 gap-1.5">
+        <span className="text-[11px] font-medium text-muted-foreground">Connection method</span>
+        <select value={connectionMode} onChange={event => setConnectionMode(event.target.value as SettingsMcpRegistrationInput["connectionMode"])}
+          className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40">
+          <option value="server_url">Public HTTPS endpoint</option>
+          <option value="tunnel">AgentSam tunnel</option>
+        </select>
+      </label>
+      <div className="flex min-w-0 flex-col gap-2 md:col-span-2 sm:flex-row sm:items-center sm:justify-between">
+        <label className="flex min-w-0 items-start gap-2 text-[11px] leading-5 text-muted-foreground">
+          <input type="checkbox" required checked={riskAcknowledged} onChange={event => setRiskAcknowledged(event.target.checked)}
+            className="mt-1 shrink-0"/>
+          <span>I trust this server and understand its tools may act using the permissions I grant.</span>
+        </label>
+        <button type="submit" disabled={busy || !url.trim() || !riskAcknowledged}
+          className="h-9 shrink-0 rounded-lg bg-foreground px-4 text-[12px] font-medium text-background transition hover:opacity-90 disabled:opacity-50">
+          Add server
+        </button>
+      </div>
     </form>
   );
 }
-
 function PluginCustomizeView({
   plugins: allPlugins,
   pluginsError,

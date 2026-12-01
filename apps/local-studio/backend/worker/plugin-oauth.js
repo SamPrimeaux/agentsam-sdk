@@ -132,6 +132,7 @@ async function registerOAuthClient(server,redirectUri,scope,logoUri,fetcher=fetc
 export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher=fetch){
   const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
   const entry=catalogEntry(installed);
+  if(entry.authType==='none')fail('plugin_oauth_not_required');
   const scopes=scopesFor(entry,options.allowWrites===true);
   const pluginFetch=boundFetch(env,fetcher);
   const stateBound=entry.identityMode==='oauth_state_bound';
@@ -318,6 +319,25 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,fetcher
   await env.DB.batch(statements);
   return {plugin_key:installed.plugin_key,registered_tools:tools.length};
 }
+
+/** Connect an explicitly account-added no-auth MCP without creating an OAuth grant. */
+export async function connectUnauthenticatedMcp(env,accountId,pluginId,fetcher=fetch){
+  const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
+  const entry=catalogEntry(installed);
+  if(entry.authType!=='none'||!entry.standard)fail('plugin_mcp_no_auth_not_allowed');
+  const listed=await listRemoteMcpTools(entry.endpointUrl,entry.oauthResource,null,
+    (url,options)=>fetchPluginResource(env,url,options,fetcher));
+  const tools=checkedTools(listed,entry,[]);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM agentsam_tools WHERE account_id=? AND plugin_key=?').bind(accountId,installed.plugin_key),
+    ...toolStatements(env.DB,entry,installed,accountId,tools),
+    env.DB.prepare(`UPDATE agentsam_plugin_installations SET setup_status='connected',health_status='healthy',
+      last_health_at=unixepoch(),last_healthy_at=unixepoch(),consecutive_failures=0,
+      last_error_code=NULL,last_error_message=NULL,enabled=0,composer_visible=1,updated_at=unixepoch()
+      WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1'`).bind(pluginId,accountId),
+  ]);
+  return {plugin_key:installed.plugin_key,registered_tools:tools.length,enabled:false};
+}
 /** Return to the installed plugin identified by Studio's existing D1 registry. */
 export function pluginOAuthReturnUrl(callbackUrl,pluginKey) {
   const source=new URL(callbackUrl);
@@ -347,12 +367,13 @@ export async function completePluginOAuth(env,request,fetcher=fetch){
   return {...connected,source_client:pending.source_client};
 }
 export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch){
+  const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
+  const entry=catalogEntry(installed);
+  if(entry.authType==='none')return {token:null,resource:entry.oauthResource,scopes:[]};
   const grant=await env.DB.prepare(
     'SELECT * FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=? LIMIT 1'
   ).bind(accountId,pluginId).first();
   if(!grant)fail('plugin_oauth_not_connected');
-  const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
-  const entry=catalogEntry(installed);
   const pluginFetch=boundFetch(env,fetcher);
   const server=await oauthServer(grant.resource_url,pluginFetch,{
     allowMissingUserinfo:entry.identityMode==='oauth_state_bound',standard:entry.standard,

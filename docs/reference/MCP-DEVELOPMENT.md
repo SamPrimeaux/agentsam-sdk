@@ -19,7 +19,7 @@ Each operation rechecks the account credential scopes, account membership, activ
 ## Acceptance before distribution
 
 Run:
-- node --test test/cli/mcp-native-workspace.test.mjs test/cli/mcp-runtime-adapters.test.mjs test/cli/mcp-server-scaffold.test.mjs apps/local-studio/backend/worker/studio-mcps.test.mjs apps/local-studio/backend/worker/studio-mcp-authority.test.mjs apps/local-studio/scripts/studio-agent-settings.test.mjs
+- node --test test/cli/mcp-native-workspace.test.mjs test/cli/mcp-runtime-adapters.test.mjs test/cli/mcp-server-scaffold.test.mjs apps/local-studio/backend/worker/studio-hooks.test.mjs apps/local-studio/backend/worker/plugin-entry.test.mjs apps/local-studio/backend/worker/plugin-mcp-client.test.mjs apps/local-studio/backend/worker/studio-mcp-authority.test.mjs apps/local-studio/scripts/studio-agent-settings.test.mjs
 - uv run --no-project --python 3.12 --with-editable './python[mcp]' python -m unittest discover -s python/tests -p test_mcp_server.py
 - npm run registry:universal:write, npm run docs:registry, node scripts/registry/generate.mjs, then the respective check commands.
 

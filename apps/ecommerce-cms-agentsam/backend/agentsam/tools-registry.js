@@ -241,10 +241,7 @@ export async function getAgentSamTool(env, toolKey) {
   }
 }
 
-/**
- * MCP install list — prefer agentsam_plugins (plugin_kind=mcp).
- * agentsam_mcp_servers remains a temporary compatibility projection only.
- */
+/** MCP install list from the canonical account-owned agentsam_plugins registry. */
 export async function listAgentSamMcpServers(env) {
   if (!env?.DB) return [];
   try {
@@ -280,9 +277,8 @@ export async function listAgentSamMcpServers(env) {
       );
     }
 
-    // No account-owned MCP installations. The retired agentsam_mcp_servers
-    // table has no account_id in production: never query it as account-scoped
-    // or expose its global entries to an arbitrary signed-in account.
+    // No account-owned MCP installations. Never fall back to retired server
+    // rows or expose global definitions as account-owned connections.
     return [];
   } catch (err) {
     console.error("agentsam mcp servers list failed", err?.message || err);

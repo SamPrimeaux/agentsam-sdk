@@ -1,0 +1,1137 @@
+<!doctype html>
+<meta charset="utf-8"><style data-dc-design-system-vars>@layer{:root{--bg:#191919;--canvas:#141414;--canvas-dot:#2a2a2a;--chrome:#191919;--surface:#262626;--surface-2:#2a2a2a;--input:#303030;--line:#313131;--line-strong:#3a3a3a;--text:#ececec;--text-muted:#ababab;--text-faint:#8a8a8a;--brand:#238552;--brand-hover:#1f7a4b;--on-brand:#ffffff;--brand-text:#3dba7a;--brand-tint:#162a20;--brand-line:#2a5a40;--action:#238552;--action-hover:#1f7a4b;--on-action:#ffffff;--link:#3dba7a;--focus:#3dba7a;--select-tint:#162a20;--select-line:#2a5a40;--agent:#238552;--agent-hover:#1f7a4b;--on-agent:#ffffff;--agent-text:#3dba7a;--agent-tint:#162a20;--agent-line:#2a5a40;--danger:#ff8a80;--scrim:#0000008c;--semantic-surface-navigation:#191919;--semantic-text-primary:#ececec;--semantic-text-muted:#ababab;--semantic-border-default:#313131;--semantic-accent-primary:#238552;--semantic-action-primary:#238552;--assistant-shared-brand-foreground:#ececec;--assistant-shared-composer-send-background:#238552;--assistant-shared-composer-send-foreground:#ffffff;--assistant-shared-composer-send-disabled-background:#3a3a3a;--assistant-shared-composer-send-disabled-foreground:#8a8a8a;--assistant-shared-composer-control-hover:#1f7a4b;--assistant-shared-composer-mode-agent-accent:#3dba7a;--assistant-shared-composer-mode-agent-strong:#238552;--assistant-shared-composer-mode-plan-accent:#8aa8f0;--assistant-shared-composer-mode-plan-strong:#3f6fd1;--assistant-shared-composer-mode-debug-accent:#e0b255;--assistant-shared-composer-mode-debug-strong:#9a6208;--assistant-shared-composer-mode-ask-accent:#4fc3c8;--assistant-shared-composer-mode-ask-strong:#0f7f84;--assistant-shared-composer-mode-multitask-accent:#a58cf0;--assistant-shared-composer-mode-multitask-strong:#6d4ae8;--assistant-shared-composer-mode-accent:#3dba7a;--assistant-shared-composer-mode-accent-strong:#238552;--assistant-mini-container-surface:#262626;--assistant-mini-container-raised:#2a2a2a;--assistant-mini-container-border:#3a3a3a;--assistant-mini-outline:#238552;--assistant-mini-breadcrumb-selected:#162a20;--assistant-mini-scope-selected:#262626;--assistant-mini-hint-background:#162a20;--assistant-mini-hint-border:#2a5a40;--assistant-mini-status-working:#162a20;--assistant-side-panel-surface:#191919;--assistant-side-panel-border:#313131;--assistant-side-thread-surface:#191919;--assistant-side-header-border:#313131;--assistant-side-composer-surface:#303030;--assistant-side-resize-hover:#2a5a40;--assistant-side-activity-done:#3dba7a;--assistant-workspace-canvas:#141414;--editor-assistant-target-line:#238552;--editor-assistant-target-tint:#162a20;--editor-assistant-overlay:#0000008c;--state-working:#238552;--state-success:#3dba7a;--state-error:#ff8a80;--state-listening:#238552;--state-selected:#162a20;--shadow-menu:0 16px 40px rgba(0,0,0,0.5);--shadow-panel:-12px 0 32px rgba(0,0,0,0.45);--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;--space-10:40px;--space-12:48px;--space-16:64px;--radius-sm:8px;--radius-md:12px;--radius-lg:16px;--radius-xl:20px;--radius-2xl:28px;--radius-pill:999px;--control:44px;--header-height:56px;--nav-width:260px;--panel-width:328px;--reading-width:760px;--layout-assistant-side-width:360px;--layout-assistant-side-min:320px;--layout-assistant-side-max:560px;--layout-assistant-mini-width:560px;--layout-assistant-mini-gap:12px;--layout-assistant-resize-handle:8px;--layout-assistant-sheet-safe-bottom:env(safe-area-inset-bottom);--companion-icon:64px;--companion-avatar:128px;--companion-portrait:256px;--font-sans:"Inter", system-ui, -apple-system, "Segoe UI", sans-serif;--font-mono:ui-monospace, "SF Mono", Menlo, Consolas, monospace;--text-display:500 32px/40px var(--font-sans);--text-title:500 24px/32px var(--font-sans);--text-heading:500 18px/26px var(--font-sans);--text-body:400 15px/22px var(--font-sans);--text-ui:400 14px/20px var(--font-sans);--text-ui-strong:500 14px/20px var(--font-sans);--text-caption:400 12px/16px var(--font-sans);--text-code:400 13px/20px var(--font-mono);}}</style>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workbench</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=Space+Grotesk:wght@400;500;600;700&amp;family=Fraunces:wght@400;500;600;700&amp;family=Manrope:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;family=DM+Serif+Display&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.wbq *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.wbq *:hover{scrollbar-color:var(--line-strong) transparent}
+.wbq ::-webkit-scrollbar{width:12px;height:12px}
+.wbq ::-webkit-scrollbar-track{background:transparent}
+.wbq ::-webkit-scrollbar-thumb{background:var(--line);border:4px solid transparent;background-clip:padding-box;border-radius:999px}
+.wbq *:hover::-webkit-scrollbar-thumb{background:var(--line-strong);background-clip:padding-box}
+.wbq ::-webkit-scrollbar-thumb:hover{background:var(--brand);background-clip:padding-box}
+.wbq ::-webkit-scrollbar-corner{background:transparent}
+.wbq button{font-family:inherit;color:inherit;cursor:pointer}
+.wbq :focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.wb{display:flex;flex-direction:column;height:100%;position:relative}
+.tb{flex:none;height:56px;display:flex;align-items:center;gap:6px;padding:0 10px 0 8px;background:var(--chrome);border-bottom:1px solid var(--line)}
+.ib{flex:none;width:40px;height:40px;border:0;border-radius:10px;background:transparent;display:flex;align-items:center;justify-content:center}
+.hv:hover{background:var(--surface-2)}
+.mk{flex:none;width:30px;height:30px;border-radius:9px;background:var(--brand);color:var(--on-brand);display:flex;align-items:center;justify-content:center;margin:0 4px}
+.ttl{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.grow{flex:1 1 0;min-width:8px}
+.seg{display:flex;flex-wrap:wrap;background:var(--surface-2);border-radius:10px;padding:3px;gap:2px}
+.sg{height:30px;padding:0 10px;border:0;border-radius:8px;background:transparent;font-size:12px;font-weight:500;color:var(--text-muted)}
+.sg.on{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.cta{flex:none;height:40px;padding:0 16px;border:0;border-radius:999px;background:var(--action);color:var(--on-action);font-size:14px;font-weight:500}
+.cta:hover{background:var(--action-hover)}
+.body{flex:1 1 0;min-height:0;display:flex;position:relative}
+.p-stage{flex:1 1 0;min-width:0;position:relative;overflow:hidden;display:flex;flex-direction:column;background-color:color-mix(in srgb,var(--canvas) 93%,var(--text));background-image:radial-gradient(color-mix(in srgb,var(--text) 22%,transparent) 1px,transparent 1.4px);background-size:24px 24px}
+.scr{flex:1 1 0;min-height:0;overflow:auto;padding:24px clamp(12px,3cqw,32px) 120px}
+.p-insp{flex:none;width:296px;display:flex;flex-direction:column;background:var(--chrome);border-left:1px solid var(--line);min-height:0}
+.wb[data-host="inspect"] .p-insp{width:340px}
+.ih{flex:none;padding:10px 12px;border-bottom:1px solid var(--line)}
+.ih .seg{flex-wrap:nowrap}
+.ih .sg{flex:1}
+.isc{flex:1 1 0;min-height:0;overflow-y:auto;padding:14px 14px 24px;display:flex;flex-direction:column;gap:10px}
+.it{font-size:15px;font-weight:600}
+.isub{font-size:12px;color:var(--text-muted);margin-top:-6px}
+.rows{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.rw{display:flex;justify-content:space-between;gap:12px;padding:10px 12px;font-size:13px;border-bottom:1px solid var(--line);background:var(--surface)}
+.rw:last-child{border-bottom:0}
+.rw span{color:var(--text-muted)}
+.rw b{font-weight:500;text-align:right;min-width:0;overflow-wrap:anywhere}
+.gl{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-faint);font-weight:600;margin-top:6px}
+.sws{display:flex;gap:10px;flex-wrap:wrap}
+.swb{width:36px;height:36px;border-radius:999px;border:1px solid var(--line-strong);padding:0}
+.swb.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--select-line)}
+.code{margin:0;padding:12px;border-radius:12px;background:var(--surface);border:1px solid var(--line);font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text)}
+.p-dock{flex:none;width:380px;display:none;flex-direction:column;background:var(--assistant-side-panel-surface);border-left:1px solid var(--assistant-side-panel-border);min-height:0}
+.wb[data-dock="1"] .p-dock{display:flex}
+.dh{flex:none;height:56px;display:flex;align-items:center;gap:4px;padding:0 6px 0 14px;border-bottom:1px solid var(--assistant-side-header-border)}
+.dh b{font-size:15px;font-weight:600}
+.av{flex:none;width:28px;height:28px;border-radius:999px;border:1px solid var(--line-strong);overflow:hidden;margin-right:8px}
+.dth{flex:1 1 0;min-height:0;overflow-y:auto;background:var(--assistant-side-thread-surface);padding:16px;display:flex;flex-direction:column;gap:10px}
+.bub{max-width:90%;padding:10px 14px;border-radius:16px;font-size:14px;line-height:21px;border:1px solid var(--line)}
+.dcm{flex:none;padding:0 12px 10px;background:var(--assistant-side-panel-surface)}
+.cm{display:flex;flex-direction:column;gap:8px}
+.lm{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-muted);padding:2px 4px}
+.ld{flex:none;width:8px;height:8px;border-radius:999px;background:var(--state-success)}
+.lt{flex:1 1 auto;min-width:0}
+.ul{height:28px;padding:0 10px;border:1px solid var(--line-strong);border-radius:999px;background:transparent;font-size:12px}
+.chs{display:flex;flex-wrap:wrap;gap:6px}
+.sgst{min-height:32px;padding:4px 12px;border:1px solid var(--agent-line);border-radius:999px;background:var(--agent-tint);color:var(--agent-text);font-size:12px;font-weight:500}
+.sgst:hover{background:var(--surface-2)}
+.cbx{display:flex;align-items:flex-end;gap:8px;background:var(--assistant-side-composer-surface);border-radius:20px;padding:6px 6px 6px 14px;box-shadow:0 0 0 1px var(--assistant-mini-outline)}
+.cbx textarea{flex:1 1 auto;min-width:0;border:0;outline:0;resize:none;background:transparent;font:inherit;font-size:15px;line-height:22px;color:var(--text);padding:9px 0;max-height:96px}
+.cbx textarea::placeholder{color:var(--text-faint)}
+.snd{flex:none;width:44px;height:44px;border:0;border-radius:999px;display:flex;align-items:center;justify-content:center}
+.cf{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.scp{height:28px;padding:0 10px;border:0;border-radius:999px;background:var(--surface-2);font-size:12px;color:var(--text-muted)}
+.dis{font-size:12px;line-height:16px;color:var(--text-faint)}
+.fl{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:min(560px,calc(100% - 24px));z-index:12}
+.fc{position:relative;background:var(--assistant-mini-container-surface);border:1px solid var(--assistant-mini-container-border);border-radius:22px;padding:10px;box-shadow:0 0 0 1px var(--assistant-mini-outline),0 14px 40px rgba(0,0,0,.4)}
+.fc .dis{display:none}
+.fc .cbx{padding:4px 4px 4px 12px}
+.fx{position:absolute;right:8px;top:8px;width:32px;height:32px;border:0;border-radius:999px;background:transparent;display:flex;align-items:center;justify-content:center;color:var(--text-muted)}
+.fc .lm{padding-right:36px}
+.pill{width:100%;height:52px;border:1px solid var(--assistant-mini-container-border);border-radius:999px;background:var(--assistant-mini-container-surface);display:flex;align-items:center;gap:10px;padding:0 8px 0 16px;font-size:14px;color:var(--text-muted);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.pill:hover{border-color:var(--agent-line)}
+.pill .pa{margin-left:auto;width:36px;height:36px;border-radius:999px;background:var(--agent);color:var(--on-agent);display:flex;align-items:center;justify-content:center}
+.fab{position:absolute;right:20px;bottom:20px;width:56px;height:56px;border:0;border-radius:999px;background:var(--agent);color:var(--on-agent);display:flex;align-items:center;justify-content:center;box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:12}
+.toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:40;height:36px;padding:0 16px;border-radius:999px;background:var(--surface);border:1px solid var(--line-strong);box-shadow:0 8px 24px rgba(0,0,0,.35);display:flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap}
+.pex{display:none;position:absolute;right:12px;top:12px;z-index:40;height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface);align-items:center;font-size:13px}
+.wb[data-present="1"] .pex{display:flex}
+.wb[data-present="1"] .tb,.wb[data-present="1"] .pop,.wb[data-present="1"] .pscrim,.wb[data-present="1"] .p-insp,.wb[data-present="1"] .p-dock,.wb[data-present="1"] .tabs,.wb[data-present="1"] .fl,.wb[data-present="1"] .fab,.wb[data-present="1"] .np{display:none}
+.wb[data-present="1"] .scr{padding:56px 12px 12px;display:flex;flex-direction:column;justify-content:center}
+.tabs{display:none;position:absolute;left:12px;right:12px;bottom:10px;height:64px;padding:6px;gap:2px;border-radius:999px;z-index:20;background:color-mix(in srgb,var(--surface) 74%,transparent);-webkit-backdrop-filter:blur(22px) saturate(140%);backdrop-filter:blur(22px) saturate(140%);border:1px solid var(--line-strong);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.tab{flex:1;border:0;background:transparent;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);min-height:48px}
+.tab.on{background:color-mix(in srgb,var(--bg) 80%,black);color:var(--text)}
+.fa{display:block;width:100%;height:100%;border-radius:999px;background:radial-gradient(circle at 50% 38%,var(--surface-2),var(--surface));position:relative}
+.fa:before,.fa:after{content:"";position:absolute;top:40%;width:3px;height:3px;border-radius:999px;background:var(--text)}
+.fa:before{left:34%}.fa:after{right:34%}
+.rsw{display:none}
+.frame{max-width:880px;margin:0 auto;background:var(--chrome);border:1px solid var(--line-strong);border-radius:10px;overflow:hidden}
+.fh{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px;border-bottom:1px solid var(--line);font-size:14px}
+.fh .nv{color:var(--text-muted);font-size:13px;display:flex;gap:14px}
+.fhero{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:clamp(24px,6cqw,56px) 22px}
+.fhero h1{margin:0;font-size:clamp(26px,5cqw,40px);line-height:1.12;font-weight:500;letter-spacing:-.02em;max-width:520px}
+.fhero p{margin:0;font-size:15px;line-height:22px;color:var(--text-muted);max-width:460px}
+.frow{display:flex;gap:10px;flex-wrap:wrap}
+.fbtn{height:44px;padding:0 22px;display:flex;align-items:center;font-size:14px;font-weight:500}
+.fcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:0 22px 22px}
+.fcard{padding:16px;border:1px solid var(--line-strong);background:var(--surface);display:flex;flex-direction:column;gap:6px;font-size:14px}
+.fcard span{color:var(--text-muted);font-size:13px}
+.fft{padding:16px 22px;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--text-muted)}
+.flow{max-width:460px;margin:0 auto;display:flex;flex-direction:column;align-items:stretch}
+.nd{display:flex;gap:6px;align-items:center;width:100%;min-height:68px;padding:0 8px 0 0;border:1px solid var(--line-strong);border-radius:14px;background:var(--surface);text-align:left;box-shadow:0 1px 2px rgba(0,0,0,.2),0 8px 20px rgba(0,0,0,.14)}
+.nmain{flex:1 1 auto;min-width:0;align-self:stretch;display:flex;gap:12px;align-items:center;padding:12px 6px 12px 14px;border:0;background:transparent;text-align:left;border-radius:14px}
+.nset{display:none;flex:none;width:36px;height:36px;border:1px solid var(--line-strong);border-radius:10px;background:transparent;align-items:center;justify-content:center;color:var(--text-muted)}
+.nd.on{border-color:var(--select-line);box-shadow:0 0 0 3px var(--select-tint)}
+.ni{flex:none;width:36px;height:36px;border-radius:10px;background:var(--surface-2);display:flex;align-items:center;justify-content:center;color:var(--text-muted)}
+.nb{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.nb b{font-size:14px;font-weight:500;overflow-wrap:anywhere}
+.nb span{font-size:12px;color:var(--text-muted);overflow-wrap:anywhere}
+.nst{flex:none;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-muted)}
+.nst i{width:8px;height:8px;border-radius:999px;display:block}
+.cn{align-self:center;display:flex;flex-direction:column;align-items:center}
+.cl{width:2px;height:12px;background:var(--text-faint);opacity:.55}
+.pl{width:32px;height:32px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface);display:flex;align-items:center;justify-content:center;color:var(--text-muted);padding:0}
+.pl:hover{border-color:var(--brand-line);color:var(--brand-text)}
+.br{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.br span{height:26px;padding:0 10px;border-radius:999px;background:var(--surface-2);font-size:12px;display:flex;align-items:center;color:var(--text-muted)}
+.itool{max-width:900px;margin:0 auto 14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.qin{flex:1 1 180px;min-width:0;height:40px;padding:0 14px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface);color:var(--text);font:inherit;font-size:14px;outline:0}
+.igrid{max-width:900px;margin:0 auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}
+.ic{height:92px;border:1px solid var(--line);border-radius:12px;background:var(--surface);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;font-size:12px;color:var(--text-muted)}
+.ic svg{color:var(--text)}
+.ic.on{border-color:var(--select-line);background:var(--select-tint);box-shadow:0 0 0 2px var(--select-tint)}
+.pn{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px}
+.pvw{max-width:900px;margin:14px auto 0;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+.tile{width:96px;height:96px;border-radius:26px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line-strong)}
+.szs{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap}
+.empty{max-width:900px;margin:0 auto;padding:36px 16px;text-align:center;color:var(--text-muted);font-size:14px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.empty button{height:36px;padding:0 16px;border-radius:999px;border:1px solid var(--line-strong);background:transparent;font-size:13px}
+.spec{max-width:860px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+.sprow{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.sa{font-size:clamp(72px,16cqw,132px);line-height:1}
+.sc{display:flex;flex-direction:column;gap:2px;padding:10px 0;border-bottom:1px solid var(--line)}
+.sc:last-child{border-bottom:0}
+.sc small{font-size:11px;color:var(--text-faint);letter-spacing:.06em;text-transform:uppercase;font-family:'Inter',sans-serif}
+.dk{max-width:900px;margin:0 auto;width:100%}
+.slide{width:100%;aspect-ratio:16/9;container-type:inline-size;container-name:sl;position:relative;overflow:hidden;border:1px solid var(--line-strong);border-radius:12px;background:var(--canvas);margin:0 auto}
+.sl{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;gap:1.4cqw}
+.eb{font-size:1.5cqw;letter-spacing:.12em;font-weight:600}
+.sl h2{margin:0;font-weight:700;letter-spacing:-.02em;line-height:1.05}
+.s0t{font-size:7cqw}
+.s1t{font-size:4.6cqw}
+.s0s{font-size:3cqw;color:var(--text-muted);font-weight:600}
+.s0p{margin:0;font-size:2.8cqw;font-weight:600;max-width:60cqw}
+.s0q{margin:0;font-size:1.9cqw;color:var(--text-muted);max-width:56cqw;line-height:1.4}
+.s0n{display:flex;gap:3cqw;margin-top:1.6cqw}
+.s0n div{display:flex;flex-direction:column;gap:.4cqw;font-size:1.7cqw;font-weight:600;max-width:24cqw}
+.s0n em{font-style:normal;font-size:1.5cqw;color:var(--text-muted);font-weight:400}
+.s1g{display:grid;grid-template-columns:repeat(3,1fr);gap:2cqw;margin-top:1cqw}
+.s1c{background:var(--surface);border:1px solid var(--line);border-radius:1cqw;padding:2cqw;display:flex;flex-direction:column;gap:.6cqw;font-size:1.7cqw;color:var(--text-muted)}
+.s1c b{font-size:2.6cqw;color:var(--text)}
+.s2r{display:flex;align-items:baseline;gap:2cqw;font-size:2.4cqw;font-weight:600;border-bottom:1px solid var(--line);padding:1.2cqw 0;max-width:66cqw}
+.s2r em{font-style:normal;font-size:1.7cqw;color:var(--text-muted);font-weight:400}
+.dkc{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px}
+.dkc span{font-size:13px;color:var(--text-muted);min-width:56px;text-align:center}
+
+.tt{flex:0 1 auto;min-width:0;height:40px;display:flex;align-items:center;gap:8px;padding:0 10px 0 6px;border:0;border-radius:10px;background:transparent}
+.tt:hover,.tt.on{background:var(--surface-2)}
+.tti{flex:none;width:26px;height:26px;border-radius:8px;background:var(--brand-tint);border:1px solid var(--brand-line);color:var(--brand-text);display:flex;align-items:center;justify-content:center}
+.tt .ch{flex:none;color:var(--text-muted)}
+.pn2{flex:none;color:var(--text-muted)}
+.pscrim{position:absolute;inset:0;z-index:50}
+.pop{position:absolute;top:52px;left:8px;z-index:60;width:272px;max-width:calc(100% - 16px);max-height:calc(100% - 64px);overflow-y:auto;background:var(--surface);border:1px solid var(--line-strong);border-radius:14px;padding:6px;box-shadow:0 18px 44px rgba(0,0,0,.45)}
+.pop.pt{left:54px}
+.pop.ps{left:332px;width:264px;z-index:70}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-faint);font-weight:600}
+.pe{padding:8px 10px;font-size:12px;color:var(--text-muted)}
+.pi{width:100%;min-height:40px;display:flex;align-items:center;gap:10px;padding:0 10px;border:0;border-radius:9px;background:transparent;text-align:left;font-size:13px;color:var(--text)}
+.pi:hover{background:var(--surface-2)}
+.pi.on{background:var(--select-tint);box-shadow:inset 0 0 0 1px var(--select-line)}
+.pi svg{flex:none;color:var(--text-muted)}
+.pi .px{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.pi .px b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pi .px span{font-size:11px;color:var(--text-faint)}
+.pi i{flex:none;width:8px;height:8px;border-radius:999px;display:block}
+.psep{height:1px;background:var(--line);margin:6px 4px}
+.pin{display:flex;gap:6px;padding:4px 6px 6px}
+.pin .fi{flex:1 1 auto;min-width:0}
+.pin button{flex:none;height:38px;padding:0 12px;border:0;border-radius:10px;background:var(--action);color:var(--on-action);font-size:13px;font-weight:500}
+.sr{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;font-size:12px}
+.sr span{color:var(--text-muted)}
+.sr b{font-weight:500;text-align:right;min-width:0;overflow-wrap:anywhere}
+.sa2{display:flex;gap:6px;padding:6px}
+.sa2 button{flex:1;height:34px;border:1px solid var(--line-strong);border-radius:999px;background:transparent;font-size:12px}
+.nh{display:flex;align-items:center;gap:10px}
+.nh .ni{width:40px;height:40px}
+.isub2{font-size:12px;color:var(--text-muted);margin-top:2px}
+.fld{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--text-muted)}
+.fld small{font-size:11px;color:var(--text-faint);line-height:15px}
+.fi{width:100%;height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line-strong);background:var(--surface);color:var(--text);font:inherit;font-size:13px;outline:0}
+.fi:focus{border-color:var(--focus)}
+textarea.fi{height:auto;min-height:84px;padding:10px 12px;line-height:19px;resize:vertical}
+.fi.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:12px}
+.tg{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);font-size:13px;text-align:left}
+.tg i{flex:none;width:36px;height:20px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line-strong);position:relative}
+.tg i:after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:999px;background:var(--text-muted)}
+.tg.on i{background:var(--brand-tint);border-color:var(--brand-line)}
+.tg.on i:after{left:18px;background:var(--brand)}
+.inf{padding:10px 12px;border-radius:12px;background:var(--surface-2);font-size:12px;line-height:17px;color:var(--text-muted)}
+.acts{display:flex;gap:8px;margin-top:6px}
+.btn2{flex:1;height:40px;border-radius:999px;border:1px solid var(--line-strong);background:transparent;font-size:13px;font-weight:500}
+.btn2.pr{background:var(--action);border-color:transparent;color:var(--on-action)}
+.btn2.dn{color:var(--danger)}
+.btn2.dis{opacity:.45}
+.res{display:flex;flex-direction:column;gap:10px}
+.ok{color:var(--state-success)}
+.bad{color:var(--danger)}
+
+.tb{position:relative;z-index:55}
+.wb:focus{outline:0}
+.ib.on{background:var(--surface-2)}
+.pop.pr{left:auto;right:8px;width:304px}
+.twr{display:flex;flex-direction:column;gap:6px;padding:6px 10px 10px}
+.twr small{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--text-faint);font-weight:600}
+.twr .seg{flex-wrap:nowrap}
+.twr .sg{flex:1 1 0;min-width:0;padding:0 6px}
+.twr .tg{min-height:40px}
+.rst{height:26px;padding:0 10px;border:1px solid var(--line-strong);border-radius:999px;background:transparent;font-size:11px;letter-spacing:0;text-transform:none;color:var(--text-muted)}
+.cbw{position:relative}
+.tgp{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:30;background:var(--surface);border:1px solid var(--line-strong);border-radius:14px;padding:6px;box-shadow:0 14px 36px rgba(0,0,0,.4);max-height:260px;overflow-y:auto}
+.tgs{display:flex;flex-wrap:wrap;gap:6px}
+.tgc{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 4px 0 10px;border-radius:999px;background:var(--agent-tint);border:1px solid var(--agent-line);color:var(--agent-text);font-size:12px;font-weight:500;max-width:100%}
+.tgc b{font-weight:600;opacity:.7}
+.tgc button{flex:none;width:22px;height:22px;border:0;border-radius:999px;background:transparent;display:flex;align-items:center;justify-content:center;padding:0}
+.tgc button:hover{background:var(--surface-2)}
+.wb[data-pat="grid"] .p-stage{background-image:linear-gradient(color-mix(in srgb,var(--text) 10%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--text) 10%,transparent) 1px,transparent 1px);background-size:24px 24px}
+.wb[data-pat="plain"] .p-stage{background-image:none}
+.wb[data-den="compact"] .nd{min-height:52px}
+.wb[data-den="compact"] .nmain{padding:8px 6px 8px 12px}
+.wb[data-den="compact"] .pi{min-height:34px}
+.wb[data-den="compact"] .scr{padding-top:14px}
+.wb[data-cr="sharp"] .nd,.wb[data-cr="sharp"] .nmain,.wb[data-cr="sharp"] .pop,.wb[data-cr="sharp"] .fcard,.wb[data-cr="sharp"] .fc,.wb[data-cr="sharp"] .fi,.wb[data-cr="sharp"] .rows,.wb[data-cr="sharp"] .code,.wb[data-cr="sharp"] .tgp,.wb[data-cr="sharp"] .ni,.wb[data-cr="sharp"] .tg,.wb[data-cr="sharp"] .inf{border-radius:4px}
+.wb[data-cr="round"] .nd,.wb[data-cr="round"] .nmain,.wb[data-cr="round"] .pop,.wb[data-cr="round"] .fc,.wb[data-cr="round"] .tgp{border-radius:24px}
+.wb[data-cr="round"] .fcard,.wb[data-cr="round"] .rows,.wb[data-cr="round"] .code{border-radius:20px}
+.wb[data-sum="0"] .nb>b+span{display:none}
+.wb[data-mo="0"] *{transition:none !important;animation:none !important}
+
+.nwrap{display:flex;flex-direction:column}
+.nd.off{opacity:.55}
+.nact{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 0;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.nact .nrn{flex:1 1 100%;min-width:0;height:36px}
+.nact button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border:1px solid var(--line-strong);border-radius:999px;background:transparent;font-size:12px;font-weight:500}
+.nact button:hover{background:var(--surface-2)}
+.nact button.dis{opacity:.4;pointer-events:none}
+.nact button.dn{color:var(--danger)}
+.addend{align-self:center;margin-top:12px;height:38px;padding:0 16px;border:1px dashed var(--line-strong);border-radius:999px;background:transparent;font-size:13px;color:var(--text-muted);display:inline-flex;align-items:center;gap:6px}
+.addend:hover{border-color:var(--brand-line);color:var(--brand-text)}
+.pop.pa{left:50%;right:auto;transform:translateX(-50%);top:120px;width:320px}
+.modeseg{flex:none}
+.modeseg .sg{height:32px;padding:0 12px;display:inline-flex;align-items:center;gap:6px}
+.wb[data-mode="fs"] .p-insp{width:400px}
+.wb[data-mode="fs"] .fab{display:none}
+.wb[data-mode="fs"] .flow{max-width:620px}
+.wb[data-mode="chat"] .flow{max-width:460px}
+@container wb (max-width:1399px){
+.p-insp,.wb[data-host="inspect"] .p-insp,.p-dock{width:340px}
+.wb[data-right="agent"] .p-insp{display:none}
+.wb[data-right="insp"] .p-dock{display:none}
+.wb[data-side="1"] .rsw{display:flex}
+}
+@container wb (max-width:999px){
+.modeseg{display:none}
+.wb[data-pane] .p-insp,.wb[data-pane] .p-dock{display:none;width:auto;flex:1 1 0;border:0}
+.wb[data-pane="insp"] .p-insp{display:flex}
+.wb[data-pane="agent"] .p-dock{display:flex}
+.wb:not([data-pane="stage"]) .p-stage{display:none}
+.wb[data-pane] .isc{padding-bottom:96px}
+.wb[data-pane] .dcm{padding-bottom:88px}
+.wb[data-pane] .tabs{display:flex}
+.wb[data-pane] .rsw{display:none}
+.fab{display:none}
+.nset{display:flex}
+.pop.ps{left:8px;right:8px;width:auto;max-width:none;top:52px}
+.scr{padding:16px 12px 150px}
+.fl{bottom:88px}
+}
+@container wb (max-width:479px){
+.pop.pr{left:8px;right:8px;width:auto}
+.ttl{font-size:13px}
+.fh .nv{display:none}
+.igrid{grid-template-columns:repeat(auto-fill,minmax(76px,1fr))}
+}
+</style>
+</helmet>
+<div class="wbq" style="{{themeVars}} container-type: inline-size; container-name: wb; height: 100vh; min-height: 640px; position: relative; overflow: hidden; background: var(--bg); color: var(--text); font-family: 'Inter', system-ui, sans-serif">
+<div class="wb" tabindex="-1" onKeyDown="{{onWbKey}}" data-pat="{{twPat}}" data-den="{{twDen}}" data-cr="{{twCr}}" data-sum="{{twSum}}" data-mo="{{twMo}}" data-mode="{{layoutMode}}" data-pane="{{pane}}" data-dock="{{dockOn}}" data-right="{{right}}" data-side="{{sideOn}}" data-present="{{presentOn}}" data-host="{{host}}">
+
+<header class="tb">
+<button class="ib hv" aria-label="Show everything on this canvas" aria-haspopup="menu" onClick="{{toggleItems}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h13"/></svg></button>
+<button class="tt {{ttCls}}" aria-haspopup="menu" onClick="{{toggleTitle}}"><span class="tti"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{surfD}}"/></svg></span><span class="ttl">{{doc}}</span><sc-if value="{{pinnedOn}}" hint-placeholder-val="{{ false }}"><svg class="pn2" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7"/></svg></sc-if><svg class="ch" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+<span class="grow"></span>
+<sc-if value="{{showMode}}" hint-placeholder-val="{{ false }}"><div class="seg modeseg" role="group" aria-label="Layout"><sc-for list="{{modes}}" as="o" hint-placeholder-count="2"><button class="sg {{o.cls}}" title="{{o.tip}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></sc-if>
+<button class="ib hv {{twCls}}" aria-label="Tweaks" aria-haspopup="dialog" onClick="{{toggleTweaks}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4"/></svg></button>
+<button class="cta" onClick="{{primary}}">{{primaryLabel}}</button>
+</header>
+
+<sc-if value="{{popAny}}" hint-placeholder-val="{{ false }}"><div class="pscrim" onClick="{{closePop}}"></div></sc-if>
+
+<sc-if value="{{popItems}}" hint-placeholder-val="{{ false }}"><div class="pop" role="menu" aria-label="On this canvas">
+<div class="ph"><span>{{listTitle}}</span><span>{{listCount}}</span></div>
+<sc-for list="{{items}}" as="it" hint-placeholder-count="4"><button class="pi {{it.cls}}" role="menuitem" onClick="{{it.pick}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{it.d}}"/></svg><span class="px"><b>{{it.label}}</b><span>{{it.sub}}</span></span><sc-if value="{{it.live}}" hint-placeholder-val="{{ false }}"><i style="{{it.dot}}"></i></sc-if></button></sc-for>
+<sc-if value="{{canAdd}}" hint-placeholder-val="{{ false }}"><div class="psep"></div><button class="pi" role="menuitem" onClick="{{addEnd}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="px"><b>Add step</b></span></button></sc-if>
+</div></sc-if>
+
+<sc-if value="{{popTitle}}" hint-placeholder-val="{{ false }}"><div class="pop pt" role="menu" aria-label="Document menu">
+<sc-if value="{{notRenaming}}" hint-placeholder-val="{{ true }}"><div class="pe">{{editedText}}</div></sc-if>
+<sc-if value="{{renaming}}" hint-placeholder-val="{{ false }}"><div class="pin"><input class="fi" aria-label="Rename" value="{{rn}}" onInput="{{onRn}}" onKeyDown="{{onRnKey}}" autofocus><button onClick="{{saveRn}}">Save</button></div></sc-if>
+<sc-for list="{{tmA}}" as="m" hint-placeholder-count="2"><button class="pi" role="menuitem" onClick="{{m.pick}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.d}}"/></svg><span class="px"><b>{{m.label}}</b></span></button></sc-for>
+<div class="psep"></div>
+<sc-for list="{{tmB}}" as="m" hint-placeholder-count="4"><button class="pi" role="menuitem" onClick="{{m.pick}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.d}}"/></svg><span class="px"><b>{{m.label}}</b></span></button></sc-for>
+<button class="pi {{storCls}}" role="menuitem" aria-haspopup="menu" onClick="{{toggleStor}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span class="px"><b>Storage</b></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+</div></sc-if>
+
+<sc-if value="{{popStor}}" hint-placeholder-val="{{ false }}"><div class="pop ps" role="menu" aria-label="Storage">
+<div class="ph"><span>Storage</span><button class="ib hv" style="width: 28px; height: 28px" aria-label="Back to menu" onClick="{{toggleStor}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button></div>
+<sc-for list="{{stRows}}" as="r" hint-placeholder-count="5"><div class="sr"><span>{{r.k}}</span><b>{{r.v}}</b></div></sc-for>
+<div class="psep"></div>
+<div class="sa2"><button onClick="{{copyPath}}">Copy path</button><button onClick="{{showFiles}}">Show in files</button></div>
+</div></sc-if>
+
+
+<sc-if value="{{popAdd}}" hint-placeholder-val="{{ false }}"><div class="pop pa" role="menu" aria-label="Add a step">
+<div class="ph"><span>Add a step</span></div>
+<sc-for list="{{addTypes}}" as="a" hint-placeholder-count="4"><button class="pi" role="menuitem" onClick="{{a.pick}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{a.d}}"/></svg><span class="px"><b>{{a.label}}</b><span>{{a.sub}}</span></span></button></sc-for>
+</div></sc-if>
+
+<sc-if value="{{popTweaks}}" hint-placeholder-val="{{ false }}"><div class="pop pr" role="dialog" aria-label="Tweaks">
+<div class="ph"><span>Tweaks</span><button class="rst" onClick="{{twReset}}">Reset</button></div>
+<div class="twr"><small>Appearance</small><div class="seg" role="group" aria-label="Appearance"><sc-for list="{{twApp}}" as="o" hint-placeholder-count="3"><button class="sg {{o.cls}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></div><div class="twr"><small>Canvas pattern</small><div class="seg" role="group" aria-label="Canvas pattern"><sc-for list="{{twPat2}}" as="o" hint-placeholder-count="3"><button class="sg {{o.cls}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></div><div class="twr"><small>Density</small><div class="seg" role="group" aria-label="Density"><sc-for list="{{twDen2}}" as="o" hint-placeholder-count="3"><button class="sg {{o.cls}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></div><div class="twr"><small>Corners</small><div class="seg" role="group" aria-label="Corners"><sc-for list="{{twCr2}}" as="o" hint-placeholder-count="3"><button class="sg {{o.cls}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></div>
+<sc-if value="{{twSumOn}}" hint-placeholder-val="{{ false }}"><div class="twr"><small>Steps</small><button class="tg {{twSumCls}}" onClick="{{twSumPick}}"><span>Show step summaries</span><i></i></button></div></sc-if>
+<div class="twr"><small>Motion</small><button class="tg {{twMoCls}}" onClick="{{twMoPick}}"><span>Animate changes</span><i></i></button></div>
+</div></sc-if>
+
+<sc-if value="{{popSched}}" hint-placeholder-val="{{ false }}"><div class="pop pr" role="dialog" aria-label="Schedule workflow">
+<div class="ph"><span>Schedule</span><span>{{schState}}</span></div>
+<div class="twr"><small>Repeat</small><div class="seg" role="group" aria-label="Repeat"><sc-for list="{{schRep}}" as="o" hint-placeholder-count="3"><button class="sg {{o.cls}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></div>
+<sc-if value="{{schHourly}}" hint-placeholder-val="{{ false }}"><div class="twr"><small>At minute</small><div class="seg" role="group" aria-label="At minute"><sc-for list="{{schMins}}" as="o" hint-placeholder-count="3"><button class="sg {{o.cls}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></div></sc-if>
+<sc-if value="{{schWeekly}}" hint-placeholder-val="{{ false }}"><div class="twr"><small>On</small><div class="seg" role="group" aria-label="On"><sc-for list="{{schDays}}" as="o" hint-placeholder-count="3"><button class="sg {{o.cls}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div></div></sc-if>
+<sc-if value="{{schTimed}}" hint-placeholder-val="{{ false }}"><div class="twr"><small>At</small><input class="fi" type="time" aria-label="Time of day" value="{{schTime}}" onInput="{{onSchTime}}"></div></sc-if>
+<div class="twr"><div class="inf">{{schSummary}}</div>
+<div class="acts"><button class="btn2" onClick="{{schRunNow}}">Run now</button><button class="btn2 pr" onClick="{{schGo}}">{{schGoLabel}}</button></div>
+<sc-if value="{{schOn}}" hint-placeholder-val="{{ false }}"><div class="acts"><button class="btn2 dn" onClick="{{schOff}}">Turn off schedule</button></div></sc-if></div>
+</div></sc-if>
+
+
+<main class="p-stage">
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}"><div class="toast" role="status">{{toast}}</div></sc-if>
+<button class="pex" onClick="{{exitPresent}}">Exit presentation</button>
+
+<div class="scr">
+
+<sc-if value="{{showTheme}}" hint-placeholder-val="{{ true }}">
+<div class="frame">
+<div class="fh" style="{{oHdr}}"><b>Inner Animal Media</b><span class="nv"><span>Plans</span><span>Apps</span><span>Docs</span></span></div>
+<div class="fhero" style="{{oHero}}">
+<h1>Build, deploy and run your agents</h1>
+<p>One workspace for sites, stores and autonomous subagents.</p>
+<div class="frow"><span class="fbtn" style="{{btnP}}">Start free</span><span class="fbtn" style="{{btnS}}">See plans</span></div>
+</div>
+<div class="fcards" style="{{oCards}}"><sc-for list="{{cards}}" as="c" hint-placeholder-count="3"><div class="fcard" style="{{cardStyle}}"><b>{{c.t}}</b><span>{{c.s}}</span></div></sc-for></div>
+<div class="fft" style="{{oFt}}"><span>Inner Animal Media</span><span>Terms</span><span>Privacy</span></div>
+</div>
+</sc-if>
+
+<sc-if value="{{showFlow}}" hint-placeholder-val="{{ false }}">
+<div class="flow"><sc-for list="{{nodes}}" as="n" hint-placeholder-count="4">
+<div class="nwrap"><div class="nd {{n.cls}}"><button class="nmain" onClick="{{n.pick}}"><span class="ni"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{n.d}}"/></svg></span><span class="nb"><b>{{n.t}}</b><span>{{n.sub}}</span><sc-if value="{{n.branch}}" hint-placeholder-val="{{ false }}"><span class="br"><span>Approve to send</span><span>Reject to revise</span></span></sc-if></span><span class="nst"><i style="{{n.dot}}"></i>{{n.status}}</span></button><button class="nset" aria-label="Open step settings" onClick="{{n.edit}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4"/></svg></button></div><sc-if value="{{n.on2}}" hint-placeholder-val="{{ false }}"><div class="nact"><input class="fi nrn" aria-label="Step name" value="{{n.t}}" onInput="{{n.rn}}"><button class="{{n.upCls}}" onClick="{{n.up}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>Move up</button><button class="{{n.downCls}}" onClick="{{n.down}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>Move down</button><button class="{{n.dupCls}}" onClick="{{n.dup}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8h11v11H8zM5 15V5h10"/></svg>Duplicate</button><button class="{{n.offCls}}" onClick="{{n.toggle}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v8M6.3 6.3a8 8 0 1011.4 0"/></svg>{{n.offLabel}}</button><sc-if value="{{n.showCfg}}" hint-placeholder-val="{{ false }}"><button onClick="{{n.cfg}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4"/></svg>Settings</button></sc-if><button class="dn {{n.delCls}}" onClick="{{n.del}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>Delete</button></div></sc-if></div>
+<div class="cn"><span class="cl"></span><button class="pl" aria-label="Insert step" onClick="{{n.add}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><span class="cl"></span></div>
+</sc-for>
+<div class="nd" style="justify-content: center; color: var(--text-muted); font-size: 13px; min-height: 44px; border-style: dashed">End of workflow</div>
+<button class="addend" onClick="{{addEnd}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a step</button>
+</div>
+</sc-if>
+
+<sc-if value="{{showIcons}}" hint-placeholder-val="{{ false }}">
+<div class="itool"><input class="qin" aria-label="Search icons" placeholder="Search icons" value="{{q}}" onInput="{{onQuery}}"><div class="seg" role="group" aria-label="Preview size"><sc-for list="{{sizeOpts}}" as="z" hint-placeholder-count="4"><button class="sg {{z.cls}}" onClick="{{z.pick}}">{{z.label}}</button></sc-for></div></div>
+<sc-if value="{{hasIcons}}" hint-placeholder-val="{{ true }}">
+<div class="igrid"><sc-for list="{{icons}}" as="i" hint-placeholder-count="12"><button class="ic {{i.cls}}" onClick="{{i.pick}}"><svg width="{{i.sz}}" height="{{i.sz}}" viewBox="0 0 24 24" fill="{{i.fill}}" fill-opacity="0.2" stroke="currentColor" stroke-width="{{i.sw}}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{i.d}}"/></svg><span>{{i.name}}</span></button></sc-for></div>
+</sc-if>
+<sc-if value="{{noIcons}}" hint-placeholder-val="{{ false }}"><div class="empty"><span>No icons match this search.</span><button onClick="{{clearQuery}}">Clear search</button></div></sc-if>
+<div class="pvw pn"><span class="tile" style="{{tileStyle}}"><svg width="44" height="44" viewBox="0 0 24 24" fill="{{selFill}}" fill-opacity="0.2" stroke="currentColor" stroke-width="{{selSw}}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{selD}}"/></svg></span><div style="display: flex; flex-direction: column; gap: 10px; min-width: 0"><b style="font-size: 14px; font-weight: 500">{{selName}} as an app icon</b><div class="szs"><sc-for list="{{previews}}" as="p" hint-placeholder-count="4"><svg width="{{p.sz}}" height="{{p.sz}}" viewBox="0 0 24 24" fill="{{selFill}}" fill-opacity="0.2" stroke="currentColor" stroke-width="{{selSw}}" stroke-linecap="round" stroke-linejoin="round" aria-label="{{p.sz}} pixels"><path d="{{selD}}"/></svg></sc-for></div></div></div>
+</sc-if>
+
+<sc-if value="{{showFonts}}" hint-placeholder-val="{{ false }}">
+<div class="spec">
+<div class="pn"><div class="sprow"><span class="sa" style="{{fontStyle}}">Aa</span><div style="display: flex; flex-direction: column; gap: 6px; min-width: 0"><b style="font-size: 18px; font-weight: 600">{{fontName}}</b><span style="color: var(--text-muted); font-size: 13px">{{fontRole}} / {{weightName}}</span><span style="{{fontStyle}} font-size: 20px; line-height: 28px">The quick brown fox jumps over the lazy dog.</span></div></div></div>
+<div class="pn"><sc-for list="{{scale}}" as="r" hint-placeholder-count="5"><div class="sc"><small>{{r.label}}</small><span style="{{r.style}}">{{r.text}}</span></div></sc-for></div>
+<sc-if value="{{showPair}}" hint-placeholder-val="{{ false }}"><div class="pn"><small style="font-size: 11px; color: var(--text-faint); letter-spacing: .06em; text-transform: uppercase">Suggested pairing</small><div style="font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600; margin-top: 6px">Headlines in Space Grotesk</div><div style="font-family: 'Inter', sans-serif; font-size: 15px; line-height: 22px; color: var(--text-muted); margin-top: 4px">Body copy in Inter keeps long text calm and readable.</div></div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{showDeck}}" hint-placeholder-val="{{ false }}">
+<div class="dk">
+<div class="slide" style="{{slideMax}}">
+<sc-if value="{{d0}}" hint-placeholder-val="{{ true }}"><div class="sl" style="{{slPad}}">
+<span class="eb" style="color: {{acc}}">PRIMETECH / PORTFOLIO DIRECTION</span>
+<h2 class="s0t">The First Ten</h2>
+<span class="s0s">Design &amp; CAD</span>
+<p class="s0p">Draft a plan. Model a part. Present a space.</p>
+<sc-if value="{{showLong}}" hint-placeholder-val="{{ true }}"><p class="s0q">A focused portfolio of design tools, technical workflows, reusable assets, and commissioned work.</p></sc-if>
+<div class="s0n"><div><span style="color: {{acc}}">01</span>One recognizable portfolio<em>A shared identity across distinct jobs.</em></div><div><span style="color: {{acc}}">02</span>A real artifact per offer<em>Show what opens, runs, saves, or can be reviewed.</em></div><div><span style="color: {{acc}}">03</span>Claims earned by proof<em>Expand only when each workflow is verified.</em></div></div>
+</div></sc-if>
+<sc-if value="{{d1}}" hint-placeholder-val="{{ false }}"><div class="sl" style="{{slPad}}">
+<span class="eb" style="color: {{acc}}">FIRST TEN OFFERS</span>
+<h2 class="s1t">Draft, model, and build</h2>
+<div class="s1g"><div class="s1c" style="border-top: 3px solid {{acc}}"><span>01 / 2D DRAFTING</span><b>SamSketch</b>Draft a plan.</div><div class="s1c" style="border-top: 3px solid var(--agent)"><span>02 / CAD PARTS</span><b>CAD Creator</b>Model a part.</div><div class="s1c" style="border-top: 3px solid var(--brand)"><span>03 / 3D SCENES</span><b>SamSculpt</b>Present a space.</div></div>
+</div></sc-if>
+<sc-if value="{{d2}}" hint-placeholder-val="{{ false }}"><div class="sl" style="{{slPad}}">
+<span class="eb" style="color: {{acc}}">PROOF GATE</span>
+<h2 class="s1t">Proof before claims</h2>
+<div><div class="s2r"><span style="color: {{acc}}">01</span>One recognizable portfolio</div><div class="s2r"><span style="color: {{acc}}">02</span>A real artifact per offer</div><div class="s2r"><span style="color: {{acc}}">03</span>Claims earned by proof</div></div>
+</div></sc-if>
+<sc-if value="{{d3}}" hint-placeholder-val="{{ false }}"><div class="sl" style="{{slPad}}">
+<span class="eb" style="color: {{acc}}">NEXT STEPS</span>
+<h2 class="s1t">What ships first</h2>
+<div><div class="s2r"><span style="color: {{acc}}">01</span>Pick the first offer to ship</div><div class="s2r"><span style="color: {{acc}}">02</span>Attach a real artifact to each card</div><div class="s2r"><span style="color: {{acc}}">03</span>Review with AgentSam before presenting</div></div>
+</div></sc-if>
+</div>
+<div class="dkc"><button class="ib hv" aria-label="Previous slide" onClick="{{prevSlide}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span>{{slideCount}}</span><button class="ib hv" aria-label="Next slide" onClick="{{nextSlide}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button></div>
+<div class="pn np" style="margin-top: 14px"><div class="gl" style="margin-top: 0">Speaker notes</div><div style="font-size: 14px; line-height: 21px; margin-top: 6px; color: {{notesColor}}">{{notesText}}</div></div>
+</div>
+</sc-if>
+
+</div>
+
+<sc-if value="{{floatCard}}" hint-placeholder-val="{{ true }}"><div class="fl"><div class="fc"><button class="fx hv" aria-label="Collapse composer" onClick="{{closeAgent}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+<div class="cm">
+<sc-if value="{{hasLast}}" hint-placeholder-val="{{ false }}"><div class="lm"><span class="ld"></span><span class="lt">{{lastText}}</span><sc-if value="{{hasUndo}}" hint-placeholder-val="{{ false }}"><button class="ul" onClick="{{undo}}">Undo</button></sc-if></div></sc-if>
+<div class="chs"><sc-for list="{{sugs}}" as="g" hint-placeholder-count="3"><button class="sgst" onClick="{{g.run}}">{{g.t}}</button></sc-for></div>
+<sc-if value="{{hasTags}}" hint-placeholder-val="{{ false }}"><div class="tgs"><sc-for list="{{tagChips}}" as="t" hint-placeholder-count="2"><span class="tgc"><b>@</b>{{t.label}}<button aria-label="Remove tag" onClick="{{t.rm}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span></sc-for></div></sc-if>
+<div class="cbw">
+<sc-if value="{{tagOpen}}" hint-placeholder-val="{{ false }}"><div class="tgp" role="listbox" aria-label="Tag something on this canvas"><div class="ph"><span>Tag on this canvas</span></div><sc-for list="{{tagOpts}}" as="o" hint-placeholder-count="4"><button class="pi {{o.cls}}" role="option" onClick="{{o.pick}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{o.d}}"/></svg><span class="px"><b>{{o.label}}</b><span>{{o.sub}}</span></span></button></sc-for></div></sc-if>
+<sc-if value="{{tagNone}}" hint-placeholder-val="{{ false }}"><div class="tgp"><div class="pe">Nothing matches that tag.</div></div></sc-if>
+<div class="cbx"><textarea aria-label="Message AgentSam" rows="1" placeholder="{{ph}}" value="{{draft}}" onInput="{{onDraft}}" onKeyDown="{{onKey}}"></textarea><button class="snd" aria-label="Send" onClick="{{send}}" style="background: {{sendBg}}; color: {{sendFg}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
+</div>
+<div class="cf"><button class="scp" aria-haspopup="listbox" onClick="{{toggleTag}}">@ Tag</button><button class="scp" onClick="{{cycleScope}}">{{scopeLabel}}</button><span class="dis">AgentSam is AI and can make mistakes. Please double-check responses.</span></div>
+</div>
+</div></div></sc-if>
+<sc-if value="{{floatPill}}" hint-placeholder-val="{{ false }}"><div class="fl"><button class="pill" onClick="{{openAgent}}">{{pillText}}<span class="pa"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span></button></div></sc-if>
+<sc-if value="{{showFab}}" hint-placeholder-val="{{ false }}"><button class="fab" aria-label="Open AgentSam" onClick="{{openAgentSide}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg></button></sc-if>
+</main>
+
+<aside class="p-insp" aria-label="Inspector">
+<div class="ih"><div class="seg rsw" role="group" aria-label="Right panel" style="margin-bottom: 8px"><sc-for list="{{rsides}}" as="r" hint-placeholder-count="2"><button class="sg {{r.cls}}" onClick="{{r.pick}}">{{r.label}}</button></sc-for></div><div class="seg" role="tablist"><sc-for list="{{itabs}}" as="t" hint-placeholder-count="3"><button role="tab" class="sg {{t.cls}}" onClick="{{t.pick}}">{{t.label}}</button></sc-for></div></div>
+<div class="isc">
+<sc-if value="{{tabSet}}" hint-placeholder-val="{{ false }}">
+<div class="nh"><span class="ni"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{selD2}}"/></svg></span><div><div class="it">{{inspTitle}}</div><div class="isub2">{{inspSub}}</div></div></div>
+<sc-if value="{{showInspAsk}}" hint-placeholder-val="{{ false }}"><div class="pn" style="padding: 10px; border-radius: 16px">
+<div class="cm">
+<sc-if value="{{hasLast}}" hint-placeholder-val="{{ false }}"><div class="lm"><span class="ld"></span><span class="lt">{{lastText}}</span><sc-if value="{{hasUndo}}" hint-placeholder-val="{{ false }}"><button class="ul" onClick="{{undo}}">Undo</button></sc-if></div></sc-if>
+<div class="chs"><sc-for list="{{sugs}}" as="g" hint-placeholder-count="3"><button class="sgst" onClick="{{g.run}}">{{g.t}}</button></sc-for></div>
+<sc-if value="{{hasTags}}" hint-placeholder-val="{{ false }}"><div class="tgs"><sc-for list="{{tagChips}}" as="t" hint-placeholder-count="2"><span class="tgc"><b>@</b>{{t.label}}<button aria-label="Remove tag" onClick="{{t.rm}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span></sc-for></div></sc-if>
+<div class="cbw">
+<sc-if value="{{tagOpen}}" hint-placeholder-val="{{ false }}"><div class="tgp" role="listbox" aria-label="Tag something on this canvas"><div class="ph"><span>Tag on this canvas</span></div><sc-for list="{{tagOpts}}" as="o" hint-placeholder-count="4"><button class="pi {{o.cls}}" role="option" onClick="{{o.pick}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{o.d}}"/></svg><span class="px"><b>{{o.label}}</b><span>{{o.sub}}</span></span></button></sc-for></div></sc-if>
+<sc-if value="{{tagNone}}" hint-placeholder-val="{{ false }}"><div class="tgp"><div class="pe">Nothing matches that tag.</div></div></sc-if>
+<div class="cbx"><textarea aria-label="Message AgentSam" rows="1" placeholder="{{ph}}" value="{{draft}}" onInput="{{onDraft}}" onKeyDown="{{onKey}}"></textarea><button class="snd" aria-label="Send" onClick="{{send}}" style="background: {{sendBg}}; color: {{sendFg}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
+</div>
+<div class="cf"><button class="scp" aria-haspopup="listbox" onClick="{{toggleTag}}">@ Tag</button><button class="scp" onClick="{{cycleScope}}">{{scopeLabel}}</button><span class="dis">AgentSam is AI and can make mistakes. Please double-check responses.</span></div>
+</div>
+</div></sc-if>
+<sc-for list="{{fields}}" as="f" hint-placeholder-count="8">
+<sc-if value="{{f.sec}}" hint-placeholder-val="{{ false }}"><div class="gl">{{f.label}}</div></sc-if>
+<sc-if value="{{f.text}}" hint-placeholder-val="{{ true }}"><label class="fld"><span>{{f.label}}</span><input class="fi {{f.mono}}" value="{{f.val}}" placeholder="{{f.ph}}" onInput="{{f.on}}"><sc-if value="{{f.hasHint}}" hint-placeholder-val="{{ false }}"><small>{{f.hint}}</small></sc-if></label></sc-if>
+<sc-if value="{{f.area}}" hint-placeholder-val="{{ false }}"><label class="fld"><span>{{f.label}}</span><textarea class="fi {{f.mono}}" rows="4" value="{{f.val}}" placeholder="{{f.ph}}" onInput="{{f.on}}"></textarea><sc-if value="{{f.hasHint}}" hint-placeholder-val="{{ false }}"><small>{{f.hint}}</small></sc-if></label></sc-if>
+<sc-if value="{{f.seg}}" hint-placeholder-val="{{ false }}"><div class="fld"><span>{{f.label}}</span><div class="seg" role="group" aria-label="{{f.label}}"><sc-if value="{{f.a0s}}" hint-placeholder-val="{{ true }}"><button class="sg {{f.a0c}}" onClick="{{f.a0p}}">{{f.a0}}</button></sc-if><sc-if value="{{f.a1s}}" hint-placeholder-val="{{ true }}"><button class="sg {{f.a1c}}" onClick="{{f.a1p}}">{{f.a1}}</button></sc-if><sc-if value="{{f.a2s}}" hint-placeholder-val="{{ false }}"><button class="sg {{f.a2c}}" onClick="{{f.a2p}}">{{f.a2}}</button></sc-if><sc-if value="{{f.a3s}}" hint-placeholder-val="{{ false }}"><button class="sg {{f.a3c}}" onClick="{{f.a3p}}">{{f.a3}}</button></sc-if></div><sc-if value="{{f.hasHint}}" hint-placeholder-val="{{ false }}"><small>{{f.hint}}</small></sc-if></div></sc-if>
+<sc-if value="{{f.tog}}" hint-placeholder-val="{{ false }}"><button class="tg {{f.cls}}" role="switch" aria-checked="{{f.checked}}" onClick="{{f.pick}}"><span>{{f.label}}</span><i></i></button></sc-if>
+<sc-if value="{{f.info}}" hint-placeholder-val="{{ false }}"><div class="inf">{{f.val}}</div></sc-if>
+</sc-for>
+<div class="acts"><button class="btn2 pr" onClick="{{runStep}}">Test step</button><button class="btn2 dn {{delCls}}" onClick="{{delStep}}">Delete step</button></div>
+</sc-if>
+<sc-if value="{{tabTest}}" hint-placeholder-val="{{ false }}">
+<div class="nh"><span class="ni"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{selD2}}"/></svg></span><div><div class="it">{{inspTitle}}</div><div class="isub2">Dry run. Nothing is written or sent.</div></div></div>
+<label class="fld"><span>Sample customer</span><textarea class="fi" rows="3" value="{{testIn}}" onInput="{{onTestIn}}"></textarea></label>
+<div class="acts"><button class="btn2 pr" onClick="{{runStep}}">{{runLabel}}</button></div>
+<sc-if value="{{hasRes}}" hint-placeholder-val="{{ false }}"><div class="res"><div class="gl">Result</div><div class="rows"><sc-for list="{{resRows}}" as="r" hint-placeholder-count="3"><div class="rw"><span>{{r.k}}</span><b class="{{r.cls}}">{{r.v}}</b></div></sc-for></div><pre class="code">{{resOut}}</pre></div></sc-if>
+<sc-if value="{{noRes}}" hint-placeholder-val="{{ true }}"><div class="inf">Test the step to see its output here.</div></sc-if>
+</sc-if>
+<sc-if value="{{tabProps}}" hint-placeholder-val="{{ true }}">
+<div class="it">{{inspTitle}}</div><div class="isub">{{inspSub}}</div>
+<sc-if value="{{showInspAsk}}" hint-placeholder-val="{{ false }}"><div class="pn" style="padding: 10px; border-radius: 16px">
+<div class="cm">
+<sc-if value="{{hasLast}}" hint-placeholder-val="{{ false }}"><div class="lm"><span class="ld"></span><span class="lt">{{lastText}}</span><sc-if value="{{hasUndo}}" hint-placeholder-val="{{ false }}"><button class="ul" onClick="{{undo}}">Undo</button></sc-if></div></sc-if>
+<div class="chs"><sc-for list="{{sugs}}" as="g" hint-placeholder-count="3"><button class="sgst" onClick="{{g.run}}">{{g.t}}</button></sc-for></div>
+<sc-if value="{{hasTags}}" hint-placeholder-val="{{ false }}"><div class="tgs"><sc-for list="{{tagChips}}" as="t" hint-placeholder-count="2"><span class="tgc"><b>@</b>{{t.label}}<button aria-label="Remove tag" onClick="{{t.rm}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span></sc-for></div></sc-if>
+<div class="cbw">
+<sc-if value="{{tagOpen}}" hint-placeholder-val="{{ false }}"><div class="tgp" role="listbox" aria-label="Tag something on this canvas"><div class="ph"><span>Tag on this canvas</span></div><sc-for list="{{tagOpts}}" as="o" hint-placeholder-count="4"><button class="pi {{o.cls}}" role="option" onClick="{{o.pick}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{o.d}}"/></svg><span class="px"><b>{{o.label}}</b><span>{{o.sub}}</span></span></button></sc-for></div></sc-if>
+<sc-if value="{{tagNone}}" hint-placeholder-val="{{ false }}"><div class="tgp"><div class="pe">Nothing matches that tag.</div></div></sc-if>
+<div class="cbx"><textarea aria-label="Message AgentSam" rows="1" placeholder="{{ph}}" value="{{draft}}" onInput="{{onDraft}}" onKeyDown="{{onKey}}"></textarea><button class="snd" aria-label="Send" onClick="{{send}}" style="background: {{sendBg}}; color: {{sendFg}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
+</div>
+<div class="cf"><button class="scp" aria-haspopup="listbox" onClick="{{toggleTag}}">@ Tag</button><button class="scp" onClick="{{cycleScope}}">{{scopeLabel}}</button><span class="dis">AgentSam is AI and can make mistakes. Please double-check responses.</span></div>
+</div>
+</div></sc-if>
+<div class="rows"><sc-for list="{{rows}}" as="r" hint-placeholder-count="3"><div class="rw"><span>{{r.k}}</span><b>{{r.v}}</b></div></sc-for></div>
+<div class="gl">{{optsTitle}}</div>
+<div class="seg" role="group"><sc-for list="{{opts}}" as="o" hint-placeholder-count="3"><button class="sg {{o.cls}}" onClick="{{o.pick}}">{{o.label}}</button></sc-for></div>
+<sc-if value="{{showSw}}" hint-placeholder-val="{{ true }}"><div class="gl">{{swTitle}}</div><div class="sws"><sc-for list="{{sw}}" as="w" hint-placeholder-count="4"><button class="swb {{w.cls}}" aria-label="{{w.label}}" onClick="{{w.pick}}" style="{{w.style}}"></button></sc-for></div></sc-if>
+</sc-if>
+<sc-if value="{{tabCode}}" hint-placeholder-val="{{ false }}"><pre class="code">{{code}}</pre></sc-if>
+</div>
+</aside>
+
+<aside class="p-dock" aria-label="AgentSam">
+<header class="dh"><div class="seg rsw" role="group" aria-label="Right panel" style="margin-right: 6px"><sc-for list="{{rsides}}" as="r" hint-placeholder-count="2"><button class="sg {{r.cls}}" onClick="{{r.pick}}">{{r.label}}</button></sc-for></div><span class="av"><i class="fa"></i></span><b>AgentSam</b><span class="grow"></span>
+<button class="ib hv" aria-label="New thread" onClick="{{newThread}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+<button class="ib hv" aria-label="Collapse assistant" onClick="{{closeAgent}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
+<div class="dth"><sc-for list="{{msgs}}" as="m" hint-placeholder-count="2"><div class="bub" style="align-self: {{m.align}}; background: {{m.bg}}">{{m.text}}</div></sc-for></div>
+<div class="dcm">
+<div class="cm">
+<sc-if value="{{hasLast}}" hint-placeholder-val="{{ false }}"><div class="lm"><span class="ld"></span><span class="lt">{{lastText}}</span><sc-if value="{{hasUndo}}" hint-placeholder-val="{{ false }}"><button class="ul" onClick="{{undo}}">Undo</button></sc-if></div></sc-if>
+<div class="chs"><sc-for list="{{sugs}}" as="g" hint-placeholder-count="3"><button class="sgst" onClick="{{g.run}}">{{g.t}}</button></sc-for></div>
+<sc-if value="{{hasTags}}" hint-placeholder-val="{{ false }}"><div class="tgs"><sc-for list="{{tagChips}}" as="t" hint-placeholder-count="2"><span class="tgc"><b>@</b>{{t.label}}<button aria-label="Remove tag" onClick="{{t.rm}}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></span></sc-for></div></sc-if>
+<div class="cbw">
+<sc-if value="{{tagOpen}}" hint-placeholder-val="{{ false }}"><div class="tgp" role="listbox" aria-label="Tag something on this canvas"><div class="ph"><span>Tag on this canvas</span></div><sc-for list="{{tagOpts}}" as="o" hint-placeholder-count="4"><button class="pi {{o.cls}}" role="option" onClick="{{o.pick}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{o.d}}"/></svg><span class="px"><b>{{o.label}}</b><span>{{o.sub}}</span></span></button></sc-for></div></sc-if>
+<sc-if value="{{tagNone}}" hint-placeholder-val="{{ false }}"><div class="tgp"><div class="pe">Nothing matches that tag.</div></div></sc-if>
+<div class="cbx"><textarea aria-label="Message AgentSam" rows="1" placeholder="{{ph}}" value="{{draft}}" onInput="{{onDraft}}" onKeyDown="{{onKey}}"></textarea><button class="snd" aria-label="Send" onClick="{{send}}" style="background: {{sendBg}}; color: {{sendFg}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
+</div>
+<div class="cf"><button class="scp" aria-haspopup="listbox" onClick="{{toggleTag}}">@ Tag</button><button class="scp" onClick="{{cycleScope}}">{{scopeLabel}}</button><span class="dis">AgentSam is AI and can make mistakes. Please double-check responses.</span></div>
+</div>
+</div>
+</aside>
+
+</div>
+
+<nav class="tabs" aria-label="Panes"><sc-for list="{{panes}}" as="p" hint-placeholder-count="4"><button class="tab {{p.cls}}" aria-label="{{p.label}}" title="{{p.label}}" onClick="{{p.pick}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{p.d}}"/></svg></button></sc-for></nav>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dev","light"],"default":"dev","section":"Theme"},"surface":{"editor":"enum","options":["theme","flow","icons","fonts","deck"],"default":"theme","section":"Presentation"},"host":{"editor":"enum","options":["full","mini","side","inspect"],"default":"full","section":"Presentation"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+constructor(props) {
+super(props);
+const p = props || {};
+this._p0 = p.theme === 'light' ? 'light' : 'dev';
+const host = ['full', 'mini', 'side', 'inspect'].indexOf(p.host) > -1 ? p.host : 'full';
+const surface = ['theme', 'flow', 'icons', 'fonts', 'deck'].indexOf(p.surface) > -1 ? p.surface : 'theme';
+this.state = {
+theme: p.theme === 'light' ? 'light' : 'dev', surface, host,
+pane: 'stage', pop: '', stor: false, renaming: false, rn: '', titles: {}, pinned: {}, edited: '1 hour ago', dirty: false, cfg: {}, res: {}, testIns: {}, testing: '', seq: 5, itab: 'props', rside: 'agent',
+agentOpen: host === 'mini' || host === 'side',
+draft: '', thread: [], undo: null, toast: '', present: false, scope: 0,
+addIdx: 0, tags: [], tagOpen: false, tagQ: '', tagIx: 0,
+tw: { pat: 'dots', den: 'cozy', cr: 'soft', sum: true, mo: true },
+sch: { rep: 'Weekdays', time: '09:00', min: 0, days: [1], on: false },
+sel: { theme: 1, flow: 1, icons: 0, fonts: 1, deck: 0 },
+opt: { theme: 1, flow: 0, icons: 1, fonts: 1, deck: 0 },
+sw: { theme: 0, icons: 0, deck: 0 },
+tight: { theme: false, deck: false },
+nodes: [
+{ id: 'n1', k: 'Trigger', t: 'New order comes in', s: '' },
+{ id: 'n2', k: 'Agent step', t: 'Write a thank-you email', s: '' },
+{ id: 'n3', k: 'Tool call', t: 'Add a note to the customer', s: '' },
+{ id: 'n4', k: 'Output', t: 'Send the email', s: '' }
+],
+runAt: -1, q: '', size: 24, fill: false, iconSel: 'home', slide: 0, notes: false, pair: false
+};
+}
+componentWillUnmount() { clearTimeout(this._t); clearTimeout(this._r); clearTimeout(this._q); }
+renderVals() {
+const s = this.state;
+const self = this;
+const set = (o) => this.setState(o);
+const THEMES = {"dev": "--bg:#191919;--canvas:#141414;--canvas-dot:#2a2a2a;--chrome:#191919;--surface:#262626;--surface-2:#2a2a2a;--input:#303030;--line:#313131;--line-strong:#3a3a3a;--text:#ececec;--text-muted:#ababab;--text-faint:#8a8a8a;--brand:#238552;--brand-hover:#1f7a4b;--on-brand:#ffffff;--brand-text:#3dba7a;--brand-tint:#162a20;--brand-line:#2a5a40;--action:#238552;--action-hover:#1f7a4b;--on-action:#ffffff;--link:#3dba7a;--focus:#3dba7a;--select-tint:#162a20;--select-line:#2a5a40;--agent:#238552;--agent-hover:#1f7a4b;--on-agent:#ffffff;--agent-text:#3dba7a;--agent-tint:#162a20;--agent-line:#2a5a40;--danger:#ff8a80;--scrim:rgba(0,0,0,0.55);--semantic-surface-navigation:#191919;--semantic-text-primary:#ececec;--semantic-text-muted:#ababab;--semantic-border-default:#313131;--semantic-accent-primary:#238552;--semantic-action-primary:#238552;--assistant-shared-brand-foreground:#ececec;--assistant-shared-composer-send-background:#238552;--assistant-shared-composer-send-foreground:#ffffff;--assistant-shared-composer-send-disabled-background:#3a3a3a;--assistant-shared-composer-send-disabled-foreground:#8a8a8a;--assistant-shared-composer-control-hover:#1f7a4b;--assistant-shared-composer-mode-agent-accent:#3dba7a;--assistant-shared-composer-mode-agent-strong:#238552;--assistant-shared-composer-mode-plan-accent:#8aa8f0;--assistant-shared-composer-mode-plan-strong:#3f6fd1;--assistant-shared-composer-mode-debug-accent:#e0b255;--assistant-shared-composer-mode-debug-strong:#9a6208;--assistant-shared-composer-mode-ask-accent:#4fc3c8;--assistant-shared-composer-mode-ask-strong:#0f7f84;--assistant-shared-composer-mode-multitask-accent:#a58cf0;--assistant-shared-composer-mode-multitask-strong:#6d4ae8;--assistant-shared-composer-mode-accent:#3dba7a;--assistant-shared-composer-mode-accent-strong:#238552;--assistant-mini-container-surface:#262626;--assistant-mini-container-raised:#2a2a2a;--assistant-mini-container-border:#3a3a3a;--assistant-mini-outline:#238552;--assistant-mini-breadcrumb-selected:#162a20;--assistant-mini-scope-selected:#262626;--assistant-mini-hint-background:#162a20;--assistant-mini-hint-border:#2a5a40;--assistant-mini-status-working:#162a20;--assistant-side-panel-surface:#191919;--assistant-side-panel-border:#313131;--assistant-side-thread-surface:#191919;--assistant-side-header-border:#313131;--assistant-side-composer-surface:#303030;--assistant-side-resize-hover:#2a5a40;--assistant-side-activity-done:#3dba7a;--assistant-workspace-canvas:#141414;--editor-assistant-target-line:#238552;--editor-assistant-target-tint:#162a20;--editor-assistant-overlay:rgba(0,0,0,0.55);--state-working:#238552;--state-success:#3dba7a;--state-error:#ff8a80;--state-listening:#238552;--state-selected:#162a20;", "light": "--bg:#f4f5fa;--canvas:#fbfbfe;--canvas-dot:#d9dce8;--chrome:#ffffff;--surface:#ffffff;--surface-2:#f1f2f8;--input:#f1f2f8;--line:#e3e5ef;--line-strong:#c9ccdb;--text:#14161f;--text-muted:#5b6075;--text-faint:#6b7085;--brand:#238552;--brand-hover:#1d6f45;--on-brand:#ffffff;--brand-text:#1a7a49;--brand-tint:#e6f4ec;--brand-line:#a9d6bb;--action:#2f5bea;--action-hover:#2447c9;--on-action:#ffffff;--link:#2447c9;--focus:#2f5bea;--select-tint:#e8eeff;--select-line:#9db4f8;--agent:#6d4ae8;--agent-hover:#5b35d5;--on-agent:#ffffff;--agent-text:#5b35d5;--agent-tint:#f1ecff;--agent-line:#c9b9fa;--danger:#c62828;--scrim:rgba(20,22,31,0.35);--semantic-surface-navigation:#ffffff;--semantic-text-primary:#14161f;--semantic-text-muted:#5b6075;--semantic-border-default:#e3e5ef;--semantic-accent-primary:#6d4ae8;--semantic-action-primary:#2f5bea;--assistant-shared-brand-foreground:#14161f;--assistant-shared-composer-send-background:#6d4ae8;--assistant-shared-composer-send-foreground:#ffffff;--assistant-shared-composer-send-disabled-background:#e3e5ef;--assistant-shared-composer-send-disabled-foreground:#6b7085;--assistant-shared-composer-control-hover:#5b35d5;--assistant-shared-composer-mode-agent-accent:#5b35d5;--assistant-shared-composer-mode-agent-strong:#6d4ae8;--assistant-shared-composer-mode-plan-accent:#2f5bea;--assistant-shared-composer-mode-plan-strong:#3f6fd1;--assistant-shared-composer-mode-debug-accent:#8a5a06;--assistant-shared-composer-mode-debug-strong:#9a6208;--assistant-shared-composer-mode-ask-accent:#0b6f74;--assistant-shared-composer-mode-ask-strong:#0f7f84;--assistant-shared-composer-mode-multitask-accent:#5b35d5;--assistant-shared-composer-mode-multitask-strong:#6d4ae8;--assistant-shared-composer-mode-accent:#5b35d5;--assistant-shared-composer-mode-accent-strong:#6d4ae8;--assistant-mini-container-surface:#ffffff;--assistant-mini-container-raised:#f1f2f8;--assistant-mini-container-border:#c9ccdb;--assistant-mini-outline:#6d4ae8;--assistant-mini-breadcrumb-selected:#e8eeff;--assistant-mini-scope-selected:#ffffff;--assistant-mini-hint-background:#f1ecff;--assistant-mini-hint-border:#c9b9fa;--assistant-mini-status-working:#f1ecff;--assistant-side-panel-surface:#ffffff;--assistant-side-panel-border:#e3e5ef;--assistant-side-thread-surface:#f4f5fa;--assistant-side-header-border:#e3e5ef;--assistant-side-composer-surface:#f1f2f8;--assistant-side-resize-hover:#c9b9fa;--assistant-side-activity-done:#5b35d5;--assistant-workspace-canvas:#fbfbfe;--editor-assistant-target-line:#6d4ae8;--editor-assistant-target-tint:#f1ecff;--editor-assistant-overlay:rgba(20,22,31,0.35);--state-working:#6d4ae8;--state-success:#1a7a49;--state-error:#c62828;--state-listening:#2f5bea;--state-selected:#e8eeff;"};
+const surf = s.surface;
+const host = s.host;
+const themeVars = THEMES[s.theme === 'light' ? 'light' : 'dev'];
+const flash = (t) => { set({ toast: t }); clearTimeout(self._t); self._t = setTimeout(() => self.setState({ toast: '' }), 1800); };
+
+const SURFS = [
+{ id: 'theme', label: 'Themes', d: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2s0-2 1.5-2h2a3 3 0 003-3 9 9 0 00-8-11z' },
+{ id: 'flow', label: 'Workflows', d: 'M5 4h5v5H5zM14 15h5v5h-5zM7.5 9v3a3 3 0 003 3H14' },
+{ id: 'icons', label: 'Icons', d: 'M4 4h7v7H4zM13 13h7v7h-7zM17 4a3.5 3.5 0 100 7 3.5 3.5 0 000-7z' },
+{ id: 'fonts', label: 'Fonts', d: 'M5 19L11 5l6 14M7.5 14h7' },
+{ id: 'deck', label: 'Decks', d: 'M3 5h18v12H3zM8 21h8M12 17v4' }
+];
+const SECTIONS = ['Header', 'Hero', 'Cards', 'Footer'];
+const FONTS = [['Inter', 'Interface'], ['Space Grotesk', 'Display'], ['Fraunces', 'Editorial serif'], ['Manrope', 'Friendly UI'], ['JetBrains Mono', 'Code'], ['DM Serif Display', 'Headline serif']];
+const SLIDES = ['Cover', 'Draft, model, and build', 'Proof before claims', 'What ships first'];
+const CATS = ['All icons', 'Interface', 'Files', 'Build', 'Social'];
+const ICONS = [
+['home', 'Interface', 'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6'],
+['search', 'Interface', 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-5-5'],
+['sliders', 'Interface', 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4'],
+['grid', 'Interface', 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z'],
+['bell', 'Interface', 'M6 17V11a6 6 0 0112 0v6l2 2H4zM10 21h4'],
+['user', 'Interface', 'M12 4a4 4 0 100 8 4 4 0 000-8zM4 21a8 8 0 0116 0'],
+['lock', 'Interface', 'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3'],
+['calendar', 'Interface', 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4'],
+['link', 'Interface', 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1'],
+['folder', 'Files', 'M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z'],
+['file', 'Files', 'M6 3h8l5 5v13H6zM14 3v5h5'],
+['image', 'Files', 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4'],
+['layers', 'Files', 'M12 3l9 5-9 5-9-5zM3 13l9 5 9-5'],
+['database', 'Files', 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3'],
+['cloud', 'Files', 'M7 18a4 4 0 010-8 5 5 0 019.6-1A4.5 4.5 0 1117 18z'],
+['code', 'Build', 'M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16'],
+['terminal', 'Build', 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h4'],
+['play', 'Build', 'M7 4l13 8-13 8z'],
+['pause', 'Build', 'M8 5v14M16 5v14'],
+['zap', 'Build', 'M13 3L5 13h6l-1 8 8-10h-6z'],
+['mail', 'Social', 'M3 6h18v12H3zM3 7l9 7 9-7'],
+['chat', 'Social', 'M4 5h16v11H9l-5 4z'],
+['star', 'Social', 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z'],
+['heart', 'Social', 'M12 20s-8-5-8-11a4.5 4.5 0 018-2.5A4.5 4.5 0 0120 9c0 6-8 11-8 11z']
+];
+const ACC = [['Action', 'var(--action)', 'var(--on-action)'], ['Agent', 'var(--agent)', 'var(--on-agent)'], ['Brand', 'var(--brand)', 'var(--on-brand)'], ['Link', 'var(--link)', 'var(--on-action)']];
+const COL = [['Action', 'var(--action)', 'var(--on-action)'], ['Agent', 'var(--agent)', 'var(--on-agent)'], ['Brand', 'var(--brand)', 'var(--on-brand)'], ['Mono', 'var(--surface-2)', 'var(--text)']];
+const RAD = [['Sharp', '4px'], ['Rounded', '12px'], ['Pill', '999px']];
+const STROKE = [['Light', '1'], ['Regular', '1.5'], ['Bold', '2']];
+const WT = [['Regular', '400'], ['Medium', '500'], ['Semibold', '600'], ['Bold', '700']];
+const DENS = [['Roomy', '5cqw'], ['Compact', '3cqw']];
+const KIND_L = { 'Trigger': 'Start', 'Agent step': 'AI task', 'Tool call': 'App action', 'Approval': 'Approval', 'Output': 'Send' };
+const KIND_D = { 'Trigger': 'M13 3L5 13h6l-1 8 8-10h-6z', 'Agent step': 'M4 5h16v11H9l-5 4z', 'Tool call': 'M4 5h16v14H4zM8 10l3 2-3 2M13 15h4', 'Approval': 'M5 12l4 4 10-10', 'Output': 'M12 19V5M5 12l7-7 7 7' };
+
+const clampSel = (n) => Math.max(0, Math.min(n, 99));
+const sel = surf === 'flow' ? Math.min(s.sel.flow, s.nodes.length - 1) : s.sel[surf];
+const setOpt = (key, i) => set({ opt: Object.assign({}, s.opt, { [key]: i }) });
+const setSw = (key, i) => set({ sw: Object.assign({}, s.sw, { [key]: i }) });
+const setSel = (i) => set({ sel: Object.assign({}, s.sel, { [surf]: i }) });
+const mkOpts = (list, key) => list.map((o, i) => ({ label: o[0], cls: s.opt[key] === i ? 'on' : '', pick: () => setOpt(key, i) }));
+const mkSw = (list, key) => list.map((a, i) => ({ label: a[0], style: 'background:' + a[1], cls: s.sw[key] === i ? 'on' : '', pick: () => setSw(key, i) }));
+
+// flow run
+const running = s.runAt > -1;
+const startRun = () => {
+if (self.state.runAt > -1) return;
+let i = 0;
+set({ runAt: 0 });
+const tick = () => {
+i += 1;
+self.setState({ runAt: i });
+if (i < self.state.nodes.length) self._r = setTimeout(tick, 650);
+else self._r = setTimeout(() => self.setState({ runAt: -1 }), 1400);
+};
+self._r = setTimeout(tick, 650);
+};
+const stamp = { edited: 'just now', dirty: true };
+const NEWT = { 'Agent step': 'New AI task', 'Tool call': 'New app action', 'Approval': 'Check with me first', 'Output': 'Send something' };
+const addAfter = (idx, kind) => {
+const k = kind || 'Agent step';
+const nodes = s.nodes.slice();
+nodes.splice(idx + 1, 0, Object.assign({ id: 'n' + s.seq, k, t: NEWT[k], s: '' }, k === 'Approval' ? { branch: true } : {}));
+set(Object.assign({ nodes, seq: s.seq + 1, sel: Object.assign({}, s.sel, { flow: idx + 1 }), pop: '' }, stamp));
+};
+const openAdd = (idx) => set({ pop: 'add', addIdx: idx, stor: false, renaming: false });
+const patchAt = (i, patch) => set(Object.assign({ nodes: s.nodes.map((n, x) => (x === i ? Object.assign({}, n, patch) : n)) }, stamp));
+const mvAt = (i, d) => {
+const j = i + d;
+if (i < 1 || j < 1 || j >= s.nodes.length) return;
+const nodes = s.nodes.slice();
+const tmp = nodes[i]; nodes[i] = nodes[j]; nodes[j] = tmp;
+set(Object.assign({ nodes, sel: Object.assign({}, s.sel, { flow: j }) }, stamp));
+};
+const dupAt = (i) => {
+const nd = s.nodes[i];
+if (nd.k === 'Trigger') return;
+const id = 'n' + s.seq;
+const nodes = s.nodes.slice();
+nodes.splice(i + 1, 0, Object.assign({}, nd, { id, t: nd.t + ' copy' }));
+const cfg = Object.assign({}, s.cfg);
+if (s.cfg[nd.id]) cfg[id] = Object.assign({}, s.cfg[nd.id]);
+set(Object.assign({ nodes, cfg, seq: s.seq + 1, sel: Object.assign({}, s.sel, { flow: i + 1 }) }, stamp));
+flash('Duplicated ' + nd.t);
+};
+const delAt = (i) => {
+const nd = s.nodes[i];
+if (nd.k === 'Trigger') { flash('Every workflow needs a start'); return; }
+if (s.nodes.length <= 2) { flash('A workflow needs at least two steps'); return; }
+set(Object.assign({ nodes: s.nodes.filter((n) => n.id !== nd.id), sel: Object.assign({}, s.sel, { flow: Math.max(0, i - 1) }) }, stamp));
+flash('Deleted ' + nd.t);
+};
+
+// selected things
+const iconObj = ICONS.filter((x) => x[0] === s.iconSel)[0] || ICONS[0];
+let selName = '';
+if (surf === 'theme') selName = SECTIONS[sel];
+else if (surf === 'flow') selName = s.nodes[sel].t;
+else if (surf === 'icons') selName = iconObj[0];
+else if (surf === 'fonts') selName = FONTS[sel][0];
+else selName = SLIDES[s.slide];
+
+// suggestions
+const SUG = {
+theme: [
+{ t: 'Try pill buttons', r: 'Switched the buttons to the pill radius token.', fx: () => ({ opt: Object.assign({}, s.opt, { theme: 2 }) }) },
+{ t: 'Use the agent accent', r: 'Applied the agent accent to the primary button.', fx: () => ({ sw: Object.assign({}, s.sw, { theme: 1 }) }) },
+{ t: 'Tighten the hero', r: 'Reduced the hero spacing.', fx: () => ({ tight: Object.assign({}, s.tight, { theme: true }) }) }
+],
+flow: [
+{ t: 'Try again if it fails', r: 'Set the app action to try again if it fails.', fx: () => { const tn = s.nodes.filter((n) => n.k === 'Tool call')[0]; if (!tn) return {}; return { cfg: Object.assign({}, s.cfg, { [tn.id]: Object.assign({}, s.cfg[tn.id] || {}, { onError: 'Try again' }) }) }; } },
+{ t: 'Ask me before sending', r: 'Added an approval so you check it before it goes out.', fx: () => { const has = s.nodes.some((n) => n.k === 'Approval'); if (has) return {}; const nodes = s.nodes.slice(); nodes.splice(nodes.length - 1, 0, { id: 'n' + s.seq, k: 'Approval', t: 'Check with me first', s: '', branch: true }); return { nodes, seq: s.seq + 1 }; } },
+{ t: 'Try it now', r: 'Started a trial run.', fx: () => { startRun(); return {}; } }
+],
+icons: [
+{ t: 'Make a filled variant', r: 'Switched the set to a soft filled style.', fx: () => ({ fill: true }) },
+{ t: 'Use a light stroke', r: 'Set the stroke to the light weight.', fx: () => ({ opt: Object.assign({}, s.opt, { icons: 0 }) }) },
+{ t: 'Try the agent colorway', r: 'Applied the agent colorway to the app icon.', fx: () => ({ sw: Object.assign({}, s.sw, { icons: 1 }) }) }
+],
+fonts: [
+{ t: 'Suggest a pairing', r: 'Pair Space Grotesk headlines with Inter body copy.', fx: () => ({ pair: true, sel: Object.assign({}, s.sel, { fonts: 1 }) }) },
+{ t: 'Use semibold', r: 'Set the weight to semibold.', fx: () => ({ opt: Object.assign({}, s.opt, { fonts: 2 }) }) },
+{ t: 'Try a mono for code', r: 'Selected JetBrains Mono for code.', fx: () => ({ sel: Object.assign({}, s.sel, { fonts: 4 }) }) }
+],
+deck: [
+{ t: 'Tighten copy', r: 'Removed the long paragraph from the cover.', fx: () => ({ tight: Object.assign({}, s.tight, { deck: true }) }) },
+{ t: 'Add speaker notes', r: 'Drafted speaker notes for this deck.', fx: () => ({ notes: true }) },
+{ t: 'Match the accent', r: 'Applied the agent accent across slides.', fx: () => ({ sw: Object.assign({}, s.sw, { deck: 1 }) }) }
+]
+};
+const apply = (sg) => () => {
+const patch = sg.fx();
+const prev = {};
+Object.keys(patch).forEach((k) => { prev[k] = s[k]; });
+set(Object.assign({}, patch, { undo: { prev, label: sg.t }, thread: s.thread.concat([{ me: true, text: sg.t }, { me: false, text: sg.r }]) }));
+};
+const undo = () => {
+if (!s.undo) return;
+set(Object.assign({}, s.undo.prev, { undo: null, thread: s.thread.concat([{ me: false, text: 'Undid: ' + s.undo.label }]) }));
+};
+const send = () => {
+const t = s.draft.trim();
+if (!t) return;
+const tn = s.tags.map((id) => labelOf(id));
+const shown = tn.map((x) => '@' + x).join(' ');
+const reply = tn.length ? 'Noted. Scoped to ' + tn.join(', ') + '. Pick a suggestion to see it applied.' : 'Noted. Pick a suggestion to see it applied, or select an element to scope the change.';
+set({ draft: '', undo: null, tags: [], tagOpen: false, tagQ: '', thread: s.thread.concat([{ me: true, text: (shown ? shown + ' ' : '') + t }, { me: false, text: reply }]) });
+};
+const SCOPES = ['Selection', 'Section', 'Page'];
+const GREET = {
+theme: 'Ready to refine the theme. Pick a section or ask for a change.',
+flow: 'Ready to build this workflow. Pick a step or tell me what should happen next.',
+icons: 'Ready to shape the icon set. Select an icon or describe a style.',
+fonts: 'Ready to work on type. Select a family or ask for a pairing.',
+deck: 'Ready to enhance the deck. Select a slide or ask for a change.'
+};
+const msgs = [{ me: false, text: GREET[surf] }].concat(s.thread).map((m) => ({ align: m.me ? 'flex-end' : 'flex-start', bg: m.me ? 'var(--surface-2)' : 'var(--surface)', text: m.text }));
+const lastAi = s.thread.filter((m) => !m.me).slice(-1)[0];
+const empty = !s.draft.trim();
+
+const flowStatus = (i) => (s.nodes[i] && s.nodes[i].off ? ['Off', 'var(--line)'] : s.runAt < 0 ? ['Idle', 'var(--line-strong)'] : i < s.runAt ? ['Done', 'var(--state-success)'] : i === s.runAt ? ['Running', 'var(--state-working)'] : ['Idle', 'var(--line-strong)']);
+
+// per-kind step settings
+const SAMPLE = 'Maria Lopez ordered the Spring Hoodie for $68.';
+const NODEDEF = {
+'Trigger': { d: { type: 'Form', form: 'Order placed', cron: 'Every weekday at 9:00 AM', event: 'New customer', sample: SAMPLE }, f: [
+{ t: 'seg', k: 'type', l: 'Starts when', o: ['Form', 'Schedule', 'Manual', 'App event'] },
+{ t: 'seg', k: 'form', l: 'Which form', o: ['Order placed', 'Contact form', 'Booking request'], w: ['type', 'Form'] },
+{ t: 'text', k: 'cron', l: 'Repeats', h: 'Change it with Schedule at the top.', w: ['type', 'Schedule'] },
+{ t: 'seg', k: 'event', l: 'Which event', o: ['New customer', 'Payment received', 'Review posted'], w: ['type', 'App event'] },
+{ t: 'info', x: 'Starts when you press Run now under Schedule.', w: ['type', 'Manual'] },
+{ t: 'sec', l: 'Example' },
+{ t: 'area', k: 'sample', l: 'Sample customer', h: 'Used when you test this step. Later steps can use these details.' }
+] },
+'Agent step': { d: { instruction: 'Write a short, friendly thank-you email that mentions what they ordered.', tone: 'Friendly', length: 'Short', tools: true, memory: true, timeout: '30' }, f: [
+{ t: 'area', k: 'instruction', l: 'What should it do?', h: 'Describe the task the way you would to a teammate.' },
+{ t: 'seg', k: 'tone', l: 'Tone', o: ['Friendly', 'Professional', 'Playful'] },
+{ t: 'seg', k: 'length', l: 'Length', o: ['Short', 'Medium', 'Long'] },
+{ t: 'sec', l: 'Options' },
+{ t: 'tog', k: 'tools', l: 'Use my connected apps' },
+{ t: 'tog', k: 'memory', l: 'Remember past customers' },
+{ t: 'text', k: 'timeout', l: 'Stop after (seconds)' }
+] },
+'Tool call': { d: { app: 'Customers', action: 'Add a note', details: 'Sent a thank-you email for the latest order.', onError: 'Stop', approval: false, timeout: '30' }, f: [
+{ t: 'seg', k: 'app', l: 'App', o: ['Customers', 'Email', 'Calendar', 'Store'] },
+{ t: 'seg', k: 'action', l: 'What to do', o: ['Look up', 'Add a note', 'Update', 'Send'] },
+{ t: 'area', k: 'details', l: 'Details', h: 'Say what to save or send. You can use the result of an earlier step.' },
+{ t: 'seg', k: 'onError', l: 'If it fails', o: ['Stop', 'Try again', 'Skip', 'Ask me'] },
+{ t: 'tog', k: 'approval', l: 'Ask me before each run' },
+{ t: 'text', k: 'timeout', l: 'Stop after (seconds)' }
+] },
+'Approval': { d: { approver: 'Owner', message: 'Check the email before it goes out.', noReply: 'Keep waiting', hours: '24', notify: true }, f: [
+{ t: 'text', k: 'approver', l: 'Who approves' },
+{ t: 'area', k: 'message', l: 'Message', h: 'Shown to the approver with the draft.' },
+{ t: 'seg', k: 'noReply', l: 'If nobody replies', o: ['Keep waiting', 'Reject', 'Approve'] },
+{ t: 'text', k: 'hours', l: 'Wait up to (hours)' },
+{ t: 'tog', k: 'notify', l: 'Notify by email' },
+{ t: 'info', x: 'Approve continues to the next step. Reject sends the draft back for changes.' }
+] },
+'Output': { d: { dest: 'Email', to: 'The customer', subject: 'Thanks for your order', mode: 'Save as draft', path: 'Follow-ups/thank-you.txt', notify: true, keep: true }, f: [
+{ t: 'seg', k: 'dest', l: 'Send it as', o: ['Email', 'Text message', 'Saved file'] },
+{ t: 'text', k: 'to', l: 'Send to', w: ['dest', 'Email'] },
+{ t: 'text', k: 'subject', l: 'Subject', w: ['dest', 'Email'] },
+{ t: 'text', k: 'path', l: 'Save as', w: ['dest', 'Saved file'] },
+{ t: 'seg', k: 'mode', l: 'When', o: ['Save as draft', 'Send now'], h: 'Drafts wait for you to review them.' },
+{ t: 'tog', k: 'notify', l: 'Tell me when it is done' },
+{ t: 'tog', k: 'keep', l: 'Keep a copy' }
+] }
+};
+const cvOf = (n) => Object.assign({}, NODEDEF[n.k].d, s.cfg[n.id] || {});
+const sumOf = (n) => {
+if (n.s) return n.s;
+const c = cvOf(n);
+if (n.k === 'Trigger') return c.type === 'Form' ? c.form : c.type === 'Schedule' ? c.cron : c.type === 'App event' ? c.event : 'Manual';
+if (n.k === 'Agent step') return c.tone + ' · ' + c.length;
+if (n.k === 'Tool call') return c.app + ' · ' + c.action;
+if (n.k === 'Approval') return c.approver + ' approves';
+return c.dest + ' · ' + c.mode;
+};
+
+// items menu (replaces the numbered rail)
+const SECT_D = ['M3 5h18v4H3z', 'M3 5h18v14H3zM7 12h6', 'M4 5h7v14H4zM13 5h7v14h-7z', 'M3 15h18v4H3z'];
+const LIST_TITLE = { theme: 'Sections', flow: 'Steps', icons: 'Icon sets', fonts: 'Families', deck: 'Slides' };
+const LIST_NOUN = { theme: 'sections', flow: 'steps', icons: 'sets', fonts: 'families', deck: 'slides' };
+let items = [];
+if (surf === 'theme') items = SECTIONS.map((x, i) => ({ label: x, sub: 'Section', d: SECT_D[i], live: false, dot: '' }));
+else if (surf === 'flow') items = s.nodes.map((n, i) => ({ label: n.t, sub: KIND_L[n.k] + ' · ' + sumOf(n), d: KIND_D[n.k], live: s.runAt > -1, dot: 'background:' + flowStatus(i)[1] }));
+else if (surf === 'icons') items = CATS.map((x, i) => ({ label: x, sub: (i === 0 ? ICONS.length : ICONS.filter((y) => y[1] === x).length) + ' icons', d: 'M4 4h7v7H4zM13 13h7v7h-7z', live: false, dot: '' }));
+else if (surf === 'fonts') items = FONTS.map((f) => ({ label: f[0], sub: f[1], d: 'M5 19L11 5l6 14M7.5 14h7', live: false, dot: '' }));
+else items = SLIDES.map((x, i) => ({ label: x, sub: 'Slide ' + (i + 1), d: 'M3 5h18v12H3z', live: false, dot: '' }));
+items = items.map((it, i) => Object.assign({}, it, {
+cls: (surf === 'deck' ? i === s.slide : i === sel) ? 'on' : '',
+pick: () => { if (surf === 'deck') set({ slide: i, pop: '' }); else set({ sel: Object.assign({}, s.sel, { [surf]: i }), pop: '' }); }
+}));
+
+// tags
+const WHOLE = { theme: 'Whole page', flow: 'Whole workflow', icons: 'Whole icon set', fonts: 'Whole type system', deck: 'Whole deck' };
+const tagAll = [{ id: '*', label: WHOLE[surf], sub: 'Everything on this canvas', d: 'M4 4h16v16H4z' }].concat(items.map((it) => ({ id: it.label, label: it.label, sub: it.sub, d: it.d })));
+const labelOf = (id) => (tagAll.filter((o) => o.id === id)[0] || { label: id }).label;
+const tagged = s.tags;
+const tq = s.tagQ.trim().toLowerCase();
+const tagOpts = tagAll.filter((o) => tagged.indexOf(o.id) < 0 && (!tq || o.label.toLowerCase().indexOf(tq) > -1)).slice(0, 6);
+const tagIx = Math.min(s.tagIx, Math.max(tagOpts.length - 1, 0));
+const addTag = (o) => set({ tags: tagged.concat([o.id]), draft: s.draft.replace(/(^|\s)@[^\s@]*$/, '$1'), tagOpen: false, tagQ: '', tagIx: 0 });
+
+// tweaks
+const TW0 = { pat: 'dots', den: 'cozy', cr: 'soft', sum: true, mo: true };
+const setTw = (k, v) => set({ tw: Object.assign({}, s.tw, { [k]: v }) });
+const twSeg = (key, list) => list.map((o) => ({ label: o[1], cls: s.tw[key] === o[0] ? 'on' : '', pick: () => setTw(key, o[0]) }));
+
+// schedule
+const sch = s.sch;
+const DAYN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const hh = parseInt(sch.time.slice(0, 2), 10) || 0;
+const mm = parseInt(sch.time.slice(3, 5), 10) || 0;
+const t12 = ((hh % 12) || 12) + ':' + (mm < 10 ? '0' : '') + mm + ' ' + (hh < 12 ? 'AM' : 'PM');
+const dayList = sch.days.slice().sort();
+let schCron, schSummary;
+if (sch.rep === 'Hourly') { schCron = sch.min + ' * * * *'; schSummary = 'Every hour at :' + (sch.min < 10 ? '0' : '') + sch.min + '.'; }
+else if (sch.rep === 'Daily') { schCron = mm + ' ' + hh + ' * * *'; schSummary = 'Every day at ' + t12 + '.'; }
+else if (sch.rep === 'Weekdays') { schCron = mm + ' ' + hh + ' * * 1-5'; schSummary = 'Every weekday at ' + t12 + '.'; }
+else { schCron = mm + ' ' + hh + ' * * ' + (dayList.length ? dayList.join(',') : '1'); schSummary = 'Every ' + (dayList.length ? dayList.map((d) => DAYN[d]).join(', ') : 'Mon') + ' at ' + t12 + '.'; }
+const setSch = (o) => set({ sch: Object.assign({}, s.sch, o) });
+const trig = s.nodes.filter((n) => n.k === 'Trigger')[0];
+const setTrig = (o) => (trig ? { cfg: Object.assign({}, s.cfg, { [trig.id]: Object.assign({}, s.cfg[trig.id] || {}, o) }) } : {});
+const schGo = () => { set(Object.assign({ sch: Object.assign({}, s.sch, { on: true }), pop: '', edited: 'just now', dirty: true }, setTrig({ type: 'Schedule', cron: schSummary.replace(/\.$/, '') }))); flash('Scheduled. ' + schSummary); };
+const schOff = () => { set(Object.assign({ sch: Object.assign({}, s.sch, { on: false }), pop: '', edited: 'just now', dirty: true }, setTrig({ type: 'Manual' }))); flash('Schedule turned off'); };
+
+// document title + menu
+const DOC = { theme: 'Inner Animal Media / Home', flow: 'Customer follow-up', icons: 'App icon set', fonts: 'Type system', deck: 'The First Ten' };
+const docTitle = s.titles[surf] || DOC[surf];
+const pinnedNow = !!s.pinned[surf];
+const closePop = () => set({ pop: '', stor: false, renaming: false });
+const EXP = { theme: 'Exported theme tokens as JSON', flow: 'Exported workflow', icons: 'Exported icons as SVG', fonts: 'Exported type pack', deck: 'Exported deck as PDF' };
+const slug = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const FOLDER = { theme: 'themes', flow: 'workflows', icons: 'icons', fonts: 'type', deck: 'decks' };
+const stPath = FOLDER[surf] + '/' + slug(docTitle) + (surf === 'icons' ? '.svg' : '.json');
+const stPayload = JSON.stringify(surf === 'flow' ? { n: s.nodes, c: s.cfg } : { a: s.sel, b: s.opt, c: s.sw, d: s.tight });
+const stSize = stPayload.length < 1024 ? stPayload.length + ' B' : (stPayload.length / 1024).toFixed(1) + ' KB';
+const stRows = [['Location', 'Workspace / ' + FOLDER[surf]], ['Path', stPath], ['Size', stSize], ['Versions', String(12 + (s.dirty ? 1 : 0))], ['Last saved', s.dirty ? 'Just now' : '1 hour ago']].map((r) => ({ k: r[0], v: r[1] }));
+const doRename = () => { const v = s.rn.trim(); if (!v) return; set({ titles: Object.assign({}, s.titles, { [surf]: v }), renaming: false, pop: '', stor: false, edited: 'just now', dirty: true }); flash('Renamed to ' + v); };
+const tmA = [
+{ label: 'Share', d: 'M12 3v12M8 7l4-4 4 4M5 13v6h14v-6', pick: () => { closePop(); flash('Share link copied. Only you can open it.'); } },
+{ label: 'Export', d: 'M12 4v12M7 11l5 5 5-5M5 20h14', pick: () => { closePop(); flash(EXP[surf]); } }
+];
+const tmB = [
+{ label: pinnedNow ? 'Unpin' : 'Pin', d: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', pick: () => { set({ pinned: Object.assign({}, s.pinned, { [surf]: !pinnedNow }), pop: '', stor: false }); flash(pinnedNow ? 'Unpinned' : 'Pinned to the top of your list'); } },
+{ label: 'Rename', d: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', pick: () => set({ renaming: true, stor: false, rn: docTitle }) },
+{ label: 'Duplicate', d: 'M8 8h11v11H8zM5 15V5h10', pick: () => { set({ titles: Object.assign({}, s.titles, { [surf]: docTitle + ' copy' }), pop: '', stor: false, edited: 'just now', dirty: true }); flash('Created ' + docTitle + ' copy'); } },
+{ label: 'Refresh', d: 'M20 12a8 8 0 11-2.3-5.6M20 4v5h-5', pick: () => { closePop(); set({ runAt: -1 }); flash('Refreshed from storage'); } },
+{ label: 'Tweaks', d: 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4', pick: () => set({ pop: 'tweaks', stor: false, renaming: false }) }
+];
+
+// selected workflow step: settings, test, code
+let flowData = null;
+if (surf === 'flow') {
+const nd = s.nodes[sel];
+const def = NODEDEF[nd.k];
+const cv = cvOf(nd);
+const setCv = (k, v) => { const all = Object.assign({}, s.cfg); all[nd.id] = Object.assign({}, all[nd.id] || {}, { [k]: v }); set(Object.assign({ cfg: all }, stamp)); };
+const updNode = (patch) => set(Object.assign({ nodes: s.nodes.map((n) => (n.id === nd.id ? Object.assign({}, n, patch) : n)) }, stamp));
+const mk = (o) => Object.assign({ sec: false, text: false, area: false, seg: false, tog: false, info: false, label: '', val: '', ph: '', hint: '', hasHint: false, cls: '', mono: '', checked: 'false', on: () => {}, pick: () => {}, a0: '', a0c: '', a0p: () => {}, a0s: false, a1: '', a1c: '', a1p: () => {}, a1s: false, a2: '', a2c: '', a2p: () => {}, a2s: false, a3: '', a3c: '', a3p: () => {}, a3s: false }, o);
+const fields = [mk({ sec: true, label: 'Step' }), mk({ text: true, label: 'Name', val: nd.t, ph: 'Step name', on: (e) => updNode({ t: e.target.value }) }), mk({ text: true, label: 'Description', val: nd.s, ph: sumOf(Object.assign({}, nd, { s: '' })), on: (e) => updNode({ s: e.target.value }) }), mk({ sec: true, label: KIND_L[nd.k] + ' settings' })];
+const visible = [];
+def.f.forEach((f) => {
+if (f.w && cv[f.w[0]] !== f.w[1]) return;
+if (f.k) visible.push(f.k);
+const base = { label: f.l || '', hint: f.h || '', hasHint: !!f.h, mono: f.mono ? 'mono' : '', ph: f.ph || '' };
+if (f.t === 'sec') fields.push(mk({ sec: true, label: f.l }));
+else if (f.t === 'info') fields.push(mk({ info: true, val: f.x }));
+else if (f.t === 'text') fields.push(mk(Object.assign(base, { text: true, val: String(cv[f.k]), on: (e) => setCv(f.k, e.target.value) })));
+else if (f.t === 'area') fields.push(mk(Object.assign(base, { area: true, val: String(cv[f.k]), on: (e) => setCv(f.k, e.target.value) })));
+else if (f.t === 'tog') fields.push(mk(Object.assign(base, { tog: true, cls: cv[f.k] ? 'on' : '', checked: cv[f.k] ? 'true' : 'false', pick: () => setCv(f.k, !cv[f.k]) })));
+else if (f.t === 'seg') { const o = mk(Object.assign(base, { seg: true })); f.o.forEach((lab, i) => { o['a' + i] = lab; o['a' + i + 'c'] = cv[f.k] === lab ? 'on' : ''; o['a' + i + 'p'] = () => setCv(f.k, lab); o['a' + i + 's'] = true; }); fields.push(o); }
+});
+const defIn = nd.k === 'Trigger' ? String(cv.sample) : String(cvOf(s.nodes[0]).sample);
+const testIn = s.testIns[nd.id] !== undefined ? s.testIns[nd.id] : defIn;
+const synth = () => {
+const inp = testIn.trim();
+if (nd.k === 'Trigger' && !inp) return { ok: false, rows: [['Status', 'Failed', 'bad'], ['Reason', 'Add a sample customer to test with', 'bad']], out: 'Nothing to start from yet.' };
+let out = '';
+if (nd.k === 'Trigger') out = 'Started by: ' + sumOf(nd) + '\nCustomer: ' + inp;
+else if (nd.k === 'Agent step') out = 'Subject: Thanks for your order\n\nHi there, thank you for your order. We are packing it now and will send tracking as soon as it ships.\n\n(' + cv.tone + ', ' + cv.length.toLowerCase() + (cv.memory ? ', using past customer notes' : '') + ')';
+else if (nd.k === 'Tool call') out = cv.app + ': ' + cv.action.toLowerCase() + '.\n' + cv.details;
+else if (nd.k === 'Approval') out = 'Waiting for ' + cv.approver + ' to approve. Waits up to ' + (Number(cv.hours) || 24) + ' hours. If nobody replies: ' + cv.noReply.toLowerCase() + '.';
+else out = cv.dest === 'Saved file' ? 'Would save ' + cv.path + '.' : cv.mode === 'Send now' ? 'Would send now: ' + cv.subject + ' to ' + cv.to + '.' : 'Draft saved: ' + cv.subject + ' to ' + cv.to + '.';
+return { ok: true, rows: [['Status', 'Passed (practice run)', 'ok'], ['Time', (120 + (out.length % 9) * 35) + ' ms', '']], out };
+};
+const runStep = () => {
+if (self.state.testing) return;
+const r = synth();
+set({ itab: 'test', testing: nd.id });
+clearTimeout(self._q);
+self._q = setTimeout(() => { self.setState({ res: Object.assign({}, self.state.res, { [nd.id]: r }), testing: '' }); }, 600);
+};
+const got = s.res[nd.id];
+const settings = {};
+visible.forEach((k) => { settings[k] = cv[k]; });
+const codeObj = { id: nd.id, type: KIND_L[nd.k], name: nd.t, settings };
+if (nd.s) codeObj.description = nd.s;
+flowData = {
+nd, fields, testIn, got, runStep,
+code: JSON.stringify(codeObj, null, 2),
+onTestIn: (e) => set({ testIns: Object.assign({}, s.testIns, { [nd.id]: e.target.value }) }),
+delStep: () => {
+if (s.nodes.length <= 2) { flash('A workflow needs at least two steps'); return; }
+set(Object.assign({ nodes: s.nodes.filter((n) => n.id !== nd.id), sel: Object.assign({}, s.sel, { flow: Math.max(0, sel - 1) }) }, stamp));
+flash('Deleted ' + nd.t);
+}
+};
+}
+const tabNow = surf !== 'flow' && s.itab === 'test' ? 'props' : s.itab;
+
+const OUT = 'outline:2px dashed var(--select-line);outline-offset:-3px;';
+const accT = ACC[s.sw.theme];
+const radT = RAD[s.opt.theme][1];
+const tightT = s.tight.theme;
+
+// icons stage
+const q = s.q.trim().toLowerCase();
+const catName = sel === 0 && surf === 'icons' ? '' : CATS[s.sel.icons];
+const iconList = ICONS.filter((x) => (s.sel.icons === 0 || x[1] === catName) && (!q || x[0].indexOf(q) > -1));
+const strokeW = STROKE[s.opt.icons][1];
+const colw = COL[s.sw.icons];
+
+// fonts
+const fam = FONTS[s.sel.fonts];
+const wt = WT[s.opt.fonts];
+const fontStyle = "font-family:'" + fam[0] + "',sans-serif;font-weight:" + wt[1] + ';';
+const scale = [['Display / 48', 'Build with agents', 'font-size:48px;line-height:54px;'], ['Heading 1 / 32', 'Design that ships', 'font-size:32px;line-height:38px;'], ['Heading 2 / 24', 'Themes, icons and decks', 'font-size:24px;line-height:30px;'], ['Body / 16', 'Every surface reads the same tokens, so one change reaches the whole workspace.', 'font-size:16px;line-height:24px;'], ['Caption / 12', 'AgentSam is AI and can make mistakes.', 'font-size:12px;line-height:16px;']].map((r) => ({ label: r[0], text: r[1], style: fontStyle + r[2] }));
+
+// deck
+const accD = ACC[s.sw.deck][1];
+
+// inspector
+let inspTitle = selName; let inspSub = ''; let rows = []; let optsTitle = ''; let opts = []; let swTitle = ''; let sw = []; let code = '';
+if (surf === 'theme') {
+inspSub = 'Section';
+rows = [['Width', 'Fill'], ['Padding', tightT ? '24 / 16' : '56 / 22'], ['Background', 'canvas']];
+optsTitle = 'Corner radius'; opts = mkOpts(RAD, 'theme'); swTitle = 'Accent'; sw = mkSw(ACC, 'theme');
+code = '.hero .btn {\n  background: ' + accT[1] + ';\n  color: ' + accT[2] + ';\n  border-radius: ' + radT + ';\n}';
+} else if (surf === 'flow') {
+inspSub = KIND_L[flowData.nd.k] + ' · ' + flowStatus(sel)[0];
+code = flowData.code;
+} else if (surf === 'icons') {
+inspSub = 'Icon / 24 px grid';
+rows = [['Grid', '24 px'], ['Stroke', strokeW], ['Style', s.fill ? 'Soft filled' : 'Outline']];
+optsTitle = 'Stroke'; opts = mkOpts(STROKE, 'icons'); swTitle = 'Colorway'; sw = COL.map((a, i) => ({ label: a[0], style: 'background:' + a[1], cls: s.sw.icons === i ? 'on' : '', pick: () => setSw('icons', i) }));
+code = '<svg viewBox="0 0 24 24" fill="none"\n  stroke="currentColor" stroke-width="' + strokeW + '"\n  stroke-linecap="round" stroke-linejoin="round">\n  <path d="' + iconObj[2] + '"/>\n</svg>';
+} else if (surf === 'fonts') {
+inspSub = fam[1];
+rows = [['Source', 'Google Fonts'], ['Scale', '1.25'], ['Weight', wt[0]]];
+optsTitle = 'Weight'; opts = mkOpts(WT, 'fonts');
+code = "font-family: '" + fam[0] + "', sans-serif;\nfont-weight: " + wt[1] + ';';
+} else {
+inspSub = 'Slide ' + (s.slide + 1) + ' of ' + SLIDES.length;
+rows = [['Layout', s.slide === 1 ? 'Cards' : s.slide === 0 ? 'Title' : 'List'], ['Notes', s.notes ? 'Added' : 'None'], ['Transition', 'Fade']];
+optsTitle = 'Density'; opts = mkOpts(DENS, 'deck'); swTitle = 'Accent'; sw = mkSw(ACC, 'deck');
+code = '{\n  "slide": ' + (s.slide + 1) + ',\n  "accent": "' + ACC[s.sw.deck][1] + '",\n  "density": "' + DENS[s.opt.deck][0].toLowerCase() + '"\n}';
+}
+
+const PRIMARY = { theme: 'Publish', flow: running ? 'Running' : 'Schedule', icons: 'Export', fonts: 'Save pack', deck: 'Present' };
+const primaryFn = { theme: () => flash('Published to preview'), flow: () => set({ pop: s.pop === 'sched' ? '' : 'sched', stor: false, renaming: false }), icons: () => flash('Exported ' + ICONS.length + ' icons as SVG'), fonts: () => flash('Type pack saved'), deck: () => set({ present: true, pop: '' }) };
+
+const itabsDef = surf === 'flow' ? [['props', 'Settings'], ['test', 'Test'], ['code', 'Code']] : [['props', 'Properties'], ['code', 'Code']];
+const PANES = [['stage', 'Stage', 'M4 5h16v14H4z'], ['insp', 'Inspect', 'M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4'], ['agent', 'AgentSam', 'M4 5h16v11H9l-5 4z']];
+const presentOn = s.present && surf === 'deck';
+const floatHost = host === 'full' || host === 'mini';
+
+return {
+themeVars, host,
+layoutMode: host === 'side' ? (s.agentOpen ? 'chat' : 'fs') : '',
+showMode: host === 'side',
+modes: [['fs', 'Full screen', 'Edit with the whole screen'], ['chat', 'Show chat', 'Edit with the chat beside you']].map((m) => ({ label: m[1], tip: m[2], cls: (s.agentOpen ? 'chat' : 'fs') === m[0] ? 'on' : '', pick: m[0] === 'fs' ? () => set({ agentOpen: false, rside: 'insp', pane: s.pane === 'agent' ? 'stage' : s.pane }) : () => set({ agentOpen: true, rside: 'agent' }) })),
+popAdd: s.pop === 'add',
+addTypes: [['Agent step', 'AI task', 'Let AI write, summarize or decide'], ['Tool call', 'App action', 'Update customers, email or calendar'], ['Approval', 'Approval', 'Pause until someone says OK'], ['Output', 'Send', 'Email, text message or saved file']].map((a) => ({ label: a[1], sub: a[2], d: KIND_D[a[0]], pick: () => addAfter(s.addIdx, a[0]) })),
+
+popTweaks: s.pop === 'tweaks', popSched: s.pop === 'sched', twCls: s.pop === 'tweaks' ? 'on' : '',
+toggleTweaks: () => set({ pop: s.pop === 'tweaks' ? '' : 'tweaks', stor: false, renaming: false }),
+onWbKey: (e) => { if (e.key === 'Escape' && s.pop !== '') { e.preventDefault(); closePop(); } },
+twPat: s.tw.pat, twDen: s.tw.den, twCr: s.tw.cr, twSum: s.tw.sum ? '1' : '0', twMo: s.tw.mo ? '1' : '0',
+twApp: [['dev', 'Dark'], ['light', 'Light']].map((o) => ({ label: o[1], cls: s.theme === o[0] ? 'on' : '', pick: () => set({ theme: o[0] }) })),
+twPat2: twSeg('pat', [['dots', 'Dots'], ['grid', 'Grid'], ['plain', 'Plain']]),
+twDen2: twSeg('den', [['cozy', 'Comfortable'], ['compact', 'Compact']]),
+twCr2: twSeg('cr', [['sharp', 'Sharp'], ['soft', 'Soft'], ['round', 'Round']]),
+twSumOn: surf === 'flow', twSumCls: s.tw.sum ? 'on' : '', twSumPick: () => setTw('sum', !s.tw.sum),
+twMoCls: s.tw.mo ? 'on' : '', twMoPick: () => setTw('mo', !s.tw.mo),
+twReset: () => set({ tw: TW0, theme: self._p0 }),
+schState: sch.on ? 'On' : 'Off', schOn: sch.on, schGoLabel: sch.on ? 'Update schedule' : 'Schedule',
+schRep: ['Hourly', 'Daily', 'Weekdays', 'Weekly'].map((r) => ({ label: r, cls: sch.rep === r ? 'on' : '', pick: () => setSch({ rep: r }) })),
+schMins: [0, 15, 30, 45].map((m) => ({ label: ':' + (m < 10 ? '0' : '') + m, cls: sch.min === m ? 'on' : '', pick: () => setSch({ min: m }) })),
+schDays: [1, 2, 3, 4, 5, 6, 0].map((d) => ({ label: DAYN[d].slice(0, 2), cls: sch.days.indexOf(d) > -1 ? 'on' : '', pick: () => setSch({ days: sch.days.indexOf(d) > -1 ? (sch.days.length > 1 ? sch.days.filter((x) => x !== d) : sch.days) : sch.days.concat([d]) }) })),
+schHourly: sch.rep === 'Hourly', schWeekly: sch.rep === 'Weekly', schTimed: sch.rep !== 'Hourly',
+schTime: sch.time, onSchTime: (e) => { if (e.target.value) setSch({ time: e.target.value }); },
+schSummary, schCron, schGo, schOff, schRunNow: () => { closePop(); startRun(); },
+hasTags: tagged.length > 0, tagChips: tagged.map((id) => ({ label: labelOf(id), rm: () => set({ tags: tagged.filter((x) => x !== id) }) })),
+tagOpen: s.tagOpen && tagOpts.length > 0, tagNone: s.tagOpen && tagOpts.length === 0,
+tagOpts: tagOpts.map((o, i) => ({ label: o.label, sub: o.sub, d: o.d, cls: i === tagIx ? 'on' : '', pick: () => addTag(o) })),
+toggleTag: () => set({ tagOpen: !s.tagOpen, tagQ: '', tagIx: 0 }),
+pane: s.pane, dockOn: host === 'side' && s.agentOpen ? '1' : '0', right: host === 'side' && s.agentOpen && s.rside === 'agent' ? 'agent' : 'insp', sideOn: host === 'side' ? '1' : '0', presentOn: presentOn ? '1' : '0',
+doc: docTitle, surfD: SURFS.filter((x) => x.id === surf)[0].d,
+ttCls: s.pop === 'title' ? 'on' : '',
+pinnedOn: pinnedNow,
+popAny: s.pop !== '', popItems: s.pop === 'items', popTitle: s.pop === 'title', popStor: s.pop === 'title' && s.stor,
+closePop,
+toggleItems: () => set({ pop: s.pop === 'items' ? '' : 'items', stor: false, renaming: false }),
+toggleTitle: () => set({ pop: s.pop === 'title' ? '' : 'title', stor: false, renaming: false }),
+toggleStor: () => set({ stor: !s.stor }),
+storCls: s.stor ? 'on' : '',
+items, listTitle: LIST_TITLE[surf], listCount: items.length + ' ' + LIST_NOUN[surf],
+canAdd: surf === 'flow', addEnd: () => openAdd(s.nodes.length - 1),
+editedText: 'Edited ' + s.edited, notRenaming: !s.renaming, renaming: s.renaming,
+rn: s.rn, onRn: (e) => set({ rn: e.target.value }), saveRn: doRename,
+onRnKey: (e) => { if (e.key === 'Enter') { e.preventDefault(); doRename(); } else if (e.key === 'Escape') set({ renaming: false }); },
+tmA, tmB, stRows,
+copyPath: () => { closePop(); flash('Copied ' + stPath); },
+showFiles: () => { closePop(); flash('Opening ' + FOLDER[surf] + ' in Files'); },
+rsides: [['insp', 'Inspect'], ['agent', 'AgentSam']].map((r) => ({ label: r[1], cls: s.rside === r[0] ? 'on' : '', pick: () => set({ rside: r[0], agentOpen: r[0] === 'agent' ? true : s.agentOpen }) })),
+ph: s.thread.length ? 'Ask AgentSam a follow up' : 'Message AgentSam',
+primary: primaryFn[surf], primaryLabel: PRIMARY[surf],
+hasToast: !!s.toast, toast: s.toast,
+exitPresent: () => set({ present: false }),
+showTheme: surf === 'theme', showFlow: surf === 'flow', showIcons: surf === 'icons', showFonts: surf === 'fonts', showDeck: surf === 'deck',
+// theme
+oHdr: sel === 0 ? OUT : '', oHero: sel === 1 ? OUT : '', oCards: sel === 2 ? OUT : '', oFt: sel === 3 ? OUT : '',
+btnP: 'border-radius:' + radT + ';background:' + accT[1] + ';color:' + accT[2] + ';',
+btnS: 'border-radius:' + radT + ';border:1px solid var(--line-strong);color:var(--text);',
+cardStyle: 'border-radius:' + (radT === '999px' ? '20px' : radT) + ';',
+cards: [{ t: 'Sites', s: 'Themes and pages' }, { t: 'Stores', s: 'Catalog and checkout' }, { t: 'Agents', s: 'Workflows and tools' }],
+// flow
+nodes: s.nodes.map((n, i) => { const st = flowStatus(i); const first = n.k === 'Trigger'; return { t: n.t, sub: sumOf(n), d: KIND_D[n.k], branch: !!n.branch, cls: (i === sel ? 'on' : '') + (n.off ? ' off' : ''), status: st[0], dot: 'background:' + st[1], pick: () => setSel(i), edit: () => set({ sel: Object.assign({}, s.sel, { flow: i }), pane: 'insp', itab: 'props' }), add: () => openAdd(i),
+on2: i === sel, rn: (e) => patchAt(i, { t: e.target.value }), upCls: i < 2 ? 'dis' : '', up: () => mvAt(i, -1), downCls: first || i >= s.nodes.length - 1 ? 'dis' : '', down: () => mvAt(i, 1), dupCls: first ? 'dis' : '', dup: () => dupAt(i),
+offCls: first ? 'dis' : '', offLabel: n.off ? 'Turn on' : 'Turn off', toggle: () => patchAt(i, { off: !n.off }), showCfg: host === 'side' && s.agentOpen, cfg: () => set({ sel: Object.assign({}, s.sel, { flow: i }), rside: 'insp', pane: s.pane === 'agent' ? 'stage' : s.pane, itab: 'props' }),
+delCls: first || s.nodes.length <= 2 ? 'dis' : '', del: () => delAt(i) }; }),
+// icons
+q: s.q, onQuery: (e) => set({ q: e.target.value }), clearQuery: () => set({ q: '' }),
+sizeOpts: [16, 24, 32, 48].map((z) => ({ label: String(z), cls: s.size === z ? 'on' : '', pick: () => set({ size: z }) })),
+icons: iconList.map((x) => ({ name: x[0], d: x[2], sz: s.size, sw: strokeW, fill: s.fill ? 'currentColor' : 'none', cls: x[0] === s.iconSel ? 'on' : '', pick: () => set({ iconSel: x[0] }) })),
+hasIcons: iconList.length > 0, noIcons: iconList.length === 0,
+tileStyle: 'background:' + colw[1] + ';color:' + colw[2] + ';',
+selD: iconObj[2], selSw: strokeW, selFill: s.fill ? 'currentColor' : 'none', selName,
+previews: [16, 24, 32, 64].map((z) => ({ sz: z })),
+// fonts
+fontStyle, fontName: fam[0], fontRole: fam[1], weightName: wt[0], scale, showPair: s.pair,
+// deck
+slideMax: presentOn ? 'max-width:min(100%,calc((100vh - 120px) * 1.7778));' : 'max-width:900px;',
+slPad: 'padding:' + DENS[s.opt.deck][1] + ';',
+acc: accD,
+d0: s.slide === 0, d1: s.slide === 1, d2: s.slide === 2, d3: s.slide === 3,
+showLong: !s.tight.deck,
+slideCount: (s.slide + 1) + ' / ' + SLIDES.length,
+prevSlide: () => set({ slide: (s.slide + SLIDES.length - 1) % SLIDES.length }),
+nextSlide: () => set({ slide: (s.slide + 1) % SLIDES.length }),
+notesText: s.notes ? 'Open with the one-line promise. Pause on each card and name the proof gate before moving on.' : 'No notes yet. Ask AgentSam to draft them.',
+notesColor: s.notes ? 'var(--text)' : 'var(--text-muted)',
+// composer / agent
+floatCard: floatHost && s.agentOpen, floatPill: floatHost && !s.agentOpen, showFab: host === 'side' && !s.agentOpen,
+pillText: 'Ask AgentSam',
+openAgent: () => set({ agentOpen: true }),
+closeAgent: () => set({ agentOpen: false, rside: 'insp', pane: s.pane === 'agent' ? 'stage' : s.pane }),
+openAgentSide: () => set({ agentOpen: true, rside: 'agent' }),
+newThread: () => set({ thread: [], undo: null, draft: '' }),
+msgs,
+hasLast: !!lastAi, lastText: lastAi ? lastAi.text : '', hasUndo: !!s.undo, undo,
+sugs: SUG[surf].map((g) => ({ t: g.t, run: apply(g) })),
+draft: s.draft, send,
+onDraft: (e) => { const v = e.target.value; const m = /(^|\s)@([^\s@]*)$/.exec(v); set(m ? { draft: v, tagOpen: true, tagQ: m[2], tagIx: 0 } : { draft: v, tagOpen: false, tagQ: '' }); },
+onKey: (e) => {
+if (s.tagOpen && tagOpts.length) {
+if (e.key === 'ArrowDown') { e.preventDefault(); set({ tagIx: (tagIx + 1) % tagOpts.length }); return; }
+if (e.key === 'ArrowUp') { e.preventDefault(); set({ tagIx: (tagIx + tagOpts.length - 1) % tagOpts.length }); return; }
+if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); addTag(tagOpts[tagIx]); return; }
+}
+if (e.key === 'Escape' && s.tagOpen) { e.preventDefault(); e.stopPropagation(); set({ tagOpen: false }); return; }
+if (e.key === 'Backspace' && !s.draft && tagged.length) { set({ tags: tagged.slice(0, -1) }); return; }
+if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+},
+cycleScope: () => set({ scope: (s.scope + 1) % SCOPES.length }),
+scopeLabel: SCOPES[s.scope] + ': ' + selName,
+sendBg: empty ? 'var(--assistant-shared-composer-send-disabled-background)' : 'var(--assistant-shared-composer-send-background)',
+sendFg: empty ? 'var(--assistant-shared-composer-send-disabled-foreground)' : 'var(--assistant-shared-composer-send-foreground)',
+// inspector
+itabs: itabsDef.map((t) => ({ label: t[1], cls: s.itab === t[0] ? 'on' : '', pick: () => set({ itab: t[0] }) })),
+tabProps: surf !== 'flow' && tabNow === 'props', tabSet: surf === 'flow' && tabNow === 'props', tabTest: surf === 'flow' && tabNow === 'test', tabCode: tabNow === 'code',
+selD2: surf === 'flow' ? KIND_D[flowData.nd.k] : '',
+fields: flowData ? flowData.fields : [],
+runStep: flowData ? flowData.runStep : () => {}, delStep: flowData ? flowData.delStep : () => {},
+delCls: surf === 'flow' && s.nodes.length <= 2 ? 'dis' : '',
+testIn: flowData ? flowData.testIn : '', onTestIn: flowData ? flowData.onTestIn : () => {},
+runLabel: s.testing ? 'Testing' : 'Test step',
+hasRes: !!flowData && !!flowData.got && s.testing !== flowData.nd.id, noRes: !(flowData && flowData.got && s.testing !== flowData.nd.id),
+resRows: flowData && flowData.got ? flowData.got.rows.map((r) => ({ k: r[0], v: r[1], cls: r[2] })) : [], resOut: flowData && flowData.got ? flowData.got.out : '',
+inspTitle, inspSub, rows: rows.map((r) => ({ k: r[0], v: r[1] })), optsTitle, opts, swTitle, sw, showSw: sw.length > 0, code,
+showInspAsk: host === 'inspect',
+panes: PANES.map((p) => ({ label: p[1], d: p[2], cls: s.pane === p[0] ? 'on' : '', pick: () => set({ pane: p[0] }) }))
+};
+}
+}
+</script>
+</body>
+</html>

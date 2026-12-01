@@ -169,7 +169,7 @@ export async function buildContextPack(env, routing = {}, message = "", options 
     }
     if (routing.mcp_servers?.length) {
       blocks.push(formatMcpForPrompt(routing.mcp_servers, options.bridge_ready));
-      sourceTables.push("agentsam_mcp_servers");
+      sourceTables.push("agentsam_plugins");
     }
     if (routing.workflow) {
       blocks.push(

@@ -3,18 +3,25 @@ import { getStudioModelVisibilityPreferences, setStudioModelVisibilityPreference
 export { getStudioModelVisibilityPreferences, setStudioModelVisibilityPreference };
 /** Existing agentsam_user_ui_preferences account SSOT. No new settings tables. */
 const answer=(payload,status=200)=>Response.json(payload,{status,headers:{"cache-control":"no-store"}});
-const defaults={openLastProject:false,showRuntimeReceipts:false};
+const defaults={openLastProject:false,showRuntimeReceipts:false,commandVisibility:{}};
+const COMMAND_VISIBILITY_ID=/^[a-z0-9][a-z0-9._:-]{0,119}$/i;
 function decode(value){
  try{
   const object=JSON.parse(String(value||"{}"));
   return object && typeof object==="object" && !Array.isArray(object)?object:{};
  }catch{return {};}
 }
-
+function normalizeCommandVisibility(value){
+ if(!value||typeof value!=="object"||Array.isArray(value))return {};
+ return Object.fromEntries(Object.entries(value)
+  .filter(([id,visible])=>COMMAND_VISIBILITY_ID.test(id)&&typeof visible==="boolean")
+  .slice(0,128));
+}
 function normalize(data){
  return {
   openLastProject:data?.openLastProject===true,
   showRuntimeReceipts:data?.showRuntimeReceipts===true,
+  commandVisibility:normalizeCommandVisibility(data?.commandVisibility),
  };
 }
 export async function handleStudioUserPreferences(request,env,accountId){
@@ -36,7 +43,20 @@ export async function handleStudioUserPreferences(request,env,accountId){
  if(!input||typeof input!=="object"||Array.isArray(input)||
    typeof input.openLastProject!=="boolean"||typeof input.showRuntimeReceipts!=="boolean")
    return answer({ok:false,error:"preferences_invalid"},400);
- const next={...existing,settings_general:normalize(input)};
+ if(input.commandVisibility!==undefined){
+  if(!input.commandVisibility||typeof input.commandVisibility!=="object"||
+    Array.isArray(input.commandVisibility)||Object.keys(input.commandVisibility).length>128||
+    Object.entries(input.commandVisibility).some(([id,visible])=>
+      !COMMAND_VISIBILITY_ID.test(id)||typeof visible!=="boolean"))
+    return answer({ok:false,error:"command_visibility_invalid"},400);
+ }
+ const current=normalize(existing.settings_general||defaults);
+ const nextPreferences=normalize({
+  ...input,
+  commandVisibility:input.commandVisibility===undefined
+    ?current.commandVisibility:input.commandVisibility,
+ });
+ const next={...existing,settings_general:nextPreferences};
  await env.DB.prepare(`INSERT INTO agentsam_user_ui_preferences
    (account_id,ui_preferences_json,updated_at)
    VALUES (?,?,unixepoch())

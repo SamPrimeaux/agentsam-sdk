@@ -32,7 +32,11 @@ export const TERMINAL_FONTS: ReadonlyArray<{ id: TerminalFontId; label: string; 
   { id: "jetbrains", label: "JetBrains Mono", family: "'JetBrains Mono', ui-monospace, Menlo, monospace" },
 ];
 
+export type TerminalFontWeight = 300 | 400 | 500 | 600 | 700;
+export const TERMINAL_FONT_WEIGHTS = [300, 400, 500, 600, 700] as const;
+
 export type SessionAppearance = {
+  fontWeight?: TerminalFontWeight;
   profileId?: TerminalProfileId;
   background?: string;
   foreground?: string;
@@ -74,6 +78,7 @@ export type ResolvedAppearance = {
   lineHeight: number;
   fontId: TerminalFontId;
   fontFamily: string;
+  fontWeight: TerminalFontWeight;
   minimumContrastRatio: number;
   /** WCAG contrast of foreground on background; xterm also enforces the minimum per cell. */
   contrast: number;
@@ -228,6 +233,7 @@ export function resolveAppearance({ tokens, defaultProfileId, defaultFontId = "s
     ? override!.fontId! : (TERMINAL_FONTS.some((font) => font.id === defaultFontId) ? defaultFontId! : "system");
   return {
     fontId,
+    fontWeight: TERMINAL_FONT_WEIGHTS.includes(override?.fontWeight as TerminalFontWeight) ? override!.fontWeight! : 400,
     fontFamily: TERMINAL_FONTS.find((font) => font.id === fontId)!.family,
     profileId,
     profileLabel: label,
@@ -240,7 +246,11 @@ export function resolveAppearance({ tokens, defaultProfileId, defaultFontId = "s
   };
 }
 
+export type SavedTerminalProfile = {id:string; name:string; appearance:SessionAppearance};
 type AppearanceState = {
+  savedProfiles: SavedTerminalProfile[];
+  saveProfile(sessionId:string,name:string): string;
+  applySavedProfile(sessionId:string,id:string): void;
   defaultProfileId: TerminalProfileId;
   defaultFontId: TerminalFontId;
   sessions: Record<string, SessionAppearance>;
@@ -257,6 +267,7 @@ const FONT_IDS = new Set<string>(TERMINAL_FONTS.map((f) => f.id));
 
 function sanitize(patch: SessionAppearance): SessionAppearance {
   const out: SessionAppearance = {};
+  if (patch.fontWeight !== undefined && TERMINAL_FONT_WEIGHTS.includes(patch.fontWeight)) out.fontWeight = patch.fontWeight;
   if (patch.profileId !== undefined && PROFILE_IDS.has(patch.profileId)) out.profileId = patch.profileId;
   const bg = normalizeHex(patch.background);
   if (bg) out.background = bg;
@@ -274,6 +285,18 @@ export const useTerminalAppearanceStore = create<AppearanceState>()(
       defaultProfileId: "cms",
       defaultFontId: "system",
       sessions: {},
+      savedProfiles: [],
+      saveProfile(sessionId,name) {
+        const clean = name.trim().slice(0,60);
+        if (!clean) return "";
+        const current = resolveSessionAppearance(sessionId);
+        const profile = {id:crypto.randomUUID(),name:clean,appearance:sanitize({profileId:current.profileId,background:current.theme.background,foreground:current.theme.foreground,fontId:current.fontId,fontSize:current.fontSize,fontWeight:current.fontWeight,lineHeight:current.lineHeight})};
+        set(state=>({savedProfiles:[...state.savedProfiles,profile]}));
+        return profile.id;
+      },
+      applySavedProfile(sessionId,id) {
+        set(state=>{const profile=state.savedProfiles.find(p=>p.id===id);return profile?{sessions:{...state.sessions,[sessionId]:sanitize(profile.appearance)}}:state;});
+      },
       setDefaultProfile(id) {
         if (PROFILE_IDS.has(id)) set({ defaultProfileId: id });
       },
@@ -290,8 +313,8 @@ export const useTerminalAppearanceStore = create<AppearanceState>()(
         if (!sessionId || !PROFILE_IDS.has(id)) return;
         set((state) => {
           // Choosing a named profile replaces that session's custom colors only.
-          const { fontSize, lineHeight, fontId } = state.sessions[sessionId] ?? {};
-          return { sessions: { ...state.sessions, [sessionId]: { profileId: id, fontSize, lineHeight, fontId } } };
+          const { fontSize, lineHeight, fontId, fontWeight } = state.sessions[sessionId] ?? {};
+          return { sessions: { ...state.sessions, [sessionId]: { profileId: id, fontSize, lineHeight, fontId, fontWeight } } };
         });
       },
       resetSession(sessionId) {
@@ -313,7 +336,7 @@ export const useTerminalAppearanceStore = create<AppearanceState>()(
     {
       name: "agentsam-terminal-appearance-v1",
       storage: createJSONStorage(() => localStorage),
-      partialize: (state) => ({ defaultProfileId: state.defaultProfileId, defaultFontId: state.defaultFontId, sessions: state.sessions }),
+      partialize: (state) => ({ defaultProfileId: state.defaultProfileId, defaultFontId: state.defaultFontId, sessions: state.sessions, savedProfiles: state.savedProfiles }),
     },
   ),
 );

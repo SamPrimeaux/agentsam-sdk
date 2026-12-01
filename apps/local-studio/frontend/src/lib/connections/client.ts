@@ -388,8 +388,20 @@ export function installLocalStudioPublicPlugin(pluginKey: string) {
     'POST','/api/plugins/install',{plugin_key:pluginKey}
   );
 }
-export function registerLocalStudioMcpServer(input:{url:string;name?:string}) {
-  return pluginCatalogRequest<{ok:true;pluginId:string;pluginKey:string;status:string}>('POST','/api/plugins/mcp',input);
+export type LocalStudioMcpRegistrationInput = {
+  url:string;name?:string;description?:string;
+  authMode:"oauth"|"none"|"optional";
+  connectionMode:"server_url"|"tunnel";
+  riskAcknowledged:true;
+};
+export type LocalStudioMcpRegistrationResult = {
+  ok:true;pluginId:string;pluginKey:string;name:string;
+  status:"connected"|"requires_connection"|"unreachable";
+  authType:"oauth"|"none";connectionMode:"server_url"|"tunnel";
+  registeredTools?:number;errorCode?:string;
+};
+export function registerLocalStudioMcpServer(input:LocalStudioMcpRegistrationInput) {
+  return pluginCatalogRequest<LocalStudioMcpRegistrationResult>('POST','/api/plugins/mcp',input);
 }
 export function checkLocalStudioPluginHealth(pluginId:string) {
   if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');

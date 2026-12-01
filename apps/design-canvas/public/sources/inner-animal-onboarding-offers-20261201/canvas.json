@@ -1,0 +1,1193 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 2450,
+      "title": "1 · Choose a plan",
+      "expand": "fill"
+    },
+    {
+      "file": "Checkout.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2 · Start trial (checkout)",
+      "expand": "fill"
+    },
+    {
+      "file": "SetupGoals.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "3 · What can we help you do",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "Onboarding.dc.html",
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "4 · Workspace setup",
+      "expand": "fill",
+      "is_interactive": true
+    },
+    {
+      "file": "WelcomeHome.dc.html",
+      "x": 6080,
+      "y": 0,
+      "w": 1440,
+      "h": 1500,
+      "title": "5 · First-run home",
+      "expand": "fill"
+    },
+    {
+      "file": "StyleSpec.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1700,
+      "title": "Style spec · charcoal green",
+      "expand": "fill",
+      "page": "tokens"
+    },
+    {
+      "file": "CanvasEditor.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "1 · Canvas editor",
+      "page": "dash",
+      "is_interactive": true
+    },
+    {
+      "file": "CanvasLibrary.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2 · Library (curate)",
+      "page": "dash",
+      "is_interactive": true
+    },
+    {
+      "file": "StoreToLibrary.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "3 · Save to library",
+      "page": "dash",
+      "is_interactive": true
+    },
+    {
+      "file": "AppListing.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1240,
+      "title": "1 · App listing",
+      "page": "apps"
+    },
+    {
+      "file": "AppInstall.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2 · Install and permissions",
+      "page": "apps",
+      "is_interactive": true
+    },
+    {
+      "file": "AppInstalled.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 1320,
+      "title": "3 · Installed app page",
+      "page": "apps",
+      "is_interactive": true
+    },
+    {
+      "file": "EditorEmbeds.dc.html",
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "4 · Editor: Add menu and app embeds",
+      "page": "apps",
+      "is_interactive": true
+    },
+    {
+      "file": "Shell.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "1 · Global shell and panels",
+      "expand": "fill",
+      "page": "shell",
+      "is_interactive": true
+    },
+    {
+      "file": "ShellThreadMenu.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2 · Thread menu open",
+      "expand": "fill",
+      "print": "flow",
+      "page": "shell",
+      "is_interactive": true
+    },
+    {
+      "file": "ShellModelMenu.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "3 · Model picker open",
+      "expand": "fill",
+      "page": "shell",
+      "is_interactive": true
+    },
+    {
+      "file": "ShellCollapsed.dc.html",
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "4 · Sidenav and details collapsed",
+      "expand": "fill",
+      "page": "shell",
+      "is_interactive": true
+    },
+    {
+      "file": "ShellLight.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "3 · App shell",
+      "expand": "fill",
+      "page": "dl",
+      "is_interactive": true
+    },
+    {
+      "file": "DesignCanvas.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "1 · Dev dark (default)",
+      "expand": "fill",
+      "page": "dcanvas",
+      "is_interactive": true
+    },
+    {
+      "file": "DesignCanvasLight.dc.html",
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "4 · Design canvas",
+      "expand": "fill",
+      "page": "dl",
+      "is_interactive": true
+    },
+    {
+      "file": "DesignCanvasJump.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "3 · Jump to… menu",
+      "expand": "fill",
+      "page": "dcanvas",
+      "is_interactive": true
+    },
+    {
+      "file": "DesignCanvasSizes.dc.html",
+      "x": 4560,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "4 · Screen sizes (light)",
+      "expand": "fill",
+      "page": "dcanvas",
+      "is_interactive": true
+    },
+    {
+      "file": "DesignCanvasSettings.dc.html",
+      "x": 0,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "5 · Theme settings",
+      "expand": "fill",
+      "page": "dcanvas",
+      "is_interactive": true
+    },
+    {
+      "file": "DesignCanvasPublish.dc.html",
+      "x": 1520,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "6 · Publish popover",
+      "expand": "fill",
+      "page": "dcanvas",
+      "is_interactive": true
+    },
+    {
+      "file": "DesignCanvasPlay.dc.html",
+      "x": 3040,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "7 · Play-through (light)",
+      "expand": "fill",
+      "page": "dcanvas",
+      "is_interactive": true
+    },
+    {
+      "file": "MiniAgentSam.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "1 · Compact, on a selected block",
+      "expand": "fill",
+      "page": "mini",
+      "is_interactive": true
+    },
+    {
+      "file": "MiniAgentSamSettings.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2 · Expanded: block settings, scope, suggestions",
+      "expand": "fill",
+      "page": "mini",
+      "is_interactive": true
+    },
+    {
+      "file": "MiniAgentSamLight.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2 · miniAgentSam",
+      "expand": "fill",
+      "page": "dl",
+      "is_interactive": true
+    },
+    {
+      "file": "MiniAgentSamPublish.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "1 · Confirmation",
+      "expand": "fill",
+      "page": "status",
+      "is_interactive": true
+    },
+    {
+      "file": "ButtonVariants.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "1 · Rounded vs glass (dev dark)",
+      "expand": "fill",
+      "page": "btn",
+      "is_interactive": true
+    },
+    {
+      "file": "ButtonVariantsLight.dc.html",
+      "x": 0,
+      "y": 1000,
+      "w": 1440,
+      "h": 900,
+      "title": "5 · Buttons",
+      "expand": "fill",
+      "page": "dl",
+      "is_interactive": true
+    },
+    {
+      "file": "SideAssistant.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "1 · Docked, resizable",
+      "expand": "fill",
+      "page": "side",
+      "is_interactive": true
+    },
+    {
+      "file": "SideAssistantCollapsed.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "2 · Collapsed to launcher",
+      "expand": "fill",
+      "page": "side",
+      "is_interactive": true
+    },
+    {
+      "file": "SideAssistantWorkspace.dc.html",
+      "x": 3040,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "3 · Agent workspace (expanded)",
+      "expand": "fill",
+      "page": "side",
+      "is_interactive": true
+    },
+    {
+      "file": "SideAssistantMobile.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "1 · Mobile sheet",
+      "expand": "fill",
+      "page": "resp",
+      "is_interactive": true
+    },
+    {
+      "file": "SideAssistantLight.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "title": "1 · Side Assistant",
+      "expand": "fill",
+      "page": "dl",
+      "is_interactive": true
+    },
+    {
+      "file": "ComponentSourceMap.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1100,
+      "title": "1 · Old names to new tokens",
+      "expand": "fill",
+      "page": "map",
+      "is_interactive": true
+    },
+    {
+      "file": "ComponentSourceMapLight.dc.html",
+      "x": 1520,
+      "y": 0,
+      "w": 1440,
+      "h": 1100,
+      "title": "2 · Light",
+      "expand": "fill",
+      "page": "map",
+      "is_interactive": true
+    },
+    {
+      "file": "LoadingStates.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 1500,
+      "title": "1 · Loading states (dev dark)",
+      "expand": "fill",
+      "page": "load",
+      "is_interactive": true
+    },
+    {
+      "file": "LoadingStatesLight.dc.html",
+      "x": 0,
+      "y": 2020,
+      "w": 1440,
+      "h": 1500,
+      "title": "6 · Loading states",
+      "expand": "fill",
+      "page": "dl",
+      "is_interactive": true
+    },
+    {
+      "file": "WbThemeFullDesktop.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "1 · Themes, full composer (Desktop 1280)",
+      "expand": "fill",
+      "page": "wbs",
+      "is_interactive": true
+    },
+    {
+      "file": "WbFlowSideDesktop.dc.html",
+      "x": 1360,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "2 · Workflows, side agent (Desktop 1280)",
+      "expand": "fill",
+      "page": "wbs",
+      "is_interactive": true
+    },
+    {
+      "file": "WbIconsMiniDesktop.dc.html",
+      "x": 2720,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "3 · Icons, mini composer (Desktop 1280)",
+      "expand": "fill",
+      "page": "wbs",
+      "is_interactive": true
+    },
+    {
+      "file": "WbFontsInspectDesktop.dc.html",
+      "x": 4080,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "4 · Fonts, inspect (Desktop 1280)",
+      "expand": "fill",
+      "page": "wbs",
+      "is_interactive": true
+    },
+    {
+      "file": "WbDeckFullDesktop.dc.html",
+      "x": 5440,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "5 · Decks, full composer (Desktop 1280)",
+      "expand": "fill",
+      "page": "wbs",
+      "is_interactive": true
+    },
+    {
+      "file": "WbThemeSideWide.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1920,
+      "h": 1080,
+      "title": "1 · Themes, side agent (Wide 1920)",
+      "expand": "fill",
+      "page": "wbz",
+      "is_interactive": true
+    },
+    {
+      "file": "WbThemeSideTabletL.dc.html",
+      "x": 2000,
+      "y": 0,
+      "w": 1024,
+      "h": 768,
+      "title": "2 · Themes, side agent (Tablet landscape 1024)",
+      "expand": "fill",
+      "page": "wbz",
+      "is_interactive": true
+    },
+    {
+      "file": "WbThemeSideTablet.dc.html",
+      "x": 3104,
+      "y": 0,
+      "w": 768,
+      "h": 1024,
+      "title": "3 · Themes, side agent (Tablet 768)",
+      "expand": "fill",
+      "page": "wbz",
+      "is_interactive": true
+    },
+    {
+      "file": "WbIconsMiniTabletL.dc.html",
+      "x": 0,
+      "y": 1200,
+      "w": 1024,
+      "h": 768,
+      "title": "4 · Icons, mini composer (Tablet landscape 1024)",
+      "expand": "fill",
+      "page": "wbz",
+      "is_interactive": true
+    },
+    {
+      "file": "WbIconsMiniTablet.dc.html",
+      "x": 1104,
+      "y": 1200,
+      "w": 768,
+      "h": 1024,
+      "title": "5 · Icons, mini composer (Tablet 768)",
+      "expand": "fill",
+      "page": "wbz",
+      "is_interactive": true
+    },
+    {
+      "file": "WbDeckFullTabletL.dc.html",
+      "x": 1952,
+      "y": 1200,
+      "w": 1024,
+      "h": 768,
+      "title": "6 · Decks, full composer (Tablet landscape 1024)",
+      "expand": "fill",
+      "page": "wbz",
+      "is_interactive": true
+    },
+    {
+      "file": "WbDeckFullTablet.dc.html",
+      "x": 0,
+      "y": 2344,
+      "w": 768,
+      "h": 1024,
+      "title": "7 · Decks, full composer (Tablet 768)",
+      "expand": "fill",
+      "page": "wbz",
+      "is_interactive": true
+    },
+    {
+      "file": "WbFlowSideTabletL.dc.html",
+      "x": 848,
+      "y": 2344,
+      "w": 1024,
+      "h": 768,
+      "title": "8 · Workflows, side agent (Tablet landscape 1024)",
+      "expand": "fill",
+      "page": "wbz",
+      "is_interactive": true
+    },
+    {
+      "file": "WbFlowSideTablet.dc.html",
+      "x": 1952,
+      "y": 2344,
+      "w": 768,
+      "h": 1024,
+      "title": "9 · Workflows, side agent (Tablet 768)",
+      "expand": "fill",
+      "page": "wbz",
+      "is_interactive": true
+    },
+    {
+      "file": "WbFontsInspectTabletL.dc.html",
+      "x": 0,
+      "y": 3488,
+      "w": 1024,
+      "h": 768,
+      "title": "10 · Fonts, inspect (Tablet landscape 1024)",
+      "expand": "fill",
+      "page": "wbz",
+      "is_interactive": true
+    },
+    {
+      "file": "WbFontsInspectTablet.dc.html",
+      "x": 1104,
+      "y": 3488,
+      "w": 768,
+      "h": 1024,
+      "title": "11 · Fonts, inspect (Tablet 768)",
+      "expand": "fill",
+      "page": "wbz",
+      "is_interactive": true
+    },
+    {
+      "file": "WbThemeMiniDesktop.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "1 · Themes, mini composer (Desktop 1280)",
+      "expand": "fill",
+      "page": "wbh",
+      "is_interactive": true
+    },
+    {
+      "file": "WbThemeInspectDesktop.dc.html",
+      "x": 1360,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "2 · Themes, inspect (Desktop 1280)",
+      "expand": "fill",
+      "page": "wbh",
+      "is_interactive": true
+    },
+    {
+      "file": "WbThemeFullDesktopLight.dc.html",
+      "x": 2720,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "3 · Themes, full composer (Desktop 1280) · light",
+      "expand": "fill",
+      "page": "wbh",
+      "is_interactive": true
+    },
+    {
+      "file": "WbFlowSideDesktopLight.dc.html",
+      "x": 4080,
+      "y": 0,
+      "w": 1280,
+      "h": 800,
+      "title": "4 · Workflows, side agent (Desktop 1280) · light",
+      "expand": "fill",
+      "page": "wbh",
+      "is_interactive": true
+    },
+    {
+      "file": "WbIconsMiniDesktopLight.dc.html",
+      "x": 0,
+      "y": 920,
+      "w": 1280,
+      "h": 800,
+      "title": "5 · Icons, mini composer (Desktop 1280) · light",
+      "expand": "fill",
+      "page": "wbh",
+      "is_interactive": true
+    },
+    {
+      "file": "WbFontsInspectDesktopLight.dc.html",
+      "x": 1360,
+      "y": 920,
+      "w": 1280,
+      "h": 800,
+      "title": "6 · Fonts, inspect (Desktop 1280) · light",
+      "expand": "fill",
+      "page": "wbh",
+      "is_interactive": true
+    },
+    {
+      "file": "WbDeckFullDesktopLight.dc.html",
+      "x": 2720,
+      "y": 920,
+      "w": 1280,
+      "h": 800,
+      "title": "7 · Decks, full composer (Desktop 1280) · light",
+      "expand": "fill",
+      "page": "wbh",
+      "is_interactive": true
+    },
+    {
+      "file": "Workbench.dc.html",
+      "x": 7600,
+      "y": 0,
+      "w": 1440,
+      "h": 900
+    },
+    {
+      "file": "AgentSamMobile.dc.html",
+      "x": 9120,
+      "y": 0,
+      "w": 375,
+      "h": 812
+    },
+    {
+      "file": "MsChats.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "1 · Chats",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsChatThread.dc.html",
+      "x": 455,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "2 · Chat thread",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsSpaces.dc.html",
+      "x": 910,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "3 · Spaces",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsFiles.dc.html",
+      "x": 1365,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "4 · Files",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsWorkflows.dc.html",
+      "x": 1820,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "5 · Workflows",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsArtifacts.dc.html",
+      "x": 2275,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "title": "6 · Artifacts and templates",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsMenu.dc.html",
+      "x": 0,
+      "y": 932,
+      "w": 375,
+      "h": 812,
+      "title": "7 · Menu",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvas.dc.html",
+      "x": 455,
+      "y": 932,
+      "w": 375,
+      "h": 812,
+      "title": "8 · Canvas, all artboards",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasBoard.dc.html",
+      "x": 910,
+      "y": 932,
+      "w": 375,
+      "h": 812,
+      "title": "9 · Open an artboard",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasPages.dc.html",
+      "x": 1365,
+      "y": 932,
+      "w": 375,
+      "h": 812,
+      "title": "10 · Pages drawer",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasInsert.dc.html",
+      "x": 1820,
+      "y": 932,
+      "w": 375,
+      "h": 812,
+      "title": "11 · Insert drawer",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasComment.dc.html",
+      "x": 2275,
+      "y": 932,
+      "w": 375,
+      "h": 812,
+      "title": "12 · Tap anywhere to comment",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasCompose.dc.html",
+      "x": 0,
+      "y": 1864,
+      "w": 375,
+      "h": 812,
+      "title": "13 · Add a comment",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasComments.dc.html",
+      "x": 455,
+      "y": 1864,
+      "w": 375,
+      "h": 812,
+      "title": "14 · Comments drawer",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasInspect.dc.html",
+      "x": 910,
+      "y": 1864,
+      "w": 375,
+      "h": 812,
+      "title": "15 · Properties and AgentSam",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasPlay.dc.html",
+      "x": 1365,
+      "y": 1864,
+      "w": 375,
+      "h": 812,
+      "title": "16 · Play",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasMore.dc.html",
+      "x": 1820,
+      "y": 1864,
+      "w": 375,
+      "h": 812,
+      "title": "17 · More menu",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasShare.dc.html",
+      "x": 2275,
+      "y": 1864,
+      "w": 375,
+      "h": 812,
+      "title": "18 · Share",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsChatsLight.dc.html",
+      "x": 0,
+      "y": 2796,
+      "w": 375,
+      "h": 812,
+      "title": "19 · Chats, light",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsArtifactsLight.dc.html",
+      "x": 455,
+      "y": 2796,
+      "w": 375,
+      "h": 812,
+      "title": "20 · Artifacts, light",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasBoardLight.dc.html",
+      "x": 910,
+      "y": 2796,
+      "w": 375,
+      "h": 812,
+      "title": "21 · Open an artboard, light",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    },
+    {
+      "file": "MsCanvasInsertLight.dc.html",
+      "x": 1365,
+      "y": 2796,
+      "w": 375,
+      "h": 812,
+      "title": "22 · Insert drawer, light",
+      "expand": "fill",
+      "page": "ms",
+      "is_interactive": true
+    }
+  ],
+  "annotations": [
+    {
+      "id": "appstitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 6000,
+      "text": "App store: install an app, use it in the editor",
+      "kind": "title1",
+      "page": "apps"
+    },
+    {
+      "id": "btntitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 3000,
+      "text": "Shared components: buttons",
+      "kind": "title1",
+      "page": "btn"
+    },
+    {
+      "id": "dashtitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 4480,
+      "text": "Dashboard: canvas, library, save",
+      "kind": "title1",
+      "page": "dash"
+    },
+    {
+      "id": "dcanvastitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Design canvas editor: Jump to, screen sizes, play-through, publish, agent panel",
+      "kind": "title1",
+      "page": "dcanvas"
+    },
+    {
+      "id": "dltitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Dark and light: same components, two themes",
+      "kind": "title1",
+      "page": "dl"
+    },
+    {
+      "id": "flowtitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 8000,
+      "text": "Onboarding & offers: baseline flow",
+      "kind": "title1"
+    },
+    {
+      "id": "maptitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Component-to-source map and migration",
+      "kind": "title1",
+      "page": "map"
+    },
+    {
+      "id": "minititle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 6000,
+      "text": "miniAgentSam: compact and expanded",
+      "kind": "title1",
+      "page": "mini"
+    },
+    {
+      "id": "mstitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 8000,
+      "text": "AgentSam mobile: each screen is its own route",
+      "kind": "title1",
+      "page": "ms"
+    },
+    {
+      "id": "resptitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Assistant: coexistence and responsive",
+      "kind": "title1",
+      "page": "resp"
+    },
+    {
+      "id": "shelltitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 6000,
+      "text": "App shell: header, thread menu, side panels, composer",
+      "kind": "title1",
+      "page": "shell"
+    },
+    {
+      "id": "sidetitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Side Assistant: dock, resize, collapse, workspace",
+      "kind": "title1",
+      "page": "side"
+    },
+    {
+      "id": "statustitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 6000,
+      "text": "miniAgentSam: status and confirmation",
+      "kind": "title1",
+      "page": "status"
+    },
+    {
+      "id": "tokentitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 6000,
+      "text": "Foundations and semantic tokens",
+      "kind": "title1",
+      "page": "tokens"
+    },
+    {
+      "id": "wbhtitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 8000,
+      "text": "Workbench: hosts and light theme",
+      "kind": "title1",
+      "page": "wbh"
+    },
+    {
+      "id": "wbstitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 8000,
+      "text": "Workbench: one flexfit component, five surfaces",
+      "kind": "title1",
+      "page": "wbs"
+    },
+    {
+      "id": "wbztitle",
+      "x": 0,
+      "y": -320,
+      "w": 240,
+      "maxW": 8000,
+      "text": "Workbench: Wide, Desktop, Tablet and Mobile",
+      "kind": "title1",
+      "page": "wbz"
+    },
+    {
+      "id": "note-ccng0i",
+      "x": 813,
+      "y": 1145,
+      "w": 240,
+      "text": "",
+      "page": "wbh"
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  },
+  "pages": [
+    {
+      "id": "onb",
+      "name": "Onboarding and offers"
+    },
+    {
+      "id": "dash",
+      "name": "Dashboard canvas"
+    },
+    {
+      "id": "apps",
+      "name": "App store"
+    },
+    {
+      "id": "shell",
+      "name": "App shell"
+    },
+    {
+      "id": "dcanvas",
+      "name": "Assistant / Design Canvas"
+    },
+    {
+      "id": "mini",
+      "name": "miniAgentSam / Compact & Expanded"
+    },
+    {
+      "id": "btn",
+      "name": "AgentSam / Shared Assistant Components"
+    },
+    {
+      "id": "tokens",
+      "name": "AgentSam / Foundations & Semantic Tokens"
+    },
+    {
+      "id": "status",
+      "name": "miniAgentSam / Status & Feedback"
+    },
+    {
+      "id": "dl",
+      "name": "AgentSam / Dark & Light"
+    },
+    {
+      "id": "side",
+      "name": "Side Assistant / Dock & Resize"
+    },
+    {
+      "id": "resp",
+      "name": "Assistant / Coexistence & Responsive"
+    },
+    {
+      "id": "map",
+      "name": "AgentSam / Component-to-Source Map"
+    },
+    {
+      "id": "load",
+      "name": "AgentSam / Loading States"
+    },
+    {
+      "id": "wbs",
+      "name": "Workbench / Surfaces"
+    },
+    {
+      "id": "wbz",
+      "name": "Workbench / Flexfit Sizes"
+    },
+    {
+      "id": "wbh",
+      "name": "Workbench / Hosts & Light"
+    },
+    {
+      "id": "ms",
+      "name": "AgentSam / Mobile Routes"
+    }
+  ]
+}

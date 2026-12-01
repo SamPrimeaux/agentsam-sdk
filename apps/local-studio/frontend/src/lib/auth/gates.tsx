@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react
 import { GROK_PROVIDERS, authEnabled, signIn, signOut } from "./client";
 import { hasGateSessionMarker } from "./gate-session-marker";
 import { resolveSignInGateState } from "./sign-in-gate";
-import { useCurrentUser, useCurrentUserState } from "./use-current-user";
+import { browserIdentity, useCurrentUser, useCurrentUserState } from "./use-current-user";
 
 const subscribeToNothing = () => () => {};
 const noGateSessionOnServer = () => false;
@@ -39,7 +39,7 @@ export function SignedOut({ children }: { children: ReactNode }) {
 /**
  * Leave the SPA for the host-owned identity portal, retaining the requested
  * route. Callers must wait for a confirmed signed-out result before rendering.
- * A session transport error remains pending and offers retry in AuthProvider.
+ * A session transport error remains pending and offers contextual recovery in SignInGate.
  */
 export function RedirectToSignIn({ to = SIGN_IN_PATH }: { to?: string }) {
   const next = typeof window === 'undefined' ? '/' : window.location.pathname + window.location.search + window.location.hash;
@@ -56,9 +56,9 @@ export function SignInGate({
   children: ReactNode;
   fallback?: ReactNode;
 }) {
-  const { user, isPending } = useCurrentUserState();
+  const { user, isPending, error } = useCurrentUserState();
   const state = resolveSignInGateState({ isPending, hasUser: user !== null });
-  if (state === "pending") return null;
+  if (state === "pending") return error ? <div className="grid min-h-40 place-items-center p-6"><div className="max-w-xs space-y-3 text-center"><p role="status" className="text-sm text-muted-foreground">Account connection unavailable.</p><button type="button" className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm text-foreground" onClick={() => { void browserIdentity.refresh(); }}>Reconnect</button></div></div> : null;
   if (state === "signed_in") return <>{children}</>;
   return <>{fallback ?? <SignInButtons />}</>;
 }

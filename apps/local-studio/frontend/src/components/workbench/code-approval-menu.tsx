@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 type Approval={id:string;conversationId?:string;sessionId?:string;actionSummary?:string;toolName?:string;toolKey?:string;riskLevel?:string;sanitizedInput?:Record<string,unknown>};
 const endpoint="/api/agent-control/v1/approvals";
 const policyEndpoint="/api/settings/agents/policy";
-type ApprovalMode="ask"|"auto"|"custom";
+type ApprovalMode="ask"|"auto"|"custom"|"full";
+const MODE_LABEL:Record<ApprovalMode,string>={ask:"Ask for approval",auto:"Approve for me",custom:"Custom",full:"Full access"};
 type TrustedAction={toolKey:string;label:string;trusted:boolean;editable:boolean};
 export function CodeApprovalMenu({sessionId}:{sessionId:string}){
   const [open,setOpen]=useState(false);
@@ -17,11 +18,17 @@ export function CodeApprovalMenu({sessionId}:{sessionId:string}){
   const [actions,setActions]=useState<TrustedAction[]>([]);
   const [actionsOpen,setActionsOpen]=useState(false);
   useEffect(()=>{
+    // The composer label shows the saved policy, so read it once up front.
+    const abort=new AbortController();
+    fetch(policyEndpoint,{credentials:"same-origin",signal:abort.signal}).then(async r=>{if(!r.ok)return;const b=await r.json();if(["ask","auto","custom","full"].includes(b.policy?.approvalMode))setMode(b.policy.approvalMode);}).catch(()=>{});
+    return ()=>abort.abort();
+  },[]);
+  useEffect(()=>{
     if(!open)return;
     const abort=new AbortController();
     setBusy(true);setError("");
     setMode(null);
-    fetch(policyEndpoint,{credentials:"same-origin",signal:abort.signal}).then(async response=>{if(!response.ok)throw Error("Policy service unavailable");const body=await response.json();if(!["ask","auto","custom"].includes(body.policy?.approvalMode))throw Error("Invalid policy response");setMode(body.policy.approvalMode);}).catch(e=>{if(!abort.signal.aborted)setError(e.message);});
+    fetch(policyEndpoint,{credentials:"same-origin",signal:abort.signal}).then(async response=>{if(!response.ok)throw Error("Policy service unavailable");const body=await response.json();if(!["ask","auto","custom","full"].includes(body.policy?.approvalMode))throw Error("Invalid policy response");setMode(body.policy.approvalMode);}).catch(e=>{if(!abort.signal.aborted)setError(e.message);});
     fetch(endpoint+"?status=pending&limit=100",{credentials:"same-origin",signal:abort.signal}).then(async response=>{
       if(!response.ok)throw Error("Approval service unavailable ("+response.status+")");
       const body=await response.json();
@@ -63,8 +70,9 @@ export function CodeApprovalMenu({sessionId}:{sessionId:string}){
       setRevision(v=>v+1);
     }catch(e){setError(e instanceof Error?e.message:String(e));setBusy(false);}
   }
+  const shown:ApprovalMode=mode??"ask";
   return <>
-    <button type="button" className="code-approval-trigger" onClick={()=>setOpen(true)} aria-label="Action approval policy"><Settings size={19}/></button>
+    <button type="button" className="code-approval-trigger" onClick={()=>setOpen(true)} data-mode={shown} aria-label={"Action approval policy: "+MODE_LABEL[shown]}>{shown==="full"?<ShieldAlert size={15} aria-hidden="true"/>:<ShieldCheck size={15} aria-hidden="true"/>}<span className="code-approval-trigger__label">{MODE_LABEL[shown]}</span></button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="code-approval-sheet">
         <DialogTitle>How should AgentSam actions be approved?</DialogTitle>
@@ -72,7 +80,7 @@ export function CodeApprovalMenu({sessionId}:{sessionId:string}){
         <div className="code-approval-options">
           <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("ask")}><Hand size={21}/><span><strong>Ask for approval</strong><small>Confirm actions that require permission.</small></span>{mode==="ask"&&<Check size={19}/>}</button>
           <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("auto")}><ShieldCheck size={21}/><span><strong>Approve for me</strong><small>Save the account default for allowlisted actions. Required confirmations remain enforced.</small></span>{mode==="auto"&&<Check size={19}/>}</button>
-          <button type="button" className="code-approval-option" disabled><ShieldAlert size={21}/><span><strong>Full access</strong><small>Unrestricted execution is not available.</small></span></button>
+          <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("full")}><ShieldAlert size={21}/><span><strong>Full access</strong><small>Run actions without asking for approval.</small></span>{mode==="full"&&<Check size={19}/>}</button>
           <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("custom")}><Settings2 size={21}/><span><strong>Custom</strong><small>Use configured agent policies.</small></span>{mode==="custom"&&<Check size={19}/>}</button>
         </div>
         <button type="button" className="code-approval-option" onClick={()=>setActionsOpen(v=>!v)}><ShieldCheck size={18}/><span><strong>Trusted actions</strong><small>Manage eligible low-risk read-only actions.</small></span></button>

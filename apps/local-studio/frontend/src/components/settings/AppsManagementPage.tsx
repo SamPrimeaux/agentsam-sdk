@@ -15,8 +15,8 @@ export function AppsManagementPage(){
       <div><h2 className="text-lg font-semibold text-foreground">Apps</h2>
       <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Install, open, disable, or remove the existing admin applications for this account. Each app keeps its own editor and full route. Choose your tools below; plugins are managed in Plugins.</p></div>
     </header>
-    <div className="overflow-hidden rounded-xl border border-border bg-card py-5">
-      <AdminAppsDirectory loadApps={loadAccountApps} installApp={installAccountApp} removeApp={removeAccountApp} updateApp={setAccountAppEnabled} onInstalled={onChanged} onOpenApp={onOpen}/>
+    <div className="overflow-hidden rounded-2xl border border-border bg-card p-3 sm:p-5">
+      <AdminAppsDirectory variant="settings" loadApps={loadAccountApps} installApp={installAccountApp} removeApp={removeAccountApp} updateApp={setAccountAppEnabled} onInstalled={onChanged} onOpenApp={onOpen}/>
     </div>
     <div className="pt-2"><ToolsPreferences /></div>
   </section>;

@@ -1,8 +1,8 @@
+import {AgentSamMark} from './AgentSamMark';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlignCenter, AlignLeft, AlignRight, Bold, Check, ChevronDown, Crop, Italic,
-  Link2, MessageCircle, Palette, Settings2, SlidersHorizontal, Sparkles,
-  Square, Type, Underline
+  Link2, MessageCircle, Palette, Settings2, SlidersHorizontal, Square, Type, Underline
 } from 'lucide-react';
 import type { CreativeObject } from '../creative-model';
 import { MenuAction, MenuAvoidanceContext, MenuDivider, MenuPopover, type MenuAvoidRect } from './EditorMenus';
@@ -158,6 +158,6 @@ export function SelectionFormattingToolbar({ object, anchor, colors, onChange, o
     <span className="dcx-context-divider"/>
     <button type="button" className="dcx-context-icon-trigger" title="More formatting options" aria-label="More formatting options" onClick={onMore}><SlidersHorizontal size={15}/></button>
     <button type="button" className="dcx-context-icon-trigger" title="Comment" aria-label="Comment" onClick={onComment}><MessageCircle size={15}/></button>
-    {onAsk ? <button type="button" className="dcx-context-ask" aria-label="Ask AgentSam" title="Ask AgentSam" onClick={onAsk}><Sparkles size={14}/><span>Ask AgentSam</span></button> : null}
+    {onAsk ? <button type="button" className="dcx-context-ask" aria-label="Ask AgentSam" title="Ask AgentSam" onClick={onAsk}><AgentSamMark size={14}/><span>Ask AgentSam</span></button> : null}
   </div></MenuAvoidanceContext.Provider>;
 }

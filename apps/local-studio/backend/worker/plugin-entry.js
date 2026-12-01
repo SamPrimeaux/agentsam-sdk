@@ -12,13 +12,17 @@ const strings = (value, max = 50) => (Array.isArray(value) ? value : [])
   .filter(item => typeof item === 'string' && item).slice(0, max);
 
 export function entryFromDefinition(row) {
-  if (!row || row.plugin_kind !== 'mcp' || row.auth_type !== 'oauth' || !row.endpoint_url) fail('plugin_catalog_entry_not_found');
+  if (!row || row.plugin_kind !== 'mcp' || !['oauth','none'].includes(row.auth_type) || !row.endpoint_url) fail('plugin_catalog_entry_not_found');
   const config = json(row.config_json, {});
   const metadata = json(row.metadata_json, {});
-  // Standards-based servers (RFC 9728/8414 discovery, DCR) are either account-added or published as such.
+  // No-auth is only valid for an explicitly account-added custom MCP. Published
+  // catalog entries and first-party MCPs continue through the OAuth broker.
+  const noAuth = row.auth_type === 'none' && metadata.custom_mcp === true && metadata.identity_mode === 'none';
+  if (row.auth_type === 'none' && !noAuth) fail('plugin_catalog_permissions_unavailable');
+  // Standards-based servers (RFC 9728/8414 discovery, DCR) are account-added MCPs.
   const standard = metadata.custom_mcp === true || metadata.standard_mcp === true;
-  const identityMode = metadata.identity_mode === 'oauth_state_bound' ? 'oauth_state_bound' : 'studio_handoff';
-  if (standard && identityMode !== 'oauth_state_bound') fail('plugin_catalog_permissions_unavailable');
+  const identityMode = noAuth ? 'none' : metadata.identity_mode === 'oauth_state_bound' ? 'oauth_state_bound' : 'studio_handoff';
+  if (standard && identityMode !== 'oauth_state_bound' && !noAuth) fail('plugin_catalog_permissions_unavailable');
   const toolPermissions = (Array.isArray(config.tool_permissions) ? config.tool_permissions : []).map(item => ({
     id: String(item?.id || ''), title: String(item?.title || ''), scopes: strings(item?.scopes, 12),
     readOnly: item?.read_only === true, requiresApproval: item?.requires_approval === true,
@@ -28,6 +32,7 @@ export function entryFromDefinition(row) {
   const entry = {
     pluginKey: row.plugin_key,
     endpointUrl: row.endpoint_url,
+    authType: row.auth_type,
     oauthResource: typeof config.oauth_resource === 'string' && config.oauth_resource ? config.oauth_resource : row.endpoint_url,
     identityMode, standard,
     generic: toolPermissions.length === 0,

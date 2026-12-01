@@ -1,23 +1,47 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Command } from "cmdk";
-import { Box, FileCode, FolderGit2, Globe, MessageSquare, Plus, Search } from "lucide-react";
+import { Box, FileCode, MessageSquare, Plus, Search } from "lucide-react";
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { useWorkStore } from "@/lib/work/store";
-import { openBrowserSideStage } from "@/lib/work/open-browser-side-stage";
-import { navigateApp } from "@/lib/work/navigate";
 import { COMMANDS, runCommand } from "@/lib/commands/native-commands";
 
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
+  const [commandVisibility, setCommandVisibility] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
   const chats = useWorkStore((s) => s.chats);
   const projects = useWorkStore((s) => s.projects);
-  const startChat = useWorkStore((s) => s.startChat);
   const setActiveChat = useWorkStore((s) => s.setActiveChat);
   const setActiveProject = useWorkStore((s) => s.setActiveProject);
   const openSideTab = useWorkStore((s) => s.openSideTab);
-  const createProject = useWorkStore((s) => s.createProject);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadVisibility = async () => {
+      try {
+        const response = await fetch("/api/settings/preferences", {
+          credentials: "same-origin",
+          headers: { accept: "application/json" },
+        });
+        if (!response.ok) return;
+        const payload = await response.json() as { preferences?: { commandVisibility?: Record<string, boolean> } };
+        if (!cancelled) {
+          const visibility = payload.preferences?.commandVisibility;
+          setCommandVisibility(visibility && typeof visibility === "object" ? visibility : {});
+        }
+      } catch {
+        // Keep the established default availability if the preferences service is offline.
+      }
+    };
+    const onPreferencesChanged = () => void loadVisibility();
+    void loadVisibility();
+    window.addEventListener("agentsam:command-preferences-changed", onPreferencesChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("agentsam:command-preferences-changed", onPreferencesChanged);
+    };
+  }, []);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -46,27 +70,7 @@ export function CommandPalette() {
       <Command.Input placeholder="Search chats, projects, or run a command" />
       <Command.List>
         <Command.Empty>Nothing matches.</Command.Empty>
-        <Command.Group heading="Actions">
-          <Command.Item
-            onSelect={() => {
-              // Same command as File ▸ New Chat and its shortcut.
-              setOpen(false);
-              void runCommand("chat.new");
-            }}
-          >
-            <Plus className="size-4" />
-            New chat
-          </Command.Item>
-          <Command.Item
-            onSelect={() => {
-              createProject();
-              void navigate({ to: "/admin/projects" });
-              setOpen(false);
-            }}
-          >
-            <FolderGit2 className="size-4" />
-            New project
-          </Command.Item>
+        <Command.Group heading="Workspace">
           <Command.Item
             onSelect={() => {
               openSideTab("chat");
@@ -75,27 +79,6 @@ export function CommandPalette() {
           >
             <MessageSquare className="size-4" />
             New co-worker
-          </Command.Item>
-          <Command.Item
-            onSelect={() => {
-              useWorkStore.getState().toggleTerminal();
-              setOpen(false);
-            }}
-          >
-            <TerminalIcon className="size-4" />
-            Toggle CLI drawer
-          </Command.Item>
-          <Command.Item
-            onSelect={() => {
-              openBrowserSideStage();
-              if (/^\/(?:admin\/agentsam|agentsam|chats)(?:\/|$)/.test(window.location.pathname)) {
-                navigateApp("/admin/home");
-              }
-              setOpen(false);
-            }}
-          >
-            <Globe className="size-4" />
-            Open browser
           </Command.Item>
           <Command.Item
             onSelect={() => {
@@ -126,18 +109,18 @@ export function CommandPalette() {
             Chats
           </Command.Item>
         </Command.Group>
-        <Command.Group heading="Shell">
-          {COMMANDS.filter((command) => command.group === "Shell" && command.palette).map((command) => (
+        <Command.Group heading="Commands">
+          {COMMANDS.filter((command) => command.palette && commandVisibility[command.id] !== false).map((command) => (
             <Command.Item
               key={command.id}
-              value={`shell ${command.title}`}
+              value={command.group + " " + command.title}
               onSelect={() => {
                 setOpen(false);
-                // Defer so the palette dialog releases focus before the terminal/dialog takes it.
+                // Defer so the palette dialog releases focus before the command takes focus.
                 setTimeout(() => void runCommand(command.id), 0);
               }}
             >
-              <TerminalIcon className="size-4" />
+              {command.group === "Shell" ? <TerminalIcon className="size-4" /> : <Plus className="size-4" />}
               {command.title}
             </Command.Item>
           ))}

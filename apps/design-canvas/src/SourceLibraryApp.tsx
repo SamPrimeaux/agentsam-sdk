@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Box, ChevronDown, Code2, Download, Grid2X2, Hand, LayoutGrid, Maximize2, MessageSquare, MoreHorizontal, MousePointer2, PanelRight, Play, Square, RotateCcw, Save, Search, Upload, X } from 'lucide-react';
+import {AgentSamMark} from './components/AgentSamMark';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
+import { ArrowLeft, ArrowRight, Box, Hash, Scan, Type, StickyNote, Pencil, Circle, Undo2, Trash2, ChevronDown, Code2, Download, Grid2X2, Hand, LayoutGrid, Maximize2, MessageSquare, MoreHorizontal, MousePointer2, PanelRight, Play, Square, RotateCcw, Save, Search, Upload, X } from 'lucide-react';
 import manifest from '../public/sources/manifest.json';
 import sourceDocuments from './source-documents.generated.json';
 import './source-library.css';
-import { inlineProjectScripts, projectDocuments, updateSourceProject, type SourceProjectDocument } from './source-project';
+import type { DesignCanvasAgentContext } from './creative-model';
+import { mergeCanvasExport } from './annotation-transfer';
+import { CanvasAnnotations, type Annotation, type AnnotationTool } from './components/CanvasAnnotations';
 
 type Board = { id:string;filename:string;family:string;title:string;category:string;page:string;width:number;height:number;x:number;y:number;interactive:boolean;stock_asset_id?:string;flex?:boolean };
 type Viewport = { id:string;label:string;width:number;height:number };
-type Props = { onAsk?:(context:import('./creative-model').DesignCanvasAgentContext)=>void; artifactId?:string; assetsBase?:string; onNativeCanvas?:()=>void; onExit?:()=>void; initialBoardId?:string; project?:SourceProjectDocument; projectTitle?:string; onProjectChange?:(data:SourceProjectDocument)=>void };
+type Props = { assetsBase?:string; onNativeCanvas?:()=>void; onExit?:()=>void; initialBoardId?:string; onAsk?: (context:DesignCanvasAgentContext)=>void };
 type Draft = { content:string; updatedAt:string; width?:number; height?:number };
 type Adjustment = { name:string; value:string; start:number; end:number };
 function sourceAdjustments(html:string):Adjustment[]{
@@ -19,13 +22,18 @@ function sourceAdjustments(html:string):Adjustment[]{
   return { name:match[1], value:match[2], start, end:start + match[2].length };
  });
 }
+const boards = manifest.boards as Board[];
+const documents = sourceDocuments as Record<string,string>;
 const viewports = ((manifest as {viewports?:Viewport[]}).viewports||[]);
 const preferredGroups = ['Desktop GPT shell','Design canvas','Side Assistant','miniAgentSam','Apps & embeds','Canvas & library','Onboarding & offers','Design system','Light & responsive','Browser & control','Media & motion','Platform stock'];
 // Collections come from the manifest; the preferred order only sorts the ones it knows.
+const groups = [...preferredGroups.filter(name=>boards.some(b=>b.category===name)),...Array.from(new Set(boards.map(b=>b.category))).filter(name=>!preferredGroups.includes(name))];
 const groupLabels:Record<string,string> = {'Video editor':'Video editor','Desktop GPT shell':'Workspace shell','Side Assistant':'Assistant','miniAgentSam':'Assistant widget','Canvas & library':'Canvas references','Light & responsive':'Responsive layouts','Browser & control':'Browser tools','Platform stock':'Platform templates'};
 const familyLabels:Record<string,string> = {agentsam:'AgentSam designs',onboarding:'Onboarding', 'onboarding-exports':'Onboarding templates',reference:'References',media:'Media',stock:'Platform templates','uploaded-artboards':'AgentSam artboards'};
 for (const collection of (manifest as {collections?:Array<{id:string;title:string}>}).collections || []) familyLabels[collection.id] = collection.title;
 const persistKey = 'iam.design-canvas.app.v1';
+const blankSource='<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:Canvas;color:CanvasText"></body></html>';
+function readLocal<T>(key:string,fallback:T):T{try{return JSON.parse(localStorage.getItem(persistKey+'.'+key)||'null')??fallback}catch{return fallback}}
 function readDrafts():Record<string,Draft>{try{return JSON.parse(localStorage.getItem(persistKey)||'{}')||{};}catch{return {};}}
 function download(name:string,body:string,type:string){const blob=new Blob([body],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
 type Frame = { key:string; board:Board; width:number; height:number; label:string };
@@ -53,12 +61,20 @@ function changeStyle(html:string,layer:SourceLayer,property:string,value:string)
  const tag=re.test(raw)?raw.replace(re,()=>attr):raw.replace(/(\/?>)$/,()=>attr+(raw.endsWith('/>')?'/>':'>'));
  return html.slice(0,layer.start)+tag+html.slice(layer.end);
 }
-export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,initialBoardId,project,projectTitle,onProjectChange,onAsk,artifactId}:Props){
- const [originalProject]=useState(project);
- const [documents]=useState(()=>originalProject?projectDocuments(originalProject):sourceDocuments as Record<string,string>);
- const [boards]=useState(()=>originalProject?originalProject.sourceProject.boards:manifest.boards as Board[]);
- const groups=useMemo(()=>[...preferredGroups.filter(name=>boards.some(b=>b.category===name)),...Array.from(new Set(boards.map(b=>b.category))).filter(name=>!preferredGroups.includes(name))],[boards]);
- const initialBoard=boards.find(board=>board.id===initialBoardId)||(originalProject?boards[0]:undefined);
+export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,initialBoardId,onAsk}:Props){
+ const [localBoards,setLocalBoards]=useState<Board[]>(()=>readLocal('boards',[]));
+ const catalog=useMemo(()=>[...boards,...localBoards],[localBoards]);
+ const [annotations,setAnnotations]=useState<Record<string,Annotation[]>>(()=>readLocal('annotations',{}));
+ const [annotationTool,setAnnotationTool]=useState<AnnotationTool>('select');
+ const [annotationIds,setAnnotationIds]=useState<string[]>([]);
+ const annotationId=annotationIds.at(-1)||null;
+ const setAnnotationId=(id:string|null)=>setAnnotationIds(id?[id]:[]);
+ const [askOpen,setAskOpen]=useState(false);
+ const [askText,setAskText]=useState('');
+ const history=useRef<Record<string,Annotation[]>[]>([]);
+ function updateAnnotations(key:string,next:Annotation[]){setAnnotations(old=>{history.current=[...history.current.slice(-39),old];return {...old,[key]:next}})}
+ function undoAnnotations(){const previous=history.current.pop();if(previous){setAnnotations(previous);setAnnotationId(null)}}
+ const initialBoard=catalog.find(board=>board.id===initialBoardId);
  const [group,setGroup]=useState(initialBoard?.category||groups[0]);
  const [family,setFamily]=useState<string>(initialBoard?.family || 'all');
  const [query,setQuery]=useState('');
@@ -84,12 +100,11 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  const [split,setSplit]=useState(false);
  const [layerQuery,setLayerQuery]=useState('');
  const codeRef=useRef<HTMLTextAreaElement>(null);
- const [drafts,setDrafts]=useState<Record<string,Draft>>(()=>originalProject?{}:readDrafts());
- const [persistent] = useState(()=>{if(originalProject)return false;try{const k=persistKey+'.probe';localStorage.setItem(k,'1');localStorage.removeItem(k);return true;}catch{return false;}});
+ const [drafts,setDrafts]=useState<Record<string,Draft>>(readDrafts);
+ const [persistent] = useState(()=>{try{const k=persistKey+'.probe';localStorage.setItem(k,'1');localStorage.removeItem(k);return true;}catch{return false;}});
  const [source,setSource]=useState('');
  const [editing,setEditing]=useState('');
  const pendingEdits=useRef(new Map<string,string>());
- useEffect(()=>{const warn=(event:BeforeUnloadEvent)=>{if(!pendingEdits.current.size)return;event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[]);
  const layers=useMemo(()=>getSourceLayers(editing),[editing]);
  const layer=layers[layerIndex];
  const tokens=useMemo(()=>sourceAdjustments(editing),[editing]);
@@ -105,20 +120,13 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  },[sourcePosition,inspector,split]);
 
  const [message,setMessage]=useState('');
- const [notes,setNotes]=useState<Record<string,string>>(()=>{if(originalProject)return originalProject.sourceProject.notes;try{return JSON.parse(localStorage.getItem(persistKey+'.notes')||'{}')||{};}catch{return {};}});
+ const [notes,setNotes]=useState<Record<string,string>>(()=>{try{return JSON.parse(localStorage.getItem(persistKey+'.notes')||'{}')||{};}catch{return {};}});
  const [panning,setPanning]=useState(false);
- const projectChangeRef=useRef(onProjectChange);
- projectChangeRef.current=onProjectChange;
- useEffect(()=>{
-  if(!originalProject||!projectChangeRef.current)return;
-  const next=updateSourceProject(originalProject,drafts,notes,selected);
-  if(JSON.stringify(next)!==JSON.stringify(project))projectChangeRef.current(next);
- },[drafts,notes,originalProject]);
  const scrollRef=useRef<HTMLDivElement>(null);
  const fileInput=useRef<HTMLInputElement>(null);
  const pan=useRef<{x:number;y:number;left:number;top:number}|null>(null);
- const visible=useMemo(()=>boards.filter(b=>b.category===group&&(family==='all'||b.family===family)&&(!query||((b.title+' '+b.filename).toLowerCase().includes(query.toLowerCase())))).sort((a,b)=>a.y-b.y||a.x-b.x||a.title.localeCompare(b.title)),[group,family,query]);
- const active=boards.find(b=>b.id===selected)||visible[0];
+ const visible=useMemo(()=>catalog.filter(b=>b.category===group&&(family==='all'||b.family===family)&&(!query||((b.title+' '+b.filename).toLowerCase().includes(query.toLowerCase())))).sort((a,b)=>a.y-b.y||a.x-b.x||a.title.localeCompare(b.title)),[catalog,group,family,query]);
+ const active=catalog.find(b=>b.id===selected)||visible[0];
  function editSource(value:string){
   if(active)pendingEdits.current.set(active.id,value);
   setEditing(value);
@@ -156,14 +164,15 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
   else if(right&&commentsOpen)setCommentsOpen(false);
  },[compact,left,right,commentsOpen]);
  const currentDraft=active?drafts[active.id]:undefined;
- useEffect(()=>{const handler=(event:MessageEvent)=>{const data=event.data;if(!active||!data||data.__primetech_layer!==1||data.board!==active.id||!Number.isInteger(data.index)||data.index<0||data.index>=layers.length||editing!==(currentDraft?.content||source))return;const frame=Array.from(rootRef.current?.querySelectorAll('iframe')||[]).find(f=>f.contentWindow===event.source&&f.dataset.board===active.id);if(!frame)return;setLayerIndex(data.index);if(inspector==='source')setSourcePosition(layers[data.index]?.start ?? null);if(!compact&&!commentsOpen)setRight(true);};window.addEventListener('message',handler);return()=>window.removeEventListener('message',handler)},[active?.id,layers.length,editing,currentDraft?.content,source,compact,commentsOpen,layers,inspector]);
+ useEffect(()=>{const handler=(event:MessageEvent)=>{const data=event.data;if(!active||!data||data.__primetech_layer!==1||data.board!==active.id||!Number.isInteger(data.index)||data.index<0||data.index>=layers.length||editing!==(currentDraft?.content||source))return;const frame=Array.from(rootRef.current?.querySelectorAll('iframe')||[]).find(f=>f.contentWindow===event.source&&f.dataset.board===active.id);if(!frame)return;setAnnotationId(null);setLayerIndex(data.index);if(inspector==='source')setSourcePosition(layers[data.index]?.start ?? null);if(!compact&&!commentsOpen)setRight(true);};window.addEventListener('message',handler);return()=>window.removeEventListener('message',handler)},[active?.id,layers.length,editing,currentDraft?.content,source,compact,commentsOpen,layers,inspector]);
 
+ useEffect(()=>{try{localStorage.setItem(persistKey+'.annotations',JSON.stringify(annotations));localStorage.setItem(persistKey+'.boards',JSON.stringify(localBoards));}catch{setMessage('Could not save canvas objects locally. Export changes to retain them.')}},[annotations,localBoards]);
  useEffect(()=>{if(!persistent)return;try{localStorage.setItem(persistKey,JSON.stringify(drafts));}catch{setMessage('Could not save changes. Export a copy to keep them.');}},[drafts,persistent]);
  useEffect(()=>{if(!persistent)return;try{localStorage.setItem(persistKey+'.notes',JSON.stringify(notes));}catch{}},[notes,persistent]);
  useEffect(()=>{const key=JSON.stringify([group,family]);if(previousFilter.current===key)return;previousFilter.current=key;setFocus(false);setInteract(false);setSelected(visible[0]?.id||'');if(scrollRef.current)scrollRef.current.scrollTo({left:0,top:0});},[group,family]);
  useEffect(()=>{
   if(!active){setSource('');setEditing('');return;}
-  const content=documents[active.family+'/'+active.filename]||'';
+  const content=documents[active.family+'/'+active.filename]||blankSource;
   setSource(content);setEditing(pendingEdits.current.get(active.id)??drafts[active.id]?.content??content);setLayerIndex(-1);setLayerQuery('');setTokenQuery('');
  },[active?.id]);
  // Sandboxed frames can request only packaged design documents, never host APIs.
@@ -173,18 +182,23 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
    if(!data||data.__agentsam_canvas_need!==1||!Number.isInteger(data.id)||typeof data.path!=='string')return;
    const frames=document.querySelectorAll<HTMLIFrameElement>('.dca-app iframe');
    if(!Array.from(frames).some(frame=>frame.contentWindow===event.source))return;
-   const linked=boards.find(board=>board.family+'/'+board.filename===data.path);
-   const content=(linked&&drafts[linked.id]?.content)||documents[data.path];
+   const content=documents[data.path];
    if(typeof content!=='string')return;
    (event.source as Window).postMessage({__agentsam_canvas_document:1,id:data.id,body:content},'*');
   };
   window.addEventListener('message',handler);
   return()=>window.removeEventListener('message',handler);
- },[boards,documents,drafts]);
+ },[]);
 
+ function createArtboard(){
+  const id='local:'+crypto.randomUUID(),name='Artboard '+(localBoards.length+1);
+  const board:Board={id,filename:id.slice(6)+'.html',family:active?.family||'agentsam',title:name,category:group,page:active?.page||group,width:800,height:600,x:0,y:localBoards.length*660,interactive:false};
+  setLocalBoards(old=>[...old,board]);setDrafts(old=>({...old,[id]:{content:blankSource,updatedAt:new Date().toISOString()}}));setFamily(board.family);previousFilter.current=JSON.stringify([group,board.family]);select(board);
+ }
+ function activateTool(tool:AnnotationTool){setAnnotationTool(tool);setPanning(false);setInteract(false);if(active&&!focus)setFocus(true);}
  function closePicker(){setLeft(false);pickerRef.current?.focus();}
  function select(board:Board){
-  setSelected(board.id);
+  setSelected(board.id);setAnnotationId(null);setAnnotationTool('select');
   setFocus(true);
   setInteract(false);
   setAutoFit(true);
@@ -226,16 +240,23 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
   root?.addEventListener('keydown',onKey);
   return()=>root?.removeEventListener('keydown',onKey);
  },[left,menu,interact,commentsOpen,right]);
- function saveSource(){if(!active||!editing.trim())return;pendingEdits.current.delete(active.id);setDrafts(d=>({...d,[active.id]:{...d[active.id],content:editing,updatedAt:new Date().toISOString()}}));setMessage(originalProject?'Changes applied to the project. Check workspace save status for cloud confirmation.':persistent?'Reference draft saved in this browser only. Export HTML to keep a copy.':'Reference draft saved for this session only.');}
- function revertSource(){if(!active)return;pendingEdits.current.delete(active.id);const next={...drafts};delete next[active.id];setDrafts(next);setEditing(source);setMessage(originalProject?'Restored the artboard to its opening revision.':'Restored the bundled original.');}
- function exportAll(){const payload={schema:'agentsam.design-canvas.drafts.v1',title:'Design Canvas edits',exportedAt:new Date().toISOString(),drafts,notes};download('agentsam-design-canvas-edits.json',JSON.stringify(payload,null,2),'application/json');}
- async function importAll(file?:File){if(!file)return;try{const data=JSON.parse(await file.text());if(data.schema!=='agentsam.design-canvas.drafts.v1'||!data.drafts||typeof data.drafts!=='object')throw Error('This file is not a valid design export.');const valid=Object.fromEntries(Object.entries(data.drafts).filter(([id,v])=>boards.some(b=>b.id===id)&&typeof (v as Draft)?.content==='string'&&((v as Draft).content.length<250000))) as Record<string,Draft>;Object.keys(valid).forEach(id=>pendingEdits.current.delete(id));setDrafts(old=>({...old,...valid}));if(active&&valid[active.id])setEditing(valid[active.id].content);setNotes(old=>({...old,...(data.notes||{})}));setMessage('Imported '+Object.keys(valid).length+' edited artboards.');}catch(err){setMessage('This file could not be imported. Check the format and try again.');}}
+ function saveSource(){if(!active||!editing.trim())return;pendingEdits.current.delete(active.id);setDrafts(d=>({...d,[active.id]:{...d[active.id],content:editing,updatedAt:new Date().toISOString()}}));setMessage(persistent?'Changes saved in this browser. Export HTML to keep a copy.':'Changes saved for this session. Export HTML to keep a copy.');}
+ function revertSource(){if(!active)return;pendingEdits.current.delete(active.id);const next={...drafts};delete next[active.id];setDrafts(next);setEditing(source);setMessage('Restored the bundled original.');}
+ function exportAll(){const payload={schema:'agentsam.design-canvas.drafts.v1',title:'Design Canvas edits',exportedAt:new Date().toISOString(),drafts:{...drafts,...Object.fromEntries([...pendingEdits.current].map(([id,content])=>[id,{...drafts[id],content,updatedAt:new Date().toISOString()}]))},notes,annotations,localBoards};download('agentsam-design-canvas-edits.json',JSON.stringify(payload,null,2),'application/json');}
+ async function importAll(file?:File){if(!file)return;try{
+  if(file.size>20*1024*1024)throw Error('Export exceeds 20 MB.');
+  const result=mergeCanvasExport(JSON.parse(await file.text()),{drafts:{...drafts,...Object.fromEntries([...pendingEdits.current].map(([id,content])=>[id,{...drafts[id],content,updatedAt:new Date().toISOString()}]))},notes,annotations,localBoards},boards,viewports);
+  for(const id of pendingEdits.current.keys()){if(drafts[id])result.drafts[id]=drafts[id];else delete result.drafts[id];}
+  setDrafts(result.drafts);setNotes(result.notes);setAnnotations(result.annotations);setLocalBoards(result.localBoards);
+  if(active&&result.drafts[active.id]&&!pendingEdits.current.has(active.id))setEditing(result.drafts[active.id].content);
+  setMessage('Imported '+result.added+' records. '+result.conflicts+' existing records preserved.');
+ }catch(err){setMessage('Import failed: '+(err instanceof Error?err.message:'Invalid design export'));}}
+
  function srcDoc(board:Board){
-  let content=drafts[board.id]?.content||documents[board.family+'/'+board.filename];
+  let content=drafts[board.id]?.content||documents[board.family+'/'+board.filename]||(board.id.startsWith('local:')?blankSource:'');
   const selecting=focus&&!interact&&board.id===active?.id;
   if(content&&selecting){const nodes=getSourceLayers(content);for(let i=nodes.length-1;i>=0;i--){const n=nodes[i];const raw=content.slice(n.start,n.end);content=content.slice(0,n.start)+raw.replace(/(\/?>)$/,' data-pt-layer="'+i+'"$1')+content.slice(n.end);}}
   if(!content)return '<p>This reference could not be opened.</p>';
-  if(originalProject){try{content=inlineProjectScripts(content,board,documents);}catch{return '<p>This source contains an invalid script dependency.</p>';}}
   const folder=board.filename.includes('/')?board.filename.slice(0,board.filename.lastIndexOf('/')+1):'';
   const root=new URL(base+'/'+board.family+'/'+folder,location.href).href;
   const own=JSON.stringify(board.family+'/'+board.filename);
@@ -278,24 +299,27 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
   observer.observe(area);
   return()=>observer.disconnect();
  },[focus,autoFit,active?.id,fitWidth,fitHeight]);
- const componentBoard=layer?.component&&active?boards.find(board=>board.family===active.family&&board.filename===layer.component+'.dc.html'):undefined;
+ const componentBoard=layer?.component&&active?catalog.find(board=>board.family===active.family&&board.filename===layer.component+'.dc.html'):undefined;
  function openBoard(board:Board){
   previousFilter.current=JSON.stringify([board.category,family]);
   setGroup(board.category);setQuery('');select(board);
  }
+ const selectedFrame=activeFrames.find(f=>(annotations[f.key]||[]).some(a=>a.id===annotationId));
+ const selectedAnnotation=selectedFrame?(annotations[selectedFrame.key]||[]).find(a=>a.id===annotationId):undefined;
+ function editAnnotation(patch:Partial<Annotation>){if(selectedFrame&&selectedAnnotation)updateAnnotations(selectedFrame.key,(annotations[selectedFrame.key]||[]).map(a=>a.id===selectedAnnotation.id?{...a,...patch}:a))}
+ function askSelection(){if(!active||!onAsk||!askText.trim())return;onAsk({artifactType:'design',title:active.title,selection:selectedAnnotation?{id:selectedAnnotation.id,kind:annotationIds.length>1?"annotation-group":selectedAnnotation.kind,label:annotationIds.length>1?annotationIds.length+" selected objects":selectedAnnotation.text||selectedAnnotation.kind,source:JSON.stringify((annotations[selectedFrame!.key]||[]).filter(a=>annotationIds.includes(a.id)))}:layer?{id:String(layerIndex),kind:'html',label:layer.label,source:editing.slice(layer.start,layer.end)}:{id:active.id,kind:'artboard',label:active.title},comment:askText.trim()});setAskOpen(false);setAskText('')}
  const noteKey=active ? active.id+(layer?':layer:'+layerIndex:'') : '';
  const exportHTML=()=>{if(active)download(safeFile(active.filename),editing,'text/html');};
- const projectName=projectTitle||familyLabels[family]||'PrimeTech';
- const exit=()=>{if(pendingEdits.current.size&&!window.confirm('Discard unsaved source edits?'))return;onExit?.();};
+ const projectName=familyLabels[family]||'PrimeTech';
  const fullScreen=()=>{
   if(document.fullscreenElement===rootRef.current){void document.exitFullscreen();return;}
   void rootRef.current?.requestFullscreen().catch(()=>setMessage('Full screen is unavailable here.'));
  };
  return <div ref={rootRef} data-focused-creative={onExit ? 'true' : undefined} className={"dca-app"+(compact?" is-compact":"")}>
   <header className="dca-topbar">
-   {onExit&&<button className="dca-icon" aria-label="Back to templates" title={originalProject?"Back to workspace library":"Back to templates"} onClick={exit}><ArrowLeft size={17}/></button>}
+   {onExit&&<button className="dca-icon" aria-label="Back to templates" title="Back to templates" onClick={onExit}><ArrowLeft size={17}/></button>}
    <div className="dca-location">
-    <span className="dca-project">{projectName}{!originalProject?" · Reference":""}</span>
+    <span className="dca-project">{projectName}</span>
     <button ref={pickerRef} className="dca-picker-trigger" aria-label="Switch artboard" aria-expanded={left} onClick={()=>{setMenu(null);setLeft(!left);if(compact){setRight(false);setCommentsOpen(false);}}}>
      <span>{focus?active?.title:groupLabels[group]||group.replace(projectName+' / ','')}</span><ChevronDown size={14}/>
     </button>
@@ -328,12 +352,12 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
      <button className="dca-icon" aria-label="Close artboard picker" onClick={closePicker}><X size={16}/></button>
     </div>
     <div className="dca-picker-filters">
-     <select aria-label="Collection" value={family} onChange={e=>{const next=e.target.value;setFamily(next);setQuery('');const first=boards.find(b=>next==='all'||b.family===next);if(first)setGroup(first.category);}}><option value="all">All collections</option>{(originalProject?[originalProject.sourceProject.collectionId]:manifest.sets).map(id=><option key={id} value={id}>{originalProject?projectName:familyLabels[id]||id}</option>)}</select>
-     <select aria-label="Page" value={group} onChange={e=>{setGroup(e.target.value);setQuery('');}}>{groups.filter(name=>boards.some(b=>b.category===name&&(family==='all'||b.family===family))).map(name=><option key={name} value={name}>{groupLabels[name]||name.replace(projectName+' / ','')}</option>)}</select>
+     <select aria-label="Collection" value={family} onChange={e=>{const next=e.target.value;setFamily(next);setQuery('');const first=catalog.find(b=>next==='all'||b.family===next);if(first)setGroup(first.category);}}><option value="all">All collections</option>{manifest.sets.map(id=><option key={id} value={id}>{familyLabels[id]||id}</option>)}</select>
+     <select aria-label="Page" value={group} onChange={e=>{setGroup(e.target.value);setQuery('');}}>{groups.filter(name=>catalog.some(b=>b.category===name&&(family==='all'||b.family===family))).map(name=><option key={name} value={name}>{groupLabels[name]||name.replace(projectName+' / ','')}</option>)}</select>
     </div>
     <div className="dca-picker-results">
-     {(query.trim()?boards.filter(board=>(family==='all'||board.family===family)&&[board.title,board.filename,board.category].some(value=>value.toLowerCase().includes(query.trim().toLowerCase()))):visible).map(board=><button key={board.id} aria-current={active?.id===board.id?'true':undefined} onClick={()=>{openBoard(board);}}><Square size={14}/><span>{board.title}</span>{drafts[board.id]&&<i aria-label="Edited"/>}</button>)}
-     {query.trim()&&!boards.some(board=>(family==='all'||board.family===family)&&[board.title,board.filename,board.category].some(value=>value.toLowerCase().includes(query.trim().toLowerCase())))&&<p className="dca-muted">No matching artboards.</p>}
+     {(query.trim()?catalog.filter(board=>(family==='all'||board.family===family)&&[board.title,board.filename,board.category].some(value=>value.toLowerCase().includes(query.trim().toLowerCase()))):visible).map(board=><button key={board.id} aria-current={active?.id===board.id?'true':undefined} onClick={()=>{openBoard(board);}}><Square size={14}/><span>{board.title}</span>{drafts[board.id]&&<i aria-label="Edited"/>}</button>)}
+     {query.trim()&&!catalog.some(board=>(family==='all'||board.family===family)&&[board.title,board.filename,board.category].some(value=>value.toLowerCase().includes(query.trim().toLowerCase())))&&<p className="dca-muted">No matching artboards.</p>}
     </div>
    </section>
   </>}
@@ -349,7 +373,8 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
        return <article className={'dca-board'+(selectedBoard?' selected':'')} key={f.key} style={{'--dca-board-width':(f.width*zoom+4)+'px'} as CSSProperties}>
         <div className="dca-board-head"><span>{b.title}{f.label?' · '+f.label:''}</span><span>{f.width} × {f.height}</span></div>
         <div className="dca-frame-wrap" style={{'--dca-frame-width':f.width*zoom+'px','--dca-frame-height':f.height*zoom+'px'} as CSSProperties}>
-         <iframe title={b.title+(f.label?' ('+f.label+')':'')} srcDoc={srcDoc(b)} loading={focus?'eager':'lazy'} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" data-board={b.id} className="dca-source-iframe" style={{'--dca-natural-width':f.width+'px','--dca-natural-height':f.height+'px','--dca-scale':String(zoom),'--dca-events':focus&&selectedBoard&&!panning?'auto':'none'} as CSSProperties}/>
+         <iframe title={b.title+(f.label?' ('+f.label+')':'')} srcDoc={srcDoc(b)} loading={focus?'eager':'lazy'} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" data-board={b.id} className="dca-source-iframe" style={{'--dca-natural-width':f.width+'px','--dca-natural-height':f.height+'px','--dca-scale':String(zoom),'--dca-events':focus&&selectedBoard&&!panning&&annotationTool==='select'?'auto':'none'} as CSSProperties}/>
+         <CanvasAnnotations frameKey={f.key} width={f.width} height={f.height} objects={annotations[f.key]||[]} tool={focus&&selectedBoard&&!interact&&!panning?annotationTool:'select'} selectedId={selectedBoard?annotationId:null} selectedIds={selectedBoard?annotationIds.filter(id=>(annotations[f.key]||[]).some(a=>a.id===id)):[]} onMultiSelect={ids=>{setAnnotationIds(ids);if(ids.length){setLayerIndex(-1);setInspector("details");if(!compact)setRight(true)}}} editable={focus&&selectedBoard&&!interact&&!panning} onSelect={id=>{setAnnotationId(id);if(id){setLayerIndex(-1);setInspector('details');if(!compact)setRight(true)}}} onChange={next=>updateAnnotations(f.key,next)} onToolDone={()=>setAnnotationTool('select')}/>
          {!(focus&&selectedBoard)?<button className="dca-frame-select" aria-label={'Open '+b.title} onClick={()=>select(b)}><span>Open artboard <ArrowRight size={13}/></span></button>:null}
         </div>
        </article>;
@@ -357,13 +382,22 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
      </div>
     </div>
     <div className="dca-floating-tools" role="toolbar" aria-label="Canvas tools">
-     <Tooltip label="Select"><button className="dca-icon" aria-label="Select" aria-pressed={!panning&&!interact} onClick={()=>{setPanning(false);setInteract(false);}}><MousePointer2 size={17}/></button></Tooltip>
-     <Tooltip label="Pan with pointer"><button className="dca-icon" aria-label="Pan with pointer" aria-pressed={panning} onClick={()=>setPanning(!panning)}><Hand size={17}/></button></Tooltip>
+     <Tooltip label="Select"><button className="dca-icon" aria-label="Select" aria-pressed={!panning&&!interact&&annotationTool==='select'} onClick={()=>activateTool('select')}><MousePointer2 size={17}/></button></Tooltip>
+     <Tooltip label="Pan with pointer"><button className="dca-icon" aria-label="Pan with pointer" aria-pressed={panning} onClick={()=>{setPanning(!panning);setAnnotationTool('select');setInteract(false);}}><Hand size={17}/></button></Tooltip>
      <span className="dca-tool-divider"/>
-     <Tooltip label="Fit selected artboard"><button className="dca-icon" aria-label="Fit selected artboard" onClick={fitSelected}><Maximize2 size={17}/></button></Tooltip>
-     <Tooltip label="Artboard properties"><button className="dca-icon" aria-label="Artboard properties" onClick={()=>{setLayerIndex(-1);setInspector('details');setRight(true);if(compact)setCommentsOpen(false);}}><Square size={16}/></button></Tooltip>
-     <Tooltip label="Comment"><button className="dca-icon" aria-label="Comment" aria-pressed={commentsOpen} onClick={toggleComments}><MessageSquare size={16}/></button></Tooltip>
+     <Tooltip label="Marquee selection"><button className="dca-icon" aria-label="Marquee selection" aria-pressed={annotationTool==='marquee'} onClick={()=>activateTool('marquee')}><Scan size={17}/></button></Tooltip>
+     <Tooltip label="Text"><button className="dca-icon" aria-label="Text" aria-pressed={annotationTool==='text'} onClick={()=>activateTool('text')}><Type size={17}/></button></Tooltip>
+     <Tooltip label="Add artboard"><button className="dca-icon" aria-label="Add artboard" onClick={createArtboard}><Hash size={17}/></button></Tooltip>
+     <Tooltip label="Sticky note"><button className="dca-icon" aria-label="Sticky note" aria-pressed={annotationTool==='note'} onClick={()=>activateTool('note')}><StickyNote size={17}/></button></Tooltip>
+     <Tooltip label="Sketch"><button className="dca-icon" aria-label="Sketch" aria-pressed={annotationTool==='pen'} onClick={()=>activateTool('pen')}><Pencil size={17}/></button></Tooltip>
+     <Tooltip label="Rectangle"><button className="dca-icon" aria-label="Rectangle" aria-pressed={annotationTool==='rect'} onClick={()=>activateTool('rect')}><Square size={17}/></button></Tooltip>
+     <Tooltip label="Ellipse"><button className="dca-icon" aria-label="Ellipse" aria-pressed={annotationTool==='ellipse'} onClick={()=>activateTool('ellipse')}><Circle size={17}/></button></Tooltip>
+     <Tooltip label="Add comment"><button className="dca-icon" aria-label="Add comment" aria-pressed={annotationTool==='comment'} onClick={()=>activateTool('comment')}><MessageSquare size={16}/></button></Tooltip>
+     <Tooltip label="Undo annotation"><button className="dca-icon" aria-label="Undo annotation" onClick={undoAnnotations}><Undo2 size={16}/></button></Tooltip>
+     <span className="dca-tool-divider"/>
+     <button className="dca-ask-trigger" aria-label="Ask AgentSam" disabled={!onAsk||!active} title={onAsk?'Ask AgentSam about the selection':'Open this canvas inside AgentSam to attach a selection'} onClick={()=>setAskOpen(!askOpen)}><AgentSamMark size={15}/><span>Ask AgentSam</span></button>
     </div>
+    {askOpen&&<form className="dca-ask-popover" onSubmit={e=>{e.preventDefault();askSelection()}}><strong>Ask AgentSam</strong><small>{selectedAnnotation?.text||layer?.label||active?.title}</small><textarea aria-label="Ask AgentSam request" value={askText} onChange={e=>setAskText(e.target.value)} placeholder="Describe the change…"/><button className="dca-save" disabled={!askText.trim()}>Attach to conversation</button><button type="button" onClick={()=>setAskOpen(false)}>Cancel</button></form>}
     <div className="dca-zoom">
      {menu==='zoom'&&<div className="dca-popover dca-zoom-options" aria-label="Zoom options">
       <button onClick={fitSelected}>Fit artboard</button>
@@ -372,7 +406,9 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
      <button aria-label="Zoom level" aria-expanded={menu==='zoom'} onClick={()=>setMenu(menu==='zoom'?null:'zoom')}>{Math.round(zoom*100)}% <ChevronDown size={13}/></button>
     </div>
    </section>
-   {right&&<aside className="dca-inspector dca-side-panel" aria-label="Artboard inspector">
+   {right&&annotationIds.length>1&&selectedFrame&&<aside className="dca-inspector dca-side-panel"><div className="dca-panel-heading"><strong>{annotationIds.length} objects selected</strong><button className="dca-icon" aria-label="Clear selection" onClick={()=>setAnnotationIds([])}><X size={16}/></button></div><div className="dca-inspector-body"><p>Drag any selected object to move the group.</p><button onClick={()=>{const copies=(annotations[selectedFrame.key]||[]).filter(a=>annotationIds.includes(a.id)).map(a=>({...a,id:crypto.randomUUID(),x:a.x+16,y:a.y+16}));updateAnnotations(selectedFrame.key,[...(annotations[selectedFrame.key]||[]),...copies]);setAnnotationIds(copies.map(a=>a.id))}}>Duplicate selection</button><button onClick={()=>{updateAnnotations(selectedFrame.key,(annotations[selectedFrame.key]||[]).filter(a=>!annotationIds.includes(a.id)));setAnnotationIds([])}}><Trash2 size={15}/> Delete selection</button></div></aside>}
+   {right&&annotationIds.length===1&&selectedAnnotation&&<aside className="dca-inspector dca-side-panel" aria-label="Annotation properties"><div className="dca-panel-heading"><strong>{selectedAnnotation.kind==='note'?'Sticky note':selectedAnnotation.kind}</strong><button className="dca-icon" aria-label="Close annotation properties" onClick={()=>setRight(false)}><X size={16}/></button></div><div className="dca-inspector-body">{['text','note','comment'].includes(selectedAnnotation.kind)&&<textarea aria-label="Annotation text" key={selectedAnnotation.id} defaultValue={selectedAnnotation.text||''} onBlur={e=>editAnnotation({text:e.target.value})}/>}<section className="dca-property-section">{(['x','y','w','h'] as const).map(key=><label key={key}><span>{key}</span><input type="number" aria-label={'Annotation '+key} key={selectedAnnotation.id+key+selectedAnnotation[key]} defaultValue={Math.round(selectedAnnotation[key])} onBlur={e=>{const value=Number(e.target.value);if(Number.isFinite(value))editAnnotation({[key]:key==='w'||key==='h'?Math.max(8,value):value})}}/></label>)}</section><button onClick={()=>{if(selectedFrame)updateAnnotations(selectedFrame.key,(annotations[selectedFrame.key]||[]).filter(a=>a.id!==annotationId));setAnnotationId(null)}}><Trash2 size={15}/> Delete object</button></div></aside>}
+   {right&&!selectedAnnotation&&<aside className="dca-inspector dca-side-panel" aria-label="Artboard inspector">
       <div className="dca-inspector-tabs">
        {([['details','Properties'],['source','Code'],['adjustments','Adjustments']] as const).map(([tab,label])=><button key={tab} aria-pressed={inspector===tab} onClick={()=>setInspector(tab)}>{label}</button>)}
        <button className="dca-icon" aria-label="Close inspector" onClick={()=>setRight(false)}><X size={16}/></button>
@@ -407,15 +443,14 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
         </>:<p className="dca-muted">This artboard has no exported theme tokens. Select an element to change its styling in Properties, or open its HTML in Code.</p>}
        </div>}
        <footer className="dca-inspector-footer">
-        {originalProject&&onAsk&&active&&<button className="dca-icon" title="Ask AgentSam about selection" aria-label="Ask AgentSam about selection" onClick={()=>onAsk({artifactId,artifactType:'code',title:projectName,selection:{id:active.id,kind:layer?'source-element':'source-artboard',label:layer?.label||active.title,source:layer?editing.slice(layer.start,layer.end):editing.slice(0,12000)},comment:'Review this source selection in '+active.filename+'. Propose changes before applying them.'})}><MessageSquare size={15}/></button>}
         <button className="dca-save" disabled={!editing||editing===(currentDraft?.content||source)} onClick={saveSource}><Save size={14}/> Save and preview</button>
-        <button className="dca-icon" aria-label={originalProject?"Restore opening revision":"Restore original artboard"} title={originalProject?"Restore opening revision":"Restore original artboard"} disabled={!currentDraft&&editing===source} onClick={revertSource}><RotateCcw size={15}/></button>
+        <button className="dca-icon" aria-label="Restore original artboard" title="Restore original artboard" disabled={!currentDraft&&editing===source} onClick={revertSource}><RotateCcw size={15}/></button>
        </footer>
       </>}
     </aside>}
     {commentsOpen&&<aside className="dca-comments dca-side-panel" aria-label="Artboard comments">
      <div className="dca-panel-heading"><strong>Comments</strong><button className="dca-icon" aria-label="Close comments" onClick={()=>setCommentsOpen(false)}><X size={16}/></button></div>
-     {active&&<div className="dca-inspector-body"><h3>{layer?.label||active.title}</h3><textarea aria-label="Review comment" placeholder={originalProject?'Add a project comment':'Add a local comment'} value={notes[noteKey]||''} onChange={e=>setNotes(n=>({...n,[noteKey]:e.target.value}))}/><p className="dca-muted">{originalProject?"Project comments sync with the workspace.":"Reference comments stay in this browser."}</p></div>}
+     {active&&<div className="dca-inspector-body"><h3>{layer?.label||active.title}</h3><textarea aria-label="Review comment" placeholder="Add a local comment" value={notes[noteKey]||''} onChange={e=>setNotes(n=>({...n,[noteKey]:e.target.value}))}/><p className="dca-muted">Saved in this browser. Shared account access is not enabled.</p><h3>Anchored threads</h3>{activeFrames.flatMap(frame=>(annotations[frame.key]||[]).filter(a=>a.kind==='comment').map(comment=><article className="dca-thread-summary" key={comment.id}><button onClick={()=>{setFocus(true);setAnnotationTool('select');setAnnotationIds([comment.id]);setLayerIndex(-1);setInteract(false);setPanning(false)}}><MessageSquare size={14}/><span>{comment.text||'Untitled comment'}</span></button>{comment.replies?.map(reply=><p key={reply.id}>{reply.text}</p>)}<small>{comment.resolved?'Resolved':'Open'} · {comment.replies?.length||0} replies</small><button onClick={()=>updateAnnotations(frame.key,(annotations[frame.key]||[]).map(a=>a.id===comment.id?{...a,resolved:!a.resolved}:a))}>{comment.resolved?'Reopen':'Resolve'}</button></article>))}{!activeFrames.some(f=>(annotations[f.key]||[]).some(a=>a.kind==='comment'))&&<p className="dca-muted">No anchored comments. Use the comment tool on the canvas.</p>}</div>}
     </aside>}
   </div>
   {message?<div className="dca-message" role="status">{message}<Tooltip label="Dismiss notification"><button aria-label="Dismiss notification" onClick={()=>setMessage('')}><X size={14}/></button></Tooltip></div>:null}
