@@ -2,7 +2,7 @@
  * Shared AgentSam terminal runtime — one xterm session, multiple placements.
  *
  * Scratch workspaces use the browser virtual shell.
- * Filesystem workspaces attach to the local PTY (agentsam start-local) when available.
+ * Filesystem workspaces attach to the verified local workspace service; agentsamd remains the native PTY fallback.
  */
 import { toast } from "sonner";
 import { downloadBytes, zipProject } from "@/lib/work/bundle";
@@ -21,6 +21,7 @@ import type { FitAddon } from "@xterm/addon-fit";
 
 import { canAttachAuthorizedTerminal } from "@inneranimalmedia/agentsam-ide/terminal";
 import { AGENTSAMD_TOKEN_KEY } from "./agentsamd-client.ts";
+import { discoverLocalRuntime } from "@/lib/work/workspace-fs";
 
 function getStoredAgentsamdToken(): string | null {
   try {
@@ -433,6 +434,9 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
       if (terminalSession.connectionId && terminalSession.connectionId !== "runtime-auto") {
         requestBody.connection_id = terminalSession.connectionId;
       }
+      if (terminalSession.runtimeProviderId) requestBody.runtime_provider_id = terminalSession.runtimeProviderId;
+      if (terminalSession.executionLocation) requestBody.execution_location = terminalSession.executionLocation;
+      if (terminalSession.isolationMode) requestBody.isolation_mode = terminalSession.isolationMode;
       if (terminalSession.cwd) requestBody.cwd = terminalSession.cwd;
       const response = await fetch("/api/agent/terminal/connect", {
         method: "POST",
@@ -451,16 +455,21 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
   // Direct loopback probing is only valid for desktop/local-browser hosts.
   let runtimeBase = project0?.runtimeBaseUrl;
   let runtimeCap = project0?.runtimeCapability;
-  if (!runtimeBase && !isHostedWeb) {
-    try {
-      const probe = await fetch("http://127.0.0.1:3099/health", { signal: AbortSignal.timeout(800) });
-      if (probe.ok) {
-        runtimeBase = "http://127.0.0.1:3099";
-        runtimeCap = runtimeCap || "local";
-        term.writeln("Detected agentsam start-local on :3099 — using real PTY (not Scratch).");
+  if (!isHostedWeb) {
+    const probe = await discoverLocalRuntime(runtimeBase, project0?.workspaceRoot);
+    runtimeBase = null;
+    runtimeCap = null;
+    if (probe.ok && probe.capability) {
+      runtimeBase = probe.baseUrl;
+      runtimeCap = probe.capability;
+      if (project0?.kind === "filesystem") {
+        useWorkStore.getState().patchProject(project0.id, {
+          runtimeBaseUrl: probe.baseUrl,
+          runtimeCapability: probe.capability,
+          workspaceId: probe.workspace_id,
+        });
       }
-    } catch {
-      /* no local PTY server */
+      term.writeln(`Connected to AgentSam local workspace on :${new URL(probe.baseUrl).port || "80"} — authorized filesystem and PTY.`);
     }
   }
   let usingAgentsamd = false;

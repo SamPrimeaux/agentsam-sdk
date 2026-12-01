@@ -56,7 +56,7 @@ export function createRuntimeIDEWorkspace(baseUrl: string, capability: string | 
   }
   return {
     async list(dir) {
-      const result = await adapter.list(dir || '.', true);
+      const result = await adapter.list(dir || '.', false);
       if (!result.ok) return failure(result.error, result.code);
       return normalizeEntries(result.entries);
     },

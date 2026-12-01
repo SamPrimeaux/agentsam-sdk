@@ -1,5 +1,6 @@
 import { uid } from "@/lib/utils";
 import { emptyGit } from "@/lib/work/git";
+import { DEFAULT_LOCAL_WORKSPACE_URL } from "@/lib/work/workspace-fs";
 import type { DeployTarget, Project } from "@inneranimalmedia/agentsam-local-shared";
 
 export function emptyDeploy(): DeployTarget {
@@ -60,7 +61,7 @@ export function newFilesystemProject(opts: {
 }): Project {
   const now = Date.now();
   const root = opts.root.trim();
-  const base = (opts.runtimeBaseUrl || "http://127.0.0.1:3099").replace(/\/$/, "");
+  const base = (opts.runtimeBaseUrl || DEFAULT_LOCAL_WORKSPACE_URL).replace(/\/$/, "");
   return {
     id: uid(),
     name: opts.name?.trim() || root.split(/[/\\]/).filter(Boolean).pop() || "Filesystem",

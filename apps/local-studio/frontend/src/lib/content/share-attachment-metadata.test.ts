@@ -14,6 +14,18 @@ test('conversation share projects only image names and allowed MIME types', () =
   assert.doesNotMatch(JSON.stringify(result), /blobId|private-account|dataUrl|source|lifetime/);
 });
 
+test('conversation share preserves AVIF and SVG image MIME types without exposing source bytes', () => {
+  const result = shareAttachmentMetadata({ metadata: { attachments: [
+    { kind: 'image', name: 'photo.avif', mimeType: 'image/avif', source: { type: 'blob', blobId: 'private-avif' } },
+    { kind: 'image', name: 'mark.svg', mimeType: 'image/svg+xml', source: { type: 'blob', blobId: 'private-svg' } },
+  ] } });
+  assert.deepEqual(result, [
+    { name: 'photo.avif', mimeType: 'image/avif' },
+    { name: 'mark.svg', mimeType: 'image/svg+xml' },
+  ]);
+  assert.doesNotMatch(JSON.stringify(result), /blobId|private-avif|private-svg|source/);
+});
+
 test('unknown and malicious attachment metadata cannot leak into public share', () => {
   assert.deepEqual(shareAttachmentMetadata({ metadata: undefined }), []);
   assert.deepEqual(shareAttachmentMetadata({ metadata: { attachments: 'not-an-array' } }), []);

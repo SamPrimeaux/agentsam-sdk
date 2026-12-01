@@ -8,11 +8,12 @@ import { DEFAULT_SELECTION, type StudioModelSelection } from "@/lib/work/models"
 import { emptyDeploy, newEmptyProject, newFilesystemProject } from "@/lib/work/project-factory";
 import { emptyGit } from "@/lib/work/git";
 import { isLegacyTutorialProject, pickRestoredProjectId } from "@/lib/work/workspace-restore";
-import { normalizeSideDock, reorderSideTabs, type SideDock } from "@/lib/work/side-stage-layout";
+import { normalizeSideDock, reorderSideTabs, shouldRestoreSideStageOnStartup, type SideDock } from "@/lib/work/side-stage-layout";
 import { streamChat } from "@/lib/work/stream";
 import { saveAccountChatTranscript } from "@/lib/work/account-chats";
 import { selectStudioWorkspaceForTurn } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
 import { localStudioRuntimeVisuals } from "@/lib/runtime-visuals/local-studio-runtime";
+import { DEFAULT_LOCAL_WORKSPACE_URL } from "@/lib/work/workspace-fs";
 import type {
   Artifact,
   ChatMessage,
@@ -49,6 +50,14 @@ const STARTER_CHAT: Chat = {
 export type StudioApplication = "agentsam" | "code";
 export type WorkSurface = "chat" | "terminal" | "preview";
 
+function normalizeWorkspaceRuntimeUrl(value: string | null | undefined): string | null {
+  const normalized = (value || "").replace(/\/$/, "");
+  if (normalized === "http://127.0.0.1:3099" || normalized === "http://localhost:3099") {
+    return DEFAULT_LOCAL_WORKSPACE_URL;
+  }
+  return value ?? null;
+}
+
 function normalizeProject(raw: Project): Project {
   return {
     id: raw.id,
@@ -58,7 +67,7 @@ function normalizeProject(raw: Project): Project {
     updatedAt: raw.updatedAt || Date.now(),
     kind: raw.kind === "filesystem" ? "filesystem" : "scratch",
     workspaceRoot: raw.workspaceRoot ?? null,
-    runtimeBaseUrl: raw.runtimeBaseUrl ?? null,
+    runtimeBaseUrl: raw.kind === "filesystem" ? normalizeWorkspaceRuntimeUrl(raw.runtimeBaseUrl) : raw.runtimeBaseUrl ?? null,
     workspaceId: raw.workspaceId ?? null,
     runtimeCapability: raw.runtimeCapability ?? null,
     files: (raw.files ?? []).map((f) => ({
@@ -852,9 +861,9 @@ export const useWorkStore = create<WorkState>()(
         return project.id;
       },
       createFilesystemProject: async ({ root, name, runtimeBaseUrl, application = "agentsam" }) => {
-        const { probeLocalRuntime } = await import("@/lib/work/workspace-fs");
-        const base = (runtimeBaseUrl || "http://127.0.0.1:3099").replace(/\/$/, "");
-        const probe = await probeLocalRuntime(base);
+        const { discoverLocalRuntime } = await import("@/lib/work/workspace-fs");
+        const base = (runtimeBaseUrl || DEFAULT_LOCAL_WORKSPACE_URL).replace(/\/$/, "");
+        const probe = await discoverLocalRuntime(base);
         if (!probe.ok) {
           throw new Error(
             `Local filesystem runtime unavailable (${probe.error}). Run: agentsam start-local`,
@@ -1642,6 +1651,11 @@ export const useWorkStore = create<WorkState>()(
           })),
         } as Partial<WorkState>;
         const shaped = ensureShape(normalized);
+        const restoreSideStage = shouldRestoreSideStageOnStartup(
+          shaped.sideOpen,
+          shaped.sideTabs,
+          shaped.activeSideTabId,
+        );
         const removedProjectIds = new Set(
           (Array.isArray(raw.projects) ? raw.projects : [])
             .map(normalizeProject)
@@ -1651,6 +1665,7 @@ export const useWorkStore = create<WorkState>()(
         return {
           ...current,
           ...shaped,
+          sideOpen: restoreSideStage,
           offlineQueue: Array.isArray(raw.offlineQueue) ? raw.offlineQueue.map(item => ({
             ...item, targetKind: (item.targetKind as string) === "trail" ? "chat" as const : item.targetKind,
           })) : [],

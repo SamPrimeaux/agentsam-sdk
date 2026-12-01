@@ -35,6 +35,11 @@ export const DEFAULT_SELECTION: StudioModelSelection = {
   model_id: "",
 };
 
+export function preferredChatModel(models: readonly StudioInventoryModel[]): StudioInventoryModel | null {
+  return models.find(model => model.availability === "available") ?? models[0] ?? null;
+}
+
+
 export function selectionKey(sel: StudioModelSelection | null | undefined): string {
   if (!sel?.provider || !sel?.model_id) return "";
   return `${sel.provider}:${sel.model_id}`;

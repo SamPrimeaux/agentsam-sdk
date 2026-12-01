@@ -4,7 +4,8 @@ import { AgentComposer, MiniAgentSam, type AnnotationSelection } from '@innerani
 import '@inneranimalmedia/agentsam-workbench/agent/mini-agentsam.css';
 import { useWorkStore, type ComposerAttachment } from '@/lib/work/store';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
-import { stageChatImage, stageChatFile } from '@/lib/content/chat-images';
+import { stageChatImage, stageChatFile, CHAT_ATTACHMENT_ACCEPT, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, isChatImageFile, isVisionChatImage } from '@/lib/content/chat-images';
+import { mimeTypeForPath } from '@inneranimalmedia/agentsam-ide/workspace';
 import { ComposerLibraryPicker } from '@/components/workbench/composer-library-picker';
 import { IconAction } from '@/components/ui/icon-action';
 import { PluginPicker } from './PluginPicker';
@@ -38,13 +39,25 @@ export function AnnotationHelper() {
   const { user } = useCurrentUserState();
   async function attachMiniFiles(files: File[]) {
     setUploadError('');
-    for (const file of files.slice(0, 6)) {
+    const capacity = Math.max(0, MAX_CHAT_ATTACHMENTS_PER_MESSAGE - miniAttachments.length);
+    if (!capacity) { setUploadError(`A message can include up to ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} attachments.`); return; }
+    if (files.length > capacity) setUploadError(`Only ${capacity} more attachments fit in this message.`);
+    let imageCount = miniAttachments.filter(item => isChatImageFile({ name: item.name, type: item.mimeType })).length;
+    for (const file of files.slice(0, capacity)) {
+      const inferredMime = file.type || mimeTypeForPath(file.name);
+      const stagedFile = file.type === inferredMime ? file : new File([file], file.name, { type: inferredMime });
+      const imageFile = isChatImageFile(stagedFile);
+      if (imageFile && imageCount >= MAX_CHAT_IMAGES_PER_MESSAGE) {
+        setUploadError(`A message can include up to ${MAX_CHAT_IMAGES_PER_MESSAGE} images.`);
+        continue;
+      }
       try {
-        const ref = ['image/png','image/jpeg','image/webp'].includes(file.type)
-          ? await stageChatImage(file, user?.id || '')
-          : await stageChatFile(file, user?.id || '');
+        const ref = isVisionChatImage(stagedFile)
+          ? await stageChatImage(stagedFile, user?.id || '')
+          : await stageChatFile(stagedFile, user?.id || '');
+        if (imageFile) imageCount += 1;
         setMiniAttachments(items => [...items, {
-          ...ref, ...(ref.kind === 'image' ? { previewUrl: URL.createObjectURL(file) } : {}),
+          ...ref, ...(imageFile ? { previewUrl: URL.createObjectURL(stagedFile) } : {}),
         }]);
       } catch (error) {
         setUploadError(error instanceof Error ? error.message : 'Could not attach file');
@@ -60,7 +73,7 @@ export function AnnotationHelper() {
   useEffect(() => { window.dispatchEvent(new CustomEvent('agentsam:annotation-state', { detail: { selecting } })); }, [selecting]);
   const activeMode = useWorkStore.getState().runModes[useWorkStore.getState().activeChatId] ?? 'agent';
   return <>
-    <input type="file" ref={fileInput} hidden multiple accept="image/png,image/jpeg,image/webp,.pdf,.txt,.md,.csv,.json" onChange={event => {
+    <input type="file" ref={fileInput} hidden multiple accept={CHAT_ATTACHMENT_ACCEPT} onChange={event => {
       const files = Array.from(event.currentTarget.files || []);
       event.currentTarget.value = '';
       void attachMiniFiles(files);
@@ -143,6 +156,8 @@ export function AnnotationHelper() {
     toolbarStart={trigger}
     toolbarEnd={<ModelSelect compact />}
     containerClassName={"mini-agentsam-composer" + (value.trim() ? " has-draft" : "")}
+    onFilesDrop={files => attachMiniFiles(files)}
+    dropHint="Drop files to attach"
     inputClassName="mini-agentsam-input"
     toolbarClassName="mini-agentsam-toolbar"
     sendControl={<button className="mini-agentsam-send" data-composer-send="" type="button" aria-label="Add annotation to conversation" disabled={busy || !value.trim()} onClick={onSend}><ArrowUp aria-hidden="true" size={18} strokeWidth={2.2} /></button>}

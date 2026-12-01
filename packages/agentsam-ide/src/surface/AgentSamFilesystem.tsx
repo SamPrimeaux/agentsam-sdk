@@ -6,7 +6,7 @@
  * Connections, OAuth, credentials, runtime grants and file I/O are provided by
  * the host. The component does not call a provider endpoint or store tokens.
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { WorkspaceEditor, type WorkspaceEditorProps, type UntitledEditorDraft } from './WorkspaceEditor.js';
 import { type IDEFileSource, type IDEFileSourceId } from './WorkspaceSourceRail.js';
 import type { FileWorkspace } from '../workspace/files.js';
@@ -75,23 +75,8 @@ export function AgentSamFilesystem({
   const source = resolveAgentSamFilesystemSource(sources, sourceId);
   const workspaceId = source?.workspaceId || '';
   const [drafts,setDrafts]=useState<UntitledEditorDraft[]>([]);
-  // Disconnected state is a real editor surface, never a fake filesystem.
-  // No operation mutates a provider until the host grants and supplies one.
-  const disconnectedWorkspace=useMemo<FileWorkspace>(()=>({
-    async list(){return [];},
-    async read(){throw Error('Connect a file source before opening provider files.');},
-    async write(){return {ok:false,code:'source_not_connected',message:'Connect a writable source before saving.'};},
-    async create(){throw Error('Connect a writable source before creating files.');},
-    async rename(){throw Error('Connect a source before renaming.');},
-    async delete(){throw Error('Connect a source before deleting.');},
-    async search(){return [];},
-    async history(){return [];},
-    async restore(){return {ok:false,code:'source_not_connected',message:'Connect a source before restoring.'};},
-    configuration:{readonly:true,manualSave:true,capabilities:{
-      create:false,rename:false,delete:false,search:false,history:false,restore:false,
-      changes:false,snapshot:false,
-    }},
-  }),[]);
+  // Do not mount Monaco against a placeholder workspace. A disconnected source is a
+  // connection state, not an empty editor with fabricated capabilities.
   const handleActiveFile = useCallback((file: { path: string; version: string } | null) => {
     if (!onContextChange || !source) return;
     onContextChange({
@@ -106,22 +91,22 @@ export function AgentSamFilesystem({
 
 
   const authorized=Boolean(source&&canMountAgentSamFilesystemSource(source));
-  const connectionPanel=authorized?null:<div className="asi-source-connection-panel" role="group" aria-label="Connect file source">
+  if (!authorized) return <section className="asi-source-connection-panel" role="group" aria-label="Connect file source">
     <strong>{source?.label||'Connect a file source'}</strong>
-    <p>{error||source?.detail||'New untitled files can be edited immediately. Connect a source when you need to browse or save files.'}</p>
+    <p>{error||source?.detail||'Connect a file source to browse and edit its files.'}</p>
     <div className="asi-source-connection-actions">
       {source?.connect&&<button type="button" onClick={()=>void source.connect?.()}>Connect {source.label}</button>}
       {source?.reconnect&&(!setup||source.id==='local')&&<button type="button" onClick={()=>void source.reconnect?.()}>Reconnect</button>}
       {source?.manageConnection&&<button type="button" onClick={source.manageConnection}>Manage connection</button>}
     </div>
     {setup}
-  </div>;
+  </section>;
   return <WorkspaceEditor
     {...editorProps}
-    key={(source?.id||sourceId)+':'+(authorized?workspaceId:'disconnected')}
-    workspace={authorized?source!.workspace!:disconnectedWorkspace}
-    workspaceId={authorized?workspaceId:'disconnected:'+sourceId}
-    label={authorized?(source?.workspaceLabel||source?.label||'Files'):'Files · Untitled'}
+    key={source!.id+':'+workspaceId}
+    workspace={source!.workspace!}
+    workspaceId={workspaceId}
+    label={source?.workspaceLabel||source?.label||'Files'}
     sources={sources}
     sourceId={sourceId}
     onSourceSelect={onSourceSelect}
@@ -130,7 +115,6 @@ export function AgentSamFilesystem({
     onActiveFileChange={handleActiveFile}
     initialUntitledDrafts={drafts}
     onUntitledDraftsChange={setDrafts}
-    connectionPanel={connectionPanel}
-    sourceSettingsPanel={authorized&&setup?<div className="asi-source-connection-panel" role="group" aria-label="Choose source location">{setup}</div>:null}
+    sourceSettingsPanel={setup?<div className="asi-source-connection-panel" role="group" aria-label="Choose source location">{setup}</div>:null}
   />;
 }

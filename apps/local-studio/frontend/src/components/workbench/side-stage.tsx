@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
 import { AgentConversationSurface } from "@inneranimalmedia/agentsam-workbench/agent";
 import { Box, Database, ExternalLink, FileCode, Film, Globe, Layers, Maximize2, Minimize2, MoreHorizontal, Plus, Target, Users, X, LayoutGrid, ArrowLeft, GripVertical, LoaderCircle, CheckCircle2 } from "lucide-react";
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
@@ -24,7 +24,13 @@ import { NewTabStage } from "@/components/workbench/new-tab-stage";
 import { ItemStage } from "@/components/workbench/item-stage";
 import { StageIcon, TabItemIcon } from "@/components/workbench/stage-icons";
 import { AppPreviewStage } from "@/components/workbench/app-preview-stage";
-import { CreativeWorkspaceStage } from "@/components/workbench/creative-workspace-stage";
+// Creative Workspace ships a large design/editor runtime. Keep it out of the
+// AgentSam boot bundle and fetch it only when a design tab is actually opened.
+const CreativeWorkspaceStage = lazy(() =>
+  import("@/components/workbench/creative-workspace-stage").then((module) => ({
+    default: module.CreativeWorkspaceStage,
+  })),
+);
 import { PluginSideStage } from "@/components/workbench/plugin-side-stage";
 import { MovieModeSurface } from "@/components/media/MovieModeSurface";
 import { DatabaseStage } from "@/components/workbench/database-stage";
@@ -339,7 +345,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
           const active = tab?.id === item.id;
           return <div key={item.id} hidden={!active} className="h-full min-h-0 min-w-0">
             <div className="flex h-full min-h-0 min-w-0">
-              <div className="min-w-0 flex-1"><FilesStage tab={item} active={active} projectId={codeActive ? codeProjectId : undefined} onProjectSelect={codeActive ? setCodeProject : undefined} onRequestFocus={() => { if (!codeActive && !workFocused) onFocusToggle?.(); }} /></div>
+              <div className="min-w-0 flex-1"><FilesStage tab={item} active={active} projectId={codeActive ? codeProjectId : undefined} onProjectSelect={codeActive ? setCodeProject : undefined} codeMode={codeActive} onRequestFocus={() => { if (!codeActive && !workFocused) onFocusToggle?.(); }} /></div>
               {active && splitCoworker ? <>
                 <SplitHandle axis="x" className="hidden xl:flex" label="Resize editor and co-worker"
                   onDrag={delta=>setCoworkerWidth(width=>Math.max(260,Math.min(520,width-delta)))}
@@ -354,7 +360,11 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         })}
         {tab?.kind === "artifacts" ? <ArtifactsStage tab={tab} /> : null}
         {tab?.kind === "app" ? <AppPreviewStage tab={tab} /> : null}
-        {tab?.kind === "design" ? <CreativeWorkspaceStage tab={tab} /> : null}
+        {tab?.kind === "design" ? (
+          <Suspense fallback={<div role="status" className="flex h-full min-h-0 items-center justify-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />Opening Creative Workspace</div>}>
+            <CreativeWorkspaceStage tab={tab} />
+          </Suspense>
+        ) : null}
         {tab?.kind === "plugin" ? <PluginSideStage stage={stages.find(stage => stage.pluginId === tab.pluginId && stage.stageId === tab.stageId)} /> : null}
         {tab?.kind === "media" ? <MovieModeSurface workPane /> : null}
         {tab?.kind === "database" ? <DatabaseStage /> : null}

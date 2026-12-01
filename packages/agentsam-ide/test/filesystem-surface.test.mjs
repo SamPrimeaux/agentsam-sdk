@@ -4,7 +4,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AgentSamFilesystem } from '../dist/surface/index.js';
 
-test('Files source remains a real Monaco workbench without an authorized provider',()=>{
+test('Disconnected remote source stays an explicit connection state instead of mounting a fake workspace',()=>{
   const html=renderToStaticMarkup(React.createElement(AgentSamFilesystem,{
     sourceId:'github',
     sources:[{
@@ -14,16 +14,11 @@ test('Files source remains a real Monaco workbench without an authorized provide
     }],
     onSourceSelect:()=>{},
   }));
-  assert.match(html,/New file/);
+  assert.match(html,/asi-source-connection-panel/);
+  assert.match(html,/A GitHub account is not connected/);
   assert.match(html,/Connect GitHub/);
-  assert.match(html,/asi-source-connect/);
-  assert.doesNotMatch(html,/role="tree"/);
   assert.equal((html.match(/Connect GitHub/g)||[]).length,1);
-  assert.match(html,/Your editor is ready/);
-  assert.match(html,/Commands/);
-  assert.match(html,/data-compact-pane="files"/);
-  assert.match(html,/aria-label="Show editor"/);
-  assert.match(html,/aria-label="More editor actions"/);
+  assert.doesNotMatch(html,/New file|Open a file or start building|role="tree"|Commands/);
   assert.doesNotMatch(html,/window\.prompt/);
 });
 

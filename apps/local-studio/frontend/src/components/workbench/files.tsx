@@ -3,7 +3,7 @@
  * It must not maintain a second explorer/Monaco implementation.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderOpen, FolderPlus, RefreshCw, Settings2 } from 'lucide-react';
+import { FolderOpen, FolderPlus, GitBranch, Monitor, RefreshCw, Settings2 } from 'lucide-react';
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { AgentSamFilesystem, type AgentSamFilesystemSource, type AgentSamFilesystemContext, type IDEFileSource, type IDEFileSourceId } from '@inneranimalmedia/agentsam-ide/surface';
 import type { AgentSamEditorPalette } from '@inneranimalmedia/agentsam-ide/monaco';
@@ -18,7 +18,9 @@ const renderIDEWorkspaceMarkdown = (content:string) => <Markdown remarkPlugins={
 import { useWorkStore } from '@/lib/work/store';
 import { isAuthorizedHostProject, projectNeedsConnection } from '@/lib/work/workspace-restore';
 import { createRuntimeIDEWorkspace } from '@/lib/work/ide-workspace';
-import { browserFsaAvailable, chooseBrowserFsaIDEWorkspace, restoreBrowserFsaIDEWorkspace, reconnectBrowserFsaIDEWorkspace, type FileWorkspace, type BrowserFsaRestore } from '@inneranimalmedia/agentsam-ide/workspace';
+import { discoverLocalRuntime } from '@/lib/work/workspace-fs';
+import { createProjectArtifactWorkspace } from '@/lib/work/project-artifact-workspace';
+import { browserFsaAvailable, chooseBrowserFsaIDEWorkspace, restoreBrowserFsaIDEWorkspace, reconnectBrowserFsaIDEWorkspace, type FileWorkspace, type WorkspaceFile, type BrowserFsaRestore } from '@inneranimalmedia/agentsam-ide/workspace';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
 import { WorkspaceGate } from '@/components/workbench/workspace-gate';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -30,21 +32,22 @@ import type { SideTab } from '@inneranimalmedia/agentsam-local-shared';
 import { createChatFileWorkspace } from '@/lib/work/chat-file-workspace';
 
 const descriptions: Record<IDEFileSourceId, string> = {
-  local: 'Local runtime — requires an authorized root and capability',
+  local: 'Native local workspace — direct machine access through AgentSam; Docker is optional',
+  'browser-folder': 'Browser folder — browser-managed file access, separate from the native machine runtime',
   github: 'GitHub — requires an authorized repository connection',
   r2: 'Cloudflare R2 — requires an account-scoped storage binding',
   drive: 'Google Drive — requires OAuth and an authorized folder',
-  container: 'Cloudflare container — requires an authorized sandbox session',
-  docker: 'Docker — requires an authorized host Docker engine',
+  container: 'Cloudflare Container filesystem — a provider-specific container mount, not the generic sandbox mode',
+  docker: 'Docker container filesystem — optional local isolation provider; not required for local machine access',
 };
 
-export function FilesStage({ tab, active = true, onRequestFocus, projectId, onProjectSelect, hideWorkspacePicker = false }: {
+export function FilesStage({ tab, active = true, onRequestFocus, projectId, onProjectSelect, codeMode = false }: {
   tab: SideTab;
   active?: boolean;
   onRequestFocus?: () => void;
   projectId?: string | null;
   onProjectSelect?: (id: string) => void;
-  hideWorkspacePicker?: boolean;
+  codeMode?: boolean;
 }) {
   const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const [terminalOpen, setTerminalOpen] = useState(false);
@@ -86,7 +89,7 @@ export function FilesStage({ tab, active = true, onRequestFocus, projectId, onPr
         onTerminalAvailabilityChange={setTerminalSourceUnavailable}
         projectId={projectId}
         onProjectSelect={onProjectSelect}
-        hideWorkspacePicker={hideWorkspacePicker}
+        codeMode={codeMode}
       />
     </div>
     {active && canOpenTerminal && terminalOpen ? <section className="h-[36%] min-h-28 shrink-0 border-t border-border" aria-label="Workspace terminal">
@@ -95,28 +98,42 @@ export function FilesStage({ tab, active = true, onRequestFocus, projectId, onPr
   </section>;
 }
 
-function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect, hideWorkspacePicker = false }: { tab: SideTab; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: () => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void; hideWorkspacePicker?: boolean }) {
+
+function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect, onSourceChange, codeMode = false }: { tab: Pick<SideTab, 'fileId' | 'attachedResource'>; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: () => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void; onSourceChange?: (source: IDEFileSourceId) => void; codeMode?: boolean }) {
   const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const { user, isPending: identityPending } = useCurrentUserState();
   const browserScope = !identityPending && user?.id ? user.id : '';
   const projects = useWorkStore(state => state.projects);
   const setActiveProject = useWorkStore(state => state.setActiveProject);
+  const upsertFile = useWorkStore(state => state.upsertFile);
+  const patchProject = useWorkStore(state => state.patchProject);
+  const deleteProjectFile = useWorkStore(state => state.deleteFile);
   const selectProject = onProjectSelect ?? setActiveProject;
+  const projectFile = tab.fileId ? project?.files.find(file => file.id === tab.fileId) ?? null : null;
   const [connectOpen, setConnectOpen] = useState(false);
+  const [runtimeProbeNonce, setRuntimeProbeNonce] = useState(0);
+  const [runtimeProbe, setRuntimeProbe] = useState<Awaited<ReturnType<typeof discoverLocalRuntime>> | null>(null);
   const openRuntimeSettings = () => window.dispatchEvent(new CustomEvent('agentsam:navigate', { detail: { to: '/admin/settings/runtime' } }));
   const rememberedProjects = projects.filter(item => item.kind === 'filesystem' && (item.workspaceRoot || item.name));
+  const sourceStorageKey = codeMode ? 'agentsam:code:ide:source' : 'agentsam:ide:source';
   const [source,setSource] = useState<IDEFileSourceId>(() => {
     if(typeof window==='undefined')return 'local';
     try {
-      const saved=window.sessionStorage.getItem('agentsam:ide:source');
-      return (['local','github','r2','drive','container','docker'] as string[]).includes(saved||'')
+      const saved=window.sessionStorage.getItem(sourceStorageKey);
+      return (['local','browser-folder','github','r2','drive','container','docker'] as string[]).includes(saved||'')
         ? saved as IDEFileSourceId : 'local';
     } catch { return 'local'; }
   });
-  // OAuth returns to this route; preserve the requested source in this tab.
-  useEffect(()=>{try{window.sessionStorage.setItem('agentsam:ide:source',source);}catch{}},[source]);
+  // Files and Code remember independent sources; OAuth returns to the same
+  // application surface without silently changing the other workspace.
+  useEffect(()=>{try{window.sessionStorage.setItem(sourceStorageKey,source);}catch{}},[source,sourceStorageKey]);
+  useEffect(()=>{onSourceChange?.(source);},[source,onSourceChange]);
+  useEffect(()=>{if(tab.fileId){setSource('local');setBrowserWorkspace(null);setBrowserWorkspaceName('');}},[tab.fileId]);
+  useEffect(()=>{
+    if(tab.fileId && project && !projectFile) setSourceNotice('The selected project artifact is no longer in this project. Refresh the project files or reopen the output.');
+  },[tab.fileId,project?.id,projectFile]);
   const [browserWorkspace,setBrowserWorkspace] = useState<FileWorkspace|null>(null);
-  useEffect(() => { onTerminalAvailabilityChange(source !== 'local' || Boolean(browserWorkspace)); }, [source, browserWorkspace, onTerminalAvailabilityChange]);
+  useEffect(() => { onTerminalAvailabilityChange(source !== 'local'); }, [source, onTerminalAvailabilityChange]);
   const [browserWorkspaceName,setBrowserWorkspaceName] = useState('');
   const [browserResumeHint,setBrowserResumeHint] = useState<BrowserFsaRestore|null>(null);
   const [browserWorkspaceKey,setBrowserWorkspaceKey] = useState('');
@@ -151,14 +168,29 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     string:theme.tokens.stone,
     keyword:theme.tokens.foreground,
   }),[theme]);
-  const ready = Boolean(project && isAuthorizedHostProject(project));
+  useEffect(() => {
+    if (!project || project.kind !== 'filesystem' || !project.workspaceRoot) { setRuntimeProbe(null); return; }
+    let live = true;
+    setRuntimeProbe(null);
+    void discoverLocalRuntime(project.runtimeBaseUrl, project.workspaceRoot).then(result => {
+      if (!live) return;
+      setRuntimeProbe(result);
+      if (result.ok && (project.runtimeBaseUrl !== result.baseUrl || project.runtimeCapability !== result.capability || project.workspaceId !== result.workspace_id)) {
+        patchProject(project.id, { runtimeBaseUrl: result.baseUrl, runtimeCapability: result.capability, workspaceId: result.workspace_id });
+      }
+    }).catch(error => {
+      if (live) setRuntimeProbe({ ok: false, error: error instanceof Error ? error.message : String(error) });
+    });
+    return () => { live = false; };
+  }, [project?.id, project?.kind, project?.runtimeBaseUrl, project?.workspaceRoot, runtimeProbeNonce]);
+  const ready = Boolean(project && isAuthorizedHostProject(project) && runtimeProbe?.ok);
   // Browser permissions are device-local and user-scoped. Query on mount; prompt only
   // when the user clicks Reconnect, never in an effect or across account changes.
   useEffect(()=>{
     setBrowserWorkspace(null);setBrowserWorkspaceName('');setBrowserResumeHint(null);
   },[browserScope]);
   useEffect(()=>{
-    if(!browserFsaReady||!browserScope||ready)return;
+    if(!browserFsaReady||!browserScope)return;
     let active=true;
     void restoreBrowserFsaIDEWorkspace(browserScope).then(restored=>{
       if(!active||!restored)return;
@@ -166,26 +198,34 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
         setBrowserWorkspace(restored.workspace);setBrowserWorkspaceName(restored.name);
         setBrowserWorkspaceKey(crypto.randomUUID());
         setBrowserResumeHint(null);
+        if ((!project || project.kind !== 'filesystem') && source === 'local') setSource('browser-folder');
       }else setBrowserResumeHint(restored);
     }).catch(()=>{});
     return ()=>{active=false;};
-  },[browserFsaReady,browserScope,ready]);
+  },[browserFsaReady,browserScope,project?.id,project?.kind,source]);
   // A successful connection closes the opt-in connect dialog.
   useEffect(()=>{ if(ready) setConnectOpen(false); },[ready,project?.id]);
-  const workspace = useMemo(() => {
-    if (!project || !ready || !project.runtimeBaseUrl) return null;
-    return createRuntimeIDEWorkspace(project.runtimeBaseUrl, project.runtimeCapability);
-  }, [project?.id, project?.runtimeBaseUrl, project?.runtimeCapability, ready]);
+  const runtimeProbeBaseUrl = runtimeProbe && runtimeProbe.ok ? runtimeProbe.baseUrl : undefined;
+  const runtimeProbeCapability = runtimeProbe && runtimeProbe.ok ? runtimeProbe.capability : undefined;
+  const runtimeWorkspace = useMemo(() => {
+    if (!project || !ready || !runtimeProbeBaseUrl || !runtimeProbeCapability) return null;
+    return createRuntimeIDEWorkspace(runtimeProbeBaseUrl, runtimeProbeCapability);
+  }, [project?.id, runtimeProbeBaseUrl, runtimeProbeCapability, ready]);
+  const workspace = useMemo(() => runtimeWorkspace && project
+    ? createProjectArtifactWorkspace(runtimeWorkspace, project.files)
+    : runtimeWorkspace,
+  [runtimeWorkspace, project?.id, project?.files]);
   const lsp = useMemo(()=>{
     if(!project || project.kind!=='filesystem' || !ready || !project.workspaceRoot)return undefined;
     const workspaceRootUri=workspaceRootFileUri(project.workspaceRoot);
     if(isPackagedDesktop())return {transport:new NativeLspTransport(project.workspaceRoot),workspaceRootUri};
-    if(project.runtimeBaseUrl && project.runtimeCapability)
-      return {transport:new HttpLspTransport(project.runtimeBaseUrl,project.runtimeCapability),workspaceRootUri};
+    if(runtimeProbeBaseUrl && runtimeProbeCapability)
+      return {transport:new HttpLspTransport(runtimeProbeBaseUrl,runtimeProbeCapability),workspaceRootUri};
     return undefined;
-  },[project?.id,project?.kind,project?.workspaceRoot,project?.runtimeBaseUrl,project?.runtimeCapability,ready]);
+  },[project?.id,project?.kind,project?.workspaceRoot,runtimeProbeBaseUrl,runtimeProbeCapability,ready]);
   const sources = useMemo<IDEFileSource[]>(() => ([
-    { id:'local', label:'Local', state: browserWorkspace || ready ? 'connected' : 'disconnected', detail:browserWorkspace?'User-authorized browser folder (manual save; no PTY/LSP)':descriptions.local },
+    { id:'local', label:'Local machine', state: ready ? 'connected' : 'disconnected', detail:descriptions.local },
+    { id:'browser-folder', label:'Browser folder', state: browserWorkspace ? 'connected' : 'disconnected', detail:descriptions['browser-folder'] },
     { id:'github', label:'GitHub', state:'disconnected', detail:descriptions.github },
     { id:'r2', label:'Cloudflare R2', state:'disconnected', detail:descriptions.r2 },
     { id:'drive', label:'Google Drive', state:'disconnected', detail:descriptions.drive },
@@ -193,18 +233,76 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     { id:'docker', label:'Docker', state:'disconnected', detail:descriptions.docker },
   ]), [project?.kind, ready, browserWorkspace]);
 
-  const localSources: AgentSamFilesystemSource[] = sources.map(item => item.id === 'local' ? {
-    ...item,
-    workspace: browserWorkspace || workspace,
-    workspaceId: browserWorkspace ? browserWorkspaceKey : project?.id,
-    workspaceLabel: browserWorkspace ? browserWorkspaceName : project?.name,
-    context: {root: browserWorkspace ? undefined : project?.workspaceRoot || undefined},
-    reconnect: () => browserWorkspace ? void reconnectBrowserFolder() : setConnectOpen(true),
-    manageConnection: openRuntimeSettings,
-  } : item);
+  const localSources: AgentSamFilesystemSource[] = sources.map(item => {
+    if (item.id === 'local') return {
+      ...item, workspace, workspaceId: project?.workspaceId || project?.id,
+      workspaceLabel: project?.name, context: {root: project?.workspaceRoot || undefined},
+      reconnect: () => setConnectOpen(true), manageConnection: openRuntimeSettings,
+    };
+    if (item.id === 'browser-folder') return {
+      ...item, workspace: browserWorkspace, workspaceId: browserWorkspaceKey || 'browser-folder',
+      workspaceLabel: browserWorkspaceName || 'Browser folder',
+      connect: () => void openBrowserFolder(), reconnect: () => void reconnectBrowserFolder(),
+    };
+    return item;
+  });
   const publishFilesystemContext = (context: AgentSamFilesystemContext) => {
     if (active) window.dispatchEvent(new CustomEvent('agentsam:filesystem-context', {detail:context}));
   };
+  const mirrorSavedFile = (file: WorkspaceFile) => {
+    if (!project) return;
+    const existing = project.files.find(item => item.path === file.path);
+    upsertFile(project.id, {
+      id: existing?.id ?? crypto.randomUUID(),
+      path: file.path,
+      language: file.language || 'text',
+      content: file.content,
+      updatedAt: Date.now(),
+      kind: existing?.kind ?? 'code',
+      origin: existing?.origin ?? 'editor',
+      title: existing?.title,
+    });
+  };
+  const mirrorRenamedFile = (from: string, to: string) => {
+    if (!project) return;
+    patchProject(project.id, current => ({
+      ...current,
+      files: current.files.map(file => file.path === from ? { ...file, path: to, updatedAt: Date.now() } : file),
+    }));
+  };
+  const mirrorDeletedFile = (path: string) => {
+    if (!project) return;
+    const existing = project.files.find(file => file.path === path);
+    if (existing) deleteProjectFile(project.id, existing.id);
+  };
+  const sourceLabel = source === 'local' ? 'Local machine' : source === 'browser-folder' ? 'Browser folder' : source === 'github' ? 'GitHub'
+    : source === 'r2' ? 'Cloudflare R2' : source === 'drive' ? 'Google Drive'
+    : source === 'container' ? 'Cloudflare Container' : 'Docker container';
+  const toolbarContext = <div className="work-files-context">
+    <select aria-label="File source" value={source} onChange={event => setSource(event.target.value as IDEFileSourceId)}>
+      <option value="local">Local machine</option><option value="browser-folder">Browser folder</option><option value="github">GitHub</option><option value="r2">Cloudflare R2</option>
+      <option value="drive">Google Drive</option><option value="container">Cloudflare Container filesystem</option><option value="docker">Docker container filesystem</option>
+    </select>
+    {source === 'local' && project ? <>
+      {!codeMode ? <>
+        <select aria-label="Project workspace" title="Project workspace" value={project.id}
+          onChange={event => { setSource('local'); setBrowserWorkspace(null); setBrowserWorkspaceName(''); setSourceNotice(''); selectProject(event.target.value); }}>
+          {projects.filter(isAuthorizedHostProject).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+        <span className="work-files-context-pill" title={project.workspaceRoot || 'Authorized local runtime'}><Monitor size={13}/><span>Local runtime</span></span>
+        <span className="work-files-context-pill" title="Current Git branch"><GitBranch size={13}/><span>{project.git.branch || 'main'}</span></span>
+      </> : null}
+    </> : source !== 'local' ? <span className="work-files-context-pill">{sourceLabel}</span> : null}
+  </div>;
+  const toolbarActions = <div className="work-files-toolbar-actions">
+    {source === 'local' && canOpenTerminal ? <IconAction type="button" variant="ghost"
+      label={terminalOpen ? 'Hide workspace terminal' : 'Show workspace terminal'}
+      aria-expanded={terminalOpen} onClick={onToggleTerminal}><TerminalIcon className="size-4"/></IconAction> : null}
+    {source === 'local' ? <>
+      <IconAction type="button" variant="ghost" label="Runtime settings" onClick={openRuntimeSettings}><Settings2 className="size-4"/></IconAction>
+      {!codeMode ? <IconAction type="button" variant="ghost" label="Connect workspace" onClick={()=>setConnectOpen(true)}><FolderPlus className="size-4"/></IconAction> : null}
+    </> : null}
+  </div>;
   const attachmentWorkspace = useMemo(() =>
     tab.attachedResource && browserScope
       ? createChatFileWorkspace(tab.attachedResource,browserScope)
@@ -221,7 +319,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
       setBrowserWorkspaceName(result.name);
       setBrowserResumeHint(null);
       setBrowserWorkspaceKey(crypto.randomUUID());
-      setSource('local');
+      setSource('browser-folder');
       setConnectOpen(false);
     } catch(error) {
       if(error instanceof Error && error.name==='AbortError')return;
@@ -236,7 +334,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
       const result=await reconnectBrowserFsaIDEWorkspace(browserScope,browserResumeHint?.handle||null);
       setBrowserWorkspace(result.workspace);setBrowserWorkspaceName(result.name);
       setBrowserResumeHint(null);setBrowserWorkspaceKey(crypto.randomUUID());
-      setSource('local');
+      setSource('browser-folder');
     }catch(error){setSourceNotice(error instanceof Error?error.message:String(error));}
   }
 
@@ -248,17 +346,20 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
         workspace:chatWorkspace,workspaceId:'chat:'+tab.attachedResource.blobId,workspaceLabel:tab.attachedResource.name}]}
       sourceId="local" onSourceSelect={setSource}
       initialFilePath={path} renderMarkdown={renderIDEWorkspaceMarkdown}
-      palette={palette} onContextChange={publishFilesystemContext}/>;
+      toolbarContext={<span className="work-files-context-pill">Conversation attachment · {tab.attachedResource.name}</span>}
+      palette={palette} hideSourceRail onContextChange={publishFilesystemContext}/>;
   }
-  if(source!=='local')return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" aria-label="Connected file source">
-    {browserFsaReady ? <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2 text-xs">
-      <span className="min-w-0 truncate text-muted-foreground">{descriptions[source]}</span>
-      <button type="button" className="shrink-0 rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" onClick={()=>void openBrowserFolder()}>
-        <FolderOpen className="mr-1 inline size-3.5"/>Open local folder
-      </button>
-    </div> : null}
+  if (source === 'browser-folder' && !browserWorkspace) return <AgentSamFilesystem
+    sources={localSources} sourceId="browser-folder" onSourceSelect={setSource}
+    hideSourceRail palette={palette} error={browserResumeHint ? 'Reconnect the previously selected browser folder to restore access.' : undefined}
+    setup={<button type="button" className="rounded-md border border-border px-3 py-2 text-sm" onClick={()=>void (browserResumeHint ? reconnectBrowserFolder() : openBrowserFolder())}>
+      {browserResumeHint ? 'Reconnect browser folder' : 'Choose browser folder'}
+    </button>} />;
+
+  if(source!=='local' && source!=='browser-folder')return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" data-surface={codeMode ? 'code' : undefined} aria-label="Connected file source">
     <div className="min-h-0 flex-1"><RemoteFilesSource active={active} source={source} onSelect={setSource}
-      palette={palette} hostConnected={Boolean(browserWorkspace||(project?.kind==='filesystem'&&ready))} /></div>
+      palette={palette} hostConnected={Boolean(project?.kind==='filesystem'&&ready)}
+      toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail /></div>
   </section>;
   const connectDialog = <Dialog open={active && connectOpen} onOpenChange={setConnectOpen}>
     <DialogContent>
@@ -267,26 +368,25 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
       <WorkspaceGate project={project} force application="code" onProjectSelect={selectProject} onOpenBrowserFolder={browserFsaReady?openBrowserFolder:undefined} />
     </DialogContent>
   </Dialog>;
-  if(browserWorkspace) return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" aria-label="Authorized browser folder IDE">
-    <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2 text-xs">
-      <strong className="truncate font-medium">Browser folder · {browserWorkspaceName}</strong>
-      <span className="ml-auto truncate text-[10px] text-muted-foreground">Manual Save · Browser File System Access · No PTY/LSP</span>
-      <button type="button" className="rounded-md border border-border px-2 py-1" onClick={()=>void openBrowserFolder()}>Change folder</button>
-      <button type="button" className="rounded-md border border-border px-2 py-1" onClick={()=>{setBrowserWorkspace(null);setBrowserWorkspaceName('');setConnectOpen(true);}}>Connect native host</button>
-    </div>
+  if(source === 'browser-folder' && browserWorkspace) return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" data-surface={codeMode ? 'code' : undefined} aria-label="Authorized browser folder IDE">
     <div className="min-h-0 flex-1">
       {monacoFailure?<p role="alert" className="p-4 text-sm text-destructive">Monaco unavailable: {monacoFailure}</p>
         :!monacoReady?<p role="status" className="p-4 text-xs text-muted-foreground">Initializing Monaco…</p>
         :<AgentSamFilesystem renderMarkdown={renderIDEWorkspaceMarkdown}
-            sources={localSources} sourceId="local" onSourceSelect={setSource}
-            palette={palette} showHostModes onContextChange={publishFilesystemContext}/>}
+            sources={localSources} sourceId="browser-folder" onSourceSelect={setSource}
+            initialFilePath={projectFile?.path}
+            toolbarContext={<span className="work-files-context-pill" title="Limited browser folder compatibility">Browser folder · {browserWorkspaceName}</span>}
+            toolbarActions={<IconAction type="button" variant="ghost" label="Connect native host"
+              onClick={()=>{setBrowserWorkspace(null);setBrowserWorkspaceName('');setSource('local');setConnectOpen(true);}}><Monitor className="size-4"/></IconAction>}
+            palette={palette} hideSourceRail showHostModes onContextChange={publishFilesystemContext}/>}
     </div>
     {connectDialog}
   </section>;
   // Disconnected Files remains a file-source surface, not a nested New Tab dashboard.
   if (!project || projectNeedsConnection(project) || !ready)
-    return <div className="work-files-stage flex h-full min-h-0 min-w-0 flex-col">
+    return <div className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" data-surface={codeMode ? 'code' : undefined}>
       <AgentSamFilesystem sources={localSources} sourceId="local" onSourceSelect={setSource}
+        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail
         palette={palette} onContextChange={publishFilesystemContext} setup={<>
       {sourceNotice?<p role="alert" className="p-3 text-xs text-destructive">{sourceNotice}</p>:null}
       <section className="mx-3 mt-3 rounded-lg border border-border bg-card/50 p-3 text-xs" aria-label="Reconnect workspace files">
@@ -297,6 +397,8 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
           </button>
         </div>
         <p className="mt-1 text-muted-foreground">Previously opened projects remain identifiable here. Reauthorize a root before reading its files.</p>
+        {runtimeProbe && !runtimeProbe.ok ? <p role="status" className="mt-2 text-xs text-muted-foreground">{runtimeProbe.error === 'workspace_root_mismatch' ? 'A workspace service is running, but it is attached to a different folder.' : runtimeProbe.error.startsWith('wrong_runtime_service:') ? 'The saved port belongs to a different service, not the AgentSam workspace service.' : 'The AgentSam workspace service is not reachable on the saved port.'}</p> : null}
+        <div className="mt-3 flex flex-wrap gap-2"><button type="button" className="rounded-md border border-border px-2 py-1.5 hover:bg-muted" onClick={()=>setRuntimeProbeNonce(value=>value+1)}>Retry connection</button><button type="button" className="rounded-md border border-border px-2 py-1.5 hover:bg-muted" onClick={()=>setConnectOpen(true)}>Connect local workspace</button></div>
         <div className="mt-3 flex flex-col gap-1.5">
           {rememberedProjects.map(saved=><div key={saved.id} className="flex min-w-0 items-center gap-2 rounded-md border border-border/70 px-2 py-2">
             <FolderOpen className="size-4 shrink-0 text-muted-foreground"/>
@@ -317,7 +419,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
             <FolderOpen className="size-4"/>Connect a local workspace</button>}
         </div>
       </section>
-      {browserFsaReady&&<button type="button" className="mx-3 mt-2 rounded-md border border-border px-3 py-2 text-left" onClick={()=>void openBrowserFolder()}>Open local folder</button>}
+      {browserFsaReady&&<button type="button" className="mx-3 mt-2 rounded-md border border-border px-3 py-2 text-left" onClick={()=>void openBrowserFolder()}>Open browser folder</button>}
       </>} />
       {connectDialog}
     </div>;
@@ -325,25 +427,15 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   if (!workspace) return <p role="alert">No authorized workspace is available.</p>;
   if (monacoFailure) return <p role="alert" className="p-4 text-sm text-destructive">IDE runtime unavailable: {monacoFailure}</p>;
   if (!monacoReady) return <p role="status" className="p-4 text-sm text-muted-foreground">Initializing Monaco and language workers…</p>;
-  return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" aria-label="AgentSam IDE Files">
-    {!hideWorkspacePicker || canOpenTerminal ? <div className="work-files-workspace-bar flex min-h-10 shrink-0 items-center gap-2 border-b border-border bg-sidebar/50 px-3 py-1.5 text-xs">
-      {!hideWorkspacePicker ? <>
-        <select id="asi-active-workspace" aria-label="Workspace" title="Select workspace" className="work-files-workspace-select rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
-          value={project.id} onChange={event=>{setSourceNotice('');selectProject(event.target.value);}}>
-          {projects.filter(isAuthorizedHostProject).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-        </select>
-        <button className="work-files-workspace-action rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" type="button" onClick={()=>setConnectOpen(true)}><FolderPlus className="size-3.5 shrink-0"/><span className="work-files-workspace-action-label">Connect workspace</span></button>
-        {browserFsaReady ? <button className="work-files-workspace-action rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" type="button" onClick={()=>void openBrowserFolder()}><FolderOpen className="size-3.5 shrink-0"/><span className="work-files-workspace-action-label">Open local folder</span></button> : null}
-        <span className="work-files-workspace-status ml-auto min-w-0 truncate text-[10px] text-muted-foreground">Connected</span>
-      </> : null}
-      {canOpenTerminal ? <IconAction type="button" variant="ghost" label={terminalOpen ? 'Hide workspace terminal' : 'Show workspace terminal'}
-        aria-expanded={terminalOpen} onClick={onToggleTerminal}><TerminalIcon className="size-4" /></IconAction> : null}
-    </div> : null}
+  return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" data-surface={codeMode ? 'code' : undefined} aria-label="AgentSam Code workspace">
     {sourceNotice ? <div role="status" className="border-b border-border px-3 py-2 text-xs text-muted-foreground">{sourceNotice}
       <button type="button" className="ml-3 underline" onClick={()=>setSourceNotice('')}>Dismiss</button></div> : null}
     <div className="min-h-0 flex-1">
       <AgentSamFilesystem renderMarkdown={renderIDEWorkspaceMarkdown}
         sources={localSources} sourceId="local" onSourceSelect={setSource}
+        initialFilePath={projectFile?.path}
+        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail
+        onFileSaved={mirrorSavedFile} onFileRenamed={mirrorRenamedFile} onFileDeleted={mirrorDeletedFile}
         palette={palette} lsp={lsp} showHostModes onContextChange={publishFilesystemContext}/>
     </div>
     {connectDialog}

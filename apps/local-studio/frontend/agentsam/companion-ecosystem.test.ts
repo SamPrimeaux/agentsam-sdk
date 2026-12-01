@@ -108,7 +108,7 @@ test('Chat/Work stays in AgentSam while Code uses the shared shell and corner co
   assert.match(styles, /display:none !important/);
 });
 
-test('Code owns the IDE canvas, a tabbed coding thread, and a clean global Side Stage control', () => {
+test('Code keeps agentic conversation primary and uses the shared global Side Stage controls', () => {
   const shell = readFileSync(new URL('./AgentSamShell.tsx', import.meta.url), 'utf8');
   const code = readFileSync(new URL('../src/components/workbench/code-workspace.tsx', import.meta.url), 'utf8');
   const files = readFileSync(new URL('../src/components/workbench/files.tsx', import.meta.url), 'utf8');
@@ -126,17 +126,21 @@ test('Code owns the IDE canvas, a tabbed coding thread, and a clean global Side 
   assert.match(shell, /data-side-stage=\{state\.sideOpen/);
   assert.match(shell, /<Dialog open=\{compactViewport && state\.sideOpen && !isCanvasRoute\}/);
   assert.doesNotMatch(code, /code-workspace__header|code-workspace__session-picker|aria-label=\"Code session\"/);
-  assert.match(code, /<main className=\"code-workspace__ide\"/);
-  assert.match(code, /<FilesStage tab=\{filesTab\} active[\s\S]*hideWorkspacePicker/);
-  assert.match(code, /<aside className=\"code-workspace__assistant\" aria-label=\"Ask AgentSam\">/);
-  assert.match(code, /<span>Ask AgentSam<\/span>/);
-  assert.match(code, /code-workspace__choose-project/);
-  assert.match(composer, /displayLabel=\{workMode \|\| codeMode \? "GPT-6 Sol Light"/);
-  assert.match(modelSelect, /triggerDisplayLabel/);
-  assert.match(code, /This computer/);
+  assert.match(code, /data-code-primary=\"conversation\"/);
+  assert.match(code, /code-workspace__start-thread/);
+  assert.match(code, /<MessageList/);
+  assert.match(code, /code-workspace__composer-label/);
+  assert.match(code, /<Composer/);
+  assert.match(code, /CodeBranchPicker/);
+  assert.match(code, /Choose where AgentSam works/);
+  assert.match(code, /Connect a local workspace/);
+  assert.doesNotMatch(composer, /GPT-6 Sol Light|displayLabel=/);
+  assert.doesNotMatch(modelSelect, /displayLabel|triggerDisplayLabel/);
+  assert.match(modelSelect, /preferredChatModel/);
+  assert.match(modelSelect, /const triggerLabel = current/);
+  assert.match(modelSelect, /Current inventory default/);
+  assert.match(code, /AgentSam local host/);
   assert.doesNotMatch(code, /label=\{sideOpen \? \"Close Side Stage\"/);
-  assert.match(code, /openSideTab\(\"files\", \{ ephemeral: false, title: \"Files\" \}, \"workspace\"\)/);
-  assert.match(files, /hideWorkspacePicker\?: boolean/);
   assert.match(sideStage, /filter\(item => !codeActive \|\| item\.kind !== \"files\"\)/);
   assert.match(sideStage, /data-side-tab-id=\{codeChatTabId\}/);
   assert.match(sideStage, /data-code-primary-chat=\"true\"/);
@@ -145,7 +149,8 @@ test('Code owns the IDE canvas, a tabbed coding thread, and a clean global Side 
   assert.match(layout, /platform-console-code-controls/);
   assert.match(layout, /Keep the contextual top-right control/);
   assert.match(layout, /agentsam-mobile-tool-sheet/);
-  assert.match(codeStyles, /@container code-workspace \(max-width:420px\)/);
+  assert.match(codeStyles, /@container code-workspace \(max-width: 900px\)/);
+  assert.match(codeStyles, /@container code-workspace \(max-width: 640px\)/);
   assert.match(codeStyles, /code-workspace__context-row/);
 });
 
