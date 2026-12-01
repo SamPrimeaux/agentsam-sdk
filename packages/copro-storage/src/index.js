@@ -6,10 +6,12 @@ function clone(value) {
 
 export class MemoryProjectStore {
   #projects = new Map();
+  #recentId = null;
 
   async save(project) {
     const parsed = parseCoProProject(project);
     this.#projects.set(parsed.id, clone(parsed));
+    this.#recentId = parsed.id;
     return clone(parsed);
   }
 
@@ -18,12 +20,18 @@ export class MemoryProjectStore {
     return project ? clone(project) : null;
   }
 
+  async loadRecent() {
+    return this.#recentId ? this.load(this.#recentId) : null;
+  }
+
   async list() {
     return [...this.#projects.values()].map(clone);
   }
 
   async remove(id) {
-    return this.#projects.delete(id);
+    const removed = this.#projects.delete(id);
+    if (this.#recentId === id) this.#recentId = null;
+    return removed;
   }
 }
 
