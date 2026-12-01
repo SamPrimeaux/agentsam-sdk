@@ -9,7 +9,6 @@ import {
   executeVectorizeTool,
   executeHostedPrimeTechProcedure,
 } from '@inneranimalmedia/agentsam-sdk/plugins';
-import { probeCloudflareConnection } from '@inneranimalmedia/agentsam-connector-cloudflare';
 import { callCloudflareMcpTool, executeAgentSamCloudflareProgram, searchCloudflareApi } from './cloudflare-code-mode.js';
 import { executeCompletefulNative } from './completeful-native.js';
 import { runRemotePluginTool } from './plugin-oauth.js';
@@ -45,8 +44,6 @@ function parseJsonObject(value) {
 
 export async function materializeCloudflarePlugin(env, accountId, options = {}) {
   const install = options.installPlugin || installPlugin;
-  const probeConnection = options.probeCloudflareConnection || probeCloudflareConnection;
-  const recordHealth = options.recordPluginHealthCheck || recordPluginHealthCheck;
   const installed = await install(env.DB, {
     accountId,
     environment: options.environment || 'production',
@@ -168,26 +165,8 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
     }
   }
 
-  const probe = options.connected ? await probeConnection(env, accountId) : null;
-  if (probe) {
-    await recordHealth(env.DB, {
-      pluginId: installed.plugin_id,
-      pluginKey: 'cloudflare-api-runtime',
-      accountId,
-      environment: options.environment || 'production',
-      checkKind: 'oauth_probe',
-      checkSource: options.checkSource || 'page_load',
-      status: probe.status,
-      startedAt: probe.checked_at,
-      completedAt: Math.floor(Date.now() / 1000),
-      latencyMs: probe.latency_ms,
-      httpStatus: probe.http_status,
-      providerRequestId: probe.provider_request_id,
-      errorCode: probe.error_code,
-      errorMessage: probe.error_message,
-      details: { account_id: probe.account_id || null, scopes: probe.scopes || [] },
-    });
-  }
+  // Registry materialization is not a health check. Actual tool executions
+  // record their own results in recordToolHealth below.
   await env.DB.prepare(
     "UPDATE agentsam_plugin_installations SET setup_status=?, " +
     "health_status=CASE WHEN ? THEN health_status ELSE 'unknown' END, " +
@@ -202,7 +181,7 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
     installed.plugin_id,
     accountId,
   ).run();
-  return { installed, domainPlugins: materialized, probe };
+  return { installed, domainPlugins: materialized };
 }
 
 export async function loadPluginRegistry(env, accountId, options = {}) {
@@ -252,7 +231,7 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
   let registry = await loadPluginRegistry(env, accountId);
   let plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
   if (!plugin && (!options.toolKey || options.toolKey.startsWith('cloudflare-api-runtime.'))) {
-    await materializeCloudflarePlugin(env, accountId, { connected: true, checkSource: 'tool_call' });
+    await materializeCloudflarePlugin(env, accountId, { connected: true });
     registry = await loadPluginRegistry(env, accountId);
     plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
   }

@@ -8,7 +8,8 @@ import {
 
 /**
  * Brings the desktop app back to Settings after a provider connection finishes in the system
- * browser: refreshes the plugin registry (which re-probes connection health) and reopens the view.
+ * browser: refreshes installed plugin metadata and reopens the view. Registry refreshes do not
+ * probe providers or manufacture plugin-health evidence.
  */
 export function ConnectionDeepLinkBridge() {
   useEffect(() => {

@@ -183,14 +183,13 @@ export async function loadConnectionsRegistry(env, userId) {
     userId,
   );
   const oauthConnected = cloudflare.status === "connected";
-  // Cloudflare health/registration must not blank other installed plugins.
-  // The account registry is the read authority; this optional probe is not.
+  // Reconcile Cloudflare's account-owned plugin installation without probing
+  // the provider. A registry read must never manufacture health evidence.
   await materializeCloudflarePlugin(env, userId, {
     connected: oauthConnected,
     available: cloudflare.configured,
-    checkSource: "page_load",
   }).catch(error => {
-    console.warn("cloudflare_plugin_probe_unavailable",String(error?.message||error).slice(0,120));
+    console.warn("cloudflare_plugin_materialization_unavailable",String(error?.message||error).slice(0,120));
   });
   const allSideStages = await listAccountSideStages(env.DB, userId, {includeDisabled:true})
     .catch(error=>{
