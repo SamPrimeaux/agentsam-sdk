@@ -215,7 +215,9 @@ body.agentsam-shared-navigation .console-topbar [data-shared-nav-toggle][aria-ex
 @media(max-width:900px){
  body.agentsam-shared-navigation{--agentsam-mobile-push-width:min(80dvw,20rem)}
  body.agentsam-shared-navigation .console-body{position:relative;min-height:0}
- body.agentsam-shared-navigation .console-sidenav.admin-sidebar:has(.as-nav-mobile-push-shell){position:relative!important;height:100%;min-height:0;z-index:50}
+ /* A backdrop filter on the zero-width legacy host captures fixed descendants.
+    The drawer itself owns its material; it must be positioned against the viewport. */
+ body.agentsam-shared-navigation .console-sidenav.admin-sidebar:has(.as-nav-mobile-push-shell){position:relative!important;height:100%;min-height:0;z-index:50;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
  body.agentsam-shared-navigation .as-nav-mobile-push-shell .as-nav-mobile-drawer{position:fixed;top:0;bottom:0;height:100dvh;max-height:100dvh;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
  body.agentsam-shared-navigation .as-nav-mobile-drawer .as-nav-sidenav-head{min-height:48px;padding:4px 8px;gap:4px}
  body.agentsam-shared-navigation .as-nav-mobile-drawer .as-nav-current-app{flex:1;max-width:none}
