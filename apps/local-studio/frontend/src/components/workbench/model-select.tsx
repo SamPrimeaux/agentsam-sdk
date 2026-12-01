@@ -15,7 +15,7 @@ import {
   persistEffectiveModelSelection,
   type StudioInventoryPayload,
 } from "@/lib/work/model-inventory";
-import { DEFAULT_SELECTION, shortLabel, type StudioInventoryModel, type StudioModelSelection } from "@/lib/work/models";
+import { DEFAULT_SELECTION, preferredChatModel, shortLabel, type StudioInventoryModel, type StudioModelSelection } from "@/lib/work/models";
 import { useWorkStore } from "@/lib/work/store";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +38,7 @@ function eligibilityLabel(reason?: string | null) {
   return "Chat capability not reported";
 }
 
-export function ModelSelect({ compact = false, workStyle = false, gauge = false, displayLabel }: { compact?: boolean; workStyle?: boolean; gauge?: boolean; displayLabel?: string }) {
+export function ModelSelect({ compact = false, workStyle = false, gauge = false }: { compact?: boolean; workStyle?: boolean; gauge?: boolean }) {
   const selection = useWorkStore((s) => s.modelSelection);
   const selectionMode = useWorkStore((s) => s.modelSelectionMode);
   const setModelSelection = useWorkStore((s) => s.setModelSelection);
@@ -65,11 +65,11 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
       // selected, credential-scoped model. The server still authorizes sends.
       if (chatModels.length) {
         if (state.modelSelectionMode === "auto") {
-          const next = chatModels.find((model) => model.availability === "available") || chatModels[0];
+          const next = preferredChatModel(chatModels);
           // Keep the user's reasoning-effort choice when inventory refreshes.
           setModelSelection({ ...state.modelSelection, provider: next.provider, model_id: next.model_id });
         } else if (!activeIsEligible) {
-          const next = chatModels.find((model) => model.availability === "available") || chatModels[0];
+          const next = preferredChatModel(chatModels);
           setModelSelectionMode("auto");
           setModelSelection({ provider: next.provider, model_id: next.model_id });
         }
@@ -112,6 +112,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
     [inventory],
   );
   const groups = useMemo(() => groupModels(eligibleModels), [eligibleModels]);
+  const defaultModel = useMemo(() => preferredChatModel(eligibleModels), [eligibleModels]);
   const providerLabels = useMemo(
     () => new Map((inventory?.providers || []).map((provider) => [provider.id, provider.label])),
     [inventory],
@@ -125,26 +126,15 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
   const effort=efforts.includes(selection.reasoning_effort || "auto") ? (selection.reasoning_effort || "auto") : "auto";
   const tier=tiers.includes(selection.service_tier || "default") ? (selection.service_tier || "default") : "default";
   const changeControls=(patch:Partial<StudioModelSelection>)=>{setModelSelection({...selection,...patch});};
-  const triggerLabel = selectionMode === "auto"
-    ? "Auto"
-    : current
-      ? compact
-        ? shortLabel(current)
-        : current.label
-      : loading
-        ? "Checking…"
-        : "Select model";
-  // Work/Code use the approved visual-preview label while automatic routing
-  // remains connected to the real inventory. A manual selection shows its name.
-  const triggerDisplayLabel = workStyle && selectionMode === "auto" && displayLabel
-    ? displayLabel
-    : triggerLabel;
+  // The selected inventory record is the model sent to the provider in both
+  // automatic-default and manual-selection modes. Never substitute a display fixture.
+  const triggerLabel = current
+    ? compact ? shortLabel(current) : (current.label || current.model_id)
+    : loading ? "Checking…" : "Select model";
   const effortDisplayLabel = effort === "auto"
     ? "Default"
     : effort.charAt(0).toUpperCase() + effort.slice(1);
-  const gaugeModelLabel = selectionMode === "auto"
-    ? "Automatic routing"
-    : current?.label || triggerLabel;
+  const gaugeModelLabel = current?.label || current?.model_id || triggerLabel;
 
   return (
     <DropdownMenu>
@@ -158,10 +148,10 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
             gauge && !workStyle && "size-10 justify-center p-0",
             gauge && workStyle && "as-model-pill h-8 gap-1.5 px-3 text-[13px] text-foreground/85 hover:bg-muted/70",
           )}
-          aria-label={`Model ${triggerDisplayLabel}; thinking effort ${effortDisplayLabel}. Open model and effort settings.`}
-          title={`Model: ${triggerDisplayLabel}. Thinking effort: ${effortDisplayLabel}. Click to choose.`}
+          aria-label={`Model ${triggerLabel}; ${selectionMode === "auto" ? "automatically selected from inventory" : "manually selected"}; thinking effort ${effortDisplayLabel}. Open model and effort settings.`}
+          title={`Model: ${triggerLabel} (${selectionMode === "auto" ? "automatic inventory selection" : "manual selection"}). Thinking effort: ${effortDisplayLabel}. Click to choose.`}
         >
-          {gauge && workStyle ? <><Gauge className="as-model-pill__icon size-4" aria-hidden="true" /><span className="as-model-pill__text max-w-[10rem] truncate">{triggerDisplayLabel}</span><span className="as-model-pill__effort">{effortDisplayLabel}</span><ChevronDown className="as-model-pill__chevron as-model-pill__text size-3 opacity-60" aria-hidden="true" /></> : gauge ? <Gauge className="size-5" aria-hidden="true" /> : compact ? <Cpu className="size-4" aria-hidden="true" /> : <><Cpu className="size-3.5 shrink-0 opacity-75" aria-hidden="true"/><span className="max-w-40 truncate">{triggerLabel}</span><ChevronDown className="size-3 opacity-70" /></>}
+          {gauge && workStyle ? <><Gauge className="as-model-pill__icon size-4" aria-hidden="true" /><span className="as-model-pill__text max-w-[10rem] truncate">{triggerLabel}</span><span className="as-model-pill__effort">{effortDisplayLabel}</span><ChevronDown className="as-model-pill__chevron as-model-pill__text size-3 opacity-60" aria-hidden="true" /></> : gauge ? <Gauge className="size-5" aria-hidden="true" /> : compact ? <Cpu className="size-4" aria-hidden="true" /> : <><Cpu className="size-3.5 shrink-0 opacity-75" aria-hidden="true"/><span className="max-w-40 truncate">{triggerLabel}</span><ChevronDown className="size-3 opacity-70" /></>}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={workStyle ? 'end' : 'start'} sideOffset={8} collisionPadding={12} className={cn("flex max-h-[min(72vh,460px)] w-80 flex-col overflow-hidden p-1.5", workStyle && "w-72 rounded-xl border-border/70 bg-popover/95 shadow-xl backdrop-blur-xl")}>
@@ -228,7 +218,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
           <>
             <DropdownMenuItem
               onSelect={() => {
-                const next = eligibleModels[0];
+                const next = defaultModel;
                 setModelSelectionMode("auto");
                 setModelSelection(next ? { provider: next.provider, model_id: next.model_id } : DEFAULT_SELECTION);
               }}
@@ -236,7 +226,9 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
             >
               <span className="min-w-0 flex-1">
                 <span className="block text-[12px] font-medium">Auto</span>
-                <span className="block truncate text-[10px] text-muted-foreground">Workspace routing policy</span>
+                <span className="block truncate text-[10px] text-muted-foreground">
+                  {defaultModel ? `Current inventory default: ${defaultModel.label || defaultModel.model_id}` : "No chat-capable model is available"}
+                </span>
               </span>
               {selectionMode === "auto" ? <Check className="size-3.5 shrink-0" /> : null}
             </DropdownMenuItem>
