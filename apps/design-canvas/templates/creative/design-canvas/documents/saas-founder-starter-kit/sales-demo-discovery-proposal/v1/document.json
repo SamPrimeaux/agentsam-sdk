@@ -1,0 +1,101 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Sales / Demo Discovery & Proposal",
+    "subtitle": "Finance, sales & customer operations · Separate what the prospect said from the recommended offer.",
+    "blocks": [
+      {
+        "id": "sfk_1",
+        "type": "heading",
+        "text": "Discovery Call Notes",
+        "level": 2
+      },
+      {
+        "id": "sfk_2",
+        "type": "paragraph",
+        "text": "Prospect / Company: [Name] | Role: [Title] | Date: [Date]"
+      },
+      {
+        "id": "sfk_3",
+        "type": "heading",
+        "text": "Current Situation",
+        "level": 2
+      },
+      {
+        "id": "sfk_4",
+        "type": "paragraph",
+        "text": "[How they operate today]"
+      },
+      {
+        "id": "sfk_5",
+        "type": "heading",
+        "text": "Cost of Inaction",
+        "level": 2
+      },
+      {
+        "id": "sfk_6",
+        "type": "paragraph",
+        "text": "[What happens if they do not fix this in the next 3–6 months?]"
+      },
+      {
+        "id": "sfk_7",
+        "type": "heading",
+        "text": "Decision Process & Timeline",
+        "level": 2
+      },
+      {
+        "id": "sfk_8",
+        "type": "paragraph",
+        "text": "[Who decides, budget range and target start date]"
+      },
+      {
+        "id": "sfk_9",
+        "type": "heading",
+        "text": "Proposal Summary — What We Heard",
+        "level": 2
+      },
+      {
+        "id": "sfk_10",
+        "type": "bullet_list",
+        "items": [
+          "[Goal or pain point 1]",
+          "[Goal or pain point 2]",
+          "[Goal or pain point 3]"
+        ]
+      },
+      {
+        "id": "sfk_11",
+        "type": "heading",
+        "text": "Recommended Solution",
+        "level": 2
+      },
+      {
+        "id": "sfk_12",
+        "type": "paragraph",
+        "text": "[Recommended tier / package and why it fits the stated needs]"
+      },
+      {
+        "id": "sfk_13",
+        "type": "heading",
+        "text": "Timeline & Onboarding",
+        "level": 2
+      },
+      {
+        "id": "sfk_14",
+        "type": "paragraph",
+        "text": "[Week 1 setup → Week 2 launch / training → ongoing support]"
+      },
+      {
+        "id": "sfk_15",
+        "type": "heading",
+        "text": "Investment & Next Step",
+        "level": 2
+      },
+      {
+        "id": "sfk_16",
+        "type": "paragraph",
+        "text": "[Price, billing terms and clear next action — e.g., sign / pay link or kickoff time]"
+      }
+    ]
+  }
+}

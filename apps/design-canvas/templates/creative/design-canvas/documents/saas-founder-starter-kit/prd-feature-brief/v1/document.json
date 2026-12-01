@@ -1,0 +1,93 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Product Requirements Document (PRD) / Feature Brief",
+    "subtitle": "Product & customer discovery · Keep the brief concise and use it as a living alignment tool.",
+    "blocks": [
+      {
+        "id": "sfk_1",
+        "type": "heading",
+        "text": "Feature & Release",
+        "level": 2
+      },
+      {
+        "id": "sfk_2",
+        "type": "paragraph",
+        "text": "Feature Name: [Name] | Target Release: [Date / Sprint] | Status: [Draft / In Progress / Shipped]"
+      },
+      {
+        "id": "sfk_3",
+        "type": "heading",
+        "text": "Problem & Context",
+        "level": 2
+      },
+      {
+        "id": "sfk_4",
+        "type": "paragraph",
+        "text": "[What user pain or business metric does this move, and why now?]"
+      },
+      {
+        "id": "sfk_5",
+        "type": "heading",
+        "text": "In Scope (v1)",
+        "level": 2
+      },
+      {
+        "id": "sfk_6",
+        "type": "bullet_list",
+        "items": [
+          "[Must-have item 1]",
+          "[Must-have item 2]"
+        ]
+      },
+      {
+        "id": "sfk_7",
+        "type": "heading",
+        "text": "Out of Scope (Not Now)",
+        "level": 2
+      },
+      {
+        "id": "sfk_8",
+        "type": "bullet_list",
+        "items": [
+          "[Explicitly cut item so v1 ships faster]"
+        ]
+      },
+      {
+        "id": "sfk_9",
+        "type": "heading",
+        "text": "User Flows & Edge Cases",
+        "level": 2
+      },
+      {
+        "id": "sfk_10",
+        "type": "bullet_list",
+        "items": [
+          "Happy path: [Step 1 → Step 2 → Expected result]",
+          "Empty / error / permission states: [What happens with 0 items, bad input, failed request or unauthorized user?]"
+        ]
+      },
+      {
+        "id": "sfk_11",
+        "type": "heading",
+        "text": "Acceptance Criteria & Success Metric",
+        "level": 2
+      },
+      {
+        "id": "sfk_12",
+        "type": "bullet_list",
+        "items": [
+          "[ ] [Criterion 1 — testable behavior]",
+          "[ ] [Criterion 2 — testable behavior]",
+          "Success metric: [e.g., X% of active users complete the flow within 7 days]"
+        ]
+      },
+      {
+        "id": "sfk_13",
+        "type": "callout",
+        "tone": "info",
+        "text": "Define observable acceptance criteria. Keep implementation details separate unless they are necessary constraints."
+      }
+    ]
+  }
+}

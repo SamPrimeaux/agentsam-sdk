@@ -70,6 +70,7 @@ export type DesignCanvasAppProps = {
   initialArtifacts?: CreativeArtifact[];
   initialWorkspace?: CreativeType;
   initialName?: string;
+  initialTemplateId?: string;
   initialActiveId?: string;
   initialReferenceBoardId?: string;
   initialRoute?: 'gallery' | 'references' | 'brands' | 'workflows' | 'automations';
@@ -1363,7 +1364,7 @@ function ArtifactCard({ artifact, onOpen, onRename, onDuplicate, onDelete, onTog
   </article>;
 }
 
-export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools, assistant, assistantOpen: controlledAssistantOpen, onAssistantOpenChange, assistantDock, onAssistantDockChange, initialArtifacts, initialWorkspace, initialName, initialActiveId, initialReferenceBoardId, initialRoute, onArtifactsChange, onActiveArtifactChange, onOpenCode, onMoveArtifact, onRefreshArtifact, onManagePermissions, onGiveFeedback, onToggleOutputs, outputsOpen = false, onSaveStatusChange, onShareArtifact, onSaveToLibrary, embedded = false }: DesignCanvasAppProps) {
+export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools, assistant, assistantOpen: controlledAssistantOpen, onAssistantOpenChange, assistantDock, onAssistantDockChange, initialArtifacts, initialWorkspace, initialName, initialTemplateId, initialActiveId, initialReferenceBoardId, initialRoute, onArtifactsChange, onActiveArtifactChange, onOpenCode, onMoveArtifact, onRefreshArtifact, onManagePermissions, onGiveFeedback, onToggleOutputs, outputsOpen = false, onSaveStatusChange, onShareArtifact, onSaveToLibrary, embedded = false }: DesignCanvasAppProps) {
   const [initialState] = useState(() => {
     const loaded = normalizeArtifacts(initialArtifacts ?? (embedded && !onArtifactsChange ? [] : readArtifacts()));
     if (initialReferenceBoardId) return { artifacts: loaded, activeId: '', route: 'references' as const };
@@ -1398,6 +1399,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   const [brandDraftsOpen,setBrandDraftsOpen]=useState(false);
   const [studioTemplates, setStudioTemplates] = useState<StudioTemplate[]>([]);
   const [templatesLoading, setTemplatesLoading] = useState(false);
+  const [templatesLoaded, setTemplatesLoaded] = useState(false);
   const [templatesError, setTemplatesError] = useState('');
   const [templateBusyId, setTemplateBusyId] = useState('');
   const [templateActionError, setTemplateActionError] = useState('');
@@ -1406,6 +1408,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   const [initialWorkflowDraft, setInitialWorkflowDraft] = useState<Awaited<ReturnType<typeof createWorkflowFromTemplate>> | null>(null);
   const [returnToAutomationTemplates, setReturnToAutomationTemplates] = useState(false);
   const openingLocalTemplate = useRef(false);
+  const initialTemplateHandled = useRef<string | null>(null);
   const bundledWorkflowTemplates = typeof location !== 'undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname) && location.port !== '4178'
     ? localWorkflowTemplates : [];
   const openWorkflowLibrary = () => {
@@ -1435,6 +1438,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   useEffect(() => {
     const controller = new AbortController();
     setTemplatesLoading(true);
+    setTemplatesLoaded(false);
     setTemplatesError('');
     fetch('/api/work/cad/catalog?app=design-canvas', { credentials: 'same-origin', signal: controller.signal })
       .then(async (response) => {
@@ -1444,7 +1448,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
         setStudioTemplates(supported);
       })
       .catch((error) => { if (error?.name !== 'AbortError') setTemplatesError(error instanceof Error ? error.message : 'Template catalog could not be loaded.'); })
-      .finally(() => { if (!controller.signal.aborted) setTemplatesLoading(false); });
+      .finally(() => { if (!controller.signal.aborted) { setTemplatesLoading(false); setTemplatesLoaded(true); } });
     return () => controller.abort();
   }, []);
   useEffect(() => {
@@ -1763,6 +1767,18 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
       return false;
     } finally { setTemplateBusyId(''); }
   };
+  useEffect(() => {
+    if (!initialTemplateId || !templatesLoaded || !remoteReady || initialTemplateHandled.current === initialTemplateId) return;
+    initialTemplateHandled.current = initialTemplateId;
+    const template = studioTemplates.find(item => item.id === initialTemplateId);
+    if (!template) {
+      setTemplateActionError('The selected template is not available in the current catalog. Choose another template or refresh the library.');
+      setTemplateBrowserOpen(true);
+      return;
+    }
+    void applyStudioTemplate(template);
+  }, [initialTemplateId, templatesLoaded, remoteReady, studioTemplates]);
+
   const renameArtifact = (id: string) => {
     const item = artifacts.find((value) => value.id === id);
     if (!item) return;

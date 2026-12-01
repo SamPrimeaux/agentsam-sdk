@@ -1,6 +1,11 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useRouterState } from '@tanstack/react-router';
 import { UnifiedLibraryPage } from '@/components/media/UnifiedLibraryPage';
 
 export const Route = createFileRoute('/(apps)/admin/library')({
-  component: () => <UnifiedLibraryPage view="artifacts" />,
+  component: LibraryRoute,
 });
+
+function LibraryRoute() {
+  const section = useRouterState({ select: state => new URLSearchParams(state.location.searchStr).get('section') });
+  return <UnifiedLibraryPage view={section === 'templates' ? 'templates' : 'artifacts'} />;
+}

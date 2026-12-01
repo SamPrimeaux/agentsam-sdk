@@ -8,6 +8,7 @@ import type {
   PageTaskItem, TextDocument, DocumentBlock, SpreadsheetDocument, SpreadsheetSheet, SpreadsheetCellStyle,
 } from '../creative-model';
 import { makeId, blankSpreadsheet, reidentifyCreativeData } from '../creative-model';
+import { evaluateSpreadsheetFormula } from '../spreadsheet-formulas';
 
 type ChromeProps = {
   leading?: ReactNode;
@@ -208,30 +209,6 @@ function parseCellRef(value: string): { row: number; column: number } | null {
 function rawCell(sheet: SpreadsheetSheet, row: number, column: number): string {
   return sheet.rows[row]?.cells[sheet.columns[column]?.id] || '';
 }
-function evaluateFormula(raw: string, sheet: SpreadsheetSheet, depth = 0): string {
-  if (!raw.startsWith('=')) return raw;
-  if (depth > 8) return '#CYCLE';
-  const match = /^=(SUM|AVERAGE|COUNT|COUNTA|MIN|MAX)\(\s*([A-Z]+[1-9]\d*)(?::([A-Z]+[1-9]\d*))?\s*\)$/i.exec(raw.trim());
-  if (!match) return '#ERROR';
-  const start = parseCellRef(match[2]), end = parseCellRef(match[3] || match[2]);
-  if (!start || !end) return '#REF';
-  const values: string[] = [];
-  for (let row = Math.min(start.row, end.row); row <= Math.max(start.row, end.row); row++) {
-    for (let column = Math.min(start.column, end.column); column <= Math.max(start.column, end.column); column++) {
-      const value = rawCell(sheet, row, column);
-      values.push(value.startsWith('=') ? evaluateFormula(value, sheet, depth + 1) : value);
-    }
-  }
-  if (match[1].toUpperCase() === 'COUNTA') return String(values.filter((value) => value !== '').length);
-  const numbers = values.filter((value) => value !== '' && Number.isFinite(Number(value))).map(Number);
-  if (match[1].toUpperCase() === 'COUNT') return String(numbers.length);
-  if (!numbers.length) return '0';
-  if (match[1].toUpperCase() === 'SUM') return String(numbers.reduce((sum, value) => sum + value, 0));
-  if (match[1].toUpperCase() === 'AVERAGE') return String(numbers.reduce((sum, value) => sum + value, 0) / numbers.length);
-  if (match[1].toUpperCase() === 'MIN') return String(Math.min(...numbers));
-  return String(Math.max(...numbers));
-}
-
 type CellPoint = { rowId: string; columnId: string };
 
 function parseWorkbookCSV(text: string): string[][] {
@@ -309,7 +286,7 @@ export function SpreadsheetEditor({ artifact, onChange, onAsk, ...chrome }: Prop
       <div className="dcx-spreadsheet-formula-bar">
         <strong>{activeAddress}</strong><span>ƒx</span>
         <input aria-label="Formula bar" value={selectedRaw} disabled={!selected} onChange={e=>selected&&setCell(selected.rowId,selected.columnId,e.target.value)} placeholder="Select a cell"/>
-        <small>{selectedRaw.startsWith('=') ? evaluateFormula(selectedRaw,sheet) : ''}</small>
+        <small>{selectedRaw.startsWith('=') ? evaluateSpreadsheetFormula(selectedRaw,sheet) : ''}</small>
         <button type="button" aria-label="Zoom" onClick={()=>setMenu('zoom')}>{zoom}% <ChevronDown size={14}/></button>
         {tool('Undo',<Undo2 size={17}/>,undo,false,!past.length)}
         {tool('Redo',<Redo2 size={17}/>,redo,false,!future.length)}
@@ -319,7 +296,7 @@ export function SpreadsheetEditor({ artifact, onChange, onAsk, ...chrome }: Prop
           <colgroup><col style={{width:36}}/>{sheet.columns.map(c=><col key={c.id} style={{width:Math.max(96,Math.min(c.width||136,320))}}/>)}</colgroup>
           <thead><tr><th className="dcx-spreadsheet-row-number">#</th>{sheet.columns.map((c,i)=><th key={c.id} className={start.col===i?'is-axis-selected':''}><span>{columnName(i)}</span><input aria-label={'Column '+columnName(i)+' name'} value={c.label} onChange={e=>updateSheet({...sheet,columns:sheet.columns.map(col=>col.id===c.id?{...col,label:e.target.value}:col)})}/></th>)}</tr></thead>
           <tbody>{sheet.rows.map((row,r)=><tr key={row.id}><th className={'dcx-spreadsheet-row-number '+(start.row===r?'is-axis-selected':'')}>{r+1}</th>{sheet.columns.map((c,i)=>{
-            const point={rowId:row.id,columnId:c.id};const raw=row.cells[c.id]||'';const display=evaluateFormula(raw,sheet);const active=selected?.rowId===row.id&&selected.columnId===c.id;const edit=editing?.rowId===row.id&&editing.columnId===c.id;const typed=c.type==='status'||c.type==='priority';const choices=c.type==='status'?['','Not started','In progress','Blocked','Done']:['','Low','Normal','High','Urgent'];
+            const point={rowId:row.id,columnId:c.id};const raw=row.cells[c.id]||'';const display=evaluateSpreadsheetFormula(raw,sheet);const active=selected?.rowId===row.id&&selected.columnId===c.id;const edit=editing?.rowId===row.id&&editing.columnId===c.id;const typed=c.type==='status'||c.type==='priority';const choices=c.type==='status'?['','Not started','In progress','Blocked','Done']:['','Low','Normal','High','Urgent'];
             return <td key={c.id} data-row={row.id} data-column={c.id} className={(active?'is-selected ':'')+(inRange(r,i)?'is-in-range':'')} style={styleFor(row.cellStyles?.[c.id]||{})} onClick={e=>{if(!edit)select(point,e.shiftKey);}} onDoubleClick={()=>{select(point);setEditing(point);}} aria-selected={inRange(r,i)}>
               {typed?<select aria-label={c.label+' row '+(r+1)} className="dcx-workbook-choice" value={raw} onFocus={()=>select(point)} onChange={e=>setCell(row.id,c.id,e.target.value)}>{[...new Set([...choices,raw])].map(v=><option key={v} value={v}>{v||'—'}</option>)}</select>:edit?<input autoFocus aria-label={c.label+' row '+(r+1)} value={raw} onChange={e=>setCell(row.id,c.id,e.target.value)} onBlur={()=>setEditing(null)} onKeyDown={e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();setEditing(null);grid.current?.focus();}}}/>:<button type="button" className="dcx-workbook-cell" aria-label={c.label+' row '+(r+1)} onClick={e=>{e.stopPropagation();if(active&&!e.shiftKey)setEditing(point);else select(point,e.shiftKey);}}>{display}</button>}
               {raw.startsWith('=')?<span className="dcx-spreadsheet-formula-result" hidden>{display}</span>:null}

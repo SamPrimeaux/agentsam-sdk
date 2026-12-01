@@ -1,6 +1,6 @@
 import { readOauthR2Artifact } from './work-r2-read.js';
 /**
- * CAD Creator's studio library transport.
+ * Shared studio template catalog transport for Design Canvas, CAD Creator and AgentSam.
  *
  * Catalog records are owned by studio_templates. Payloads and previews are
  * streamed from the R2 bucket named by each record; no template or asset data
@@ -55,8 +55,11 @@ export function toCatalogItem(row) {
     app: row.app_id,
     category: row.category,
     pack: row.pack_title || row.pack_slug || null,
+    packSlug: row.pack_slug || null,
     title: row.title,
     description: row.description || '',
+    useCase: row.use_case || '',
+    updatedAt: row.updated_at || null,
     specs,
     compatibleApps: parseList(row.compatible_apps_json),
     renderer: row.renderer_key || null,
@@ -103,7 +106,7 @@ export async function handleWorkCadCatalogRequest(request, env, owner, options =
       binds.push(app, app);
     }
     const rows = await env.DB.prepare(
-      `SELECT id, app_id, resource_kind, pack_slug, pack_title, category, title, description, specs_json,
+      `SELECT id, app_id, resource_kind, pack_slug, pack_title, category, title, description, use_case, updated_at, specs_json,
               compatible_apps_json, payload_bucket_id, payload_r2_key, preview_bucket_id, preview_r2_key, renderer_key, sort_order
          FROM studio_templates
         WHERE ${where.join(' AND ')}

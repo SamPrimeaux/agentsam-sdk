@@ -11,6 +11,10 @@ test('tab comes from specs.tab, else a structural rule, and no kind is dropped',
   assert.equal(toCatalogItem({ ...base, resource_kind: 'moviemode_clip' }).tab, 'objects');
   assert.equal(toCatalogItem({ ...base, resource_kind: 'moviemode_clip', specs_json: '{"tab":"scenes"}' }).tab, 'scenes');
   assert.deepEqual(toCatalogItem({ ...base, resource_kind: 'x', compatible_apps_json: '["*","a"]' }).compatibleApps, ['*', 'a']);
+  const business = toCatalogItem({ ...base, resource_kind: 'document_template', pack_slug: 'saas-founder-starter-kit', pack_title: 'SaaS Founder Starter Kit', use_case: 'Create a concise brief.' });
+  assert.equal(business.packSlug, 'saas-founder-starter-kit');
+  assert.equal(business.useCase, 'Create a concise brief.');
+  assert.equal(business.updatedAt, null);
 });
 
 test('Page, Document, Spreadsheet, Slides, Image and Automation templates all use the template catalog tab', () => {

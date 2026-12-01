@@ -1,0 +1,75 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Standard Operating Procedure (SOP)",
+    "subtitle": "Operations · If someone else had to complete this task, could they do it without guessing?",
+    "blocks": [
+      {
+        "id": "sfk_1",
+        "type": "heading",
+        "text": "SOP Title",
+        "level": 2
+      },
+      {
+        "id": "sfk_2",
+        "type": "paragraph",
+        "text": "[e.g., Onboard a New Paying Customer]"
+      },
+      {
+        "id": "sfk_3",
+        "type": "heading",
+        "text": "Ownership & Trigger",
+        "level": 2
+      },
+      {
+        "id": "sfk_4",
+        "type": "paragraph",
+        "text": "Owner: [Your name or role] | Last Updated: [Date] | When to Run: [Trigger event]"
+      },
+      {
+        "id": "sfk_5",
+        "type": "heading",
+        "text": "Definition of Done",
+        "level": 2
+      },
+      {
+        "id": "sfk_6",
+        "type": "paragraph",
+        "text": "[What success looks like at the end]"
+      },
+      {
+        "id": "sfk_7",
+        "type": "heading",
+        "text": "Step-by-Step Checklist",
+        "level": 2
+      },
+      {
+        "id": "sfk_8",
+        "type": "bullet_list",
+        "items": [
+          "[ ] [Action verb + specific step, e.g., Confirm payment/plan in billing dashboard]",
+          "[ ] [Action verb + specific step, e.g., Provision account/workspace and verify login]",
+          "[ ] [Action verb + specific step, e.g., Send welcome message with quick-start link and support information]",
+          "[ ] [Action verb + specific step, e.g., Schedule a check-in at Day 7 or Day 14]"
+        ]
+      },
+      {
+        "id": "sfk_9",
+        "type": "heading",
+        "text": "If Something Goes Wrong (Troubleshooting)",
+        "level": 2
+      },
+      {
+        "id": "sfk_10",
+        "type": "paragraph",
+        "text": "[e.g., If provisioning fails, check logs for X; if stuck, message the customer within Y hours]"
+      },
+      {
+        "id": "sfk_11",
+        "type": "callout",
+        "tone": "info",
+        "text": "Keep each step observable and specific. Replace examples with the actual tools, owners and expected outcomes for this business."
+      }
+    ]
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Architecture Decision Record (ADR)",
+    "subtitle": "Engineering, architecture & launch readiness · Keep the decision and its consequences easy to find.",
+    "blocks": [
+      {
+        "id": "sfk_1",
+        "type": "heading",
+        "text": "ADR Identity",
+        "level": 2
+      },
+      {
+        "id": "sfk_2",
+        "type": "paragraph",
+        "text": "ADR-[001]: [Short title, e.g., Use a selected billing provider] | Date: [Date] | Status: [Proposed / Accepted / Superseded]"
+      },
+      {
+        "id": "sfk_3",
+        "type": "heading",
+        "text": "Context",
+        "level": 2
+      },
+      {
+        "id": "sfk_4",
+        "type": "paragraph",
+        "text": "[What problem or constraint forced this decision right now?]"
+      },
+      {
+        "id": "sfk_5",
+        "type": "heading",
+        "text": "Decision",
+        "level": 2
+      },
+      {
+        "id": "sfk_6",
+        "type": "paragraph",
+        "text": "[State clearly what was chosen and the boundaries of the decision.]"
+      },
+      {
+        "id": "sfk_7",
+        "type": "heading",
+        "text": "Alternatives Considered",
+        "level": 2
+      },
+      {
+        "id": "sfk_8",
+        "type": "bullet_list",
+        "items": [
+          "[Option A — why not now]",
+          "[Option B — why not now]"
+        ]
+      },
+      {
+        "id": "sfk_9",
+        "type": "heading",
+        "text": "Trade-Offs & Consequences",
+        "level": 2
+      },
+      {
+        "id": "sfk_10",
+        "type": "paragraph",
+        "text": "[What becomes easier, and what becomes harder or slower to change later?]"
+      },
+      {
+        "id": "sfk_11",
+        "type": "heading",
+        "text": "Review Trigger (Optional)",
+        "level": 2
+      },
+      {
+        "id": "sfk_12",
+        "type": "paragraph",
+        "text": "[What evidence or future condition would justify revisiting this decision?]"
+      }
+    ]
+  }
+}

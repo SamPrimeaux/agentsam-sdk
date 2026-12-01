@@ -1,0 +1,86 @@
+{
+  "type": "document",
+  "data": {
+    "title": "API & Data Contract Spec",
+    "subtitle": "Engineering, architecture & launch readiness · Specify observable contracts and failure behavior.",
+    "blocks": [
+      {
+        "id": "sfk_1",
+        "type": "heading",
+        "text": "Endpoint / Event Name",
+        "level": 2
+      },
+      {
+        "id": "sfk_2",
+        "type": "paragraph",
+        "text": "[e.g., POST /api/v1/items or webhook item.created]"
+      },
+      {
+        "id": "sfk_3",
+        "type": "heading",
+        "text": "Purpose",
+        "level": 2
+      },
+      {
+        "id": "sfk_4",
+        "type": "paragraph",
+        "text": "[What action or state change this performs]"
+      },
+      {
+        "id": "sfk_5",
+        "type": "heading",
+        "text": "Auth & Permissions",
+        "level": 2
+      },
+      {
+        "id": "sfk_6",
+        "type": "paragraph",
+        "text": "[Required auth token/session, role, account ownership and permission checks]"
+      },
+      {
+        "id": "sfk_7",
+        "type": "heading",
+        "text": "Request Payload / Parameters",
+        "level": 2
+      },
+      {
+        "id": "sfk_8",
+        "type": "bullet_list",
+        "items": [
+          "[field_name] ([type], [required/optional]): [Description & constraints]"
+        ]
+      },
+      {
+        "id": "sfk_9",
+        "type": "heading",
+        "text": "Response / Output",
+        "level": 2
+      },
+      {
+        "id": "sfk_10",
+        "type": "bullet_list",
+        "items": [
+          "200 / 201: [Example response shape or key fields]",
+          "4xx / 5xx: [Error codes and meaning]"
+        ]
+      },
+      {
+        "id": "sfk_11",
+        "type": "heading",
+        "text": "Rate Limits & Idempotency Notes",
+        "level": 2
+      },
+      {
+        "id": "sfk_12",
+        "type": "paragraph",
+        "text": "[e.g., retries are safe via an idempotency key; rate limit X/min]"
+      },
+      {
+        "id": "sfk_13",
+        "type": "callout",
+        "tone": "info",
+        "text": "Keep examples representative and avoid including live secrets, credentials or customer data."
+      }
+    ]
+  }
+}

@@ -1,0 +1,87 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Customer Discovery & Interview Notes",
+    "subtitle": "Product & customer discovery · Record what the customer actually says before interpreting it.",
+    "blocks": [
+      {
+        "id": "sfk_1",
+        "type": "heading",
+        "text": "Customer / Company",
+        "level": 2
+      },
+      {
+        "id": "sfk_2",
+        "type": "paragraph",
+        "text": "[Name] | Role: [Title] | Date: [Date] | Plan / Status: [Trial / Paying / Prospect]"
+      },
+      {
+        "id": "sfk_3",
+        "type": "heading",
+        "text": "Current Workflow & Workarounds",
+        "level": 2
+      },
+      {
+        "id": "sfk_4",
+        "type": "paragraph",
+        "text": "[How do they handle this today? Spreadsheets, manual copy-paste, another tool?]"
+      },
+      {
+        "id": "sfk_5",
+        "type": "heading",
+        "text": "Frequency & Pain Level",
+        "level": 2
+      },
+      {
+        "id": "sfk_6",
+        "type": "paragraph",
+        "text": "[Daily / Weekly / Monthly — mild annoyance vs. urgent bottleneck]"
+      },
+      {
+        "id": "sfk_7",
+        "type": "heading",
+        "text": "Direct Quotes (Exact Words)",
+        "level": 2
+      },
+      {
+        "id": "sfk_8",
+        "type": "bullet_list",
+        "items": [
+          "“[Quote about what frustrates them]”",
+          "“[Quote about what they wish existed]”"
+        ]
+      },
+      {
+        "id": "sfk_9",
+        "type": "heading",
+        "text": "Willingness to Pay / Value Signal",
+        "level": 2
+      },
+      {
+        "id": "sfk_10",
+        "type": "paragraph",
+        "text": "[Did they ask about pricing, ask when a feature ships, or offer to pay now? Record the observed signal.]"
+      },
+      {
+        "id": "sfk_11",
+        "type": "heading",
+        "text": "My Assumptions vs. Facts",
+        "level": 2
+      },
+      {
+        "id": "sfk_12",
+        "type": "bullet_list",
+        "items": [
+          "Assumption: [What I guessed before talking]",
+          "Fact learned: [What actually proved true]"
+        ]
+      },
+      {
+        "id": "sfk_13",
+        "type": "callout",
+        "tone": "info",
+        "text": "Preserve direct quotes verbatim. Label interpretation and assumptions so they are not mistaken for customer evidence."
+      }
+    ]
+  }
+}
