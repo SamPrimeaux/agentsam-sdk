@@ -25,16 +25,16 @@ test('client methods target the canonical catalog routes and preserve same-origi
   await client.remove('brand', { purge: true });
   await client.objects({ bucket_id: 'r2_fonts', prefix: 'fonts/' });
 
-  assert.equal(calls[0].url, 'https://studio.example/api/fonts?q=Inter&category=sans-serif&limit=10');
+  assert.equal(calls[0].url, 'https://studio.example/api/studio/themes/fonts?q=Inter&category=sans-serif&limit=10');
   assert.equal(calls[0].init.credentials, 'same-origin');
-  assert.equal(calls[1].url, 'https://studio.example/api/fonts/inter');
+  assert.equal(calls[1].url, 'https://studio.example/api/studio/themes/fonts/inter');
   assert.equal(calls[2].init.method, 'POST');
   assert.equal(calls[3].init.method, 'POST');
-  assert.equal(calls[3].url, 'https://studio.example/api/fonts/sync');
+  assert.equal(calls[3].url, 'https://studio.example/api/studio/themes/fonts/sync');
   assert.equal(calls[4].init.method, 'PATCH');
-  assert.equal(calls[5].url, 'https://studio.example/api/fonts/brand?purge=true');
+  assert.equal(calls[5].url, 'https://studio.example/api/studio/themes/fonts/brand?purge=true');
   assert.equal(calls[5].init.method, 'DELETE');
-  assert.equal(calls[6].url, 'https://studio.example/api/fonts/objects?bucket_id=r2_fonts&prefix=fonts%2F');
+  assert.equal(calls[6].url, 'https://studio.example/api/studio/themes/fonts/objects?bucket_id=r2_fonts&prefix=fonts%2F');
 });
 
 test('upload sends multipart data without overriding the browser-generated content type', async () => {
@@ -47,7 +47,7 @@ test('upload sends multipart data without overriding the browser-generated conte
   });
   const file = new File([new Uint8Array([1, 2, 3])], 'custom.woff2', { type: 'font/woff2' });
   await client.upload(file, { family: 'Custom', weight: 500, bucket_id: 'r2_fonts' });
-  assert.equal(captured.url, '/api/fonts/upload');
+  assert.equal(captured.url, '/api/studio/themes/fonts/upload');
   assert.equal(captured.init.method, 'POST');
   assert.ok(captured.init.body instanceof FormData);
   assert.equal(captured.init.headers, undefined);
@@ -85,7 +85,7 @@ test('loadFont fetches only the selected family and deduplicates per document an
   assert.equal(first, second);
   assert.equal(elements.length, 1);
   assert.equal(urls.length, 1);
-  assert.equal(urls[0], 'https://studio.example/api/fonts/inter.css?subset=latin');
+  assert.equal(urls[0], 'https://studio.example/api/studio/themes/fonts/inter.css?subset=latin');
   assert.equal(first.dataset.agentsamFontSlug, 'inter');
 });
 

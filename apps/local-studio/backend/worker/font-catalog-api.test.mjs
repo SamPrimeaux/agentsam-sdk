@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { handleFontCatalogRequest } from './font-catalog-api.js';
+import { handleStudioThemes } from './studio-themes.js';
 
 const accountA = 'au_font_user_a';
 const accountB = 'au_font_user_b';
@@ -143,7 +144,7 @@ test('catalog lists platform fonts and only the current account custom fonts', a
     ).run('fnt_b', accountB, 'other-private', 'Other Private', 'display', 'external', 0,
       JSON.stringify([{ url: 'https://fonts.example/other.woff2', subset: 'latin', weight: '400', style: 'normal' }]));
 
-    const a = await json(await call(DB, env, 'GET', '/api/fonts', undefined, accountA));
+    const a = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts', undefined, accountA));
     assert.equal(a.status, 200);
     assert.equal(a.body.page.limit, 10);
     const aSlugs = a.body.items.map(item => item.slug);
@@ -151,7 +152,7 @@ test('catalog lists platform fonts and only the current account custom fonts', a
     assert.ok(aSlugs.includes('sam-sans'));
     assert.ok(!aSlugs.includes('other-private'));
 
-    const b = await json(await call(DB, env, 'GET', '/api/fonts', undefined, accountB));
+    const b = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts', undefined, accountB));
     assert.ok(!b.body.items.some(item => item.slug === 'sam-sans'));
     assert.ok(b.body.items.some(item => item.slug === 'inter'));
   } finally { DB.close(); }
@@ -164,8 +165,8 @@ test('account font shadows the platform slug without changing the platform row',
       'INSERT INTO fonts (id,account_id,slug,family,category,source,variable,variants_json) VALUES (?,?,?,?,?,?,?,?)',
     ).run('fnt_a_inter', accountA, 'inter', 'My Inter', 'sans-serif', 'external', 0,
       JSON.stringify([{ url: 'https://fonts.example/my-inter.woff2', subset: 'latin', weight: '400', style: 'normal' }]));
-    const a = await json(await call(DB, env, 'GET', '/api/fonts/inter', undefined, accountA));
-    const b = await json(await call(DB, env, 'GET', '/api/fonts/inter', undefined, accountB));
+    const a = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/inter', undefined, accountA));
+    const b = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/inter', undefined, accountB));
     assert.equal(a.body.font.family, 'My Inter');
     assert.equal(a.body.font.accountOwned, true);
     assert.equal(b.body.font.family, 'Inter');
@@ -177,12 +178,12 @@ test('account font shadows the platform slug without changing the platform row',
 test('CSS emits the exact variable range, selects one subset and uses same-origin file delivery', async () => {
   const { DB, env } = fixture();
   try {
-    const result = await call(DB, env, 'GET', '/api/fonts/inter.css?subset=latin', undefined, null);
+    const result = await call(DB, env, 'GET', '/api/studio/themes/fonts/inter.css?subset=latin', undefined, null);
     assert.equal(result.status, 200);
     const css = await result.text();
     assert.match(css, /font-weight:100 900/);
     assert.match(css, /font-display:swap/);
-    assert.match(css, /\/api\/fonts\/inter\/files\/0/);
+    assert.match(css, /\/api\/studio\/themes\/fonts\/inter\/files\/0/);
     assert.doesNotMatch(css, /cyrillic-wght/);
     assert.equal(result.headers.get('content-type'), 'text/css; charset=utf-8');
   } finally { DB.close(); }
@@ -191,7 +192,7 @@ test('CSS emits the exact variable range, selects one subset and uses same-origi
 test('R2 font file is streamed through the same-origin route with immutable caching', async () => {
   const { DB, env } = fixture();
   try {
-    const response = await call(DB, env, 'GET', '/api/fonts/inter/files/0', undefined, null);
+    const response = await call(DB, env, 'GET', '/api/studio/themes/fonts/inter/files/0', undefined, null);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('content-type'), 'font/woff2');
     assert.match(response.headers.get('cache-control'), /immutable/);
@@ -202,7 +203,7 @@ test('R2 font file is streamed through the same-origin route with immutable cach
 test('external font CRUD is account-scoped and platform records stay read-only', async () => {
   const { DB, env } = fixture();
   try {
-    const created = await json(await call(DB, env, 'POST', '/api/fonts', {
+    const created = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts', {
       family: 'Brand Display', slug: 'brand-display', category: 'display', license: 'OFL-1.1',
       variants: [{ url: 'https://cdn.example.com/brand-display.woff2', subset: 'latin', weight: '400', style: 'normal' }],
     }));
@@ -210,23 +211,23 @@ test('external font CRUD is account-scoped and platform records stay read-only',
     assert.equal(created.body.font.source, 'external');
     assert.equal(created.body.font.variants[0].url, 'https://cdn.example.com/brand-display.woff2');
 
-    const hidden = await json(await call(DB, env, 'GET', '/api/fonts/brand-display', undefined, accountB));
+    const hidden = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/brand-display', undefined, accountB));
     assert.equal(hidden.status, 404);
 
-    const denied = await json(await call(DB, env, 'PATCH', '/api/fonts/inter', { family: 'Changed' }, accountA));
+    const denied = await json(await call(DB, env, 'PATCH', '/api/studio/themes/fonts/inter', { family: 'Changed' }, accountA));
     assert.equal(denied.status, 403);
 
-    const updated = await json(await call(DB, env, 'PATCH', '/api/fonts/brand-display', {
+    const updated = await json(await call(DB, env, 'PATCH', '/api/studio/themes/fonts/brand-display', {
       family: 'Brand Display Updated', category: 'serif',
     }));
     assert.equal(updated.status, 200);
     assert.equal(updated.body.font.family, 'Brand Display Updated');
     assert.equal(updated.body.font.category, 'serif');
 
-    const removed = await json(await call(DB, env, 'DELETE', '/api/fonts/brand-display'));
+    const removed = await json(await call(DB, env, 'DELETE', '/api/studio/themes/fonts/brand-display'));
     assert.equal(removed.status, 200);
     assert.equal(removed.body.deleted, true);
-    const missing = await json(await call(DB, env, 'GET', '/api/fonts/brand-display'));
+    const missing = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/brand-display'));
     assert.equal(missing.status, 404);
   } finally { DB.close(); }
 });
@@ -272,7 +273,7 @@ test('superadmin sync reads the R2 manifest, updates the platform catalog and is
     };
     await bucket.put('fonts/manifest.json', new TextEncoder().encode(JSON.stringify(manifest)));
 
-    const synced = await json(await call(DB, env, 'POST', '/api/fonts/sync', undefined, accountA));
+    const synced = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/sync', undefined, accountA));
     assert.equal(synced.status, 200);
     assert.equal(synced.body.families, 4);
     assert.equal(synced.body.variants, 4);
@@ -280,14 +281,14 @@ test('superadmin sync reads the R2 manifest, updates the platform catalog and is
     assert.equal(DB.sqlite.prepare('SELECT family FROM fonts WHERE id=?').get('fnt_inter').family, 'Inter Updated');
     assert.equal(JSON.parse(DB.sqlite.prepare('SELECT variants_json FROM fonts WHERE id=?').get('fnt_inter').variants_json)[0].range, '100 900');
     assert.equal(JSON.parse(DB.sqlite.prepare('SELECT variants_json FROM fonts WHERE id=?').get('fnt_playwrite-ca').variants_json)[0].range, '100 400');
-    const playwriteCss = await call(DB, env, 'GET', '/api/fonts/playwrite-ca.css', undefined, null);
+    const playwriteCss = await call(DB, env, 'GET', '/api/studio/themes/fonts/playwrite-ca.css', undefined, null);
     assert.match(await playwriteCss.text(), /font-weight:100 400/);
     assert.equal(DB.sqlite.prepare('SELECT variable FROM fonts WHERE id=?').get('fnt_climate-crisis').variable, 1);
     assert.equal(JSON.parse(DB.sqlite.prepare('SELECT variants_json FROM fonts WHERE id=?').get('fnt_climate-crisis').variants_json)[0].range, undefined);
     assert.equal(DB.sqlite.prepare('SELECT is_active FROM fonts WHERE id=?').get('fnt_old_font').is_active, 0);
     assert.equal(DB.sqlite.prepare('SELECT family FROM fonts WHERE id=?').get('fnt_account_inter').family, 'Account Inter');
 
-    const repeated = await json(await call(DB, env, 'POST', '/api/fonts/sync', undefined, accountA));
+    const repeated = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/sync', undefined, accountA));
     assert.equal(repeated.status, 200);
     assert.equal(DB.sqlite.prepare("SELECT COUNT(*) AS n FROM fonts WHERE account_id IS NULL AND source='fontsource' AND is_active=1").get().n, 4);
   } finally { DB.close(); }
@@ -301,7 +302,7 @@ test('catalog sync is denied to non-superadmins', async () => {
         { key: 'fonts/safe-font/latin-400-normal.woff2', subset: 'latin', weight: '400', style: 'normal', bytes: 10, sha256: 'e'.repeat(64) },
       ] }],
     })));
-    const denied = await json(await call(DB, env, 'POST', '/api/fonts/sync', undefined, accountB));
+    const denied = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/sync', undefined, accountB));
     assert.equal(denied.status, 403);
     assert.equal(denied.body.error, 'font_catalog_sync_forbidden');
     assert.equal(DB.sqlite.prepare('SELECT COUNT(*) AS n FROM fonts').get().n, 1);
@@ -321,7 +322,7 @@ test('font upload writes to R2, registers a hashed variant, and supports purge d
     form.set('license', 'OFL-1.1');
     form.set('file', new File([new Uint8Array([7, 8, 9])], 'my-typeface.woff2', { type: 'font/woff2' }));
 
-    const uploaded = await json(await call(DB, env, 'POST', '/api/fonts/upload', form));
+    const uploaded = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/upload', form));
     assert.equal(uploaded.status, 201);
     assert.equal(uploaded.body.font.slug, 'my-typeface');
     assert.equal(uploaded.body.font.variants[0].weight, '700');
@@ -329,16 +330,16 @@ test('font upload writes to R2, registers a hashed variant, and supports purge d
     const key = [...bucket.objects.keys()].find(value => value.startsWith('fonts/uploads/' + accountA + '/my-typeface/'));
     assert.ok(key);
 
-    const file = await call(DB, env, 'GET', '/api/fonts/my-typeface/files/0');
+    const file = await call(DB, env, 'GET', '/api/studio/themes/fonts/my-typeface/files/0');
     assert.equal(file.status, 200);
     assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [7, 8, 9]);
 
-    const objects = await json(await call(DB, env, 'GET', '/api/fonts/objects'));
+    const objects = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/objects'));
     assert.ok(objects.body.items.some(item => item.key === key));
-    const otherObjects = await json(await call(DB, env, 'GET', '/api/fonts/objects', undefined, accountB));
+    const otherObjects = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/objects', undefined, accountB));
     assert.equal(otherObjects.body.items.length, 0);
 
-    const removed = await json(await call(DB, env, 'DELETE', '/api/fonts/my-typeface?purge=true'));
+    const removed = await json(await call(DB, env, 'DELETE', '/api/studio/themes/fonts/my-typeface?purge=true'));
     assert.equal(removed.status, 200);
     assert.equal(removed.body.objectsRetained, false);
     assert.ok(!bucket.objects.has(key));
@@ -349,7 +350,7 @@ test('font upload writes to R2, registers a hashed variant, and supports purge d
 test('variable fonts with non-weight axes retain the variable flag without inventing a weight range', async () => {
   const { DB, env } = fixture();
   try {
-    const created = await json(await call(DB, env, 'POST', '/api/fonts', {
+    const created = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts', {
       family: 'Variable Width', slug: 'variable-width', category: 'sans-serif', variable: true,
       variants: [{ url: 'https://cdn.example.com/variable-width.woff2', subset: 'latin', weight: '400', style: 'normal', axes: { wdth: [75, 125] } }],
     }));
@@ -357,7 +358,7 @@ test('variable fonts with non-weight axes retain the variable flag without inven
     assert.equal(created.body.font.variable, true);
     assert.deepEqual(created.body.font.variants[0].axes, { wdth: [75, 125] });
 
-    const updated = await json(await call(DB, env, 'PATCH', '/api/fonts/variable-width', { category: 'display' }));
+    const updated = await json(await call(DB, env, 'PATCH', '/api/studio/themes/fonts/variable-width', { category: 'display' }));
     assert.equal(updated.status, 200);
     assert.equal(updated.body.font.variable, true);
     assert.equal(updated.body.font.variants[0].weight, '400');
@@ -376,17 +377,17 @@ test('custom R2 uploads use the selected account-owned bucket binding', async ()
     form.set('style', 'normal');
     form.set('file', new File([new Uint8Array([2, 4, 6])], 'bucket-typeface.woff2', { type: 'font/woff2' }));
 
-    const uploaded = await json(await call(DB, env, 'POST', '/api/fonts/upload', form));
+    const uploaded = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/upload', form));
     assert.equal(uploaded.status, 201);
     assert.equal(DB.sqlite.prepare('SELECT bucket_id FROM fonts WHERE slug=? AND account_id=?').get('bucket-typeface', accountA).bucket_id, 'r2_user_fonts');
     const key = [...env.USER_FONTS.objects.keys()].find(value => value.startsWith('fonts/uploads/' + accountA + '/bucket-typeface/'));
     assert.ok(key);
 
-    const file = await call(DB, env, 'GET', '/api/fonts/bucket-typeface/files/0');
+    const file = await call(DB, env, 'GET', '/api/studio/themes/fonts/bucket-typeface/files/0');
     assert.equal(file.status, 200);
     assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [2, 4, 6]);
 
-    const removed = await json(await call(DB, env, 'DELETE', '/api/fonts/bucket-typeface?purge=true'));
+    const removed = await json(await call(DB, env, 'DELETE', '/api/studio/themes/fonts/bucket-typeface?purge=true'));
     assert.equal(removed.status, 200);
     assert.ok(!env.USER_FONTS.objects.has(key));
   } finally { DB.close(); }
@@ -395,19 +396,19 @@ test('custom R2 uploads use the selected account-owned bucket binding', async ()
 test('font input rejects unsafe external URLs, object traversal and cross-origin writes', async () => {
   const { DB, env } = fixture();
   try {
-    const unsafeUrl = await json(await call(DB, env, 'POST', '/api/fonts', {
+    const unsafeUrl = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts', {
       family: 'Bad Font', slug: 'bad-font', variants: [{ url: 'http://example.com/font.woff2', weight: '400', style: 'normal' }],
     }));
     assert.equal(unsafeUrl.status, 400);
     assert.equal(unsafeUrl.body.error, 'font_external_url_invalid');
 
-    const unsafeKey = await json(await call(DB, env, 'POST', '/api/fonts', {
+    const unsafeKey = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts', {
       family: 'Bad R2 Font', slug: 'bad-r2-font', bucket_id: 'r2_platform_theme_store',
       variants: [{ key: 'fonts/uploads/' + accountA + '/../escape.woff2', weight: '400', style: 'normal' }],
     }));
     assert.equal(unsafeKey.status, 400);
 
-    const crossOrigin = await json(await call(DB, env, 'POST', '/api/fonts', {
+    const crossOrigin = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts', {
       family: 'Cross Origin', slug: 'cross-origin',
       variants: [{ url: 'https://example.com/cross.woff2', weight: '400', style: 'normal' }],
     }, accountA, { origin: 'https://evil.example' }));
@@ -418,26 +419,47 @@ test('font input rejects unsafe external URLs, object traversal and cross-origin
 test('unauthenticated callers can browse platform fonts but cannot mutate or enumerate account R2 objects', async () => {
   const { DB, env } = fixture();
   try {
-    const list = await json(await call(DB, env, 'GET', '/api/fonts', undefined, null));
+    const list = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts', undefined, null));
     assert.equal(list.status, 200);
     assert.ok(list.body.items.some(item => item.slug === 'inter'));
 
-    const create = await json(await call(DB, env, 'POST', '/api/fonts', {
+    const create = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts', {
       family: 'Nope', slug: 'nope', variants: [{ url: 'https://example.com/nope.woff2', weight: '400', style: 'normal' }],
     }, null));
     assert.equal(create.status, 401);
 
-    const objects = await json(await call(DB, env, 'GET', '/api/fonts/objects', undefined, null));
+    const objects = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/objects', undefined, null));
     assert.equal(objects.status, 401);
   } finally { DB.close(); }
 });
 
 
+
+test('existing theme Worker entrypoint serves the public font catalog without a session', async () => {
+  const { DB, env } = fixture();
+  try {
+    const list = await json(await handleStudioThemes(
+      request('GET', '/api/studio/themes/fonts'),
+      env,
+      null,
+    ));
+    assert.equal(list.status, 200);
+    assert.ok(list.body.items.some(item => item.slug === 'inter'));
+
+    const css = await handleStudioThemes(
+      request('GET', '/api/studio/themes/fonts/inter.css?subset=latin'),
+      env,
+      null,
+    );
+    assert.equal(css.status, 200);
+    assert.ok((await css.text()).includes('/api/studio/themes/fonts/inter/files/0'));
+  } finally { DB.close(); }
+});
+
 test('Local Studio Worker routes the catalog to the Worker and binds the theme-store bucket', () => {
-  const worker = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
+  const themeRouter = readFileSync(new URL('./studio-themes.js', import.meta.url), 'utf8');
   const config = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
-  assert.match(worker, /handleFontCatalogRequest/);
-  assert.match(worker, /url\.pathname === '\/api\/fonts'/);
+  assert.match(themeRouter, /handleFontCatalogRequest/);
+  assert.match(themeRouter, /\/api\/studio\/themes\/fonts/);
   assert.match(config, /"binding": "THEME_STORE"/);
-  assert.match(config, /"\/api\/fonts", "\/api\/fonts\/\*"/);
 });

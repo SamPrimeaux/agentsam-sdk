@@ -1,5 +1,6 @@
 const FONT_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const documentCaches = new WeakMap();
+const DEFAULT_API_PATH = '/api/studio/themes/fonts';
 
 function cleanBaseUrl(value) {
   return String(value || '').replace(/\/+$/, '');
@@ -11,11 +12,11 @@ function safeSlug(value) {
   return slug;
 }
 
-function cssPath(slug, options = {}) {
+function cssPath(slug, options = {}, apiPath = DEFAULT_API_PATH) {
   const params = new URLSearchParams();
   if (options.subset) params.set('subset', String(options.subset));
   const query = params.toString();
-  return '/api/fonts/' + encodeURIComponent(safeSlug(slug)) + '.css' + (query ? '?' + query : '');
+  return apiPath + '/' + encodeURIComponent(safeSlug(slug)) + '.css' + (query ? '?' + query : '');
 }
 
 export class FontCatalogError extends Error {
@@ -30,6 +31,7 @@ export class FontCatalogError extends Error {
 
 export function createFontCatalogClient(options = {}) {
   const baseUrl = cleanBaseUrl(options.baseUrl);
+  const apiPath = cleanBaseUrl(options.apiPath || DEFAULT_API_PATH);
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const credentials = options.credentials || 'same-origin';
   if (typeof fetchImpl !== 'function') throw new TypeError('font_catalog_fetch_unavailable');
@@ -67,23 +69,23 @@ export function createFontCatalogClient(options = {}) {
         }
       }
       const suffix = query.toString();
-      return request('/api/fonts' + (suffix ? '?' + suffix : ''));
+      return request(apiPath + (suffix ? '?' + suffix : ''));
     },
     get(slug) {
-      return request('/api/fonts/' + encodeURIComponent(safeSlug(slug)));
+      return request(apiPath + '/' + encodeURIComponent(safeSlug(slug)));
     },
     create(input) {
-      return jsonRequest('/api/fonts', 'POST', input);
+      return jsonRequest(apiPath, 'POST', input);
     },
     sync() {
-      return request('/api/fonts/sync', { method: 'POST' });
+      return request(apiPath + '/sync', { method: 'POST' });
     },
     update(slug, input) {
-      return jsonRequest('/api/fonts/' + encodeURIComponent(safeSlug(slug)), 'PATCH', input);
+      return jsonRequest(apiPath + '/' + encodeURIComponent(safeSlug(slug)), 'PATCH', input);
     },
     remove(slug, options = {}) {
       const suffix = options.purge ? '?purge=true' : '';
-      return request('/api/fonts/' + encodeURIComponent(safeSlug(slug)) + suffix, { method: 'DELETE' });
+      return request(apiPath + '/' + encodeURIComponent(safeSlug(slug)) + suffix, { method: 'DELETE' });
     },
     upload(file, metadata = {}) {
       if (!file) throw new TypeError('font_file_required');
@@ -92,7 +94,7 @@ export function createFontCatalogClient(options = {}) {
       for (const [key, value] of Object.entries(metadata)) {
         if (value !== undefined && value !== null) form.append(key, String(value));
       }
-      return request('/api/fonts/upload', { method: 'POST', body: form });
+      return request(apiPath + '/upload', { method: 'POST', body: form });
     },
     objects(params = {}) {
       const query = new URLSearchParams();
@@ -102,14 +104,14 @@ export function createFontCatalogClient(options = {}) {
         }
       }
       const suffix = query.toString();
-      return request('/api/fonts/objects' + (suffix ? '?' + suffix : ''));
+      return request(apiPath + '/objects' + (suffix ? '?' + suffix : ''));
     },
     cssUrl(slug, cssOptions = {}) {
-      return baseUrl + cssPath(slug, cssOptions);
+      return baseUrl + cssPath(slug, cssOptions, apiPath);
     },
     fileUrl(slug, index) {
       if (!Number.isInteger(index) || index < 0) throw new TypeError('font_variant_index_invalid');
-      return baseUrl + '/api/fonts/' + encodeURIComponent(safeSlug(slug)) + '/files/' + index;
+      return baseUrl + apiPath + '/' + encodeURIComponent(safeSlug(slug)) + '/files/' + index;
     },
   });
 }
@@ -127,9 +129,10 @@ export async function loadFont(slug, options = {}) {
   if (typeof fetchImpl !== 'function') throw new TypeError('font_catalog_fetch_unavailable');
 
   const baseUrl = cleanBaseUrl(options.baseUrl);
+  const apiPath = cleanBaseUrl(options.apiPath || DEFAULT_API_PATH);
   const subset = String(options.subset || 'latin');
   const familySlug = safeSlug(slug);
-  const cacheKey = baseUrl + '|' + familySlug + '|' + subset;
+  const cacheKey = baseUrl + '|' + apiPath + '|' + familySlug + '|' + subset;
   let cache = documentCaches.get(documentRef);
   if (!cache) {
     cache = new Map();
@@ -138,7 +141,7 @@ export async function loadFont(slug, options = {}) {
   if (cache.has(cacheKey)) return cache.get(cacheKey);
 
   const pending = (async () => {
-    const url = baseUrl + cssPath(familySlug, { subset });
+    const url = baseUrl + cssPath(familySlug, { subset }, apiPath);
     const response = await fetchImpl(url, { credentials: options.credentials || 'same-origin' });
     if (!response.ok) {
       const payload = await response.json().catch(() => null);

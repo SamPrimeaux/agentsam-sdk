@@ -44,6 +44,7 @@ export interface FontCatalogPage {
 
 export interface FontCatalogOptions {
   baseUrl?: string;
+  apiPath?: string;
   fetchImpl?: typeof fetch;
   credentials?: RequestCredentials;
 }

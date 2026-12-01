@@ -1,6 +1,6 @@
 import { readOauthR2Artifact } from './work-r2-read.js';
 
-const BASE = '/api/fonts';
+const BASE = '/api/studio/themes/fonts';
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const CATEGORY = new Set(['sans-serif', 'serif', 'display', 'monospace', 'handwriting', 'custom']);
 const STYLE = new Set(['normal', 'italic', 'oblique']);
@@ -156,7 +156,7 @@ function unique(values) {
   return [...new Set(values.filter(value => value !== undefined && value !== null && value !== ''))];
 }
 
-function summary(row, origin) {
+function summary(row, origin, basePath = BASE) {
   const variants = parseArray(row.variants_json);
   const subset = defaultSubset(variants);
   return {
@@ -172,14 +172,14 @@ function summary(row, origin) {
     subsets: unique(variants.map(variant => variant.subset)),
     defaultSubset: subset,
     variantCount: variants.length,
-    previewCssUrl: new URL(BASE + '/' + encodeURIComponent(row.slug) + '.css?subset=' + encodeURIComponent(subset), origin).toString(),
+    previewCssUrl: new URL(basePath + '/' + encodeURIComponent(row.slug) + '.css?subset=' + encodeURIComponent(subset), origin).toString(),
     accountOwned: Boolean(row.account_id),
     updatedAt: row.updated_at || null,
   };
 }
 
-function detail(row, origin) {
-  const item = summary(row, origin);
+function detail(row, origin, basePath = BASE) {
+  const item = summary(row, origin, basePath);
   const variants = parseArray(row.variants_json).map((variant, index) => ({
     subset: variant.subset || 'latin',
     weight: variant.weight || '400',
@@ -188,7 +188,7 @@ function detail(row, origin) {
     ...(variant.bytes !== undefined ? { bytes: variant.bytes } : {}),
     ...(variant.sha256 ? { sha256: variant.sha256 } : {}),
     ...(variant.axes ? { axes: variant.axes } : {}),
-    url: variant.url || new URL(BASE + '/' + encodeURIComponent(row.slug) + '/files/' + index, origin).toString(),
+    url: variant.url || new URL(basePath + '/' + encodeURIComponent(row.slug) + '/files/' + index, origin).toString(),
   }));
   return { ...item, variants };
 }
@@ -401,14 +401,14 @@ function cssFamily(value) {
   return '"' + String(value || 'Custom Font').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]/g, '') + '"';
 }
 
-function cssFor(row, requestUrl, subset) {
+function cssFor(row, requestUrl, subset, basePath = BASE) {
   const variants = parseArray(row.variants_json);
   const selectedSubset = subset || defaultSubset(variants);
   const rules = [];
   variants.forEach((variant, index) => {
     if (variant.subset && variant.subset !== selectedSubset) return;
     const sourceUrl = variant.url ||
-      new URL(BASE + '/' + encodeURIComponent(row.slug) + '/files/' + index, requestUrl).toString();
+      new URL(basePath + '/' + encodeURIComponent(row.slug) + '/files/' + index, requestUrl).toString();
     const format = formatForFont(variant.url || variant.key);
     const weight = variant.range || variant.weight || '400';
     const style = STYLE.has(variant.style) ? variant.style : 'normal';
@@ -446,7 +446,7 @@ function validateCategory(value) {
   return category;
 }
 
-async function listFonts(request, env, accountId) {
+async function listFonts(request, env, accountId, basePath = BASE) {
   const params = new URL(request.url).searchParams;
   const category = params.get('category') || '';
   const search = (params.get('q') || '').trim().slice(0, 100);
@@ -465,7 +465,7 @@ async function listFonts(request, env, accountId) {
   ).bind(accountId, accountId, category, category, search, search, search, cursor, cursor, limit + 1).all();
   const result = rows.results || [];
   const hasMore = result.length > limit;
-  const items = result.slice(0, limit).map(row => summary(row, request.url));
+  const items = result.slice(0, limit).map(row => summary(row, request.url, basePath));
   return json({
     ok: true,
     schema: 'agentsam.font-catalog.v1',
@@ -478,13 +478,13 @@ async function listFonts(request, env, accountId) {
   });
 }
 
-async function getFont(request, env, accountId, slug) {
+async function getFont(request, env, accountId, slug, basePath = BASE) {
   const row = await getFontRow(env.DB, slug, accountId);
   if (!row) return json({ ok: false, error: 'font_not_found' }, 404);
-  return json({ ok: true, font: detail(row, request.url) });
+  return json({ ok: true, font: detail(row, request.url, basePath) });
 }
 
-async function getFontCss(request, env, accountId, slug) {
+async function getFontCss(request, env, accountId, slug, basePath = BASE) {
   const row = await getFontRow(env.DB, slug, accountId);
   if (!row) return json({ ok: false, error: 'font_not_found' }, 404);
   const params = new URL(request.url).searchParams;
@@ -493,7 +493,7 @@ async function getFontCss(request, env, accountId, slug) {
   if (!variants.some(variant => !variant.subset || variant.subset === subset)) {
     return json({ ok: false, error: 'font_subset_not_found' }, 404);
   }
-  const css = cssFor(row, request.url, subset);
+  const css = cssFor(row, request.url, subset, basePath);
   const isPlatform = !row.account_id;
   return new Response(css, {
     headers: {
@@ -593,7 +593,7 @@ async function validateFontInput(DB, accountId, body, existing = null) {
   return { family, slug, category, source, bucketId, license, variants, variable };
 }
 
-async function createFont(request, env, accountId) {
+async function createFont(request, env, accountId, basePath = BASE) {
   if (!accountId) return json({ ok: false, error: 'unauthorized' }, 401);
   if (!mutationAllowed(request, new URL(request.url))) return json({ ok: false, error: 'origin_not_allowed' }, 403);
   if (!(await accountExists(env.DB, accountId))) return json({ ok: false, error: 'account_not_found' }, 403);
@@ -608,10 +608,10 @@ async function createFont(request, env, accountId) {
   ).bind(id, accountId, input.slug, input.family, input.category, input.source, input.bucketId,
     input.variable ? 1 : 0, JSON.stringify(input.variants), input.license).run();
   const row = await getOwnedFont(env.DB, input.slug, accountId);
-  return json({ ok: true, font: detail(row, request.url) }, 201);
+  return json({ ok: true, font: detail(row, request.url, basePath) }, 201);
 }
 
-async function updateFont(request, env, accountId, slug) {
+async function updateFont(request, env, accountId, slug, basePath = BASE) {
   if (!accountId) return json({ ok: false, error: 'unauthorized' }, 401);
   if (!mutationAllowed(request, new URL(request.url))) return json({ ok: false, error: 'origin_not_allowed' }, 403);
   if (!(await accountExists(env.DB, accountId))) return json({ ok: false, error: 'account_not_found' }, 403);
@@ -635,7 +635,7 @@ async function updateFont(request, env, accountId, slug) {
   ).bind(input.family, input.category, input.source, input.bucketId, input.variable ? 1 : 0,
     JSON.stringify(input.variants), input.license, isActive, existing.id, accountId).run();
   const row = await getOwnedFont(env.DB, slug, accountId);
-  return json({ ok: true, font: detail(row, request.url) });
+  return json({ ok: true, font: detail(row, request.url, basePath) });
 }
 
 async function deleteFont(request, env, accountId, slug) {
@@ -666,7 +666,7 @@ async function deleteFont(request, env, accountId, slug) {
   return json({ ok: true, deleted: true, objectsRetained: Boolean(keys.length && !purge) });
 }
 
-async function uploadFont(request, env, accountId) {
+async function uploadFont(request, env, accountId, basePath = BASE) {
   if (!accountId) return json({ ok: false, error: 'unauthorized' }, 401);
   if (!mutationAllowed(request, new URL(request.url))) return json({ ok: false, error: 'origin_not_allowed' }, 403);
   if (!(await accountExists(env.DB, accountId))) return json({ ok: false, error: 'account_not_found' }, 403);
@@ -754,33 +754,35 @@ async function uploadFont(request, env, accountId) {
 
   if (prior?.key && prior.key !== key) await uploadBucket.delete(prior.key).catch(() => {});
   const row = await getOwnedFont(env.DB, slug, accountId);
-  return json({ ok: true, font: detail(row, request.url) }, existing ? 200 : 201);
+  return json({ ok: true, font: detail(row, request.url, basePath) }, existing ? 200 : 201);
 }
 
 export async function handleFontCatalogRequest(request, env, accountId, options = {}) {
   if (!env.DB?.prepare) return json({ ok: false, error: 'font_catalog_unavailable' }, 503);
   const url = new URL(request.url);
-  const path = url.pathname.replace(/\/+$/, '') || BASE;
+  const basePath = String(options.basePath || BASE).replace(/\/+$/, '') || BASE;
+  const path = url.pathname.replace(/\/+$/, '') || basePath;
+  const relativePath = path.startsWith(basePath) ? path.slice(basePath.length) : '';
 
   try {
-    if (path === BASE && request.method === 'GET') return await listFonts(request, env, accountId);
-    if (path === BASE && request.method === 'POST') return await createFont(request, env, accountId);
-    if (path === BASE + '/sync' && request.method === 'POST') return await syncPlatformCatalog(request, env, accountId);
-    if (path === BASE + '/upload' && request.method === 'POST') return await uploadFont(request, env, accountId);
-    if (path === BASE + '/objects' && request.method === 'GET') return await listObjects(request, env, accountId);
+    if (path === basePath && request.method === 'GET') return await listFonts(request, env, accountId, basePath);
+    if (path === basePath && request.method === 'POST') return await createFont(request, env, accountId, basePath);
+    if (path === basePath + '/sync' && request.method === 'POST') return await syncPlatformCatalog(request, env, accountId);
+    if (path === basePath + '/upload' && request.method === 'POST') return await uploadFont(request, env, accountId, basePath);
+    if (path === basePath + '/objects' && request.method === 'GET') return await listObjects(request, env, accountId);
 
-    const fileMatch = path.match(/^\/api\/fonts\/([a-z0-9-]+)\/files\/(\d+)$/);
+    const fileMatch = relativePath.match(/^\/([a-z0-9-]+)\/files\/(\d+)$/);
     if (fileMatch && request.method === 'GET') {
-      return await getFontFile(request, env, accountId, fileMatch[1], Number(fileMatch[2]), options);
+      return await getFontFile(request, env, accountId, fileMatch[1], Number(fileMatch[2]), options.r2Options || {});
     }
 
-    const cssMatch = path.match(/^\/api\/fonts\/([a-z0-9-]+)\.css$/);
-    if (cssMatch && request.method === 'GET') return await getFontCss(request, env, accountId, cssMatch[1]);
+    const cssMatch = relativePath.match(/^\/([a-z0-9-]+)\.css$/);
+    if (cssMatch && request.method === 'GET') return await getFontCss(request, env, accountId, cssMatch[1], basePath);
 
-    const slugMatch = path.match(/^\/api\/fonts\/([a-z0-9-]+)$/);
+    const slugMatch = relativePath.match(/^\/([a-z0-9-]+)$/);
     if (slugMatch) {
-      if (request.method === 'GET') return await getFont(request, env, accountId, slugMatch[1]);
-      if (request.method === 'PATCH') return await updateFont(request, env, accountId, slugMatch[1]);
+      if (request.method === 'GET') return await getFont(request, env, accountId, slugMatch[1], basePath);
+      if (request.method === 'PATCH') return await updateFont(request, env, accountId, slugMatch[1], basePath);
       if (request.method === 'DELETE') return await deleteFont(request, env, accountId, slugMatch[1]);
     }
     return json({ ok: false, error: 'font_route_not_found' }, 404);

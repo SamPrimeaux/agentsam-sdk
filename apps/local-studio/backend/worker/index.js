@@ -103,7 +103,6 @@ import { handleStudioThemeDrafts } from "./studio-theme-drafts.js";
 import { handleStudioWebsiteThemeCatalog } from "./studio-website-theme-catalog.js";
 import { handleStudioWebsiteThemeInstall } from "./studio-website-theme-install.js";
 import { handleStudioThemes } from "./studio-themes.js";
-import { handleFontCatalogRequest } from "./font-catalog-api.js";
 import { handleStudioNavigation, loadStudioNavigationCatalog } from "./studio-navigation-preferences.js";
 import { listLauncherApps, installNativeAdminApp, removeNativeAdminApp, setNativeAdminAppEnabled, setNativeAdminAppPinned, touchNativeAdminAppOpened } from "./apps-launcher.js";
 import { listBrowserHistory, recordBrowserVisit, removeBrowserHistoryEntry } from "./browser-history.js";
@@ -1162,11 +1161,6 @@ export default {
     if (url.pathname === '/api/studio/navigation') {
       const principal = await resolveSessionUser(request, env);
       return handleStudioNavigation(request, env, principal?.id || null);
-    }
-
-    if (url.pathname === '/api/fonts' || url.pathname.startsWith('/api/fonts/')) {
-      const principal = await resolveSessionUser(request, env);
-      return handleFontCatalogRequest(request, env, principal?.id || null);
     }
 
     if (url.pathname === '/api/studio/themes' || url.pathname.startsWith('/api/studio/themes/')) {
