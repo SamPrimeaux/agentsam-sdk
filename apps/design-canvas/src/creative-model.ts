@@ -10,7 +10,7 @@ export type DesignCanvasAgentContext = {
 };
 export type CodeLanguage = 'html' | 'css' | 'javascript' | 'json' | 'markdown' | 'svg';
 export type CodeFile = { id: string; name: string; language: CodeLanguage; content: string };
-export type CodeDocument = { files: CodeFile[]; activeFileId: string; previewOpen: boolean };
+export type CodeDocument = { files: CodeFile[]; activeFileId: string; previewOpen: boolean; sourceProject?: import('./source-project').SourceProject };
 export type ObjectType = 'text' | 'shape' | 'image' | 'svg' | 'media' | 'path' | 'chart' | 'table';
 export type ChartType = 'bar' | 'line' | 'pie' | 'area' | 'scatter' | 'histogram' | 'waterfall' | 'funnel' | 'treemap';
 export type ShapeKind = 'rect' | 'circle' | 'diamond' | 'triangle' | 'line' | 'star' | 'arrow' | 'plus' | 'chevron' | 'callout';
