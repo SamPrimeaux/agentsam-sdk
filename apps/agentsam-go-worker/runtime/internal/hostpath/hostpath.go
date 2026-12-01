@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -26,6 +27,20 @@ func toolDirs() []string {
 			filepath.Join(home, ".local", "bin"),
 			filepath.Join(home, ".agentsam", "bin"),
 		}, dirs...)
+		// LaunchAgents commonly start with a minimal PATH. Discover the active
+		// nvm-managed Node bins so globally installed LSPs (TypeScript, Pyright)
+		// remain visible to agentsamd even when launched outside an interactive shell.
+		nvmRoot := filepath.Join(home, ".nvm", "versions", "node")
+		if versions, err := os.ReadDir(nvmRoot); err == nil {
+			sort.Slice(versions, func(i, j int) bool { return versions[i].Name() > versions[j].Name() })
+			nvmDirs := make([]string, 0, len(versions))
+			for _, version := range versions {
+				if version.IsDir() {
+					nvmDirs = append(nvmDirs, filepath.Join(nvmRoot, version.Name(), "bin"))
+				}
+			}
+			dirs = append(nvmDirs, dirs...)
+		}
 	}
 	return dirs
 }

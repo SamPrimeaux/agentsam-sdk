@@ -35,7 +35,7 @@ const SDK_VERSION = (() => {
   }
 })();
 
-const DEFAULT_PORT = 3099;
+const DEFAULT_PORT = 18766;
 const SERVICE_ID = 'agentsam.local.runtime';
 
 function parsePort(value, fallback) {
@@ -280,6 +280,8 @@ export async function startLocalPtyServer(opts = {}) {
         port: Number(httpServer.address()?.port || requestedPort),
         shell,
         filesystem: true,
+        pty: true,
+        lsp: Boolean(lspHost),
         filesystem_engine: filesystem.engine,
         workspace_id: capability?.workspace_id || null,
         capability_required: true,

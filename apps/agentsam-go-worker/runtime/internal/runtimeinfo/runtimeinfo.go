@@ -32,7 +32,6 @@ func shellCapabilities() []string {
 
 func Snapshot() Response {
 	capabilities := []string{
-		"hash",
 		"inspect",
 		"capabilities",
 		"runtime",
