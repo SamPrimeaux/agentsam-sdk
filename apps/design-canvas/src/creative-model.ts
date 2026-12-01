@@ -1,4 +1,6 @@
-export type CreativeType = 'page' | 'document' | 'spreadsheet' | 'slides' | 'design' | 'code' | 'system' | 'whiteboard';
+import { getCreativeKind } from './creative-registry';
+import type { CreativeType } from './creative-registry';
+export type { CreativeType } from './creative-registry';
 export type CreativeWorkspace = CreativeType;
 export type DesignCanvasAgentContext = {
   artifactId?: string;
@@ -111,6 +113,7 @@ export type DesignSystemDocument = {
 };
 export type CreativeArtifact = {
   id: string;
+  /** `code` remains readable for legacy CodeDocument records; new sessions hand off to Work IDE. */
   type: CreativeType;
   name: string;
   createdAt: string;
@@ -201,7 +204,7 @@ export function makeArtifact(type: CreativeType, name?: string, data?: CreativeA
   const now = new Date().toISOString();
   const id = makeId('canvas');
   const initial = data || (type === 'page' ? blankPage() : type === 'document' ? blankDocument() : type === 'spreadsheet' ? blankSpreadsheet() : type === 'slides' ? blankSlides() : type === 'system' ? blankSystem() : type === 'code' ? blankCodeDocument() : type === 'whiteboard' ? blankWhiteboard() : blankDesign());
-  const defaultName = type === 'page' ? 'Untitled page' : type === 'document' ? 'Untitled document' : type === 'spreadsheet' ? 'Untitled spreadsheet' : type === 'slides' ? 'Untitled presentation' : type === 'system' ? 'Untitled design system' : type === 'code' ? 'Untitled code project' : type === 'whiteboard' ? 'Untitled whiteboard' : 'Untitled design';
+  const defaultName = getCreativeKind(type).defaultName;
   return { id, type, workspace: workspace || type, name: name || defaultName, createdAt: now, updatedAt: now, data: initial };
 }
 

@@ -205,6 +205,9 @@ test('Code handoff opens a fresh design-aware Code session and preserves reposit
   const app = await readFile(appPath, 'utf8');
   const host = await readFile(new URL('../../local-studio/frontend/src/components/workbench/creative-workspace-stage.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes('onOpenCode({ artifactId: artifact.id'), 'the handoff must retain the selected artifact');
+  assert.ok(app.includes("if (item.type === 'code')"), 'saved Code entries must use the same Work IDE handoff as creation');
+  assert.doesNotMatch(app, /\['localhost','127\.0\.0\.1','::1'\]/, 'Code handoff must not be limited to local development hosts');
+  assert.doesNotMatch(app, /onOpenCode&&\['localhost','127\.0\.0\.1','::1'\]/, 'saved Code templates must not be limited to local development hosts');
   assert.ok(host.includes('const chatId = store.createCodeSession();'), 'the handoff must create a separate Code session instead of reusing the canvas parent chat');
   assert.ok(host.includes('store.renameChat(chatId, context?.title || "New code session");'), 'the new Code session keeps the selected artifact title');
   assert.ok(host.includes('window.dispatchEvent(new CustomEvent("agentsam:navigate", {detail:{to:"/admin/agentsam"}}));'), 'the handoff navigates to the shared AgentSam Code workspace');
