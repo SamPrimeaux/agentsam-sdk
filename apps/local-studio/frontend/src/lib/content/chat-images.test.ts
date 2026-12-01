@@ -31,7 +31,7 @@ test("composer accepts source code, office documents, slides, media and unknown 
 test("source and configuration formats are passed as readable text context", () => {
   for (const name of [
     "component.tsx", "script.py", "service.rs", "schema.graphql", "notebook.ipynb",
-    "styles.scss", "component.vue", "workflow.yaml", "change.diff", ".env",
+    "styles.scss", "component.vue", "workflow.yaml", "change.diff", ".env", ".env.production", "Dockerfile", "Makefile",
   ]) {
     assert.equal(isTextChatFile(name, ""), true, name);
   }
