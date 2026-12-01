@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Capabilities for the Local Studio MCP server. Scopes come from this registry,
 -- never from a constant: the OAuth server grants exactly these keys.
 INSERT OR IGNORE INTO agentsam_capabilities (capability_key, domain, verb, description, is_mutating) VALUES

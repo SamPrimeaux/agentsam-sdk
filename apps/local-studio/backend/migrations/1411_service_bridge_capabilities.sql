@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Least-privilege scopes for account-owned AgentSam bridge credentials.
 -- A brk_* credential is accepted only by routes that explicitly enforce one
 -- of these registered capabilities; the platform bridge secret remains separate.

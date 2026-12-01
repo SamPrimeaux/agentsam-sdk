@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Move Design Canvas creative stock from the generic IAM assets bucket into the canonical platform theme-store bucket.
 -- All 55 destination objects were fetched back and SHA-256 verified before this migration was authored.
 -- studio_templates remains the single creative catalog; no second template registry is introduced.

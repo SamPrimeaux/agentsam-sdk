@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Restore the canonical Cloudflare parent plugin's permission catalog only.
 -- Account installation must preserve this shared registry row (see materializeCloudflarePlugin).
 UPDATE agentsam_plugins

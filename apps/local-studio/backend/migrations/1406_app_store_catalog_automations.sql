@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- 1406: consolidate the App Store catalog, wire the PrimeTech Automations
 -- collection to real local workflow runners, and merge duplicate CMS assets.
 -- Legacy R2 objects are deliberately retained; only duplicate registry rows

@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Cloudflare OAuth permissions are owned by the eight domain plugin identities.
 -- The Local Studio OAuth client stores one Cloudflare provider grant in user_oauth_tokens.
 -- InnerAnimalMedia Cloudflare OAuth and custom agentsam_plugin_oauth_grants are not changed.

@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Durable password recovery for the hosted IAM-compatible identity store.
 -- Existing production DBs already contain this table; IF NOT EXISTS preserves it.
 CREATE TABLE IF NOT EXISTS identity_recovery_attempts (
