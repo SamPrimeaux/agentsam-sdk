@@ -824,6 +824,9 @@ if (command === 'ast') {
 } else if (command === 'memory') {
   try { await (await import('./commands/memory.js')).runMemory(rest); }
   catch (e) { reportCliError(e); process.exitCode = 1; }
+} else if (command === 'document') {
+  try { await (await import('./commands/document.js')).runDocument(rest); }
+  catch (e) { reportCliError(e); process.exitCode = 1; }
 } else if (['index', 'search', 'repo'].includes(command)) {
   try {
     const commands = await import('./commands/knowledge.js');
