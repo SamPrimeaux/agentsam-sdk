@@ -141,6 +141,8 @@ try {
     ['/media', '/admin/media'],
     ['/media/images', '/admin/media/images'],
     ['/media/videos', '/admin/media/videos'],
+    ['/media/models', '/admin/media/models'],
+    ['/media/files', '/admin/media/files'],
     ['/chats', '/admin/chats'],
     ['/forms', '/admin/forms'],
     ['/settings/general', '/admin/settings/general'],
