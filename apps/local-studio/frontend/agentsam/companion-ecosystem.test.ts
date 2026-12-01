@@ -146,7 +146,8 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   assert.match(layout, /platform-console-code-controls/);
   assert.match(layout, /Keep the contextual top-right control/);
   assert.match(layout, /agentsam-mobile-tool-sheet/);
-  assert.match(codeStyles, /@container code-workspace \(max-width:420px\)/);
+  assert.match(codeStyles, /@container code-workspace \(max-width: 900px\)/);
+  assert.match(codeStyles, /@container code-workspace \(max-width: 640px\)/);
   assert.match(codeStyles, /code-workspace__context-row/);
 });
 
