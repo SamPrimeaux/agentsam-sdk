@@ -1612,3 +1612,56 @@
   .agentsam-mobile-brand-controls .as-nav-product-switcher__trigger { width: auto; max-width: 150px; }
 }
 @media (prefers-reduced-motion: reduce) { .as-nav-product-switcher__trigger { transition: none; } }
+
+/* Composer attachment layout is shared by Chat, Work, Code and contextual surfaces. */
+.agentsam-composer-drop-enabled { position:relative; isolation:isolate; min-width:0; }
+.agentsam-composer-drop-overlay {
+  position:absolute; inset:0; z-index:60; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:6px; padding:16px; border:2px dashed var(--nav-accent); border-radius:inherit;
+  background:color-mix(in srgb,var(--nav-popover) 94%,transparent); color:var(--nav-text);
+  text-align:center; pointer-events:none; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+}
+.agentsam-composer-drop-mark {
+  display:grid; place-items:center; width:36px; height:36px; border-radius:12px;
+  background:color-mix(in srgb,var(--nav-accent) 14%,var(--nav-surface)); color:var(--nav-accent);
+  font-size:25px; line-height:1;
+}
+.agentsam-composer-drop-overlay strong { font-size:14px; font-weight:650; }
+.agentsam-composer-drop-overlay small { color:var(--nav-muted); font-size:11px; line-height:1.4; }
+.agentsam-composer-attachments { width:100%; min-width:0; max-width:100%; flex:0 1 auto; overflow:hidden; }
+.as-composer-attachment-preview { width:100%; min-width:0; padding:8px 4px 4px; }
+.as-composer-attachment-grid {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,156px),1fr)); align-items:stretch;
+  gap:8px; width:100%; max-height:260px; min-width:0; overflow-x:hidden; overflow-y:auto;
+  padding-inline-end:4px; overscroll-behavior:contain; scrollbar-width:thin;
+}
+.as-composer-attachment-card { width:100%; max-width:none; min-width:0; min-height:66px; }
+.as-composer-attachment-card--audio { min-width:0; }
+.as-composer-attachment-card > a,
+.as-composer-attachment-card > img { flex:0 0 48px; width:48px; height:48px; }
+.as-composer-attachment-card audio { width:min(112px,100%); min-width:0; }
+.agentsam-composer-surface:has(.agentsam-composer-attachments) {
+  display:flex; flex-direction:column; align-items:stretch; gap:8px; min-width:0;
+}
+.agentsam-composer-surface:has(.agentsam-composer-attachments) textarea {
+  flex:0 1 auto; width:100%; min-width:0; min-height:48px; max-height:220px;
+}
+.agentsam-composer-surface:has(.agentsam-composer-attachments) .agentsam-composer-actions {
+  flex:0 0 auto; width:100%; min-width:0;
+}
+.agentsam-shell .agentsam-plugin-menu { box-sizing:border-box; }
+.agentsam-shell .agentsam-plugin-menu[data-section="root"] { min-width:0; max-width:calc(100vw - 24px); }
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-group-label {
+  padding:9px 10px 4px; color:var(--nav-muted); font-size:10px; font-weight:700;
+  letter-spacing:.08em; line-height:1.2; text-transform:uppercase;
+}
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-group + .agentsam-plugin-group {
+  margin-top:4px; padding-top:4px; border-top:1px solid color-mix(in srgb,var(--nav-border) 75%,transparent);
+}
+@media (max-width:560px) {
+  .as-composer-attachment-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,136px),1fr)); gap:6px; max-height:220px; }
+  .as-composer-attachment-card { min-height:60px; }
+  .agentsam-composer-drop-overlay { padding:10px; }
+  .agentsam-composer-drop-overlay small { max-width:230px; }
+}
+
