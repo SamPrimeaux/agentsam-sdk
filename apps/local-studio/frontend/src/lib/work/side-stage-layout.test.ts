@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeSideDock, reorderSideTabs } from "./side-stage-layout.ts";
+import { normalizeSideDock, reorderSideTabs, shouldRestoreSideStageOnStartup } from "./side-stage-layout.ts";
 
 test("normalizes persisted Side Stage docking without changing the Chat/Work default", () => {
   assert.equal(normalizeSideDock("left"), "left");
@@ -16,4 +16,16 @@ test("reorders stable Side Stage tab identities in either direction", () => {
   assert.deepEqual(reorderSideTabs(tabs, "d", "b"), [{ id: "a" }, { id: "d" }, { id: "b" }, { id: "c" }]);
   assert.equal(reorderSideTabs(tabs, "missing", "b"), tabs);
   assert.equal(reorderSideTabs(tabs, "a", "a"), tabs);
+});
+
+
+test("does not boot the Creative Workspace just because its tab was open before refresh", () => {
+  const tabs = [
+    { id: "files", kind: "files" },
+    { id: "canvas", kind: "design" },
+  ];
+  assert.equal(shouldRestoreSideStageOnStartup(true, tabs, "canvas"), false);
+  assert.equal(shouldRestoreSideStageOnStartup(true, tabs, "files"), true);
+  assert.equal(shouldRestoreSideStageOnStartup(false, tabs, "files"), false);
+  assert.equal(shouldRestoreSideStageOnStartup(true, [], null), true);
 });

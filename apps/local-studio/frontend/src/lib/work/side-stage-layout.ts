@@ -16,3 +16,15 @@ export function reorderSideTabs<T extends { id: string }>(tabs: T[], id: string,
   next.splice(to, 0, moved);
   return next;
 }
+
+/** Do not restore the heavyweight Creative Workspace as part of Studio boot.
+ * Keep its tab and document identity; the user or agent can open it on demand. */
+export function shouldRestoreSideStageOnStartup(
+  sideOpen: boolean,
+  tabs: Array<{ id: string; kind: string }>,
+  activeTabId: string | null,
+): boolean {
+  if (!sideOpen) return false;
+  const active = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  return active?.kind !== "design";
+}

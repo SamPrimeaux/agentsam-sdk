@@ -6,6 +6,20 @@
 
 import { trustedLoopbackRuntimeOrigin } from "./workspace-origin";
 
+export const LOCAL_WORKSPACE_RUNTIME_SERVICE = "agentsam.local.runtime";
+export const DEFAULT_LOCAL_WORKSPACE_PORT = 18766;
+export const DEFAULT_LOCAL_WORKSPACE_URL = `http://127.0.0.1:${DEFAULT_LOCAL_WORKSPACE_PORT}`;
+export const LEGACY_LOCAL_WORKSPACE_URL = "http://127.0.0.1:3099";
+
+export function isLocalWorkspaceRuntimeHealth(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const health = value as { service?: unknown; service_legacy?: unknown; ok?: unknown; filesystem?: unknown; capability_required?: unknown };
+  return health.ok === true
+    && (health.service === LOCAL_WORKSPACE_RUNTIME_SERVICE || health.service_legacy === "agentsam-local-pty")
+    && health.filesystem === true
+    && health.capability_required === true;
+}
+
 export type WorkspaceKind = "filesystem";
 
 export type WorkspaceFileEntry = {
@@ -63,7 +77,7 @@ export class RuntimeFilesystemAdapter implements WorkspaceAdapter {
   }
 
   private url(action: string, filePath?: string) {
-    const u = new URL(`${this.baseUrl.replace(/\/$/, "")}/v1/fs/${action}`);
+    const u = new URL(this.baseUrl.replace(/\/$/, "") + "/v1/fs/" + action);
     if (filePath != null) u.searchParams.set("path", filePath);
     return u.toString();
   }
@@ -176,7 +190,7 @@ export class RuntimeFilesystemAdapter implements WorkspaceAdapter {
   }
 }
 
-export async function probeLocalRuntime(baseUrl = "http://127.0.0.1:3099") {
+export async function probeLocalRuntime(baseUrl = DEFAULT_LOCAL_WORKSPACE_URL) {
   try {
     const root = trustedLoopbackRuntimeOrigin(baseUrl);
     if (!root) return { ok: false as const, error: "runtime_must_be_loopback_http" };
@@ -189,9 +203,17 @@ export async function probeLocalRuntime(baseUrl = "http://127.0.0.1:3099") {
       root?: string;
       workspace_id?: string;
       capability_required?: boolean;
+      service?: string;
+      service_legacy?: string;
+      pty?: boolean;
+      lsp?: boolean;
     };
+    if (data.service !== LOCAL_WORKSPACE_RUNTIME_SERVICE && data.service_legacy !== "agentsam-local-pty") {
+      return { ok: false as const, error: `wrong_runtime_service:${data.service || "unknown"}` };
+    }
     if (!data.ok) return { ok: false as const, error: "unhealthy" };
     if (!data.filesystem) return { ok: false as const, error: "filesystem_unavailable" };
+    if (data.capability_required !== true) return { ok: false as const, error: "workspace_capability_unavailable" };
 
     let capability: string | null = null;
     let workspace_id: string | null = data.workspace_id || null;
@@ -221,6 +243,9 @@ export async function probeLocalRuntime(baseUrl = "http://127.0.0.1:3099") {
       baseUrl: root,
       workspace_id,
       capability,
+      service: data.service || LOCAL_WORKSPACE_RUNTIME_SERVICE,
+      pty: data.pty === true,
+      lsp: data.lsp === true,
     };
   } catch (err) {
     return {
@@ -228,4 +253,22 @@ export async function probeLocalRuntime(baseUrl = "http://127.0.0.1:3099") {
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+
+export async function discoverLocalRuntime(preferredBaseUrl?: string | null, expectedRoot?: string | null) {
+  const candidates = [...new Set([preferredBaseUrl, DEFAULT_LOCAL_WORKSPACE_URL, LEGACY_LOCAL_WORKSPACE_URL]
+    .filter((value): value is string => Boolean(value)))];
+  let lastError = "local_workspace_unavailable";
+  const normalizeRoot = (value?: string | null) => (value || "").replace(/\\/g, "/").replace(/\/$/, "");
+  for (const candidate of candidates) {
+    const result = await probeLocalRuntime(candidate);
+    if (!result.ok) { lastError = result.error; continue; }
+    if (expectedRoot && normalizeRoot(result.cwd) !== normalizeRoot(expectedRoot)) {
+      lastError = "workspace_root_mismatch";
+      continue;
+    }
+    return result;
+  }
+  return { ok: false as const, error: lastError };
 }

@@ -66,7 +66,8 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
       if (chatModels.length) {
         if (state.modelSelectionMode === "auto") {
           const next = chatModels.find((model) => model.availability === "available") || chatModels[0];
-          setModelSelection({ provider: next.provider, model_id: next.model_id });
+          // Keep the user's reasoning-effort choice when inventory refreshes.
+          setModelSelection({ ...state.modelSelection, provider: next.provider, model_id: next.model_id });
         } else if (!activeIsEligible) {
           const next = chatModels.find((model) => model.availability === "available") || chatModels[0];
           setModelSelectionMode("auto");
@@ -123,7 +124,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
   const tiers=useMemo(()=>["default",...new Set((current?.service_tiers || []).filter(v=>v!=="default"))],[current]);
   const effort=efforts.includes(selection.reasoning_effort || "auto") ? (selection.reasoning_effort || "auto") : "auto";
   const tier=tiers.includes(selection.service_tier || "default") ? (selection.service_tier || "default") : "default";
-  const changeControls=(patch:Partial<StudioModelSelection>)=>{setModelSelectionMode("manual");setModelSelection({...selection,...patch});};
+  const changeControls=(patch:Partial<StudioModelSelection>)=>{setModelSelection({...selection,...patch});};
   const triggerLabel = selectionMode === "auto"
     ? "Auto"
     : current
@@ -133,11 +134,17 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
       : loading
         ? "Checking…"
         : "Select model";
-  // The Work composer may use a design-preview label without changing the
-  // actual model selection or request routing. A manual selection always wins.
+  // Work/Code use the approved visual-preview label while automatic routing
+  // remains connected to the real inventory. A manual selection shows its name.
   const triggerDisplayLabel = workStyle && selectionMode === "auto" && displayLabel
     ? displayLabel
     : triggerLabel;
+  const effortDisplayLabel = effort === "auto"
+    ? "Default"
+    : effort.charAt(0).toUpperCase() + effort.slice(1);
+  const gaugeModelLabel = selectionMode === "auto"
+    ? "Automatic routing"
+    : current?.label || triggerLabel;
 
   return (
     <DropdownMenu>
@@ -151,15 +158,15 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
             gauge && !workStyle && "size-10 justify-center p-0",
             gauge && workStyle && "as-model-pill h-8 gap-1.5 px-3 text-[13px] text-foreground/85 hover:bg-muted/70",
           )}
-          aria-label={`Select model: ${triggerDisplayLabel}`}
-          title={`Model: ${triggerDisplayLabel}. Click to choose.`}
+          aria-label={`Model ${triggerDisplayLabel}; thinking effort ${effortDisplayLabel}. Open model and effort settings.`}
+          title={`Model: ${triggerDisplayLabel}. Thinking effort: ${effortDisplayLabel}. Click to choose.`}
         >
-          {gauge && workStyle ? <><Gauge className="as-model-pill__icon size-4" aria-hidden="true" /><span className="as-model-pill__text max-w-[10rem] truncate">{triggerDisplayLabel}</span>{effort !== "auto" ? <span className="as-model-pill__text capitalize text-muted-foreground">{effort}</span> : null}<ChevronDown className="as-model-pill__chevron as-model-pill__text size-3 opacity-60" aria-hidden="true" /></> : gauge ? <Gauge className="size-5" aria-hidden="true" /> : compact ? <Cpu className="size-4" aria-hidden="true" /> : <><Cpu className="size-3.5 shrink-0 opacity-75" aria-hidden="true"/><span className="max-w-40 truncate">{triggerLabel}</span><ChevronDown className="size-3 opacity-70" /></>}
+          {gauge && workStyle ? <><Gauge className="as-model-pill__icon size-4" aria-hidden="true" /><span className="as-model-pill__text max-w-[10rem] truncate">{triggerDisplayLabel}</span><span className="as-model-pill__effort">{effortDisplayLabel}</span><ChevronDown className="as-model-pill__chevron as-model-pill__text size-3 opacity-60" aria-hidden="true" /></> : gauge ? <Gauge className="size-5" aria-hidden="true" /> : compact ? <Cpu className="size-4" aria-hidden="true" /> : <><Cpu className="size-3.5 shrink-0 opacity-75" aria-hidden="true"/><span className="max-w-40 truncate">{triggerLabel}</span><ChevronDown className="size-3 opacity-70" /></>}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={workStyle ? 'end' : 'start'} sideOffset={8} collisionPadding={12} className={cn("max-h-[420px] w-80 overflow-y-auto p-1.5", workStyle && "w-72 rounded-xl border-border/70 bg-popover/95 shadow-xl backdrop-blur-xl")}>
+      <DropdownMenuContent align={workStyle ? 'end' : 'start'} sideOffset={8} collisionPadding={12} className={cn("flex max-h-[min(72vh,460px)] w-80 flex-col overflow-hidden p-1.5", workStyle && "w-72 rounded-xl border-border/70 bg-popover/95 shadow-xl backdrop-blur-xl")}>
         {gauge && <div className="code-gauge-controls" onKeyDown={e=>e.stopPropagation()}>
-          <button type="button" className="code-gauge-heading" onClick={()=>setGaugeAdvanced(v=>!v)}>{current?.label || triggerLabel} <span>{effort}</span><ChevronDown size={16}/></button>
+          <button type="button" className="code-gauge-heading" onClick={()=>setGaugeAdvanced(v=>!v)}>{gaugeModelLabel} <span>{effortDisplayLabel}</span><ChevronDown size={16}/></button>
           {!gaugeAdvanced && <input aria-label="Intelligence" className="as-effort-slider" style={{ "--fill": (efforts.length > 1 ? (efforts.indexOf(effort) / (efforts.length - 1)) * 100 : 0) + "%" } as CSSProperties} type="range" min={0} max={efforts.length-1} value={efforts.indexOf(effort)} disabled={efforts.length<2} onChange={e=>changeControls({reasoning_effort:efforts[Number(e.target.value)]})}/>}
           {gaugeAdvanced && <div className="code-gauge-advanced">
             <label>Intelligence<select value={effort} onChange={e=>changeControls({reasoning_effort:e.target.value})}>{efforts.map(v=><option key={v}>{v}</option>)}</select></label>
@@ -216,6 +223,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
           </div>
         ) : null}
 
+        <div className="max-h-[288px] min-h-0 overflow-y-auto overscroll-contain pr-1">
         {eligibleModels.length ? (
           <>
             <DropdownMenuItem
@@ -224,7 +232,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
                 setModelSelectionMode("auto");
                 setModelSelection(next ? { provider: next.provider, model_id: next.model_id } : DEFAULT_SELECTION);
               }}
-              className="gap-2"
+              className="min-h-9 gap-2 py-1.5"
             >
               <span className="min-w-0 flex-1">
                 <span className="block text-[12px] font-medium">Auto</span>
@@ -252,7 +260,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
                     setModelSelection(next);
                     void persistEffectiveModelSelection(next);
                   }}
-                  className={cn("gap-2", selected && "bg-muted")}
+                  className={cn("min-h-9 gap-2 py-1.5", selected && "bg-muted")}
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-[12px]">{item.label}</span>
@@ -293,6 +301,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false,
             )) : null}
           </>
         ) : null}
+        </div>
       </DropdownMenuContent>
     </DropdownMenu>
   );

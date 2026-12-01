@@ -253,8 +253,6 @@
   }
 }
 
-
-
 /* Work surfaces run inside the Local Studio host theme.
    Local Studio owns appearance; @inneranimalmedia/agentsam-work consumes these live tokens. */
 .local-studio-work-surface {
@@ -441,8 +439,7 @@
 @media(max-width:767px){.agentsam-project-option,.agentsam-project-new-trigger{min-height:44px}.agentsam-project-heading button{min-width:44px;min-height:44px}}
 
 .agentsam-shell .agentsam-composer-actions button[data-agent-mode-trigger]{color:color-mix(in srgb,var(--composer-mode-accent) 60%,var(--nav-text));}
-.agentsam-shell .agentsam-composer-actions button[aria-label^="Select model:"]{color:var(--nav-muted);}
-
+.agentsam-shell .agentsam-composer-actions .as-model-pill{color:var(--nav-muted);}
 
 /* Work greeting: the selected pet is a small inline character, not a hero card. */
 .agentsam-work-welcome {
@@ -479,7 +476,6 @@
 @media (prefers-reduced-motion: reduce) {
   .agentsam-work-welcome-art img { animation: none !important; }
 }
-
 
 /* Global browser actions belong at the trailing edge, never in the breadcrumb row. */
 .agentsam-header-utilities { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
@@ -655,7 +651,6 @@
   .console-topbar:has(#agentsam-console-actions-slot:not(:empty)) #agentsam-console-mode-slot:not(:empty) { min-width: 0; }
 }
 
-
 /* Reserve the dock band only while the dock is actually mounted. */
 @media (max-width: 767px) {
   .agentsam-shell .agentsam-main {
@@ -674,7 +669,6 @@
     width: 40px; min-width: 40px; height: 40px;
   }
 }
-
 
 /* Personal mobile tabs reuse real Work, GoalGuru and Media authorities. */
 .agentsam-unified-library { display:flex; flex-direction:column; height:100%; min-height:0; min-width:0; }
@@ -710,7 +704,6 @@
   /* The keyboard already owns the bottom safe area while editing. */
 
 }
-
 
 /* The shared shell uses one compact topbar for the global Chat/Work control. */
 @media(max-width:767px) {
@@ -874,7 +867,6 @@
   .agentsam-side-panel { overscroll-behavior:contain; }
 }
 
-
 /* Focused Side Stage: the lead chat floats above the work surface rather than
    consuming a full-width dock. Reuse the exact same Composer and PluginPicker. */
 .agentsam-page-layout .agentsam-floating-lead-chat {
@@ -968,7 +960,6 @@
 .agentsam-side-panel .as-side-stage-annotation[data-active="true"] {
   background:var(--nav-selected); color:var(--nav-accent);
 }
-
 
 /* Local Studio's global header owns the conversation context and session actions. */
 .agentsam-shell[data-application-context="agentsam"] .as-nav-current-app,
@@ -1081,8 +1072,8 @@
   }
   .agentsam-page-layout[data-composer-mode="chat"] .agentsam-composer-surface:is(.has-draft,:focus-within) .agentsam-composer-actions { width:100%; flex:0 0 auto; }
   .agentsam-page-layout .agentsam-composer-surface textarea { font-size:16px; }
-  .agentsam-page-layout .agentsam-composer-surface [aria-label^="Select model:"] { max-width:120px; min-width:0; }
-  .agentsam-page-layout[data-composer-mode="chat"] .agentsam-composer-surface:not(.has-draft):not(:focus-within) [aria-label^="Select model:"] { display:none; }
+  .agentsam-page-layout .agentsam-composer-surface .as-model-pill { max-width:170px; min-width:0; }
+
   .agentsam-page-layout .as-composer-dictate { width:38px; height:38px; border-radius:50%; background:transparent; color:var(--nav-text); }
   .agentsam-page-layout [data-composer-send], .agentsam-page-layout [data-composer-stop], .agentsam-page-layout .as-composer-mobile-voice { width:38px; height:38px; border-radius:50%; }
   .agentsam-page-layout .as-composer-mobile-voice { place-items:center; background:var(--nav-text); color:var(--nav-canvas); }
@@ -1237,7 +1228,6 @@
  .agentsam-shell .agentsam-composer-shell:not([data-composer-variant="work"]) .agentsam-composer-surface:not(.as-code-composer-surface):not(.has-draft):not(:focus-within):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) textarea{grid-column:2;grid-row:1;width:100%;min-width:0;min-height:44px;font-size:16px;padding:10px 4px}
  .agentsam-shell .agentsam-composer-shell:not([data-composer-variant="work"]) .agentsam-composer-surface:not(.as-code-composer-surface):not(.has-draft):not(:focus-within):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .agentsam-composer-actions{display:contents}
  .agentsam-shell .agentsam-composer-shell:not([data-composer-variant="work"]) .agentsam-composer-surface:not(.as-code-composer-surface):not(.has-draft):not(:focus-within):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .agentsam-composer-actions>span[style*="flex"]{display:none}
- .agentsam-shell .agentsam-composer-shell:not([data-composer-variant="work"]) .agentsam-composer-surface:not(.as-code-composer-surface):not(.has-draft):not(:focus-within):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) [aria-label^="Select model:"]{display:none}
  .agentsam-shell .agentsam-composer-shell:not([data-composer-variant="work"]) .agentsam-composer-surface:not(.as-code-composer-surface):not(.has-draft):not(:focus-within):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) [aria-label="Add tools and plugins"]{display:inline-grid;grid-column:1;grid-row:1}
  .agentsam-shell .agentsam-composer-shell:not([data-composer-variant="work"]) .agentsam-composer-surface:not(.as-code-composer-surface):not(.has-draft):not(:focus-within):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .as-composer-dictate{grid-column:3;grid-row:1}
  .agentsam-shell .agentsam-composer-shell:not([data-composer-variant="work"]) .agentsam-composer-surface:not(.as-code-composer-surface):not(.has-draft):not(:focus-within):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) :is(.as-composer-send-wrap,[data-composer-stop]){grid-column:4;grid-row:1}
@@ -1528,7 +1518,7 @@
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .agentsam-composer-actions{display:contents}
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .agentsam-composer-actions>span[style*="flex"]{display:none}
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) [aria-label="Add tools and plugins"]{display:inline-grid;grid-column:1;grid-row:1}
-.agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) [aria-label^="Select model:"]{display:inline-flex;grid-column:3;grid-row:1}
+.agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .as-model-pill{display:inline-flex;grid-column:3;grid-row:1}
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .as-composer-dictate{grid-column:4;grid-row:1}
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) :is(.as-composer-send-wrap,[data-composer-stop]){grid-column:5;grid-row:1}
 
@@ -1555,7 +1545,6 @@
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @container (max-width: 28rem) {
   .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)){grid-template-columns:44px minmax(0,1fr) 44px 44px}
-  .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) [aria-label^="Select model:"]{display:none}
   .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .as-composer-dictate{grid-column:3}
   .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) :is(.as-composer-send-wrap,[data-composer-stop]){grid-column:4}
 }
@@ -1565,8 +1554,8 @@
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) textarea{font-size:16px;padding:10px 6px}
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) [aria-label="Add tools and plugins"]{width:40px;height:40px;border-radius:50%;background:color-mix(in srgb,var(--nav-text) 9%,transparent);color:var(--nav-text)}
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) [aria-label="Add tools and plugins"]:hover{background:color-mix(in srgb,var(--nav-text) 15%,transparent)}
-.agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) [aria-label^="Select model:"]{height:36px;padding-inline:10px;background:transparent;font-size:15px;color:var(--nav-muted)}
-.agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) [aria-label^="Select model:"]:hover{color:var(--nav-text);background:color-mix(in srgb,var(--nav-text) 8%,transparent)}
+.agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .as-model-pill{height:36px;padding-inline:10px;background:transparent;font-size:15px;color:var(--nav-muted)}
+.agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .as-model-pill:hover{color:var(--nav-text);background:color-mix(in srgb,var(--nav-text) 8%,transparent)}
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) :is(.as-composer-dictate,[data-composer-send],[data-composer-stop],.as-composer-send-wrap button){width:40px;height:40px}
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="work"] .as-work-shortcuts{position:relative;z-index:0;width:calc(100% - 28px);margin:-30px 14px 0;padding:34px clamp(.5rem,1.5cqi,.875rem) 4px;border:1px solid color-mix(in srgb,var(--nav-text) 9%,transparent);border-top:0;border-radius:0 0 22px 22px}
 @container (max-width: 28rem) {

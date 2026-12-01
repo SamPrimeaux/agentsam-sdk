@@ -189,3 +189,60 @@
     display: none;
   }
 }
+
+/* Shared Code workspace context controls: project/source/runtime/branch stay in
+   the IDE's one toolbar rather than creating a second competing header. */
+.work-files-context {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  min-width:0;
+  flex:1 1 auto;
+}
+.work-files-context select {
+  min-width:0;
+  max-width:220px;
+  min-height:30px;
+  padding:4px 8px;
+  border:1px solid var(--nav-border,var(--color-border));
+  border-radius:7px;
+  background:var(--nav-surface,var(--color-background));
+  color:var(--nav-text,var(--color-foreground));
+  font-size:11px;
+}
+.work-files-context select:first-child { max-width:150px; }
+.work-files-context-pill {
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  min-width:0;
+  max-width:220px;
+  min-height:28px;
+  padding:3px 8px;
+  border:1px solid var(--nav-border,var(--color-border));
+  border-radius:7px;
+  color:var(--nav-muted,var(--color-muted-foreground));
+  background:var(--nav-surface,var(--color-card));
+  font-size:10px;
+  white-space:nowrap;
+}
+.work-files-context-pill span {
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.work-files-toolbar-actions {
+  display:inline-flex;
+  align-items:center;
+  gap:2px;
+}
+.work-files-toolbar-actions [data-icon-action],
+.work-files-toolbar-actions button {
+  flex:none;
+}
+@media (max-width:720px) {
+  .work-files-context { gap:4px; }
+  .work-files-context select { max-width:48%; flex:1 1 0; min-height:34px; }
+  .work-files-context select:first-child { max-width:110px; }
+  .work-files-context-pill { max-width:130px; min-height:30px; padding-inline:6px; }
+}

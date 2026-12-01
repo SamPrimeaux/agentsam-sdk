@@ -68,6 +68,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   const [section,setSection] = useState<'root'|'mention'|'skills'|'modes'|'browser-tabs'|'commands'|'credentials'|'more'>('root');
   const [placement,setPlacement] = useState<'above'|'below'>('above');
   const [menuMaxHeight,setMenuMaxHeight] = useState(0);
+  const [menuPosition,setMenuPosition] = useState<{left:number;top:number|null;bottom:number|null;width:number}|null>(null);
   const [browserTabs,setBrowserTabs] = useState<Array<{id:string;title:string;url:string}>>([]);
   const [query,setQuery] = useState('');
   const [mentionFromComposer,setMentionFromComposer] = useState(false);
@@ -138,8 +139,14 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   useEffect(() => {
     if (!open) return;
     const updatePlacement = () => {
-      const rect = root.current?.getBoundingClientRect();
-      if (!rect) return;
+      const host = root.current;
+      if (!host) return;
+      const hostRect = host.getBoundingClientRect();
+      // The host can span the full 1120px composer column while the visible
+      // composer is narrower (especially in Work/Code). Anchor to the actual
+      // composer surface so + and @ menus follow the control users clicked.
+      const anchor = host.querySelector<HTMLElement>('.agentsam-composer-surface') ?? host;
+      const rect = anchor.getBoundingClientRect();
       const visual = window.visualViewport;
       const { placement: nextPlacement, maxHeight } = resolveComposerPopoverLayout({
         anchorTop: rect.top,
@@ -147,13 +154,26 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         visibleTop: (visual?.offsetTop ?? 0) + 64,
         visibleBottom: (visual ? visual.offsetTop + visual.height : window.innerHeight) - 12,
       });
+      const preferredWidth = section === 'root' ? 440 : 520;
+      const width = Math.min(preferredWidth, Math.max(280, rect.width), window.innerWidth - 24);
+      const left = Math.max(0, Math.min(rect.left - hostRect.left, hostRect.width - width));
       setPlacement(nextPlacement);
       setMenuMaxHeight(maxHeight);
+      setMenuPosition({
+        left,
+        top: nextPlacement === 'below' ? Math.max(0, rect.bottom - hostRect.top + 8) : null,
+        bottom: nextPlacement === 'above' ? Math.max(0, hostRect.bottom - rect.top + 8) : null,
+        width,
+      });
     };
     updatePlacement();
     const frame = requestAnimationFrame(updatePlacement);
     const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updatePlacement) : null;
-    if (root.current) observer?.observe(root.current);
+    if (root.current) {
+      observer?.observe(root.current);
+      const anchor = root.current.querySelector<HTMLElement>('.agentsam-composer-surface');
+      if (anchor) observer?.observe(anchor);
+    }
     window.addEventListener('resize', updatePlacement);
     window.addEventListener('scroll', updatePlacement, true);
     window.visualViewport?.addEventListener('resize', updatePlacement);
@@ -339,7 +359,16 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         setOpen(typingMention||typingCommand);
       },
     })}
-    {open&&<div className="agentsam-plugin-menu" id={id} role="dialog" aria-label="Add to your message" data-placement={placement} data-section={section} data-code-menu={codeMode ? "true" : undefined} data-typed-mention={Boolean(match)} data-typed-command={Boolean(commandMatch)} style={{'--agentsam-plugin-menu-max-height':`${menuMaxHeight}px`} as CSSProperties}>
+    {open&&<div className="agentsam-plugin-menu" id={id} role="dialog" aria-label="Add to your message" data-placement={placement} data-section={section} data-code-menu={codeMode ? "true" : undefined} data-typed-mention={Boolean(match)} data-typed-command={Boolean(commandMatch)} style={{
+      '--agentsam-plugin-menu-max-height':`${menuMaxHeight}px`,
+      ...(menuPosition ? {
+        left:`${menuPosition.left}px`,
+        top:menuPosition.top === null ? 'auto' : `${menuPosition.top}px`,
+        bottom:menuPosition.bottom === null ? 'auto' : `${menuPosition.bottom}px`,
+        width:`${menuPosition.width}px`,
+        minWidth:0,
+      } : {}),
+    } as CSSProperties}>
       {section!=='root'&&<div className="agentsam-plugin-heading">
         {!(section==='mention' && match) && !(section==='commands' && commandMatch) && <button type="button" className="as-nav-button" aria-label="Back to add menu" onClick={()=>{setSection('root');setQuery('');setMentionFromComposer(false);setCommandFromComposer(false);setActive(0);}}>Back</button>}
         <strong>{section==='more'?'More':section==='skills'?'Skills':section==='commands'?'Slash commands':section==='credentials'?'Keys & secrets':section==='modes'?'Agent mode':section==='browser-tabs'?'Add browser tabs':'Plugins and tools'}</strong>

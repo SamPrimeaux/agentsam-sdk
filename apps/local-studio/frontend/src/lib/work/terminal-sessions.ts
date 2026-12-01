@@ -7,6 +7,10 @@ export type StudioTerminalSession = {
   connectionId: string;
   instanceId?: string;
   lane: "local" | "remote" | "sandbox";
+  /** Selected provider adapter; independent from location and isolation. */
+  runtimeProviderId?: string;
+  executionLocation?: "local" | "remote";
+  isolationMode?: "none" | "container" | "sandbox";
   cwd?: string;
   cwdMode?: "machine" | "project";
   ptySlot: number;
@@ -36,7 +40,7 @@ type TerminalSessionState = {
   setGridSession(slot: number, id: string): void;
   setSplitView(enabled: boolean): void;
   setSecondarySession(id: string | null): void;
-  createSession(input?: Partial<Pick<StudioTerminalSession, "title" | "cwd" | "cwdMode" | "connectionId" | "instanceId" | "lane" | "runtimeLabel" | "companionId" | "animationStateId" | "sceneId">>): string;
+  createSession(input?: Partial<Pick<StudioTerminalSession, "title" | "cwd" | "cwdMode" | "connectionId" | "instanceId" | "lane" | "runtimeLabel" | "runtimeProviderId" | "executionLocation" | "isolationMode" | "companionId" | "animationStateId" | "sceneId">>): string;
   closeSession(id: string): void;
   renameSession(id: string, title: string): void;
   duplicateSession(id: string): string;

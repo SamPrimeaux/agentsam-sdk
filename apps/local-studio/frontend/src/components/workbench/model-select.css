@@ -13,3 +13,5 @@
 .as-effort-slider::-moz-range-thumb { width: 30px; height: 30px; border-radius: 50%; border: 0; background: #fff; box-shadow: 0 1px 4px #0006; }
 .as-effort-slider:disabled { opacity: .45; cursor: default; }
 .as-effort-slider:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.as-model-pill__effort { flex:none; padding:2px 6px; border-radius:999px; background:var(--nav-surface,var(--muted)); color:var(--nav-muted,var(--muted-foreground)); font-size:11px; font-weight:600; line-height:1.2; }

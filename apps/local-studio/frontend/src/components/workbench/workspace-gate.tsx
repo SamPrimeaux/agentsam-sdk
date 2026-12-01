@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useWorkStore, type StudioApplication } from "@/lib/work/store";
 import { isAuthorizedHostProject, projectNeedsConnection } from "@/lib/work/workspace-restore";
+import { DEFAULT_LOCAL_WORKSPACE_URL } from "@/lib/work/workspace-fs";
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
 
 type Props = {
@@ -20,7 +21,7 @@ export function WorkspaceGate({ project, force = false, onOpenBrowserFolder, app
   const connectHost = useWorkStore((s) => s.createFilesystemProject);
   const projects = useWorkStore((s) => s.projects);
   const setActiveProject = useWorkStore((s) => s.setActiveProject);
-  const [runtimeUrl, setRuntimeUrl] = useState("http://127.0.0.1:3099");
+  const [runtimeUrl, setRuntimeUrl] = useState(DEFAULT_LOCAL_WORKSPACE_URL);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
