@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Account policy is additive until legacy scoped consumers are migrated.
 CREATE TABLE IF NOT EXISTS agentsam_account_policy (
  account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

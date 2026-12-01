@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Keep the Design app menu on its authenticated editor gallery and expose the
 -- already-registered studio_templates payload bucket to the existing catalog
 -- transport. The bucket and its payloads already exist; this only binds them.

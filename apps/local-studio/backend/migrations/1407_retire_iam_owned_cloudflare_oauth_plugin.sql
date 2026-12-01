@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Local Studio owns Cloudflare OAuth. Retire the old InnerAnimalMedia IAM-owned
 -- connector so it cannot be presented as a connectable Local Studio provider.
 UPDATE agentsam_plugin_installations

@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- IAM-compatible identity provider connection references.
 -- Secret material stays in the vault / user_oauth_tokens; this table stores refs only.
 CREATE TABLE IF NOT EXISTS identity_provider_connections (

@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Canonical AgentSam ACP persistence on inneranimalmedia-business D1.
 -- The existing agentsam_agent_run table remains the run authority. These
 -- tables add its append-only event journal, suspension/dependency projection,

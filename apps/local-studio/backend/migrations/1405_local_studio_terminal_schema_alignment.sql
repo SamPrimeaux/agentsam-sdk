@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- 1405: Make the Local Studio terminal and privileged-target schema reproducible.
 -- The live D1 tables predate checked-in migrations. Keep their public column
 -- contract, but enforce account ownership at the database boundary.

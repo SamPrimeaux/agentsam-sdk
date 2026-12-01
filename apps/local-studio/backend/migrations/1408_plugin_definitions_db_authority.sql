@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Plugin definitions are the catalog authority (DB-driven; no env-var catalog).
 -- First-party catalog plugins carry their published permission allow-list and
 -- service-binding routing in config_json, so connecting needs no remote catalog fetch.
