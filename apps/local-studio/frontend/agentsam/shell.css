@@ -1414,10 +1414,12 @@
    console. All page chrome (including the composer) stays inside the moving
    foreground, with no second menu layout. */
 @media (max-width: 900px) {
-  .agentsam-shell:not([data-embedded]):has(> .as-nav-mobile-push-shell) {
+  .agentsam-shell:not([data-embedded]) > .as-nav-sidenav-reserve { display:none; }
+  .agentsam-shell[data-conversation="true"] :is(.as-nav-launch-dock,.as-work-shortcuts) { display:none; }
+  .agentsam-shell:not([data-embedded]) {
     --agentsam-mobile-push-width: min(80dvw,20rem);
   }
-  .agentsam-shell:not([data-embedded]):has(> .as-nav-mobile-push-shell) > .agentsam-main {
+  .agentsam-shell:not([data-embedded]) > .agentsam-main {
     flex: 0 0 100%;
     width: 100%;
     min-width: 0;
@@ -1459,9 +1461,6 @@
 /* iPhone 13 Pro conversation geometry (390 × 844 CSS pixels). */
 @media(max-width:600px) {
  .platform-console[data-application-context="agentsam"] .platform-console-topbar { min-height:64px; height:64px; border:0; background:transparent; }
- .platform-console[data-application-context="agentsam"] .as-nav-mode-switch { border:0; background:transparent; box-shadow:none; }
- .platform-console[data-application-context="agentsam"] .as-nav-mode-switch button[aria-pressed="false"] { display:none; }
- .platform-console[data-application-context="agentsam"] .as-nav-mode-switch button[aria-pressed="true"] { font-size:20px; font-weight:600; background:transparent; box-shadow:none; }
  .platform-console[data-application-context="agentsam"] [data-agent-thread] { padding:24px 16px; }
  .platform-console[data-application-context="agentsam"] .as-activity-line { font-size:20px; line-height:28px; gap:10px; }
  .platform-console[data-application-context="agentsam"] .as-activity-icon { width:28px; height:32px; }
@@ -1667,7 +1666,7 @@
 @media (max-width:900px) {
  .agentsam-shell .platform-console-topbar { position:relative; min-height:56px; padding:6px 16px; border:0; }
  .agentsam-shell .agentsam-global-mode-control .as-nav-mode-switch { width:159px; height:48px; padding:4px; border-radius:24px; }
- .agentsam-shell .agentsam-global-mode-control .as-nav-mode-switch button { min-height:40px; border-radius:20px; }
+ .agentsam-shell .agentsam-global-mode-control .as-nav-mode-switch button { flex:1; min-width:0; padding:0; min-height:40px; border-radius:20px; }
  .agentsam-shell .agentsam-mobile-header-action-pill { width:116px; height:44px; border-radius:22px; }
  .agentsam-shell .agentsam-global-chat-actions button { border-radius:999px; }
  .agentsam-shell .agentsam-composer-shell { padding-inline:12px; }

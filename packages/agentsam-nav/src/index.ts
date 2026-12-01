@@ -3,7 +3,7 @@ export { createNavState, stabilizeNavStateStore, type NavState, type NavStateSto
 export { resolveNavDestinations, navDestinationActive, navBreadcrumbs } from './utils.js';
 export * from './contracts.js';
 export * from './Surfaces.js';
-export { NavProvider, useNav, type NavProviderProps, type NavContextValue } from './NavProvider.js';
+export { NavProvider, useNav, useCompactNavigation, type NavProviderProps, type NavContextValue } from './NavProvider.js';
 export { NavHeader } from './NavHeader.js';
 export { NavFooter } from './NavFooter.js';
 export { NavContent } from './NavContent.js';

@@ -3,7 +3,7 @@ import { isStudioAdminPath, resolveLegacyContentMediaPath, canonicalStudioPath }
 import { isLocalStudioEcommerceDocumentPath } from "../../shared/ecommerce-admin-routes.mjs";
 import { desktopEcommerceHostDestination } from '@/lib/apps/ecommerce-routing';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { Nav, NavShareIcon, type NavMode, type NavTheme, type NavValue, type NavDestination, type NavTokens, type NavStateStore } from '@inneranimalmedia/agentsam-nav';
+import { Nav, NavShareIcon, useCompactNavigation, type NavMode, type NavTheme, type NavValue, type NavDestination, type NavTokens, type NavStateStore } from '@inneranimalmedia/agentsam-nav';
 import { openAppsInstaller, setAppsInstallerAdapter } from '@inneranimalmedia/agentsam-nav/browser';
 import { loadAccountApps, installAccountApp, removeAccountApp, setAccountAppEnabled, openAccountApp, useAccountApps, invalidateAccountApps, reloadAccountApps, isSafeAppHref } from '@/lib/apps-account';
 import { dedupeAppNavigation } from '../../shared/dedupe-app-navigation.mjs';
@@ -277,15 +277,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     if (typeof window === 'undefined') return 390;
     try { const stored = Number(localStorage.getItem('agentsam.studio.agentPanelWidth')); return Number.isFinite(stored) && stored >= 260 && stored <= 5120 ? stored : 390; } catch { return 390; }
   });
-  const [compactViewport, setCompactViewport] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia?.('(max-width: 900px)');
-    if (!query) return;
-    const sync = () => setCompactViewport(query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, []);
+  const compactViewport = useCompactNavigation(901);
   const previousCompactViewport = useRef(false);
   useEffect(() => {
     if (compactViewport && state.sideOpen) state.setSideOpen(false);
@@ -384,7 +376,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     if (!hostedAccountId || isPackagedDesktop()) return;
     const controller = new AbortController();
     void listAccountChats({limit:100},controller.signal)
-      .then(result => {if (!controller.signal.aborted) setAccountChats(result.chats);})
+      .then(result => {if (!controller.signal.aborted) setAccountChats(Array.isArray(result.chats) ? result.chats : []);})
       .catch(() => { /* Local unsynced messages remain accessible. */ });
     const refresh = () => setChatRevision(revision => revision + 1);
     window.addEventListener('agentsam:chats-changed',refresh);

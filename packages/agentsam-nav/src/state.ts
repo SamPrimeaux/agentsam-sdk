@@ -35,9 +35,14 @@ export function stabilizeNavStateStore(host: NavStateStore): NavStateStore {
   return {
     getSnapshot,
     subscribe(listener) {
+      // Each subscriber must observe each change, even when another subscriber
+      // already refreshed the shared snapshot cache.
+      let seen = getSnapshot();
       return host.subscribe(() => {
-        const before = snapshot;
-        if (getSnapshot() !== before) listener();
+        const next = getSnapshot();
+        if (next === seen) return;
+        seen = next;
+        listener();
       });
     },
     setState(update) { host.setState(update); },
