@@ -5,6 +5,7 @@ import '@inneranimalmedia/agentsam-workbench/agent/mini-agentsam.css';
 import { useWorkStore, type ComposerAttachment } from '@/lib/work/store';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
 import { stageChatImage, stageChatFile, CHAT_ATTACHMENT_ACCEPT, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, isChatImageFile, isVisionChatImage } from '@/lib/content/chat-images';
+import { mimeTypeForPath } from '@inneranimalmedia/agentsam-ide/workspace';
 import { ComposerLibraryPicker } from '@/components/workbench/composer-library-picker';
 import { IconAction } from '@/components/ui/icon-action';
 import { PluginPicker } from './PluginPicker';
@@ -43,18 +44,20 @@ export function AnnotationHelper() {
     if (files.length > capacity) setUploadError(`Only ${capacity} more attachments fit in this message.`);
     let imageCount = miniAttachments.filter(item => isChatImageFile({ name: item.name, type: item.mimeType })).length;
     for (const file of files.slice(0, capacity)) {
-      const imageFile = isChatImageFile(file);
+      const inferredMime = file.type || mimeTypeForPath(file.name);
+      const stagedFile = file.type === inferredMime ? file : new File([file], file.name, { type: inferredMime });
+      const imageFile = isChatImageFile(stagedFile);
       if (imageFile && imageCount >= MAX_CHAT_IMAGES_PER_MESSAGE) {
         setUploadError(`A message can include up to ${MAX_CHAT_IMAGES_PER_MESSAGE} images.`);
         continue;
       }
       try {
-        const ref = isVisionChatImage(file)
-          ? await stageChatImage(file, user?.id || '')
-          : await stageChatFile(file, user?.id || '');
+        const ref = isVisionChatImage(stagedFile)
+          ? await stageChatImage(stagedFile, user?.id || '')
+          : await stageChatFile(stagedFile, user?.id || '');
         if (imageFile) imageCount += 1;
         setMiniAttachments(items => [...items, {
-          ...ref, ...(imageFile ? { previewUrl: URL.createObjectURL(file) } : {}),
+          ...ref, ...(imageFile ? { previewUrl: URL.createObjectURL(stagedFile) } : {}),
         }]);
       } catch (error) {
         setUploadError(error instanceof Error ? error.message : 'Could not attach file');
