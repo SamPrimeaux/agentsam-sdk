@@ -17,10 +17,11 @@ export function resolveComposerPopoverLayout({
   const visibleHeight = Math.max(0, visibleBottom - visibleTop);
   const spaceAbove = Math.max(0, anchorTop - visibleTop - gap);
   const spaceBelow = Math.max(0, visibleBottom - anchorBottom - gap);
-  // Prefer the area above the composer. Use below only when the top cannot
-  // present a usable menu and there is genuinely more room below.
-  const minUseful = Math.min(112, visibleHeight * 0.3);
-  const placement = spaceAbove >= minUseful || spaceAbove >= spaceBelow ? 'above' : 'below';
+  // Open downward (attached under the composer) whenever there is room for a
+  // full menu, as a centered welcome composer has. A docked composer has no
+  // room below, so it opens upward.
+  const roomForMenu = Math.min(340, visibleHeight * 0.45);
+  const placement = spaceBelow >= roomForMenu || spaceBelow > spaceAbove ? 'below' : 'above';
   const space = placement === 'above' ? spaceAbove : spaceBelow;
   return { placement, maxHeight: Math.floor(Math.min(space, visibleHeight * 0.7)) };
 }

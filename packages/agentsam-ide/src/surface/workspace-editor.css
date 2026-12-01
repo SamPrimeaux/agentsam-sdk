@@ -368,3 +368,16 @@
   .asi-source-change { min-height:44px; }
   .asi-source-connect { padding:16px; }
 }
+
+/* Explorer rows: chevron, outline folder/file glyphs, language badges, inset rounded selection, indent guides. */
+.asi-tree button{left:6px;right:6px;border-radius:10px;font-size:14px;gap:6px;padding-left:calc(var(--asi-tree-row-indent) - 6px);color:var(--asi-ink)}
+.asi-tree button[data-kind=folder]{font-weight:500}
+.asi-tree button[aria-current=true]{background:var(--asi-hover);font-weight:500}
+.asi-tree button::before{content:"";position:absolute;inset:0 auto 0 0;width:calc(var(--asi-tree-depth,0) * 14px);pointer-events:none;background:repeating-linear-gradient(90deg,transparent 0 12px,color-mix(in srgb,var(--asi-border) 70%,transparent) 12px 13px,transparent 13px 14px)}
+.asi-tree button>.asi-tree-chevron{flex:none;width:12px;display:grid;place-items:center;color:var(--asi-muted)}
+.asi-tree .asi-chevron{transition:transform .12s ease}
+.asi-tree .asi-chevron[data-open]{transform:rotate(90deg)}
+.asi-tree button>.asi-tree-icon{flex:none;width:22px;display:grid;place-items:center;color:var(--asi-muted)}
+.asi-tree .asi-badge{font:700 9.5px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.02em;color:var(--asi-muted)}
+.asi-tree .asi-badge[data-accent]{color:var(--asi-accent,#2caeb2)}
+.asi-tree button>span:last-child{flex:1 1 auto;min-width:0}

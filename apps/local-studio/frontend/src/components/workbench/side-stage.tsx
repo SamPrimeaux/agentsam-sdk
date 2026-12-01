@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
 import { AgentConversationSurface } from "@inneranimalmedia/agentsam-workbench/agent";
-import { Box, Database, ExternalLink, FileCode, Film, Globe, Layers, Columns2, Maximize2, Minimize2, MoreHorizontal, Plus, Target, Users, X, LayoutGrid, ArrowLeft, ArrowLeftRight, GripVertical, LoaderCircle, CheckCircle2 } from "lucide-react";
+import { Box, Database, ExternalLink, FileCode, Film, Globe, Layers, Maximize2, Minimize2, MoreHorizontal, Plus, Target, Users, X, LayoutGrid, ArrowLeft, GripVertical, LoaderCircle, CheckCircle2 } from "lucide-react";
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { Button } from "@/components/ui/button";
 import { SplitHandle } from "@/components/shell/split-handle";
@@ -63,7 +63,11 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   const tabs = useWorkStore((s) => s.sideTabs);
   const codeActive = useWorkStore(s => s.activeApplication === "code");
   const codeProjectId = useWorkStore(s => s.activeCodeProjectId);
+  const codeSessionId = useWorkStore(s => s.activeCodeSessionId);
+  const codeChat = useWorkStore(s => s.chats.find(chat => chat.id === s.activeCodeSessionId) ?? null);
+  const codeStreaming = useWorkStore(s => Boolean(s.activeCodeSessionId && s.streamingIds.includes(s.activeCodeSessionId)));
   const setCodeProject = useWorkStore(s => s.setActiveCodeProject);
+  const [fullViewChatOpen, setFullViewChatOpen] = useState(false);
   const [splitCoworkerId, setSplitCoworkerId] = useState<string | null>(null);
   const [coworkerWidth, setCoworkerWidth] = useState(330);
   const activeId = useWorkStore((s) => s.activeSideTabId);
@@ -92,7 +96,9 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   // Account disabling and plugin uninstalling remove the visual entry, but
   // preserve cached tab state, draft text and conversations for re-enabling.
   const visibleTabs = (registry.loaded && !registry.error ? tabs.filter(registered) : tabs).filter(item => !codeActive || item.kind !== "files");
-  const selectedTab = visibleTabs.find(item => item.id === activeId) ?? visibleTabs[0] ?? null;
+  const codeChatTabId = codeSessionId ? `primary-code-chat:${codeSessionId}` : null;
+  const showingCodeChat = Boolean(codeActive && workFocused && codeChatTabId && activeId === codeChatTabId);
+  const selectedTab = showingCodeChat ? null : visibleTabs.find(item => item.id === activeId) ?? visibleTabs[0] ?? null;
   const tab = visible ? selectedTab : null;
   const splitCoworker = splitCoworkerId ? visibleTabs.find(item => item.id === splitCoworkerId && item.kind === 'chat') : null;
   const toggleCoworkerSplit = () => {
@@ -148,15 +154,23 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   }, [registry.loaded, registry.error, stages, tabs, convertSideTab]);
 
   useEffect(() => {
+    if (codeActive && workFocused && codeChatTabId && activeId === codeChatTabId) return;
     if (!registry.loaded || registry.error || !visibleTabs.length) return;
     if (!visibleTabs.some(item => item.id === activeId))
       setActiveSideTab(visibleTabs[0].id);
-  }, [registry.loaded, registry.error, visibleTabs, activeId, setActiveSideTab]);
+  }, [registry.loaded, registry.error, visibleTabs, activeId, setActiveSideTab, codeActive, codeChatTabId, workFocused]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background" data-qa-region="side-stage">
+    <div className="relative flex h-full min-h-0 flex-col bg-background" data-qa-region="side-stage">
       <div data-desktop-stage-tabs="" className="flex h-12 items-center gap-1 border-b border-border px-2">
         <div className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          {codeActive && workFocused && codeChatTabId ? <button
+            type="button"
+            data-side-tab-id={codeChatTabId}
+            aria-current={showingCodeChat ? "page" : undefined}
+            onClick={() => setActiveSideTab(codeChatTabId)}
+            className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border px-2.5 text-xs transition-colors", showingCodeChat ? "border-border bg-muted/80 text-foreground shadow-sm" : "border-transparent bg-background/30 text-muted-foreground hover:border-border/60 hover:bg-muted/40")}
+          ><Users className="size-3.5"/><span>Chat</span></button> : null}
           {visibleTabs.map((item) => (
             <div
               key={item.id}
@@ -286,14 +300,6 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-        {tab?.kind === "files" && <IconAction
-          type="button" variant="ghost"
-          className="hidden xl:inline-flex"
-          label={splitCoworker ? "Close co-worker split" : "Split Files beside a co-worker"}
-          hint="Lead thread | Monaco / preview | independent co-worker thread"
-          aria-pressed={Boolean(splitCoworker)}
-          onClick={toggleCoworkerSplit}
-        ><Columns2 className="size-4" /></IconAction>}
         {tab?.kind === "files" && splitCoworker && <>
           <select className="hidden max-w-36 rounded-md border border-border bg-background px-1.5 py-1 text-xs text-foreground lg:block"
             aria-label="Co-worker thread displayed beside the editor" value={splitCoworker.id}
@@ -306,14 +312,6 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
             <Users className="size-4"/>
           </IconAction>
         </>}
-        {onDockChange && <IconAction
-          type="button"
-          variant="ghost"
-          label={`Move Side Stage to ${sideDock === "left" ? "right" : "left"}`}
-          hint="Change which side of the conversation the Side Stage occupies"
-          className="hidden md:inline-flex"
-          onClick={() => onDockChange(sideDock === "left" ? "right" : "left")}
-        ><ArrowLeftRight className="size-4" /></IconAction>}
         {tab?.kind === "media" && <IconAction
           type="button"
           variant="ghost"
@@ -328,19 +326,13 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
           hint={workFocused ? "Restore chat and workspace split" : "Expand workspace and float the chat"}
           onClick={onFocusToggle}
         >{workFocused ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</IconAction>}
-        <IconAction
-          type="button"
-          variant="ghost"
-          className="ml-auto"
-          label="Close Side Stage"
-          hint="Hide the Side Stage without closing its tabs"
-          onClick={() => setSideOpen(false)}
-        >
-          <X className="size-4" />
-        </IconAction>
       </div>
 
-      <div className="min-h-0 flex-1" data-agentsam-annotation-scope="" data-side-stage-kind={tab?.kind || "newtab"}>
+      <div className="min-h-0 flex-1" data-agentsam-annotation-scope="" data-side-stage-kind={showingCodeChat ? "primary-chat" : tab?.kind || "newtab"}>
+        {showingCodeChat && codeChat && codeSessionId ? <div className="flex h-full min-h-0 flex-col" data-code-primary-chat="true">
+          <div className="min-h-0 flex-1 overflow-y-auto"><MessageList messages={codeChat.messages} chatId={codeSessionId} streaming={codeStreaming} /></div>
+          <div className="shrink-0 border-t border-border px-4 py-3"><Composer targetId={codeSessionId} targetKind="chat" workMode codeMode showWorkShortcuts={false} placeholder="Ask AgentSam…" /></div>
+        </div> : null}
         {tab?.kind === "chat" ? <CoworkerChat tabId={tab.id} /> : null}
         {tab?.kind === "browser" ? <BrowserStage tab={tab} /> : null}
         {visibleTabs.filter(item => item.kind === "files").map(item => {
@@ -368,13 +360,25 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         {tab?.kind === "database" ? <DatabaseStage /> : null}
         {tab?.kind === "data" ? <DataArtifactStage tab={tab} /> : null}
         {tab?.kind === "apps" ? <AppLibraryStage /> : null}
-        {tab?.kind === "newtab" ? <NewTabStage tab={tab} /> : null}
+        {tab?.kind === "newtab" ? codeActive ? <div className="flex h-full flex-col items-center justify-center gap-8 px-6 text-sm text-muted-foreground">
+          <div className="grid w-full max-w-sm grid-cols-2 gap-2">
+            <button type="button" className="rounded-xl border border-border bg-muted/50 p-5 text-left text-foreground hover:bg-muted" onClick={() => openSideTab('browser', { ephemeral: false })}><Globe className="mb-4 size-4" />Browser</button>
+            <button type="button" className="rounded-xl border border-border bg-muted/50 p-5 text-left text-foreground hover:bg-muted" onClick={() => openSideTab('files', { ephemeral: false })}><FileCode className="mb-4 size-4" />Files</button>
+            <button type="button" className="rounded-xl border border-border bg-muted/50 p-5 text-left text-foreground hover:bg-muted" onClick={() => openSideTab('terminal', { ephemeral: false })}><TerminalIcon className="mb-4 size-4" />Terminal</button>
+
+          </div>
+        </div> : <NewTabStage tab={tab} /> : null}
         {tab?.kind === "item" ? <ItemStage tab={tab} /> : null}
         {tab?.kind === "terminal" ? <TerminalPane variant="side" /> : null}
         {tab?.kind === "goal" ? <GoalEditor chatId={tab.parentChatId ?? undefined} /> : null}
         {visible && !tab ? <NewTabStage /> : null}
       </div>
 
+      {workFocused && codeActive && codeChat && codeSessionId && !showingCodeChat ? <div className="absolute bottom-4 right-4 z-40 flex flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl" style={{ width: "min(560px, calc(100vw - 32px))", height: fullViewChatOpen ? "min(72dvh, 640px)" : "auto" }} data-full-view-chat={fullViewChatOpen ? "open" : "closed"}>
+        <button type="button" className="flex h-10 shrink-0 items-center gap-2 px-4 text-left text-xs text-muted-foreground hover:text-foreground" aria-expanded={fullViewChatOpen} onClick={() => setFullViewChatOpen(value => !value)}><Users className="size-3.5" />Chat <span className="ml-auto">{fullViewChatOpen ? "−" : "+"}</span></button>
+        {fullViewChatOpen ? <div className="min-h-0 flex-1 overflow-y-auto border-t border-border"><MessageList messages={codeChat.messages} chatId={codeSessionId} streaming={codeStreaming} /></div> : null}
+        {fullViewChatOpen ? <div className="shrink-0 border-t border-border p-2"><Composer targetId={codeSessionId} targetKind="chat" workMode codeMode showWorkShortcuts={false} placeholder="Ask AgentSam…" /></div> : null}
+      </div> : null}
       <Dialog open={visible && Boolean(confirmId)} onOpenChange={(open) => !open && setConfirmDiscard(null)}>
         <DialogContent>
           <DialogTitle>Close this co-worker?</DialogTitle>

@@ -100,8 +100,9 @@ test('Local Studio global shell has one navigation toggle and keeps AgentSam con
   assert.match(shell, /isAgentSamHome \? <AgentSamStatusBuddy \/> : null/);
   assert.match(shell, /isAgentSamHome \? <AgentSamDuoHandoff \/> : null/);
 
-  assert.match(page, /isAgentSamHome && !isCodeApplication && globalModeControl && hostModeSlot \? createPortal\(globalModeControl, hostModeSlot\)/, 'Chat/Work is hosted only by the AgentSam application context');
-  assert.match(page, /isAgentSamHome \? <NotificationsMenu \/> : null/, 'the real notification menu belongs to /admin/agentsam');
+  assert.match(page, /const globalModeControl = isAgentSamHome && empty \?/, 'Chat/Work is only offered on a fresh AgentSam conversation');
+  assert.match(page, /isAgentSamConversationRoute && globalHeaderTargets\.mode \? createPortal\(globalModeControl \|\| activeCompanionControl, globalHeaderTargets\.mode\)/, 'the mode/companion control is portaled only into AgentSam conversation chrome');
+  assert.match(page, /const chatHeaderActions = <div className=\"agentsam-global-chat-actions\">[\s\S]*?!empty \? <NotificationsMenu \/>/, 'the global actions slot stays populated on fresh chats and notifications remain conversation-only');
   assert.match(pageCss, /agentsam-header-enter 180ms/);
   assert.match(page, /<Nav\.ConversationActions additionalActions=\{mobileMoreActions\}/);
   assert.match(page, /id: 'annotate-page'/);
@@ -124,7 +125,9 @@ test('mobile navigation reveal moves the hosted header and workspace together', 
   assert.match(css, /data-open="true"\]\) \.console-workspace \{\s*transform: translate3d\(var\(--agentsam-mobile-push-width\),0,0\)/);
   assert.match(host, /closest\?\.\('\.console-workspace, \.console-topbar'\)/);
   assert.match(shell, /destinations: \[\s*\{id:'code',label:'Code'/);
-  assert.match(shell, /state\.setWorkSurface\('code'\)/);
+  assert.match(shell, /state\.setActiveApplication\('code'\)/);
+  assert.match(shell, /agentsam-mobile-brand-controls/);
+  assert.match(shell, /<AgentSamProductSwitcher active=\"code\" onSelect=\{selectProduct\} \/>/);
 });
 
 test('Library uses the shared page frame instead of a route-specific header layout', () => {
@@ -149,7 +152,7 @@ test('Files opens as the primary workspace and keeps the shared IDE chrome compa
 
   assert.match(files, /onRequestFocus\?: \(\) => void/);
   assert.match(files, /if \(!focusRequested\.current\)/);
-  assert.match(sideStage, /onRequestFocus=\{\(\) => \{ if \(!workFocused\) onFocusToggle\?\.\(\); \}\}/);
+  assert.match(sideStage, /onRequestFocus=\{\(\) => \{ if \(!codeActive && !workFocused\) onFocusToggle\?\.\(\); \}\}/);
   assert.doesNotMatch(stage, /<header/, 'the Files tab does not add a duplicate project-title toolbar');
   assert.match(files, /work-files-workspace-bar/);
   assert.match(files, /work-files-workspace-action/);

@@ -1,5 +1,4 @@
-import { Bot, Menu, Package, Search, ShoppingBag, BookOpen, Clock3, FileCode, Files, Folder, House, Images, Lightbulb, MessageCircle, MonitorPlay, SquareCheckBig, UserRound, Users } from 'lucide-react';
-import { TerminalIcon } from "@/lib/icons/terminal-icon";
+import { Bot, Menu, Package, Search, ShoppingBag, BookOpen, Clock3, FileCode, Files, House, Images, Lightbulb, MessageCircle, SquareCheckBig, UserRound, Users } from 'lucide-react';
 import { Nav, useNav } from '@inneranimalmedia/agentsam-nav';
 import { useNavigate } from '@tanstack/react-router';
 import { useWorkStore } from '@/lib/work/store';
@@ -15,7 +14,6 @@ export function AgentSamLaunchDock() {
   const workSurface = useWorkStore((state) => state.workSurface);
   const activeApplication = useWorkStore(state => state.activeApplication);
   const sideOpen = useWorkStore(state => state.sideOpen);
-  const terminalStageActive = useWorkStore(state => state.sideOpen && state.sideTabs.some(tab => tab.id === state.activeSideTabId && tab.kind === "terminal"));
   const setWorkSurface = useWorkStore((state) => state.setWorkSurface);
   const [path, routeSearch = ''] = (data.pathname ?? '').split('?');
   const installedAdminPage = path === '/admin/apps/ecommerce-cms-agentsam' ? new URLSearchParams(routeSearch).get('page') : null;
@@ -72,12 +70,9 @@ export function AgentSamLaunchDock() {
   }
 
   if (conversationRoute) {
-    return <Nav.LaunchDock coverage="tablet" label="Work surfaces" items={[
-      { id: 'chat', label: 'Chat', icon: <MessageCircle />, active: !terminalStageActive && workSurface === 'chat', onSelect: () => setWorkSurface('chat') },
-      { id: 'files', label: 'Files', icon: <Folder />, active: false, onSelect: () => useWorkStore.getState().openSideTab('files') },
+    return <Nav.LaunchDock label="Work surfaces" items={[
+      { id: 'chat', label: 'Chat', icon: <MessageCircle />, active: workSurface === 'chat', onSelect: () => setWorkSurface('chat') },
       { id: 'code', label: 'Code', icon: <FileCode />, active: false, onSelect: () => { useWorkStore.getState().setActiveApplication('code'); data.onNavigate?.('/admin/agentsam'); } },
-      { id: 'terminal', label: 'Terminal', icon: <TerminalIcon />, active: terminalStageActive || workSurface === 'terminal', onSelect: () => setWorkSurface('terminal') },
-      { id: 'preview', label: 'Preview', icon: <MonitorPlay />, active: !terminalStageActive && workSurface === 'preview', onSelect: () => setWorkSurface('preview') },
     ]} />;
   }
 

@@ -228,6 +228,7 @@ export function Composer({
     const id = state.openSideTab('browser', { ephemeral: false });
     if (value.trim()) state.setTabUrl(id, 'https://duckduckgo.com/?q=' + encodeURIComponent(value.trim()));
   }
+  const activeProjectName = useWorkStore((state) => state.projects.find((item) => item.id === state.activeProjectId)?.name ?? null);
   function openProject() {
     window.dispatchEvent(new Event('agentsam:open-project-picker:' + targetId));
   }
@@ -392,7 +393,7 @@ export function Composer({
   );
 
   return (
-    <div className="agentsam-composer-shell w-full min-w-0 px-[clamp(.4rem,1.2cqi,1rem)] pb-[max(.75rem,env(safe-area-inset-bottom))]" data-qa-region="work-composer"
+    <div className="agentsam-composer-shell w-full min-w-0 px-[clamp(.4rem,1.2cqi,1rem)] pb-[max(.75rem,env(safe-area-inset-bottom))]" data-qa-region="work-composer" data-composer-variant={codeMode ? "code" : workMode ? "work" : "chat"}
       onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
       onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); void onFiles(event.dataTransfer.files); } }}>
       <input
@@ -483,11 +484,11 @@ export function Composer({
         hasPendingContent={pendingAnnotations.length > 0 || pendingAttachments.length > 0}
         placeholder={imageMode ? 'Describe the image to create…' : streaming && !onSubmit ? 'Follow up' : artifactContext ? "Ask about these slides…" : targetKind === "side" || codeMode ? placeholder : !workMode ? "Ask AgentSam" : RUN_MODE_PLACEHOLDERS[runMode]}
         toolbarStart={<>{trigger}{codeMode && <CodeApprovalMenu sessionId={targetId}/>}{imageMode ? <button type="button" className="as-work-mode-indicator" onClick={() => setImageMode(false)} title="Leave image creation mode"><ImagePlus size={14}/> Image creation <X size={13}/></button> : null}</>}
-        toolbarEnd={<><ModelSelect workStyle gauge={codeMode} /><IconAction type="button" size="icon-sm" className="as-composer-dictate" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
+        toolbarEnd={<><ModelSelect workStyle gauge displayLabel={workMode || codeMode ? "GPT-6 Sol Light" : undefined} /><IconAction type="button" size="icon-sm" variant="ghost" className="as-composer-dictate rounded-full" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
         attachmentPreview={attachmentPreview}
         sendControl={sendControl}
         cancelControl={cancelControl}
-        containerClassName={cn('agentsam-composer-surface mx-auto flex w-full min-w-0 max-w-6xl flex-col rounded-2xl bg-card p-2 pl-3 shadow-hairline', contextual && 'as-image-context-composer', workMode && 'as-work-composer-surface', artifactContext && 'as-artifact-composer', (value.trim() || pendingAttachments.length || pendingAnnotations.length) && 'has-draft')}
+        containerClassName={cn('agentsam-composer-surface mx-auto flex w-full min-w-0 max-w-6xl flex-col rounded-2xl bg-card p-2 pl-3 shadow-hairline', contextual && 'as-image-context-composer', workMode && 'as-work-composer-surface', codeMode && 'as-code-composer-surface', artifactContext && 'as-artifact-composer', (value.trim() || pendingAttachments.length || pendingAnnotations.length) && 'has-draft')}
         inputClassName={cn(
           "flex min-h-[44px] max-h-52 w-full resize-none rounded-lg bg-transparent px-1 py-2.5 text-sm text-foreground placeholder:text-muted-foreground",
           "focus:outline-none focus-visible:outline-none focus-visible:shadow-none disabled:cursor-not-allowed disabled:opacity-40",
@@ -524,12 +525,12 @@ export function Composer({
       />
         {!contextual && workMode && showWorkShortcuts && <div className="as-work-shortcuts" role="group" aria-label="Work context and attachments">
           <div className="as-work-shortcuts-primary">
-            <button type="button" onClick={openProject}><FolderOpen size={17} aria-hidden="true"/> Choose project</button>
-            <button type="button" onClick={()=>fileRef.current?.click()}><Paperclip size={17} aria-hidden="true"/> Files</button>
-            <button type="button" onClick={openPlugins}><Plug size={17} aria-hidden="true"/> Plugins</button>
+            <button type="button" onClick={openProject} title="Choose project" aria-label={activeProjectName ? `Project: ${activeProjectName}` : "Choose project"}><FolderOpen size={17} aria-hidden="true"/><span className="as-work-shortcut-label">{activeProjectName ?? "Choose project"}</span></button>
+            <button type="button" onClick={()=>fileRef.current?.click()} title="Files" aria-label="Files"><Paperclip size={17} aria-hidden="true"/><span className="as-work-shortcut-label">Files</span></button>
+            <button type="button" onClick={openPlugins} title="Plugins" aria-label="Plugins"><Plug size={17} aria-hidden="true"/><span className="as-work-shortcut-label">Plugins</span></button>
           </div>
           {!isPackagedDesktop() ? <button type="button" className="as-work-open-desktop" onClick={openDesktopApp} title="Continue this AgentSam workspace in the desktop app">
-            <Monitor size={16} aria-hidden="true"/> Open in desktop app
+            <Monitor size={16} aria-hidden="true"/><span className="as-work-shortcut-label">Open in desktop app</span>
           </button> : null}
         </div>}
         {!contextual && targetKind === 'chat' ? <ProjectPicker chatId={targetId} showTrigger={false} /> : null}

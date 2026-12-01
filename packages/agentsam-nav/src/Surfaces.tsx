@@ -512,7 +512,7 @@ function SidenavContents() {
   const newConversation = data.onCreateConversation ? <button type="button" className="as-nav-destination" title="New chat" aria-label="New chat" onClick={() => { data.onCreateConversation?.(); if (isMobile) close(); }}><Plus /><span>New chat</span></button> : null;
   const insertAfter = data.destinations?.some(item => item.id === data.newConversationAfter) ? data.newConversationAfter : undefined;
   return <>
-    {(data.showSidebarHeader !== false || isMobile) ? <div className="as-nav-sidenav-head"><NavTopbarLogo toggle /><span className="as-nav-current-app" title={data.brand?.name}>{data.brand?.name ?? "InnerAnimalMedia"}</span>
+    {(data.showSidebarHeader !== false || isMobile) ? <div className="as-nav-sidenav-head"><NavTopbarLogo toggle />{data.sidebarBrandSlot ?? <span className="as-nav-current-app" title={data.brand?.name}>{data.brand?.name ?? "InnerAnimalMedia"}</span>}
       {data.showHistory !== false ? <button type="button" className="as-nav-button as-nav-search-launch"
         aria-label="Search projects and conversations" aria-expanded={searchOpen}
         onClick={() => { if (!open && !isMobile) setOpen(true); setSearchOpen(value => !value); if (searchOpen) setQuery(''); }}>
