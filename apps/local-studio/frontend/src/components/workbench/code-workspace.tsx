@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, FolderOpen, Laptop, Maximize2, PanelRight, Plus } from "lucide-react";
+import { Check, ChevronDown, FolderOpen, Laptop } from "lucide-react";
 import { Composer } from "@/components/workbench/composer";
 import { CodeBranchPicker } from "./code-branch-picker";
 import { MessageList } from "@/components/workbench/thread";
 import { WorkspaceGate } from "@/components/workbench/workspace-gate";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useWorkStore } from "@/lib/work/store";
-import { IconAction } from "@/components/ui/icon-action";
 import "./code-workspace.css";
 
 type Props = { active?: boolean };
@@ -23,14 +22,9 @@ export function CodeWorkspace({ active = true }: Props) {
   const activeCodeSessionId = useWorkStore(state => state.activeCodeSessionId);
   const codeSessionIds = useWorkStore(state => state.codeSessionIds);
   const chats = useWorkStore(state => state.chats);
-  const sideOpen = useWorkStore(state => state.sideOpen);
-  const sideFocused = useWorkStore(state => state.sideFocused);
-  const setSideOpen = useWorkStore(state => state.setSideOpen);
-  const setSideFocused = useWorkStore(state => state.setSideFocused);
   const setActiveCodeProject = useWorkStore(state => state.setActiveCodeProject);
   const setActiveCodeSession = useWorkStore(state => state.setActiveCodeSession);
   const createCodeSession = useWorkStore(state => state.createCodeSession);
-  const openSideTab = useWorkStore(state => state.openSideTab);
 
   const codeProject = projects.find(project => project.id === activeCodeProjectId) ?? null;
   const codeChat = chats.find(chat => chat.id === activeCodeSessionId) ?? null;
@@ -64,62 +58,14 @@ export function CodeWorkspace({ active = true }: Props) {
     setConnectNew(false);
   }
 
-  function toggleSideStage() {
-    if (sideOpen) {
-      setSideOpen(false);
-      setSideFocused(false);
-      return;
-    }
-    setSideOpen(true);
-  }
-
-  function toggleFullView() {
-    if (!sideOpen) setSideOpen(true);
-    setSideFocused(!sideFocused);
-  }
-
-  function openNewTab() {
-    openSideTab("newtab", { ephemeral: false, title: "New tab" });
-    setSideOpen(true);
-  }
-
   return (
     <section
       className="code-workspace"
       data-code-workspace="true"
       data-active={active ? "true" : "false"}
       data-code-primary="conversation"
-      data-side-open={sideOpen ? "true" : "false"}
       aria-label="Code workspace"
     >
-      <header className="code-workspace__header" aria-label="Code workspace controls">
-        <div className="code-workspace__header-actions">
-          <IconAction
-            className="code-workspace__header-action"
-            label={sideOpen ? "Hide tabs" : "Show tabs"}
-            aria-pressed={sideOpen}
-            onClick={toggleSideStage}
-          >
-            <PanelRight aria-hidden="true" />
-          </IconAction>
-          <IconAction
-            className="code-workspace__header-action"
-            label={sideFocused ? "Exit full view" : "Full view"}
-            aria-pressed={sideFocused}
-            onClick={toggleFullView}
-          >
-            <Maximize2 aria-hidden="true" />
-          </IconAction>
-          <IconAction
-            className="code-workspace__header-action code-workspace__new-tab"
-            label="New tab"
-            onClick={openNewTab}
-          >
-            <Plus aria-hidden="true" />
-          </IconAction>
-        </div>
-      </header>
-
       <div className="code-workspace__body">
         <div className="code-workspace__start">
           {showThread ? (
