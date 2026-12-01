@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Preserve the actual weight axis range for Playwrite CA's variable font file.
 -- Fontsource marks the family variable and advertises weights 100-400, while its
 -- single WOFF2 file is named with the default weight 400 rather than `wght`.

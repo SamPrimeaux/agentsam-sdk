@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- 249 families from fontsource manifest (2026-11-13T20:55:26.294Z)
 INSERT INTO fonts (id, account_id, slug, family, category, source, bucket_id, variable, variants_json, license, license_key)
 VALUES ('fnt_abel', NULL, 'abel', 'Abel', 'sans-serif', 'fontsource', (SELECT id FROM r2_buckets WHERE bucket_name = 'theme-store'), 0, '[{"key":"fonts/abel/latin-400-normal.8bea498a.woff2","subset":"latin","weight":"400","style":"normal","bytes":9588,"sha256":"8bea498aed7cc1366e8b966e467b98219c803107d728eab8a6c4c9b045def699"}]', 'OFL-1.1', 'fonts/abel/LICENSE.txt')
