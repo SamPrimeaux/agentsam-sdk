@@ -438,7 +438,7 @@ export function SlideInsertToolbar({ activeTool, onToolChange, onText, onImage, 
         <MenuDivider/>
         <div className="dcx-menu-section-label">Charts</div>
         {charts.map(([type,label]) => <MenuAction key={type} label={label} icon={<BarChart3 size={14}/>} onClick={() => onChart(type)} close={close}/>)}
-        {onAsk ? <><MenuDivider/><MenuAction label="Ask AgentSam" icon={<Sparkles size={14}/>} onClick={onAsk} close={close}/></> : null}
+        {onAsk ? <><MenuDivider/><MenuAction label="Ask AgentSam" icon={<AgentSamMark size={14}/>} onClick={onAsk} close={close}/></> : null}
       </>}
     </MenuPopover>
     <button type="button" className="dcx-slide-insert-action" aria-label="Insert text" title="Insert text" onClick={onText}><Type size={16}/><span>Text</span></button>
