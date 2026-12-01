@@ -37,6 +37,12 @@ type CreativeCanvasDocument = {
 };
 type LoadResponse = { ok: boolean; canvases?: CanvasSummary[]; error?: string };
 
+function canvasRevisionTag(payload: CanvasResponse, response: Response): string {
+  const contentHash = payload.canvas?.contentHash;
+  if (typeof contentHash === "string" && contentHash.trim()) return `"${contentHash}"`;
+  return response.headers.get("etag") || "";
+}
+
 function canvasNode(object: Record<string, unknown>, fallbackId: string) {
   const type = object.type === "text" ? "text" : object.type === "image" ? "image" : "frame";
   const style: Record<string, string | number> = {};
@@ -222,7 +228,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
             const artifact = payload.document?.creativeWorkspace?.schema === CREATIVE_SCHEMA
               ? payload.document.creativeWorkspace.artifact : null;
             if (!isCreativeArtifact(artifact)) return null;
-            const etag = response.headers.get("etag") || (payload.canvas?.contentHash ? '"' + payload.canvas.contentHash + '"' : "");
+            const etag = canvasRevisionTag(payload, response);
             records.current.set(artifact.id, { etag, serialized: JSON.stringify(artifact), serverSerialized: JSON.stringify(artifact) });
             return artifact;
           }));
@@ -293,13 +299,13 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
           else if (remoteSerialized === previous.serverSerialized) {
             // Only metadata/ETag changed. Retry once with the fresh revision;
             // never overwrite a different remote artifact.
-            const fresh = latest.headers.get("etag") || (remote.canvas?.contentHash ? '"' + remote.canvas.contentHash + '"' : "");
+            const fresh = canvasRevisionTag(remote, latest);
             if (!fresh) throw new Error("canvas_revision_missing");
             result = await put(fresh);
             payload = await readJson<CanvasResponse>(result);
           } else throw new Error("revision_conflict");
         } else payload = await readJson<CanvasResponse>(result);
-        const etag = result.headers.get("etag") || (payload.canvas?.contentHash ? '"' + payload.canvas.contentHash + '"' : "");
+        const etag = canvasRevisionTag(payload, result);
         if (!etag) throw new Error("canvas_revision_missing");
         records.current.set(artifact.id, { etag, serialized, serverSerialized: JSON.stringify(payload.document?.creativeWorkspace?.artifact ?? artifact) });
       } else {
@@ -313,7 +319,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
         if (response.status === 200 && JSON.stringify(payload.document?.creativeWorkspace?.artifact) !== serialized) {
           throw new Error("revision_conflict");
         }
-        const etag = response.headers.get("etag") || (payload.canvas?.contentHash ? '"' + payload.canvas.contentHash + '"' : "");
+        const etag = canvasRevisionTag(payload, response);
         if (!etag) throw new Error("canvas_revision_missing");
         records.current.set(artifact.id, { etag, serialized, serverSerialized: JSON.stringify(payload.document?.creativeWorkspace?.artifact ?? artifact) });
         if (!urlPinned.current) {
@@ -473,7 +479,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
           body: JSON.stringify({ id: copy.id, document }),
         });
         const payload = await readJson<CanvasResponse>(response);
-        const etag = response.headers.get("etag") || (payload.canvas?.contentHash ? '"' + payload.canvas.contentHash + '"' : "");
+        const etag = canvasRevisionTag(payload, response);
         if (!etag) throw new Error("canvas_revision_missing");
         records.current.set(copy.id, {
           etag,

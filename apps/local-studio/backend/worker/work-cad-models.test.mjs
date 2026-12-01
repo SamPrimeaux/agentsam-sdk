@@ -177,6 +177,18 @@ test('a current scene reopens its registered edit document without selecting an 
  const res=await handleWorkCadRequest(new Request('https://host/api/work/projects/p1/cad'),e,'acct_1');
  const current=(await res.json()).revisions[0];assert.equal(current.revision,'current');assert.equal(current.documents[0].id,'editdoc');assert.equal(current.models[0].id,'live-model');
 });
+test('CAD current-document writes accept weak and wildcard If-Match without weakening stale checks',async()=>{
+ const weak=putEnv({current:sceneCurrent,currentRows:[sceneModel]});
+ const weakSave=await handleWorkCadRequest(sceneRequest(sceneDocument(),`W/"${'a'.repeat(64)}"`),weak,'acct_1');
+ assert.equal(weakSave.status,201);
+ const wildcard=putEnv({current:sceneCurrent,currentRows:[sceneModel]});
+ const wildcardSave=await handleWorkCadRequest(sceneRequest(sceneDocument(),'*'),wildcard,'acct_1');
+ assert.equal(wildcardSave.status,201);
+ const stale=putEnv({current:sceneCurrent,currentRows:[sceneModel]});
+ const staleSave=await handleWorkCadRequest(sceneRequest(sceneDocument(),'b'.repeat(64)),stale,'acct_1');
+ assert.equal(staleSave.status,409);assert.equal(stale.objects.size,0);
+});
+
 test('stale saves and a racing current-pointer update do not replace the active document',async()=>{
  const stale=putEnv({current:sceneCurrent,currentRows:[sceneModel]});
  assert.equal((await handleWorkCadRequest(sceneRequest(sceneDocument(),'old-hash'),stale,'acct_1')).status,409);assert.equal(stale.objects.size,0);

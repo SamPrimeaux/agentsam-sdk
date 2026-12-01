@@ -94,6 +94,22 @@ test('concurrent save CAS preserves winner, history and exact restore; stale arc
  const restore=await call(h,'POST','/'+id+'/restore',{revision:1},current.canvas.contentHash);
  assert.equal(restore.status,200);const restored=await restore.json();assert.deepEqual(restored.document,a.document);assert.equal(restored.canvas.revision,3);
 });
+test('weak ETags and wildcard preconditions save, restore, and archive the current Canvas',async t=>{
+ const h=canvasStorageFixture();t.after(h.close);const a=await create(h);
+ const weakTag=`W/"${a.canvas.contentHash}"`;
+ const save=await handleCanvasRequest(request('PUT','/'+id,{document:{...a.document,name:'Weak ETag save'}},undefined,{'if-match':weakTag}),h.env,'owner_a');
+ assert.equal(save.status,200);
+ const saved=await readCanvas(h.env,'owner_a',id);assert.equal(saved.document.name,'Weak ETag save');assert.equal(saved.canvas.revision,2);
+ const restore=await handleCanvasRequest(request('POST','/'+id+'/restore',{revision:1},undefined,{'if-match':`W/"${saved.canvas.contentHash}"`}),h.env,'owner_a');
+ assert.equal(restore.status,200);
+ const restored=await readCanvas(h.env,'owner_a',id);assert.equal(restored.document.name,a.document.name);assert.equal(restored.canvas.revision,3);
+ const stale=await handleCanvasRequest(request('PATCH','/'+id,{archived:true},undefined,{'if-match':`"${saved.canvas.contentHash}"`}),h.env,'owner_a');
+ assert.equal(stale.status,409);
+ const archive=await handleCanvasRequest(request('PATCH','/'+id,{archived:true},undefined,{'if-match':'*'}),h.env,'owner_a');
+ assert.equal(archive.status,200);
+ assert.equal((await handleCanvasRequest(request('GET','/'+id),h.env,'owner_a')).status,404);
+});
+
 test('failed and missing object writes never advance metadata or return fabricated document',async t=>{
  const h=canvasStorageFixture();t.after(h.close);const a=await create(h);
  h.failWrites(true);const response=await call(h,'PUT','/'+id,{document:{...a.document,name:'Unsaved'}},a.canvas.contentHash);assert.equal(response.status,500);
