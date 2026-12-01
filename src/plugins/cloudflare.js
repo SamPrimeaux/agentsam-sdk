@@ -37,7 +37,7 @@ export const CLOUDFLARE_PLUGIN_MANIFEST = normalizePluginManifest({
     status_url: '/api/connections/cloudflare',
   },
   metadata: { execution_strategy: 'runtime_selected', code_mode_is_plugin: false },
-  health_strategy: 'oauth_probe',
+  health_strategy: 'none',
   tools: [
     {
       tool_key: 'cloudflare.docs', tool_name: 'cloudflare_docs', display_name: 'Cloudflare docs',
@@ -91,7 +91,7 @@ export const CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST = normalizePluginManifest({
   settings_visible: false,
 
   metadata: { execution_strategy: 'runtime_selected', code_mode_is_plugin: false, system_runtime: true, permission_owner: 'cloudflare-domain-plugins' },
-  health_strategy: 'oauth_probe',
+  health_strategy: 'none',
   tools: [
     {
       tool_key: 'cloudflare-api-runtime.docs', tool_name: 'cloudflare_api_runtime_docs', display_name: 'Cloudflare docs',

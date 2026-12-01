@@ -77,10 +77,11 @@ test('Cloudflare runtime materializes domain installs only from Local Studio-own
       installedManifest = options.manifest;
       return { plugin_id: 'plg_runtime', plugin_key: 'cloudflare-api-runtime' };
     },
-    connected: false,
+    connected: true,
   });
 
   assert.equal(installedManifest.plugin_key, 'cloudflare-api-runtime');
+  assert.equal(installedManifest.health_strategy, 'none');
   const catalogQuery = statements.find(row => row.sql.includes('FROM agentsam_plugins'));
   assert.match(catalogQuery.sql, /plugin_key<>'cloudflare'/);
   const tokenQuery = statements.find(row => row.sql.includes('FROM user_oauth_tokens'));
@@ -103,4 +104,6 @@ test('Cloudflare runtime materializes domain installs only from Local Studio-own
   assert.equal(securityInsert.args[3], 0);
   assert.equal(securityInsert.args[4], 'disabled');
   assert.ok(inserts.every(row => row.sql.includes("setup_status='disabled' THEN 0 ELSE excluded.enabled")));
+  assert.equal(statements.some(row => row.sql.includes('agentsam_plugin_health_checks')), false,
+    'materializing a connected Cloudflare installation must not create health evidence');
 });

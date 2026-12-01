@@ -20,7 +20,7 @@ export const LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST = Object.freeze({
   composer_visible: false,
   settings_visible: false,
   metadata: { execution_strategy: 'runtime_selected', code_mode_is_plugin: false, system_runtime: true, permission_owner: 'cloudflare-domain-plugins' },
-  health_strategy: 'oauth_probe',
+  health_strategy: 'none',
   tools: [
     {
       tool_key: 'cloudflare-api-runtime.docs', tool_name: 'cloudflare_api_runtime_docs', display_name: 'Cloudflare docs',
