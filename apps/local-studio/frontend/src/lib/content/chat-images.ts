@@ -26,6 +26,8 @@ const TEXT_FILE_PATTERN = /\.(txt|text|md|markdown|mdx|csv|tsv|json|jsonl|ipynb|
 const TEXT_BASENAME_PATTERN = /^(dockerfile|containerfile|dockerignore|makefile|gemfile|procfile|justfile|readme|license|changelog)(\..*)?$/i;
 const TEXT_DOTFILE_PATTERN = /^\.(env|gitignore|gitattributes|editorconfig|npmrc|nvmrc|prettierrc|eslintrc|dockerignore)(\..*)?$/i;
 const ACCEPTED_VISION_IMAGES = new Set(["image/png", "image/jpeg", "image/webp"]);
+const CONVERTIBLE_VISION_IMAGES = new Set([...ACCEPTED_VISION_IMAGES, "image/avif", "image/svg+xml"]);
+const VISION_IMAGE_EXTENSIONS: Record<string, string> = { avif: "image/avif", svg: "image/svg+xml" };
 const IMAGE_FILE_PATTERN = /\.(png|jpe?g|webp|gif|avif|bmp|ico|tiff?|heic|heif|svg)$/i;
 const VIDEO_FILE_PATTERN = /\.(mp4|webm|mov|m4v|avi|mkv|mpeg|mpg|ogv|3gp)$/i;
 const AUDIO_FILE_PATTERN = /\.(mp3|wav|m4a|aac|oga|ogg|flac|opus|mid|midi)$/i;
@@ -60,8 +62,101 @@ export function isTextChatFile(name: string, mime: string): boolean {
 export function isChatImageFile(file: Pick<File, "name" | "type">): boolean {
   return file.type.toLowerCase().startsWith("image/") || IMAGE_FILE_PATTERN.test(file.name);
 }
-export function isVisionChatImage(file: Pick<File, "type" | "size">): boolean {
-  return ACCEPTED_VISION_IMAGES.has(file.type.toLowerCase()) && file.size > 0 && file.size <= MAX_CHAT_IMAGE_BYTES;
+function visionImageMime(file: Pick<File, "name" | "type">): string | null {
+  const mime = file.type.toLowerCase().split(";", 1)[0]?.trim() || "";
+  if (CONVERTIBLE_VISION_IMAGES.has(mime)) return mime;
+  if (!mime || mime === "application/octet-stream") {
+    const extension = file.name.split(".").pop()?.toLowerCase() || "";
+    return VISION_IMAGE_EXTENSIONS[extension] || null;
+  }
+  return null;
+}
+
+export function isVisionChatImage(file: Pick<File, "name" | "type" | "size">): boolean {
+  return Boolean(visionImageMime(file)) && file.size > 0 && file.size <= MAX_CHAT_IMAGE_BYTES;
+}
+
+/** SVG is treated as an image, never injected into the DOM; strip active and external content before rasterizing. */
+async function safeSvgImage(blob: Blob): Promise<Blob> {
+  const source = await blob.text();
+  const document = new DOMParser().parseFromString(source, "image/svg+xml");
+  if (document.querySelector("parsererror") || document.documentElement?.localName.toLowerCase() !== "svg") {
+    throw new Error("This SVG file is not valid XML.");
+  }
+  document.querySelectorAll("script,foreignObject,iframe,object,embed,audio,video").forEach(node => node.remove());
+  for (const element of Array.from(document.querySelectorAll("*"))) {
+    for (const attribute of Array.from(element.attributes)) {
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.trim();
+      const active = name.startsWith("on");
+      const externalReference = (name === "href" || name.endsWith(":href") || name === "src") && value && !value.startsWith("#");
+      const externalCss = /@import\\b|url\\(\\s*['"]?(?!#)/i.test(value);
+      if (active || externalReference || externalCss) element.removeAttribute(attribute.name);
+    }
+  }
+  document.querySelectorAll("style").forEach(node => {
+    if (/@import\\b|url\\(\\s*['"]?(?!#)/i.test(node.textContent || "")) node.remove();
+  });
+  return new Blob([new XMLSerializer().serializeToString(document)], { type: "image/svg+xml" });
+}
+
+type DecodedChatImage = { source: CanvasImageSource; width: number; height: number; dispose: () => void };
+
+async function decodeChatImage(blob: Blob): Promise<DecodedChatImage> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(blob);
+      return { source: bitmap, width: bitmap.width, height: bitmap.height, dispose: () => bitmap.close() };
+    } catch {
+      // Use the browser image decoder fallback below (notably useful for SVG).
+    }
+  }
+  const url = URL.createObjectURL(blob);
+  const image = new Image();
+  image.decoding = "async";
+  image.src = url;
+  try {
+    await image.decode();
+    return { source: image, width: image.naturalWidth, height: image.naturalHeight, dispose: () => URL.revokeObjectURL(url) };
+  } catch (error) {
+    URL.revokeObjectURL(url);
+    throw error;
+  }
+}
+
+async function normalizeVisionImage(blob: Blob, name: string, mimeType: string): Promise<Blob> {
+  if (ACCEPTED_VISION_IMAGES.has(mimeType) && blob.size <= MAX_CHAT_IMAGE_BYTES) {
+    return new Blob([blob], { type: mimeType });
+  }
+  const source = mimeType === "image/svg+xml" ? await safeSvgImage(blob) : blob;
+  let decoded: DecodedChatImage;
+  try {
+    decoded = await decodeChatImage(source);
+  } catch {
+    throw new Error(`Could not decode ${name} for visual context. The original file is still attached; try exporting it as PNG, JPEG or WebP.`);
+  }
+  try {
+    if (!decoded.width || !decoded.height) throw new Error("The image has no readable dimensions.");
+    let scale = Math.min(1, 2400 / Math.max(decoded.width, decoded.height));
+    let quality = 0.9;
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(decoded.width * scale));
+      canvas.height = Math.max(1, Math.round(decoded.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Could not prepare this image for visual context.");
+      context.drawImage(decoded.source, 0, 0, canvas.width, canvas.height);
+      const candidate = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/webp", quality));
+      if (candidate && (candidate.type === "image/webp" || candidate.type === "image/png") && candidate.size <= MAX_CHAT_IMAGE_BYTES) {
+        return candidate;
+      }
+      if (candidate?.type === "image/webp" && quality > 0.66) quality -= 0.08;
+      else scale *= 0.8;
+    }
+  } finally {
+    decoded.dispose();
+  }
+  throw new Error(`Could not convert ${name} into a vision-compatible image under 5 MB.`);
 }
 export function maxChatFileBytes(file: Pick<File, "name" | "type">): number {
   const mime = file.type.toLowerCase();
@@ -123,18 +218,19 @@ export async function resolveChatFileContext(refs: ChatAttachmentReference[], ac
 
 export async function stageChatImage(file: File, accountId: string): Promise<ChatImageReference> {
   if (!accountId) throw new Error("Sign in before attaching images.");
-  if (!isVisionChatImage(file)) throw new Error("Use a PNG, JPEG, or WebP image no larger than 5 MB.");
+  const mimeType = visionImageMime(file);
+  if (!mimeType || !isVisionChatImage(file)) throw new Error("Use a PNG, JPEG, WebP, AVIF or SVG image no larger than 5 MB.");
   const { provider } = createIndexedDbContentStorage(accountId);
   const uploaded = await provider.upload({
     name: file.name,
-    mime: file.type,
+    mime: mimeType,
     bytes: new Uint8Array(await file.arrayBuffer()),
   });
   if (!uploaded.ref) throw new Error("Image could not be stored on this device.");
   return {
     id: crypto.randomUUID(),
     name: file.name,
-    mimeType: file.type,
+    mimeType,
     size: file.size,
     kind: "image",
     source: { type: "blob", blobId: uploaded.ref },
@@ -152,26 +248,20 @@ export async function resolveChatImages(
   const { provider } = createIndexedDbContentStorage(accountId);
   const resolved: ChatImagePayload[] = [];
   for (const ref of imageRefs) {
-    if (ref.source?.type !== "blob" || !ACCEPTED_VISION_IMAGES.has(ref.mimeType)) {
-      throw new Error("Unsupported attachment. Select a PNG, JPEG, or WebP image.");
+    if (ref.source?.type !== "blob" || !CONVERTIBLE_VISION_IMAGES.has(ref.mimeType)
+      || !isVisionChatImage({ name: ref.name, type: ref.mimeType, size: ref.size })) {
+      throw new Error("Unsupported image attachment. Use PNG, JPEG, WebP, AVIF or SVG up to 5 MB.");
     }
-    const head = await provider.head(ref.source.blobId);
-    if (!head || head.bytes !== ref.size || !head.bytes || head.bytes > MAX_CHAT_IMAGE_BYTES || head.mime !== ref.mimeType) {
-      throw new Error("Image bytes are unavailable or changed. Reattach the original screenshot.");
-    }
-    const url = provider.deliveryUrl(ref.source.blobId);
-    if (!url) throw new Error("Image bytes are unavailable. Reattach the screenshot.");
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Could not read the stored screenshot.");
-    const blob = await response.blob();
+    const original = await readChatAttachment(ref, accountId);
+    const blob = await normalizeVisionImage(original, ref.name, ref.mimeType);
     const dataUrl = await new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
-      reader.onerror = () => reject(new Error("Could not prepare screenshot for the model."));
+      reader.onerror = () => reject(new Error("Could not prepare image for the model."));
       reader.onload = () => resolve(String(reader.result));
       reader.readAsDataURL(blob);
     });
-    if (!dataUrl.startsWith("data:" + ref.mimeType + ";base64,")) throw new Error("Image encoding did not match its MIME type.");
-    resolved.push({ mimeType: ref.mimeType, dataUrl });
+    if (!dataUrl.startsWith("data:" + blob.type + ";base64,")) throw new Error("Image encoding did not match its MIME type.");
+    resolved.push({ mimeType: blob.type, dataUrl });
   }
   return resolved;
 }
