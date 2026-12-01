@@ -9,7 +9,7 @@ import {
 } from './brand-model';
 import './brand-canvas.css';
 
-type Props = { onExit?: () => void };
+type Props = { onExit?: () => void; canvasTools?: ReactNode };
 const ICONS = [Home, User, Settings, Bell, Search, Mail, ShoppingCart, Heart, Star, Bookmark, MapPin, Calendar, MessageSquare, Download, Eye, Lock, Pencil, PlusCircle, Check, Info, HelpCircle, Trash2];
 const TYPE_STEPS: Array<[string, number, number]> = [['Display', 4, 1.1], ['Heading 1', 3, 1.15], ['Heading 2', 2, 1.2], ['Heading 3', 1, 1.3], ['Body', 0, 1.5], ['Caption', -1, 1.4]];
 const SPACE_STEPS = [.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
@@ -31,7 +31,7 @@ function Card({ title, note, children, wide, className = '' }: { title: string; 
   </section>;
 }
 
-export function BrandCanvasApp({ onExit }: Props) {
+export function BrandCanvasApp({ onExit, canvasTools }: Props) {
   const [brands, setBrands] = useState<Brand[]>(() => { const saved = readBrands(); return saved.length ? saved : [newBrand(STARTERS[0], 'My brand')]; });
   const [activeId, setActiveId] = useState(() => brands[0]?.id || '');
   const [query, setQuery] = useState('');
@@ -118,7 +118,7 @@ export function BrandCanvasApp({ onExit }: Props) {
   const buttonStates: Array<[string, string]> = [['Default', ''], ['Hover', 'is-hover'], ['Pressed', 'is-pressed'], ['Disabled', 'is-disabled']];
   const ratioText = contrast(ink, ground).toFixed(1);
 
-  return <div className={'bc-root' + (railOpen ? ' rail-open' : '')} style={vars}>
+  return <div className={'bc-root' + (railOpen ? ' rail-open' : '')} style={vars} data-specialty-canvas="brand">
     <header className="bc-top">
       {onExit ? <Tooltip label="Back to Design"><button className="bc-icon" aria-label="Back to Design" onClick={onExit}><ArrowLeft size={17}/></button></Tooltip> : null}
       <Tooltip label="Brands"><button className="bc-icon bc-rail-toggle" aria-label="Show brands" aria-expanded={railOpen} onClick={() => setRailOpen((v) => !v)}><ChevronDown size={17}/></button></Tooltip>
@@ -138,6 +138,7 @@ export function BrandCanvasApp({ onExit }: Props) {
           <button role="menuitem" onClick={() => { setMenu(''); fileInput.current?.click(); }}><b>Import file</b><small>Add brands from JSON</small></button>
         </div> : null}
       </div>
+      {canvasTools}
       <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={(e) => { void importFile(e.target.files?.[0]); e.target.value = ''; }}/>
     </header>
     <div className="bc-body">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Code2, Download, ExternalLink, FileCode2, Grid2X2, Hand, LayoutGrid, Maximize2, Minus, MousePointer2, PanelLeftClose, PanelRightClose, Plus, RotateCcw, Save, Search, Smartphone, Tablet, Monitor, Columns3, Upload, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Box, ChevronDown, Code2, Download, Grid2X2, Hand, LayoutGrid, Maximize2, MessageSquare, MoreHorizontal, MousePointer2, PanelRight, Play, Square, RotateCcw, Save, Search, Upload, X } from 'lucide-react';
 import manifest from '../public/sources/manifest.json';
 import sourceDocuments from './source-documents.generated.json';
 import './source-library.css';
@@ -7,16 +7,26 @@ import './source-library.css';
 type Board = { id:string;filename:string;family:string;title:string;category:string;page:string;width:number;height:number;x:number;y:number;interactive:boolean;stock_asset_id?:string;flex?:boolean };
 type Viewport = { id:string;label:string;width:number;height:number };
 type Props = { assetsBase?:string; onNativeCanvas?:()=>void; onExit?:()=>void; initialBoardId?:string };
-type Draft = { content:string; updatedAt:string };
+type Draft = { content:string; updatedAt:string; width?:number; height?:number };
+type Adjustment = { name:string; value:string; start:number; end:number };
+function sourceAdjustments(html:string):Adjustment[]{
+ const style = /<style\b[^>]*\bdata-dc-design-system-vars\b[^>]*>([\s\S]*?)<\/style>/i.exec(html);
+ if (!style) return [];
+ const offset = style.index + style[0].indexOf('>') + 1;
+ return Array.from(style[1].matchAll(/(--[\w-]+)\s*:\s*([^;{}]+)/g), match => {
+  const start = offset + match.index + match[0].indexOf(match[2]);
+  return { name:match[1], value:match[2], start, end:start + match[2].length };
+ });
+}
 const boards = manifest.boards as Board[];
 const documents = sourceDocuments as Record<string,string>;
 const viewports = ((manifest as {viewports?:Viewport[]}).viewports||[]);
-const viewportIcons:Record<string,ReactNode> = {phone:<Smartphone size={15}/>,tablet:<Tablet size={15}/>,desktop:<Monitor size={15}/>};
 const preferredGroups = ['Desktop GPT shell','Design canvas','Side Assistant','miniAgentSam','Apps & embeds','Canvas & library','Onboarding & offers','Design system','Light & responsive','Browser & control','Media & motion','Platform stock'];
 // Collections come from the manifest; the preferred order only sorts the ones it knows.
 const groups = [...preferredGroups.filter(name=>boards.some(b=>b.category===name)),...Array.from(new Set(boards.map(b=>b.category))).filter(name=>!preferredGroups.includes(name))];
 const groupLabels:Record<string,string> = {'Video editor':'Video editor','Desktop GPT shell':'Workspace shell','Side Assistant':'Assistant','miniAgentSam':'Assistant widget','Canvas & library':'Canvas references','Light & responsive':'Responsive layouts','Browser & control':'Browser tools','Platform stock':'Platform templates'};
 const familyLabels:Record<string,string> = {agentsam:'AgentSam designs',onboarding:'Onboarding', 'onboarding-exports':'Onboarding templates',reference:'References',media:'Media',stock:'Platform templates','uploaded-artboards':'AgentSam artboards'};
+for (const collection of (manifest as {collections?:Array<{id:string;title:string}>}).collections || []) familyLabels[collection.id] = collection.title;
 const persistKey = 'iam.design-canvas.app.v1';
 function readDrafts():Record<string,Draft>{try{return JSON.parse(localStorage.getItem(persistKey)||'{}')||{};}catch{return {};}}
 function download(name:string,body:string,type:string){const blob=new Blob([body],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1500);}
@@ -32,10 +42,23 @@ function safeFile(name:string){return name.replace(/[^a-z0-9_.-]+/gi,'-');}
 function Tooltip({label,children}:{label:string;children:ReactNode}){
  return <span className="dca-help-wrap">{children}<span className="dca-help-tip" role="tooltip">{label}</span></span>;
 }
+type SourceLayer={start:number;end:number;label:string;component?:string};
+function getSourceLayers(html:string):SourceLayer[]{
+ const pattern=/<!--[\s\S]*?-->|<(script|style|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>|<[a-zA-Z][\w:-]*(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+ return Array.from(html.matchAll(pattern)).flatMap(m=>{if(m[1]||m[0].startsWith('<!--'))return [];const tag=m[0].match(/^<([\w:-]+)/)?.[1];if(!tag||/^(html|head|body|meta|link|base)$/i.test(tag))return [];const name=m[0].match(/\b(?:id|class)\s*=\s*["']([^"']*)["']/)?.[1];const component=tag==='dc-import'?m[0].match(/\bname\s*=\s*["']([\w-]+)["']/)?.[1]:undefined;return [{start:m.index!,end:m.index!+m[0].length,label:component||tag+(name?' · '+name:''),component}];});
+}
+function styleOf(tag:string){const element=document.createElement('span');element.style.cssText=tag.match(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i)?.slice(1).find(v=>v!==undefined)||'';return element.style;}
+function changeStyle(html:string,layer:SourceLayer,property:string,value:string){
+ const raw=html.slice(layer.start,layer.end);const style=styleOf(raw);if(value){style.setProperty(property,value);if(!style.getPropertyValue(property))throw Error('Invalid CSS value');}else style.removeProperty(property);
+ const attr=' style="'+style.cssText.replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'"';
+ const re=/\sstyle\s*=\s*(?:"[^"]*"|'[^']*')/i;
+ const tag=re.test(raw)?raw.replace(re,()=>attr):raw.replace(/(\/?>)$/,()=>attr+(raw.endsWith('/>')?'/>':'>'));
+ return html.slice(0,layer.start)+tag+html.slice(layer.end);
+}
 export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,initialBoardId}:Props){
  const initialBoard=boards.find(board=>board.id===initialBoardId);
  const [group,setGroup]=useState(initialBoard?.category||groups[0]);
- const [family,setFamily]=useState<'all'|'agentsam'|'onboarding'|'onboarding-exports'|'media'|'reference'|'stock'>('all');
+ const [family,setFamily]=useState<string>(initialBoard?.family || 'all');
  const [query,setQuery]=useState('');
  const previousFilter=useRef(JSON.stringify([group,family]));
  const [selected,setSelected]=useState(initialBoard?.id||'agentsam:Shell.dc.html');
@@ -45,15 +68,39 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  const [interact,setInteract]=useState(false);
  const [left,setLeft]=useState(false);
  const [right,setRight]=useState(false);
+ const [commentsOpen,setCommentsOpen]=useState(false);
+ const [menu,setMenu]=useState<'actions'|'zoom'|null>(null);
+ const [tokenQuery,setTokenQuery]=useState('');
+ const [tokenScope,setTokenScope]=useState<'theme'|'all'>('theme');
+ const [autoFit,setAutoFit]=useState(Boolean(initialBoard));
+ const pickerRef=useRef<HTMLButtonElement>(null);
+ const searchRef=useRef<HTMLInputElement>(null);
  const [compact,setCompact]=useState(true);
  const rootRef=useRef<HTMLDivElement>(null);
- const [inspector,setInspector]=useState<'details'|'source'|'notes'>('details');
+ const [inspector,setInspector]=useState<'details'|'source'|'adjustments'>('details');
+ const [layerIndex,setLayerIndex]=useState(-1);
+ const [split,setSplit]=useState(false);
+ const [layerQuery,setLayerQuery]=useState('');
+ const codeRef=useRef<HTMLTextAreaElement>(null);
  const [drafts,setDrafts]=useState<Record<string,Draft>>(readDrafts);
  const [persistent] = useState(()=>{try{const k=persistKey+'.probe';localStorage.setItem(k,'1');localStorage.removeItem(k);return true;}catch{return false;}});
  const [source,setSource]=useState('');
  const [editing,setEditing]=useState('');
- const [loading,setLoading]=useState(false);
- const [loadError,setLoadError]=useState('');
+ const pendingEdits=useRef(new Map<string,string>());
+ const layers=useMemo(()=>getSourceLayers(editing),[editing]);
+ const layer=layers[layerIndex];
+ const tokens=useMemo(()=>sourceAdjustments(editing),[editing]);
+ const filteredTokens=tokens.filter(token=>(tokenScope==='all'||/^--(?:bg|canvas|surface|line|text|brand|on-brand|action|focus|link|space|radius|font|semantic)(?:-|$)/.test(token.name))&&token.name.includes(tokenQuery.toLowerCase()));
+ const [sourcePosition,setSourcePosition]=useState<number|null>(null);
+ const inlineStyle=useMemo(()=>styleOf(layer?editing.slice(layer.start,layer.end):''),[editing,layer]);
+ useEffect(()=>{
+  if(sourcePosition===null || !codeRef.current) return;
+  const textarea=codeRef.current;
+  textarea.setSelectionRange(sourcePosition,sourcePosition);
+  textarea.scrollTop=(editing.slice(0,sourcePosition).split('\n').length-1)*18;
+  setSourcePosition(null);
+ },[sourcePosition,inspector,split]);
+
  const [message,setMessage]=useState('');
  const [notes,setNotes]=useState<Record<string,string>>(()=>{try{return JSON.parse(localStorage.getItem(persistKey+'.notes')||'{}')||{};}catch{return {};}});
  const [panning,setPanning]=useState(false);
@@ -62,8 +109,17 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  const pan=useRef<{x:number;y:number;left:number;top:number}|null>(null);
  const visible=useMemo(()=>boards.filter(b=>b.category===group&&(family==='all'||b.family===family)&&(!query||((b.title+' '+b.filename).toLowerCase().includes(query.toLowerCase())))).sort((a,b)=>a.y-b.y||a.x-b.x||a.title.localeCompare(b.title)),[group,family,query]);
  const active=boards.find(b=>b.id===selected)||visible[0];
- const shown=useMemo(()=>(focus&&active?[active]:visible).flatMap(b=>framesOf(b,viewport)),[focus,active,visible,viewport]);
- const activeFrames=active?framesOf(active,viewport):[];
+ function editSource(value:string){
+  if(active)pendingEdits.current.set(active.id,value);
+  setEditing(value);
+ }
+ function previewFrames(board:Board) {
+  const draft=drafts[board.id];
+  const size=(value:number|undefined,original:number)=>typeof value==='number'&&Number.isInteger(value)&&value>=100&&value<=10000?value:original;
+  return framesOf({...board,width:size(draft?.width,board.width),height:size(draft?.height,board.height)},viewport);
+ }
+ const shown=(focus&&active?[active]:visible).flatMap(previewFrames);
+ const activeFrames=active?previewFrames(active):[];
  const fitWidth=activeFrames.reduce((n,f)=>n+f.width,0);
  // Side-by-side frames also need the board gutters and gaps, or they wrap onto a second row.
  const fitExtra=activeFrames.length>1?90+(activeFrames.length-1)*28+activeFrames.length*4:0;
@@ -77,22 +133,28 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
    const narrow=root.clientWidth<=840;
    if(previous===narrow)return;
    previous=narrow;
-   setCompact(narrow);setLeft(!narrow);setRight(!narrow);
+   setCompact(narrow);
   };
   adapt();
   const observer=new ResizeObserver(adapt);
   observer.observe(root);
   return()=>observer.disconnect();
  },[]);
+ useEffect(()=>{
+  if(!compact)return;
+  if(left){setRight(false);setCommentsOpen(false);}
+  else if(right&&commentsOpen)setCommentsOpen(false);
+ },[compact,left,right,commentsOpen]);
  const currentDraft=active?drafts[active.id]:undefined;
+ useEffect(()=>{const handler=(event:MessageEvent)=>{const data=event.data;if(!active||!data||data.__primetech_layer!==1||data.board!==active.id||!Number.isInteger(data.index)||data.index<0||data.index>=layers.length||editing!==(currentDraft?.content||source))return;const frame=Array.from(rootRef.current?.querySelectorAll('iframe')||[]).find(f=>f.contentWindow===event.source&&f.dataset.board===active.id);if(!frame)return;setLayerIndex(data.index);if(inspector==='source')setSourcePosition(layers[data.index]?.start ?? null);if(!compact&&!commentsOpen)setRight(true);};window.addEventListener('message',handler);return()=>window.removeEventListener('message',handler)},[active?.id,layers.length,editing,currentDraft?.content,source,compact,commentsOpen,layers,inspector]);
+
  useEffect(()=>{if(!persistent)return;try{localStorage.setItem(persistKey,JSON.stringify(drafts));}catch{setMessage('Could not save changes. Export a copy to keep them.');}},[drafts,persistent]);
  useEffect(()=>{if(!persistent)return;try{localStorage.setItem(persistKey+'.notes',JSON.stringify(notes));}catch{}},[notes,persistent]);
  useEffect(()=>{const key=JSON.stringify([group,family]);if(previousFilter.current===key)return;previousFilter.current=key;setFocus(false);setInteract(false);setSelected(visible[0]?.id||'');if(scrollRef.current)scrollRef.current.scrollTo({left:0,top:0});},[group,family]);
  useEffect(()=>{
   if(!active){setSource('');setEditing('');return;}
   const content=documents[active.family+'/'+active.filename]||'';
-  setSource(content);setEditing(drafts[active.id]?.content||content);
-  setLoading(false);setLoadError(content?'':'This reference could not be opened.');
+  setSource(content);setEditing(pendingEdits.current.get(active.id)??drafts[active.id]?.content??content);setLayerIndex(-1);setLayerQuery('');setTokenQuery('');
  },[active?.id]);
  // Sandboxed frames can request only packaged design documents, never host APIs.
  useEffect(()=>{
@@ -109,28 +171,77 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
   return()=>window.removeEventListener('message',handler);
  },[]);
 
- function select(board:Board){setSelected(board.id);setFocus(true);setInteract(false);setInspector('details');}
- function saveSource(){if(!active||!editing.trim())return;setDrafts(d=>({...d,[active.id]:{content:editing,updatedAt:new Date().toISOString()}}));setMessage(persistent?'Changes saved in this browser. Export HTML to keep a copy.':'Changes saved for this session. Export HTML to keep a copy.');}
- function revertSource(){if(!active)return;const next={...drafts};delete next[active.id];setDrafts(next);setEditing(source);setMessage('Restored the bundled original.');}
+ function closePicker(){setLeft(false);pickerRef.current?.focus();}
+ function select(board:Board){
+  setSelected(board.id);
+  setFocus(true);
+  setInteract(false);
+  setAutoFit(true);
+  setLayerIndex(-1);
+  if(left) closePicker();
+ }
+ function resizeArtboard(axis:'width'|'height', value:string){
+  if(!active)return;
+  const size=Number(value);
+  if(!Number.isInteger(size)||size<100||size>10000){setMessage('Enter a size from 100 to 10,000 pixels.');return;}
+  if(size===(currentDraft?.[axis]||active[axis]))return;
+  const id=active.id;
+  setDrafts(old=>({...old,[id]:{...old[id],content:old[id]?.content||source,[axis]:size,updatedAt:new Date().toISOString()}}));
+ }
+ function changeAdjustment(token:Adjustment,value:string){
+  if(!value.trim()||value===token.value)return;
+  if(/[;{}<>]/.test(value)){setMessage('Enter a single CSS value.');return;}
+  editSource(editing.slice(0,token.start)+value.trim()+editing.slice(token.end));
+ }
+ function toggleInspector(){
+  setRight(!right);
+  if(compact){setLeft(false);setCommentsOpen(false);}
+ }
+ function toggleComments(){
+  setCommentsOpen(!commentsOpen);
+  if(compact){setLeft(false);setRight(false);}
+ }
+ useEffect(()=>{
+  if(left)searchRef.current?.focus();
+  const onKey=(event:KeyboardEvent)=>{
+   if(event.key!=='Escape')return;
+   if(left)closePicker();
+   else if(menu)setMenu(null);
+   else if(interact)setInteract(false);
+   else if(commentsOpen)setCommentsOpen(false);
+   else if(right)setRight(false);
+  };
+  const root=rootRef.current;
+  root?.addEventListener('keydown',onKey);
+  return()=>root?.removeEventListener('keydown',onKey);
+ },[left,menu,interact,commentsOpen,right]);
+ function saveSource(){if(!active||!editing.trim())return;pendingEdits.current.delete(active.id);setDrafts(d=>({...d,[active.id]:{...d[active.id],content:editing,updatedAt:new Date().toISOString()}}));setMessage(persistent?'Changes saved in this browser. Export HTML to keep a copy.':'Changes saved for this session. Export HTML to keep a copy.');}
+ function revertSource(){if(!active)return;pendingEdits.current.delete(active.id);const next={...drafts};delete next[active.id];setDrafts(next);setEditing(source);setMessage('Restored the bundled original.');}
  function exportAll(){const payload={schema:'agentsam.design-canvas.drafts.v1',title:'Design Canvas edits',exportedAt:new Date().toISOString(),drafts,notes};download('agentsam-design-canvas-edits.json',JSON.stringify(payload,null,2),'application/json');}
- async function importAll(file?:File){if(!file)return;try{const data=JSON.parse(await file.text());if(data.schema!=='agentsam.design-canvas.drafts.v1'||!data.drafts||typeof data.drafts!=='object')throw Error('This file is not a valid design export.');const valid=Object.fromEntries(Object.entries(data.drafts).filter(([id,v])=>boards.some(b=>b.id===id)&&typeof (v as Draft)?.content==='string'&&((v as Draft).content.length<250000))) as Record<string,Draft>;setDrafts(old=>({...old,...valid}));setNotes(old=>({...old,...(data.notes||{})}));setMessage('Imported '+Object.keys(valid).length+' edited artboards.');}catch(err){setMessage('This file could not be imported. Check the format and try again.');}}
+ async function importAll(file?:File){if(!file)return;try{const data=JSON.parse(await file.text());if(data.schema!=='agentsam.design-canvas.drafts.v1'||!data.drafts||typeof data.drafts!=='object')throw Error('This file is not a valid design export.');const valid=Object.fromEntries(Object.entries(data.drafts).filter(([id,v])=>boards.some(b=>b.id===id)&&typeof (v as Draft)?.content==='string'&&((v as Draft).content.length<250000))) as Record<string,Draft>;Object.keys(valid).forEach(id=>pendingEdits.current.delete(id));setDrafts(old=>({...old,...valid}));if(active&&valid[active.id])setEditing(valid[active.id].content);setNotes(old=>({...old,...(data.notes||{})}));setMessage('Imported '+Object.keys(valid).length+' edited artboards.');}catch(err){setMessage('This file could not be imported. Check the format and try again.');}}
  function srcDoc(board:Board){
-  const content=drafts[board.id]?.content||documents[board.family+'/'+board.filename];
+  let content=drafts[board.id]?.content||documents[board.family+'/'+board.filename];
+  const selecting=focus&&!interact&&board.id===active?.id;
+  if(content&&selecting){const nodes=getSourceLayers(content);for(let i=nodes.length-1;i>=0;i--){const n=nodes[i];const raw=content.slice(n.start,n.end);content=content.slice(0,n.start)+raw.replace(/(\/?>)$/,' data-pt-layer="'+i+'"$1')+content.slice(n.end);}}
   if(!content)return '<p>This reference could not be opened.</p>';
   const folder=board.filename.includes('/')?board.filename.slice(0,board.filename.lastIndexOf('/')+1):'';
   const root=new URL(base+'/'+board.family+'/'+folder,location.href).href;
   const own=JSON.stringify(board.family+'/'+board.filename);
   const bridge=[
     '<script>(function(){',
-    'var originalFetch=window.fetch.bind(window),counter=0,waiting=new Map(),own='+own+';',
+    'var originalFetch=window.fetch.bind(window),counter=0,waiting=new Map(),own='+own+',packaged='+JSON.stringify(Object.keys(documents))+';',
     'window.addEventListener("message",function(e){var d=e.data;if(e.source!==window.parent||!d||d.__agentsam_canvas_document!==1)return;var r=waiting.get(d.id);if(!r)return;waiting.delete(d.id);r.resolve(new Response(d.body,{status:200,headers:{"content-type":"text/html"}}));});',
     'window.fetch=function(input,init){var raw=typeof input==="string"?input:(input&&input.url)||"",path="";',
-    'if(raw==="about:srcdoc"||raw===location.href){path=own;}else{try{var u=new URL(raw,document.baseURI),p=u.pathname.split("/").filter(Boolean),i=p.lastIndexOf("sources"),q=p.slice(i+1),f=q[q.length-1];if(i>=0&&/^[a-zA-Z0-9_.-]+[.]html$/.test(f)&&((q.length===2&&["agentsam","onboarding","onboarding-exports","reference","media","uploaded-artboards"].indexOf(q[0])>=0)||(q.length===3&&q[0]==="stock"&&/^[a-z0-9-]+$/.test(q[1]))))path=q.join("/");}catch(e){}}',
+    'if(raw==="about:srcdoc"||raw===location.href){path=own;}else{try{var u=new URL(raw,document.baseURI),p=u.pathname.split("/").filter(Boolean),i=p.lastIndexOf("sources"),q=p.slice(i+1).join("/");if(i>=0&&packaged.indexOf(q)>=0)path=q;}catch(e){}}',
     'if(!path)return originalFetch(input,init);',
     'return new Promise(function(resolve,reject){var id=++counter;waiting.set(id,{resolve:resolve,reject:reject});window.parent.postMessage({__agentsam_canvas_need:1,id:id,path:path},"*");setTimeout(function(){var p=waiting.get(id);if(p){waiting.delete(id);reject(Error("Reference could not be loaded."));}},4000);});};',
     '})();</scr'+'ipt>'
   ].join('');
-  const injected='<base href="'+root.replace(/"/g,'%22')+'">'+bridge;
+  const selectionColor=rootRef.current?getComputedStyle(rootRef.current).getPropertyValue('--dca-accent').trim():'Highlight';
+  const imports=selecting?getSourceLayers(drafts[board.id]?.content||documents[board.family+'/'+board.filename]||'').map((node,index)=>node.component?index:-1).filter(index=>index>=0):[];
+  const componentIndex=imports.length===1?imports[0]:-1;
+  const selectionBridge=selecting?'<script>(function(){document.addEventListener("click",function(e){var n=e.target.closest&&e.target.closest("[data-pt-layer]");if(!n&&'+componentIndex+'<0)return;e.preventDefault();e.stopImmediatePropagation();document.querySelectorAll("[data-pt-selected]").forEach(function(x){x.removeAttribute("data-pt-selected")});(n||document.body).setAttribute("data-pt-selected","");parent.postMessage({__primetech_layer:1,board:'+JSON.stringify(board.id)+',index:n?Number(n.getAttribute("data-pt-layer")):'+componentIndex+'},"*")},true)})();</scr'+'ipt><style>[data-pt-selected]{outline:2px solid '+(selectionColor||'Highlight')+'!important;outline-offset:-2px!important}</style>':'';
+  const injected='<base href="'+root.replace(/"/g,'%22')+'">'+bridge+selectionBridge;
   if(/<head(?:\s|>)/i.test(content))return content.replace(/<head([^>]*)>/i,match=>match+injected);
   // Many authentic .dc.html exports omit an explicit head. Their relative
   // vendor scripts and nested document imports still need the sandbox base.
@@ -138,103 +249,160 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
   return '<head>'+injected+'</head>'+content;
  }
 
- function zoomBy(n:number){setZoom(z=>Math.min(1.5,Math.max(.04,Number((z+n).toFixed(2)))))}
+ function setFixedZoom(value:number){setAutoFit(false);setZoom(value);setMenu(null);}
  function fitReference(){
   const area=scrollRef.current;
   if(!area||!active)return;
-  const next=Math.max(.04,Math.min(1.5,(area.clientWidth-24-fitExtra)/(fitWidth||active.width),(area.clientHeight-100)/(fitHeight||active.height)));
-  setZoom(Math.floor(next*100)/100);setFocus(true);
+  const next=Math.max(.04,Math.min(1.5,(area.clientWidth-32-fitExtra)/(fitWidth||active.width),(area.clientHeight-96)/(fitHeight||active.height)));
+  setZoom(Math.floor(next*100)/100);
+  area.scrollTo({left:0,top:0});
  }
+ function fitSelected(){setMenu(null);setFocus(true);setAutoFit(true);fitReference();}
  useEffect(()=>{
-  if(active&&(compact||active.flex||active.id===initialBoardId))fitReference();
- },[compact,active?.id,viewport]);
- const count=boards.filter(b=>b.category===group).length;
+  const area=scrollRef.current;
+  if(!area||!focus||!autoFit)return;
+  fitReference();
+  const observer=new ResizeObserver(fitReference);
+  observer.observe(area);
+  return()=>observer.disconnect();
+ },[focus,autoFit,active?.id,fitWidth,fitHeight]);
+ const componentBoard=layer?.component&&active?boards.find(board=>board.family===active.family&&board.filename===layer.component+'.dc.html'):undefined;
+ function openBoard(board:Board){
+  previousFilter.current=JSON.stringify([board.category,family]);
+  setGroup(board.category);setQuery('');select(board);
+ }
+ const noteKey=active ? active.id+(layer?':layer:'+layerIndex:'') : '';
+ const exportHTML=()=>{if(active)download(safeFile(active.filename),editing,'text/html');};
+ const projectName=familyLabels[family]||'PrimeTech';
+ const fullScreen=()=>{
+  if(document.fullscreenElement===rootRef.current){void document.exitFullscreen();return;}
+  void rootRef.current?.requestFullscreen().catch(()=>setMessage('Full screen is unavailable here.'));
+ };
  return <div ref={rootRef} data-focused-creative={onExit ? 'true' : undefined} className={"dca-app"+(compact?" is-compact":"")}>
   <header className="dca-topbar">
-   {onExit ? <button type="button" className="dca-reference-back" aria-label="Back to templates" onClick={onExit}><ArrowLeft size={20}/></button> : <div className="dca-mark" aria-hidden="true"><LayoutGrid size={17}/></div>}
-   <div className="dca-heading"><strong>Reference Library</strong><span>Browse and refine design references</span></div>
+   {onExit&&<button className="dca-icon" aria-label="Back to templates" title="Back to templates" onClick={onExit}><ArrowLeft size={17}/></button>}
+   <div className="dca-location">
+    <span className="dca-project">{projectName}</span>
+    <button ref={pickerRef} className="dca-picker-trigger" aria-label="Switch artboard" aria-expanded={left} onClick={()=>{setMenu(null);setLeft(!left);if(compact){setRight(false);setCommentsOpen(false);}}}>
+     <span>{focus?active?.title:groupLabels[group]||group.replace(projectName+' / ','')}</span><ChevronDown size={14}/>
+    </button>
+   </div>
+   <div className="dca-view-switch" aria-label="Canvas view" role="group">
+    <button className="dca-icon" aria-label="Page overview" title="Page overview" aria-pressed={!focus} onClick={()=>{setFocus(false);setInteract(false);setZoom(compact?.22:.35);}}><Grid2X2 size={16}/></button>
+    <button className="dca-icon" aria-label="Focus artboard" title="Focus artboard" aria-pressed={focus} onClick={fitSelected}><Square size={16}/></button>
+   </div>
    <div className="dca-top-actions">
-    
-    {onNativeCanvas?<button className="dca-secondary" aria-label="Native Canvas" title="Native Canvas" onClick={onNativeCanvas}><Grid2X2 size={15}/> Native Canvas</button>:null}
-    <button className="dca-secondary" aria-label="Import changes" title="Import changes" onClick={()=>fileInput.current?.click()}><Upload size={15}/> Import changes</button>
-    <button className="dca-primary" aria-label="Export changes" title="Export changes" onClick={exportAll}><Download size={15}/> Export changes</button>
-    <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={e=>{void importAll(e.target.files?.[0]);e.target.value='';}}/>
+    <button className="dca-icon" aria-label={interact?'Exit preview':'Play preview'} title={interact?'Exit preview':'Play preview'} aria-pressed={interact} onClick={()=>{setInteract(!interact);setPanning(false);fitSelected();if(!interact){setRight(false);setCommentsOpen(false);setLeft(false);}}}>{interact?<Square size={15}/>:<Play size={16}/>}</button>
+    <button className="dca-icon" aria-label="Artboard inspector" title="Artboard inspector" aria-pressed={right} onClick={toggleInspector}><PanelRight size={17}/></button>
+    <button className="dca-icon dca-header-comments" aria-label="Comments" title="Comments" aria-pressed={commentsOpen} onClick={toggleComments}><MessageSquare size={16}/></button>
+    <button className="dca-icon" aria-label="Canvas actions" title="Canvas actions" aria-expanded={menu==='actions'} onClick={()=>{setLeft(false);setMenu(menu==='actions'?null:'actions');}}><MoreHorizontal size={19}/></button>
    </div>
+   <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={e=>{void importAll(e.target.files?.[0]);e.target.value='';}}/>
   </header>
-  <div className="dca-toolbar">
-   <div className="dca-route">
-    {!left?<Tooltip label="Show pages"><button aria-label="Show pages" onClick={()=>{setLeft(true);if(compact)setRight(false);}}><PanelLeftClose size={16}/></button></Tooltip>:null}
-    <span>Library</span><span className="dca-route-divider">/</span><b>{groupLabels[group]||group}</b><span className="dca-counter">{visible.length} of {count}</span>
-   </div>
-   <div className="dca-tools">
-    <Tooltip label="Zoom out"><button aria-label="Zoom out" onClick={()=>zoomBy(-.1)}><Minus size={15}/></button></Tooltip>
-    <span className="dca-zoom-label">{Math.round(zoom*100)}%</span>
-    <Tooltip label="Zoom in"><button aria-label="Zoom in" onClick={()=>zoomBy(.1)}><Plus size={15}/></button></Tooltip>
-    <Tooltip label="Fit selected artboard"><button aria-label="Fit selected artboard" title="Fit selected artboard" onClick={fitReference}><Maximize2 size={15}/></button></Tooltip>
-    {active?.flex&&viewports.length?<>
-     <span className="dca-toolbar-divider"/>
-     <div className="dca-viewports" role="group" aria-label="Preview size">
-      <button aria-pressed={viewport==='all'} aria-label="All sizes" title="All sizes" onClick={()=>{setViewport('all');setFocus(true);}}><Columns3 size={15}/><span>All</span></button>
-      {viewports.map(v=><button key={v.id} aria-pressed={viewport===v.id} aria-label={v.label+' '+v.width+' by '+v.height} title={v.label+' · '+v.width+' × '+v.height} onClick={()=>{setViewport(v.id);setFocus(true);}}>{viewportIcons[v.id]||<Monitor size={15}/>}<span>{v.label}</span></button>)}
-     </div>
-    </>:null}
-    <span className="dca-toolbar-divider"/>
-    <button aria-pressed={focus} aria-label={focus?"Show all artboards":"Focus selected artboard"} title="Focus selected artboard" onClick={()=>{setFocus(v=>!v);setInteract(false);}}><Grid2X2 size={15}/>{focus?'All boards':'Focus'}</button>
-    <button aria-pressed={interact} aria-label={interact?"Exit preview":"Preview reference"} title="Preview the selected reference" onClick={()=>{setInteract(v=>!v);setFocus(true);}}><MousePointer2 size={15}/>{interact?'Exit preview':'Preview'}</button>
-    {!right?<Tooltip label="Show inspector"><button aria-label="Show inspector" onClick={()=>{setRight(true);if(compact)setLeft(false);}}><PanelRightClose size={16}/></button></Tooltip>:null}
-   </div>
-  </div>
+  {menu==='actions'&&<div className="dca-popover dca-actions" aria-label="Canvas actions">
+   <button onClick={()=>{setMenu(null);fullScreen();}}><Maximize2 size={16}/> Toggle full screen</button>
+   <button onClick={()=>{setMenu(null);toggleComments();}}><MessageSquare size={16}/> Comments</button>
+   <button disabled={!active} onClick={()=>{setMenu(null);exportHTML();}}><Download size={16}/> Export artboard HTML</button>
+   <button onClick={()=>{setMenu(null);exportAll();}}><Download size={16}/> Export changes</button>
+   <button onClick={()=>{setMenu(null);fileInput.current?.click();}}><Upload size={16}/> Import changes</button>
+   {onNativeCanvas&&<button onClick={onNativeCanvas}><Grid2X2 size={16}/> Native Canvas</button>}
+  </div>}
+  {left&&<>
+   <button className="dca-dismiss" tabIndex={-1} aria-label="Dismiss artboard picker" onClick={closePicker}/>
+   <section className="dca-popover dca-picker" aria-label="Artboard picker">
+    <div className="dca-picker-head">
+     <label className="dca-search"><Search size={16}/><input ref={searchRef} aria-label="Search artboards" placeholder="Find an artboard" value={query} onChange={e=>setQuery(e.target.value)}/></label>
+     <button className="dca-icon" aria-label="Close artboard picker" onClick={closePicker}><X size={16}/></button>
+    </div>
+    <div className="dca-picker-filters">
+     <select aria-label="Collection" value={family} onChange={e=>{const next=e.target.value;setFamily(next);setQuery('');const first=boards.find(b=>next==='all'||b.family===next);if(first)setGroup(first.category);}}><option value="all">All collections</option>{manifest.sets.map(id=><option key={id} value={id}>{familyLabels[id]||id}</option>)}</select>
+     <select aria-label="Page" value={group} onChange={e=>{setGroup(e.target.value);setQuery('');}}>{groups.filter(name=>boards.some(b=>b.category===name&&(family==='all'||b.family===family))).map(name=><option key={name} value={name}>{groupLabels[name]||name.replace(projectName+' / ','')}</option>)}</select>
+    </div>
+    <div className="dca-picker-results">
+     {(query.trim()?boards.filter(board=>(family==='all'||board.family===family)&&[board.title,board.filename,board.category].some(value=>value.toLowerCase().includes(query.trim().toLowerCase()))):visible).map(board=><button key={board.id} aria-current={active?.id===board.id?'true':undefined} onClick={()=>{openBoard(board);}}><Square size={14}/><span>{board.title}</span>{drafts[board.id]&&<i aria-label="Edited"/>}</button>)}
+     {query.trim()&&!boards.some(board=>(family==='all'||board.family===family)&&[board.title,board.filename,board.category].some(value=>value.toLowerCase().includes(query.trim().toLowerCase())))&&<p className="dca-muted">No matching artboards.</p>}
+    </div>
+   </section>
+  </>}
   <div className="dca-main">
-   {compact&&(left||right)?<button type="button" className="dca-sheet-backdrop" aria-label="Close panel" onClick={()=>{setLeft(false);setRight(false);}}/>:null}
-   {left?<aside className="dca-sidebar" aria-label="Reference library collections">
-     <div className="dca-pane-heading"><b>Collections</b><Tooltip label="Hide scenes"><button onClick={()=>setLeft(false)} aria-label="Hide scenes"><PanelLeftClose size={16}/></button></Tooltip></div>
-     <nav className="dca-scenes">{groups.map(name=><button key={name} aria-current={name===group?'page':undefined} onClick={()=>{setGroup(name);setQuery('');}}><span>{groupLabels[name]||name}</span><small>{boards.filter(b=>b.category===name).length}</small></button>)}</nav>
-     <div className="dca-pane-heading"><b>References</b><small>{visible.length}</small></div>
-     <div className="dca-search"><Search size={14}/><input aria-label="Search artboards" placeholder="Search references..." value={query} onChange={e=>setQuery(e.target.value)}/></div>
-     <div className="dca-source-filter"><label htmlFor="source-filter">Type</label><select id="source-filter" value={family} onChange={e=>setFamily(e.target.value as typeof family)}><option value="all">All types</option><option value="agentsam">AgentSam designs</option><option value="onboarding">Onboarding & offers</option><option value="onboarding-exports">Onboarding templates</option><option value="reference">References</option><option value="media">Media</option></select></div>
-     <div className="dca-board-list">{visible.map(b=><button key={b.id} aria-current={active?.id===b.id?'true':undefined} onClick={()=>select(b)}><FileCode2 size={14}/><span>{b.title}</span>{drafts[b.id]?<i aria-label="Edited source"/>:null}</button>)}</div>
-     <div className="dca-sidebar-foot"><span>{boards.length} references</span></div>
-    </aside>:null}
+   {compact&&(right||commentsOpen)&&<button className="dca-sheet-backdrop" aria-label="Close panel" onClick={()=>{setRight(false);setCommentsOpen(false);}}/>}
    <section className="dca-workspace" aria-label="Spatial design board">
-    <div className="dca-canvas-scroll" ref={scrollRef} onPointerDown={e=>{if(e.button===1||panning){pan.current={x:e.clientX,y:e.clientY,left:e.currentTarget.scrollLeft,top:e.currentTarget.scrollTop};e.currentTarget.setPointerCapture(e.pointerId);}}} onPointerMove={e=>{if(!pan.current)return;e.currentTarget.scrollLeft=pan.current.left-(e.clientX-pan.current.x);e.currentTarget.scrollTop=pan.current.top-(e.clientY-pan.current.y);}} onPointerUp={()=>pan.current=null}>
+    <div className="dca-canvas-scroll" ref={scrollRef} onPointerDown={e=>{if(e.button===1||panning){pan.current={x:e.clientX,y:e.clientY,left:e.currentTarget.scrollLeft,top:e.currentTarget.scrollTop};e.currentTarget.setPointerCapture(e.pointerId);}}} onPointerMove={e=>{if(!pan.current)return;e.currentTarget.scrollLeft=pan.current.left-(e.clientX-pan.current.x);e.currentTarget.scrollTop=pan.current.top-(e.clientY-pan.current.y);}} onPointerUp={()=>pan.current=null} onPointerCancel={()=>pan.current=null} data-panning={panning}>
      <div className={'dca-board-space'+(focus?' dca-focus':'')} style={{'--board-zoom':zoom} as CSSProperties}>
       {shown.length===0?<div className="dca-empty">No references found.</div>:null}
-      {shown.map((f,i)=>{
+      {shown.map(f=>{
        const b=f.board;
        const selectedBoard=active?.id===b.id;
        return <article className={'dca-board'+(selectedBoard?' selected':'')} key={f.key} style={{'--dca-board-width':(f.width*zoom+4)+'px'} as CSSProperties}>
-        <div className="dca-board-head"><span>{String(i+1).padStart(2,'0')} / {b.title}{f.label?' · '+f.label:''}</span><span>{f.width} × {f.height}</span></div>
+        <div className="dca-board-head"><span>{b.title}{f.label?' · '+f.label:''}</span><span>{f.width} × {f.height}</span></div>
         <div className="dca-frame-wrap" style={{'--dca-frame-width':f.width*zoom+'px','--dca-frame-height':f.height*zoom+'px'} as CSSProperties}>
-         <iframe title={b.title+(f.label?' ('+f.label+')':'')} srcDoc={srcDoc(b)} loading={focus?'eager':'lazy'} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" className="dca-source-iframe" style={{'--dca-natural-width':f.width+'px','--dca-natural-height':f.height+'px','--dca-scale':String(zoom),'--dca-events':interact&&selectedBoard?'auto':'none'} as CSSProperties}/>
-         {!(interact&&selectedBoard)?<button className="dca-frame-select" aria-label={'Open '+b.title} onClick={()=>{setSelected(b.id);setFocus(true);setInteract(true);setInspector('details');if(compact)setRight(false);}}><span>Open artboard <ArrowRight size={13}/></span></button>:null}
+         <iframe title={b.title+(f.label?' ('+f.label+')':'')} srcDoc={srcDoc(b)} loading={focus?'eager':'lazy'} sandbox="allow-scripts allow-forms" referrerPolicy="no-referrer" data-board={b.id} className="dca-source-iframe" style={{'--dca-natural-width':f.width+'px','--dca-natural-height':f.height+'px','--dca-scale':String(zoom),'--dca-events':focus&&selectedBoard&&!panning?'auto':'none'} as CSSProperties}/>
+         {!(focus&&selectedBoard)?<button className="dca-frame-select" aria-label={'Open '+b.title} onClick={()=>select(b)}><span>Open artboard <ArrowRight size={13}/></span></button>:null}
         </div>
        </article>;
       })}
      </div>
     </div>
-    <div className="dca-floating-tools"><Tooltip label="Select"><button aria-label="Select" aria-pressed={!panning} onClick={()=>setPanning(false)} title="Select"><MousePointer2 size={16}/></button></Tooltip><Tooltip label="Pan with pointer"><button aria-label="Pan with pointer" aria-pressed={panning} onClick={()=>setPanning(true)} title="Pan with pointer"><Hand size={16}/></button></Tooltip><Tooltip label="Fit selected artboard"><button aria-label="Fit selected artboard" onClick={fitReference} title="Fit selected artboard"><Maximize2 size={16}/></button></Tooltip></div>
-    <div className="dca-footer"><span>Reference library</span><span>{focus?'Focused reference':'All references'}</span></div>
+    <div className="dca-floating-tools" role="toolbar" aria-label="Canvas tools">
+     <Tooltip label="Select"><button className="dca-icon" aria-label="Select" aria-pressed={!panning&&!interact} onClick={()=>{setPanning(false);setInteract(false);}}><MousePointer2 size={17}/></button></Tooltip>
+     <Tooltip label="Pan with pointer"><button className="dca-icon" aria-label="Pan with pointer" aria-pressed={panning} onClick={()=>setPanning(!panning)}><Hand size={17}/></button></Tooltip>
+     <span className="dca-tool-divider"/>
+     <Tooltip label="Fit selected artboard"><button className="dca-icon" aria-label="Fit selected artboard" onClick={fitSelected}><Maximize2 size={17}/></button></Tooltip>
+     <Tooltip label="Artboard properties"><button className="dca-icon" aria-label="Artboard properties" onClick={()=>{setLayerIndex(-1);setInspector('details');setRight(true);if(compact)setCommentsOpen(false);}}><Square size={16}/></button></Tooltip>
+     <Tooltip label="Comment"><button className="dca-icon" aria-label="Comment" aria-pressed={commentsOpen} onClick={toggleComments}><MessageSquare size={16}/></button></Tooltip>
+    </div>
+    <div className="dca-zoom">
+     {menu==='zoom'&&<div className="dca-popover dca-zoom-options" aria-label="Zoom options">
+      <button onClick={fitSelected}>Fit artboard</button>
+      {[.25,.5,.75,1,1.25,1.5].map(value=><button key={value} aria-pressed={zoom===value} onClick={()=>setFixedZoom(value)}>{value*100}%</button>)}
+     </div>}
+     <button aria-label="Zoom level" aria-expanded={menu==='zoom'} onClick={()=>setMenu(menu==='zoom'?null:'zoom')}>{Math.round(zoom*100)}% <ChevronDown size={13}/></button>
+    </div>
    </section>
-   {right?<aside className="dca-inspector" aria-label="Artboard inspector">
-      <div className="dca-pane-heading"><b>Inspector</b><Tooltip label="Hide inspector"><button aria-label="Hide inspector" onClick={()=>setRight(false)}><PanelRightClose size={16}/></button></Tooltip></div>
-      <div className="dca-inspector-tabs">{(['details','source','notes'] as const).map(tab=><button key={tab} aria-current={inspector===tab?'page':undefined} onClick={()=>setInspector(tab)}>{tab==='source'?'HTML':tab[0].toUpperCase()+tab.slice(1)}</button>)}</div>
-      {!active?<div className="dca-inspector-body">Select a reference.</div>:inspector==='details'?<div className="dca-inspector-body">
-        <h3>{active.title}</h3><p className="dca-muted">{active.family==='reference'?'Reference image':active.family==='media'?'Media reference':active.family==='stock'?'Platform-provided design template':'Interactive design reference'}</p>
-        <dl><dt>File</dt><dd>{active.filename}</dd><dt>Collection</dt><dd>{familyLabels[active.family]||active.family}</dd><dt>Canvas size</dt><dd>{active.flex?activeFrames.map(f=>f.width+' × '+f.height).join(' · '):active.width+' × '+active.height}</dd><dt>Format</dt><dd>{active.flex?'Flexfit · one source, every size':active.interactive?'Interactive': 'Design reference'}</dd><dt>Changes</dt><dd>{currentDraft?'Saved '+new Date(currentDraft.updatedAt).toLocaleString():'Original'}</dd></dl>
-        {active.family==='stock' && active.stock_asset_id && /^agentsam\.stock\.[a-z0-9-]+$/.test(active.stock_asset_id)
-          ? <a className="dca-wide" href={'/admin/store?stock=platform/'+encodeURIComponent(active.stock_asset_id.slice('agentsam.stock.'.length))} target="_blank" rel="noopener noreferrer">
-            <ExternalLink size={15}/> Add to website
-          </a> : null}
-        <button className="dca-wide" onClick={()=>{setInspector('source');setFocus(true);}}><Code2 size={15}/> Edit HTML</button>
-        <button className="dca-wide" onClick={()=>{if(active.flex&&viewport==='all')setViewport('desktop');fitReference();setInteract(true);if(compact)setRight(false);}}><ExternalLink size={15}/> Preview design</button>
-        <button className="dca-wide" onClick={()=>download(safeFile(active.filename),currentDraft?.content||source,'text/html')}><Download size={15}/> Export HTML</button>
-       </div>:inspector==='source'?<div className="dca-inspector-body dca-code-inspector">
-        <div className="dca-code-status"><span>{loading?'Loading reference':loadError||'HTML editor'}</span>{currentDraft?<span>Saved</span>:null}</div>
-        <textarea aria-label="Edit artboard HTML source" spellCheck={false} value={editing} onChange={e=>setEditing(e.target.value)}/>
-        <div className="dca-code-actions"><button className="dca-primary" disabled={loading||!editing||editing===(currentDraft?.content||source)} onClick={saveSource}><Save size={14}/> Save and preview</button><button className="dca-secondary" disabled={!currentDraft} onClick={revertSource}><RotateCcw size={14}/> Restore</button></div>
-        <p className="dca-muted">Changes are saved in this browser. Export an HTML copy to use them elsewhere.</p>
-       </div>:<div className="dca-inspector-body"><label className="dca-note-label" htmlFor="dca-note">Review notes</label><textarea id="dca-note" className="dca-notes" placeholder="Add a note about this reference" value={notes[active.id]||''} onChange={e=>setNotes(n=>({...n,[active.id]:e.target.value}))}/><p className="dca-muted">Notes are saved with this reference.</p></div>}
-     </aside>:null}
+   {right&&<aside className="dca-inspector dca-side-panel" aria-label="Artboard inspector">
+      <div className="dca-inspector-tabs">
+       {([['details','Properties'],['source','Code'],['adjustments','Adjustments']] as const).map(([tab,label])=><button key={tab} aria-pressed={inspector===tab} onClick={()=>setInspector(tab)}>{label}</button>)}
+       <button className="dca-icon" aria-label="Close inspector" onClick={()=>setRight(false)}><X size={16}/></button>
+      </div>
+      {active&&inspector!=='adjustments'&&<details className="dca-layer-panel" open={inspector==='source'||!!layer ? true : undefined}>
+       <summary>Layers <span>{layers.length}</span></summary>
+       {layers.length>8&&<input aria-label="Search layers" placeholder="Filter layers" value={layerQuery} onChange={e=>setLayerQuery(e.target.value)}/>}
+       <div className="dca-layer-list">
+        <button aria-current={layerIndex<0?'true':undefined} onClick={()=>setLayerIndex(-1)}><Square size={14}/><span>{active.title}</span></button>
+        {layers.map((item,i)=>({item,i})).filter(({item})=>item.label.toLowerCase().includes(layerQuery.toLowerCase())).slice(0,800).map(({item,i})=><button key={i} aria-current={i===layerIndex?'true':undefined} onClick={()=>{setLayerIndex(i);if(inspector==='source')setSourcePosition(item.start);}} title={item.label}>{item.component?<Box size={13}/>:<Code2 size={13}/>}<span>{item.label}</span></button>)}
+       </div>
+      </details>}
+      {!active?<div className="dca-inspector-body">Select an artboard.</div>:<>
+       {(inspector==='details'||(inspector==='source'&&split))&&<div className="dca-inspector-body dca-properties"><h3>{layer?.label||active.title}</h3>
+       {layer?.component?<><p className="dca-muted">Shared component</p>{componentBoard&&<button className="dca-open-component" onClick={()=>openBoard(componentBoard)}><Box size={15}/> Open {layer.component} source</button>}</>:layer?<><p className="dca-muted">Inline styling</p>{[{name:'Typography',fields:['color','font-family','font-size','font-weight','line-height','letter-spacing','text-align']},{name:'Layout',fields:['width','height','display','flex-direction','gap','padding','position']},{name:'Appearance',fields:['background-color','opacity','border-radius','border','box-shadow']}].map(section=><section className="dca-property-section" key={section.name}><b>{section.name}</b>{section.fields.map(property=><label key={property}><span>{property.replaceAll('-',' ')}</span><input key={layerIndex+property+inlineStyle.getPropertyValue(property)} defaultValue={inlineStyle.getPropertyValue(property)} placeholder="Inherited" onBlur={e=>{const v=e.target.value.trim();if(v===inlineStyle.getPropertyValue(property))return;try{editSource(changeStyle(editing,layer,property,v))}catch(err){setMessage(String(err))}}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}}/></label>)}</section>)}</>:<dl><dt>File</dt><dd>{active.filename}</dd><dt>Canvas size</dt><dd>{currentDraft?.width||active.width} × {currentDraft?.height||active.height}</dd><dt>Changes</dt><dd>{currentDraft?'Saved':'Original'}</dd></dl>}
+       {!layer&&!active.flex&&<section className="dca-property-section"><b>Artboard dimensions</b>
+        {(['width','height'] as const).map(axis=><label key={axis}><span>{axis==='width'?'Width':'Height'}</span><input aria-label={axis==='width'?'Artboard width':'Artboard height'} type="number" min={100} max={10000} key={active.id+axis+(currentDraft?.[axis]||active[axis])} defaultValue={currentDraft?.[axis]||active[axis]} onBlur={e=>resizeArtboard(axis,e.currentTarget.value)} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>)}
+       </section>}
+       {active.flex&&<section className="dca-property-section"><b>Viewport</b><select aria-label="Viewport" value={viewport} onChange={e=>{setViewport(e.target.value);fitSelected();}}><option value="all">All sizes</option>{viewports.map(v=><option key={v.id} value={v.id}>{v.label} · {v.width} × {v.height}</option>)}</select></section>}
+       </div>}
+       {inspector==='source'&&<div className="dca-inspector-body dca-code-inspector">
+        <div className="dca-code-status"><span>{layer?.label||active.filename}</span><button aria-pressed={split} onClick={()=>setSplit(!split)}>{split?'Code only':'Split view'}</button></div>
+        <textarea ref={codeRef} aria-label="Edit artboard HTML source" spellCheck={false} value={editing} onSelect={e=>{const pos=e.currentTarget.selectionStart;const index=layers.findIndex(n=>pos>=n.start&&pos<n.end);if(index>=0)setLayerIndex(index);}} onChange={e=>editSource(e.target.value)}/>
+       </div>}
+       {inspector==='adjustments'&&<div className="dca-inspector-body dca-adjustments">
+        <h3>Design tokens</h3>
+        {tokens.length ? <>
+         <label className="dca-search"><Search size={15}/><input aria-label="Search design tokens" placeholder="Find a token" value={tokenQuery} onChange={e=>setTokenQuery(e.target.value)}/></label>
+         <div className="dca-token-modes"><button aria-pressed={tokenScope==='theme'} onClick={()=>setTokenScope('theme')}>Theme</button><button aria-pressed={tokenScope==='all'} onClick={()=>setTokenScope('all')}>All tokens</button></div>
+         {filteredTokens.length===0&&<p className="dca-muted">No matching tokens.</p>}
+         {filteredTokens.map(token=><label className="dca-token" key={token.name+token.start}><span title={token.name}>{token.name.slice(2)}</span><input aria-label={token.name.slice(2)} key={token.value} defaultValue={token.value} onBlur={e=>changeAdjustment(token,e.currentTarget.value)} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();}}/></label>)}
+        </>:<p className="dca-muted">This artboard has no exported theme tokens. Select an element to change its styling in Properties, or open its HTML in Code.</p>}
+       </div>}
+       <footer className="dca-inspector-footer">
+        <button className="dca-save" disabled={!editing||editing===(currentDraft?.content||source)} onClick={saveSource}><Save size={14}/> Save and preview</button>
+        <button className="dca-icon" aria-label="Restore original artboard" title="Restore original artboard" disabled={!currentDraft&&editing===source} onClick={revertSource}><RotateCcw size={15}/></button>
+       </footer>
+      </>}
+    </aside>}
+    {commentsOpen&&<aside className="dca-comments dca-side-panel" aria-label="Artboard comments">
+     <div className="dca-panel-heading"><strong>Comments</strong><button className="dca-icon" aria-label="Close comments" onClick={()=>setCommentsOpen(false)}><X size={16}/></button></div>
+     {active&&<div className="dca-inspector-body"><h3>{layer?.label||active.title}</h3><textarea aria-label="Review comment" placeholder="Add a local comment" value={notes[noteKey]||''} onChange={e=>setNotes(n=>({...n,[noteKey]:e.target.value}))}/><p className="dca-muted">Saved in this browser.</p></div>}
+    </aside>}
   </div>
   {message?<div className="dca-message" role="status">{message}<Tooltip label="Dismiss notification"><button aria-label="Dismiss notification" onClick={()=>setMessage('')}><X size={14}/></button></Tooltip></div>:null}
  </div>;

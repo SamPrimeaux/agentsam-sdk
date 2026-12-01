@@ -251,8 +251,11 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
                 <Plus className="size-3.5" />New tab
               </DropdownMenuItem>
               <div className="border-t border-border px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Built-in tools</div>
+              <DropdownMenuItem onSelect={() => openSideTab("design", { ephemeral: false })}>
+                <Layers className="size-3.5" />PrimeTech
+              </DropdownMenuItem>
               {!registry.loaded && <div role="status" className="px-3 py-2 text-xs text-muted-foreground">Loading tools…</div>}
-              {registry.loaded && !registry.error && stages.filter(stage => stage.renderer === 'builtin').map((stage) => (
+              {registry.loaded && !registry.error && stages.filter(stage => stage.renderer === 'builtin' && stage.tabKind !== 'design').map((stage) => (
                 <DropdownMenuItem key={stage.id} onSelect={() => {
                   openSideTab(stage.tabKind as Parameters<typeof openSideTab>[0], { title: stage.label, ephemeral: false });
                   setSideOpen(true);
@@ -362,7 +365,8 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         {tab?.kind === "app" ? <AppPreviewStage tab={tab} /> : null}
         {tab?.kind === "design" ? (
           <Suspense fallback={<div role="status" className="flex h-full min-h-0 items-center justify-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />Opening Creative Workspace</div>}>
-            <CreativeWorkspaceStage tab={tab} />
+            <CreativeWorkspaceStage tab={tab} chatVisible={!workFocused} onToggleChat={onFocusToggle}
+              onShowChat={onFocusToggle ? () => { if (workFocused) onFocusToggle(); } : undefined} />
           </Suspense>
         ) : null}
         {tab?.kind === "plugin" ? <PluginSideStage stage={stages.find(stage => stage.pluginId === tab.pluginId && stage.stageId === tab.stageId)} /> : null}

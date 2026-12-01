@@ -869,7 +869,7 @@
 
 /* Focused Side Stage: the lead chat floats above the work surface rather than
    consuming a full-width dock. Reuse the exact same Composer and PluginPicker. */
-.agentsam-page-layout .agentsam-floating-lead-chat {
+:is(.agentsam-page-layout, [data-qa-region="side-stage"]) .agentsam-floating-lead-chat {
   position:absolute; z-index:110;
   left:var(--agentsam-chat-left, auto); top:var(--agentsam-chat-top, auto);
   right:var(--agentsam-chat-right, 16px); bottom:var(--agentsam-chat-bottom, 16px);
@@ -880,7 +880,7 @@
   box-shadow:0 15px 48px #0005; overflow:visible;
 }
 .agentsam-floating-chat-header {
-  display:flex; flex:0 0 auto; align-items:center; gap:7px; height:35px;
+  position:relative; z-index:3; display:flex; flex:0 0 auto; align-items:center; gap:7px; height:35px;
   padding:3px 7px; border-bottom:1px solid var(--nav-border);
   font:500 12px/1.4 var(--nav-font,inherit); color:var(--nav-muted);
 }
@@ -899,35 +899,35 @@
   border-bottom:1px solid var(--nav-border);
 }
 .agentsam-floating-chat-composer {flex:0 0 auto; min-width:0; padding:0;}
-.agentsam-page-layout .agentsam-floating-lead-chat .agentsam-composer-shell {
+:is(.agentsam-page-layout, [data-qa-region="side-stage"]) .agentsam-floating-lead-chat .agentsam-composer-shell {
   width:100%; max-width:100%!important; margin:0; padding:0;
 }
 .agentsam-floating-lead-chat .agentsam-plugin-host {
   display:flex; flex-direction:column; width:100%; max-width:100%;
 }
-.agentsam-page-layout .agentsam-floating-lead-chat .agentsam-composer-surface {
+:is(.agentsam-page-layout, [data-qa-region="side-stage"]) .agentsam-floating-lead-chat .agentsam-composer-surface {
   display:flex; flex-direction:row; align-items:center; gap:3px;
   border:0; border-radius:0 0 16px 16px; padding:4px 6px;
   background:var(--nav-popover); box-shadow:none; backdrop-filter:none;
 }
-.agentsam-page-layout .agentsam-floating-lead-chat .agentsam-composer-surface textarea {
+:is(.agentsam-page-layout, [data-qa-region="side-stage"]) .agentsam-floating-lead-chat .agentsam-composer-surface textarea {
   flex:1 1 auto; min-width:0; width:0; min-height:32px; min-block-size:32px;
   max-height:110px; padding:5px 2px; font-size:12px;
 }
 .agentsam-floating-lead-chat .agentsam-composer-actions {
   flex:0 0 auto; width:auto; gap:1px; padding:0;
 }
-.agentsam-page-layout .agentsam-floating-lead-chat .as-work-shortcuts {
+:is(.agentsam-page-layout, [data-qa-region="side-stage"]) .agentsam-floating-lead-chat .as-work-shortcuts {
   order:-1; width:100%; margin:0; padding:1px 8px;
   border-radius:0; background:color-mix(in srgb,var(--nav-popover) 82%,var(--nav-selected) 18%);
 }
 .agentsam-floating-lead-chat .as-work-shortcuts button {
   min-block-size:31px; padding-inline:6px; font-size:11px;
 }
-.agentsam-page-layout .agentsam-floating-lead-chat .agentsam-composer-surface:has(.agentsam-composer-attachments) {
+:is(.agentsam-page-layout, [data-qa-region="side-stage"]) .agentsam-floating-lead-chat .agentsam-composer-surface:has(.agentsam-composer-attachments) {
   flex-direction:column; align-items:stretch; gap:3px;
 }
-.agentsam-page-layout .agentsam-floating-lead-chat .agentsam-composer-surface:has(.agentsam-composer-attachments) textarea {
+:is(.agentsam-page-layout, [data-qa-region="side-stage"]) .agentsam-floating-lead-chat .agentsam-composer-surface:has(.agentsam-composer-attachments) textarea {
   flex:0 0 auto; width:100%;
 }
 .agentsam-floating-lead-chat .agentsam-composer-surface:has(.agentsam-composer-attachments) .agentsam-composer-actions {
@@ -935,7 +935,7 @@
 }
 @media(max-width:767px) {
   /* Phone remains a dock; it does not use draggable floating desktop chrome. */
-  .agentsam-page-layout .agentsam-floating-lead-chat {display:none;}
+  :is(.agentsam-page-layout, [data-qa-region="side-stage"]) .agentsam-floating-lead-chat {display:none;}
 }
 
 /* The Side Stage can dock on either side. AgentSamPage reverses the resize
@@ -1664,3 +1664,5 @@
   .agentsam-composer-drop-overlay { padding:10px; }
   .agentsam-composer-drop-overlay small { max-width:230px; }
 }
+
+.as-primetech-mark{display:inline-block;width:18px;height:18px;flex:none;background:currentColor;mask:url(/brand/primetech-p.svg) center / contain no-repeat;-webkit-mask:url(/brand/primetech-p.svg) center / contain no-repeat;}

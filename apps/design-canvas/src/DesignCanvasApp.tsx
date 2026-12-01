@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
   ArrowLeft, BarChart3, Bold, Check, ChevronDown, Circle, Code2, Copy, Download, FileText,
-  FolderOpen, Grid3X3, Hand, Image, Layers, LayoutGrid, Library, Menu, MessageSquare,
+  FolderOpen, Grid3X3, Hand, Image, Layers, LayoutGrid, Library, MessageSquare,
   Maximize2, Minimize2, PanelRight, PanelRightClose, MoreHorizontal, MousePointer2, Palette, PenTool, Play, Plus, Presentation, List, Star,
   Redo2, Search, Share2, Shapes, SlidersHorizontal, Square, StickyNote, SwatchBook, Table2, Trash2, Type,
   Undo2, Upload, X, ZoomIn, ZoomOut, Ruler, Component, FileUp, Settings2, Sparkles
@@ -12,6 +12,7 @@ import type { DesignWorkspaceSnapshot } from '@inneranimalmedia/agentsam-contrac
 import type { DesignCanvasAgentContext } from './creative-model';
 import { sanitizeInlineSvg } from './svg';
 export type { DesignCanvasAgentContext } from './creative-model';
+import { WorkflowWorkspace, createWorkflowFromTemplate, workflowTemplates } from './WorkflowWorkspace';
 import { SourceLibraryApp } from './SourceLibraryApp';
 import sourceManifest from '../public/sources/manifest.json';
 import { BrandCanvasApp } from './BrandCanvasApp';
@@ -50,6 +51,8 @@ type EditorChromeProps = {
 };
 export type DesignCanvasAppProps = {
   onAskAgentSam?: (context: AskContext) => void;
+  canvasTools?: ReactNode;
+  onOpenWorkflowChat?: (title: string, comment: string) => void;
   /** Existing agentsam-workbench conversation surface. The host owns its thread and composer. */
   assistant?: ReactNode;
   assistantOpen?: boolean;
@@ -60,7 +63,8 @@ export type DesignCanvasAppProps = {
   initialWorkspace?: CreativeType;
   initialName?: string;
   initialActiveId?: string;
-  initialRoute?: 'gallery' | 'references' | 'brands';
+  initialReferenceBoardId?: string;
+  initialRoute?: 'gallery' | 'references' | 'brands' | 'workflows' | 'automations';
   onArtifactsChange?: (artifacts: CreativeArtifact[]) => void;
   onActiveArtifactChange?: (artifactId: string | null, artifact?: CreativeArtifact | null) => void;
   onOpenCode?: (context?: AskContext) => void;
@@ -88,6 +92,17 @@ const sourceTemplates: TemplateBrowserItem[] = sourceManifest.boards.map(board =
   description: board.interactive ? 'Interactive source · preview, inspect and export HTML' : 'Source reference · preview and export',
   payloadUrl: null,
   specs: { sourceBoardId: board.id, width: board.width, height: board.height, family: board.family, filename: board.filename },
+}));
+const localWorkflowTemplates: TemplateBrowserItem[] = workflowTemplates.map((template, index) => ({
+  id: 'local-workflow:' + template.id,
+  kind: 'automation_template',
+  title: template.title,
+  description: template.description,
+  category: template.category || 'Workflow drafts',
+  payloadUrl: null,
+  localWorkflowTemplateId: template.id,
+  specs: { stage_count: template.steps.length },
+  sortOrder: index,
 }));
 type StudioTemplatePayload = { type?: string; prompt?: string; data?: unknown; workflows?: Array<Record<string, unknown>>; collection?: Record<string, unknown> };
 
@@ -437,6 +452,9 @@ function SlideEditor({ artifact, onChange, onAsk, leading, documentActions, assi
   const [selectedId, setSelectedId] = useState('');
   const [tool, setTool] = useState<Tool>('select');
   const [commentsOpen, setCommentsOpen] = useState(false);
+  const [quickComment,setQuickComment]=useState(false);
+  const [commentDraft,setCommentDraft]=useState("");
+  const [sendCommentToAgent,setSendCommentToAgent]=useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [overview, setOverview] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 767px)').matches);
   const [present, setPresent] = useState(false);
@@ -640,7 +658,21 @@ function SlideEditor({ artifact, onChange, onAsk, leading, documentActions, assi
   </div> : undefined;
   const commands = <>
     <div className="dcx-command-group">
+      {onAsk?<button className="dcx-command-button" onClick={()=>onAsk({artifactId:artifact.id,artifactType:"slides",title:artifact.name,selection:selected?{id:selected.id,kind:selected.type,label:selected.name}:undefined})}><Sparkles size={14}/> Ask for changes</button>:null}
       <SlideLayoutMenu onAdd={addSlide} label="New slide"/>
+      <SlideInsertToolbar
+          activeTool={tool === 'hand' ? 'hand' : 'select'}
+          onToolChange={(value) => setTool(value)}
+          onText={() => addObject('text')}
+          onImage={uploadImage}
+          onNewSvg={createSvg}
+          onMedia={uploadVideo}
+          onTable={() => addObject('table')}
+          onShape={addShape}
+          onChart={addChart}
+          onComment={() => { setCommentsOpen(true); setInspectorOpen(true); }}
+          onAsk={onAsk ? () => onAsk({ artifactId: artifact.id, artifactType: 'slides', title: artifact.name, selection: selected ? { id: selected.id, kind: selected.type, label: selected.name, source: selected.type === 'svg' ? selected.svgMarkup?.slice(0, 12000) : undefined } : undefined }) : undefined}
+        />
       <ViewMenu grid={showGrid} snap={snapToGrid} guides={showGuides} bounds={showBounds} onToggleGrid={() => setShowGrid((value) => !value)} onToggleSnap={() => setSnapToGrid((value) => !value)} onToggleGuides={() => setShowGuides((value) => !value)} onToggleBounds={() => setShowBounds((value) => !value)}/>
       <button className={'dcx-command-button' + (notesOpen ? ' active' : '')} onClick={() => setNotesOpen(!notesOpen)}>Speaker notes</button>
       <button className={'dcx-command-icon' + (inspectorOpen ? ' active' : '')} title={inspectorOpen ? 'Hide properties' : 'Show properties'} aria-label={inspectorOpen ? 'Hide properties' : 'Show properties'} aria-pressed={inspectorOpen} onClick={() => setInspectorOpen((value) => !value)}><Settings2 size={15}/></button>
@@ -648,10 +680,11 @@ function SlideEditor({ artifact, onChange, onAsk, leading, documentActions, assi
       <button className="dcx-command-icon" title="Redo" aria-label="Redo" disabled={historyIndex >= history.length - 1} onClick={redo}><Redo2 size={15}/></button>
     </div>
     <div className="dcx-command-group">
-      <ZoomControls zoom={zoom} onChange={setZoom} onFit={fitCanvas} grid={showGrid} onToggleGrid={() => setShowGrid(!showGrid)} showGridToggle={false}/>
-      <button className="dcx-command-button" onClick={() => setOverview(true)}>Overview</button>
+      <button className="dcx-command-icon" title="Comments" aria-label="Comments" onClick={()=>{setCommentsOpen(v=>!v);setInspectorOpen(true)}}><MessageSquare size={15}/></button>
+      <MenuPopover label="Fit and zoom" trigger={<>Fit <ChevronDown size={12}/></>} triggerClassName="dcx-command-button">{close=><>{[25,50,100,200].map(value=><MenuAction key={value} label={value+'%'} onClick={()=>setZoom(value)} close={close}/>)}<MenuDivider/><MenuAction label="Fit" onClick={fitCanvas} close={close}/></>}</MenuPopover>
       <PresentMenu onPresent={() => startPresent(false)} onPresentWithNotes={() => startPresent(true)}/>
-      <button className="dcx-command-icon" title="Export presentation JSON" aria-label="Export presentation JSON" onClick={() => download(artifact.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.json', artifact)}><Download size={15}/></button>
+      <MenuPopover label="Presentation options" trigger={<MoreHorizontal size={16}/>} triggerClassName="dcx-command-icon">{close=><><MenuAction label="Grid view" onClick={()=>setOverview(true)} close={close}/><MenuAction label="Speaker notes" onClick={()=>setNotesOpen(v=>!v)} close={close}/><MenuAction label="Undo" onClick={undo} close={close}/><MenuAction label="Redo" onClick={redo} close={close}/></>}</MenuPopover>
+      <button className="dcx-command-icon" title="Download editable presentation JSON" aria-label="Download presentation" onClick={() => download(artifact.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.json', artifact)}><Download size={15}/></button>
     </div>
   </>;
   return <>
@@ -670,27 +703,15 @@ function SlideEditor({ artifact, onChange, onAsk, leading, documentActions, assi
         </div>)}
         {!doc.slides.length ? <EmptyState title="No slides yet" action={<button className="dcx-primary-button" onClick={() => { addSlide('Blank'); setOverview(false); }}>Add a slide</button>}/> : null}
       </div>
-    </section> : <DesignWorkspaceFrame snapshot={snapshotFor(artifact, selected ? { id: selected.id, kind: selected.type } : { id: slide?.id || '', kind: 'slide' })} leading={leading} commands={commands} documentActions={documentActions} explorer={explorer} inspector={inspector} assistant={assistant} assistantOpen={assistantOpen} onAssistantOpenChange={onAssistantOpenChange} assistantDock={assistantDock} onAssistantDockChange={onAssistantDockChange} inspectorSheetOpen={inspectorOpen} onInspectorSheetDismiss={() => { setCommentsOpen(false); setInspectorOpen(false); }} stageLabel="Slides editor" className="dcx-shared-frame">
+    </section> : <DesignWorkspaceFrame snapshot={snapshotFor(artifact, selected ? { id: selected.id, kind: selected.type } : { id: slide?.id || '', kind: 'slide' })} leading={leading} commands={commands} documentActions={documentActions} explorer={explorer} inspector={inspector} assistant={assistant} assistantOpen={assistantOpen} onAssistantOpenChange={onAssistantOpenChange} assistantDock={assistantDock} onAssistantDockChange={onAssistantDockChange} inspectorSheetOpen={inspectorOpen} onInspectorSheetDismiss={() => { setCommentsOpen(false); setInspectorOpen(false); }} stageLabel="Slides editor" className="dcx-shared-frame dcx-slides-frame">
       {slide ? <div className="dcx-editor-stage dcx-slides-stage">
         <div ref={canvasAreaRef} tabIndex={0} aria-label="Slide canvas; scroll to zoom, middle-drag to pan" className={'dcx-slide-canvas-area dcx-zoom-viewport' + (showGrid ? ' is-grid' : '') + (tool === 'hand' ? ' is-hand' : '')}>
           <div className="dcx-zoom-world" style={viewport.worldStyle}><div className="dcx-canvas-zoom-wrap" style={viewport.artboardStyle}>
-            <EditableSurface width={1200} height={675} background={slide.backgroundImage ? 'url("' + slide.backgroundImage + '") center / cover no-repeat' : slide.background} objects={slide.objects} selectedId={selectedId} onSelect={setSelectedId} onChange={updateObject} onPlace={tool === 'select' || tool === 'hand' ? undefined : (x, y) => addObjectAt(tool, x, y)} snapToGrid={snapToGrid} showBounds={showBounds} showGuides={showGuides} panEnabled={tool === 'hand'}/>
+            <EditableSurface width={1200} height={675} background={slide.backgroundImage ? 'url("' + slide.backgroundImage + '") center / cover no-repeat' : slide.background} objects={slide.objects} selectedId={selectedId} onSelect={id=>{setSelectedId(id);setQuickComment(false)}} onChange={updateObject} onPlace={tool === 'select' || tool === 'hand' ? undefined : (x, y) => addObjectAt(tool, x, y)} snapToGrid={snapToGrid} showBounds={showBounds} showGuides={showGuides} panEnabled={tool === 'hand'}/>
           </div></div>
-          {selected && selectionAnchor ? <SelectionFormattingToolbar object={selected} anchor={selectionAnchor} colors={documentColors} onChange={(patch) => updateObject(selected.id, patch)} onMore={() => setInspectorOpen(true)} onComment={() => { setCommentsOpen(true); setInspectorOpen(true); }} onAlign={alignSelected} onAsk={onAsk ? () => onAsk({ artifactId: artifact.id, artifactType: 'slides', title: artifact.name, selection: { id: selected.id, kind: selected.type, label: selected.name, source: selected.type === 'svg' ? selected.svgMarkup?.slice(0, 12000) : undefined } }) : undefined}/> : null}
+          {selected && selectionAnchor && !quickComment ? <SelectionFormattingToolbar object={selected} anchor={selectionAnchor} colors={documentColors} onChange={(patch) => updateObject(selected.id, patch)} onMore={() => setInspectorOpen(true)} onComment={() => { setQuickComment(true); setCommentDraft(""); }} onAlign={alignSelected} onAsk={onAsk ? () => onAsk({ artifactId: artifact.id, artifactType: 'slides', title: artifact.name, selection: { id: selected.id, kind: selected.type, label: selected.name, source: selected.type === 'svg' ? selected.svgMarkup?.slice(0, 12000) : undefined } }) : undefined}/> : null}
+          {quickComment&&selected&&selectionAnchor&&<form className="dcx-slide-comment-popover" style={{left:selectionAnchor.left,top:selectionAnchor.top}} onPointerDown={e=>e.stopPropagation()} onSubmit={e=>{e.preventDefault();const text=commentDraft.trim();if(!text)return;addComment(text);if(sendCommentToAgent&&onAsk)onAsk({artifactId:artifact.id,artifactType:'slides',title:artifact.name,selection:{id:selected.id,kind:selected.type,label:selected.name},comment:text});setQuickComment(false);setCommentDraft("");}}><textarea aria-label="Comment on selected slide object" autoFocus value={commentDraft} onChange={e=>setCommentDraft(e.target.value)} placeholder="Suggest an edit or leave a comment"/><div><label><input type="checkbox" checked={sendCommentToAgent} disabled={!onAsk} onChange={e=>setSendCommentToAgent(e.target.checked)}/> Send to AgentSam</label><button type="button" aria-label="Cancel comment" onClick={()=>setQuickComment(false)}><X size={14}/></button><button type="submit" disabled={!commentDraft.trim()} aria-label="Save comment"><span aria-hidden="true">↑</span></button></div></form>}
         </div>
-        <SlideInsertToolbar
-          activeTool={tool === 'hand' ? 'hand' : 'select'}
-          onToolChange={(value) => setTool(value)}
-          onText={() => addObject('text')}
-          onImage={uploadImage}
-          onNewSvg={createSvg}
-          onMedia={uploadVideo}
-          onTable={() => addObject('table')}
-          onShape={addShape}
-          onChart={addChart}
-          onComment={() => { setCommentsOpen(true); setInspectorOpen(true); }}
-          onAsk={onAsk ? () => onAsk({ artifactId: artifact.id, artifactType: 'slides', title: artifact.name, selection: selected ? { id: selected.id, kind: selected.type, label: selected.name, source: selected.type === 'svg' ? selected.svgMarkup?.slice(0, 12000) : undefined } : undefined }) : undefined}
-        />
         {notesOpen ? <div className="dcx-speaker-notes"><textarea aria-label="Speaker notes" value={slide.notes} onChange={(event) => updateSlide({ notes: event.target.value })} placeholder="Add speaker notes for this slide"/></div> : null}
         <div className="dcx-stage-footer"><span>Slide {doc.slides.findIndex((item) => item.id === slide.id) + 1} of {doc.slides.length}</span><button onClick={() => setNotesOpen(!notesOpen)}>{notesOpen ? 'Hide speaker notes' : 'Speaker notes'}</button><span>16:9 · {zoom}%</span></div>
       </div> : <EmptyState title="No slides yet" action={<button className="dcx-primary-button" onClick={() => addSlide('Blank')}><Plus size={15}/> Add a slide</button>}/>}
@@ -728,6 +749,17 @@ function DesignCommentsPanel({ comments, selected, targetLabel, onAddComment, on
   </div>;
 }
 
+function NativeSelectionCode({value,split,onSplit,onApply}:{value:CreativeObject|Artboard;split:boolean;onSplit:()=>void;onApply:(patch:Partial<CreativeObject>|Partial<Artboard>)=>void}){
+ const serial=JSON.stringify(value,null,2);
+ const [draft,setDraft]=useState(serial);const [error,setError]=useState('');
+ useEffect(()=>{setDraft(serial);setError('')},[serial]);
+ const allowed='objects' in value?['name','width','height','background']:['name','x','y','w','h','text','color','fill','fontSize','fontFamily','weight','italic','underline','align','verticalAlign','radius','opacity','borderColor','borderWidth','borderStyle','shadow','strokeColor','strokeWidth','imageFit','imagePosition'];
+ function apply(){try{const data=JSON.parse(draft);if(!data||Array.isArray(data)||typeof data!=='object')throw Error('Enter a JSON object.');
+ const patch:Record<string,unknown>={};for(const key of allowed){if(!(key in data))continue;const val=data[key];if(['x','y','w','h','width','height','fontSize','weight','radius','opacity','borderWidth','strokeWidth'].includes(key)){if(typeof val!=='number'||!Number.isFinite(val)||(['w','h','width','height','fontSize'].includes(key)&&val<=0)||(key==='opacity'&&(val<0||val>1)))throw Error('Invalid '+key);}else if(['italic','underline'].includes(key)){if(typeof val!=='boolean')throw Error('Invalid '+key);}else if(typeof val!=='string')throw Error('Invalid '+key);patch[key]=val;}
+ onApply(patch);setError('');}catch(e){setError(String(e));}}
+ return <div className="dcx-native-code"><div className="dcx-code-toolbar"><strong>Selection source · JSON</strong><button className="dcx-command-button" onClick={onSplit}>{split?'Code only':'Split view'}</button></div><textarea aria-label="Edit selection JSON" spellCheck={false} value={draft} onChange={e=>setDraft(e.target.value)}/><div className="dcx-code-toolbar"><button className="dcx-command-button" disabled={draft===serial} onClick={apply}>Apply changes</button><button className="dcx-command-button" onClick={()=>setDraft(serial)}>Reset</button></div>{error&&<p role="alert">{error}</p>}</div>
+}
+
 function DesignInspector({ board, selected, onBoard, onObject, onDelete, onUploadImage, onAlign, onToggleComments, commentsCount = 0 }: {
   board: Artboard; selected?: CreativeObject; onBoard: (patch: Partial<Artboard>) => void; onObject: (patch: Partial<CreativeObject>) => void; onDelete: () => void; onUploadImage: () => void; onAlign: (alignment: AlignCommand) => void; onToggleComments: () => void; commentsCount?: number;
 }) {
@@ -754,6 +786,8 @@ function DesignEditor({ artifact, onChange, onOpenReferences, onAsk, leading, do
   const [boardId, setBoardId] = useState(doc.artboards[0]?.id || '');
   const [selectedId, setSelectedId] = useState('');
   const [tool, setTool] = useState<Tool>('select');
+  const [inspectorView,setInspectorView]=useState<'properties'|'code'|'adjustments'>('properties');
+  const [splitSource,setSplitSource]=useState(false);
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [commentPosition, setCommentPosition] = useState<{ x: number; y: number } | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -840,7 +874,21 @@ function DesignEditor({ artifact, onChange, onOpenReferences, onAsk, leading, do
     {board ? <><div className="dcx-panel-subheading">Layers</div>{board.objects.length ? <div className="dcx-layer-list">{[...board.objects].reverse().map((object) => <div className={'dcx-layer-row' + (object.id === selectedId ? ' active' : '')} key={object.id}><button className="dcx-layer-select" onClick={() => setSelectedId(object.id)}><Layers size={13}/><span>{object.name}</span></button><div className="dcx-layer-actions"><button title="Move up" aria-label={'Move ' + object.name + ' up'} onClick={() => moveLayer(object.id, 1)}>↑</button><button title="Move down" aria-label={'Move ' + object.name + ' down'} onClick={() => moveLayer(object.id, -1)}>↓</button><button title="Duplicate" aria-label={'Duplicate ' + object.name} onClick={() => duplicateLayer(object.id)}><Copy size={11}/></button><button title="Delete" aria-label={'Delete ' + object.name} onClick={() => updateObject(object.id, { name: '__delete__' })}><Trash2 size={11}/></button></div></div>)}</div> : <EmptyState title="No layers yet" description="Insert objects to build this artboard."/>}</> : null}
     <ArtboardMenu onAdd={addBoard}/>
   </div>;
-  const inspector = board && inspectorOpen ? <div className="dcx-inspector-shell">{commentsOpen ? <DesignCommentsPanel comments={board.comments || []} selected={selected} targetLabel={board.name} onAskComment={onAsk ? (text) => onAsk({ artifactId: artifact.id, artifactType: artifact.type, title: artifact.name, selection: { id: selected?.id || board.id, kind: selected?.type || 'artboard', label: selected?.name || board.name }, comment: text }) : undefined} onAddComment={(value) => addComment(value)} onResolve={(id) => updateBoard({ comments: (board.comments || []).map((item) => item.id === id ? { ...item, resolved: !item.resolved } : item) })} onClose={() => setCommentsOpen(false)}/> : <DesignInspector board={board} selected={selected} onBoard={updateBoard} onObject={(patch) => selected && updateObject(selected.id, patch)} onDelete={() => selected && updateObject(selected.id, { name: '__delete__' })} onUploadImage={uploadImage} onAlign={alignSelected} onToggleComments={() => { setCommentsOpen(true); setInspectorOpen(true); }} commentsCount={(board.comments || []).length}/>}</div> : undefined;
+  const inspector = board && inspectorOpen ? <div className="dcx-inspector-shell dcx-unified-inspector">
+    <div className="dcx-inspector-tabs" role="tablist" aria-label="Inspector views">
+      {(['properties','code','adjustments'] as const).map(view=><button key={view} role="tab" aria-selected={!commentsOpen&&inspectorView===view} className={!commentsOpen&&inspectorView===view?'active':''} onClick={()=>{setCommentsOpen(false);setInspectorView(view)}}>{view[0].toUpperCase()+view.slice(1)}</button>)}
+      <button title="Comments" aria-label="Comments" className={commentsOpen?'active':''} onClick={()=>setCommentsOpen(true)}><MessageSquare size={14}/></button>
+      <button title="Close inspector" aria-label="Close inspector" onClick={()=>setInspectorOpen(false)}><X size={14}/></button>
+    </div>
+    <div className="dcx-layer-tree" aria-label="Artboard layers">
+      <button className={!selected?'active':''} onClick={()=>setSelectedId('')}><Layers size={14}/><span>{board.name}</span></button>
+      {board.objects.map(object=><button key={object.id} className={object.id===selectedId?'active':''} onClick={()=>setSelectedId(object.id)}><span className="dcx-layer-indent"/>{object.type==='text'?<Type size={13}/>:<Shapes size={13}/>}<span>{object.name}</span></button>)}
+    </div>
+    {commentsOpen?<DesignCommentsPanel comments={board.comments || []} selected={selected} targetLabel={board.name} onAskComment={onAsk ? (text) => onAsk({ artifactId: artifact.id, artifactType: artifact.type, title: artifact.name, selection: { id: selected?.id || board.id, kind: selected?.type || 'artboard', label: selected?.name || board.name }, comment: text }) : undefined} onAddComment={(value) => addComment(value)} onResolve={(id) => updateBoard({ comments: (board.comments || []).map((item) => item.id === id ? { ...item, resolved: !item.resolved } : item) })} onClose={() => setCommentsOpen(false)}/>:inspectorView==='adjustments'?<div className="dcx-inspector-content dcx-adjustments"><h3>Adjustments</h3><p>Fine-tune the selected design without editing its source. Properties are available now; ask AgentSam to expose additional controls for colors, typography, spacing or component behavior.</p>{onAsk&&<button className="dcx-command-button" onClick={()=>onAsk({artifactId:artifact.id,artifactType:artifact.type,title:artifact.name,selection:{id:selected?.id||board.id,kind:selected?.type||'artboard',label:selected?.name||board.name},comment:'Expose editable adjustment controls for this selection.'})}><Sparkles size={14}/> Ask AgentSam</button>}</div>:<>
+      {(inspectorView==='properties'||splitSource)&&<DesignInspector board={board} selected={selected} onBoard={updateBoard} onObject={(patch) => selected && updateObject(selected.id, patch)} onDelete={() => selected && updateObject(selected.id, { name: '__delete__' })} onUploadImage={uploadImage} onAlign={alignSelected} onToggleComments={() => { setCommentsOpen(true); setInspectorOpen(true); }} commentsCount={(board.comments || []).length}/>}
+      {inspectorView==='code'&&<NativeSelectionCode key={selected?.id||board.id} value={selected||board} split={splitSource} onSplit={()=>setSplitSource(v=>!v)} onApply={patch=>selected?updateObject(selected.id,patch as Partial<CreativeObject>):updateBoard(patch as Partial<Artboard>)}/>}
+    </>}
+  </div> : undefined;
   const commands = <>
     <div className="dcx-desktop-commands">
     <div className="dcx-command-group"><ArtboardMenu onAdd={addBoard}/><InsertMenu onText={() => addObject('text')} onImage={uploadImage} onShape={addShape}/><button className="dcx-command-button" onClick={onOpenReferences}><Library size={15}/> Source library</button><button className={'dcx-command-button' + (commentsOpen ? ' active' : '')} onClick={() => { setCommentsOpen((value) => !value); setInspectorOpen(true); }}><MessageSquare size={14}/> Comments</button><button className="dcx-command-icon" title="Undo" aria-label="Undo" disabled={historyIndex === 0} onClick={undo}><Undo2 size={15}/></button><button className="dcx-command-icon" title="Redo" aria-label="Redo" disabled={historyIndex >= history.length - 1} onClick={redo}><Redo2 size={15}/></button></div>
@@ -1177,7 +1225,7 @@ function AgentSamBuildEditor({ artifact, leading, documentActions, assistant, as
         <div className="dcx-build-capabilities">
           <span>Project files</span><span>IDE and terminal</span><span>Shared conversation</span>
         </div>
-        {onOpenCode ? <button type="button" className="dcx-primary-button" onClick={() => onOpenCode({ artifactId: artifact.id, artifactType: artifact.type, title: artifact.name })}>Continue with AgentSam <Code2 size={14}/></button> : <p className="dcx-build-host-note" role="status">Code editing runs in AgentSam Work. Open Design Canvas inside Work to continue this saved code workspace.</p>}
+        {onOpenCode ? <button type="button" className="dcx-primary-button" onClick={() => onOpenCode({ artifactId: artifact.id, artifactType: artifact.type, title: artifact.name, codeFiles: isCodeDocument(artifact.data)?artifact.data.files:undefined })}>Continue with AgentSam <Code2 size={14}/></button> : <p className="dcx-build-host-note" role="status">Code editing runs in AgentSam Work. Open Design Canvas inside Work to continue this saved code workspace.</p>}
       </div>
     </div>
   </DesignWorkspaceFrame>;
@@ -1309,9 +1357,11 @@ function ArtifactCard({ artifact, onOpen, onRename, onDuplicate, onDelete, onTog
   </article>;
 }
 
-export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: controlledAssistantOpen, onAssistantOpenChange, assistantDock, onAssistantDockChange, initialArtifacts, initialWorkspace, initialName, initialActiveId, initialRoute, onArtifactsChange, onActiveArtifactChange, onOpenCode, onMoveArtifact, onRefreshArtifact, onManagePermissions, onGiveFeedback, onToggleOutputs, outputsOpen = false, onSaveStatusChange, onShareArtifact, onSaveToLibrary, embedded = false }: DesignCanvasAppProps) {
+export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools, assistant, assistantOpen: controlledAssistantOpen, onAssistantOpenChange, assistantDock, onAssistantDockChange, initialArtifacts, initialWorkspace, initialName, initialActiveId, initialReferenceBoardId, initialRoute, onArtifactsChange, onActiveArtifactChange, onOpenCode, onMoveArtifact, onRefreshArtifact, onManagePermissions, onGiveFeedback, onToggleOutputs, outputsOpen = false, onSaveStatusChange, onShareArtifact, onSaveToLibrary, embedded = false }: DesignCanvasAppProps) {
   const [initialState] = useState(() => {
     const loaded = normalizeArtifacts(initialArtifacts ?? (embedded && !onArtifactsChange ? [] : readArtifacts()));
+    if (initialReferenceBoardId) return { artifacts: loaded, activeId: '', route: 'references' as const };
+    if (initialRoute === 'workflows') return { artifacts: loaded, activeId: '', route: 'workflows' as const };
     const selected = initialActiveId ? loaded.find((item) => item.id === initialActiveId) : undefined;
     if (selected) return { artifacts: loaded, activeId: selected.id, route: 'editor' as const };
     if (initialWorkspace) {
@@ -1336,13 +1386,12 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
   const remoteSnapshotsRef = useRef<Map<string, string>>(new Map());
   const remoteSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [activeId, setActiveId] = useState(initialState.activeId);
-  const [route, setRoute] = useState<'gallery' | 'editor' | 'references' | 'brands'>(initialState.route);
+  const [route, setRoute] = useState<'gallery' | 'editor' | 'references' | 'brands' | 'workflows'>(initialState.route);
   const [tab, setTab] = useState<'all' | 'pinned' | 'yours' | 'shared'>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [query, setQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | CreativeType>('all');
   const [filterOpen, setFilterOpen] = useState(false);
-  const [navOpen, setNavOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [deleteId, setDeleteId] = useState('');
   const [renameId, setRenameId] = useState('');
@@ -1353,9 +1402,21 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
   const [templatesError, setTemplatesError] = useState('');
   const [templateBusyId, setTemplateBusyId] = useState('');
   const [templateActionError, setTemplateActionError] = useState('');
-  const [templateInitialCategory, setTemplateInitialCategory] = useState<TemplateCategory>(initialRoute === 'references' ? 'code' : 'for-you');
+  const [templateInitialCategory, setTemplateInitialCategory] = useState<TemplateCategory>(initialRoute === 'references' ? 'code' : initialRoute === 'automations' ? 'automations' : 'for-you');
+  const [galleryTemplates,setGalleryTemplates]=useState(initialRoute === 'automations');
+  const [initialWorkflowDraft, setInitialWorkflowDraft] = useState<Awaited<ReturnType<typeof createWorkflowFromTemplate>> | null>(null);
+  const [returnToAutomationTemplates, setReturnToAutomationTemplates] = useState(false);
+  const openingLocalTemplate = useRef(false);
+  const bundledWorkflowTemplates = typeof location !== 'undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname) && location.port !== '4178'
+    ? localWorkflowTemplates : [];
+  const openWorkflowLibrary = () => {
+    setInitialWorkflowDraft(null);
+    setReturnToAutomationTemplates(false);
+
+    setRoute('workflows');
+  };
   const [templateBrowserOpen, setTemplateBrowserOpen] = useState(initialState.route === 'gallery' && (initialRoute === 'references' || (initialWorkspace === 'slides' && initialName === 'Brand Guidelines')));
-  const [referenceBoardId, setReferenceBoardId] = useState<string>();
+  const [referenceBoardId, setReferenceBoardId] = useState<string | undefined>(initialReferenceBoardId);
   const [pendingImageTemplate, setPendingImageTemplate] = useState<StudioTemplate | null>(null);
   const [pendingImagePrompt, setPendingImagePrompt] = useState('');
   const [integrationNotice, setIntegrationNotice] = useState('');
@@ -1380,7 +1441,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
       .then(async (response) => {
         if (!response.ok) throw new Error('Template catalog could not be loaded (' + response.status + ').');
         const body = await response.json() as { items?: StudioTemplate[] };
-        const supported = (body.items || []).filter((item) => ['page_template', 'document_template', 'spreadsheet_template', 'sheet_template', 'presentation_template', 'slide_template', 'image_generation_template'].includes(item.kind));
+        const supported = (body.items || []).filter((item) => ['page_template', 'document_template', 'spreadsheet_template', 'sheet_template', 'presentation_template', 'slide_template', 'image_generation_template','code_template','design_template','design_system_template','whiteboard_template','automation_template'].includes(item.kind));
         setStudioTemplates(supported);
       })
       .catch((error) => { if (error?.name !== 'AbortError') setTemplatesError(error instanceof Error ? error.message : 'Template catalog could not be loaded.'); })
@@ -1476,20 +1537,20 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
     return matchesTab && matchesType && (!query || haystack.includes(query.toLowerCase()));
   }).sort((a,b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt.localeCompare(a.updatedAt)), [artifacts, tab, filterType, query]);
   const create = (artifact: CreativeArtifact) => { setArtifacts((items) => [artifact, ...items]); setActiveId(artifact.id); setRoute('editor'); };
-  const openTemplateBrowser = () => { setTemplateInitialCategory('for-you'); setTemplateActionError(''); setTemplateBrowserOpen(true); setNavOpen(false); };
-  const openSourceTemplates = () => { setTemplateBrowserOpen(false); setRoute('references'); setNavOpen(false); };
+  const openTemplateBrowser = () => { setTemplateInitialCategory('for-you'); setTemplateActionError(''); setTemplateBrowserOpen(true); };
+  const openSourceTemplates = () => { setTemplateBrowserOpen(false); setRoute('references'); };
   const selectCreation = (type: CreativeType) => {
     if (type === 'code') {
       setTemplateBrowserOpen(false);
       if (onOpenCode) onOpenCode();
       else setIntegrationNotice('Code workspaces run in AgentSam Work. Open Design Canvas inside Work to start a code session.');
-      setNavOpen(false);
+
       return;
     }
     setTemplateBrowserOpen(false);
     setIntegrationNotice('');
     create(makeArtifact(type));
-    setNavOpen(false);
+
   };
   const createFromScratch = (type: CreativeType = 'slides') => {
     setTemplateBrowserOpen(false);
@@ -1568,12 +1629,32 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
 
   const applyStudioTemplate = async (template: StudioTemplate): Promise<boolean> => {
     setTemplateActionError('');
+    if (template.localWorkflowTemplateId) {
+      if (openingLocalTemplate.current) return false;
+      openingLocalTemplate.current = true;
+      setTemplateBusyId(template.id);
+      try {
+        const draft = await createWorkflowFromTemplate(template.localWorkflowTemplateId);
+        setInitialWorkflowDraft(draft);
+        setReturnToAutomationTemplates(true);
+        setTemplateBrowserOpen(false);
+
+        setRoute('workflows');
+        return true;
+      } catch (error) {
+        setTemplateActionError(error instanceof Error ? error.message : 'The workflow draft could not be created.');
+        return false;
+      } finally {
+        openingLocalTemplate.current = false;
+        setTemplateBusyId('');
+      }
+    }
     if (template.kind === 'source_reference') {
       const boardId = sourceTemplates.find(item => item.id === template.id)?.specs?.sourceBoardId;
       if (typeof boardId !== 'string') { setTemplateActionError('This source reference is unavailable.'); return false; }
       setReferenceBoardId(boardId);
       setTemplateBrowserOpen(false);
-      setNavOpen(false);
+
       setRoute('references');
       return true;
     }
@@ -1607,7 +1688,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
         ].join('\n\n');
         onAskAgentSam({ artifactType: 'automation', title: template.title, comment });
         setTemplateBrowserOpen(false);
-        setNavOpen(false);
+
         return true;
       }
       if (template.kind === 'image_generation_template') {
@@ -1628,22 +1709,29 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
         if (payload.type !== 'page' || !isPageDocument(payload.data)) throw new Error('The saved Page template does not contain valid editable Page blocks.');
         create(makeArtifact('page', template.title, reidentifyCreativeData(payload.data)));
         setTemplateBrowserOpen(false);
-        setNavOpen(false);
+
         return true;
       }
       if (template.kind === 'document_template') {
         if (payload.type !== 'document' || !isTextDocument(payload.data)) throw new Error('The saved Document template does not contain valid editable document blocks.');
         create(makeArtifact('document', template.title, reidentifyCreativeData(payload.data)));
         setTemplateBrowserOpen(false);
-        setNavOpen(false);
+
         return true;
       }
       if (template.kind === 'code_template') {
         if (payload.type !== 'code' || !isCodeDocument(payload.data)) throw new Error('The saved Code & UI template does not contain a valid editable CodeDocument.');
         const codeDocument = reidentifyCreativeData(payload.data) as CodeDocument;
-        create(makeArtifact('code', template.title, codeDocument));
+        const artifact=makeArtifact('code', template.title, codeDocument);
+        if(onOpenCode&&['localhost','127.0.0.1','::1'].includes(location.hostname)){
+          onOpenCode({artifactId:artifact.id,artifactType:'code',title:artifact.name,codeFiles:codeDocument.files});
+          setTemplateBrowserOpen(false);
+          setGalleryTemplates(false);
+          return true;
+        }
+        create(artifact);
         setTemplateBrowserOpen(false);
-        setNavOpen(false);
+
         setRoute('editor');
         return true;
       }
@@ -1651,7 +1739,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
         if (payload.type !== 'spreadsheet' || !isSpreadsheetDocument(payload.data)) throw new Error('The saved Spreadsheet template does not contain valid editable sheets.');
         create(makeArtifact('spreadsheet', template.title, reidentifyCreativeData(payload.data)));
         setTemplateBrowserOpen(false);
-        setNavOpen(false);
+
         return true;
       }
       const data = payload.data as { slides?: Slide[] } | undefined;
@@ -1675,7 +1763,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
         create(makeArtifact('slides', template.title, { slides: cleanSlides }));
       }
       setTemplateBrowserOpen(false);
-      setNavOpen(false);
+
       return true;
     } catch (error) {
       setTemplateActionError(error instanceof Error ? error.message : 'The saved template could not be opened.');
@@ -1753,23 +1841,22 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
   const workspaceLabel = active ? active.type === 'page' ? 'Page' : active.type === 'document' ? 'Document' : active.type === 'spreadsheet' ? 'Spreadsheet' : active.type === 'slides' ? 'Slides' : active.type === 'system' ? 'Design System' : active.type === 'code' ? 'Create in Code' : active.type === 'whiteboard' ? 'Whiteboard' : 'Design' : '';
   const leading = active ? (
     <div className="dcx-leading-actions">
-      <button className="dcx-library-menu-button dcx-editor-desktop-menu" type="button" aria-label="Toggle workspace navigation" aria-expanded={navOpen} onClick={() => setNavOpen(value => !value)}>
-        <Menu size={17}/>
-      </button>
       <button className="dcx-back-button dcx-editor-back" type="button" aria-label="Back to all work" onClick={() => { setRoute('gallery'); setActiveId(''); }}>
         <ArrowLeft size={15}/><span>All work</span><span className="dcx-breadcrumb-separator">/</span><span>{workspaceLabel}</span>
       </button>
       <DocumentActionsMenu name={active.name} pinned={active.pinned} currentType={active.type} onRename={() => renameArtifact(active.id)} onDuplicate={() => duplicate(active)} onTogglePin={() => togglePin(active.id)} onExport={() => download(active.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.json', active)} onDelete={() => requestDelete(active.id)} onSaveToLibrary={onSaveToLibrary ? () => onSaveToLibrary(active) : undefined} onShare={onShareArtifact ? () => onShareArtifact(active) : undefined} onHandoff={onOpenCode ? handoffToAgentSam : undefined} onTurnInto={active.type === 'slides' || active.type === 'design' || active.type === 'whiteboard' ? turnInto : undefined} onMoveTo={onMoveArtifact ? () => onMoveArtifact(active) : undefined} onRefresh={onArtifactsChange ? (onRefreshArtifact ? refreshActive : undefined) : refreshActive} onStorage={() => setStorageInfoOpen(true)} onPermissions={onManagePermissions ? () => onManagePermissions(active) : undefined} onFeedback={onGiveFeedback ? () => onGiveFeedback(active) : undefined} onClose={() => { setRoute('gallery'); setActiveId(''); }}/>
     </div>
   ) : undefined;
+  const [shareDocumentOpen,setShareDocumentOpen]=useState(false);
   const documentActions = active ? (
     <div className="dcx-topbar-actions">
       <button className="dcx-topbar-icon" type="button" title={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} onClick={() => void toggleFullscreen()}>
         {fullscreen ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
       </button>
-      {onShareArtifact ? <button className="dcx-topbar-icon" type="button" title="Share document" aria-label="Share document" onClick={() => onShareArtifact(active)}>
-        <Share2 size={16}/>
+      {onShareArtifact ? <button className="dcx-topbar-icon" type="button" title="Share document" aria-label="Share document" onClick={() => setShareDocumentOpen(true)}>
+        <Share2 size={16}/><span>Share</span>
       </button> : null}
+      {shareDocumentOpen && onShareArtifact?<div className="dcx-share-overlay" onClick={()=>setShareDocumentOpen(false)}><section role="dialog" aria-modal="true" aria-label="Share document" className="dcx-share-card" onClick={e=>e.stopPropagation()}><header><strong>Share {active.name}</strong><button aria-label="Close share" onClick={()=>setShareDocumentOpen(false)}><X size={16}/></button></header><p>Share a workspace link with people who already have access. Sharing this link does not change permissions.</p><div className="dcx-share-access"><span aria-hidden="true">⌑</span> Existing workspace access</div><footer><button onClick={()=>{onShareArtifact(active);setShareDocumentOpen(false)}}><Copy size={14}/> Share link</button><button onClick={()=>setShareDocumentOpen(false)}>Done</button></footer></section></div>:null}
       <CreationMenu onOpenTemplates={openTemplateBrowser}/>
       {onToggleOutputs ? <button className="dcx-topbar-icon" type="button" title={outputsOpen ? 'Return to canvas' : 'Show outputs and files'} aria-label={outputsOpen ? 'Return to canvas' : 'Show outputs and files'} aria-pressed={outputsOpen} onClick={onToggleOutputs}>
         {outputsOpen ? <PanelRightClose size={16}/> : <PanelRight size={16}/>}
@@ -1794,14 +1881,20 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
             : active.type === 'code'
               ? <AgentSamBuildEditor artifact={active} leading={leading} documentActions={documentActions} onOpenCode={onOpenCode}/>
               : <DesignEditor artifact={active} onChange={updateActive} onOpenReferences={openSourceTemplates} onAsk={ask} {...editorChrome}/> : null;
-  if (route === 'brands') return <BrandCanvasApp onExit={() => setRoute(active ? 'editor' : 'gallery')}/>;
-  if (route === 'references') return <SourceLibraryApp key={referenceBoardId} initialBoardId={referenceBoardId} assetsBase={embedded ? '/design-canvas/sources' : './sources'} onExit={() => { setRoute(active ? 'editor' : 'gallery'); }}/>;
+  if (route === 'brands') return <BrandCanvasApp canvasTools={canvasTools} onExit={() => setRoute(active ? 'editor' : 'gallery')}/>;
+  if (route === 'workflows') return <WorkflowWorkspace canvasTools={canvasTools} initialDraft={initialWorkflowDraft} onClose={() => {
+    if (returnToAutomationTemplates) {
+      setTemplateInitialCategory('automations');
+      setGalleryTemplates(true);
+    }
+    setRoute('gallery');
+  }} onAsk={onOpenWorkflowChat ?? (onAskAgentSam ? (title,comment) => onAskAgentSam({title,comment,artifactType:'automation'}) : undefined)}/>;
+  if (route === 'references') return <SourceLibraryApp key={referenceBoardId} initialBoardId={referenceBoardId} assetsBase={embedded ? '/design-canvas/sources' : './sources'} onExit={() => { setRoute(active ? 'editor' : 'gallery'); if (!active) { setTemplateInitialCategory('code'); setGalleryTemplates(true); } }}/>;
   return <div ref={rootRef} data-focused-creative={route === 'editor' ? 'true' : undefined} className={'dcx-root' + (embedded ? ' is-embedded' : '') + (route === 'gallery' ? ' is-gallery' : '') + (fullscreen ? ' is-fullscreen' : '')}>
     <main className="dcx-main">
       {route === 'gallery' ? (
         <header className="dcx-appbar">
-          <button className="dcx-library-menu-button" type="button" aria-label="Open Design navigation" aria-expanded={navOpen} onClick={() => setNavOpen(value => !value)}><Menu size={20}/></button>
-          <h1 className="dcx-gallery-title">Design</h1>
+          <h1 className="dcx-gallery-title">PrimeTech</h1>
           <button className="dcx-gallery-tool" type="button" aria-label="Search" title="Search" onClick={() => setSearchOpen(value => !value)}><Search size={20}/></button>
           <MenuPopover label="Create" align="end" className="dcx-gallery-create-menu" triggerClassName="dcx-gallery-create" trigger={<Plus size={22}/>}>
             {close => <>
@@ -1821,9 +1914,12 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
         {searchOpen || query ? <div className="dcx-search is-open dcx-gallery-search-row"><Search size={16}/><input autoFocus value={query} onChange={event=>setQuery(event.target.value)} placeholder="Search your work" aria-label="Search your work"/><button type="button" aria-label="Clear search" onClick={()=>{setQuery('');setSearchOpen(false);}}><X size={16}/></button></div>:null}
         <div className="dcx-library-toolbar">
           <nav className="dcx-library-tabs" role="tablist" aria-label="Work filters">
-            {(['all','pinned','yours','shared'] as const).map(value => <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>{value === 'all' ? 'All' : value === 'pinned' ? 'Pinned' : value === 'yours' ? 'Yours' : 'Shared'}</button>)}
+            {(['all','pinned','yours','shared'] as const).map(value => <button key={value} role="tab" aria-selected={!galleryTemplates && tab === value} className={!galleryTemplates && tab === value ? 'active' : ''} onClick={() => {setGalleryTemplates(false);setTab(value);}}>{value === 'all' ? 'All' : value === 'pinned' ? 'Pinned' : value === 'yours' ? 'Yours' : 'Shared'}</button>)}
+          {embedded&&<button type="button" onClick={()=>{setRoute('brands')}}>Brands</button>}
+          <button role="tab" aria-selected={galleryTemplates} className={galleryTemplates?"active":""} onClick={()=>setGalleryTemplates(v=>!v)}>Templates</button>
           </nav>
           <div className="dcx-gallery-tools">
+          <button className="dcx-gallery-tool" type="button" aria-label="Reference library" title="Reference library" onClick={openSourceTemplates}><Library size={16}/></button>
           <div className="dcx-filter-anchor">
             <button className={'dcx-gallery-tool' + (filterType !== 'all' ? ' active' : '')} title="Filter by type" aria-label="Filter by type" aria-expanded={filterOpen} onClick={() => setFilterOpen(value => !value)}><SlidersHorizontal size={16}/></button>
             {filterOpen ? <div className="dcx-filter-popover" role="group" aria-label="Filter by type">
@@ -1833,48 +1929,39 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
           <button className="dcx-gallery-tool" type="button" title={viewMode === 'grid' ? 'List view' : 'Grid view'} aria-label={viewMode === 'grid' ? 'List view' : 'Grid view'} aria-pressed={viewMode === 'list'} onClick={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}>{viewMode === 'grid' ? <List size={16}/> : <LayoutGrid size={16}/>}</button>
           </div>
         </div>
-        <section className="dcx-create-section">
+        {galleryTemplates && !templateBrowserOpen ?       <TemplateBrowserDialog
+        open={galleryTemplates} inline
+        initialCategory={templateInitialCategory === 'automations' ? 'automations' : 'code'}
+        templates={[...studioTemplates.map((template): TemplateBrowserItem => ({
+          ...template,
+          cover: template.title.trim().toLowerCase() === 'brand guidelines' ? CREATIVE_WIDGET_COVERS['brand-guidelines'] : undefined,
+        })), ...bundledWorkflowTemplates, ...sourceTemplates]}
+        loading={templatesLoading}
+        error={templatesError}
+        actionError={templateActionError}
+        busyId={templateBusyId}
+        onClose={() => { setTemplateBrowserOpen(false); setPendingImageTemplate(null); setPendingImagePrompt(''); }}
+        onSelectTemplate={applyStudioTemplate}
+      /> : null}
+        <section className="dcx-create-section" hidden={galleryTemplates}>
           <div className="dcx-section-label">Make something new</div>
           <div className="dcx-create-grid">
             <button className="dcx-create-tile design" onClick={() => selectCreation('design')}><img src={designCover} alt=""/><span>Design</span></button>
             <button className="dcx-create-tile slides" onClick={() => selectCreation('slides')}><img src={slidesCover} alt=""/><span>Slides</span></button>
             <button className="dcx-create-tile code" onClick={() => selectCreation('code')}><img src={codeCover} alt=""/><span>Create in Code</span></button>
             <button className="dcx-create-tile system" onClick={() => selectCreation('system')}><img src={systemCover} alt=""/><span>Design System</span></button>
-            <button className="dcx-create-tile brand" onClick={() => setRoute('brands')}><span className="dcx-create-brand" aria-hidden="true"><SwatchBook size={30}/></span><span>Brand</span></button>
+            <button className="dcx-create-tile brand" onClick={() => setRoute('brands')}><img src={CREATIVE_WIDGET_COVERS.brand} alt=""/><span>Brand</span></button>
+            <button className="dcx-create-tile workflows" onClick={openWorkflowLibrary}><img src={CREATIVE_WIDGET_COVERS.workflows} alt=""/><span>Workflows</span></button>
             <button className="dcx-create-tile whiteboard" onClick={() => selectCreation('whiteboard')}><img src={whiteboardCover} alt=""/><span>Whiteboard <i>Beta</i></span></button>
           </div>
         </section>
-        <section className="dcx-artifacts-section" aria-label="Saved work"><h2 className="dcx-gallery-section-title">{tab==='all'?'Recent':tab==='pinned'?'Pinned':tab==='shared'?'Shared with you':'Your work'}</h2>
-          {visible.length ? <div className={'dcx-artifact-grid' + (viewMode === 'list' ? ' is-list' : '')}>{visible.map((item) => <ArtifactCard key={item.id} artifact={item} onOpen={() => { setActiveId(item.id); setRoute('editor'); }} onRename={() => renameArtifact(item.id)} onDuplicate={() => duplicate(item)} onTogglePin={() => togglePin(item.id)} onDelete={() => requestDelete(item.id)}/>)}</div> : <EmptyState title={query ? 'No matching work' : tab === 'pinned' ? 'Nothing pinned yet' : tab === 'shared' ? 'Nothing shared with you yet' : 'Your work will appear here'} description={query ? 'Try another search or clear the type filter.' : tab === 'pinned' ? 'Pin a document from its actions menu to find it here.' : tab === 'shared' ? 'Documents shared with you will appear here.' : 'Create a Page, Document, Spreadsheet, presentation, design system or whiteboard, or open Code to work in an existing project.'}/>}
+        <section className="dcx-artifacts-section" aria-label="Saved work" hidden={galleryTemplates}><h2 className="dcx-gallery-section-title">{tab==='all'?'Recent':tab==='pinned'?'Pinned':tab==='shared'?'Shared with you':'Your work'}</h2>
+          {visible.length ? <div className={'dcx-artifact-grid' + (viewMode === 'list' ? ' is-list' : '')}>{visible.map((item) => <ArtifactCard key={item.id} artifact={item} onOpen={() => { if(item.type==='code'&&onOpenCode&&isCodeDocument(item.data)&&['localhost','127.0.0.1','::1'].includes(location.hostname)){onOpenCode({artifactId:item.id,artifactType:'code',title:item.name,codeFiles:item.data.files});return;} setActiveId(item.id); setRoute('editor'); }} onRename={() => renameArtifact(item.id)} onDuplicate={() => duplicate(item)} onTogglePin={() => togglePin(item.id)} onDelete={() => requestDelete(item.id)}/>)}</div> : <EmptyState title={query ? 'No matching work' : tab === 'pinned' ? 'Nothing pinned yet' : tab === 'shared' ? 'Nothing shared with you yet' : 'Your work will appear here'} description={query ? 'Try another search or clear the type filter.' : tab === 'pinned' ? 'Pin a document from its actions menu to find it here.' : tab === 'shared' ? 'Documents shared with you will appear here.' : 'Create a Page, Document, Spreadsheet, presentation, design system or whiteboard, or open Code to work in an existing project.'}/>}
         </section>
         {storageError ? <div className="dcx-storage-warning" role="status">{remoteStore ? 'Changes could not be saved to your AgentSam workspace.' : 'Changes could not be saved in this browser.'}</div> : null}
         {integrationNotice ? <div className="dcx-toast" role="status">{integrationNotice}<button type="button" aria-label="Dismiss message" onClick={() => setIntegrationNotice('')}><X size={13}/></button></div> : null}
         {filterOpen ? <button className="dcx-filter-dismiss" aria-label="Close filters" onClick={() => setFilterOpen(false)}/> : null}
-        {navOpen ? <div className="dcx-library-nav-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setNavOpen(false); }}>
-          <nav className="dcx-library-nav" aria-label="Creative workspace navigation">
-            <div className="dcx-library-nav-heading"><strong>Design</strong><button onClick={() => setNavOpen(false)} aria-label="Close navigation"><X size={16}/></button></div>
-            <button onClick={() => { setRoute('gallery'); setActiveId(''); setNavOpen(false); }}><LayoutGrid size={16}/> All work</button>
-            <div className="dcx-library-nav-label">Library</div>
-            <button onClick={() => { setRoute('brands'); setNavOpen(false); }}><SwatchBook size={16}/> Brand Canvas</button>
-            <button onClick={openSourceTemplates}><Library size={16}/> Reference library</button>
-          </nav>
-        </div> : null}
       </section> : active && editor ? <section className="dcx-editor-view">{editor}</section> : null}
-      {route === 'editor' && navOpen ? <div className="dcx-library-nav-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setNavOpen(false); }}>
-        <nav className="dcx-library-nav" aria-label="Creative workspace navigation">
-          <div className="dcx-library-nav-heading"><strong>Creative workspace</strong><button onClick={() => setNavOpen(false)} aria-label="Close navigation"><X size={16}/></button></div>
-          <button onClick={() => { setRoute('gallery'); setActiveId(''); setNavOpen(false); }}><LayoutGrid size={16}/> All work</button>
-          <div className="dcx-library-nav-label">Create</div>
-          <button onClick={openTemplateBrowser}><Plus size={16}/> Create from templates</button>
-          <button onClick={() => selectCreation('design')}><Shapes size={16}/> Design</button>
-          <button onClick={() => selectCreation('system')}><Settings2 size={16}/> Design system</button>
-          <button onClick={() => selectCreation('whiteboard')}><StickyNote size={16}/> Whiteboard</button>
-          <button onClick={() => selectCreation('code')}><Code2 size={16}/> Open Code</button>
-          <div className="dcx-library-nav-label">Library</div>
-          <button onClick={() => { setRoute('brands'); setNavOpen(false); }}><SwatchBook size={16}/> Brand Canvas</button>
-            <button onClick={openSourceTemplates}><Library size={16}/> Reference library</button>
-        </nav>
-      </div> : null}
       {storageInfoOpen && active ? <div className="dcx-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setStorageInfoOpen(false); }}><div className="dcx-modal" role="dialog" aria-modal="true" aria-labelledby="dcx-storage-title"><div className="dcx-modal-heading"><strong id="dcx-storage-title">Document storage</strong><button type="button" aria-label="Close storage details" onClick={() => setStorageInfoOpen(false)}><X size={16}/></button></div><p>{onArtifactsChange ? 'This document is stored in your AgentSam Creative Workspace and synchronized through the host artifact service.' : 'This document is stored in this browser’s local Design Canvas workspace.'}</p>{onArtifactsChange ? <Field label="Persistence"><input readOnly value="AgentSam Creative Workspace"/></Field> : <Field label="Storage key"><input readOnly value={STORAGE_KEY}/></Field>}<Field label="Document"><input readOnly value={active.name}/></Field><Field label="Artifact ID"><input readOnly value={active.id}/></Field><Field label="Approximate record size"><input readOnly value={(JSON.stringify(active).length).toLocaleString() + ' characters'}/></Field><div className="dcx-modal-actions"><button type="button" className="dcx-secondary-button" onClick={() => setStorageInfoOpen(false)}>Close</button><button type="button" className="dcx-primary-button" onClick={() => { download(active.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.json', active); setStorageInfoOpen(false); }}>Export backup</button></div></div></div> : null}
       {renameId ? <div className="dcx-modal-backdrop"><form className="dcx-modal" onSubmit={(event) => { event.preventDefault(); setArtifacts((items) => items.map((item) => item.id === renameId ? { ...item, name: renameValue, updatedAt: new Date().toISOString() } : item)); setRenameId(''); }}><div className="dcx-modal-heading"><strong>Rename</strong><button type="button" onClick={() => setRenameId('')}><X size={16}/></button></div><Field label="Name"><input value={renameValue} onChange={(event) => setRenameValue(event.target.value)} autoFocus/></Field><div className="dcx-modal-actions"><button type="button" className="dcx-secondary-button" onClick={() => setRenameId('')}>Cancel</button><button className="dcx-primary-button">Save</button></div></form></div> : null}
       <input ref={presentationImportInput} hidden type="file" accept=".json,application/json" onChange={(event) => { void importPresentationFile(event.currentTarget.files?.[0]); event.currentTarget.value = ''; }}/>
@@ -1886,7 +1973,7 @@ export function DesignCanvasApp({ onAskAgentSam, assistant, assistantOpen: contr
         templates={[...studioTemplates.map((template): TemplateBrowserItem => ({
           ...template,
           cover: template.title.trim().toLowerCase() === 'brand guidelines' ? CREATIVE_WIDGET_COVERS['brand-guidelines'] : undefined,
-        })), ...sourceTemplates]}
+        })), ...bundledWorkflowTemplates, ...sourceTemplates]}
         loading={templatesLoading}
         error={templatesError}
         actionError={templateActionError}

@@ -21,15 +21,23 @@ export type DesignWorkspacePromptRequest = {
   error?: string;
 };
 
-export function AnnotationToggle({className=""}:{className?:string}={}) {
+export function AnnotationToggle({className="", label="Annotate page"}:{className?:string; label?:string}={}) {
   const [active, setActive] = useState(false);
   useEffect(() => {
     const update = (event: Event) => setActive(Boolean((event as CustomEvent<{ selecting: boolean }>).detail?.selecting));
     window.addEventListener('agentsam:annotation-state', update);
     return () => window.removeEventListener('agentsam:annotation-state', update);
   }, []);
-  return <IconAction type="button" className={`as-nav-button as-side-stage-annotation ${className}`.trim()} data-annotation-control="" data-active={active ? 'true' : 'false'} aria-pressed={active} label={active ? 'Stop annotating' : 'Annotate page'} hint={active ? 'Stop annotating (Esc)' : 'Select an element to annotate'} onClick={() => window.dispatchEvent(new Event('agentsam:annotate'))}><MousePointer2 size={18} /></IconAction>;
+  return <IconAction type="button" className={`as-nav-button as-side-stage-annotation ${className}`.trim()} data-annotation-control="" data-active={active ? 'true' : 'false'} aria-pressed={active} label={active ? 'Stop annotating' : label} hint={active ? 'Stop annotating (Esc)' : 'Select an element to annotate'} onClick={() => window.dispatchEvent(new Event('agentsam:annotate'))}><MousePointer2 size={18} /></IconAction>;
 }
+export const REVEAL_CANVAS_CHAT = 'agentsam:reveal-canvas-chat';
+
+function annotationScope() {
+  const visible = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector))
+    .find(element => element.getClientRects().length > 0);
+  return visible('[data-specialty-canvas]') || visible('[data-agentsam-annotation-scope]') || null;
+}
+
 export function AnnotationHelper() {
   const [selecting, setSelecting] = useState(false);
   const [miniAttachments, setMiniAttachments] = useState<ComposerAttachment[]>([]);
@@ -78,9 +86,7 @@ export function AnnotationHelper() {
       event.currentTarget.value = '';
       void attachMiniFiles(files);
     }}/>
-    <MiniAgentSam selecting={selecting} onSelectingChange={setSelecting} scope={() =>
-      Array.from(document.querySelectorAll<HTMLElement>('[data-agentsam-annotation-scope]')).find(element => element.getClientRects().length > 0) || null
-    } onSubmit={async (prompt, selection: AnnotationSelection) => {
+    <MiniAgentSam selecting={selecting} onSelectingChange={setSelecting} scope={annotationScope} onSubmit={async (prompt, selection: AnnotationSelection) => {
     const store = useWorkStore.getState();
     // A specialist editor may claim this contextual prompt and execute it through
     // its own authenticated domain API. The shared MiniAgentSam remains the only UI.
@@ -95,7 +101,8 @@ export function AnnotationHelper() {
       if (request.handle) { await request.handle(); return 'Canvas edit started.'; }
       if (request.error) throw new Error(request.error);
     }
-    const id = store.activeChatId;
+    const specialty = annotationScope()?.hasAttribute('data-specialty-canvas');
+    const id = store.activeChatId || (specialty ? store.startChat() : '');
     if (!id) throw new Error('Open a conversation first.');
     // Keep the selected resource structured: the user's visible draft stays clean.
     // Sending the main chat attaches this context to the message envelope.
@@ -114,7 +121,10 @@ export function AnnotationHelper() {
       setMiniAttachments([]);
     }
     store.setDraft(id, [store.drafts[id], prompt].filter(Boolean).join('\n\n'));
-    if (window.matchMedia('(max-width: 1099px)').matches) {
+    if (specialty) {
+      window.dispatchEvent(new Event(REVEAL_CANVAS_CHAT));
+      if (store.sideFocused) store.setSideFocused(false);
+    } else if (window.matchMedia('(max-width: 1099px)').matches) {
       store.setWorkSurface('chat');
       store.setSideOpen(false);
     }

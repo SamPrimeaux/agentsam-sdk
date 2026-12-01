@@ -68,7 +68,8 @@ export function NavProvider({
   // Hosted Ecommerce navigation is a separately bundled React root. Normalize
   // external snapshots once per store identity before subscribing to them.
   const stateStore = useMemo(() => suppliedStore ? stabilizeNavStateStore(suppliedStore) : ownedStore, [suppliedStore, ownedStore]);
-  const { menu, desktopOpen, mobileOpen, isMobile, isPeeking, width } = useSyncExternalStore(stateStore.subscribe, stateStore.getSnapshot, stateStore.getSnapshot);
+  const getServerSnapshot = useMemo(() => createNavState({ desktopOpen: defaultOpen }).getSnapshot, [defaultOpen]);
+  const { menu, desktopOpen, mobileOpen, isMobile, isPeeking, width } = useSyncExternalStore(stateStore.subscribe, stateStore.getSnapshot, getServerSnapshot);
   const setMenu = useCallback((menu: string | null) => stateStore.setState({ menu }), [stateStore]);
   const setPeeking = useCallback((isPeeking: boolean) => stateStore.setState({ isPeeking }), [stateStore]);
   const [loadedKey, setLoadedKey] = useState<string | undefined>();

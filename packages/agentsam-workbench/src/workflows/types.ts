@@ -96,6 +96,7 @@ export type WorkflowGraph = {
   description?: string | null;
   lifecycle: WorkflowLifecycle;
   entryNodeKey?: string | null;
+  metadata?: Record<string, unknown>;
   nodes: WorkflowGraphNode[];
   edges: WorkflowGraphEdge[];
   ui?: Record<string, unknown>;
@@ -190,6 +191,7 @@ export type WorkflowStudioHost = {
 };
 
 export type WorkflowStudioProps = {
+  hideIdentity?: boolean;
   workflow: WorkflowGraph | null;
   host?: WorkflowStudioHost;
   loading?: boolean;

@@ -1,10 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { CanvasConversation } from "@/components/workbench/canvas-conversation";
+import { SplitHandle } from "@/components/shell/split-handle";
+import { REVEAL_CANVAS_CHAT } from "../../../../agentsam/AnnotationHelper";
 import { CanvasEntryStage } from "@/components/workbench/canvas-entry-stage";
 import { CreativeWorkspaceStage } from "@/components/workbench/creative-workspace-stage";
 import { useWorkStore } from "@/lib/work/store";
 
-type CanvasSearch = { canvas?: string; host?: string; site_id?: string; template?: string; library?: "sources"; workspace?: "creative" };
+type CanvasSearch = { canvas?: string; host?: string; site_id?: string; template?: string; library?: "sources"; workspace?: "creative"; view?: "workflows" | "automations"; artboard?: string };
+const referenceId = /^[a-z0-9-]+:[a-z0-9_./-]+\.html$/i;
 const identifier = /^[A-Za-z0-9_-]{1,160}$/;
 
 export const Route = createFileRoute("/(apps)/admin/canvas")({
@@ -14,6 +18,8 @@ export const Route = createFileRoute("/(apps)/admin/canvas")({
     site_id: typeof search.site_id === "string" && identifier.test(search.site_id) ? search.site_id : undefined,
     template: typeof search.template === "string" && identifier.test(search.template) ? search.template : undefined,
     library: search.library === "sources" ? "sources" : undefined,
+    view: search.view === "workflows" || search.view === "automations" ? search.view : undefined,
+    artboard: typeof search.artboard === "string" && search.artboard.length <= 240 && referenceId.test(search.artboard) ? search.artboard : undefined,
     workspace: search.workspace === "creative" ? "creative" : undefined,
   }),
   component: CanvasPage,
@@ -23,24 +29,46 @@ export const Route = createFileRoute("/(apps)/admin/canvas")({
 function CanvasPage() {
   const search = Route.useSearch();
   const hydrated = useWorkStore(state => state.hydrated);
-  const [tabId, setTabId] = useState<string | null>(null);
-  const tab = useWorkStore(state => state.sideTabs.find(item => item.id === tabId));
+  const [targetTab, setTargetTab] = useState<{ id: string; target: string } | null>(null);
+  const tab = useWorkStore(state => state.sideTabs.find(item => item.id === targetTab?.id));
   const initialized = useRef<string | null>(null);
+  const layout = useRef<HTMLDivElement>(null);
+  const [chatVisible, setChatVisible] = useState(false);
+  const [chatMounted, setChatMounted] = useState(false);
+  const [chatWidth, setChatWidth] = useState(360);
+  const openChat = useCallback(() => {
+    const work = useWorkStore.getState();
+    if (!work.chats.some(chat => chat.id === work.activeChatId)) work.startChat();
+    setChatMounted(true);
+    setChatVisible(true);
+  }, []);
+  const closeChat = () => {
+    setChatVisible(false);
+    requestAnimationFrame(() => layout.current?.querySelector<HTMLElement>('[aria-label="Show AgentSam chat"]')?.focus());
+  };
+  useEffect(() => {
+    window.addEventListener(REVEAL_CANVAS_CHAT, openChat);
+    return () => window.removeEventListener(REVEAL_CANVAS_CHAT, openChat);
+  }, [openChat]);
   useEffect(() => {
     if (!hydrated) return;
     const query = new URLSearchParams();
-    if (search.canvas) query.set("canvas", search.canvas);
+    const legacyArtifact = /^#\/design\/([A-Za-z0-9_-]{1,160})$/.exec(window.location.hash)?.[1];
+    const canvas = search.canvas || legacyArtifact;
+    if (canvas) query.set("canvas", canvas);
     if (search.host) query.set("host", search.host);
     if (search.site_id) query.set("site_id", search.site_id);
     if (search.template) query.set("template", search.template);
     if (search.library) query.set("library", search.library);
     if (search.workspace) query.set("workspace", search.workspace);
+    if (search.view) query.set("view", search.view);
+    if (search.artboard) query.set("artboard", search.artboard);
     const target = query.toString();
     if (initialized.current === target) return;
     initialized.current = target;
     const work = useWorkStore.getState();
     const existing = work.sideTabs.find(item => item.kind === "design");
-    const hasExplicitDocumentTarget = Boolean(search.canvas || search.host || search.site_id || search.template || search.workspace);
+    const hasExplicitDocumentTarget = Boolean(canvas || search.host || search.site_id || search.template || search.workspace || search.view || search.artboard);
     const id = existing && !hasExplicitDocumentTarget
       ? existing.id
       : work.openSideTab("design", {
@@ -50,9 +78,27 @@ function CanvasPage() {
       work.setActiveSideTab(existing.id);
       work.setSideOpen(false);
     }
-    setTabId(id);
+    setTargetTab({ id, target });
   }, [hydrated, search]);
-  return <div className="h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-background" data-design-workspace="canvas">
-    {tab ? (search.site_id || (search.host && !["slides","design","code","system","whiteboard"].includes(search.host)) ? <CanvasEntryStage tab={tab} openSources={search.library === "sources"} /> : <CreativeWorkspaceStage tab={tab} />) : <div role="status" className="grid h-full place-items-center text-sm text-muted-foreground">Opening Canvas…</div>}
+  const otherCanvas = search.site_id || (search.host && !["slides","design","code","system","whiteboard"].includes(search.host));
+  const showChat = chatVisible && !otherCanvas;
+  return <div ref={layout} className="studio-canvas-layout" data-canvas-chat={showChat ? "visible" : "hidden"}
+    style={{ "--studio-canvas-chat-width": chatWidth + "px" } as CSSProperties}>
+    {chatMounted && <aside className="studio-canvas-chat" aria-label="AgentSam canvas chat" hidden={!showChat}>
+      <CanvasConversation onClose={closeChat} />
+    </aside>}
+    {showChat && <SplitHandle className="studio-canvas-separator" label="Resize canvas chat" min={288} max={560} value={chatWidth}
+      onDoubleClick={() => setChatWidth(360)}
+      onDrag={delta => setChatWidth(width => {
+        const available = layout.current?.clientWidth ?? 900;
+        const max = Math.max(288, Math.min(560, Math.floor(available * .46)));
+        return Math.max(288, Math.min(max, Math.min(width, max) + delta));
+      })} />}
+    <div className="studio-canvas-editor" data-design-workspace="canvas">
+      {tab ? (otherCanvas
+        ? <CanvasEntryStage tab={tab} openSources={search.library === "sources"} />
+        : <CreativeWorkspaceStage key={targetTab?.target} tab={tab} chatVisible={showChat} onShowChat={openChat} onToggleChat={showChat ? closeChat : openChat} />)
+        : <div role="status" className="grid h-full place-items-center text-sm text-muted-foreground">Opening Canvas…</div>}
+    </div>
   </div>;
 }

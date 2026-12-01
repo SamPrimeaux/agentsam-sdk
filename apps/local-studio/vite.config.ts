@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Plugin } from "vite";
@@ -15,6 +15,8 @@ import { themeSurfacesPlugin } from "./scripts/theme-surfaces-plugin.mjs";
 import { consoleDevPlugin } from "./scripts/console-dev-plugin.mjs";
 // @ts-expect-error Dev-only JS plugin; never part of the deployment bundle.
 import { localMediaIntakePlugin } from "./scripts/local-media-intake-plugin.mjs";
+// @ts-expect-error Dev-only JS plugin using the device SQLite runtime.
+import { localWorkflowCanvasPlugin } from "./scripts/workflow-canvas-dev.mjs";
 import { isMigrationFile } from "./scripts/migration-plan.mjs";
 
 // The CMS frontend is linked from a sibling application. With
@@ -580,8 +582,34 @@ export default defineConfig(({ command, isPreview }) => ({
     noExternal: [/^@radix-ui\//],
   },
   plugins: [
+    // Keep old local PrimeTech links while the AgentSam shell owns navigation.
+    {
+      name: "local-primetech-entry",
+      apply: "serve",
+      configureServer(server) {
+        server.middlewares.use((req, res, next) => {
+          const url = new URL(req.url || "/", "http://localhost");
+          const { pathname } = url;
+          if (["/primetech", "/primetech/", "/primetech/index.html", "/design-canvas", "/design-canvas/"].includes(pathname)) {
+            url.searchParams.set("workspace", "creative");
+            res.writeHead(302, { Location: "/admin/canvas?" + url.searchParams, "Cache-Control": "no-store" });
+            res.end();
+            return;
+          }
+          if (!pathname.startsWith("/primetech/") && !pathname.startsWith("/design-canvas/sources/")) return next();
+          const relative = pathname.startsWith("/primetech/") ? pathname.slice("/primetech/".length) : pathname.slice("/design-canvas/".length);
+          if (!relative || !/^[a-zA-Z0-9_./-]+$/.test(relative) || relative.split("/").includes("..")) { res.statusCode = 400; res.end("Invalid asset path"); return; }
+          const file = join(designCanvasPackageRoot, "dist", relative);
+          const ext = relative.split(".").pop()?.toLowerCase() || "";
+          const mime: Record<string,string> = { html:"text/html", js:"text/javascript", css:"text/css", json:"application/json", svg:"image/svg+xml", png:"image/png", webp:"image/webp", jpg:"image/jpeg", jpeg:"image/jpeg", gif:"image/gif" };
+          try { const body = readFileSync(file); res.setHeader("Content-Type", mime[ext] || "application/octet-stream"); res.setHeader("Cache-Control", "no-store"); res.setHeader("X-Content-Type-Options", "nosniff"); res.end(body); }
+          catch { res.statusCode = 404; res.end("PrimeTech build asset not found"); }
+        });
+      },
+    },
     consoleDevPlugin(),
     localMediaIntakePlugin(),
+    localWorkflowCanvasPlugin(),
     themeSurfacesPlugin(),
     pgliteBootstrapPlugin(),
     // Before tanstackStart so /auth/popup never falls through to the SPA.

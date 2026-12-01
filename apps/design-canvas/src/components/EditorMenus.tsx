@@ -6,7 +6,7 @@ import {
   Pencil, Presentation, Share2, Shapes, Square, Star, StickyNote, Table2, Trash2, Triangle, Type, ArrowRight, ChevronRight, MessageSquare, Folder, RefreshCw, HardDrive, Shield, X, FileText, Sparkles,
   ZoomIn, ZoomOut, Eye, Magnet, Ruler, Hand, MousePointer2, Columns2, List,
 } from 'lucide-react';
-import type { ChartType, CreativeObject, CreativeType } from '../creative-model';
+import { makeSlidePreset, type ChartType, type CreativeObject, type CreativeType } from '../creative-model';
 
 export type ShapeKind = NonNullable<CreativeObject['shape']>;
 
@@ -228,7 +228,7 @@ export function DocumentActionsMenu({ name, pinned, currentType, onRename, onDup
       <div className="dcx-menu-document-heading">{name}</div>
       {onShare ? <MenuAction label="Share" icon={<Share2 size={15}/>} detail="Share a private workspace link" onClick={onShare} close={close}/> : null}
       <MenuAction label="Export" icon={<FileText size={15}/>} detail="Download editable AgentSam JSON" onClick={onExport} close={close}/>
-      {onHandoff ? <MenuAction label="Handoff to AgentSam" icon={<Sparkles size={15}/>} detail="Continue in a new design-aware Work conversation" onClick={onHandoff} close={close}/> : null}
+      {onHandoff ? <MenuAction label="Hand off to AgentSam" icon={<svg viewBox="0 0 72 56" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 48C9.9 48 3 41.4 3 32.5c0-8 5.7-14.6 13.6-15.7C19 8.7 26.5 3 35.5 3c10 0 18.1 7.1 19.8 16.5C63 21 69 27.1 69 34.7 69 42.5 62.5 48 54 48h-8l-4 4H30l-4-4z"/><path d="m25 23 8 8-8 8m13 0h13"/></svg>} detail="Build this design in AgentSam Code" onClick={onHandoff} close={close}/> : null}
       <MenuDivider/>
       <MenuAction label={pinned ? 'Unpin' : 'Pin'} icon={<Pin size={15}/>} onClick={onTogglePin} close={close}/>
       <MenuAction label="Rename" icon={<Pencil size={15}/>} onClick={onRename} close={close}/>
@@ -326,11 +326,11 @@ export function SlideLayoutMenu({ onAdd, label = 'Add slide' }: { onAdd: (kind: 
         const value = theme.getPropertyValue('--dcx-' + token).trim();
         if (value) panelRef.current?.style.setProperty('--dcx-' + token, value);
       }
-      const width = Math.min(352, window.innerWidth - 24);
-      const height = Math.min(560, window.innerHeight - 24);
+      const width = Math.min(248, window.innerWidth - 24);
+      const height = Math.min(400, window.innerHeight - 24);
       const right = rect.right + 12;
       const left = right + width <= window.innerWidth - 12 ? right : Math.max(12, rect.left - width - 12);
-      const top = Math.max(12, Math.min(rect.top, window.innerHeight - height - 12));
+      const top = Math.max(12, Math.min(rect.top < 80 ? rect.bottom + 6 : rect.bottom - height, window.innerHeight - height - 12));
       setPosition({ top, left, width });
     };
     const onPointerDown = (event: PointerEvent) => {
@@ -354,13 +354,12 @@ export function SlideLayoutMenu({ onAdd, label = 'Add slide' }: { onAdd: (kind: 
   }, [open]);
   return <>
     <button ref={triggerRef} type="button" className="dcx-slide-layout-trigger" aria-label={label} aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen((value) => !value)}>
-      <Plus size={15}/><span>{label}</span><ChevronDown size={12}/>
+      <Plus size={16}/><span>{label}</span>
     </button>
     {open ? createPortal(<div className="dcx-slide-layout-panel" ref={panelRef} role="dialog" aria-label="Add slide layout" style={{ top: position.top, left: position.left, width: position.width }}>
-      <div className="dcx-slide-layout-panel-heading"><div><strong>Add a slide</strong><small>Choose a starting layout</small></div><button type="button" aria-label="Close slide layouts" onClick={() => setOpen(false)}><X size={15}/></button></div>
       <div className="dcx-slide-layout-grid">{layouts.map((layout) => <button type="button" className="dcx-slide-layout-card" key={layout.kind} onClick={() => { setOpen(false); onAdd(layout.kind); }}>
-        <span className={'dcx-slide-layout-preview is-' + layout.preview} aria-hidden="true"><i/><i/><i/><i/><i/></span>
-        <span className="dcx-slide-layout-card-copy"><strong>{layout.kind}</strong><small>{layout.detail}</small></span>
+        <span className="dcx-slide-layout-preview" aria-hidden="true"><svg viewBox="0 0 1200 675" width="100%" height="100%">{(() => {const slide=makeSlidePreset(layout.kind);return <><rect width="1200" height="675" fill={slide.background}/>{slide.objects.map((obj,index)=>obj.type==='text'?<rect key={index} x={obj.x} y={obj.y} width={Math.min(obj.w,Math.max(40,(obj.text?.length||5)*(obj.fontSize||28)*.45))} height={Math.min(obj.h,(obj.fontSize||28)*.78)} rx="4" fill="none" stroke={obj.color||'#666'} opacity=".6" strokeWidth="3" strokeDasharray="8 5"/>:<rect key={index} x={obj.x} y={obj.y} width={obj.w} height={obj.h} rx="5" fill={obj.fill||'none'} stroke="#888" strokeWidth="2" opacity=".75"/>)}</>})()}</svg></span>
+        <span className="dcx-slide-layout-card-copy"><strong>{layout.kind}</strong></span>
       </button>)}</div>
     </div>, document.body) : null}
   </>;
@@ -404,14 +403,14 @@ export function SlideInsertToolbar({ activeTool, onToolChange, onText, onImage, 
     ['funnel','Funnel chart'],['treemap','Treemap'],
   ];
   return <div className="dcx-slide-insert-toolbar" role="toolbar" aria-label="Slide insert tools">
-    <button type="button" className={'dcx-slide-insert-action' + (activeTool === 'select' ? ' active' : '')} aria-pressed={activeTool === 'select'} onClick={() => onToolChange('select')}><MousePointer2 size={16}/><span>Select</span></button>
-    <button type="button" className={'dcx-slide-insert-action' + (activeTool === 'hand' ? ' active' : '')} aria-pressed={activeTool === 'hand'} onClick={() => onToolChange('hand')}><Hand size={16}/><span>Hand</span></button>
+    <button type="button" className={'dcx-slide-insert-action' + (activeTool === 'select' ? ' active' : '')} aria-pressed={activeTool === 'select'} aria-label="Select" title="Select" onClick={() => onToolChange('select')}><MousePointer2 size={16}/><span>Select</span></button>
+    <button type="button" className={'dcx-slide-insert-action' + (activeTool === 'hand' ? ' active' : '')} aria-pressed={activeTool === 'hand'} aria-label="Hand" title="Hand" onClick={() => onToolChange('hand')}><Hand size={16}/><span>Hand</span></button>
     <span className="dcx-slide-insert-divider" aria-hidden="true"/>
-    <button type="button" className="dcx-slide-insert-action" onClick={onText}><Type size={16}/><span>Text</span></button>
-    <button type="button" className="dcx-slide-insert-action" onClick={onImage}><Image size={16}/><span>Image</span></button>
-    <button type="button" className="dcx-slide-insert-action" onClick={onNewSvg}><Code2 size={16}/><span>SVG</span></button>
-    <button type="button" className="dcx-slide-insert-action" onClick={onMedia}><Play size={16}/><span>Media</span></button>
-    <button type="button" className="dcx-slide-insert-action" onClick={onTable}><Table2 size={16}/><span>Table</span></button>
+    <button type="button" className="dcx-slide-insert-action" aria-label="Insert text" title="Insert text" onClick={onText}><Type size={16}/><span>Text</span></button>
+    <button type="button" className="dcx-slide-insert-action" aria-label="Insert image" title="Insert image" onClick={onImage}><Image size={16}/><span>Image</span></button>
+    <button type="button" className="dcx-slide-insert-action" aria-label="Insert SVG" title="Insert SVG" onClick={onNewSvg}><Code2 size={16}/><span>SVG</span></button>
+    <button type="button" className="dcx-slide-insert-action" aria-label="Insert media" title="Insert media" onClick={onMedia}><Play size={16}/><span>Media</span></button>
+    <button type="button" className="dcx-slide-insert-action" aria-label="Insert table" title="Insert table" onClick={onTable}><Table2 size={16}/><span>Table</span></button>
     <MenuPopover label="Insert shape" trigger={<><Shapes size={16}/><span>Shape</span><ChevronDown size={11}/></>} triggerClassName="dcx-slide-insert-action">
       {(close) => <><div className="dcx-menu-section-label">Shapes</div><div className="dcx-shape-menu-grid">{shapes.map((item) => <button key={item.kind} type="button" role="menuitem" title={item.label} aria-label={item.label} onClick={() => { onShape(item.kind); close(); }}>{item.icon}<span>{item.label}</span></button>)}</div></>}
     </MenuPopover>
@@ -419,7 +418,7 @@ export function SlideInsertToolbar({ activeTool, onToolChange, onText, onImage, 
       {(close) => <>{charts.map(([type,label]) => <MenuAction key={type} label={label} icon={<BarChart3 size={14}/>} onClick={() => onChart(type)} close={close}/>)}</>}
     </MenuPopover>
     <span className="dcx-slide-insert-divider" aria-hidden="true"/>
-    <button type="button" className="dcx-slide-insert-action" onClick={onComment}><MessageSquare size={16}/><span>Comment</span></button>
-    {onAsk ? <button type="button" className="dcx-slide-insert-action is-agent" onClick={onAsk}><Sparkles size={16}/><span>Ask AgentSam</span></button> : null}
+    <button type="button" className="dcx-slide-insert-action" aria-label="Add comments" title="Add comments" onClick={onComment}><MessageSquare size={16}/><span>Comment</span></button>
+    {onAsk ? <button type="button" className="dcx-slide-insert-action is-agent" aria-label="Ask AgentSam" title="Ask AgentSam" onClick={onAsk}><Sparkles size={16}/><span>Ask AgentSam</span></button> : null}
   </div>;
 }
