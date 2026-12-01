@@ -28,6 +28,12 @@ bucket = f"(SELECT id FROM r2_buckets WHERE bucket_name = {q(args.bucket)})"
 out = [f"-- {len(manifest['families'])} families from {manifest.get('source','manifest')} manifest ({manifest.get('updated_at','')})"]
 for fam in manifest["families"]:
     variants = [{k: f[k] for k in ("key", "subset", "weight", "style", "bytes", "sha256") if k in f} for f in fam["files"]]
+    if fam.get("variable") and fam.get("weights"):
+        # Variable files cover a range; @font-face needs it as "min max".
+        span = f"{min(fam['weights'])} {max(fam['weights'])}"
+        for v in variants:
+            if v.get("weight") == "wght":
+                v["range"] = span
     vj = json.dumps(variants, separators=(",", ":"))
     out.append(
         "INSERT INTO fonts (id, account_id, slug, family, category, source, bucket_id, variable, variants_json, license, license_key)\n"

@@ -6,8 +6,10 @@
 --               platform slug for that account).
 --   bucket_id   r2_buckets.id holding the files. The public URL is resolved from the
 --               bucket row (custom_domain) + variant key, never stored per font.
---   variants_json  [{ "key"|"url", "subset", "weight", "style", "bytes", "sha256" }]
---               weight is "400".."900" for static files and "wght" for a variable axis.
+--   variants_json  [{ "key"|"url", "subset", "weight", "style", "bytes", "sha256", "range"? }]
+--               weight is "400".."900" for static files; for a variable axis it is "wght"
+--               and "range" holds the supported span for @font-face, e.g. "300 800".
+--               Only weights that have a file are listed, so pickers never offer a missing one.
 --               Use "key" for files in bucket_id and "url" for external hosts.
 --   source      fontsource | upload | external
 -- Themes reference a font by slug, e.g. cms_themes.typography_json {"heading":"fraunces"}.
