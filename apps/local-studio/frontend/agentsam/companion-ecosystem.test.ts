@@ -138,7 +138,7 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   assert.match(codeStyles, /code-workspace__workspace-name/);
   assert.match(code, /<Composer/);
   assert.match(code, /CodeBranchPicker/);
-  assert.match(code, /Choose where AgentSam works/);
+  assert.match(code, /Select workspace/);
   assert.match(code, /Connect a local workspace/);
   assert.doesNotMatch(composer, /GPT-6 Sol Light|displayLabel=/);
   assert.doesNotMatch(modelSelect, /displayLabel|triggerDisplayLabel/);
