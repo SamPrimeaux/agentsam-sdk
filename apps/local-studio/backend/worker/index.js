@@ -880,6 +880,22 @@ export default {
     const composerActionAsset = await handleComposerActionAssetRequest(request, env);
     if (composerActionAsset) return composerActionAsset;
 
+    // The four flat Media Library category links are dashboard routes, not R2
+    // object keys. Resolve these exact entries before the public /media/{key}
+    // handler; deeper paths such as /media/images/photo.webp remain real assets.
+    if ((request.method === "GET" || request.method === "HEAD") &&
+        /^\/media\/(images|videos|models|files)\/?$/.test(url.pathname)) {
+      const canonical = canonicalStudioPath(url.pathname);
+      if (canonical) {
+        const target = new URL(url);
+        target.pathname = canonical;
+        return new Response(null, {
+          status: 301,
+          headers: { location: target.toString(), 'cache-control': 'private, max-age=300' },
+        });
+      }
+    }
+
     // Media-library files are public storefront assets, but WEBSITE_ASSETS is a
     // shared bucket: only keys registered in media_assets are served.
     if (url.pathname.startsWith("/media/") && env.WEBSITE_ASSETS && env.DB) {
