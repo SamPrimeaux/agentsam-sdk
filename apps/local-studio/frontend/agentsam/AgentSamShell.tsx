@@ -207,7 +207,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       try { doc = frame.contentDocument; } catch { return; }
       if (!doc?.documentElement) return;
       doc.documentElement.dataset.theme = theme;
-      const host = document.querySelector('.as-nav-scope') ?? document.documentElement;
+      const host = frame.closest('.agentsam-shell') ?? document.documentElement;
       const computed = getComputedStyle(host);
       const roles = {
         bg: 'canvas', surface: 'surface', 'surface-2': 'hover',
@@ -226,7 +226,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     frame.addEventListener('load', sync);
     sync();
     return () => frame.removeEventListener('load', sync);
-  }, [theme, navTokens]);
+  }, [pathname, theme, accent, navTokens]);
 
   const [navigationStore, setNavigationStore] = useState<NavStateStore | undefined>(() =>
     typeof window === 'undefined' ? undefined : (window as Window & { __agentsamNavigationStore?: NavStateStore }).__agentsamNavigationStore);
@@ -964,14 +964,14 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     window.dispatchEvent(new Event('agentsam:workspace-navigation'));
     return () => {if(host.__agentsamWorkspaceNavigation===projection)delete host.__agentsamWorkspaceNavigation;};
   },[state.chats,state.activeChatId,workProjects,historyStatus]);
-  return <CompanionProvider accountKey={hostedAccountId || user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={false} mobileBreakpoint={760} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (hostedAccountId || (user && !user.isDevFallback ? user.id : "local"))}>
+  return <CompanionProvider accountKey={hostedAccountId || user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={false} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (hostedAccountId || (user && !user.isDevFallback ? user.id : "local"))}>
     <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-side-stage={state.sideOpen && !isCanvasRoute && !compactViewport ? "open" : "closed"} data-side-dock={resolvedSideDock} style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties} data-platform-console="true" data-conversation={isConversation ? "true" : "false"} data-application-context={isCanvasRoute ? 'primetech' : isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
       <Nav.Sidenav />
       <div className="agentsam-main">
         {isConversation ? (
           <Nav.Topbar className="platform-console-topbar" data-global-header="true">
             <div className="as-nav-topbar-leading">
-              <div className="agentsam-mobile-brand-controls md:hidden">
+              <div className="agentsam-mobile-brand-controls agentsam-nav-compact-only">
                 <Nav.TopbarLogo toggle />
                 <AgentSamProductSwitcher active="agentsam" onSelect={selectProduct} />
               </div>
@@ -984,7 +984,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
             </div>
           </Nav.Topbar>
         ) : isCodeApplication || (isCanvasRoute && !compactViewport) ? null : (
-          <Nav.Topbar className="platform-console-topbar md:hidden" data-global-header="true">
+          <Nav.Topbar className="platform-console-topbar agentsam-nav-compact-only" data-global-header="true">
             <div className="as-nav-topbar-leading agentsam-mobile-brand-controls">
               <Nav.TopbarLogo toggle />
               <AgentSamProductSwitcher active={isCodeApplication ? 'code' : 'agentsam'} onSelect={selectProduct} />
@@ -1029,7 +1029,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
             </aside>
           </> : null}
         </div>
-        <AgentSamLaunchDock />
+        {!(compactViewport && isConversation) && !isCodeApplication ? <AgentSamLaunchDock /> : null}
       </div><CliDrawer /><CommandPalette />
       <ChatShareDialog open={sharing} onOpenChange={setSharing} chat={chat ?? null} />
       <Dialog open={avatarDialogOpen} onOpenChange={setAvatarDialogOpen}><DialogContent>

@@ -213,7 +213,7 @@ body.agentsam-shared-navigation .console-topbar [data-shared-nav-toggle][aria-ex
 /* Hosted drawer starts at the console body's actual edge, not a second
    guessed header offset. Keep its width identical to the workspace push. */
 @media(max-width:900px){
- body.agentsam-shared-navigation{--agentsam-mobile-push-width:min(82dvw,20rem)}
+ body.agentsam-shared-navigation{--agentsam-mobile-push-width:min(80dvw,20rem)}
  body.agentsam-shared-navigation .console-body{position:relative;min-height:0}
  body.agentsam-shared-navigation .console-sidenav.admin-sidebar:has(.as-nav-mobile-push-shell){position:relative!important;height:100%;min-height:0;z-index:50}
  body.agentsam-shared-navigation .as-nav-mobile-push-shell .as-nav-mobile-drawer{position:fixed;top:0;bottom:0;height:100dvh;max-height:100dvh;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -298,11 +298,11 @@ body.agentsam-shared-navigation .console-topbar [data-shared-nav-toggle][aria-ex
   }
   body.agentsam-shared-navigation:has(.as-nav-mobile-push-shell[data-open="true"]) .console-topbar {
     transform: translate3d(var(--agentsam-mobile-push-width),0,0);
-    border-top-left-radius: 24px;
+    border-top-left-radius: 54px;
     overflow: clip;
   }
   body.console-theme.agentsam-shared-navigation:has(.as-nav-mobile-push-shell[data-open="true"]) .console-workspace {
-    border-radius: 0 0 0 24px;
+    border-radius: 0 0 0 54px;
     box-shadow: none;
   }
   /* The full-height drawer is behind the foreground; its header is not
