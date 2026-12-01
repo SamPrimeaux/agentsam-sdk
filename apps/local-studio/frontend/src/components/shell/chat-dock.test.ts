@@ -46,3 +46,19 @@ test("fullscreen expands the Side Stage, keeps the conversation composer mounted
   assert.match(styles, /\[data-chat-collapsed="true"\] \[data-agent-conversation-body\]/);
   assert.match(styles, /agentsam-fullview-chat \[data-agent-conversation-composer\]/);
 });
+
+test("Design Canvas uses the shared desktop Side Stage with an AgentSam tab and the + New tab action", async () => {
+  const route = await readFile(new URL("../../routes/(apps)/admin/canvas.tsx", import.meta.url), "utf8");
+  const shell = await readFile(new URL("../../../agentsam/AgentSamShell.tsx", import.meta.url), "utf8");
+  const stage = await readFile(new URL("../workbench/side-stage.tsx", import.meta.url), "utf8");
+
+  assert.match(route, /creativeHosts = \["page", "document", "spreadsheet", "slides", "design", "code", "system", "whiteboard"\]/);
+  assert.match(route, /work\.setSideOpen\(true\)/);
+  assert.match(route, /agentsam:side-stage-show-primary-chat/);
+  assert.match(route, /sideOpen && primaryChatVisible/);
+  assert.match(shell, /primaryChat=\{isCanvasRoute \?/);
+  assert.doesNotMatch(shell, /state\.sideOpen && !isCanvasRoute && !compactViewport/);
+  assert.match(stage, /data-side-tab-id="primary-canvas-chat"/);
+  assert.match(stage, /openSideTab\("newtab", \{ ephemeral: false \}\)/);
+  assert.match(stage, /setPrimaryChatSelected\(false\)/);
+});
