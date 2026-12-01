@@ -9,7 +9,7 @@ const src=new URL('../backend/migrations/1363_onboarding_stock_six.sql',import.m
 const sql=readFileSync(src,'utf8');
 const packageSql=readFileSync(
  new URL('../backend/migrations/1364_cms_stock_package_manifests.sql',import.meta.url),'utf8');
-const catalog=JSON.parse(readFileSync(new URL('../../../apps/design-canvas/public/sources/stock/catalog.json',import.meta.url),'utf8'));
+const catalog=JSON.parse(readFileSync(new URL('../../../apps/design-canvas/frontend/public/sources/stock/catalog.json',import.meta.url),'utf8'));
 const slugs=['choose-a-plan','start-trial-checkout','setup-goals','workspace-setup','first-run-home','style-spec-bw'];
 function setup(){
  const db=new DatabaseSync(':memory:');

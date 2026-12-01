@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 
-const appPath = new URL('../src/DesignCanvasApp.tsx', import.meta.url);
-const modelPath = new URL('../src/creative-model.ts', import.meta.url);
+const appPath = new URL('../frontend/src/DesignCanvasApp.tsx', import.meta.url);
+const modelPath = new URL('../frontend/src/creative-model.ts', import.meta.url);
 
 async function loadModel() {
   const result = await build({
@@ -141,7 +141,7 @@ test('code and whiteboard copies retain workspace identity and re-key document n
 
 test('Design quick-create gallery keeps shared covers and Brand Guidelines remains a catalog preview', async () => {
   const app = await readFile(appPath, 'utf8');
-  const browser = await readFile(new URL('../src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
+  const browser = await readFile(new URL('../frontend/src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
   const covers = await readFile(new URL('../../../packages/agentsam-workbench/src/widgets/creative-covers.ts', import.meta.url), 'utf8');
   for (const name of ['slides', 'design', 'design-in-code', 'design-system', 'whiteboard']) {
     assert.ok(app.includes("CREATIVE_WIDGET_COVERS['" + name + "']") || app.includes('CREATIVE_WIDGET_COVERS.' + name.replaceAll('-', '')), 'gallery should use the shared ' + name + ' cover');
@@ -158,8 +158,8 @@ test('Design quick-create gallery keeps shared covers and Brand Guidelines remai
 
 test('gallery keeps shared creation covers and opens the shared template browser', async () => {
   const app = await readFile(appPath, 'utf8');
-  const browser = await readFile(new URL('../src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
-  const css = await readFile(new URL('../src/design-canvas.css', import.meta.url), 'utf8');
+  const browser = await readFile(new URL('../frontend/src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../frontend/src/design-canvas.css', import.meta.url), 'utf8');
   for (const label of ['All', 'Pinned', 'Yours', 'Shared with you', 'Search your work']) assert.ok(app.includes(label), 'gallery should expose ' + label);
   assert.ok(app.includes('dcx-gallery-create'), 'gallery should expose its primary Create action');
   assert.ok(app.includes('<TemplateBrowserDialog'), 'gallery should use the shared template browser');
@@ -184,7 +184,7 @@ test('presentation and image-template uploads use the shared Cloudflare OAuth me
 
 test('Design Canvas template browser reads studio_templates and applies real stored payloads', async () => {
   const app = await readFile(appPath, 'utf8');
-  const browser = await readFile(new URL('../src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
+  const browser = await readFile(new URL('../frontend/src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes("fetch('/api/work/cad/catalog?app=design-canvas'"));
   for (const kind of ['presentation_template', 'slide_template', 'image_generation_template', 'automation_template']) assert.ok(browser.includes(kind));
   assert.ok(app.includes('fetch(template.payloadUrl'));
@@ -193,7 +193,7 @@ test('Design Canvas template browser reads studio_templates and applies real sto
   assert.ok(browser.includes("{ id: 'automations', label: 'Automations' }"));
   assert.ok(app.includes("template.kind === 'automation_template'"));
   assert.ok(app.includes("onAskAgentSam({ artifactType: 'automation'"));
-  assert.ok(app.includes('label="Browse templates"'));
+  assert.ok(app.includes('label="Templates"'));
   assert.ok(!browser.includes('dcx-template-start-card'));
   assert.ok(app.includes('Prompt: '));
   assert.ok(app.includes('activeIdAtInsert'));
@@ -255,9 +255,9 @@ test('CodeDocument artboard templates validate and duplicate with a remapped act
 
 test('Code & UI gallery is editable-template-first and full-screen on desktop', async () => {
   const app = await readFile(appPath, 'utf8');
-  const dialog = await readFile(new URL('../src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
-  const css = await readFile(new URL('../src/design-canvas.css', import.meta.url), 'utf8');
-  const sourceLibrary = await readFile(new URL('../src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
+  const dialog = await readFile(new URL('../frontend/src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../frontend/src/design-canvas.css', import.meta.url), 'utf8');
+  const sourceLibrary = await readFile(new URL('../frontend/src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes("template.kind === 'code_template'"));
   assert.ok(app.includes("setRoute('references')"));
   assert.ok(dialog.includes("code: ['code_template']"));
@@ -275,7 +275,7 @@ test('new Design Systems start with real empty collections', async () => {
 });
 
 test('Brand Guidelines is catalog-driven and is not bundled as a hardcoded runtime deck', async () => {
-  const modelSource = await readFile(new URL('../src/creative-model.ts', import.meta.url), 'utf8');
+  const modelSource = await readFile(new URL('../frontend/src/creative-model.ts', import.meta.url), 'utf8');
   const app = await readFile(appPath, 'utf8');
   assert.doesNotMatch(modelSource, /brandGuidelinesSlides|Brand Foundations|Applications & Governance/);
   assert.ok(app.includes("fetch('/api/work/cad/catalog?app=design-canvas'"));
@@ -335,7 +335,7 @@ test('image collection is derived from actual document content', async () => {
 
 test('editor chrome exposes implemented actions rather than decorative reference controls', async () => {
   const source = await readFile(appPath, 'utf8');
-  const menus = await readFile(new URL('../src/components/EditorMenus.tsx', import.meta.url), 'utf8');
+  const menus = await readFile(new URL('../frontend/src/components/EditorMenus.tsx', import.meta.url), 'utf8');
   for (const control of ['DocumentActionsMenu', 'CreationMenu', 'InsertMenu', 'ZoomControls', 'PresentMenu', 'ArtboardMenu']) {
     assert.ok(menus.includes('function ' + control), control + ' should be a reusable production control');
   }
@@ -348,7 +348,7 @@ test('editor chrome exposes implemented actions rather than decorative reference
 
 test('document menu only exposes host actions with real adapters and reports the actual storage source', async () => {
   const app = await readFile(appPath, 'utf8');
-  const menus = await readFile(new URL('../src/components/EditorMenus.tsx', import.meta.url), 'utf8');
+  const menus = await readFile(new URL('../frontend/src/components/EditorMenus.tsx', import.meta.url), 'utf8');
   for (const action of ['onShare', 'onHandoff', 'onMoveTo', 'onRefresh', 'onStorage', 'onPermissions', 'onFeedback']) {
     assert.ok(menus.includes('{' + action + ' ? <MenuAction'), action + ' should only render when its host adapter exists');
   }
@@ -370,23 +370,26 @@ test('creative app uses the shared workspace frame and host-owned integration bo
   assert.match(source, /function SlideEditor/);
   assert.match(source, /function DesignEditor/);
   assert.match(source, /function DesignSystemEditor/);
-  assert.match(source, /No colors yet/);
-  assert.match(source, /No type styles yet/);
-  assert.match(source, /Start with a blank artboard/);
+  const systemPage = await readFile(new URL('../frontend/src/system/DesignSystemPage.tsx', import.meta.url), 'utf8');
+  assert.match(systemPage, /No colors yet/);
+  assert.match(systemPage, /No type styles or font files yet/);
+  for (const label of ['New color', 'New type style', 'New set']) assert.match(systemPage, new RegExp(label));
+  assert.match(source, /Insert objects to build this artboard/);
   assert.doesNotMatch(source, /Chart data \(JSON\)|Table data \(JSON\)/);
   assert.match(source, /onArtifactsChange/);
   assert.match(source, /if \(onOpenCode\) onOpenCode\(\);/);
   assert.match(source, /Code workspaces run in AgentSam Work/);
   assert.match(source, /onOpenCode \? <button/);
-  assert.match(source, /Open Design Canvas inside Work to continue this saved code workspace/);
-  assert.match(source, /remoteStore = embedded && !onArtifactsChange/, 'standalone preview does not invoke host-owned persistence');
-  const templateBrowser = await readFile(new URL('../src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
+  assert.match(source, /Open PrimeTech inside Work to continue this saved code workspace/);
+  assert.match(source, /remoteStore = \(embedded \|\| storage === 'hosted'\) && !onArtifactsChange/, 'persistence is remote only when embedded in a host or explicitly hosted');
+  assert.match(source, /storage = 'local'/, 'a bare standalone mount keeps documents in this browser');
+  const templateBrowser = await readFile(new URL('../frontend/src/components/TemplateBrowserDialog.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(templateBrowser, /Open Design Canvas in AgentSam Work/, 'standalone and embedded use the same catalog');
   assert.doesNotMatch(source, /An eight-slide starting deck for your identity/);
   assert.doesNotMatch(source, /brandGuidelinesSlides/);
   assert.doesNotMatch(source, /disabled=\{!onAsk\}/, 'standalone mode must not show dead host-integration controls');
-  assert.match(source, /\{onAsk \? <button className=\"dcx-setup-card\"/);
-  const referenceSource = await readFile(new URL('../src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
+  assert.match(systemPage, /\{onAsk \? <button type="button" data-agent-target="sync-github" onClick=\{\(\) => onAsk\('github'\)\}/, 'design-system start cards that need the agent are absent, not disabled, without a host');
+  const referenceSource = await readFile(new URL('../frontend/src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
   for (const internalLabel of ['Source-backed artboards', 'Source-owned HTML artboards', 'Session-only edits', 'This does not write into the Git checkout']) {
     assert.ok(!referenceSource.includes(internalLabel), internalLabel + ' must not leak into the product UI');
   }
@@ -429,8 +432,8 @@ test('slide reordering moves a slide without dropping or re-keying document cont
 });
 
 test('slide layout picker uses a fixed portal side panel outside the scrolling slide rail', async () => {
-  const menus = await readFile(new URL('../src/components/EditorMenus.tsx', import.meta.url), 'utf8');
-  const css = await readFile(new URL('../src/design-canvas.css', import.meta.url), 'utf8');
+  const menus = await readFile(new URL('../frontend/src/components/EditorMenus.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../frontend/src/design-canvas.css', import.meta.url), 'utf8');
   assert.ok(menus.includes('createPortal('));
   assert.ok(menus.includes('dcx-slide-layout-panel'));
   assert.ok(menus.includes('dcx-slide-layout-grid'));
@@ -439,8 +442,8 @@ test('slide layout picker uses a fixed portal side panel outside the scrolling s
 });
 
 test('editor dropdowns portal above clipped toolbars while staying inside the embedded workspace', async () => {
-  const menus = await readFile(new URL('../src/components/EditorMenus.tsx', import.meta.url), 'utf8');
-  const css = await readFile(new URL('../src/design-canvas.css', import.meta.url), 'utf8');
+  const menus = await readFile(new URL('../frontend/src/components/EditorMenus.tsx', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../frontend/src/design-canvas.css', import.meta.url), 'utf8');
   assert.match(menus, /useLayoutEffect/);
   assert.match(menus, /createPortal\([\s\S]*?\{popover\}[\s\S]*?document\.body\)/);
   assert.match(menus, /closest\('\.dcx-root'\)/);
@@ -453,7 +456,7 @@ test('editor dropdowns portal above clipped toolbars while staying inside the em
 
 test('Slides editor exposes reference-led layout, view, and bottom insert controls', async () => {
   const source = await readFile(appPath, 'utf8');
-  const menus = await readFile(new URL('../src/components/EditorMenus.tsx', import.meta.url), 'utf8');
+  const menus = await readFile(new URL('../frontend/src/components/EditorMenus.tsx', import.meta.url), 'utf8');
   for (const layout of ['Blank', 'Title', 'Section', 'Title + body', 'Bullets', 'Two columns', 'Summary']) {
     assert.ok(menus.includes("['" + layout + "'") || menus.includes("'" + layout + "'"), layout + ' layout should be selectable');
   }
@@ -468,7 +471,7 @@ test('Slides editor exposes reference-led layout, view, and bottom insert contro
 
 test('gallery artifact cards render native content previews and keep a three-column desktop, two-column mobile grid', async () => {
   const source = await readFile(appPath, 'utf8');
-  const css = await readFile(new URL('../src/design-canvas.css', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../frontend/src/design-canvas.css', import.meta.url), 'utf8');
   assert.match(source, /function ArtifactPreviewSurface/);
   assert.match(source, /function ArtifactPreview\(/);
   assert.match(source, /dcx-artifact-preview-slides/);
@@ -480,7 +483,7 @@ test('gallery artifact cards render native content previews and keep a three-col
 });
 
 test('Open artboard activates the selected sandbox preview instead of selecting the same card again', async () => {
-  const source = await readFile(new URL('../src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
+  const source = await readFile(new URL('../frontend/src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
   assert.match(source, /setSelected\(b\.id\);setFocus\(true\);setInteract\(true\)/);
   const fit = source.slice(source.indexOf('function fitReference'), source.indexOf('useEffect', source.indexOf('function fitReference')));
   assert.doesNotMatch(fit, /setInteract\(false\)/);

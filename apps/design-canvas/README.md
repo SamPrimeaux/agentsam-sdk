@@ -1,16 +1,37 @@
-# AgentSam Design Canvas — installable app source
+# PrimeTech
 
-The primary authored source is apps/design-canvas/src/DesignCanvasApp.tsx. AgentSam Design provides eight creative destinations: Page, Document, Spreadsheet, Slides, Design, Create in Code, Design System, and Whiteboard. Code hands off to the existing AgentSam Work IDE and shared composer; it does not mount a second code editor. The app includes an eight-slide Brand Guidelines presentation, native editable slide/design objects, selection-driven properties, comments, and clean empty states for newly created design systems. The original source-backed interactive HTML artboards remain available through the Reference Library; they are preserved as original source documents and are not flattened screenshots.
+PrimeTech is the product name of this app (formerly "AgentSam Design Canvas"). Registry identity is unchanged on purpose: the app id stays `design-canvas` and the npm package stays `@inneranimalmedia/agentsam-design-canvas` until a coordinated registry/D1 rename is run. Everything user-facing, and all new code, is PrimeTech.
 
-The shared resizable workspace frame is reused from @inneranimalmedia/agentsam-workbench. The app accepts host-owned artifact and assistant callbacks (initialArtifacts, onArtifactsChange, onAskAgentSam, onShareArtifact, and onSaveToLibrary). When embedded without a host artifact callback, it uses the existing authenticated Work Canvas API and agentsam_artifacts registry with revision-aware saves; standalone preview drafts remain browser-local only. It does not create a second creative artifact registry.
+PrimeTech provides Page, Document, Spreadsheet, Slides, Design, Design System, Whiteboard and Create-in-Code destinations in one workspace. Run it standalone, or install it into a host.
 
-## Local
+## Layout
+
+    apps/design-canvas/
+      agentsam.app.json     the one config source (name, entrypoints, backend block, brand)
+      frontend/             the UI: index.html, src/, public/ (sources, covers, brand icons), dist/ (built)
+      backend/              server.mjs (static + document API), store.mjs (file store), config.mjs
+      bin/primetech.mjs     CLI: start | doctor | info
+      scripts/              build and data tooling (build.mjs, generate-brand.mjs, import/publish scripts)
+      test/                 node --test suites for both halves
+
+The frontend never imports the backend. The only contract between them is HTTP: `/api/work/canvases` (list, create, read, update with `If-Match`, archive) and `/api/primetech/health`.
+
+## Run
 
     npm --prefix apps/design-canvas run build
+    npm --prefix apps/design-canvas run start      # http://127.0.0.1:4178/
     npm --prefix apps/design-canvas run doctor
-    npm --prefix apps/design-canvas run preview
-    # http://127.0.0.1:4178/
 
+`primetech start [--port 4178] [--host 127.0.0.1] [--data .primetech/data]`. Defaults come from the `backend` block of `agentsam.app.json`; there are no environment-variable overrides. Documents are written as one JSON file each under `.primetech/data/canvases/` in the directory you run it from (gitignored); deleting a document moves it to `.primetech/data/archive/`, never destroys it.
+
+## Standalone or shared
+
+- **Standalone:** `primetech start` serves the built frontend and the document API from one process. The page detects the backend (`/api/primetech/health`) and persists to disk; open it from any browser on that machine and see the same documents. Without a backend (static hosting, `file://`) it falls back to this browser's localStorage.
+- **Shared / installed in a host:** a host that implements the same `/api/work/canvases` contract (Local Studio does) mounts the frontend with `embedded` or `storage="hosted"` and owns auth and storage. The backend is also importable (`createPrimeTech(config).handle(req, res)`) to mount inside any Node host.
+
+## Brand
+
+`frontend/src/brand/primetech-brand.json` is the single source for the P mark: one geometry, five facets, eight colorways (Prime Spectrum, Prime Electric, Core Mono, Reverse, Alloy Blue, Industrial Ember, Lagoon, Technical Slate) and the entry-point map that assigns each surface its colorway. `<PrimeMark entry="slides"/>` renders it in the UI; `scripts/generate-brand.mjs` emits the static files under `frontend/public/brand/primetech/icons/` (named `p-prime-<colorway>[-tile].svg`), `favicon.svg`, `favicon.ico`, `apple-touch-icon.png` and `site.webmanifest` on every build. Standalone, the tab icon and title follow the open surface.
 
 ## Creative workspaces
 
@@ -37,7 +58,7 @@ The agentsam.app.v1 manifest is compatible with the Local Studio included-app bu
 - Source-backed artboards and onboarding screens are interactive imported design documents, not proof that checkout, billing, or user signup are wired to the live backend.
 - The theme tokens are preserved under design-system/.
 - Design Canvas is a dedicated creative workspace using the shared DesignWorkspaceFrame; it is not a replacement for the separate Local Studio native CanvasStage/CanvasInspector. The Native Canvas entry remains available for that existing editor.
-- Standalone drafts persist in localStorage and export as portable JSON. Hosted Local Studio documents use the existing authenticated Work Canvas API and artifact registry for account-level persistence.
+- Standalone drafts persist through the PrimeTech backend when one is serving the page (file store), otherwise in localStorage, and export as portable JSON. Hosted Local Studio documents use the existing authenticated Work Canvas API and artifact registry for account-level persistence.
 - npm publication and hosted installation are separate release steps. Publishing the package does not deploy first-party HTTPS assets or install the app for an account; those remain explicit host/catalog operations.
 
 ## Platform stock and route ownership

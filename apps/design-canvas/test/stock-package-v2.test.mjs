@@ -7,7 +7,7 @@ import {
   validateStockSourceFile,sha256,
 } from '../scripts/stock-package-v2.mjs';
 
-const dir=new URL('../public/sources/stock/',import.meta.url);
+const dir=new URL('../frontend/public/sources/stock/',import.meta.url);
 const catalog=JSON.parse(readFileSync(new URL('catalog.json',dir),'utf8'));
 
 test('v2 packages preserve human-stable identities, versioned manifests and all source references',()=>{

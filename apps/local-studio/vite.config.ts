@@ -404,7 +404,7 @@ export default defineConfig(({ command, isPreview }) => ({
       },
       {
         find: /^@inneranimalmedia\/agentsam-design-canvas\/react$/,
-        replacement: resolvePath(designCanvasPackageRoot, "src/index.ts"),
+        replacement: resolvePath(designCanvasPackageRoot, "frontend/src/index.ts"),
       },
       {
         find: /^@inneranimalmedia\/agentsam-workbench\/capabilities$/,

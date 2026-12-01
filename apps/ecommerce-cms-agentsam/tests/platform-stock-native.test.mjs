@@ -11,7 +11,7 @@ const require=createRequire(import.meta.url);
 const {JSDOM}=require("jsdom");
 const stock=globalThis.ThemePlatformStock;
 const portable=globalThis.ThemePortableSections;
-const catalog=JSON.parse(readFileSync(new URL("../../design-canvas/public/sources/stock/catalog.json",import.meta.url),"utf8"));
+const catalog=JSON.parse(readFileSync(new URL("../../design-canvas/frontend/public/sources/stock/catalog.json",import.meta.url),"utf8"));
 
 async function withDom(run){
   const dom=new JSDOM("<!doctype html><html><body></body></html>");

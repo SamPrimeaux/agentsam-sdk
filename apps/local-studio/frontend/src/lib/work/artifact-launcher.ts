@@ -9,10 +9,6 @@ export type ArtifactCreationKind = "docs" | "slides" | "sheets" | "design" | "da
 export function startArtifactCreation(kind: ArtifactCreationKind) {
   const work = useWorkStore.getState();
   work.setSideOpen(false);
-  if (kind === "data") {
-    navigateApp("/admin/artifacts?create=data");
-    return;
-  }
   const workspace = kind === "docs" ? "document" : kind === "sheets" ? "spreadsheet" : kind;
   navigateApp("/admin/canvas?host=" + encodeURIComponent(workspace));
 }

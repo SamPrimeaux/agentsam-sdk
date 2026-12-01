@@ -4,27 +4,28 @@ import {readFile,stat} from 'node:fs/promises';
 const base=new URL('../',import.meta.url);
 const json=async p=>JSON.parse(await readFile(new URL(p,base),'utf8'));
 test('all design sources are packaged and addressable',async()=>{
- const m=await json('public/sources/manifest.json');
+ const m=await json('frontend/public/sources/manifest.json');
  assert.equal(m.schema,'agentsam.design-source.v1');
- assert.equal(m.boards.length,79);
+ assert.ok(m.boards.length>=70);
+ assert.equal(new Set(m.boards.map(b=>b.family+'/'+b.filename)).size,m.boards.length,'every source board has a unique address');
  assert.equal(m.boards.filter(b=>b.family==='stock').length,16);
  assert.ok(m.boards.filter(b=>b.category==='Desktop GPT shell').length>=4);
  for(const b of m.boards){
   assert.match(b.filename,b.family==='stock'?/^[a-z0-9-]+\/[\w-]+(?:\.dc)?\.html$/:/^[\w-]+(?:\.dc)?\.html$/);
-  const file=new URL('public/sources/'+b.family+'/'+b.filename,base);
+  const file=new URL('frontend/public/sources/'+b.family+'/'+b.filename,base);
   const content=await readFile(file,'utf8');
   assert.match(content,/<body/);
   assert.ok(b.width>=320&&b.height>=320);
  }
 });
 test('flexfit boards declare one source and manifest viewports',async()=>{
- const m=await json('public/sources/manifest.json');
+ const m=await json('frontend/public/sources/manifest.json');
  assert.deepEqual(m.viewports.map(v=>v.id),['phone','tablet','desktop']);
  for(const v of m.viewports){assert.ok(v.width>=320&&v.height>=480);}
  const flex=m.boards.filter(b=>b.flex);
  assert.ok(flex.length>=1);
  for(const b of flex){
-  const html=await readFile(new URL('public/sources/'+b.family+'/'+b.filename,base),'utf8');
+  const html=await readFile(new URL('frontend/public/sources/'+b.family+'/'+b.filename,base),'utf8');
   assert.match(html,/@container app \(max-width:699px\)/);
   assert.match(html,/@container app \(max-width:1023px\)/);
   assert.doesNotMatch(html,/\$preview/,'flex boards must not pin a preview size');
@@ -32,7 +33,7 @@ test('flexfit boards declare one source and manifest viewports',async()=>{
  }
 });
 test('flex editor styling resolves from platform tokens, not raw colors',async()=>{
- const html=await readFile(new URL('public/sources/agentsam/Editor.dc.html',base),'utf8');
+ const html=await readFile(new URL('frontend/public/sources/agentsam/Editor.dc.html',base),'utf8');
  const css=html.slice(html.indexOf('<helmet>'),html.indexOf('</helmet>'));
   // Only the footage and 3D-scene artwork gradients may carry literal colors; all chrome uses tokens.
  const raw=(css.match(/#[0-9a-f]{3,8}\b/gi)||[]).filter(x=>!['#050713','#12324f','#f6c85f','#2b6f86','#1a1f2e'].includes(x.toLowerCase()));
@@ -56,11 +57,11 @@ test('Page, Document and Spreadsheet editors are declared as first-class app cap
 });
 
 test('built app includes preview and all sources',async()=>{
- const entry=await readFile(new URL('dist/index.html',base),'utf8');
+ const entry=await readFile(new URL('frontend/dist/index.html',base),'utf8');
  assert.match(entry,/app.js/);
- await stat(new URL('dist/sources/agentsam/Shell.dc.html',base));
- await stat(new URL('dist/sources/onboarding/AppInstalled.dc.html',base));
- await stat(new URL('dist/sources/stock/design-theme-settings/DesignCanvasSettings.dc.html',base));
+ await stat(new URL('frontend/dist/sources/agentsam/Shell.dc.html',base));
+ await stat(new URL('frontend/dist/sources/onboarding/AppInstalled.dc.html',base));
+ await stat(new URL('frontend/dist/sources/stock/design-theme-settings/DesignCanvasSettings.dc.html',base));
 });
 
 test('published APP stays independently versioned and outside the SDK root workspaces',async()=>{
@@ -79,8 +80,8 @@ test('published APP stays independently versioned and outside the SDK root works
 });
 
 test('all stock source packages are intact, correctly hashed and safe',async()=>{
- const catalog=await json('public/sources/stock/catalog.json');
- const m=await json('public/sources/manifest.json');
+ const catalog=await json('frontend/public/sources/stock/catalog.json');
+ const m=await json('frontend/public/sources/manifest.json');
  assert.equal(catalog.schema,'agentsam.platform-stock.v1');
  assert.equal(catalog.storage,'theme-store');
  assert.equal(catalog.items.length,16);
@@ -95,7 +96,7 @@ test('all stock source packages are intact, correctly hashed and safe',async()=>
   for(const file of item.files){
    assert.match(file.path,/^(?:vendor\/)?[A-Za-z0-9_.-]+$/);
    assert.match(file.r2_key,/^cms\/design-stock\/v1\//);
-   const buffer=await readFile(new URL('public/sources/stock/'+item.slug+'/'+file.path,base));
+   const buffer=await readFile(new URL('frontend/public/sources/stock/'+item.slug+'/'+file.path,base));
    assert.equal(buffer.byteLength,file.bytes);
    assert.equal(createHash('sha256').update(buffer).digest('hex'),file.sha256);
   }

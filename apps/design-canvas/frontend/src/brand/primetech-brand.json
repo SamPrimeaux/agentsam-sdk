@@ -1,0 +1,127 @@
+{
+  "name": "PrimeTech",
+  "viewBox": [
+    520,
+    612
+  ],
+  "tile": {
+    "size": 640,
+    "radius": 132,
+    "translate": [
+      83,
+      39
+    ],
+    "scale": 0.92
+  },
+  "facets": [
+    "top",
+    "right",
+    "left",
+    "bottom",
+    "mid"
+  ],
+  "geometry": {
+    "top": "M140 140 L240 2 L342 2 L376 140 Z",
+    "right": "M370 2 L520 140 L520 270 L421 270 L440 220 Z",
+    "left": "M0 142 L140 184 L140 222 L0 449 Z",
+    "bottom": "M146 282 L146 612 L6 502 Z",
+    "mid": "M270 302 L502 302 L314 440 L178 440 Z"
+  },
+  "colorways": {
+    "prime-spectrum": {
+      "label": "Prime Spectrum",
+      "note": "Original six-color family / five facets",
+      "tile": "#0b0d12",
+      "top": "#ff2d3d",
+      "right": "#ff7a1f",
+      "left": "#8a4fff",
+      "bottom": "#22c55e",
+      "mid": "#00b3f0"
+    },
+    "prime-electric": {
+      "label": "Prime Electric",
+      "note": "Cyan / blue / violet",
+      "tile": "#08152b",
+      "top": "#26dfff",
+      "right": "#1479ff",
+      "left": "#3867f6",
+      "bottom": "#6451f9",
+      "mid": "#028fec"
+    },
+    "core-mono": {
+      "label": "Core Mono",
+      "note": "Unchanged shape / white on charcoal",
+      "tile": "#080a0f",
+      "top": "#ffffff",
+      "right": "#ffffff",
+      "left": "#ffffff",
+      "bottom": "#ffffff",
+      "mid": "#ffffff"
+    },
+    "reverse": {
+      "label": "Reverse",
+      "note": "Unchanged shape / black on white",
+      "tile": "#ffffff",
+      "top": "#101317",
+      "right": "#101317",
+      "left": "#101317",
+      "bottom": "#101317",
+      "mid": "#101317"
+    },
+    "alloy-blue": {
+      "label": "Alloy Blue",
+      "note": "Steel / graphite / electric blue",
+      "tile": "#11161f",
+      "top": "#f1f5f9",
+      "right": "#b3c0d2",
+      "left": "#5e6d83",
+      "bottom": "#317bf5",
+      "mid": "#0ea5e9"
+    },
+    "industrial-ember": {
+      "label": "Industrial Ember",
+      "note": "Warm manufacturing / industrial",
+      "tile": "#160f15",
+      "top": "#ffb347",
+      "right": "#ff762a",
+      "left": "#f04438",
+      "bottom": "#d33c69",
+      "mid": "#f59e0b"
+    },
+    "lagoon": {
+      "label": "Lagoon",
+      "note": "Teal / aqua / cobalt",
+      "tile": "#061b26",
+      "top": "#2dd4bf",
+      "right": "#22a4ee",
+      "left": "#4875ff",
+      "bottom": "#34d3a0",
+      "mid": "#00bfc5"
+    },
+    "technical-slate": {
+      "label": "Technical Slate",
+      "note": "Material-neutral precision system",
+      "tile": "#101722",
+      "top": "#e2e8f0",
+      "right": "#cbd5e1",
+      "left": "#8b9bb1",
+      "bottom": "#637890",
+      "mid": "#42a5f5"
+    }
+  },
+  "entryPoints": {
+    "app": "prime-spectrum",
+    "gallery": "prime-spectrum",
+    "design": "prime-electric",
+    "slides": "industrial-ember",
+    "document": "technical-slate",
+    "spreadsheet": "lagoon",
+    "system": "alloy-blue",
+    "code": "core-mono",
+    "page": "reverse",
+    "whiteboard": "prime-spectrum",
+    "brands": "prime-spectrum",
+    "references": "technical-slate",
+    "data": "lagoon"
+  }
+}

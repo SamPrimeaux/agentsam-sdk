@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 
-const modulePath = new URL('../src/creative-artifact-store.ts', import.meta.url);
+const modulePath = new URL('../frontend/src/creative-artifact-store.ts', import.meta.url);
 async function loadStore() {
   const result = await build({ entryPoints: [modulePath.pathname], bundle: true, platform: 'node', format: 'esm', write: false });
   return import('data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].text).toString('base64'));

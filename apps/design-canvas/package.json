@@ -8,19 +8,22 @@
   },
   "private": false,
   "type": "module",
-  "description": "Creative workspace for Pages, Documents, Spreadsheets, presentations, visual design, reusable design systems and whiteboarding, with native editable artifacts and a direct handoff to AgentSam Work for code implementation.",
+  "description": "PrimeTech: a creative workspace for pages, documents, spreadsheets, slides, visual design, design systems and whiteboards, with native editable artifacts, a standalone-or-shared backend and a direct handoff to AgentSam Work for code.",
   "bin": {
-    "agentsam-design-canvas": "./bin/agentsam-design-canvas.mjs"
+    "primetech": "./bin/primetech.mjs",
+    "agentsam-design-canvas": "./bin/primetech.mjs"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "preview": "node bin/agentsam-design-canvas.mjs preview",
-    "doctor": "node bin/agentsam-design-canvas.mjs doctor",
+    "start": "node bin/primetech.mjs start",
+    "preview": "node bin/primetech.mjs start",
+    "doctor": "node bin/primetech.mjs doctor",
     "test": "npm run build && node --test test/*.test.mjs",
     "prepack": "npm run build"
   },
   "files": [
-    "dist/**",
+    "frontend/dist/**",
+    "backend/**",
     "bin/**",
     "agentsam.app.json",
     "README.md"

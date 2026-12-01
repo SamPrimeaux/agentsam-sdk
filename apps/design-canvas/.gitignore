@@ -1,2 +1,3 @@
-/dist/
-/src/source-documents.generated.json
+/frontend/dist/
+/frontend/src/source-documents.generated.json
+/.primetech/

@@ -10,7 +10,7 @@ import sharp from 'sharp';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '../../..');
-const sourceRoot = path.join(repoRoot, 'apps/design-canvas/public/sources');
+const sourceRoot = path.join(repoRoot, 'apps/design-canvas/frontend/public/sources');
 const uploadedRoot = path.join(sourceRoot, 'uploaded-artboards');
 const catalogPath = path.join(uploadedRoot, 'catalog.json');
 const publish = process.argv.includes('--publish');

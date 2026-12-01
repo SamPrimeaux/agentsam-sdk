@@ -12,7 +12,7 @@ import '../src/shell.css';
 import '../src/theme.css';
 import { ComponentAtlas } from './ComponentAtlas';
 import { VisualReview } from './VisualReview';
-import { DesignCanvasApp } from '../../../apps/design-canvas/src/DesignCanvasApp';
+import { DesignCanvasApp } from '../../../apps/design-canvas/frontend/src/DesignCanvasApp';
 import './showcase.css';
 
 function DemoButton({ children, onClick, active }: { children: ReactNode; onClick: () => void; active?: boolean }) {

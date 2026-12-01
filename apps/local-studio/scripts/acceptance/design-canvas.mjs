@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 const appRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const frontendRoot = resolve(appRoot, 'frontend');
 const root = resolve(appRoot, '../..');
-const previewScript = resolve(root, 'apps/design-canvas/bin/agentsam-design-canvas.mjs');
+const previewScript = resolve(root, 'apps/design-canvas/bin/primetech.mjs');
 
 async function freePort() {
   const server = createServer();

@@ -32,7 +32,7 @@
   "packages/agentsam-nav/dev/ComponentAtlas.tsx imports apps/local-studio (../../../apps/local-studio/frontend/src/components/workbench/canvas/model)",
   "packages/agentsam-nav/dev/ComponentAtlas.tsx imports apps/local-studio (../../../apps/local-studio/frontend/src/components/workbench/canvas/panels)",
   "packages/agentsam-nav/dev/ComponentAtlas.tsx imports apps/local-studio (../../../apps/local-studio/frontend/src/components/workbench/canvas/stage)",
-  "packages/agentsam-nav/dev/ComponentPreview.tsx imports apps/design-canvas (../../../apps/design-canvas/src/DesignCanvasApp)",
+  "packages/agentsam-nav/dev/ComponentPreview.tsx imports apps/design-canvas (../../../apps/design-canvas/frontend/src/DesignCanvasApp)",
   "packages/agentsam-nav/dev/VisualReview.tsx imports apps/local-studio (../../../apps/local-studio/frontend/src/components/workbench/canvas/canvas.css)",
   "packages/agentsam-nav/dev/VisualReview.tsx imports apps/local-studio (../../../apps/local-studio/frontend/src/components/workbench/canvas/model)",
   "packages/agentsam-nav/dev/VisualReview.tsx imports apps/local-studio (../../../apps/local-studio/frontend/src/components/workbench/canvas/panels)",

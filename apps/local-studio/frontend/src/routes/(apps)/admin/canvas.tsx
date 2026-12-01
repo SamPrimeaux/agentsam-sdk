@@ -53,6 +53,6 @@ function CanvasPage() {
     setTabId(id);
   }, [hydrated, search]);
   return <div className="h-full min-h-0 min-w-0 flex-1 overflow-hidden bg-background" data-design-workspace="canvas">
-    {tab ? (search.site_id || (search.host && !["slides","design","code","system","whiteboard"].includes(search.host)) ? <CanvasEntryStage tab={tab} openSources={search.library === "sources"} /> : <CreativeWorkspaceStage tab={tab} />) : <div role="status" className="grid h-full place-items-center text-sm text-muted-foreground">Opening Canvas…</div>}
+    {tab ? (search.site_id || (search.host && !["slides","design","code","system","whiteboard","data"].includes(search.host)) ? <CanvasEntryStage tab={tab} openSources={search.library === "sources"} /> : <CreativeWorkspaceStage tab={tab} />) : <div role="status" className="grid h-full place-items-center text-sm text-muted-foreground">Opening Canvas…</div>}
   </div>;
 }

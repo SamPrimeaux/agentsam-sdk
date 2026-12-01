@@ -9,7 +9,7 @@ import { execFileSync } from 'node:child_process';
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '../../..');
 const appRoot = path.join(repoRoot, 'apps/design-canvas');
-const sourceRoot = path.join(appRoot, 'public/sources');
+const sourceRoot = path.join(appRoot, 'frontend/public/sources');
 const defaultArchive = path.join(os.homedir(), 'Downloads', 'agentsam-artboards-import.zip');
 const archiveArg = process.argv.slice(2).find((arg) => !arg.startsWith('--'));
 const archivePath = path.resolve(archiveArg || defaultArchive);

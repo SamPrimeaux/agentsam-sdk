@@ -14,15 +14,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const existing = /^apps\/design-canvas\/public\/sources\/(?:agentsam|onboarding|onboarding-exports)\/(?:[A-Za-z0-9_-]+\.dc\.html|OnboardingOffersCollection\.html)$/;
-const importedStock = /^apps\/design-canvas\/public\/sources\/stock\/([a-z0-9-]+)\/([A-Za-z0-9_-]+\.dc\.html)$/;
+const existing = /^apps\/design-canvas\/frontend\/public\/sources\/(?:agentsam|onboarding|onboarding-exports)\/(?:[A-Za-z0-9_-]+\.dc\.html|OnboardingOffersCollection\.html)$/;
+const importedStock = /^apps\/design-canvas\/frontend\/public\/sources\/stock\/([a-z0-9-]+)\/([A-Za-z0-9_-]+\.dc\.html)$/;
 
 export function isImmutableDesignReference(file) {
   if (existing.test(file)) return true;
   const match = importedStock.exec(file);
   if (!match) return false;
   try {
-    const catalog = JSON.parse(readFileSync(path.join(root,'apps/design-canvas/public/sources/stock/catalog.json'),'utf8'));
+    const catalog = JSON.parse(readFileSync(path.join(root,'apps/design-canvas/frontend/public/sources/stock/catalog.json'),'utf8'));
     if (catalog.schema !== 'agentsam.platform-stock.v1') return false;
     const item = catalog.items?.find(x => x.slug === match[1] && ['user-provided-export','authored-onboarding-board'].includes(x.source));
     const record = item?.files?.find(x => x.path === match[2]);

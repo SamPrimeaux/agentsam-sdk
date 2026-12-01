@@ -12,7 +12,7 @@ import {createHash} from 'node:crypto';
 import {resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../..');
-const asset=JSON.parse(readFileSync(resolve(root,'apps/design-canvas/public/sources/stock/catalog.json'),'utf8'));
+const asset=JSON.parse(readFileSync(resolve(root,'apps/design-canvas/frontend/public/sources/stock/catalog.json'),'utf8'));
 const stock=globalThis.ThemePlatformStock;
 const names=[
  ['choose-a-plan','SKU-STOCK-ONB-PLAN','Plan selection'],
@@ -41,7 +41,7 @@ for(const [slug,sku,title] of names){
  const validation=stock.validate(id,content);
  if(!validation.ok)throw Error('invalid stock defaults '+slug+':'+validation.error);
  const file=entry.files.find(f=>f.path===entry.main_html);
- const raw=readFileSync(resolve(root,'apps/design-canvas/public/sources/stock',slug,entry.main_html));
+ const raw=readFileSync(resolve(root,'apps/design-canvas/frontend/public/sources/stock',slug,entry.main_html));
  if(!file||createHash('sha256').update(raw).digest('hex')!==file.sha256)throw Error('source hash mismatch '+slug);
  const accountExpr="(SELECT account_id FROM cms_definitions WHERE id='cmsd_store_global_header' LIMIT 1)";
  const definition='cmsd_stock_onb_'+slug.replaceAll('-','_');

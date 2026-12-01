@@ -17,7 +17,7 @@ import {execFile} from 'node:child_process';
 
 const run=promisify(execFile);
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const stock=join(root,'public/sources/stock');
+const stock=join(root,'frontend/public/sources/stock');
 const bucket='theme-store';
 const catalog=JSON.parse(await readFile(join(stock,'catalog.json'),'utf8'));
 const execute=process.argv.includes('--execute');

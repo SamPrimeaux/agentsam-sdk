@@ -5,13 +5,15 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 const here=fileURLToPath(new URL('../',import.meta.url));
 const root=resolve(here,'../..');
-const out=resolve(here,'dist');
+const fe=resolve(here,'frontend');
+const out=resolve(fe,'dist');
 rmSync(out,{recursive:true,force:true});mkdirSync(out,{recursive:true});
+execFileSync(process.execPath,[resolve(here,'scripts/generate-brand.mjs')],{stdio:'inherit'});
 execFileSync(process.execPath,[resolve(here,'scripts/generate-documents.mjs')],{stdio:'inherit'});
 // Build the shared Workbench frame first so the standalone app never bundles stale JS or CSS.
 execFileSync(process.execPath,[resolve(root,'packages/agentsam-workbench/scripts/build.mjs')],{cwd:root,stdio:'inherit'});
 await build({
- entryPoints:[resolve(here,'src/main.tsx')],
+ entryPoints:[resolve(fe,'src/main.tsx')],
  bundle:true,platform:'browser',format:'iife',target:'es2022',jsx:'automatic',
  loader:{'.svg':'dataurl'},
  outdir:out,entryNames:'app',minify:true,logLevel:'info',
@@ -23,7 +25,7 @@ await build({
   'react-dom':resolve(root,'apps/local-studio/node_modules/react-dom')
  }
 });
-cpSync(resolve(here,'index.html'),resolve(out,'index.html'));
-cpSync(resolve(here,'public/sources'),resolve(out,'sources'),{recursive:true});
-cpSync(resolve(here,'public/workspace-covers'),resolve(out,'workspace-covers'),{recursive:true});
-console.log('AgentSam Design Canvas app built:',out);
+cpSync(resolve(fe,'index.html'),resolve(out,'index.html'));
+// Everything under frontend/public (sources, covers, brand, favicons) ships as-is.
+cpSync(resolve(fe,'public'),out,{recursive:true});
+console.log('PrimeTech frontend built:',out);

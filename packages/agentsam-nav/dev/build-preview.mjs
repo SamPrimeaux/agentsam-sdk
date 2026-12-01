@@ -10,7 +10,7 @@ const revision = execFileSync('git', ['rev-parse', 'HEAD'], {cwd:root,encoding:'
 execFileSync(process.execPath, [resolve(dir, 'build-inventory.mjs')], {cwd:root,stdio:'inherit', env:{...process.env,AGENTSAM_SOURCE_SHA:revision}});
 execFileSync(process.execPath, [resolve(dir, 'build-cms-stage.mjs')], {cwd:root,stdio:'inherit'});
 execFileSync(process.execPath, [resolve(root,'apps/design-canvas/scripts/generate-documents.mjs')], {cwd:root,stdio:'inherit'});
-cpSync(resolve(root,'apps/design-canvas/public/sources'), resolve(dir,'.generated/design-sources'),{recursive:true,force:true});
+cpSync(resolve(root,'apps/design-canvas/frontend/public/sources'), resolve(dir,'.generated/design-sources'),{recursive:true,force:true});
 await build({
   entryPoints: [new URL('ComponentPreview.tsx', import.meta.url).pathname],
   outdir: dir + '.generated',

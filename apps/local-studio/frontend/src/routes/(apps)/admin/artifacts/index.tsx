@@ -1,4 +1,4 @@
-import { createFileRoute, useRouterState } from "@tanstack/react-router";
+import { createFileRoute, Navigate, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { LocalStudioWorkPage } from "@/components/work/LocalStudioWorkPage";
 import { DataArtifactStage } from "@/components/workbench/data-artifact-stage";
@@ -10,7 +10,7 @@ export const Route = createFileRoute("/(apps)/admin/artifacts/")({
 
 function ArtifactsRoute() {
   const create = useRouterState({ select: state => new URLSearchParams(state.location.searchStr).get("create") });
-  return create === "data" ? <DataWorkspace /> : <LocalStudioWorkPage surface="artifacts" />;
+  return create === "data" ? <Navigate to="/admin/canvas" search={{ host: "data" }} replace /> : <LocalStudioWorkPage surface="artifacts" />;
 }
 
 function DataWorkspace() {

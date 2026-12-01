@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 
 const built = await build({
-  entryPoints: [new URL('../src/components/canvas-zoom.ts', import.meta.url).pathname],
+  entryPoints: [new URL('../frontend/src/components/canvas-zoom.ts', import.meta.url).pathname],
   bundle: true, platform: 'node', format: 'esm', write: false
 });
 const { fitZoom, wheelZoom, anchoredScroll, clampZoom } = await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].text).toString('base64'));
 
 test('fit respects both viewport dimensions and does not enlarge smaller boards', () => {
   assert.equal(fitZoom(664, 600, 1200, 675), 53);
-  assert.equal(fitZoom(1800, 514, 1200, 900), 50);
+  assert.equal(fitZoom(1800, 514, 1200, 900), 38); // reserves room for the board label and floating toolbar
   assert.equal(fitZoom(1800, 1500, 1200, 675), 100);
   assert.equal(fitZoom(390, 700, 1200, 675), 30);
 });

@@ -22,9 +22,9 @@ test('AgentSam keeps Chat/Work in its shared header while Code has a separate ap
  assert.doesNotMatch(host,/data-mobile-header-state="conversation".*display:none/s);
 });
 test('focused creative editor uses compact phone controls, preserves desktop tools and exposes properties as a sheet',()=>{
- const editor=read('../../design-canvas/src/DesignCanvasApp.tsx');
- const css=read('../../design-canvas/src/design-canvas.css');
- const menus=read('../../design-canvas/src/components/EditorMenus.tsx');
+ const editor=read('../../design-canvas/frontend/src/DesignCanvasApp.tsx');
+ const css=read('../../design-canvas/frontend/src/design-canvas.css');
+ const menus=read('../../design-canvas/frontend/src/components/EditorMenus.tsx');
  const host=read('../frontend/agentsam/shared-nav-host.css');
  assert.match(editor,/className="dcx-phone-commands"/);
  for(const label of ['Artboards','Editing tool','Zoom','More editor tools']) assert.ok(editor.includes('label="'+label+'"'));
@@ -37,8 +37,8 @@ test('focused creative editor uses compact phone controls, preserves desktop too
  assert.match(host,/not\(\.agentsam-conversation-route\):has\(\[data-design-workspace="canvas"\]/);
 });
 test('mobile canvas comments use a counted glass sheet with a pinned composer',()=>{
- const editor=read('../../design-canvas/src/DesignCanvasApp.tsx');
- const css=read('../../design-canvas/src/design-canvas.css');
+ const editor=read('../../design-canvas/frontend/src/DesignCanvasApp.tsx');
+ const css=read('../../design-canvas/frontend/src/design-canvas.css');
  assert.match(editor,/Comments \(\{slide\.comments\.length\}\)/);
  assert.match(editor,/className="dcx-comment-add" onClick=\{\(\) => commentInputRef\.current\?\.focus\(\)\}/);
  assert.match(editor,/ref=\{commentInputRef\} aria-label="Add a comment"/);

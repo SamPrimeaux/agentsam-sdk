@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
 const profile=await mkdtemp(join(tmpdir(),'agentsam-zoom-chrome-'));
 const previewPort = process.env.CANVAS_TEST_PORT || '4189';
-const previewScript = fileURLToPath(new URL('../bin/agentsam-design-canvas.mjs', import.meta.url));
+const previewScript = fileURLToPath(new URL('../bin/primetech.mjs', import.meta.url));
 const server=spawn(process.execPath,[previewScript,'preview',previewPort],{stdio:'ignore'});
 const chrome=spawn(process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new','--no-first-run','--no-default-browser-check','--disable-gpu','--remote-debugging-port=0','--user-data-dir='+profile,'--window-size=1440,900','about:blank'],{stdio:'ignore'});
 let ws;

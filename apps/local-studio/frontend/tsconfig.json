@@ -76,7 +76,7 @@
         "../node_modules/recharts"
       ],
       "@inneranimalmedia/agentsam-design-canvas/react": [
-        "../../../apps/design-canvas/src/index.ts"
+        "../../../apps/design-canvas/frontend/src/index.ts"
       ],
       "@inneranimalmedia/agentsam-workbench": [
         "../../../packages/agentsam-workbench/src/index.ts"

@@ -10,7 +10,7 @@ import {dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createStockPackage} from '../../../apps/design-canvas/scripts/stock-package-v2.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../..');
-const catalog=JSON.parse(readFileSync(resolve(root,'apps/design-canvas/public/sources/stock/catalog.json'),'utf8'));
+const catalog=JSON.parse(readFileSync(resolve(root,'apps/design-canvas/frontend/public/sources/stock/catalog.json'),'utf8'));
 const quote=value=>"'"+String(value).replaceAll("'","''")+"'";
 const sql=[
  '-- agentsam-engine: d1',

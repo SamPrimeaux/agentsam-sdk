@@ -1,13 +1,14 @@
 {
   "schema": "agentsam.app.v1",
   "id": "design-canvas",
-  "name": "AgentSam Design",
+  "name": "PrimeTech",
   "kind": "app",
   "package": "@inneranimalmedia/agentsam-design-canvas",
   "version": "0.2.0",
   "entrypoints": {
-    "frontend": "./dist",
-    "cli": "./bin/agentsam-design-canvas.mjs"
+    "frontend": "./frontend/dist",
+    "backend": "./backend/server.mjs",
+    "cli": "./bin/primetech.mjs"
   },
   "capabilities": [
     "design",
@@ -88,7 +89,7 @@
       {
         "path": "/design-canvas",
         "spa": true,
-        "shell": "dist/index.html"
+        "shell": "frontend/dist/index.html"
       }
     ]
   },
@@ -104,11 +105,12 @@
     "hosted_install": "requires-deployment-and-account-install"
   },
   "commands": {
-    "preview": "agentsam-design-canvas preview",
-    "doctor": "agentsam-design-canvas doctor",
-    "info": "agentsam-design-canvas info"
+    "start": "primetech start",
+    "preview": "primetech start",
+    "doctor": "primetech doctor",
+    "info": "primetech info"
   },
-  "bin": "./bin/agentsam-design-canvas.mjs",
+  "bin": "./bin/primetech.mjs",
   "install": {
     "command": "npm install @inneranimalmedia/agentsam-design-canvas",
     "selector": "design-canvas"
@@ -121,7 +123,7 @@
         "node",
         "scripts/build.mjs"
       ],
-      "output": "dist",
+      "output": "frontend/dist",
       "index": "index.html"
     }
   },
@@ -151,5 +153,23 @@
       }
     }
   ],
-  "description": "Creative workspace for Pages, Documents, Spreadsheets, presentations, visual design, reusable design systems and whiteboarding, with native editable artifacts and a direct handoff to AgentSam Work for code implementation."
+  "description": "Creative workspace for Pages, Documents, Spreadsheets, presentations, visual design, reusable design systems and whiteboarding, with native editable artifacts and a direct handoff to AgentSam Work for code implementation.",
+  "backend": {
+    "entry": "./backend/server.mjs",
+    "host": "127.0.0.1",
+    "port": 4178,
+    "api": "/api/work/canvases",
+    "static": "frontend/dist",
+    "storage": {
+      "kind": "file",
+      "dir": ".primetech/data"
+    },
+    "maxBodyBytes": 26214400
+  },
+  "brand": {
+    "name": "PrimeTech",
+    "source": "frontend/src/brand/primetech-brand.json",
+    "icons": "frontend/public/brand/primetech/icons",
+    "favicon": "frontend/public/favicon.svg"
+  }
 }

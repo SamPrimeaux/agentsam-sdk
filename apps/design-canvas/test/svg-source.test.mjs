@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertInlineSvgSource } from '../src/svg-validation.js';
+import { assertInlineSvgSource } from '../frontend/src/svg-validation.js';
 
 const valid = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g"><stop offset="0" stop-color="#123456"/></linearGradient></defs><path d="M10 10h80v80H10z" fill="url(#g)"/></svg>';
 
