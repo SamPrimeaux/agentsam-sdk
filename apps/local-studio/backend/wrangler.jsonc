@@ -76,10 +76,6 @@
     {
       "binding": "ARTIFACTS",
       "bucket_name": "artifacts"
-    },
-    {
-      "binding": "THEME_STORE",
-      "bucket_name": "theme-store"
     }
   ],
   "pipelines": [
