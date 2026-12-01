@@ -22,7 +22,9 @@ export type ChatFileReference = {
 export type ChatAttachmentReference = ChatImageReference | ChatFileReference;
 export type ChatImagePayload = { mimeType: string; dataUrl: string };
 
-const TEXT_FILE_PATTERN = /\.(txt|text|md|markdown|mdx|csv|tsv|json|jsonl|ipynb|yaml|yml|toml|ini|properties|env|log|diff|patch|html?|xml|svg|css|scss|sass|less|tsx?|jsx?|mjs|cjs|vue|svelte|astro|graphql|gql|proto|py|pyi|rs|go|sql|sh|zsh|bash|ps1|bat|cmd|java|kt|kts|swift|c|h|cc|cpp|hpp|m|mm|rb|php|pl|r|lua|ex|exs|erl|hrl|clj|cljs|scala|dart|elm|sol|tf|hcl|gradle)$/i;
+const TEXT_FILE_PATTERN = /\.(txt|text|md|markdown|mdx|csv|tsv|json|jsonl|ipynb|yaml|yml|toml|ini|cfg|conf|properties|env|log|lock|diff|patch|html?|xml|svg|css|scss|sass|less|tsx?|jsx?|mjs|cjs|vue|svelte|astro|graphql|gql|proto|py|pyi|rs|go|sql|sh|zsh|bash|ps1|bat|cmd|java|kt|kts|swift|c|h|cc|cpp|hpp|m|mm|rb|php|pl|r|lua|ex|exs|erl|hrl|clj|cljs|scala|dart|elm|sol|tf|hcl|gradle)$/i;
+const TEXT_BASENAME_PATTERN = /^(dockerfile|containerfile|makefile|gemfile|procfile|justfile|readme|license|changelog)(\..*)?$/i;
+const TEXT_DOTFILE_PATTERN = /^\.(env|gitignore|gitattributes|editorconfig|npmrc|nvmrc|prettierrc|eslintrc)(\..*)?$/i;
 const ACCEPTED_VISION_IMAGES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const IMAGE_FILE_PATTERN = /\.(png|jpe?g|webp|gif|avif|bmp|ico|tiff?|heic|heif|svg)$/i;
 const VIDEO_FILE_PATTERN = /\.(mp4|webm|mov|m4v|avi|mkv|mpeg|mpg|ogv|3gp)$/i;
@@ -40,18 +42,20 @@ export const CHAT_ATTACHMENT_ACCEPT = [
   ".ppt", ".pptx", ".pptm", ".odp", ".key",
   ".xls", ".xlsx", ".xlsm", ".ods", ".numbers",
   ".txt", ".text", ".md", ".markdown", ".mdx", ".csv", ".tsv",
-  ".json", ".jsonl", ".ipynb", ".yaml", ".yml", ".toml", ".ini", ".properties", ".env", ".log", ".diff", ".patch",
+  ".json", ".jsonl", ".ipynb", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".properties", ".env", ".log", ".lock", ".diff", ".patch", ".dockerfile", ".makefile",
   ".html", ".htm", ".xml", ".svg", ".css", ".scss", ".sass", ".less",
   ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro",
   ".graphql", ".gql", ".proto", ".py", ".pyi", ".rs", ".go", ".sql", ".sh", ".zsh", ".bash", ".ps1", ".bat", ".cmd",
   ".java", ".kt", ".kts", ".swift", ".c", ".h", ".cc", ".cpp", ".hpp", ".m", ".mm",
   ".rb", ".php", ".pl", ".r", ".lua", ".ex", ".exs", ".erl", ".hrl", ".clj", ".cljs", ".scala", ".dart", ".elm", ".sol",
-  ".tf", ".hcl", ".gradle", ".zip", ".tar", ".gz", ".7z",
+  ".tf", ".hcl", ".gradle", ".service", ".desktop", ".plist", ".zip", ".tar", ".gz", ".7z",
   ".glb", ".gltf", ".obj", ".fbx", ".stl", ".blend",
 ].join(",");
 
 export function isTextChatFile(name: string, mime: string): boolean {
-  return TEXT_FILE_PATTERN.test(name) || /^(text\/|application\/(json|xml|javascript|x-javascript|yaml|x-yaml|toml|x-toml|x-sh|x-python)$)/.test(mime.toLowerCase());
+  const basename = name.split(/[\\/]/).pop() || name;
+  return TEXT_FILE_PATTERN.test(basename) || TEXT_BASENAME_PATTERN.test(basename) || TEXT_DOTFILE_PATTERN.test(basename)
+    || /^(text\/|application\/(json|xml|javascript|x-javascript|yaml|x-yaml|toml|x-toml|x-sh|x-python)$)/.test(mime.toLowerCase());
 }
 export function isChatImageFile(file: Pick<File, "name" | "type">): boolean {
   return file.type.toLowerCase().startsWith("image/") || IMAGE_FILE_PATTERN.test(file.name);
