@@ -91,7 +91,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   };
   // Account disabling and plugin uninstalling remove the visual entry, but
   // preserve cached tab state, draft text and conversations for re-enabling.
-  const visibleTabs = registry.loaded && !registry.error ? tabs.filter(registered) : tabs;
+  const visibleTabs = (registry.loaded && !registry.error ? tabs.filter(registered) : tabs).filter(item => !codeActive || item.kind !== "files");
   const selectedTab = visibleTabs.find(item => item.id === activeId) ?? visibleTabs[0] ?? null;
   const tab = visible ? selectedTab : null;
   const splitCoworker = splitCoworkerId ? visibleTabs.find(item => item.id === splitCoworkerId && item.kind === 'chat') : null;

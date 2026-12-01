@@ -1,0 +1,139 @@
+// Local preview only. DB and Hyperdrive use real Cloudflare resources; do not deploy this config.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "agentsam-sdk",
+  "account_id": "ede6590ac0d2fb7daf155b35653457b2",
+  "main": "worker/index.js",
+  // Local Studio is authored within the SDK repository. Bundle these worker-safe
+  // source exports directly instead of relying on an older published SDK self-dependency.
+  "alias": {
+    "@inneranimalmedia/agentsam-sdk/models/inventory": "../../../src/models/inventory-core.js",
+    "@inneranimalmedia/agentsam-sdk/plugins": "../../../src/plugins/index.js",
+    "@inneranimalmedia/agentsam-analytics/server": "../../../packages/agentsam-analytics/src/server/index.ts",
+    "@inneranimalmedia/financial-analytics/server": "../../../packages/financial-analytics/src/server/index.ts"
+  },
+  "compatibility_date": "2026-09-11",
+  "compatibility_flags": ["nodejs_compat"],
+  "rules": [
+    {
+      "type": "Text",
+      "globs": ["**/*.sh"],
+      "fallthrough": true
+    }
+  ],
+  "workers_dev": false,
+  "observability": {
+    "enabled": true
+  },
+  "version_metadata": {
+    "binding": "CF_VERSION_METADATA"
+  },
+  "routes": [
+    {
+      "pattern": "agentsam.inneranimalmedia.com",
+      "custom_domain": true
+    }
+  ],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "../.output/public",
+    "run_worker_first": ["/start", "/start/*", "/", "/home", "/home/*", "/site/*", "/privacy", "/privacy/*", "/terms", "/terms/*", "/sitemap", "/sitemap/*", "/sitemap.xml", "/robots.txt", "/themes/*", "/admin", "/admin/*", "/public-sites/*", "/api/admin/agentsam/*", "/api/agent-control/*", "/api/widgets", "/api/settings/new-tab", "/ecommerce-cms-agentsam/admin/login*", "/sites", "/samsketch", "/samspeaks", "/api/samspeaks/*", "/projects", "/projects/*", "/learn", "/learn/*", "/docs", "/docs/*", "/packages/sdk/*"]
+  },
+  "vars": {
+    "GOOGLE_CLIENT_ID": "246811022042-d8q1rc1oki4uv9qiqjah8lvkffb91crp.apps.googleusercontent.com",
+    "GOOGLE_AGENT_DESKTOP_CLIENT_ID": "246811022042-eh2s6fnuj9tn1m52stv7656kftipo6f4.apps.googleusercontent.com",
+    "GOOGLE_DESKTOP_CLIENT_ID": "246811022042-cckq00b5seekpkv0in358jhu42n0b6u9.apps.googleusercontent.com",
+    "GITHUB_APP_ID": "5151862",
+    "GITHUB_CLIENT_ID": "Iv23likfrsHDFXHiiXAK",
+    "CLOUDFLARE_ACCOUNT_ID": "ede6590ac0d2fb7daf155b35653457b2",
+    "AGENTSAM_NODE_API_URL": "https://bhnroxezfejseflxwspb.supabase.co/functions/v1/node-api"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "inneranimalmedia-business",
+      "database_id": "cf87b717-d4e2-4cf8-bab0-a81268e32d49",
+      "remote": true
+    }
+  ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "08183bb9d2914e87ac8395d7e4ecff60",
+      "remote": true
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "WEBSITE_ASSETS",
+      "bucket_name": "agentsam-os-blueprint-content"
+    },
+    {
+      "binding": "CMS_CONTENT",
+      "bucket_name": "cms"
+    },
+    {
+      "binding": "CAD_PROJECT_ASSETS",
+      "bucket_name": "cad"
+    },
+    {
+      "binding": "ARTIFACTS",
+      "bucket_name": "artifacts"
+    }
+  ],
+  "pipelines": [
+    {
+      "binding": "AGENTSAM_ACTIVITY",
+      "stream": "ed136b38bbf1476395ab8326f75b77a3"
+    }
+  ],
+  "ai": {
+    "binding": "AGENTSAM_WAI",
+    "remote": true
+  },
+  "services": [
+    {
+      "binding": "EXECOS",
+      "service": "execos",
+      "remote": true
+    },
+    {
+      "binding": "PLUGIN_CATALOG",
+      "service": "agentsam-plugin-mcp",
+      "remote": true
+    }
+  ],
+  "vpc_services": [
+    {
+      "binding": "PTY_SERVICE",
+      "service_id": "019db639-7c70-7071-8ef3-32ec0392a9ff",
+      "remote": true
+    }
+  ],
+  "worker_loaders": [
+    {
+      "binding": "LOADER"
+    }
+  ]
+
+  // Local Studio owns its identity, sessions and provider connections. Its
+  // production Worker does not require an IAM issuer or IAM OAuth client.
+  // Server-only values are Worker secrets:
+  // AGENTSAM_BRIDGE_KEY, GOOGLE_CLIENT_SECRET, GOOGLE_DESKTOP_CLIENT_SECRET,
+  // GOOGLE_AGENT_DESKTOP_CLIENT_SECRET, XAI_API_KEY, OPENAI_API_KEY,
+  // GEMINI_API_KEY, CLOUDFLARE_OAUTH_CLIENT_ID.
+  //
+  // Cloudflare OAuth redirect URIs required on that client:
+  //   https://agentsam.inneranimalmedia.com/api/oauth/cloudflare/callback      (identity login)
+  //   https://agentsam.inneranimalmedia.com/api/connections/cloudflare/callback (MCP/account)
+  // See docs/architecture/LOCAL_STUDIO_CLOUDFLARE_OAUTH.md
+  //
+  //
+  // Ollama is a machine-side execution option, not a production Worker var.
+  // No OLLAMA_MODEL/OLLAMA_EMBED_MODEL/OLLAMA_BASE_URL belong here. The Worker
+  // reaches the developer's local 127.0.0.1:11434 through EXECOS target=local;
+  // PTY_SERVICE remains the VPC/PTY transport binding.
+  //
+  // Optional Grok gate identity remains a separate auth lane and may receive
+  // GROK_PROJECT_ID / GROK_GATE_ORIGIN from its deployer. It is not XAI inference.
+}

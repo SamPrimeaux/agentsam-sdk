@@ -6,6 +6,7 @@ import { Composer } from "@/components/workbench/composer";
 import { CodeBranchPicker } from "./code-branch-picker";
 import { MessageList } from "@/components/workbench/thread";
 import { WorkspaceGate } from "@/components/workbench/workspace-gate";
+import { FilesStage } from "@/components/workbench/files";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useWorkStore } from "@/lib/work/store";
 import { IconAction } from "@/components/ui/icon-action";
@@ -26,6 +27,7 @@ export function CodeWorkspace({ active = true }: Props) {
   const activeCodeSessionId = useWorkStore(state => state.activeCodeSessionId);
   const codeSessionIds = useWorkStore(state => state.codeSessionIds);
   const chats = useWorkStore(state => state.chats);
+  const sideTabs = useWorkStore(state => state.sideTabs);
   const sideOpen = useWorkStore(state => state.sideOpen);
   const setSideOpen = useWorkStore(state => state.setSideOpen);
   const setActiveCodeProject = useWorkStore(state => state.setActiveCodeProject);
@@ -33,6 +35,7 @@ export function CodeWorkspace({ active = true }: Props) {
   const createCodeSession = useWorkStore(state => state.createCodeSession);
   const openSideTab = useWorkStore(state => state.openSideTab);
   const codeProject = projects.find(project => project.id === activeCodeProjectId) ?? null;
+  const filesTab = sideTabs.find(tab => tab.kind === "files") ?? null;
   const codeChat = chats.find(chat => chat.id === activeCodeSessionId) ?? null;
   const streaming = useWorkStore(state => Boolean(activeCodeSessionId && state.streamingIds.includes(activeCodeSessionId)));
   const codeSessions = useMemo(() => codeSessionIds
@@ -79,6 +82,13 @@ export function CodeWorkspace({ active = true }: Props) {
   };
   const openEnvironmentPicker = () => { setPendingProject(activeCodeProjectId); setSelectedMachine(null); setConnectNew(false); setConnectOpen(true); };
 
+  // Code owns the shared IDE surface while this application is active. Reuse
+  // the canonical Files tab state, but keep it out of the global Side Stage.
+  useEffect(() => {
+    if (!active) return;
+    openSideTab("files", { ephemeral: false, title: "Files" }, "workspace");
+  }, [active, openSideTab]);
+
   const headerActions = <div className="code-workspace__header-actions">
     <label className="code-workspace__session-picker">
       <span className="sr-only">Code session</span>
@@ -88,7 +98,6 @@ export function CodeWorkspace({ active = true }: Props) {
       <ChevronDown aria-hidden="true" />
     </label>
     <IconAction className="code-workspace__header-action code-workspace__header-new-session" variant="secondary" size="icon" label="New code session" onClick={newSession}><Plus className="size-4" /></IconAction>
-    <IconAction className="code-workspace__header-action code-workspace__header-files" variant="secondary" size="icon" label="Open files" onClick={() => openSideTab("files", { ephemeral: false, title: "Files" })}><FolderOpen className="size-4" /></IconAction>
     <IconAction className="code-workspace__header-action code-workspace__header-side-stage" variant="secondary" size="icon" label={sideOpen ? "Close Side Stage" : "Open Side Stage"} aria-pressed={sideOpen} onClick={() => setSideOpen(!sideOpen)}><PanelRight className="size-4" /></IconAction>
   </div>;
 
@@ -103,6 +112,14 @@ export function CodeWorkspace({ active = true }: Props) {
         {headerActions}
       </header>
       <div className="code-workspace__body">
+        <main className="code-workspace__ide" aria-label="Code editor and file workspace">
+          {active && filesTab ? <FilesStage tab={filesTab} active projectId={activeCodeProjectId} onProjectSelect={chooseProject} hideWorkspacePicker /> : null}
+        </main>
+        <aside className="code-workspace__assistant" aria-label="Ask AgentSam">
+          <div className="code-workspace__assistant-heading">
+            <span>Ask AgentSam</span>
+            <small>Code agent</small>
+          </div>
           <div className="code-workspace__start">
             {codeChat?.messages.length || streaming ? <div className="code-workspace__start-thread"><MessageList messages={codeChat?.messages ?? []} chatId={activeCodeSessionId!} streaming={streaming} /></div> : null}
             {!codeChat?.messages.length && !streaming ? <div className="code-workspace__hero">
@@ -148,6 +165,7 @@ export function CodeWorkspace({ active = true }: Props) {
               {codeChat ? <Composer targetId={codeChat.id} targetKind="chat" workMode codeMode showWorkShortcuts={false} placeholder="Ask AgentSam…" /> : null}
             </div>
           </div>
+        </aside>
       </div>
 
     </section>

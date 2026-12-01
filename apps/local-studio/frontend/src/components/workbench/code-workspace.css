@@ -215,3 +215,115 @@
   .code-workspace__session-picker { flex:1 1 auto; width:auto; min-width:0; height:36px; }
   .code-workspace__header-actions > .code-workspace__header-action { width:36px; height:36px; min-width:36px; min-height:36px; }
 }
+
+/* Code is an IDE canvas with an AgentSam co-worker, not a chat page with a
+   detached Files tab. The shared FilesStage remains the single editor host. */
+.code-workspace__ide {
+  display:flex;
+  flex:1 1 auto;
+  min-width:0;
+  min-height:0;
+  overflow:hidden;
+  background:var(--background);
+}
+.code-workspace__assistant {
+  display:flex;
+  flex:0 0 min(390px,32vw);
+  width:min(390px,32vw);
+  min-width:320px;
+  max-width:440px;
+  min-height:0;
+  flex-direction:column;
+  border-left:1px solid var(--nav-border,var(--border));
+  background:var(--nav-sidebar,var(--background));
+}
+.code-workspace__assistant-heading {
+  display:flex;
+  flex:none;
+  align-items:center;
+  justify-content:space-between;
+  height:42px;
+  min-height:42px;
+  padding:0 14px;
+  border-bottom:1px solid var(--nav-border,var(--border));
+  color:var(--nav-text,var(--foreground));
+  font-size:12px;
+  font-weight:600;
+}
+.code-workspace__assistant-heading small {
+  color:var(--nav-muted,var(--muted-foreground));
+  font-size:10px;
+  font-weight:500;
+}
+.code-workspace__assistant .code-workspace__start {
+  flex:1 1 auto;
+  width:100%;
+  align-items:stretch;
+  justify-content:space-between;
+  gap:12px;
+  padding:12px;
+}
+.code-workspace__assistant .code-workspace__start-thread {
+  width:100%;
+  max-width:none;
+}
+.code-workspace__assistant .code-workspace__hero {
+  min-height:100px;
+  gap:8px;
+  padding:12px 4px;
+}
+.code-workspace__assistant .code-workspace__hero h1 {
+  font-size:18px;
+}
+.code-workspace__assistant .code-workspace__start-composer {
+  width:100%;
+  margin:0;
+}
+.code-workspace__assistant .code-workspace__context-row {
+  margin:0 0 8px;
+}
+
+@container code-workspace (max-width:640px) {
+  .code-workspace__body {
+    flex-direction:column;
+  }
+  .code-workspace__ide {
+    flex:1 1 auto;
+    min-height:0;
+  }
+  .code-workspace__assistant {
+    flex:0 0 auto;
+    width:100%;
+    min-width:0;
+    max-width:none;
+    max-height:42%;
+    border-top:1px solid var(--nav-border,var(--border));
+    border-left:0;
+  }
+  .code-workspace__assistant-heading {
+    height:34px;
+    min-height:34px;
+    padding:0 10px;
+  }
+  .code-workspace__assistant .code-workspace__start {
+    gap:7px;
+    padding:8px 10px max(8px,env(safe-area-inset-bottom));
+  }
+  .code-workspace__assistant .code-workspace__start-thread {
+    min-height:0;
+    max-height:112px;
+  }
+  .code-workspace__assistant .code-workspace__hero {
+    min-height:38px;
+    padding:2px 0;
+  }
+  .code-workspace__assistant .code-workspace__hero h1 {
+    font-size:15px;
+  }
+  .code-workspace__assistant .code-workspace__start-composer {
+    margin:0;
+  }
+  .code-workspace__assistant .code-workspace__context-row {
+    margin:0 0 6px;
+  }
+}
