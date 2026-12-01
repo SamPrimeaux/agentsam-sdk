@@ -30,7 +30,7 @@ test("composer accepts source code, office documents, slides, media and unknown 
 });
 
 test("file picker advertises the supported media, office and source-code families", () => {
-  for (const type of ["image/*", "video/*", "audio/*", "application/pdf", ".docx", ".pptx", ".xlsx", ".ts", ".tsx", ".py", ".glb"]) {
+  for (const type of ["image/*", ".avif", ".svg", "video/*", "audio/*", "application/pdf", ".docx", ".pptx", ".xlsx", ".ts", ".tsx", ".py", ".glb"]) {
     assert.ok(CHAT_ATTACHMENT_ACCEPT.includes(type), type);
   }
 });
@@ -50,11 +50,15 @@ test("composer enforces 20 total attachments and 10 image attachments", () => {
   assert.equal(MAX_CHAT_IMAGES_PER_MESSAGE, 10);
 });
 
-test("vision image inputs are limited to PNG, JPEG and WebP up to 5 MB", () => {
-  assert.equal(isVisionChatImage({ type: "image/png", size: 1 }), true);
-  assert.equal(isVisionChatImage({ type: "image/jpeg", size: MAX_CHAT_IMAGE_BYTES }), true);
-  assert.equal(isVisionChatImage({ type: "image/gif", size: 1 }), false);
-  assert.equal(isVisionChatImage({ type: "image/png", size: MAX_CHAT_IMAGE_BYTES + 1 }), false);
+test("PNG, JPEG and WebP are direct vision inputs; AVIF and SVG are normalized for vision", () => {
+  assert.equal(isVisionChatImage({ name: "screen.png", type: "image/png", size: 1 }), true);
+  assert.equal(isVisionChatImage({ name: "photo.jpg", type: "image/jpeg", size: MAX_CHAT_IMAGE_BYTES }), true);
+  assert.equal(isVisionChatImage({ name: "hero.avif", type: "image/avif", size: 1 }), true);
+  assert.equal(isVisionChatImage({ name: "mark.svg", type: "image/svg+xml", size: 1 }), true);
+  assert.equal(isVisionChatImage({ name: "hero.avif", type: "application/octet-stream", size: 1 }), true);
+  assert.equal(isVisionChatImage({ name: "mark.svg", type: "", size: 1 }), true);
+  assert.equal(isVisionChatImage({ name: "animation.gif", type: "image/gif", size: 1 }), false);
+  assert.equal(isVisionChatImage({ name: "large.svg", type: "image/svg+xml", size: MAX_CHAT_IMAGE_BYTES + 1 }), false);
   assert.equal(isChatImageFile({ name: "photo.heic", type: "" }), true);
 });
 
