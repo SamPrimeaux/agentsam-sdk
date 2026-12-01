@@ -826,7 +826,11 @@ async function uploadFont(request, env, accountId, basePath = BASE, options = {}
     bucketRow.bucket_name,
     key,
     Buffer.from(bytes),
-    { contentType, size: file.size },
+    {
+      contentType,
+      cacheControl: 'public, max-age=31536000, immutable',
+      size: file.size,
+    },
   );
 
   try {
