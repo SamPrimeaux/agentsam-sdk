@@ -222,6 +222,7 @@ type WorkflowCanvasProps = {
   onConnectNode: (key: string) => void;
   onPositionsChange: (positions: Record<string, { x: number; y: number }>) => void;
   onAutoLayout: () => void;
+  onInsertEdge?: (index: number) => void;
 };
 
 type CanvasDrag =
@@ -259,6 +260,7 @@ function WorkflowCanvas({
   onConnectNode,
   onPositionsChange,
   onAutoLayout,
+  onInsertEdge,
 }: WorkflowCanvasProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<CanvasDrag | null>(null);
@@ -453,6 +455,11 @@ function WorkflowCanvas({
                 );
               })}
             </svg>
+            {!readOnly&&onInsertEdge&&graph.edges.map((edge,index)=>{
+              const from=positions[edge.fromNodeKey],to=positions[edge.toNodeKey];
+              if(!from||!to||Math.abs(from.x-to.x)>8||to.y-from.y<WORKFLOW_NODE_SIZE.height+24)return null;
+              return <button key={'insert-'+index} type="button" className="as-wf-edge-insert" style={{left:from.x+WORKFLOW_NODE_SIZE.width/2,top:(from.y+WORKFLOW_NODE_SIZE.height+to.y)/2}} aria-label={'Insert step after '+(nodeByKey.get(edge.fromNodeKey)?.title||'node')} onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onInsertEdge(index)}}><Plus size={14}/></button>;
+            })}
             {orderedNodes.map((node) => {
               const position = positions[node.nodeKey] ?? { x: 0, y: 0 };
               const Icon = NODE_META[node.kind].Icon;
@@ -517,7 +524,7 @@ function WorkflowCanvas({
                 <span className="as-wf-mobile-node__body"><strong>{node.title}</strong><small>{nodeSubtitle(node)}</small></span>
                 <span className={`as-wf-status as-wf-status--${statusTone(status)}`}>{displayStatus(status || "idle")}</span>
               </button>
-              {outgoing.length ? <div className="as-wf-mobile-branches"><ArrowDownRight size={14} /> {outgoing.map((edge) => `${nodeByKey.get(edge.toNodeKey)?.title ?? edge.toNodeKey}${edge.ui?.label ? ` · ${edge.ui.label}` : ""}`).join("  /  ")}</div> : null}
+              {outgoing.map(edge=><div className="as-wf-mobile-branches" key={workflowEdgeKey(edge,graph.edges.indexOf(edge))}>{!readOnly&&onInsertEdge?<button className="as-wf-mobile-insert" type="button" aria-label={'Insert step after '+node.title} onClick={()=>onInsertEdge(graph.edges.indexOf(edge))}><Plus size={14}/></button>:<ArrowDownRight size={14}/>}<span>{outgoing.length>1||edge.conditionType!=='always'?(edge.ui?.label||edge.conditionType)+' · ':''}{nodeByKey.get(edge.toNodeKey)?.title||edge.toNodeKey}</span></div>)}
             </div>
           );
         })}
@@ -666,6 +673,7 @@ export function WorkflowStudio({
   const [connectMode, setConnectMode] = useState(false);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [insertEdgeIndex,setInsertEdgeIndex]=useState<number|null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [validation, setValidation] = useState<WorkflowValidationResult | null>(null);
   const [validationHostChecked, setValidationHostChecked] = useState(false);
@@ -705,11 +713,21 @@ export function WorkflowStudio({
     if (!workflow || !canEdit) return;
     if (kind === "action" && !capabilities.length && !tools.length) return;
     const node = newNode(kind, workflow);
-    emitChange({ ...workflow, nodes: [...workflow.nodes, node] });
+    const edge=insertEdgeIndex===null?undefined:workflow.edges[insertEdgeIndex];
+    if(edge&&insertEdgeIndex!==null){
+      const edges=workflow.edges.flatMap((item,index)=>index===insertEdgeIndex?[{...item,toNodeKey:node.nodeKey},{fromNodeKey:node.nodeKey,toNodeKey:item.toNodeKey,conditionType:"always" as const}]:[item]);
+      const existing=resolveWorkflowNodePositions(workflow.nodes,workflow.edges);
+      const from=existing[edge.fromNodeKey],to=existing[edge.toNodeKey];
+      const vertical=from&&to&&Math.abs(from.x-to.x)<8&&to.y>from.y;
+      const nodes=workflow.nodes.map(item=>vertical&&existing[item.nodeKey].y>=to.y?{...item,ui:{...item.ui,position:{x:existing[item.nodeKey].x,y:existing[item.nodeKey].y+148}}}:item);
+      const position=vertical?{x:from.x,y:from.y+148}:undefined;
+      emitChange({...workflow,nodes:[...nodes,{...node,ui:{...node.ui,...(position?{position}:{})}}],edges});
+    }else emitChange({ ...workflow, nodes: [...workflow.nodes, node],entryNodeKey:workflow.entryNodeKey||(!workflow.nodes.length?node.nodeKey:undefined) });
+    setInsertEdgeIndex(null);
     setSelectedNodeKey(node.nodeKey);
     setSelectedEdgeIndex(null);
     setPaletteOpen(false);
-  }, [capabilities.length, canEdit, emitChange, tools.length, workflow]);
+  }, [capabilities.length, canEdit, emitChange, tools.length, workflow,insertEdgeIndex]);
 
   const deleteNode = useCallback((nodeKey: string) => {
     if (!workflow || !canEdit) return;
@@ -888,7 +906,7 @@ export function WorkflowStudio({
             <div className="as-wf-editor-toolbar__left">
               {canEdit ? (
                 <div className="as-wf-add-wrap">
-                  <button type="button" className="as-wf-button" aria-expanded={paletteOpen} onClick={() => setPaletteOpen((value) => !value)}><Plus size={15} />Add node<ChevronDown size={13} /></button>
+                  <button type="button" className="as-wf-button" aria-expanded={paletteOpen} onClick={() => {setInsertEdgeIndex(null);setPaletteOpen((value) => !value)}}><Plus size={15} />{insertEdgeIndex!==null&&paletteOpen?"Insert step":"Add node"}<ChevronDown size={13} /></button>
                   {paletteOpen ? <div className="as-wf-node-menu" role="menu">{NODE_KINDS.map((kind) => {
                     const Icon = NODE_META[kind].Icon;
                     const disabled = kind === "action" && !capabilities.length && !tools.length;
@@ -918,6 +936,7 @@ export function WorkflowStudio({
             onConnectNode={connectNode}
             onPositionsChange={updatePositions}
             onAutoLayout={autoLayout}
+            onInsertEdge={index=>{setInsertEdgeIndex(index);setPaletteOpen(true)}}
           />
 
           {validation ? <ValidationPanel result={validation} hostChecked={validationHostChecked} /> : null}

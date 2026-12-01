@@ -9,34 +9,52 @@
 
 /* Default AgentSam palette. Hosts can override the source variables before or after this file. */
 @theme {
-  --color-background: var(--background, var(--settings-preview-shell, #111a14));
-  --color-foreground: var(--foreground, var(--settings-preview-text, #eaf1eb));
-  --color-card: var(--card, var(--settings-preview-surface, #19241c));
-  --color-popover: var(--popover, var(--settings-preview-surface, #19241c));
-  --color-muted: var(--muted, var(--settings-preview-muted, #202c23));
-  --color-muted-foreground: var(--muted-foreground, #9aa99e);
-  --color-border: var(--border, var(--settings-preview-border, #314036));
-  --color-input: var(--input, var(--settings-preview-border, #314036));
-  --color-primary: var(--primary, var(--settings-preview-primary, #84b38b));
-  --color-primary-foreground: var(--primary-foreground, #102016);
-  --color-secondary: var(--secondary, #27352b);
-  --color-secondary-foreground: var(--secondary-foreground, #eaf1eb);
-  --color-accent: var(--accent, #27352b);
-  --color-accent-foreground: var(--accent-foreground, #eaf1eb);
-  --color-destructive: var(--destructive, #d77f79);
-  --color-ring: var(--ring, var(--settings-preview-primary, #84b38b));
+  --color-background: var(--background, var(--settings-preview-shell, #17181b));
+  --color-foreground: var(--foreground, var(--settings-preview-text, #eceef2));
+  --color-card: var(--card, var(--settings-preview-surface, #202226));
+  --color-popover: var(--popover, var(--settings-preview-surface, #202226));
+  --color-muted: var(--muted, var(--settings-preview-muted, #2a2d32));
+  --color-muted-foreground: var(--muted-foreground, #a2a7b0);
+  --color-border: var(--border, var(--settings-preview-border, #383c44));
+  --color-input: var(--input, var(--settings-preview-border, #383c44));
+  --color-primary: var(--primary, var(--settings-preview-primary, #dfe3ea));
+  --color-primary-foreground: var(--primary-foreground, #17181b);
+  --color-secondary: var(--secondary, #2a2d32);
+  --color-secondary-foreground: var(--secondary-foreground, #eceef2);
+  --color-accent: var(--accent, #2a2d32);
+  --color-accent-foreground: var(--accent-foreground, #eceef2);
+  --color-destructive: var(--destructive, #e27d83);
+  --color-ring: var(--ring, var(--settings-preview-primary, #dfe3ea));
 }
 
 :root {
   color-scheme: dark;
-  --settings-preview-border: #314036;
-  --settings-preview-canvas: #101813;
-  --settings-preview-muted: #202c23;
-  --settings-preview-nav: #141e17;
-  --settings-preview-primary: #84b38b;
-  --settings-preview-shell: #111a14;
-  --settings-preview-surface: #19241c;
-  --settings-preview-text: #eaf1eb;
+  --settings-preview-border: #383c44;
+  --settings-preview-canvas: #141518;
+  --settings-preview-muted: #2a2d32;
+  --settings-preview-nav: #191a1e;
+  --settings-preview-primary: #dfe3ea;
+  --settings-preview-shell: #17181b;
+  --settings-preview-surface: #202226;
+  --settings-preview-text: #eceef2;
+  --settings-success-ink: var(--agentsam-settings-success-ink, #6ee7b7);
+  --settings-warning-ink: var(--agentsam-settings-warning-ink, #fcd34d);
+  --settings-danger-ink: var(--agentsam-settings-danger-ink, #fca5a5);
+}
+
+/* The host theme is the appearance authority. Keep these semantic inks in CSS
+   so server rendering and client hydration never read different localStorage state. */
+:root.light,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --settings-success-ink: var(--agentsam-settings-success-ink, #11643f);
+  --settings-warning-ink: var(--agentsam-settings-warning-ink, #8a5a00);
+  --settings-danger-ink: var(--agentsam-settings-danger-ink, #b42323);
+}
+
+:root.dark,
+:root[data-theme="dark"] {
+  color-scheme: dark;
   --settings-success-ink: var(--agentsam-settings-success-ink, #6ee7b7);
   --settings-warning-ink: var(--agentsam-settings-warning-ink, #fcd34d);
   --settings-danger-ink: var(--agentsam-settings-danger-ink, #fca5a5);
@@ -45,4 +63,20 @@
 .agentsam-settings-root {
   color: var(--color-foreground);
   background: var(--color-background);
+}
+
+@media(max-width:600px) {
+ [data-plugin-detail="true"] { padding:12px 0 32px; }
+ [data-plugin-detail="true"] > div.space-y-5 > div:first-child { flex-direction:column; padding:20px; border:1px solid var(--border); border-radius:24px; background:var(--card); }
+ [data-plugin-detail="true"] > div.space-y-5 > div:first-child p.text-\[16px\] { font-size:24px; line-height:1.2; overflow-wrap:anywhere; }
+ [data-plugin-detail="true"] section { border-radius:20px; }
+ [data-plugin-detail="true"] button { min-height:44px; }
+ [data-plugin-detail="true"] nav { position:sticky; top:0; z-index:2; padding-block:8px; background:var(--background); }
+}
+
+.plugin-mobile-rows { overflow:hidden; border:1px solid var(--border); border-radius:22px; background:var(--card); }
+.plugin-mobile-rows > button { display:flex; align-items:center; gap:12px; width:100%; min-height:56px; padding:14px 18px; text-align:left; background:transparent; border:0; color:var(--foreground); }
+.plugin-mobile-rows > button > span { flex:1; }
+.plugin-mobile-rows small { color:var(--muted-foreground); max-width:40%; text-align:right; }
+@media(max-width:600px) {
 }

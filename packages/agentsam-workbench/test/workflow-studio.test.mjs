@@ -104,4 +104,7 @@ test('workflow editor is exported as a host-mounted UI package surface', () => {
   assert.doesNotMatch(source, /\/api\//);
   assert.match(source, /host\?\.saveDraft/);
   assert.match(source, /host\?\.run/);
+  assert.match(source, /onInsertEdge/);
+  assert.match(source, /insertEdgeIndex/);
+  assert.match(source, /as-wf-edge-insert/);
 });

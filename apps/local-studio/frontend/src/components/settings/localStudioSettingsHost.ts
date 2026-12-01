@@ -74,6 +74,7 @@ import {
   updateAccountWidget, type AccountWidget,
 } from "@/lib/widgets/account-widgets";
 import { useWorkStore } from "@/lib/work/store";
+import { COMMANDS } from "@/lib/commands/native-commands";
 
 
 import { SETTINGS_CATALOG_CHANGED_EVENT, buildConnectionReturnUrl } from "@/lib/desktop/connection-deep-link";
@@ -388,6 +389,12 @@ type StudioSkillApiRecord = {
 type StudioRuleApiRecord = {
   id:string;name:string;content:string;enabled:boolean;applyMode:string;globs:string;
 };
+type StudioHookApiRecord = {
+  id:string;name:string;subtitle:string;status:"healthy"|"attention"|"blocked"|"unknown";
+  meta:string;enabled:boolean;readOnly:boolean;trigger:string;provider:string;handlerType:string;
+  eventType:string|null;runCount:number;lastRunAt:string|null;lastStatus:string|null;
+  priority:number;workflowId:string|null;
+};
 type CatalogAccess = NonNullable<SettingsSnapshot["catalogAccess"]>[SettingsCatalogKind];
 function isStudioRuleRecord(value:unknown):value is StudioRuleApiRecord {
   if(!value||typeof value!=="object")return false;
@@ -469,6 +476,43 @@ async function loadAccountRules():Promise<{items:SettingsCatalogItem[];access?:C
     status:rule.enabled?"healthy" as const:"unknown" as const,
     enabled:rule.enabled,applyMode:rule.applyMode,globs:rule.globs,
   }))};
+}
+function isStudioHookRecord(value:unknown):value is StudioHookApiRecord {
+  if(!value||typeof value!=="object")return false;
+  const record=value as Record<string,unknown>;
+  return ["id","name","subtitle","meta","trigger","provider","handlerType"].every(key=>typeof record[key]==="string")
+    && typeof record.enabled==="boolean" && typeof record.readOnly==="boolean"
+    && typeof record.runCount==="number" && typeof record.priority==="number";
+}
+async function loadAccountHooks():Promise<{items:SettingsCatalogItem[];access?:CatalogAccess}> {
+  const data=await settingsRequest<{ok:boolean;hooks?:unknown[];access?:CatalogAccess}>("/api/settings/hooks");
+  return {access:data.access,items:(data.hooks||[]).filter(isStudioHookRecord).map(hook=>({
+    id:hook.id,name:hook.name,subtitle:hook.subtitle,meta:hook.meta,
+    status:hook.status,enabled:hook.enabled,readOnly:hook.readOnly,
+    trigger:hook.trigger,provider:hook.provider,handlerType:hook.handlerType,
+    eventType:hook.eventType||undefined,runCount:hook.runCount,lastRunAt:hook.lastRunAt||undefined,
+    lastStatus:hook.lastStatus||undefined,priority:hook.priority,workflowId:hook.workflowId||undefined,
+  }))};
+}
+function loadNativeCommandCatalog(preferences?:SettingsGeneralPreferences):SettingsCatalogItem[] {
+  const visibility=preferences?.commandVisibility||{};
+  return COMMANDS.filter(command=>command.palette===true).map(command=>{
+    const enabled=visibility[command.id]!==false;
+    return {
+      id:command.id,
+      name:command.title,
+      subtitle:command.group+" action",
+      status:"unknown",
+      meta:"Command palette",
+      trigger:command.id,
+      group:command.group,
+      shortcut:command.accel||"",
+      enabled,
+      paletteEligible:true,
+      paletteVisible:enabled,
+      readOnly:true,
+    };
+  });
 }
 
 async function loadPluginSettings() {
@@ -572,7 +616,7 @@ async function liveSnapshot(): Promise<SettingsSnapshot> {
     snapshot.health = "attention";
   }
 
-  const [inventoryResult, pluginResult, skillsResult, rulesResult, agentsResult, prefsResult, notificationsResult, signedIn, workspace, usageMetrics, storageTargets] = await Promise.all([
+  const [inventoryResult, pluginResult, skillsResult, rulesResult, hooksResult, agentsResult, prefsResult, notificationsResult, signedIn, workspace, usageMetrics, storageTargets] = await Promise.all([
     loadEffectiveModelInventory().then(
       (value) => ({ ok: true as const, value }),
       () => ({ ok: false as const, value: null }),
@@ -587,7 +631,11 @@ async function liveSnapshot(): Promise<SettingsSnapshot> {
     ),
     loadAccountRules().then(
       (value) => ({ ok: true as const, value }),
-      () => ({ ok: false as const, value: null }),
+      (error) => ({ ok: false as const, error:String(error?.message||"Rules unavailable"), value: null }),
+    ),
+    loadAccountHooks().then(
+      (value) => ({ ok: true as const, value }),
+      (error) => ({ ok: false as const, error:String(error?.message||"Hooks unavailable"), value: null }),
     ),
     loadAgentSettings().then(
       (value)=>({ok:true as const,value}),
@@ -651,9 +699,17 @@ async function liveSnapshot(): Promise<SettingsSnapshot> {
   }
   snapshot.skills = skillsResult.value?.items || [];
   snapshot.rules = rulesResult.value?.items || [];
+  snapshot.commands = loadNativeCommandCatalog(prefsResult.ok ? prefsResult.value : undefined);
+  snapshot.hooks = hooksResult.value?.items || [];
   snapshot.catalogAccess = {
     ...(skillsResult.value?.access ? { skills: skillsResult.value.access } : {}),
     ...(rulesResult.value?.access ? { rules: rulesResult.value.access } : {}),
+    commands: {create:false,update:false,remove:false,toggle:false},
+    ...(hooksResult.value?.access ? { hooks: hooksResult.value.access } : {}),
+  };
+  snapshot.catalogErrors = {
+    ...(!rulesResult.ok ? {rules:rulesResult.error} : {}),
+    ...(!hooksResult.ok ? {hooks:hooksResult.error} : {}),
   };
   if(prefsResult.ok)snapshot.general.preferences=prefsResult.value;
   else snapshot.general.preferencesError=prefsResult.error;
@@ -795,9 +851,33 @@ export const localStudioSettingsHost: SettingsHost = {
       detail:{to:"/admin/settings/customize?"+params.toString()},
     }));
   },
+  startPluginCreation() {
+    const current = useWorkStore.getState();
+    const active = current.chats.find((chat) => chat.id === current.activeChatId);
+    const hasUnsentDraft = Boolean(current.activeChatId && current.drafts[current.activeChatId]?.trim());
+    if (active && active.messages.length === 0 && hasUnsentDraft) {
+      useWorkStore.setState({ activeChatId: undefined });
+    }
+    const state = useWorkStore.getState();
+    const chatId = state.startChat();
+    state.setDraft(
+      chatId,
+      "Help me build the AgentSam Plugin Creator plugin: a user-facing, AI-assisted tool that helps people create, configure, test, package, install, and maintain other AgentSam plugins. Treat this as a production product, not a demo. First clarify the intended users and creation workflow. Then design the plugin's own manifest, guided UI, tool and input/output schemas, provider connections and OAuth scopes, account ownership, permission and approval boundaries, and full CRUD for user-owned plugin definitions and settings. Include validation, safe defaults, tests, packaging, versioning, and installation. Keep internal registries and implementation details behind clear user-facing screens. Do not invent capabilities, expose secrets, or grant permissions. Confirm the brief before creating code, then produce the complete plugin package and implementation plan.",
+    );
+    state.setRunMode(chatId, "agent");
+    state.setActiveApplication("agentsam");
+    state.setWorkSurface("chat");
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("agentsam:set-mode", { detail: "work" }));
+      window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/agentsam" } }));
+    }
+  },
   async updateGeneralPreferences(preferences:SettingsGeneralPreferences){
     await settingsRequest("/api/settings/preferences","PUT",preferences);
-    if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
+    if(typeof window!=="undefined") {
+      window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
+      window.dispatchEvent(new Event("agentsam:command-preferences-changed"));
+    }
   },
   async setCommandVisibility(id:string,visible:boolean){
     if(!/^[a-z0-9][a-z0-9._:-]{0,119}$/i.test(id))throw new Error("command_id_invalid");
@@ -864,11 +944,12 @@ export const localStudioSettingsHost: SettingsHost = {
     }
   },
   async registerMcpServer(input) {
-    await registerLocalStudioMcpServer(input);
+    const result=await registerLocalStudioMcpServer(input);
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
       window.dispatchEvent(new Event("agentsam:plugins-changed"));
     }
+    return result;
   },
   async checkPluginHealth(id) {
     const result = await checkLocalStudioPluginHealth(id);
@@ -1077,8 +1158,13 @@ export const localStudioSettingsHost: SettingsHost = {
     throw new Error("settings_catalog_kind_requires_verified_adapter:"+kind);
   },
   async setCatalogItemEnabled(kind, id, enabled) {
-    if(kind!=="rules")throw new Error("settings_catalog_kind_requires_verified_adapter:"+kind);
-    await settingsRequest("/api/settings/rules/"+encodeURIComponent(id)+"/enabled","PUT",{enabled});
+    if(kind==="rules") {
+      await settingsRequest("/api/settings/rules/"+encodeURIComponent(id)+"/enabled","PUT",{enabled});
+    } else if(kind==="hooks") {
+      await settingsRequest("/api/settings/hooks/"+encodeURIComponent(id)+"/enabled","PUT",{enabled});
+    } else {
+      throw new Error("settings_catalog_kind_requires_verified_adapter:"+kind);
+    }
     if(typeof window!=="undefined")
       window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
   },

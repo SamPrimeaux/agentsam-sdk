@@ -4,14 +4,14 @@ import { handleStudioHooks } from './studio-hooks.js';
 
 const hookColumns=['id','user_id','provider','trigger','handler_type','is_active','hook_key','event_type','priority','workflow_id'];
 const executionColumns=['hook_id','user_id','status','ran_at','duration_ms'];
-function fakeDb({hook, hooks=[hook], changes=1}={}){
+function fakeDb({hook, hooks=[hook], changes=1, schemaAvailable=true}={}){
   return {prepare(sql){
     let args=[];
     const statement={
       bind(...values){args=values;return statement;},
       all:async()=>{
-        if(sql.includes("PRAGMA table_info('agentsam_hook')"))return {results:hookColumns.map(name=>({name}))};
-        if(sql.includes("PRAGMA table_info('agentsam_hook_execution')"))return {results:executionColumns.map(name=>({name}))};
+        if(sql.includes("PRAGMA table_info('agentsam_hook')"))return {results:schemaAvailable?hookColumns.map(name=>({name})):[]};
+        if(sql.includes("PRAGMA table_info('agentsam_hook_execution')"))return {results:schemaAvailable?executionColumns.map(name=>({name})):[]};
         if(sql.includes('FROM agentsam_hook h'))return {results:hooks.filter(Boolean)};
         throw new Error('unexpected_all:'+sql);
       },
@@ -67,4 +67,10 @@ test('allows account-owned hook toggles but blocks platform-managed handlers',as
   const blocked=await handleStudioHooks(request('PUT','/api/settings/hooks/hook_email_reply_log/enabled',{enabled:false}),{DB:managed},'acct_a');
   assert.equal(blocked.status,409);
   assert.equal((await blocked.json()).error,'hook_managed_by_platform');
+});
+
+test('reports unavailable hook schema instead of presenting an empty registry',async()=>{
+  const response=await handleStudioHooks(request('GET','/api/settings/hooks'),{DB:fakeDb({hook:baseHook,schemaAvailable:false})},'acct_a');
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).error,'hooks_unavailable');
 });

@@ -60,7 +60,7 @@ export async function handleStudioHooks(request,env,accountId){
   const id=match?decodeURIComponent(match[1]):null;
   const access=await studioHooksAccess(env);
   if(request.method==='GET'&&!id){
-    if(!access.toggle)return reply({ok:true,hooks:[],access});
+    if(!access.toggle)return reply({ok:false,error:'hooks_unavailable'},503);
     const list=await env.DB.prepare(`SELECT ${FIELDS} FROM agentsam_hook h
       WHERE h.user_id=? AND COALESCE(h.handler_type,'')!='web_push'
       ORDER BY h.is_active DESC,h.priority ASC,h.trigger ASC,h.hook_key COLLATE NOCASE ASC LIMIT 200`)

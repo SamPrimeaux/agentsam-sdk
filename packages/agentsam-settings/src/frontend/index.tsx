@@ -1,4 +1,5 @@
 import "./agent-profiles.css";
+import { PluginMobileFlow } from "./plugin-mobile-flow";
 import { useShellAppearance } from "../appearance";
 import { SettingsBillingPanel } from "./billing";
 import { SettingsAccountPanel } from "./account";
@@ -10,6 +11,7 @@ import { SettingsKeysPage } from "@inneranimalmedia/agentsam-key-manager/Setting
 export { SettingsBillingPanel } from "./billing";
 import { SettingsThemeGallery } from "./themes";
 import { CatalogRegistryView, type CatalogRegistryKind } from "./catalog-registry";
+import { CommandRegistryView, HooksRegistryView } from "./runtime-catalog";
 import { BuiltinWidget, creativeWidgetCover } from "@inneranimalmedia/agentsam-workbench/widgets";
 import type { AgentSamWidgetProviderData } from "@inneranimalmedia/agentsam-contracts/widgets";
 export { SettingsThemeGallery } from "./themes";
@@ -68,6 +70,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type FormEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import type {
@@ -893,6 +896,7 @@ function PluginDetailPage({open,title,description,onBack,children,agentProfile=f
   useEffect(()=>{if(open)pageRef.current?.focus();},[open]);
   if (!open) return null;
   return <section ref={pageRef} tabIndex={-1} aria-label={(agentProfile ? "Agent profile: " : "Plugin details: ") + title}
+    data-plugin-detail={!agentProfile ? "true" : undefined}
     className={cx("mx-auto w-full max-w-3xl space-y-6 pb-12", agentProfile && "agent-profiles")}>
     <div className={agentProfile ? "agent-profile-lead space-y-3" : "space-y-6"}>
       <nav aria-label={agentProfile ? "Agent profile navigation" : "Plugin breadcrumb"} className="flex items-center gap-2 text-[12px] text-muted-foreground">
@@ -917,75 +921,91 @@ function PluginDetailPage({open,title,description,onBack,children,agentProfile=f
  * manifest-driven catalog. Neither a discovery card nor D1 installation is
  * proof of a connected, executable tool.
  */
-function AddMcpServerForm({ busy, onAdd }: { busy: boolean; onAdd: (input: SettingsMcpRegistrationInput) => Promise<void> }) {
-  const [url, setUrl] = useState("");
-  const [name, setName] = useState("");
-  const [authMode, setAuthMode] = useState<SettingsMcpRegistrationInput["authMode"]>("oauth");
-  const [connectionMode, setConnectionMode] = useState<SettingsMcpRegistrationInput["connectionMode"]>("server_url");
-  const [riskAcknowledged, setRiskAcknowledged] = useState(false);
-  return (
-    <form
-      className="grid gap-3 rounded-xl border border-border bg-muted/10 p-3 md:grid-cols-2"
-      aria-label="Add MCP server"
-      onSubmit={event => {
-        event.preventDefault();
-        if (!riskAcknowledged) return;
-        void onAdd({
-          url: url.trim(),
-          name: name.trim() || undefined,
-          authMode,
-          connectionMode,
-          riskAcknowledged: true,
-        }).then(() => {
-          setUrl("");
-          setName("");
-          setRiskAcknowledged(false);
-        }).catch(() => undefined);
-      }}
-    >
-      <label className="grid min-w-0 gap-1.5 md:col-span-2">
-        <span className="text-[11px] font-medium text-muted-foreground">Server URL</span>
-        <input type="url" required value={url} onChange={event => setUrl(event.target.value)} aria-label="MCP server URL"
-          placeholder="https://example.com/mcp"
-          className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40"/>
-      </label>
-      <label className="grid min-w-0 gap-1.5">
-        <span className="text-[11px] font-medium text-muted-foreground">Display name</span>
-        <input type="text" value={name} onChange={event => setName(event.target.value)} aria-label="Display name (optional)"
-          placeholder="Name (optional)" maxLength={80}
-          className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40"/>
-      </label>
-      <label className="grid min-w-0 gap-1.5">
-        <span className="text-[11px] font-medium text-muted-foreground">Authentication</span>
-        <select value={authMode} onChange={event => setAuthMode(event.target.value as SettingsMcpRegistrationInput["authMode"])}
-          className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40">
-          <option value="oauth">OAuth required</option>
-          <option value="optional">OAuth optional</option>
-          <option value="none">No authentication</option>
-        </select>
-      </label>
-      <label className="grid min-w-0 gap-1.5">
-        <span className="text-[11px] font-medium text-muted-foreground">Connection method</span>
-        <select value={connectionMode} onChange={event => setConnectionMode(event.target.value as SettingsMcpRegistrationInput["connectionMode"])}
-          className="h-9 min-w-0 rounded-lg border border-border bg-background px-3 text-[12px] outline-none focus-visible:border-foreground/40">
-          <option value="server_url">Public HTTPS endpoint</option>
-          <option value="tunnel">AgentSam tunnel</option>
-        </select>
-      </label>
-      <div className="flex min-w-0 flex-col gap-2 md:col-span-2 sm:flex-row sm:items-center sm:justify-between">
-        <label className="flex min-w-0 items-start gap-2 text-[11px] leading-5 text-muted-foreground">
-          <input type="checkbox" required checked={riskAcknowledged} onChange={event => setRiskAcknowledged(event.target.checked)}
-            className="mt-1 shrink-0"/>
-          <span>I trust this server and understand its tools may act using the permissions I grant.</span>
-        </label>
-        <button type="submit" disabled={busy || !url.trim() || !riskAcknowledged}
-          className="h-9 shrink-0 rounded-lg bg-foreground px-4 text-[12px] font-medium text-background transition hover:opacity-90 disabled:opacity-50">
-          Add server
-        </button>
-      </div>
-    </form>
-  );
+type CustomMcpInput = SettingsMcpRegistrationInput;
+
+function AddMcpServerDialog({open,busy,error,onClose,onAdd}:{
+  open:boolean;busy:boolean;error?:string;onClose:()=>void;onAdd:(input:CustomMcpInput)=>Promise<boolean>;
+}){
+  const [url,setUrl]=useState("");
+  const [name,setName]=useState("");
+  const [description,setDescription]=useState("");
+  const [connectionMode,setConnectionMode]=useState<"server_url"|"tunnel">("server_url");
+  const [authMode,setAuthMode]=useState<"oauth"|"none"|"optional">("oauth");
+  const [riskAcknowledged,setRiskAcknowledged]=useState(false);
+  const [advanced,setAdvanced]=useState(false);
+  const [validationError,setValidationError]=useState("");
+  useEffect(()=>{
+    if(!open)return;
+    const handleKey=(event:KeyboardEvent)=>{if(event.key==="Escape"&&!busy)onClose();};
+    window.addEventListener("keydown",handleKey);
+    return ()=>window.removeEventListener("keydown",handleKey);
+  },[open,busy,onClose]);
+  if(!open)return null;
+  async function submit(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();setValidationError("");
+    if(!riskAcknowledged){setValidationError("Acknowledge the server trust notice before continuing.");return;}
+    let parsed:URL;
+    try{parsed=new URL(url.trim());}catch{setValidationError("Enter a valid public HTTPS endpoint.");return;}
+    if(parsed.protocol!=="https:"||!parsed.hostname.includes(".")){
+      setValidationError("Use a public HTTPS endpoint. Localhost and private addresses must be exposed through a tunnel first.");return;
+    }
+    await onAdd({url:parsed.toString(),name:name.trim()||undefined,description:description.trim()||undefined,
+      authMode,connectionMode,riskAcknowledged:true});
+  }
+  const inputClass="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-[12px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-foreground/45 focus-visible:ring-2 focus-visible:ring-foreground/10";
+  return <div className="fixed inset-0 z-[120] grid place-items-center bg-black/60 p-3 backdrop-blur-sm" onMouseDown={event=>{if(event.target===event.currentTarget&&!busy)onClose();}}>
+    <section role="dialog" aria-modal="true" aria-labelledby="add-custom-mcp-title" aria-describedby="add-custom-mcp-description"
+      className="flex max-h-[min(92dvh,820px)] w-full max-w-[620px] flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+      <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border/70 px-5 py-4 sm:px-6">
+        <div className="min-w-0"><h2 id="add-custom-mcp-title" className="text-[17px] font-semibold tracking-[-0.025em]">Add custom MCP server</h2><p id="add-custom-mcp-description" className="mt-1 text-[11px] leading-5 text-muted-foreground">Register a remote MCP server as an account-owned AgentSam plugin.</p></div>
+        <button type="button" onClick={onClose} disabled={busy} aria-label="Close dialog" className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40"><X className="size-4"/></button>
+      </header>
+      <form id="add-custom-mcp-form" onSubmit={submit} className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="space-y-1.5"><span className="text-[11px] font-medium text-foreground">Name <span className="font-normal text-muted-foreground">(optional)</span></span><input className={inputClass} value={name} onChange={event=>setName(event.target.value)} maxLength={80} placeholder="My MCP server"/></label>
+            <label className="space-y-1.5"><span className="text-[11px] font-medium text-foreground">Description <span className="font-normal text-muted-foreground">(optional)</span></span><input className={inputClass} value={description} onChange={event=>setDescription(event.target.value)} maxLength={400} placeholder="What this server provides"/></label>
+          </div>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[11px] font-medium text-foreground">Connection</span><div className="inline-flex rounded-xl border border-border bg-muted/30 p-1" role="group" aria-label="Connection type">
+              <button type="button" onClick={()=>setConnectionMode("server_url")} aria-pressed={connectionMode==="server_url"} className={cx("rounded-lg px-3 py-1.5 text-[10px] font-medium transition",connectionMode==="server_url"?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground")}>Server URL</button>
+              <button type="button" onClick={()=>setConnectionMode("tunnel")} aria-pressed={connectionMode==="tunnel"} className={cx("rounded-lg px-3 py-1.5 text-[10px] font-medium transition",connectionMode==="tunnel"?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground")}>Tunnel</button>
+            </div></div>
+            <input type="url" required className={inputClass} value={url} onChange={event=>setUrl(event.target.value)} placeholder={connectionMode==="tunnel"?"https://your-tunnel.example.com/mcp":"https://example.com/mcp"} autoComplete="url"/>
+            <p className="text-[10px] leading-4 text-muted-foreground">{connectionMode==="tunnel"?"Paste the public HTTPS endpoint exposed by an already-running AgentSam or Cloudflare Tunnel. This attaches to an existing tunnel; it does not create or start one.":"Enter the public HTTPS endpoint for the MCP server. Localhost, private-network addresses and insecure HTTP endpoints are blocked."}</p>
+          </div>
+          <div className="space-y-2">
+            <label htmlFor="custom-mcp-auth" className="text-[11px] font-medium text-foreground">Authentication</label>
+            <select id="custom-mcp-auth" value={authMode} onChange={event=>setAuthMode(event.target.value as typeof authMode)} className={inputClass}>
+              <option value="oauth">OAuth</option>
+              <option value="none">No authentication</option>
+              <option value="optional">OAuth or no authentication</option>
+            </select>
+            <p className="text-[10px] leading-4 text-muted-foreground">{authMode==="oauth"?"AgentSam discovers the server's protected-resource and authorization metadata, then uses the shared OAuth 2.1 PKCE broker.":authMode==="none"?"Use only when the endpoint is intentionally unauthenticated and protected by its own network controls. Write tools still require approval.":"AgentSam uses OAuth when valid protected-resource metadata is advertised. It falls back to no-auth only when the server explicitly has no OAuth resource metadata."}</p>
+          </div>
+          <div className="rounded-xl border border-border/70 bg-muted/10">
+            <button type="button" onClick={()=>setAdvanced(value=>!value)} aria-expanded={advanced} className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left"><span><span className="block text-[11px] font-medium">Advanced OAuth settings</span><span className="mt-0.5 block text-[10px] text-muted-foreground">Discovery, issuer validation and scopes</span></span><ChevronDown className={cx("size-4 text-muted-foreground transition",advanced&&"rotate-180")}/></button>
+            {advanced?<div className="border-t border-border/70 px-3 py-3 text-[10px] leading-5 text-muted-foreground">OAuth metadata and scopes are discovered from the server using the MCP authorization standards. AgentSam validates the advertised issuer and resource, rejects redirects and cross-origin metadata, and keeps OAuth credentials in the server-side vault. Manual issuer overrides are intentionally not accepted in this form.</div>:null}
+          </div>
+          <div className="rounded-xl border border-border bg-muted/20 p-3">
+            <div className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--settings-warning-ink)]"/><div className="min-w-0"><p className="text-[11px] font-medium text-foreground">Custom MCP servers introduce risk</p><p className="mt-1 text-[10px] leading-4 text-muted-foreground">A server can receive information sent to its tools and return untrusted content. AgentSam treats tools without a read-only annotation as write-capable and requires approval before they run.</p></div></div>
+          </div>
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-border bg-muted/20 p-3">
+            <input type="checkbox" checked={riskAcknowledged} onChange={event=>setRiskAcknowledged(event.target.checked)} className="mt-0.5 size-4 shrink-0 accent-[var(--settings-accent)]"/>
+            <span className="min-w-0"><span className="block text-[11px] font-medium text-foreground">I trust this server and want to continue</span><span className="mt-1 block text-[10px] leading-4 text-muted-foreground">Only connect to servers you trust. Keep sensitive information out of tool calls unless you intend to share it with this provider.</span></span>
+          </label>
+          {validationError||error?<p role="alert" className="rounded-lg border border-red-400/25 bg-red-400/[0.06] p-3 text-[11px] text-[var(--settings-danger-ink)]">{validationError||error}</p>:null}
+        </div>
+      </form>
+      <footer className="flex shrink-0 flex-col-reverse gap-2 border-t border-border/70 px-5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <span className="text-[10px] text-muted-foreground">Added servers are account-owned plugins.</span>
+        <div className="flex items-center justify-end gap-2"><button type="button" onClick={onClose} disabled={busy} className="h-9 rounded-lg border border-border px-3.5 text-[11px] text-foreground hover:bg-muted disabled:opacity-40">Cancel</button>
+          <button type="submit" form="add-custom-mcp-form" disabled={busy||!url.trim()||!riskAcknowledged} className="inline-flex h-9 items-center gap-2 rounded-lg bg-foreground px-4 text-[11px] font-semibold text-background hover:opacity-90 disabled:opacity-40">{busy?"Adding…":"Create as a plugin"}<ArrowUpRight className="size-3.5"/></button></div>
+      </footer>
+    </section>
+  </div>;
 }
+
 function PluginCustomizeView({
   plugins: allPlugins,
   pluginsError,
@@ -1031,9 +1051,11 @@ function PluginCustomizeView({
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if ((url.searchParams.get("plugin") || null) === selectedKey) return;
-    if (selectedKey) url.searchParams.set("plugin", selectedKey); else url.searchParams.delete("plugin");
-    window.history.pushState(window.history.state, "", url.pathname + url.search + url.hash);
+    if ((url.searchParams.get("plugin") || null) !== selectedKey) {
+      if (selectedKey) url.searchParams.set("plugin", selectedKey); else url.searchParams.delete("plugin");
+      window.history.pushState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
+    window.dispatchEvent(new Event("agentsam:settings-breadcrumb-change"));
   }, [selectedKey]);
   useEffect(() => {
     const onPop = () => {
@@ -1048,6 +1070,7 @@ function PluginCustomizeView({
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
+  const [customMcpOpen,setCustomMcpOpen]=useState(false);
   const discovered = catalog?.plugins || [];
   const platformDefinitions = useMemo(() => (catalog?.platformPlugins || []).filter(plugin => !mcpOnly || plugin.kind === "mcp"), [catalog, mcpOnly]);
   const installed = plugins.find(plugin => plugin.id === selectedKey || plugin.pluginKey === selectedKey) ?? null;
@@ -1195,19 +1218,33 @@ function PluginCustomizeView({
   }
   useEffect(() => { void refresh(); }, [host]);
 
-  async function run(operation: () => Promise<void>) {
+  async function run<T>(operation: () => Promise<T>): Promise<T | undefined> {
     setBusy(true);
     setActionError("");
     setNotice("");
     try {
-      await operation();
+      const result=await operation();
       await onChanged();
       await refresh();
+      return result;
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "plugin_action_failed");
+      return undefined;
     } finally {
       setBusy(false);
     }
+  }
+  async function addCustomMcp(input:CustomMcpInput):Promise<boolean>{
+    if(!host.registerMcpServer)return false;
+    const result=await run(()=>host.registerMcpServer!(input));
+    if(!result)return false;
+    setDirectoryTab("personal");setSearchTerm("");setSelectedKey(result.pluginKey);setCustomMcpOpen(false);
+    setNotice(result.status==="unreachable"
+      ?"MCP server added, but its endpoint did not respond. Review the endpoint and run a health check."
+      :result.status==="requires_connection"
+        ?"MCP server added. Complete OAuth before its tools can be enabled."
+        :`MCP server connected and ${result.registeredTools??0} tools discovered. It remains disabled until you enable it.`);
+    return true;
   }
 
   async function copyText(value: string, label: string) {
@@ -1369,27 +1406,38 @@ function PluginCustomizeView({
                   <Settings className="size-4"/>
                 </button>
               </Tooltip>
-              <details className="relative shrink-0">
-                <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-full border border-border bg-foreground px-3.5 text-[12px] font-medium text-background transition hover:opacity-90 [&::-webkit-details-marker]:hidden">
-                  <Plus className="size-3.5"/> Add <ChevronDown className="size-3.5"/>
-                </summary>
-                <div role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-[180px] rounded-xl border border-border bg-popover p-1 shadow-xl">
-                  <button type="button" role="menuitem" onClick={event => { setDirectoryTab("public"); event.currentTarget.closest("details")?.removeAttribute("open"); }}
-                    className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] hover:bg-muted/50">
-                    Browse public plugins
-                  </button>
-                  <button type="button" role="menuitem" onClick={event => { setDirectoryTab("personal"); event.currentTarget.closest("details")?.removeAttribute("open"); }}
-                    className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] hover:bg-muted/50">
-                    My plugins
-                  </button>
-                </div>
-              </details>
+              {mcpOnly && host.registerMcpServer ? (
+                <button type="button" onClick={()=>{setActionError("");setCustomMcpOpen(true);}} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-[12px] font-medium text-background transition hover:opacity-90"><Plus className="size-3.5"/> Add custom MCP server</button>
+              ) : (
+                <details className="relative shrink-0">
+                  <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-full border border-border bg-foreground px-3.5 text-[12px] font-medium text-background transition hover:opacity-90 [&::-webkit-details-marker]:hidden"><Plus className="size-3.5"/> Add <ChevronDown className="size-3.5"/></summary>
+                  <div role="menu" aria-label="Add to plugins" className="absolute right-0 top-full z-30 mt-2 min-w-[236px] rounded-2xl border border-border bg-popover p-1.5 shadow-2xl">
+                    {host.startPluginCreation ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={event => {
+                          event.currentTarget.closest("details")?.removeAttribute("open");
+                          host.startPluginCreation?.();
+                        }}
+                        className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-[12px] transition hover:bg-muted/70"
+                      >
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground"><Sparkles className="size-4" /></span>
+                        <span className="min-w-0"><span className="block font-semibold text-foreground">Create Plugin</span><span className="mt-0.5 block text-[10px] text-muted-foreground">Build a plugin with AgentSam</span></span>
+                      </button>
+                    ) : null}
+                    <div className="my-1 border-t border-border/70" />
+                    <button type="button" role="menuitem" onClick={event => { setDirectoryTab("public"); event.currentTarget.closest("details")?.removeAttribute("open"); }} className="flex min-h-10 w-full items-center rounded-xl px-3 text-left text-[12px] transition hover:bg-muted/50">Browse public plugins</button>
+                    <button type="button" role="menuitem" onClick={event => { setDirectoryTab("personal"); event.currentTarget.closest("details")?.removeAttribute("open"); }} className="flex min-h-10 w-full items-center rounded-xl px-3 text-left text-[12px] transition hover:bg-muted/50">My plugins</button>
+                    {host.registerMcpServer ? (
+                      <button type="button" role="menuitem" onClick={event => { setActionError(""); setCustomMcpOpen(true); event.currentTarget.closest("details")?.removeAttribute("open"); }} className="flex min-h-10 w-full items-center rounded-xl px-3 text-left text-[12px] transition hover:bg-muted/50">Add custom MCP server</button>
+                    ) : null}
+                  </div>
+                </details>
+              )}
             </div>
           </header>
 
-          {mcpOnly && host.registerMcpServer ? (
-            <AddMcpServerForm busy={busy} onAdd={input => run(() => host.registerMcpServer!(input))} />
-          ) : null}
           <div role="tablist" aria-label="Plugin directory" className="flex items-center gap-5 border-b border-border/70">
             {(["public", "personal"] as const).map(tab => (
               <button
@@ -1593,6 +1641,8 @@ function PluginCustomizeView({
             </div>
 
             <p className="text-[12px] leading-[1.8] text-muted-foreground">{details}</p>
+            <PluginMobileFlow key={selectedKey || name} connectionStatus={installed && isConnected(installed) ? "Connected" : "Set up"} onConnection={() => document.getElementById("plugin-connection-actions")?.scrollIntoView({ behavior: "smooth", block: "center" })}/>
+
 
             {selectedCatalog?.toolPermissions?.length ? (
               <section className="space-y-2" aria-label="Published tool permissions">
@@ -1606,7 +1656,7 @@ function PluginCustomizeView({
                     <div key={tool.id} className="rounded-lg border border-border/80 bg-muted/20 px-3 py-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="min-w-0 text-[11px] font-medium text-foreground">{tool.title || tool.id}</span>
-                        <span className={cx("shrink-0 rounded px-1.5 py-0.5 text-[9px] font-medium",tool.readOnly?"bg-sky-400/10 text-sky-300":"bg-amber-400/10 text-[var(--settings-warning-ink)]")}>{tool.readOnly?"Read / prepare":"Write · approval"}</span>
+                        <span className={cx("shrink-0 rounded px-1.5 py-0.5 text-[9px] font-medium",tool.readOnly?"bg-muted/40 text-muted-foreground":"border border-border bg-muted/25 text-[var(--settings-warning-ink)]")}>{tool.readOnly?"Read / prepare":"Write · approval"}</span>
                       </div>
                       <p className="mt-1 break-all font-mono text-[9px] text-muted-foreground">{tool.id} · {tool.scopes.join(', ')}</p>
                     </div>
@@ -1710,7 +1760,7 @@ function PluginCustomizeView({
                 <ChevronRight className="size-4"/>
               </button>
             ):null}
-            <div className="space-y-2 border-t border-border/70 pt-4">
+            <div id="plugin-connection-actions" tabIndex={-1} className="space-y-2 border-t border-border/70 pt-4">
               {selectedPlatform?.connectable && host.beginPlatformPluginSetup && (!installed || !isConnected(installed)) ? (
                 <button type="button" disabled={busy} onClick={() => void run(() => host.beginPlatformPluginSetup!(selectedPlatform))}
                   className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-foreground text-[11px] font-semibold text-background disabled:opacity-40">
@@ -1809,6 +1859,8 @@ function PluginCustomizeView({
           </div>
         ) : null}
       </PluginDetailPage>
+      {host.registerMcpServer?<AddMcpServerDialog open={customMcpOpen} busy={busy} error={actionError}
+        onClose={()=>setCustomMcpOpen(false)} onAdd={addCustomMcp}/>:null}
     </>
   );
 }
@@ -2614,6 +2666,21 @@ function CustomizeView({
   }
   if (view === "widgets") {
     return <WidgetCustomizeView widgets={snapshot.widgets} host={host} onChanged={onChanged} />;
+  }
+  if (view === "commands") {
+    const access = snapshot.catalogAccess?.commands;
+    if (access?.create && access.update && access.remove) {
+      return <CatalogRegistryView kind="commands" items={snapshot.commands} access={access} host={host} onChanged={onChanged} />;
+    }
+    return <CommandRegistryView items={snapshot.commands} host={host} onChanged={onChanged} />;
+  }
+  if (view === "hooks") {
+    const access = snapshot.catalogAccess?.hooks;
+    if (access?.create && access.update && access.remove) {
+      return <CatalogRegistryView kind="hooks" items={snapshot.hooks} access={access} host={host} onChanged={onChanged} />;
+    }
+    return <HooksRegistryView items={snapshot.hooks} access={access}
+      error={snapshot.catalogErrors?.hooks} host={host} onChanged={onChanged} />;
   }
   if(view === "subagents") {
     return <Section title="Subagent profiles" description="The same account-owned agent registry as Settings → Agents. No duplicate browser-only definitions.">
