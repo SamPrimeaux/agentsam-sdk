@@ -104,7 +104,8 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   if (match && onWebSearch) localActions.push({id:'action:web-search',kind:'plugin',label:'Search',mention:'@web-search',ready:true,status:'available',iconUrl:'https://brand.inneranimalmedia.com/brands/agentsam/plugin-identities/v1/search.svg',action:{type:'mention'}});
   const filtered=filterComposerCatalog([...localActions,...entries],match ? match[1] : query);
   const hasSearch=Boolean((match ? match[1] : query).trim());
-  const shown=(hasSearch ? filtered : [...filtered].sort((a,b)=>Number(b.ready)-Number(a.ready))).slice(0,60);
+  // The results pane is height-limited and scrollable; do not silently hide installed plugins after an arbitrary first page.
+  const shown=hasSearch ? filtered : [...filtered].sort((a,b)=>Number(b.ready)-Number(a.ready));
   const shownGroups=COMPOSER_GROUPS.map(group=>({
     ...group,
     entries:shown.filter(entry=>entry.kind===group.kind),
