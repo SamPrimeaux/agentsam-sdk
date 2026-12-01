@@ -279,7 +279,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   });
   const [compactViewport, setCompactViewport] = useState(false);
   useEffect(() => {
-    const query = window.matchMedia?.('(max-width: 767px)');
+    const query = window.matchMedia?.('(max-width: 900px)');
     if (!query) return;
     const sync = () => setCompactViewport(query.matches);
     sync();
@@ -288,9 +288,10 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   }, []);
   const previousCompactViewport = useRef(false);
   useEffect(() => {
-    if (compactViewport && !previousCompactViewport.current && state.sideOpen) state.setSideOpen(false);
+    if (compactViewport && state.sideOpen) state.setSideOpen(false);
+    if (compactViewport && state.sideFocused) state.setSideFocused(false);
     previousCompactViewport.current = compactViewport;
-  }, [compactViewport, state.sideOpen]);
+  }, [compactViewport, state.sideOpen, state.sideFocused]);
   useEffect(() => {
     if (!compactViewport) return;
     if (state.workSurface !== 'chat') state.setWorkSurface('chat');
@@ -973,7 +974,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
             <div className="as-nav-topbar-leading">
               <div className="agentsam-mobile-brand-controls agentsam-nav-compact-only">
                 <Nav.TopbarLogo toggle />
-                <AgentSamProductSwitcher active="agentsam" onSelect={selectProduct} />
+
               </div>
               <div id="agentsam-chat-header-context-slot" />
             </div>
@@ -987,7 +988,6 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
           <Nav.Topbar className="platform-console-topbar agentsam-nav-compact-only" data-global-header="true">
             <div className="as-nav-topbar-leading agentsam-mobile-brand-controls">
               <Nav.TopbarLogo toggle />
-              <AgentSamProductSwitcher active={isCodeApplication ? 'code' : 'agentsam'} onSelect={selectProduct} />
             </div>
             <Nav.TopbarSpacer />
           </Nav.Topbar>
@@ -997,20 +997,10 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
           {isCodeApplication ? <div className="platform-console-code-controls">
             <div className="platform-console-code-mobile-menu agentsam-mobile-brand-controls">
               <Nav.TopbarLogo toggle />
-              <AgentSamProductSwitcher active="code" onSelect={selectProduct} />
+
             </div>
-            <SidePanelToggle />
+            {!compactViewport && <SidePanelToggle />}
           </div> : null}
-          <Dialog open={compactViewport && state.sideOpen && !isCanvasRoute} onOpenChange={open => state.setSideOpen(open)}>
-            <DialogContent className="agentsam-mobile-tool-sheet">
-              <DialogTitle className="sr-only">Workspace tools</DialogTitle>
-              <div className="agentsam-mobile-tool-sheet__stage">
-                <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Workspace tools">
-                  <SideStage workFocused={state.sideFocused} onFocusToggle={() => state.setSideFocused(!state.sideFocused)} sideDock="right" onDockChange={state.setSideDock} />
-                </aside>
-              </div>
-            </DialogContent>
-          </Dialog>
           {state.sideOpen && !isCanvasRoute && !compactViewport && resolvedSideDock === 'left' ? <>
             <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties}>
               <SideStage workFocused={globalAssistantFocused} onFocusToggle={toggleSideStageFocus} sideDock="left" onDockChange={state.setSideDock} />
