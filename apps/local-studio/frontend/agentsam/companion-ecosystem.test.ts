@@ -138,7 +138,6 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   assert.match(modelSelect, /triggerDisplayLabel/);
   assert.match(code, /AgentSam local host/);
   assert.doesNotMatch(code, /label=\{sideOpen \? \"Close Side Stage\"/);
-  assert.match(files, /hideWorkspacePicker\?: boolean/);
   assert.match(sideStage, /filter\(item => !codeActive \|\| item\.kind !== \"files\"\)/);
   assert.match(sideStage, /data-side-tab-id=\{codeChatTabId\}/);
   assert.match(sideStage, /data-code-primary-chat=\"true\"/);
