@@ -163,7 +163,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       const viewportLeft = visual?.offsetLeft ?? 0;
       const viewportWidth = visual?.width ?? window.innerWidth;
       const maxWidth = Math.max(0, viewportWidth - 24);
-      const width = Math.min(preferredWidth, Math.max(240, rect.width), maxWidth);
+      const width = Math.min(preferredWidth, Math.max(200, rect.width), maxWidth);
       const desiredLeft = rect.left - hostRect.left;
       const minLeft = Math.max(0, viewportLeft - hostRect.left + 12);
       const maxLeft = Math.max(minLeft, viewportLeft + viewportWidth - width - 12 - hostRect.left);
