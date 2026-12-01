@@ -710,7 +710,7 @@
  .as-nav-mobile-push-shell .as-nav-sidenav-head > .as-nav-work-brand-toggle { display:none; }
  .as-nav-mobile-push-shell .as-nav-sidenav-head { padding:8px 20px; gap:8px; }
  .as-nav-mobile-push-shell .as-nav-destinations { padding:4px 16px; }
- .as-nav-mobile-push-shell .as-nav-destination { min-height:44px; padding:4px 8px; gap:14px; font-size:18px; }
+ .as-nav-mobile-push-shell .as-nav-destination { min-height:44px; padding:4px 8px; gap:14px; font-size:var(--nav-label-size); }
  .as-nav-mobile-push-shell .as-nav-destination svg { width:22px; height:22px; }
  .as-nav-mobile-push-shell .as-nav-mobile-drawer { background:var(--nav-sidebar); }
  .as-nav-scope.as-nav-popover { border-radius:34px; }
