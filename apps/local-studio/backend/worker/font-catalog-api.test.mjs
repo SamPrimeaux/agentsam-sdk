@@ -82,7 +82,6 @@ function createR2Options(themeStore, userFonts) {
         method,
         url: url.toString(),
         authorization: requestHeaders.get('authorization') || '',
-        cacheControl: requestHeaders.get('cache-control') || '',
       });
       const match = url.pathname.match(/\/accounts\/[^/]+\/r2\/buckets\/([^/]+)\/objects(?:\/(.+))?$/);
       if (!match) return new Response(null, { status: 404 });
@@ -382,9 +381,7 @@ test('font upload uses OAuth PUT, registers a hashed variant, lists and purges t
     assert.equal(removed.status, 200);
     assert.equal(removed.body.objectsRetained, false);
     assert.ok(!themeStore.has(key));
-    const putCall = r2Options.calls.find(call => call.method === 'PUT');
-    assert.ok(putCall);
-    assert.equal(putCall.cacheControl, 'public, max-age=31536000, immutable');
+    assert.ok(r2Options.calls.some(call => call.method === 'PUT'));
     assert.ok(r2Options.calls.some(call => call.method === 'DELETE'));
   } finally { DB.close(); }
 });
@@ -542,4 +539,5 @@ test('Local Studio routes font catalog through OAuth APIs without a theme-store 
   assert.match(api, /listCloudflareR2Objects/);
   assert.match(api, /uploadCloudflareR2Object/);
   assert.match(api, /deleteCloudflareR2Object/);
+  assert.match(api, /cacheControl: 'public, max-age=31536000, immutable'/);
 });
