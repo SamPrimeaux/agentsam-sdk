@@ -31,7 +31,7 @@ class D1Memory {
       'id TEXT PRIMARY KEY, bucket_name TEXT NOT NULL, ownership_type TEXT NOT NULL DEFAULT \'platform\', ' +
       'owner_id TEXT, is_active INTEGER NOT NULL DEFAULT 1, custom_domain TEXT, public_dev_url TEXT, ' +
       'binding_name TEXT, access_mode TEXT DEFAULT \'binding\', connection_user_id TEXT, ' +
-      'connection_account_identifier TEXT, jurisdiction TEXT DEFAULT \'default\')',
+      'connection_account_identifier TEXT, public_access INTEGER DEFAULT 0, cors_enabled INTEGER DEFAULT 0, jurisdiction TEXT DEFAULT \'default\')',
     );
     this.sqlite.exec(readFileSync(new URL('../migrations/1412_fonts_catalog.sql', import.meta.url), 'utf8'));
     this.sqlite.prepare('INSERT INTO accounts (id) VALUES (?)').run(accountA);
@@ -39,7 +39,7 @@ class D1Memory {
     this.sqlite.prepare('INSERT INTO auth_users (id,is_superadmin) VALUES (?,1)').run(accountA);
     this.sqlite.prepare('INSERT INTO auth_users (id,is_superadmin) VALUES (?,0)').run(accountB);
     this.sqlite.prepare(
-      "INSERT INTO r2_buckets (id,bucket_name,ownership_type,owner_id,custom_domain,access_mode,connection_user_id,connection_account_identifier) VALUES ('r2_platform_theme_store','theme-store','platform','platform','cdn.inneranimalmedia.com','oauth_api',?,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')",
+      "INSERT INTO r2_buckets (id,bucket_name,ownership_type,owner_id,custom_domain,public_access,cors_enabled,access_mode,connection_user_id,connection_account_identifier) VALUES ('r2_platform_theme_store','theme-store','platform','platform','cdn.inneranimalmedia.com',1,1,'oauth_api',?,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')",
     ).run(accountA);
     this.sqlite.prepare(
       "INSERT INTO r2_buckets (id,bucket_name,ownership_type,owner_id,access_mode,connection_user_id,connection_account_identifier) VALUES ('r2_user_fonts','sam-fonts','user',?,'oauth_api',?,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')",
@@ -229,6 +229,19 @@ test('CSS emits the exact variable range, selects one subset and uses the public
     assert.equal(result.headers.get('content-type'), 'text/css; charset=utf-8');
     const detail = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/inter', undefined, null));
     assert.equal(detail.body.font.variants[0].url, 'https://cdn.inneranimalmedia.com/fonts/inter/latin-wght-normal.abc123.woff2');
+  } finally { DB.close(); }
+});
+
+test('platform font delivery falls back to same-origin until R2 CORS is enabled', async () => {
+  const { DB, env } = fixture();
+  try {
+    DB.sqlite.prepare("UPDATE r2_buckets SET cors_enabled = 0 WHERE id = 'r2_platform_theme_store'").run();
+    const css = await call(DB, env, 'GET', '/api/studio/themes/fonts/inter.css?subset=latin', undefined, null);
+    const cssText = await css.text();
+    assert.match(cssText, /\/api\/studio\/themes\/fonts\/inter\/files\/0/);
+    assert.doesNotMatch(cssText, /https:\/\/cdn\.inneranimalmedia\.com/);
+    const detail = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/inter', undefined, null));
+    assert.match(detail.body.font.variants[0].url, /\/api\/studio\/themes\/fonts\/inter\/files\/0/);
   } finally { DB.close(); }
 });
 
@@ -540,4 +553,5 @@ test('Local Studio routes font catalog through OAuth APIs without a theme-store 
   assert.match(api, /uploadCloudflareR2Object/);
   assert.match(api, /deleteCloudflareR2Object/);
   assert.match(api, /cacheControl: 'public, max-age=31536000, immutable'/);
+  assert.match(api, /Number\(row\?\.cors_enabled\) !== 1/);
 });
