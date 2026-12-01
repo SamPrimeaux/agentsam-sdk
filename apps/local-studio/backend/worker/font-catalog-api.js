@@ -165,7 +165,8 @@ function unique(values) {
 
 function publicObjectUrl(row, key) {
   if (!key || row?.bucket_name !== 'theme-store' ||
-      row?.ownership_type !== 'platform' || row?.owner_id !== 'platform') return null;
+      row?.ownership_type !== 'platform' || row?.owner_id !== 'platform' ||
+      Number(row?.public_access) !== 1 || Number(row?.cors_enabled) !== 1) return null;
   const domain = String(row.custom_domain || '').trim();
   if (!domain) return null;
   try {
@@ -354,7 +355,7 @@ async function syncPlatformCatalog(request, env, accountId, options = {}) {
 
 async function getFontRow(DB, slug, accountId) {
   return DB.prepare(
-    'SELECT f.*, b.bucket_name, b.custom_domain, b.public_dev_url, b.access_mode, ' +
+    'SELECT f.*, b.bucket_name, b.custom_domain, b.public_dev_url, b.access_mode, b.public_access, b.cors_enabled, ' +
     'b.connection_user_id, b.connection_account_identifier, b.ownership_type, b.owner_id ' +
     'FROM fonts f LEFT JOIN r2_buckets b ON b.id = f.bucket_id ' +
     'WHERE f.slug = ? AND f.is_active = 1 AND (f.account_id IS NULL OR f.account_id = ?) ' +
@@ -364,7 +365,7 @@ async function getFontRow(DB, slug, accountId) {
 
 async function getOwnedFont(DB, slug, accountId) {
   return DB.prepare(
-    'SELECT f.*, b.bucket_name, b.custom_domain, b.public_dev_url, b.access_mode, ' +
+    'SELECT f.*, b.bucket_name, b.custom_domain, b.public_dev_url, b.access_mode, b.public_access, b.cors_enabled, ' +
     'b.connection_user_id, b.connection_account_identifier, b.ownership_type, b.owner_id ' +
     'FROM fonts f LEFT JOIN r2_buckets b ON b.id = f.bucket_id ' +
     'WHERE f.slug = ? AND f.account_id = ? LIMIT 1',
