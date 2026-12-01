@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   acceptsChatFile,
+  CHAT_ATTACHMENT_ACCEPT,
   isChatImageFile,
   isTextChatFile,
   isVisionChatImage,
@@ -25,6 +26,12 @@ test("composer accepts source code, office documents, slides, media and unknown 
     ["unknown.project", "application/octet-stream"],
   ]) {
     assert.equal(acceptsChatFile(name, mime), true, name);
+  }
+});
+
+test("file picker advertises the supported media, office and source-code families", () => {
+  for (const type of ["image/*", "video/*", "audio/*", "application/pdf", ".docx", ".pptx", ".xlsx", ".ts", ".tsx", ".py", ".glb"]) {
+    assert.ok(CHAT_ATTACHMENT_ACCEPT.includes(type), type);
   }
 });
 
