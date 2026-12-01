@@ -1,7 +1,7 @@
 import { IconAction } from "@/components/ui/icon-action";
 import { AddKeyModal } from "@/components/settings/AddKeyModal";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { Camera, Image, Paperclip, ListTodo, Bot, Box, Check, ChevronRight, Command as CommandIcon, Database, FileCode, Film, Folder, Globe, KeyRound, Layers, Library, Plug, Plus, Search, Settings2, ShieldCheck, Sparkles, Target, Upload, Users, Wrench, X } from 'lucide-react';
+import { Camera, Image, ListTodo, Bot, Box, Check, ChevronRight, Command as CommandIcon, Database, FileCode, Film, Folder, Globe, KeyRound, Layers, Library, Plug, Plus, Search, Settings2, ShieldCheck, Sparkles, Target, Upload, Users, Wrench, X } from 'lucide-react';
 import { TerminalAppIcon } from "@/lib/icons/terminal-icon";
 import type { AgentRunMode } from '@inneranimalmedia/agentsam-contracts';
 import { COMPOSER_GROUPS, filterComposerCatalog, projectComposerCatalog, type ComposerCatalogEntry } from '@inneranimalmedia/agentsam-workbench/capabilities';
