@@ -12,8 +12,8 @@ import { PluginPicker } from '../../../agentsam/PluginPicker';
 import { ProjectPicker } from '../../../agentsam/ProjectPicker';
 import { toast } from "sonner";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { resolveChatImages, stageChatImage, stageChatFile, MAX_CHAT_IMAGE_BYTES, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
-import { mediaKindForPath } from "@inneranimalmedia/agentsam-ide/workspace";
+import { resolveChatImages, stageChatImage, stageChatFile, CHAT_ATTACHMENT_ACCEPT, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
+import { mediaKindForPath, mimeTypeForPath } from "@inneranimalmedia/agentsam-ide/workspace";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
 import { CHAT_IMAGE_DROP_EVENT, takeChatImages } from "@/lib/content/chat-drop-queue";
 import { ComposerLibraryPicker } from "./composer-library-picker";
@@ -116,36 +116,50 @@ export function Composer({
     const next: typeof pendingAttachments = [];
     try {
       const currentAttachments = useWorkStore.getState().pendingComposerAttachments[targetId] ?? pendingAttachments;
-      const capacity = Math.max(0, 20 - currentAttachments.length);
+      const capacity = Math.max(0, MAX_CHAT_ATTACHMENTS_PER_MESSAGE - currentAttachments.length);
       const selected = Array.from(files);
       if (!capacity) {
-        toast.error("A message can include up to 20 attachments.");
+        toast.error(`A message can include up to ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} attachments.`);
         return;
       }
-      if (selected.length > capacity) toast.message(`Only the first ${capacity} file(s) were added. The limit is 20 per message.`);
+      if (selected.length > capacity) toast.message(`Only the first ${capacity} file(s) were added. The limit is ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} per message.`);
+      let imageCount = currentAttachments.filter(attachment => isChatImageFile({ name: attachment.name, type: attachment.mimeType })).length;
+      let attachedNonVisionImage = false;
       for (const file of selected.slice(0, capacity)) {
+        const inferredMime = file.type || mimeTypeForPath(file.name);
+        const stagedFile = file.type === inferredMime ? file : new File([file], file.name, { type: inferredMime });
+        const imageFile = isChatImageFile(stagedFile);
+        let countedImage = false;
         try {
-          const visionImage = ['image/png', 'image/jpeg', 'image/webp'].includes(file.type)
-            && file.size <= MAX_CHAT_IMAGE_BYTES;
-          if (visionImage) {
-            const image = await stageChatImage(file, user?.id || '');
-            next.push({ ...image, previewUrl: URL.createObjectURL(file) });
+          if (imageFile && imageCount >= MAX_CHAT_IMAGES_PER_MESSAGE) {
+            toast.error(`A message can include up to ${MAX_CHAT_IMAGES_PER_MESSAGE} images.`);
             continue;
           }
-          // Every file stays a real attachment. Browser-renderable media also gets
-          // a local preview URL; large/unsupported vision images remain file refs.
-          const attachment = await stageChatFile(file, user?.id || '');
-          const previewKind = mediaKindForPath(file.name, file.type);
+          if (imageFile) { imageCount += 1; countedImage = true; }
+          const visionImage = ['image/png', 'image/jpeg', 'image/webp'].includes(stagedFile.type)
+            && stagedFile.size <= MAX_CHAT_IMAGE_BYTES;
+          if (visionImage) {
+            const image = await stageChatImage(stagedFile, user?.id || '');
+            next.push({ ...image, previewUrl: URL.createObjectURL(stagedFile) });
+            continue;
+          }
+          // Keep every supported file as an account-local attachment. Browser-renderable
+          // images, video, audio and PDFs also receive a local preview.
+          if (imageFile) attachedNonVisionImage = true;
+          const attachment = await stageChatFile(stagedFile, user?.id || '');
+          const previewKind = mediaKindForPath(stagedFile.name, stagedFile.type);
           let previewUrl: string | undefined;
           if (previewKind) {
-            try { previewUrl = URL.createObjectURL(file); } catch { /* Keep the attachment even if a preview URL is unavailable. */ }
+            try { previewUrl = URL.createObjectURL(stagedFile); } catch { /* Keep the attachment even if a preview URL is unavailable. */ }
           }
           next.push({ ...attachment, ...(previewUrl ? { previewUrl } : {}) });
         } catch (reason) {
+          if (countedImage) imageCount = Math.max(0, imageCount - 1);
           toast.error(reason instanceof Error ? reason.message : 'Could not attach ' + file.name);
         }
       }
-      setPendingAttachments((previous) => [...previous, ...next].slice(0, 20));
+      setPendingAttachments((previous) => [...previous, ...next].slice(0, MAX_CHAT_ATTACHMENTS_PER_MESSAGE));
+      if (attachedNonVisionImage) toast.message('Some images were attached as files. PNG, JPEG and WebP images up to 5 MB are sent as visual context.');
     } catch (error) {
       for (const image of next) if (image.previewUrl) URL.revokeObjectURL(image.previewUrl);
       toast.error(error instanceof Error ? error.message : "Could not attach this image.");
@@ -281,9 +295,13 @@ export function Composer({
       const bytes = Uint8Array.from(decoded, char => char.charCodeAt(0));
       const mime = String(body.ai.mime_type || 'image/png');
       const file = new File([bytes], 'agentsam-generated-' + Date.now() + (mime === 'image/jpeg' ? '.jpg' : '.png'), { type: mime });
-      if (file.size > 5_000_000) throw new Error('The image exceeds the 5 MB message attachment limit.');
+      const currentAttachments = useWorkStore.getState().pendingComposerAttachments[targetId] ?? [];
+      const imageCount = currentAttachments.filter(attachment => isChatImageFile({ name: attachment.name, type: attachment.mimeType })).length;
+      if (currentAttachments.length >= MAX_CHAT_ATTACHMENTS_PER_MESSAGE) throw new Error(`A message can include up to ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} attachments.`);
+      if (imageCount >= MAX_CHAT_IMAGES_PER_MESSAGE) throw new Error(`A message can include up to ${MAX_CHAT_IMAGES_PER_MESSAGE} images.`);
+      if (file.size > MAX_CHAT_IMAGE_BYTES) throw new Error('The image exceeds the 5 MB message attachment limit.');
       const asset = await stageChatImage(file, user?.id || '');
-      setPendingAttachments(items => [...items, { ...asset, previewUrl: URL.createObjectURL(file) }].slice(0,20));
+      setPendingAttachments(items => [...items, { ...asset, previewUrl: URL.createObjectURL(file) }].slice(0,MAX_CHAT_ATTACHMENTS_PER_MESSAGE));
       if (useWorkStore.getState().drafts[targetId] === value) setDraft(targetId, '');
       setImageMode(false);
       toast.success('Image generated and attached for review.');
@@ -393,12 +411,11 @@ export function Composer({
   );
 
   return (
-    <div className="agentsam-composer-shell w-full min-w-0 px-[clamp(.4rem,1.2cqi,1rem)] pb-[max(.75rem,env(safe-area-inset-bottom))]" data-qa-region="work-composer" data-composer-variant={codeMode ? "code" : workMode ? "work" : "chat"}
-      onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
-      onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); void onFiles(event.dataTransfer.files); } }}>
+    <div className="agentsam-composer-shell w-full min-w-0 px-[clamp(.4rem,1.2cqi,1rem)] pb-[max(.75rem,env(safe-area-inset-bottom))]" data-qa-region="work-composer" data-composer-variant={codeMode ? "code" : workMode ? "work" : "chat"}>
       <input
         ref={fileRef}
         type="file"
+        accept={CHAT_ATTACHMENT_ACCEPT}
         className="hidden"
         suppressHydrationWarning
         multiple
@@ -486,6 +503,8 @@ export function Composer({
         toolbarStart={<>{trigger}{codeMode && <CodeApprovalMenu sessionId={targetId}/>}{imageMode ? <button type="button" className="as-work-mode-indicator" onClick={() => setImageMode(false)} title="Leave image creation mode"><ImagePlus size={14}/> Image creation <X size={13}/></button> : null}</>}
         toolbarEnd={<><ModelSelect workStyle gauge displayLabel={workMode || codeMode ? "GPT-6 Sol Light" : undefined} /><IconAction type="button" size="icon-sm" variant="ghost" className="as-composer-dictate rounded-full" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
         attachmentPreview={attachmentPreview}
+        onFilesDrop={files => onFiles(files)}
+        dropHint="Drop files to attach"
         sendControl={sendControl}
         cancelControl={cancelControl}
         containerClassName={cn('agentsam-composer-surface mx-auto flex w-full min-w-0 max-w-6xl flex-col rounded-2xl bg-card p-2 pl-3 shadow-hairline', contextual && 'as-image-context-composer', workMode && 'as-work-composer-surface', codeMode && 'as-code-composer-surface', artifactContext && 'as-artifact-composer', (value.trim() || pendingAttachments.length || pendingAnnotations.length) && 'has-draft')}
