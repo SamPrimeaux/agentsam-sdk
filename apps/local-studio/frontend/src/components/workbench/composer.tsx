@@ -343,8 +343,8 @@ export function Composer({
           const audioPreview=Boolean(attachment.previewUrl&&mediaKind==='audio');
           const codePreview=!mediaKind&&isTextChatFile(attachment.name,attachment.mimeType);
           const fileExtension=attachment.name.split('.').pop()?.slice(0,8).toUpperCase()||'FILE';
-          return <div key={attachment.id} title={attachment.name} data-attachment-kind={mediaKind||'file'} data-preview-kind={mediaKind||'file'} data-file-extension={fileExtension}>
-            <div className={cn('as-composer-attachment-card group relative flex h-[66px] w-full min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-2 pr-8 text-foreground shadow-sm',audioPreview&&'as-composer-attachment-card--audio')}>
+          return <div key={attachment.id} title={attachment.name} data-attachment-kind={mediaKind||'file'} data-preview-kind={mediaKind||'file'} data-file-extension={fileExtension}
+            className={cn('as-composer-attachment-card group relative flex h-[66px] w-full min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-2 pr-8 text-foreground shadow-sm',audioPreview&&'as-composer-attachment-card--audio')}>
             {imagePreview ? (contextual ? (
               <img src={attachment.previewUrl} alt={attachment.name} className="size-12 shrink-0 rounded-md bg-muted object-cover" />
             ) : (
@@ -377,7 +377,7 @@ export function Composer({
             <IconAction type="button" size="icon-sm" variant="ghost" className="absolute right-1 top-1 size-6 rounded-md" label={`Remove ${attachment.name}`} onClick={() => removeAttachment(attachment.id)}>
               <X className="size-3.5" />
             </IconAction>
-          </div></div>;
+          </div>;
         })}
       </div>
     </div>
