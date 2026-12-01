@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEv
 import { Camera, Image, Paperclip, ListTodo, Bot, Box, Check, ChevronRight, Command as CommandIcon, Database, FileCode, Film, Folder, Globe, KeyRound, Layers, Library, Plug, Plus, Search, Settings2, ShieldCheck, Sparkles, Target, Upload, Users, Wrench, X } from 'lucide-react';
 import { TerminalAppIcon } from "@/lib/icons/terminal-icon";
 import type { AgentRunMode } from '@inneranimalmedia/agentsam-contracts';
-import { filterComposerCatalog, projectComposerCatalog, type ComposerCatalogEntry } from '@inneranimalmedia/agentsam-workbench/capabilities';
+import { COMPOSER_GROUPS, filterComposerCatalog, projectComposerCatalog, type ComposerCatalogEntry } from '@inneranimalmedia/agentsam-workbench/capabilities';
 import { loadComposerCatalog } from './plugins';
 import { sideStageComposerWidgets, sideStageRegistrySnapshot } from './side-stage-actions';
 import { useWorkStore } from '@/lib/work/store';
@@ -105,6 +105,10 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
   const filtered=filterComposerCatalog([...localActions,...entries],match ? match[1] : query);
   const hasSearch=Boolean((match ? match[1] : query).trim());
   const shown=(hasSearch ? filtered : [...filtered].sort((a,b)=>Number(b.ready)-Number(a.ready))).slice(0,60);
+  const shownGroups=COMPOSER_GROUPS.map(group=>({
+    ...group,
+    entries:shown.filter(entry=>entry.kind===group.kind),
+  })).filter(group=>group.entries.length>0);
   const commandQuery=(commandMatch?.[1] ?? query).toLowerCase();
   const shownCommands=COMMANDS.filter(command=>command.palette && (command.title+' '+command.group+' '+command.id).toLowerCase().includes(commandQuery)).slice(0,60);
 
@@ -154,9 +158,15 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         visibleTop: (visual?.offsetTop ?? 0) + 64,
         visibleBottom: (visual ? visual.offsetTop + visual.height : window.innerHeight) - 12,
       });
-      const preferredWidth = section === 'root' ? 440 : 520;
-      const width = Math.min(preferredWidth, Math.max(280, rect.width), window.innerWidth - 24);
-      const left = Math.max(0, Math.min(rect.left - hostRect.left, hostRect.width - width));
+      const preferredWidth = section === 'mention' ? 520 : 440;
+      const viewportLeft = visual?.offsetLeft ?? 0;
+      const viewportWidth = visual?.width ?? window.innerWidth;
+      const maxWidth = Math.max(0, viewportWidth - 24);
+      const width = Math.min(preferredWidth, Math.max(240, rect.width), maxWidth);
+      const desiredLeft = rect.left - hostRect.left;
+      const minLeft = Math.max(0, viewportLeft - hostRect.left + 12);
+      const maxLeft = Math.max(minLeft, viewportLeft + viewportWidth - width - 12 - hostRect.left);
+      const left = Math.max(minLeft, Math.min(desiredLeft, maxLeft));
       setPlacement(nextPlacement);
       setMenuMaxHeight(maxHeight);
       setMenuPosition({
@@ -375,24 +385,24 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         <IconAction type="button" className="as-nav-button" label="Close capabilities" onClick={()=>setOpen(false)}><X size={16}/></IconAction>
       </div>}
       {section==='mention' && match && !match[1] && <div className="agentsam-plugin-mention-hint">Type to search plugins and tools</div>}
-      {section==='root' && codeMode ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
-        {onCamera && <PlusMenuRow icon={<Camera/>} title="Camera" hint="" onClick={()=>{setOpen(false);onCamera();}}/>}
-        {onPhotos && <PlusMenuRow icon={<Image/>} title="Photos" hint="" onClick={()=>{setOpen(false);onPhotos();}}/>}
-        {onAttach && <PlusMenuRow icon={<Paperclip/>} title="Files" hint="" onClick={()=>{setOpen(false);onAttach();}}/>}
-        <PlusMenuRow icon={<Plug/>} title="Plugins" hint="" onClick={()=>{setSection('mention');setMentionFromComposer(false);setQuery('');setActive(0);}}/>
-        <PlusMenuRow icon={<ListTodo/>} title="Plan mode" hint="" meta={activeMode==='plan'?'On':undefined} onClick={()=>{onModeChange?.(activeMode==='plan'?'agent':'plan');setOpen(false);}}/>
-        {onGoal && <PlusMenuRow icon={<Target/>} title="Pursue goal" hint="" onClick={()=>{setOpen(false);onGoal();}}/>}
-      </div> : section==='root' ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
+      {section==='root' ? <div className="agentsam-plugin-sections agentsam-plugin-root-list" data-work-plus-menu="">
+        {codeMode && onCamera && <PlusMenuRow icon={<Camera size={17}/>} title="Camera" hint="Capture an image" onClick={()=>{setOpen(false);onCamera();}}/>}
+        {codeMode && onPhotos && <PlusMenuRow icon={<Image size={17}/>} title="Photos" hint="Choose images" onClick={()=>{setOpen(false);onPhotos();}}/>}
         {onAttach&&<PlusMenuRow icon={<Upload size={17}/>} title="Add photos & files" hint="Upload from computer" onClick={()=>{setOpen(false);onAttach();}}/>}
         {onLibrary&&<PlusMenuRow icon={<Library size={17}/>} title="Add from Library" hint="Browse saved media and files" onClick={()=>{setOpen(false);onLibrary();}}/>}
         {onImage&&<PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/create-image-64.webp" fallback={<Image size={17}/>}/>} iconImage title="Create image" hint="Visualize anything" onClick={()=>{setOpen(false);onImage();}}/>}
         <PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/browser-tabs-64.webp" fallback={<Layers size={17}/>}/>} iconImage desktopOnly title="Add browser tabs" hint="Use open browser tabs" onClick={openBrowserTabPicker}/>
         {onWebSearch&&<PlusMenuRow icon={<ActionImage src="https://brand.inneranimalmedia.com/brands/agentsam/plugin-identities/v1/search.svg" fallback={<Globe size={17}/>}/>} iconImage title="Web search" hint="Find current information" onClick={()=>{setOpen(false);onWebSearch();}}/>}
         {onProject&&<PlusMenuRow icon={<ActionImage src="/api/brand-assets/composer-actions/v1/work-in-a-project-64.webp" fallback={<Folder size={17}/>}/>} iconImage title="Work in a project" hint="Start or continue work in a project" onClick={()=>{setOpen(false);onProject();}}/>}
+        {codeMode && onModeChange && <>
+          <div className="agentsam-plugin-section-divider" />
+          <PlusMenuRow icon={<ListTodo size={17}/>} title="Plan mode" hint="Switch between agent and plan mode" meta={activeMode==='plan'?'On':undefined} onClick={()=>{onModeChange(activeMode==='plan'?'agent':'plan');setOpen(false);}}/>
+          {onGoal && <PlusMenuRow icon={<Target size={17}/>} title="Pursue goal" hint="Create a goal for this workspace" onClick={()=>{setOpen(false);onGoal();}}/>}
+        </>}
         <div className="agentsam-plugin-section-divider" />
-        <PlusMenuRow icon={<Plug size={17}/>} title="Plugins" hint="Search installed tools and connected services" chevron
+        <PlusMenuRow icon={<Plug size={17}/>} title="Plugins & apps" hint="Installed plugins, connected services and MCP tools" chevron
           onClick={()=>{setMentionFromComposer(false);setCommandFromComposer(false);setSection('mention');setQuery('');setActive(0);}}/>
-        <PlusMenuRow icon={<Settings2 size={17}/>} title="More" hint="Commands, skills and settings" chevron onClick={()=>setSection('more')}/>
+        <PlusMenuRow icon={<Settings2 size={17}/>} title="More" hint="Commands, skills, modes and settings" chevron onClick={()=>setSection('more')}/>
       </div> : section==='more' ? <div className="agentsam-plugin-sections">
         <PlusMenuRow icon={<CommandIcon size={17}/>} title="Slash commands" hint="Search actions and commands" chevron onClick={()=>{setCommandFromComposer(false);setMentionFromComposer(false);setSection('commands');setQuery('');setActive(0);}}/>
         {onModeChange&&<PlusMenuRow icon={<Bot size={17}/>} title={`Mode · ${(activeMode||'agent').replace(/^./,letter=>letter.toUpperCase())}`}
@@ -458,10 +468,16 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
             {error&&<p role="status" className="agentsam-plugin-notice">Some connected services couldn't be loaded. Available tools are still shown.</p>}
             {loading&&<p role="status" className="agentsam-plugin-notice">Loading your plugins and tools…</p>}
             {!shown.length&&!loading&&<p className="agentsam-plugin-notice">No matching capabilities.</p>}
-            {shown.map((entry,index)=><button type="button" key={entry.id} role="option" aria-selected={index===active} className="agentsam-plugin-row agentsam-plugin-row--compact" data-active={index===active} onClick={()=>choose(entry)}>
-              {rowIcon(entry)}<span className="agentsam-plugin-row-copy"><strong>{entry.label}</strong><small>{entry.description||entry.status}</small></span>
-              {<small className="agentsam-plugin-row-meta">{entry.id.startsWith('action:')?'Tool':!entry.ready?(entry.status==='enable'?'Enable':entry.status==='reconnect'?'Reconnect':'Set up'):({plugin:'Plugin',connection:'Connection',mcp:'MCP',widget:'App',skill:'Skill',agent:'Agent',command:'Command'} as const)[entry.kind]}</small>}
-            </button>)}
+            {shownGroups.map(group=><section className="agentsam-plugin-group" key={group.kind}>
+              <div className="agentsam-plugin-group-label">{group.label}</div>
+              {group.entries.map(entry=>{
+                const index=shown.indexOf(entry);
+                return <button type="button" key={entry.id} role="option" aria-selected={index===active} className="agentsam-plugin-row agentsam-plugin-row--compact" data-active={index===active} onClick={()=>choose(entry)}>
+                  {rowIcon(entry)}<span className="agentsam-plugin-row-copy"><strong>{entry.label}</strong><small>{entry.description||entry.status}</small></span>
+                  <small className="agentsam-plugin-row-meta">{entry.id.startsWith('action:')?'Tool':!entry.ready?(entry.status==='enable'?'Enable':entry.status==='reconnect'?'Reconnect':'Set up'):({plugin:'Plugin',connection:'Connection',mcp:'MCP',widget:'App',skill:'Skill',agent:'Agent',command:'Command'} as const)[entry.kind]}</small>
+                </button>;
+              })}
+            </section>)}
           </div>
         </>}
       </>}
