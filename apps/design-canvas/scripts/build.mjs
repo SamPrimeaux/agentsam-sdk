@@ -16,6 +16,9 @@ await build({
  loader:{'.svg':'dataurl'},
  outdir:out,entryNames:'app',minify:true,logLevel:'info',
  alias:{
+  '@inneranimalmedia/agentsam-workbench/creative-covers':resolve(root,'packages/agentsam-workbench/dist/widgets/creative-covers.js'),
+  '@inneranimalmedia/agentsam-workbench/workflows':resolve(root,'packages/agentsam-workbench/dist/workflows/index.js'),
+  '@inneranimalmedia/agentsam-workbench/workflows/workflow-studio.css':resolve(root,'packages/agentsam-workbench/dist/workflows/workflow-studio.css'),
   '@':resolve(root,'apps/local-studio/frontend/src'),
   // The standalone bundle imports shared Workbench components from the Local Studio tree.
   // Resolve every React import to the host's single runtime to avoid invalid-hook-call failures.
@@ -26,4 +29,7 @@ await build({
 cpSync(resolve(here,'index.html'),resolve(out,'index.html'));
 cpSync(resolve(here,'public/sources'),resolve(out,'sources'),{recursive:true});
 cpSync(resolve(here,'public/workspace-covers'),resolve(out,'workspace-covers'),{recursive:true});
+for (const cover of ['brand.svg', 'workflows.svg']) {
+  cpSync(resolve(root,'packages/agentsam-workbench/src/widgets/covers',cover),resolve(out,'workspace-covers',cover));
+}
 console.log('AgentSam Design Canvas app built:',out);

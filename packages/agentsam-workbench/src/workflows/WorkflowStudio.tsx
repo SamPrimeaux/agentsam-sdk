@@ -229,6 +229,13 @@ type CanvasDrag =
   | { kind: "pan"; startX: number; startY: number; originX: number; originY: number; pointerId: number };
 
 function edgePath(from: { x: number; y: number }, to: { x: number; y: number }): string {
+  if (Math.abs(from.x - to.x) < WORKFLOW_NODE_SIZE.width / 2 && from.y + WORKFLOW_NODE_SIZE.height < to.y) {
+    const startX = from.x + WORKFLOW_NODE_SIZE.width / 2;
+    const endX = to.x + WORKFLOW_NODE_SIZE.width / 2;
+    const startY = from.y + WORKFLOW_NODE_SIZE.height;
+    const midY = (startY + to.y) / 2;
+    return `M ${startX} ${startY} C ${startX} ${midY}, ${endX} ${midY}, ${endX} ${to.y}`;
+  }
   const forward = from.x <= to.x;
   const sx = from.x + (forward ? WORKFLOW_NODE_SIZE.width : 0);
   const tx = to.x + (forward ? 0 : WORKFLOW_NODE_SIZE.width);
@@ -369,6 +376,14 @@ function WorkflowCanvas({
     });
   }, []);
 
+  useEffect(() => {
+    const area = rootRef.current;
+    if (!area) return;
+    const observer = new ResizeObserver(() => { if (area.clientWidth && area.clientHeight) fitGraph(); });
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [fitGraph, graph.id]);
+
   const orderedNodes = useMemo(() => [...graph.nodes].sort((a, b) => {
     const pa = positions[a.nodeKey] ?? { x: 0, y: 0 };
     const pb = positions[b.nodeKey] ?? { x: 0, y: 0 };
@@ -481,7 +496,7 @@ function WorkflowCanvas({
       </div>
 
       <div className="as-wf-mobile-flow">
-        {orderedNodes.map((node, index) => {
+        {orderedNodes.map((node) => {
           const Icon = NODE_META[node.kind].Icon;
           const status = statuses[node.nodeKey] ?? "idle";
           const selected = selectedNodeKey === node.nodeKey;
@@ -499,7 +514,7 @@ function WorkflowCanvas({
                 }}
               >
                 <span className="as-wf-mobile-node__icon" data-kind={node.kind}><Icon size={17} /></span>
-                <span className="as-wf-mobile-node__body"><strong>{index + 1}. {node.title}</strong><small>{nodeSubtitle(node)}</small></span>
+                <span className="as-wf-mobile-node__body"><strong>{node.title}</strong><small>{nodeSubtitle(node)}</small></span>
                 <span className={`as-wf-status as-wf-status--${statusTone(status)}`}>{displayStatus(status || "idle")}</span>
               </button>
               {outgoing.length ? <div className="as-wf-mobile-branches"><ArrowDownRight size={14} /> {outgoing.map((edge) => `${nodeByKey.get(edge.toNodeKey)?.title ?? edge.toNodeKey}${edge.ui?.label ? ` · ${edge.ui.label}` : ""}`).join("  /  ")}</div> : null}
@@ -632,6 +647,7 @@ function WorkflowInspector({
 
 export function WorkflowStudio({
   workflow,
+  hideIdentity = false,
   host,
   loading = false,
   error = null,
@@ -650,7 +666,7 @@ export function WorkflowStudio({
   const [connectMode, setConnectMode] = useState(false);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [inspectorOpen, setInspectorOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [validation, setValidation] = useState<WorkflowValidationResult | null>(null);
   const [validationHostChecked, setValidationHostChecked] = useState(false);
   const [latestRun, setLatestRun] = useState<WorkflowRunSummary | null>(run);
@@ -849,13 +865,13 @@ export function WorkflowStudio({
   return (
     <div className="as-workflow-studio">
       <header className="as-wf-header">
-        <div className="as-wf-header__identity">
+        {!hideIdentity&&<div className="as-wf-header__identity">
           {onClose ? <button type="button" className="as-wf-icon-button" onClick={onClose} aria-label="Close workflow editor"><X size={17} /></button> : null}
           <div className="as-wf-header__title">
-            <div><strong>{workflow.displayName}</strong><span className={`as-wf-status as-wf-status--${workflow.lifecycle}`}>{workflow.lifecycle}</span></div>
+            <div>{canEdit?<input className="as-wf-title-input" aria-label="Workflow title" maxLength={160} key={workflow.id+workflow.displayName} defaultValue={workflow.displayName} onFocus={event=>event.currentTarget.select()} onBlur={event=>{const title=event.currentTarget.value.trim();if(title&&title!==workflow.displayName)emitChange({...workflow,displayName:title});else event.currentTarget.value=workflow.displayName;}} onKeyDown={event=>{if(event.key==='Escape')event.currentTarget.value=workflow.displayName;if(event.key==='Enter'||event.key==='Escape')event.currentTarget.blur();}}/>:<strong>{workflow.displayName}</strong>}<span className={`as-wf-status as-wf-status--${workflow.lifecycle}`}>{workflow.lifecycle}</span></div>
             <p><code>{workflow.workflowKey}</code><span>Revision {workflow.revision}</span><span>{workflow.scopeType === "account" ? "Account workflow" : "Platform workflow"}</span></p>
           </div>
-        </div>
+        </div>}
         <div className="as-wf-header__actions">
           <button type="button" className="as-wf-button" onClick={() => void handleValidate()} disabled={busy !== null}><CheckCircle2 size={15} />{host?.validate ? "Validate" : "Check structure"}</button>
           {canActivate ? <button type="button" className="as-wf-button" onClick={() => void handleActivate()} disabled={busy !== null || !validateWorkflowGraph(workflow, { forActivation: true }).ok}><Check size={15} />Activate</button> : null}
@@ -866,7 +882,7 @@ export function WorkflowStudio({
 
       {actionError ? <div className="as-wf-action-error" role="alert"><AlertCircle size={15} />{actionError}<button type="button" onClick={() => setActionError(null)} aria-label="Dismiss error"><X size={14} /></button></div> : null}
 
-      <div className="as-wf-studio-body">
+      <div className="as-wf-studio-body" data-inspector-open={inspectorOpen}>
         <section className="as-wf-editor-main">
           <div className="as-wf-editor-toolbar">
             <div className="as-wf-editor-toolbar__left">
@@ -897,7 +913,7 @@ export function WorkflowStudio({
             connectFrom={connectFrom}
             readOnly={!canEdit}
             statuses={statuses}
-            onSelectNode={(key) => { setSelectedNodeKey(key); if (key) setSelectedEdgeIndex(null); }}
+            onSelectNode={(key) => { setSelectedNodeKey(key); if (key) { setSelectedEdgeIndex(null); setInspectorOpen(true); } }}
             onSelectEdge={(index) => { setSelectedEdgeIndex(index); if (index != null) setSelectedNodeKey(null); }}
             onConnectNode={connectNode}
             onPositionsChange={updatePositions}
@@ -910,7 +926,7 @@ export function WorkflowStudio({
 
         {inspectorOpen ? (
           <aside className="as-wf-inspector">
-            <div className="as-wf-inspector-header"><strong>{selectedNode ? "Node properties" : selectedEdge ? "Connection properties" : "Properties"}</strong><span>{selectedNode ? NODE_META[selectedNode.kind].label : selectedEdge ? "Edge" : "Workflow"}</span></div>
+            <div className="as-wf-inspector-header"><strong>{selectedNode ? "Node properties" : selectedEdge ? "Connection properties" : "Properties"}</strong><button type="button" className="as-wf-icon-button" aria-label="Close properties" onClick={()=>setInspectorOpen(false)}><X size={16}/></button></div>
             <WorkflowInspector
               graph={workflow}
               selectedNode={selectedNode}

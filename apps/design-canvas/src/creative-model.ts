@@ -6,6 +6,7 @@ export type DesignCanvasAgentContext = {
   title: string;
   selection?: { id: string; kind: string; label?: string; source?: string };
   comment?: string;
+  codeFiles?: CodeFile[];
 };
 export type CodeLanguage = 'html' | 'css' | 'javascript' | 'json' | 'markdown' | 'svg';
 export type CodeFile = { id: string; name: string; language: CodeLanguage; content: string };

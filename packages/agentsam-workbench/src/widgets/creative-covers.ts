@@ -3,8 +3,10 @@ import slidesSvg from './covers/slides.svg?raw';
 import sheetsSvg from './covers/sheets.svg?raw';
 import designSvg from './covers/design.svg?raw';
 import dataSvg from './covers/data.svg?raw';
+import workflowsSvg from './covers/workflows.svg?raw';
 import whiteboardSvg from './covers/whiteboard.svg?raw';
 import designsystemSvg from './covers/design-system.svg?raw';
+import brandSvg from './covers/brand.svg?raw';
 import brandguidelinesSvg from './covers/brand-guidelines.svg?raw';
 import designincodeSvg from './covers/design-in-code.svg?raw';
 
@@ -18,8 +20,10 @@ export const CREATIVE_WIDGET_COVERS = {
   sheets: svgData(sheetsSvg),
   design: svgData(designSvg),
   data: svgData(dataSvg),
+  workflows: svgData(workflowsSvg),
   whiteboard: svgData(whiteboardSvg),
   'design-system': svgData(designsystemSvg),
+  brand: svgData(brandSvg),
   'brand-guidelines': svgData(brandguidelinesSvg),
   'design-in-code': svgData(designincodeSvg),
 } as const;

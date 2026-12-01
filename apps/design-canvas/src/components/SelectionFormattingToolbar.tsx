@@ -19,18 +19,21 @@ type Props = {
   onAsk?: () => void;
 };
 
-const FONT_FAMILIES = ['Inter', 'Arial', 'Helvetica Neue', 'Georgia', 'Times New Roman'];
-const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 42, 48, 56, 64, 72, 96];
+const FONT_FAMILIES = ['Inter', 'Helvetica Neue', 'Arial', 'Calibri', 'Carlito', 'Georgia', 'Times New Roman', 'Verdana'];
+const FONT_SIZES = [15,21,27,36,54];
+const SIZE_LABELS=['Small','Body','Subheading','Header','Display'];
 const PALETTE = ['#111827','#374151','#6b7280','#9ca3af','#e5e7eb','#ffffff','#ef4444','#f97316','#f59e0b','#eab308','#84cc16','#22c55e','#14b8a6','#06b6d4','#3b82f6','#6366f1','#8b5cf6','#a855f7','#ec4899'];
 
 function ColorMenu({ label, value, colors, onChange, side }: {
   label: string; value: string; colors: string[]; onChange: (value: string) => void; side: 'top' | 'bottom';
 }) {
-  const swatches = Array.from(new Set([...colors, ...PALETTE]));
+  const swatches = Array.from(new Set(colors));
+  const spectrum=[215,265,330,22,43,130].flatMap(h=>[14,23,34,45,55,65,76,86,95].map(l=>'hsl('+h+' 65% '+l+'%)')).concat(['#1c1c1c','#474b54','#737c8a','#9399a2','#acafb4','#c5c7ca','#d7d9db','#eeeeee','#ffffff']);
   return <MenuPopover label={label} side={side} trigger={<><span className="dcx-context-color-dot" style={{ background: value || '#ffffff' }}/><ChevronDown size={11}/></>} triggerClassName="dcx-context-icon-trigger">
     {(close) => <>
-      <div className="dcx-menu-section-label">Document colors</div>
+      <div className="dcx-menu-section-label">Colors in the file</div>
       <div className="dcx-context-swatches">{swatches.map((color) => <button key={color} type="button" role="menuitem" title={color} aria-label={'Use ' + color} className={value.toLowerCase() === color.toLowerCase() ? 'selected' : ''} style={{ background: color }} onClick={() => { onChange(color); close(); }}>{value.toLowerCase() === color.toLowerCase() ? <Check size={12}/> : null}</button>)}</div>
+      <MenuDivider/><div className="dcx-context-swatches dcx-spectrum">{spectrum.map(color=><button key={color} type="button" title={color} aria-label={'Use '+color} style={{background:color}} onClick={()=>{const c=document.createElement('canvas').getContext('2d');if(c){c.fillStyle=color;onChange(c.fillStyle)}close()}}/>)}</div>
       <label className="dcx-context-custom-color"><span>Custom color</span><input aria-label={'Custom ' + label.toLowerCase()} type="color" value={value || '#ffffff'} onChange={(event) => onChange(event.target.value)}/></label>
     </>}
   </MenuPopover>;
@@ -85,9 +88,9 @@ export function SelectionFormattingToolbar({ object, anchor, colors, onChange, o
           {!fonts.length ? <div className="dcx-menu-empty">No matching fonts</div> : null}
         </>}
       </MenuPopover>
-      <MenuPopover label="Font size" side={anchor.side} trigger={<><span>{object.fontSize || 28}</span><ChevronDown size={11}/></>} triggerClassName="dcx-context-size-trigger">
+      <MenuPopover label="Font size" side={anchor.side} trigger={<><span>{object.fontSize || 28} px</span><ChevronDown size={11}/></>} triggerClassName="dcx-context-size-trigger">
         {(close) => <>
-          {FONT_SIZES.map((size) => <MenuAction key={size} label={size + ' px'} icon={object.fontSize === size ? <Check size={14}/> : undefined} onClick={() => onChange({ fontSize: size })} close={close}/>)}
+          {FONT_SIZES.map((size,index) => <MenuAction key={size} label={SIZE_LABELS[index]} detail={size+' px'} icon={object.fontSize === size ? <Check size={14}/> : undefined} onClick={() => onChange({ fontSize: size })} close={close}/>)}
           <label className="dcx-context-number"><span>Custom size</span><input type="number" min="8" max="240" value={object.fontSize || 28} onChange={(event) => onChange({ fontSize: Math.max(8, Math.min(240, Number(event.target.value) || 8)) })}/></label>
         </>}
       </MenuPopover>

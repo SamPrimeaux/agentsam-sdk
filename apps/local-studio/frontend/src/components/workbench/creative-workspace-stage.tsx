@@ -1,6 +1,6 @@
 import { WorkspaceOpeningField } from "@/components/runtime/LocalStudioRuntimeField";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, LoaderCircle, RefreshCw } from "lucide-react";
+import { AlertCircle, Check, LoaderCircle, Maximize2, MessageSquare, RefreshCw } from "lucide-react";
 import type { SideTab } from "@inneranimalmedia/agentsam-local-shared";
 import { useNav } from "@inneranimalmedia/agentsam-nav";
 import {
@@ -10,6 +10,7 @@ import {
   type CreativeArtifact,
   type CreativeType,
 } from "@inneranimalmedia/agentsam-design-canvas/react";
+import { AnnotationToggle } from "../../../agentsam/AnnotationHelper";
 import { CanvasEntryStage } from "./canvas-entry-stage";
 import { useWorkStore } from "@/lib/work/store";
 
@@ -138,16 +139,23 @@ function isCreativeArtifact(value: unknown): value is CreativeArtifact {
     typeof item.name === "string" && !!item.data && typeof item.data === "object";
 }
 
-export function CreativeWorkspaceStage({ tab }: { tab: SideTab }) {
+type CreativeWorkspaceStageProps = {
+  tab: SideTab;
+  chatVisible?: boolean;
+  onToggleChat?: () => void;
+  onShowChat?: () => void;
+};
+
+export function CreativeWorkspaceStage({ tab, ...presentation }: CreativeWorkspaceStageProps) {
   const params = new URL(tab.url || "/canvas", window.location.origin).searchParams;
   const host = params.get("host");
   if (params.has("site_id") || (host && !["page", "document", "spreadsheet", "slides", "design", "code", "system", "whiteboard"].includes(host))) {
     return <CanvasEntryStage tab={tab}/>;
   }
-  return <CreativeDocumentStage tab={tab}/>;
+  return <CreativeDocumentStage tab={tab} {...presentation}/>;
 }
 
-function CreativeDocumentStage({ tab }: { tab: SideTab }) {
+function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: CreativeWorkspaceStageProps) {
   const { data: navData } = useNav();
   const setTabUrl = useWorkStore((state) => state.setTabUrl);
   const outputsOpen = useWorkStore((state) => state.sideTabs.find((item) => item.id === state.activeSideTabId)?.kind === "files");
@@ -164,7 +172,8 @@ function CreativeDocumentStage({ tab }: { tab: SideTab }) {
   const [initialWorkspace, setInitialWorkspace] = useState<CreativeType | undefined>();
   const [initialName, setInitialName] = useState<string | undefined>();
   const [initialActiveId, setInitialActiveId] = useState<string | undefined>();
-  const [initialRoute, setInitialRoute] = useState<"gallery" | "references">("gallery");
+  const [initialRoute, setInitialRoute] = useState<"gallery" | "references" | "workflows" | "automations">("gallery");
+  const [initialReferenceBoardId, setInitialReferenceBoardId] = useState<string | undefined>();
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [documentActionMessage, setDocumentActionMessage] = useState("");
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -191,7 +200,9 @@ function CreativeDocumentStage({ tab }: { tab: SideTab }) {
         const params = new URL(tab.url || "/canvas", window.location.origin).searchParams;
         const requestedId = params.get("canvas") || "";
         const hostParam = params.get("host") || "";
-        setInitialRoute(params.get("library") === "sources" ? "references" : "gallery");
+        const view = params.get("view");
+        setInitialRoute(view === "workflows" || view === "automations" ? view : params.get("library") === "sources" ? "references" : "gallery");
+        setInitialReferenceBoardId(params.get("artboard") || undefined);
         const allowed: CreativeType[] = ["page", "document", "spreadsheet", "slides", "design", "code", "system", "whiteboard"];
         const host = allowed.includes(hostParam as CreativeType) ? hostParam as CreativeType : undefined;
         // Always hydrate the account's Creative Workspace collection. A direct
@@ -248,7 +259,6 @@ function CreativeDocumentStage({ tab }: { tab: SideTab }) {
           setInitialWorkspace(!params.get("canvas") ? host : undefined);
           setInitialName(host === "slides" && params.get("template") === "brand-guidelines" ? "Brand Guidelines" : undefined);
           setInitialActiveId(params.get("canvas") || undefined);
-          setInitialRoute(params.get("library") === "sources" ? "references" : "gallery");
           setReady(true);
           return;
         }
@@ -524,11 +534,31 @@ function CreativeDocumentStage({ tab }: { tab: SideTab }) {
     <div className="min-h-0 min-w-0 flex-1 overflow-hidden"><DesignCanvasApp
       key={loadAttempt}
       embedded
+      canvasTools={onToggleChat ? <div className="studio-canvas-tools" role="group" aria-label="Canvas presentation">
+        <AnnotationToggle className="studio-canvas-tool" label="MiniAgentSam" />
+        <button type="button" data-annotation-control="" className="studio-canvas-tool" aria-label={chatVisible ? "Fullscreen canvas" : "Show AgentSam chat"}
+          title={chatVisible ? "Fullscreen canvas" : "Show AgentSam chat"} onClick={onToggleChat}>
+          {chatVisible ? <Maximize2 size={17}/> : <MessageSquare size={17}/>}
+        </button>
+      </div> : null}
       {...(localFallback ? {} : { initialArtifacts, onArtifactsChange })}
       initialWorkspace={initialWorkspace}
       initialName={initialName}
       initialActiveId={initialActiveId}
       initialRoute={initialRoute}
+      initialReferenceBoardId={initialReferenceBoardId}
+      onOpenWorkflowChat={(title, comment) => {
+        const store = useWorkStore.getState();
+        if (!onShowChat) store.setActiveApplication("agentsam");
+        store.setWorkSurface("chat");
+        const existing = onShowChat && store.chats.find(chat => chat.id === store.activeChatId);
+        const id = existing ? existing.id : store.startChat();
+        const draft = useWorkStore.getState().drafts[id];
+        if (!existing) store.renameChat(id, title);
+        store.setDraft(id, [draft, "Workflow: " + title, comment].filter(Boolean).join("\n\n"));
+        if (onShowChat) onShowChat();
+        else window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/agentsam" } }));
+      }}
       onActiveArtifactChange={onActiveArtifactChange}
       onShareArtifact={(artifact) => { void shareWorkspaceLink(artifact); }}
       onSaveToLibrary={(artifact) => { void saveArtifactToLibrary(artifact); }}
@@ -557,11 +587,11 @@ function CreativeDocumentStage({ tab }: { tab: SideTab }) {
       onOpenCode={(context) => {
         const store = useWorkStore.getState();
         const project = store.projects.find((item) => item.id === store.activeProjectId && item.kind === "filesystem");
-        // Code is a new Work conversation, not a continuation of the canvas' parent chat.
-        const chatId = store.startChat();
-        store.renameChat(chatId, "New session");
-        store.setActiveChat(chatId);
-        navData.onModeChange?.("work");
+        // Canonical Code conversation; preserve the selected repository and canvas context.
+        store.setActiveCodeProject(project?.id || null);
+        const chatId = store.createCodeSession();
+        store.renameChat(chatId, context?.title || "New code session");
+        window.dispatchEvent(new CustomEvent("agentsam:navigate", {detail:{to:"/admin/agentsam"}}));
         const workspace = project
           ? "Use the currently selected filesystem-backed AgentSam Work project \"" + project.name + "\" at " + (project.workspaceRoot || "its connected filesystem root") + " when repository access is needed."
           : "No filesystem-backed project is currently selected. Ask the user which existing repository to connect before making code changes.";
