@@ -36,7 +36,7 @@
   "assets": {
     "binding": "ASSETS",
     "directory": "../.output/public",
-    "run_worker_first": ["/start", "/start/*", "/", "/home", "/home/*", "/site/*", "/privacy", "/privacy/*", "/terms", "/terms/*", "/sitemap", "/sitemap/*", "/sitemap.xml", "/robots.txt", "/themes/*", "/admin", "/admin/*", "/public-sites/*", "/api/admin/agentsam/*", "/api/agent-control/*", "/api/widgets", "/api/settings/new-tab", "/ecommerce-cms-agentsam/admin/login*", "/sites", "/samsketch", "/samspeaks", "/api/samspeaks/*", "/projects", "/projects/*", "/learn", "/learn/*", "/docs", "/docs/*", "/packages/sdk/*"]
+    "run_worker_first": ["/start", "/start/*", "/", "/home", "/home/*", "/site/*", "/privacy", "/privacy/*", "/terms", "/terms/*", "/sitemap", "/sitemap/*", "/sitemap.xml", "/robots.txt", "/themes/*", "/admin", "/admin/*", "/public-sites/*", "/api/admin/agentsam/*", "/api/agent-control/*", "/api/fonts", "/api/fonts/*", "/api/widgets", "/api/settings/new-tab", "/ecommerce-cms-agentsam/admin/login*", "/sites", "/samsketch", "/samspeaks", "/api/samspeaks/*", "/projects", "/projects/*", "/learn", "/learn/*", "/docs", "/docs/*", "/packages/sdk/*"]
   },
   "vars": {
     "GOOGLE_CLIENT_ID": "246811022042-d8q1rc1oki4uv9qiqjah8lvkffb91crp.apps.googleusercontent.com",
@@ -76,6 +76,10 @@
     {
       "binding": "ARTIFACTS",
       "bucket_name": "artifacts"
+    },
+    {
+      "binding": "THEME_STORE",
+      "bucket_name": "theme-store"
     }
   ],
   "pipelines": [
