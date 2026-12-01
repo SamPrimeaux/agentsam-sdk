@@ -1,3 +1,4 @@
+import { ifMatches } from './http-preconditions.js';
 import { renderCanvasThumbnailSvg } from './work-canvas-thumbnail.js';
 /**
  * Independent, private Canvas documents. Storage authority: agentsam_artifacts
@@ -419,7 +420,7 @@ export async function handleCanvasRequest(request,env,owner,context={}){
    if(method==='GET')return respond({ok:true,canvas:canvasSummary(row),document:await readStored(env,row)},200,{etag:'"'+row.content_hash+'"'});
    if(method==='PUT'){
     const data=await body(request),expected=request.headers.get('if-match');
-    if(expected!=='"'+row.content_hash+'"')throw new CanvasError('revision_conflict',409);
+    if(!ifMatches(expected,row.content_hash))throw new CanvasError('revision_conflict',409);
     const result=await saveCanvas(env,owner,id,data.document,row.content_hash);
     return respond({ok:true,...result},200,{etag:'"'+result.canvas.contentHash+'"'});
    }
@@ -427,7 +428,7 @@ export async function handleCanvasRequest(request,env,owner,context={}){
     if(method==='PATCH'&&(await body(request)).archived!==true)throw new CanvasError('invalid_archive_request');
     const active=await latestRun(env,owner,id);
     if(active&&['queued','running'].includes(active.status))throw new CanvasError('generation_active',409);
-    if(request.headers.get('if-match')!=='"'+row.content_hash+'"')throw new CanvasError('revision_conflict',409);
+    if(!ifMatches(request.headers.get('if-match'),row.content_hash))throw new CanvasError('revision_conflict',409);
     const result=await env.DB.prepare("UPDATE agentsam_artifacts SET archived_at=unixepoch(),updated_at=unixepoch() WHERE id=? AND user_id=? AND artifact_type='design-canvas' AND archived_at IS NULL AND content_hash=?").bind(id,owner,row.content_hash).run();
     if(result.meta?.changes!==1)throw new CanvasError('revision_conflict',409);
     return respond({ok:true,archived:true});
@@ -438,7 +439,7 @@ export async function handleCanvasRequest(request,env,owner,context={}){
    return respond({ok:true,canvas:canvasSummary(row),revisions:[...history,{revision:meta(row).revision||1,content_hash:row.content_hash,name:row.name,updated_at:row.updated_at}].map(r=>({revision:r.revision,contentHash:r.content_hash,name:r.name,updatedAt:new Date(r.updated_at*1000).toISOString()}))});
   }
   if(section==='restore'&&method==='POST'){
-   if(request.headers.get('if-match')!=='"'+row.content_hash+'"')throw new CanvasError('revision_conflict',409);
+   if(!ifMatches(request.headers.get('if-match'),row.content_hash))throw new CanvasError('revision_conflict',409);
    const data=await body(request),revision=(meta(row).history||[]).find(r=>r.revision===data.revision);
    if(!revision)throw new CanvasError('revision_not_found',404);
    const document=await readStored(env,revision);
