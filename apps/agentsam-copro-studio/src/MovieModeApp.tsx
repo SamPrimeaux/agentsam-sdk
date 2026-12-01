@@ -8,7 +8,7 @@ import { importEvidencePackage } from "./evidence-import";
 import { CoProEditorSession } from "@inneranimalmedia/copro-editor";
 import { createCoProProject, createTrack, createClip, serializeCoProProject } from "@inneranimalmedia/copro-project";
 import { BrowserIndexedDbMediaStore } from "@inneranimalmedia/copro-storage";
-import { createMovieModeProjectStore } from "./project-store";
+import { createMovieModeProjectStore, getInitialProjectId } from "./project-store";
 import { extractBrowserAudioWaveform, createBrowserVideoThumbnails } from "@inneranimalmedia/copro-media";
 import {
   CoProProjectsScreen,
@@ -201,8 +201,14 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
   const registrySkies = useRegistrySkies();
   // CoPro derives its palette from the host theme via scoped CSS tokens.
 
-  const initialProjectId=useRef(new URLSearchParams(window.location.search).get("project"));
-  const [screen, setScreen] = useState<Screen>(requestedScreen ?? (initialProjectId.current?"editor":initialScreen));
+  // Keep the server render and first client render deterministic. The query
+  // string is only available in the browser, so resolve a deep link after hydration.
+  const initialProjectId=useRef<string | null>(null);
+  const [screen, setScreen] = useState<Screen>(requestedScreen ?? initialScreen);
+  useEffect(() => {
+    initialProjectId.current = getInitialProjectId();
+    if (!requestedScreen && initialProjectId.current) setScreen("editor");
+  }, []);
   useEffect(() => { if (requestedScreen) setScreen(requestedScreen); }, [requestedScreen]);
   function showScreen(next: Screen) {
     setScreen(next);

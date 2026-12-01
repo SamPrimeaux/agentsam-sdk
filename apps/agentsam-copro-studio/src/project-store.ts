@@ -10,6 +10,11 @@ type MovieModeProjectStoreOptions = {
   storage?: Storage;
 };
 
+/** Read a MovieMode project deep link without requiring a browser during SSR. */
+export function getInitialProjectId(search = typeof window === "undefined" ? "" : window.location.search) {
+  return new URLSearchParams(search).get("project");
+}
+
 export function createMovieModeProjectStore({
   isBrowser = typeof window !== "undefined",
   storage,
