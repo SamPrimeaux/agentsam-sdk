@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Replace fixture-only widget adapters with the live host adapters.
 UPDATE agentsam_widget_catalog
 SET data_adapter_key = 'queues.observability'

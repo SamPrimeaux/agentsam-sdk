@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Separate first-party OAuth grants in the shared business DB.
 -- Legacy rows from the original IAM token store remain inneranimalmedia-owned;
 -- historical AgentSam Work rows are adopted by Local Studio without changing secrets.

@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- PrimeTech is a first-class endorsed brand in the existing shared registry.
 -- Keep the stable id referenced by the account-owned brand_asset records.
 -- The brand_asset and brand_asset_variant tables remain the asset authorities;

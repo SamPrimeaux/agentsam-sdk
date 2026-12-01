@@ -57,7 +57,9 @@ export async function runStartLocal(opts = {}) {
   // An explicitly selected worktree root must not be replaced by a parent repo.
   const root = opts.cwd ? path.resolve(opts.cwd) : findProjectRoot(process.cwd());
   const config = readConfig(root);
-  const port = opts.port ?? config?.pty_port ?? 3099;
+  const configuredPort = Number(config?.pty_port);
+  // 3099 belongs to the ExecOS runtime on current installs; keep the workspace plane distinct.
+  const port = opts.port ?? (configuredPort > 1024 && configuredPort !== 3099 ? configuredPort : 18766);
 
   console.log(`
   Agent Sam — local Studio plane (PTY + FS)

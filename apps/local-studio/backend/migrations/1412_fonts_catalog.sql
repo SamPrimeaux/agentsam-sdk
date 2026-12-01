@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- One catalog of usable fonts for every editor (CMS theme editor, typography studio,
 -- PrimeTech canvases). One row per family; the files live in R2 and are described by
 -- variants_json, so adding a font is one row and moving a file is one edit.

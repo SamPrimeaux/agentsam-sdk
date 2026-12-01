@@ -9,7 +9,7 @@ import path from 'node:path';
 import { confirm, isCancel, select, text } from '@clack/prompts';
 import { runWranglerNative } from '../cloudflare/index.js';
 
-const DEFAULT_QUICK_URL = 'http://127.0.0.1:3099';
+const DEFAULT_QUICK_URL = 'http://127.0.0.1:18766';
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 function stripAnsi(value = '') {

@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Additive PrimeTech media-intelligence catalog update.
 -- The new procedures are SAM-operation wrappers; this migration deliberately
 -- does not activate or expose the hosted procedure runner. The local CLI is
