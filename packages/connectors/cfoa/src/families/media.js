@@ -526,6 +526,7 @@ export async function uploadCloudflareR2Object(client, bucketName, objectKey, bo
   client.requireAccount('cloudflare.r2.objects.put');
   const headers = {};
   if (opts.contentType) headers['Content-Type'] = String(opts.contentType);
+  if (opts.cacheControl) headers['Cache-Control'] = String(opts.cacheControl);
   await client.request(
     'PUT',
     client.accountPath(`/r2/buckets/${encodeURIComponent(bucket)}/objects/${key.split('/').map(encodeURIComponent).join('/')}`),

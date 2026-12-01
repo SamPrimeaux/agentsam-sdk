@@ -5,6 +5,7 @@ import {
   discoverCloudflareMedia,
   listCloudflareR2Buckets,
   listCloudflareR2Objects,
+  uploadCloudflareR2Object,
   listCloudflareImages,
   listCloudflareStream,
   normalizeCloudflareReturnTo,
@@ -119,6 +120,33 @@ describe('cloudflare media discovery', () => {
     assert.equal(request.searchParams.get('delimiter'), '/');
     assert.equal(request.searchParams.get('per_page'), '25');
     assert.equal(request.searchParams.get('cursor'), 'prior');
+  });
+
+  it('preserves content type and immutable cache-control on R2 object uploads', async () => {
+    let captured = null;
+    const client = {
+      requireAccount() {},
+      accountPath(suffix) { return '/accounts/acct123' + suffix; },
+      async request(method, path, options) {
+        captured = { method, path, options };
+        return { ok: true };
+      },
+    };
+    const result = await uploadCloudflareR2Object(
+      client,
+      'theme-store',
+      'fonts/uploads/account-a/custom-font.woff2',
+      new Uint8Array([1, 2, 3]),
+      {
+        contentType: 'font/woff2',
+        cacheControl: 'public, max-age=31536000, immutable',
+        size: 3,
+      },
+    );
+    assert.equal(captured.method, 'PUT');
+    assert.equal(captured.options.headers['Content-Type'], 'font/woff2');
+    assert.equal(captured.options.headers['Cache-Control'], 'public, max-age=31536000, immutable');
+    assert.equal(result.size, 3);
   });
 
   it('distinguishes needs_scope from empty discovery results', async () => {

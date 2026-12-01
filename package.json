@@ -286,6 +286,7 @@
     "packages/agentsam-desktop-shell",
     "packages/agentsam-docs-theme",
     "packages/agentsam-errors",
+    "packages/agentsam-fonts",
     "packages/agentsam-goap",
     "packages/agentsam-goalguru",
     "packages/agentsam-hooks",

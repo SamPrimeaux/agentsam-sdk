@@ -1,3 +1,5 @@
+import { handleFontCatalogRequest } from './font-catalog-api.js';
+
 /**
  * Account-scoped CMS theme registry for the reusable AgentSam Theme Studio.
  * Shared catalog rows are read-only. Customization creates or updates a
@@ -256,9 +258,13 @@ async function restoreTheme(db, accountId, id) {
 }
 
 export async function handleStudioThemes(request, env, accountId) {
+  const url = new URL(request.url);
+  const fontCatalogBase = '/api/studio/themes/fonts';
+  if (url.pathname === fontCatalogBase || url.pathname.startsWith(fontCatalogBase + '/')) {
+    return handleFontCatalogRequest(request, env, accountId, { basePath: fontCatalogBase });
+  }
   if (!accountId) return answer({ ok: false, error: 'unauthorized' }, 401);
   if (!env?.DB) return answer({ ok: false, error: 'theme_database_unavailable' }, 503);
-  const url = new URL(request.url);
   const match = url.pathname.match(/^\/api\/studio\/themes(?:\/([^/]+)(?:\/(apply|restore))?)?\/?$/);
   if (!match) return answer({ ok: false, error: 'not_found' }, 404);
   const rawId = match[1] || '';
