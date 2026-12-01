@@ -8,6 +8,8 @@ import {
   DesignCanvasApp,
   makeId,
   reidentifyCreativeData,
+  getCreativeKind,
+  isCreativeType,
   type CreativeArtifact,
   type CreativeType,
 } from "@inneranimalmedia/agentsam-design-canvas/react";
@@ -142,7 +144,7 @@ function isCreativeArtifact(value: unknown): value is CreativeArtifact {
   if (!value || typeof value !== "object") return false;
   const item = value as Partial<CreativeArtifact>;
   return typeof item.id === "string" && item.id.startsWith("canvas_") &&
-    ["page", "document", "spreadsheet", "slides", "design", "code", "system", "whiteboard"].includes(String(item.type)) &&
+    isCreativeType(item.type) &&
     typeof item.name === "string" && !!item.data && typeof item.data === "object";
 }
 
@@ -156,10 +158,52 @@ type CreativeWorkspaceStageProps = {
 export function CreativeWorkspaceStage({ tab, ...presentation }: CreativeWorkspaceStageProps) {
   const params = new URL(tab.url || "/canvas", window.location.origin).searchParams;
   const host = params.get("host");
-  if (params.has("site_id") || (host && !["page", "document", "spreadsheet", "slides", "design", "code", "system", "whiteboard"].includes(host))) {
+  const creativeHost = isCreativeType(host) ? host : null;
+  if (params.has("site_id") || (host && !creativeHost)) {
     return <CanvasEntryStage tab={tab}/>;
   }
+  if (creativeHost && getCreativeKind(creativeHost).launch === "work-ide") {
+    return <CreativeCodeHandoffStage tab={tab}/>;
+  }
   return <CreativeDocumentStage tab={tab} {...presentation}/>;
+}
+
+/** Code is a Work IDE handoff, never a Creative Workspace canvas editor. */
+function CreativeCodeHandoffStage({ tab }: { tab: SideTab }) {
+  const started = useRef(false);
+  const [handoffError, setHandoffError] = useState("");
+
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    try {
+      const store = useWorkStore.getState();
+      const project = store.projects.find((item) => item.id === store.activeProjectId && item.kind === "filesystem");
+      store.setActiveCodeProject(project?.id || null);
+      const chatId = store.createCodeSession();
+      store.renameChat(chatId, "New code session");
+      const annotation = {
+        id: crypto.randomUUID(),
+        label: "PrimeTech",
+        page: "PrimeTech",
+        tag: "creative-code-handoff",
+        text: [
+          "The user selected Code from PrimeTech. Continue in the single AgentSam Work IDE; do not create a code canvas.",
+          project
+            ? "Use the selected filesystem-backed project \"" + project.name + "\" at " + (project.workspaceRoot || "its connected filesystem root") + "."
+            : "No filesystem-backed project is selected. Ask which existing repository to connect before making code changes.",
+        ].join("\n\n"),
+      };
+      store.setPendingAnnotations(chatId, items => [...items.filter(item => item.tag !== "creative-code-handoff"), annotation].slice(-8));
+      store.setWorkSurface("chat");
+      window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/agentsam" } }));
+    } catch (error) {
+      setHandoffError(error instanceof Error ? error.message : "Code workspace could not be opened.");
+    }
+  }, [tab.id]);
+
+  if (handoffError) return <div className="flex h-full items-center justify-center p-6 text-sm text-destructive">{handoffError}</div>;
+  return <WorkspaceOpeningField label="Opening Code workspace"/>;
 }
 
 function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: CreativeWorkspaceStageProps) {
@@ -210,8 +254,8 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
         const view = params.get("view");
         setInitialRoute(view === "workflows" || view === "automations" ? view : params.get("library") === "sources" ? "references" : "gallery");
         setInitialReferenceBoardId(params.get("artboard") || undefined);
-        const allowed: CreativeType[] = ["page", "document", "spreadsheet", "slides", "design", "code", "system", "whiteboard"];
-        const host = allowed.includes(hostParam as CreativeType) ? hostParam as CreativeType : undefined;
+        const host = isCreativeType(hostParam) && getCreativeKind(hostParam).launch === "creative-workspace"
+          ? hostParam : undefined;
         // Always hydrate the account's Creative Workspace collection. A direct
         // document URL selects one item but must not hide the rest of the gallery.
         urlPinned.current = Boolean(requestedId) || params.get("workspace") === "creative";
@@ -260,8 +304,8 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
         if (import.meta.env.DEV && message.includes("_404")) {
           const params = new URL(tab.url || "/canvas", window.location.origin).searchParams;
           const hostParam = params.get("host") || "";
-          const allowed: CreativeType[] = ["page", "document", "spreadsheet", "slides", "design", "code", "system", "whiteboard"];
-          const host = allowed.includes(hostParam as CreativeType) ? hostParam as CreativeType : undefined;
+          const host = isCreativeType(hostParam) && getCreativeKind(hostParam).launch === "creative-workspace"
+            ? hostParam : undefined;
           setLocalFallback(true);
           setInitialWorkspace(!params.get("canvas") ? host : undefined);
           setInitialName(host === "slides" && params.get("template") === "brand-guidelines" ? "Brand Guidelines" : undefined);

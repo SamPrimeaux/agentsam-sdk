@@ -7,6 +7,7 @@ import {
   Pencil, Presentation, Share2, Shapes, Square, Star, StickyNote, Table2, Trash2, Triangle, Type, ArrowRight, ChevronRight, MessageSquare, Folder, RefreshCw, HardDrive, Shield, X, FileText, ZoomIn, ZoomOut, Eye, Magnet, Ruler, Hand, MousePointer2, Columns2, List,
 } from 'lucide-react';
 import { makeSlidePreset, type ChartType, type CreativeObject, type CreativeType } from '../creative-model';
+import { getCreativeKind } from '../creative-registry';
 
 export type ShapeKind = NonNullable<CreativeObject['shape']>;
 
@@ -292,7 +293,7 @@ export function PresentMenu({ onPresent, onPresentWithNotes }: { onPresent: () =
 }
 
 export function ArtifactKindLabel({ type }: { type: CreativeType }) {
-  return <span className="dcx-artifact-kind-label">{type === 'slides' ? 'Slides' : type === 'system' ? 'Design System' : 'Design'}</span>;
+  return <span className="dcx-artifact-kind-label">{getCreativeKind(type).label}</span>;
 }
 
 export function CreationMenu({ onOpenTemplates }: { onOpenTemplates: () => void }) {

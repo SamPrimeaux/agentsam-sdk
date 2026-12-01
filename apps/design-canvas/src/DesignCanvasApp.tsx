@@ -5,12 +5,13 @@ import {
   FolderOpen, Grid3X3, Hand, Image, Layers, LayoutGrid, Library, MessageSquare,
   Maximize2, Minimize2, PanelRight, PanelRightClose, MoreHorizontal, MousePointer2, Palette, PenTool, Play, Plus, Presentation, List, Star,
   Redo2, Search, Share2, Shapes, SlidersHorizontal, Square, StickyNote, SwatchBook, Table2, Trash2, Type,
-  Undo2, Upload, X, ZoomIn, ZoomOut, Ruler, Component, FileUp, Settings2
+  Undo2, Upload, X, ZoomIn, ZoomOut, Ruler, Component, FileUp, Settings2, type LucideIcon
 } from 'lucide-react';
 import { DesignWorkspaceFrame } from '@inneranimalmedia/agentsam-workbench/design';
 import { safeWidgetMediaUrl } from '@inneranimalmedia/agentsam-workbench/widgets';
 import type { DesignWorkspaceSnapshot } from '@inneranimalmedia/agentsam-contracts';
 import type { DesignCanvasAgentContext } from './creative-model';
+import { CREATIVE_KIND_REGISTRY, getCreativeKind } from './creative-registry';
 import { sanitizeInlineSvg } from './svg';
 export type { DesignCanvasAgentContext } from './creative-model';
 import { WorkflowWorkspace, createWorkflowFromTemplate, workflowTemplates } from './WorkflowWorkspace';
@@ -36,6 +37,11 @@ import { PageEditor, DocumentEditor, SpreadsheetEditor } from './components/Stru
 import { loadCreativeArtifacts, persistCreativeArtifact, archiveCreativeArtifact, type CreativeStorageRecord } from './creative-artifact-store';
 
 const slidesCover=CREATIVE_WIDGET_COVERS.slides,designCover=CREATIVE_WIDGET_COVERS.design,codeCover=CREATIVE_WIDGET_COVERS['design-in-code'],systemCover=CREATIVE_WIDGET_COVERS['design-system'],whiteboardCover=CREATIVE_WIDGET_COVERS.whiteboard;
+type CreativeKindIcon = (typeof CREATIVE_KIND_REGISTRY)[number]["icon"];
+const CREATIVE_KIND_ICONS: Record<CreativeKindIcon, LucideIcon> = {
+  "file-text": FileText, table: Table2, presentation: Presentation, palette: Palette,
+  component: Component, "sticky-note": StickyNote, code: Code2,
+};
 
 function Tooltip({ label, children }: { label: string; children: ReactNode }) {
   return <span className="dcx-help-wrap">{children}<span className="dcx-help-tip" role="tooltip">{label}</span></span>;
@@ -1344,7 +1350,7 @@ function ArtifactCard({ artifact, onOpen, onRename, onDuplicate, onDelete, onTog
   artifact: CreativeArtifact; onOpen: () => void; onRename: () => void; onDuplicate: () => void; onDelete: () => void; onTogglePin: () => void;
 }) {
   const [menu, setMenu] = useState(false);
-  const typeLabel = artifact.type === 'page' ? 'Page' : artifact.type === 'document' ? 'Document' : artifact.type === 'spreadsheet' ? 'Spreadsheet' : artifact.type === 'slides' ? 'Slides' : artifact.type === 'system' ? 'Design System' : artifact.type === 'code' ? 'Create in Code' : artifact.type === 'whiteboard' ? 'Whiteboard' : 'Design';
+  const typeLabel = getCreativeKind(artifact.type).cardLabel;
   return <article className="dcx-artifact-card">
     <button className="dcx-artifact-open" onClick={onOpen} aria-label={'Open ' + artifact.name}>
       <div className={'dcx-artifact-preview ' + artifact.type}>
@@ -1366,15 +1372,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
     if (selected) return { artifacts: loaded, activeId: selected.id, route: 'editor' as const };
     if (initialWorkspace) {
       if (initialWorkspace === 'slides' && initialName === 'Brand Guidelines') return { artifacts: loaded, activeId: '', route: 'gallery' as const };
-      const artifact = makeArtifact(initialWorkspace, initialName || (
-        initialWorkspace === 'page' ? 'Untitled page' :
-        initialWorkspace === 'document' ? 'Untitled document' :
-        initialWorkspace === 'spreadsheet' ? 'Untitled spreadsheet' :
-        initialWorkspace === 'slides' ? 'Untitled presentation' :
-        initialWorkspace === 'system' ? 'Untitled design system' :
-        initialWorkspace === 'code' ? 'Create in Code' :
-        initialWorkspace === 'whiteboard' ? 'Untitled whiteboard' : 'Untitled design'
-      ));
+      const artifact = makeArtifact(initialWorkspace, initialName || getCreativeKind(initialWorkspace).defaultName);
       return { artifacts: [artifact, ...loaded], activeId: artifact.id, route: 'editor' as const };
     }
     return { artifacts: loaded, activeId: '', route: initialRoute === 'brands' ? 'brands' as const : 'gallery' as const };
@@ -1541,7 +1539,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   const openTemplateBrowser = () => { setTemplateInitialCategory('for-you'); setTemplateActionError(''); setTemplateBrowserOpen(true); };
   const openSourceTemplates = () => { setTemplateBrowserOpen(false); setRoute('references'); };
   const selectCreation = (type: CreativeType) => {
-    if (type === 'code') {
+    if (getCreativeKind(type).launch === 'work-ide') {
       setTemplateBrowserOpen(false);
       if (onOpenCode) onOpenCode();
       else setIntegrationNotice('Code workspaces run in AgentSam Work. Open Design Canvas inside Work to start a code session.');
@@ -1552,11 +1550,6 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
     setIntegrationNotice('');
     create(makeArtifact(type));
 
-  };
-  const createFromScratch = (type: CreativeType = 'slides') => {
-    setTemplateBrowserOpen(false);
-    setTemplateActionError('');
-    create(makeArtifact(type));
   };
   const importPresentationFile = async (file?: File) => {
     if (!file) return;
@@ -1724,16 +1717,15 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
         if (payload.type !== 'code' || !isCodeDocument(payload.data)) throw new Error('The saved Code & UI template does not contain a valid editable CodeDocument.');
         const codeDocument = reidentifyCreativeData(payload.data) as CodeDocument;
         const artifact=makeArtifact('code', template.title, codeDocument);
-        if(onOpenCode&&['localhost','127.0.0.1','::1'].includes(location.hostname)){
-          onOpenCode({artifactId:artifact.id,artifactType:'code',title:artifact.name,codeFiles:codeDocument.files});
+        if (onOpenCode) {
+          onOpenCode({ artifactId: artifact.id, artifactType: 'code', title: artifact.name, codeFiles: codeDocument.files });
           setTemplateBrowserOpen(false);
           setGalleryTemplates(false);
           return true;
         }
-        create(artifact);
         setTemplateBrowserOpen(false);
-
-        setRoute('editor');
+        setGalleryTemplates(false);
+        setIntegrationNotice('Code templates open in AgentSam Work. Open Design Canvas inside Work to start a code session.');
         return true;
       }
       if (template.kind === 'spreadsheet_template' || template.kind === 'sheet_template') {
@@ -1839,13 +1831,13 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
     onAskAgentSam(context);
   } : undefined;
   const requestDelete = (id: string) => setDeleteId(id);
-  const workspaceLabel = active ? active.type === 'page' ? 'Page' : active.type === 'document' ? 'Document' : active.type === 'spreadsheet' ? 'Spreadsheet' : active.type === 'slides' ? 'Slides' : active.type === 'system' ? 'Design System' : active.type === 'code' ? 'Create in Code' : active.type === 'whiteboard' ? 'Whiteboard' : 'Design' : '';
+  const workspaceLabel = active ? getCreativeKind(active.type).label : '';
   const activeCommentCount = active?.type === 'slides'
     ? (active.data as SlidesDocument).slides.reduce((total, item) => total + (item.comments?.length || 0), 0)
     : active?.type === 'design' || active?.type === 'whiteboard'
       ? (active.data as DesignDocument).artboards.reduce((total, item) => total + (item.comments?.length || 0), 0)
       : 0;
-  const supportsCanvasComments = active?.type === 'slides' || active?.type === 'design' || active?.type === 'whiteboard';
+  const supportsCanvasComments = active ? getCreativeKind(active.type).supportsCanvasComments : false;
   const leading = active ? (
     <div className="dcx-leading-actions">
       <button className="dcx-back-button dcx-editor-back" type="button" aria-label="Back to all work" onClick={() => { setRoute('gallery'); setActiveId(''); }}>
@@ -1876,17 +1868,18 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
     leading, documentActions, assistant, assistantOpen: effectiveAssistantOpen,
     onAssistantOpenChange: updateAssistantOpen, assistantDock, onAssistantDockChange
   };
-  const editor = active ? active.type === 'page'
+  const activeEditor = active ? getCreativeKind(active.type).editor : null;
+  const editor = active ? activeEditor === 'page-editor'
     ? <PageEditor key={active.id} artifact={active} onChange={updateActive} onAsk={ask} {...editorChrome}/>
-    : active.type === 'document'
+    : activeEditor === 'document-editor'
       ? <DocumentEditor key={active.id} artifact={active} onChange={updateActive} onAsk={ask} {...editorChrome}/>
-      : active.type === 'spreadsheet'
+      : activeEditor === 'spreadsheet-editor'
         ? <SpreadsheetEditor key={active.id} artifact={active} onChange={updateActive} onAsk={ask} {...editorChrome}/>
-        : active.type === 'slides'
+        : activeEditor === 'slides-editor'
           ? <SlideEditor key={active.id} artifact={active} onChange={updateActive} onAsk={ask} {...editorChrome}/>
-          : active.type === 'system'
+          : activeEditor === 'design-system-editor'
             ? <DesignSystemEditor artifact={active} onChange={updateActive} onAsk={ask} {...editorChrome}/>
-            : active.type === 'code'
+            : activeEditor === 'work-ide'
               ? <AgentSamBuildEditor artifact={active} leading={leading} documentActions={documentActions} onOpenCode={onOpenCode}/>
               : <DesignEditor artifact={active} onChange={updateActive} onOpenReferences={openSourceTemplates} onAsk={ask} {...editorChrome}/> : null;
   if (route === 'brands') return brandDraftsOpen ? <BrandCanvasApp canvasTools={canvasTools} onExit={() => setBrandDraftsOpen(false)}/> : <PortfolioCatalog onExit={() => setRoute(active ? 'editor' : 'gallery')} onDrafts={()=>setBrandDraftsOpen(true)} references={sourceTemplates} templates={studioTemplates} templatesLoading={templatesLoading} templatesError={templatesError} onTemplate={applyStudioTemplate} templateBusyId={templateBusyId} templateError={templateActionError}/>;
@@ -1906,7 +1899,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
           <button className="dcx-gallery-tool" type="button" aria-label="Search" title="Search" onClick={() => setSearchOpen(value => !value)}><Search size={20}/></button>
           <MenuPopover label="Create" align="end" className="dcx-gallery-create-menu" triggerClassName="dcx-gallery-create" trigger={<Plus size={22}/>}>
             {close => <>
-              {([{type:'page',label:'Page',Icon:FileText},{type:'document',label:'Document',Icon:FileText},{type:'slides',label:'Slides',Icon:Presentation},{type:'spreadsheet',label:'Sheets',Icon:Table2},{type:'design',label:'Design',Icon:Palette},{type:'system',label:'Design system',Icon:Component},{type:'whiteboard',label:'Whiteboard',Icon:StickyNote},{type:'code',label:'Create in Code',Icon:Code2}] as const).map(({type,label,Icon})=><MenuAction close={close} key={type} label={label} icon={<Icon size={19}/>} onClick={()=>{if(type==='code')selectCreation(type);else createFromScratch(type);}}/>)}
+              {CREATIVE_KIND_REGISTRY.map((kind) => { const Icon = CREATIVE_KIND_ICONS[kind.icon]; return <MenuAction close={close} key={kind.type} label={kind.createLabel} icon={<Icon size={19}/>} onClick={() => selectCreation(kind.type)}/>; })}
               <MenuAction close={close} label="Brand" icon={<SwatchBook size={19}/>} onClick={()=>setRoute('brands')}/>
               <MenuAction close={close} label="Image" icon={<Image size={19}/>} onClick={()=>{openTemplateBrowser();setTemplateInitialCategory('images');}}/>
               <MenuDivider/>
@@ -1931,7 +1924,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
           <div className="dcx-filter-anchor">
             <button className={'dcx-gallery-tool' + (filterType !== 'all' ? ' active' : '')} title="Filter by type" aria-label="Filter by type" aria-expanded={filterOpen} onClick={() => setFilterOpen(value => !value)}><SlidersHorizontal size={16}/></button>
             {filterOpen ? <div className="dcx-filter-popover" role="group" aria-label="Filter by type">
-              {([{value:'all',label:'All types'},{value:'page',label:'Pages'},{value:'document',label:'Documents'},{value:'spreadsheet',label:'Spreadsheets'},{value:'slides',label:'Slides'},{value:'design',label:'Design'},{value:'code',label:'Create in Code'},{value:'system',label:'Design System'},{value:'whiteboard',label:'Whiteboard'}] as const).map(option => <button key={option.value} className={filterType === option.value ? 'active' : ''} onClick={() => { setFilterType(option.value); setFilterOpen(false); }}>{option.label}</button>)}
+              {[{value:'all' as const,label:'All types'}, ...CREATIVE_KIND_REGISTRY.map((kind) => ({value:kind.type,label:kind.filterLabel}))].map(option => <button key={option.value} className={filterType === option.value ? 'active' : ''} onClick={() => { setFilterType(option.value); setFilterOpen(false); }}>{option.label}</button>)}
             </div> : null}
           </div>
           <button className="dcx-gallery-tool" type="button" title={viewMode === 'grid' ? 'List view' : 'Grid view'} aria-label={viewMode === 'grid' ? 'List view' : 'Grid view'} aria-pressed={viewMode === 'list'} onClick={() => setViewMode(viewMode === 'grid' ? 'list' : 'grid')}>{viewMode === 'grid' ? <List size={16}/> : <LayoutGrid size={16}/>}</button>
@@ -1964,7 +1957,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
           </div>
         </section>
         <section className="dcx-artifacts-section" aria-label="Saved work" hidden={galleryTemplates}><h2 className="dcx-gallery-section-title">{tab==='all'?'Recent':tab==='pinned'?'Pinned':tab==='shared'?'Shared with you':'Your work'}</h2>
-          {visible.length ? <div className={'dcx-artifact-grid' + (viewMode === 'list' ? ' is-list' : '')}>{visible.map((item) => <ArtifactCard key={item.id} artifact={item} onOpen={() => { if(item.type==='code'&&onOpenCode&&isCodeDocument(item.data)&&['localhost','127.0.0.1','::1'].includes(location.hostname)){onOpenCode({artifactId:item.id,artifactType:'code',title:item.name,codeFiles:item.data.files});return;} setActiveId(item.id); setRoute('editor'); }} onRename={() => renameArtifact(item.id)} onDuplicate={() => duplicate(item)} onTogglePin={() => togglePin(item.id)} onDelete={() => requestDelete(item.id)}/>)}</div> : <EmptyState title={query ? 'No matching work' : tab === 'pinned' ? 'Nothing pinned yet' : tab === 'shared' ? 'Nothing shared with you yet' : 'Your work will appear here'} description={query ? 'Try another search or clear the type filter.' : tab === 'pinned' ? 'Pin a document from its actions menu to find it here.' : tab === 'shared' ? 'Documents shared with you will appear here.' : 'Create a Page, Document, Spreadsheet, presentation, design system or whiteboard, or open Code to work in an existing project.'}/>}
+          {visible.length ? <div className={'dcx-artifact-grid' + (viewMode === 'list' ? ' is-list' : '')}>{visible.map((item) => <ArtifactCard key={item.id} artifact={item} onOpen={() => { if (item.type === 'code') { if (onOpenCode && isCodeDocument(item.data)) onOpenCode({ artifactId: item.id, artifactType: 'code', title: item.name, codeFiles: item.data.files }); else setIntegrationNotice('Code workspaces run in AgentSam Work. Open Design Canvas inside Work to start a code session.'); return; } setActiveId(item.id); setRoute('editor'); }} onRename={() => renameArtifact(item.id)} onDuplicate={() => duplicate(item)} onTogglePin={() => togglePin(item.id)} onDelete={() => requestDelete(item.id)}/>)}</div> : <EmptyState title={query ? 'No matching work' : tab === 'pinned' ? 'Nothing pinned yet' : tab === 'shared' ? 'Nothing shared with you yet' : 'Your work will appear here'} description={query ? 'Try another search or clear the type filter.' : tab === 'pinned' ? 'Pin a document from its actions menu to find it here.' : tab === 'shared' ? 'Documents shared with you will appear here.' : 'Create a Page, Document, Spreadsheet, presentation, design system or whiteboard, or open Code to work in an existing project.'}/>}
         </section>
         {storageError ? <div className="dcx-storage-warning" role="status">{remoteStore ? 'Changes could not be saved to your AgentSam workspace.' : 'Changes could not be saved in this browser.'}</div> : null}
         {integrationNotice ? <div className="dcx-toast" role="status">{integrationNotice}<button type="button" aria-label="Dismiss message" onClick={() => setIntegrationNotice('')}><X size={13}/></button></div> : null}

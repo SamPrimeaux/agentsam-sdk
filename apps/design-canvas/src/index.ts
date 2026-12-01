@@ -1,4 +1,6 @@
 export { DesignCanvasApp } from './DesignCanvasApp';
+export { CREATIVE_KIND_REGISTRY, getCreativeKind, getCreativeKindLabel, isCreativeType } from './creative-registry';
+export type { CreativeKindDefinition } from './creative-registry';
 export type { DesignCanvasAppProps } from './DesignCanvasApp';
 export type {
   CreativeArtifact,
