@@ -1015,7 +1015,8 @@ export const useWorkStore = create<WorkState>()(
         const existing =
           SINGLETON_SIDE_KINDS.has(kind)
             ? get().sideTabs.find((t) => t.kind === kind &&
-                (kind !== "plugin" || (t.pluginId === extra?.pluginId && t.stageId === extra?.stageId)))
+                (kind !== "plugin" || (t.pluginId === extra?.pluginId && t.stageId === extra?.stageId)) &&
+                (kind !== "files" || (t.url?.startsWith('/template-draft?') ? t.url === extra?.url : !extra?.url?.startsWith('/template-draft?'))))
             : undefined;
         if (existing) {
           set({
@@ -1048,6 +1049,7 @@ export const useWorkStore = create<WorkState>()(
         const existing = state.sideTabs.find((t) => t.id !== id && t.kind === kind && (
           kind === "item" ? sameItem(t.item, extra?.item)
             : kind === "plugin" ? t.pluginId === extra?.pluginId && t.stageId === extra?.stageId
+              : kind === "files" ? (t.url?.startsWith('/template-draft?') ? t.url === extra?.url : !extra?.url?.startsWith('/template-draft?'))
               : SINGLETON_SIDE_KINDS.has(kind)));
         if (existing) {
           set((s) => ({

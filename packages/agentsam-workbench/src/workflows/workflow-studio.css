@@ -301,3 +301,8 @@
   .as-wf-inspector-content{overflow:auto}
   .as-wf-mobile-flow{width:100%;max-width:560px;align-self:center}
 }
+
+.as-wf-edge-insert,.as-wf-mobile-insert{display:grid;place-items:center;width:24px;height:24px;padding:0;border:1px solid var(--as-wf-border);border-radius:50%;background:var(--as-wf-panel);color:var(--as-wf-text);cursor:pointer}
+.as-wf-edge-insert{position:absolute;z-index:3;transform:translate(-50%,-50%)}
+.as-wf-edge-insert:hover,.as-wf-mobile-insert:hover{border-color:var(--as-wf-accent);color:var(--as-wf-accent)}
+@container (max-width:680px){.as-wf-mobile-node{min-height:56px;border-radius:12px}.as-wf-mobile-node__body strong{font-size:13px;white-space:normal}.as-wf-mobile-node__body small{font-size:11px;white-space:normal}.as-wf-mobile-branches{min-height:35px;padding-left:13px;gap:8px}.as-wf-mobile-branches span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.as-wf-mobile-insert{position:relative;z-index:2;flex:none}.as-wf-mobile-flow__item{padding-bottom:4px}}

@@ -14,7 +14,7 @@ const ACCOUNT_HASH = await sha256(ACCOUNT_KEY);
 const SERVICE_HASH = await sha256(SERVICE_KEY);
 
 const request = (suffix = '', method = 'GET', bearer = ACCOUNT_KEY) => new Request(
-  'https://agentsam.inneranimalmedia.com/api/settings/mcps' + suffix,
+  'https://agentsam.inneranimalmedia.com/api/plugins/mcp/workspace-policy' + suffix,
   { method, headers: { authorization: 'Bearer ' + bearer } },
 );
 
@@ -36,7 +36,7 @@ const serviceRow = (overrides = {}) => ({
   client_type: 'integration',
   subject_type: 'account',
   subject_id: 'a',
-  scopes_json: JSON.stringify(['mcp.servers.read', 'mcp.servers.write', 'workspace.read']),
+  scopes_json: JSON.stringify(['mcp.servers.read', 'workspace.read']),
   expires_at_unix: null,
   revoked_at_unix: null,
   ...overrides,
@@ -48,7 +48,6 @@ function keyEnv({
   activeAccount = true,
   activeCapabilities = [
     'mcp.servers.read',
-    'mcp.servers.write',
     'workspace.read',
     'workspace.stat',
     'workspace.list',
@@ -109,33 +108,9 @@ test('account API keys can read local workspace policy with local execution scop
   );
 });
 
-test('service bridge keys can manage the MCP registry only with matching active scopes', async () => {
-  const env = keyEnv();
-  const bridgeHeaderRequest = new Request('https://agentsam.inneranimalmedia.com/api/settings/mcps', {
-    method: 'GET',
-    headers: { 'x-bridge-key': SERVICE_KEY },
-  });
-  assert.equal(await resolveMcpCliAccount(bridgeHeaderRequest, env, 'registry'), 'a');
-  assert.equal(await resolveMcpCliAccount(request('', 'GET', SERVICE_KEY), env, 'registry'), 'a');
-  assert.equal(await resolveMcpCliAccount(request('', 'POST', SERVICE_KEY), env, 'registry'), 'a');
-  assert.equal(env.updates.length, 3);
-
-  assert.equal(
-    await resolveMcpCliAccount(
-      request('', 'GET', SERVICE_KEY),
-      keyEnv({ service: serviceRow({ scopes_json: JSON.stringify(['mcp.servers.write']) }) }),
-      'registry',
-    ),
-    null,
-  );
-  assert.equal(
-    await resolveMcpCliAccount(
-      request('', 'POST', SERVICE_KEY),
-      keyEnv({ service: serviceRow({ scopes_json: JSON.stringify(['mcp.servers.read']) }) }),
-      'registry',
-    ),
-    null,
-  );
+test('service bridge keys cannot use the retired account MCP registry authority', async () => {
+  assert.equal(await resolveMcpCliAccount(request('', 'GET', SERVICE_KEY), keyEnv(), 'registry'), null);
+  assert.equal(await resolveMcpCliAccount(request('', 'POST', SERVICE_KEY), keyEnv(), 'registry'), null);
 });
 
 test('service bridge keys need both MCP read and the requested workspace capability', async () => {
@@ -168,7 +143,7 @@ test('service credentials fail closed when revoked, expired, wildcard, or resour
   ];
   for (const service of cases) {
     assert.equal(
-      await resolveMcpCliAccount(request('', 'GET', SERVICE_KEY), keyEnv({ service }), 'registry'),
+      await resolveMcpCliAccount(request('/workspace-policy?workspace_id=w&connection_id=c&operation=workspace.read', 'GET', SERVICE_KEY), keyEnv({ service }), 'workspace'),
       null,
     );
   }
@@ -187,7 +162,7 @@ test('platform IAM and MCP resource bearers are rejected without remote introspe
 });
 
 test('inactive accounts are denied', async () => {
-  assert.equal(await resolveMcpCliAccount(request('', 'GET', SERVICE_KEY), keyEnv({ activeAccount: false }), 'registry'), null);
+  assert.equal(await resolveMcpCliAccount(request('/workspace-policy?workspace_id=w&connection_id=c&operation=workspace.read', 'GET', SERVICE_KEY), keyEnv({ activeAccount: false }), 'workspace'), null);
 });
 
 test('workspace policy denies anonymous callers, mutations and unrecognized operations', async () => {

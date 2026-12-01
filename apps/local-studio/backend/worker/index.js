@@ -76,7 +76,6 @@ import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, is
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
-import { handleStudioMcps } from "./studio-mcps.js";
 import { handleStudioRules } from "./studio-rules.js";
 import { handleStudioAgentSettings } from "./studio-agents-settings.js";
 import { handleStudioUserPreferences, handleStudioNewTabPreferences, handleStudioAccountAvatar, handleStudioCompanionSettings, getStudioModelVisibilityPreferences, setStudioModelVisibilityPreference } from "./studio-user-preferences.js";
@@ -989,7 +988,7 @@ export default {
       || url.pathname.startsWith("/api/settings/agents/");
     const isStudioSkills = url.pathname === "/api/settings/skills"
       || url.pathname.startsWith("/api/settings/skills/");
-    const isStudioMcps = url.pathname === "/api/settings/mcps"
+    const isLegacyMcpRegistry = url.pathname === "/api/settings/mcps"
       || url.pathname.startsWith("/api/settings/mcps/");
     const isMcpWorkspacePolicy = url.pathname === "/api/plugins/mcp/workspace-policy";
     const isStudioRules = url.pathname === "/api/settings/rules"
@@ -1612,20 +1611,8 @@ export default {
         return json({ok:false,error:"mcp_workspace_policy_unavailable"},503);
       }
     }
-    if (isStudioMcps) {
-      try {
-        if(url.pathname==="/api/settings/mcps/workspace-policy"){
-          const accountId=await sessionAccount()||await resolveMcpCliAccount(request,env,"workspace");
-          return await handleMcpWorkspacePolicy(request,env,accountId);
-        }
-        const hasMachineCredential = request.headers.has("authorization") || request.headers.has("x-bridge-key");
-        const accountId=await sessionAccount()
-          ||(hasMachineCredential ? await resolveMcpCliAccount(request,env,"registry") : null);
-        return await handleStudioMcps(request,env,accountId);
-      } catch(error) {
-        console.warn('studio_mcps_error',String(error?.message||error).slice(0,150));
-        return json({ok:false,error:'mcp_registry_unavailable'},503);
-      }
+    if (isLegacyMcpRegistry) {
+      return json({ok:false,error:'mcp_registry_deprecated',replacement:'/api/plugins/mcp'},410);
     }
 
     if (isStudioSkills) {
@@ -1890,7 +1877,11 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       const body=await request.json().catch(()=>({}));
       try {
         const result=isCustomMcpRegister
-          ? await registerCustomMcp(env,accountId,{name:body?.name,url:body?.url})
+          ? await registerCustomMcp(env,accountId,{
+              name:body?.name,url:body?.url,description:body?.description,
+              authMode:body?.authMode,connectionMode:body?.connectionMode,
+              riskAcknowledged:body?.riskAcknowledged===true,
+            })
           : await checkMcpHealth(env,accountId,pluginHealthMatch[1]);
         return json({ok:true,...result},isCustomMcpRegister?201:200);
       } catch(error) {

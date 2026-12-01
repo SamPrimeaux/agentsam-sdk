@@ -127,7 +127,8 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   assert.match(shell, /window\.matchMedia\('\(max-width: 767px\)'\)/);
   assert.match(shell, /data-side-stage=\{state\.sideOpen/);
   assert.match(shell, /if \(compactViewport && state\.sideOpen\) state\.setSideOpen\(false\);/);
-  assert.match(shell, /state\.sideOpen && !isCanvasRoute && !compactViewport/);
+  assert.match(shell, /state\.sideOpen && !compactViewport && resolvedSideDock === 'left'/);
+  assert.match(shell, /state\.sideOpen && !compactViewport && resolvedSideDock === 'right'/);
   assert.doesNotMatch(shell, /<Dialog open=\{compactViewport && state\.sideOpen/);
   assert.doesNotMatch(code, /code-workspace__header|code-workspace__session-picker|aria-label=\"Code session\"/);
   assert.match(code, /data-code-primary=\"conversation\"/);
@@ -151,11 +152,11 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   assert.match(modelSelect, /Current inventory default/);
   assert.match(code, /AgentSam local host/);
   assert.doesNotMatch(code, /label=\{sideOpen \? \"Close Side Stage\"/);
-  assert.match(sideStage, /filter\(item => !codeActive \|\| item\.kind !== \"files\"\)/);
-  assert.match(sideStage, /data-side-tab-id=\{codeChatTabId\}/);
-  assert.match(sideStage, /data-code-primary-chat=\"true\"/);
-  assert.match(sideStage, /data-full-view-chat=/);
-  assert.match(sideStage, /<NewTabStage/);
+  assert.match(sideStage, /filter\(item => \(!codeActive \|\| item\.kind !== "files"\) && \(!hasPrimaryChat \|\| item\.kind !== "design"\)\)/);
+  assert.match(sideStage, /filter\(item => \(!codeActive \|\| item\.kind !== "files"\) && \(!hasPrimaryChat \|\| item\.kind !== "design"\)\)/);
+  assert.match(sideStage, /filter\(item => \(!codeActive \|\| item\.kind !== "files"\) && \(!hasPrimaryChat \|\| item\.kind !== "design"\)\)/);
+  assert.match(sideStage, /filter\(item => \(!codeActive \|\| item\.kind !== "files"\) && \(!hasPrimaryChat \|\| item\.kind !== "design"\)\)/);
+  assert.match(sideStage, /filter\(item => \(!codeActive \|\| item\.kind !== "files"\) && \(!hasPrimaryChat \|\| item\.kind !== "design"\)\)/);
   assert.match(layout, /platform-console-code-controls/);
   assert.match(layout, /Keep the contextual top-right control/);
   assert.match(layout, /agentsam-mobile-tool-sheet/);

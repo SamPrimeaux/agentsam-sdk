@@ -166,6 +166,8 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
     convertEol: true,
     fontSize: appearance.fontSize,
     fontFamily: appearance.fontFamily,
+    fontWeight: appearance.fontWeight,
+    fontWeightBold: Math.min(900, Math.max(700, appearance.fontWeight + 200)),
     lineHeight: appearance.lineHeight,
     minimumContrastRatio: appearance.minimumContrastRatio,
     theme: appearance.theme,
@@ -765,6 +767,8 @@ async function ensureRuntime(sessionId: string, getProject: ProjectGetter): Prom
         runtime.term.options.theme = next.theme;
         runtime.term.options.fontSize = next.fontSize;
         runtime.term.options.fontFamily = next.fontFamily;
+        runtime.term.options.fontWeight = next.fontWeight;
+        runtime.term.options.fontWeightBold = Math.min(900, Math.max(700, next.fontWeight + 200));
         runtime.term.options.lineHeight = next.lineHeight;
         runtime.term.options.minimumContrastRatio = next.minimumContrastRatio;
         if (!runtime.host?.isConnected) return;

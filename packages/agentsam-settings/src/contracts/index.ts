@@ -541,6 +541,8 @@ export type SettingsSnapshot = {
   hooks: SettingsCatalogItem[];
   /** Per-registry permissions from the host; a missing kind is read-only. */
   catalogAccess?: Partial<Record<SettingsCatalogKind, SettingsCatalogAccess>>;
+  /** A failed registry read is distinct from a verified empty registry. */
+  catalogErrors?: Partial<Record<SettingsCatalogKind, string>>;
   cloudAgents: SettingsCatalogItem[];
   themes: SettingsTheme[];
   storage: SettingsStorageTarget[];
@@ -623,10 +625,23 @@ export interface SettingsPushDevice {
 
 export type SettingsMcpRegistrationInput = {
   name?: string;
+  description?: string;
   url: string;
   authMode: "oauth" | "none" | "optional";
   connectionMode: "server_url" | "tunnel";
   riskAcknowledged: true;
+};
+
+export type SettingsMcpRegistrationResult = {
+  ok: true;
+  pluginId: string;
+  pluginKey: string;
+  name: string;
+  status: "connected" | "requires_connection" | "unreachable";
+  authType: "oauth" | "none";
+  connectionMode: "server_url" | "tunnel";
+  registeredTools?: number;
+  errorCode?: string;
 };
 
 export interface SettingsHost {
@@ -665,6 +680,8 @@ export interface SettingsHost {
   openSettingsUnit?(unit: SettingsUnitId): void;
   /** Navigate to an authenticated installed plugin workspace; does not grant new permissions. */
   openPluginWorkspace?(pluginKey: string, brandSlug?: string): void;
+  /** Opens a new Agent-mode conversation with the guided plugin-creation brief prefilled. */
+  startPluginCreation?(): void;
   upsertCatalogItem?(kind: SettingsCatalogKind, item: SettingsCatalogItem): Promise<void>;
   removeCatalogItem?(kind: SettingsCatalogKind, id: string): Promise<void>;
   setCatalogItemEnabled?(kind: SettingsCatalogKind, id: string, enabled: boolean): Promise<void>;
@@ -672,7 +689,7 @@ export interface SettingsHost {
   installPluginFromCatalog?(pluginKey: string): Promise<void>;
   removeCatalogPlugin?(pluginId: string): Promise<void>;
   /** Add an MCP server by URL. The host discovers its OAuth requirements; no code change or deploy. */
-  registerMcpServer?(input: SettingsMcpRegistrationInput): Promise<void>;
+  registerMcpServer?(input: SettingsMcpRegistrationInput): Promise<SettingsMcpRegistrationResult>;
   /** Real MCP handshake (initialize + tools/list) against an installed server. */
   checkPluginHealth?(id: string): Promise<{ status: string; toolCount: number | null }>;
   readPluginWorkspace?(pluginId: string, options?: { brandSlug?: string }): Promise<{pluginKey:string;contextTool:string;result:unknown}>;

@@ -64,19 +64,11 @@ export async function resolveMcpCliAccount(request, env, purpose) {
     if (!(scopes.includes('terminal:exec:local') &&
       (scopes.includes('account:read') || scopes.includes('iam:workspaces')))) return null;
   } else if (context.auth_type === 'agentsam_bridge_key') {
-    let required = '';
-    if (purpose === 'registry') {
-      if (request.method === 'GET') required = 'mcp.servers.read';
-      else if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) required = 'mcp.servers.write';
-      else return null;
-    } else if (purpose === 'workspace') {
-      const operation = new URL(request.url).searchParams.get('operation') || '';
-      if (!['workspace.read', 'workspace.stat', 'workspace.list'].includes(operation)) return null;
-      if (!scopeAllows(scopes, 'mcp.servers.read')) return null;
-      required = operation;
-    } else {
-      return null;
-    }
+    if (purpose !== 'workspace') return null;
+    const operation = new URL(request.url).searchParams.get('operation') || '';
+    if (!['workspace.read', 'workspace.stat', 'workspace.list'].includes(operation)) return null;
+    if (!scopeAllows(scopes, 'mcp.servers.read')) return null;
+    const required = operation;
 
     if (!scopeAllows(scopes, required)) return null;
     if (!(await capabilityIsActive(env.DB, required))) return null;
