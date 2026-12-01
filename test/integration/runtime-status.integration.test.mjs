@@ -36,7 +36,7 @@ test('checked-in Cloudflare deployment contract resolves the real Worker and por
     'AGENTSAM_NODE_API_URL', 'AGENTSAM_WAI', 'ARTIFACTS', 'ASSETS', 'CAD_PROJECT_ASSETS', 'CLOUDFLARE_ACCOUNT_ID', 'CMS_CONTENT',
     'DB', 'EXECOS',
     'GITHUB_APP_ID', 'GITHUB_CLIENT_ID', 'GOOGLE_AGENT_DESKTOP_CLIENT_ID', 'GOOGLE_CLIENT_ID', 'GOOGLE_DESKTOP_CLIENT_ID',
-    'HYPERDRIVE', 'PLUGIN_CATALOG', 'PTY_SERVICE', 'THEME_STORE', 'WEBSITE_ASSETS',
+    'HYPERDRIVE', 'PLUGIN_CATALOG', 'PTY_SERVICE', 'WEBSITE_ASSETS',
   ]);
   assert.equal(contract.bindings.some((row) => row.name === 'CMS_FNF' || row.name === 'CMS_SITE_BRIDGES'), false,
     'generic SDK Worker must not ship tenant-specific CMS service bindings');
