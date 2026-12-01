@@ -134,8 +134,11 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   assert.match(code, /CodeBranchPicker/);
   assert.match(code, /Choose where AgentSam works/);
   assert.match(code, /Connect a local workspace/);
-  assert.match(composer, /displayLabel=\{workMode \|\| codeMode \? "GPT-6 Sol Light"/);
-  assert.match(modelSelect, /triggerDisplayLabel/);
+  assert.doesNotMatch(composer, /GPT-6 Sol Light|displayLabel=/);
+  assert.doesNotMatch(modelSelect, /displayLabel|triggerDisplayLabel/);
+  assert.match(modelSelect, /preferredChatModel/);
+  assert.match(modelSelect, /const triggerLabel = current/);
+  assert.match(modelSelect, /Current inventory default/);
   assert.match(code, /AgentSam local host/);
   assert.doesNotMatch(code, /label=\{sideOpen \? \"Close Side Stage\"/);
   assert.match(sideStage, /filter\(item => !codeActive \|\| item\.kind !== \"files\"\)/);
