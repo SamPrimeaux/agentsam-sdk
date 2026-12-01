@@ -310,8 +310,8 @@ export function Composer({
   }
 
   const attachmentPreview = (pendingAttachments.length || pendingAnnotations.length) ? (
-    <div className="px-2 pt-2 pb-1" role="group" aria-label="Message context and attached files">
-      <div className="flex max-h-[260px] flex-wrap items-start gap-2 overflow-y-auto pr-1">
+    <div className="as-composer-attachment-preview" role="group" aria-label="Message context and attached files">
+      <div className="as-composer-attachment-grid">
         {pendingAnnotations.map(annotation => annotation.tag === "design-code-handoff" ? (
           <div key={annotation.id} className="as-composer-context-chip" title="Design Canvas context" data-composer-context="design">
             <Palette size={14} aria-hidden="true" />
@@ -341,8 +341,8 @@ export function Composer({
           const imagePreview=Boolean(attachment.previewUrl&&mediaKind==='image');
           const videoPreview=Boolean(attachment.previewUrl&&mediaKind==='video');
           const audioPreview=Boolean(attachment.previewUrl&&mediaKind==='audio');
-          return <div key={attachment.id} title={attachment.name} data-attachment-kind={mediaKind||'file'}
-            className={cn('group relative flex h-[66px] max-w-64 min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-2 pr-8 text-foreground shadow-sm',audioPreview&&'min-w-[230px]')}>
+          return <div key={attachment.id} title={attachment.name} data-attachment-kind={mediaKind||'file'} data-preview-kind={mediaKind||'file'}
+            className={cn('as-composer-attachment-card group relative flex h-[66px] w-full min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-2 pr-8 text-foreground shadow-sm',audioPreview&&'as-composer-attachment-card--audio')}>
             {imagePreview ? (contextual ? (
               <img src={attachment.previewUrl} alt={attachment.name} className="size-12 shrink-0 rounded-md bg-muted object-cover" />
             ) : (
