@@ -76,7 +76,7 @@ test('standard discovery follows RFC 9728/8414 across origins and validates URLs
 
 test('a pasted URL becomes an account-owned definition and connects with generic tools',async()=>{
   const {sqlite,env}=fixture();const {fetcher,calls}=server();
-  const added=await registerCustomMcp(env,A,{name:'Thirdparty',url:ENDPOINT},fetcher);
+  const added=await registerCustomMcp(env,A,{name:'Thirdparty',url:ENDPOINT,authMode:'oauth',riskAcknowledged:true},fetcher);
   assert.equal(added.pluginKey,await customMcpKey(A,ENDPOINT));
   const def=sqlite.prepare('SELECT * FROM agentsam_plugins WHERE id=?').get(added.pluginId);
   assert.equal(def.plugin_kind,'mcp');assert.equal(def.endpoint_url,ENDPOINT);
@@ -123,14 +123,43 @@ test('a pasted URL becomes an account-owned definition and connects with generic
 
 test('registering is idempotent per account and refuses non-OAuth or private servers',async()=>{
   const {sqlite,env}=fixture();const {fetcher}=server();
-  const first=await registerCustomMcp(env,A,{url:ENDPOINT},fetcher);
-  const second=await registerCustomMcp(env,A,{url:ENDPOINT},fetcher);
+  const first=await registerCustomMcp(env,A,{url:ENDPOINT,authMode:'oauth',riskAcknowledged:true},fetcher);
+  const second=await registerCustomMcp(env,A,{url:ENDPOINT,authMode:'oauth',riskAcknowledged:true},fetcher);
   assert.equal(first.pluginId,second.pluginId);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_plugins WHERE json_extract(metadata_json,'$.custom_mcp')=1 AND plugin_key=?").get(first.pluginKey).n,1);
-  const other=await registerCustomMcp(env,B,{url:ENDPOINT},fetcher);
+  const other=await registerCustomMcp(env,B,{url:ENDPOINT,authMode:'oauth',riskAcknowledged:true},fetcher);
   assert.notEqual(other.pluginKey,first.pluginKey); // per-account keys never collide
-  await assert.rejects(registerCustomMcp(env,A,{url:'https://localhost/mcp'},fetcher),/mcp_url_invalid/);
-  await assert.rejects(registerCustomMcp(env,A,{url:ENDPOINT},server({noPrm:true}).fetcher),/mcp_auth_discovery_failed/);
+  await assert.rejects(registerCustomMcp(env,A,{url:'https://localhost/mcp',riskAcknowledged:true},fetcher),/mcp_url_invalid/);
+  await assert.rejects(registerCustomMcp(env,A,{url:ENDPOINT,authMode:'oauth',riskAcknowledged:true},server({noPrm:true}).fetcher),/mcp_auth_discovery_failed/);
+});
+
+test('no-auth and optional-auth MCPs connect through the same plugin registry and tunnel metadata',async()=>{
+  const {sqlite,env}=fixture();
+  const {fetcher}=server({noPrm:true});
+  await assert.rejects(registerCustomMcp(env,A,{url:ENDPOINT,authMode:'none'},fetcher),/mcp_risk_acknowledgement_required/);
+  const added=await registerCustomMcp(env,A,{name:'Local tunnel',url:ENDPOINT,authMode:'none',connectionMode:'tunnel',riskAcknowledged:true},fetcher);
+  assert.equal(added.status,'connected');
+  assert.equal(added.authType,'none');
+  assert.equal(added.connectionMode,'tunnel');
+  assert.equal(added.registeredTools,2);
+  const definition=sqlite.prepare('SELECT auth_type,metadata_json FROM agentsam_plugins WHERE id=?').get(added.pluginId);
+  assert.equal(definition.auth_type,'none');
+  assert.equal(JSON.parse(definition.metadata_json).identity_mode,'none');
+  assert.equal(JSON.parse(definition.metadata_json).connection_mode,'tunnel');
+  const installation=sqlite.prepare('SELECT setup_status,enabled,health_status FROM agentsam_plugin_installations WHERE plugin_id=? AND account_id=?').get(added.pluginId,A);
+  assert.equal(installation.setup_status,'connected');
+  assert.equal(installation.enabled,0);
+  assert.equal(installation.health_status,'healthy');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE plugin_id=?').get(added.pluginId).n,0);
+  const tools=sqlite.prepare('SELECT * FROM agentsam_tools WHERE plugin_key=?').all(added.pluginKey);
+  assert.equal(tools.length,2);
+  assert.equal(tools.find(tool=>tool.tool_key==='search').requires_approval,0);
+  assert.equal(tools.find(tool=>tool.tool_key==='create_item').requires_approval,1);
+  sqlite.prepare('UPDATE agentsam_plugin_installations SET enabled=1 WHERE plugin_id=? AND account_id=?').run(added.pluginId,A);
+  assert.deepEqual(await runRemotePluginTool(env,A,tools.find(tool=>tool.tool_key==='search'),{},fetcher),{ok:true,tool:'search'});
+  const optional=await registerCustomMcp(env,B,{url:ENDPOINT,authMode:'optional',riskAcknowledged:true},fetcher);
+  assert.equal(optional.status,'connected');
+  assert.equal(optional.authType,'none');
 });
 
 test('platform installs use D1 definitions and removal only touches the account installation',async()=>{

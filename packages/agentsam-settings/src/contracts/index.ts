@@ -48,6 +48,11 @@ export type SettingsUnitDefinition = {
   views?: SettingsViewDefinition[];
 };
 
+export type SettingsBreadcrumb = {
+  label: string;
+  onClick?: () => void;
+};
+
 export type SettingsManifest = {
   productName: string;
   units: SettingsUnitDefinition[];
@@ -170,6 +175,7 @@ export type SettingsAgentDraft = {
 export type SettingsGeneralPreferences = {
   openLastProject:boolean;
   showRuntimeReceipts:boolean;
+  commandVisibility?: Record<string, boolean>;
 };
 
 export type SettingsAgentPolicy = {
@@ -218,6 +224,15 @@ export type SettingsCatalogItem = {
   /** Rules: when the rule is applied, and the comma-separated file patterns it targets. */
   applyMode?: string;
   globs?: string;
+  group?: string;
+  shortcut?: string;
+  paletteEligible?: boolean;
+  provider?: string;
+  eventType?: string;
+  handlerType?: string;
+  runCount?: number;
+  lastStatus?: string;
+  lastRunAt?: string | number | null;
 };
 
 /**
@@ -606,6 +621,14 @@ export interface SettingsPushDevice {
   sendTest(): Promise<void>;
 }
 
+export type SettingsMcpRegistrationInput = {
+  name?: string;
+  url: string;
+  authMode: "oauth" | "none" | "optional";
+  connectionMode: "server_url" | "tunnel";
+  riskAcknowledged: true;
+};
+
 export interface SettingsHost {
   documentationHref?: string;
   /** Self-service account (profile, password, sessions, backup codes). */
@@ -635,6 +658,7 @@ export interface SettingsHost {
     visible: boolean;
   }): Promise<void>;
   updateGeneralPreferences?(preferences: SettingsGeneralPreferences): Promise<void>;
+  setCommandVisibility?(id: string, visible: boolean): Promise<void>;
   updateStoragePreference?(preference: SettingsStoragePreferenceInput): Promise<void>;
   updateNotificationSettings?(settings: SettingsNotificationProfileUpdate): Promise<void>;
   pushDevice?: SettingsPushDevice;
@@ -648,7 +672,7 @@ export interface SettingsHost {
   installPluginFromCatalog?(pluginKey: string): Promise<void>;
   removeCatalogPlugin?(pluginId: string): Promise<void>;
   /** Add an MCP server by URL. The host discovers its OAuth requirements; no code change or deploy. */
-  registerMcpServer?(input: { name?: string; url: string }): Promise<void>;
+  registerMcpServer?(input: SettingsMcpRegistrationInput): Promise<void>;
   /** Real MCP handshake (initialize + tools/list) against an installed server. */
   checkPluginHealth?(id: string): Promise<{ status: string; toolCount: number | null }>;
   readPluginWorkspace?(pluginId: string, options?: { brandSlug?: string }): Promise<{pluginKey:string;contextTool:string;result:unknown}>;

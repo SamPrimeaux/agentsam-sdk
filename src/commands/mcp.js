@@ -25,7 +25,7 @@ import {
 } from '../mcp/oauth-connection.js';
 import { createMcpServerProject } from '../lib/scaffold/mcp-server.js';
 import { runMcpProject, runLocalMcpProject } from '../lib/scaffold/mcp-project.js';
-import { requestStudioMcp, serveNativeWorkspace } from '../mcp/server/studio-host.js';
+import { requestCustomMcpRegistration, serveNativeWorkspace } from '../mcp/server/studio-host.js';
 import { listMcpServerPresets } from '../lib/scaffold/templates/mcp-server/presets.js';
 
 async function probeMcpServer(server, name, options) {
@@ -80,6 +80,10 @@ export function parseMcpArgs(argv = []) {
   let issuer = '';
   let audience = '';
   let displayName = '';
+  let description = '';
+  let registrationAuthMode = 'oauth';
+  let connectionMode = 'server_url';
+  let trustServer = false;
   let toolName = '';
   let toolInput = '{}';
   let authMode = '';
@@ -103,10 +107,15 @@ export function parseMcpArgs(argv = []) {
     else if (arg === '--issuer') issuer = argv[++i] || '';
     else if (arg === '--audience') audience = argv[++i] || '';
     else if (arg === '--display-name') displayName = argv[++i] || '';
+    else if (arg === '--description') description = argv[++i] || '';
+    else if (arg === '--no-auth') registrationAuthMode = 'none';
+    else if (arg === '--optional-auth') registrationAuthMode = 'optional';
+    else if (arg === '--tunnel') connectionMode = 'tunnel';
+    else if (arg === '--trust-server') trustServer = true;
     else if (arg === '--tool') toolName = argv[++i] || '';
     else if (arg === '--input') toolInput = argv[++i] || '{}';
     else if (arg === '--public') authMode = 'public';
-    else if (arg === '--oauth') authMode = 'oauth';
+    else if (arg === '--oauth') { authMode = 'oauth'; registrationAuthMode = 'oauth'; }
     else if (arg === '--trust-project') trustProject = true;
     else if (arg === '--write') writeAccess = true;
     else if (arg === '--force') force = true;
@@ -133,6 +142,10 @@ export function parseMcpArgs(argv = []) {
     issuer,
     audience,
     displayName,
+    description,
+    registrationAuthMode,
+    connectionMode,
+    trustServer,
     toolName,
     toolInput,
     authMode,
@@ -178,7 +191,7 @@ function renderHelp(options = {}) {
     agentsam mcp validate|inspect|install|test|build|dev|deploy [<project-dir>]
     agentsam mcp project-tools <dir> --trust-project
     agentsam mcp project-call <dir> --trust-project --tool <name> [--input <json>] [--write]
-    agentsam mcp register <name> --url <https-url> [--write]
+    agentsam mcp register <name> --url <https-url> --trust-server [--oauth|--no-auth|--optional-auth] [--tunnel] [--description <text>]
     agentsam mcp serve-workspace <root> --workspace-id <id> --connection-id <id>
     agentsam mcp add <name> [--client <client>|all] [--url <url>] [--token <token>]
     agentsam mcp add browsermcp --client agentsam  Local Chrome extension MCP (Node 20+)
@@ -223,12 +236,19 @@ export async function runMcp(argv = [], options = {}) {
   const { subcommand, target } = args;
 
   if (subcommand === 'register') {
-    if (!target || !args.url) throw new McpResourceError('mcp_register_name_and_url_required', 'agentsam mcp register <name> --url <https-url>');
-    if (args.writeAccess) await (options.authenticateImpl || authenticateViaBrowser)({
-      ...options, scope:'openid profile email offline_access iam:agent',
-    });
-    const result=await requestStudioMcp('',{...options,env:{...process.env,...options.env,AGENTSAM_API_KEY:''},method:'POST',body:{name:target,url:args.url}});
-    write(args.json?JSON.stringify(result,null,2)+'\n':'Registered (disabled): '+result.server.id+'; authorize in Settings → Customize → MCPs.\n');
+    if (!target || !args.url) throw new McpResourceError('mcp_register_name_and_url_required', 'agentsam mcp register <name> --url <https-url> --trust-server');
+    if (!args.trustServer) throw new McpResourceError('mcp_risk_acknowledgement_required', 'Review the server trust warning, then repeat with --trust-server.');
+    const result=await requestCustomMcpRegistration({
+      name:args.displayName||target,url:args.url,description:args.description||undefined,
+      authMode:args.registrationAuthMode,connectionMode:args.connectionMode,riskAcknowledged:true,
+    },options);
+    if(args.json)write(JSON.stringify(result,null,2)+'\n');
+    else {
+      write(`Registered ${result.name||target} (${result.pluginKey||result.pluginId}). Status: ${result.status}.\n`);
+      if(result.status==='requires_connection')write('Complete OAuth from Settings → Customize → MCPs before enabling this server.\n');
+      else if(result.status==='connected')write(`Discovered ${result.registeredTools||0} tools. The plugin remains disabled until you enable it.\n`);
+      else if(result.status==='unreachable')write(`The server did not respond during validation (${result.errorCode||'unknown'}). Review its endpoint in Settings.\n`);
+    }
     return result;
   }
   if (subcommand === 'serve-workspace') {

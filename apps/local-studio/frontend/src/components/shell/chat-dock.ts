@@ -14,7 +14,7 @@ export function calculateChatDockResize(
   availableMax: number,
   dockChangedDuringDrag = false,
 ): ChatDockResizeResult {
-  const maxWidth = Math.max(280, Math.min(1100, availableMax));
+  const maxWidth = Math.max(240, Math.min(1100, availableMax));
   const proposed = currentWidth - deltaPx;
   if (!dockChangedDuringDrag && dock === "left" && proposed > maxWidth + 72) {
     return { dock: "right", width: maxWidth, docked: true };
@@ -22,5 +22,5 @@ export function calculateChatDockResize(
   if (!dockChangedDuringDrag && dock === "right" && proposed < 208) {
     return { dock: "left", width: 420, docked: true };
   }
-  return { dock, width: Math.max(280, Math.min(maxWidth, proposed)), docked: false };
+  return { dock, width: Math.max(240, Math.min(maxWidth, proposed)), docked: false };
 }

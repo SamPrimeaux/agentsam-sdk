@@ -983,7 +983,7 @@ mod tests {
             ("/api/work/snapshot", "GET"),
             ("/api/work/ide/sources", "GET"),
             ("/api/connections/cloudflare/resources", "GET"),
-            ("/api/settings/mcps", "GET"),
+            ("/api/plugins/mcp/workspace-policy", "GET"),
             ("/api/notifications", "GET"),
             ("/api/vault/secrets", "GET"),
             ("/api/llm/inventory", "GET"),

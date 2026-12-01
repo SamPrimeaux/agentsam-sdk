@@ -5,6 +5,7 @@ import { readFile } from "node:fs/promises";
 test("Customize plugin gallery is a public, categorized directory with a personal view", async () => {
   const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
   const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
+  const contracts = await readFile(new URL("../src/contracts/index.ts", import.meta.url), "utf8");
   assert.match(source, /view === "plugins"[\s\S]*PluginCustomizeView/);
   assert.match(source, /view === "widgets"[\s\S]*WidgetCustomizeView/);
   assert.match(source, /aria-label="Plugin directory"/);
@@ -12,12 +13,19 @@ test("Customize plugin gallery is a public, categorized directory with a persona
   assert.match(source, /"public", "personal"/);
   assert.match(source, /groupPluginGalleryEntries/);
   assert.match(source, /PluginOverflowMenu/);
-  assert.match(source, /platformDefinitions = catalog\?\.platformPlugins/);
+  assert.match(source, /const platformDefinitions = useMemo\(\(\) => \(catalog\?\.platformPlugins \|\| \[\]\)\.filter/);
   assert.match(host, /platformPlugins: result\.platformPlugins \|\| \[\]/);
   assert.match(source, /host\.installPluginFromCatalog/);
   assert.match(source, /selectedPlatform\.connectable && host\.beginPlatformPluginSetup/);
   assert.match(source, /<PluginGalleryIcon/);
   assert.match(source, /isCloudflareWorkersMark/);
+  assert.match(source, /Connection method/);
+  assert.match(source, /Authentication/);
+  assert.match(source, /riskAcknowledged: true/);
+  assert.match(contracts, /authMode: "oauth" | "none" | "optional"/);
+  assert.match(contracts, /connectionMode: "server_url" | "tunnel"/);
+  assert.match(contracts, /riskAcknowledged: true/);
+  assert.ok(contracts.includes("setCommandVisibility?(id: string, visible: boolean)"));
   const gallery = source.slice(source.indexOf('aria-label="Plugin directory"'), source.indexOf('<PluginDetailPage open={anySelected}'));
   assert.doesNotMatch(gallery, /size-2 shrink-0 rounded-full/);
   assert.doesNotMatch(gallery, /stateClasses|installedState|stateFor/);
@@ -29,6 +37,8 @@ test("Customize plugin gallery is a public, categorized directory with a persona
   assert.doesNotMatch(source, /runnable models/);
   const pageHeader = source.slice(source.indexOf("function PageHeader("), source.indexOf("function SegmentNav("));
   assert.match(pageHeader, /if \(unit\.id === "customize"\) return null;/);
+  assert.match(source, /breadcrumbs\?: SettingsBreadcrumb\[\]/);
+  assert.match(source, /trail\.map/);
 });
 
 test("registry failures cannot masquerade as no installed plugins or disconnected Brand", async () => {

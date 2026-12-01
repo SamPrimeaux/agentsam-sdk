@@ -1,0 +1,980 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AgentSam mobile</title>
+<script src="./vendor/react.js"></script>
+<script src="./vendor/react-dom.js"></script>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+.mq *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.mq button{font-family:inherit;color:inherit;cursor:pointer}
+.mq :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.gl{background:color-mix(in srgb,var(--surface) 74%,transparent);-webkit-backdrop-filter:blur(22px) saturate(140%);backdrop-filter:blur(22px) saturate(140%);border:1px solid var(--line-strong);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 8px 24px rgba(0,0,0,.28)}
+.hd{position:absolute;left:0;right:0;top:0;z-index:20;padding:16px 16px 8px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+.hd>*{pointer-events:auto}
+.hd.cvh{background:var(--chrome)}
+.gb{position:relative;flex:none;width:52px;height:52px;border-radius:999px;display:flex;align-items:center;justify-content:center;padding:0}
+.gb .bd{position:absolute;right:-4px;top:-4px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--danger);color:var(--bg);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.gsp{width:52px;height:52px;flex:none}
+.gpill{position:relative;flex:none;height:52px;border-radius:999px;display:flex;align-items:center;padding:0 4px}
+.gpill button{position:relative;width:48px;height:44px;border:0;background:transparent;border-radius:999px;display:flex;align-items:center;justify-content:center;padding:0}
+.gpill .bd{position:absolute;right:2px;top:-8px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--danger);color:var(--bg);font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.cmp{position:absolute;left:50%;top:12px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;pointer-events:none}
+.av{width:68px;height:68px;border-radius:999px;border:2px solid var(--bg);background:radial-gradient(circle at 50% 38%,var(--surface-2),var(--surface));position:relative;overflow:hidden}
+.av:before,.av:after{content:"";position:absolute;top:42%;width:5px;height:5px;border-radius:999px;background:var(--text)}
+.av:before{left:36%}.av:after{right:36%}
+.nm{margin-top:-14px;height:36px;padding:0 18px;border-radius:14px;display:flex;align-items:center;font-size:16px;font-weight:600}
+.ttp{position:absolute;left:50%;top:16px;transform:translateX(-50%);max-width:calc(100% - 140px);height:44px;padding:0 18px;border-radius:999px;display:flex;align-items:center;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.rt{position:absolute;inset:0;overflow-y:auto;padding:128px 16px 112px}
+.rt.ml{padding-top:96px;padding-bottom:112px}
+.h2{font-size:22px;font-weight:700;letter-spacing:-.01em;margin:0 0 12px}
+.row{display:flex;align-items:center;gap:12px;width:100%;min-height:64px;padding:10px 14px;border:0;border-radius:18px;background:transparent;text-align:left}
+.row:hover{background:var(--surface-2)}
+.row .tx{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.row .tx b{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .tx span{font-size:13px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .wn{flex:none;font-size:12px;color:var(--text-faint)}
+.ric{flex:none;width:40px;height:40px;border-radius:12px;background:var(--surface-2);display:flex;align-items:center;justify-content:center;color:var(--text-muted)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.card{border:1px solid var(--line);border-radius:22px;background:var(--surface);overflow:hidden;display:flex;flex-direction:column;text-align:left;padding:0}
+.card .pv{height:112px;background:var(--surface-2);padding:14px;display:flex;flex-direction:column;gap:8px;justify-content:center}
+.card .pv i{display:block;height:8px;border-radius:4px;background:var(--line-strong)}
+.card .cb{padding:12px 14px 14px;display:flex;flex-direction:column;gap:2px}
+.card .cb b{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card .cb span{font-size:13px;color:var(--text-muted)}
+.tpl{flex:none;width:96px;display:flex;flex-direction:column;align-items:center;gap:8px;border:0;background:transparent;font-size:12px;color:var(--text-muted);padding:0}
+.tpl .tt{width:96px;height:72px;border-radius:18px;background:var(--surface);border:1px solid var(--line-strong);display:flex;align-items:center;justify-content:center;color:var(--text)}
+.tr{display:flex;gap:12px;overflow-x:auto;padding:2px 2px 14px;margin:0 -16px;padding-left:16px;padding-right:16px;scrollbar-width:none}
+.sec{font-size:13px;font-weight:600;color:var(--text-muted);margin:12px 0 8px;letter-spacing:.02em}
+.sbar{margin:0 0 12px;height:48px;border-radius:999px;padding:0 18px;display:flex;align-items:center;gap:10px}
+.sbar input{flex:1;min-width:0;border:0;outline:0;background:transparent;font:inherit;font-size:15px;color:var(--text)}
+.run{flex:none;height:36px;padding:0 16px;border-radius:999px;border:1px solid var(--line-strong);background:transparent;font-size:13px;font-weight:500}
+.dot{width:8px;height:8px;border-radius:999px;display:inline-block;margin-right:6px}
+.dock{position:absolute;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom,0px));height:68px;border-radius:999px;padding:6px;display:flex;gap:2px;z-index:20}
+.dt{flex:1;border:0;background:transparent;border-radius:999px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);padding:0}
+.dt.on{background:color-mix(in srgb,var(--bg) 80%,black);color:var(--text)}
+.cbar{position:absolute;left:12px;right:12px;bottom:calc(90px + env(safe-area-inset-bottom,0px));min-height:56px;border-radius:28px;display:flex;align-items:flex-end;gap:8px;padding:6px 6px 6px 20px;z-index:19}
+.cbar textarea,.sheet textarea{flex:1 1 auto;min-width:0;border:0;outline:0;resize:none;background:transparent;font:inherit;font-size:16px;line-height:24px;color:var(--text);padding:8px 0;max-height:120px}
+.cbar textarea::placeholder,.sheet textarea::placeholder{color:var(--text-faint)}
+.snd{flex:none;width:44px;height:44px;border:0;border-radius:999px;display:flex;align-items:center;justify-content:center;padding:0}
+.bub{max-width:86%;padding:10px 14px;border-radius:18px;font-size:15px;line-height:22px;border:1px solid var(--line)}
+.msgs{display:flex;flex-direction:column;gap:10px}
+.empty{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;color:var(--text-muted);font-size:15px;padding:72px 24px 0}
+.toast{position:absolute;left:50%;top:84px;transform:translateX(-50%);z-index:60;height:36px;padding:0 16px;border-radius:999px;background:var(--surface);border:1px solid var(--line-strong);box-shadow:0 8px 24px rgba(0,0,0,.35);display:flex;align-items:center;font-size:13px;white-space:nowrap}
+.mi{display:flex;align-items:center;gap:14px;width:100%;min-height:56px;padding:0 14px;border:0;border-radius:16px;background:transparent;text-align:left;font-size:17px;font-weight:500}
+.mi.on{background:var(--surface-2)}
+.mi:hover{background:var(--surface-2)}
+.scrim{position:absolute;inset:0;background:var(--scrim);z-index:30}
+/* canvas */
+.vp{position:absolute;left:0;right:0;top:76px;bottom:0;overflow:hidden;touch-action:none;background-color:var(--canvas);background-image:linear-gradient(color-mix(in srgb,var(--text) 5%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--text) 5%,transparent) 1px,transparent 1px);background-size:36px 36px;background-position:var(--gx,0) var(--gy,0)}
+.world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
+.world.an{transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+.bw{position:absolute;background:var(--chrome);overflow:hidden}
+.bx{position:absolute;left:0;top:0;transform-origin:0 0}
+.ov{position:absolute;inset:0;z-index:2}
+.world[data-free="0"] .ov{display:block}
+.ob{position:absolute}
+.ob.sel{outline:var(--ow) solid var(--select-line)}
+.ob.note{background:var(--agent-tint);border:1px solid var(--agent-line);padding:14px;font-size:22px;line-height:1.3;color:var(--agent-text);overflow:hidden}
+.ob.txt{font-size:28px;line-height:1.2;color:var(--text);white-space:pre-wrap}
+.ob.rect{border:var(--lw) solid var(--text-muted);border-radius:6px}
+.ob.oval{border:var(--lw) solid var(--text-muted);border-radius:999px}
+.ob.abd{background:var(--chrome);border:1px solid var(--line-strong)}
+.ob svg{position:absolute;left:0;top:0;overflow:visible}
+.tl{position:absolute;z-index:6;height:22px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:500;color:var(--link);white-space:nowrap;pointer-events:none}
+.tl b{font-weight:500;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.tl.on{color:var(--link)}
+.tl .pl{pointer-events:auto;margin-left:auto;flex:none;height:26px;padding:0 10px;border:1px solid var(--link);border-radius:8px;background:transparent;color:var(--link);font-size:12px;font-weight:600;letter-spacing:.06em;display:flex;align-items:center;gap:4px}
+.pinx{position:absolute;z-index:7;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:999px 999px 999px 4px;background:var(--surface);border:2px solid var(--link);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;pointer-events:none}
+.pinx.dr{border-style:dashed}
+.tools{position:absolute;left:8px;right:8px;top:84px;z-index:19;display:flex;gap:10px;pointer-events:none}
+.tp{pointer-events:auto;height:46px;border-radius:18px;background:var(--surface);border:1px solid var(--line-strong);display:flex;align-items:center;padding:0 4px;gap:2px}
+.tp.l{flex:1 1 auto;min-width:0}
+.tp.r{flex:none}
+.tb{height:38px;min-width:38px;padding:0 8px;border:0;border-radius:10px;background:transparent;display:flex;align-items:center;justify-content:center;gap:4px;color:var(--text);font-size:15px}
+.tb.on{background:var(--select-tint);color:var(--link)}
+.tb .cnt{height:28px;min-width:30px;padding:0 8px;border-radius:999px;background:var(--surface-2);display:flex;align-items:center;justify-content:center;font-size:14px;color:var(--text-muted)}
+.tb .ch{color:var(--text-muted)}
+.tdiv{width:1px;height:26px;background:var(--line-strong);margin:0 4px;flex:none}
+.zm{position:absolute;right:8px;top:136px;z-index:25;width:190px;padding:6px;border-radius:16px;background:var(--surface);border:1px solid var(--line-strong);box-shadow:0 14px 36px rgba(0,0,0,.45)}
+.zm button{width:100%;height:44px;border:0;border-radius:10px;background:transparent;text-align:left;padding:0 12px;font-size:15px;display:flex;justify-content:space-between;align-items:center}
+.zm button:hover{background:var(--surface-2)}
+.zm span{color:var(--text-faint);font-size:13px}
+.hintb{position:absolute;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));display:flex;gap:10px;align-items:center;z-index:19}
+.hint{flex:1;height:56px;border-radius:999px;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:500}
+.hint.lt{background:var(--text);color:var(--bg)}
+.hintb .cb2{flex:none;width:56px;height:56px;border-radius:999px;display:flex;align-items:center;justify-content:center;padding:0}
+.pctl{position:absolute;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom,0px));height:56px;border-radius:999px;display:flex;align-items:center;justify-content:space-between;padding:0 6px;z-index:22}
+.pctl button{width:48px;height:48px;border:0;border-radius:999px;background:transparent;display:flex;align-items:center;justify-content:center;padding:0}
+.pctl span{font-size:14px;color:var(--text-muted)}
+/* sheets */
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:40;border-radius:28px 28px 0 0;background:var(--surface);border:1px solid var(--line-strong);border-bottom:0;box-shadow:0 -10px 40px rgba(0,0,0,.4);display:flex;flex-direction:column;min-height:0;transition:height .18s ease}
+.sheet.fl{left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom,0px));border-radius:34px;border-bottom:1px solid var(--line-strong)}
+.sheet.drag{transition:none}
+.grabz{flex:none;height:30px;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:grab}
+.grab{width:44px;height:5px;border-radius:3px;background:var(--line-strong);transition:background .15s,width .15s}
+.grabz:hover .grab,.sheet.drag .grab{background:var(--text-muted);width:56px}
+.sbody{flex:1 1 auto;min-height:0;overflow-y:auto;padding:0 16px 24px;display:flex;flex-direction:column;gap:10px}
+.shh{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.shh b{font-size:18px;font-weight:600}
+.rb{width:46px;height:46px;border-radius:999px;border:0;background:var(--surface-2);display:flex;align-items:center;justify-content:center;padding:0;flex:none}
+.ti{width:100%;min-height:52px;display:flex;align-items:center;gap:16px;padding:0 6px;border:0;background:transparent;font-size:18px;text-align:left;border-radius:12px}
+.ti:hover{background:var(--surface-2)}
+.ti svg{flex:none;color:var(--text)}
+.psep{height:1px;background:var(--line-strong);margin:6px 4px}
+.pr{display:flex;align-items:center;gap:8px;min-height:56px;padding:0 6px}
+.pr .pm1{flex:1 1 auto;min-width:0;border:0;background:transparent;text-align:left;font-size:18px;height:52px;padding:0}
+.pr input{flex:1;min-width:0;height:44px;border:1px solid var(--line-strong);border-radius:10px;background:var(--surface-2);color:var(--text);font:inherit;font-size:16px;padding:0 12px;outline:0}
+.pr .mo{flex:none;width:40px;height:40px;border:0;border-radius:999px;background:transparent;display:flex;align-items:center;justify-content:center;padding:0;color:var(--text-muted)}
+.pmn{display:flex;gap:8px;padding:0 6px 8px}
+.pmn button{flex:1;height:38px;border:1px solid var(--line-strong);border-radius:999px;background:transparent;font-size:14px}
+.pmn button.dn{color:var(--danger)}
+.crumb{font-size:17px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cin{background:var(--surface-2);border-radius:22px;padding:12px 14px 12px 18px;display:flex;flex-direction:column;gap:10px}
+.cin textarea{min-height:48px}
+.cfoot{display:flex;align-items:center;gap:12px}
+.cfoot label{flex:1;font-size:16px;color:var(--text-muted)}
+.sw{position:relative;width:64px;height:40px;border-radius:999px;border:0;background:var(--line-strong);padding:0;flex:none}
+.sw i{position:absolute;left:4px;top:4px;width:32px;height:32px;border-radius:999px;background:#fff;transition:left .15s}
+.sw.on{background:var(--brand)}
+.sw.on i{left:28px}
+.cm{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--line);border-radius:20px;background:var(--surface-2)}
+.cm .who{display:flex;align-items:center;gap:10px}
+.cm .ini{width:36px;height:36px;border-radius:999px;background:var(--surface);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.cm .ai{width:36px;height:36px;border-radius:999px;border:1px solid var(--line-strong);position:relative;background:radial-gradient(circle at 50% 38%,var(--surface-2),var(--surface))}
+.cm .nmx{display:flex;flex-direction:column;flex:1}
+.cm .nmx b{font-size:14px}
+.cm .nmx span{font-size:12px;color:var(--text-muted)}
+.cm p{margin:0;font-size:15px;line-height:22px}
+.chs{display:flex;flex-wrap:wrap;gap:8px}
+.sgst{min-height:40px;padding:6px 14px;border:1px solid var(--agent-line);border-radius:999px;background:var(--agent-tint);color:var(--agent-text);font-size:14px;font-weight:500}
+.seg{display:flex;background:var(--surface-2);border-radius:12px;padding:3px;gap:2px}
+.sg{flex:1;height:36px;border:0;border-radius:9px;background:transparent;font-size:14px;font-weight:500;color:var(--text-muted)}
+.sg.on{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.25)}
+.rows{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.rw{display:flex;justify-content:space-between;gap:12px;padding:11px 14px;font-size:14px;border-bottom:1px solid var(--line);background:var(--surface)}
+.rw:last-child{border-bottom:0}
+.rw span{color:var(--text-muted)}
+.rw b{font-weight:500;text-align:right;min-width:0;overflow-wrap:anywhere}
+.code{margin:0;padding:12px;border-radius:14px;background:var(--surface-2);border:1px solid var(--line);font-family:ui-monospace,monospace;font-size:12px;line-height:18px;white-space:pre-wrap;overflow-wrap:anywhere}
+.fi{width:100%;height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--text);font:inherit;font-size:16px;outline:0}
+.dng{height:46px;border-radius:999px;border:1px solid var(--line-strong);background:transparent;color:var(--danger);font-size:15px;font-weight:500}
+@media(min-width:600px){.rt{padding-left:max(16px,calc(50% - 300px));padding-right:max(16px,calc(50% - 300px))}}
+.world[data-sel="Main"] .bw[data-id="Main"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="Main"] .bw[data-id="Main"] .ov{display:none}
+.world[data-sel="Checkout"] .bw[data-id="Checkout"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="Checkout"] .bw[data-id="Checkout"] .ov{display:none}
+.world[data-sel="SetupGoals"] .bw[data-id="SetupGoals"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="SetupGoals"] .bw[data-id="SetupGoals"] .ov{display:none}
+.world[data-sel="Onboarding"] .bw[data-id="Onboarding"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="Onboarding"] .bw[data-id="Onboarding"] .ov{display:none}
+.world[data-sel="WelcomeHome"] .bw[data-id="WelcomeHome"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="WelcomeHome"] .bw[data-id="WelcomeHome"] .ov{display:none}
+.world[data-sel="StyleSpec"] .bw[data-id="StyleSpec"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="StyleSpec"] .bw[data-id="StyleSpec"] .ov{display:none}
+.world[data-sel="CanvasEditor"] .bw[data-id="CanvasEditor"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="CanvasEditor"] .bw[data-id="CanvasEditor"] .ov{display:none}
+.world[data-sel="CanvasLibrary"] .bw[data-id="CanvasLibrary"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="CanvasLibrary"] .bw[data-id="CanvasLibrary"] .ov{display:none}
+.world[data-sel="StoreToLibrary"] .bw[data-id="StoreToLibrary"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="StoreToLibrary"] .bw[data-id="StoreToLibrary"] .ov{display:none}
+.world[data-sel="AppListing"] .bw[data-id="AppListing"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="AppListing"] .bw[data-id="AppListing"] .ov{display:none}
+.world[data-sel="AppInstall"] .bw[data-id="AppInstall"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="AppInstall"] .bw[data-id="AppInstall"] .ov{display:none}
+.world[data-sel="AppInstalled"] .bw[data-id="AppInstalled"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="AppInstalled"] .bw[data-id="AppInstalled"] .ov{display:none}
+.world[data-sel="EditorEmbeds"] .bw[data-id="EditorEmbeds"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="EditorEmbeds"] .bw[data-id="EditorEmbeds"] .ov{display:none}
+.world[data-sel="Shell"] .bw[data-id="Shell"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="Shell"] .bw[data-id="Shell"] .ov{display:none}
+.world[data-sel="ShellThreadMenu"] .bw[data-id="ShellThreadMenu"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="ShellThreadMenu"] .bw[data-id="ShellThreadMenu"] .ov{display:none}
+.world[data-sel="ShellModelMenu"] .bw[data-id="ShellModelMenu"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="ShellModelMenu"] .bw[data-id="ShellModelMenu"] .ov{display:none}
+.world[data-sel="ShellCollapsed"] .bw[data-id="ShellCollapsed"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="ShellCollapsed"] .bw[data-id="ShellCollapsed"] .ov{display:none}
+.world[data-sel="ShellLight"] .bw[data-id="ShellLight"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="ShellLight"] .bw[data-id="ShellLight"] .ov{display:none}
+.world[data-sel="DesignCanvas"] .bw[data-id="DesignCanvas"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="DesignCanvas"] .bw[data-id="DesignCanvas"] .ov{display:none}
+.world[data-sel="DesignCanvasLight"] .bw[data-id="DesignCanvasLight"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="DesignCanvasLight"] .bw[data-id="DesignCanvasLight"] .ov{display:none}
+.world[data-sel="DesignCanvasJump"] .bw[data-id="DesignCanvasJump"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="DesignCanvasJump"] .bw[data-id="DesignCanvasJump"] .ov{display:none}
+.world[data-sel="DesignCanvasSizes"] .bw[data-id="DesignCanvasSizes"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="DesignCanvasSizes"] .bw[data-id="DesignCanvasSizes"] .ov{display:none}
+.world[data-sel="DesignCanvasSettings"] .bw[data-id="DesignCanvasSettings"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="DesignCanvasSettings"] .bw[data-id="DesignCanvasSettings"] .ov{display:none}
+.world[data-sel="DesignCanvasPublish"] .bw[data-id="DesignCanvasPublish"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="DesignCanvasPublish"] .bw[data-id="DesignCanvasPublish"] .ov{display:none}
+.world[data-sel="DesignCanvasPlay"] .bw[data-id="DesignCanvasPlay"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="DesignCanvasPlay"] .bw[data-id="DesignCanvasPlay"] .ov{display:none}
+.world[data-sel="MiniAgentSam"] .bw[data-id="MiniAgentSam"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="MiniAgentSam"] .bw[data-id="MiniAgentSam"] .ov{display:none}
+.world[data-sel="MiniAgentSamSettings"] .bw[data-id="MiniAgentSamSettings"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="MiniAgentSamSettings"] .bw[data-id="MiniAgentSamSettings"] .ov{display:none}
+.world[data-sel="MiniAgentSamLight"] .bw[data-id="MiniAgentSamLight"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="MiniAgentSamLight"] .bw[data-id="MiniAgentSamLight"] .ov{display:none}
+.world[data-sel="MiniAgentSamPublish"] .bw[data-id="MiniAgentSamPublish"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="MiniAgentSamPublish"] .bw[data-id="MiniAgentSamPublish"] .ov{display:none}
+.world[data-sel="ButtonVariants"] .bw[data-id="ButtonVariants"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="ButtonVariants"] .bw[data-id="ButtonVariants"] .ov{display:none}
+.world[data-sel="ButtonVariantsLight"] .bw[data-id="ButtonVariantsLight"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="ButtonVariantsLight"] .bw[data-id="ButtonVariantsLight"] .ov{display:none}
+.world[data-sel="SideAssistant"] .bw[data-id="SideAssistant"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="SideAssistant"] .bw[data-id="SideAssistant"] .ov{display:none}
+.world[data-sel="SideAssistantCollapsed"] .bw[data-id="SideAssistantCollapsed"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="SideAssistantCollapsed"] .bw[data-id="SideAssistantCollapsed"] .ov{display:none}
+.world[data-sel="SideAssistantWorkspace"] .bw[data-id="SideAssistantWorkspace"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="SideAssistantWorkspace"] .bw[data-id="SideAssistantWorkspace"] .ov{display:none}
+.world[data-sel="SideAssistantMobile"] .bw[data-id="SideAssistantMobile"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="SideAssistantMobile"] .bw[data-id="SideAssistantMobile"] .ov{display:none}
+.world[data-sel="SideAssistantLight"] .bw[data-id="SideAssistantLight"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="SideAssistantLight"] .bw[data-id="SideAssistantLight"] .ov{display:none}
+.world[data-sel="ComponentSourceMap"] .bw[data-id="ComponentSourceMap"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="ComponentSourceMap"] .bw[data-id="ComponentSourceMap"] .ov{display:none}
+.world[data-sel="ComponentSourceMapLight"] .bw[data-id="ComponentSourceMapLight"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="ComponentSourceMapLight"] .bw[data-id="ComponentSourceMapLight"] .ov{display:none}
+.world[data-sel="LoadingStates"] .bw[data-id="LoadingStates"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="LoadingStates"] .bw[data-id="LoadingStates"] .ov{display:none}
+.world[data-sel="LoadingStatesLight"] .bw[data-id="LoadingStatesLight"]{outline:var(--ow) solid var(--select-line)}
+.world[data-free="1"][data-ent="LoadingStatesLight"] .bw[data-id="LoadingStatesLight"] .ov{display:none}
+</style>
+</helmet>
+<div class="mq" style="{{themeVars}} position: relative; height: 100vh; min-height: 640px; overflow: hidden; background: var(--bg); color: var(--text); font-family: 'Inter', system-ui, sans-serif">
+
+<sc-if value="{{chrome}}" hint-placeholder-val="{{ true }}">
+<header class="hd {{hdCls}}">
+<button class="gb gl" aria-label="{{leftLabel}}" onClick="{{leftAct}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{leftD}}"/></svg></button>
+<sc-if value="{{showCompanion}}" hint-placeholder-val="{{ true }}"><div class="cmp"><span class="av" aria-hidden="true"></span><span class="nm gl">AgentSam</span></div></sc-if>
+<sc-if value="{{showTitle}}" hint-placeholder-val="{{ false }}"><div class="ttp gl">{{title}}</div></sc-if>
+<sc-if value="{{rightBubble}}" hint-placeholder-val="{{ true }}"><button class="gb gl" aria-label="{{rightLabel}}" onClick="{{rightAct}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{rightD}}"/></svg></button></sc-if>
+<sc-if value="{{rightPill}}" hint-placeholder-val="{{ false }}"><div class="gpill gl"><button aria-label="Comments" onClick="{{openComments}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a7 7 0 017-7h2a7 7 0 010 14H8l-4 2z"/></svg><sc-if value="{{hasBadge}}" hint-placeholder-val="{{ false }}"><span class="bd">{{badge}}</span></sc-if></button><button aria-label="Share" onClick="{{openShare}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/></svg></button><button aria-label="More" onClick="{{openMore}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></div></sc-if>
+<sc-if value="{{noRight}}" hint-placeholder-val="{{ false }}"><span class="gsp"></span></sc-if>
+</header>
+</sc-if>
+
+<sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}"><div class="toast" role="status">{{toast}}</div></sc-if>
+
+<sc-if value="{{rChats}}" hint-placeholder-val="{{ true }}">
+<main class="rt">
+<h1 class="h2">Chats</h1>
+<sc-for list="{{threads}}" as="t" hint-placeholder-count="3"><button class="row" onClick="{{t.open}}"><span class="tx"><b>{{t.title}}</b><span>{{t.snip}}</span></span><span class="wn">{{t.when}}</span></button></sc-for>
+</main>
+</sc-if>
+
+<sc-if value="{{rChat}}" hint-placeholder-val="{{ false }}">
+<main class="rt">
+<sc-if value="{{chatEmpty}}" hint-placeholder-val="{{ false }}"><div class="empty"><b style="font-size: 20px; color: var(--text); font-weight: 600">What should we work on?</b><span>Describe a change, ask a question, or pick up a space.</span></div></sc-if>
+<div class="msgs"><sc-for list="{{chatMsgs}}" as="m" hint-placeholder-count="3"><div class="bub" style="align-self: {{m.align}}; background: {{m.bg}}">{{m.text}}</div></sc-for></div>
+</main>
+</sc-if>
+
+<sc-if value="{{rSpaces}}" hint-placeholder-val="{{ false }}">
+<main class="rt">
+<h1 class="h2">Spaces</h1>
+<div class="grid"><sc-for list="{{spaces}}" as="s" hint-placeholder-count="4"><button class="card" onClick="{{s.open}}"><span class="pv"><i style="width: 70%"></i><i style="width: 90%"></i><i style="width: 45%"></i></span><span class="cb"><b>{{s.n}}</b><span>Space</span></span></button></sc-for></div>
+</main>
+</sc-if>
+
+<sc-if value="{{rFiles}}" hint-placeholder-val="{{ false }}">
+<main class="rt">
+<h1 class="h2">Files</h1>
+<sc-if value="{{searchOn}}" hint-placeholder-val="{{ false }}"><div class="sbar gl"><input aria-label="Search" placeholder="Search" value="{{q}}" onInput="{{onQ}}"></div></sc-if>
+<sc-for list="{{files}}" as="f" hint-placeholder-count="4"><button class="row" onClick="{{f.open}}"><span class="ric"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5"/></svg></span><span class="tx"><b>{{f.n}}</b><span>{{f.k}}</span></span></button></sc-for>
+<sc-if value="{{filesEmpty}}" hint-placeholder-val="{{ false }}"><div class="empty">No files match this search.</div></sc-if>
+</main>
+</sc-if>
+
+<sc-if value="{{rFlows}}" hint-placeholder-val="{{ false }}">
+<main class="rt">
+<h1 class="h2">Workflows</h1>
+<sc-for list="{{flows}}" as="w" hint-placeholder-count="3"><div class="row"><span class="tx"><b>{{w.n}}</b><span><i class="dot" style="{{w.dot}}"></i>{{w.st}}</span></span><button class="run" onClick="{{w.run}}">{{w.btn}}</button></div></sc-for>
+</main>
+</sc-if>
+
+<sc-if value="{{rArts}}" hint-placeholder-val="{{ false }}">
+<main class="rt">
+<h1 class="h2">Artifacts</h1>
+<sc-if value="{{searchOn}}" hint-placeholder-val="{{ false }}"><div class="sbar gl"><input aria-label="Search" placeholder="Search" value="{{q}}" onInput="{{onQ}}"></div></sc-if>
+<div class="sec" style="margin-top: 0">Make something new</div>
+<div class="tr"><sc-for list="{{templates}}" as="x" hint-placeholder-count="6"><button class="tpl" onClick="{{x.make}}"><span class="tt"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{x.d}}"/></svg></span>{{x.n}}</button></sc-for></div>
+<div class="sec">Your artifacts</div>
+<div class="grid"><sc-for list="{{arts}}" as="a" hint-placeholder-count="4"><button class="card" onClick="{{a.open}}"><span class="pv"><i style="width: 60%"></i><i style="width: 85%"></i><i style="width: 40%"></i></span><span class="cb"><b>{{a.n}}</b><span>{{a.k}}</span></span></button></sc-for></div>
+<sc-if value="{{artsEmpty}}" hint-placeholder-val="{{ false }}"><div class="empty">No artifacts match this search.</div></sc-if>
+</main>
+</sc-if>
+
+<sc-if value="{{rMenu}}" hint-placeholder-val="{{ false }}">
+<main class="rt ml">
+<sc-for list="{{menu}}" as="m" hint-placeholder-count="5"><button class="mi {{m.cls}}" onClick="{{m.go}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{m.d}}"/></svg>{{m.n}}</button></sc-for>
+<div class="sec" style="margin: 20px 14px 8px">Recent</div>
+<sc-for list="{{recent}}" as="r" hint-placeholder-count="3"><button class="row" onClick="{{r.open}}"><span class="tx"><b>{{r.n}}</b><span>{{r.k}}</span></span></button></sc-for>
+</main>
+</sc-if>
+
+<sc-if value="{{rCanvas}}" hint-placeholder-val="{{ false }}">
+<div class="vp" data-ptool="{{tool}}" onPointerDown="{{vpDown}}" onPointerMove="{{vpMove}}" onPointerUp="{{vpUp}}" onPointerCancel="{{vpUp}}" onClick="{{vpClick}}" onWheel="{{vpWheel}}" style="{{gridStyle}}">
+<div class="world {{anCls}}" data-sel="{{selId}}" data-ent="{{entId}}" data-free="{{freeFlag}}" style="{{worldStyle}}">
+<sc-if value="{{pg_onb}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="Main" style="left:0px;top:0px;width:1440px;height:2450px"><div class="bx" style="width:1440px;height:2450px"><dc-import name="Main" hint-size="1440px,2450px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="Checkout" style="left:1520px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="Checkout" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="SetupGoals" style="left:3040px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="SetupGoals" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="Onboarding" style="left:4560px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="Onboarding" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="WelcomeHome" style="left:6080px;top:0px;width:1440px;height:1500px"><div class="bx" style="width:1440px;height:1500px"><dc-import name="WelcomeHome" hint-size="1440px,1500px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_tokens}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="StyleSpec" style="left:0px;top:0px;width:1440px;height:1700px"><div class="bx" style="width:1440px;height:1700px"><dc-import name="StyleSpec" hint-size="1440px,1700px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_dash}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="CanvasEditor" style="left:0px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="CanvasEditor" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="CanvasLibrary" style="left:1520px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="CanvasLibrary" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="StoreToLibrary" style="left:3040px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="StoreToLibrary" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_apps}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="AppListing" style="left:0px;top:0px;width:1440px;height:1240px"><div class="bx" style="width:1440px;height:1240px"><dc-import name="AppListing" hint-size="1440px,1240px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="AppInstall" style="left:1520px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="AppInstall" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="AppInstalled" style="left:3040px;top:0px;width:1440px;height:1320px"><div class="bx" style="width:1440px;height:1320px"><dc-import name="AppInstalled" hint-size="1440px,1320px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="EditorEmbeds" style="left:4560px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="EditorEmbeds" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_shell}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="Shell" style="left:0px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="Shell" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="ShellThreadMenu" style="left:1520px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="ShellThreadMenu" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="ShellModelMenu" style="left:3040px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="ShellModelMenu" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="ShellCollapsed" style="left:4560px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="ShellCollapsed" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_dl}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="ShellLight" style="left:3040px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="ShellLight" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="DesignCanvasLight" style="left:4560px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="DesignCanvasLight" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="MiniAgentSamLight" style="left:1520px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="MiniAgentSamLight" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="ButtonVariantsLight" style="left:0px;top:1000px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="ButtonVariantsLight" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="SideAssistantLight" style="left:0px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="SideAssistantLight" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="LoadingStatesLight" style="left:0px;top:2020px;width:1440px;height:1500px"><div class="bx" style="width:1440px;height:1500px"><dc-import name="LoadingStatesLight" hint-size="1440px,1500px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_dcanvas}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="DesignCanvas" style="left:0px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="DesignCanvas" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="DesignCanvasJump" style="left:3040px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="DesignCanvasJump" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="DesignCanvasSizes" style="left:4560px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="DesignCanvasSizes" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="DesignCanvasSettings" style="left:0px;top:1000px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="DesignCanvasSettings" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="DesignCanvasPublish" style="left:1520px;top:1000px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="DesignCanvasPublish" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="DesignCanvasPlay" style="left:3040px;top:1000px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="DesignCanvasPlay" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_mini}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="MiniAgentSam" style="left:0px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="MiniAgentSam" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="MiniAgentSamSettings" style="left:1520px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="MiniAgentSamSettings" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_status}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="MiniAgentSamPublish" style="left:0px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="MiniAgentSamPublish" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_btn}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="ButtonVariants" style="left:0px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="ButtonVariants" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_side}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="SideAssistant" style="left:0px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="SideAssistant" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="SideAssistantCollapsed" style="left:1520px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="SideAssistantCollapsed" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="SideAssistantWorkspace" style="left:3040px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="SideAssistantWorkspace" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_resp}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="SideAssistantMobile" style="left:0px;top:0px;width:1440px;height:900px"><div class="bx" style="width:1440px;height:900px"><dc-import name="SideAssistantMobile" hint-size="1440px,900px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_map}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="ComponentSourceMap" style="left:0px;top:0px;width:1440px;height:1100px"><div class="bx" style="width:1440px;height:1100px"><dc-import name="ComponentSourceMap" hint-size="1440px,1100px"></dc-import></div><div class="ov"></div></div>
+<div class="bw" data-id="ComponentSourceMapLight" style="left:1520px;top:0px;width:1440px;height:1100px"><div class="bx" style="width:1440px;height:1100px"><dc-import name="ComponentSourceMapLight" hint-size="1440px,1100px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-if value="{{pg_load}}" hint-placeholder-val="{{ false }}">
+<div class="bw" data-id="LoadingStates" style="left:0px;top:0px;width:1440px;height:1500px"><div class="bx" style="width:1440px;height:1500px"><dc-import name="LoadingStates" hint-size="1440px,1500px"></dc-import></div><div class="ov"></div></div>
+</sc-if>
+<sc-for list="{{objs}}" as="o" hint-placeholder-count="2">
+<sc-if value="{{o.box}}" hint-placeholder-val="{{ false }}"><div class="ob {{o.cls}}" style="{{o.style}}">{{o.text}}</div></sc-if>
+<sc-if value="{{o.svg}}" hint-placeholder-val="{{ false }}"><div class="ob {{o.cls}}" style="{{o.style}}"><svg width="{{o.sw}}" height="{{o.sh}}" viewBox="{{o.vb}}" fill="none" stroke="{{o.stroke}}" stroke-width="{{o.sk}}" stroke-linecap="round" stroke-linejoin="round"><path d="{{o.d}}"/><path d="{{o.d2}}"/></svg></div></sc-if>
+</sc-for>
+</div>
+<sc-for list="{{titles}}" as="t" hint-placeholder-count="2"><div class="tl {{t.cls}}" style="{{t.style}}"><b>{{t.text}}</b><sc-if value="{{t.play}}" hint-placeholder-val="{{ false }}"><button class="pl" onClick="{{t.start}}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg>PLAY</button></sc-if></div></sc-for>
+<sc-for list="{{pins}}" as="p" hint-placeholder-count="1"><span class="pinx {{p.cls}}" style="{{p.style}}">SP</span></sc-for>
+<sc-if value="{{emptyPage}}" hint-placeholder-val="{{ false }}"><div class="empty" style="padding-top: 160px">This page is empty. Tap the plus to add an artboard.</div></sc-if>
+</div>
+
+<sc-if value="{{chrome}}" hint-placeholder-val="{{ true }}">
+<div class="tools">
+<div class="tp l"><button class="tb" aria-label="Pages" onClick="{{openPages}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8h11v12H8zM5 16V4h11"/></svg><span class="cnt">{{pageCount}}</span><svg class="ch" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button><span class="tdiv"></span><button class="tb {{selCls}}" aria-label="Select" onClick="{{pickSelect}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l16 6-7 3-3 7z"/></svg></button><button class="tb {{insCls}}" aria-label="Insert" onClick="{{openInsert}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><svg class="ch" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
+<div class="tp r"><button class="tb" aria-label="Play" onClick="{{playAll}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg></button><button class="tb {{insp}}" aria-label="Properties" onClick="{{openInspect}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M14 4v4M8 10v4M16 16v4"/></svg></button><button class="tb" aria-label="Zoom" onClick="{{toggleZoom}}">{{zoomLabel}}<svg class="ch" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div>
+</div>
+<sc-if value="{{zoomOpen}}" hint-placeholder-val="{{ false }}"><div class="zm" role="menu"><sc-for list="{{zoomItems}}" as="z" hint-placeholder-count="4"><button role="menuitem" onClick="{{z.pick}}">{{z.n}}<span>{{z.k}}</span></button></sc-for></div></sc-if>
+</sc-if>
+
+<sc-if value="{{hintOn}}" hint-placeholder-val="{{ false }}"><div class="hintb"><div class="hint {{hintCls}}">{{hintText}}</div><button class="cb2 gl" aria-label="Cancel" onClick="{{cancelMode}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></sc-if>
+
+<sc-if value="{{playOn}}" hint-placeholder-val="{{ false }}"><div class="pctl gl"><button aria-label="Previous" onClick="{{playPrev}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><span>{{playCount}}</span><button aria-label="Next" onClick="{{playNext}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button><button aria-label="Exit" onClick="{{playExit}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div></sc-if>
+</sc-if>
+
+<sc-if value="{{showDock}}" hint-placeholder-val="{{ true }}">
+<nav class="dock gl" aria-label="Sections"><sc-for list="{{dock}}" as="d" hint-placeholder-count="5"><button class="dt {{d.cls}}" aria-label="{{d.n}}" title="{{d.n}}" onClick="{{d.go}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{d.d}}"/></svg></button></sc-for></nav>
+</sc-if>
+
+<sc-if value="{{showCbar}}" hint-placeholder-val="{{ true }}">
+<div class="cbar gl"><textarea aria-label="Message AgentSam" rows="1" placeholder="{{ph}}" value="{{draft}}" onInput="{{onDraft}}" onKeyDown="{{onKey}}"></textarea><button class="snd" aria-label="Send" onClick="{{send}}" style="background: {{sendBg}}; color: {{sendFg}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
+</sc-if>
+
+<sc-if value="{{anySheet}}" hint-placeholder-val="{{ false }}"><div class="scrim" onClick="{{closeSheet}}"></div>
+<section class="sheet {{shCls}}" style="{{shStyle}}" aria-label="{{shLabel}}">
+<div class="grabz" onPointerDown="{{gDown}}" onPointerMove="{{gMove}}" onPointerUp="{{gUp}}" onPointerCancel="{{gUp}}"><span class="grab"></span></div>
+<div class="sbody">
+
+<sc-if value="{{sPages}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{pagesList}}" as="p" hint-placeholder-count="4">
+<div class="pr"><sc-if value="{{p.notRenaming}}" hint-placeholder-val="{{ true }}"><button class="pm1" onClick="{{p.pick}}">{{p.n}}</button></sc-if><sc-if value="{{p.renaming}}" hint-placeholder-val="{{ false }}"><input aria-label="Rename page" value="{{p.rn}}" onInput="{{p.onRn}}" onKeyDown="{{p.onRnKey}}" autofocus></sc-if><sc-if value="{{p.on}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--link)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></sc-if><button class="mo" aria-label="Page actions" onClick="{{p.more}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button></div>
+<sc-if value="{{p.menu}}" hint-placeholder-val="{{ false }}"><div class="pmn"><button onClick="{{p.rename}}">Rename</button><button onClick="{{p.dup}}">Duplicate</button><button class="dn" onClick="{{p.del}}">Delete</button></div></sc-if>
+</sc-for>
+<div class="psep"></div>
+<button class="ti" onClick="{{newPage}}"><span>New page</span></button>
+</sc-if>
+
+<sc-if value="{{sInsert}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{insertItems}}" as="t" hint-placeholder-count="9">
+<sc-if value="{{t.sep}}" hint-placeholder-val="{{ false }}"><div class="psep"></div></sc-if>
+<button class="ti" onClick="{{t.pick}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.d}}"/></svg><span>{{t.n}}</span></button>
+</sc-for>
+</sc-if>
+
+<sc-if value="{{sInspect}}" hint-placeholder-val="{{ false }}">
+<div class="shh"><b>{{inspTitle}}</b><button class="rb" aria-label="Close" onClick="{{closeSheet}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<div class="seg" role="tablist"><sc-for list="{{inspTabs}}" as="t" hint-placeholder-count="2"><button role="tab" class="sg {{t.cls}}" onClick="{{t.pick}}">{{t.n}}</button></sc-for></div>
+<sc-if value="{{inspProps}}" hint-placeholder-val="{{ true }}">
+<sc-if value="{{objText}}" hint-placeholder-val="{{ false }}"><input class="fi" aria-label="Text" value="{{objVal}}" onInput="{{onObjText}}"></sc-if>
+<div class="rows"><sc-for list="{{inspRows}}" as="r" hint-placeholder-count="4"><div class="rw"><span>{{r.k}}</span><b>{{r.v}}</b></div></sc-for></div>
+<sc-if value="{{objSel}}" hint-placeholder-val="{{ false }}"><button class="dng" onClick="{{delObj}}">Delete</button></sc-if>
+<div class="sec" style="margin: 6px 0 0">AgentSam</div>
+<div class="msgs"><sc-for list="{{aMsgs}}" as="m" hint-placeholder-count="2"><div class="bub" style="align-self: {{m.align}}; background: {{m.bg}}">{{m.text}}</div></sc-for></div>
+<div class="chs"><sc-for list="{{sugs}}" as="g" hint-placeholder-count="2"><button class="sgst" onClick="{{g.run}}">{{g.t}}</button></sc-for></div>
+<div class="cin" style="flex-direction: row; align-items: flex-end; padding: 6px 6px 6px 18px"><textarea aria-label="Message AgentSam" rows="1" placeholder="{{aPh}}" value="{{aDraft}}" onInput="{{onA}}" onKeyDown="{{onAKey}}"></textarea><button class="snd" aria-label="Send" onClick="{{aSend}}" style="background: {{aSendBg}}; color: {{aSendFg}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div>
+</sc-if>
+<sc-if value="{{inspCode}}" hint-placeholder-val="{{ false }}"><pre class="code">{{inspCodeText}}</pre></sc-if>
+</sc-if>
+
+<sc-if value="{{sCompose}}" hint-placeholder-val="{{ false }}">
+<div class="crumb">{{ctx}}</div>
+<div class="cin"><textarea aria-label="Add a comment" rows="2" placeholder="Add a comment" value="{{cDraft}}" onInput="{{onC}}"></textarea>
+<div class="cfoot"><label>Send to AgentSam</label><button class="sw {{swCls}}" role="switch" aria-checked="{{toAgent}}" aria-label="Send to AgentSam" onClick="{{toggleAgent}}"><i></i></button><button class="snd" aria-label="Post comment" onClick="{{postComment}}" style="background: {{cSendBg}}; color: {{cSendFg}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button></div></div>
+</sc-if>
+
+<sc-if value="{{sComments}}" hint-placeholder-val="{{ false }}">
+<div class="shh"><button class="rb" aria-label="Close" onClick="{{closeSheet}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><b>{{commentsTitle}}</b><button class="rb" aria-label="Add a comment" onClick="{{startComment}}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
+<sc-for list="{{commentList}}" as="c" hint-placeholder-count="2">
+<div class="cm"><div class="who"><span class="ini">SP</span><span class="nmx"><b>You</b><span>{{c.where}}</span></span><button class="rb" aria-label="Resolve" onClick="{{c.resolve}}" style="width: 40px; height: 40px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l4 4 10-10"/></svg></button></div><p>{{c.text}}</p>
+<sc-if value="{{c.hasReply}}" hint-placeholder-val="{{ false }}"><div class="who" style="margin-top: 6px"><span class="ai"></span><span class="nmx"><b>AgentSam</b></span></div><p>{{c.reply}}</p></sc-if></div>
+</sc-for>
+<sc-if value="{{noComments}}" hint-placeholder-val="{{ false }}"><div class="empty" style="padding-top: 32px">No comments yet. Tap the plus to add one.</div></sc-if>
+</sc-if>
+
+<sc-if value="{{sShare}}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{shareItems}}" as="t" hint-placeholder-count="3"><button class="ti" onClick="{{t.pick}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.d}}"/></svg><span>{{t.n}}</span></button></sc-for>
+</sc-if>
+
+<sc-if value="{{sMore}}" hint-placeholder-val="{{ false }}">
+<div class="crumb">{{docTitle}} · {{editedText}}</div>
+<sc-if value="{{renamingDoc}}" hint-placeholder-val="{{ false }}"><div class="pr"><input aria-label="Rename" value="{{rn}}" onInput="{{onRn}}" onKeyDown="{{onRnKey}}" autofocus><button class="snd" aria-label="Save" onClick="{{saveRn}}" style="background: var(--assistant-shared-composer-send-background); color: var(--assistant-shared-composer-send-foreground)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg></button></div></sc-if>
+<sc-for list="{{moreItems}}" as="t" hint-placeholder-count="4"><button class="ti" onClick="{{t.pick}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{t.d}}"/></svg><span>{{t.n}}</span></button></sc-for>
+<sc-if value="{{storOpen}}" hint-placeholder-val="{{ false }}"><div class="rows"><sc-for list="{{stRows}}" as="r" hint-placeholder-count="4"><div class="rw"><span>{{r.k}}</span><b>{{r.v}}</b></div></sc-for></div></sc-if>
+</sc-if>
+
+</div>
+</section>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dev","light"],"default":"dev","section":"Theme"},"route":{"editor":"enum","options":["chats","chat","spaces","files","flows","artifacts","canvas","menu"],"default":"chats","section":"Presentation"},"demo":{"editor":"enum","options":["none","focus","pages","insert","comment","compose","comments","inspect","play","more","share"],"default":"none","section":"Presentation"},"$preview":{"width":375,"height":812}}'>
+class Component extends DCLogic {
+bdata() { return [{"id":"Main","page":"onb","t":"1 \u00b7 Choose a plan","f":"Main.dc.html","x":0,"y":0,"w":1440,"h":2450},{"id":"Checkout","page":"onb","t":"2 \u00b7 Start trial (checkout)","f":"Checkout.dc.html","x":1520,"y":0,"w":1440,"h":900},{"id":"SetupGoals","page":"onb","t":"3 \u00b7 What can we help you do","f":"SetupGoals.dc.html","x":3040,"y":0,"w":1440,"h":900},{"id":"Onboarding","page":"onb","t":"4 \u00b7 Workspace setup","f":"Onboarding.dc.html","x":4560,"y":0,"w":1440,"h":900},{"id":"WelcomeHome","page":"onb","t":"5 \u00b7 First-run home","f":"WelcomeHome.dc.html","x":6080,"y":0,"w":1440,"h":1500},{"id":"StyleSpec","page":"tokens","t":"Style spec \u00b7 charcoal green","f":"StyleSpec.dc.html","x":0,"y":0,"w":1440,"h":1700},{"id":"CanvasEditor","page":"dash","t":"1 \u00b7 Canvas editor","f":"CanvasEditor.dc.html","x":0,"y":0,"w":1440,"h":900},{"id":"CanvasLibrary","page":"dash","t":"2 \u00b7 Library (curate)","f":"CanvasLibrary.dc.html","x":1520,"y":0,"w":1440,"h":900},{"id":"StoreToLibrary","page":"dash","t":"3 \u00b7 Save to library","f":"StoreToLibrary.dc.html","x":3040,"y":0,"w":1440,"h":900},{"id":"AppListing","page":"apps","t":"1 \u00b7 App listing","f":"AppListing.dc.html","x":0,"y":0,"w":1440,"h":1240},{"id":"AppInstall","page":"apps","t":"2 \u00b7 Install and permissions","f":"AppInstall.dc.html","x":1520,"y":0,"w":1440,"h":900},{"id":"AppInstalled","page":"apps","t":"3 \u00b7 Installed app page","f":"AppInstalled.dc.html","x":3040,"y":0,"w":1440,"h":1320},{"id":"EditorEmbeds","page":"apps","t":"4 \u00b7 Editor: Add menu and app embeds","f":"EditorEmbeds.dc.html","x":4560,"y":0,"w":1440,"h":900},{"id":"Shell","page":"shell","t":"1 \u00b7 Global shell and panels","f":"Shell.dc.html","x":0,"y":0,"w":1440,"h":900},{"id":"ShellThreadMenu","page":"shell","t":"2 \u00b7 Thread menu open","f":"ShellThreadMenu.dc.html","x":1520,"y":0,"w":1440,"h":900},{"id":"ShellModelMenu","page":"shell","t":"3 \u00b7 Model picker open","f":"ShellModelMenu.dc.html","x":3040,"y":0,"w":1440,"h":900},{"id":"ShellCollapsed","page":"shell","t":"4 \u00b7 Sidenav and details collapsed","f":"ShellCollapsed.dc.html","x":4560,"y":0,"w":1440,"h":900},{"id":"ShellLight","page":"dl","t":"3 \u00b7 App shell","f":"ShellLight.dc.html","x":3040,"y":0,"w":1440,"h":900},{"id":"DesignCanvas","page":"dcanvas","t":"1 \u00b7 Dev dark (default)","f":"DesignCanvas.dc.html","x":0,"y":0,"w":1440,"h":900},{"id":"DesignCanvasLight","page":"dl","t":"4 \u00b7 Design canvas","f":"DesignCanvasLight.dc.html","x":4560,"y":0,"w":1440,"h":900},{"id":"DesignCanvasJump","page":"dcanvas","t":"3 \u00b7 Jump to\u2026 menu","f":"DesignCanvasJump.dc.html","x":3040,"y":0,"w":1440,"h":900},{"id":"DesignCanvasSizes","page":"dcanvas","t":"4 \u00b7 Screen sizes (light)","f":"DesignCanvasSizes.dc.html","x":4560,"y":0,"w":1440,"h":900},{"id":"DesignCanvasSettings","page":"dcanvas","t":"5 \u00b7 Theme settings","f":"DesignCanvasSettings.dc.html","x":0,"y":1000,"w":1440,"h":900},{"id":"DesignCanvasPublish","page":"dcanvas","t":"6 \u00b7 Publish popover","f":"DesignCanvasPublish.dc.html","x":1520,"y":1000,"w":1440,"h":900},{"id":"DesignCanvasPlay","page":"dcanvas","t":"7 \u00b7 Play-through (light)","f":"DesignCanvasPlay.dc.html","x":3040,"y":1000,"w":1440,"h":900},{"id":"MiniAgentSam","page":"mini","t":"1 \u00b7 Compact, on a selected block","f":"MiniAgentSam.dc.html","x":0,"y":0,"w":1440,"h":900},{"id":"MiniAgentSamSettings","page":"mini","t":"2 \u00b7 Expanded: block settings, scope, suggestions","f":"MiniAgentSamSettings.dc.html","x":1520,"y":0,"w":1440,"h":900},{"id":"MiniAgentSamLight","page":"dl","t":"2 \u00b7 miniAgentSam","f":"MiniAgentSamLight.dc.html","x":1520,"y":0,"w":1440,"h":900},{"id":"MiniAgentSamPublish","page":"status","t":"1 \u00b7 Confirmation","f":"MiniAgentSamPublish.dc.html","x":0,"y":0,"w":1440,"h":900},{"id":"ButtonVariants","page":"btn","t":"1 \u00b7 Rounded vs glass (dev dark)","f":"ButtonVariants.dc.html","x":0,"y":0,"w":1440,"h":900},{"id":"ButtonVariantsLight","page":"dl","t":"5 \u00b7 Buttons","f":"ButtonVariantsLight.dc.html","x":0,"y":1000,"w":1440,"h":900},{"id":"SideAssistant","page":"side","t":"1 \u00b7 Docked, resizable","f":"SideAssistant.dc.html","x":0,"y":0,"w":1440,"h":900},{"id":"SideAssistantCollapsed","page":"side","t":"2 \u00b7 Collapsed to launcher","f":"SideAssistantCollapsed.dc.html","x":1520,"y":0,"w":1440,"h":900},{"id":"SideAssistantWorkspace","page":"side","t":"3 \u00b7 Agent workspace (expanded)","f":"SideAssistantWorkspace.dc.html","x":3040,"y":0,"w":1440,"h":900},{"id":"SideAssistantMobile","page":"resp","t":"1 \u00b7 Mobile sheet","f":"SideAssistantMobile.dc.html","x":0,"y":0,"w":1440,"h":900},{"id":"SideAssistantLight","page":"dl","t":"1 \u00b7 Side Assistant","f":"SideAssistantLight.dc.html","x":0,"y":0,"w":1440,"h":900},{"id":"ComponentSourceMap","page":"map","t":"1 \u00b7 Old names to new tokens","f":"ComponentSourceMap.dc.html","x":0,"y":0,"w":1440,"h":1100},{"id":"ComponentSourceMapLight","page":"map","t":"2 \u00b7 Light","f":"ComponentSourceMapLight.dc.html","x":1520,"y":0,"w":1440,"h":1100},{"id":"LoadingStates","page":"load","t":"1 \u00b7 Loading states (dev dark)","f":"LoadingStates.dc.html","x":0,"y":0,"w":1440,"h":1500},{"id":"LoadingStatesLight","page":"dl","t":"6 \u00b7 Loading states","f":"LoadingStatesLight.dc.html","x":0,"y":2020,"w":1440,"h":1500}]; }
+pages0() { return [{"id":"onb","name":"Onboarding and offers"},{"id":"dash","name":"Dashboard canvas"},{"id":"apps","name":"App store"},{"id":"shell","name":"App shell"},{"id":"dcanvas","name":"Assistant / Design Canvas"},{"id":"mini","name":"miniAgentSam / Compact & Expanded"},{"id":"btn","name":"AgentSam / Shared Assistant Components"},{"id":"tokens","name":"AgentSam / Foundations & Semantic Tokens"},{"id":"status","name":"miniAgentSam / Status & Feedback"},{"id":"dl","name":"AgentSam / Dark & Light"},{"id":"side","name":"Side Assistant / Dock & Resize"},{"id":"resp","name":"Assistant / Coexistence & Responsive"},{"id":"map","name":"AgentSam / Component-to-Source Map"},{"id":"load","name":"AgentSam / Loading States"}]; }
+boardsOf(page, base, objs) {
+return this.bdata().filter((b) => b.page === base).concat(objs.filter((o) => o.page === page && o.type === 'artboard').map((o) => ({ id: o.id, page: base, t: o.text || 'Untitled', f: '', x: o.x, y: o.y, w: o.w, h: o.h, ab: true })));
+}
+fitAll(list, vw, vh) {
+if (!list.length) return { x: 0, y: 0, z: 1 };
+const x0 = Math.min.apply(null, list.map((b) => b.x)); const y0 = Math.min.apply(null, list.map((b) => b.y));
+const x1 = Math.max.apply(null, list.map((b) => b.x + b.w)); const y1 = Math.max.apply(null, list.map((b) => b.y + b.h));
+const pl = 16; const pt = 64; const pb = 24;
+const z = Math.max(0.02, Math.min(1, Math.min((vw - 2 * pl) / (x1 - x0), (vh - pt - pb) / (y1 - y0))));
+return { x: pl + ((vw - 2 * pl) - (x1 - x0) * z) / 2 - x0 * z, y: pt + ((vh - pt - pb) - (y1 - y0) * z) / 2 - y0 * z, z };
+}
+focusCam(b, vw, vh) {
+const z = Math.max(0.02, Math.min(1.5, (vw - 16) / b.w));
+const pt = 64; const reg = vh - pt - 24;
+const y = b.h * z > reg ? pt + 28 - b.y * z : pt + (reg - b.h * z) / 2 - b.y * z + 10;
+return { x: 8 - b.x * z, y, z };
+}
+constructor(props) {
+super(props);
+const p = props || {};
+const routes = ['chats', 'chat', 'spaces', 'files', 'flows', 'artifacts', 'canvas', 'menu'];
+let route = routes.indexOf(p.route) > -1 ? p.route : 'chats';
+const demo = p.demo || 'none';
+if (demo !== 'none') route = 'canvas';
+const pages = this.pages0().map((x) => ({ id: x.id, name: x.name, base: x.id }));
+const vw = 375; const vh = 736;
+const bl = this.boardsOf('onb', 'onb', []);
+const focus = ['focus', 'inspect', 'play', 'comment', 'compose', 'comments'].indexOf(demo) > -1;
+const fb = bl.filter((b) => b.id === 'SetupGoals')[0] || bl[0];
+const cam = focus ? this.focusCam(fb, vw, vh) : this.fitAll(bl, vw, vh);
+this.state = {
+route, back: 'chats', theme: p.theme === 'light' ? 'light' : 'dev',
+threads: [
+{ id: 1, title: 'Mobile canvas for AgentSam', snip: 'Rebuilt on your real onboarding boards.', when: 'Today' },
+{ id: 2, title: 'Workflow step settings', snip: 'Each step type has its own settings and a dry run.', when: 'Today' },
+{ id: 3, title: 'Onboarding and offers', snip: 'Five boards, from plan to first-run home.', when: 'Mon' }
+],
+msgs: {
+1: [{ me: true, text: 'Make the mobile canvas match the design app.' }, { me: false, text: 'Rebuilt on your real onboarding boards, with slide-up drawers you can drag to any height.' }],
+2: [{ me: true, text: 'What should a workflow step show when I tap it?' }, { me: false, text: 'Its settings, a dry run to test it, and the code behind it.' }],
+3: [{ me: true, text: 'Walk me through the onboarding boards.' }, { me: false, text: 'Choose a plan, start the trial, pick goals, name the workspace, then the first-run home.' }]
+},
+cur: demo === 'none' && route === 'chat' ? 1 : null,
+spaces: ['Inner Animal Media', 'AgentSam', 'Meauxbility', 'Companions of Caddo'],
+flows: [{ n: 'New design request', s: '4 steps', st: 'idle' }],
+q: '', searchOn: false, draft: '', toast: '',
+docTitle: 'Inner Animal Media: Onboarding & Offers', edited: '1 hour ago', pinned: false, dirty: false, stor: false, renamingDoc: false, rn: '',
+pages, page: 'onb', rowMenu: '', renPage: '', pseq: 1,
+cam, anim: false, vw, vh, selId: focus ? fb.id : '', ent: focus ? fb.id : '', tool: 'select', objs: [], seq: 1, stroke: null, zoomOpen: false,
+sheet: demo === 'pages' ? 'pages' : demo === 'insert' ? 'insert' : demo === 'inspect' ? 'inspect' : demo === 'compose' ? 'compose' : demo === 'comments' ? 'comments' : demo === 'more' ? 'more' : demo === 'share' ? 'share' : '',
+sh: demo === 'compose' ? 0.36 : demo === 'more' || demo === 'share' ? 0.5 : 0.62, drag: false,
+play: demo === 'play', commenting: demo === 'comment',
+comments: demo === 'comments' ? [
+{ id: 1, page: 'onb', bid: 'SetupGoals', rx: 0.5, ry: 0.62, label: 'text "Continue"', text: 'Make Continue the same width as the chips above.', agent: true, reply: 'Done. I matched the width and kept the green.' }
+] : [],
+pin: demo === 'compose' ? { bid: 'SetupGoals', rx: 0.52, ry: 0.66, label: 'text "Continue"' } : null,
+cDraft: '', toAgent: false, aDraft: '', aThread: [], itab: 'props', playId: 'SetupGoals'
+};
+}
+componentWillUnmount() { clearTimeout(this._t); clearTimeout(this._r); }
+renderVals() {
+const s = this.state;
+const self = this;
+const set = (o) => this.setState(o);
+const THEMES = {"dev": "--bg:#191919;--canvas:#141414;--canvas-dot:#2a2a2a;--chrome:#191919;--surface:#262626;--surface-2:#2a2a2a;--input:#303030;--line:#313131;--line-strong:#3a3a3a;--text:#ececec;--text-muted:#ababab;--text-faint:#8a8a8a;--brand:#238552;--brand-hover:#1f7a4b;--on-brand:#ffffff;--brand-text:#3dba7a;--brand-tint:#162a20;--brand-line:#2a5a40;--action:#238552;--action-hover:#1f7a4b;--on-action:#ffffff;--link:#3dba7a;--focus:#3dba7a;--select-tint:#162a20;--select-line:#2a5a40;--agent:#238552;--agent-hover:#1f7a4b;--on-agent:#ffffff;--agent-text:#3dba7a;--agent-tint:#162a20;--agent-line:#2a5a40;--danger:#ff8a80;--scrim:rgba(0,0,0,0.55);--semantic-surface-navigation:#191919;--semantic-text-primary:#ececec;--semantic-text-muted:#ababab;--semantic-border-default:#313131;--semantic-accent-primary:#238552;--semantic-action-primary:#238552;--assistant-shared-brand-foreground:#ececec;--assistant-shared-composer-send-background:#238552;--assistant-shared-composer-send-foreground:#ffffff;--assistant-shared-composer-send-disabled-background:#3a3a3a;--assistant-shared-composer-send-disabled-foreground:#8a8a8a;--assistant-shared-composer-control-hover:#1f7a4b;--assistant-shared-composer-mode-agent-accent:#3dba7a;--assistant-shared-composer-mode-agent-strong:#238552;--assistant-shared-composer-mode-plan-accent:#8aa8f0;--assistant-shared-composer-mode-plan-strong:#3f6fd1;--assistant-shared-composer-mode-debug-accent:#e0b255;--assistant-shared-composer-mode-debug-strong:#9a6208;--assistant-shared-composer-mode-ask-accent:#4fc3c8;--assistant-shared-composer-mode-ask-strong:#0f7f84;--assistant-shared-composer-mode-multitask-accent:#a58cf0;--assistant-shared-composer-mode-multitask-strong:#6d4ae8;--assistant-shared-composer-mode-accent:#3dba7a;--assistant-shared-composer-mode-accent-strong:#238552;--assistant-mini-container-surface:#262626;--assistant-mini-container-raised:#2a2a2a;--assistant-mini-container-border:#3a3a3a;--assistant-mini-outline:#238552;--assistant-mini-breadcrumb-selected:#162a20;--assistant-mini-scope-selected:#262626;--assistant-mini-hint-background:#162a20;--assistant-mini-hint-border:#2a5a40;--assistant-mini-status-working:#162a20;--assistant-side-panel-surface:#191919;--assistant-side-panel-border:#313131;--assistant-side-thread-surface:#191919;--assistant-side-header-border:#313131;--assistant-side-composer-surface:#303030;--assistant-side-resize-hover:#2a5a40;--assistant-side-activity-done:#3dba7a;--assistant-workspace-canvas:#141414;--editor-assistant-target-line:#238552;--editor-assistant-target-tint:#162a20;--editor-assistant-overlay:rgba(0,0,0,0.55);--state-working:#238552;--state-success:#3dba7a;--state-error:#ff8a80;--state-listening:#238552;--state-selected:#162a20;", "light": "--bg:#f4f5fa;--canvas:#fbfbfe;--canvas-dot:#d9dce8;--chrome:#ffffff;--surface:#ffffff;--surface-2:#f1f2f8;--input:#f1f2f8;--line:#e3e5ef;--line-strong:#c9ccdb;--text:#14161f;--text-muted:#5b6075;--text-faint:#6b7085;--brand:#238552;--brand-hover:#1d6f45;--on-brand:#ffffff;--brand-text:#1a7a49;--brand-tint:#e6f4ec;--brand-line:#a9d6bb;--action:#2f5bea;--action-hover:#2447c9;--on-action:#ffffff;--link:#2447c9;--focus:#2f5bea;--select-tint:#e8eeff;--select-line:#9db4f8;--agent:#6d4ae8;--agent-hover:#5b35d5;--on-agent:#ffffff;--agent-text:#5b35d5;--agent-tint:#f1ecff;--agent-line:#c9b9fa;--danger:#c62828;--scrim:rgba(20,22,31,0.35);--semantic-surface-navigation:#ffffff;--semantic-text-primary:#14161f;--semantic-text-muted:#5b6075;--semantic-border-default:#e3e5ef;--semantic-accent-primary:#6d4ae8;--semantic-action-primary:#2f5bea;--assistant-shared-brand-foreground:#14161f;--assistant-shared-composer-send-background:#6d4ae8;--assistant-shared-composer-send-foreground:#ffffff;--assistant-shared-composer-send-disabled-background:#e3e5ef;--assistant-shared-composer-send-disabled-foreground:#6b7085;--assistant-shared-composer-control-hover:#5b35d5;--assistant-shared-composer-mode-agent-accent:#5b35d5;--assistant-shared-composer-mode-agent-strong:#6d4ae8;--assistant-shared-composer-mode-plan-accent:#2f5bea;--assistant-shared-composer-mode-plan-strong:#3f6fd1;--assistant-shared-composer-mode-debug-accent:#8a5a06;--assistant-shared-composer-mode-debug-strong:#9a6208;--assistant-shared-composer-mode-ask-accent:#0b6f74;--assistant-shared-composer-mode-ask-strong:#0f7f84;--assistant-shared-composer-mode-multitask-accent:#5b35d5;--assistant-shared-composer-mode-multitask-strong:#6d4ae8;--assistant-shared-composer-mode-accent:#5b35d5;--assistant-shared-composer-mode-accent-strong:#6d4ae8;--assistant-mini-container-surface:#ffffff;--assistant-mini-container-raised:#f1f2f8;--assistant-mini-container-border:#c9ccdb;--assistant-mini-outline:#6d4ae8;--assistant-mini-breadcrumb-selected:#e8eeff;--assistant-mini-scope-selected:#ffffff;--assistant-mini-hint-background:#f1ecff;--assistant-mini-hint-border:#c9b9fa;--assistant-mini-status-working:#f1ecff;--assistant-side-panel-surface:#ffffff;--assistant-side-panel-border:#e3e5ef;--assistant-side-thread-surface:#f4f5fa;--assistant-side-header-border:#e3e5ef;--assistant-side-composer-surface:#f1f2f8;--assistant-side-resize-hover:#c9b9fa;--assistant-side-activity-done:#5b35d5;--assistant-workspace-canvas:#fbfbfe;--editor-assistant-target-line:#6d4ae8;--editor-assistant-target-tint:#f1ecff;--editor-assistant-overlay:rgba(20,22,31,0.35);--state-working:#6d4ae8;--state-success:#1a7a49;--state-error:#c62828;--state-listening:#2f5bea;--state-selected:#e8eeff;"};
+const themeVars = THEMES[s.theme === 'light' ? 'light' : 'dev'];
+const flash = (t) => { set({ toast: t }); clearTimeout(self._t); self._t = setTimeout(() => self.setState({ toast: '' }), 1600); };
+const TOP = ['chats', 'spaces', 'files', 'flows', 'artifacts'];
+const route = s.route;
+const isTop = TOP.indexOf(route) > -1;
+const D = { chats: 'M4 5h16v11H9l-5 4z', spaces: 'M5 4h12a2 2 0 012 2v14H7a2 2 0 01-2-2zM9 8h6M9 12h6', files: 'M3 6a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z', flows: 'M5 4h5v5H5zM14 15h5v5h-5zM7.5 9v3a3 3 0 003 3H14', artifacts: 'M4 4h7v7H4zM13 13h7v7h-7zM17 4a3.5 3.5 0 100 7 3.5 3.5 0 000-7z' };
+const NAMES = { chats: 'Chats', spaces: 'Spaces', files: 'Files', flows: 'Workflows', artifacts: 'Artifacts' };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const cam = s.cam;
+const z = cam.z;
+const pg = s.pages.filter((x) => x.id === s.page)[0] || s.pages[0];
+const bl = this.boardsOf(pg.id, pg.base, s.objs);
+const stamp = { edited: 'just now', dirty: true };
+const canvasPatch = (pageId, boardId) => {
+const p0 = s.pages.filter((x) => x.id === pageId)[0] || s.pages[0];
+const list = self.boardsOf(p0.id, p0.base, s.objs);
+const b = boardId ? list.filter((x) => x.id === boardId)[0] : null;
+return { route: 'canvas', page: p0.id, cam: b ? self.focusCam(b, s.vw, s.vh) : self.fitAll(list, s.vw, s.vh), anim: false, selId: b ? b.id : '', ent: b ? b.id : '', tool: 'select', commenting: false, sheet: '', pin: null, zoomOpen: false, play: false, back: isTop ? route : s.back };
+};
+const go = (r) => () => set({ route: r, back: TOP.indexOf(r) > -1 ? r : s.back, sheet: '', commenting: false, pin: null, searchOn: false, q: '', zoomOpen: false });
+const openCanvas = (pageId, boardId) => () => set(canvasPatch(pageId || 'onb', boardId || ''));
+
+// header
+const play = route === 'canvas' && s.play;
+const chrome = !play;
+let leftD = 'M4 7h16M4 12h16M4 17h16'; let leftLabel = 'Open menu'; let leftAct = () => set({ route: 'menu', back: isTop || route === 'chat' ? (route === 'chat' ? 'chats' : route) : s.back, sheet: '', zoomOpen: false });
+if (route === 'menu') { leftD = 'M6 6l12 12M18 6L6 18'; leftLabel = 'Close menu'; leftAct = () => set({ route: s.back }); }
+const SEARCH = 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-5-5';
+const PLUS = 'M12 5v14M5 12h14';
+const NEWCHAT = 'M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z';
+let rightD = ''; let rightLabel = ''; let rightAct = () => {}; let rightBubble = true;
+if (route === 'chats') { rightD = NEWCHAT; rightLabel = 'New chat'; rightAct = () => set({ route: 'chat', cur: null, draft: '' }); }
+else if (route === 'spaces') { rightD = PLUS; rightLabel = 'New space'; rightAct = () => { set({ spaces: ['Untitled space'].concat(s.spaces) }); flash('Space created'); }; }
+else if (route === 'files' || route === 'artifacts') { rightD = SEARCH; rightLabel = 'Search'; rightAct = () => set({ searchOn: !s.searchOn, q: '' }); }
+else if (route === 'flows') { rightD = PLUS; rightLabel = 'New workflow'; rightAct = () => { set({ flows: [{ n: 'Untitled workflow', s: '0 steps', st: 'idle' }].concat(s.flows) }); flash('Workflow created'); }; }
+else rightBubble = false;
+
+// threads
+const curMsgs = s.cur ? (s.msgs[s.cur] || []) : [];
+const openThread = (id) => () => set({ route: 'chat', cur: id, back: 'chats', draft: '' });
+const REPLY = 'Noted. I will work on that and show the result here.';
+const sendChat = () => {
+const t = s.draft.trim();
+if (!t) return;
+if (s.cur) set({ msgs: Object.assign({}, s.msgs, { [s.cur]: curMsgs.concat([{ me: true, text: t }, { me: false, text: REPLY }]) }), draft: '' });
+else {
+const id = s.threads.reduce((m, x) => Math.max(m, x.id), 0) + 1;
+set({ threads: [{ id, title: t.length > 42 ? t.slice(0, 42) + '...' : t, snip: REPLY, when: 'Now' }].concat(s.threads), msgs: Object.assign({}, s.msgs, { [id]: [{ me: true, text: t }, { me: false, text: REPLY }] }), cur: id, route: 'chat', draft: '' });
+}
+};
+const chatPh = route === 'chat' && curMsgs.length ? 'Ask AgentSam a follow up' : 'Message AgentSam';
+const emptyD = !s.draft.trim();
+const q = s.q.trim().toLowerCase();
+const fileList = this.bdata().filter((b) => b.page === 'onb' || b.page === 'shell').map((b) => ({ n: b.f, k: b.t, page: b.page, id: b.id })).filter((f) => !q || f.n.toLowerCase().indexOf(q) > -1 || f.k.toLowerCase().indexOf(q) > -1);
+const ARTS = [['Inner Animal Media: Onboarding & Offers', 'Design', 'onb'], ['Inner Animal Media Design System', 'Design System', 'tokens']].filter((a) => !q || a[0].toLowerCase().indexOf(q) > -1);
+const TEMPL = [['Docs', 'M6 3h8l5 5v13H6zM14 3v5h5M9 13h6M9 17h6'], ['Slides', 'M3 5h18v12H3zM8 21h8M12 17v4'], ['Sheets', 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16'], ['Design', 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2s0-2 1.5-2h2a3 3 0 003-3 9 9 0 00-8-11z'], ['Data', 'M5 20V10M12 20V4M19 20v-7'], ['Whiteboard', 'M4 5h16v11H4zM9 20l3-4 3 4']];
+const runFlow = (i) => () => {
+const f = s.flows.slice();
+if (f[i].st === 'running') return;
+f[i] = Object.assign({}, f[i], { st: 'running' });
+set({ flows: f });
+self._r = setTimeout(() => { const g = self.state.flows.slice(); g[i] = Object.assign({}, g[i], { st: 'done' }); self.setState({ flows: g }); }, 1400);
+};
+
+// canvas geometry
+const bById = (id) => bl.filter((b) => b.id === id)[0];
+const objById = (id) => s.objs.filter((o) => o.id === id)[0];
+const pageObjs = s.objs.filter((o) => o.page === pg.id);
+const selBoard = bById(s.selId);
+const selObj = objById(s.selId);
+const tool = s.tool;
+const placing = ['text', 'artboard', 'note', 'rect', 'oval', 'arrow', 'line'].indexOf(tool) > -1;
+const free = tool === 'select' && !s.commenting;
+const bbox = (o) => {
+if (o.pts) { const xs = o.pts.map((p) => p[0]); const ys = o.pts.map((p) => p[1]); return { x: Math.min.apply(null, xs), y: Math.min.apply(null, ys), w: Math.max(1, Math.max.apply(null, xs) - Math.min.apply(null, xs)), h: Math.max(1, Math.max.apply(null, ys) - Math.min.apply(null, ys)) }; }
+return { x: o.x, y: o.y, w: o.w, h: o.h };
+};
+const hitObj = (wx, wy) => {
+const tol = 14 / z;
+const arr = pageObjs.filter((o) => o.type !== 'artboard').slice().reverse();
+for (let i = 0; i < arr.length; i += 1) { const b = bbox(arr[i]); if (wx >= b.x - tol && wx <= b.x + b.w + tol && wy >= b.y - tol && wy <= b.y + b.h + tol) return arr[i]; }
+return null;
+};
+const hitBoard = (wx, wy) => {
+const arr = bl.slice().reverse();
+for (let i = 0; i < arr.length; i += 1) { const b = arr[i]; if (wx >= b.x && wx <= b.x + b.w && wy >= b.y && wy <= b.y + b.h) return b; }
+return null;
+};
+const vpPoint = (e) => { const r = e.currentTarget.getBoundingClientRect(); return { sx: e.clientX - r.left, sy: e.clientY - r.top, r }; };
+const syncDims = (r) => { const w = Math.round(r.width); const h = Math.round(r.height); if (w && h && (w !== s.vw || h !== s.vh)) set({ vw: w, vh: h }); };
+const zoomTo = (z2, cx, cy) => { const zz = clamp(z2, 0.02, 4); return { x: cx - (cx - cam.x) * zz / z, y: cy - (cy - cam.y) * zz / z, z: zz }; };
+const labelFor = (e) => {
+let label = 'selection';
+try {
+const doc = e.target.ownerDocument;
+const els = doc.elementsFromPoint(e.clientX, e.clientY);
+for (let i = 0; i < els.length; i += 1) {
+const el = els[i];
+if (!el.closest || !el.closest('.bw') || (el.className && String(el.className).indexOf('ov') > -1) || (el.className && String(el.className).indexOf('bw') > -1) || (el.className && String(el.className).indexOf('bx') > -1)) continue;
+const tx = (el.textContent || '').replace(/\s+/g, ' ').trim();
+const tag = String(el.tagName || '').toLowerCase();
+const short = tx.length > 24 ? tx.slice(0, 24) + '...' : tx;
+if (tag === 'input') label = 'input';
+else if (!tx) label = tag || 'selection';
+else if (tag === 'button' || tag === 'a') label = 'button "' + short + '"';
+else if (/^h[1-6]$/.test(tag)) label = 'heading "' + short + '"';
+else label = 'text "' + short + '"';
+break;
+}
+} catch (err) { label = 'selection'; }
+return label;
+};
+const place = (wx, wy) => {
+const id = 'o' + s.seq;
+let o = { id, page: pg.id, type: tool, x: wx, y: wy, w: 0, h: 0, text: '', pts: null };
+if (tool === 'text') o = Object.assign(o, { x: wx, y: wy, w: 120, h: 40, text: 'Text' });
+else if (tool === 'note') o = Object.assign(o, { x: wx - 120, y: wy - 120, w: 240, h: 240, text: 'Note' });
+else if (tool === 'rect') o = Object.assign(o, { x: wx - 100, y: wy - 60, w: 200, h: 120 });
+else if (tool === 'oval') o = Object.assign(o, { x: wx - 80, y: wy - 80, w: 160, h: 160 });
+else if (tool === 'artboard') o = Object.assign(o, { x: wx - 187, y: wy - 406, w: 375, h: 812, text: 'Untitled' });
+else if (tool === 'arrow' || tool === 'line') o = Object.assign(o, { pts: [[wx - 110, wy], [wx + 110, wy]] });
+const patch = Object.assign({ objs: s.objs.concat([o]), seq: s.seq + 1, tool: 'select', selId: id, ent: '' }, stamp);
+if (tool === 'text' || tool === 'note') Object.assign(patch, { sheet: 'inspect', sh: 0.5, itab: 'props' });
+set(patch);
+};
+
+const vpDown = (e) => {
+const { r } = vpPoint(e);
+syncDims(r);
+self._pt = self._pt || {};
+self._pt[e.pointerId] = { x: e.clientX, y: e.clientY };
+self._dm = false;
+const ids = Object.keys(self._pt);
+if (ids.length === 2) {
+const a = self._pt[ids[0]]; const b = self._pt[ids[1]];
+self._pz = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, z: cam.z, mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top, cx: cam.x, cy: cam.y };
+self._d = null; self._st = null;
+return;
+}
+self._pz = null;
+if (tool === 'pencil') { self._st = [[(e.clientX - r.left - cam.x) / z, (e.clientY - r.top - cam.y) / z]]; self._d = null; set({ stroke: self._st.slice() }); return; }
+self._d = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, moved: false };
+};
+const vpMove = (e) => {
+if (!self._pt || !self._pt[e.pointerId]) return;
+self._pt[e.pointerId] = { x: e.clientX, y: e.clientY };
+const r = e.currentTarget.getBoundingClientRect();
+if (self._pz) {
+const ids = Object.keys(self._pt);
+if (ids.length < 2) return;
+const a = self._pt[ids[0]]; const b = self._pt[ids[1]];
+const nz = clamp(self._pz.z * (Math.hypot(a.x - b.x, a.y - b.y) / self._pz.d), 0.02, 4);
+const mx = (a.x + b.x) / 2 - r.left; const my = (a.y + b.y) / 2 - r.top;
+const wx = (self._pz.mx - self._pz.cx) / self._pz.z; const wy = (self._pz.my - self._pz.cy) / self._pz.z;
+self._dm = true;
+set({ cam: { x: mx - wx * nz, y: my - wy * nz, z: nz }, anim: false });
+return;
+}
+if (self._st) { self._st.push([(e.clientX - r.left - cam.x) / z, (e.clientY - r.top - cam.y) / z]); set({ stroke: self._st.slice() }); return; }
+if (!self._d) return;
+const dx = e.clientX - self._d.x; const dy = e.clientY - self._d.y;
+if (Math.abs(dx) + Math.abs(dy) > 6) self._d.moved = true;
+if (self._d.moved) { self._dm = true; set({ cam: { x: self._d.cx + dx, y: self._d.cy + dy, z }, anim: false }); }
+};
+const vpUp = (e) => {
+if (self._pt) delete self._pt[e.pointerId];
+if (self._pt && Object.keys(self._pt).length < 2) self._pz = null;
+if (self._st) {
+const pts = self._st; self._st = null;
+if (pts.length > 2) { const id = 'o' + s.seq; set(Object.assign({ objs: s.objs.concat([{ id, page: pg.id, type: 'pencil', x: 0, y: 0, w: 0, h: 0, text: '', pts }]), seq: s.seq + 1, stroke: null, selId: id, ent: '' }, stamp)); self._dm = true; }
+else set({ stroke: null });
+}
+self._d = null;
+};
+const vpWheel = (e) => {
+const { sx, sy } = vpPoint(e);
+if (e.preventDefault) e.preventDefault();
+set({ cam: zoomTo(z * (e.deltaY < 0 ? 1.12 : 0.9), sx, sy), anim: false });
+};
+const vpClick = (e) => {
+if (self._dm) { self._dm = false; return; }
+const { sx, sy, r } = vpPoint(e);
+syncDims(r);
+if (s.zoomOpen) { set({ zoomOpen: false }); return; }
+const wx = (sx - cam.x) / z; const wy = (sy - cam.y) / z;
+if (play) return;
+if (s.commenting) {
+const hb = hitBoard(wx, wy);
+if (!hb) return;
+set({ pin: { bid: hb.id, rx: (wx - hb.x) / hb.w, ry: (wy - hb.y) / hb.h, label: labelFor(e) }, sheet: 'compose', sh: 0.36, commenting: false, cDraft: '' });
+return;
+}
+if (placing) { place(wx, wy); return; }
+if (tool === 'hand') return;
+const ho = hitObj(wx, wy);
+if (ho) { set({ selId: ho.id, ent: '' }); return; }
+const hb = hitBoard(wx, wy);
+if (hb) {
+if (s.ent === hb.id) return;
+set({ selId: hb.id, ent: hb.id, cam: self.focusCam(hb, s.vw, s.vh), anim: true });
+return;
+}
+if (s.ent || s.selId) set({ selId: '', ent: '', cam: s.ent ? self.fitAll(bl, s.vw, s.vh) : cam, anim: !!s.ent });
+};
+
+// sheets
+const DEFH = { pages: 0.62, insert: 0.62, inspect: 0.62, comments: 0.6, compose: 0.36, share: 0.4, more: 0.52 };
+const SNAPS = [0.36, 0.62, 0.94];
+const openSheet = (name) => () => set({ sheet: name, sh: DEFH[name], zoomOpen: false, rowMenu: '', renPage: '', renamingDoc: false });
+const closeSheet = () => set({ sheet: '', pin: null, cDraft: '', rowMenu: '', renPage: '', renamingDoc: false, drag: false });
+const gDown = (e) => {
+const el = e.currentTarget;
+let H = 812;
+try { H = el.closest('.mq').getBoundingClientRect().height || 812; } catch (err) { H = 812; }
+self._g = { y: e.clientY, h: s.sh, H, moved: false };
+try { el.setPointerCapture(e.pointerId); } catch (err) { H = 812; }
+};
+const gMove = (e) => {
+const g = self._g;
+if (!g) return;
+const d = g.y - e.clientY;
+if (Math.abs(d) > 4) g.moved = true;
+if (g.moved) set({ sh: clamp(g.h + d / g.H, 0.1, 0.96), drag: true });
+};
+const gUp = () => {
+const g = self._g; self._g = null;
+if (!g) return;
+if (!g.moved) { const nx = SNAPS.filter((x) => x > s.sh + 0.03)[0]; set({ sh: nx || SNAPS[0], drag: false }); return; }
+if (s.sh < 0.2) { closeSheet(); return; }
+const near = SNAPS.filter((x) => Math.abs(x - s.sh) < 0.04)[0];
+set({ sh: near || s.sh, drag: false });
+};
+
+// pages
+const newPageId = () => 'p' + s.pseq;
+const pageMenu = (id) => () => set({ rowMenu: s.rowMenu === id ? '' : id, renPage: '' });
+const pagesList = s.pages.map((p) => ({
+n: p.name, on: p.id === pg.id, menu: s.rowMenu === p.id, renaming: s.renPage === p.id, notRenaming: s.renPage !== p.id,
+rn: s.rn, onRn: (e) => set({ rn: e.target.value }),
+onRnKey: (e) => { if (e.key === 'Enter') { const v = s.rn.trim(); if (v) set({ pages: s.pages.map((x) => (x.id === p.id ? Object.assign({}, x, { name: v }) : x)), renPage: '', rowMenu: '' }); } else if (e.key === 'Escape') set({ renPage: '' }); },
+pick: () => set(Object.assign(canvasPatch(p.id, ''), { sheet: '' })),
+more: pageMenu(p.id),
+rename: () => set({ renPage: p.id, rn: p.name, rowMenu: '' }),
+dup: () => { const id = newPageId(); const copies = s.objs.filter((o) => o.page === p.id).map((o, i) => Object.assign({}, o, { id: 'o' + (s.seq + i), page: id })); set({ pages: s.pages.concat([{ id, name: p.name + ' copy', base: p.base }]), objs: s.objs.concat(copies), seq: s.seq + copies.length, pseq: s.pseq + 1, rowMenu: '' }); flash('Duplicated ' + p.name); },
+del: () => { if (s.pages.length < 2) { flash('A canvas needs at least one page'); return; } const rest = s.pages.filter((x) => x.id !== p.id); const patch = { pages: rest, objs: s.objs.filter((o) => o.page !== p.id), rowMenu: '' }; if (p.id === pg.id) Object.assign(patch, canvasPatch(rest[0].id, ''), { pages: rest, objs: patch.objs, sheet: 'pages' }); set(patch); }
+}));
+const newPage = () => { const id = newPageId(); set({ pages: s.pages.concat([{ id, name: 'Untitled page', base: '' }]), pseq: s.pseq + 1 }); };
+
+// insert
+const TOOLS = [
+['select', 'Select', ''], ['hand', 'Hand', 'M8 11V5a1.5 1.5 0 013 0v5M11 10V4a1.5 1.5 0 013 0v6M14 10V6a1.5 1.5 0 013 0v7c0 4-2 7-6 7-3 0-5-2-6-4l-2-4a1.5 1.5 0 012-2l2 2'],
+['text', 'Text', 'M5 5h14M12 5v14M9 19h6'], ['artboard', 'Artboard', 'M8 4v16M16 4v16M4 8h16M4 16h16'], ['note', 'Note', 'M5 4h14v10l-6 6H5zM13 20v-6h6'], ['pencil', 'Pencil', 'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3'],
+['rect', 'Rectangle', 'M5 5h14v14H5z'], ['oval', 'Oval', 'M12 4a8 8 0 100 16 8 8 0 000-16z'], ['arrow', 'Arrow', 'M7 17L17 7M9 7h8v8'], ['line', 'Line', 'M5 19L19 5']
+];
+const HINT = { hand: 'Drag to move the canvas', text: 'Tap to place text', artboard: 'Tap to place an artboard', note: 'Tap to place a note', pencil: 'Draw with your finger', rect: 'Tap to place a rectangle', oval: 'Tap to place an oval', arrow: 'Tap to place an arrow', line: 'Tap to place a line' };
+const insertItems = TOOLS.filter((t) => t[0] !== 'select').map((t) => ({ n: t[1], d: t[2], sep: t[0] === 'text' || t[0] === 'rect' || t[0] === 'arrow', pick: () => set({ tool: t[0], sheet: '', commenting: false, selId: '', ent: '' }) }));
+
+// objects render
+const lw = 2 / z;
+const objs = pageObjs.map((o) => {
+const sel = o.id === s.selId ? 'sel' : '';
+const base = { box: false, svg: false, cls: '', style: '', text: '', sw: 1, sh: 1, vb: '0 0 1 1', stroke: 'currentColor', sk: 1, d: '', d2: '' };
+if (o.pts) {
+const b = bbox(o);
+const rel = o.pts.map((p) => [p[0] - b.x, p[1] - b.y]);
+let d = 'M' + rel.map((p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L');
+let d2 = '';
+if (o.type === 'arrow') { const a = rel[rel.length - 2] || rel[0]; const e = rel[rel.length - 1]; const ang = Math.atan2(e[1] - a[1], e[0] - a[0]); const L = 18; d2 = 'M' + (e[0] - L * Math.cos(ang - 0.45)).toFixed(1) + ' ' + (e[1] - L * Math.sin(ang - 0.45)).toFixed(1) + 'L' + e[0].toFixed(1) + ' ' + e[1].toFixed(1) + 'L' + (e[0] - L * Math.cos(ang + 0.45)).toFixed(1) + ' ' + (e[1] - L * Math.sin(ang + 0.45)).toFixed(1); }
+return Object.assign(base, { svg: true, cls: sel, style: 'left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px;color:var(--text-muted);', sw: b.w, sh: b.h, vb: '0 0 ' + b.w + ' ' + b.h, sk: 2.5 / z, d, d2 });
+}
+const pos = 'left:' + o.x + 'px;top:' + o.y + 'px;width:' + o.w + 'px;height:' + o.h + 'px;';
+const cls = { text: 'txt', note: 'note', rect: 'rect', oval: 'oval', artboard: 'abd' }[o.type];
+return Object.assign(base, { box: true, cls: cls + ' ' + sel, style: pos + (o.type === 'text' ? 'width:auto;height:auto;font-size:' + 28 + 'px;' : ''), text: o.type === 'artboard' ? '' : o.text });
+});
+if (s.stroke && s.stroke.length > 1) {
+const st = s.stroke; const b = bbox({ pts: st });
+objs.push({ box: false, svg: true, cls: '', style: 'left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px;color:var(--text-muted);', sw: b.w, sh: b.h, vb: '0 0 ' + b.w + ' ' + b.h, stroke: 'currentColor', sk: 2.5 / z, text: '', d: 'M' + st.map((p) => (p[0] - b.x).toFixed(1) + ' ' + (p[1] - b.y).toFixed(1)).join('L'), d2: '' });
+}
+const worldStyle = 'transform:translate(' + cam.x + 'px,' + cam.y + 'px) scale(' + z + ');--ow:' + (2 / z) + 'px;--lw:' + lw + 'px;';
+const entB = bById(s.ent);
+const titles = bl.map((b) => {
+const bw = b.w * z;
+const isEnt = b.id === s.ent && !play;
+return { text: b.t, cls: b.id === s.selId ? 'on' : '', style: 'left:' + (cam.x + b.x * z) + 'px;top:' + (cam.y + b.y * z - 28) + 'px;width:' + Math.max(44, isEnt ? Math.max(bw, 200) : bw) + 'px;', play: isEnt, start: () => set({ play: true, playId: b.id, selId: b.id, ent: b.id, cam: self.focusCam(b, s.vw, s.vh), anim: true }) };
+});
+const pinOf = (bid, rx, ry) => { const b = bById(bid); if (!b) return null; return { x: cam.x + (b.x + rx * b.w) * z, y: cam.y + (b.y + ry * b.h) * z }; };
+const pins = [];
+s.comments.filter((c) => c.page === pg.id).forEach((c) => { const p = pinOf(c.bid, c.rx, c.ry); if (p) pins.push({ cls: '', style: 'left:' + p.x + 'px;top:' + p.y + 'px;' }); });
+if (s.pin && s.sheet === 'compose') { const p = pinOf(s.pin.bid, s.pin.rx, s.pin.ry); if (p) pins.push({ cls: 'dr', style: 'left:' + p.x + 'px;top:' + p.y + 'px;' }); }
+
+// zoom menu
+const camNow = (c, anim) => set({ cam: c, anim: anim !== false, zoomOpen: false });
+const zoomItems = [
+{ n: 'Zoom in', k: '', pick: () => camNow(zoomTo(z * 1.5, s.vw / 2, s.vh / 2)) },
+{ n: 'Zoom out', k: '', pick: () => camNow(zoomTo(z / 1.5, s.vw / 2, s.vh / 2)) },
+{ n: 'Fit all', k: '', pick: () => camNow(self.fitAll(bl, s.vw, s.vh)) },
+{ n: 'Zoom to 100%', k: '', pick: () => camNow(zoomTo(1, s.vw / 2, s.vh / 2)) }
+];
+
+// play
+const ordered = bl.slice().sort((a, b) => (a.x - b.x) || (a.y - b.y));
+const pIdx = Math.max(0, ordered.map((b) => b.id).indexOf(s.playId));
+const playTo = (i) => { const b = ordered[(i + ordered.length) % ordered.length]; if (b) set({ playId: b.id, selId: b.id, ent: b.id, cam: self.focusCam(b, s.vw, s.vh), anim: true }); };
+const playAll = () => { const b = selBoard || ordered[0]; if (b) set({ play: true, playId: b.id, selId: b.id, ent: b.id, cam: self.focusCam(b, s.vw, s.vh), anim: true, sheet: '', zoomOpen: false }); };
+
+// inspect
+const rowsFor = () => {
+if (selObj) { const b = bbox(selObj); return [['Type', selObj.type], ['X', String(Math.round(b.x))], ['Y', String(Math.round(b.y))], ['Width', String(Math.round(b.w))], ['Height', String(Math.round(b.h))]]; }
+if (selBoard) return selBoard.ab ? [['Type', 'Blank artboard'], ['Size', selBoard.w + ' x ' + selBoard.h], ['Position', selBoard.x + ', ' + selBoard.y]] : [['Source', selBoard.f], ['Size', selBoard.w + ' x ' + selBoard.h], ['Position', selBoard.x + ', ' + selBoard.y], ['Interactive', 'Yes']];
+return [['Page', pg.name], ['Artboards', String(bl.length)], ['Objects', String(pageObjs.filter((o) => o.type !== 'artboard').length)], ['Zoom', Math.round(z * 100) + '%']];
+};
+const inspTitle = selObj ? { text: 'Text', note: 'Note', rect: 'Rectangle', oval: 'Oval', arrow: 'Arrow', line: 'Line', pencil: 'Pencil', artboard: 'Artboard' }[selObj.type] : selBoard ? selBoard.t : pg.name;
+const inspRows = rowsFor();
+const codeObj = selObj ? { id: selObj.id, type: selObj.type, text: selObj.text || undefined } : selBoard ? { id: selBoard.id, file: selBoard.f || undefined, width: selBoard.w, height: selBoard.h, x: selBoard.x, y: selBoard.y } : { page: pg.id, artboards: bl.length };
+const aSend = () => { const t = s.aDraft.trim(); if (!t) return; set({ aThread: s.aThread.concat([{ me: true, text: t }, { me: false, text: REPLY }]), aDraft: '' }); };
+const aMsgs = s.aThread.map((m) => ({ align: m.me ? 'flex-end' : 'flex-start', bg: m.me ? 'var(--surface-2)' : 'var(--surface)', text: m.text }));
+const aEmpty = !s.aDraft.trim();
+
+// comments
+const where = (c) => { const b = bById(c.bid); return (b ? b.t : pg.name) + ' › ' + c.label; };
+const postComment = () => {
+const t = s.cDraft.trim();
+if (!t || !s.pin) return;
+const c = { id: s.seq, page: pg.id, bid: s.pin.bid, rx: s.pin.rx, ry: s.pin.ry, label: s.pin.label, text: t, agent: s.toAgent, reply: s.toAgent ? 'Got it. I will make that change and show it here.' : '' };
+set({ comments: s.comments.concat([c]), seq: s.seq + 1, pin: null, sheet: 'comments', sh: 0.6, cDraft: '', toAgent: false });
+};
+const myComments = s.comments.filter((c) => c.page === pg.id);
+const commentList = myComments.map((c) => ({ text: c.text, where: where(c), hasReply: !!c.reply, reply: c.reply, resolve: () => set({ comments: s.comments.filter((x) => x.id !== c.id) }) }));
+
+// share / more
+const EXPORT = 'M12 4v12M7 11l5 5 5-5M5 20h14';
+const shareItems = [
+{ n: 'Copy link', d: 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1', pick: () => { closeSheet(); flash('Link copied. Only you can open it.'); } },
+{ n: selBoard && !selBoard.ab ? 'Export this board as PNG' : 'Export this page as PNG', d: EXPORT, pick: () => { closeSheet(); flash('Exported ' + (selBoard ? selBoard.t : pg.name)); } },
+{ n: 'Export all pages as PDF', d: EXPORT, pick: () => { closeSheet(); flash('Exported ' + s.pages.length + ' pages as PDF'); } }
+];
+const slug = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const stPayload = JSON.stringify({ o: s.objs, p: s.pages, c: s.comments });
+const stSize = (stPayload.length + 14400) < 1024 ? (stPayload.length + 14400) + ' B' : ((stPayload.length + 14400) / 1024).toFixed(1) + ' KB';
+const stRows = [['Location', 'Workspace / designs'], ['Path', 'designs/' + slug(s.docTitle) + '.json'], ['Size', stSize], ['Versions', String(68 + (s.dirty ? 1 : 0))]].map((r) => ({ k: r[0], v: r[1] }));
+const doRename = () => { const v = s.rn.trim(); if (!v) return; set(Object.assign({ docTitle: v, renamingDoc: false }, stamp)); flash('Renamed to ' + v); };
+const moreItems = [
+{ n: 'Rename', d: 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4', pick: () => set({ renamingDoc: true, rn: s.docTitle, stor: false }) },
+{ n: 'Duplicate', d: 'M8 8h11v11H8zM5 15V5h10', pick: () => { set(Object.assign({ docTitle: s.docTitle + ' copy' }, stamp)); closeSheet(); flash('Created ' + s.docTitle + ' copy'); } },
+{ n: s.pinned ? 'Unpin' : 'Pin', d: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', pick: () => { set({ pinned: !s.pinned, sheet: '' }); flash(s.pinned ? 'Unpinned' : 'Pinned to the top of your list'); } },
+{ n: 'Refresh', d: 'M20 12a8 8 0 11-2.3-5.6M20 4v5h-5', pick: () => { closeSheet(); set(canvasPatch(pg.id, '')); flash('Refreshed from storage'); } },
+{ n: 'Storage', d: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3', pick: () => set({ stor: !s.stor }) }
+];
+const LABELS = { pages: 'Pages', insert: 'Insert', inspect: 'Properties', comments: 'Comments', compose: 'Add a comment', share: 'Share', more: 'More' };
+const hintOn = route === 'canvas' && !play && (placing || tool === 'pencil' || tool === 'hand' || s.commenting) && s.sheet === '';
+
+const menu = TOP.map((r) => ({ n: NAMES[r], d: D[r], cls: route === 'menu' && s.back === r ? 'on' : '', go: go(r) }));
+const recent = s.threads.slice(0, 2).map((t) => ({ n: t.title, k: 'Chat', open: openThread(t.id) })).concat([{ n: s.docTitle, k: 'Design', open: openCanvas('onb', '') }]);
+const showDock = isTop || route === 'chat';
+const light = s.theme === 'light';
+const pgKeys = {};
+this.pages0().forEach((x) => { pgKeys['pg_' + x.id] = pg.base === x.id; });
+
+return Object.assign({
+themeVars, chrome, hdCls: route === 'canvas' ? 'cvh' : '',
+leftD, leftLabel, leftAct, rightD, rightLabel, rightAct, rightBubble, rightPill: route === 'canvas', noRight: !rightBubble && route !== 'canvas',
+hasBadge: myComments.length > 0, badge: String(myComments.length),
+openComments: openSheet('comments'), openShare: openSheet('share'), openMore: openSheet('more'),
+showCompanion: isTop || route === 'chat', showTitle: route === 'menu', title: 'Menu',
+hasToast: !!s.toast, toast: s.toast,
+rChats: route === 'chats', rChat: route === 'chat', rSpaces: route === 'spaces', rFiles: route === 'files', rFlows: route === 'flows', rArts: route === 'artifacts', rMenu: route === 'menu', rCanvas: route === 'canvas',
+threads: s.threads.map((t) => ({ title: t.title, snip: t.snip, when: t.when, open: openThread(t.id) })),
+chatEmpty: route === 'chat' && curMsgs.length === 0,
+chatMsgs: curMsgs.map((m) => ({ align: m.me ? 'flex-end' : 'flex-start', bg: m.me ? 'var(--surface-2)' : 'var(--surface)', text: m.text })),
+spaces: s.spaces.map((n) => ({ n, open: openCanvas('onb', '') })),
+files: fileList.map((f) => ({ n: f.n, k: f.k, open: openCanvas(f.page, f.id) })), filesEmpty: fileList.length === 0,
+searchOn: s.searchOn, q: s.q, onQ: (e) => set({ q: e.target.value }),
+flows: s.flows.map((f, i) => ({ n: f.n, st: f.st === 'running' ? 'Running' : f.st === 'done' ? 'Done' : f.s, dot: 'background:' + (f.st === 'running' ? 'var(--state-working)' : f.st === 'done' ? 'var(--state-success)' : 'var(--line-strong)'), btn: f.st === 'running' ? 'Running' : f.st === 'done' ? 'Run again' : 'Run', run: runFlow(i) })),
+templates: TEMPL.map((x) => ({ n: x[0], d: x[1], make: () => flash('Start from the ' + x[0] + ' template in the Design app') })),
+arts: ARTS.map((a) => ({ n: a[0], k: a[1], open: openCanvas(a[2], '') })), artsEmpty: ARTS.length === 0,
+menu, recent,
+// canvas
+anCls: s.anim ? 'an' : '', worldStyle, gridStyle: '--gx:' + cam.x + 'px;--gy:' + cam.y + 'px;', selId: s.selId, entId: s.ent, freeFlag: (free || play) ? '1' : '0', tool,
+objs, titles, pins, emptyPage: bl.length === 0 && pageObjs.length === 0,
+vpDown, vpMove, vpUp, vpClick, vpWheel,
+pageCount: String(s.pages.length), openPages: openSheet('pages'), openInsert: openSheet('insert'), pickSelect: () => set({ tool: 'select', commenting: false }),
+selCls: free ? 'on' : '', insCls: placing || tool === 'pencil' || tool === 'hand' ? 'on' : '', insp: s.sheet === 'inspect' ? 'on' : '',
+playAll, openInspect: openSheet('inspect'), toggleZoom: () => set({ zoomOpen: !s.zoomOpen }), zoomLabel: Math.round(z * 100) + '%', zoomOpen: s.zoomOpen, zoomItems,
+hintOn, hintText: s.commenting ? 'Tap anywhere to comment' : (HINT[tool] || ''), hintCls: light ? 'lt' : '', cancelMode: () => set({ tool: 'select', commenting: false }),
+playOn: play, playCount: (pIdx + 1) + ' / ' + ordered.length, playPrev: () => playTo(pIdx - 1), playNext: () => playTo(pIdx + 1), playExit: () => set({ play: false, ent: '', selId: '', cam: self.fitAll(bl, s.vw, s.vh), anim: true }),
+startComment: () => set({ commenting: true, sheet: '', pin: null, tool: 'select' }),
+// sheets
+anySheet: route === 'canvas' && s.sheet !== '' && !play, closeSheet, shLabel: LABELS[s.sheet] || '', shCls: (s.sheet === 'compose' ? 'fl ' : '') + (s.drag ? 'drag' : ''), shStyle: 'height:' + Math.round(s.sh * 100) + '%;', gDown, gMove, gUp,
+sPages: s.sheet === 'pages', pagesList, newPage,
+sInsert: s.sheet === 'insert', insertItems,
+sInspect: s.sheet === 'inspect', inspTitle, inspRows: inspRows.map((r) => ({ k: r[0], v: r[1] })), inspTabs: [['props', 'Properties'], ['code', 'Code']].map((t) => ({ n: t[1], cls: s.itab === t[0] ? 'on' : '', pick: () => set({ itab: t[0] }) })), inspProps: s.itab === 'props', inspCode: s.itab === 'code', inspCodeText: JSON.stringify(codeObj, null, 2),
+objText: !!selObj && (selObj.type === 'text' || selObj.type === 'note' || selObj.type === 'artboard'), objVal: selObj ? selObj.text : '', onObjText: (e) => { if (selObj) set(Object.assign({ objs: s.objs.map((o) => (o.id === selObj.id ? Object.assign({}, o, { text: e.target.value }) : o)) }, stamp)); },
+objSel: !!selObj, delObj: () => { if (selObj) { set(Object.assign({ objs: s.objs.filter((o) => o.id !== selObj.id), selId: '', ent: '', sheet: '' }, stamp)); flash('Deleted'); } },
+aMsgs, aPh: s.aThread.length ? 'Ask AgentSam a follow up' : 'Message in New Side Chat', aDraft: s.aDraft, onA: (e) => set({ aDraft: e.target.value }), aSend, sugs: [],
+onAKey: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); aSend(); } },
+aSendBg: aEmpty ? 'var(--assistant-shared-composer-send-disabled-background)' : 'var(--assistant-shared-composer-send-background)',
+aSendFg: aEmpty ? 'var(--assistant-shared-composer-send-disabled-foreground)' : 'var(--assistant-shared-composer-send-foreground)',
+sCompose: s.sheet === 'compose', ctx: s.pin ? ((bById(s.pin.bid) ? bById(s.pin.bid).t : pg.name) + ' › ' + s.pin.label) : '',
+cDraft: s.cDraft, onC: (e) => set({ cDraft: e.target.value }), toAgent: s.toAgent, swCls: s.toAgent ? 'on' : '', toggleAgent: () => set({ toAgent: !s.toAgent }), postComment,
+cSendBg: s.cDraft.trim() ? 'var(--assistant-shared-composer-send-background)' : 'var(--assistant-shared-composer-send-disabled-background)',
+cSendFg: s.cDraft.trim() ? 'var(--assistant-shared-composer-send-foreground)' : 'var(--assistant-shared-composer-send-disabled-foreground)',
+sComments: s.sheet === 'comments', commentsTitle: 'Comments (' + myComments.length + ')', commentList, noComments: myComments.length === 0,
+sShare: s.sheet === 'share', shareItems,
+sMore: s.sheet === 'more', moreItems, storOpen: s.stor, stRows, renamingDoc: s.renamingDoc, rn: s.rn, onRn: (e) => set({ rn: e.target.value }), saveRn: doRename,
+onRnKey: (e) => { if (e.key === 'Enter') { e.preventDefault(); doRename(); } else if (e.key === 'Escape') set({ renamingDoc: false }); },
+docTitle: s.docTitle, editedText: 'Edited ' + s.edited,
+showDock, dock: TOP.map((r) => ({ n: NAMES[r], d: D[r], cls: (route === r || (route === 'chat' && r === 'chats')) ? 'on' : '', go: go(r) })),
+showCbar: route === 'chats' || route === 'chat', ph: chatPh, draft: s.draft, onDraft: (e) => set({ draft: e.target.value }), send: sendChat,
+onKey: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } },
+sendBg: emptyD ? 'var(--assistant-shared-composer-send-disabled-background)' : 'var(--assistant-shared-composer-send-background)',
+sendFg: emptyD ? 'var(--assistant-shared-composer-send-disabled-foreground)' : 'var(--assistant-shared-composer-send-foreground)'
+}, pgKeys);
+}
+}
+</script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import { localTemplateDraftEnabled, saveTemplateDraft } from '@/lib/work/template-draft-workspace';
 import { WorkspaceOpeningField } from "@/components/runtime/LocalStudioRuntimeField";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, Check, LoaderCircle, Maximize2, MessageSquare, RefreshCw } from "lucide-react";
@@ -589,7 +590,14 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
         const project = store.projects.find((item) => item.id === store.activeProjectId && item.kind === "filesystem");
         // Canonical Code conversation; preserve the selected repository and canvas context.
         store.setActiveCodeProject(project?.id || null);
+        let draftId='';
+        if(context?.codeFiles?.length&&localTemplateDraftEnabled()){
+          draftId=crypto.randomUUID();
+          try{if(!saveTemplateDraft(draftId,context.title,context.codeFiles))throw Error('Template draft unavailable');}
+          catch(error){setDocumentActionMessage(String(error));return;}
+        }
         const chatId = store.createCodeSession();
+        if(draftId)store.openSideTab('files',{title:context?.title||'Code template',url:'/template-draft?id='+draftId,parentChatId:chatId,ephemeral:false});
         store.renameChat(chatId, context?.title || "New code session");
         window.dispatchEvent(new CustomEvent("agentsam:navigate", {detail:{to:"/admin/agentsam"}}));
         const workspace = project

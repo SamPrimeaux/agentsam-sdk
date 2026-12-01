@@ -62,7 +62,7 @@ test('native workspace MCP crosses real local runtime capability and SQL account
   let paired=true;
   const collectDeviceContext=async()=>({instances:paired?[{instance_id:'i',connection_id:'c',account_id:'a',status:'paired'}]:[]});
   const [clientTransport,serverTransport]=InMemoryTransport.createLinkedPair();
-  const options={root,workspaceId:'w',connectionId:'c',resolveAuthorityImpl:async()=>({value:'fixture'}),fetchImpl,collectDeviceContext};
+  const options={root,workspaceId:'w',connectionId:'c',resolveAuthorityImpl:async()=>({value:'aak_fixture'}),fetchImpl,collectDeviceContext};
   const server=await serveNativeWorkspace({...options,transport:serverTransport});
   const client=new Client({name:'acceptance',version:'1'});
   await client.connect(clientTransport);
@@ -82,20 +82,23 @@ test('native workspace MCP crosses real local runtime capability and SQL account
   assert.equal((await call('workspace.read')).isError,true);
 });
 
-test('CLI registration uses the existing account registry and returns a disabled record',async()=>{
+test('CLI registration uses the canonical plugin registry and requires explicit trust',async()=>{
   const {runMcp}=await import('../../src/commands/mcp.js');
-  let approved=false,requestCount=0;
-  const result=await runMcp(['register','Fixture MCP','--url','https://example.com/mcp','--write','--json'],{
-    write(){},authenticateImpl:async opts=>{assert.match(opts.scope,/iam:agent/);approved=true},
-    resolveAuthorityImpl:async()=>({value:'fixture'}),
+  await assert.rejects(()=>runMcp(['register','Fixture MCP','--url','https://example.com/mcp','--json'],{
+    write(){},resolveAuthorityImpl:async()=>({value:'aak_fixture'}),fetchImpl:async()=>{throw new Error('must_not_fetch');},
+  }),/mcp_risk_acknowledgement_required/);
+  let requestCount=0;
+  const result=await runMcp(['register','Fixture MCP','--url','https://example.com/mcp','--trust-server','--json'],{
+    write(){},resolveAuthorityImpl:async()=>({value:'aak_fixture',source:'agentsam_api_key'}),
     fetchImpl:async(url,init)=>{
-      assert.equal(approved,true);requestCount++;
-      assert.equal(new URL(url).pathname,'/api/settings/mcps');
+      requestCount++;
+      assert.equal(new URL(url).pathname,'/api/plugins/mcp');
       assert.equal(init.method,'POST');
-      assert.deepEqual(JSON.parse(init.body),{name:'Fixture MCP',url:'https://example.com/mcp'});
-      return Response.json({ok:true,server:{id:'mcps_fixture',enabled:false}});
+      assert.deepEqual(JSON.parse(init.body),{name:'Fixture MCP',url:'https://example.com/mcp',authMode:'oauth',connectionMode:'server_url',riskAcknowledged:true});
+      return Response.json({ok:true,pluginId:'plg_fixture',pluginKey:'mcp-fixture',name:'Fixture MCP',status:'requires_connection',authType:'oauth',connectionMode:'server_url'});
     },
   });
   assert.equal(requestCount,1);
-  assert.equal(result.server.enabled,false);
+  assert.equal(result.status,'requires_connection');
+  assert.equal(result.pluginKey,'mcp-fixture');
 });

@@ -1,5 +1,6 @@
+import {AgentSamMark} from './AgentSamMark';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type CSSProperties } from 'react';
-import { Plus, Trash2, Sparkles, ListChecks, Type, AlignLeft, Table2, Calculator, FileText, PanelTop, ChevronDown, ChevronLeft, X, Bold, Italic, Underline, Strikethrough, AlignCenter, AlignRight, PaintBucket, Grid2X2, Undo2, Redo2, List, Upload, Copy } from 'lucide-react';
+import { Plus, Trash2, ListChecks, Type, AlignLeft, Table2, Calculator, FileText, PanelTop, ChevronDown, ChevronLeft, X, Bold, Italic, Underline, Strikethrough, AlignCenter, AlignRight, PaintBucket, Grid2X2, Undo2, Redo2, List, Upload, Copy } from 'lucide-react';
 import { DesignWorkspaceFrame } from '@inneranimalmedia/agentsam-workbench/design';
 import type { DesignWorkspaceSnapshot } from '@inneranimalmedia/agentsam-contracts';
 import type {
@@ -105,7 +106,7 @@ export function PageEditor({ artifact, onChange, onAsk, ...chrome }: Props) {
           <button type="button" onClick={() => addBlock('callout')}><PanelTop size={15}/> Callout</button>
           <button type="button" onClick={() => addBlock('divider')}>Divider</button>
         </div>
-        {onAsk ? <button type="button" className="dcx-structured-ask" onClick={() => onAsk({ ...askContext(artifact, 'page-assistant', 'Gather and organize my tasks'), comment: 'Check relevant conversations and connected apps for tasks I need to do. If context is incomplete, ask me what to add. Preserve existing edits and checkbox states. Do not invent tasks or deadlines.' })}><Sparkles size={15}/> Ask AgentSam</button> : null}
+        {onAsk ? <button type="button" className="dcx-structured-ask" onClick={() => onAsk({ ...askContext(artifact, 'page-assistant', 'Gather and organize my tasks'), comment: 'Check relevant conversations and connected apps for tasks I need to do. If context is incomplete, ask me what to add. Preserve existing edits and checkbox states. Do not invent tasks or deadlines.' })}><AgentSamMark size={15}/> Ask AgentSam</button> : null}
       </div>
       <article className="dcx-page-paper">
         <input className="dcx-structured-title" aria-label="Page title" value={data.title} onChange={(event) => onChange({ ...data, title: event.target.value })} placeholder="Untitled page"/>
@@ -165,7 +166,7 @@ export function DocumentEditor({ artifact, onChange, onAsk, ...chrome }: Props) 
           <button type="button" onClick={() => addBlock('callout')}><PanelTop size={15}/> Callout</button>
           <button type="button" onClick={() => addBlock('divider')}>Divider</button>
         </div>
-        {onAsk ? <button type="button" className="dcx-structured-ask" onClick={() => onAsk(askContext(artifact, 'document-content', 'Review and develop this document'))}><Sparkles size={15}/> Ask AgentSam</button> : null}
+        {onAsk ? <button type="button" className="dcx-structured-ask" onClick={() => onAsk(askContext(artifact, 'document-content', 'Review and develop this document'))}><AgentSamMark size={15}/> Ask AgentSam</button> : null}
       </div>
       <article className="dcx-document-paper">
         <input className="dcx-structured-title" aria-label="Document title" value={data.title} onChange={(event) => onChange({ ...data, title: event.target.value })} placeholder="Untitled document"/>
@@ -338,7 +339,7 @@ export function SpreadsheetEditor({ artifact, onChange, onAsk, ...chrome }: Prop
         {tool('Cell colors',<PaintBucket size={19}/>,()=>setMenu('format'),false,!selected)}
         {tool('Cell border',<Grid2X2 size={19}/>,()=>format({border:!selectedStyle.border}),!!selectedStyle.border,!selected)}
         {tool('Add column',<Plus size={19}/>,addColumn)}
-        {onAsk?tool('Ask AgentSam',<Sparkles size={19}/>,()=>onAsk(askContext(artifact,'spreadsheet-data','Analyze and update this spreadsheet'))):null}
+        {onAsk?tool('Ask AgentSam',<AgentSamMark size={19}/>,()=>onAsk(askContext(artifact,'spreadsheet-data','Analyze and update this spreadsheet'))):null}
         {tool('Formula help',<Calculator size={19}/>,()=>setMenu('help'))}
       </div>
       <div className="dcx-workbook-tabs" aria-label="Workbook sheets">

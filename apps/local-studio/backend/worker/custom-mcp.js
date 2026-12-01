@@ -6,7 +6,7 @@
  */
 import { installPlugin, updatePluginPreferences } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { discoverMcpAuth, publicHttpsUrl } from './mcp-discovery.js';
-import { getOwnedCatalogPlugin, getRemotePluginToken } from './plugin-oauth.js';
+import { getOwnedCatalogPlugin, getRemotePluginToken, connectUnauthenticatedMcp } from './plugin-oauth.js';
 import { listRemoteMcpTools } from './plugin-mcp-client.js';
 import { fetchPluginResource } from './plugin-discovery.js';
 
@@ -28,25 +28,56 @@ function displayName(name, url) {
 
 export async function registerCustomMcp(env, accountId, input = {}, fetcher = fetch) {
   if (!accountId) fail('plugin_account_required');
+  if (input.riskAcknowledged !== true) fail('mcp_risk_acknowledgement_required');
   const url = publicHttpsUrl(input.url);
   const endpointUrl = url.toString();
-  const auth = await discoverMcpAuth(endpointUrl, (target, init) => fetchPluginResource(env, target, init, fetcher));
+  const requestedAuth = ['oauth','none','optional'].includes(input.authMode) ? input.authMode : 'oauth';
+  const connectionMode = input.connectionMode === 'tunnel' ? 'tunnel' : 'server_url';
+  let auth = null;
+  if (requestedAuth !== 'none') {
+    try {
+      auth = await discoverMcpAuth(endpointUrl, (target, init) => fetchPluginResource(env, target, init, fetcher));
+    } catch (error) {
+      if (requestedAuth !== 'optional' || error?.code !== 'mcp_auth_discovery_failed') throw error;
+    }
+  }
+  const usesOAuth = Boolean(auth);
   const pluginKey = await customMcpKey(accountId, endpointUrl);
   const name = displayName(input.name, url);
+  const description = typeof input.description === 'string' ? input.description.trim().slice(0, 400) : '';
   const manifest = {
     plugin_key: pluginKey, provider_key: pluginKey, family_key: 'connections',
     installation_key: 'catalog-v1', plugin_kind: 'mcp', category: 'connections',
-    display_name: name, description: `Custom MCP server at ${url.host}`,
-    endpoint_url: endpointUrl, transport: 'remote_jsonrpc', auth_type: 'oauth',
+    display_name: name, description: description || `Custom MCP server at ${url.host}`,
+    endpoint_url: endpointUrl, transport: 'remote_jsonrpc', auth_type: usesOAuth ? 'oauth' : 'none',
     mention_aliases: ['@' + pluginKey], capabilities: [], tools: [],
     composer_visible: true, settings_visible: true, health_strategy: 'mcp_ping',
-    config: { oauth_resource: auth.resource, oauth_scopes: auth.scopes },
-    metadata: { custom_mcp: true, identity_mode: 'oauth_state_bound', requires_authorization: true,
-      issuer: auth.server.issuer },
+    config: { oauth_resource: auth?.resource || endpointUrl, oauth_scopes: auth?.scopes || [] },
+    metadata: {
+      custom_mcp: true, identity_mode: usesOAuth ? 'oauth_state_bound' : 'none',
+      requires_authorization: usesOAuth, connection_mode: connectionMode,
+      ...(usesOAuth ? { issuer: auth.server.issuer } : {}),
+    },
   };
   const installed = await installPlugin(env.DB, { accountId, environment: 'production', manifest, preserveEnabled: true });
   await updatePluginPreferences(env.DB, { accountId, pluginId: installed.plugin_id, enabled: false, composerVisible: true });
-  return { pluginId: installed.plugin_id, pluginKey, name, status: 'requires_connection' };
+  if (!usesOAuth) {
+    try {
+      const connected = await connectUnauthenticatedMcp(env, accountId, installed.plugin_id, fetcher);
+      return { pluginId: installed.plugin_id, pluginKey, name, authType: 'none', connectionMode,
+        status: 'connected', registeredTools: connected.registered_tools };
+    } catch (error) {
+      const code = String(error?.code || error?.message || 'mcp_connection_failed').slice(0, 120);
+      await env.DB.prepare(`UPDATE agentsam_plugin_installations SET setup_status='unconfigured',health_status='unreachable',
+        last_error_code=?,last_error_message=NULL,enabled=0,updated_at=unixepoch()
+        WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1'`)
+        .bind(code, installed.plugin_id, accountId).run().catch(() => {});
+      return { pluginId: installed.plugin_id, pluginKey, name, authType: 'none', connectionMode,
+        status: 'unreachable', errorCode: code, registeredTools: 0 };
+    }
+  }
+  return { pluginId: installed.plugin_id, pluginKey, name, authType: 'oauth', connectionMode,
+    status: 'requires_connection' };
 }
 
 /** A custom MCP definition belongs to the account that holds its installation. */
@@ -85,7 +116,7 @@ export async function removeCustomMcp(env, accountId, pluginId) {
 }
 
 /**
- * Real health check: an authenticated MCP initialize + tools/list against the server.
+ * Real health check: an MCP initialize + tools/list against the server, with or without OAuth.
  * Writes install health fields and a health-check row; both writes are non-fatal.
  */
 export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, source = 'manual') {

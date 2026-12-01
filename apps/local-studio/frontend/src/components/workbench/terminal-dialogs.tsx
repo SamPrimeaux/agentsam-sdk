@@ -1,4 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import * as Select from "@radix-ui/react-select";
+import { Palette, Plus, X, ChevronDown, Check, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -8,13 +11,15 @@ import {
   MIN_CONTRAST_RATIO,
   TERMINAL_PROFILES,
   TERMINAL_FONTS,
+  TERMINAL_FONT_WEIGHTS,
+  type TerminalFontWeight,
   type TerminalFontId,
   normalizeHex,
   resolveSessionAppearance,
   useSessionAppearance,
   useTerminalAppearanceStore,
 } from "@/lib/work/terminal-appearance";
-import { shellNewCommand, shellResetAppearance, useTerminalUiStore } from "@/lib/work/terminal-commands";
+import { shellNewCommand, useTerminalUiStore } from "@/lib/work/terminal-commands";
 import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 
 /**
@@ -85,13 +90,84 @@ function CommandForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-function AppearanceForm({ sessionId, onDone }: { sessionId: string; onDone: () => void }) {
+export function TerminalAppearancePopover({ sessionId }: { sessionId: string }) {
+  const [open, setOpen] = useState(false);
+  return <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Trigger asChild><Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="Terminal appearance" title="Customize this terminal"><Palette className="size-4"/></Button></Popover.Trigger>
+    <Popover.Portal><Popover.Content align="end" side="bottom" sideOffset={6} collisionPadding={10} className="z-[100] w-[min(352px,calc(100vw-20px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-2xl border border-border bg-popover p-3 text-popover-foreground shadow-lg outline-none" aria-label="Terminal appearance">
+      <CompactAppearance key={sessionId} sessionId={sessionId} onDone={()=>setOpen(false)}/>
+    </Popover.Content></Popover.Portal>
+  </Popover.Root>;
+}
+
+// The palette is explicit user-selectable data, not hardcoded shell theme chrome.
+const COLOR_ROWS = [
+ ["#0e2847","#193b69","#2b64b6","#387fec","#5196ec","#66a9ef","#a4cdf5","#d0e3f7","#e7f1fb"],
+ ["#291a45","#4a2c80","#7543c5","#8450e6","#a47ceb","#b69af0","#c8afea","#ddcdf5","#eee6f9"],
+ ["#492032","#863d5e","#cb6193","#ed76ac","#f48ebc","#f8a7c9","#fac2d9","#fbd7e6","#fcebf2"],
+ ["#41240e","#803e20","#cd5e2d","#ed7e39","#f18e56","#f4a07b","#f6b89a","#f8d0b8","#fbeddf"],
+ ["#4a2d09","#926020","#d9a435","#f4c547","#f8d465","#f9db81","#f9e49e","#fbedbc","#fbf5e0"],
+ ["#17371e","#2d6735","#469944","#55b358","#6bc57e","#86d19a","#a3e0b5","#c0e9cb","#e0f2e5"],
+ ["#161616","#454952","#777f8c","#949aa3","#abafb6","#c0c2c6","#d4d5d7","#e7e7e7","#ffffff"],
+] as const;
+function AppearanceSelect({value,onChange,options,label}:{value:string;onChange:(v:string)=>void;options:{value:string;label:string}[];label:string}){
+ return <Select.Root value={value} onValueChange={onChange}>
+ <Select.Trigger aria-label={label} className="flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-xl border border-border bg-background px-2.5 text-[13px] font-normal text-foreground outline-none focus-visible:ring-1 focus-visible:ring-foreground"><span className="min-w-0 truncate"><Select.Value/></span><Select.Icon><ChevronDown size={14} className="opacity-60"/></Select.Icon></Select.Trigger>
+ <Select.Portal><Select.Content position="popper" sideOffset={4} collisionPadding={10} className="z-[120] min-w-[var(--radix-select-trigger-width)] max-h-[min(250px,var(--radix-select-content-available-height))] overflow-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg"><Select.Viewport>{options.map(o=><Select.Item key={o.value} value={o.value} className="flex min-h-7 cursor-default items-center gap-2 rounded-md px-2 text-[13px] outline-none data-[highlighted]:bg-muted"><Select.ItemText>{o.label}</Select.ItemText><Select.ItemIndicator className="ml-auto"><Check size={13}/></Select.ItemIndicator></Select.Item>)}</Select.Viewport></Select.Content></Select.Portal>
+ </Select.Root>;
+}
+function CompactAppearance({sessionId,onDone}:{sessionId:string;onDone:()=>void}){
+ const appearance=useSessionAppearance(sessionId);
+ const session=useTerminalSessionStore(s=>s.sessions.find(x=>x.id===sessionId));
+ const patch=useTerminalAppearanceStore(s=>s.patchSession);
+ const setProfile=useTerminalAppearanceStore(s=>s.setProfile);
+ const reset=useTerminalAppearanceStore(s=>s.resetSession);
+ const setDefaultProfile=useTerminalAppearanceStore(s=>s.setDefaultProfile);
+ const setDefaultFont=useTerminalAppearanceStore(s=>s.setDefaultFont);
+ const savedProfiles=useTerminalAppearanceStore(s=>s.savedProfiles);
+ const saveProfile=useTerminalAppearanceStore(s=>s.saveProfile);
+ const applySaved=useTerminalAppearanceStore(s=>s.applySavedProfile);
+ const [adding,setAdding]=useState(false);
+ const [name,setName]=useState("");
+ const [savedId,setSavedId]=useState("");
+ const [target,setTarget]=useState<"background"|"foreground">("background");
+ const [paletteOpen,setPaletteOpen]=useState(false);
+ const [customOpen,setCustomOpen]=useState(false);
+ const color=appearance.theme[target];
+ const [hex,setHex]=useState(color);
+ useEffect(()=>setHex(color),[color,target]);
+ const choose=(value:string)=>patch(sessionId,{[target]:value});
+ const control="h-8 w-full min-w-0 rounded-lg border border-border bg-background px-2 text-[13px] font-normal text-foreground";
+ const label="text-[12px] font-medium text-foreground";
+ const swatch=(value:string)=> <button key={value} type="button" aria-label={target+" "+value} aria-pressed={value.toLowerCase()===color.toLowerCase()} title={value} onClick={()=>choose(value)} className="aspect-square min-w-0 rounded-md border border-border aria-pressed:ring-2 aria-pressed:ring-foreground aria-pressed:ring-offset-1 aria-pressed:ring-offset-background" style={{background:value}}/>;
+ return <div className="flex min-w-0 flex-col gap-3 text-[13px] leading-relaxed">
+   <div className="flex items-center gap-2"><div className="min-w-0 flex-1"><h3 className="text-[15px] font-semibold leading-5 text-foreground">Appearance</h3><p className="truncate text-[12px] text-muted-foreground">{session?.title||"Terminal"} · This session</p></div><button type="button" aria-label="Close appearance" onClick={onDone} className="rounded-full p-1.5 hover:bg-muted"><X size={16}/></button></div>
+   <div className="grid gap-1"><div className="flex items-center justify-between"><span className={label}>Profile</span><button type="button" className="flex items-center gap-1 rounded-lg px-2 py-1 text-[12px] hover:bg-muted" onClick={()=>setAdding(v=>!v)}><Plus size={14}/> Add</button></div><AppearanceSelect label="Terminal profile" value={savedId||appearance.profileId} onChange={v=>{if(savedProfiles.some(p=>p.id===v)){applySaved(sessionId,v);setSavedId(v)}else{setProfile(sessionId,v as (typeof TERMINAL_PROFILES)[number]["id"]);setSavedId("")}}} options={[...TERMINAL_PROFILES.map(p=>({value:p.id,label:p.label})),...savedProfiles.map(p=>({value:p.id,label:p.name}))]}/>
+   {adding&&<form className="flex gap-2" onSubmit={e=>{e.preventDefault();const id=saveProfile(sessionId,name);if(id){setSavedId(id);setAdding(false);setName("")}}}><Input aria-label="Profile name" placeholder="Name this profile" maxLength={60} value={name} onChange={e=>setName(e.target.value)} className="h-8 min-w-0 text-[13px]"/><Button type="submit" size="sm" disabled={!name.trim()}>Save</Button></form>}</div>
+   <div className="rounded-lg border border-border px-3 py-2 font-mono" style={{background:appearance.theme.background,color:appearance.theme.foreground,fontFamily:appearance.fontFamily,fontSize:appearance.fontSize,fontWeight:appearance.fontWeight,lineHeight:appearance.lineHeight}}><div>❯ agentsam</div><div>Ready for your next instruction.</div></div>
+   <div className="grid grid-cols-2 gap-2">
+     {(["background","foreground"] as const).map(k=><button key={k} type="button" aria-expanded={paletteOpen&&target===k} onClick={()=>{setPaletteOpen(target!==k||!paletteOpen);setTarget(k)}} className="flex min-w-0 items-center gap-2 rounded-lg border border-border p-2 text-left hover:bg-muted aria-expanded:bg-muted"><span className="size-6 shrink-0 rounded-md border border-border" style={{background:appearance.theme[k]}}/><span className="min-w-0"><span className="block font-medium">{k==="background"?"Background":"Text color"}</span><span className="block truncate font-sans tabular-nums text-[11px] tracking-wide text-muted-foreground">{appearance.theme[k].toUpperCase()}</span></span><ChevronDown size={12} className="ml-auto shrink-0 opacity-60"/></button>)}
+   </div>
+   {paletteOpen&&<div className="grid gap-2 rounded-xl border border-border bg-muted/30 p-2.5">
+      <div className="flex items-center justify-between"><span className={label}>{target==="background"?"Background":"Text"} color</span><button type="button" onClick={()=>setCustomOpen(v=>!v)} aria-expanded={customOpen} className="flex items-center gap-1 rounded-md px-1.5 py-1 text-[12px] hover:bg-muted"><Plus size={14}/> Custom</button></div>
+      <div className="grid grid-cols-9 gap-1">{COLOR_ROWS.flat().map(swatch)}</div>
+      {customOpen&&<div className="flex items-center gap-2"><input type="color" aria-label="Custom color" value={normalizeHex(color)||"#000000"} onChange={e=>choose(e.target.value)} className="h-8 w-9 shrink-0 cursor-pointer rounded border border-border bg-background"/><Input className="h-8 min-w-0 font-mono text-[13px]" aria-label="Color hex" value={hex} onChange={e=>{setHex(e.target.value);const v=normalizeHex(e.target.value);if(v)choose(v)}}/></div>}
+   </div>}
+   <div className="border-t border-border pt-3"><h4 className="mb-2 text-[13px] font-semibold">Typography</h4><label className="grid gap-1"><span className={label}>Font family</span><AppearanceSelect label="Font family" value={appearance.fontId} onChange={v=>patch(sessionId,{fontId:v as TerminalFontId})} options={TERMINAL_FONTS.map(f=>({value:f.id,label:f.label}))}/></label>
+   <div className="mt-2 grid grid-cols-2 gap-2"><label className="grid gap-1"><span className={label}>Weight</span><AppearanceSelect label="Font weight" value={String(appearance.fontWeight)} onChange={v=>patch(sessionId,{fontWeight:Number(v) as TerminalFontWeight})} options={TERMINAL_FONT_WEIGHTS.map((w,i)=>({value:String(w),label:["Light","Regular","Medium","Semibold","Bold"][i]}))}/></label><label className="grid gap-1"><span className={label}>Size (px)</span><input className={control} type="number" min={FONT_SIZE_RANGE.min} max={FONT_SIZE_RANGE.max} step={0.5} value={appearance.fontSize} onChange={e=>{if(e.target.value!=="")patch(sessionId,{fontSize:Number(e.target.value)})}}/></label></div>
+   <label className="mt-2 grid gap-1"><span className="flex justify-between"><span className={label}>Line height</span><span className="tabular-nums text-muted-foreground">{appearance.lineHeight.toFixed(2)}</span></span><input type="range" min={LINE_HEIGHT_RANGE.min} max={LINE_HEIGHT_RANGE.max} step={0.05} value={appearance.lineHeight} onChange={e=>patch(sessionId,{lineHeight:Number(e.target.value)})} className="w-full accent-primary"/></label></div>
+   <div className="flex flex-wrap items-center justify-between gap-1 border-t border-border pt-2"><Button type="button" variant="ghost" size="icon-sm" aria-label="Reset appearance" title="Reset appearance" onClick={()=>{reset(sessionId);setSavedId("")}}><RotateCcw size={16}/></Button><Button type="button" variant="ghost" size="sm" onClick={()=>{setDefaultProfile(appearance.profileId);setDefaultFont(appearance.fontId)}}>Default profile &amp; font</Button><Button type="button" size="sm" variant="outline" className="rounded-full px-4 font-medium" onClick={onDone}><Check size={14}/> Done</Button></div>
+ </div>
+}
+
+function AppearanceForm({ sessionId, onDone, compact = false }: { sessionId: string; onDone: () => void; compact?: boolean }) {
   const session = useTerminalSessionStore((s) => s.sessions.find((x) => x.id === sessionId));
   const appearance = useSessionAppearance(sessionId);
   const defaultProfileId = useTerminalAppearanceStore((s) => s.defaultProfileId);
   const defaultFontId = useTerminalAppearanceStore((s) => s.defaultFontId);
   const setDefaultFont = useTerminalAppearanceStore((s) => s.setDefaultFont);
   const patch = useTerminalAppearanceStore((s) => s.patchSession);
+  const reset = useTerminalAppearanceStore((s) => s.resetSession);
   const setProfile = useTerminalAppearanceStore((s) => s.setProfile);
   const setDefaultProfile = useTerminalAppearanceStore((s) => s.setDefaultProfile);
   const [hexDraft, setHexDraft] = useState(appearance.theme.background);
@@ -100,10 +176,9 @@ function AppearanceForm({ sessionId, onDone }: { sessionId: string; onDone: () =
   const label = `${session?.title ?? "Terminal"}${session?.cwd ? ` · ${session.cwd}` : ""}`;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <DialogTitle>Terminal Appearance</DialogTitle>
-        <DialogDescription>{label}. Changes apply to this terminal only.</DialogDescription>
+    <div className={compact ? "flex min-w-0 flex-col gap-3" : "flex flex-col gap-4"}>
+      <div className="min-w-0">
+        {compact ? <><h3 className="text-sm font-medium">Appearance</h3><p className="truncate text-xs text-muted-foreground" title={label}>{label} · this session</p></> : <><DialogTitle>Terminal Appearance</DialogTitle><DialogDescription>{label}. Changes apply to this terminal only.</DialogDescription></>}
       </div>
 
       <label className="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -122,7 +197,7 @@ function AppearanceForm({ sessionId, onDone }: { sessionId: string; onDone: () =
       </label>
 
       <div className="flex items-end gap-2">
-        <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+        {!compact && <label className="flex flex-col gap-1 text-xs text-muted-foreground">
           Background
           <input
             type="color"
@@ -131,7 +206,7 @@ function AppearanceForm({ sessionId, onDone }: { sessionId: string; onDone: () =
             value={appearance.theme.background}
             onChange={(e) => patch(sessionId, { background: e.target.value })}
           />
-        </label>
+        </label>}
         <label className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">
           Hex
           <Input
@@ -153,6 +228,9 @@ function AppearanceForm({ sessionId, onDone }: { sessionId: string; onDone: () =
           $ ls
         </div>
       </div>
+      {compact && <div className="flex flex-wrap gap-1.5" aria-label="Background presets">
+        {["#161616","#242424","#3e3e3e","#505050","#e6e6e6","#ffffff"].map(color=><button key={color} type="button" aria-label={"Background "+color} aria-pressed={appearance.theme.background.toLowerCase()===color} onClick={()=>patch(sessionId,{background:color})} className="size-6 rounded-full border border-border aria-pressed:ring-2 aria-pressed:ring-primary" style={{background:color}}/>)}
+      </div>}
       <p role="status" className={lowContrast ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
         Text contrast {appearance.contrast.toFixed(1)}:1
         {lowContrast ? ` — below ${MIN_CONTRAST_RATIO}:1; the terminal raises low-contrast cells automatically.` : " — meets WCAG AA."}
@@ -200,18 +278,18 @@ function AppearanceForm({ sessionId, onDone }: { sessionId: string; onDone: () =
       </div>
 
       <div className="flex flex-wrap justify-between gap-2">
-        <div className="flex gap-2">
-          <Button type="button" variant="ghost" size="sm" onClick={() => shellResetAppearance()}>Reset</Button>
+        <div className="flex flex-wrap gap-1">
+          <Button type="button" variant="ghost" size="sm" onClick={() => reset(sessionId)}>Reset</Button>
           <Button
             type="button"
             variant="ghost"
             size="sm"
             onClick={() => setDefaultProfile(resolveSessionAppearance(sessionId).profileId)}
           >
-            Use profile as default
+            {compact ? "Default profile" : "Use profile as default"}
           </Button>
           <Button type="button" variant="ghost" size="sm" onClick={() => setDefaultFont(appearance.fontId)}>
-            Use font as default
+            {compact ? "Default font" : "Use font as default"}
           </Button>
         </div>
         <Button type="button" size="sm" onClick={onDone}>Done</Button>

@@ -3,12 +3,12 @@ import type { LucideProps } from "lucide-react";
 
 /** AgentSam Terminal mark — same geometry as the canonical R2 SVG. */
 export const TerminalIcon = forwardRef<SVGSVGElement, LucideProps>(
-  ({ size = 24, color = "currentColor", strokeWidth = 2.2, absoluteStrokeWidth, ...props }, ref) => (
+  ({ size = 24, color = "currentColor", strokeWidth = 3.2, absoluteStrokeWidth, ...props }, ref) => (
     <svg ref={ref} xmlns="http://www.w3.org/2000/svg" width={size} height={size}
       viewBox="0 0 24 24" fill="none" stroke={color}
       strokeWidth={absoluteStrokeWidth && typeof size === "number" ? Number(strokeWidth) * 24 / size : strokeWidth}
       strokeLinecap="round" strokeLinejoin="round" {...props}>
-      <path d="m4 7 6.5 5L4 17M13.5 17H20" />
+      <path d="M4 8l6 4-6 4M14 16h6" />
     </svg>
   ),
 );
@@ -27,3 +27,14 @@ export const TerminalAppIcon = forwardRef<SVGSVGElement, LucideProps>(
   },
 );
 TerminalAppIcon.displayName = "TerminalAppIcon";
+
+/** Cloud/remote variant, using the existing AgentSam Code identity geometry. */
+export const CloudTerminalIcon = forwardRef<SVGSVGElement, LucideProps>(
+  ({ size=24, color="currentColor", strokeWidth=3.5, absoluteStrokeWidth, ...props }, ref) => (
+    <svg ref={ref} xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 72 56" fill="none" stroke={color} strokeWidth={absoluteStrokeWidth && typeof size==="number" ? Number(strokeWidth)*72/size : strokeWidth} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M20 48C9.9 48 3 41.4 3 32.5c0-8 5.7-14.6 13.6-15.7C19 8.7 26.5 3 35.5 3c10 0 18.1 7.1 19.8 16.5C63 21 69 27.1 69 34.7 69 42.5 62.5 48 54 48h-8l-4 4H30l-4-4z"/>
+      <path d="m25 23 8 8-8 8m13 0h13"/>
+    </svg>
+  )
+);
+CloudTerminalIcon.displayName = "CloudTerminalIcon";

@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { TerminalDialogs } from "@/components/workbench/terminal-dialogs";
 import {
   CHECK_UPDATE_EVENT,
+  COMMANDS,
   NATIVE_COLOR_EVENT,
   NATIVE_MENU_EVENT,
   commandForKeyEvent,
@@ -119,11 +120,52 @@ export function NativeCommandBridge() {
       "shell.open_workspace": shell.shellOpenWorkspace,
     });
 
+    let commandVisibility: Record<string, boolean> = {};
+    let visibilityLoadedAt = 0;
+    let visibilityRequest: Promise<void> | null = null;
+    const refreshCommandVisibility = async () => {
+      if (visibilityRequest) return visibilityRequest;
+      visibilityRequest = (async () => {
+        try {
+          const response = await fetch("/api/settings/preferences", {
+            credentials: "same-origin",
+            headers: { accept: "application/json" },
+          });
+          if (response.ok) {
+            const payload = await response.json() as { preferences?: { commandVisibility?: Record<string, boolean> } };
+            const visibility = payload.preferences?.commandVisibility;
+            commandVisibility = visibility && typeof visibility === "object" ? visibility : {};
+          }
+        } catch {
+          // Fail open only when the account preference service is unavailable.
+        } finally {
+          visibilityLoadedAt = Date.now();
+          visibilityRequest = null;
+        }
+      })();
+      return visibilityRequest;
+    };
+    const runAvailableCommand = async (id: string) => {
+      const isOptionalUserAction = COMMANDS.some((command) => command.id === id && command.palette === true);
+      if (isOptionalUserAction) {
+        if (Date.now() - visibilityLoadedAt > 10_000) await refreshCommandVisibility();
+        if (commandVisibility[id] === false) {
+          toast.error("This action is disabled in your account command settings.");
+          return "disabled";
+        }
+      }
+      return runCommand(id);
+    };
+    const onCommandPreferencesChanged = () => {
+      visibilityLoadedAt = 0;
+    };
+    window.addEventListener("agentsam:command-preferences-changed", onCommandPreferencesChanged);
+
     function onKey(event: KeyboardEvent) {
       const id = commandForKeyEvent(event);
       if (!id) return;
       event.preventDefault();
-      void runCommand(id);
+      void runAvailableCommand(id);
     }
     window.addEventListener("keydown", onKey);
 
@@ -148,7 +190,7 @@ export function NativeCommandBridge() {
       void attach<unknown>(NATIVE_MENU_EVENT, (payload) => {
         const command = parseMenuPayload(payload);
         if (command) {
-          void runCommand(command).then(
+          void runAvailableCommand(command).then(
             (result) => ack(`${command} -> ${result}`),
             (error) => ack(`${command} threw ${String(error)}`),
           );
@@ -165,6 +207,7 @@ export function NativeCommandBridge() {
       cancelled = true;
       unregister();
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("agentsam:command-preferences-changed", onCommandPreferencesChanged);
       for (const stop of stops) stop();
     };
   }, []);

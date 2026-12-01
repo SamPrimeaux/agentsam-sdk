@@ -194,7 +194,7 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
   assert.ok(calls.filter(c=>c.href.includes('/oauth/')||c.href===endpoint).every(c=>c.init.redirect==='manual'));
 
   await assert.rejects(completePluginOAuth(env,request,fetcher),/plugin_oauth_state_invalid/);
-  await assert.rejects(getRemotePluginToken(env,'au_another',pluginId,fetcher),/plugin_oauth_not_connected/);
+  await assert.rejects(getRemotePluginToken(env,'au_another',pluginId,fetcher),/plugin_installation_not_found/);
   const catalog=await listCatalogForAccount(env,accountId);
   const listed=catalog.platformPlugins.find(row=>row.pluginKey===pluginKey);
   assert.equal(listed.setupStatus,'connected');

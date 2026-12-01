@@ -75,6 +75,7 @@ import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } 
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
+import { handleStudioHooks } from "./studio-hooks.js";
 import { handleStudioMcps } from "./studio-mcps.js";
 import { handleStudioRules } from "./studio-rules.js";
 import { handleStudioAgentSettings } from "./studio-agents-settings.js";
@@ -990,8 +991,11 @@ export default {
       || url.pathname.startsWith("/api/settings/skills/");
     const isStudioMcps = url.pathname === "/api/settings/mcps"
       || url.pathname.startsWith("/api/settings/mcps/");
+    const isMcpWorkspacePolicy = url.pathname === "/api/plugins/mcp/workspace-policy";
     const isStudioRules = url.pathname === "/api/settings/rules"
       || url.pathname.startsWith("/api/settings/rules/");
+    const isStudioHooks = url.pathname === "/api/settings/hooks"
+      || url.pathname.startsWith("/api/settings/hooks/");
     const workspaceMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/workspace$/i.exec(url.pathname);
     const brandRegistryMatch = /^\/api\/brands\/([^/]+)$/i.exec(url.pathname);
     const isBrandRegistry = url.pathname === "/api/brands" || Boolean(brandRegistryMatch);
@@ -1599,6 +1603,15 @@ export default {
       catch(error){console.warn("studio_agent_settings_error",String(error?.message||error).slice(0,140));
         return json({ok:false,error:"agent_settings_unavailable"},503);}
     }
+    if (isMcpWorkspacePolicy) {
+      try {
+        const accountId=await sessionAccount()||await resolveMcpCliAccount(request,env,"workspace");
+        return await handleMcpWorkspacePolicy(request,env,accountId);
+      } catch(error) {
+        console.warn("studio_mcp_workspace_policy_error",String(error?.message||error).slice(0,150));
+        return json({ok:false,error:"mcp_workspace_policy_unavailable"},503);
+      }
+    }
     if (isStudioMcps) {
       try {
         if(url.pathname==="/api/settings/mcps/workspace-policy"){
@@ -1629,6 +1642,14 @@ export default {
       } catch(error) {
         console.warn('studio_rules_error',String(error?.message||error).slice(0,150));
         return json({ok:false,error:'rules_unavailable'},503);
+      }
+    }
+    if (isStudioHooks) {
+      try {
+        return await handleStudioHooks(request,env,await sessionUser());
+      } catch(error) {
+        console.warn('studio_hooks_error',String(error?.message||error).slice(0,150));
+        return json({ok:false,error:'hooks_unavailable'},503);
       }
     }
     if (isTerminalConnect) {

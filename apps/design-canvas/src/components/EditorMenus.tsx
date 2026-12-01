@@ -1,10 +1,10 @@
+import {AgentSamMark} from './AgentSamMark';
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   BarChart3, Check, ChevronDown, Circle, Code2, Copy, Diamond, Download, FileJson,
   Grid3X3, Image, Library, Maximize2, MoreHorizontal, Pin, Play, Plus,
-  Pencil, Presentation, Share2, Shapes, Square, Star, StickyNote, Table2, Trash2, Triangle, Type, ArrowRight, ChevronRight, MessageSquare, Folder, RefreshCw, HardDrive, Shield, X, FileText, Sparkles,
-  ZoomIn, ZoomOut, Eye, Magnet, Ruler, Hand, MousePointer2, Columns2, List,
+  Pencil, Presentation, Share2, Shapes, Square, Star, StickyNote, Table2, Trash2, Triangle, Type, ArrowRight, ChevronRight, MessageSquare, Folder, RefreshCw, HardDrive, Shield, X, FileText, ZoomIn, ZoomOut, Eye, Magnet, Ruler, Hand, MousePointer2, Columns2, List,
 } from 'lucide-react';
 import { makeSlidePreset, type ChartType, type CreativeObject, type CreativeType } from '../creative-model';
 
@@ -419,6 +419,6 @@ export function SlideInsertToolbar({ activeTool, onToolChange, onText, onImage, 
     </MenuPopover>
     <span className="dcx-slide-insert-divider" aria-hidden="true"/>
     <button type="button" className="dcx-slide-insert-action" aria-label="Add comments" title="Add comments" onClick={onComment}><MessageSquare size={16}/><span>Comment</span></button>
-    {onAsk ? <button type="button" className="dcx-slide-insert-action is-agent" aria-label="Ask AgentSam" title="Ask AgentSam" onClick={onAsk}><Sparkles size={16}/><span>Ask AgentSam</span></button> : null}
+    {onAsk ? <button type="button" className="dcx-slide-insert-action is-agent" aria-label="Ask AgentSam" title="Ask AgentSam" onClick={onAsk}><AgentSamMark size={16}/><span>Ask AgentSam</span></button> : null}
   </div>;
 }

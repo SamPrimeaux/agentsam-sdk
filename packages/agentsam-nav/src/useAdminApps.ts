@@ -39,6 +39,7 @@ export interface AdminAppsDirectoryProps {
   updateApp?(key: string, enabled: boolean): Promise<void>;
   onOpenApp?(href: string, app?: AdminInstallableApp): void;
   onInstalled?(): void;
+  variant?: 'compact' | 'settings';
 }
 
 export type AdminAppsView = 'installed' | 'browse' | 'all';

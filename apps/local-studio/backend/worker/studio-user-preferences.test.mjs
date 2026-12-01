@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleStudioAccountAvatar } from './studio-user-preferences.js';
+import { handleStudioAccountAvatar, handleStudioUserPreferences } from './studio-user-preferences.js';
 
 test('AgentSam app persists authenticated avatar preference without new tables', async () => {
   let json = '{"settings_general":{"openLastProject":true}}';
@@ -58,4 +58,80 @@ test('profile source is independent of saved photo and follows selected companio
   assert.equal((await (await call('initials')).json()).mode,'initials');
   assert.equal(JSON.parse(json).account_avatar_url,'/media/profile.png');
   assert.equal((await call('invalid')).status,400);
+});
+
+
+test('command palette visibility is account-scoped and preserves existing UI preferences', async () => {
+  const rows = new Map();
+  const env = {
+    DB: {
+      prepare() {
+        return {
+          bind(accountId, serialized) {
+            return {
+              async first() {
+                return { ui_preferences_json: rows.get(accountId) || '{}' };
+              },
+              async run() {
+                rows.set(accountId, serialized);
+                return { success: true };
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const url = 'https://agentsam.inneranimalmedia.com/api/settings/preferences';
+  const get = async (accountId) =>
+    handleStudioUserPreferences(new Request(url), env, accountId);
+  const put = async (accountId, body) =>
+    handleStudioUserPreferences(new Request(url, {
+      method: 'PUT',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'https://agentsam.inneranimalmedia.com',
+      },
+      body: JSON.stringify(body),
+    }), env, accountId);
+
+  assert.equal((await get(null)).status, 401);
+  const defaults = await (await get('alice')).json();
+  assert.deepEqual(defaults.preferences.commandVisibility, {});
+
+  const saved = await put('alice', {
+    openLastProject: true,
+    showRuntimeReceipts: false,
+    commandVisibility: { 'shell.new_terminal': false, 'chat.new': true },
+  });
+  assert.equal(saved.status, 200);
+  const preferences = (await (await get('alice')).json()).preferences;
+  assert.equal(preferences.openLastProject, true);
+  assert.deepEqual(preferences.commandVisibility, {
+    'shell.new_terminal': false,
+    'chat.new': true,
+  });
+
+  const generalOnly = await put('alice', {
+    openLastProject: false,
+    showRuntimeReceipts: true,
+  });
+  assert.equal(generalOnly.status, 200);
+  assert.deepEqual(
+    (await (await get('alice')).json()).preferences.commandVisibility,
+    { 'shell.new_terminal': false, 'chat.new': true },
+    'general preference updates must preserve command visibility',
+  );
+  assert.deepEqual(
+    (await (await get('bob')).json()).preferences.commandVisibility,
+    {},
+    'one account cannot inherit another account command settings',
+  );
+
+  const invalid = await put('alice', {
+    openLastProject: false,
+    showRuntimeReceipts: false,
+    commandVisibility: { '../unsafe': false },
+  });
+  assert.equal(invalid.status, 400);
 });

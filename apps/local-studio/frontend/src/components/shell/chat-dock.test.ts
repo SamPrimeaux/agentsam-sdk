@@ -5,7 +5,7 @@ import { calculateChatDockResize } from "./chat-dock.ts";
 
 test("chat/stage divider resizes within its available bounds", () => {
   assert.deepEqual(calculateChatDockResize("left", 420, -80, 1000), { dock: "left", width: 500, docked: false });
-  assert.deepEqual(calculateChatDockResize("left", 420, 400, 1000), { dock: "left", width: 280, docked: false });
+  assert.deepEqual(calculateChatDockResize("left", 420, 400, 1000), { dock: "left", width: 240, docked: false });
 });
 
 test("dragging beyond the expanded stage limit docks AgentSam chat on the right", () => {
@@ -17,7 +17,7 @@ test("dragging beyond the collapsed stage limit docks AgentSam chat on the left"
 });
 
 test("one pointer drag cannot bounce the chat pane repeatedly between sides", () => {
-  assert.deepEqual(calculateChatDockResize("right", 1000, 900, 1000, true), { dock: "right", width: 280, docked: false });
+  assert.deepEqual(calculateChatDockResize("right", 1000, 900, 1000, true), { dock: "right", width: 240, docked: false });
 });
 
 

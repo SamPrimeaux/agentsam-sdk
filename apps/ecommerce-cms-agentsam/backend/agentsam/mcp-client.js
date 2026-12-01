@@ -2,7 +2,6 @@
  * Inner Animal MCP client — service dispatch via AGENTSAM_BRIDGE_KEY.
  *
  * Service discovery SSOT: agentsam_plugins (D1).
- * agentsam_mcp_servers is a temporary compatibility projection only.
  * Production fails closed when the registry has no MCP endpoint — no baked-in URLs.
  */
 
@@ -27,9 +26,8 @@ function stripSlash(url) {
  *
  * Hierarchy:
  *   1. agentsam_plugins.endpoint_url (+ metadata.authorization_server)
- *   2. agentsam_mcp_servers.url (legacy projection only)
- *   3. LOCAL_DEV_MCP_URL when ALLOW_MCP_DEV_FALLBACK=1
- *   4. fail closed — ok:false, error: mcp_endpoint_not_configured
+ *   2. LOCAL_DEV_MCP_URL when ALLOW_MCP_DEV_FALLBACK=1
+ *   3. fail closed — ok:false, error: mcp_endpoint_not_configured
  */
 export async function resolveIamBridgeEndpoints(env, opts = {}) {
   const explicitAccountId =
@@ -100,20 +98,7 @@ export async function resolveIamBridgeEndpoints(env, opts = {}) {
         }
       }
 
-      // Compatibility projection only — not a permanent second SSOT.
-      if (!mcpUrlValue) {
-        const server = await env.DB.prepare(
-          `SELECT url FROM agentsam_mcp_servers
-           WHERE account_id = ? AND server_key = ? AND is_active = 1
-           LIMIT 1`,
-        )
-          .bind(accountId, IAM_MCP_PLUGIN_KEY)
-          .first();
-        if (server?.url) {
-          mcpUrlValue = String(server.url).trim();
-          source = "agentsam_mcp_servers";
-        }
-      }
+
     } catch (err) {
       console.error("[mcp-client] plugin endpoint resolve failed", err?.message || err);
     }

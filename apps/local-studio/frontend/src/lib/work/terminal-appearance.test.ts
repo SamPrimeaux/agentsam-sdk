@@ -133,3 +133,29 @@ test("watchSessionAppearance fires only for its own session", () => {
   store.getState().patchSession("one", { background: "#000001" });
   assert.deepEqual(seen, ["#654321"]);
 });
+
+ test("font weight remains session-scoped and survives palette changes", () => {
+  const api = store.getState();
+  api.patchSession("weight-a", { fontWeight: 600, foreground: "#a4cdf5" });
+  const get = (id: string) => appearance.resolveAppearance({ tokens, defaultProfileId: "cms", override: store.getState().sessions[id] });
+  assert.equal(get("weight-a").fontWeight, 600);
+  assert.equal(get("weight-b").fontWeight, 400);
+  api.setProfile("weight-a", "remote");
+  assert.equal(get("weight-a").fontWeight, 600);
+  api.patchSession("weight-a", { fontWeight: 999 as never });
+  assert.equal(get("weight-a").fontWeight, 600);
+  api.resetSession("weight-a");
+  assert.equal(get("weight-a").fontWeight, 400);
+});
+
+test("named profiles snapshot and restore complete appearance", () => {
+ const api=store.getState();
+ api.patchSession("preset-a",{background:"#123456",foreground:"#ffffff",fontWeight:600,fontSize:15});
+ const id=api.saveProfile("preset-a","Ocean");
+ assert.ok(id);
+ api.applySavedProfile("preset-b",id);
+ const resolved=appearance.resolveAppearance({tokens,defaultProfileId:"cms",override:store.getState().sessions["preset-b"]});
+ assert.equal(resolved.theme.background,"#123456");
+ assert.equal(resolved.fontWeight,600);
+ assert.equal(resolved.fontSize,15);
+});

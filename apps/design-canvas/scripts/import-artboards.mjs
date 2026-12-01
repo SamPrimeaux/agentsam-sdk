@@ -6,6 +6,12 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
+// Project exports use canvas.json (or HTML preview metadata), not the legacy catalog.
+if (process.argv.includes('--collection')) {
+  await import('./import-project-collection.mjs');
+  process.exit(0);
+}
+
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptDir, '../../..');
 const appRoot = path.join(repoRoot, 'apps/design-canvas');

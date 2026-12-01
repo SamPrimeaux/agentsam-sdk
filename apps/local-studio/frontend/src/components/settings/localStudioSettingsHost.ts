@@ -799,6 +799,19 @@ export const localStudioSettingsHost: SettingsHost = {
     await settingsRequest("/api/settings/preferences","PUT",preferences);
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
   },
+  async setCommandVisibility(id:string,visible:boolean){
+    if(!/^[a-z0-9][a-z0-9._:-]{0,119}$/i.test(id))throw new Error("command_id_invalid");
+    const current=await loadGeneralSettings();
+    await settingsRequest("/api/settings/preferences","PUT",{
+      openLastProject:current.openLastProject,
+      showRuntimeReceipts:current.showRuntimeReceipts,
+      commandVisibility:{...(current.commandVisibility||{}),[id]:visible},
+    });
+    if(typeof window!=="undefined"){
+      window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
+      window.dispatchEvent(new Event("agentsam:command-preferences-changed"));
+    }
+  },
   async updateStoragePreference(preference:SettingsStoragePreferenceInput){
     await settingsRequest("/api/settings/storage","PUT",preference);
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));

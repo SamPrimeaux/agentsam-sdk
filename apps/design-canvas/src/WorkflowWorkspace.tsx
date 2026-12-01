@@ -11,6 +11,16 @@ export const workflowTemplates: { id:string; title:string; description:string; c
     ['approval','Approve the thank-you draft','Check the greeting, delivery details, and tone.'],
     ['output','Return the approved draft','Hand the reviewed message to the account owner.'],
   ]},
+  { id:'team-onboarding', title:'Team onboarding', category:'People & operations', description:'Prepare a new teammate’s first week, with owner review before granting access.', icon:GitBranch, steps:[
+    ['approval','Confirm role and start date','Confirm the manager, role, start date and required access with the coordinator.'],
+    ['approval','Review first-week checklist','Prepare introductions, training, equipment and access requests. The owner reviews the checklist; no accounts are provisioned automatically.'],
+    ['output','Return onboarding checklist','Deliver the approved checklist with owners and due dates.'],
+  ]},
+  { id:'weekly-project-digest', title:'Weekly project digest', category:'Project management', description:'Turn project updates into a reviewed weekly summary of progress, risks and next steps.', icon:Workflow, steps:[
+    ['approval','Gather project updates','Supply current milestones, completed tasks, blockers and owner updates. Verify sources and reporting period.'],
+    ['approval','Review the weekly digest','Check facts, risks, decisions and next-week priorities. Confirm the intended audience.'],
+    ['output','Return the approved digest','Return a share-ready summary. Sending or scheduling requires a connected action and explicit approval.'],
+  ]},
   { id:'client-intake', title:'Client intake', description:'Check an inbound brief and hand off only the work your team accepts.', icon:GitBranch, steps:[
     ['approval','Check the intake brief','Verify the project goal, contact, deadline, and supplied files.'],
     ['approval','Confirm scope and owner','Have the coordinator accept scope and assign an owner.'],
@@ -46,7 +56,7 @@ function createGraph(template?:typeof workflowTemplates[number]):WorkflowGraph {
   const isBrandAssetTemplate=template?.id===brandAssetTemplateId;
   const nodes=isBrandAssetTemplate?brandAssetSteps.map((node,index)=>({...node,ui:{position:{x:40,y:35+index*148}}})):steps;
   return { id, workflowKey:id, scopeType:'platform', lifecycle:'draft', revision:0, displayName:template?.title||'Untitled workflow',
-    description:template?.description, ...(isBrandAssetTemplate?{metadata:{templateId:brandAssetTemplateId,templateVersion:1}}:{}), entryNodeKey:nodes[0]?.nodeKey, nodes,
+    description:template?.description, ...(template?{metadata:{templateId:template.id,templateVersion:1}}:{}), entryNodeKey:nodes[0]?.nodeKey, nodes,
     edges:nodes.slice(1).map((node,index)=>({fromNodeKey:nodes[index].nodeKey,toNodeKey:node.nodeKey,conditionType:'always'})),
   };
 }
@@ -117,8 +127,8 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
     {graph ? <header className="pt-wf-bar">
       <button className="pt-wf-icon" title="Workflow library" aria-label="Workflow library" onClick={()=>{if(JSON.stringify(graph)!==JSON.stringify(drafts.find(item=>item.id===graph.id))&&!window.confirm('Leave this workflow and discard unsaved changes?'))return;setGraph(null);setActions(false);}}><ArrowLeft size={18}/></button>
       <div className="pt-wf-menu-wrap">
-        {renameWorkflow?<form onSubmit={event=>{event.preventDefault();const title=String(new FormData(event.currentTarget).get('title')||'').trim();if(title)setGraph({...graph,displayName:title});setRenameWorkflow(false);}}><input name="title" aria-label="Workflow title" maxLength={160} required autoFocus defaultValue={graph.displayName} onFocus={event=>event.currentTarget.select()} onKeyDown={event=>{if(event.key==='Escape')setRenameWorkflow(false);}}/><button type="submit">Done</button></form>:<button className="pt-wf-bar-title" aria-label="Workflow actions" aria-expanded={actions} onClick={()=>setActions(!actions)}><Workflow size={17}/><span>{graph.displayName}</span><ChevronDown size={14}/></button>}
-        {actions&&<div className="pt-wf-popover"><button onClick={()=>{setActions(false);setRenameWorkflow(true);}}><Pencil size={15}/> Rename workflow</button><button disabled={busy} onClick={()=>void create({...graph,id:'wf_'+crypto.randomUUID(),revision:0,displayName:graph.displayName+' copy'})}><Copy size={15}/> Duplicate draft</button><button onClick={exportDraft}><Download size={15}/> Export workflow JSON</button>{onAsk&&<button onClick={()=>{setActions(false);onAsk(graph.displayName,graph.description||'');}}><MessageSquare size={15}/> Open AgentSam chat</button>}</div>}
+        {renameWorkflow?<form onSubmit={event=>{event.preventDefault();const title=String(new FormData(event.currentTarget).get('title')||'').trim();if(title){const next={...graph,displayName:title};setGraph(next);void save(next).then(setGraph).catch(cause=>setError((cause as Error).message));}setRenameWorkflow(false);}}><input name="title" aria-label="Workflow title" maxLength={160} required autoFocus defaultValue={graph.displayName} onFocus={event=>event.currentTarget.select()} onKeyDown={event=>{if(event.key==='Escape')setRenameWorkflow(false);}}/><button type="submit">Done</button></form>:<button className="pt-wf-bar-title" aria-label="Workflow actions" aria-expanded={actions} onClick={()=>setActions(!actions)}><Workflow size={17}/><span>{graph.displayName}</span><ChevronDown size={14}/></button>}
+        {actions&&<div className="pt-wf-popover"><button onClick={()=>{setActions(false);setRenameWorkflow(true);}}><Pencil size={15}/> Rename workflow</button><button disabled={busy} onClick={()=>{const id='wf_'+crypto.randomUUID();void create({...graph,id,workflowKey:id,revision:0,lifecycle:'draft',displayName:graph.displayName+' copy'});}}><Copy size={15}/> Duplicate draft</button><button onClick={exportDraft}><Download size={15}/> Export workflow JSON</button>{onAsk&&<button onClick={()=>{setActions(false);onAsk(graph.displayName,graph.description||'');}}><MessageSquare size={15}/> Open AgentSam chat</button>}</div>}
       </div>
       {isBrandAssetTemplate&&<button type="button" className="pt-wf-icon" aria-label="Configure brand workflow" aria-pressed={setupOpen} title="Configure brand workflow" onClick={()=>{setSetupOpen(!setupOpen);setChat(false);}}><Palette size={18}/></button>}
       <div className="pt-wf-mode" aria-label="Workspace view">
@@ -174,8 +184,8 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
       </aside>}
     </div> : <main className="pt-wf-library">
       <h1>Workflows</h1>
-      <p>Start with a template, then adjust its steps on the canvas.</p>
-      <div className="pt-wf-templates">{workflowTemplates.map(template=><button disabled={loading||busy} key={template.id} onClick={()=>void create(createGraph(template))}><span className="pt-wf-template-icon"><template.icon size={22}/></span><strong>{template.title}</strong><span>{template.description}</span><span className="pt-wf-template-link">Use template <ArrowRight size={15}/></span></button>)}</div>
+      <p>Choose a reusable workflow, edit its steps and review it before connecting live actions.</p>
+      <div className="pt-wf-templates">{[...workflowTemplates].sort((a,b)=>{const order=["customer-follow-up","team-onboarding","weekly-project-digest"];const rank=(id:string)=>order.includes(id)?order.indexOf(id):99;return rank(a.id)-rank(b.id)}).map(template=><button disabled={loading||busy} key={template.id} onClick={()=>void create(createGraph(template))}><span className="pt-wf-template-preview" aria-hidden="true"><svg viewBox="0 0 240 112"><path d="M120 28v15m0 26v15" stroke="currentColor" opacity=".32" strokeDasharray="3 3"/>{template.steps.slice(0,3).map(([kind,title],index)=><g key={index} transform={'translate(30 '+(5+index*36)+')'}><rect width="180" height="29" rx="7" fill="var(--pt-panel)" stroke="var(--pt-border)"/><rect x="6" y="6" width="17" height="17" rx="5" fill="var(--pt-hover)"/><path d={kind==='output'?'M11 14h7m-3-3 3 3-3 3':'M10 14l3 3 5-6'} fill="none" stroke="var(--pt-accent)" strokeWidth="1.4"/><text x="29" y="17" fontSize="9" fill="currentColor">{title.length>28?title.slice(0,27)+'…':title}</text></g>)}</svg></span><strong>{template.title}</strong><span>{template.description}</span><span className="pt-wf-template-link">Review draft <ArrowRight size={15}/></span></button>)}</div>
       <h2>Your drafts</h2>
       {loading?<p>Loading drafts…</p>:drafts.length?<div className="pt-wf-drafts">{drafts.map(item=><button key={item.id} onClick={()=>open(item)}><Workflow size={17}/><strong>{item.displayName}</strong><span>{item.nodes.length} steps</span><ArrowRight size={16}/></button>)}</div>:<p>Drafts you save on this device will appear here.</p>}
     </main>}

@@ -57,3 +57,41 @@
 .pt-wf-setup p,.pt-wf-setup ul{margin:0;color:var(--pt-muted)}
 .pt-wf-setup ul{padding-inline-start:20px}
 .pt-wf-setup .pt-wf-primary{justify-content:center}
+
+/* Compact shared workflow surface, container-aware rather than viewport-only. */
+.pt-wf-bar{min-height:42px;padding:4px 8px;gap:5px}
+.pt-wf-bar-title{padding:5px 7px;font-size:13px;font-weight:550}
+.pt-wf-icon{width:30px;height:30px;padding:5px}
+.pt-wf-mode{border:0;background:var(--pt-hover);border-radius:999px}
+.pt-wf-mode button{padding:5px 8px;border-radius:999px;font-size:12px}
+.pt-wf-mode button[aria-pressed=true]{background:var(--pt-panel)}
+.pt-wf-workspace .as-wf-header{min-height:36px;padding:3px 8px;background:var(--pt-bg)}
+.pt-wf-workspace .as-wf-editor-toolbar{padding:3px 8px;min-height:34px}
+.pt-wf-workspace .as-wf-button{min-height:28px;padding:4px 8px;border-radius:7px;font-size:11px}
+.pt-wf-workspace .as-wf-canvas-toolbar{min-height:32px;background:var(--pt-bg)}
+.pt-wf-workspace .as-wf-canvas-shell{min-height:0}
+.pt-wf-workspace .as-wf-node{border-radius:12px;box-shadow:0 4px 12px color-mix(in srgb,var(--pt-ink) 7%,transparent)}
+.pt-wf-library{width:min(100%,1080px);padding:clamp(16px,3vw,36px)}
+.pt-wf-library .pt-wf-templates{grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:12px}
+.pt-wf-library .pt-wf-templates>button{padding:9px;gap:8px;min-height:0;border-radius:13px;background:var(--pt-panel)}
+.pt-wf-template-preview{display:block;width:100%;aspect-ratio:240/112;background:var(--pt-bg);border:1px solid var(--pt-border);border-radius:8px;overflow:hidden}
+.pt-wf-template-preview svg{display:block;width:100%;height:100%}
+.pt-wf-library .pt-wf-templates>button>strong{font-size:14px}
+.pt-wf-library .pt-wf-templates>button>span:nth-last-child(2){font-size:12px;line-height:1.5}
+.pt-wf-template-link{font-size:11px;color:var(--pt-accent)}
+@container workflow-workspace (max-width:680px){
+ .pt-wf-bar{min-height:44px;gap:3px}
+ .pt-wf-bar-title{max-width:100%;font-size:12px}
+ .pt-wf-menu-wrap{flex:1}
+ .pt-wf-mode button span{display:none}
+ .pt-wf-mode button{width:32px;justify-content:center}
+ .pt-wf-workspace .as-wf-canvas-hint{display:none}
+ .pt-wf-workspace .as-wf-canvas-toolbar__group{gap:2px}
+ .pt-wf-workspace .as-wf-canvas-toolbar__group button span{display:none}
+ .pt-wf-workspace .as-wf-header__actions{gap:4px}
+ .pt-wf-workspace .as-wf-editor-toolbar{gap:3px}
+ .pt-wf-workspace .as-wf-inspector{max-width:100%;min-width:0}
+ .pt-wf-discussion{width:100%;max-width:100%;border-left:0}
+ .pt-wf-library .pt-wf-templates{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .pt-wf-library .pt-wf-templates>button>span:nth-last-child(2){font-size:11px}
+}

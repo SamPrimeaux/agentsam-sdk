@@ -8,17 +8,32 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import fs from 'node:fs';
 import path from 'node:path';
 
-export async function requestStudioMcp(suffix='', { method='GET', body, ...options }={}) {
+export async function requestMcpWorkspacePolicy(suffix='', options={}) {
   const authority=await (options.resolveAuthorityImpl||resolveAccountAuthority)(options);
   if(!authority?.value || authority.error)throw new Error('mcp_account_auth_required');
+  if(!String(authority.value).startsWith('aak_'))throw new Error('mcp_workspace_requires_account_api_key');
   const origin=resolveLocalStudioHostOrigin();
-  const response=await (options.fetchImpl||fetch)(new URL('/api/settings/mcps'+suffix,origin),{
-    method,redirect:'error',signal:AbortSignal.timeout(10000),
-    headers:{authorization:'Bearer '+authority.value,accept:'application/json',...(body?{'content-type':'application/json'}:{})},
-    ...(body?{body:JSON.stringify(body)}:{}),
+  const response=await (options.fetchImpl||fetch)(new URL('/api/plugins/mcp/workspace-policy'+suffix,origin),{
+    method:'GET',redirect:'error',signal:AbortSignal.timeout(10000),
+    headers:{authorization:'Bearer '+authority.value,accept:'application/json'},
   });
   const result=await response.json().catch(()=>null);
-  if(!response.ok||result?.ok!==true)throw new Error(result?.error||'mcp_studio_request_failed');
+  if(!response.ok||result?.ok!==true)throw new Error(result?.error||'mcp_workspace_policy_request_failed');
+  return result;
+}
+
+export async function requestCustomMcpRegistration(input,options={}) {
+  const authority=await (options.resolveAuthorityImpl||resolveAccountAuthority)(options);
+  if(!authority?.value || authority.error)throw new Error('mcp_account_auth_required');
+  if(!String(authority.value).startsWith('aak_'))throw new Error('mcp_registration_requires_account_api_key_with_mcp_servers_write');
+  const origin=resolveLocalStudioHostOrigin();
+  const response=await (options.fetchImpl||fetch)(new URL('/api/plugins/mcp',origin),{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+    headers:{authorization:'Bearer '+authority.value,accept:'application/json','content-type':'application/json'},
+    body:JSON.stringify(input),
+  });
+  const result=await response.json().catch(()=>null);
+  if(!response.ok||result?.ok!==true)throw new Error(result?.error||'mcp_registration_failed');
   return result;
 }
 
@@ -34,7 +49,7 @@ export function createNativeWorkspaceGrant({ root, workspaceId, connectionId, ..
   const boundRoot=fs.realpathSync(path.resolve(root));
   if(!workspaceId||!connectionId)throw new Error('mcp_workspace_context_required');
   const load=options.readRecord||readLocalRuntimeRecord;
-  const request=options.requestPolicy||((operation)=>requestStudioMcp('/workspace-policy?'+new URLSearchParams({workspace_id:workspaceId,connection_id:connectionId,operation}),options));
+  const request=options.requestPolicy||((operation)=>requestMcpWorkspacePolicy('?'+new URLSearchParams({workspace_id:workspaceId,connection_id:connectionId,operation}),options));
   return async ({ principal, operation }) => {
     try {
       const decision=await request(operation);
@@ -58,8 +73,8 @@ export function createNativeWorkspaceGrant({ root, workspaceId, connectionId, ..
 const TOOL_NAMES=['workspace.read','workspace.stat','workspace.list'];
 export async function serveNativeWorkspace({root,workspaceId,connectionId,...options}) {
   const boundRoot=fs.realpathSync(path.resolve(root));
-  const suffix='/workspace-policy?'+new URLSearchParams({workspace_id:workspaceId,connection_id:connectionId,operation:'workspace.read'});
-  const decision=await requestStudioMcp(suffix,options);
+  const suffix='?'+new URLSearchParams({workspace_id:workspaceId,connection_id:connectionId,operation:'workspace.read'});
+  const decision=await requestMcpWorkspacePolicy(suffix,options);
   if(!decision.accountId||fs.realpathSync(decision.root)!==boundRoot)throw new Error('mcp_workspace_root_mismatch');
   const principal={kind:'local',subject:decision.accountId,account_id:decision.accountId,scopes:['workspace:read']};
   const authorize=createNativeWorkspaceGrant({root:boundRoot,workspaceId,connectionId,...options});

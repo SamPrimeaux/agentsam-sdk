@@ -1,0 +1,786 @@
+{
+  "schema": "agentsam.design-canvas.collection.v1",
+  "id": "inner-animal-canvas-html-20261201",
+  "title": "Inner Animal Media · Canvas HTML export",
+  "archive": "8 · Canvas, all artboards-html.zip",
+  "archiveSha256": "b26966f244a5e7f8d0f8b274eb38705fd238efc4eb425f616acda07635fbeaa4",
+  "project": null,
+  "pages": [],
+  "designTokens": [],
+  "files": [
+    {
+      "path": "AgentSamMobile.dc.html",
+      "sha256": "516c288249f731f6c8d8f82675f3f23a5213b9f4c3edc0b7ec9264989431c03b"
+    },
+    {
+      "path": "AppInstall.dc.html",
+      "sha256": "c58732add1f064640e0702738980efc17f6accc1127123b14c88bd0d857146b0"
+    },
+    {
+      "path": "AppInstalled.dc.html",
+      "sha256": "9a1b65eb266a29d2ba2d130ab152944f2dc253d43777dbe8ca902ae9ee00bb65"
+    },
+    {
+      "path": "AppListing.dc.html",
+      "sha256": "fd53bae75afd4d8f029146ff6ba3129707da64a9f25dddf03118d4a1154da10f"
+    },
+    {
+      "path": "ButtonVariants.dc.html",
+      "sha256": "5cce5a4a4fa75ce9f5a6b4e69d323d3729e2e5d61cd9fb30a0ac12f69e741c59"
+    },
+    {
+      "path": "ButtonVariantsLight.dc.html",
+      "sha256": "c086b98794beb38f4fe718808cfc0438f5ae99a7b9a3c6c43177c8f5f80b1244"
+    },
+    {
+      "path": "CanvasEditor.dc.html",
+      "sha256": "fa4295da6804a422628124138a241658bf9c4763ae8ecfaf8c8bef98e00f55ae"
+    },
+    {
+      "path": "CanvasLibrary.dc.html",
+      "sha256": "87d5fe7ce36299c8add61042567228f1bd74ed7a6e2201e48310bbd56f0218d7"
+    },
+    {
+      "path": "Checkout.dc.html",
+      "sha256": "6bb00b6670d03b8e07ba6e5262408b711a3d4dd007fc9a12f35be09dffcb3f55"
+    },
+    {
+      "path": "ComponentSourceMap.dc.html",
+      "sha256": "49a5cbd8fda530f80cfbe67359f9edb27dbefbce84d5ab280bb15a9a538f01d8"
+    },
+    {
+      "path": "ComponentSourceMapLight.dc.html",
+      "sha256": "cdd4a3988e5d1a91eac9dad0977f7e144035cb5c0d71a661949146426b6fc6c1"
+    },
+    {
+      "path": "DesignCanvas.dc.html",
+      "sha256": "2c42b695745bb904b84b260a5a871f6bc71f6e707115bddf494f6e14e48dc6b3"
+    },
+    {
+      "path": "DesignCanvasJump.dc.html",
+      "sha256": "c52332dfec16498a78840dad2b3de5d1391739456d8bf7b6b607167c1d83a47c"
+    },
+    {
+      "path": "DesignCanvasLight.dc.html",
+      "sha256": "348616864dfab83ff772c0d07317c284d0853efd0b2d53e17b79d47df1cddd93"
+    },
+    {
+      "path": "DesignCanvasPlay.dc.html",
+      "sha256": "440e7865c4708c2f5e450a197c10462e90d01d7385ae556d34145ea336ea0c2e"
+    },
+    {
+      "path": "DesignCanvasPublish.dc.html",
+      "sha256": "83eaf4d05391c6c4a2ad0d7e4c14b3649d5d3d7abbfce1332d454c82cfb4f564"
+    },
+    {
+      "path": "DesignCanvasSettings.dc.html",
+      "sha256": "9d6f3bf530171c1e40be61ca2e9b52cc4dd2d253867285b477aa94bdbd84e0a6"
+    },
+    {
+      "path": "DesignCanvasSizes.dc.html",
+      "sha256": "c81d3a8865a8d1305f8f4d0437743338ef01e188d5c18b5ffb70118ae15d8486"
+    },
+    {
+      "path": "EditorEmbeds.dc.html",
+      "sha256": "35d2db82d3bb0a12a0777985f33eb4d2fd2b7f96a736e44205c9256bd7832c5e"
+    },
+    {
+      "path": "LoadingStates.dc.html",
+      "sha256": "0b2424479e5194a5e33bb3bfcc4466cbd50aec089eb33b468a5a11423069f4ec"
+    },
+    {
+      "path": "LoadingStatesLight.dc.html",
+      "sha256": "7e534c4578f2736a29215a3ffd63c0b94deb9f06235b706082fcf36d3ada953f"
+    },
+    {
+      "path": "Main.dc.html",
+      "sha256": "d2233c00b4076384fd763956c43f82eac46f2f25a5c85435efedf64c64365ab3"
+    },
+    {
+      "path": "MiniAgentSam.dc.html",
+      "sha256": "436893596a88ba46ca26b7a5c25056449968c3fede5f7992426e10df0ec77fc0"
+    },
+    {
+      "path": "MiniAgentSamLight.dc.html",
+      "sha256": "9a1a13f178b33a254b4b51a525c8099d407d883cef49fc1f05094d435eee9aa9"
+    },
+    {
+      "path": "MiniAgentSamPublish.dc.html",
+      "sha256": "02714c7d91dcf2d1fb93363a9ba16c81d314cbacd89d602a36f9a031f29e3b23"
+    },
+    {
+      "path": "MiniAgentSamSettings.dc.html",
+      "sha256": "2476d9a8ef123a19bcc6461d3e67b355c40dca2c75f8ddd297dc0be531441a42"
+    },
+    {
+      "path": "MsCanvas.dc.html",
+      "sha256": "7e0d69b2d4c4d175a0fdad33f4e7960afb8b6d36c9cb6eb6daec863a73c70a52"
+    },
+    {
+      "path": "Onboarding.dc.html",
+      "sha256": "82cc200c839cc654dc5c9a5743acb6fd3ac3884957f7c510368fde25eb6a32fe"
+    },
+    {
+      "path": "README.md",
+      "sha256": "9cb26289c0c144df6f89cf37af527e9c2e78e531c31e5e94f529f6dc79d9ac5c"
+    },
+    {
+      "path": "SetupGoals.dc.html",
+      "sha256": "e4f57556a8ba7c1f2c7a9fd6049fb0eda6bb4971b91e1bddca9ee9cd5cee364e"
+    },
+    {
+      "path": "Shell.dc.html",
+      "sha256": "c154fce0a8655887a1f34374a12b30742168d6595136884431f9008f064d2cbe"
+    },
+    {
+      "path": "ShellCollapsed.dc.html",
+      "sha256": "652cf76850e4ff7def4640d107948087cb41b0fe21a23424fd7b924ce1655d5d"
+    },
+    {
+      "path": "ShellLight.dc.html",
+      "sha256": "88b8b317124e4576d7842f35f50c4b39e4948016f45db84283e61065594cd7c8"
+    },
+    {
+      "path": "ShellModelMenu.dc.html",
+      "sha256": "0494daab621ad65b196719eb8c816d46dd3ebf1cb1aa7b61713bac0e052b7942"
+    },
+    {
+      "path": "ShellThreadMenu.dc.html",
+      "sha256": "645eeb6d8ae19144b4cb2c62c2971a4bf5faf2bb07f6abfc51895dcc711a4fd3"
+    },
+    {
+      "path": "SideAssistant.dc.html",
+      "sha256": "b62e5d1159d16e45d6ffc03f3c34fc49d7ffcb1e9a40ef016c10be13a448dbb8"
+    },
+    {
+      "path": "SideAssistantCollapsed.dc.html",
+      "sha256": "d7e1f80fa5114bd858b226fc2556867075074217c92e636b18fec80452ebf299"
+    },
+    {
+      "path": "SideAssistantLight.dc.html",
+      "sha256": "cb6646f6c4074cf5c81c43ca20d68dd88b1eebf83ab45203476e1585ac4db382"
+    },
+    {
+      "path": "SideAssistantMobile.dc.html",
+      "sha256": "8b34132be8be8c9f5ae16117c4d61f5c2f46b136e036aca0d93fc766f0f0cc0f"
+    },
+    {
+      "path": "SideAssistantWorkspace.dc.html",
+      "sha256": "9f1b93df62d996397d8afb57c12523f930cb209732539c74d79d6c4c45726535"
+    },
+    {
+      "path": "StoreToLibrary.dc.html",
+      "sha256": "5b2fb4ffe3cc9737d72f7a0011d92ab59d6cc1449e722c90947d1e7f2187ec91"
+    },
+    {
+      "path": "StyleSpec.dc.html",
+      "sha256": "e2b90dcb1ef8206cfbebb0b4673ee232f62e705d7a0651d766204a8f1161551b"
+    },
+    {
+      "path": "WelcomeHome.dc.html",
+      "sha256": "3a5bf2e166394f8f3701e1814486965f6fcc9cb10909ec35527f46ebf121125a"
+    },
+    {
+      "path": "support.js",
+      "sha256": "1d5402d76308a09051c1e02be62f6eb9b88690504423ab7fd561246679f0d8ae"
+    },
+    {
+      "path": "vendor/react-dom.js",
+      "sha256": "35f4f974f4b2bcd44da73963347f8952e341f83909e4498227d4e26b98f66f0d"
+    },
+    {
+      "path": "vendor/react.js",
+      "sha256": "d949f1c3687aedadcedac85261865f29b17cd273997e7f6b2bfc53b2f9d4c4dd"
+    }
+  ],
+  "boards": [
+    {
+      "id": "inner-animal-canvas-html-20261201:AgentSamMobile.dc.html",
+      "filename": "AgentSamMobile.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "AgentSam mobile",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 375,
+      "height": 812,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "516c288249f731f6c8d8f82675f3f23a5213b9f4c3edc0b7ec9264989431c03b"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:AppInstall.dc.html",
+      "filename": "AppInstall.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Install app",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "c58732add1f064640e0702738980efc17f6accc1127123b14c88bd0d857146b0"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:AppInstalled.dc.html",
+      "filename": "AppInstalled.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Installed app",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 1320,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "9a1b65eb266a29d2ba2d130ab152944f2dc253d43777dbe8ca902ae9ee00bb65"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:AppListing.dc.html",
+      "filename": "AppListing.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "App listing",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 1240,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "fd53bae75afd4d8f029146ff6ba3129707da64a9f25dddf03118d4a1154da10f"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:ButtonVariants.dc.html",
+      "filename": "ButtonVariants.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Button variants",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "5cce5a4a4fa75ce9f5a6b4e69d323d3729e2e5d61cd9fb30a0ac12f69e741c59"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:ButtonVariantsLight.dc.html",
+      "filename": "ButtonVariantsLight.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Button variants, light",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "c086b98794beb38f4fe718808cfc0438f5ae99a7b9a3c6c43177c8f5f80b1244"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:CanvasEditor.dc.html",
+      "filename": "CanvasEditor.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Canvas editor",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "fa4295da6804a422628124138a241658bf9c4763ae8ecfaf8c8bef98e00f55ae"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:CanvasLibrary.dc.html",
+      "filename": "CanvasLibrary.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Canvas library",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "87d5fe7ce36299c8add61042567228f1bd74ed7a6e2201e48310bbd56f0218d7"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:Checkout.dc.html",
+      "filename": "Checkout.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Start your trial",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "6bb00b6670d03b8e07ba6e5262408b711a3d4dd007fc9a12f35be09dffcb3f55"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:ComponentSourceMap.dc.html",
+      "filename": "ComponentSourceMap.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Component to source map",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "49a5cbd8fda530f80cfbe67359f9edb27dbefbce84d5ab280bb15a9a538f01d8"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:ComponentSourceMapLight.dc.html",
+      "filename": "ComponentSourceMapLight.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Component to source map, light",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "cdd4a3988e5d1a91eac9dad0977f7e144035cb5c0d71a661949146426b6fc6c1"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:DesignCanvas.dc.html",
+      "filename": "DesignCanvas.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Design canvas editor",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "2c42b695745bb904b84b260a5a871f6bc71f6e707115bddf494f6e14e48dc6b3"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:DesignCanvasJump.dc.html",
+      "filename": "DesignCanvasJump.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Design canvas, Jump to",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "c52332dfec16498a78840dad2b3de5d1391739456d8bf7b6b607167c1d83a47c"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:DesignCanvasLight.dc.html",
+      "filename": "DesignCanvasLight.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Design canvas, light",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "348616864dfab83ff772c0d07317c284d0853efd0b2d53e17b79d47df1cddd93"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:DesignCanvasPlay.dc.html",
+      "filename": "DesignCanvasPlay.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Design canvas, play-through",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "440e7865c4708c2f5e450a197c10462e90d01d7385ae556d34145ea336ea0c2e"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:DesignCanvasPublish.dc.html",
+      "filename": "DesignCanvasPublish.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Design canvas, publish",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "83eaf4d05391c6c4a2ad0d7e4c14b3649d5d3d7abbfce1332d454c82cfb4f564"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:DesignCanvasSettings.dc.html",
+      "filename": "DesignCanvasSettings.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Design canvas, theme settings",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "9d6f3bf530171c1e40be61ca2e9b52cc4dd2d253867285b477aa94bdbd84e0a6"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:DesignCanvasSizes.dc.html",
+      "filename": "DesignCanvasSizes.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Design canvas, screen sizes",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "c81d3a8865a8d1305f8f4d0437743338ef01e188d5c18b5ffb70118ae15d8486"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:EditorEmbeds.dc.html",
+      "filename": "EditorEmbeds.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Editor with app embeds",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "35d2db82d3bb0a12a0777985f33eb4d2fd2b7f96a736e44205c9256bd7832c5e"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:LoadingStates.dc.html",
+      "filename": "LoadingStates.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Loading states",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 1500,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "0b2424479e5194a5e33bb3bfcc4466cbd50aec089eb33b468a5a11423069f4ec"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:LoadingStatesLight.dc.html",
+      "filename": "LoadingStatesLight.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Loading states, light",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "7e534c4578f2736a29215a3ffd63c0b94deb9f06235b706082fcf36d3ada953f"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:Main.dc.html",
+      "filename": "Main.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Choose a plan",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 2200,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "d2233c00b4076384fd763956c43f82eac46f2f25a5c85435efedf64c64365ab3"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:MiniAgentSam.dc.html",
+      "filename": "MiniAgentSam.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Mini AgentSam on canvas",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "436893596a88ba46ca26b7a5c25056449968c3fede5f7992426e10df0ec77fc0"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:MiniAgentSamLight.dc.html",
+      "filename": "MiniAgentSamLight.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Mini AgentSam, light",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "9a1a13f178b33a254b4b51a525c8099d407d883cef49fc1f05094d435eee9aa9"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:MiniAgentSamPublish.dc.html",
+      "filename": "MiniAgentSamPublish.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Publish confirm",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "02714c7d91dcf2d1fb93363a9ba16c81d314cbacd89d602a36f9a031f29e3b23"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:MiniAgentSamSettings.dc.html",
+      "filename": "MiniAgentSamSettings.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Mini AgentSam, settings open",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "2476d9a8ef123a19bcc6461d3e67b355c40dca2c75f8ddd297dc0be531441a42"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:MsCanvas.dc.html",
+      "filename": "MsCanvas.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Mobile Canvas, all artboards",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 375,
+      "height": 812,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "7e0d69b2d4c4d175a0fdad33f4e7960afb8b6d36c9cb6eb6daec863a73c70a52"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:Onboarding.dc.html",
+      "filename": "Onboarding.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Workspace setup",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "82cc200c839cc654dc5c9a5743acb6fd3ac3884957f7c510368fde25eb6a32fe"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:SetupGoals.dc.html",
+      "filename": "SetupGoals.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "What can we help you do",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "e4f57556a8ba7c1f2c7a9fd6049fb0eda6bb4971b91e1bddca9ee9cd5cee364e"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:Shell.dc.html",
+      "filename": "Shell.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Agent Sam shell",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "c154fce0a8655887a1f34374a12b30742168d6595136884431f9008f064d2cbe"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:ShellCollapsed.dc.html",
+      "filename": "ShellCollapsed.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Shell with panels collapsed",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "652cf76850e4ff7def4640d107948087cb41b0fe21a23424fd7b924ce1655d5d"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:ShellLight.dc.html",
+      "filename": "ShellLight.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "App shell, light",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "88b8b317124e4576d7842f35f50c4b39e4948016f45db84283e61065594cd7c8"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:ShellModelMenu.dc.html",
+      "filename": "ShellModelMenu.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Shell with model picker",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "0494daab621ad65b196719eb8c816d46dd3ebf1cb1aa7b61713bac0e052b7942"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:ShellThreadMenu.dc.html",
+      "filename": "ShellThreadMenu.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Shell with thread menu",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "645eeb6d8ae19144b4cb2c62c2971a4bf5faf2bb07f6abfc51895dcc711a4fd3"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:SideAssistant.dc.html",
+      "filename": "SideAssistant.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Side Assistant",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "b62e5d1159d16e45d6ffc03f3c34fc49d7ffcb1e9a40ef016c10be13a448dbb8"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:SideAssistantCollapsed.dc.html",
+      "filename": "SideAssistantCollapsed.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Side Assistant, collapsed",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "d7e1f80fa5114bd858b226fc2556867075074217c92e636b18fec80452ebf299"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:SideAssistantLight.dc.html",
+      "filename": "SideAssistantLight.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Side Assistant, light",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "cb6646f6c4074cf5c81c43ca20d68dd88b1eebf83ab45203476e1585ac4db382"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:SideAssistantMobile.dc.html",
+      "filename": "SideAssistantMobile.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Side Assistant, mobile sheet",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "8b34132be8be8c9f5ae16117c4d61f5c2f46b136e036aca0d93fc766f0f0cc0f"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:SideAssistantWorkspace.dc.html",
+      "filename": "SideAssistantWorkspace.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Agent workspace",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "9f1b93df62d996397d8afb57c12523f930cb209732539c74d79d6c4c45726535"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:StoreToLibrary.dc.html",
+      "filename": "StoreToLibrary.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Save to library",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 900,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "5b2fb4ffe3cc9737d72f7a0011d92ab59d6cc1449e722c90947d1e7f2187ec91"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:StyleSpec.dc.html",
+      "filename": "StyleSpec.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Style spec",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 1700,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "e2b90dcb1ef8206cfbebb0b4673ee232f62e705d7a0651d766204a8f1161551b"
+    },
+    {
+      "id": "inner-animal-canvas-html-20261201:WelcomeHome.dc.html",
+      "filename": "WelcomeHome.dc.html",
+      "family": "inner-animal-canvas-html-20261201",
+      "title": "Welcome home",
+      "category": "Inner Animal Media · Canvas HTML export / HTML export",
+      "page": "export",
+      "width": 1440,
+      "height": 1400,
+      "x": 0,
+      "y": 0,
+      "interactive": true,
+      "source_sha256": "3a5bf2e166394f8f3701e1814486965f6fcc9cb10909ec35527f46ebf121125a"
+    }
+  ]
+}

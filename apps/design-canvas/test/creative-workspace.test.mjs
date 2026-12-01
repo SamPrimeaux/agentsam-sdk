@@ -201,13 +201,14 @@ test('Design Canvas template browser reads studio_templates and applies real sto
   assert.ok(!app.includes('brandGuidelinesSlides'), 'Brand Guidelines must not be generated from the old hardcoded runtime deck');
 });
 
-test('Code handoff opens a fresh design-aware Work session and preserves repository context', async () => {
+test('Code handoff opens a fresh design-aware Code session and preserves repository context', async () => {
   const app = await readFile(appPath, 'utf8');
   const host = await readFile(new URL('../../local-studio/frontend/src/components/workbench/creative-workspace-stage.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes('onOpenCode({ artifactId: artifact.id'), 'the handoff must retain the selected artifact');
-  assert.ok(host.includes('const chatId = store.startChat();'), 'the handoff must open a separate Work conversation instead of reusing the canvas parent chat');
-  assert.ok(host.includes('store.renameChat(chatId, "New session");'), 'the new conversation must have the expected Work session identity');
-  assert.ok(host.includes('navData.onModeChange?.("work");'), 'the handoff must enter Work mode');
+  assert.ok(host.includes('const chatId = store.createCodeSession();'), 'the handoff must create a separate Code session instead of reusing the canvas parent chat');
+  assert.ok(host.includes('store.renameChat(chatId, context?.title || "New code session");'), 'the new Code session keeps the selected artifact title');
+  assert.ok(host.includes('window.dispatchEvent(new CustomEvent("agentsam:navigate", {detail:{to:"/admin/agentsam"}}));'), 'the handoff navigates to the shared AgentSam Code workspace');
+  assert.ok(host.includes('store.setActiveCodeProject(project?.id || null);'), 'the host preserves the selected filesystem-backed Code project');
   assert.ok(host.includes('item.id === store.activeProjectId && item.kind === "filesystem"'), 'the host must resolve the selected filesystem-backed Work project');
   assert.ok(host.includes('Use the currently selected filesystem-backed AgentSam Work project'), 'an existing repository must be preserved as context');
   assert.ok(host.includes('No filesystem-backed project is currently selected. Ask the user which existing repository to connect before making code changes.'), 'missing repository context must be explicit without inventing a project');
@@ -385,7 +386,7 @@ test('creative app uses the shared workspace frame and host-owned integration bo
   assert.doesNotMatch(source, /An eight-slide starting deck for your identity/);
   assert.doesNotMatch(source, /brandGuidelinesSlides/);
   assert.doesNotMatch(source, /disabled=\{!onAsk\}/, 'standalone mode must not show dead host-integration controls');
-  assert.match(source, /\{onAsk \? <button className=\"dcx-setup-card\"/);
+  assert.match(source, /\{onAsk \? <>/, 'host-only actions render only when the host adapter exists');
   const referenceSource = await readFile(new URL('../src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
   for (const internalLabel of ['Source-backed artboards', 'Source-owned HTML artboards', 'Session-only edits', 'This does not write into the Git checkout']) {
     assert.ok(!referenceSource.includes(internalLabel), internalLabel + ' must not leak into the product UI');
@@ -448,7 +449,7 @@ test('editor dropdowns portal above clipped toolbars while staying inside the em
   assert.match(menus, /menuRef\.current\?\.contains\(target\)/);
   assert.match(css, /\.dcx-root\{[^}]*position:relative;isolation:isolate/);
   assert.match(css, /\.dcx-menu-popover\{position:fixed;left:var\(--dcx-menu-left,0px\);top:var\(--dcx-menu-top,0px\);right:auto;bottom:auto;z-index:1200/);
-  assert.match(css, /\.dcx-library-nav-backdrop\{position:absolute;z-index:80/);
+  assert.match(menus, /getBoundingClientRect\(\)/, 'portal position is measured against the embedded workspace bounds');
 });
 
 test('Slides editor exposes reference-led layout, view, and bottom insert controls', async () => {
@@ -479,9 +480,10 @@ test('gallery artifact cards render native content previews and keep a three-col
   assert.match(css, /\.dcx-artifact-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:10px\}/);
 });
 
-test('Open artboard activates the selected sandbox preview instead of selecting the same card again', async () => {
+test('Opening an artboard enters edit mode and Play enables the sandbox preview', async () => {
   const source = await readFile(new URL('../src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
-  assert.match(source, /setSelected\(b\.id\);setFocus\(true\);setInteract\(true\)/);
+  assert.match(source, /function select\(board:Board\)[\s\S]*?setSelected\(board\.id\)[\s\S]*?setFocus\(true\)[\s\S]*?setInteract\(false\)/);
+  assert.match(source, /Play preview[\s\S]*?setInteract\(!interact\)/);
   const fit = source.slice(source.indexOf('function fitReference'), source.indexOf('useEffect', source.indexOf('function fitReference')));
   assert.doesNotMatch(fit, /setInteract\(false\)/);
 });
