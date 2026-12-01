@@ -3,10 +3,11 @@ import { ArrowLeft, ArrowRight, Box, ChevronDown, Code2, Download, Grid2X2, Hand
 import manifest from '../public/sources/manifest.json';
 import sourceDocuments from './source-documents.generated.json';
 import './source-library.css';
+import { inlineProjectScripts, projectDocuments, updateSourceProject, type SourceProjectDocument } from './source-project';
 
 type Board = { id:string;filename:string;family:string;title:string;category:string;page:string;width:number;height:number;x:number;y:number;interactive:boolean;stock_asset_id?:string;flex?:boolean };
 type Viewport = { id:string;label:string;width:number;height:number };
-type Props = { assetsBase?:string; onNativeCanvas?:()=>void; onExit?:()=>void; initialBoardId?:string };
+type Props = { onAsk?:(context:import('./creative-model').DesignCanvasAgentContext)=>void; artifactId?:string; assetsBase?:string; onNativeCanvas?:()=>void; onExit?:()=>void; initialBoardId?:string; project?:SourceProjectDocument; projectTitle?:string; onProjectChange?:(data:SourceProjectDocument)=>void };
 type Draft = { content:string; updatedAt:string; width?:number; height?:number };
 type Adjustment = { name:string; value:string; start:number; end:number };
 function sourceAdjustments(html:string):Adjustment[]{
@@ -18,12 +19,9 @@ function sourceAdjustments(html:string):Adjustment[]{
   return { name:match[1], value:match[2], start, end:start + match[2].length };
  });
 }
-const boards = manifest.boards as Board[];
-const documents = sourceDocuments as Record<string,string>;
 const viewports = ((manifest as {viewports?:Viewport[]}).viewports||[]);
 const preferredGroups = ['Desktop GPT shell','Design canvas','Side Assistant','miniAgentSam','Apps & embeds','Canvas & library','Onboarding & offers','Design system','Light & responsive','Browser & control','Media & motion','Platform stock'];
 // Collections come from the manifest; the preferred order only sorts the ones it knows.
-const groups = [...preferredGroups.filter(name=>boards.some(b=>b.category===name)),...Array.from(new Set(boards.map(b=>b.category))).filter(name=>!preferredGroups.includes(name))];
 const groupLabels:Record<string,string> = {'Video editor':'Video editor','Desktop GPT shell':'Workspace shell','Side Assistant':'Assistant','miniAgentSam':'Assistant widget','Canvas & library':'Canvas references','Light & responsive':'Responsive layouts','Browser & control':'Browser tools','Platform stock':'Platform templates'};
 const familyLabels:Record<string,string> = {agentsam:'AgentSam designs',onboarding:'Onboarding', 'onboarding-exports':'Onboarding templates',reference:'References',media:'Media',stock:'Platform templates','uploaded-artboards':'AgentSam artboards'};
 for (const collection of (manifest as {collections?:Array<{id:string;title:string}>}).collections || []) familyLabels[collection.id] = collection.title;
@@ -55,8 +53,12 @@ function changeStyle(html:string,layer:SourceLayer,property:string,value:string)
  const tag=re.test(raw)?raw.replace(re,()=>attr):raw.replace(/(\/?>)$/,()=>attr+(raw.endsWith('/>')?'/>':'>'));
  return html.slice(0,layer.start)+tag+html.slice(layer.end);
 }
-export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,initialBoardId}:Props){
- const initialBoard=boards.find(board=>board.id===initialBoardId);
+export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,initialBoardId,project,projectTitle,onProjectChange,onAsk,artifactId}:Props){
+ const [originalProject]=useState(project);
+ const [documents]=useState(()=>originalProject?projectDocuments(originalProject):sourceDocuments as Record<string,string>);
+ const [boards]=useState(()=>originalProject?originalProject.sourceProject.boards:manifest.boards as Board[]);
+ const groups=useMemo(()=>[...preferredGroups.filter(name=>boards.some(b=>b.category===name)),...Array.from(new Set(boards.map(b=>b.category))).filter(name=>!preferredGroups.includes(name))],[boards]);
+ const initialBoard=boards.find(board=>board.id===initialBoardId)||(originalProject?boards[0]:undefined);
  const [group,setGroup]=useState(initialBoard?.category||groups[0]);
  const [family,setFamily]=useState<string>(initialBoard?.family || 'all');
  const [query,setQuery]=useState('');
@@ -82,11 +84,12 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  const [split,setSplit]=useState(false);
  const [layerQuery,setLayerQuery]=useState('');
  const codeRef=useRef<HTMLTextAreaElement>(null);
- const [drafts,setDrafts]=useState<Record<string,Draft>>(readDrafts);
- const [persistent] = useState(()=>{try{const k=persistKey+'.probe';localStorage.setItem(k,'1');localStorage.removeItem(k);return true;}catch{return false;}});
+ const [drafts,setDrafts]=useState<Record<string,Draft>>(()=>originalProject?{}:readDrafts());
+ const [persistent] = useState(()=>{if(originalProject)return false;try{const k=persistKey+'.probe';localStorage.setItem(k,'1');localStorage.removeItem(k);return true;}catch{return false;}});
  const [source,setSource]=useState('');
  const [editing,setEditing]=useState('');
  const pendingEdits=useRef(new Map<string,string>());
+ useEffect(()=>{const warn=(event:BeforeUnloadEvent)=>{if(!pendingEdits.current.size)return;event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn);},[]);
  const layers=useMemo(()=>getSourceLayers(editing),[editing]);
  const layer=layers[layerIndex];
  const tokens=useMemo(()=>sourceAdjustments(editing),[editing]);
@@ -102,8 +105,15 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  },[sourcePosition,inspector,split]);
 
  const [message,setMessage]=useState('');
- const [notes,setNotes]=useState<Record<string,string>>(()=>{try{return JSON.parse(localStorage.getItem(persistKey+'.notes')||'{}')||{};}catch{return {};}});
+ const [notes,setNotes]=useState<Record<string,string>>(()=>{if(originalProject)return originalProject.sourceProject.notes;try{return JSON.parse(localStorage.getItem(persistKey+'.notes')||'{}')||{};}catch{return {};}});
  const [panning,setPanning]=useState(false);
+ const projectChangeRef=useRef(onProjectChange);
+ projectChangeRef.current=onProjectChange;
+ useEffect(()=>{
+  if(!originalProject||!projectChangeRef.current)return;
+  const next=updateSourceProject(originalProject,drafts,notes,selected);
+  if(JSON.stringify(next)!==JSON.stringify(project))projectChangeRef.current(next);
+ },[drafts,notes,originalProject]);
  const scrollRef=useRef<HTMLDivElement>(null);
  const fileInput=useRef<HTMLInputElement>(null);
  const pan=useRef<{x:number;y:number;left:number;top:number}|null>(null);
@@ -163,13 +173,14 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
    if(!data||data.__agentsam_canvas_need!==1||!Number.isInteger(data.id)||typeof data.path!=='string')return;
    const frames=document.querySelectorAll<HTMLIFrameElement>('.dca-app iframe');
    if(!Array.from(frames).some(frame=>frame.contentWindow===event.source))return;
-   const content=documents[data.path];
+   const linked=boards.find(board=>board.family+'/'+board.filename===data.path);
+   const content=(linked&&drafts[linked.id]?.content)||documents[data.path];
    if(typeof content!=='string')return;
    (event.source as Window).postMessage({__agentsam_canvas_document:1,id:data.id,body:content},'*');
   };
   window.addEventListener('message',handler);
   return()=>window.removeEventListener('message',handler);
- },[]);
+ },[boards,documents,drafts]);
 
  function closePicker(){setLeft(false);pickerRef.current?.focus();}
  function select(board:Board){
@@ -215,8 +226,8 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
   root?.addEventListener('keydown',onKey);
   return()=>root?.removeEventListener('keydown',onKey);
  },[left,menu,interact,commentsOpen,right]);
- function saveSource(){if(!active||!editing.trim())return;pendingEdits.current.delete(active.id);setDrafts(d=>({...d,[active.id]:{...d[active.id],content:editing,updatedAt:new Date().toISOString()}}));setMessage(persistent?'Changes saved in this browser. Export HTML to keep a copy.':'Changes saved for this session. Export HTML to keep a copy.');}
- function revertSource(){if(!active)return;pendingEdits.current.delete(active.id);const next={...drafts};delete next[active.id];setDrafts(next);setEditing(source);setMessage('Restored the bundled original.');}
+ function saveSource(){if(!active||!editing.trim())return;pendingEdits.current.delete(active.id);setDrafts(d=>({...d,[active.id]:{...d[active.id],content:editing,updatedAt:new Date().toISOString()}}));setMessage(originalProject?'Changes applied to the project. Check workspace save status for cloud confirmation.':persistent?'Reference draft saved in this browser only. Export HTML to keep a copy.':'Reference draft saved for this session only.');}
+ function revertSource(){if(!active)return;pendingEdits.current.delete(active.id);const next={...drafts};delete next[active.id];setDrafts(next);setEditing(source);setMessage(originalProject?'Restored the artboard to its opening revision.':'Restored the bundled original.');}
  function exportAll(){const payload={schema:'agentsam.design-canvas.drafts.v1',title:'Design Canvas edits',exportedAt:new Date().toISOString(),drafts,notes};download('agentsam-design-canvas-edits.json',JSON.stringify(payload,null,2),'application/json');}
  async function importAll(file?:File){if(!file)return;try{const data=JSON.parse(await file.text());if(data.schema!=='agentsam.design-canvas.drafts.v1'||!data.drafts||typeof data.drafts!=='object')throw Error('This file is not a valid design export.');const valid=Object.fromEntries(Object.entries(data.drafts).filter(([id,v])=>boards.some(b=>b.id===id)&&typeof (v as Draft)?.content==='string'&&((v as Draft).content.length<250000))) as Record<string,Draft>;Object.keys(valid).forEach(id=>pendingEdits.current.delete(id));setDrafts(old=>({...old,...valid}));if(active&&valid[active.id])setEditing(valid[active.id].content);setNotes(old=>({...old,...(data.notes||{})}));setMessage('Imported '+Object.keys(valid).length+' edited artboards.');}catch(err){setMessage('This file could not be imported. Check the format and try again.');}}
  function srcDoc(board:Board){
@@ -224,6 +235,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
   const selecting=focus&&!interact&&board.id===active?.id;
   if(content&&selecting){const nodes=getSourceLayers(content);for(let i=nodes.length-1;i>=0;i--){const n=nodes[i];const raw=content.slice(n.start,n.end);content=content.slice(0,n.start)+raw.replace(/(\/?>)$/,' data-pt-layer="'+i+'"$1')+content.slice(n.end);}}
   if(!content)return '<p>This reference could not be opened.</p>';
+  if(originalProject){try{content=inlineProjectScripts(content,board,documents);}catch{return '<p>This source contains an invalid script dependency.</p>';}}
   const folder=board.filename.includes('/')?board.filename.slice(0,board.filename.lastIndexOf('/')+1):'';
   const root=new URL(base+'/'+board.family+'/'+folder,location.href).href;
   const own=JSON.stringify(board.family+'/'+board.filename);
@@ -273,16 +285,17 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  }
  const noteKey=active ? active.id+(layer?':layer:'+layerIndex:'') : '';
  const exportHTML=()=>{if(active)download(safeFile(active.filename),editing,'text/html');};
- const projectName=familyLabels[family]||'PrimeTech';
+ const projectName=projectTitle||familyLabels[family]||'PrimeTech';
+ const exit=()=>{if(pendingEdits.current.size&&!window.confirm('Discard unsaved source edits?'))return;onExit?.();};
  const fullScreen=()=>{
   if(document.fullscreenElement===rootRef.current){void document.exitFullscreen();return;}
   void rootRef.current?.requestFullscreen().catch(()=>setMessage('Full screen is unavailable here.'));
  };
  return <div ref={rootRef} data-focused-creative={onExit ? 'true' : undefined} className={"dca-app"+(compact?" is-compact":"")}>
   <header className="dca-topbar">
-   {onExit&&<button className="dca-icon" aria-label="Back to templates" title="Back to templates" onClick={onExit}><ArrowLeft size={17}/></button>}
+   {onExit&&<button className="dca-icon" aria-label="Back to templates" title={originalProject?"Back to workspace library":"Back to templates"} onClick={exit}><ArrowLeft size={17}/></button>}
    <div className="dca-location">
-    <span className="dca-project">{projectName}</span>
+    <span className="dca-project">{projectName}{!originalProject?" · Reference":""}</span>
     <button ref={pickerRef} className="dca-picker-trigger" aria-label="Switch artboard" aria-expanded={left} onClick={()=>{setMenu(null);setLeft(!left);if(compact){setRight(false);setCommentsOpen(false);}}}>
      <span>{focus?active?.title:groupLabels[group]||group.replace(projectName+' / ','')}</span><ChevronDown size={14}/>
     </button>
@@ -315,7 +328,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
      <button className="dca-icon" aria-label="Close artboard picker" onClick={closePicker}><X size={16}/></button>
     </div>
     <div className="dca-picker-filters">
-     <select aria-label="Collection" value={family} onChange={e=>{const next=e.target.value;setFamily(next);setQuery('');const first=boards.find(b=>next==='all'||b.family===next);if(first)setGroup(first.category);}}><option value="all">All collections</option>{manifest.sets.map(id=><option key={id} value={id}>{familyLabels[id]||id}</option>)}</select>
+     <select aria-label="Collection" value={family} onChange={e=>{const next=e.target.value;setFamily(next);setQuery('');const first=boards.find(b=>next==='all'||b.family===next);if(first)setGroup(first.category);}}><option value="all">All collections</option>{(originalProject?[originalProject.sourceProject.collectionId]:manifest.sets).map(id=><option key={id} value={id}>{originalProject?projectName:familyLabels[id]||id}</option>)}</select>
      <select aria-label="Page" value={group} onChange={e=>{setGroup(e.target.value);setQuery('');}}>{groups.filter(name=>boards.some(b=>b.category===name&&(family==='all'||b.family===family))).map(name=><option key={name} value={name}>{groupLabels[name]||name.replace(projectName+' / ','')}</option>)}</select>
     </div>
     <div className="dca-picker-results">
@@ -394,14 +407,15 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
         </>:<p className="dca-muted">This artboard has no exported theme tokens. Select an element to change its styling in Properties, or open its HTML in Code.</p>}
        </div>}
        <footer className="dca-inspector-footer">
+        {originalProject&&onAsk&&active&&<button className="dca-icon" title="Ask AgentSam about selection" aria-label="Ask AgentSam about selection" onClick={()=>onAsk({artifactId,artifactType:'code',title:projectName,selection:{id:active.id,kind:layer?'source-element':'source-artboard',label:layer?.label||active.title,source:layer?editing.slice(layer.start,layer.end):editing.slice(0,12000)},comment:'Review this source selection in '+active.filename+'. Propose changes before applying them.'})}><MessageSquare size={15}/></button>}
         <button className="dca-save" disabled={!editing||editing===(currentDraft?.content||source)} onClick={saveSource}><Save size={14}/> Save and preview</button>
-        <button className="dca-icon" aria-label="Restore original artboard" title="Restore original artboard" disabled={!currentDraft&&editing===source} onClick={revertSource}><RotateCcw size={15}/></button>
+        <button className="dca-icon" aria-label={originalProject?"Restore opening revision":"Restore original artboard"} title={originalProject?"Restore opening revision":"Restore original artboard"} disabled={!currentDraft&&editing===source} onClick={revertSource}><RotateCcw size={15}/></button>
        </footer>
       </>}
     </aside>}
     {commentsOpen&&<aside className="dca-comments dca-side-panel" aria-label="Artboard comments">
      <div className="dca-panel-heading"><strong>Comments</strong><button className="dca-icon" aria-label="Close comments" onClick={()=>setCommentsOpen(false)}><X size={16}/></button></div>
-     {active&&<div className="dca-inspector-body"><h3>{layer?.label||active.title}</h3><textarea aria-label="Review comment" placeholder="Add a local comment" value={notes[noteKey]||''} onChange={e=>setNotes(n=>({...n,[noteKey]:e.target.value}))}/><p className="dca-muted">Saved in this browser.</p></div>}
+     {active&&<div className="dca-inspector-body"><h3>{layer?.label||active.title}</h3><textarea aria-label="Review comment" placeholder={originalProject?'Add a project comment':'Add a local comment'} value={notes[noteKey]||''} onChange={e=>setNotes(n=>({...n,[noteKey]:e.target.value}))}/><p className="dca-muted">{originalProject?"Project comments sync with the workspace.":"Reference comments stay in this browser."}</p></div>}
     </aside>}
   </div>
   {message?<div className="dca-message" role="status">{message}<Tooltip label="Dismiss notification"><button aria-label="Dismiss notification" onClick={()=>setMessage('')}><X size={14}/></button></Tooltip></div>:null}

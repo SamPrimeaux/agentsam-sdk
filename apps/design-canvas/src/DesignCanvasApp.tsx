@@ -14,6 +14,7 @@ import { sanitizeInlineSvg } from './svg';
 export type { DesignCanvasAgentContext } from './creative-model';
 import { WorkflowWorkspace, createWorkflowFromTemplate, workflowTemplates } from './WorkflowWorkspace';
 import { SourceLibraryApp } from './SourceLibraryApp';
+import { isSourceProject, sourceProjectActiveBoardId, unpackSourceCollection } from './source-project';
 import sourceManifest from '../public/sources/manifest.json';
 import { BrandCanvasApp } from './BrandCanvasApp';
 import {
@@ -1668,6 +1669,15 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
         if (response.status === 403) throw new Error(`The catalog entry is visible, but its saved R2 payload is not authorized (${reason}). The template storage reference must be corrected before this can be opened.`);
         throw new Error(`The saved template could not be loaded (${reason}).`);
       }
+      if(template.kind === 'code_template' && template.specs?.source_format === 'design-canvas.collection.zip') {
+        if(!embedded || (remoteStore && !remoteReady)) throw new Error('Open this template in the authenticated Creative Workspace to create a durable project.');
+        const data=await unpackSourceCollection(await response.arrayBuffer(),String(template.specs?.package_sha256 || ''),template.id);
+        const artifact=makeArtifact('code',template.title,reidentifyCreativeData(data));
+        create(artifact);
+        setTemplateBrowserOpen(false);
+        setGalleryTemplates(false);
+        return true;
+      }
       const payload = await response.json() as StudioTemplatePayload;
       if (template.kind === 'automation_template') {
         const workflowId = String(template.specs?.workflow_id || '');
@@ -1879,7 +1889,9 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
           : active.type === 'system'
             ? <DesignSystemEditor artifact={active} onChange={updateActive} onAsk={ask} {...editorChrome}/>
             : active.type === 'code'
-              ? <AgentSamBuildEditor artifact={active} leading={leading} documentActions={documentActions} onOpenCode={onOpenCode}/>
+              ? isSourceProject(active.data)
+                ? <SourceLibraryApp key={active.id} project={active.data} projectTitle={active.name} artifactId={active.id} onAsk={onAskAgentSam} onProjectChange={updateActive} initialBoardId={sourceProjectActiveBoardId(active.data)} assetsBase="/design-canvas/sources" onExit={()=>{setRoute('gallery');setActiveId('');}}/>
+                : <AgentSamBuildEditor artifact={active} leading={leading} documentActions={documentActions} onOpenCode={onOpenCode}/>
               : <DesignEditor artifact={active} onChange={updateActive} onOpenReferences={openSourceTemplates} onAsk={ask} {...editorChrome}/> : null;
   if (route === 'brands') return <BrandCanvasApp canvasTools={canvasTools} onExit={() => setRoute(active ? 'editor' : 'gallery')}/>;
   if (route === 'workflows') return <WorkflowWorkspace canvasTools={canvasTools} initialDraft={initialWorkflowDraft} onClose={() => {
@@ -1956,7 +1968,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
           </div>
         </section>
         <section className="dcx-artifacts-section" aria-label="Saved work" hidden={galleryTemplates}><h2 className="dcx-gallery-section-title">{tab==='all'?'Recent':tab==='pinned'?'Pinned':tab==='shared'?'Shared with you':'Your work'}</h2>
-          {visible.length ? <div className={'dcx-artifact-grid' + (viewMode === 'list' ? ' is-list' : '')}>{visible.map((item) => <ArtifactCard key={item.id} artifact={item} onOpen={() => { if(item.type==='code'&&onOpenCode&&isCodeDocument(item.data)&&['localhost','127.0.0.1','::1'].includes(location.hostname)){onOpenCode({artifactId:item.id,artifactType:'code',title:item.name,codeFiles:item.data.files});return;} setActiveId(item.id); setRoute('editor'); }} onRename={() => renameArtifact(item.id)} onDuplicate={() => duplicate(item)} onTogglePin={() => togglePin(item.id)} onDelete={() => requestDelete(item.id)}/>)}</div> : <EmptyState title={query ? 'No matching work' : tab === 'pinned' ? 'Nothing pinned yet' : tab === 'shared' ? 'Nothing shared with you yet' : 'Your work will appear here'} description={query ? 'Try another search or clear the type filter.' : tab === 'pinned' ? 'Pin a document from its actions menu to find it here.' : tab === 'shared' ? 'Documents shared with you will appear here.' : 'Create a Page, Document, Spreadsheet, presentation, design system or whiteboard, or open Code to work in an existing project.'}/>}
+          {visible.length ? <div className={'dcx-artifact-grid' + (viewMode === 'list' ? ' is-list' : '')}>{visible.map((item) => <ArtifactCard key={item.id} artifact={item} onOpen={() => { if(item.type==='code'&&onOpenCode&&isCodeDocument(item.data)&&!isSourceProject(item.data)&&['localhost','127.0.0.1','::1'].includes(location.hostname)){onOpenCode({artifactId:item.id,artifactType:'code',title:item.name,codeFiles:item.data.files});return;} setActiveId(item.id); setRoute('editor'); }} onRename={() => renameArtifact(item.id)} onDuplicate={() => duplicate(item)} onTogglePin={() => togglePin(item.id)} onDelete={() => requestDelete(item.id)}/>)}</div> : <EmptyState title={query ? 'No matching work' : tab === 'pinned' ? 'Nothing pinned yet' : tab === 'shared' ? 'Nothing shared with you yet' : 'Your work will appear here'} description={query ? 'Try another search or clear the type filter.' : tab === 'pinned' ? 'Pin a document from its actions menu to find it here.' : tab === 'shared' ? 'Documents shared with you will appear here.' : 'Create a Page, Document, Spreadsheet, presentation, design system or whiteboard, or open Code to work in an existing project.'}/>}
         </section>
         {storageError ? <div className="dcx-storage-warning" role="status">{remoteStore ? 'Changes could not be saved to your AgentSam workspace.' : 'Changes could not be saved in this browser.'}</div> : null}
         {integrationNotice ? <div className="dcx-toast" role="status">{integrationNotice}<button type="button" aria-label="Dismiss message" onClick={() => setIntegrationNotice('')}><X size={13}/></button></div> : null}
