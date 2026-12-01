@@ -700,7 +700,7 @@ if (command === 'ast') {
   }
 } else if (command === 'start-local') {
   if (rest.includes('--help') || rest.includes('-h'))
-    console.log('agentsam start-local [--cwd /authorized/worktree] [--port 3099]\nRun separate local services for independent Git worktrees. Defaults to the current project and port 3099.');
+    console.log('agentsam start-local [--cwd /authorized/worktree] [--port 18766]\nRun separate local services for independent Git worktrees. Defaults to the current project and port 18766.');
   else await runStartLocal(parseStartLocalArgs(rest));
 } else if (command === 'ollama') {
   try {

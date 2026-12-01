@@ -61,7 +61,7 @@ export type Project = {
   kind?: "scratch" | "filesystem";
   /** Absolute host root when kind=filesystem (metadata only — contents are not authority) */
   workspaceRoot?: string | null;
-  /** Local PTY/FS base URL (e.g. http://127.0.0.1:3099) */
+  /** Local PTY/FS base URL (e.g. http://127.0.0.1:18766) */
   runtimeBaseUrl?: string | null;
   /** Workspace id from local runtime bootstrap */
   workspaceId?: string | null;

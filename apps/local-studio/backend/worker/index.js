@@ -1,4 +1,5 @@
 import nitroWorker from "../../.output/server/index.mjs";
+import { validateTerminalRuntimeTarget } from "./terminal-connect-policy.js";
 import { serveCadChessAsset } from "./cad-chess-assets.js";
 import { handleComposerActionAssetRequest } from "./composer-action-assets.js";
 import { handleStudioNotifications } from "./studio-notifications.js";
@@ -1644,6 +1645,10 @@ export default {
         return json({ ok: false, error: "execos_bridge_key_unavailable" }, 503);
       }
       const body = await request.json().catch(() => ({}));
+      const targetPolicyError = validateTerminalRuntimeTarget(body);
+      if (targetPolicyError) {
+        return json({ ok: false, ...targetPolicyError }, targetPolicyError.status);
+      }
       try {
         const upstream = await env.EXECOS.fetch("https://execos.internal/terminal/connect", {
           method: "POST",

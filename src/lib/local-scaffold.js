@@ -178,7 +178,7 @@ Useful local surfaces:
 \`\`\`bash
 npm run db:status
 npx agentsam                    # enter Agent Sam
-npx agentsam start-local        # PTY on ws://127.0.0.1:3099
+npx agentsam start-local        # PTY on ws://127.0.0.1:18766
 npm run ollama:setup            # optional local/free model config
 npm run ollama:status           # probe local Ollama + models
 \`\`\`
@@ -404,7 +404,7 @@ Local state:
 
 \`\`\`bash
 npx agentsam                  # enter the interactive Agent Sam experience
-npm run pty                  # local PTY on ws://127.0.0.1:3099
+npm run pty                  # local PTY on ws://127.0.0.1:18766
 npm run db:status
 npm run ollama:setup         # optional local/free model config
 npm run ollama:status        # local Ollama + model readiness

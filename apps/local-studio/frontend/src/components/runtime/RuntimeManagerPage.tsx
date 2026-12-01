@@ -16,6 +16,10 @@ type RuntimeCard = {
   detail: string;
   adapter: string;
   transport: string;
+  providerId: string;
+  location: "local" | "remote";
+  isolation: "none" | "container" | "sandbox";
+  lane: "local" | "remote" | "sandbox";
   state: RuntimeState;
   capabilities: string[];
   missing?: string[];
@@ -25,11 +29,11 @@ type RuntimeCard = {
 };
 
 const BASE_RUNTIMES: RuntimeCard[] = [
-  { id: "local", name: "My Computer", detail: "Native local host · Docker not required", adapter: "agentsamd", transport: "loopback_http", state: "unknown", capabilities: ["exec", "pty", "filesystem", "process"], icon: Monitor },
-  { id: "docker", name: "Docker (optional)", detail: "Optional local or remote container engine", adapter: "docker_engine", transport: "local_socket", state: "unknown", capabilities: ["exec", "pty", "filesystem"], icon: Container },
-  { id: "gcp", name: "Google Cloud", detail: "Remote machine", adapter: "agentsamd", transport: "cloudflare_tunnel", state: "unknown", capabilities: ["exec", "pty", "filesystem"], icon: Cloud },
-  { id: "cf-sandbox", name: "Cloudflare Sandbox", detail: "Isolated temporary workspace", adapter: "cloudflare_sandbox", transport: "service_binding", state: "unknown", capabilities: ["exec"], icon: Box },
-  { id: "cf-container", name: "Cloudflare Container", detail: "Hosted container workspace", adapter: "agentsamd", transport: "service_binding", state: "unknown", capabilities: ["exec", "filesystem"], icon: Cpu },
+  { id: "local", name: "My Computer", detail: "Native machine execution through agentsamd. Workspace files are provided by the local workspace service; Docker is not required.", adapter: "agentsamd", providerId: "agentsamd", transport: "loopback_http", location: "local", isolation: "none", lane: "local", state: "unknown", capabilities: ["exec", "pty", "process"], icon: Monitor },
+  { id: "docker", name: "Docker (optional)", detail: "A local container provider. Select it only when container isolation is requested; it is not the local machine runtime.", adapter: "docker_engine", providerId: "docker_engine", transport: "local_socket", location: "local", isolation: "container", lane: "local", state: "unknown", capabilities: ["exec", "pty", "container filesystem"], icon: Container },
+  { id: "gcp", name: "Google Cloud", detail: "Remote machine provider. Location is independent from isolation.", adapter: "agentsamd", providerId: "google_cloud", transport: "cloudflare_tunnel", location: "remote", isolation: "none", lane: "remote", state: "unknown", capabilities: ["exec", "pty"], icon: Cloud },
+  { id: "cf-sandbox", name: "Cloudflare Sandbox", detail: "Cloudflare's sandbox adapter. Sandbox is an isolation profile; Cloudflare is one provider that can implement it.", adapter: "cloudflare_sandbox", providerId: "cloudflare_sandbox", transport: "service_binding", location: "remote", isolation: "sandbox", lane: "sandbox", state: "unknown", capabilities: ["exec", "pty"], icon: Box },
+  { id: "cf-container", name: "Cloudflare Container", detail: "A provider-specific hosted container. It is not the generic sandbox selection.", adapter: "cloudflare_container", providerId: "cloudflare_container", transport: "service_binding", location: "remote", isolation: "container", lane: "sandbox", state: "unknown", capabilities: ["exec", "pty"], icon: Cpu },
 ];
 
 export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } = {}) {
@@ -41,7 +45,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
   const [expandedRuntime, setExpandedRuntime] = useState<string | null>(null);
   const [terminalTarget, setTerminalTarget] = useState<RuntimeKind | null>(null);
   const [terminalCwd, setTerminalCwd] = useState("");
-  const activeProject = useWorkStore((state) => state.projects.find((item) => item.id === state.activeProjectId));
+  const activeProject = useWorkStore((state) => state.projects.find((item) => item.id === (state.activeCodeProjectId ?? state.activeProjectId)));
   const createSession = useTerminalSessionStore((state) => state.createSession);
 
   async function refresh() {
@@ -74,8 +78,13 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
   // recently healthy, account-scoped machine may be selected for connection;
   // only the actual terminal handshake can mark it connected.
   const registeredMachine = (kind: RuntimeKind) => machines?.items.find((machine) => {
-    const provider = machine.provider.toLowerCase();
-    return Boolean(machine.connection_id) && (kind === "local" ? provider === "local" : kind === "gcp" ? /google_cloud|gcp/.test(provider) : false);
+    const provider = `${machine.provider || ""} ${machine.runtime_adapter || ""}`.toLowerCase().replaceAll("_", "-");
+    const matches = kind === "local" ? /agentsamd|local-host|\blocal\b/.test(provider)
+      : kind === "docker" ? /docker/.test(provider)
+      : kind === "gcp" ? /google-cloud|google_cloud|\bgcp\b/.test(provider)
+      : kind === "cf-sandbox" ? /cloudflare.*sandbox|cf-sandbox/.test(provider)
+      : /cloudflare.*container|cf-container/.test(provider);
+    return Boolean(machine.connection_id) && matches;
   });
   const healthyMachine = (machine: ReturnType<typeof registeredMachine>) => {
     const checkedAt = Number(machine?.health_checked_at || machine?.last_seen_at || 0);
@@ -119,7 +128,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
         </Button>
       </header> : null}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
-        <div><h2 className="text-sm font-semibold">Execution environments</h2><p className="mt-1 text-xs text-muted-foreground">Session health is taken from the actual runtime, not from plugin installation status.</p></div>
+        <div><h2 className="text-sm font-semibold">Execution providers</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Location, isolation and provider are independent. Local execution uses agentsamd directly; Docker is optional. Sandbox is an isolation mode, not a Cloudflare product.</p></div>
         <div className="flex items-center gap-2">
           {embedded ? <Button type="button" size="sm" variant="outline" disabled={loading} onClick={() => void refresh()}>
             {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh
@@ -142,7 +151,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
       <div className="grid gap-3">
         {runtimes.map((runtime) => {
           const Icon = runtime.icon;
-          const usable = runtime.state === "online" || ((runtime.id === "local" || runtime.id === "gcp") && runtime.state === "available");
+          const usable = runtime.state === "online" || ((runtime.id === "local" || runtime.id === "gcp" || runtime.id === "docker") && runtime.state === "available");
           return (
             <section key={runtime.id} className="rounded-xl border border-border bg-card p-4">
               <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3 sm:flex sm:items-start">
@@ -175,11 +184,14 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                   event.preventDefault();
                   const cwd = terminalCwd.trim();
                   createSession({
-                    cwd: cwd || undefined, cwdMode: "machine",
-                    connectionId: runtime.activeSession?.connectionId || runtime.machine?.connection_id || undefined,
-                    instanceId: runtime.activeSession?.instanceId || runtime.machine?.id,
-                    lane: runtime.activeSession?.lane || (runtime.id === "gcp" ? "remote" : "local"),
-                    runtimeLabel: runtime.activeSession?.runtimeLabel || runtime.name,
+                    cwd: cwd || (runtime.location === "local" ? activeProject?.workspaceRoot : undefined) || undefined, cwdMode: "machine",
+                    connectionId: runtime.machine?.connection_id || runtime.activeSession?.connectionId || "runtime-auto",
+                    instanceId: runtime.machine?.id || runtime.activeSession?.instanceId,
+                    lane: runtime.lane,
+                    runtimeProviderId: runtime.providerId,
+                    executionLocation: runtime.location,
+                    isolationMode: runtime.isolation,
+                    runtimeLabel: runtime.name,
                   });
                   setTerminalTarget(null);
                   useWorkStore.getState().setTerminalOpen(true);
@@ -201,7 +213,8 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
               ) : null}
               {expandedRuntime === runtime.id ? (
                 <div className="mt-4 grid gap-3 border-t border-border pt-4 text-xs sm:grid-cols-3">
-                  <div><p className="text-muted-foreground">Adapter</p><p className="mt-1 font-medium">{runtime.adapter}</p></div>
+                  <div><p className="text-muted-foreground">Provider</p><p className="mt-1 font-medium">{runtime.providerId}</p></div>
+                  <div><p className="text-muted-foreground">Location · isolation</p><p className="mt-1 font-medium">{runtime.location} · {runtime.isolation}</p></div>
                   <div><p className="text-muted-foreground">Connection transport</p><p className="mt-1 font-medium">{runtime.transport.replaceAll("_", " ")}</p></div>
                   <div><p className="text-muted-foreground">Expected capabilities</p><p className="mt-1 font-medium">{runtime.capabilities.join(", ")} (adapter contract)</p></div>
                   {runtime.activeSession ? <div className="sm:col-span-3"><p className="text-muted-foreground">Verified session</p><p className="mt-1 break-all font-medium">{runtime.activeSession.connectionId} · {runtime.activeSession.cwd || "Default directory"}</p></div> : <p className="text-muted-foreground sm:col-span-3">No active PTY session in this Work view. Use Connect terminal to request a live session; registered-machine health alone is not a terminal grant.</p>}

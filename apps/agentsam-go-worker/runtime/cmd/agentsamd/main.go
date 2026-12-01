@@ -102,12 +102,14 @@ func main() {
 			"capabilities": map[string]any{
 				"exec":                true,
 				"pty":                 runtime.GOOS != "windows",
-				"filesystem":          true,
-				"process":             true,
-				"git":                 true,
-				"ports":               true,
-				"hash":                true,
+				"filesystem":          false, // no dedicated native host filesystem routes are registered
+				"process":             true,  // authenticated /v1/exec
+				"git":                 false, // Git is available through the shell, not a daemon API
+				"ports":               false, // port forwarding belongs to the terminal control plane
+				"hash":                false, // no dedicated hash endpoint
 				"inspect":             true,
+				"docker":              true,
+				"docker.filesystem":   true,
 				"language.typescript": "ready",
 				"language.javascript": "ready",
 				"language.json":       "ready",
@@ -128,13 +130,14 @@ func main() {
 		refreshLangPackStatus()
 		langMu.Lock()
 		caps := map[string]any{
-			"exec":       true,
-			"pty":        runtime.GOOS != "windows",
-			"filesystem": true,
-			"process":    true,
-			"hash":       true,
-			"inspect":    true,
-			"docker":     true,
+			"exec":              true,
+			"pty":               runtime.GOOS != "windows",
+			"filesystem":        false, // host filesystem API is not registered
+			"process":           true,
+			"hash":              false,
+			"inspect":           true,
+			"docker":            true,
+			"docker.filesystem": true,
 		}
 		for k, v := range langState {
 			caps[k] = v.Status
