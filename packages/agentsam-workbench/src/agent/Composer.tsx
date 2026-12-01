@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type TextareaHTMLAttributes } from 'react';
 import type { AgentRunMode } from '@inneranimalmedia/agentsam-contracts';
 
 export interface AgentComposerProps {
@@ -15,6 +15,9 @@ export interface AgentComposerProps {
   toolbarStart?: ReactNode;
   /** Structured preview area for pending attachments, kept inside the composer surface. */
   attachmentPreview?: ReactNode;
+  /** Shared file-drop handling for hosts that support attachments. */
+  onFilesDrop?: (files: File[]) => void | Promise<void>;
+  dropHint?: string;
   toolbarEnd?: ReactNode;
   sendControl?: ReactNode;
   cancelControl?: ReactNode;
@@ -46,6 +49,8 @@ export function AgentComposer({
   placeholder = 'Work with AgentSam',
   toolbarStart,
   attachmentPreview,
+  onFilesDrop,
+  dropHint = 'Drop files to attach',
   toolbarEnd,
   sendControl,
   cancelControl,
@@ -57,6 +62,37 @@ export function AgentComposer({
   runMode = 'agent',
 }: AgentComposerProps) {
   const areaRef = useRef<HTMLTextAreaElement>(null);
+  const dragDepth = useRef(0);
+  const [dragActive, setDragActive] = useState(false);
+
+  function isFileDrag(event: DragEvent<HTMLDivElement>): boolean {
+    return Boolean(onFilesDrop && Array.from(event.dataTransfer?.types ?? []).includes('Files'));
+  }
+  function handleDragEnter(event: DragEvent<HTMLDivElement>) {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    dragDepth.current += 1;
+    setDragActive(true);
+  }
+  function handleDragOver(event: DragEvent<HTMLDivElement>) {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+  function handleDragLeave(event: DragEvent<HTMLDivElement>) {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (!dragDepth.current) setDragActive(false);
+  }
+  function handleDrop(event: DragEvent<HTMLDivElement>) {
+    if (!onFilesDrop || !event.dataTransfer?.files?.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragDepth.current = 0;
+    setDragActive(false);
+    void onFilesDrop(Array.from(event.dataTransfer.files));
+  }
 
   // Controlled draft changes (history restore, mode changes, attachments) must resize too.
   useEffect(() => { resize(); }, [value, maxHeight]);
@@ -82,11 +118,23 @@ export function AgentComposer({
 
   return (
     <div
-      className={containerClassName}
+      className={[containerClassName, onFilesDrop ? 'agentsam-composer-drop-enabled' : ''].filter(Boolean).join(' ')}
       data-agent-composer=""
       data-agent-mode={runMode}
+      data-drag-active={dragActive ? 'true' : undefined}
       aria-busy={streaming || undefined}
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
     >
+      {dragActive && onFilesDrop ? (
+        <div className="agentsam-composer-drop-overlay" role="status" aria-live="polite">
+          <span className="agentsam-composer-drop-mark" aria-hidden="true">＋</span>
+          <strong>{dropHint}</strong>
+          <small>Images · code · documents · slides · audio · video</small>
+        </div>
+      ) : null}
       {attachmentPreview ? <div className="agentsam-composer-attachments">{attachmentPreview}</div> : null}
       <textarea
         {...textareaProps}
