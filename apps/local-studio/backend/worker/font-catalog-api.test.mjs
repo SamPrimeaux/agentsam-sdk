@@ -77,7 +77,12 @@ function createR2Options(themeStore, userFonts) {
     fetchImpl: async (input, init = {}) => {
       const url = new URL(input);
       const method = String(init.method || 'GET').toUpperCase();
-      calls.push({ method, url: url.toString(), authorization: init.headers?.authorization || init.headers?.Authorization || '' });
+      calls.push({
+        method,
+        url: url.toString(),
+        authorization: init.headers?.authorization || init.headers?.Authorization || '',
+        cacheControl: init.headers?.['Cache-Control'] || init.headers?.['cache-control'] || '',
+      });
       const match = url.pathname.match(/\/accounts\/[^/]+\/r2\/buckets\/([^/]+)\/objects(?:\/(.+))?$/);
       if (!match) return new Response(null, { status: 404 });
       const bucketName = decodeURIComponent(match[1]);
@@ -376,7 +381,9 @@ test('font upload uses OAuth PUT, registers a hashed variant, lists and purges t
     assert.equal(removed.status, 200);
     assert.equal(removed.body.objectsRetained, false);
     assert.ok(!themeStore.has(key));
-    assert.ok(r2Options.calls.some(call => call.method === 'PUT'));
+    const putCall = r2Options.calls.find(call => call.method === 'PUT');
+    assert.ok(putCall);
+    assert.equal(putCall.cacheControl, 'public, max-age=31536000, immutable');
     assert.ok(r2Options.calls.some(call => call.method === 'DELETE'));
   } finally { DB.close(); }
 });
@@ -397,6 +404,38 @@ test('variable fonts with non-weight axes retain the variable flag without inven
     assert.equal(updated.status, 200);
     assert.equal(updated.body.font.variable, true);
     assert.equal(updated.body.font.variants[0].weight, '400');
+  } finally { DB.close(); }
+});
+
+test('R2 writes require OAuth item-write scope and enforce bucket ownership', async () => {
+  const { DB, env, themeStore, r2Options } = fixture();
+  try {
+    const noWriteScope = {
+      ...r2Options,
+      resolveCredential: async ({ explicitAccountId }) => ({
+        status: 'ready',
+        bearerToken: 'test-cloudflare-oauth-token',
+        accountId: explicitAccountId,
+        grantedScopes: ['workers-r2-bucket-item.read'],
+      }),
+    };
+    const form = new FormData();
+    form.set('family', 'No Write Permission');
+    form.set('slug', 'no-write-permission');
+    form.set('file', new File([new Uint8Array([9, 8, 7])], 'no-write.woff2', { type: 'font/woff2' }));
+    const denied = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/upload', form, accountA, {}, noWriteScope));
+    assert.equal(denied.status, 403);
+    assert.equal(denied.body.error, 'font_storage_permission_missing');
+    assert.ok(![...themeStore.keys()].some(key => key.includes('no-write-permission')));
+
+    const otherOwnerForm = new FormData();
+    otherOwnerForm.set('family', 'Other Owner Font');
+    otherOwnerForm.set('slug', 'other-owner-font');
+    otherOwnerForm.set('bucket_id', 'r2_user_fonts');
+    otherOwnerForm.set('file', new File([new Uint8Array([1, 1, 1])], 'other-owner.woff2', { type: 'font/woff2' }));
+    const ownerDenied = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/upload', otherOwnerForm, accountB, {}, r2Options));
+    assert.equal(ownerDenied.status, 403);
+    assert.equal(ownerDenied.body.error, 'font_bucket_not_owned');
   } finally { DB.close(); }
 });
 
