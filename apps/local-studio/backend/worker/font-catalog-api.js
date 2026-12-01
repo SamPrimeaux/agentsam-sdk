@@ -1,4 +1,11 @@
 import { readOauthR2Artifact } from './work-r2-read.js';
+import { CloudflareApiClient } from '@inneranimalmedia/agentsam-connector-cloudflare/api-client';
+import {
+  deleteCloudflareR2Object,
+  listCloudflareR2Objects,
+  uploadCloudflareR2Object,
+} from '@inneranimalmedia/agentsam-connector-cloudflare/families/media';
+import { resolveCloudflareCredential } from '@inneranimalmedia/agentsam-connector-cloudflare/credential';
 
 const BASE = '/api/studio/themes/fonts';
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -156,6 +163,22 @@ function unique(values) {
   return [...new Set(values.filter(value => value !== undefined && value !== null && value !== ''))];
 }
 
+function publicObjectUrl(row, key) {
+  if (!key || row?.bucket_name !== 'theme-store' ||
+      row?.ownership_type !== 'platform' || row?.owner_id !== 'platform') return null;
+  const domain = String(row.custom_domain || '').trim();
+  if (!domain) return null;
+  try {
+    const base = new URL(domain.includes('://') ? domain : 'https://' + domain);
+    if (base.protocol !== 'https:' || base.username || base.password ||
+        base.pathname !== '/' || base.search || base.hash) return null;
+    const objectPath = key.split('/').map(segment => encodeURIComponent(segment)).join('/');
+    return new URL(objectPath, base).toString();
+  } catch {
+    return null;
+  }
+}
+
 function summary(row, origin, basePath = BASE) {
   const variants = parseArray(row.variants_json);
   const subset = defaultSubset(variants);
@@ -188,7 +211,8 @@ function detail(row, origin, basePath = BASE) {
     ...(variant.bytes !== undefined ? { bytes: variant.bytes } : {}),
     ...(variant.sha256 ? { sha256: variant.sha256 } : {}),
     ...(variant.axes ? { axes: variant.axes } : {}),
-    url: variant.url || new URL(basePath + '/' + encodeURIComponent(row.slug) + '/files/' + index, origin).toString(),
+    url: variant.url || publicObjectUrl(row, variant.key) ||
+      new URL(basePath + '/' + encodeURIComponent(row.slug) + '/files/' + index, origin).toString(),
   }));
   return { ...item, variants };
 }
@@ -201,7 +225,7 @@ async function accountExists(DB, accountId) {
 }
 
 
-async function syncPlatformCatalog(request, env, accountId) {
+async function syncPlatformCatalog(request, env, accountId, options = {}) {
   if (!accountId) return json({ ok: false, error: 'unauthorized' }, 401);
   if (!mutationAllowed(request, new URL(request.url))) return json({ ok: false, error: 'origin_not_allowed' }, 403);
   const admin = await env.DB.prepare(
@@ -209,10 +233,32 @@ async function syncPlatformCatalog(request, env, accountId) {
   ).bind(accountId).first();
   if (Number(admin?.is_superadmin) !== 1) return json({ ok: false, error: 'font_catalog_sync_forbidden' }, 403);
 
-  if (!env.THEME_STORE || typeof env.THEME_STORE.get !== 'function') {
-    return json({ ok: false, error: 'font_manifest_storage_unavailable' }, 503);
+  const bucketRow = await env.DB.prepare(
+    "SELECT * FROM r2_buckets WHERE bucket_name = 'theme-store' AND ownership_type = 'platform' AND owner_id = 'platform' AND is_active = 1 LIMIT 1",
+  ).first();
+  if (!bucketRow?.id) return json({ ok: false, error: 'font_catalog_bucket_not_registered' }, 503);
+  if (bucketRow.access_mode !== 'oauth_api' || !bucketRow.connection_user_id ||
+      !bucketRow.connection_account_identifier) {
+    return json({ ok: false, error: 'font_storage_connection_required' }, 503);
   }
-  const manifestObject = await env.THEME_STORE.get('fonts/manifest.json');
+
+  const manifestObject = await readOauthR2Artifact(
+    env,
+    bucketRow.connection_user_id,
+    {
+      r2_bucket: bucketRow.bucket_name,
+      metadata_json: JSON.stringify({ cloudflare_account_id: bucketRow.connection_account_identifier }),
+    },
+    'fonts/manifest.json',
+    bucketRow.connection_account_identifier,
+    options.r2Options || {},
+  );
+  if (manifestObject instanceof Response) {
+    const failure = await manifestObject.json().catch(() => ({}));
+    const code = manifestObject.status === 404 ? 'font_manifest_not_found'
+      : failure.error || 'font_manifest_read_failed';
+    return json({ ok: false, error: code }, manifestObject.status);
+  }
   if (!manifestObject?.body) return json({ ok: false, error: 'font_manifest_not_found' }, 404);
   const manifestText = await new Response(manifestObject.body).text();
   let manifest;
@@ -223,10 +269,6 @@ async function syncPlatformCatalog(request, env, accountId) {
   if (!Array.isArray(families) || families.length < 1 || families.length > 900) {
     return json({ ok: false, error: 'font_manifest_families_invalid' }, 422);
   }
-  const bucketRow = await env.DB.prepare(
-    "SELECT id FROM r2_buckets WHERE bucket_name = 'theme-store' AND is_active = 1 LIMIT 1",
-  ).first();
-  if (!bucketRow?.id) return json({ ok: false, error: 'font_catalog_bucket_not_registered' }, 503);
 
   const statements = [];
   const slugs = [];
@@ -312,7 +354,7 @@ async function syncPlatformCatalog(request, env, accountId) {
 
 async function getFontRow(DB, slug, accountId) {
   return DB.prepare(
-    'SELECT f.*, b.bucket_name, b.custom_domain, b.public_dev_url, b.binding_name, b.access_mode, ' +
+    'SELECT f.*, b.bucket_name, b.custom_domain, b.public_dev_url, b.access_mode, ' +
     'b.connection_user_id, b.connection_account_identifier, b.ownership_type, b.owner_id ' +
     'FROM fonts f LEFT JOIN r2_buckets b ON b.id = f.bucket_id ' +
     'WHERE f.slug = ? AND f.is_active = 1 AND (f.account_id IS NULL OR f.account_id = ?) ' +
@@ -322,7 +364,7 @@ async function getFontRow(DB, slug, accountId) {
 
 async function getOwnedFont(DB, slug, accountId) {
   return DB.prepare(
-    'SELECT f.*, b.bucket_name, b.custom_domain, b.public_dev_url, b.binding_name, b.access_mode, ' +
+    'SELECT f.*, b.bucket_name, b.custom_domain, b.public_dev_url, b.access_mode, ' +
     'b.connection_user_id, b.connection_account_identifier, b.ownership_type, b.owner_id ' +
     'FROM fonts f LEFT JOIN r2_buckets b ON b.id = f.bucket_id ' +
     'WHERE f.slug = ? AND f.account_id = ? LIMIT 1',
@@ -338,6 +380,11 @@ async function getBucket(DB, bucketId) {
 async function ownedBucket(DB, bucketId, accountId, keys = []) {
   const bucket = await getBucket(DB, bucketId);
   if (!bucket) throw new Error('font_bucket_not_found');
+  if (bucket.access_mode !== 'oauth_api') throw new Error('font_bucket_oauth_required');
+  if (!bucket.connection_user_id ||
+      !/^[a-f0-9]{32}$/i.test(String(bucket.connection_account_identifier || ''))) {
+    throw new Error('font_storage_connection_required');
+  }
   if (bucket.ownership_type === 'platform' && bucket.owner_id === 'platform') {
     if (bucket.bucket_name !== 'theme-store') throw new Error('font_bucket_not_owned');
     const prefix = 'fonts/uploads/' + accountId + '/';
@@ -351,32 +398,66 @@ async function ownedBucket(DB, bucketId, accountId, keys = []) {
   return bucket;
 }
 
-function bindingFor(env, bucket) {
-  const names = [];
-  if (bucket?.bucket_name === 'theme-store') names.push('THEME_STORE');
-  if (bucket?.binding_name) names.push(bucket.binding_name);
-  for (const name of names) {
-    if (!/^[A-Z][A-Z0-9_]{1,63}$/.test(name)) continue;
-    const candidate = env?.[name];
-    if (candidate && typeof candidate.get === 'function' && typeof candidate.put === 'function' &&
-        typeof candidate.getWithMetadata !== 'function') return candidate;
+async function oauthR2Access(env, bucketRow, requiredScope, options = {}) {
+  const r2Options = options.r2Options || options;
+  if (bucketRow?.access_mode !== 'oauth_api') {
+    return { error: 'font_bucket_oauth_required', status: 409 };
   }
-  return null;
+  const ownerId = String(bucketRow.connection_user_id || '').trim();
+  const accountId = String(bucketRow.connection_account_identifier || '').trim();
+  if (!ownerId || !/^[a-f0-9]{32}$/i.test(accountId)) {
+    return { error: 'font_storage_connection_required', status: 401 };
+  }
+
+  const fetchImpl = r2Options.fetchImpl || fetch;
+  const resolveCredential = r2Options.resolveCredential || resolveCloudflareCredential;
+  let credential;
+  try {
+    credential = await resolveCredential({
+      env,
+      ownerId,
+      authMode: 'oauth',
+      explicitAccountId: accountId,
+      fetchImpl,
+    });
+  } catch {
+    return { error: 'font_storage_reconnect_required', status: 401 };
+  }
+  if (credential?.status !== 'ready' || !credential.bearerToken || credential.accountId !== accountId) {
+    return { error: 'font_storage_reconnect_required', status: 401 };
+  }
+  const grantedScopes = Array.isArray(credential.grantedScopes) ? credential.grantedScopes : [];
+  if (!grantedScopes.includes(requiredScope)) {
+    return { error: 'font_storage_permission_missing', status: 403 };
+  }
+
+  return {
+    client: new CloudflareApiClient({
+      apiToken: credential.bearerToken,
+      accountId,
+      authSource: 'oauth',
+      connectionId: credential.connectionId || null,
+      grantedScopes,
+      capabilityId: 'cloudflare.r2',
+      fetchImpl,
+      env: {},
+    }),
+    accountId,
+  };
 }
 
-async function readR2Object(env, row, variant, accountId, options = {}) {
+async function readR2Object(env, row, variant, options = {}) {
   if (!variant.key) return null;
-  const bucket = bindingFor(env, row);
-  if (bucket) return bucket.get(variant.key);
-  if (row.access_mode === 'oauth_api' && row.bucket_name) {
-    const connectionOwner = row.connection_user_id || accountId;
-    if (!connectionOwner) return Response.json({ ok: false, error: 'font_storage_connection_required' }, { status: 401 });
-    return readOauthR2Artifact(env, connectionOwner, {
-      r2_bucket: row.bucket_name,
-      metadata_json: JSON.stringify({ cloudflare_account_id: row.connection_account_identifier || '' }),
-    }, variant.key, row.connection_account_identifier || '', options);
+  if (row.access_mode !== 'oauth_api' || !row.bucket_name) {
+    return Response.json({ ok: false, error: 'font_bucket_oauth_required' }, { status: 409 });
   }
-  return Response.json({ ok: false, error: 'font_storage_binding_unavailable' }, { status: 503 });
+  if (!row.connection_user_id) {
+    return Response.json({ ok: false, error: 'font_storage_connection_required' }, { status: 401 });
+  }
+  return readOauthR2Artifact(env, row.connection_user_id, {
+    r2_bucket: row.bucket_name,
+    metadata_json: JSON.stringify({ cloudflare_account_id: row.connection_account_identifier || '' }),
+  }, variant.key, row.connection_account_identifier || '', options);
 }
 
 function formatForFont(keyOrUrl) {
@@ -407,7 +488,7 @@ function cssFor(row, requestUrl, subset, basePath = BASE) {
   const rules = [];
   variants.forEach((variant, index) => {
     if (variant.subset && variant.subset !== selectedSubset) return;
-    const sourceUrl = variant.url ||
+    const sourceUrl = variant.url || publicObjectUrl(row, variant.key) ||
       new URL(basePath + '/' + encodeURIComponent(row.slug) + '/files/' + index, requestUrl).toString();
     const format = formatForFont(variant.url || variant.key);
     const weight = variant.range || variant.weight || '400';
@@ -510,7 +591,7 @@ async function getFontFile(request, env, accountId, slug, index, options) {
   const variants = parseArray(row.variants_json);
   const variant = variants[index];
   if (!variant?.key) return json({ ok: false, error: 'font_file_not_found' }, 404);
-  const result = await readR2Object(env, row, variant, accountId, options);
+  const result = await readR2Object(env, row, variant, options);
   if (result instanceof Response) return result;
   if (!result?.body) return json({ ok: false, error: 'font_file_not_found' }, 404);
 
@@ -524,7 +605,7 @@ async function getFontFile(request, env, accountId, slug, index, options) {
   return new Response(result.body, { headers });
 }
 
-async function listObjects(request, env, accountId) {
+async function listObjects(request, env, accountId, options = {}) {
   if (!accountId) return json({ ok: false, error: 'unauthorized' }, 401);
   const params = new URL(request.url).searchParams;
   const bucketId = params.get('bucket_id') || 'r2_platform_theme_store';
@@ -542,24 +623,31 @@ async function listObjects(request, env, accountId) {
     return json({ ok: false, error: 'font_object_prefix_invalid' }, 400);
   }
 
-  const bucket = bindingFor(env, bucketRow);
-  if (!bucket || typeof bucket.list !== 'function') {
-    return json({ ok: false, error: 'font_bucket_listing_unavailable' }, 409);
-  }
+  const access = await oauthR2Access(env, bucketRow, 'workers-r2-bucket-item.read', options);
+  if (access.error) return json({ ok: false, error: access.error }, access.status);
   const limit = Math.min(1000, Math.max(1, Number.parseInt(params.get('limit') || '100', 10) || 100));
   const cursor = params.get('cursor') || undefined;
-  const result = await bucket.list({ prefix, limit, ...(cursor ? { cursor } : {}) });
+  const result = await listCloudflareR2Objects(access.client, bucketRow.bucket_name, {
+    prefix,
+    delimiter: '/',
+    jurisdiction: bucketRow.jurisdiction || 'default',
+    perPage: limit,
+    ...(cursor ? { cursor } : {}),
+  });
   return json({
     ok: true,
     bucketId,
     prefix,
-    items: (result.objects || []).map(object => ({
-      key: object.key,
-      size: object.size,
-      uploadedAt: object.uploaded ? object.uploaded.toISOString() : null,
-      etag: object.etag || null,
-      contentType: object.httpMetadata?.contentType || null,
-    })),
+    items: (result.objects || []).map(object => {
+      const uploaded = object.uploaded ? new Date(object.uploaded) : null;
+      return {
+        key: object.key,
+        size: object.size,
+        uploadedAt: uploaded && Number.isFinite(uploaded.getTime()) ? uploaded.toISOString() : null,
+        etag: object.etag || null,
+        contentType: object.http_metadata?.contentType || object.http_metadata?.content_type || null,
+      };
+    }),
     page: { truncated: Boolean(result.truncated), cursor: result.truncated ? result.cursor || null : null },
   });
 }
@@ -638,7 +726,7 @@ async function updateFont(request, env, accountId, slug, basePath = BASE) {
   return json({ ok: true, font: detail(row, request.url, basePath) });
 }
 
-async function deleteFont(request, env, accountId, slug) {
+async function deleteFont(request, env, accountId, slug, options = {}) {
   if (!accountId) return json({ ok: false, error: 'unauthorized' }, 401);
   if (!mutationAllowed(request, new URL(request.url))) return json({ ok: false, error: 'origin_not_allowed' }, 403);
   if (!(await accountExists(env.DB, accountId))) return json({ ok: false, error: 'account_not_found' }, 403);
@@ -656,17 +744,23 @@ async function deleteFont(request, env, accountId, slug) {
   const purge = new URL(request.url).searchParams.get('purge') === 'true';
   if (purge && keys.length) {
     const bucketRow = await getBucket(env.DB, row.bucket_id);
-    const bucket = bindingFor(env, bucketRow);
-    if (!bucket || typeof bucket.delete !== 'function') {
-      return json({ ok: false, error: 'font_bucket_delete_unavailable' }, 409);
+    if (!bucketRow) return json({ ok: false, error: 'font_bucket_not_found' }, 404);
+    try {
+      await ownedBucket(env.DB, bucketRow.id, accountId, keys);
+    } catch (error) {
+      return json({ ok: false, error: String(error?.message || 'font_bucket_not_owned') }, 403);
     }
-    await bucket.delete(keys);
+    const access = await oauthR2Access(env, bucketRow, 'workers-r2-bucket-item.write', options);
+    if (access.error) return json({ ok: false, error: access.error }, access.status);
+    for (const key of keys) {
+      await deleteCloudflareR2Object(access.client, bucketRow.bucket_name, key);
+    }
   }
   await env.DB.prepare('DELETE FROM fonts WHERE id = ? AND account_id = ?').bind(row.id, accountId).run();
   return json({ ok: true, deleted: true, objectsRetained: Boolean(keys.length && !purge) });
 }
 
-async function uploadFont(request, env, accountId, basePath = BASE) {
+async function uploadFont(request, env, accountId, basePath = BASE, options = {}) {
   if (!accountId) return json({ ok: false, error: 'unauthorized' }, 401);
   if (!mutationAllowed(request, new URL(request.url))) return json({ ok: false, error: 'origin_not_allowed' }, 403);
   if (!(await accountExists(env.DB, accountId))) return json({ ok: false, error: 'account_not_found' }, 403);
@@ -714,10 +808,8 @@ async function uploadFont(request, env, accountId, basePath = BASE) {
   } catch (error) {
     return json({ ok: false, error: String(error?.message || 'font_bucket_not_owned') }, 403);
   }
-  const uploadBucket = bindingFor(env, bucketRow);
-  if (!uploadBucket || typeof uploadBucket.put !== 'function') {
-    return json({ ok: false, error: 'font_bucket_upload_unavailable' }, 409);
-  }
+  const access = await oauthR2Access(env, bucketRow, 'workers-r2-bucket-item.write', options);
+  if (access.error) return json({ ok: false, error: access.error }, access.status);
 
   const existing = await getOwnedFont(env.DB, slug, accountId);
   if (existing && (existing.source !== 'upload' || existing.bucket_id !== bucketRow.id)) {
@@ -729,10 +821,13 @@ async function uploadFont(request, env, accountId, basePath = BASE) {
   const variants = [...priorVariants.filter(variant => !(variant.subset === subset && variant.weight === weight && variant.style === style)), nextVariant];
   const variableFlag = Boolean(existing?.variable || variable || range);
 
-  await uploadBucket.put(key, bytes, {
-    httpMetadata: { contentType, cacheControl: 'public, max-age=31536000, immutable' },
-    customMetadata: { account_id: accountId, font_slug: slug, sha256: hash },
-  });
+  await uploadCloudflareR2Object(
+    access.client,
+    bucketRow.bucket_name,
+    key,
+    Buffer.from(bytes),
+    { contentType, size: file.size },
+  );
 
   try {
     if (existing) {
@@ -748,11 +843,13 @@ async function uploadFont(request, env, accountId, basePath = BASE) {
         bucketRow.id, variableFlag ? 1 : 0, JSON.stringify(variants), cleanText(form.get('license'), 120)).run();
     }
   } catch (error) {
-    await uploadBucket.delete(key).catch(() => {});
+    await deleteCloudflareR2Object(access.client, bucketRow.bucket_name, key).catch(() => {});
     throw error;
   }
 
-  if (prior?.key && prior.key !== key) await uploadBucket.delete(prior.key).catch(() => {});
+  if (prior?.key && prior.key !== key) {
+    await deleteCloudflareR2Object(access.client, bucketRow.bucket_name, prior.key).catch(() => {});
+  }
   const row = await getOwnedFont(env.DB, slug, accountId);
   return json({ ok: true, font: detail(row, request.url, basePath) }, existing ? 200 : 201);
 }
@@ -767,9 +864,9 @@ export async function handleFontCatalogRequest(request, env, accountId, options 
   try {
     if (path === basePath && request.method === 'GET') return await listFonts(request, env, accountId, basePath);
     if (path === basePath && request.method === 'POST') return await createFont(request, env, accountId, basePath);
-    if (path === basePath + '/sync' && request.method === 'POST') return await syncPlatformCatalog(request, env, accountId);
-    if (path === basePath + '/upload' && request.method === 'POST') return await uploadFont(request, env, accountId, basePath);
-    if (path === basePath + '/objects' && request.method === 'GET') return await listObjects(request, env, accountId);
+    if (path === basePath + '/sync' && request.method === 'POST') return await syncPlatformCatalog(request, env, accountId, options);
+    if (path === basePath + '/upload' && request.method === 'POST') return await uploadFont(request, env, accountId, basePath, options);
+    if (path === basePath + '/objects' && request.method === 'GET') return await listObjects(request, env, accountId, options);
 
     const fileMatch = relativePath.match(/^\/([a-z0-9-]+)\/files\/(\d+)$/);
     if (fileMatch && request.method === 'GET') {
@@ -783,10 +880,15 @@ export async function handleFontCatalogRequest(request, env, accountId, options 
     if (slugMatch) {
       if (request.method === 'GET') return await getFont(request, env, accountId, slugMatch[1], basePath);
       if (request.method === 'PATCH') return await updateFont(request, env, accountId, slugMatch[1], basePath);
-      if (request.method === 'DELETE') return await deleteFont(request, env, accountId, slugMatch[1]);
+      if (request.method === 'DELETE') return await deleteFont(request, env, accountId, slugMatch[1], options);
     }
     return json({ ok: false, error: 'font_route_not_found' }, 404);
   } catch (error) {
+    const providerStatus = Number(error?.httpStatus || 0);
+    if (providerStatus === 401 || providerStatus === 403) {
+      return json({ ok: false, error: providerStatus === 403 ? 'font_storage_permission_denied' : 'font_storage_reconnect_required' }, providerStatus);
+    }
+    if (providerStatus === 404) return json({ ok: false, error: 'font_storage_object_not_found' }, 404);
     const code = String(error?.message || 'font_catalog_unavailable');
     const known = new Set([
       'json_content_type_required', 'json_object_required', 'font_variant_invalid',
@@ -796,7 +898,8 @@ export async function handleFontCatalogRequest(request, env, accountId, options 
       'font_axis_tag_invalid', 'font_axis_value_invalid', 'font_variants_required',
       'font_external_variant_required', 'font_r2_variant_required', 'font_variant_duplicate',
       'font_family_required', 'font_slug_invalid', 'font_category_invalid', 'font_bucket_required',
-      'font_bucket_not_found', 'font_bucket_not_owned', 'font_object_key_scope_invalid', 'font_bucket_upload_unavailable',
+      'font_bucket_not_found', 'font_bucket_not_owned', 'font_bucket_oauth_required',
+      'font_storage_connection_required', 'font_object_key_scope_invalid', 'font_bucket_upload_unavailable',
     ]);
     if (known.has(code)) return json({ ok: false, error: code }, 400);
     console.warn('font_catalog_request_failed', code.slice(0, 120));
