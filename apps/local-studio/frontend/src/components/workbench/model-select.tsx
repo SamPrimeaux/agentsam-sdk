@@ -67,11 +67,13 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
         if (state.modelSelectionMode === "auto") {
           const next = preferredChatModel(chatModels);
           // Keep the user's reasoning-effort choice when inventory refreshes.
-          setModelSelection({ ...state.modelSelection, provider: next.provider, model_id: next.model_id });
+          if (next) setModelSelection({ ...state.modelSelection, provider: next.provider, model_id: next.model_id });
         } else if (!activeIsEligible) {
           const next = preferredChatModel(chatModels);
-          setModelSelectionMode("auto");
-          setModelSelection({ provider: next.provider, model_id: next.model_id });
+          if (next) {
+            setModelSelectionMode("auto");
+            setModelSelection({ provider: next.provider, model_id: next.model_id });
+          }
         }
       }
     } catch (cause) {
