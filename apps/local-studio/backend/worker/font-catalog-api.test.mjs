@@ -31,7 +31,7 @@ class D1Memory {
       'id TEXT PRIMARY KEY, bucket_name TEXT NOT NULL, ownership_type TEXT NOT NULL DEFAULT \'platform\', ' +
       'owner_id TEXT, is_active INTEGER NOT NULL DEFAULT 1, custom_domain TEXT, public_dev_url TEXT, ' +
       'binding_name TEXT, access_mode TEXT DEFAULT \'binding\', connection_user_id TEXT, ' +
-      'connection_account_identifier TEXT)',
+      'connection_account_identifier TEXT, jurisdiction TEXT DEFAULT \'default\')',
     );
     this.sqlite.exec(readFileSync(new URL('../migrations/1412_fonts_catalog.sql', import.meta.url), 'utf8'));
     this.sqlite.prepare('INSERT INTO accounts (id) VALUES (?)').run(accountA);
@@ -39,59 +39,93 @@ class D1Memory {
     this.sqlite.prepare('INSERT INTO auth_users (id,is_superadmin) VALUES (?,1)').run(accountA);
     this.sqlite.prepare('INSERT INTO auth_users (id,is_superadmin) VALUES (?,0)').run(accountB);
     this.sqlite.prepare(
-      "INSERT INTO r2_buckets (id,bucket_name,ownership_type,owner_id,binding_name,access_mode) VALUES ('r2_platform_theme_store','theme-store','platform','platform','THEME_STORE','binding')",
-    ).run();
-    this.sqlite.prepare(
-      "INSERT INTO r2_buckets (id,bucket_name,ownership_type,owner_id,binding_name,access_mode) VALUES ('r2_user_fonts','sam-fonts','user',?,'USER_FONTS','binding')",
+      "INSERT INTO r2_buckets (id,bucket_name,ownership_type,owner_id,custom_domain,access_mode,connection_user_id,connection_account_identifier) VALUES ('r2_platform_theme_store','theme-store','platform','platform','cdn.inneranimalmedia.com','oauth_api',?,'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')",
     ).run(accountA);
+    this.sqlite.prepare(
+      "INSERT INTO r2_buckets (id,bucket_name,ownership_type,owner_id,access_mode,connection_user_id,connection_account_identifier) VALUES ('r2_user_fonts','sam-fonts','user',?,'oauth_api',?,'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')",
+    ).run(accountA, accountA);
   }
   prepare(sql) { return new D1Statement(this.sqlite, sql); }
   async batch(statements) { const results = []; for (const statement of statements) results.push(await statement.run()); return results; }
   close() { this.sqlite.close(); }
 }
 
-class MemoryBucket {
-  constructor() { this.objects = new Map(); }
-  async put(key, body, options = {}) {
-    const bytes = body instanceof Uint8Array ? body : new Uint8Array(await new Response(body).arrayBuffer());
-    this.objects.set(key, {
-      bytes,
-      httpMetadata: options.httpMetadata || {},
-      customMetadata: options.customMetadata || {},
-      uploaded: new Date(),
-      etag: 'etag-' + key,
-    });
-    return { key };
-  }
-  async get(key) {
-    const item = this.objects.get(key);
-    if (!item) return null;
-    return {
-      body: new Response(item.bytes).body,
-      httpMetadata: item.httpMetadata,
-      httpEtag: item.etag,
-      writeHttpMetadata(headers) {
-        if (item.httpMetadata.contentType) headers.set('content-type', item.httpMetadata.contentType);
-      },
-    };
-  }
-  async delete(keys) {
-    for (const key of Array.isArray(keys) ? keys : [keys]) this.objects.delete(key);
-  }
-  async list({ prefix = '', limit = 100, cursor } = {}) {
-    const keys = [...this.objects.keys()].filter(key => key.startsWith(prefix)).sort();
-    const start = cursor ? Math.max(0, keys.findIndex(key => key > cursor)) : 0;
-    const page = keys.slice(start, start + limit);
-    const truncated = start + limit < keys.length;
-    return {
-      objects: page.map(key => {
-        const item = this.objects.get(key);
-        return { key, size: item.bytes.length, uploaded: item.uploaded, etag: item.etag, httpMetadata: item.httpMetadata };
-      }),
-      truncated,
-      cursor: truncated ? page[page.length - 1] : undefined,
-    };
-  }
+function createR2Options(themeStore, userFonts) {
+  const accountIds = ['a'.repeat(32), 'b'.repeat(32)];
+  const grantedScopes = [
+    'workers-r2.read',
+    'workers-r2.write',
+    'workers-r2-bucket-item.read',
+    'workers-r2-bucket-item.write',
+  ];
+  const calls = [];
+  const storeFor = bucketName => bucketName === 'theme-store' ? themeStore
+    : bucketName === 'sam-fonts' ? userFonts : null;
+  return {
+    calls,
+    listConnections: async () => accountIds.map(cloudflareAccountId => ({
+      status: 'connected',
+      cloudflareAccountId,
+    })),
+    resolveCredential: async ({ explicitAccountId }) => ({
+      status: 'ready',
+      bearerToken: 'test-cloudflare-oauth-token',
+      accountId: explicitAccountId,
+      grantedScopes,
+      connectionId: 'cfoa_test_connection',
+    }),
+    fetchImpl: async (input, init = {}) => {
+      const url = new URL(input);
+      const method = String(init.method || 'GET').toUpperCase();
+      calls.push({ method, url: url.toString(), authorization: init.headers?.authorization || init.headers?.Authorization || '' });
+      const match = url.pathname.match(/\/accounts\/[^/]+\/r2\/buckets\/([^/]+)\/objects(?:\/(.+))?$/);
+      if (!match) return new Response(null, { status: 404 });
+      const bucketName = decodeURIComponent(match[1]);
+      const store = storeFor(bucketName);
+      if (!store) return new Response(null, { status: 404 });
+
+      if (!match[2] && method === 'GET') {
+        const prefix = url.searchParams.get('prefix') || '';
+        const cursor = url.searchParams.get('cursor') || '';
+        const all = [...store.entries()].filter(([key]) => key.startsWith(prefix)).sort(([a], [b]) => a.localeCompare(b));
+        const remaining = cursor ? all.filter(([key]) => key > cursor) : all;
+        const limit = Number(url.searchParams.get('per_page') || 100);
+        const page = remaining.slice(0, limit);
+        const truncated = page.length < remaining.length;
+        return Response.json({
+          success: true,
+          result: page.map(([key, bytes]) => ({
+            key,
+            size: bytes.byteLength,
+            etag: 'etag-' + key,
+            httpMetadata: { contentType: key.endsWith('.json') ? 'application/json' : 'font/woff2' },
+            uploaded: '2026-12-01T00:00:00.000Z',
+          })),
+          result_info: { truncated, cursor: truncated ? page[page.length - 1][0] : null, delimited: [] },
+        });
+      }
+
+      const key = match[2].split('/').map(decodeURIComponent).join('/');
+      if (method === 'GET') {
+        const bytes = store.get(key);
+        if (!bytes) return new Response(null, { status: 404 });
+        return new Response(bytes, {
+          status: 200,
+          headers: { 'content-type': key.endsWith('.json') ? 'application/json' : 'font/woff2' },
+        });
+      }
+      if (method === 'PUT') {
+        const bytes = new Uint8Array(await new Response(init.body).arrayBuffer());
+        store.set(key, bytes);
+        return new Response(null, { status: 200 });
+      }
+      if (method === 'DELETE') {
+        store.delete(key);
+        return Response.json({ success: true, result: {} });
+      }
+      return new Response(null, { status: 405 });
+    },
+  };
 }
 
 function request(method, path, body, headers = {}) {
@@ -106,8 +140,8 @@ function request(method, path, body, headers = {}) {
   return new Request(origin + path, init);
 }
 
-async function call(DB, env, method, path, body, accountId = accountA, headers = {}) {
-  return handleFontCatalogRequest(request(method, path, body, headers), env, accountId);
+async function call(DB, env, method, path, body, accountId = accountA, headers = {}, r2Options = {}) {
+  return handleFontCatalogRequest(request(method, path, body, headers), env, accountId, { r2Options });
 }
 
 async function json(response) {
@@ -116,8 +150,10 @@ async function json(response) {
 
 function fixture() {
   const DB = new D1Memory();
-  const bucket = new MemoryBucket();
-  const env = { DB, THEME_STORE: bucket, USER_FONTS: new MemoryBucket() };
+  const themeStore = new Map();
+  const userFonts = new Map();
+  const r2Options = createR2Options(themeStore, userFonts);
+  const env = { DB };
   const latinKey = 'fonts/inter/latin-wght-normal.abc123.woff2';
   const cyrillicKey = 'fonts/inter/cyrillic-wght-normal.def456.woff2';
   DB.sqlite.prepare(
@@ -127,9 +163,9 @@ function fixture() {
       { key: latinKey, subset: 'latin', weight: 'wght', range: '100 900', style: 'normal', bytes: 100, sha256: 'a'.repeat(64) },
       { key: cyrillicKey, subset: 'cyrillic', weight: 'wght', range: '100 900', style: 'normal', bytes: 110, sha256: 'b'.repeat(64) },
     ]), 'OFL-1.1');
-  bucket.objects.set(latinKey, { bytes: new Uint8Array([1, 2, 3]), httpMetadata: { contentType: 'font/woff2' }, uploaded: new Date(), etag: 'latin-etag' });
-  bucket.objects.set(cyrillicKey, { bytes: new Uint8Array([4, 5, 6]), httpMetadata: { contentType: 'font/woff2' }, uploaded: new Date(), etag: 'cyrillic-etag' });
-  return { DB, env, bucket };
+  themeStore.set(latinKey, new Uint8Array([1, 2, 3]));
+  themeStore.set(cyrillicKey, new Uint8Array([4, 5, 6]));
+  return { DB, env, themeStore, userFonts, r2Options };
 }
 
 test('catalog lists platform fonts and only the current account custom fonts', async () => {
@@ -175,7 +211,7 @@ test('account font shadows the platform slug without changing the platform row',
   } finally { DB.close(); }
 });
 
-test('CSS emits the exact variable range, selects one subset and uses same-origin file delivery', async () => {
+test('CSS emits the exact variable range, selects one subset and uses the public theme-store CDN', async () => {
   const { DB, env } = fixture();
   try {
     const result = await call(DB, env, 'GET', '/api/studio/themes/fonts/inter.css?subset=latin', undefined, null);
@@ -183,16 +219,18 @@ test('CSS emits the exact variable range, selects one subset and uses same-origi
     const css = await result.text();
     assert.match(css, /font-weight:100 900/);
     assert.match(css, /font-display:swap/);
-    assert.match(css, /\/api\/studio\/themes\/fonts\/inter\/files\/0/);
+    assert.match(css, /https:\/\/cdn\.inneranimalmedia\.com\/fonts\/inter\/latin-wght-normal\.abc123\.woff2/);
     assert.doesNotMatch(css, /cyrillic-wght/);
     assert.equal(result.headers.get('content-type'), 'text/css; charset=utf-8');
+    const detail = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/inter', undefined, null));
+    assert.equal(detail.body.font.variants[0].url, 'https://cdn.inneranimalmedia.com/fonts/inter/latin-wght-normal.abc123.woff2');
   } finally { DB.close(); }
 });
 
-test('R2 font file is streamed through the same-origin route with immutable caching', async () => {
-  const { DB, env } = fixture();
+test('OAuth R2 font file is streamed through the same-origin fallback route', async () => {
+  const { DB, env, r2Options } = fixture();
   try {
-    const response = await call(DB, env, 'GET', '/api/studio/themes/fonts/inter/files/0', undefined, null);
+    const response = await call(DB, env, 'GET', '/api/studio/themes/fonts/inter/files/0', undefined, null, {}, r2Options);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('content-type'), 'font/woff2');
     assert.match(response.headers.get('cache-control'), /immutable/);
@@ -233,8 +271,8 @@ test('external font CRUD is account-scoped and platform records stay read-only',
 });
 
 
-test('superadmin sync reads the R2 manifest, updates the platform catalog and is repeatable', async () => {
-  const { DB, env, bucket } = fixture();
+test('superadmin sync reads the R2 manifest through Cloudflare OAuth and is repeatable', async () => {
+  const { DB, env, themeStore, r2Options } = fixture();
   try {
     DB.sqlite.prepare(
       'INSERT INTO fonts (id,account_id,slug,family,category,source,variable,variants_json) VALUES (?,?,?,?,?,?,?,?)',
@@ -271,9 +309,9 @@ test('superadmin sync reads the R2 manifest, updates the platform catalog and is
         },
       ],
     };
-    await bucket.put('fonts/manifest.json', new TextEncoder().encode(JSON.stringify(manifest)));
+    themeStore.set('fonts/manifest.json', new TextEncoder().encode(JSON.stringify(manifest)));
 
-    const synced = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/sync', undefined, accountA));
+    const synced = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/sync', undefined, accountA, {}, r2Options));
     assert.equal(synced.status, 200);
     assert.equal(synced.body.families, 4);
     assert.equal(synced.body.variants, 4);
@@ -288,20 +326,15 @@ test('superadmin sync reads the R2 manifest, updates the platform catalog and is
     assert.equal(DB.sqlite.prepare('SELECT is_active FROM fonts WHERE id=?').get('fnt_old_font').is_active, 0);
     assert.equal(DB.sqlite.prepare('SELECT family FROM fonts WHERE id=?').get('fnt_account_inter').family, 'Account Inter');
 
-    const repeated = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/sync', undefined, accountA));
+    const repeated = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/sync', undefined, accountA, {}, r2Options));
     assert.equal(repeated.status, 200);
     assert.equal(DB.sqlite.prepare("SELECT COUNT(*) AS n FROM fonts WHERE account_id IS NULL AND source='fontsource' AND is_active=1").get().n, 4);
   } finally { DB.close(); }
 });
 
-test('catalog sync is denied to non-superadmins', async () => {
-  const { DB, env, bucket } = fixture();
+test('catalog sync is denied to non-superadmins before any OAuth R2 read', async () => {
+  const { DB, env } = fixture();
   try {
-    await bucket.put('fonts/manifest.json', new TextEncoder().encode(JSON.stringify({
-      families: [{ id: 'safe-font', family: 'Safe Font', category: 'sans-serif', files: [
-        { key: 'fonts/safe-font/latin-400-normal.woff2', subset: 'latin', weight: '400', style: 'normal', bytes: 10, sha256: 'e'.repeat(64) },
-      ] }],
-    })));
     const denied = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/sync', undefined, accountB));
     assert.equal(denied.status, 403);
     assert.equal(denied.body.error, 'font_catalog_sync_forbidden');
@@ -309,8 +342,8 @@ test('catalog sync is denied to non-superadmins', async () => {
   } finally { DB.close(); }
 });
 
-test('font upload writes to R2, registers a hashed variant, and supports purge delete', async () => {
-  const { DB, env, bucket } = fixture();
+test('font upload uses OAuth PUT, registers a hashed variant, lists and purges through OAuth DELETE', async () => {
+  const { DB, env, themeStore, r2Options } = fixture();
   try {
     const form = new FormData();
     form.set('family', 'My Typeface');
@@ -322,27 +355,29 @@ test('font upload writes to R2, registers a hashed variant, and supports purge d
     form.set('license', 'OFL-1.1');
     form.set('file', new File([new Uint8Array([7, 8, 9])], 'my-typeface.woff2', { type: 'font/woff2' }));
 
-    const uploaded = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/upload', form));
+    const uploaded = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/upload', form, accountA, {}, r2Options));
     assert.equal(uploaded.status, 201);
     assert.equal(uploaded.body.font.slug, 'my-typeface');
     assert.equal(uploaded.body.font.variants[0].weight, '700');
     assert.match(uploaded.body.font.variants[0].sha256, /^[a-f0-9]{64}$/);
-    const key = [...bucket.objects.keys()].find(value => value.startsWith('fonts/uploads/' + accountA + '/my-typeface/'));
+    const key = [...themeStore.keys()].find(value => value.startsWith('fonts/uploads/' + accountA + '/my-typeface/'));
     assert.ok(key);
 
-    const file = await call(DB, env, 'GET', '/api/studio/themes/fonts/my-typeface/files/0');
+    const file = await call(DB, env, 'GET', '/api/studio/themes/fonts/my-typeface/files/0', undefined, accountA, {}, r2Options);
     assert.equal(file.status, 200);
     assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [7, 8, 9]);
 
-    const objects = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/objects'));
+    const objects = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/objects', undefined, accountA, {}, r2Options));
     assert.ok(objects.body.items.some(item => item.key === key));
-    const otherObjects = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/objects', undefined, accountB));
+    const otherObjects = await json(await call(DB, env, 'GET', '/api/studio/themes/fonts/objects', undefined, accountB, {}, r2Options));
     assert.equal(otherObjects.body.items.length, 0);
 
-    const removed = await json(await call(DB, env, 'DELETE', '/api/studio/themes/fonts/my-typeface?purge=true'));
+    const removed = await json(await call(DB, env, 'DELETE', '/api/studio/themes/fonts/my-typeface?purge=true', undefined, accountA, {}, r2Options));
     assert.equal(removed.status, 200);
     assert.equal(removed.body.objectsRetained, false);
-    assert.ok(!bucket.objects.has(key));
+    assert.ok(!themeStore.has(key));
+    assert.ok(r2Options.calls.some(call => call.method === 'PUT'));
+    assert.ok(r2Options.calls.some(call => call.method === 'DELETE'));
   } finally { DB.close(); }
 });
 
@@ -365,8 +400,8 @@ test('variable fonts with non-weight axes retain the variable flag without inven
   } finally { DB.close(); }
 });
 
-test('custom R2 uploads use the selected account-owned bucket binding', async () => {
-  const { DB, env } = fixture();
+test('custom R2 uploads use the selected account-owned Cloudflare OAuth account', async () => {
+  const { DB, env, userFonts, r2Options } = fixture();
   try {
     const form = new FormData();
     form.set('family', 'Bucket Typeface');
@@ -377,19 +412,19 @@ test('custom R2 uploads use the selected account-owned bucket binding', async ()
     form.set('style', 'normal');
     form.set('file', new File([new Uint8Array([2, 4, 6])], 'bucket-typeface.woff2', { type: 'font/woff2' }));
 
-    const uploaded = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/upload', form));
+    const uploaded = await json(await call(DB, env, 'POST', '/api/studio/themes/fonts/upload', form, accountA, {}, r2Options));
     assert.equal(uploaded.status, 201);
     assert.equal(DB.sqlite.prepare('SELECT bucket_id FROM fonts WHERE slug=? AND account_id=?').get('bucket-typeface', accountA).bucket_id, 'r2_user_fonts');
-    const key = [...env.USER_FONTS.objects.keys()].find(value => value.startsWith('fonts/uploads/' + accountA + '/bucket-typeface/'));
+    const key = [...userFonts.keys()].find(value => value.startsWith('fonts/uploads/' + accountA + '/bucket-typeface/'));
     assert.ok(key);
 
-    const file = await call(DB, env, 'GET', '/api/studio/themes/fonts/bucket-typeface/files/0');
+    const file = await call(DB, env, 'GET', '/api/studio/themes/fonts/bucket-typeface/files/0', undefined, accountA, {}, r2Options);
     assert.equal(file.status, 200);
     assert.deepEqual([...new Uint8Array(await file.arrayBuffer())], [2, 4, 6]);
 
-    const removed = await json(await call(DB, env, 'DELETE', '/api/studio/themes/fonts/bucket-typeface?purge=true'));
+    const removed = await json(await call(DB, env, 'DELETE', '/api/studio/themes/fonts/bucket-typeface?purge=true', undefined, accountA, {}, r2Options));
     assert.equal(removed.status, 200);
-    assert.ok(!env.USER_FONTS.objects.has(key));
+    assert.ok(!userFonts.has(key));
   } finally { DB.close(); }
 });
 
@@ -452,14 +487,19 @@ test('existing theme Worker entrypoint serves the public font catalog without a 
       null,
     );
     assert.equal(css.status, 200);
-    assert.ok((await css.text()).includes('/api/studio/themes/fonts/inter/files/0'));
+    assert.ok((await css.text()).includes('https://cdn.inneranimalmedia.com/fonts/inter/latin-wght-normal.abc123.woff2'));
   } finally { DB.close(); }
 });
 
-test('Local Studio Worker routes the catalog to the Worker and binds the theme-store bucket', () => {
+test('Local Studio routes font catalog through OAuth APIs without a theme-store Worker binding', () => {
   const themeRouter = readFileSync(new URL('./studio-themes.js', import.meta.url), 'utf8');
   const config = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
+  const api = readFileSync(new URL('./font-catalog-api.js', import.meta.url), 'utf8');
   assert.match(themeRouter, /handleFontCatalogRequest/);
   assert.match(themeRouter, /\/api\/studio\/themes\/fonts/);
-  assert.match(config, /"binding": "THEME_STORE"/);
+  assert.doesNotMatch(config, /"binding": "THEME_STORE"/);
+  assert.match(api, /resolveCloudflareCredential/);
+  assert.match(api, /listCloudflareR2Objects/);
+  assert.match(api, /uploadCloudflareR2Object/);
+  assert.match(api, /deleteCloudflareR2Object/);
 });
