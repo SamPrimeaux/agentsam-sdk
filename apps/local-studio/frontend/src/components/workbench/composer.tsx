@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, ArrowUp, FolderOpen, ImagePlus, Maximize2, Mic, FileText, Monitor, Palette, Paperclip, Pause, Play, Plug, Square, Target, Trash2, X } from "lucide-react";
+import { AudioLines, ArrowUp, FolderOpen, ImagePlus, Maximize2, Mic, FileCode, FileText, Monitor, Palette, Paperclip, Pause, Play, Plug, Square, Target, Trash2, X } from "lucide-react";
 import { AgentComposer, GoalStatusStrip } from "@inneranimalmedia/agentsam-workbench/agent";
 import { Button } from "@/components/ui/button";
 import { IconAction } from "@/components/ui/icon-action";
@@ -12,7 +12,7 @@ import { PluginPicker } from '../../../agentsam/PluginPicker';
 import { ProjectPicker } from '../../../agentsam/ProjectPicker';
 import { toast } from "sonner";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { resolveChatImages, stageChatImage, stageChatFile, CHAT_ATTACHMENT_ACCEPT, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
+import { resolveChatImages, stageChatImage, stageChatFile, CHAT_ATTACHMENT_ACCEPT, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, isTextChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import { mediaKindForPath, mimeTypeForPath } from "@inneranimalmedia/agentsam-ide/workspace";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
 import { CHAT_IMAGE_DROP_EVENT, takeChatImages } from "@/lib/content/chat-drop-queue";
@@ -341,8 +341,10 @@ export function Composer({
           const imagePreview=Boolean(attachment.previewUrl&&mediaKind==='image');
           const videoPreview=Boolean(attachment.previewUrl&&mediaKind==='video');
           const audioPreview=Boolean(attachment.previewUrl&&mediaKind==='audio');
-          return <div key={attachment.id} title={attachment.name} data-attachment-kind={mediaKind||'file'} data-preview-kind={mediaKind||'file'}
-            className={cn('as-composer-attachment-card group relative flex h-[66px] w-full min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-2 pr-8 text-foreground shadow-sm',audioPreview&&'as-composer-attachment-card--audio')}>
+          const codePreview=!mediaKind&&isTextChatFile(attachment.name,attachment.mimeType);
+          const fileExtension=attachment.name.split('.').pop()?.slice(0,8).toUpperCase()||'FILE';
+          return <div key={attachment.id} title={attachment.name} data-attachment-kind={mediaKind||'file'} data-preview-kind={mediaKind||'file'} data-file-extension={fileExtension}>
+            <div className={cn('as-composer-attachment-card group relative flex h-[66px] w-full min-w-0 items-center gap-2 rounded-xl border border-border bg-card px-2 pr-8 text-foreground shadow-sm',audioPreview&&'as-composer-attachment-card--audio')}>
             {imagePreview ? (contextual ? (
               <img src={attachment.previewUrl} alt={attachment.name} className="size-12 shrink-0 rounded-md bg-muted object-cover" />
             ) : (
@@ -369,13 +371,13 @@ export function Composer({
             ) : mediaKind==='pdf'&&attachment.previewUrl ? (
               <a href={attachment.previewUrl} target="_blank" rel="noreferrer" aria-label={'Open '+attachment.name}
                 className="grid size-12 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"><FileText size={27}/></a>
-            ) : <FileText className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" />}
+            ) : codePreview ? <FileCode className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" /> : <FileText className="size-8 shrink-0 text-muted-foreground" aria-hidden="true" />}
             <div className="min-w-0"><span className="block truncate text-xs font-medium">{attachment.name}</span>
-              <span className="text-[10px] text-muted-foreground">{mediaKind ? mediaKind.toUpperCase() : attachment.kind === 'image' ? 'Image' : 'File'} · {Math.ceil(attachment.size / 1024)} KB</span></div>
+              <span className="text-[10px] text-muted-foreground">{mediaKind ? mediaKind.toUpperCase() : attachment.kind === 'image' ? 'Image' : fileExtension} · {Math.ceil(attachment.size / 1024)} KB</span></div>
             <IconAction type="button" size="icon-sm" variant="ghost" className="absolute right-1 top-1 size-6 rounded-md" label={`Remove ${attachment.name}`} onClick={() => removeAttachment(attachment.id)}>
               <X className="size-3.5" />
             </IconAction>
-          </div>;
+          </div></div>;
         })}
       </div>
     </div>
