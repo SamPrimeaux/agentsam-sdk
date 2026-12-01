@@ -2,7 +2,7 @@
   "name": "@inneranimalmedia/agentsam-identity",
   "version": "2.6.18",
   "type": "module",
-  "description": "Identity module for @inneranimalmedia/agentsam-sdk (workspace — publish via root SDK)",
+  "description": "Identity module for @inneranimalmedia/agentsam-sdk (workspace \u2014 publish via root SDK)",
   "agentsam": {
     "system": "identity",
     "kind": "library",
@@ -47,7 +47,8 @@
     "./core/password-crypto": "./src/core/password-crypto.js",
     "./core/account-api-key": "./src/core/account-api-key.js",
     "./core/password-gate": "./src/core/password-gate.js",
-    "./frontend/auth-portal/store-access": "./src/frontend/auth-portal/store-access.js"
+    "./frontend/auth-portal/store-access": "./src/frontend/auth-portal/store-access.js",
+    "./core/service-api-key": "./src/core/service-api-key.js"
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",

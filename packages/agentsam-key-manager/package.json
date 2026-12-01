@@ -11,10 +11,12 @@
     "./IntegrationsPage": {
       "types": "./src/pages/IntegrationsPage.d.ts",
       "default": "./src/pages/IntegrationsPage.jsx"
-    }
+    },
+    "./SettingsKeysPage": "./src/pages/SettingsKeysPage.tsx"
   },
   "peerDependencies": {
-    "react": ">=18"
+    "react": ">=18",
+    "lucide-react": "^0.510.0"
   },
   "dependencies": {
     "@inneranimalmedia/agentsam-vault": "2.6.18"

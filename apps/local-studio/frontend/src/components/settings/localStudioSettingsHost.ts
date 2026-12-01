@@ -11,6 +11,14 @@ import type {
   SettingsGeneralPreferences,
   SettingsCatalogKind,
   SettingsHost,
+  SettingsCredential,
+  SettingsMintInput,
+  SettingsMintResult,
+  SettingsPermissionOption,
+  SettingsSecret,
+  SettingsSecretInput,
+  SettingsService,
+  SettingsServiceRegistry,
   SettingsModel,
   SettingsNotificationProfile,
   SettingsNotificationProfileUpdate,
@@ -228,6 +236,61 @@ async function settingsRequest<T extends {ok?:boolean;error?:string}>(
   const payload=await response.json().catch(()=>({ok:false,error:"settings_invalid_response"} as T));
   if(response.status>=400||payload.ok!==true)throw new Error(payload.error||"settings_request_failed_"+response.status);
   return payload;
+}
+
+function unixDate(value?: number | null): string {
+  return value ? new Date(value * 1000).toISOString() : "Never";
+}
+function mapSettingsCredential(row: any): SettingsCredential {
+  const scopes = Array.isArray(row.scopes) ? row.scopes : (() => {
+    try { return JSON.parse(String(row.scopes_json || "[]")); } catch { return []; }
+  })();
+  const expiresAtUnix = row.expires_at_unix == null ? null : Number(row.expires_at_unix);
+  const revokedAtUnix = row.revoked_at_unix == null ? null : Number(row.revoked_at_unix);
+  const status = revokedAtUnix ? "revoked" : expiresAtUnix && expiresAtUnix <= Math.floor(Date.now() / 1000) ? "expired" : "active";
+  const kind = row.authority_type === "service" || row.kind === "service" ? "service" : "account";
+  const prefix = String(row.prefix || "");
+  return {
+    id: String(row.id), name: String(row.name || row.label || "AgentSam credential"),
+    kind, status, trackingId: prefix, secretPreview: prefix,
+    created: unixDate(Number(row.created_at_unix || 0)), expires: unixDate(expiresAtUnix),
+    lastUsed: unixDate(row.last_used_at_unix == null ? null : Number(row.last_used_at_unix)),
+    createdBy: "Account owner", permissions: scopes.includes("*") ? "All permissions" : String(scopes.length) + " permissions",
+    monthlySpend: "—", prefix, env: row.env || (kind === "service" ? "AGENTSAM_BRIDGE_KEY" : "AGENTSAM_API_KEY"),
+    authorityType: row.authority_type || (kind === "service" ? "service" : "delegated"),
+    clientType: row.client_type || "cli", subjectType: row.subject_type || "account",
+    subjectId: row.subject_id || "", scopes,
+    createdAtUnix: Number(row.created_at_unix || 0), expiresAtUnix,
+    lastUsedAtUnix: row.last_used_at_unix == null ? null : Number(row.last_used_at_unix),
+    rotatedFrom: row.rotated_from || null,
+  };
+}
+function mapSettingsSecret(row: any): SettingsSecret {
+  return {
+    id: String(row.id), name: String(row.name || row.secret_name || ""),
+    service: String(row.service || row.service_name || ""), type: row.type || row.secret_type || "api_key",
+    description: row.description || null, isActive: row.is_active !== 0 && row.is_active !== false,
+    expiresAt: row.expires_at == null ? null : Number(row.expires_at),
+    lastUsedAt: row.last_used_at == null ? null : Number(row.last_used_at),
+    usageCount: Number(row.usage_count || 0), createdAt: Number(row.created_at || 0),
+    updatedAt: Number(row.updated_at || 0), last4: row.last4 || null,
+  };
+}
+function mapSettingsService(row: any): SettingsService {
+  let fields: SettingsService["credentialFields"] = [];
+  let metadata: Record<string, unknown> = {};
+  try { metadata = typeof row.metadata === "object" && row.metadata ? row.metadata : JSON.parse(String(row.metadata_json || "{}")); } catch {}
+  try { fields = Array.isArray(metadata.credential_fields) ? metadata.credential_fields : []; } catch {}
+  let capabilities: string[] = [];
+  try { capabilities = Array.isArray(metadata.capabilities) ? metadata.capabilities : []; } catch {}
+  return {
+    serviceName: String(row.service_name), label: String(row.label), kind: String(row.kind || "other"),
+    description: row.description || metadata.description || null,
+    credentialType: row.credential_type || (metadata.credential_kind === "provider_api_key" ? "api_key" : "api_key"),
+    credentialFields: fields, capabilities, metadata,
+    isActive: row.is_active !== 0 && row.is_active !== false,
+    isSystem: row.is_system === 1 || row.is_system === true, sortPriority: Number(row.sort_priority || 50),
+  };
 }
 
 const PUSH_WORKER_URL="/push-sw.js";
@@ -672,6 +735,53 @@ export const localStudioSettingsHost: SettingsHost = {
   },
   async snapshot() {
     return liveSnapshot();
+  },
+  async listCredentials() {
+    const result = await settingsRequest<{ok:boolean;credentials?:any[]}>("/api/vault/credentials");
+    return (result.credentials || []).map(mapSettingsCredential);
+  },
+  async listPermissionOptions() {
+    const result = await settingsRequest<{ok:boolean;capabilities?:any[]}>("/api/vault/credentials/capabilities");
+    return (result.capabilities || []).map((item):SettingsPermissionOption => ({
+      key: String(item.capability_key), domain: String(item.domain || "general"),
+      verb: String(item.verb || ""), description: String(item.description || ""),
+      mutating: item.is_mutating === 1 || item.is_mutating === true,
+      serviceSupported: item.service_supported === 1 || item.service_supported === true,
+    }));
+  },
+  async mintCredential(input:SettingsMintInput):Promise<SettingsMintResult> {
+    const result = await settingsRequest<{ok:boolean;credential:any;secret_once:string;env:string}>(
+      "/api/vault/credentials","POST",{
+        kind:input.kind,name:input.name,expiration:input.expiration,permissions:input.access,
+        scopes:input.scopes,client_type:input.clientType,
+      });
+    return {credential:mapSettingsCredential(result.credential),secretOnce:result.secret_once,env:result.env};
+  },
+  async rotateCredential(id:string):Promise<SettingsMintResult> {
+    const result = await settingsRequest<{ok:boolean;credential:any;secret_once:string;env:string}>(
+      "/api/vault/credentials/"+encodeURIComponent(id)+"/rotate","POST",{});
+    return {credential:mapSettingsCredential(result.credential),secretOnce:result.secret_once,env:result.env};
+  },
+  async revokeCredential(id:string) {
+    await settingsRequest("/api/vault/credentials/"+encodeURIComponent(id),"DELETE");
+  },
+  async listSecrets() {
+    const result = await settingsRequest<{ok:boolean;secrets?:any[]}>("/api/vault/secrets");
+    return (result.secrets || []).map(mapSettingsSecret);
+  },
+  async createSecret(input:SettingsSecretInput) {
+    await settingsRequest("/api/vault/secrets","POST",{
+      service_name:input.service,secret_name:input.name,value:input.value,
+      secret_type:input.type,description:input.description,
+      ...(input.type === "credential" ? {kind:"credential_bundle"} : {}),
+    });
+  },
+  async revokeSecret(id:string) {
+    await settingsRequest("/api/vault/secrets/"+encodeURIComponent(id),"DELETE");
+  },
+  async listServices():Promise<SettingsServiceRegistry> {
+    const result = await settingsRequest<{ok:boolean;services?:any[];can_manage?:boolean}>("/api/vault/services");
+    return {services:(result.services || []).map(mapSettingsService),canManage:result.can_manage === true};
   },
   openSettingsUnit(unit) {
     if(typeof window!=="undefined")

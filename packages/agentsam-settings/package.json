@@ -74,5 +74,8 @@
     "vite": "^8.2.0",
     "@inneranimalmedia/agentsam-workbench": "2.6.18",
     "@inneranimalmedia/agentsam-contracts": "2.6.18"
+  },
+  "dependencies": {
+    "@inneranimalmedia/agentsam-key-manager": "2.6.18"
   }
 }

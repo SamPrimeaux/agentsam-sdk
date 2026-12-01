@@ -21,12 +21,16 @@ GET list → metadata only (never plaintext)
 POST unwrap → service lane only (bridge / internal)
 ```
 
-Auth lanes on the vault Worker:
+Credential and bridge lanes:
 
 | Lane | Header / cookie | Use |
 |---|---|---|
-| Browser session | identity session cookie | user manages own BYOK keys |
-| Bridge | `AGENTSAM_BRIDGE_KEY` | machine unwrap / inventory |
+| Browser session | identity session cookie | user manages their own BYOK keys |
+| Account API key | client `AGENTSAM_API_KEY=aak_*` | account-scoped SDK/CLI and ACP/MCP access |
+| Account service key | client `AGENTSAM_BRIDGE_KEY=brk_*` | scoped machine bridge APIs; not vault CRUD |
+| Platform bridge secret | Worker `env.AGENTSAM_BRIDGE_KEY` | internal platform-to-platform calls only; never issued to customers |
+
+The /api/vault/secrets endpoints remain browser-session only. Account aak_* and service brk_* credentials authenticate supported SDK/CLI and bridge APIs; they do not authorize vault secret CRUD or BYOK unwrapping. The platform Worker secret is a separate value.
 
 ## VAULT_MASTER_KEY format
 
@@ -68,18 +72,22 @@ Operational plan:
 |---|---|
 | Format | `aak_*` |
 | Store | IAM D1 `agentsam_api_credentials` (**hash only**) |
-| Verify | `resolveAgentsamApiCredential` on inneranimalmedia |
+| Verify | `lookupAccountApiKey` in Local Studio; control-plane compatibility resolver remains separate |
 | Consume | `Authorization: Bearer aak_…` in SDK/CLI for remote control-plane |
-| Env | Customer sets `AGENTSAM_API_KEY` in wrangler/env — **compatibility adapter**, not primary UX |
+| Env | Customer or CLI sets `AGENTSAM_API_KEY` in its client environment; Settings is the primary minting UI |
 | Not | Browser OAuth session, bridge key, or vault ciphertext |
 
-Mint path: account credential rows are verified today; product mint UI belongs on `/settings/keys` under kind `agentsam_api_key` (registry already defines the provider). Hash insert against `agentsam_api_credentials` is the IAM-side write still to productize.
+The credential manager is now live in Local Studio **Settings → Keys → AgentSam keys**. It mints both account (`aak_*`) and service (`brk_*`) credentials through the host API. Only SHA-256 hashes are stored in `agentsam_api_credentials`; plaintext is returned once at creation or rotation.
+
+Account keys are account-bound and may use the account-wide or restricted permission modes. Service keys are account-bound, cannot receive wildcard authority, and require explicit scopes. The currently enforced service scopes are `models.list`, `models.invoke`, `models.visibility.write`, `health.diagnostics.read`, `mcp.servers.read`, `mcp.servers.write`, `workspace.read`, `workspace.stat`, `workspace.list`. The UI exposes only these enforced service scopes.
+
+Rotation mints a replacement and revokes the prior credential; revocation is account-scoped. A `brk_*` credential is resolved from D1 and checked against the active capability registry. It is not compared with the platform Worker secret. The platform `env.AGENTSAM_BRIDGE_KEY` remains private to trusted internal calls.
 
 ## New packages (this change)
 
 ```
 packages/agentsam-vault/        contracts, AES-GCM, provider registry, resolver
-packages/agentsam-key-manager/  SensitiveInput, KeysPage, IntegrationsPage
+packages/agentsam-key-manager/  SensitiveInput, KeysPage, IntegrationsPage, SettingsKeysPage
 ```
 
 Local Studio `/settings/keys` and `/settings/integrations` now consume key-manager; vault API remains the hosted backend.
@@ -89,7 +97,7 @@ Local Studio `/settings/keys` and `/settings/integrations` now consume key-manag
 | Secret / var | Role |
 |---|---|
 | `VAULT_MASTER_KEY` | Encrypt user_secrets |
-| `AGENTSAM_BRIDGE_KEY` | Machine service auth |
+| `AGENTSAM_BRIDGE_KEY` | Client `brk_*` service credential; Worker `env.AGENTSAM_BRIDGE_KEY` remains a separate platform-only secret |
 | `IAM_CLIENT_ID` / `IAM_CLIENT_SECRET` | Hosted OAuth confidential client |
 | `CLOUDFLARE_OAUTH_CLIENT_ID` (+ optional secret) | CF OAuth (PKCE-only OK without secret) |
 | `OPENAI_API_KEY` etc. | Env fallback until vault wins |

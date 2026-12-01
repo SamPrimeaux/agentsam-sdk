@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @source "./**/*.{ts,tsx}";
+@source "../../../agentsam-key-manager/src/**/*.{ts,tsx,jsx}";
 @source "../../../agentsam-workbench/src/widgets/**/*.{ts,tsx}";
 @import "./agent-profiles.css";
 @import "./brand-workspace.css";
