@@ -12,7 +12,7 @@ import { PluginPicker } from '../../../agentsam/PluginPicker';
 import { ProjectPicker } from '../../../agentsam/ProjectPicker';
 import { toast } from "sonner";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { resolveChatImages, stageChatImage, stageChatFile, CHAT_ATTACHMENT_ACCEPT, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, isTextChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
+import { resolveChatImages, stageChatImage, stageChatFile, CHAT_ATTACHMENT_ACCEPT, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, MAX_CHAT_IMAGES_PER_MESSAGE, MAX_CHAT_IMAGE_BYTES, isChatImageFile, isVisionChatImage, isTextChatFile, type ChatImagePayload, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import { mediaKindForPath, mimeTypeForPath } from "@inneranimalmedia/agentsam-ide/workspace";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
 import { CHAT_IMAGE_DROP_EVENT, takeChatImages } from "@/lib/content/chat-drop-queue";
@@ -136,8 +136,7 @@ export function Composer({
             continue;
           }
           if (imageFile) { imageCount += 1; countedImage = true; }
-          const visionImage = ['image/png', 'image/jpeg', 'image/webp'].includes(stagedFile.type)
-            && stagedFile.size <= MAX_CHAT_IMAGE_BYTES;
+          const visionImage = isVisionChatImage(stagedFile);
           if (visionImage) {
             const image = await stageChatImage(stagedFile, user?.id || '');
             next.push({ ...image, previewUrl: URL.createObjectURL(stagedFile) });
@@ -159,7 +158,7 @@ export function Composer({
         }
       }
       setPendingAttachments((previous) => [...previous, ...next].slice(0, MAX_CHAT_ATTACHMENTS_PER_MESSAGE));
-      if (attachedNonVisionImage) toast.message('Some images were attached as files. PNG, JPEG and WebP images up to 5 MB are sent as visual context.');
+      if (attachedNonVisionImage) toast.message('Some image formats were attached as files. PNG, JPEG, WebP, AVIF and SVG images up to 5 MB are sent as visual context.');
     } catch (error) {
       for (const image of next) if (image.previewUrl) URL.revokeObjectURL(image.previewUrl);
       toast.error(error instanceof Error ? error.message : "Could not attach this image.");
@@ -503,7 +502,7 @@ export function Composer({
         hasPendingContent={pendingAnnotations.length > 0 || pendingAttachments.length > 0}
         placeholder={imageMode ? 'Describe the image to create…' : streaming && !onSubmit ? 'Follow up' : artifactContext ? "Ask about these slides…" : targetKind === "side" || codeMode ? placeholder : !workMode ? "Ask AgentSam" : RUN_MODE_PLACEHOLDERS[runMode]}
         toolbarStart={<>{trigger}{codeMode && <CodeApprovalMenu sessionId={targetId}/>}{imageMode ? <button type="button" className="as-work-mode-indicator" onClick={() => setImageMode(false)} title="Leave image creation mode"><ImagePlus size={14}/> Image creation <X size={13}/></button> : null}</>}
-        toolbarEnd={<><ModelSelect workStyle gauge displayLabel={workMode || codeMode ? "GPT-6 Sol Light" : undefined} /><IconAction type="button" size="icon-sm" variant="ghost" className="as-composer-dictate rounded-full" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
+        toolbarEnd={<><ModelSelect workStyle gauge /><IconAction type="button" size="icon-sm" variant="ghost" className="as-composer-dictate rounded-full" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
         attachmentPreview={attachmentPreview}
         onFilesDrop={files => onFiles(files)}
         dropHint="Drop files to attach"
