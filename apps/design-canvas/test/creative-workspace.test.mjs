@@ -205,9 +205,9 @@ test('Code handoff opens a fresh design-aware Work session and preserves reposit
   const app = await readFile(appPath, 'utf8');
   const host = await readFile(new URL('../../local-studio/frontend/src/components/workbench/creative-workspace-stage.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes('onOpenCode({ artifactId: artifact.id'), 'the handoff must retain the selected artifact');
-  assert.ok(host.includes('const chatId = store.startChat();'), 'the handoff must open a separate Work conversation instead of reusing the canvas parent chat');
-  assert.ok(host.includes('store.renameChat(chatId, "New session");'), 'the new conversation must have the expected Work session identity');
-  assert.ok(host.includes('navData.onModeChange?.("work");'), 'the handoff must enter Work mode');
+  assert.ok(host.includes('const chatId = store.createCodeSession();'), 'the handoff must open a separate Work conversation instead of reusing the canvas parent chat');
+  assert.ok(host.includes('store.renameChat(chatId, context?.title || "New code session");'), 'the new conversation must have the expected Work session identity');
+  assert.ok(host.includes('window.dispatchEvent(new CustomEvent("agentsam:navigate", {detail:{to:"/admin/agentsam"}}));'), 'the handoff must enter Work mode');
   assert.ok(host.includes('item.id === store.activeProjectId && item.kind === "filesystem"'), 'the host must resolve the selected filesystem-backed Work project');
   assert.ok(host.includes('Use the currently selected filesystem-backed AgentSam Work project'), 'an existing repository must be preserved as context');
   assert.ok(host.includes('No filesystem-backed project is currently selected. Ask the user which existing repository to connect before making code changes.'), 'missing repository context must be explicit without inventing a project');
@@ -441,6 +441,7 @@ test('slide layout picker uses a fixed portal side panel outside the scrolling s
 test('editor dropdowns portal above clipped toolbars while staying inside the embedded workspace', async () => {
   const menus = await readFile(new URL('../src/components/EditorMenus.tsx', import.meta.url), 'utf8');
   const css = await readFile(new URL('../src/design-canvas.css', import.meta.url), 'utf8');
+  const libraryCss = await readFile(new URL('../src/source-library.css', import.meta.url), 'utf8');
   assert.match(menus, /useLayoutEffect/);
   assert.match(menus, /createPortal\([\s\S]*?\{popover\}[\s\S]*?document\.body\)/);
   assert.match(menus, /closest\('\.dcx-root'\)/);
@@ -448,7 +449,7 @@ test('editor dropdowns portal above clipped toolbars while staying inside the em
   assert.match(menus, /menuRef\.current\?\.contains\(target\)/);
   assert.match(css, /\.dcx-root\{[^}]*position:relative;isolation:isolate/);
   assert.match(css, /\.dcx-menu-popover\{position:fixed;left:var\(--dcx-menu-left,0px\);top:var\(--dcx-menu-top,0px\);right:auto;bottom:auto;z-index:1200/);
-  assert.match(css, /\.dcx-library-nav-backdrop\{position:absolute;z-index:80/);
+  assert.match(libraryCss, /\.dca-sheet-backdrop\s*\{[^}]*z-index:\s*1/);
 });
 
 test('Slides editor exposes reference-led layout, view, and bottom insert controls', async () => {
@@ -479,9 +480,13 @@ test('gallery artifact cards render native content previews and keep a three-col
   assert.match(css, /\.dcx-artifact-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:10px\}/);
 });
 
-test('Open artboard activates the selected sandbox preview instead of selecting the same card again', async () => {
+test('Open artboard focuses the selected board and exits preview mode', async () => {
   const source = await readFile(new URL('../src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
-  assert.match(source, /setSelected\(b\.id\);setFocus\(true\);setInteract\(true\)/);
+  const select = source.slice(source.indexOf('function select(board:Board)'), source.indexOf('function resizeArtboard', source.indexOf('function select(board:Board)')));
+  assert.match(select, /setSelected\(board\.id\)/);
+  assert.match(select, /setFocus\(true\)/);
+  assert.match(select, /setInteract\(false\)/);
+  assert.match(select, /setAutoFit\(true\)/);
   const fit = source.slice(source.indexOf('function fitReference'), source.indexOf('useEffect', source.indexOf('function fitReference')));
   assert.doesNotMatch(fit, /setInteract\(false\)/);
 });
@@ -499,4 +504,16 @@ test('revision conflicts can preserve unsaved work as a new private canvas copy'
   assert.match(stage, /Save my edits as a new copy/);
   assert.match(stage, /newer shared revision was left untouched/);
   assert.match(stage, /key=\{loadAttempt\}/);
+});
+
+test('phone canvas surfaces keep a native filmstrip and threaded AgentSam comment handoff', async () => {
+  const source = await readFile(appPath, 'utf8');
+  const css = await readFile(new URL('../src/design-canvas.css', import.meta.url), 'utf8');
+  assert.match(source, /className="dcx-mobile-filmstrip"/);
+  assert.match(source, /ArtifactPreviewSurface width=\{item\.width\} height=\{item\.height\}/);
+  assert.match(source, /Send to AgentSam/);
+  assert.match(source, /agentsam:design-open-comments/);
+  assert.match(source, /dcx-topbar-comment-count/);
+  assert.match(css, /\.dcx-mobile-filmstrip-item\.active \.dcx-mobile-filmstrip-preview/);
+  assert.match(css, /\.dcx-phone-design-frame \.dw-mobile-switcher,[\s\S]*?\.dcx-slides-frame \.dw-mobile-switcher/);
 });

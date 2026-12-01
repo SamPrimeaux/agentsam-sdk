@@ -45,23 +45,23 @@ try {
   await page.getByRole('button', { name: 'Slides', exact: true }).click();
   assert.equal(await page.getByRole('button', { name: 'Share document' }).count(), 0, 'unwired sharing must not appear as a dead control');
 
-  const layoutTrigger = page.getByRole('button', { name: 'Add slide layout' }).first();
+  const layoutTrigger = page.getByRole('button', { name: 'New slide', exact: true }).first();
   await layoutTrigger.click();
-  const layoutItems = await page.getByRole('menuitem').allTextContents();
+  const layoutItems = await page.locator('.dcx-slide-layout-card').allTextContents();
   for (const layout of ['Blank', 'Title', 'Section', 'Title + body', 'Bullets', 'Two columns', 'Summary']) {
     assert.ok(layoutItems.some((item) => item.startsWith(layout)), 'missing slide layout: ' + layout);
   }
-  await page.getByRole('menuitem').filter({ hasText: /^Title/ }).first().click();
+  await page.locator('.dcx-slide-layout-card').filter({ hasText: /^Title/ }).first().click();
   assert.equal(await page.locator('.dcx-slide-thumb').count(), 2, 'Title layout should add a slide');
-  assert.equal(await page.locator('.dcx-object').count(), 3, 'Title layout should create editable title/subtitle objects');
+  assert.equal(await page.locator('.dcx-slide-canvas-area .dcx-object').count(), 3, 'Title layout should create editable title/subtitle objects');
 
   const insertToolbar = page.getByRole('toolbar', { name: 'Slide insert tools' });
-  for (const control of ['Select', 'Hand', 'Text', 'Image', 'Media', 'Table', 'Comment']) {
+  for (const control of ['Select', 'Hand', 'Insert text', 'Insert image', 'Insert media', 'Insert table', 'Add comments']) {
     assert.equal(await insertToolbar.getByRole('button', { name: control, exact: true }).count(), 1, 'missing insert control: ' + control);
   }
   assert.equal(await insertToolbar.getByRole('button', { name: 'Insert shape' }).count(), 1, 'missing shape menu');
   assert.equal(await insertToolbar.getByRole('button', { name: 'Insert chart' }).count(), 1, 'missing chart menu');
-  await insertToolbar.getByRole('button', { name: 'Text', exact: true }).click();
+  await insertToolbar.getByRole('button', { name: 'Insert text', exact: true }).click();
   await page.waitForTimeout(180);
   assert.equal(await page.locator('.dcx-selection-formatting-toolbar').count(), 1, 'selecting new text should show contextual formatting');
   await page.getByRole('button', { name: 'More formatting options' }).click();
@@ -88,7 +88,7 @@ try {
   }
   await page.keyboard.press('Escape');
 
-  await insertToolbar.getByRole('button', { name: 'SVG', exact: true }).click();
+  await insertToolbar.getByRole('button', { name: 'Insert SVG', exact: true }).click();
   const svgObject = page.locator('.dcx-object-svg').first();
   await svgObject.waitFor();
   const svgEditor = page.getByLabel('Inline SVG markup');
@@ -141,7 +141,7 @@ try {
   await phone.getByRole('button', { name: 'Edit', exact: true }).click();
   const phoneTools = phone.getByRole('toolbar', { name: 'Slide insert tools' });
   await phoneTools.waitFor();
-  await phoneTools.getByRole('button', { name: 'Comment', exact: true }).click();
+  await phone.locator('.dcx-topbar-comments').click();
   await phone.locator('[data-contextual-inspector="true"][data-mobile-pane="inspector"]').waitFor();
   const commentInput = phone.getByRole('textbox', { name: 'Add a comment' });
   await commentInput.fill('Mobile comment acceptance');

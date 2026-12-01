@@ -19,6 +19,7 @@ import { Toaster, toast } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CommandPalette } from '@/components/workbench/command-palette';
 import { SideStage, MobileStageActions } from '@/components/workbench/side-stage';
+import { CanvasConversation } from '@/components/workbench/canvas-conversation';
 import { CodeWorkspace } from '@/components/workbench/code-workspace';
 import { SplitHandle } from '@/components/shell/split-handle';
 import { CliDrawer } from '@/components/shell/cli-drawer';
@@ -958,7 +959,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     return () => {if(host.__agentsamWorkspaceNavigation===projection)delete host.__agentsamWorkspaceNavigation;};
   },[state.chats,state.activeChatId,workProjects,historyStatus]);
   return <CompanionProvider accountKey={hostedAccountId || user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={false} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (hostedAccountId || (user && !user.isDevFallback ? user.id : "local"))}>
-    <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-side-stage={state.sideOpen && !isCanvasRoute && !compactViewport ? "open" : "closed"} data-side-dock={resolvedSideDock} style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties} data-platform-console="true" data-conversation={isConversation ? "true" : "false"} data-application-context={isCanvasRoute ? 'primetech' : isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
+    <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-side-stage={state.sideOpen && !compactViewport ? "open" : "closed"} data-side-dock={resolvedSideDock} style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties} data-platform-console="true" data-conversation={isConversation ? "true" : "false"} data-application-context={isCanvasRoute ? 'primetech' : isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
       <Nav.Sidenav />
       <div className="agentsam-main">
         {isConversation ? (
@@ -993,9 +994,10 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
             </div>
             {!compactViewport && <SidePanelToggle />}
           </div> : null}
-          {state.sideOpen && !isCanvasRoute && !compactViewport && resolvedSideDock === 'left' ? <>
+          {state.sideOpen && !compactViewport && resolvedSideDock === 'left' ? <>
             <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties}>
-              <SideStage workFocused={globalAssistantFocused} onFocusToggle={toggleSideStageFocus} sideDock="left" onDockChange={state.setSideDock} />
+              <SideStage workFocused={globalAssistantFocused} onFocusToggle={toggleSideStageFocus} sideDock="left" onDockChange={state.setSideDock}
+                primaryChat={isCanvasRoute ? <CanvasConversation onClose={() => state.setSideOpen(false)} /> : undefined} />
             </aside>
             {stageSeparator('left')}
           </> : null}
@@ -1004,10 +1006,11 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
                 className="agentsam-embedded-home-frame h-full min-h-0 w-full flex-1 border-0" />
             : <Outlet />}</main>
           {codeVisited ? <div className="agentsam-code-route" hidden={!isCodeApplication}><CodeWorkspace active={isCodeApplication} /></div> : null}
-          {state.sideOpen && !isCanvasRoute && !compactViewport && resolvedSideDock === 'right' ? <>
+          {state.sideOpen && !compactViewport && resolvedSideDock === 'right' ? <>
             {stageSeparator('right')}
             <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties}>
-              <SideStage workFocused={globalAssistantFocused} onFocusToggle={toggleSideStageFocus} sideDock="right" onDockChange={state.setSideDock} />
+              <SideStage workFocused={globalAssistantFocused} onFocusToggle={toggleSideStageFocus} sideDock="right" onDockChange={state.setSideDock}
+                primaryChat={isCanvasRoute ? <CanvasConversation onClose={() => state.setSideOpen(false)} /> : undefined} />
             </aside>
           </> : null}
         </div>

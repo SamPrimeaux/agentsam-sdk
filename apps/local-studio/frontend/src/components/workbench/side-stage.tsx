@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type CSSProperties, type DragEvent as ReactDragEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import { AgentConversationSurface } from "@inneranimalmedia/agentsam-workbench/agent";
 import { Box, Database, ExternalLink, FileCode, Film, Globe, Layers, Maximize2, Minimize2, MoreHorizontal, Plus, Target, Users, X, LayoutGrid, ArrowLeft, GripVertical, LoaderCircle, CheckCircle2 } from "lucide-react";
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
@@ -68,13 +68,15 @@ function TabIcon({ kind, icon }: { kind: string; icon?: string | null }) {
   return <FileCode className="size-3.5" />;
 }
 
-export function SideStage({ visible = true, workFocused = false, onFocusToggle, onSplitChange, sideDock, onDockChange }: {
+export function SideStage({ visible = true, workFocused = false, onFocusToggle, onSplitChange, sideDock, onDockChange, primaryChat }: {
   visible?: boolean;
   workFocused?: boolean;
   onFocusToggle?: () => void;
   onSplitChange?: (enabled: boolean) => void;
   sideDock?: "left" | "right";
   onDockChange?: (dock: "left" | "right") => void;
+  /** Optional route-owned lead conversation shown as a first-class Side Stage tab. */
+  primaryChat?: ReactNode;
 }) {
   const tabs = useWorkStore((s) => s.sideTabs);
   const codeActive = useWorkStore(s => s.activeApplication === "code");
@@ -95,6 +97,8 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
     } catch { /* Float sizing remains available if storage is blocked. */ }
   }, [fullViewChatWidth, fullViewChatHeight]);
   const activeId = useWorkStore((s) => s.activeSideTabId);
+  const [primaryChatSelected, setPrimaryChatSelected] = useState(Boolean(primaryChat));
+  const previousActiveId = useRef(activeId);
   const setActiveSideTab = useWorkStore((s) => s.setActiveSideTab);
   const closeSideTab = useWorkStore((s) => s.closeSideTab);
   const openSideTab = useWorkStore((s) => s.openSideTab);
@@ -119,10 +123,13 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   };
   // Account disabling and plugin uninstalling remove the visual entry, but
   // preserve cached tab state, draft text and conversations for re-enabling.
-  const visibleTabs = (registry.loaded && !registry.error ? tabs.filter(registered) : tabs).filter(item => !codeActive || item.kind !== "files");
+  const hasPrimaryChat = Boolean(primaryChat);
+  const visibleTabs = (registry.loaded && !registry.error ? tabs.filter(registered) : tabs)
+    .filter(item => (!codeActive || item.kind !== "files") && (!hasPrimaryChat || item.kind !== "design"));
   const codeChatTabId = codeSessionId ? `primary-code-chat:${codeSessionId}` : null;
   const showingCodeChat = Boolean(codeActive && workFocused && codeChatTabId && activeId === codeChatTabId);
-  const selectedTab = showingCodeChat ? null : visibleTabs.find(item => item.id === activeId) ?? visibleTabs[0] ?? null;
+  const showingPrimaryChat = Boolean(hasPrimaryChat && primaryChatSelected);
+  const selectedTab = showingPrimaryChat || showingCodeChat ? null : visibleTabs.find(item => item.id === activeId) ?? visibleTabs[0] ?? null;
   const tab = visible ? selectedTab : null;
   const splitCoworker = splitCoworkerId ? visibleTabs.find(item => item.id === splitCoworkerId && item.kind === 'chat') : null;
   const toggleCoworkerSplit = () => {
@@ -178,16 +185,50 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   }, [registry.loaded, registry.error, stages, tabs, convertSideTab]);
 
   useEffect(() => {
+    setPrimaryChatSelected(hasPrimaryChat);
+    if (!hasPrimaryChat) return;
+    window.dispatchEvent(new Event("agentsam:side-stage-primary-chat-selected"));
+    const showPrimaryChat = () => {
+      setPrimaryChatSelected(true);
+      window.dispatchEvent(new Event("agentsam:side-stage-primary-chat-selected"));
+    };
+    window.addEventListener("agentsam:side-stage-show-primary-chat", showPrimaryChat);
+    return () => window.removeEventListener("agentsam:side-stage-show-primary-chat", showPrimaryChat);
+  }, [hasPrimaryChat]);
+
+  useEffect(() => {
+    if (previousActiveId.current !== activeId) {
+      previousActiveId.current = activeId;
+      setPrimaryChatSelected(false);
+      window.dispatchEvent(new Event("agentsam:side-stage-tool-selected"));
+    }
+  }, [activeId]);
+
+  useEffect(() => {
+    if (showingPrimaryChat) return;
     if (codeActive && workFocused && codeChatTabId && activeId === codeChatTabId) return;
-    if (!registry.loaded || registry.error || !visibleTabs.length) return;
+    if (!registry.loaded || registry.error || !visibleTabs.length) {
+      if (hasPrimaryChat && !visibleTabs.length) setPrimaryChatSelected(true);
+      return;
+    }
     if (!visibleTabs.some(item => item.id === activeId))
       setActiveSideTab(visibleTabs[0].id);
-  }, [registry.loaded, registry.error, visibleTabs, activeId, setActiveSideTab, codeActive, codeChatTabId, workFocused]);
+  }, [registry.loaded, registry.error, visibleTabs, activeId, setActiveSideTab, codeActive, codeChatTabId, workFocused, showingPrimaryChat, hasPrimaryChat]);
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-background" data-qa-region="side-stage">
       <div data-desktop-stage-tabs="" className="flex h-12 items-center gap-1 border-b border-border px-2">
         <div className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          {primaryChat ? <button
+            type="button"
+            data-side-tab-id="primary-canvas-chat"
+            aria-current={showingPrimaryChat ? "page" : undefined}
+            onClick={() => {
+              setPrimaryChatSelected(true);
+              window.dispatchEvent(new Event("agentsam:side-stage-primary-chat-selected"));
+            }}
+            className={cn("flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border px-2.5 text-xs transition-colors", showingPrimaryChat ? "border-border bg-muted/80 text-foreground shadow-sm" : "border-transparent bg-background/30 text-muted-foreground hover:border-border/60 hover:bg-muted/40")}
+          ><Users className="size-3.5"/><span>AgentSam</span></button> : null}
           {codeActive && workFocused && codeChatTabId ? <button
             type="button"
             data-side-tab-id={codeChatTabId}
@@ -235,7 +276,11 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
                   event.preventDefault();
                   reorderSideTab(item.id, target.id);
                 }}
-                onClick={() => setActiveSideTab(item.id)}
+                onClick={() => {
+                  setPrimaryChatSelected(false);
+                  window.dispatchEvent(new Event("agentsam:side-stage-tool-selected"));
+                  setActiveSideTab(item.id);
+                }}
                 aria-label={`Activate ${item.title} tab. Drag to reorder or use Alt plus arrow keys.`}
                 title={`${item.title} · Drag to reorder · Alt + ←/→ to move`}
                 className="group flex cursor-grab items-center gap-1.5 py-1 text-xs active:cursor-grabbing"
@@ -265,16 +310,18 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
               </IconAction>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuItem onSelect={() => { openSideTab("newtab", { ephemeral: false }); setSideOpen(true); }}>
+              <DropdownMenuItem onSelect={() => { setPrimaryChatSelected(false); window.dispatchEvent(new Event("agentsam:side-stage-tool-selected")); openSideTab("newtab", { ephemeral: false }); setSideOpen(true); }}>
                 <Plus className="size-3.5" />New tab
               </DropdownMenuItem>
               <div className="border-t border-border px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Built-in tools</div>
-              <DropdownMenuItem onSelect={() => openSideTab("design", { ephemeral: false })}>
+              {!hasPrimaryChat ? <DropdownMenuItem onSelect={() => { setPrimaryChatSelected(false); window.dispatchEvent(new Event("agentsam:side-stage-tool-selected")); openSideTab("design", { ephemeral: false }); setSideOpen(true); }}>
                 <Layers className="size-3.5" />PrimeTech
-              </DropdownMenuItem>
+              </DropdownMenuItem> : null}
               {!registry.loaded && <div role="status" className="px-3 py-2 text-xs text-muted-foreground">Loading tools…</div>}
               {registry.loaded && !registry.error && stages.filter(stage => stage.renderer === 'builtin' && stage.tabKind !== 'design').map((stage) => (
                 <DropdownMenuItem key={stage.id} onSelect={() => {
+                  setPrimaryChatSelected(false);
+                  window.dispatchEvent(new Event("agentsam:side-stage-tool-selected"));
                   openSideTab(stage.tabKind as Parameters<typeof openSideTab>[0], { title: stage.label, ephemeral: false });
                   setSideOpen(true);
                 }}>
@@ -294,6 +341,8 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
                 }[stage.icon] || Layers;
                 return (
                   <DropdownMenuItem key={stage.id} onSelect={() => {
+                    setPrimaryChatSelected(false);
+                    window.dispatchEvent(new Event("agentsam:side-stage-tool-selected"));
                     openSideTab(stage.tabKind as Parameters<typeof openSideTab>[0], {
                       title: stage.label,
                       pluginId: stage.pluginId,
@@ -362,7 +411,8 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         )}
       </div>
 
-      <div className="min-h-0 flex-1" data-agentsam-annotation-scope="" data-side-stage-kind={showingCodeChat ? "primary-chat" : tab?.kind || "newtab"}>
+      <div className="min-h-0 flex-1" data-agentsam-annotation-scope="" data-side-stage-kind={showingPrimaryChat || showingCodeChat ? "primary-chat" : tab?.kind || "newtab"}>
+        {showingPrimaryChat && primaryChat ? primaryChat : <>
         {showingCodeChat && codeChat && codeSessionId ? <div className="flex h-full min-h-0 flex-col" data-code-primary-chat="true">
           <div className="min-h-0 flex-1 overflow-y-auto"><MessageList messages={codeChat.messages} chatId={codeSessionId} streaming={codeStreaming} /></div>
           <div className="shrink-0 border-t border-border px-4 py-3"><Composer targetId={codeSessionId} targetKind="chat" workMode codeMode showWorkShortcuts={false} placeholder="Ask AgentSam…" /></div>
@@ -411,6 +461,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         {tab?.kind === "terminal" ? <TerminalPane variant="side" /> : null}
         {tab?.kind === "goal" ? <GoalEditor chatId={tab.parentChatId ?? undefined} /> : null}
         {visible && !tab ? <NewTabStage /> : null}
+        </>}
       </div>
 
       {workFocused && codeActive && codeChat && codeSessionId && !showingCodeChat ? (
