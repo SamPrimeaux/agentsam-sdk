@@ -43,6 +43,16 @@ import { consumePendingDatabaseAssistantContext } from "@/lib/database/assistant
 import { consumePendingCadAssistantContext } from "@/lib/cad/assistantContext";
 import { reloadSideStageRegistry, useSideStageRegistry } from "../../../agentsam/side-stage-actions";
 
+function restoreFloatSize(key: string, fallback: number, min: number, max: number) {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const saved = Number(window.localStorage.getItem(key));
+    return Number.isFinite(saved) && saved >= min && saved <= max ? saved : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function TabIcon({ kind, icon }: { kind: string; icon?: string | null }) {
   if (icon) return <TabItemIcon icon={icon} className="size-3.5 rounded-sm object-contain" />;
   if (kind === "chat") return <Users className="size-3.5" />;
@@ -74,8 +84,16 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   const codeStreaming = useWorkStore(s => Boolean(s.activeCodeSessionId && s.streamingIds.includes(s.activeCodeSessionId)));
   const setCodeProject = useWorkStore(s => s.setActiveCodeProject);
   const [fullViewChatOpen, setFullViewChatOpen] = useState(false);
+  const [fullViewChatWidth, setFullViewChatWidth] = useState(() => restoreFloatSize("agentsam.studio.codeFullViewChatWidth", 440, 320, 760));
+  const [fullViewChatHeight, setFullViewChatHeight] = useState(() => restoreFloatSize("agentsam.studio.codeFullViewChatHeight", 520, 260, 820));
   const [splitCoworkerId, setSplitCoworkerId] = useState<string | null>(null);
   const [coworkerWidth, setCoworkerWidth] = useState(330);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("agentsam.studio.codeFullViewChatWidth", String(fullViewChatWidth));
+      window.localStorage.setItem("agentsam.studio.codeFullViewChatHeight", String(fullViewChatHeight));
+    } catch { /* Float sizing remains available if storage is blocked. */ }
+  }, [fullViewChatWidth, fullViewChatHeight]);
   const activeId = useWorkStore((s) => s.activeSideTabId);
   const setActiveSideTab = useWorkStore((s) => s.setActiveSideTab);
   const closeSideTab = useWorkStore((s) => s.closeSideTab);
@@ -328,13 +346,20 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
           hint="Open Media in its dedicated workspace"
           onClick={() => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/media" } }))}
         ><ExternalLink className="size-4" /></IconAction>}
-        {onFocusToggle && <IconAction
-          type="button"
-          variant="ghost"
-          label={workFocused ? "Exit full view" : "Expand to full view"}
-          hint={workFocused ? "Restore chat and workspace split" : "Expand workspace and float the chat"}
-          onClick={onFocusToggle}
-        >{workFocused ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</IconAction>}
+        {onFocusToggle && (
+          <Button
+            type="button"
+            size="sm"
+            variant={workFocused ? "secondary" : "ghost"}
+            className="h-8 shrink-0 gap-1.5 px-2 text-xs"
+            aria-label={workFocused ? "Exit fullscreen" : "Enter fullscreen"}
+            title={workFocused ? "Exit fullscreen and restore the split" : "Expand workspace and float the chat"}
+            onClick={onFocusToggle}
+          >
+            {workFocused ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+            <span>{workFocused ? "Exit fullscreen" : "Fullscreen"}</span>
+          </Button>
+        )}
       </div>
 
       <div className="min-h-0 flex-1" data-agentsam-annotation-scope="" data-side-stage-kind={showingCodeChat ? "primary-chat" : tab?.kind || "newtab"}>
@@ -388,11 +413,59 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         {visible && !tab ? <NewTabStage /> : null}
       </div>
 
-      {workFocused && codeActive && codeChat && codeSessionId && !showingCodeChat ? <div className="absolute bottom-4 right-4 z-40 flex flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl" style={{ width: "min(560px, calc(100vw - 32px))", height: fullViewChatOpen ? "min(72dvh, 640px)" : "auto" }} data-full-view-chat={fullViewChatOpen ? "open" : "closed"}>
-        <button type="button" className="flex h-10 shrink-0 items-center gap-2 px-4 text-left text-xs text-muted-foreground hover:text-foreground" aria-expanded={fullViewChatOpen} onClick={() => setFullViewChatOpen(value => !value)}><Users className="size-3.5" />Chat <span className="ml-auto">{fullViewChatOpen ? "−" : "+"}</span></button>
-        {fullViewChatOpen ? <div className="min-h-0 flex-1 overflow-y-auto border-t border-border"><MessageList messages={codeChat.messages} chatId={codeSessionId} streaming={codeStreaming} /></div> : null}
-        {fullViewChatOpen ? <div className="shrink-0 border-t border-border p-2"><Composer targetId={codeSessionId} targetKind="chat" workMode codeMode showWorkShortcuts={false} placeholder="Ask AgentSam…" /></div> : null}
-      </div> : null}
+      {workFocused && codeActive && codeChat && codeSessionId && !showingCodeChat ? (
+        <div
+          className="agentsam-fullview-chat"
+          style={{
+            "--agentsam-fullview-chat-width": fullViewChatWidth + "px",
+            "--agentsam-fullview-chat-height": fullViewChatHeight + "px",
+          } as CSSProperties}
+          data-full-view-chat={fullViewChatOpen ? "open" : "closed"}
+          data-chat-collapsed={String(!fullViewChatOpen)}
+        >
+          <button
+            type="button"
+            className="flex h-10 shrink-0 items-center gap-2 border-b border-border bg-card px-3 text-left text-xs text-foreground hover:bg-muted/50"
+            aria-label={fullViewChatOpen ? "Collapse conversation" : "Expand conversation"}
+            aria-expanded={fullViewChatOpen}
+            onClick={() => setFullViewChatOpen((value) => !value)}
+          >
+            <Users className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 flex-1 truncate">{codeChat.title || "AgentSam"}</span>
+            {fullViewChatOpen ? <Minimize2 className="size-4 shrink-0" /> : <Maximize2 className="size-4 shrink-0" />}
+          </button>
+          {fullViewChatOpen ? (
+            <div className="min-h-0 flex-1 overflow-y-auto border-b border-border">
+              <MessageList messages={codeChat.messages} chatId={codeSessionId} streaming={codeStreaming} />
+            </div>
+          ) : null}
+          <div className="shrink-0 border-t border-border p-2">
+            <Composer targetId={codeSessionId} targetKind="chat" workMode codeMode showWorkShortcuts={false} placeholder="Ask AgentSam…" />
+          </div>
+          <SplitHandle
+            axis="x"
+            label="Resize AgentSam conversation width"
+            min={320}
+            max={760}
+            value={fullViewChatWidth}
+            className="agentsam-fullview-chat-resize-x"
+            onDrag={(delta) => setFullViewChatWidth((width) => Math.max(320, Math.min(Math.min(760, window.innerWidth - 40), width - delta)))}
+            onDoubleClick={() => setFullViewChatWidth(440)}
+          />
+          {fullViewChatOpen ? (
+            <SplitHandle
+              axis="y"
+              label="Resize AgentSam conversation height"
+              min={260}
+              max={820}
+              value={fullViewChatHeight}
+              className="agentsam-fullview-chat-resize-y"
+              onDrag={(delta) => setFullViewChatHeight((height) => Math.max(260, Math.min(Math.min(820, window.innerHeight - 112), height - delta)))}
+              onDoubleClick={() => setFullViewChatHeight(520)}
+            />
+          ) : null}
+        </div>
+      ) : null}
       <Dialog open={visible && Boolean(confirmId)} onOpenChange={(open) => !open && setConfirmDiscard(null)}>
         <DialogContent>
           <DialogTitle>Close this co-worker?</DialogTitle>
