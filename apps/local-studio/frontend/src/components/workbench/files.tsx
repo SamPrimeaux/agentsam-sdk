@@ -38,12 +38,13 @@ const descriptions: Record<IDEFileSourceId, string> = {
   docker: 'Docker — requires an authorized host Docker engine',
 };
 
-export function FilesStage({ tab, active = true, onRequestFocus, projectId, onProjectSelect }: {
+export function FilesStage({ tab, active = true, onRequestFocus, projectId, onProjectSelect, hideWorkspacePicker = false }: {
   tab: SideTab;
   active?: boolean;
   onRequestFocus?: () => void;
   projectId?: string | null;
   onProjectSelect?: (id: string) => void;
+  hideWorkspacePicker?: boolean;
 }) {
   const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const [terminalOpen, setTerminalOpen] = useState(false);
@@ -85,6 +86,7 @@ export function FilesStage({ tab, active = true, onRequestFocus, projectId, onPr
         onTerminalAvailabilityChange={setTerminalSourceUnavailable}
         projectId={projectId}
         onProjectSelect={onProjectSelect}
+        hideWorkspacePicker={hideWorkspacePicker}
       />
     </div>
     {active && canOpenTerminal && terminalOpen ? <section className="h-[36%] min-h-28 shrink-0 border-t border-border" aria-label="Workspace terminal">
@@ -93,7 +95,7 @@ export function FilesStage({ tab, active = true, onRequestFocus, projectId, onPr
   </section>;
 }
 
-function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect }: { tab: SideTab; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: () => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void }) {
+function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect, hideWorkspacePicker = false }: { tab: SideTab; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: () => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void; hideWorkspacePicker?: boolean }) {
   const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const { user, isPending: identityPending } = useCurrentUserState();
   const browserScope = !identityPending && user?.id ? user.id : '';
@@ -324,17 +326,19 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   if (monacoFailure) return <p role="alert" className="p-4 text-sm text-destructive">IDE runtime unavailable: {monacoFailure}</p>;
   if (!monacoReady) return <p role="status" className="p-4 text-sm text-muted-foreground">Initializing Monaco and language workers…</p>;
   return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" aria-label="AgentSam IDE Files">
-    <div className="work-files-workspace-bar flex min-h-10 shrink-0 items-center gap-2 border-b border-border bg-sidebar/50 px-3 py-1.5 text-xs">
-      <select id="asi-active-workspace" aria-label="Workspace" title="Select workspace" className="work-files-workspace-select rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
-        value={project.id} onChange={event=>{setSourceNotice('');selectProject(event.target.value);}}>
-        {projects.filter(isAuthorizedHostProject).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-      </select>
-      <button className="work-files-workspace-action rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" type="button" onClick={()=>setConnectOpen(true)}><FolderPlus className="size-3.5 shrink-0"/><span className="work-files-workspace-action-label">Connect workspace</span></button>
-      {browserFsaReady ? <button className="work-files-workspace-action rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" type="button" onClick={()=>void openBrowserFolder()}><FolderOpen className="size-3.5 shrink-0"/><span className="work-files-workspace-action-label">Open local folder</span></button> : null}
-      <span className="work-files-workspace-status ml-auto min-w-0 truncate text-[10px] text-muted-foreground">Connected</span>
+    {!hideWorkspacePicker || canOpenTerminal ? <div className="work-files-workspace-bar flex min-h-10 shrink-0 items-center gap-2 border-b border-border bg-sidebar/50 px-3 py-1.5 text-xs">
+      {!hideWorkspacePicker ? <>
+        <select id="asi-active-workspace" aria-label="Workspace" title="Select workspace" className="work-files-workspace-select rounded-md border border-border bg-background px-2.5 py-1.5 text-sm"
+          value={project.id} onChange={event=>{setSourceNotice('');selectProject(event.target.value);}}>
+          {projects.filter(isAuthorizedHostProject).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+        </select>
+        <button className="work-files-workspace-action rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" type="button" onClick={()=>setConnectOpen(true)}><FolderPlus className="size-3.5 shrink-0"/><span className="work-files-workspace-action-label">Connect workspace</span></button>
+        {browserFsaReady ? <button className="work-files-workspace-action rounded-md border border-border px-2.5 py-1.5 hover:bg-muted" type="button" onClick={()=>void openBrowserFolder()}><FolderOpen className="size-3.5 shrink-0"/><span className="work-files-workspace-action-label">Open local folder</span></button> : null}
+        <span className="work-files-workspace-status ml-auto min-w-0 truncate text-[10px] text-muted-foreground">Connected</span>
+      </> : null}
       {canOpenTerminal ? <IconAction type="button" variant="ghost" label={terminalOpen ? 'Hide workspace terminal' : 'Show workspace terminal'}
         aria-expanded={terminalOpen} onClick={onToggleTerminal}><TerminalIcon className="size-4" /></IconAction> : null}
-    </div>
+    </div> : null}
     {sourceNotice ? <div role="status" className="border-b border-border px-3 py-2 text-xs text-muted-foreground">{sourceNotice}
       <button type="button" className="ml-3 underline" onClick={()=>setSourceNotice('')}>Dismiss</button></div> : null}
     <div className="min-h-0 flex-1">

@@ -105,9 +105,11 @@ test('Chat/Work stays conversational while Code owns a separate workspace header
   assert.match(styles, /display:none !important/);
 });
 
-test('Code owns a two-row workspace header and keeps its companion stage closed until requested', () => {
+test('Code owns the IDE canvas and an adjacent AgentSam coding thread', () => {
   const shell = readFileSync(new URL('./AgentSamShell.tsx', import.meta.url), 'utf8');
   const code = readFileSync(new URL('../src/components/workbench/code-workspace.tsx', import.meta.url), 'utf8');
+  const files = readFileSync(new URL('../src/components/workbench/files.tsx', import.meta.url), 'utf8');
+  const sideStage = readFileSync(new URL('../src/components/workbench/side-stage.tsx', import.meta.url), 'utf8');
   const layout = readFileSync(new URL('./platform-console.css', import.meta.url), 'utf8');
   const codeStyles = readFileSync(new URL('../src/components/workbench/code-workspace.css', import.meta.url), 'utf8');
   assert.match(shell, /isCodeApplication \? null : isConversation/);
@@ -116,9 +118,17 @@ test('Code owns a two-row workspace header and keeps its companion stage closed 
   assert.match(code, /className="code-workspace__identity"/);
   assert.match(code, /New workspace/);
   assert.match(code, /aria-label="Code session"/);
-  assert.match(code, /label="Open files"/);
+  assert.match(code, /<main className="code-workspace__ide"/);
+  assert.match(code, /<FilesStage tab=\{filesTab\} active[\s\S]*hideWorkspacePicker/);
+  assert.match(code, /<aside className="code-workspace__assistant" aria-label="Ask AgentSam">/);
+  assert.match(code, /<span>Ask AgentSam<\/span>/);
+  assert.doesNotMatch(code, /label="Open files"/);
+  assert.match(code, /openSideTab\("files", \{ ephemeral: false, title: "Files" \}, "workspace"\)/);
   assert.match(code, /label=\{sideOpen \? "Close Side Stage" : "Open Side Stage"\}/);
   assert.doesNotMatch(code, /matchMedia|workspace\.openSideTab\("newtab"/);
+  assert.match(files, /hideWorkspacePicker\?: boolean/);
+  assert.match(sideStage, /filter\(item => !codeActive \|\| item\.kind !== "files"\)/);
   assert.match(codeStyles, /@container code-workspace \(max-width:640px\)[\s\S]*flex-wrap:wrap/);
+  assert.match(codeStyles, /\.code-workspace__ide[\s\S]*\.code-workspace__assistant/);
   assert.match(layout, /@container studio-stage \(max-width:640px\)[\s\S]*data-code-context="true"[\s\S]*height:min\(76dvh,640px\)/);
 });
