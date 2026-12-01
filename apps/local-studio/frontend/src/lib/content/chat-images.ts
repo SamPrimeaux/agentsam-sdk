@@ -39,7 +39,7 @@ export const MAX_CHAT_VIDEO_BYTES = 50 * 1024 * 1024;
 export const MAX_CHAT_AUDIO_BYTES = 25 * 1024 * 1024;
 export const MAX_CHAT_IMAGE_BYTES = 5 * 1024 * 1024;
 export const CHAT_ATTACHMENT_ACCEPT = [
-  "image/*", "video/*", "audio/*", "application/pdf",
+  "image/*", ".avif", "video/*", "audio/*", "application/pdf",
   ".doc", ".docx", ".docm", ".odt", ".rtf", ".pages",
   ".ppt", ".pptx", ".pptm", ".odp", ".key",
   ".xls", ".xlsx", ".xlsm", ".ods", ".numbers",
@@ -83,19 +83,22 @@ async function safeSvgImage(blob: Blob): Promise<Blob> {
   if (document.querySelector("parsererror") || document.documentElement?.localName.toLowerCase() !== "svg") {
     throw new Error("This SVG file is not valid XML.");
   }
-  document.querySelectorAll("script,foreignObject,iframe,object,embed,audio,video").forEach(node => node.remove());
+  const blockedElements = new Set(["script", "foreignobject", "iframe", "object", "embed", "audio", "video", "animate", "animatetransform", "animatemotion", "set", "link"]);
+  for (const element of Array.from(document.querySelectorAll("*"))) {
+    if (blockedElements.has(element.localName.toLowerCase())) element.remove();
+  }
   for (const element of Array.from(document.querySelectorAll("*"))) {
     for (const attribute of Array.from(element.attributes)) {
       const name = attribute.name.toLowerCase();
       const value = attribute.value.trim();
       const active = name.startsWith("on");
       const externalReference = (name === "href" || name.endsWith(":href") || name === "src") && value && !value.startsWith("#");
-      const externalCss = /@import\\b|url\\(\\s*['"]?(?!#)/i.test(value);
+      const externalCss = /@import\b|url\(\s*['"]?(?!#)/i.test(value);
       if (active || externalReference || externalCss) element.removeAttribute(attribute.name);
     }
   }
   document.querySelectorAll("style").forEach(node => {
-    if (/@import\\b|url\\(\\s*['"]?(?!#)/i.test(node.textContent || "")) node.remove();
+    if (/@import\b|url\(\s*['"]?(?!#)/i.test(node.textContent || "")) node.remove();
   });
   return new Blob([new XMLSerializer().serializeToString(document)], { type: "image/svg+xml" });
 }
@@ -245,7 +248,6 @@ export async function resolveChatImages(
   if (!imageRefs.length) return [];
   if (!accountId) throw new Error("Sign in to reopen this image attachment.");
   if (imageRefs.length > MAX_CHAT_IMAGES_PER_MESSAGE) throw new Error("Send up to 10 images per message.");
-  const { provider } = createIndexedDbContentStorage(accountId);
   const resolved: ChatImagePayload[] = [];
   for (const ref of imageRefs) {
     if (ref.source?.type !== "blob" || !CONVERTIBLE_VISION_IMAGES.has(ref.mimeType)
