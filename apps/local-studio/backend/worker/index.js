@@ -1769,6 +1769,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       // Resolve provider credentials lazily and only from this verified account.
       let canvasCredentials;
       return handleWorkRequest(request, env, userId, {
+        accountId: url.pathname === "/api/work/workflows" ? await sessionAccount() : null,
         waitUntil: context?.waitUntil ? (task) => context.waitUntil(task) : undefined,
         canvasRuntime: {
           resolveCredential: async (providerId) => {

@@ -35,6 +35,7 @@ import { CREATIVE_WIDGET_COVERS } from '@inneranimalmedia/agentsam-workbench/cre
 import { TemplateBrowserDialog, type TemplateBrowserItem, type TemplateCategory } from './components/TemplateBrowserDialog';
 import { PageEditor, DocumentEditor, SpreadsheetEditor } from './components/StructuredEditors';
 import { loadCreativeArtifacts, persistCreativeArtifact, archiveCreativeArtifact, type CreativeStorageRecord } from './creative-artifact-store';
+import { mergeHydratedArtifacts } from './creative-artifact-hydration.mjs';
 
 const slidesCover=CREATIVE_WIDGET_COVERS.slides,designCover=CREATIVE_WIDGET_COVERS.design,codeCover=CREATIVE_WIDGET_COVERS['design-in-code'],systemCover=CREATIVE_WIDGET_COVERS['design-system'],whiteboardCover=CREATIVE_WIDGET_COVERS.whiteboard;
 type CreativeKindIcon = (typeof CREATIVE_KIND_REGISTRY)[number]["icon"];
@@ -1379,6 +1380,11 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
     return { artifacts: loaded, activeId: '', route: initialRoute === 'brands' ? 'brands' as const : 'gallery' as const };
   });
   const [artifacts, setArtifacts] = useState<CreativeArtifact[]>(initialState.artifacts);
+  useEffect(() => {
+    if (!initialArtifacts?.length) return;
+    const hydrated = normalizeArtifacts(initialArtifacts);
+    setArtifacts((current) => mergeHydratedArtifacts(current, hydrated));
+  }, [initialArtifacts]);
   const remoteStore = embedded && !onArtifactsChange;
   const [remoteReady, setRemoteReady] = useState(!remoteStore);
   const remoteRecordsRef = useRef<Map<string, CreativeStorageRecord>>(new Map());
