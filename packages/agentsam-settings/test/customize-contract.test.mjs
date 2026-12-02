@@ -118,3 +118,15 @@ test("MCP OAuth platform plugins connect through the public plugin broker, not t
   assert.match(body.slice(mcp, registered), /installLocalStudioPublicPlugin\(pluginKey\)/);
   assert.match(body.slice(mcp, registered), /beginLocalStudioPublicPluginOAuth\(/);
 });
+
+test("Plugin menu offers Uninstall, Download ZIP, Upload new version and Delete, with Delete and re-versioning limited to account-owned plugins", async () => {
+  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
+  for (const label of ["Uninstall", "Download ZIP", "Upload new version", "Delete plugin"]) assert.ok(source.includes(label), label);
+  const actions = source.slice(source.indexOf("function lifecycleActions"), source.indexOf("function lifecycleActions") + 1800);
+  assert.match(actions, /onUploadVersion: owned && host\.uploadPluginVersion/);
+  assert.match(actions, /onDelete: owned && host\.deletePlugin/);
+  assert.doesNotMatch(actions.slice(0, actions.indexOf("onDownload")), /owned &&/, "uninstall must stay available for platform plugins");
+  assert.match(source, /<PluginOverflowMenu name=\{name\} \{\.\.\.lifecycleActions\(installed\)\}\/>/, "plugin page carries the same menu");
+  assert.match(host, /ownedByAccount: plugin\.owned_by_account === true/);
+});

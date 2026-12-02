@@ -48,6 +48,9 @@ export type LocalStudioPluginRecord = {
   category: string;
   display_name: string;
   display_name_override?: string | null;
+  version?: string | null;
+  endpoint_url?: string | null;
+  owned_by_account?: boolean;
   icon_url_override?: string | null;
   icon_dark_url_override?: string | null;
   icon_alt_override?: string | null;
@@ -418,6 +421,36 @@ export function removeLocalStudioPublicPlugin(pluginId: string) {
   return pluginCatalogRequest<{ok:true;removed:true}>('DELETE','/api/plugins/'+encodeURIComponent(pluginId));
 }
 
+
+export function uninstallLocalStudioPlugin(pluginId: string) {
+  if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
+  return pluginCatalogRequest<{ok:true}>('DELETE','/api/plugins/'+encodeURIComponent(pluginId)+'?mode=uninstall');
+}
+
+export function deleteLocalStudioPlugin(pluginId: string) {
+  if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
+  return pluginCatalogRequest<{ok:true}>('DELETE','/api/plugins/'+encodeURIComponent(pluginId)+'?mode=delete');
+}
+
+export async function fetchLocalStudioPluginPackage(pluginId: string): Promise<{blob: Blob; filename: string}> {
+  if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
+  const response = await fetch('/api/plugins/'+encodeURIComponent(pluginId)+'/package', { credentials: 'same-origin' });
+  if (!response.ok) throw responseError(response.status, parseJsonBody(await response.text()));
+  const named = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') || '');
+  return { blob: await response.blob(), filename: named?.[1] || 'plugin.zip' };
+}
+
+export async function uploadLocalStudioPluginVersion(pluginId: string, file: File) {
+  if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
+  if (file.size > 1024 * 1024) throw new Error('plugin_package_too_large');
+  const response = await fetch('/api/plugins/'+encodeURIComponent(pluginId)+'/version', {
+    method: 'POST', credentials: 'same-origin',
+    headers: { accept: 'application/json', 'content-type': 'application/octet-stream' }, body: file,
+  });
+  const result = parseJsonBody(await response.text());
+  if (!response.ok) throw responseError(response.status, result);
+  return result as { ok: true; pluginId: string; version: string; previousVersion: string };
+}
 
 export function beginLocalStudioPublicPluginOAuth(pluginId:string,allowWrites=false) {
   if(!/^plg_[a-z0-9]+$/i.test(pluginId))throw new Error('plugin_id_invalid');

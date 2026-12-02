@@ -237,12 +237,20 @@ function PluginOverflowMenu({
   onConnect,
   onDisconnect,
   onRemove,
+  onDownload,
+  onUploadVersion,
+  onDelete,
 }: {
   name: string;
-  onManage: () => void;
+  onManage?: () => void;
   onConnect?: () => void;
   onDisconnect?: () => void;
+  /** Uninstall: removes this account's installation. */
   onRemove?: () => void;
+  onDownload?: () => void;
+  onUploadVersion?: (file: File) => void;
+  /** Only offered for plugins the account owns. */
+  onDelete?: () => void;
 }) {
   const close = (event: ReactMouseEvent<HTMLButtonElement>) => {
     event.currentTarget.closest("details")?.removeAttribute("open");
@@ -257,10 +265,10 @@ function PluginOverflowMenu({
         <MoreHorizontal className="size-4"/>
       </summary>
       <div role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-[164px] rounded-xl border border-border bg-popover p-1 shadow-xl">
-        <button type="button" role="menuitem" onClick={event => { onManage(); close(event); }}
+        {onManage ? <button type="button" role="menuitem" onClick={event => { onManage(); close(event); }}
           className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] text-foreground hover:bg-muted/50">
           Manage plugin
-        </button>
+        </button> : null}
         {onConnect ? <button type="button" role="menuitem" onClick={event => { onConnect(); close(event); }}
           className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] text-foreground hover:bg-muted/50">
           Connect
@@ -271,7 +279,28 @@ function PluginOverflowMenu({
         </button> : null}
         {onRemove ? <button type="button" role="menuitem" onClick={event => { onRemove(); close(event); }}
           className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] text-[var(--settings-danger-ink)] hover:bg-muted/50">
-          Remove plugin
+          Uninstall
+        </button> : null}
+        {onDownload || onUploadVersion ? <div role="separator" className="my-1 h-px bg-border/70"/> : null}
+        {onDownload ? <button type="button" role="menuitem" onClick={event => { onDownload(); close(event); }}
+          className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] text-foreground hover:bg-muted/50">
+          Download ZIP
+        </button> : null}
+        {onUploadVersion ? <label role="menuitem" tabIndex={0}
+          className="flex min-h-9 w-full cursor-pointer items-center rounded-lg px-3 text-left text-[12px] text-foreground hover:bg-muted/50">
+          Upload new version
+          <input type="file" accept=".zip,.json,application/zip,application/json" className="sr-only" tabIndex={-1}
+            onChange={event => {
+              const file = event.currentTarget.files?.[0];
+              const details = event.currentTarget.closest("details");
+              event.currentTarget.value = "";
+              details?.removeAttribute("open");
+              if (file) onUploadVersion(file);
+            }}/>
+        </label> : null}
+        {onDelete ? <button type="button" role="menuitem" onClick={event => { onDelete(); close(event); }}
+          className="flex min-h-9 w-full items-center rounded-lg px-3 text-left text-[12px] text-[var(--settings-danger-ink)] hover:bg-muted/50">
+          Delete plugin
         </button> : null}
       </div>
     </details>
@@ -1234,6 +1263,33 @@ function PluginCustomizeView({
       setBusy(false);
     }
   }
+
+  /** Lifecycle actions for an installed plugin; each appears only when the host supports it and the rules allow it. */
+  function lifecycleActions(plugin: SettingsPlugin) {
+    const uninstall = host.uninstallPlugin ?? host.removeCatalogPlugin;
+    const owned = plugin.ownedByAccount === true;
+    return {
+      onRemove: plugin.installationKey === "catalog-v1" && uninstall
+        ? () => {
+            if (!window.confirm(`Uninstall ${plugin.name}? ${owned ? "Its connection and tools are removed; you can reconnect it later." : "It is removed from your account; you can install it again from the gallery."}`)) return;
+            void run(() => uninstall(plugin.id));
+          }
+        : undefined,
+      onDownload: host.downloadPluginPackage ? () => void run(() => host.downloadPluginPackage!(plugin.id)) : undefined,
+      onUploadVersion: owned && host.uploadPluginVersion
+        ? (file: File) => void run(async () => {
+            const result = await host.uploadPluginVersion!(plugin.id, file);
+            setNotice(`${plugin.name} updated to version ${result.version}.`);
+          })
+        : undefined,
+      onDelete: owned && host.deletePlugin
+        ? () => {
+            if (!window.confirm(`Delete ${plugin.name}? This removes the plugin definition, its connection and its tools for good.`)) return;
+            void run(async () => { await host.deletePlugin!(plugin.id); setSelectedKey(null); });
+          }
+        : undefined,
+    };
+  }
   async function addCustomMcp(input:CustomMcpInput):Promise<boolean>{
     if(!host.registerMcpServer)return false;
     const result=await run(()=>host.registerMcpServer!(input));
@@ -1600,9 +1656,7 @@ function PluginCustomizeView({
                             onDisconnect={plugin.setupStatus === "connected" && host.disconnectPlugin
                               ? () => void run(() => host.disconnectPlugin!(plugin.id))
                               : undefined}
-                            onRemove={plugin.installationKey === "catalog-v1" && host.removeCatalogPlugin
-                              ? () => void run(() => host.removeCatalogPlugin!(plugin.id))
-                              : undefined}
+                            {...lifecycleActions(plugin)}
                           />
                         </div>
                       ))}
@@ -1632,12 +1686,13 @@ function PluginCustomizeView({
                 iconFit={installed?.iconFit || selectedPlatform?.iconFit || "contain"}
                 fallback={iconFor({name}, "size-7")}
               />
-              <div className="min-w-0 space-y-1">
+              <div className="min-w-0 flex-1 space-y-1">
                 <p className="text-[16px] font-semibold tracking-[-0.025em]">{name}</p>
                 <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <PublisherMark url={selectedCatalog?.publisherIconUrl} className="size-3 text-foreground"/>
                   {selectedCatalog?.publisher || installed?.providerKey || selectedPlatform?.provider || "AgentSam"}</p>
               </div>
+              {installed ? <PluginOverflowMenu name={name} {...lifecycleActions(installed)}/> : null}
             </div>
 
             <p className="text-[12px] leading-[1.8] text-muted-foreground">{details}</p>
