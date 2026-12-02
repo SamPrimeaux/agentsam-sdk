@@ -81,6 +81,7 @@ import { handleStudioAgentSettings } from "./studio-agents-settings.js";
 import { handleStudioUserPreferences, handleStudioNewTabPreferences, handleStudioAccountAvatar, handleStudioCompanionSettings, getStudioModelVisibilityPreferences, setStudioModelVisibilityPreference } from "./studio-user-preferences.js";
 import { handleStudioLivingPlan } from "./studio-living-plan.js";
 import { handleStudioStorageSettings } from "./studio-storage-settings.js";
+import { handleMovieModeStorageApi } from "./moviemode-storage-api.js";
 import { handleStudioNotificationSettings, assertMutationGuards } from "./studio-notification-settings.js";
 import { readPluginWorkspace } from "./plugin-workspace.js";
 import { handleBrandRegistryRequest } from "./brand-registry.js";
@@ -981,6 +982,7 @@ export default {
     const isStudioPreferences=url.pathname==="/api/settings/preferences";
     const isStudioNewTabPreferences=url.pathname==="/api/settings/new-tab";
     const isStudioStorage=url.pathname==="/api/settings/storage";
+    const isMovieModeStorage=url.pathname==="/api/admin/moviemode/storage"||url.pathname.startsWith("/api/admin/moviemode/storage/");
     const isStudioAccountAvatar=url.pathname==="/api/settings/account-avatar";
     const isStudioCompanions=url.pathname==="/api/settings/companions";
     const isStudioNotifications=url.pathname==="/api/settings/notifications";
@@ -1575,6 +1577,13 @@ export default {
       try { return await handleStudioStorageSettings(request, env, await sessionUser()); }
       catch (error) { console.warn("studio_storage_settings_error", String(error?.message || error).slice(0, 120));
         return json({ ok: false, error: "storage_settings_unavailable" }, 503); }
+    }
+    if (isMovieModeStorage) {
+      try { return await handleMovieModeStorageApi(request, env, await sessionUser()); }
+      catch (error) {
+        console.warn("moviemode_storage_api_error", String(error?.message || error).slice(0, 120));
+        return json({ ok: false, error: "moviemode_storage_unavailable" }, 503);
+      }
     }
     if(isStudioNewTabPreferences) {
       try { return await handleStudioNewTabPreferences(request,env,await sessionAccount()); }

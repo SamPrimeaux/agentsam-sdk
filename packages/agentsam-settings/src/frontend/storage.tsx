@@ -15,7 +15,8 @@ const GROUPS: Array<{ id: NonNullable<SettingsStorageTarget["group"]>; label: st
 type Field = { key: string; label: string; placeholder: string };
 const FIELDS: Record<SettingsStoragePreferenceProvider, Field[]> = {
   artifacts_r2: [
-    {key:"bucket",label:"Bucket name",placeholder:"my-artifacts"},
+    {key:"bucket",label:"Bucket name",placeholder:"Auto-detect when only one bucket exists"},
+    {key:"accountId",label:"Cloudflare account ID (optional)",placeholder:"Use your default connected account"},
     {key:"publicBaseUrl",label:"Public base URL",placeholder:"https://assets.example.com"},
     {key:"prefix",label:"Object prefix",placeholder:"assets/"},
   ],
@@ -26,7 +27,8 @@ const FIELDS: Record<SettingsStoragePreferenceProvider, Field[]> = {
     {key:"prefix",label:"Object prefix",placeholder:"uploads/"},
   ],
   google_drive: [
-    {key:"folderId",label:"Folder ID",placeholder:"Folder identifier"},
+    {key:"accountIdentifier",label:"Google account (optional)",placeholder:"Use your only connected account"},
+    {key:"folderId",label:"Folder ID",placeholder:"Leave blank for AgentSam CoPro folder"},
     {key:"folderName",label:"Folder label",placeholder:"Customer assets"},
   ],
   supabase: [

@@ -65,6 +65,40 @@ describe('CloudflareApiClient fetch binding', () => {
     ]);
   });
 
+  it('streams Blob uploads and raw object downloads without JSON serialization or buffering', async () => {
+    let uploadBody = null;
+    const client = new CloudflareApiClient({
+      apiToken: 'test-token',
+      accountId: 'acct',
+      fetchImpl: async (_url, init = {}) => {
+        uploadBody = init.body;
+        return new Response('ok', { status: 200, headers: { 'content-type': 'text/plain' } });
+      },
+    });
+    const source = new Blob(['original video bytes'], { type: 'video/mp4' });
+    await client.request('PUT', client.accountPath('/r2/buckets/assets/objects/video.mp4'), {
+      body: source,
+      headers: { 'Content-Type': 'video/mp4' },
+      raw: true,
+    });
+    assert.equal(uploadBody, source);
+
+    const downloadClient = new CloudflareApiClient({
+      apiToken: 'test-token',
+      accountId: 'acct',
+      fetchImpl: async () => new Response('large object stream', {
+        status: 200,
+        headers: { 'content-type': 'video/mp4' },
+      }),
+    });
+    const downloaded = await downloadClient.request('GET', downloadClient.accountPath('/r2/buckets/assets/objects/video.mp4'), {
+      raw: true,
+      stream: true,
+    });
+    assert.equal(downloaded.body instanceof ReadableStream, true);
+    assert.equal(await new Response(downloaded.body).text(), 'large object stream');
+  });
+
   it('rejects a non-function fetchImpl early', () => {
     assert.throws(() => bindFetchImpl(null), /cloudflare_fetch_required/);
   });
