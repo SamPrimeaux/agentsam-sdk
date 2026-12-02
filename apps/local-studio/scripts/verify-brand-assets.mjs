@@ -17,7 +17,7 @@ const dark = await read('apps/local-studio/frontend/public/brand/agentsam-mark-o
 const light = await read('apps/local-studio/frontend/public/brand/agentsam-mark-on-light.svg');
 const brandConfig = await read('apps/local-studio/frontend/agentsam/brand.ts');
 const desktopIndex = await read('apps/local-studio/frontend/desktop/index.html');
-const desktopHost = await read('apps/local-studio/frontend/agentsam/PackagedConsoleFrame.tsx');
+const desktopHost = await read('apps/local-studio/frontend/agentsam/AgentSamShell.tsx');
 const desktopIdentity = await read('apps/local-studio/frontend/src/lib/auth/use-current-user.ts');
 const desktopPet = await read('apps/local-studio/frontend/src/components/desktop/AgentSamPetWindow.tsx');
 const desktopEntry = await read('apps/local-studio/frontend/desktop/src/main.tsx');
@@ -37,7 +37,7 @@ assert.ok(desktopIndex.includes('src="/brand/agentsam-mark-on-dark.svg"'), 'desk
 assert.ok(desktopIndex.includes('src="./brand/agentsam-mark-on-dark.svg"'), 'desktop recovery state must use a relative bundled logo URL');
 assert.match(desktopIndex, /prefers-reduced-motion/, 'desktop boot must respect reduced-motion preferences');
 assert.match(desktopIndex, /agentsam:desktop-shell-ready/, 'desktop boot must wait for the shell-ready event');
-assert.match(desktopHost, /agentsam:desktop-shell-ready/, 'packaged console must signal shell readiness');
+assert.match(desktopHost, /agentsam:desktop-shell-ready/, 'active React shell must signal shell readiness');
 assert.match(desktopIdentity, /agentsam:desktop-shell-ready/, 'secure identity restore must wait for shell readiness');
 assert.match(desktopPet, /agentsam:desktop-shell-ready/, 'pet window must release its own identity restore gate');
 assert.ok(!desktopEntry.includes('clearTimeout(window.__AGENTSAM_DESKTOP_BOOT_GUARD__)'), 'React entry must not clear the boot guard before shell readiness');

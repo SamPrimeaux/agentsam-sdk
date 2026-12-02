@@ -118,7 +118,7 @@ const args = [
   `--user-data-dir=${profile}`,
   "--enable-logging=stderr",
   "--v=0",
-  "--virtual-time-budget=5000",
+  "--virtual-time-budget=17000",
   "--dump-dom",
   url,
 ];
@@ -205,7 +205,10 @@ for (const marker of ["Companion Studio", "/settings/customize", "ecommerce-cms-
 }
 if (rootStart < 0 || /id="root"><\/div>/.test(rootHtml)) failures.push("desktop_root_empty");
 if (/Something went wrong/.test(rootHtml)) failures.push("desktop_error_boundary");
-if (/Local Studio could not start\./.test(rootHtml)) failures.push("desktop_boot_failed");
+// The boot overlay is a sibling of #root, not part of its markup.
+const renderedHtml = stdout.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "");
+if (/id="agentsam-desktop-boot"(?:\s|>)/.test(renderedHtml)) failures.push("desktop_boot_overlay_not_removed");
+if (/class="[^"]*agentsam-desktop-boot-error[^"]*"/.test(renderedHtml)) failures.push("desktop_boot_failed");
 if (!/data-agentsam-app-shell="local-studio"/.test(rootHtml)) failures.push("desktop_shell_missing");
 if (!/What should we work on\?/.test(rootHtml)) failures.push("desktop_workspace_missing");
 if (consoleErrors.length) failures.push("desktop_console_error");

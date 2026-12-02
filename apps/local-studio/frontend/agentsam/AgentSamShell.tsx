@@ -642,6 +642,29 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     workProjects,
     historyStatus,
   });
+  // The React shell is the desktop host. Release the startup overlay only after
+  // the actual shell has committed and had an opportunity to paint.
+  useEffect(() => {
+    if (embedded || !isPackagedDesktop()) return;
+    let signaled = false;
+    let secondFrame = 0;
+    const ready = () => {
+      if (signaled || !document.querySelector('[data-agentsam-app-shell="local-studio"]')) return;
+      signaled = true;
+      window.dispatchEvent(new Event('agentsam:desktop-shell-ready'));
+    };
+    const firstFrame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(ready);
+    });
+    // Background or occluded native windows may throttle animation frames.
+    // The effect is already post-commit; retain a bounded task fallback.
+    const fallback = window.setTimeout(ready, 250);
+    return () => {
+      window.clearTimeout(fallback);
+      cancelAnimationFrame(firstFrame);
+      if (secondFrame) cancelAnimationFrame(secondFrame);
+    };
+  }, [embedded]);
   const desktopChrome = !embedded && usesIntegratedDesktopChrome();
   const desktopTitle = isCodeApplication
     ? state.chats.find(item => item.id === state.activeCodeSessionId)?.title || "Code"
