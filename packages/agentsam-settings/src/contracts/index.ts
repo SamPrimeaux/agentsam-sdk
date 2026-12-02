@@ -253,6 +253,11 @@ export type SettingsPlugin = SettingsCatalogItem & {
   environment: string;
   kind: string;
   category: string;
+  /** Definition version, shown in the plugin's About section and bumped by Upload new version. */
+  version?: string | null;
+  endpointUrl?: string | null;
+  /** True for plugins the account created itself; only these can be deleted or re-versioned. Platform plugins are uninstall-only. */
+  ownedByAccount?: boolean;
   transport: string;
   authType: string;
   setupStatus: string;
@@ -688,6 +693,14 @@ export interface SettingsHost {
   discoverPlugins?(): Promise<SettingsPluginDiscovery>;
   installPluginFromCatalog?(pluginKey: string): Promise<void>;
   removeCatalogPlugin?(pluginId: string): Promise<void>;
+  /** Uninstall: disconnect and remove this account's installation (account-owned plugins stay reinstallable). */
+  uninstallPlugin?(pluginId: string): Promise<void>;
+  /** Wholesale delete. Hosts must refuse it for platform plugins; the UI only offers it for ownedByAccount. */
+  deletePlugin?(pluginId: string): Promise<void>;
+  /** Saves the plugin definition ZIP (agentsam-plugin.json, no secrets). */
+  downloadPluginPackage?(pluginId: string): Promise<void>;
+  /** Replaces an account-owned plugin's definition with a newer version from a ZIP or agentsam-plugin.json. */
+  uploadPluginVersion?(pluginId: string, file: File): Promise<{version: string}>;
   /** Add an MCP server by URL. The host discovers its OAuth requirements; no code change or deploy. */
   registerMcpServer?(input: SettingsMcpRegistrationInput): Promise<SettingsMcpRegistrationResult>;
   /** Real MCP handshake (initialize + tools/list) against an installed server. */

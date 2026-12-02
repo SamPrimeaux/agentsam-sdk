@@ -72,6 +72,7 @@ import { completeGmailOAuth, isGmailOAuthCallbackRequest } from "./gmail-service
 import { completeConnectorOAuth, isConnectorOAuthCallbackRequest, refreshStudioGithubGrant } from "./connector-oauth.js";
 import { createLocalStudioPluginRuntime, loadPluginRegistry, updateLocalStudioPluginPreferences } from "./plugin-registry.js";
 import { updatePluginProfile } from "./plugin-profile.js";
+import { exportPluginPackage, applyPluginVersion, uninstallCustomMcp } from "./plugin-package.js";
 import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } from "./plugin-discovery.js";
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
@@ -1027,6 +1028,7 @@ export default {
     const pluginHealthMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/health$/i.exec(url.pathname);
     const pluginOAuthMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/oauth\/(start|disconnect)$/i.exec(url.pathname);
     const pluginSettingsMatch = /^\/api\/plugins\/([^/]+)$/.exec(url.pathname);
+    const pluginPackageMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/(package|version)$/i.exec(url.pathname);
     const isDatabaseApi = isDatabaseRequest(url.pathname);
     const isWorkApi = isWorkRequest(url.pathname);
     const isPluginToolExecute = url.pathname === "/api/plugins/tools/execute";
@@ -2086,6 +2088,31 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         return marketplaceJson({ ok: false, error: code.slice(0, 140) }, status);
       }
     }
+    if (pluginPackageMatch) {
+      const download = pluginPackageMatch[2] === "package";
+      if (request.method !== (download ? "GET" : "POST")) {
+        return json({ ok: false, error: "method_not_allowed" }, 405, { allow: download ? "GET" : "POST" });
+      }
+      const userId = await sessionAccount();
+      if (!userId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      const pluginId = pluginPackageMatch[1];
+      try {
+        if (download) {
+          const out = await exportPluginPackage(env.DB, userId, pluginId);
+          return new Response(out.bytes, { status: 200, headers: {
+            "content-type": "application/zip", "cache-control": "no-store",
+            "content-disposition": `attachment; filename="${out.filename.replace(/[^A-Za-z0-9._-]/g, "_")}"` } });
+        }
+        const origin = request.headers.get("origin");
+        if (origin && origin !== url.origin) return json({ ok: false, error: "origin_not_allowed" }, 403);
+        if (Number(request.headers.get("content-length") || 0) > 1024 * 1024) return json({ ok: false, error: "plugin_package_too_large" }, 413);
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        return json({ ok: true, ...(await applyPluginVersion(env, userId, pluginId, bytes)) });
+      } catch (error) {
+        const code = String(error?.code || error?.message || "plugin_package_failed").slice(0, 120);
+        return json({ ok: false, error: code }, code.includes("not_found") ? 404 : code.includes("too_large") ? 413 : 400);
+      }
+    }
     if (pluginSettingsMatch) {
       if (request.method !== "PATCH" && request.method !== "DELETE") {
         return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "PATCH, DELETE" });
@@ -2101,6 +2128,11 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         if (origin && origin !== url.origin) return json({ok:false,error:"origin_not_allowed"},403);
         try {
           const owned=await isCustomMcp(env.DB,userId,pluginId);
+          const mode=url.searchParams.get("mode");
+          if (mode && mode!=="uninstall" && mode!=="delete") return json({ok:false,error:"plugin_remove_mode_invalid"},400);
+          // Platform plugins are never deleted wholesale: only the account's installation can go.
+          if (mode==="delete" && !owned) return json({ok:false,error:"platform_plugin_cannot_be_deleted"},403);
+          if (mode==="uninstall" && owned) return json({ok:true,...await uninstallCustomMcp(env,userId,pluginId)});
           return json({ok:true,...(owned?await removeCustomMcp(env,userId,pluginId):await removeCatalogInstallation(env,userId,pluginId))});
         } catch(error) {
           const code=String(error?.message||'plugin_remove_failed');

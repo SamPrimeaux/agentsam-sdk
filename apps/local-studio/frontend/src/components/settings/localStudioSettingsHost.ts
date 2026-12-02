@@ -62,6 +62,10 @@ import {
   listLocalStudioGitHubRepositories,
   startLocalStudioProviderConnection,
   updateLocalStudioPlugin,
+  uninstallLocalStudioPlugin,
+  deleteLocalStudioPlugin,
+  fetchLocalStudioPluginPackage,
+  uploadLocalStudioPluginVersion,
   type LocalStudioPluginRecord,
 } from "@/lib/connections/client";
 import { projectSettingsStorageTargets, type CloudflareStorageDiscovery, type StorageSettingsResponse } from "@/lib/storage/settings-targets";
@@ -134,6 +138,12 @@ function pluginHealthState(plugin: LocalStudioPluginRecord): HealthState {
   return plugin.setup_status === "connected" ? "unknown" : "attention";
 }
 
+function announcePluginsChanged() {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
+  window.dispatchEvent(new Event("agentsam:plugins-changed"));
+}
+
 function settingsPlugin(plugin: LocalStudioPluginRecord): SettingsPlugin {
   return {
     id: plugin.id,
@@ -143,6 +153,9 @@ function settingsPlugin(plugin: LocalStudioPluginRecord): SettingsPlugin {
     environment: plugin.environment,
     kind: plugin.plugin_kind,
     category: plugin.category,
+    version: plugin.version || null,
+    endpointUrl: plugin.endpoint_url || null,
+    ownedByAccount: plugin.owned_by_account === true,
     name: plugin.display_name_override || plugin.display_name,
     subtitle: plugin.description_override || plugin.description || plugin.provider_key + " " + plugin.plugin_kind,
     status: pluginHealthState(plugin),
@@ -962,6 +975,27 @@ export const localStudioSettingsHost: SettingsHost = {
       window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
       window.dispatchEvent(new Event("agentsam:plugins-changed"));
     }
+  },
+  async uninstallPlugin(pluginId) {
+    await uninstallLocalStudioPlugin(pluginId);
+    announcePluginsChanged();
+  },
+  async deletePlugin(pluginId) {
+    await deleteLocalStudioPlugin(pluginId);
+    announcePluginsChanged();
+  },
+  async downloadPluginPackage(pluginId) {
+    const { blob, filename } = await fetchLocalStudioPluginPackage(pluginId);
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = href; link.download = filename; link.rel = "noopener";
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 4000);
+  },
+  async uploadPluginVersion(pluginId, file) {
+    const result = await uploadLocalStudioPluginVersion(pluginId, file);
+    announcePluginsChanged();
+    return { version: result.version };
   },
   async readPluginWorkspace(pluginId, options = {}) {
     if(!/^plg_[a-z0-9]+$/i.test(pluginId))throw new Error("plugin_id_invalid");

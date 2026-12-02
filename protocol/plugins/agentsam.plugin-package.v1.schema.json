@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.inneranimalmedia.com/packages/agentsam-protocol/v1/plugins.agentsam.plugin-package.v1.schema.json",
+  "title": "AgentSam Plugin Package",
+  "description": "agentsam-plugin.json at the root of a plugin ZIP. Describes a plugin definition only: no secrets, tokens or account data. Download ZIP exports it; Upload new version imports it for an account-owned plugin.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "plugin_key", "version", "display_name", "plugin_kind", "endpoint_url", "auth_type"],
+  "properties": {
+    "schema": { "const": "agentsam.plugin-package/v1" },
+    "plugin_key": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{1,119}$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(?:[-+][0-9A-Za-z.-]+)?$" },
+    "display_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "description": { "type": ["string", "null"], "maxLength": 400 },
+    "plugin_kind": { "enum": ["mcp", "api", "oauth", "native", "webhook", "database", "storage", "ai"] },
+    "transport": { "type": "string" },
+    "endpoint_url": { "type": ["string", "null"] },
+    "auth_type": { "type": "string" },
+    "capabilities": { "type": "array", "items": { "type": "string" } },
+    "oauth_scopes": { "type": "array", "items": { "type": "string" } },
+    "oauth_resource": { "type": ["string", "null"] },
+    "exported_at": { "type": "string" }
+  }
+}
