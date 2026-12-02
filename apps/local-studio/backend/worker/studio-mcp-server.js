@@ -306,15 +306,21 @@ async function handleMcp(request, env, urls) {
 /**
  * @param {Request} request
  * @param {object} env
- * @param {{ routes: {endpoint:string,authorize:string,token:string,register:string}, loginPath: string,
+ * @param {{ routes: {endpoint:string,authorize:string,token:string,register:string,legacy?:string}, loginPath: string,
  *           sessionUser: () => Promise<string|null>, sessionAccount: () => Promise<string|null> }} ctx
  * @returns {Promise<Response|null>} null when the path is not part of this server
  */
 export async function handleStudioMcpServer(request, env, ctx) {
   const url = new URL(request.url);
   const urls = studioMcpUrls(url.origin, ctx.routes);
-  const path = url.pathname;
+  let path = url.pathname;
   if (!env?.DB) return null;
+  // Legacy OAuth prefix: serve the same handlers; metadata only ever advertises the current paths.
+  const legacy = ctx.routes.legacy;
+  if (legacy && path.startsWith(legacy + '/')) {
+    const alias = ctx.routes[path.slice(legacy.length + 1)];
+    if (['authorize', 'token', 'register'].includes(path.slice(legacy.length + 1)) && alias) path = alias;
+  }
   if (path === `/.well-known/oauth-protected-resource${ctx.routes.endpoint}` || path === '/.well-known/oauth-protected-resource')
     return json({ resource: urls.resource, authorization_servers: [urls.issuer], bearer_methods_supported: ['header'], scopes_supported: SCOPES });
   if (path === '/.well-known/oauth-authorization-server') return json(metadataResponse(urls));

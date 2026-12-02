@@ -70,13 +70,16 @@
       "path": "/mcp"
     },
     "mcp.oauth.authorize": {
-      "path": "/mcp-oauth/authorize"
+      "path": "/oauth/mcp/authorize"
     },
     "mcp.oauth.token": {
-      "path": "/mcp-oauth/token"
+      "path": "/oauth/mcp/token"
     },
     "mcp.oauth.register": {
-      "path": "/mcp-oauth/register"
+      "path": "/oauth/mcp/register"
+    },
+    "mcp.oauth.legacy": {
+      "path": "/mcp-oauth"
     },
     "identity.login": {
       "path": "/auth/login"
