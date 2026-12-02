@@ -1080,6 +1080,22 @@ export const localStudioSettingsHost: SettingsHost = {
     }
     if (!plugin.id) throw new Error("platform_plugin_id_missing");
 
+    // MCP servers that authenticate with OAuth + dynamic client registration own a
+    // separate broker (/api/plugins/:id/oauth/start) that needs an account installation.
+    // The registered-plugin endpoint below only knows plugin_kind='oauth' provider
+    // connections and answers oauth_plugin_unavailable for MCP rows. Install is idempotent.
+    if (plugin.kind === "mcp") {
+      const pluginKey = String(plugin.pluginKey || "").trim();
+      if (!pluginKey) throw new Error("platform_plugin_key_missing");
+      const installed = await installLocalStudioPublicPlugin(pluginKey);
+      const mcpResponse = await beginLocalStudioPublicPluginOAuth(installed?.pluginId || plugin.id);
+      if (!mcpResponse?.authorize_url?.startsWith("https://")) {
+        throw new Error("plugin_oauth_url_invalid");
+      }
+      await openExternalUrl(mcpResponse.authorize_url);
+      return;
+    }
+
     const response = await beginLocalStudioRegisteredPluginOAuth(plugin.id, returnTo);
     if (!response?.authorize_url?.startsWith("https://")) {
       throw new Error("plugin_oauth_url_invalid");
