@@ -9,6 +9,8 @@ export type TemplateBrowserItem = {
   title: string;
   description: string;
   category?: string;
+  pack?: string | null;
+  packSlug?: string | null;
   payloadUrl: string | null;
   localWorkflowTemplateId?: string;
   previewUrl?: string | null;
@@ -177,7 +179,7 @@ export function TemplateBrowserDialog({ open, inline = false, initialCategory = 
   const visible = useMemo(() => {
     const categoryItems = category === 'for-you' ? templates.filter(item => item.kind !== 'source_reference' && item.kind !== 'code_template') : templates.filter((item) => kinds[category].includes(item.kind) || (category === 'code' && item.kind === 'source_reference') || (category === 'design' && item.kind !== 'source_reference' && /design|brand|creative|portfolio|moodboard/i.test([item.category,item.title].join(' '))));
     const search = query.trim().toLowerCase();
-    return categoryItems.filter((item) => !search || [item.title, item.description, item.category || '', item.kind].join(' ').toLowerCase().includes(search))
+    return categoryItems.filter((item) => !search || [item.title, item.description, item.category || '', item.pack || '', item.kind].join(' ').toLowerCase().includes(search))
       .sort((a, b) => Number(Boolean(b.payloadUrl && b.previewUrl)) - Number(Boolean(a.payloadUrl && a.previewUrl)) || (a.sortOrder ?? 999999) - (b.sortOrder ?? 999999) || a.title.localeCompare(b.title));
   }, [category, query, templates]);
   const showCatalogError = Boolean(error) && !(category === 'automations' && templates.some(template => template.localWorkflowTemplateId) && /\(404\)/.test(error));
@@ -193,8 +195,12 @@ export function TemplateBrowserDialog({ open, inline = false, initialCategory = 
     const stock = visible.filter(item => item.kind === 'slide_template');
     const prompts = visible.filter(item => item.kind === 'image_generation_template' || item.kind === 'image_template');
     const native = visible.filter(item => !stock.includes(item) && !prompts.includes(item));
+    const fallbackTitle = category === 'slides' ? 'Complete presentations' : category === 'automations' ? 'Automation workflows' : 'Editable templates';
+    const starterKit = native.filter(item => item.packSlug === 'saas-founder-starter-kit' || item.pack === 'SaaS Founder Starter Kit');
+    const general = native.filter(item => !starterKit.includes(item));
     return [
-      { title: category === 'slides' ? 'Complete presentations' : category === 'automations' ? 'Automation workflows' : 'Editable templates', items: native },
+      { title: fallbackTitle, items: general },
+      { title: 'SaaS Founder Starter Kit', items: starterKit },
       { title: 'Reusable stock slides', items: stock },
       { title: 'Image generation presets', items: prompts },
     ].filter(group => group.items.length);

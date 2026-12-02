@@ -73,7 +73,7 @@ export type DesignCanvasAppProps = {
   initialTemplateId?: string;
   initialActiveId?: string;
   initialReferenceBoardId?: string;
-  initialRoute?: 'gallery' | 'references' | 'brands' | 'workflows' | 'automations';
+  initialRoute?: 'gallery' | 'references' | 'brands' | 'workflows' | 'automations' | 'templates';
   onArtifactsChange?: (artifacts: CreativeArtifact[]) => void;
   onActiveArtifactChange?: (artifactId: string | null, artifact?: CreativeArtifact | null) => void;
   onOpenCode?: (context?: AskContext) => void;
@@ -1404,7 +1404,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   const [templateBusyId, setTemplateBusyId] = useState('');
   const [templateActionError, setTemplateActionError] = useState('');
   const [templateInitialCategory, setTemplateInitialCategory] = useState<TemplateCategory>(initialRoute === 'references' ? 'code' : initialRoute === 'automations' ? 'automations' : 'for-you');
-  const [galleryTemplates,setGalleryTemplates]=useState(initialRoute === 'automations');
+  const [galleryTemplates,setGalleryTemplates]=useState(initialRoute === 'automations' || initialRoute === 'templates');
   const [initialWorkflowDraft, setInitialWorkflowDraft] = useState<Awaited<ReturnType<typeof createWorkflowFromTemplate>> | null>(null);
   const [returnToAutomationTemplates, setReturnToAutomationTemplates] = useState(false);
   const openingLocalTemplate = useRef(false);

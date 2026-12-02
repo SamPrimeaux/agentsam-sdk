@@ -224,7 +224,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
   const [initialName, setInitialName] = useState<string | undefined>();
   const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
   const [initialActiveId, setInitialActiveId] = useState<string | undefined>();
-  const [initialRoute, setInitialRoute] = useState<"gallery" | "references" | "workflows" | "automations">("gallery");
+  const [initialRoute, setInitialRoute] = useState<"gallery" | "references" | "workflows" | "automations" | "templates">("gallery");
   const [initialReferenceBoardId, setInitialReferenceBoardId] = useState<string | undefined>();
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [documentActionMessage, setDocumentActionMessage] = useState("");
@@ -255,7 +255,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
         const view = params.get("view");
         const requestedTemplate = params.get("template") || "";
         setInitialTemplateId(requestedTemplate && requestedTemplate !== "brand-guidelines" ? requestedTemplate : undefined);
-        setInitialRoute(view === "workflows" || view === "automations" ? view : params.get("library") === "sources" ? "references" : "gallery");
+        setInitialRoute(view === "workflows" || view === "automations" || view === "templates" ? view : params.get("library") === "sources" ? "references" : "gallery");
         setInitialReferenceBoardId(params.get("artboard") || undefined);
         const host = isCreativeType(hostParam) && getCreativeKind(hostParam).launch === "creative-workspace"
           ? hostParam : undefined;
