@@ -32,7 +32,10 @@ test('plugins and connected services are available from the plus/@ menu, not per
   assert.match(picker, /className="agentsam-plugin-menu"/);
   assert.match(picker, /entry\.label/);
   assert.match(picker, /entry\.description\|\|entry\.status/);
-  assert.doesNotMatch(picker, /COMPOSER_GROUPS\.map/);
+  assert.match(picker, /const shownGroups=COMPOSER_GROUPS\.map/);
+  assert.match(picker, /shownGroups\.map/);
+  assert.match(picker, /group\.entries\.map/);
+  assert.doesNotMatch(composer, /agentsam-plugin-row|agentsam-plugin-menu|connected-provider-chip/);
   assert.equal(COMPOSER_GROUPS[0].kind, 'mcp');
   assert.equal(COMPOSER_GROUPS[1].kind, 'connection');
   assert.doesNotMatch(picker, /agentsam-plugin-previews/);
@@ -51,14 +54,16 @@ test('plugins and connected services are available from the plus/@ menu, not per
 });
 
 test('file and image attachments use compact neutral cards above the draft', () => {
-  assert.match(composer, /className="flex max-h-\[376px\] flex-wrap items-start gap-3 overflow-y-auto/);
-  assert.match(composer, /h-\[66px\] max-w-56/);
-  assert.match(composer, /size-12 shrink-0 overflow-hidden rounded-md/);
+  assert.match(composer, /className="as-composer-attachment-preview"/);
+  assert.match(composer, /className="as-composer-attachment-grid"/);
+  assert.match(composer, /as-composer-attachment-card group relative flex h-\[66px\]/);
+  assert.match(composer, /size-12 shrink-0 rounded-md bg-muted object-cover/);
   assert.doesNotMatch(composer, /absolute inset-x-0 bottom-0 truncate bg-black/);
   assert.match(composer, /attachmentPreview=\{attachmentPreview\}/);
-  assert.match(composer, /stageChatFile\(file, user\?\.id/);
-  assert.match(styles, /\.agentsam-composer-surface \.agentsam-composer-attachments \{ display: flex; width: 100%;/);
-  assert.match(styles, /\.agentsam-composer-surface:has\(\.agentsam-composer-attachments\) \{\s*flex-direction: column/s);
+  assert.match(composer, /stageChatFile\(stagedFile, user\?\.id \|\|/);
+  assert.match(styles, /\.as-composer-attachment-preview \{ width:100%;/);
+  assert.match(styles, /\.as-composer-attachment-card \{ width:100%; max-width:none;/);
+  assert.match(styles, /\.agentsam-composer-surface:has\(\.agentsam-composer-attachments\) \{\s*display:flex; flex-direction:column/s);
   assert.match(composer, /<ProjectPicker chatId=\{targetId\} showTrigger=\{false\} \/>/);
   assert.doesNotMatch(composer, /as-work-composer-under/);
 });
@@ -94,28 +99,31 @@ test('picker placement respects visual viewport including software keyboard', ()
 test('Work keeps the shared composer in its expanded two-row layout while Chat stays compact', () => {
   assert.match(composer, /containerClassName=\{cn\('agentsam-composer-surface[^\n]*flex-col/);
   assert.match(composer, /workMode && 'as-work-composer-surface'/);
-  assert.match(styles, /data-composer-mode="work"\] \.agentsam-composer-shell/);
-  assert.match(styles, /data-composer-mode="chat"\] \.agentsam-composer-surface\s*\{[^}]*flex-direction: row/s);
+  assert.match(styles, /agentsam-composer-shell\[data-composer-variant="work"\] \.agentsam-composer-surface/);
+  assert.match(styles, /agentsam-composer-shell\[data-composer-variant="chat"\] \.agentsam-composer-surface/);
   assert.match(composer, /toolbarStart=\{<>\{trigger\}/);
   assert.doesNotMatch(composer, /<RunModeSelect/);
-  assert.match(composer, /toolbarEnd=\{<>\<ModelSelect workStyle \/>/);
+  assert.match(composer, /toolbarEnd=\{<><ModelSelect workStyle gauge/);
   assert.ok(composer.indexOf('workMode && showWorkShortcuts') > composer.indexOf('<AgentComposer'), 'Work shortcut links follow the shared composer');
   assert.match(composer, /attachmentPreview=\{attachmentPreview\}/);
-  assert.match(composer, /stageChatFile\(file, user\?\.id/);
+  assert.match(composer, /stageChatFile\(stagedFile, user\?\.id \|\|/);
   assert.match(composer, /workMode && showWorkShortcuts/);
   assert.match(composer, /onClick=\{openProject\}/);
   assert.match(composer, /onClick=\{openPlugins\}/);
   assert.match(composer, /fileRef\.current\?\.click\(\)/);
-  assert.match(page, /showWorkShortcuts=\{data\.mode === 'work' && \(workFocused \|\| !leadComposerDetached\)\}/);
+  assert.match(page, /showWorkShortcuts=\{!isMobile && data\.mode === 'work' && !canvasChatHost && \(workFocused \|\| !leadComposerDetached\)\}/);
 });
 
 
 test('Side Stage opens from one header toggle, then offers its own full-view control', () => {
   const stage=read('frontend/src/components/workbench/side-stage.tsx');
+  const shell=read('frontend/agentsam/AgentSamShell.tsx');
   assert.match(page, /label=\{state\.sideOpen \? 'Close side workspace' : 'Open side workspace'\}/);
   assert.match(page, /onClick=\{toggleSideWorkspace\}/);
-  assert.match(page, /<SideStage\s+workFocused=\{workFocused\}[\s\S]*?onFocusToggle=/);
-  assert.match(stage, /\{onFocusToggle && <IconAction/);
+  assert.match(shell, /state\.sideOpen && !compactViewport && resolvedSideDock === 'left'/);
+  assert.match(shell, /<SideStage workFocused=\{globalAssistantFocused\} onFocusToggle=\{toggleSideStageFocus\}/);
+  assert.match(stage, /onFocusToggle && \(/);
+  assert.match(stage, /aria-label=\{workFocused \? "Exit fullscreen" : "Enter fullscreen"\}/);
   assert.doesNotMatch(page, /hint="Toggle focused Side Stage"/);
 });
 
@@ -130,11 +138,17 @@ test('Full view retains the lead composer and shared plus menu in a movable chat
 });
 
 test('Side Stage dock preference controls visual order and preserves resize direction', () => {
-  assert.match(page, /const sideStageDock = state\.sideDock === 'auto'/);
-  assert.match(page, /const sideStageFirst = sideStageDock === 'left'/);
-  assert.match(page, /sideStageFirst \? " is-side-stage-first"/);
-  assert.match(page, /sideStageFirst \? delta : -delta/);
-  assert.match(styles, /\.agentsam-workspace\.is-side-stage-first \{\s*flex-direction:row-reverse/s);
+  const shell=read('frontend/agentsam/AgentSamShell.tsx');
+  const stage=read('frontend/src/components/workbench/side-stage.tsx');
+  assert.match(shell, /const resolvedSideDock = state\.sideDock === 'auto'/);
+  assert.match(shell, /data-side-dock=\{resolvedSideDock\}/);
+  assert.match(shell, /onDrag=\{delta => resizeSideStage\(dock === 'left' \? delta : -delta\)\}/);
+  assert.match(shell, /resolvedSideDock === 'left'/);
+  assert.match(shell, /resolvedSideDock === 'right'/);
+  assert.ok(shell.indexOf("resolvedSideDock === 'left'") < shell.indexOf('<main className="agentsam-route"'));
+  assert.ok(shell.indexOf('<main className="agentsam-route"') < shell.indexOf("resolvedSideDock === 'right'"));
+  assert.match(stage, /Move Side Stage to left/);
+  assert.match(stage, /Move Side Stage to right/);
 });
 
 test('Unsent attachment cards survive composer relocation without persisting browser object URLs', () => {

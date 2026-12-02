@@ -27,27 +27,29 @@ test("Side Stage tabs support native drag-and-drop and keyboard reordering", asy
   assert.match(stage, /data-drop-target=/);
 });
 
-test("Side Stage layout can dock left or right while retaining resize and full-view controls", async () => {
+test("Side Stage layout exposes working left/right dock controls, resize and full-view actions", async () => {
   const shell = await read("frontend/agentsam/AgentSamShell.tsx");
   const stage = await read("frontend/src/components/workbench/side-stage.tsx");
+  const page = await read("frontend/agentsam/AgentSamPage.tsx");
   const css = await read("frontend/agentsam/platform-console.css");
-  assert.match(shell, /state\.sideDock === 'auto'/);
-  assert.match(shell, /resolvedSideDock === 'left'/);
-  assert.match(shell, /resolvedSideDock === 'right'/);
+  assert.match(shell, /state\.sideDock === ["']auto["']/);
+  assert.match(shell, /resolvedSideDock === ["']left["']/);
+  assert.match(shell, /resolvedSideDock === ["']right["']/);
   assert.match(shell, /onDockChange=\{state\.setSideDock\}/);
   assert.match(shell, /agentsam\.studio\.agentPanelWidth/);
-  assert.match(stage, /Move Side Stage to/);
-  assert.match(stage, /Expand to full view/);
-  assert.match(stage, /Close Side Stage/);
+  assert.match(stage, /Move Side Stage to left/);
+  assert.match(stage, /Move Side Stage to right/);
+  assert.match(stage, /onDockChange\?\.\("left"\)/);
+  assert.match(stage, /onDockChange\?\.\("right"\)/);
+  assert.match(stage, /aria-label=\{workFocused \? "Exit fullscreen" : "Enter fullscreen"\}/);
+  assert.match(page, /label=\{state\.sideOpen \? 'Close side workspace' : 'Open side workspace'\}/);
   assert.match(css, /data-side-dock="left"/);
 });
 
-test("Work project selection no longer competes with the global breadcrumb slot", async () => {
+test("Work project selection lives in the shared composer, not the global breadcrumb slot", async () => {
   const page = await read("frontend/agentsam/AgentSamPage.tsx");
-  const leadingStart = page.indexOf("const leadingControls =");
-  const actionsStart = page.indexOf("const headerActions =", leadingStart);
-  const layoutStart = page.indexOf("return <div className=\"agentsam-page-layout", actionsStart);
-  assert.ok(leadingStart >= 0 && actionsStart > leadingStart && layoutStart > actionsStart);
-  assert.doesNotMatch(page.slice(leadingStart, actionsStart), /WorkProjectSelect/);
-  assert.match(page.slice(actionsStart, layoutStart), /WorkProjectSelect/);
+  const composer = await read("frontend/src/components/workbench/composer.tsx");
+  assert.doesNotMatch(page, /WorkProjectSelect|ProjectPicker/);
+  assert.match(composer, /import \{ ProjectPicker \}/);
+  assert.match(composer, /<ProjectPicker chatId=\{targetId\} showTrigger=\{false\} \/>/);
 });

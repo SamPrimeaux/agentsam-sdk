@@ -37,7 +37,7 @@ export const STUDIO_ADMIN_MOUNTS = Object.freeze([
   Object.freeze({ id: 'ideas', flat: '/ideas', canonical: '/admin/ideas' }),
   Object.freeze({ id: 'library', flat: '/library', canonical: '/admin/library' }),
   Object.freeze({ id: 'mail', flat: '/mail', canonical: '/admin/mail' }),
-  Object.freeze({ id: 'media', flat: '/media', canonical: '/admin/media' }),
+  Object.freeze({ id: 'media', flat: '/admin/media', canonical: '/media' }),
   Object.freeze({ id: 'projects', flat: '/projects', canonical: '/admin/projects' }),
   Object.freeze({ id: 'samsketch', flat: '/samsketch', canonical: '/admin/samsketch' }),
   Object.freeze({ id: 'settings', flat: '/settings', canonical: '/admin/settings' }),
@@ -54,8 +54,8 @@ export const STUDIO_ADMIN_MOUNTS = Object.freeze([
 export const STUDIO_ADMIN_PRERENDERED_ROUTES = Object.freeze([
   "/admin/store", "/admin/onboarding-preview", "/admin/agentsam", "/admin/cad",
   "/admin/moviemode", "/admin/moviemode/edit", "/admin/projects",
-  "/admin/media", "/admin/media/images", "/admin/media/videos",
-  "/admin/media/models", "/admin/media/files",
+  "/media", "/media/images", "/media/videos",
+  "/media/models", "/media/files",
 ]);
 
 /**
@@ -76,11 +76,11 @@ export function resolveRetiredStructurePath(pathname, search) {
 
 /** Legacy Content → Media Library destinations. */
 export const LEGACY_CONTENT_MEDIA_REDIRECTS = Object.freeze({
-  '/admin/content': '/admin/media',
-  image: '/admin/media/images',
-  video: '/admin/media/videos',
-  model: '/admin/media/models',
-  file: '/admin/media/files',
+  '/admin/content': '/media',
+  image: '/media/images',
+  video: '/media/videos',
+  model: '/media/models',
+  file: '/media/files',
 });
 
 /** @param {string} pathname */
@@ -114,9 +114,11 @@ export function canonicalStudioPath(pathname) {
  * @param {string} pathname
  */
 export function isStudioAdminPath(pathname) {
-  return isLocalStudioEcommerceAdminPath(pathname) || STUDIO_ADMIN_MOUNTS.some((mount) =>
-    pathname === mount.canonical || (!('exactOnly' in mount && mount.exactOnly)
-      && pathname.startsWith(mount.canonical + '/')));
+  return isLocalStudioEcommerceAdminPath(pathname) || STUDIO_ADMIN_MOUNTS.some((mount) => {
+    const exactOnly = 'exactOnly' in mount && mount.exactOnly;
+    const matches = (/** @type {string} */ base) => pathname === base || (!exactOnly && pathname.startsWith(base + '/'));
+    return matches(mount.canonical) || matches(mount.flat);
+  });
 }
 
 /**
@@ -125,9 +127,11 @@ export function isStudioAdminPath(pathname) {
  * @param {string} pathname
  */
 export function isStudioShellAdminPath(pathname) {
-  return !isLocalStudioEcommerceDocumentPath(pathname) && STUDIO_ADMIN_MOUNTS.some((mount) =>
-    pathname === mount.canonical || (!('exactOnly' in mount && mount.exactOnly)
-      && pathname.startsWith(mount.canonical + '/')));
+  return !isLocalStudioEcommerceDocumentPath(pathname) && STUDIO_ADMIN_MOUNTS.some((mount) => {
+    const exactOnly = 'exactOnly' in mount && mount.exactOnly;
+    const matches = (/** @type {string} */ base) => pathname === base || (!exactOnly && pathname.startsWith(base + '/'));
+    return matches(mount.canonical) || matches(mount.flat);
+  });
 }
 
 /** @param {string} pathname @param {URLSearchParams | null | undefined} search */

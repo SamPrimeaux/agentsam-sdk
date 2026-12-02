@@ -60,12 +60,12 @@ test('navigation API canonicalizes legacy dashboard destinations before exposing
   const response = await handleStudioNavigation(request(), env, 'account-1');
   assert.equal(response.status, 200);
   const data = await response.json();
-  assert.equal(data.primary.find(item => item.id === 'media').href, '/admin/media');
-  assert.equal(data.primary.find(item => item.id === 'media').children[0].href, '/admin/media/images');
+  assert.equal(data.primary.find(item => item.id === 'media').href, '/media');
+  assert.equal(data.primary.find(item => item.id === 'media').children[0].href, '/media/images');
   const overrides = normalizeNavigationOverrides({
     'primary/media': { href: '/media/images?sort=recent#grid' },
   }, defaults);
-  assert.equal(overrides['primary/media'].href, '/admin/media/images?sort=recent#grid');
+  assert.equal(overrides['primary/media'].href, '/media/images?sort=recent#grid');
 });
 
 

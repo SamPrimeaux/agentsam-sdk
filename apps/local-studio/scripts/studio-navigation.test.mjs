@@ -36,7 +36,7 @@ test('navigation projects only included app screens and preserves host-owned des
 
 test('global React shell renders primary, Work, sales channels and installed apps in that order', () => {
   const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
-  const primary = shell.indexOf('...(navigation.primary || []),');
+  const primary = shell.indexOf('...(navigation.primary || []).filter');
   const work = shell.indexOf("...(navigation.work?.length ? [{id:'work'");
   const channels = shell.indexOf("...(navigation.channels?.length ? [{id:'sales-channels'");
   const apps = shell.indexOf("{id:'installed-apps',label:'Apps'");
@@ -100,11 +100,11 @@ test('Local Studio global shell has one navigation toggle and keeps AgentSam con
   assert.match(shell, /isAgentSamHome \? <AgentSamStatusBuddy \/> : null/);
   assert.match(shell, /isAgentSamHome \? <AgentSamDuoHandoff \/> : null/);
 
-  assert.match(page, /const globalModeControl = isAgentSamHome && empty \?/, 'Chat/Work is only offered on a fresh AgentSam conversation');
+  assert.match(page, /const globalModeControl = isAgentSamConversationRoute && empty \?/, 'Chat/Work is only offered on a fresh AgentSam conversation');
   assert.match(page, /isAgentSamConversationRoute && globalHeaderTargets\.mode \? createPortal\(globalModeControl \|\| activeCompanionControl, globalHeaderTargets\.mode\)/, 'the mode/companion control is portaled only into AgentSam conversation chrome');
-  assert.match(page, /const chatHeaderActions = <div className=\"agentsam-global-chat-actions\">[\s\S]*?!empty \? <NotificationsMenu \/>/, 'the global actions slot stays populated on fresh chats and notifications remain conversation-only');
+  assert.match(page, /const chatHeaderActions = <div className=\"agentsam-global-chat-actions\">[\s\S]*?!empty && !isMobile \? <NotificationsMenu \/>/, 'notifications remain conversation-only and desktop-scoped');
   assert.match(pageCss, /agentsam-header-enter 180ms/);
-  assert.match(page, /<Nav\.ConversationActions additionalActions=\{mobileMoreActions\}/);
+  assert.match(page, /<Nav\.ConversationActions additionalActions=\{mobileMoreActions\.filter\(action => action\.id !== 'workspace-actions'\)\} mobile \/>/);
   assert.match(page, /id: 'annotate-page'/);
   assert.match(page, /id: 'new-browser-tab'/);
   assert.match(page, /id: 'assistant'/);
@@ -119,15 +119,13 @@ test('Local Studio global shell has one navigation toggle and keeps AgentSam con
 
 test('mobile navigation reveal moves the hosted header and workspace together', () => {
   const css = readFileSync(new URL('../frontend/agentsam/shared-nav-host.css', import.meta.url), 'utf8');
-  const host = readFileSync(new URL('../frontend/public/admin/host-config.js', import.meta.url), 'utf8');
   const shell = readFileSync(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
-  assert.match(css, /data-open="true"\]\) \.console-topbar \{\s*transform: translate3d\(var\(--agentsam-mobile-push-width\),0,0\)/);
-  assert.match(css, /data-open="true"\]\) \.console-workspace \{\s*transform: translate3d\(var\(--agentsam-mobile-push-width\),0,0\)/);
-  assert.match(host, /closest\?\.\('\.console-workspace, \.console-topbar'\)/);
+  assert.match(css, /body\.console-theme\.agentsam-shared-navigation:has\(\.as-nav-mobile-push-shell\[data-open="true"\]\) \.console-workspace \{\s*transform: translate3d\(var\(--agentsam-mobile-push-width\),0,0\)/);
+  assert.match(css, /body\.console-theme\.agentsam-shared-navigation:has\(\.as-nav-mobile-push-shell\[data-open="true"\]\) \.console-workspace \{\s*transform: translate3d\(var\(--agentsam-mobile-push-width\),0,0\)/);
   assert.match(shell, /destinations: \[\s*\{id:'code',label:'Code'/);
   assert.match(shell, /state\.setActiveApplication\('code'\)/);
   assert.match(shell, /agentsam-mobile-brand-controls/);
-  assert.match(shell, /<AgentSamProductSwitcher active=\"code\" onSelect=\{selectProduct\} \/>/);
+  assert.match(shell, /sidebarBrandSlot: <AgentSamProductSwitcher active=\{isCodeApplication \? 'code' : 'agentsam'\} onSelect=\{selectProduct\} \/>/);
 });
 
 test('Library uses the shared page frame instead of a route-specific header layout', () => {
@@ -154,8 +152,10 @@ test('Files opens as the primary workspace and keeps the shared IDE chrome compa
   assert.match(files, /if \(!focusRequested\.current\)/);
   assert.match(sideStage, /onRequestFocus=\{\(\) => \{ if \(!codeActive && !workFocused\) onFocusToggle\?\.\(\); \}\}/);
   assert.doesNotMatch(stage, /<header/, 'the Files tab does not add a duplicate project-title toolbar');
-  assert.match(files, /work-files-workspace-bar/);
-  assert.match(files, /work-files-workspace-action/);
+  assert.match(files, /work-files-context-pill/);
+  assert.match(files, /Connect workspace/);
+  assert.match(files, /Open browser folder/);
+  assert.match(files, /Connect native host/);
   assert.match(files, /if \(active\) window\.dispatchEvent\(new CustomEvent\('agentsam:filesystem-context'/, 'inactive file tabs do not overwrite the active filesystem context');
   assert.match(ideCss, /width:100%; height:100%; min-height:0/);
   assert.match(ideCss, /work-files-stage \.asi-toolbar-identity \{ display:none; \}/);

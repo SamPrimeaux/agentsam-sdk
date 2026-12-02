@@ -1,5 +1,6 @@
-import { createFileRoute, Navigate } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
+import { MediaLibraryPage } from "@/components/media/MediaLibraryPage";
 
 export const Route = createFileRoute("/(apps)/media/models")({
-  component: () => <Navigate to="/admin/media/models" search={true} replace />,
+  component: MediaLibraryPage,
 });

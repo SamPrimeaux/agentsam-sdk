@@ -12,7 +12,9 @@ test('canonical Projects owns one host-neutral Work UI; old flat paths redirect 
     assert.ok(STUDIO_ADMIN_MOUNTS.some((mount) => mount.canonical === canonical), canonical + ' remains mounted');
   }
   assert.equal(canonicalStudioPath('/samsketch'), '/admin/samsketch', 'SamSketch redirects to its own canonical admin route, never CAD');
-  assert.equal(canonicalStudioPath('/media'), '/admin/media', 'Media Library uses the canonical admin namespace');
+  assert.equal(canonicalStudioPath('/media'), null, 'Media Library owns its agreed canonical /media route');
+  assert.equal(canonicalStudioPath('/admin/media'), '/media', 'the former admin Media path remains a compatibility redirect');
+  assert.equal(isStudioAdminPath('/media'), true, 'canonical Media remains inside the Local Studio shell');
   assert.equal(canonicalStudioPath('/projects'), '/admin/projects');
   assert.equal(canonicalStudioPath('/projects/proj_123'), '/admin/projects/proj_123');
   assert.equal(canonicalStudioPath('/admin/home'), null, 'canonical commerce home must not redirect to itself');

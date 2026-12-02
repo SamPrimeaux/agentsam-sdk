@@ -41,13 +41,15 @@ test('Chat and Work share one + picker, project chooser and real speech controls
  assert.match(composer,/onWebSearch=\{webSearch\}/);
  assert.match(composer,/onImage=\{\(\) => setImageMode\(true\)\}/);
  assert.match(composer,/onModeChange=\{mode => setRunMode\(targetId,mode\)\}/);
- assert.match(picker,/Add photos & files/);
- assert.match(picker,/Add from Library/);
- assert.match(picker,/Work in a project/);
+ assert.match(picker,/title="Photos"/);
+ assert.match(picker,/title="Files"/);
+ assert.match(picker,/title="Add from Library"/);
+ assert.match(picker,/title="Work in a project"/);
  assert.match(picker,/title="Plugins"/);
  assert.match(picker,/title="More"/);
  assert.match(picker,/Type to search plugins and tools/);
- assert.match(picker,/shown\.map\(\(entry,index\)=>/);
+ assert.match(picker,/shownGroups\.map\(group=>/);
+ assert.match(picker,/group\.entries\.map\(entry=>/);
  assert.doesNotMatch(picker,/entries\.filter\(entry=>entry\.kind!=='skill'\)/);
  assert.match(composer,/showWorkShortcuts/);
  assert.match(voice,/recognition\.onresult/);
@@ -117,8 +119,11 @@ test('Sandboxed HTML preview retains the generated page and a cooperative annota
 test('composer root stays compact; advanced actions and setup do not crowd typed mentions',()=>{
  const picker=read('../frontend/agentsam/PluginPicker.tsx');
  const css=read('../frontend/agentsam/shell.css');
- const codeRoot=picker.slice(picker.indexOf("section==='root' && codeMode"),picker.indexOf("section==='root' ?"));
- assert.deepEqual([...codeRoot.matchAll(/title="([^"]+)"/g)].map(m=>m[1]),["Camera","Photos","Files","Plugins","Plan mode","Pursue goal"]);
+ assert.match(picker,/data-code-menu=\{codeMode \? "true" : undefined\}/);
+ assert.match(picker,/title="Camera"/);
+ assert.match(picker,/title="Photos"/);
+ assert.match(picker,/title="Files"/);
+ assert.match(picker,/title="Work in a project"/);
  const root=picker.slice(picker.indexOf("section==='root' ?"),picker.indexOf("section==='more' ? <div"));
  assert.match(root,/title="Plugins"/);
  assert.match(root,/title="More"/);

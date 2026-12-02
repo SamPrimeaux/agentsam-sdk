@@ -6,11 +6,11 @@ import { chromium } from "playwright";
 
 const assets = resolve(import.meta.dirname, "../.output/public");
 const origin = "http://127.0.0.1:4501";
-const shellRoutes = new Set(["/admin/store", "/admin/media/images"]);
+const shellRoutes = new Set(["/admin/store", "/media/images"]);
 const routes = [
   { pathname: "/admin/store", search: "", heading: "Online Store", themesView: false },
   { pathname: "/admin/store", search: "?view=themes", heading: "Themes", themesView: true },
-  { pathname: "/admin/media/images", search: "", heading: "Media Library", themesView: false },
+  { pathname: "/media/images", search: "", heading: "Media Library", themesView: false },
 ];
 const types = new Map([
   [".html", "text/html"], [".js", "text/javascript"], [".mjs", "text/javascript"],

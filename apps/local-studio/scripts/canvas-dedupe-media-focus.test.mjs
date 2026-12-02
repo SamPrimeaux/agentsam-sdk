@@ -24,9 +24,11 @@ test('persisted plugin tabs migrate to the current builtin renderer', () => {
   assert.match(sideStage, /\/admin\/design-canvas\//);
 });
 
-test('full-stage Canvas is the only mounted editor and reuses the current document', () => {
-  assert.match(shell, /!isConversation && !isCanvasRoute && state\.sideOpen/);
-  assert.match(shell, /data-assistant-focused=\{!isConversation && !isCanvasRoute/);
+test('full-stage Canvas keeps one editor while its Side Stage exposes the primary AgentSam conversation', () => {
+  assert.match(shell, /primaryChat=\{isCanvasRoute \? <CanvasConversation/);
+  assert.match(shell, /<SideStage workFocused=\{globalAssistantFocused\}/);
+  assert.match(sideStage, /!hasPrimaryChat \|\| item\.kind !== "design"/,
+    'the duplicate Design tab is hidden when Canvas supplies its primary chat');
   assert.match(canvasRoute, /existing && !hasExplicitDocumentTarget/);
   assert.match(canvasRoute, /work\.setActiveSideTab\(existing\.id\)/);
   assert.match(canvasRoute, /openSources=\{search\.library === "sources"\}/);

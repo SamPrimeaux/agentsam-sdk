@@ -109,8 +109,8 @@ test('Local Studio owns exactly one navigation surface without nested Ecommerce 
   assert.doesNotMatch(shell, /id: 'cad', label: 'CAD Creator'/);
   assert.match(shell, /<SideStage workFocused=\{globalAssistantFocused\}/);
   assert.match(shell, /resolvedSideDock = state.sideDock === 'auto'/);
-  assert.match(shell, /state.sideOpen && !isCanvasRoute && resolvedSideDock === 'left'/);
-  assert.match(shell, /state.sideOpen && !isCanvasRoute && resolvedSideDock === 'right'/);
+  assert.match(shell, /state.sideOpen && !compactViewport && resolvedSideDock === 'left'/);
+  assert.match(shell, /state.sideOpen && !compactViewport && resolvedSideDock === 'right'/);
   assert.match(shell, /<Nav\.Topbar className="platform-console-topbar"/);
 
   const css = readFileSync(new URL('../frontend/agentsam/platform-console.css', import.meta.url), 'utf8');
@@ -168,7 +168,7 @@ test('AgentSam app and approved Ecommerce groups keep their actual route ownersh
   const analytics = context.NAV.main.find((item) => item.id === 'analytics');
   assert.equal(analytics.href, '/admin/analytics/overview');
   assert.deepEqual(Array.from(analytics.children, (entry) => entry.href), [
-    '/admin/analytics/finance', '/admin/analytics/health', '/admin/analytics/security'
+    '/admin/analytics/finance', '/admin/analytics/health'
   ]);
   const channelPaths = context.NAV.channels.flatMap((section) =>
     [section.href, ...(section.children || []).map((item) => item.href)].filter(Boolean).map((href) => href.split('?')[0]));
@@ -210,7 +210,9 @@ test('Studio-owned admin URLs reuse existing apps and preserve flat compatibilit
   ]) assert.equal(canonicalStudioPath(oldPath), currentPath);
   assert.equal(canonicalStudioPath('/samsketch'), '/admin/samsketch', 'SamSketch receives its canonical admin mount');
   assert.equal(canonicalStudioPath('/samsculpt'), null, 'SamSculpt owns /samsculpt when installed');
-  assert.equal(canonicalStudioPath('/media'), '/admin/media', '/media remains the Media Library under admin');
+  assert.equal(canonicalStudioPath('/media'), null, '/media is the canonical Media Library route');
+  assert.equal(canonicalStudioPath('/admin/media'), '/media', 'the former admin Media path redirects to the canonical route');
+  assert.equal(isStudioAdminPath('/media'), true, 'the canonical Media route stays inside the Studio shell');
   assert.equal(canonicalStudioPath('/admin/moviemode'), null);
   for (const path of ['/admin/agentsam', '/admin/cad', '/admin/moviemode', '/admin/projects']) {
     assert.ok(isStudioAdminPath(path), path);
@@ -285,7 +287,9 @@ test('Chat/Work mode is owned by the AgentSam conversation route, not global she
   assert.ok(route.includes('createFileRoute("/_app/agentsam")'));
   assert.ok(route.includes('return <ChatWorkspace chat={chat} />;'));
   assert.ok(shell.includes('mode, onModeChange: setMode, pathname: navPathname,'));
-  assert.ok(shell.includes('{isConversation ? <div id="agentsam-chat-header-mode-slot"'));
+  const page = readFileSync(new URL('../frontend/agentsam/AgentSamPage.tsx', import.meta.url), 'utf8');
+  assert.ok(shell.includes('{isConversation ? (') && shell.includes('<div id="agentsam-chat-header-mode-slot"'));
+  assert.ok(page.includes('<Nav.ModeSwitcher />'));
   assert.equal(shell.split('<Nav.Sidenav />').length - 1, 1);
   assert.equal(shell.includes('<Nav.ModeSwitcher />'), false);
   assert.equal(shell.includes('ChatWorkSwitcher'), false);
@@ -437,10 +441,13 @@ test('CMS product shell remains standalone but removes its own chrome only in an
 
 
 test('nested Media routes mount exactly one library through the router Outlet', () => {
-  const parent = readFileSync(new URL('../frontend/src/routes/(apps)/admin/media.tsx', import.meta.url), 'utf8');
-  assert.match(parent, /return atIndex \? <UnifiedLibraryPage view="media" \/> : <Outlet \/>/);
+  const parent = readFileSync(new URL('../frontend/src/routes/(apps)/media.tsx', import.meta.url), 'utf8');
+  const alias = readFileSync(new URL('../frontend/src/routes/(apps)/admin/media.tsx', import.meta.url), 'utf8');
+  assert.match(parent, /<UnifiedLibraryPage view="media" \/>/);
+  assert.match(parent, /<Outlet \/>/);
+  assert.match(alias, /Navigate to="\/media"/);
   for (const child of ['images', 'videos', 'models', 'files']) {
-    const source = readFileSync(new URL('../frontend/src/routes/(apps)/admin/media.' + child + '.tsx', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../frontend/src/routes/(apps)/media.' + child + '.tsx', import.meta.url), 'utf8');
     assert.match(source, /component: MediaLibraryPage/);
   }
 });

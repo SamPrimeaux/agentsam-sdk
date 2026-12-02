@@ -38,7 +38,7 @@ try {
   await themeStoreLink.waitFor({ state: 'visible' });
   assert.equal(await themeStoreLink.getAttribute('href'), 'https://themes.inneranimalmedia.com/');
 
-  await visit('/admin/media', '[data-studio-product="library"][data-library-view="media"]');
+  await visit('/media', '[data-studio-product="library"][data-library-view="media"]');
   await page.getByRole('heading', { name: 'Library', exact: true }).waitFor({ state: 'visible' });
   await page.getByText('Couldn’t load media', { exact: true }).waitFor({ timeout: 15000 });
   await page.getByText('Open storage settings', { exact: true }).waitFor({ timeout: 15000 });

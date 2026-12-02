@@ -9,7 +9,7 @@ const destinations = [
   { name: 'Websites', url: '/admin/sites', icon: Globe2, description: 'Create websites, edit pages, and manage local drafts' },
   { name: 'Themes', url: '/admin/themes', icon: LayoutTemplate, description: 'Use real packaged designs, then make them your own' },
   { name: 'Campaigns', url: '/admin/campaigns', icon: Megaphone, description: 'Compose launch briefs, email drafts, and social content' },
-  { name: 'Media', url: '/admin/media', icon: Images, description: 'Import, inspect, and organize original creative assets' },
+  { name: 'Media', url: '/media', icon: Images, description: 'Import, inspect, and organize original creative assets' },
 ];
 
 export function CmsHomePage() {
