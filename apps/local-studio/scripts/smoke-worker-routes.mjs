@@ -135,6 +135,33 @@ try {
     }
     console.log('PASS ' + pathname + ': anonymous -> identity login');
   }
+  // Trailing-slash Media Library URLs canonicalize before the public R2 asset
+  // handler sees an empty key, then enforce the same identity boundary.
+  for (const [path, canonicalPath] of [
+    ['/media/', '/media'],
+    ['/media/images/', '/media/images'],
+    ['/media/videos/', '/media/videos'],
+    ['/media/models/', '/media/models'],
+    ['/media/files/', '/media/files'],
+  ]) {
+    const response = await request(path);
+    const destination = response.headers.get('location');
+    const target = destination ? new URL(destination, base) : null;
+    if (response.status !== 301 || target?.pathname !== canonicalPath) {
+      throw new Error(path + ' must canonicalize to ' + canonicalPath + ', got ' +
+        response.status + ' -> ' + (destination || 'none'));
+    }
+    const protectedResponse = await request(canonicalPath);
+    const protectedTarget = protectedResponse.headers.get('location');
+    const login = protectedTarget ? new URL(protectedTarget, base) : null;
+    if (protectedResponse.status !== 302 || login?.pathname !== '/auth/login' ||
+        login.searchParams.get('next') !== canonicalPath) {
+      throw new Error(canonicalPath + ' must require identity after canonicalization, got ' +
+        protectedResponse.status + ' -> ' + (protectedTarget || 'none'));
+    }
+    console.log('PASS ' + path + ' -> ' + canonicalPath + ' -> identity login');
+  }
+
   // Retired dashboard aliases are permanent compatibility redirects, then the
   // canonical destination must enforce the same identity boundary.
   const legacyAdminRedirects = [

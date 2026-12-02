@@ -65,7 +65,7 @@ import { handleWorkRequest, isWorkRequest } from "./work-service.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
 import {handleOpenScadLibraries} from "./cad-openscad-libraries.js";
-import { canonicalStudioPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath } from "../../shared/studio-admin-routes.mjs";
+import { canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath } from "../../shared/studio-admin-routes.mjs";
 import { isLocalStudioEcommerceDocumentPath } from "../../shared/ecommerce-admin-routes.mjs";
 import { handleKnowledgeNodeApiRequest } from "./knowledge-node-api.js";
 import { completeGmailOAuth, isGmailOAuthCallbackRequest } from "./gmail-service.js";
@@ -865,13 +865,13 @@ export default {
     const composerActionAsset = await handleComposerActionAssetRequest(request, env);
     if (composerActionAsset) return composerActionAsset;
 
-    // The four Media Library category paths are dashboard routes, not R2 object
-    // keys. Reserve those exact paths for the authenticated app router; deeper
-    // paths such as /media/images/photo.webp remain public registered assets.
-    const isMediaCategoryRoute = (request.method === "GET" || request.method === "HEAD") &&
-      /^\/media\/(images|videos|models|files)\/?$/.test(url.pathname);
-    if (isMediaCategoryRoute) {
-      const canonical = canonicalStudioPath(url.pathname);
+    // The Media Library root and category paths (including trailing-slash
+    // variants) are dashboard routes, not R2 object keys. Deeper paths such as
+    // /media/images/photo.webp remain public registered assets.
+    const isMediaDashboardRoute = (request.method === "GET" || request.method === "HEAD") &&
+      isMediaDashboardPath(url.pathname);
+    if (isMediaDashboardRoute) {
+      const canonical = canonicalMediaDashboardPath(url.pathname) || canonicalStudioPath(url.pathname);
       if (canonical) {
         const target = new URL(url);
         target.pathname = canonical;
@@ -883,9 +883,9 @@ export default {
     }
 
     // Media-library files are public storefront assets, but WEBSITE_ASSETS is a
-    // shared bucket: only keys registered in media_assets are served. Exact
-    // category routes are deliberately excluded above so they cannot collide.
-    if (!isMediaCategoryRoute && url.pathname.startsWith("/media/") && env.WEBSITE_ASSETS && env.DB) {
+    // shared bucket: only keys registered in media_assets are served. Dashboard
+    // routes are deliberately excluded above so they cannot collide.
+    if (!isMediaDashboardRoute && url.pathname.startsWith("/media/") && env.WEBSITE_ASSETS && env.DB) {
       const key = decodeURIComponent(url.pathname.slice("/media/".length));
       return handleMediaServe(request, env, key, async (k) =>
         !k.includes("..") && Boolean(await env.DB.prepare("SELECT 1 AS ok FROM media_assets WHERE r2_key = ? LIMIT 1").bind(k).first()));

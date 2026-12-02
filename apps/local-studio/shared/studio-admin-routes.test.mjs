@@ -2,12 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   canonicalStudioPath,
+  canonicalMediaDashboardPath,
+  isMediaDashboardPath,
   isStudioAdminPath,
   isStudioShellAdminPath,
   resolveLegacyContentMediaPath,
   resolveRetiredStructurePath,
   STUDIO_ADMIN_PRERENDERED_ROUTES,
 } from './studio-admin-routes.mjs';
+
+test('Media Library root and category routes stay out of the public R2 asset handler', () => {
+  for (const pathname of ['/media', '/media/', '/media/images', '/media/images/', '/media/videos', '/media/videos/', '/media/models', '/media/models/', '/media/files', '/media/files/']) {
+    assert.equal(isMediaDashboardPath(pathname), true, pathname);
+  }
+  assert.equal(canonicalMediaDashboardPath('/media/'), '/media');
+  assert.equal(canonicalMediaDashboardPath('/media/images/'), '/media/images');
+  assert.equal(canonicalMediaDashboardPath('/media/videos/'), '/media/videos');
+  assert.equal(canonicalMediaDashboardPath('/media/models/'), '/media/models');
+  assert.equal(canonicalMediaDashboardPath('/media/files/'), '/media/files');
+  for (const pathname of ['/media', '/media/images', '/media/images/photo.webp']) {
+    assert.equal(canonicalMediaDashboardPath(pathname), null, pathname);
+  }
+  assert.equal(isMediaDashboardPath('/media/images/photo.webp'), false);
+});
 
 test('legacy dashboard aliases canonicalize to their existing canonical destinations', () => {
   const cases = [

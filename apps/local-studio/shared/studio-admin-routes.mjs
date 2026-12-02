@@ -58,6 +58,21 @@ export const STUDIO_ADMIN_PRERENDERED_ROUTES = Object.freeze([
   "/media/models", "/media/files",
 ]);
 
+/** Exact Media Library dashboard routes must never fall through to public R2 assets. */
+/** @param {string} pathname @returns {boolean} */
+export function isMediaDashboardPath(pathname) {
+  return pathname === "/media" || pathname === "/media/" ||
+    /^\/media\/(images|videos|models|files)\/?$/.test(pathname);
+}
+
+/** Return a canonical route only for trailing-slash variants. */
+/** @param {string} pathname @returns {string | null} */
+export function canonicalMediaDashboardPath(pathname) {
+  if (pathname === "/media/") return "/media";
+  const match = /^\/media\/(images|videos|models|files)\/$/.exec(pathname);
+  return match ? `/media/${match[1]}` : null;
+}
+
 /**
  * Retired Structure URLs are compatibility redirects only, not app mounts.
  * @param {string} pathname
