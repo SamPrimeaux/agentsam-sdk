@@ -7,7 +7,7 @@ import { CanvasEntryStage } from "@/components/workbench/canvas-entry-stage";
 import { CreativeWorkspaceStage } from "@/components/workbench/creative-workspace-stage";
 import { useWorkStore } from "@/lib/work/store";
 
-type CanvasSearch = { canvas?: string; host?: string; site_id?: string; template?: string; library?: "sources"; workspace?: "creative"; view?: "workflows" | "automations"; artboard?: string };
+type CanvasSearch = { canvas?: string; host?: string; site_id?: string; template?: string; library?: "sources"; workspace?: "creative"; view?: "workflows" | "automations" | "templates"; artboard?: string };
 const referenceId = /^[a-z0-9-]+:[a-z0-9_./-]+\.html$/i;
 const identifier = /^[A-Za-z0-9_-]{1,160}$/;
 
@@ -18,7 +18,7 @@ export const Route = createFileRoute("/(apps)/admin/canvas")({
     site_id: typeof search.site_id === "string" && identifier.test(search.site_id) ? search.site_id : undefined,
     template: typeof search.template === "string" && identifier.test(search.template) ? search.template : undefined,
     library: search.library === "sources" ? "sources" : undefined,
-    view: search.view === "workflows" || search.view === "automations" ? search.view : undefined,
+    view: search.view === "workflows" || search.view === "automations" || search.view === "templates" ? search.view : undefined,
     artboard: typeof search.artboard === "string" && search.artboard.length <= 240 && referenceId.test(search.artboard) ? search.artboard : undefined,
     workspace: search.workspace === "creative" ? "creative" : undefined,
   }),

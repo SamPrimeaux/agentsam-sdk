@@ -5,26 +5,41 @@ import { readFile } from 'node:fs/promises';
 const root = new URL('../../../', import.meta.url);
 const read = relative => readFile(new URL(relative, root), 'utf8');
 
-const [library, unified, route, stage, app] = await Promise.all([
-  read('apps/local-studio/frontend/src/components/media/TemplateLibraryPage.tsx'),
-  read('apps/local-studio/frontend/src/components/media/UnifiedLibraryPage.tsx'),
+const [library, unified, canvasRoute, stage, app, browser, migration] = await Promise.all([
   read('apps/local-studio/frontend/src/routes/(apps)/admin/library.tsx'),
+  read('apps/local-studio/frontend/src/components/media/UnifiedLibraryPage.tsx'),
+  read('apps/local-studio/frontend/src/routes/(apps)/admin/canvas.tsx'),
   read('apps/local-studio/frontend/src/components/workbench/creative-workspace-stage.tsx'),
   read('apps/design-canvas/src/DesignCanvasApp.tsx'),
+  read('apps/design-canvas/src/components/TemplateBrowserDialog.tsx'),
+  read('apps/local-studio/backend/migrations/1415_saas_founder_starter_kit_templates.sql'),
 ]);
 
-test('Library exposes the canonical studio_templates catalog without adding a route', () => {
-  assert.match(library, /\/api\/work\/cad\/catalog\?app=design-canvas/);
-  assert.match(library, /item\.pack === 'SaaS Founder Starter Kit'/);
-  assert.match(library, /payloadUrl/);
-  assert.match(unified, /<TemplateLibraryPage \/>/);
-  assert.match(unified, /Templates/);
-  assert.match(route, /section === 'templates'/);
-  assert.match(route, /createFileRoute\('\/\(apps\)\/admin\/library'\)/);
+test('Library Templates opens the existing PrimeTech gallery instead of a duplicate catalog', () => {
+  assert.match(library, /Navigate to="\/admin\/canvas" search=\{\{ workspace: 'creative', view: 'templates' \}\}/);
+  assert.match(unified, /to: '\/admin\/canvas', search: \{ workspace: 'creative', view: 'templates' \}/);
+  assert.doesNotMatch(unified, /TemplateLibraryPage/);
 });
 
-test('Use template opens the existing Canvas route and creates an editable copy', () => {
-  assert.match(library, /navigate\(\{ to: '\/admin\/canvas', search: \{ template: template\.id \}/);
+test('The canonical gallery can be opened directly and keeps its original browsing categories', () => {
+  assert.match(canvasRoute, /view\?: "workflows" \| "automations" \| "templates"/);
+  assert.match(stage, /view === "templates"/);
+  assert.match(stage, /initialRoute=\{initialRoute\}/);
+  assert.match(app, /initialRoute === 'automations' \|\| initialRoute === 'templates'/);
+  for (const category of ['for-you', 'design', 'pages', 'documents', 'slides', 'sheets', 'images', 'code', 'automations']) {
+    assert.ok(browser.includes("'" + category + "'") || browser.includes('"' + category + '"'), `missing gallery category ${category}`);
+  }
+});
+
+test('SaaS Founder Starter Kit remains in the canonical studio_templates catalog and is grouped in the gallery', () => {
+  assert.match(migration, /SaaS Founder Starter Kit/);
+  assert.match(migration, /saas-founder-starter-kit/);
+  assert.match(browser, /pack\?: string \| null/);
+  assert.match(browser, /item\.packSlug === 'saas-founder-starter-kit'/);
+  assert.match(app, /\/api\/work\/cad\/catalog\?app=design-canvas/);
+});
+
+test('Selecting a gallery template still opens the existing Canvas route as an editable copy', () => {
   assert.match(stage, /params\.get\("template"\)/);
   assert.match(stage, /initialTemplateId=\{initialTemplateId\}/);
   assert.match(app, /initialTemplateHandled/);

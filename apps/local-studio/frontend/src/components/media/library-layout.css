@@ -127,13 +127,3 @@
 @media (max-width: 1099px) {
   .agentsam-shell:has(.as-nav-launch-dock[aria-label="Library navigation"]) .agentsam-unified-library .agentsam-library-switch { display:none; }
 }
-
-/* Templates is a first-class Library surface; keep its section switch reachable
-   at compact widths and allow the full catalog to scroll independently. */
-[data-library-view="templates"] .agentsam-library-content { overflow: auto; }
-@media (max-width: 1099px) {
-  .agentsam-shell:has(.as-nav-launch-dock[aria-label="Library navigation"]) .agentsam-unified-library[data-library-view="templates"] .agentsam-library-switch {
-    display: flex;
-    width: auto;
-  }
-}
