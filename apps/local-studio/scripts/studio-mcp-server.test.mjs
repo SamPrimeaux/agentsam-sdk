@@ -9,7 +9,7 @@ import {listCatalogForAccount,installFromCatalog} from '../backend/worker/plugin
 import {beginPluginOAuth,completePluginOAuth,runRemotePluginTool} from '../backend/worker/plugin-oauth.js';
 
 const ORIGIN='https://studio.customer.example';
-const ROUTES={endpoint:'/mcp',authorize:'/mcp-oauth/authorize',token:'/mcp-oauth/token',register:'/mcp-oauth/register'};
+const ROUTES={endpoint:'/mcp',authorize:'/oauth/mcp/authorize',token:'/oauth/mcp/token',register:'/oauth/mcp/register',legacy:'/mcp-oauth'};
 const A='au_alpha',B='au_bravo';
 const callbackUrl=ORIGIN+'/api/plugins/oauth/callback';
 
@@ -77,7 +77,7 @@ test('full OAuth: register, consent, single-use code, PKCE, revocable account ke
   assert.equal(anon.status,200); // signed-in context
   const loggedOut=await handleStudioMcpServer(new Request(ORIGIN+ROUTES.authorize+'?'+query),env,{...ctx,sessionUser:async()=>null,sessionAccount:async()=>null});
   assert.equal(loggedOut.status,302);
-  assert.match(loggedOut.headers.get('location'),/^https:\/\/studio\.customer\.example\/auth\/login\?next=%2Fmcp-oauth%2Fauthorize%3F/);
+  assert.match(loggedOut.headers.get('location'),/^https:\/\/studio\.customer\.example\/auth\/login\?next=%2Foauth%2Fmcp%2Fauthorize%3F/);
 
   // Unregistered redirect URI is never redirected to.
   const evil=new URLSearchParams(query);evil.set('redirect_uri','https://evil.example/cb');
@@ -168,4 +168,22 @@ test('the spine connects to the studio like any MCP server and its tools run end
   assert.equal(tool.requires_approval,0);
   const result=await runRemotePluginTool(env,A,tool,{},net);
   assert.ok(Array.isArray(result.servers)||Array.isArray(result.structuredContent?.servers));
+});
+
+test('legacy /mcp-oauth/* paths still serve the OAuth handlers while metadata advertises /oauth/mcp/*',async()=>{
+  const {env}=fixture();
+  const ctx=ctxFor();
+  const net=networkTo(env,ctx);
+  const meta=await (await net(ORIGIN+'/.well-known/oauth-authorization-server')).json();
+  assert.equal(meta.registration_endpoint,ORIGIN+'/oauth/mcp/register');
+  assert.equal(meta.authorization_endpoint,ORIGIN+'/oauth/mcp/authorize');
+  assert.equal(meta.token_endpoint,ORIGIN+'/oauth/mcp/token');
+  const body=JSON.stringify({client_name:'Legacy client',redirect_uris:['https://client.example/cb'],token_endpoint_auth_method:'none'});
+  const viaNew=await net(ORIGIN+'/oauth/mcp/register',{method:'POST',headers:{'content-type':'application/json'},body});
+  const viaOld=await net(ORIGIN+'/mcp-oauth/register',{method:'POST',headers:{'content-type':'application/json'},body});
+  assert.equal(viaOld.status,viaNew.status);
+  assert.ok(viaOld.status<300,'legacy register must succeed like the new path');
+  assert.ok((await viaOld.json()).client_id);
+  // Unknown legacy suffixes are not aliased.
+  assert.equal((await net(ORIGIN+'/mcp-oauth/nope')).status,404);
 });

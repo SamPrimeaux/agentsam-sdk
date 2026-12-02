@@ -136,6 +136,8 @@ const MCP_SERVER_ROUTES = Object.freeze({
   authorize:ROUTE_REGISTRY.resolve(APP.id,'mcp.oauth.authorize'),
   token:ROUTE_REGISTRY.resolve(APP.id,'mcp.oauth.token'),
   register:ROUTE_REGISTRY.resolve(APP.id,'mcp.oauth.register'),
+  // Pre-/oauth/mcp prefix kept as an alias so already-registered clients keep working.
+  legacy:ROUTE_REGISTRY.resolve(APP.id,'mcp.oauth.legacy'),
 });
 const MERCHANT_ROUTES = Object.freeze({
   entry:ROUTE_REGISTRY.resolve(APP.id,'commerce.merchant.start'),
