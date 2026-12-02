@@ -6,6 +6,7 @@ import { listAccountLibraryResources, serveAccountLibraryFile, mutateAccountLibr
 import { handleWorkCadRequest, isWorkCadRequest } from './work-cad-models.js';
 import { handleWorkCadCatalogRequest, isWorkCadCatalogRequest } from './work-cad-catalog.js';
 import { handleCanvasRequest, isCanvasRequest } from './work-canvas.js';
+import { handleWorkflowCanvasRequest, isWorkflowCanvasRequest } from './work-workflows.js';
 import { handleCanvasCms } from './work-canvas-cms.js';
 import { handleSamSketchSceneRequest, isSamSketchSceneRequest } from './work-samsketch-scenes.js';
 import { readProjectInsights } from './work-project-insights.js';
@@ -257,6 +258,7 @@ export function isWorkRequest(pathname) {
     pathname === '/api/work/snapshot' ||
     /^\/api\/work\/library\/artifacts\/[A-Za-z0-9_-]+(?:\/file)?$/.test(pathname) ||
     isCanvasRequest(pathname) ||
+    isWorkflowCanvasRequest(pathname) ||
     /^\/api\/work\/canvases\/[A-Za-z0-9_-]+\/cms\/(validate|convert)$/.test(pathname) ||
     isWorkCadRequest(pathname) ||
     isWorkCadCatalogRequest(pathname) ||
@@ -284,6 +286,7 @@ export async function handleWorkRequest(request, env, accountId, context = {}) {
     const canvasCms = /^\/api\/work\/canvases\/([A-Za-z0-9_-]+)\/cms\/(validate|convert)$/.exec(url.pathname);
     if (canvasCms) return handleCanvasCms(request, env, accountId, canvasCms[1], canvasCms[2]);
     if (isCanvasRequest(url.pathname)) return handleCanvasRequest(request, env, accountId, context);
+    if (isWorkflowCanvasRequest(url.pathname)) return handleWorkflowCanvasRequest(request, env, context.accountId);
     if (isWorkCadRequest(url.pathname)) return handleWorkCadRequest(request, env, accountId);
     if (isWorkCadCatalogRequest(url.pathname)) return handleWorkCadCatalogRequest(request, env, accountId);
     if (isSamSketchSceneRequest(url.pathname)) return handleSamSketchSceneRequest(request, env, accountId);

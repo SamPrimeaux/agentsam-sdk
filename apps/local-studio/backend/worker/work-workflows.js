@@ -1,0 +1,372 @@
+const PATH = "/api/work/workflows";
+const MAX_BODY_BYTES = 512 * 1024;
+const WORKFLOW_ID = /^wf_[a-zA-Z0-9_-]{8,80}$/;
+const NODE_KINDS = new Set(["action", "agent", "branch", "approval", "parallel", "join", "output"]);
+const EDGE_CONDITIONS = new Set(["always", "status", "field", "branch"]);
+
+class WorkflowRequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function clean(value) {
+  return value == null ? "" : String(value).trim();
+}
+
+function jsonObject(value) {
+  return isRecord(value) ? value : {};
+}
+
+function encode(value) {
+  return JSON.stringify(value ?? {});
+}
+
+function decode(value, fallback = {}) {
+  try {
+    const parsed = JSON.parse(value || "{}");
+    return parsed ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function decodeUi(value) {
+  const parsed = decode(value);
+  if (!isRecord(parsed)) return {};
+  const { __write_token: _writeToken, ...ui } = parsed;
+  return ui;
+}
+
+function fail(message = "Invalid workflow draft.") {
+  throw new WorkflowRequestError(400, message);
+}
+
+function normalizeGraph(input) {
+  if (!isRecord(input) || !WORKFLOW_ID.test(clean(input.id))) fail();
+  if (!Number.isSafeInteger(input.revision) || input.revision < 0) fail();
+  const displayName = clean(input.displayName);
+  if (!displayName || displayName.length > 160) fail("Workflow names must be between 1 and 160 characters.");
+  if (!Array.isArray(input.nodes) || input.nodes.length > 120 || !Array.isArray(input.edges) || input.edges.length > 400) fail();
+
+  const nodeKeys = new Set();
+  const nodes = input.nodes.map((value) => {
+    if (!isRecord(value)) fail("A workflow node is invalid.");
+    const nodeKey = clean(value.nodeKey);
+    const title = clean(value.title);
+    const kind = clean(value.kind);
+    if (!nodeKey || nodeKey.length > 128 || nodeKeys.has(nodeKey) || !title || title.length > 160 || !NODE_KINDS.has(kind)) {
+      fail("A workflow node has an invalid key, title, or kind.");
+    }
+    nodeKeys.add(nodeKey);
+
+    const resolutionMode = clean(value.resolutionMode) || null;
+    const capabilityKey = clean(value.capabilityKey) || null;
+    const pinnedToolId = clean(value.pinnedToolId) || null;
+    if (kind === "action") {
+      const routed = resolutionMode === "routed" && Boolean(capabilityKey) && !pinnedToolId;
+      const pinned = resolutionMode === "pinned" && Boolean(pinnedToolId);
+      if (!routed && !pinned) fail("Action nodes need a valid routed capability or pinned tool.");
+    } else if (resolutionMode || capabilityKey || pinnedToolId) {
+      fail("Only action nodes can define capability or tool resolution.");
+    }
+
+    const timeoutMs = value.timeoutMs == null ? null : value.timeoutMs;
+    if (timeoutMs !== null && (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0)) fail("Node timeouts must be positive integers.");
+    const description = value.description == null ? null : String(value.description);
+    if (description && description.length > 4000) fail("Workflow node descriptions are too long.");
+
+    return {
+      nodeKey, kind, title, description, resolutionMode, capabilityKey, pinnedToolId,
+      agentProfileId: clean(value.agentProfileId) || null,
+      config: jsonObject(value.config),
+      inputSchema: jsonObject(value.inputSchema),
+      outputSchema: jsonObject(value.outputSchema),
+      retryPolicy: jsonObject(value.retryPolicy),
+      timeoutMs,
+      ui: jsonObject(value.ui),
+    };
+  });
+
+  const entryNodeKey = clean(input.entryNodeKey) || null;
+  if (entryNodeKey && !nodeKeys.has(entryNodeKey)) fail("The workflow entry node does not exist.");
+
+  const edgeKeys = new Set();
+  const edges = input.edges.map((value) => {
+    if (!isRecord(value)) fail("A workflow connection is invalid.");
+    const fromNodeKey = clean(value.fromNodeKey);
+    const toNodeKey = clean(value.toNodeKey);
+    const conditionType = clean(value.conditionType);
+    const priority = value.priority == null ? 0 : value.priority;
+    if (!nodeKeys.has(fromNodeKey) || !nodeKeys.has(toNodeKey) || fromNodeKey === toNodeKey
+        || !EDGE_CONDITIONS.has(conditionType) || !Number.isSafeInteger(priority)) {
+      fail("A workflow connection has invalid endpoints or conditions.");
+    }
+    const key = JSON.stringify([fromNodeKey, toNodeKey, conditionType, priority]);
+    if (edgeKeys.has(key)) fail("Duplicate workflow connections are not allowed.");
+    edgeKeys.add(key);
+    return {
+      fromNodeKey, toNodeKey, conditionType,
+      condition: jsonObject(value.condition),
+      priority,
+      isFallback: Boolean(value.isFallback),
+      ui: jsonObject(value.ui),
+    };
+  });
+
+  const description = input.description == null ? null : String(input.description);
+  if (description && description.length > 4000) fail("Workflow descriptions are too long.");
+  const workflowKey = clean(input.workflowKey) || clean(input.id);
+  if (workflowKey.length > 160) fail("Workflow keys are too long.");
+
+  return {
+    id: clean(input.id), workflowKey, revision: input.revision, displayName, description,
+    entryNodeKey,
+    inputSchema: jsonObject(input.inputSchema),
+    outputSchema: jsonObject(input.outputSchema),
+    metadata: jsonObject(input.metadata),
+    ui: jsonObject(input.ui),
+    nodes, edges,
+  };
+}
+
+async function readGraph(request) {
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > MAX_BODY_BYTES) throw new WorkflowRequestError(413, "Workflow draft is too large.");
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) throw new WorkflowRequestError(413, "Workflow draft is too large.");
+  let input;
+  try {
+    input = JSON.parse(raw || "{}");
+  } catch {
+    throw new WorkflowRequestError(400, "Invalid workflow JSON.");
+  }
+  return normalizeGraph(input);
+}
+
+function mapNode(row) {
+  return {
+    id: row.id,
+    nodeKey: row.node_key,
+    kind: row.node_kind,
+    title: row.title,
+    description: row.description,
+    resolutionMode: row.resolution_mode,
+    capabilityKey: row.capability_key,
+    pinnedToolId: row.pinned_tool_id,
+    agentProfileId: row.agent_profile_id,
+    config: decode(row.config_json),
+    inputSchema: decode(row.input_schema_json),
+    outputSchema: decode(row.output_schema_json),
+    retryPolicy: decode(row.retry_policy_json),
+    timeoutMs: row.timeout_ms == null ? null : Number(row.timeout_ms),
+    ui: decode(row.ui_json),
+  };
+}
+
+function mapEdge(row) {
+  return {
+    id: row.id,
+    fromNodeKey: row.from_node_key,
+    toNodeKey: row.to_node_key,
+    conditionType: row.condition_type,
+    condition: decode(row.condition_json),
+    priority: Number(row.priority || 0),
+    isFallback: Boolean(row.is_fallback),
+    ui: decode(row.ui_json),
+  };
+}
+
+async function listWorkflows(db, accountId) {
+  const result = await db.prepare(
+    "SELECT * FROM agentsam_workflows WHERE scope_type='account' AND account_id=? AND lifecycle='draft' ORDER BY updated_at DESC, rowid DESC",
+  ).bind(accountId).all();
+  const rows = result?.results || [];
+  return Promise.all(rows.map(async (row) => {
+    const [nodeResult, edgeResult] = await Promise.all([
+      db.prepare("SELECT * FROM agentsam_workflow_nodes WHERE workflow_id=? ORDER BY rowid").bind(row.id).all(),
+      db.prepare("SELECT * FROM agentsam_workflow_edges WHERE workflow_id=? ORDER BY rowid").bind(row.id).all(),
+    ]);
+    return {
+      id: row.id,
+      workflowKey: row.workflow_key,
+      revision: Number(row.revision),
+      scopeType: row.scope_type,
+      accountId: row.account_id,
+      displayName: row.display_name,
+      description: row.description,
+      lifecycle: row.lifecycle,
+      entryNodeKey: row.entry_node_key,
+      inputSchema: decode(row.input_schema_json),
+      outputSchema: decode(row.output_schema_json),
+      metadata: decode(row.metadata_json),
+      ui: decodeUi(row.ui_json),
+      nodes: (nodeResult?.results || []).map(mapNode),
+      edges: (edgeResult?.results || []).map(mapEdge),
+    };
+  }));
+}
+
+function newRowId(prefix) {
+  return prefix + crypto.randomUUID().replaceAll("-", "");
+}
+
+async function saveWorkflow(db, accountId, graph) {
+  const current = await db.prepare(
+    "SELECT revision, scope_type, account_id, lifecycle FROM agentsam_workflows WHERE id=?",
+  ).bind(graph.id).first();
+
+  if (current) {
+    if (current.scope_type !== "account" || current.account_id !== accountId
+        || current.lifecycle !== "draft" || Number(current.revision) !== graph.revision) {
+      throw new WorkflowRequestError(409, "This draft changed in another window. Reload before saving.");
+    }
+  } else if (graph.revision !== 0) {
+    throw new WorkflowRequestError(409, "This workflow draft no longer exists. Reload before saving.");
+  }
+
+  const [oldNodeResult, oldEdgeResult] = current ? await Promise.all([
+    db.prepare(
+      "SELECT n.id, n.node_key FROM agentsam_workflow_nodes n JOIN agentsam_workflows w ON w.id=n.workflow_id WHERE n.workflow_id=? AND w.scope_type='account' AND w.account_id=? AND w.lifecycle='draft'",
+    ).bind(graph.id, accountId).all(),
+    db.prepare(
+      "SELECT e.id, e.from_node_key, e.to_node_key, e.condition_type, e.priority FROM agentsam_workflow_edges e JOIN agentsam_workflows w ON w.id=e.workflow_id WHERE e.workflow_id=? AND w.scope_type='account' AND w.account_id=? AND w.lifecycle='draft'",
+    ).bind(graph.id, accountId).all(),
+  ]) : [{ results: [] }, { results: [] }];
+
+  const oldNodeIds = new Map((oldNodeResult?.results || []).map((row) => [row.node_key, row.id]));
+  const oldEdgeIds = new Map((oldEdgeResult?.results || []).map((row) => [
+    JSON.stringify([row.from_node_key, row.to_node_key, row.condition_type, Number(row.priority || 0)]),
+    row.id,
+  ]));
+
+  const nodes = graph.nodes.map((node) => ({
+    ...node,
+    id: oldNodeIds.get(node.nodeKey) || newRowId("wnode_"),
+  }));
+  const edges = graph.edges.map((edge) => ({
+    ...edge,
+    id: oldEdgeIds.get(JSON.stringify([edge.fromNodeKey, edge.toNodeKey, edge.conditionType, edge.priority])) || newRowId("wedge_"),
+  }));
+  const revision = current ? graph.revision + 1 : 1;
+  const writeToken = crypto.randomUUID();
+  const storedUi = { ...graph.ui, __write_token: writeToken };
+  const gate = "EXISTS (SELECT 1 FROM agentsam_workflows WHERE id=? AND scope_type='account' AND account_id=? AND lifecycle='draft' AND revision=? AND json_extract(ui_json,'$.__write_token')=?)";
+
+  const header = db.prepare(
+    "INSERT INTO agentsam_workflows (id, workflow_key, revision, scope_type, account_id, display_name, description, entry_node_key, lifecycle, input_schema_json, output_schema_json, metadata_json, ui_json) " +
+    "VALUES (?, ?, 1, 'account', ?, ?, ?, ?, 'draft', ?, ?, ?, ?) " +
+    "ON CONFLICT(id) DO UPDATE SET workflow_key=excluded.workflow_key, revision=agentsam_workflows.revision+1, display_name=excluded.display_name, description=excluded.description, entry_node_key=excluded.entry_node_key, input_schema_json=excluded.input_schema_json, output_schema_json=excluded.output_schema_json, metadata_json=excluded.metadata_json, ui_json=excluded.ui_json, updated_at=unixepoch() " +
+    "WHERE agentsam_workflows.scope_type='account' AND agentsam_workflows.account_id=excluded.account_id AND agentsam_workflows.lifecycle='draft' AND agentsam_workflows.revision=?",
+  ).bind(
+    graph.id,
+    graph.workflowKey,
+    accountId,
+    graph.displayName,
+    graph.description,
+    graph.entryNodeKey,
+    encode(graph.inputSchema),
+    encode(graph.outputSchema),
+    encode(graph.metadata),
+    encode(storedUi),
+    graph.revision,
+  );
+
+  const nodeRows = nodes.map((node) => [
+    node.id, graph.id, node.nodeKey, node.kind, node.title, node.description,
+    node.resolutionMode, node.capabilityKey, node.pinnedToolId, node.agentProfileId,
+    encode(node.config), encode(node.inputSchema), encode(node.outputSchema),
+    encode(node.retryPolicy), node.timeoutMs, encode(node.ui),
+  ]);
+  const edgeRows = edges.map((edge) => [
+    edge.id, graph.id, edge.fromNodeKey, edge.toNodeKey, edge.conditionType,
+    encode(edge.condition), edge.priority, edge.isFallback ? 1 : 0, encode(edge.ui),
+  ]);
+
+  const nodeInsert = db.prepare(
+    "INSERT INTO agentsam_workflow_nodes (id, workflow_id, node_key, node_kind, title, description, resolution_mode, capability_key, pinned_tool_id, agent_profile_id, config_json, input_schema_json, output_schema_json, retry_policy_json, timeout_ms, ui_json) " +
+    "SELECT json_extract(item.value,'$[0]'), json_extract(item.value,'$[1]'), json_extract(item.value,'$[2]'), json_extract(item.value,'$[3]'), json_extract(item.value,'$[4]'), json_extract(item.value,'$[5]'), json_extract(item.value,'$[6]'), json_extract(item.value,'$[7]'), json_extract(item.value,'$[8]'), json_extract(item.value,'$[9]'), json_extract(item.value,'$[10]'), json_extract(item.value,'$[11]'), json_extract(item.value,'$[12]'), json_extract(item.value,'$[13]'), json_extract(item.value,'$[14]'), json_extract(item.value,'$[15]') " +
+    "FROM json_each(?) AS item WHERE " + gate,
+  ).bind(JSON.stringify(nodeRows), graph.id, accountId, revision, writeToken);
+
+  const edgeInsert = db.prepare(
+    "INSERT INTO agentsam_workflow_edges (id, workflow_id, from_node_key, to_node_key, condition_type, condition_json, priority, is_fallback, ui_json) " +
+    "SELECT json_extract(item.value,'$[0]'), json_extract(item.value,'$[1]'), json_extract(item.value,'$[2]'), json_extract(item.value,'$[3]'), json_extract(item.value,'$[4]'), json_extract(item.value,'$[5]'), json_extract(item.value,'$[6]'), json_extract(item.value,'$[7]'), json_extract(item.value,'$[8]') " +
+    "FROM json_each(?) AS item WHERE " + gate,
+  ).bind(JSON.stringify(edgeRows), graph.id, accountId, revision, writeToken);
+
+  const results = await db.batch([
+    header,
+    db.prepare("DELETE FROM agentsam_workflow_edges WHERE workflow_id=? AND " + gate).bind(graph.id, graph.id, accountId, revision, writeToken),
+    db.prepare("DELETE FROM agentsam_workflow_nodes WHERE workflow_id=? AND " + gate).bind(graph.id, graph.id, accountId, revision, writeToken),
+    nodeInsert,
+    edgeInsert,
+    db.prepare("UPDATE agentsam_workflows SET ui_json=? WHERE id=? AND scope_type='account' AND account_id=? AND lifecycle='draft' AND revision=? AND json_extract(ui_json,'$.__write_token')=?").bind(encode(graph.ui), graph.id, accountId, revision, writeToken),
+  ]);
+
+  if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+    throw new WorkflowRequestError(409, "This draft changed in another window. Reload before saving.");
+  }
+
+  return {
+    ...graph,
+    revision,
+    scopeType: "account",
+    accountId,
+    lifecycle: "draft",
+    nodes,
+    edges,
+  };
+}
+
+function isConstraintError(error) {
+  return /constraint failed|foreign key|unique constraint|check constraint|not null constraint/i.test(String(error?.message || error));
+}
+
+export function isWorkflowCanvasRequest(pathname) {
+  return pathname === PATH;
+}
+
+export async function handleWorkflowCanvasRequest(request, env, accountId) {
+  if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
+  if (!env?.DB?.prepare || typeof env.DB.batch !== "function") {
+    return json({ ok: false, error: "workflow_storage_unavailable" }, 503);
+  }
+
+  const method = request.method.toUpperCase();
+  if (method === "GET") {
+    try {
+      return json(await listWorkflows(env.DB, accountId));
+    } catch {
+      return json({ ok: false, error: "workflow_storage_unavailable" }, 503);
+    }
+  }
+  if (method !== "PUT") {
+    return json({ ok: false, error: "method_not_allowed" }, 405);
+  }
+
+  try {
+    const graph = await readGraph(request);
+    return json(await saveWorkflow(env.DB, accountId, graph));
+  } catch (error) {
+    if (error instanceof WorkflowRequestError) return json({ ok: false, error: error.message }, error.status);
+    if (isConstraintError(error)) return json({ ok: false, error: "The workflow graph has invalid nodes or connections." }, 422);
+    return json({ ok: false, error: "workflow_storage_unavailable" }, 503);
+  }
+}

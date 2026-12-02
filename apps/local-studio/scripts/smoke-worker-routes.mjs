@@ -216,6 +216,7 @@ try {
     '/api/settings/browser',
     '/api/admin/moviemode/storage',
     '/api/work/canvases',
+    '/api/work/workflows',
     '/api/work/canvases/canvas_aaaaaaaaaaaa',
     '/api/work/canvases/canvas_aaaaaaaaaaaa/directions',
     '/api/work/canvases/canvas_aaaaaaaaaaaa/runs',

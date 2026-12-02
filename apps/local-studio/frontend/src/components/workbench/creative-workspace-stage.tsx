@@ -240,70 +240,117 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
 
   useEffect(() => {
     let live = true;
+
+    const hydrateCollection = async (requestedId: string) => {
+      try {
+        const list = await readJson<LoadResponse>(await fetch(API + "?workspace=creative", { credentials: "same-origin" }));
+        const summaries = (list.canvases || []).filter((item) =>
+          item.id !== requestedId && !records.current.has(item.id));
+        const loaded: CreativeArtifact[] = [];
+
+        for (let offset = 0; offset < summaries.length; offset += 8) {
+          const batch = await Promise.all(summaries.slice(offset, offset + 8).map(async (summary) => {
+            try {
+              const response = await fetch(API + "/" + encodeURIComponent(summary.id), { credentials: "same-origin" });
+              const payload = await readJson<CanvasResponse>(response);
+              const artifact = payload.document?.creativeWorkspace?.schema === CREATIVE_SCHEMA
+                ? payload.document.creativeWorkspace.artifact : null;
+              if (!isCreativeArtifact(artifact) || records.current.has(artifact.id)) return null;
+              const etag = canvasRevisionTag(payload, response);
+              records.current.set(artifact.id, { etag, serialized: JSON.stringify(artifact), serverSerialized: JSON.stringify(artifact) });
+              return artifact;
+            } catch {
+              return null;
+            }
+          }));
+          loaded.push(...batch.filter((item): item is CreativeArtifact => !!item));
+        }
+
+        if (!live || !loaded.length) return;
+        setInitialArtifacts((current) => {
+          const merged = new Map(current.map((artifact) => [artifact.id, artifact]));
+          for (const artifact of loaded) if (!merged.has(artifact.id)) merged.set(artifact.id, artifact);
+          return [...merged.values()];
+        });
+      } catch (error) {
+        if (!live) return;
+        const message = error instanceof Error ? error.message : "creative_workspace_collection_unavailable";
+        // The studio is already mounted. A saved-library failure is a non-blocking
+        // collection warning, never a reason to hold the canvas behind a boot screen.
+        if (import.meta.env.DEV && message.includes("_404")) {
+          setLocalFallback(true);
+          return;
+        }
+        setDocumentActionMessage("Saved canvases could not be loaded: " + message);
+      }
+    };
+
     const load = async () => {
       setReady(false);
       setLoadingError("");
+      setDocumentActionMessage("");
       setLegacyCanvas(false);
       setLocalFallback(false);
+      setInitialArtifacts([]);
+      setInitialActiveId(undefined);
+      setInitialWorkspace(undefined);
+      setInitialName(undefined);
       records.current.clear();
       observed.current = false;
       failed.current = false;
+
       try {
         const params = new URL(tab.url || "/canvas", window.location.origin).searchParams;
         const requestedId = params.get("canvas") || "";
         const hostParam = params.get("host") || "";
         const view = params.get("view");
         const requestedTemplate = params.get("template") || "";
+        const host = isCreativeType(hostParam) && getCreativeKind(hostParam).launch === "creative-workspace"
+          ? hostParam : undefined;
+
         setInitialTemplateId(requestedTemplate && requestedTemplate !== "brand-guidelines" ? requestedTemplate : undefined);
         setInitialRoute(view === "workflows" || view === "automations" || view === "templates" ? view : params.get("library") === "sources" ? "references" : "gallery");
         setInitialReferenceBoardId(params.get("artboard") || undefined);
-        const host = isCreativeType(hostParam) && getCreativeKind(hostParam).launch === "creative-workspace"
-          ? hostParam : undefined;
-        // Always hydrate the account's Creative Workspace collection. A direct
-        // document URL selects one item but must not hide the rest of the gallery.
+        setInitialWorkspace(!requestedId ? host : undefined);
+        setInitialName(host === "slides" && requestedTemplate === "brand-guidelines" ? "Brand Guidelines" : undefined);
         urlPinned.current = Boolean(requestedId) || params.get("workspace") === "creative";
-        const summaries: CanvasSummary[] = [];
-        const list = await readJson<LoadResponse>(await fetch(API + "?workspace=creative", { credentials: "same-origin" }));
-        summaries.push(...(list.canvases || []));
-        if (requestedId && !summaries.some((item) => item.id === requestedId)) {
-          summaries.unshift({ id: requestedId, contentHash: "", name: "", revision: 0 });
+
+        if (!requestedId) {
+          // Gallery, templates, workflows and new-document launches do not need
+          // every saved canvas fetched before the editor can mount.
+          setReady(true);
+          void hydrateCollection("");
+          return;
         }
-        const loaded: CreativeArtifact[] = [];
-        for (let offset = 0; offset < summaries.length; offset += 8) {
-          const batch = await Promise.all(summaries.slice(offset, offset + 8).map(async (summary) => {
-            const response = await fetch(API + "/" + encodeURIComponent(summary.id), { credentials: "same-origin" });
-            const payload = await readJson<CanvasResponse>(response);
-            const artifact = payload.document?.creativeWorkspace?.schema === CREATIVE_SCHEMA
-              ? payload.document.creativeWorkspace.artifact : null;
-            if (!isCreativeArtifact(artifact)) return null;
-            const etag = canvasRevisionTag(payload, response);
-            records.current.set(artifact.id, { etag, serialized: JSON.stringify(artifact), serverSerialized: JSON.stringify(artifact) });
-            return artifact;
-          }));
-          loaded.push(...batch.filter((item): item is CreativeArtifact => !!item));
-        }
-        if (!live) return;
-        if (requestedId && !loaded.some((item) => item.id === requestedId)) {
-          const legacy = await fetch(API + "/" + encodeURIComponent(requestedId), { credentials: "same-origin" });
-          const payload = await readJson<CanvasResponse>(legacy);
-          if (payload.document && payload.document.creativeWorkspace?.schema !== CREATIVE_SCHEMA) {
+
+        // A deep-linked document needs only its own record before the editor opens.
+        const response = await fetch(API + "/" + encodeURIComponent(requestedId), { credentials: "same-origin" });
+        const payload = await readJson<CanvasResponse>(response);
+        const artifact = payload.document?.creativeWorkspace?.schema === CREATIVE_SCHEMA
+          ? payload.document.creativeWorkspace.artifact : null;
+
+        if (!isCreativeArtifact(artifact)) {
+          if (payload.document) {
             setLegacyCanvas(true);
             setReady(true);
+            void hydrateCollection(requestedId);
             return;
           }
+          throw new Error(payload.error || "The requested canvas could not be loaded.");
         }
-        setInitialArtifacts(loaded);
-        setInitialActiveId(requestedId && loaded.some((item) => item.id === requestedId) ? requestedId : undefined);
-        setInitialWorkspace(!requestedId ? host : undefined);
-        setInitialName(host === "slides" && params.get("template") === "brand-guidelines" ? "Brand Guidelines" : undefined);
+
+        const etag = canvasRevisionTag(payload, response);
+        records.current.set(artifact.id, { etag, serialized: JSON.stringify(artifact), serverSerialized: JSON.stringify(artifact) });
+        setInitialArtifacts([artifact]);
+        setInitialActiveId(requestedId);
         setReady(true);
-        if (requestedId) urlPinned.current = true;
+        urlPinned.current = true;
+        void hydrateCollection(requestedId);
       } catch (error) {
         if (!live) return;
         const message = error instanceof Error ? error.message : "creative_workspace_load_failed";
         // Vite's local preview does not mount the Cloudflare Work Service router.
-        // Keep the actual package fully usable with its existing local draft
-        // adapter; production never takes this path and always uses Work Canvas.
+        // Keep its existing local fallback; hosted production uses account-owned Work Canvas.
         if (import.meta.env.DEV && message.includes("_404")) {
           const params = new URL(tab.url || "/canvas", window.location.origin).searchParams;
           const hostParam = params.get("host") || "";
@@ -321,6 +368,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
         setLoadingError(message);
       }
     };
+
     void load();
     return () => { live = false; };
   }, [tab.id, loadAttempt]);
@@ -584,7 +632,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
       </div>
     </div>;
   }
-  if (!ready) return <WorkspaceOpeningField label="Opening Creative Workspace" />;
+  if (!ready) return <div className="flex h-full min-h-0 items-center justify-center bg-background text-xs text-muted-foreground" role="status">Loading canvas…</div>;
 
   return <div className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
     <div className="min-h-0 min-w-0 flex-1 overflow-hidden"><DesignCanvasApp

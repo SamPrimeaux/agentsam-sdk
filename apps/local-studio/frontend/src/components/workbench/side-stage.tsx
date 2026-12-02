@@ -439,7 +439,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         {tab?.kind === "artifacts" ? <ArtifactsStage tab={tab} /> : null}
         {tab?.kind === "app" ? <AppPreviewStage tab={tab} /> : null}
         {tab?.kind === "design" ? (
-          <Suspense fallback={<div role="status" className="flex h-full min-h-0 items-center justify-center gap-2 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />Opening Creative Workspace</div>}>
+          <Suspense fallback={<div role="status" aria-label="Loading editor" className="h-full min-h-0 w-full bg-background" />}>
             <CreativeWorkspaceStage tab={tab} chatVisible={!workFocused} onToggleChat={onFocusToggle}
               onShowChat={onFocusToggle ? () => { if (workFocused) onFocusToggle(); } : undefined} />
           </Suspense>

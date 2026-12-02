@@ -19,5 +19,17 @@ export function createSqliteD1(file = ':memory:') {
     });
     return make([]);
   };
-  return { prepare, exec: (sql) => sqlite.exec(sql), close: () => sqlite.close() };
+  const batch = async (statements) => {
+    sqlite.exec('BEGIN IMMEDIATE');
+    try {
+      const results = [];
+      for (const statement of statements) results.push(await statement.run());
+      sqlite.exec('COMMIT');
+      return results;
+    } catch (error) {
+      sqlite.exec('ROLLBACK');
+      throw error;
+    }
+  };
+  return { prepare, batch, exec: (sql) => sqlite.exec(sql), close: () => sqlite.close() };
 }

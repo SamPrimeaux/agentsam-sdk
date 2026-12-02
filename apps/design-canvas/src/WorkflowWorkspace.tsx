@@ -38,7 +38,7 @@ export const workflowTemplates: { id:string; title:string; description:string; c
 
 type Note = { id:string; text:string };
 type Discussion = { title:string; notes:Note[] };
-const endpoint='/api/local/workflow-canvas';
+const endpoint = import.meta.env.DEV ? '/api/local/workflow-canvas' : '/api/work/workflows';
 
 async function request<T>(graph?:WorkflowGraph):Promise<T> {
   const response=await fetch(endpoint, graph?{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(graph)}:undefined);
