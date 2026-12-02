@@ -1107,7 +1107,21 @@ function PluginCustomizeView({
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   const [searchTerm, setSearchTerm] = useState("");
-  const [directoryTab, setDirectoryTab] = useState<"public" | "personal">("public");
+  type DirectoryTab = "public" | "personal" | "builtin";
+  // ?directoryTab=personal|builtin keeps the gallery tab shareable; Public is the default and needs no parameter.
+  const [directoryTab, setDirectoryTab] = useState<DirectoryTab>(() => {
+    if (typeof window === "undefined") return "public";
+    const tab = new URLSearchParams(window.location.search).get("directoryTab");
+    return tab === "personal" || tab === "builtin" ? tab : "public";
+  });
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    const wanted = directoryTab === "public" ? null : directoryTab;
+    if ((url.searchParams.get("directoryTab") || null) === wanted) return;
+    if (wanted) url.searchParams.set("directoryTab", wanted); else url.searchParams.delete("directoryTab");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  }, [directoryTab]);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
@@ -1164,9 +1178,15 @@ function PluginCustomizeView({
     ].some(value => String(value || "").toLowerCase().includes(needle)));
   }, [publicEntries, searchTerm]);
 
+  // Built-ins are the workspace tools that ship inside AgentSam (Files, Terminal, Canvas, …). They are
+  // not something to browse and install, so they live in their own tab instead of the public gallery.
+  const isBuiltinEntry = (entry: PluginGalleryEntry) => pluginCategoryLabel(entry.category, entry.provider) === "AgentSam Workspace";
   const groupedPublicEntries = useMemo(
-    () => groupPluginGalleryEntries(filteredPublicEntries, entry => pluginCategoryLabel(entry.category, entry.provider)),
-    [filteredPublicEntries],
+    () => groupPluginGalleryEntries(
+      filteredPublicEntries.filter(entry => isBuiltinEntry(entry) === (directoryTab === "builtin")),
+      entry => directoryTab === "builtin" ? "Built into AgentSam" : pluginCategoryLabel(entry.category, entry.provider),
+    ),
+    [filteredPublicEntries, directoryTab],
   );
 
   const filteredInstalled = useMemo(() => {
@@ -1506,8 +1526,8 @@ function PluginCustomizeView({
             </div>
           </header>
 
-          <div role="tablist" aria-label="Plugin directory" className="flex items-center gap-5 border-b border-border/70">
-            {(["public", "personal"] as const).map(tab => (
+          <div role="tablist" aria-label="Plugin directory" className="flex items-center gap-1.5">
+            {(["public", "personal", "builtin"] as const).map(tab => (
               <button
                 key={tab}
                 type="button"
@@ -1515,13 +1535,13 @@ function PluginCustomizeView({
                 aria-selected={directoryTab === tab}
                 onClick={() => setDirectoryTab(tab)}
                 className={cx(
-                  "relative -mb-px min-h-10 px-0.5 text-[12px] font-medium capitalize transition-colors",
+                  "min-h-9 rounded-full px-4 text-[12px] font-medium transition-colors",
                   directoryTab === tab
-                    ? "border-b-2 border-foreground text-foreground"
-                    : "text-muted-foreground hover:text-foreground",
+                    ? "bg-muted text-foreground"
+                    : "text-muted-foreground hover:bg-muted/40 hover:text-foreground",
                 )}
               >
-                {tab === "public" ? "Public" : "Personal"}
+                {tab === "public" ? "Public" : tab === "personal" ? "Personal" : "Built-in"}
               </button>
             ))}
           </div>
@@ -1529,7 +1549,7 @@ function PluginCustomizeView({
           {actionError ? <p role="alert" className="rounded-lg border border-[var(--settings-danger-ink)]/20 px-3 py-2 text-[11px] text-[var(--settings-danger-ink)]">{actionError}</p> : null}
           {notice ? <p role="status" className="text-[11px] text-muted-foreground">{notice}</p> : null}
 
-          {directoryTab === "public" ? (
+          {directoryTab !== "personal" ? (
             <div role="tabpanel" className="space-y-7">
               {catalogError ? (
                 <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2.5 text-[11px] text-muted-foreground">
