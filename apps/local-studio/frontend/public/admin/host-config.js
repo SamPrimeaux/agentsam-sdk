@@ -260,7 +260,8 @@
     }
   }
   function workspaceNavigation() {
-    if(window.__agentsamWorkspaceNavigation)return window.__agentsamWorkspaceNavigation;
+    const live = window.__agentsamWorkspaceNavigation || hostedParent()?.__agentsamWorkspaceNavigation;
+    if (live) return live;
     let chats=[];
     try {const saved=JSON.parse(localStorage.getItem('agentsam-work-v1') || 'null');chats=Array.isArray(saved?.state?.chats)?saved.state.chats:Array.isArray(saved?.state?.trails)?saved.state.trails:[];}catch{/* Unavailable persistence has an honest empty state. */}
     return {
@@ -356,6 +357,19 @@
     return {
       pathname: sharedNavPath.startsWith('/admin/products/help/artwork') ? '/admin/settings/docs?topic=artwork' : sharedNavPath, showHistory: true, showSidebarHeader: false,
       ...workspaceNavigation(),
+      productSwitcher: {
+        active: 'agentsam',
+        options: workspaceNavigation().productSwitcher?.options || [
+          {id:'agentsam',label:'AgentSam',description:'Chat, plan, and work',logo:'/brand/agentsam-mark-on-dark.svg',lightLogo:'/brand/agentsam-mark-on-light.svg'},
+          {id:'code',label:'Code',description:'Build, debug, and ship',logo:'/brand/agentsam-code.svg'}
+        ],
+        onSelect: id => {
+          if (id !== 'agentsam' && id !== 'code') return;
+          const live = workspaceNavigation().productSwitcher;
+          if (live) live.onSelect(id);
+          else navigateHost('/admin/agentsam?application=' + id);
+        },
+      },
       ...(sharedNavPath.startsWith('/admin/settings') ? {breadcrumbs:[{id:'settings',label:'Settings',href:'/admin/settings/general'}]} : {}),
       ...(sharedNavPath.startsWith('/admin/products/help/artwork') || sharedNavPath.startsWith('/admin/settings/docs') ? {breadcrumbs:[{id:'settings',label:'Settings',href:'/admin/settings/general'},{id:'docs',label:'Documentation',href:'/admin/settings/docs'},...(sharedNavPath.includes('artwork')?[{id:'artwork-guide',label:'Artwork Help'}]:[])]} : {}),
       brand: { name: activeApp?.label || 'AgentSam', icon: appIcon,

@@ -17,6 +17,8 @@ export interface NavValue {
   brand?: NavBrand;
   /** Optional host-owned product selector replacing the active-app label in the sidebar header. */
   sidebarBrandSlot?: ReactNode;
+  /** Serializable product selection shared by React and plain HTML hosts. */
+  productSwitcher?: { active: string; options: Array<{ id: string; label: string; description?: string; logo?: string; lightLogo?: string; disabled?: boolean }>; onSelect: (id: string) => void };
   mode?: NavMode;
   project?: NavProject;
   conversation?: NavConversation;

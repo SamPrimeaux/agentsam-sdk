@@ -125,7 +125,7 @@ test('mobile navigation reveal moves the hosted header and workspace together', 
   assert.match(shell, /destinations: \[\s*\{id:'code',label:'Code'/);
   assert.match(shell, /state\.setActiveApplication\('code'\)/);
   assert.match(shell, /agentsam-mobile-brand-controls/);
-  assert.match(shell, /sidebarBrandSlot: <AgentSamProductSwitcher active=\{isCodeApplication \? 'code' : 'agentsam'\} onSelect=\{selectProduct\} \/>/);
+  assert.match(shell, /productSwitcher: \{\s*active: isCodeApplication \? 'code' : 'agentsam'/);
 });
 
 test('Library uses the shared page frame instead of a route-specific header layout', () => {

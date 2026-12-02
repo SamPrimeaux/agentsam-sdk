@@ -1,27 +1,20 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { isStudioAdminPath, resolveLegacyContentMediaPath, canonicalStudioPath } from "../../shared/studio-admin-routes.mjs";
 import { isLocalStudioEcommerceDocumentPath } from "../../shared/ecommerce-admin-routes.mjs";
 import { desktopEcommerceHostDestination } from '@/lib/apps/ecommerce-routing';
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { Nav, NavShareIcon, useCompactNavigation, type NavMode, type NavTheme, type NavValue, type NavDestination, type NavTokens, type NavStateStore } from '@inneranimalmedia/agentsam-nav';
+import { Nav, NavShareIcon, useCompactNavigation, type NavMode, type NavValue, type NavDestination, type NavStateStore } from '@inneranimalmedia/agentsam-nav';
 import { openAppsInstaller, setAppsInstallerAdapter } from '@inneranimalmedia/agentsam-nav/browser';
-import { loadAccountApps, installAccountApp, removeAccountApp, setAccountAppEnabled, openAccountApp, useAccountApps, invalidateAccountApps, reloadAccountApps, isSafeAppHref } from '@/lib/apps-account';
-import { dedupeAppNavigation } from '../../shared/dedupe-app-navigation.mjs';
-import {
-  projectStudioShellAppearance,
-  applyStudioShellAppearance,
-  bootstrapStudioAppearanceFromCache,
-  writeStudioAppearanceCache,
-  clearStudioAppearanceCache,
-} from '../../shared/shell-appearance.mjs';
-import { MessageSquare as MessageSquareIcon, BookOpen, Film, Database, Folder, Globe, Home, Layers3, Settings, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Box, ShoppingBag, Package, Store, Tag, Ticket, TrendingUp, BarChart3, Users, Mail, CircleHelp, Plus, Check, Code2, ChevronDown } from "lucide-react";
+import { loadAccountApps, installAccountApp, removeAccountApp, setAccountAppEnabled, openAccountApp } from '@/lib/apps-account';
+
+import { BookOpen, Folder, Globe, Settings, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Store, Plus, Check } from "lucide-react";
 import { Toaster, toast } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CommandPalette } from '@/components/workbench/command-palette';
 import { SideStage, MobileStageActions } from '@/components/workbench/side-stage';
 import { CanvasConversation } from '@/components/workbench/canvas-conversation';
 import { CodeWorkspace } from '@/components/workbench/code-workspace';
-import { SplitHandle } from '@/components/shell/split-handle';
+
 import { CliDrawer } from '@/components/shell/cli-drawer';
 import { OfflineBanner } from '@/components/shell/offline-banner';
 import { useWorkStore } from '@/lib/work/store';
@@ -29,12 +22,9 @@ import { useWorkStore } from '@/lib/work/store';
 // canonical platform session migration is verified end to end.
 import { listAccountChats, patchAccountChat, trashAccountChat, type AccountChat } from '@/lib/work/account-chats';
 import { useCurrentUser } from '@/lib/auth/use-current-user';
-import { studioAccountHost } from '@/lib/account/account-host';
-import type { SettingsAccountProfile } from '@inneranimalmedia/agentsam-settings/contracts';
 import { registerOfflineShell } from '@/lib/offline/register-sw';
 import { brand } from './brand';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import './shell.css';
 import './platform-console.css';
 import { AnnotationHelper } from './AnnotationHelper';
@@ -53,30 +43,15 @@ import { ChatShareDialog } from './ChatShareDialog';
 import { shareAttachmentMetadata } from '@/lib/content/share-attachment-metadata';
 import { signOut } from '@/lib/auth/client';
 import { hasGateSessionMarker } from '@/lib/auth/gate-session-marker';
-import { applyActiveStudioTheme } from '@/lib/themes/inventory';
-import { THEME_PROJECTS_CHANGED } from '@/lib/themes/projects';
-import { forgetHostedAccountId, knownHostedAccountId, resolveHostedAccountId } from '@/lib/themes/hosted-account';
+import { useShellAccount, accountAvatarRequest, resolveAccountAvatar, type AvatarMode, type AvatarPreference } from './use-shell-account';
+import { PRIME_TECH_PATH, getStudioNavigationIcon, isPrimeTechDestination, toNavDestination, useStudioNavigation } from './use-studio-navigation';
+import { useEmbeddedHomeAppearance, useShellAppearance } from './use-shell-appearance';
+import { useShellSideStageLayout } from './use-shell-side-stage-layout';
+import { useShellNavigationEvents, useWorkspaceNavigationBridge } from './use-shell-runtime-bridges';
 
-type AvatarMode = 'auto' | 'photo' | 'companion' | 'initials';
-type AvatarPreference = { avatar_url: string | null; mode: AvatarMode; companion_url: string | null };
-function resolveAccountAvatar(pref: AvatarPreference | null, authImage?: string | null) {
-  if (pref?.mode === 'initials') return undefined;
-  if (pref?.mode === 'companion') return pref.companion_url || undefined;
-  return pref?.avatar_url || authImage || (pref?.mode !== 'photo' ? pref?.companion_url : null) || undefined;
-}
-async function accountAvatarRequest(options: RequestInit = {}) {
-  return fetch('/api/settings/account-avatar', { credentials: 'same-origin', ...options });
-}
 
 type MerchantStore = { id: string; name?: string; slug?: string; page_count?: number };
-type StudioNavigationNode = {id:string;label:string;href?:string;icon?:string;hidden?:boolean;host_core?:boolean;app_id?:string;screen_id?:string;source?:string;pluginKey?:string;onSelect?:()=>void;children?:StudioNavigationNode[]};
-type StudioNavigationProjection = {primary?:StudioNavigationNode[];work?:StudioNavigationNode[];channels?:StudioNavigationNode[];apps?:StudioNavigationNode[];utilities?:StudioNavigationNode[]};
-const primeTechPath = '/admin/canvas?workspace=creative';
-function isPrimeTechDestination(node: StudioNavigationNode) {
-  const path = node.href?.split(/[?#]/, 1)[0].replace(/\/$/, '');
-  return ['primetech', 'design-canvas'].includes(node.id) || ['/admin/canvas', '/admin/design-canvas', '/design-canvas', '/primetech'].includes(path || '');
-}
-const navigationIcons = {home:Home,products:Package,orders:ShoppingBag,discounts:Tag,content:Files,analytics:BarChart3,projects:Folder,library:BookOpen,tickets:Ticket,store:Store,'online-store':Store,customers:Users,audience:Users,help:CircleHelp,settings:Settings,messageSquare:MessageSquareIcon,box:Box,cad:Box,film:Film,moviemode:Film,globe:Globe,growth:TrendingUp,apps:Layers3,layers:Layers3,samsketch:Layers3,forms:Files,goalguru:Ticket,canvas:Layers3,cms:Store,mail:Mail,database:Database,'folder-kanban':Folder,'chart-no-axes-combined':BarChart3,'file-text':Files,network:Layers3,'file-input':Files,'message-square':MessageSquareIcon,ticket:Ticket};
+
 
 type AgentSamProduct = 'agentsam' | 'code';
 
@@ -88,57 +63,6 @@ function AgentSamProductMark({ product }: { product: AgentSamProduct }) {
     <img className="as-nav-logo-dark as-nav-product-mark" src={brand.logo!} alt="" />
     <img className="as-nav-logo-light as-nav-product-mark" src={brand.lightLogo ?? brand.logo!} alt="" />
   </>;
-}
-
-function AgentSamProductSwitcher({ active, onSelect }: {
-  active: AgentSamProduct;
-  onSelect: (product: AgentSamProduct) => void;
-}) {
-  const activeLabel = active === 'code' ? 'Code' : 'AgentSam';
-  return <div className="as-nav-product-switcher">
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button type="button" className="as-nav-product-switcher__trigger" aria-label={'Switch app. Current app: ' + activeLabel}>
-          <span className="as-nav-product-switcher__label">{activeLabel}</span>
-          <ChevronDown className="as-nav-product-switcher__chevron" aria-hidden="true" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="bottom" align="start" className="min-w-[248px] p-1.5">
-        <DropdownMenuLabel className="px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground">Switch app</DropdownMenuLabel>
-        <DropdownMenuItem className="min-h-[54px] gap-3 rounded-lg px-2.5 py-2" onSelect={() => onSelect('agentsam')}>
-          <span className="as-nav-product-switcher__option-mark"><AgentSamProductMark product="agentsam" /></span>
-          <span className="as-nav-product-switcher__option-copy">
-            <strong>AgentSam</strong>
-            <small>Chat, plan, and work</small>
-          </span>
-          {active === 'agentsam' ? <Check className="ml-auto size-4 shrink-0" aria-label="Selected" /> : null}
-        </DropdownMenuItem>
-        <DropdownMenuItem className="min-h-[54px] gap-3 rounded-lg px-2.5 py-2" onSelect={() => onSelect('code')}>
-          <span className="as-nav-product-switcher__option-mark"><AgentSamProductMark product="code" /></span>
-          <span className="as-nav-product-switcher__option-copy">
-            <strong>Code</strong>
-            <small>Build, debug, and ship</small>
-          </span>
-          {active === 'code' ? <Check className="ml-auto size-4 shrink-0" aria-label="Selected" /> : null}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  </div>;
-}
-function destination(item:StudioNavigationNode):NavDestination {
-  const Icon = navigationIcons[item.icon as keyof typeof navigationIcons];
-  return {...item,icon:Icon ? <Icon /> : undefined,children:item.children?.map(destination)};
-}
-
-const accents = ['#8B5CF6', '#2563EB', '#0D9488', '#BE185D'];
-
-let bootstrappedAppearance: ReturnType<typeof bootstrapStudioAppearanceFromCache> | undefined;
-function initialCachedAppearance() {
-  if (typeof window === 'undefined') return null;
-  if (bootstrappedAppearance === undefined) {
-    bootstrappedAppearance = bootstrapStudioAppearanceFromCache(undefined, document.documentElement);
-  }
-  return bootstrappedAppearance;
 }
 
 /** App adapter: routing, persistence and business state stay out of agentsam-nav. */
@@ -155,36 +79,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   const searchStr = useRouterState({ select: (state) => state.location.searchStr });
   const state = useWorkStore();
   const user = useCurrentUser();
-  const accountApps = useAccountApps();
-  const [hostedAccountId, setHostedAccountId] = useState<string | null>(() => knownHostedAccountId());
-  const [hostedAccountProfile, setHostedAccountProfile] = useState<SettingsAccountProfile | null>(null);
-  useEffect(() => {
-    if (isPackagedDesktop()) {
-      setHostedAccountId(user && !user.isDevFallback ? user.id : null);
-      return;
-    }
-    let active = true;
-    void resolveHostedAccountId(true).then(id => { if (active) setHostedAccountId(id); });
-    return () => { active = false; };
-  }, [user?.id, user?.isDevFallback]);
-  useEffect(() => {
-    invalidateAccountApps();
-    if (hostedAccountId) void reloadAccountApps();
-  }, [hostedAccountId]);
-  useEffect(() => {
-    const shell = window as Window & {__agentsamSignOut?:() => Promise<void>};
-    const action = async () => {
-      try {
-        clearStudioAppearanceCache(hostedAccountId);
-        clearStudioAppearanceCache(user && !user.isDevFallback ? user.id : null);
-        forgetHostedAccountId();
-        setHostedAccountId(null);
-        await signOut();
-      } catch { toast.error('Sign out could not be completed. Please try again.'); }
-    };
-    shell.__agentsamSignOut=action;
-    return () => {if(shell.__agentsamSignOut===action) delete shell.__agentsamSignOut;};
-  }, [user?.id, hostedAccountId]);
+  const { hostedAccountId, hostedAccountProfile, avatarPreference, setAvatarPreference } = useShellAccount(user);
   const [mode, setMode] = useState<NavMode>('work');
   useEffect(() => {
     const onModeRequest = (event: Event) => {
@@ -194,40 +89,12 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     window.addEventListener("agentsam:set-mode", onModeRequest);
     return () => window.removeEventListener("agentsam:set-mode", onModeRequest);
   }, []);
-  const [theme, setTheme] = useState<NavTheme>(() => initialCachedAppearance()?.theme || 'dark');
-  const [accent, setAccent] = useState(() => initialCachedAppearance()?.accentColor || accents[0]);
-  const [navTokens, setNavTokens] = useState<NavTokens>(() => initialCachedAppearance()?.tokens || {});
+  const { theme, accent, navTokens } = useShellAppearance(
+    hostedAccountId,
+    String(user?.id || '') + ':' + String(Boolean(user?.isDevFallback)),
+  );
   const embeddedHomeFrame = useRef<HTMLIFrameElement>(null);
-  // The packaged commerce Home runs in its own same-origin document. Project
-  // the live account appearance into that document without copying its UI.
-  useEffect(() => {
-    const frame = embeddedHomeFrame.current;
-    if (!frame) return;
-    const sync = () => {
-      let doc: Document | null = null;
-      try { doc = frame.contentDocument; } catch { return; }
-      if (!doc?.documentElement) return;
-      doc.documentElement.dataset.theme = theme;
-      const host = frame.closest('.agentsam-shell') ?? document.documentElement;
-      const computed = getComputedStyle(host);
-      const roles = {
-        bg: 'canvas', surface: 'surface', 'surface-2': 'hover',
-        ink: 'text', 'ink-2': 'muted', muted: 'muted',
-        line: 'border', hover: 'hover', focus: 'accent',
-        accent: 'accent',
-      } as const;
-      for (const [role, token] of Object.entries(roles)) {
-        const color = computed.getPropertyValue('--nav-' + token).trim();
-        if (color) doc.documentElement.style.setProperty('--c-' + role, color);
-      }
-      const foreground = computed.getPropertyValue('--nav-text').trim();
-      if (foreground) doc.documentElement.style.setProperty('--c-accent-ink',
-        computed.getPropertyValue('--nav-canvas').trim() || (theme === 'dark' ? '#101719' : '#ffffff'));
-    };
-    frame.addEventListener('load', sync);
-    sync();
-    return () => frame.removeEventListener('load', sync);
-  }, [pathname, theme, accent, navTokens]);
+  useEmbeddedHomeAppearance(embeddedHomeFrame, pathname, theme, accent, navTokens);
 
   const [navigationStore, setNavigationStore] = useState<NavStateStore | undefined>(() =>
     typeof window === 'undefined' ? undefined : (window as Window & { __agentsamNavigationStore?: NavStateStore }).__agentsamNavigationStore);
@@ -239,7 +106,6 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   }, []);
   const [sharing, setSharing] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
-  const [avatarPreference, setAvatarPreference] = useState<AvatarPreference | null>(null);
   const accountAvatarUrl = avatarPreference?.avatar_url;
   const [avatarMode, setAvatarMode] = useState<AvatarMode>('auto');
   const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
@@ -274,87 +140,12 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     window.dispatchEvent(new CustomEvent('agentsam:cms-site-changed', { detail: { site_id: id } }));
     go('/admin/store?site_id=' + encodeURIComponent(id));
   };
-  const [globalAssistantWidth, setGlobalAssistantWidth] = useState(() => {
-    if (typeof window === 'undefined') return 390;
-    try { const stored = Number(localStorage.getItem('agentsam.studio.agentPanelWidth')); return Number.isFinite(stored) && stored >= 260 && stored <= 5120 ? stored : 390; } catch { return 390; }
-  });
   const compactViewport = useCompactNavigation(901);
-  const previousCompactViewport = useRef(false);
-  useEffect(() => {
-    if (compactViewport && state.sideOpen) state.setSideOpen(false);
-    if (compactViewport && state.sideFocused) state.setSideFocused(false);
-    previousCompactViewport.current = compactViewport;
-  }, [compactViewport, state.sideOpen, state.sideFocused]);
-  useEffect(() => {
-    if (!compactViewport) return;
-    if (state.workSurface !== 'chat') state.setWorkSurface('chat');
-  }, [compactViewport, state.workSurface]);
-  useEffect(() => { try { localStorage.setItem('agentsam.studio.agentPanelWidth', String(globalAssistantWidth)); } catch {} }, [globalAssistantWidth]);
-  const globalAssistantFocused = state.sideFocused;
-  const stageRef = useRef<HTMLDivElement>(null);
-  const requestedStageWidth = useRef<number | undefined>(undefined);
-  const splitMax = () => Math.max(260, (stageRef.current?.clientWidth ?? 900) - 344);
-  const resizeSideStage = (delta: number) => {
-    const max = splitMax();
-    if (useWorkStore.getState().sideFocused) {
-      if (delta >= 0) return;
-      useWorkStore.getState().setSideFocused(false);
-      requestedStageWidth.current = max;
-    }
-    const requested = Math.max(260, (requestedStageWidth.current ?? Math.min(globalAssistantWidth, max)) + delta);
-    requestedStageWidth.current = requested;
-    setGlobalAssistantWidth(Math.min(max, requested));
-  };
-  const finishSideStageResize = () => {
-    const requested = requestedStageWidth.current;
-    requestedStageWidth.current = undefined;
-    if (requested !== undefined && requested > splitMax() + 36) state.setSideFocused(true);
-  };
-  const toggleSideStageFocus = () => {
-    requestedStageWidth.current = undefined;
-    if (globalAssistantFocused) setGlobalAssistantWidth(width => Math.min(width, splitMax()));
-    state.setSideFocused(!globalAssistantFocused);
-  };
-  const stageSeparator = (dock: 'left' | 'right') => <SplitHandle
-    label={globalAssistantFocused ? 'Restore layout' : 'Resize Side Stage'}
-    value={globalAssistantFocused ? undefined : globalAssistantWidth} min={260} max={splitMax()}
-    onDrag={delta => resizeSideStage(dock === 'left' ? delta : -delta)}
-    onDragEnd={finishSideStageResize} onDoubleClick={toggleSideStageFocus} />;
+  const { stageRef, globalAssistantWidth, globalAssistantFocused, stageSeparator, toggleSideStageFocus } =
+    useShellSideStageLayout(compactViewport);
   const hydratedRef = useRef(state.hydrated);
   const pendingChromeShares = useRef<ChromeTabShare[]>([]);
   hydratedRef.current = state.hydrated;
-  useEffect(() => {
-    setHostedAccountProfile(null);
-    setAvatarPreference(null);
-    if (!hostedAccountId || isPackagedDesktop()) return;
-    let active = true;
-    let controller: AbortController | undefined;
-    const refresh = () => {
-      controller?.abort();
-      const request = controller = new AbortController();
-      void Promise.all([
-        studioAccountHost.readAccount().catch(() => null),
-        accountAvatarRequest({ signal: request.signal })
-          .then(async res => res.ok ? res.json() as Promise<AvatarPreference> : null)
-          .catch(() => null),
-      ]).then(([overview, preference]) => {
-        if (!active || request.signal.aborted) return;
-        if (overview?.profile?.id === hostedAccountId) setHostedAccountProfile(overview.profile);
-        if (preference) setAvatarPreference(preference);
-      });
-    };
-    refresh();
-    window.addEventListener('agentsam:companions-changed', refresh);
-    window.addEventListener('agentsam:account-avatar-changed', refresh);
-    window.addEventListener('agentsam:account-profile-changed', refresh);
-    return () => {
-      active = false;
-      controller?.abort();
-      window.removeEventListener('agentsam:companions-changed', refresh);
-      window.removeEventListener('agentsam:account-avatar-changed', refresh);
-      window.removeEventListener('agentsam:account-profile-changed', refresh);
-    };
-  }, [hostedAccountId]);
   const chat = state.chats.find((item) => item.id === state.activeChatId);
   // The store can hold a placeholder New chat before the user sends a message.
   const hasStartedConversation = Boolean(chat?.messages.some(message => message.role === 'user'));
@@ -426,6 +217,11 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       toast.error('Could not open the workflow chat draft.');
     }
   }, [pathname, state.hydrated]);
+  useEffect(() => {
+    if (pathname !== '/admin/agentsam' || !state.hydrated) return;
+    const application = new URLSearchParams(searchStr).get('application');
+    if (application === 'agentsam' || application === 'code') state.setActiveApplication(application);
+  }, [pathname, searchStr, state.hydrated, state.setActiveApplication]);
   const isCodeApplication = pathname === '/admin/agentsam' && state.activeApplication === 'code';
   const isAgentSamHome = pathname === '/admin/agentsam' && state.activeApplication === 'agentsam';
   const [codeVisited, setCodeVisited] = useState(isCodeApplication);
@@ -439,55 +235,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   const isSamSculptRoute = pathname === '/samsculpt' || pathname.startsWith('/samsculpt/');
   const isSettings = pathname === '/admin/settings' || pathname.startsWith('/admin/settings/');
   const isCanvasRoute = pathname === '/admin/canvas' || pathname.startsWith('/admin/canvas/');
-  const [navigation, setNavigation] = useState<StudioNavigationProjection>({});
-  const [navigationLoaded, setNavigationLoaded] = useState(false);
-  const [navigationError, setNavigationError] = useState(false);
-  const [navigationRevision, setNavigationRevision] = useState(0);
-  const retryNavigation = () => {
-    setNavigationLoaded(false);
-    setNavigationError(false);
-    setNavigationRevision(revision => revision + 1);
-  };
-  useEffect(() => {
-    const controller = new AbortController();
-    let request = 0;
-    const loadNavigation = async () => {
-      const currentRequest = ++request;
-      try {
-        const response = await fetch('/api/studio/navigation', { credentials: 'same-origin', signal: controller.signal });
-        if (!response.ok) throw new Error('Application navigation unavailable');
-        const projection = await response.json();
-        if (projection.schema !== 'agentsam.host-navigation.v1' || !Array.isArray(projection.apps)) {
-          throw new Error('Application navigation invalid');
-        }
-        if (!controller.signal.aborted && currentRequest === request) {
-          setNavigation({ ...projection, apps: dedupeAppNavigation(projection.apps) });
-          setNavigationError(false);
-          setNavigationLoaded(true);
-        }
-      } catch {
-        if (!controller.signal.aborted && currentRequest === request) {
-          setNavigationError(true);
-          setNavigationLoaded(true);
-        }
-      }
-    };
-    void loadNavigation();
-    window.addEventListener('agentsam:navigation-changed', loadNavigation);
-    window.addEventListener('agentsam:plugins-changed', loadNavigation);
-    window.addEventListener('agentsam:apps-changed', loadNavigation);
-    return () => { controller.abort(); window.removeEventListener('agentsam:navigation-changed', loadNavigation); window.removeEventListener('agentsam:plugins-changed', loadNavigation); window.removeEventListener('agentsam:apps-changed', loadNavigation); };
-  }, [navigationRevision]);
-  // The authenticated navigation projection is the single source for Apps,
-  // including installed plugins and per-account visibility/order overrides.
-  const installedAppNodes: StudioNavigationNode[] = (navigation.apps || [])
-    // host_core controls installation requirements, not whether a destination
-    // is visible. The host's own AgentSam screen belongs in the Apps group too.
-    .filter(app => !isPrimeTechDestination(app) && app.hidden !== true && typeof app.href === 'string' && isSafeAppHref(app.href))
-    .map(app => ({ id: app.id, label: app.label, href: app.href, icon: app.icon || 'apps', source: app.source, pluginKey: app.pluginKey }));
-  const installedAppChildren: StudioNavigationNode[] = navigationLoaded && !navigationError
-    ? installedAppNodes
-    : [{ id: 'apps-verification', label: navigationError ? 'Apps unavailable' : 'Verifying installed Apps…', icon: 'apps' }];
+  const { navigation, navigationError, retryNavigation, installedAppNodes, installedAppChildren } = useStudioNavigation();
 
   const isMovieModeRoute = pathname === '/admin/moviemode' || pathname.startsWith('/admin/moviemode/');
   // When a SideStage preview becomes the dedicated editor, close only its
@@ -505,7 +253,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   }, [pathname, isCadRoute, isMovieModeRoute, isSamSketchRoute, isSamSculptRoute]);
   // Local Studio owns canonical /admin paths. Packaged Ecommerce documents
   // are top-level documents, not a nested ?page= app route or an extra iframe.
-  const go = (to: string) => {
+  const go = useCallback(function go(to: string): void {
     const [pathOnly, query = ''] = to.split('?');
     // Normalize server-owned legacy paths before both TanStack navigation and
     // Tauri hash routing. Existing D1 installs may still use an old launch URL.
@@ -562,7 +310,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     }
     const search = Object.fromEntries(new URLSearchParams(query));
     void navigate({ to: pathOnly, ...(query ? { search } : {}) } as never);
-  };
+  }, [navigate]);
   const flushChromeShares = () => {
     if (!hydratedRef.current) return;
     const store = useWorkStore.getState();
@@ -653,92 +401,9 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     flushChromeShares();
   }, [state.hydrated]);
 
-  useEffect(() => {
-    let themeSyncRevision = 0;
-    // Registered AgentSam shell theme is the sole appearance authority.
-    // Cache paints first; registry reconciles and updates the account-scoped cache.
-    // The hosted Worker already authenticated this document; useCurrentUser() is the
-    // sandbox dev fallback in the shipped bundle, so the account is resolved from IAM.
-    const sessionAccountId = hostedAccountId;
-    const paint = (appearance: ReturnType<typeof projectStudioShellAppearance>, accountId: string | null) => {
-      applyStudioShellAppearance(appearance, document.documentElement);
-      setNavTokens(appearance.tokens);
-      setAccent(appearance.accentColor);
-      setTheme(appearance.theme);
-      if (accountId) writeStudioAppearanceCache(accountId, appearance);
-      window.dispatchEvent(new CustomEvent('agentsam:theme-applied', { detail: appearance }));
-    };
-    const syncRegistryTheme = async () => {
-      const revision = ++themeSyncRevision;
-      // Cache paints first (account key when known, otherwise the last-account pointer
-      // that the head bootstrap already used).
-      const cached = bootstrapStudioAppearanceFromCache(sessionAccountId || knownHostedAccountId() || undefined, document.documentElement);
-      if (cached && revision === themeSyncRevision) {
-        setNavTokens(cached.tokens);
-        setAccent(cached.accentColor);
-        setTheme(cached.theme);
-      }
-      const fallbackAccent = cached?.accentColor || accents[0];
-      const systemTheme = cached?.theme || (typeof window.matchMedia === 'function'
-        && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-      try {
-        const accountId = sessionAccountId || await resolveHostedAccountId();
-        if (revision !== themeSyncRevision) return;
-        const activeTheme = accountId ? await applyActiveStudioTheme() : null;
-        if (revision !== themeSyncRevision) return;
-        paint(projectStudioShellAppearance(activeTheme, {
-          theme: systemTheme,
-          accentColor: fallbackAccent,
-        }), accountId);
-      } catch (error) {
-        if (revision !== themeSyncRevision) return;
-        // Keep last-known-good cache on registry failure — do not flash unrelated defaults.
-        if (cached) {
-          paint(cached, null);
-          console.warn('[agentsam/theme-registry]', error);
-          return;
-        }
-        paint(projectStudioShellAppearance(null, { theme: systemTheme, accentColor: fallbackAccent }), null);
-        console.warn('[agentsam/theme-registry]', error);
-      }
-    };
 
-    void syncRegistryTheme();
-    const onRegistryThemeChanged = () => { void syncRegistryTheme(); };
-    window.addEventListener(THEME_PROJECTS_CHANGED, onRegistryThemeChanged);
-    window.addEventListener('agentsam:theme-registry-changed', onRegistryThemeChanged);
-    return () => {
-      themeSyncRevision += 1;
-      window.removeEventListener(THEME_PROJECTS_CHANGED, onRegistryThemeChanged);
-      window.removeEventListener('agentsam:theme-registry-changed', onRegistryThemeChanged);
-    };
-  }, [hostedAccountId, user?.id, user?.isDevFallback]);
-  useEffect(() => {
-    const onNavigate = (event: Event) => {
-      const detail = (event as CustomEvent<{ to?: string; params?: Record<string, string> }>).detail;
-      if (!detail?.to) return;
-      if (!detail.params) { go(detail.to); return; }
-      void navigate({ to: detail.to, params: detail.params } as never);
-    };
-    const onIdentityOpen = () => setIdentityOpen(true);
-    const onKey = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey)) return;
-      if (event.key === '`') { event.preventDefault(); useWorkStore.getState().toggleTerminal(); }
-      // New Chat (mod+n) is the shared `chat.new` command: see NativeCommandBridge.
-    };
-    const online = () => { void useWorkStore.getState().flushOfflineQueue(); };
-    window.addEventListener('agentsam:navigate', onNavigate);
-    window.addEventListener('agentsam:identity-open', onIdentityOpen);
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('online', online);
-    if (navigator.onLine) online();
-    return () => {
-      window.removeEventListener('agentsam:navigate', onNavigate);
-      window.removeEventListener('agentsam:identity-open', onIdentityOpen);
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('online', online);
-    };
-  }, [navigate]);
+  const openIdentity = useCallback(() => setIdentityOpen(true), []);
+  useShellNavigationEvents({ navigate, go, onIdentityOpen: openIdentity });
   // Legacy settingsOpen callers → real Settings product routes (no jank dialog).
   useEffect(() => {
     if (!state.settingsOpen) return;
@@ -770,11 +435,18 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
         (app.href.includes('?')
           ? navPathname === app.href
           : navPathname.split('?')[0] === app.href || navPathname.startsWith(app.href + '/')));
-      const Icon = navigationIcons[active?.icon as keyof typeof navigationIcons];
+      const Icon = getStudioNavigationIcon(active?.icon);
       if (active?.id === 'agentsam') return { ...brand, name: 'AgentSam' };
       return active ? { ...brand, name: active.label, icon: Icon ? <Icon /> : undefined } : brand;
     })(),
-    sidebarBrandSlot: <AgentSamProductSwitcher active={isCodeApplication ? 'code' : 'agentsam'} onSelect={selectProduct} />,
+    productSwitcher: {
+      active: isCodeApplication ? 'code' : 'agentsam',
+      options: [
+        { id: 'agentsam', label: 'AgentSam', description: 'Chat, plan, and work', logo: brand.logo, lightLogo: brand.lightLogo },
+        { id: 'code', label: 'Code', description: 'Build, debug, and ship', logo: '/brand/agentsam-code.svg' },
+      ],
+      onSelect: id => { if (id === 'agentsam' || id === 'code') selectProduct(id); },
+    },
     mode, onModeChange: setMode, pathname: navPathname,
     project: project ? { id: project.id, name: project.name } : undefined,
     conversation: hasStartedConversation && chat ? { id: chat.id, title: chat.title, pinned: chat.pinned, projectId: chat.workProjectId } : undefined,
@@ -799,7 +471,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     mobileNavigationPresentation: 'drawer',
     destinations: [
       {id:'code',label:'Code',icon:'code'},
-      {id:'primetech',label:'PrimeTech',icon:'canvas',href:primeTechPath},
+      {id:'primetech',label:'PrimeTech',icon:'canvas',href:PRIME_TECH_PATH},
       ...(navigationError ? [{ id:'navigation-retry', label:'Navigation unavailable — retry', icon:'refresh-cw', onSelect:retryNavigation }] : []),
       // Render the platform-owned business destinations first. These are the
       // canonical primary entries from the same host projection as installed apps.
@@ -808,10 +480,10 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       ...(navigation.channels?.length ? [{id:'sales-channels',label:'Sales channels',icon:'store',children:navigation.channels}] : []),
       {id:'installed-apps',label:'Apps',icon:'apps',children:installedAppChildren},
       ...(navigation.utilities || []),
-    ].map(destination).map(withProductDestination).map(item => item.id === 'code' ? {
+    ].map(toNavDestination).map(withProductDestination).map(item => item.id === 'code' ? {
       ...item, active: isCodeApplication, icon: <img src="/brand/agentsam-code.svg" alt="" className="size-5" />, onSelect: () => { state.setActiveApplication('code'); go('/admin/agentsam'); },
     } : item.id === 'primetech' ? {
-      ...item, icon: <span className="as-primetech-mark" aria-hidden="true"/>, onSelect: () => { state.setSideOpen(false); go(primeTechPath); },
+      ...item, icon: <span className="as-primetech-mark" aria-hidden="true"/>, onSelect: () => { state.setSideOpen(false); go(PRIME_TECH_PATH); },
     } : item.id === 'installed-apps' ? {
       ...item,
       action: { label: 'Install apps', onSelect: openAppsInstaller },
@@ -960,13 +632,15 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       { id: 'site', label: 'Create or edit a site', icon: <Globe />, onSelect: () => go('/admin/cms') },
     ],
   };
-  useEffect(() => {
-    const projection = {codeDestination:value.destinations?.find(item=>item.id==='code'),onCreateConversation:value.onCreateConversation,projects:value.projects,conversations:value.conversations,project:value.project,conversation:value.conversation,historyStatus:value.historyStatus,onRetryHistory:value.onRetryHistory,onSelectConversation:value.onSelectConversation,onSelectProject:value.onSelectProject,onPinConversation:value.onPinConversation,onAssignConversationToProject:value.onAssignConversationToProject,onDeleteConversation:value.onDeleteConversation,onShare:value.onShare,conversationActions:value.conversationActions,onPinProject:value.onPinProject,onRenameConversation:value.onRenameConversation,onRenameProject:value.onRenameProject};
-    const host=window as Window & {__agentsamWorkspaceNavigation?:typeof projection};
-    host.__agentsamWorkspaceNavigation=projection;
-    window.dispatchEvent(new Event('agentsam:workspace-navigation'));
-    return () => {if(host.__agentsamWorkspaceNavigation===projection)delete host.__agentsamWorkspaceNavigation;};
-  },[state.chats,state.activeChatId,workProjects,historyStatus]);
+  useWorkspaceNavigationBridge(value, {
+    pathname,
+    activeApplication: state.activeApplication,
+    activeChatId: state.activeChatId,
+    activeProjectId: state.activeProjectId,
+    chats: state.chats,
+    workProjects,
+    historyStatus,
+  });
   return <CompanionProvider accountKey={hostedAccountId || user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={false} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (hostedAccountId || (user && !user.isDevFallback ? user.id : "local"))}>
     <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-side-stage={state.sideOpen && !compactViewport ? "open" : "closed"} data-side-dock={resolvedSideDock} style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties} data-platform-console="true" data-conversation={isConversation ? "true" : "false"} data-application-context={isCanvasRoute ? 'primetech' : isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
       <Nav.Sidenav />

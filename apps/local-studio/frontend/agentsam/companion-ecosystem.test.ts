@@ -92,7 +92,7 @@ test('Chat/Work stays in AgentSam while Code uses the shared shell and corner co
   assert.match(shell, /const isAgentSamHome = pathname === '\/admin\/agentsam' && state\.activeApplication === 'agentsam'/);
   assert.match(shell, /const isConversation = isAgentSamHome \|\| pathname\.startsWith\('\/admin\/chats'\)/);
   assert.match(shell, /isConversation \? \(/);
-  assert.match(shell, /sidebarBrandSlot: <AgentSamProductSwitcher active=\{isCodeApplication \? 'code' : 'agentsam'\} onSelect=\{selectProduct\} \/>/);
+  assert.match(shell, /productSwitcher: \{\s*active: isCodeApplication \? 'code' : 'agentsam'/);
   assert.match(shell, /: isCodeApplication \|\| \(isCanvasRoute && !compactViewport\) \? null : \(/);
   assert.match(shell, /<div id="agentsam-chat-header-context-slot" \/>/);
   assert.match(shell, /id="agentsam-chat-header-mode-slot"/);
@@ -111,6 +111,7 @@ test('Chat/Work stays in AgentSam while Code uses the shared shell and corner co
 
 test('Code keeps agentic conversation primary and uses the shared global Side Stage controls', () => {
   const shell = readFileSync(new URL('./AgentSamShell.tsx', import.meta.url), 'utf8');
+  const sideLayout = readFileSync(new URL('./use-shell-side-stage-layout.tsx', import.meta.url), 'utf8');
   const code = readFileSync(new URL('../src/components/workbench/code-workspace.tsx', import.meta.url), 'utf8');
   const files = readFileSync(new URL('../src/components/workbench/files.tsx', import.meta.url), 'utf8');
   const sideStage = readFileSync(new URL('../src/components/workbench/side-stage.tsx', import.meta.url), 'utf8');
@@ -118,7 +119,7 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   const codeStyles = readFileSync(new URL('../src/components/workbench/code-workspace.css', import.meta.url), 'utf8');
   const composer = readFileSync(new URL('../src/components/workbench/composer.tsx', import.meta.url), 'utf8');
   const modelSelect = readFileSync(new URL('../src/components/workbench/model-select.tsx', import.meta.url), 'utf8');
-  assert.match(shell, /sidebarBrandSlot: <AgentSamProductSwitcher active=\{isCodeApplication \? 'code' : 'agentsam'\} onSelect=\{selectProduct\} \/>/);
+  assert.match(shell, /productSwitcher: \{\s*active: isCodeApplication \? 'code' : 'agentsam'/);
   assert.match(shell, /: isCodeApplication \|\| \(isCanvasRoute && !compactViewport\) \? null : \(/);
   assert.doesNotMatch(shell, /agentsam-code-header-context-slot|agentsam-code-header-actions-slot/);
   assert.match(shell, /platform-console-code-controls/);
@@ -126,7 +127,8 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   assert.match(shell, /state\.sideTabs\.some\(tab => tab\.kind !== \"files\"\)/);
   assert.match(shell, /window\.matchMedia\('\(max-width: 767px\)'\)/);
   assert.match(shell, /data-side-stage=\{state\.sideOpen/);
-  assert.match(shell, /if \(compactViewport && state\.sideOpen\) state\.setSideOpen\(false\);/);
+  assert.match(shell, /useShellSideStageLayout\(compactViewport\)/);
+  assert.match(sideLayout, /if \(compactViewport && sideOpen\) setSideOpen\(false\);/);
   assert.match(shell, /state\.sideOpen && !compactViewport && resolvedSideDock === 'left'/);
   assert.match(shell, /state\.sideOpen && !compactViewport && resolvedSideDock === 'right'/);
   assert.doesNotMatch(shell, /<Dialog open=\{compactViewport && state\.sideOpen/);
@@ -167,6 +169,7 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
 
 test('AgentSam host-core app remains in Apps and the global selector switches AgentSam and Code', () => {
   const shell = readFileSync(new URL('./AgentSamShell.tsx', import.meta.url), 'utf8');
+  const navigation = readFileSync(new URL('./use-studio-navigation.tsx', import.meta.url), 'utf8');
   const manifest = JSON.parse(readFileSync(new URL('../../agentsam.app.json', import.meta.url), 'utf8'));
   const agentSamScreen = manifest.screens.find((item: { id: string }) => item.id === 'local-studio.chat');
 
@@ -174,10 +177,10 @@ test('AgentSam host-core app remains in Apps and the global selector switches Ag
   assert.equal(agentSamScreen.host_core, true);
   assert.equal(agentSamScreen.installation_required, false);
   assert.equal(agentSamScreen.route, '/admin/agentsam');
-  assert.doesNotMatch(shell, /app\.host_core !== true/);
-  assert.match(shell, /app\.hidden !== true/);
+  assert.doesNotMatch(navigation, /app\.host_core !== true/);
+  assert.match(navigation, /app\.hidden !== true/);
   assert.match(shell, /withProductDestination/);
   assert.match(shell, /state\.setActiveApplication\('agentsam'\); go\('\/admin\/agentsam'\)/);
-  assert.match(shell, /sidebarBrandSlot: <AgentSamProductSwitcher/);
+  assert.match(shell, /productSwitcher:/);
   assert.match(shell, /<AgentSamProductMark product="code" \/>/);
 });

@@ -12,6 +12,7 @@ const cmsFrame = read('frontend/src/components/sites/CmsOnlineStoreFrame.tsx');
 const sitesPage = read('frontend/src/components/sites/SitesStudioPage.tsx');
 const cmsRoute = read('frontend/src/routes/(apps)/cms.tsx');
 const globalShell = read('frontend/agentsam/AgentSamShell.tsx');
+const navigation = read('frontend/agentsam/use-studio-navigation.tsx');
 const navigationProjection = read('scripts/studio-navigation.mjs');
 const settingsHost = read('frontend/src/components/settings/localStudioSettingsHost.ts');
 const settingsUnit = read('frontend/src/routes/(apps)/admin/settings/$unit.tsx');
@@ -43,7 +44,8 @@ test('global and contextual help icons lead to real documentation routes', () =>
   assert.match(settingsUnit, /createFileRoute\([\"']\/\(apps\)\/admin\/settings\/\$unit[\"']\)/);
   assert.match(settingsShell, /'docs'/);
   assert.deepEqual(studioNavigationProjection().utilities, [], 'documentation and account utilities remain under Settings');
-  assert.match(globalShell, /help:CircleHelp/);
+  assert.match(navigation, /help:\s*CircleHelp/);
+  assert.match(globalShell, /useStudioNavigation\(\)/);
   assert.match(globalShell, /onNavigate: go/);
   assert.match(cmsRoute, /<Navigate[\s\S]*to="\/admin\/store"[\s\S]*replace/);
   assert.match(docsHome, /createFileRoute\(["']\/\(apps\)\/docs["']\)/);

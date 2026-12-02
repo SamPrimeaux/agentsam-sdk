@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Archive, Box, ChevronDown, ChevronRight, LoaderCircle, FileCode2, FileImage, FileText, Files, Film, Folder, FolderOpen, MessageSquare, MoreHorizontal, Palette, PanelLeft, Pin, Pencil, Plus, Search, Trash2, User, Users, X } from 'lucide-react';
+import { Archive, Box, Check, ChevronDown, ChevronRight, LoaderCircle, FileCode2, FileImage, FileText, Files, Film, Folder, FolderOpen, MessageSquare, MoreHorizontal, Palette, PanelLeft, Pin, Pencil, Plus, Search, Trash2, User, Users, X } from 'lucide-react';
 import { useNav } from './NavProvider.js';
 import { NavTrigger } from './NavTrigger.js';
 import type { NavAccount, NavAction, NavConversation, NavDestination, NavProject, NavPinnedResource } from './contracts.js';
@@ -495,6 +495,28 @@ function HistoryCollection({id,title,items,empty,searching=false,onOpen}:{id:str
   </section>;
 }
 
+function NavProductSwitcher() {
+  const { data, isMobile, close, theme } = useNav();
+  const style = useNavStyle();
+  const switcher = data.productSwitcher;
+  if (!switcher) return null;
+  const active = switcher.options.find(option => option.id === switcher.active);
+  const label = active?.label ?? data.brand?.name ?? 'Application';
+  return <Menu.Root modal={false}>
+    <Menu.Trigger asChild><button type="button" className="as-nav-product-switcher-trigger" aria-label={'Switch app. Current app: ' + label}>
+      <span>{label}</span><ChevronDown aria-hidden="true" />
+    </button></Menu.Trigger>
+    <Menu.Portal><Menu.Content data-nav-theme={theme} style={style} className="as-nav-scope as-nav-popover as-nav-product-menu" side="bottom" align="start" sideOffset={6} collisionPadding={12}>
+      <Menu.Label className="as-nav-menu-heading">Switch app</Menu.Label>
+      {switcher.options.map(option => <Menu.Item key={option.id} disabled={option.disabled} className="as-nav-menu-row as-nav-product-option" onSelect={() => { if (isMobile) close(); switcher.onSelect(option.id); }}>
+        {option.logo ? <span className="as-nav-product-option-mark"><img src={theme === 'light' && option.lightLogo ? option.lightLogo : option.logo} className={theme === 'light' && !option.lightLogo ? 'as-nav-product-option-invert' : undefined} alt="" /></span> : null}
+        <span className="as-nav-product-option-copy"><strong>{option.label}</strong>{option.description ? <small>{option.description}</small> : null}</span>
+        {option.id === switcher.active ? <Check aria-label="Selected" size={16} /> : null}
+      </Menu.Item>)}
+    </Menu.Content></Menu.Portal>
+  </Menu.Root>;
+}
+
 function SidenavContents() {
   const { data, close, isMobile, open, setOpen } = useNav();
   const [query, setQuery] = useState('');
@@ -512,7 +534,7 @@ function SidenavContents() {
   const newConversation = data.onCreateConversation ? <button type="button" className="as-nav-destination" title="New chat" aria-label="New chat" onClick={() => { data.onCreateConversation?.(); if (isMobile) close(); }}><Plus /><span>New chat</span></button> : null;
   const insertAfter = data.destinations?.some(item => item.id === data.newConversationAfter) ? data.newConversationAfter : undefined;
   return <>
-    {(data.showSidebarHeader !== false || isMobile) ? <div className="as-nav-sidenav-head"><NavTopbarLogo toggle />{data.sidebarBrandSlot ?? <span className="as-nav-current-app" title={data.brand?.name}>{data.brand?.name ?? "InnerAnimalMedia"}</span>}
+    {(data.showSidebarHeader !== false || isMobile) ? <div className="as-nav-sidenav-head"><NavTopbarLogo toggle />{data.productSwitcher ? <NavProductSwitcher /> : data.sidebarBrandSlot ?? <span className="as-nav-current-app" title={data.brand?.name}>{data.brand?.name ?? "InnerAnimalMedia"}</span>}
       {data.showHistory !== false ? <button type="button" className="as-nav-button as-nav-search-launch"
         aria-label="Search projects and conversations" aria-expanded={searchOpen}
         onClick={() => { if (!open && !isMobile) setOpen(true); setSearchOpen(value => !value); if (searchOpen) setQuery(''); }}>

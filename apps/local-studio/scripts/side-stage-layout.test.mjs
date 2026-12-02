@@ -36,7 +36,9 @@ test("Side Stage layout exposes working left/right dock controls, resize and ful
   assert.match(shell, /resolvedSideDock === ["']left["']/);
   assert.match(shell, /resolvedSideDock === ["']right["']/);
   assert.match(shell, /onDockChange=\{state\.setSideDock\}/);
-  assert.match(shell, /agentsam\.studio\.agentPanelWidth/);
+  const layout = await read('frontend/agentsam/use-shell-side-stage-layout.tsx');
+  assert.match(layout, /agentsam\.studio\.agentPanelWidth/);
+  assert.match(shell, /useShellSideStageLayout\(compactViewport\)/);
   assert.match(stage, /Move Side Stage to left/);
   assert.match(stage, /Move Side Stage to right/);
   assert.match(stage, /onDockChange\?\.\("left"\)/);

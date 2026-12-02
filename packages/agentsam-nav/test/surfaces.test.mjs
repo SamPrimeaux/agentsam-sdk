@@ -173,3 +173,17 @@ test('mobile launch dock is driven by real host destinations and has accessible 
   assert.equal((html.match(/aria-pressed="true"/g) || []).length, 1);
   assert.equal((html.match(/class="as-nav-launch-dock-icon"/g) || []).length, 5);
 });
+
+test('both products use the same drawer selector contract', () => {
+  const options = [{ id: 'agentsam', label: 'AgentSam' }, { id: 'code', label: 'Code' }];
+  for (const active of ['agentsam', 'code']) {
+    const html = renderToString(React.createElement(Nav.Provider, {
+      value: { ...value, showSidebarHeader: true, productSwitcher: { active, options, onSelect() {} } },
+      defaultOpen: true
+    }, React.createElement(Nav.Sidenav)));
+    const label = options.find(option => option.id === active).label;
+    assert.ok(html.includes('Switch app. Current app: ' + label));
+    assert.equal((html.match(/class="as-nav-product-switcher-trigger"/g) || []).length, 1);
+    assert.doesNotMatch(html, /class="as-nav-current-app"/);
+  }
+});
