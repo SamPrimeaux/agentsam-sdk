@@ -69,7 +69,6 @@
 .pt-wf-workspace .as-wf-editor-toolbar{padding:3px 8px;min-height:34px}
 .pt-wf-workspace .as-wf-button{min-height:28px;padding:4px 8px;border-radius:7px;font-size:11px}
 .pt-wf-workspace .as-wf-canvas-toolbar{min-height:32px;background:var(--pt-bg)}
-.pt-wf-workspace .as-wf-canvas-shell{min-height:0}
 .pt-wf-workspace .as-wf-node{border-radius:12px;box-shadow:0 4px 12px color-mix(in srgb,var(--pt-ink) 7%,transparent)}
 .pt-wf-library{width:min(100%,1080px);padding:clamp(16px,3vw,36px)}
 .pt-wf-library .pt-wf-templates{grid-template-columns:repeat(auto-fit,minmax(min(100%,225px),1fr));gap:12px}
