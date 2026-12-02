@@ -20,7 +20,8 @@ import { CHAT_IMAGE_DROP_EVENT, takeChatImages } from "@/lib/content/chat-drop-q
 import { ComposerLibraryPicker } from "./composer-library-picker";
 import { isPackagedDesktop } from "@/lib/desktop/tauri";
 import { buildNavigateDeepLink } from "@/lib/desktop/open-deep-link";
-import { VoiceSession, startDictation, canDictate } from "./voice-session";
+import { VoiceMode as VoiceSession } from "./voice-mode";
+import { startDictation, canDictate } from "./voice-session";
 import "./work-voice.css";
 
 const EMPTY_PENDING_ATTACHMENTS: ComposerAttachment[] = [];
