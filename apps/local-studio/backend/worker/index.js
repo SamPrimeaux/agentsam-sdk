@@ -109,6 +109,7 @@ import { handleStudioNavigation, loadStudioNavigationCatalog } from "./studio-na
 import { listLauncherApps, installNativeAdminApp, removeNativeAdminApp, setNativeAdminAppEnabled, setNativeAdminAppPinned, touchNativeAdminAppOpened } from "./apps-launcher.js";
 import { listBrowserHistory, recordBrowserVisit, removeBrowserHistoryEntry } from "./browser-history.js";
 import { handleAccountWidgetsRequest } from "./account-widgets.js";
+import { handleVoiceRequest } from "./voice.js";
 import { handleStudioWidgetData } from "./studio-widget-data.js";
 import { listEmbedPolicy, listTrustedOrigins, trustOrigin, untrustOrigin } from "./browser-trust.js";
 import { handleBrowserPage } from "./browser-page.js";
@@ -1971,6 +1972,13 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           code === "app_install_not_found" || code === "app_install_unavailable" || code === "app_not_installed" ? 404 :
           code === "app_install_not_supported" ? 409 :
           code === "app_install_key_invalid" || code === "app_enabled_invalid" || code === "app_pinned_invalid" ? 400 : 503);
+      }
+    }
+    if (url.pathname.startsWith("/api/voice/")) {
+      try { return await handleVoiceRequest(request, env, { userId: await sessionUser(), accountId: await sessionAccount() }); }
+      catch (error) {
+        console.warn("voice_api_error", String(error?.message || error).slice(0, 120));
+        return json({ ok: false, error: "voice_unavailable" }, 503);
       }
     }
     if (url.pathname === "/api/widgets/data") {
