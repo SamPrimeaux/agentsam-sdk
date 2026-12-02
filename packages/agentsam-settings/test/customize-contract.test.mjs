@@ -106,3 +106,15 @@ test("Cloudflare plugin setup carries the selected permission pack and account i
   assert.match(client, /connectionId\?: string/);
   assert.match(client, /query\.set\("connection_id", connectionId\)/);
 });
+
+test("MCP OAuth platform plugins connect through the public plugin broker, not the registered-OAuth endpoint", async () => {
+  const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
+  const start = host.indexOf("async beginPlatformPluginSetup");
+  const end = host.indexOf("async disconnectPlugin", start);
+  const body = host.slice(start, end);
+  const mcp = body.indexOf('plugin.kind === "mcp"');
+  const registered = body.indexOf("beginLocalStudioRegisteredPluginOAuth(plugin.id, returnTo)");
+  assert.ok(mcp > -1 && registered > -1 && mcp < registered, "MCP branch must run before the registered-OAuth fallback");
+  assert.match(body.slice(mcp, registered), /installLocalStudioPublicPlugin\(pluginKey\)/);
+  assert.match(body.slice(mcp, registered), /beginLocalStudioPublicPluginOAuth\(/);
+});
