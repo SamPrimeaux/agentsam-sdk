@@ -155,3 +155,11 @@ test("Logos are uploaded with a drag-and-drop tile (no URL fields) in the logo m
   assert.match(host, /const \{ icon, \.\.\.payload \} = input/, "the File never goes into the JSON registration body");
   assert.match(host, /uploadLocalStudioPluginIcon\(result\.pluginId, icon\)\.catch/, "a failed logo upload cannot undo a registered server");
 });
+
+test("Gallery keeps AgentSam's built-in workspace tools out of the public gallery and keeps the tab in the URL", async () => {
+  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  assert.match(source, /\["public", "personal", "builtin"\] as const/);
+  assert.match(source, /isBuiltinEntry\(entry\) === \(directoryTab === "builtin"\)/);
+  assert.match(source, /searchParams\.set\("directoryTab", wanted\)/);
+  assert.match(source, /directoryTab !== "personal"/);
+});
