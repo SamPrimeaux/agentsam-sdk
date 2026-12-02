@@ -1,6 +1,6 @@
 import "./agent-profiles.css";
 import { PluginMobileFlow } from "./plugin-mobile-flow";
-import { PluginSettingsPage, PluginToolsModal } from "./plugin-settings-page";
+import { PluginSettingsPage, PluginToolsModal, IconDropzone } from "./plugin-settings-page";
 import { useShellAppearance } from "../appearance";
 import { SettingsBillingPanel } from "./billing";
 import { SettingsAccountPanel } from "./account";
@@ -962,8 +962,10 @@ function AddMcpServerDialog({open,busy,error,onClose,onAdd}:{
   const [connectionMode,setConnectionMode]=useState<"server_url"|"tunnel">("server_url");
   const [authMode,setAuthMode]=useState<"oauth"|"none"|"optional">("oauth");
   const [riskAcknowledged,setRiskAcknowledged]=useState(false);
+  const [icon,setIcon]=useState<File|null>(null);
   const [advanced,setAdvanced]=useState(false);
   const [validationError,setValidationError]=useState("");
+  useEffect(()=>{if(!open)setIcon(null);},[open]);
   useEffect(()=>{
     if(!open)return;
     const handleKey=(event:KeyboardEvent)=>{if(event.key==="Escape"&&!busy)onClose();};
@@ -980,7 +982,7 @@ function AddMcpServerDialog({open,busy,error,onClose,onAdd}:{
       setValidationError("Use a public HTTPS endpoint. Localhost and private addresses must be exposed through a tunnel first.");return;
     }
     await onAdd({url:parsed.toString(),name:name.trim()||undefined,description:description.trim()||undefined,
-      authMode,connectionMode,riskAcknowledged:true});
+      authMode,connectionMode,riskAcknowledged:true,...(icon?{icon}:{})});
   }
   const inputClass="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-[12px] text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-foreground/45 focus-visible:ring-2 focus-visible:ring-foreground/10";
   return <div className="fixed inset-0 z-[120] grid place-items-center bg-black/60 p-3 backdrop-blur-sm" onMouseDown={event=>{if(event.target===event.currentTarget&&!busy)onClose();}}>
@@ -992,6 +994,7 @@ function AddMcpServerDialog({open,busy,error,onClose,onAdd}:{
       </header>
       <form id="add-custom-mcp-form" onSubmit={submit} className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
         <div className="space-y-4">
+          <IconDropzone file={icon} label="Icon (optional)" onFile={setIcon} disabled={busy}/>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-1.5"><span className="text-[11px] font-medium text-foreground">Name <span className="font-normal text-muted-foreground">(optional)</span></span><input className={inputClass} value={name} onChange={event=>setName(event.target.value)} maxLength={80} placeholder="My MCP server"/></label>
             <label className="space-y-1.5"><span className="text-[11px] font-medium text-foreground">Description <span className="font-normal text-muted-foreground">(optional)</span></span><input className={inputClass} value={description} onChange={event=>setDescription(event.target.value)} maxLength={400} placeholder="What this server provides"/></label>

@@ -423,6 +423,23 @@ export function removeLocalStudioPublicPlugin(pluginId: string) {
 }
 
 
+export async function uploadLocalStudioPluginIcon(pluginId: string, file: File, variant: 'light' | 'dark' = 'light') {
+  if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
+  if (file.size > 512 * 1024) throw new Error('plugin_icon_too_large');
+  const response = await fetch('/api/plugins/'+encodeURIComponent(pluginId)+'/icon?variant='+variant, {
+    method: 'POST', credentials: 'same-origin',
+    headers: { accept: 'application/json', 'content-type': 'application/octet-stream' }, body: file,
+  });
+  const result = parseJsonBody(await response.text());
+  if (!response.ok) throw responseError(response.status, result);
+  return result as { ok: true; url: string };
+}
+
+export function clearLocalStudioPluginIcon(pluginId: string) {
+  if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
+  return pluginCatalogRequest<{ok:true}>('DELETE','/api/plugins/'+encodeURIComponent(pluginId)+'/icon');
+}
+
 export function listLocalStudioPluginTools(pluginId: string) {
   if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
   return pluginCatalogRequest<{ok:true;tools:Array<{name:string;displayName:string|null;description:string|null;access:'read'|'write';requiresApproval:boolean}>}>(

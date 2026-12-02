@@ -64,6 +64,8 @@ import {
   updateLocalStudioPlugin,
   uninstallLocalStudioPlugin,
   listLocalStudioPluginTools,
+  uploadLocalStudioPluginIcon,
+  clearLocalStudioPluginIcon,
   deleteLocalStudioPlugin,
   fetchLocalStudioPluginPackage,
   uploadLocalStudioPluginVersion,
@@ -958,8 +960,19 @@ export const localStudioSettingsHost: SettingsHost = {
       window.dispatchEvent(new Event("agentsam:plugins-changed"));
     }
   },
+  async uploadPluginIcon(pluginId, file, variant = "light") {
+    await uploadLocalStudioPluginIcon(pluginId, file, variant);
+    announcePluginsChanged();
+  },
+  async clearPluginIcon(pluginId) {
+    await clearLocalStudioPluginIcon(pluginId);
+    announcePluginsChanged();
+  },
   async registerMcpServer(input) {
-    const result=await registerLocalStudioMcpServer(input);
+    const { icon, ...payload } = input;
+    const result=await registerLocalStudioMcpServer(payload);
+    // The logo is presentation only: a failed upload must never undo a registered server.
+    if (icon) await uploadLocalStudioPluginIcon(result.pluginId, icon).catch(() => undefined);
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
       window.dispatchEvent(new Event("agentsam:plugins-changed"));

@@ -142,3 +142,16 @@ test("Plugin settings page: About facts, Manage app modals, tools list, and a ?p
   assert.match(source, /<PluginSettingsPage plugin=\{installed\}/);
   assert.match(source, /<PluginToolsModal/);
 });
+
+test("Logos are uploaded with a drag-and-drop tile (no URL fields) in the logo modal and the Add custom MCP server dialog", async () => {
+  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const page = await readFile(new URL("../src/frontend/plugin-settings-page.tsx", import.meta.url), "utf8");
+  const host = await readFile(new URL("../../../apps/local-studio/frontend/src/components/settings/localStudioSettingsHost.ts", import.meta.url), "utf8");
+  assert.match(page, /export function IconDropzone/);
+  assert.match(page, /onDrop=/);
+  assert.doesNotMatch(page, /Logo URL|https:\/\/…\/logo/, "no image-URL inputs");
+  assert.match(page, /host\.uploadPluginIcon!\(plugin\.id, light, "light"\)/);
+  assert.match(source, /<IconDropzone file=\{icon\} label="Icon \(optional\)"/);
+  assert.match(host, /const \{ icon, \.\.\.payload \} = input/, "the File never goes into the JSON registration body");
+  assert.match(host, /uploadLocalStudioPluginIcon\(result\.pluginId, icon\)\.catch/, "a failed logo upload cannot undo a registered server");
+});
