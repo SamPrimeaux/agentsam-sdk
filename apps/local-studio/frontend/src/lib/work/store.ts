@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { useShallow } from "zustand/react/shallow";
 import type { AgentRunMode } from "@inneranimalmedia/agentsam-contracts";
 import type { ChatAttachmentReference } from "@/lib/content/chat-images";
 import { persist, createJSONStorage } from "zustand/middleware";
@@ -14,6 +15,7 @@ import { saveAccountChatTranscript } from "@/lib/work/account-chats";
 import { selectStudioWorkspaceForTurn } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
 import { localStudioRuntimeVisuals } from "@/lib/runtime-visuals/local-studio-runtime";
 import { DEFAULT_LOCAL_WORKSPACE_URL } from "@/lib/work/workspace-fs";
+import { selectProjectTrails } from "./thread-selectors";
 import type {
   Artifact,
   ChatMessage,
@@ -1744,6 +1746,5 @@ export function useActiveSideTab() {
 }
 
 export function useProjectTrails() {
-  const projectId = useWorkStore((s) => s.activeProjectId);
-  return useWorkStore((s) => s.chats.filter((t) => t.projectId === projectId));
+  return useWorkStore(useShallow(selectProjectTrails));
 }

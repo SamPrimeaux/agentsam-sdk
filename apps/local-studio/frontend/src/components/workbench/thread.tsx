@@ -14,6 +14,7 @@ import { localStudioRuntimeVisuals } from "@/lib/runtime-visuals/local-studio-ru
 import { useLoadingScene } from "@inneranimalmedia/agentsam-loading-scene/react";
 import "@inneranimalmedia/agentsam-workbench/agent/thread.css";
 import { useWorkStore, useActiveChat } from "@/lib/work/store";
+import { selectProjectFiles } from "@/lib/work/thread-selectors";
 import type { ChatMessage } from "@inneranimalmedia/agentsam-local-shared";
 import { Button } from "@/components/ui/button";
 import { ImageLightbox } from "@/components/workbench/image-lightbox";
@@ -104,10 +105,7 @@ function ConversationImage({ refInfo, chatId }: { refInfo: ChatImageReference; c
 function WorkOutputCards({ files, projectId }: {files: Artifact[]; projectId?: string | null}) {
   const openSideTab = useWorkStore(state => state.openSideTab);
   const { user } = useCurrentUserState();
-  const projectFiles = useWorkStore(state => {
-    const selectedProjectId = projectId === undefined ? state.activeProjectId : projectId;
-    return selectedProjectId ? state.projects.find(project => project.id === selectedProjectId)?.files ?? [] : [];
-  });
+  const projectFiles = useWorkStore(state => selectProjectFiles(state, projectId));
   if (!files.length) return null;
   async function open(file: Artifact) {
     const inProject = projectFiles.find(item=>item.path===file.path);
@@ -216,10 +214,7 @@ export function MessageList({
 }) {
   const scene = useLoadingScene(localStudioRuntimeVisuals.controllerFor(runtimeSurfaceId ?? chatId));
   const chatFiles = useWorkStore(s => s.chats.find(chat => chat.id === chatId)?.files) ?? [];
-  const projectFiles = useWorkStore(s => {
-    const selectedProjectId = projectId === undefined ? s.activeProjectId : projectId;
-    return selectedProjectId ? s.projects.find(project => project.id === selectedProjectId)?.files ?? [] : [];
-  });
+  const projectFiles = useWorkStore(s => selectProjectFiles(s, projectId));
   const documents = [...chatFiles,...projectFiles.filter(file=>file.chatId===chatId)]
     .filter((file,index,rows)=>rows.findIndex(other=>other.path===file.path)===index)
     .filter(file => /\.(md|txt|markdown|agentdoc\.html)$/i.test(file.path));
