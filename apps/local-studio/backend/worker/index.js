@@ -71,6 +71,7 @@ import { handleKnowledgeNodeApiRequest } from "./knowledge-node-api.js";
 import { completeGmailOAuth, isGmailOAuthCallbackRequest } from "./gmail-service.js";
 import { completeConnectorOAuth, isConnectorOAuthCallbackRequest, refreshStudioGithubGrant } from "./connector-oauth.js";
 import { createLocalStudioPluginRuntime, loadPluginRegistry, updateLocalStudioPluginPreferences } from "./plugin-registry.js";
+import { updatePluginProfile } from "./plugin-profile.js";
 import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } from "./plugin-discovery.js";
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
@@ -2111,12 +2112,19 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         try { return json({ok:true,...(await renameCustomMcp(env,userId,pluginId,body.name))}); }
         catch(error) { const code=String(error?.code||error?.message||"rename_failed").slice(0,120); return json({ok:false,error:code},code.includes("not_found")?404:400); }
       }
-      const allowedKeys = new Set(["enabled", "composer_visible", "settings_visible"]);
+      const preferenceKeys = ["enabled", "composer_visible", "settings_visible"];
+      const profileKeys = ["display_name", "description", "icon_url", "icon_dark_url", "icon_alt"];
+      const allowedKeys = new Set([...preferenceKeys, ...profileKeys]);
       if (Object.keys(body || {}).some((key) => !allowedKeys.has(key))) {
         return json({ ok: false, error: "plugin_preference_field_invalid" }, 400);
       }
       try {
-        await updateLocalStudioPluginPreferences(env, userId, pluginId, body || {});
+        // Name/description/logo curation is per account and never edits the catalog definition.
+        const profilePatch = Object.fromEntries(profileKeys.filter((key) => key in (body || {})).map((key) => [key, body[key]]));
+        if (Object.keys(profilePatch).length) await updatePluginProfile(env.DB, userId, pluginId, profilePatch);
+        if (preferenceKeys.some((key) => key in (body || {}))) {
+          await updateLocalStudioPluginPreferences(env, userId, pluginId, body || {});
+        }
         const registry = await loadPluginRegistry(env, userId, { includeDisabled: true });
         const plugin = registry.plugins.find((row) => row.id === pluginId);
         if (!plugin) return json({ ok: false, error: "plugin_not_found" }, 404);
@@ -2126,7 +2134,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         });
       } catch (error) {
         const code = String(error?.message || "plugin_update_failed");
-        const status = code === "plugin_not_found" ? 404 : 400;
+        const status = code === "plugin_not_found" || code === "plugin_installation_not_found" ? 404 : 400;
         return json({ ok: false, error: code.slice(0, 160) }, status);
       }
     }
