@@ -46,7 +46,7 @@ test('AgentSam Work, CAD and MovieMode use authenticated canonical React shells'
   assert.match(html,/^<!DOCTYPE html>/i);
   assert.ok(html.includes('/assets/'));
   assert.doesNotMatch(html,/password_hash|client_secret/i);
-  if (pathname === '/admin/store' || pathname.startsWith('/admin/media')) {
+  if (pathname === '/admin/store' || pathname === '/media' || pathname.startsWith('/media/')) {
     assert.ok(html.includes('/(apps)' + routeUrl.pathname), 'wrong router match for ' + pathname);
   }
  }

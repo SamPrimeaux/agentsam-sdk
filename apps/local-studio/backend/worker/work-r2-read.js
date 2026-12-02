@@ -28,7 +28,7 @@ export async function readOauthR2Artifact(env, owner, row, key, accountId = '', 
     (connections.length === 1 ? connections[0].cloudflareAccountId : '');
   if (!selectedAccount) {
     return Response.json({error:connections.length > 1 ? 'cloudflare_account_selection_required' : 'cloudflare_oauth_required',
-      connect_url:'/api/connections/cloudflare/start?packs=media,data&return_to=/admin/media'},
+      connect_url:'/api/connections/cloudflare/start?packs=media,data&return_to=/media'},
     {status:connections.length > 1 ? 409 : 401});
   }
   if (!connections.some(record => record.cloudflareAccountId === selectedAccount)) {

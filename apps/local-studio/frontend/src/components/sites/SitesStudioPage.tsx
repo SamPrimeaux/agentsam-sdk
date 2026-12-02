@@ -105,7 +105,7 @@ export function SitesWorkspace() {
       </div>
       <div className="grid gap-3 md:grid-cols-3">
         {[
-          { title: 'Media Library', to: '/admin/media', description: 'Import, inspect, prepare, and organize creative assets.', icon: Images },
+          { title: 'Media Library', to: '/media', description: 'Import, inspect, prepare, and organize creative assets.', icon: Images },
           { title: 'Campaign Studio', to: '/admin/campaigns', description: 'Create linked marketing plans, messages, and channel drafts.', icon: Megaphone },
           { title: 'Themes', to: '/admin/themes', description: 'Review packaged website templates and create site revisions.', icon: LayoutTemplate },
         ].map((link) => <button key={link.to} className="rounded-2xl border border-border p-5 text-left transition hover:bg-card" onClick={() => go(link.to)}><link.icon size={18}/><h3 className="mt-3 font-semibold">{link.title}</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{link.description}</p></button>)}

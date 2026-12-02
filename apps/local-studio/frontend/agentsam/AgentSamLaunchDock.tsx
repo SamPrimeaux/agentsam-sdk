@@ -1,4 +1,4 @@
-import { Bot, Menu, Package, Search, ShoppingBag, BookOpen, Clock3, FileCode, Files, House, Images, Lightbulb, MessageCircle, SquareCheckBig, UserRound, Users } from 'lucide-react';
+import { Bot, Menu, Package, Search, ShoppingBag, BookOpen, Clock3, Files, House, Images, Lightbulb, MessageCircle, SquareCheckBig, UserRound, Users } from 'lucide-react';
 import { Nav, useNav } from '@inneranimalmedia/agentsam-nav';
 import { useNavigate } from '@tanstack/react-router';
 import { useWorkStore } from '@/lib/work/store';
@@ -11,25 +11,25 @@ export function AgentSamLaunchDock() {
   const { data, isMobile, open, setOpen } = useNav();
   const navigate = useNavigate();
   const setSideOpen = useWorkStore((state) => state.setSideOpen);
-  const workSurface = useWorkStore((state) => state.workSurface);
-  const activeApplication = useWorkStore(state => state.activeApplication);
   const sideOpen = useWorkStore(state => state.sideOpen);
-  const setWorkSurface = useWorkStore((state) => state.setWorkSurface);
   const [path, routeSearch = ''] = (data.pathname ?? '').split('?');
   const installedAdminPage = path === '/admin/apps/ecommerce-cms-agentsam' ? new URLSearchParams(routeSearch).get('page') : null;
-  const chatsActive = path === '/admin/agentsam' || path.startsWith('/admin/chats');
-  const libraryActive = path === '/admin/library' || path === '/admin/media' || path.startsWith('/admin/media/') || path === '/admin/artifacts';
-  // Only lightweight landing pages and the AgentSam conversation host opt in.
-  // Editors, CMS, Library, and creative apps keep their own contextual chrome.
+  const isMediaRoute = path === '/media' || path.startsWith('/media/') || path === '/admin/media' || path.startsWith('/admin/media/');
+  const libraryActive = path === '/admin/library' || isMediaRoute || path === '/admin/artifacts';
+  // Only landing, Library and merchant surfaces opt into this dock.
+  // Chat/Work stays in the conversation header; Code stays in global navigation.
   const launchRoute = path === '/admin/home' || path === '/admin/ideas' || path === '/admin/goalguru' || path === '/goalguru';
   const conversationRoute = path === '/admin/agentsam' || path.startsWith('/admin/chats');
-  const libraryRoute = path === '/admin/library' || path === '/admin/artifacts' || path === '/admin/media';
+  const libraryRoute = path === '/admin/library' || path === '/admin/artifacts' || isMediaRoute;
   const libraryView = new URLSearchParams(routeSearch).get('view') || 'all';
   const storePath = installedAdminPage?.split('?')[0] || path;
   const storeRoute = ['/admin/store','/admin/pages','/admin/preferences','/admin/products','/admin/orders'].includes(storePath);
-  // The sidebar drawer takes precedence. Beyond the nav provider's 901px
-  // mobile threshold, only Work opts into the 902–1099px compact dock.
-  if ((isMobile && open && storeRoute) || sideOpen || (conversationRoute && activeApplication === 'code') || (!launchRoute && !conversationRoute && !libraryRoute && !storeRoute)) return null;
+  // Conversation controls already live in the AgentSam header; do not create
+  // a second Chat/Code switcher in the launch dock.
+  if (conversationRoute) return null;
+  // The sidebar drawer takes precedence. Editors and creative apps keep their
+  // own contextual chrome; only opted-in surfaces render the floating dock.
+  if ((isMobile && open && storeRoute) || sideOpen || (!launchRoute && !libraryRoute && !storeRoute)) return null;
   const showPage = (path: string) => {
     setOpen(false);
     // A dedicated route must not open a second SideStage over itself.
@@ -61,25 +61,17 @@ export function AgentSamLaunchDock() {
       void navigate({ to: '/admin/library', search: view === 'all' ? {} : { view } } as never);
     };
     return <Nav.LaunchDock coverage="tablet" label="Library navigation" items={[
-      { id: 'artifacts', label: 'Artifacts', icon: <Files />, active: path !== '/admin/media' && libraryView === 'all', onSelect: () => showArtifacts('all') },
-      { id: 'yours', label: 'Yours', icon: <UserRound />, active: path !== '/admin/media' && libraryView === 'yours', onSelect: () => showArtifacts('yours') },
-      { id: 'shared', label: 'Shared', icon: <Users />, active: path !== '/admin/media' && libraryView === 'shared', onSelect: () => showArtifacts('shared') },
-      { id: 'recent', label: 'Recent', icon: <Clock3 />, active: path !== '/admin/media' && libraryView === 'recent', onSelect: () => showArtifacts('recent') },
-      { id: 'media', label: 'Media', icon: <Images />, active: path === '/admin/media', onSelect: () => showPage('/admin/media') },
-    ]} />;
-  }
-
-  if (conversationRoute) {
-    return <Nav.LaunchDock label="Work surfaces" items={[
-      { id: 'chat', label: 'Chat', icon: <MessageCircle />, active: workSurface === 'chat', onSelect: () => setWorkSurface('chat') },
-      { id: 'code', label: 'Code', icon: <FileCode />, active: false, onSelect: () => { useWorkStore.getState().setActiveApplication('code'); data.onNavigate?.('/admin/agentsam'); } },
+      { id: 'artifacts', label: 'Artifacts', icon: <Files />, active: !isMediaRoute && libraryView === 'all', onSelect: () => showArtifacts('all') },
+      { id: 'yours', label: 'Yours', icon: <UserRound />, active: !isMediaRoute && libraryView === 'yours', onSelect: () => showArtifacts('yours') },
+      { id: 'shared', label: 'Shared', icon: <Users />, active: !isMediaRoute && libraryView === 'shared', onSelect: () => showArtifacts('shared') },
+      { id: 'recent', label: 'Recent', icon: <Clock3 />, active: !isMediaRoute && libraryView === 'recent', onSelect: () => showArtifacts('recent') },
+      { id: 'media', label: 'Media', icon: <Images />, active: isMediaRoute, onSelect: () => showPage('/media') },
     ]} />;
   }
 
   return <Nav.LaunchDock coverage="tablet" items={[
     {
       id: 'chats', label: 'Chats', icon: <MessageCircle />,
-      active: chatsActive,
       onSelect: () => showPage('/admin/agentsam'),
     },
     {

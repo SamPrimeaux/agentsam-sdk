@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { studioNavigationProjection } from './studio-navigation.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFileSync(resolve(root, path), 'utf8');
@@ -12,6 +13,9 @@ const sitesPage = read('frontend/src/components/sites/SitesStudioPage.tsx');
 const cmsRoute = read('frontend/src/routes/(apps)/cms.tsx');
 const globalShell = read('frontend/agentsam/AgentSamShell.tsx');
 const navigationProjection = read('scripts/studio-navigation.mjs');
+const settingsHost = read('frontend/src/components/settings/localStudioSettingsHost.ts');
+const settingsUnit = read('frontend/src/routes/(apps)/admin/settings/$unit.tsx');
+const settingsShell = read('scripts/stage-settings-shell.mjs');
 const docsHome = read('frontend/src/routes/(apps)/docs.tsx');
 const cmsGuide = read('frontend/src/routes/(apps)/help/cms.tsx');
 const routeTree = read('frontend/src/routeTree.gen.ts');
@@ -35,8 +39,10 @@ test('Sites distinguishes content-only records from connected storefronts and lo
 test('global and contextual help icons lead to real documentation routes', () => {
   // Documentation was consolidated under Settings; the removed global /docs
   // utility must not be reintroduced just to satisfy an obsolete test.
-  assert.match(navigationProjection, /Settings owns Documentation at \/admin\/settings\/docs/);
-  assert.match(navigationProjection, /utilities: \[\]/);
+  assert.match(settingsHost, /documentationHref: \"\/admin\/settings\/docs\"/);
+  assert.match(settingsUnit, /createFileRoute\([\"']\/\(apps\)\/admin\/settings\/\$unit[\"']\)/);
+  assert.match(settingsShell, /'docs'/);
+  assert.deepEqual(studioNavigationProjection().utilities, [], 'documentation and account utilities remain under Settings');
   assert.match(globalShell, /help:CircleHelp/);
   assert.match(globalShell, /onNavigate: go/);
   assert.match(cmsRoute, /<Navigate[\s\S]*to="\/admin\/store"[\s\S]*replace/);

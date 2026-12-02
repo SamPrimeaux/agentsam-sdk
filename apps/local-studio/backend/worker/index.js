@@ -865,11 +865,12 @@ export default {
     const composerActionAsset = await handleComposerActionAssetRequest(request, env);
     if (composerActionAsset) return composerActionAsset;
 
-    // The four flat Media Library category links are dashboard routes, not R2
-    // object keys. Resolve these exact entries before the public /media/{key}
-    // handler; deeper paths such as /media/images/photo.webp remain real assets.
-    if ((request.method === "GET" || request.method === "HEAD") &&
-        /^\/media\/(images|videos|models|files)\/?$/.test(url.pathname)) {
+    // The four Media Library category paths are dashboard routes, not R2 object
+    // keys. Reserve those exact paths for the authenticated app router; deeper
+    // paths such as /media/images/photo.webp remain public registered assets.
+    const isMediaCategoryRoute = (request.method === "GET" || request.method === "HEAD") &&
+      /^\/media\/(images|videos|models|files)\/?$/.test(url.pathname);
+    if (isMediaCategoryRoute) {
       const canonical = canonicalStudioPath(url.pathname);
       if (canonical) {
         const target = new URL(url);
@@ -882,8 +883,9 @@ export default {
     }
 
     // Media-library files are public storefront assets, but WEBSITE_ASSETS is a
-    // shared bucket: only keys registered in media_assets are served.
-    if (url.pathname.startsWith("/media/") && env.WEBSITE_ASSETS && env.DB) {
+    // shared bucket: only keys registered in media_assets are served. Exact
+    // category routes are deliberately excluded above so they cannot collide.
+    if (!isMediaCategoryRoute && url.pathname.startsWith("/media/") && env.WEBSITE_ASSETS && env.DB) {
       const key = decodeURIComponent(url.pathname.slice("/media/".length));
       return handleMediaServe(request, env, key, async (k) =>
         !k.includes("..") && Boolean(await env.DB.prepare("SELECT 1 AS ok FROM media_assets WHERE r2_key = ? LIMIT 1").bind(k).first()));

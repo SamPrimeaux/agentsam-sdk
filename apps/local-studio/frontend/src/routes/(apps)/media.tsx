@@ -1,9 +1,10 @@
-import { createFileRoute, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useRouterState } from "@tanstack/react-router";
+import { UnifiedLibraryPage } from "@/components/media/UnifiedLibraryPage";
 
-export const Route = createFileRoute("/(apps)/media")({ component: LegacyMediaRoute });
+export const Route = createFileRoute("/(apps)/media")({ component: MediaRoute });
 
-function LegacyMediaRoute() {
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  if (pathname === "/media" || pathname === "/media/") return <Navigate to="/admin/media" search={true} replace />;
-  return <Outlet />;
+function MediaRoute() {
+  const atIndex = useRouterState({ select: state =>
+    state.location.pathname === "/media" || state.location.pathname === "/media/" });
+  return atIndex ? <UnifiedLibraryPage view="media" /> : <Outlet />;
 }

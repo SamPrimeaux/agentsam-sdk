@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import { AgentConversationSurface } from "@inneranimalmedia/agentsam-workbench/agent";
-import { Box, Database, ExternalLink, FileCode, Film, Globe, Layers, Maximize2, Minimize2, MoreHorizontal, Plus, Target, Users, X, LayoutGrid, ArrowLeft, GripVertical, LoaderCircle, CheckCircle2 } from "lucide-react";
+import { Box, Database, ExternalLink, FileCode, Film, Globe, Layers, Maximize2, Minimize2, MoreHorizontal, Plus, Target, Users, X, LayoutGrid, ArrowLeft, ArrowRight, GripVertical, LoaderCircle, CheckCircle2 } from "lucide-react";
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { Button } from "@/components/ui/button";
 import { SplitHandle } from "@/components/shell/split-handle";
@@ -363,11 +363,19 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
           </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <IconAction type="button" variant="ghost" label="Manage Side Stage tabs" hint="Remove open tabs without uninstalling apps">
+              <IconAction type="button" variant="ghost" label="Side Stage options" hint="Move the panel or remove open tabs">
                 <MoreHorizontal className="size-4" />
               </IconAction>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
+              <div className="px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Panel position</div>
+              <DropdownMenuItem disabled={!onDockChange || sideDock === "left"} onSelect={() => onDockChange?.("left")}>
+                <ArrowLeft className="mr-2 size-3.5" />Move Side Stage to left
+              </DropdownMenuItem>
+              <DropdownMenuItem disabled={!onDockChange || sideDock === "right"} onSelect={() => onDockChange?.("right")}>
+                <ArrowRight className="mr-2 size-3.5" />Move Side Stage to right
+              </DropdownMenuItem>
+              <div className="border-t border-border px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Open tabs</div>
               {visibleTabs.length ? visibleTabs.map(item => (
                 <DropdownMenuItem key={item.id} onSelect={() => removeTab(item)}>
                   <X className="mr-2 size-3.5" />Remove {item.title}
@@ -393,7 +401,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
           variant="ghost"
           label="Open Media workspace"
           hint="Open Media in its dedicated workspace"
-          onClick={() => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/media" } }))}
+          onClick={() => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/media" } }))}
         ><ExternalLink className="size-4" /></IconAction>}
         {onFocusToggle && (
           <Button

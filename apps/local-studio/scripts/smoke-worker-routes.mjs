@@ -116,7 +116,8 @@ try {
     '/admin/theme-code-editor?site_id=site-a&project=theme_plain-jane',
     '/admin/js/theme-studio-bootstrap.mjs', '/admin/js/theme-editor-entry-resolution.mjs',
     '/admin/js/agentsam-nav.js', '/admin/host-config.js',
-    '/admin/media', '/admin/media/images', '/admin/media/videos',
+    '/media', '/media/images', '/media/videos', '/media/models', '/media/files',
+    '/admin/media', '/admin/media/images', '/admin/media/videos', '/admin/media/models', '/admin/media/files',
     '/admin/forms', '/admin/chats', '/admin/settings/general',
     '/admin/analytics', '/admin/themes', '/admin/projects',
     '/admin/library', '/admin/samsketch', '/admin/samspeaks',
@@ -134,15 +135,10 @@ try {
     }
     console.log('PASS ' + pathname + ': anonymous -> identity login');
   }
-  // Flat dashboard URLs are permanent compatibility redirects, then the
-  // canonical /admin destination must enforce the same identity boundary.
+  // Retired dashboard aliases are permanent compatibility redirects, then the
+  // canonical destination must enforce the same identity boundary.
   const legacyAdminRedirects = [
     ['/sites?showcase=resolve', '/admin/sites?showcase=resolve'],
-    ['/media', '/admin/media'],
-    ['/media/images', '/admin/media/images'],
-    ['/media/videos', '/admin/media/videos'],
-    ['/media/models', '/admin/media/models'],
-    ['/media/files', '/admin/media/files'],
     ['/chats', '/admin/chats'],
     ['/forms', '/admin/forms'],
     ['/settings/general', '/admin/settings/general'],

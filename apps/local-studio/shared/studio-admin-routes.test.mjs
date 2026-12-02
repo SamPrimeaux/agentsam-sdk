@@ -9,15 +9,15 @@ import {
   STUDIO_ADMIN_PRERENDERED_ROUTES,
 } from './studio-admin-routes.mjs';
 
-test('legacy dashboard document paths canonicalize under /admin', () => {
+test('legacy dashboard aliases canonicalize to their existing canonical destinations', () => {
   const cases = [
     ['/admin', '/admin/home'],
-    ['/media', '/admin/media'],
+    ['/admin/media', '/media'],
+    ['/admin/media/images', '/media/images'],
+    ['/admin/media/videos', '/media/videos'],
+    ['/admin/media/models', '/media/models'],
+    ['/admin/media/files', '/media/files'],
     ['/analytics/overview', '/admin/analytics/overview'],
-    ['/media/images', '/admin/media/images'],
-    ['/media/videos', '/admin/media/videos'],
-    ['/media/models', '/admin/media/models'],
-    ['/media/files', '/admin/media/files'],
     ['/chats/chat_123', '/admin/chats/chat_123'],
     ['/forms', '/admin/forms'],
     ['/settings/general', '/admin/settings/general'],
@@ -39,7 +39,11 @@ test('legacy dashboard document paths canonicalize under /admin', () => {
 test('canonical paths and public endpoints are not redirected', () => {
   for (const path of [
     '/admin/home',
-    '/admin/media/images',
+    '/media',
+    '/media/images',
+    '/media/videos',
+    '/media/models',
+    '/media/files',
     '/admin/settings/general',
     '/admin/projects/project_123',
     '/api/studio/navigation',
@@ -52,11 +56,11 @@ test('canonical paths and public endpoints are not redirected', () => {
 });
 
 test('Local Studio owns all admin URLs, while Ecommerce documents render outside the shell', () => {
-  for (const pathname of ['/admin/media/images', '/admin/settings/general', '/admin/chats/chat_123',
+  for (const pathname of ['/media', '/media/images', '/admin/media/images', '/admin/settings/general', '/admin/chats/chat_123',
     '/admin/analytics', '/admin/analytics/overview', '/admin/products', '/admin/orders', '/admin/pages']) {
     assert.equal(isStudioAdminPath(pathname), true, `host URL authority: ${pathname}`);
   }
-  for (const pathname of ['/admin/media/images', '/admin/settings/general', '/admin/chats/chat_123', '/admin/analytics']) {
+  for (const pathname of ['/media', '/media/images', '/admin/media/images', '/admin/settings/general', '/admin/chats/chat_123', '/admin/analytics']) {
     assert.equal(isStudioShellAdminPath(pathname), true, `Studio shell: ${pathname}`);
   }
   for (const pathname of ['/admin/analytics/overview', '/admin/products', '/admin/orders', '/admin/pages']) {
@@ -64,10 +68,10 @@ test('Local Studio owns all admin URLs, while Ecommerce documents render outside
   }
 });
 
-test('legacy Content kind redirects remain inside the admin Media Library', () => {
-  assert.equal(resolveLegacyContentMediaPath('/admin/content', new URLSearchParams('kind=images')), '/admin/media/images');
-  assert.equal(resolveLegacyContentMediaPath('/admin/content', new URLSearchParams('kind=videos')), '/admin/media/videos');
-  assert.equal(resolveLegacyContentMediaPath('/admin/content', new URLSearchParams()), '/admin/media');
+test('legacy Content kind redirects remain inside the canonical Media Library', () => {
+  assert.equal(resolveLegacyContentMediaPath('/admin/content', new URLSearchParams('kind=images')), '/media/images');
+  assert.equal(resolveLegacyContentMediaPath('/admin/content', new URLSearchParams('kind=videos')), '/media/videos');
+  assert.equal(resolveLegacyContentMediaPath('/admin/content', new URLSearchParams()), '/media');
 });
 
 test('retired Structure bookmarks resolve to existing destinations without a Structure mount', () => {
