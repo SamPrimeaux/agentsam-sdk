@@ -99,6 +99,7 @@ export function safePluginSettingsRecord(plugin, tools = []) {
     environment: plugin.environment,
     plugin_kind: plugin.plugin_kind,
     category: plugin.category,
+    installed_at: Number(plugin.created_at) || null,
     version: typeof plugin.version === "string" ? plugin.version : null,
     endpoint_url: typeof plugin.endpoint_url === "string" ? plugin.endpoint_url : null,
     owned_by_account: plugin.metadata?.custom_mcp === true || plugin.metadata?.custom_mcp === 1,

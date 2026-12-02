@@ -63,6 +63,7 @@ import {
   startLocalStudioProviderConnection,
   updateLocalStudioPlugin,
   uninstallLocalStudioPlugin,
+  listLocalStudioPluginTools,
   deleteLocalStudioPlugin,
   fetchLocalStudioPluginPackage,
   uploadLocalStudioPluginVersion,
@@ -153,6 +154,7 @@ function settingsPlugin(plugin: LocalStudioPluginRecord): SettingsPlugin {
     environment: plugin.environment,
     kind: plugin.plugin_kind,
     category: plugin.category,
+    installedAt: plugin.installed_at || null,
     version: plugin.version || null,
     endpointUrl: plugin.endpoint_url || null,
     ownedByAccount: plugin.owned_by_account === true,
@@ -975,6 +977,9 @@ export const localStudioSettingsHost: SettingsHost = {
       window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
       window.dispatchEvent(new Event("agentsam:plugins-changed"));
     }
+  },
+  async listPluginTools(pluginId) {
+    return (await listLocalStudioPluginTools(pluginId)).tools;
   },
   async uninstallPlugin(pluginId) {
     await uninstallLocalStudioPlugin(pluginId);

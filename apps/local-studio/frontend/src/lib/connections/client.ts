@@ -48,6 +48,7 @@ export type LocalStudioPluginRecord = {
   category: string;
   display_name: string;
   display_name_override?: string | null;
+  installed_at?: number | null;
   version?: string | null;
   endpoint_url?: string | null;
   owned_by_account?: boolean;
@@ -421,6 +422,12 @@ export function removeLocalStudioPublicPlugin(pluginId: string) {
   return pluginCatalogRequest<{ok:true;removed:true}>('DELETE','/api/plugins/'+encodeURIComponent(pluginId));
 }
 
+
+export function listLocalStudioPluginTools(pluginId: string) {
+  if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
+  return pluginCatalogRequest<{ok:true;tools:Array<{name:string;displayName:string|null;description:string|null;access:'read'|'write';requiresApproval:boolean}>}>(
+    'GET','/api/plugins/'+encodeURIComponent(pluginId)+'/tools');
+}
 
 export function uninstallLocalStudioPlugin(pluginId: string) {
   if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');

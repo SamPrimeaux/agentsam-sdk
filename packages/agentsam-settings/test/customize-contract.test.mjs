@@ -130,3 +130,15 @@ test("Plugin menu offers Uninstall, Download ZIP, Upload new version and Delete,
   assert.match(source, /<PluginOverflowMenu name=\{name\} \{\.\.\.lifecycleActions\(installed\)\}\/>/, "plugin page carries the same menu");
   assert.match(host, /ownedByAccount: plugin\.owned_by_account === true/);
 });
+
+test("Plugin settings page: About facts, Manage app modals, tools list, and a ?page=settings URL", async () => {
+  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  const page = await readFile(new URL("../src/frontend/plugin-settings-page.tsx", import.meta.url), "utf8");
+  for (const label of ["Connected on", "Developer", "Plugin version", "Authorization supported", "Authorization used", "Version ID", "App ID", "Review status",
+    "App name", "App description", "Refresh tools", "Delete app", "Plugin logo"]) assert.ok(page.includes(label), label);
+  assert.match(page, /owned && lifecycle\.onDelete/, "Delete app only for account-owned plugins");
+  assert.match(page, /cannot be deleted/, "platform plugins explain they are uninstall-only");
+  assert.match(source, /searchParams\.set\("page", wantPage\)/);
+  assert.match(source, /<PluginSettingsPage plugin=\{installed\}/);
+  assert.match(source, /<PluginToolsModal/);
+});

@@ -246,6 +246,14 @@ export type SettingsCatalogAccess = {
   toggle: boolean;
 };
 
+export type SettingsPluginTool = {
+  name: string;
+  displayName: string | null;
+  description: string | null;
+  access: "read" | "write";
+  requiresApproval: boolean;
+};
+
 export type SettingsPlugin = SettingsCatalogItem & {
   pluginKey: string;
   providerKey: string;
@@ -253,6 +261,8 @@ export type SettingsPlugin = SettingsCatalogItem & {
   environment: string;
   kind: string;
   category: string;
+  /** Unix seconds this account installed the plugin. */
+  installedAt?: number | null;
   /** Definition version, shown in the plugin's About section and bumped by Upload new version. */
   version?: string | null;
   endpointUrl?: string | null;
@@ -694,6 +704,8 @@ export interface SettingsHost {
   installPluginFromCatalog?(pluginKey: string): Promise<void>;
   removeCatalogPlugin?(pluginId: string): Promise<void>;
   /** Uninstall: disconnect and remove this account's installation (account-owned plugins stay reinstallable). */
+  /** Tools this plugin exposes to the account (the "Apps" tool list). */
+  listPluginTools?(pluginId: string): Promise<SettingsPluginTool[]>;
   uninstallPlugin?(pluginId: string): Promise<void>;
   /** Wholesale delete. Hosts must refuse it for platform plugins; the UI only offers it for ownedByAccount. */
   deletePlugin?(pluginId: string): Promise<void>;

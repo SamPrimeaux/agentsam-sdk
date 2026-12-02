@@ -72,6 +72,7 @@ import { completeGmailOAuth, isGmailOAuthCallbackRequest } from "./gmail-service
 import { completeConnectorOAuth, isConnectorOAuthCallbackRequest, refreshStudioGithubGrant } from "./connector-oauth.js";
 import { createLocalStudioPluginRuntime, loadPluginRegistry, updateLocalStudioPluginPreferences } from "./plugin-registry.js";
 import { updatePluginProfile } from "./plugin-profile.js";
+import { listPluginTools } from "./plugin-tools.js";
 import { exportPluginPackage, applyPluginVersion, uninstallCustomMcp } from "./plugin-package.js";
 import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } from "./plugin-discovery.js";
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
@@ -1028,7 +1029,7 @@ export default {
     const pluginHealthMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/health$/i.exec(url.pathname);
     const pluginOAuthMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/oauth\/(start|disconnect)$/i.exec(url.pathname);
     const pluginSettingsMatch = /^\/api\/plugins\/([^/]+)$/.exec(url.pathname);
-    const pluginPackageMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/(package|version)$/i.exec(url.pathname);
+    const pluginPackageMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/(package|version|tools)$/i.exec(url.pathname);
     const isDatabaseApi = isDatabaseRequest(url.pathname);
     const isWorkApi = isWorkRequest(url.pathname);
     const isPluginToolExecute = url.pathname === "/api/plugins/tools/execute";
@@ -1478,6 +1479,18 @@ export default {
     // a separate editor, storing fake preferences or exposing account data.
     if ((request.method === "GET" || request.method === "HEAD") &&
         (url.pathname === "/admin/settings" || url.pathname.startsWith("/admin/settings/"))) {
+      // Plugin pages have path URLs that resolve to the one Customize page state.
+      const pluginPath=/^\/admin\/settings\/customize\/(plugins|plugins-settings)(?:\/(plg_[a-z0-9]+))?\/?$/i.exec(url.pathname);
+      if (pluginPath) {
+        const target=new URL("/admin/settings/customize",request.url);
+        target.searchParams.set("view","plugins");
+        for (const [key,value] of url.searchParams) if (key!=="view"&&key!=="plugin"&&key!=="page") target.searchParams.set(key,value);
+        if (pluginPath[2]) {
+          target.searchParams.set("plugin",pluginPath[2]);
+          if (pluginPath[1].toLowerCase()==="plugins-settings") target.searchParams.set("page","settings");
+        }
+        return Response.redirect(target,302);
+      }
       const unit=url.pathname.split("/").filter(Boolean)[2] || "general";
       const allowed=new Set(["general","agents","customize","design","git-prs",
         "codebase","network","runtime","themes","storage","keys","usage",
@@ -2089,14 +2102,17 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       }
     }
     if (pluginPackageMatch) {
-      const download = pluginPackageMatch[2] === "package";
-      if (request.method !== (download ? "GET" : "POST")) {
-        return json({ ok: false, error: "method_not_allowed" }, 405, { allow: download ? "GET" : "POST" });
+      const kind = pluginPackageMatch[2];
+      const download = kind === "package";
+      const readOnly = download || kind === "tools";
+      if (request.method !== (readOnly ? "GET" : "POST")) {
+        return json({ ok: false, error: "method_not_allowed" }, 405, { allow: readOnly ? "GET" : "POST" });
       }
       const userId = await sessionAccount();
       if (!userId) return json({ ok: false, error: "authenticated_account_required" }, 401);
       const pluginId = pluginPackageMatch[1];
       try {
+        if (kind === "tools") return json({ ok: true, ...(await listPluginTools(env.DB, userId, pluginId)) });
         if (download) {
           const out = await exportPluginPackage(env.DB, userId, pluginId);
           return new Response(out.bytes, { status: 200, headers: {

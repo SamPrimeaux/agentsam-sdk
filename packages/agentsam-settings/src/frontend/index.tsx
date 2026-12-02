@@ -1,5 +1,6 @@
 import "./agent-profiles.css";
 import { PluginMobileFlow } from "./plugin-mobile-flow";
+import { PluginSettingsPage, PluginToolsModal } from "./plugin-settings-page";
 import { useShellAppearance } from "../appearance";
 import { SettingsBillingPanel } from "./billing";
 import { SettingsAccountPanel } from "./account";
@@ -1076,20 +1077,28 @@ function PluginCustomizeView({
     const key = new URLSearchParams(window.location.search).get("plugin");
     return key && /^[a-z0-9][a-z0-9_.-]{1,100}$/i.test(key) ? key : null;
   });
-  // Keep ?plugin=<key> in step with the open plugin so every plugin has a shareable URL and Back works.
+  // ?page=settings opens the plugin's settings page (About + Manage app) instead of its details.
+  const [settingsPage, setSettingsPage] = useState<boolean>(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("page") === "settings");
+  const [toolsFor, setToolsFor] = useState<SettingsPlugin | null>(null);
+  // Keep ?plugin=<key>&page=settings in step with the open plugin so every plugin has a shareable URL and Back works.
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if ((url.searchParams.get("plugin") || null) !== selectedKey) {
+    const wantPage = selectedKey && settingsPage ? "settings" : null;
+    if ((url.searchParams.get("plugin") || null) !== selectedKey || (url.searchParams.get("page") || null) !== wantPage) {
       if (selectedKey) url.searchParams.set("plugin", selectedKey); else url.searchParams.delete("plugin");
+      if (wantPage) url.searchParams.set("page", wantPage); else url.searchParams.delete("page");
       window.history.pushState(window.history.state, "", url.pathname + url.search + url.hash);
     }
     window.dispatchEvent(new Event("agentsam:settings-breadcrumb-change"));
-  }, [selectedKey]);
+  }, [selectedKey, settingsPage]);
   useEffect(() => {
     const onPop = () => {
-      const key = new URLSearchParams(window.location.search).get("plugin");
+      const params = new URLSearchParams(window.location.search);
+      const key = params.get("plugin");
       setSelectedKey(key && /^[a-z0-9][a-z0-9_.-]{1,100}$/i.test(key) ? key : null);
+      setSettingsPage(params.get("page") === "settings");
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -1674,8 +1683,11 @@ function PluginCustomizeView({
         </section>
       ) : null}
       <PluginDetailPage open={anySelected} title={name} description={selectedCatalog?.subtitle || installed?.subtitle || selectedPlatform?.description}
-        onBack={()=>{setSelectedKey(null);setActionError("");setNotice("");}}>
-        {selected ? (
+        onBack={()=>{if(settingsPage){setSettingsPage(false);}else{setSelectedKey(null);}setActionError("");setNotice("");}}>
+        {selected && settingsPage && installed ? (
+          <PluginSettingsPage plugin={installed} host={host} busy={busy} error={actionError} notice={notice} run={run}
+            lifecycle={lifecycleActions(installed)} onBack={()=>setSettingsPage(false)}/>
+        ) : selected ? (
           <div className="space-y-5">
             <div className="flex items-start gap-3.5">
               <PluginGalleryIcon
@@ -1692,10 +1704,25 @@ function PluginCustomizeView({
                   <PublisherMark url={selectedCatalog?.publisherIconUrl} className="size-3 text-foreground"/>
                   {selectedCatalog?.publisher || installed?.providerKey || selectedPlatform?.provider || "AgentSam"}</p>
               </div>
+              {installed ? <button type="button" onClick={()=>setSettingsPage(true)}
+                className="inline-flex h-8 items-center rounded-full border border-border px-3 text-[11px] font-medium hover:bg-muted/50">Settings</button> : null}
               {installed ? <PluginOverflowMenu name={name} {...lifecycleActions(installed)}/> : null}
             </div>
 
             <p className="text-[12px] leading-[1.8] text-muted-foreground">{details}</p>
+            {installed && host.listPluginTools ? (
+              <section aria-labelledby="plugin-apps-heading" className="space-y-2">
+                <h3 id="plugin-apps-heading" className="text-[13px] font-semibold">Apps <span className="font-normal text-muted-foreground">1</span></h3>
+                <button type="button" onClick={()=>setToolsFor(installed)}
+                  className="flex w-full items-center gap-3 rounded-xl border border-border/70 px-3 py-3 text-left hover:bg-muted/30">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[12px] font-medium">{installed.name}</span>
+                    <span className="block truncate text-[11px] text-muted-foreground">{installed.toolCount} tool{installed.toolCount===1?"":"s"} · tap to view</span>
+                  </span>
+                  <ChevronRight className="size-4 text-muted-foreground"/>
+                </button>
+              </section>
+            ) : null}
             <PluginMobileFlow key={selectedKey || name} connectionStatus={installed && isConnected(installed) ? "Connected" : "Set up"} onConnection={() => document.getElementById("plugin-connection-actions")?.scrollIntoView({ behavior: "smooth", block: "center" })}/>
 
 
@@ -1914,6 +1941,7 @@ function PluginCustomizeView({
           </div>
         ) : null}
       </PluginDetailPage>
+      {toolsFor ? <PluginToolsModal plugin={toolsFor} host={host} onClose={()=>setToolsFor(null)}/> : null}
       {host.registerMcpServer?<AddMcpServerDialog open={customMcpOpen} busy={busy} error={actionError}
         onClose={()=>setCustomMcpOpen(false)} onAdd={addCustomMcp}/>:null}
     </>
