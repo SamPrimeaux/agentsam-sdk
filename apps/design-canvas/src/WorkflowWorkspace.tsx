@@ -43,7 +43,7 @@ const endpoint = import.meta.env.DEV ? '/api/local/workflow-canvas' : '/api/work
 async function request<T>(graph?:WorkflowGraph):Promise<T> {
   const response=await fetch(endpoint, graph?{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(graph)}:undefined);
   const data=await response.json().catch(()=>null);
-  if(!response.ok || !data) throw new Error(data?.error || 'Local workflow storage is unavailable.');
+  if(!response.ok || !data) throw new Error(data?.error || 'Workflow storage is unavailable.');
   return data as T;
 }
 function createGraph(template?:typeof workflowTemplates[number]):WorkflowGraph {
@@ -187,7 +187,7 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
       <p>Choose a reusable workflow, edit its steps and review it before connecting live actions.</p>
       <div className="pt-wf-templates">{[...workflowTemplates].sort((a,b)=>{const order=["customer-follow-up","team-onboarding","weekly-project-digest"];const rank=(id:string)=>order.includes(id)?order.indexOf(id):99;return rank(a.id)-rank(b.id)}).map(template=><button disabled={loading||busy} key={template.id} onClick={()=>void create(createGraph(template))}><span className="pt-wf-template-preview" aria-hidden="true"><svg viewBox="0 0 240 112"><path d="M120 28v15m0 26v15" stroke="currentColor" opacity=".32" strokeDasharray="3 3"/>{template.steps.slice(0,3).map(([kind,title],index)=><g key={index} transform={'translate(30 '+(5+index*36)+')'}><rect width="180" height="29" rx="7" fill="var(--pt-panel)" stroke="var(--pt-border)"/><rect x="6" y="6" width="17" height="17" rx="5" fill="var(--pt-hover)"/><path d={kind==='output'?'M11 14h7m-3-3 3 3-3 3':'M10 14l3 3 5-6'} fill="none" stroke="var(--pt-accent)" strokeWidth="1.4"/><text x="29" y="17" fontSize="9" fill="currentColor">{title.length>28?title.slice(0,27)+'…':title}</text></g>)}</svg></span><strong>{template.title}</strong><span>{template.description}</span><span className="pt-wf-template-link">Review draft <ArrowRight size={15}/></span></button>)}</div>
       <h2>Your drafts</h2>
-      {loading?<p>Loading drafts…</p>:drafts.length?<div className="pt-wf-drafts">{drafts.map(item=><button key={item.id} onClick={()=>open(item)}><Workflow size={17}/><strong>{item.displayName}</strong><span>{item.nodes.length} steps</span><ArrowRight size={16}/></button>)}</div>:<p>Drafts you save on this device will appear here.</p>}
+      {loading?<p>Loading drafts…</p>:drafts.length?<div className="pt-wf-drafts">{drafts.map(item=><button key={item.id} onClick={()=>open(item)}><Workflow size={17}/><strong>{item.displayName}</strong><span>{item.nodes.length} steps</span><ArrowRight size={16}/></button>)}</div>:<p>Your saved workflow drafts will appear here.</p>}
     </main>}
   </div>;
 }
