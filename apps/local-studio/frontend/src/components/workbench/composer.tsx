@@ -1,3 +1,4 @@
+import { ASK_AGENTSAM_LAUNCH_EVENT } from '@inneranimalmedia/agentsam-workbench/widgets';
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, ArrowUp, FolderOpen, ImagePlus, Maximize2, Mic, FileCode, FileText, Monitor, Palette, Paperclip, Pause, Play, Plug, Square, Target, Trash2, X } from "lucide-react";
 import { AgentComposer, GoalStatusStrip } from "@inneranimalmedia/agentsam-workbench/agent";
@@ -262,6 +263,17 @@ export function Composer({
     window.addEventListener('agentsam:composer-image-mode', fromMini);
     return () => window.removeEventListener('agentsam:composer-image-mode', fromMini);
   }, [targetId]);
+  useEffect(() => {
+    const onLaunch = (event: Event) => {
+      const target = (event as CustomEvent<{ target?: string }>).detail?.target;
+      if (target === 'camera') cameraRef.current?.click();
+      else if (target === 'photos') photosRef.current?.click();
+      else if (target === 'voice') setVoiceOpen(true);
+      else if (target === 'chat') document.querySelector<HTMLElement>('[data-qa-region="work-composer"] textarea, [data-qa-region="work-composer"] [contenteditable="true"]')?.focus();
+    };
+    window.addEventListener(ASK_AGENTSAM_LAUNCH_EVENT, onLaunch);
+    return () => window.removeEventListener(ASK_AGENTSAM_LAUNCH_EVENT, onLaunch);
+  }, []);
   function beginDictation() {
     if (dictating) { dictationStop.current?.(); dictationStop.current = null; setDictating(false); return; }
     if (!canDictate()) { toast.error('Dictation is not supported by this browser.'); return; }

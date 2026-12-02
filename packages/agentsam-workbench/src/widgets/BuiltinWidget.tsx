@@ -10,11 +10,14 @@ import { PullRequestSummaryWidget, ReleaseReadinessWidget } from './ReleaseWidge
 
 import { CreativeEntryWidget, ArtifactPreviewWidget, type CreativeWidgetHost } from './CreativeWidgets';
 import { creativeWidgetEntry } from './creative-covers';
+import { AskAgentSamWidget } from './AskAgentSamWidget';
+import type { AskAgentSamHost } from './ask-agentsam';
 
 export interface BuiltinWidgetProps {
   widgetId: string;
   compact?: boolean;
   creativeHost?: CreativeWidgetHost;
+  askHost?: AskAgentSamHost;
   dataHost?: AgentSamWidgetDataHost;
   configuration?: Record<string, unknown>;
   /** Host-resolved provider data (read-only). When set, provider widgets render it instead of fetching. */
@@ -28,6 +31,7 @@ export function BuiltinWidget({
   widgetId,
   compact = false,
   creativeHost,
+  askHost,
   dataHost,
   configuration = {},
   data,
@@ -36,6 +40,7 @@ export function BuiltinWidget({
 }: BuiltinWidgetProps) {
   if (data && (widgetId === 'github-activity' || widgetId === 'google-drive-recent' || widgetId === 'cloudflare-resources'))
     return <ProviderWidget widgetId={widgetId} data={data} compact={compact} />;
+  if (widgetId === 'ask-agentsam') return <AskAgentSamWidget host={askHost} compact={compact} />;
   if (widgetId === 'media') return <MediaWidget configuration={configuration} />;
   if (widgetId === 'artifact-preview') return <ArtifactPreviewWidget host={creativeHost} configuration={configuration} />;
   if (creativeWidgetEntry(widgetId)) return <CreativeEntryWidget widgetId={widgetId} host={creativeHost} />;

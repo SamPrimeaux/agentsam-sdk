@@ -15,3 +15,5 @@ export * from './creative-covers';
 export * from './CreativeWidgets';
 
 export * from './MediaWidget';
+export * from './ask-agentsam';
+export * from './AskAgentSamWidget';

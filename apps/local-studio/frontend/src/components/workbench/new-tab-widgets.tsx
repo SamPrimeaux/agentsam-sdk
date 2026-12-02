@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BuiltinWidget, WidgetFrame, creativeWidgetEntry, type CreativeWidgetHost } from '@inneranimalmedia/agentsam-workbench/widgets';
+import { BuiltinWidget, WidgetFrame, creativeWidgetEntry, ASK_AGENTSAM_LAUNCH_EVENT, type AskAgentSamHost, type CreativeWidgetHost } from '@inneranimalmedia/agentsam-workbench/widgets';
 import type { AgentSamWidgetDataHost } from '@inneranimalmedia/agentsam-contracts/widgets';
 import '@inneranimalmedia/agentsam-workbench/widgets/widgets.css';
 import { Minus, ArrowDown, ArrowUp, GripVertical, LayoutGrid, Pin, PinOff, Plus, SlidersHorizontal } from 'lucide-react';
@@ -132,6 +132,14 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
     if(key==='code-entry'){work.setActiveApplication('code');work.openSideTab('files',{title:'Files',ephemeral:false});window.dispatchEvent(new CustomEvent('agentsam:navigate',{detail:{to:'/admin/agentsam'}}));return;}
     if(key==='design-system-entry'||key==='brand-guidelines-entry'){work.setSideOpen(false);navigateApp(key==='design-system-entry'?'/admin/canvas?host=system':'/admin/canvas?host=slides&template=brand-guidelines');}
   },openArtifact(id){const a=artifactItems.find(item=>item.id===id);if(a)openLibraryArtifact(a);}};
+  const askHost: AskAgentSamHost = {
+    markSrc: '/brand/agentsam-mark.svg',
+    launch(target) {
+      if (target === 'code') { creativeHost.openEntry('code-entry'); return; }
+      useWorkStore.getState().setSideOpen(false);
+      window.dispatchEvent(new CustomEvent(ASK_AGENTSAM_LAUNCH_EVENT, { detail: { target } }));
+    },
+  };
   const reorder = (sourceKey: string, targetKey: string) => {
     if(sourceKey === targetKey || busyKey) return;
     const from = installed.findIndex(item => item.key === sourceKey);
@@ -238,9 +246,9 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
                 {arranging&&<button type="button" className="as-widget-remove" disabled={Boolean(busyKey)} aria-label={'Remove '+widget.title} onClick={()=>void act(widget.key,()=>uninstallAccountWidget(widget.key))}><Minus size={16}/></button>}
                 <div className="as-widget-content" aria-hidden={arranging||undefined} ref={node=>{if(node)node.inert=arranging}}>
                 {widget.key==='media'||creativeWidgetEntry(widget.key)&&widget.key!=='artifact-preview'||widget.key==='pull-request-summary'||widget.key==='release-readiness'?
-                  <BuiltinWidget widgetId={widget.key} compact configuration={widget.configuration} creativeHost={creativeHost} dataHost={widgetDataHost}/>:
+                  <BuiltinWidget widgetId={widget.key} compact configuration={widget.configuration} creativeHost={creativeHost} askHost={askHost} dataHost={widgetDataHost}/>:
                   <WidgetFrame title={widget.key==='artifact-preview'?'':widget.title} size={widget.sizeClass as 'small' | 'medium' | 'large'}>
-                    <BuiltinWidget widgetId={widget.key} compact configuration={widget.configuration} creativeHost={creativeHost} dataHost={widgetDataHost}/>
+                    <BuiltinWidget widgetId={widget.key} compact configuration={widget.configuration} creativeHost={creativeHost} askHost={askHost} dataHost={widgetDataHost}/>
                   </WidgetFrame>}
                 </div>
                 {arranging?<div className="flex w-full flex-wrap items-center justify-between gap-2">
