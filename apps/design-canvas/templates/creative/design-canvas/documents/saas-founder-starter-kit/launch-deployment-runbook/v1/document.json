@@ -1,0 +1,80 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Launch & Deployment Runbook",
+    "subtitle": "Engineering, architecture & launch readiness · Complete the checks before and after every release.",
+    "blocks": [
+      {
+        "id": "sfk_1",
+        "type": "heading",
+        "text": "Service & Owner",
+        "level": 2
+      },
+      {
+        "id": "sfk_2",
+        "type": "paragraph",
+        "text": "Feature / Service: [Name] | Owner: [Your name or role]"
+      },
+      {
+        "id": "sfk_3",
+        "type": "heading",
+        "text": "Pre-Flight Checks",
+        "level": 2
+      },
+      {
+        "id": "sfk_4",
+        "type": "bullet_list",
+        "items": [
+          "[ ] Environment variables and secrets are set in the target environment",
+          "[ ] Database migrations have been tested and are backward-compatible",
+          "[ ] Feature flags are configured for the intended rollout"
+        ]
+      },
+      {
+        "id": "sfk_5",
+        "type": "heading",
+        "text": "Deploy Steps",
+        "level": 2
+      },
+      {
+        "id": "sfk_6",
+        "type": "bullet_list",
+        "items": [
+          "[ ] [Run the build / push / deploy command]",
+          "[ ] [Apply migrations and verify the Worker and routes]"
+        ]
+      },
+      {
+        "id": "sfk_7",
+        "type": "heading",
+        "text": "Post-Deploy Smoke Tests",
+        "level": 2
+      },
+      {
+        "id": "sfk_8",
+        "type": "bullet_list",
+        "items": [
+          "[ ] Health check and key routes return the expected status",
+          "[ ] Core user flow is tested end-to-end (authentication, read/write, billing/permissions if touched)"
+        ]
+      },
+      {
+        "id": "sfk_9",
+        "type": "heading",
+        "text": "Rollback Plan",
+        "level": 2
+      },
+      {
+        "id": "sfk_10",
+        "type": "paragraph",
+        "text": "[Exact steps to revert code, toggle a feature flag or roll back a bad release quickly]"
+      },
+      {
+        "id": "sfk_11",
+        "type": "callout",
+        "tone": "info",
+        "text": "Record the exact environment and commands used. Never mark a release complete from build success alone; verify the real user flow."
+      }
+    ]
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Customer Onboarding & Help Center Playbook",
+    "subtitle": "Finance, sales & customer operations · Start with the first ten minutes, then build a repeatable success rhythm.",
+    "blocks": [
+      {
+        "id": "sfk_onb_01",
+        "type": "heading",
+        "text": "Welcome & Quick-Start (First 10 Minutes)",
+        "level": 2
+      },
+      {
+        "id": "sfk_onb_02",
+        "type": "bullet_list",
+        "items": [
+          "[ ] Log in at [URL]",
+          "[ ] Complete setup step #1: [Describe the first required action]",
+          "[ ] Create or run your first real item to see value"
+        ]
+      },
+      {
+        "id": "sfk_onb_03",
+        "type": "heading",
+        "text": "30–60–90 Day Customer Checkpoints",
+        "level": 2
+      },
+      {
+        "id": "sfk_onb_04",
+        "type": "bullet_list",
+        "items": [
+          "Day 7: [First-value check + ask whether anything felt confusing]",
+          "Day 30: [Usage / ROI check + gather feedback]",
+          "Day 60–90: [Expand usage / seats or ask for a testimonial / referral if the customer is happy]"
+        ]
+      },
+      {
+        "id": "sfk_onb_05",
+        "type": "heading",
+        "text": "Top Troubleshooting FAQs",
+        "level": 2
+      },
+      {
+        "id": "sfk_onb_06",
+        "type": "bullet_list",
+        "items": [
+          "Q: [Common question] → A: [Short fix + who to contact if unresolved]",
+          "Q: [Common question] → A: [Short fix + who to contact if unresolved]",
+          "Q: [Common question] → A: [Short fix + who to contact if unresolved]"
+        ]
+      },
+      {
+        "id": "sfk_onb_07",
+        "type": "callout",
+        "tone": "info",
+        "text": "Start with real questions from early customers. Keep answers short, actionable and connected to the correct support owner."
+      }
+    ]
+  }
+}

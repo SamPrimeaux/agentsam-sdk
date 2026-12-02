@@ -1,0 +1,126 @@
+{
+  "type": "spreadsheet",
+  "data": {
+    "activeSheetId": "sfk_pricing_plans",
+    "sheets": [
+      {
+        "id": "sfk_pricing_plans",
+        "name": "Pricing Matrix",
+        "columns": [
+          {
+            "id": "tier",
+            "label": "Tier",
+            "width": 150,
+            "type": "text"
+          },
+          {
+            "id": "best_for",
+            "label": "Best For",
+            "width": 210,
+            "type": "text"
+          },
+          {
+            "id": "limits",
+            "label": "Key Limits / Quotas",
+            "width": 260,
+            "type": "text"
+          },
+          {
+            "id": "price",
+            "label": "Price",
+            "width": 150,
+            "type": "text"
+          },
+          {
+            "id": "upgrade",
+            "label": "Main Upgrade Trigger",
+            "width": 290,
+            "type": "text"
+          }
+        ],
+        "rows": [
+          {
+            "id": "pricing_starter",
+            "cells": {
+              "tier": "Starter",
+              "best_for": "[Solo / early user]",
+              "limits": "[e.g., 1 workspace, X runs/mo]",
+              "price": "$[X]/mo",
+              "upgrade": "[Hits usage limit or needs team access]"
+            }
+          },
+          {
+            "id": "pricing_growth",
+            "cells": {
+              "tier": "Growth / Pro",
+              "best_for": "[Small team / active business]",
+              "limits": "[e.g., X seats, X runs/mo]",
+              "price": "$[Y]/mo",
+              "upgrade": "[Needs higher volume, priority support or custom setup]"
+            }
+          },
+          {
+            "id": "pricing_scale",
+            "cells": {
+              "tier": "Custom / Scale",
+              "best_for": "[Higher-volume / bespoke needs]",
+              "limits": "[Custom limits / SLA]",
+              "price": "$[Z]+",
+              "upgrade": "[Dedicated onboarding or custom workflows]"
+            }
+          }
+        ]
+      },
+      {
+        "id": "sfk_pricing_billing",
+        "name": "Billing & Add-ons",
+        "columns": [
+          {
+            "id": "area",
+            "label": "Area",
+            "width": 190,
+            "type": "text"
+          },
+          {
+            "id": "rule",
+            "label": "Rule / Offering",
+            "width": 240,
+            "type": "text"
+          },
+          {
+            "id": "details",
+            "label": "Details",
+            "width": 430,
+            "type": "text"
+          }
+        ],
+        "rows": [
+          {
+            "id": "pricing_billing",
+            "cells": {
+              "area": "Billing cadence",
+              "rule": "Monthly billing standard",
+              "details": "Annual = [e.g., 2 months free / 15–20% off]"
+            }
+          },
+          {
+            "id": "pricing_founder",
+            "cells": {
+              "area": "Founding / early customer rate",
+              "rule": "[Locked rate or discount]",
+              "details": "[Rate or % off] for the first [X months / customers]"
+            }
+          },
+          {
+            "id": "pricing_addons",
+            "cells": {
+              "area": "Add-ons / services",
+              "rule": "[Optional productized revenue]",
+              "details": "[e.g., white-glove setup, migration, extra seats]"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

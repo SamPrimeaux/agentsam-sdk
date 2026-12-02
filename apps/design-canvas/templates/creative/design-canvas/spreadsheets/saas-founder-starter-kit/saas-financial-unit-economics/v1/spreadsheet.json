@@ -1,0 +1,717 @@
+{
+  "type": "spreadsheet",
+  "data": {
+    "activeSheetId": "sfk_actuals",
+    "sheets": [
+      {
+        "id": "sfk_actuals",
+        "name": "Actuals_Monthly",
+        "columns": [
+          {
+            "id": "month",
+            "label": "Month",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "cash_in",
+            "label": "Cash In",
+            "width": 130,
+            "type": "number"
+          },
+          {
+            "id": "cash_out",
+            "label": "Cash Out",
+            "width": 130,
+            "type": "number"
+          },
+          {
+            "id": "ending_cash",
+            "label": "Ending Cash Balance",
+            "width": 170,
+            "type": "number"
+          },
+          {
+            "id": "customers",
+            "label": "Active Paying Customers",
+            "width": 180,
+            "type": "number"
+          },
+          {
+            "id": "mrr",
+            "label": "MRR",
+            "width": 130,
+            "type": "number"
+          },
+          {
+            "id": "churned_mrr",
+            "label": "Refunds / Churned MRR",
+            "width": 180,
+            "type": "number"
+          },
+          {
+            "id": "new_mrr",
+            "label": "New MRR",
+            "width": 130,
+            "type": "number"
+          }
+        ],
+        "rows": [
+          {
+            "id": "actuals_1",
+            "cells": {
+              "month": "Month 1",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=B1-C1",
+              "customers": "",
+              "mrr": "=H1-G1",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          },
+          {
+            "id": "actuals_2",
+            "cells": {
+              "month": "Month 2",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=D1+B2-C2",
+              "customers": "",
+              "mrr": "=F1+H2-G2",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          },
+          {
+            "id": "actuals_3",
+            "cells": {
+              "month": "Month 3",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=D2+B3-C3",
+              "customers": "",
+              "mrr": "=F2+H3-G3",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          },
+          {
+            "id": "actuals_4",
+            "cells": {
+              "month": "Month 4",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=D3+B4-C4",
+              "customers": "",
+              "mrr": "=F3+H4-G4",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          },
+          {
+            "id": "actuals_5",
+            "cells": {
+              "month": "Month 5",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=D4+B5-C5",
+              "customers": "",
+              "mrr": "=F4+H5-G5",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          },
+          {
+            "id": "actuals_6",
+            "cells": {
+              "month": "Month 6",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=D5+B6-C6",
+              "customers": "",
+              "mrr": "=F5+H6-G6",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          },
+          {
+            "id": "actuals_7",
+            "cells": {
+              "month": "Month 7",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=D6+B7-C7",
+              "customers": "",
+              "mrr": "=F6+H7-G7",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          },
+          {
+            "id": "actuals_8",
+            "cells": {
+              "month": "Month 8",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=D7+B8-C8",
+              "customers": "",
+              "mrr": "=F7+H8-G8",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          },
+          {
+            "id": "actuals_9",
+            "cells": {
+              "month": "Month 9",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=D8+B9-C9",
+              "customers": "",
+              "mrr": "=F8+H9-G9",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          },
+          {
+            "id": "actuals_10",
+            "cells": {
+              "month": "Month 10",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=D9+B10-C10",
+              "customers": "",
+              "mrr": "=F9+H10-G10",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          },
+          {
+            "id": "actuals_11",
+            "cells": {
+              "month": "Month 11",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=D10+B11-C11",
+              "customers": "",
+              "mrr": "=F10+H11-G11",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          },
+          {
+            "id": "actuals_12",
+            "cells": {
+              "month": "Month 12",
+              "cash_in": "",
+              "cash_out": "",
+              "ending_cash": "=D11+B12-C12",
+              "customers": "",
+              "mrr": "=F11+H12-G12",
+              "churned_mrr": "",
+              "new_mrr": ""
+            }
+          }
+        ]
+      },
+      {
+        "id": "sfk_costs",
+        "name": "Costs_Fixed_Var",
+        "columns": [
+          {
+            "id": "type",
+            "label": "Cost Type",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "item",
+            "label": "Cost Item",
+            "width": 230,
+            "type": "text"
+          },
+          {
+            "id": "fixed",
+            "label": "Fixed Monthly Cost",
+            "width": 170,
+            "type": "number"
+          },
+          {
+            "id": "unit",
+            "label": "Variable Cost per Unit / Customer",
+            "width": 220,
+            "type": "number"
+          },
+          {
+            "id": "usage",
+            "label": "Monthly Usage",
+            "width": 140,
+            "type": "number"
+          },
+          {
+            "id": "estimate",
+            "label": "Estimated Monthly Cost",
+            "width": 180,
+            "type": "number"
+          }
+        ],
+        "rows": [
+          {
+            "id": "cost_1",
+            "cells": {
+              "type": "Fixed",
+              "item": "Hosting / infrastructure",
+              "fixed": "",
+              "unit": "",
+              "usage": "1",
+              "estimate": "=C1+D1*E1"
+            }
+          },
+          {
+            "id": "cost_2",
+            "cells": {
+              "type": "Fixed",
+              "item": "Tools / subscriptions",
+              "fixed": "",
+              "unit": "",
+              "usage": "1",
+              "estimate": "=C2+D2*E2"
+            }
+          },
+          {
+            "id": "cost_3",
+            "cells": {
+              "type": "Variable",
+              "item": "LLM / API usage",
+              "fixed": "",
+              "unit": "",
+              "usage": "[Monthly usage]",
+              "estimate": "=C3+D3*E3"
+            }
+          },
+          {
+            "id": "cost_4",
+            "cells": {
+              "type": "Variable",
+              "item": "Payment processing",
+              "fixed": "",
+              "unit": "",
+              "usage": "[Monthly transactions]",
+              "estimate": "=C4+D4*E4"
+            }
+          },
+          {
+            "id": "cost_5",
+            "cells": {
+              "type": "Variable",
+              "item": "Storage / delivery",
+              "fixed": "",
+              "unit": "",
+              "usage": "[Monthly usage]",
+              "estimate": "=C5+D5*E5"
+            }
+          },
+          {
+            "id": "cost_6",
+            "cells": {
+              "type": "Variable",
+              "item": "Other variable costs",
+              "fixed": "",
+              "unit": "",
+              "usage": "[Monthly usage]",
+              "estimate": "=C6+D6*E6"
+            }
+          },
+          {
+            "id": "cost_total",
+            "cells": {
+              "type": "Total",
+              "item": "Estimated monthly cost",
+              "fixed": "",
+              "unit": "",
+              "usage": "",
+              "estimate": "=SUM(F1:F6)"
+            }
+          }
+        ]
+      },
+      {
+        "id": "sfk_unit",
+        "name": "Unit_Economics",
+        "columns": [
+          {
+            "id": "metric",
+            "label": "Metric",
+            "width": 250,
+            "type": "text"
+          },
+          {
+            "id": "input",
+            "label": "Input",
+            "width": 180,
+            "type": "text"
+          },
+          {
+            "id": "calculation",
+            "label": "Calculated Value",
+            "width": 190,
+            "type": "number"
+          }
+        ],
+        "rows": [
+          {
+            "id": "unit_1",
+            "cells": {
+              "metric": "Monthly Recurring Revenue",
+              "input": "",
+              "calculation": ""
+            }
+          },
+          {
+            "id": "unit_2",
+            "cells": {
+              "metric": "Active Paying Customers",
+              "input": "",
+              "calculation": ""
+            }
+          },
+          {
+            "id": "unit_3",
+            "cells": {
+              "metric": "ARPU (Average Revenue Per User)",
+              "input": "",
+              "calculation": "=IFERROR(B1/B2,\"\")"
+            }
+          },
+          {
+            "id": "unit_4",
+            "cells": {
+              "metric": "Revenue (period)",
+              "input": "",
+              "calculation": ""
+            }
+          },
+          {
+            "id": "unit_5",
+            "cells": {
+              "metric": "Cost of Goods Sold (COGS)",
+              "input": "",
+              "calculation": ""
+            }
+          },
+          {
+            "id": "unit_6",
+            "cells": {
+              "metric": "Gross Margin %",
+              "input": "",
+              "calculation": "=IFERROR((B4-B5)/B4,\"\")"
+            }
+          },
+          {
+            "id": "unit_7",
+            "cells": {
+              "metric": "New Customers Acquired",
+              "input": "",
+              "calculation": ""
+            }
+          },
+          {
+            "id": "unit_8",
+            "cells": {
+              "metric": "Sales / Marketing Spend",
+              "input": "",
+              "calculation": ""
+            }
+          },
+          {
+            "id": "unit_9",
+            "cells": {
+              "metric": "CAC (Customer Acquisition Cost)",
+              "input": "",
+              "calculation": "=IFERROR(B8/B7,\"\")"
+            }
+          },
+          {
+            "id": "unit_10",
+            "cells": {
+              "metric": "Customers at Start of Month",
+              "input": "",
+              "calculation": ""
+            }
+          },
+          {
+            "id": "unit_11",
+            "cells": {
+              "metric": "Customers Churned",
+              "input": "",
+              "calculation": ""
+            }
+          },
+          {
+            "id": "unit_12",
+            "cells": {
+              "metric": "Monthly Churn %",
+              "input": "",
+              "calculation": "=IFERROR(B11/B10,\"\")"
+            }
+          },
+          {
+            "id": "unit_13",
+            "cells": {
+              "metric": "Cash Balance",
+              "input": "",
+              "calculation": ""
+            }
+          },
+          {
+            "id": "unit_14",
+            "cells": {
+              "metric": "Net Monthly Burn",
+              "input": "",
+              "calculation": ""
+            }
+          },
+          {
+            "id": "unit_15",
+            "cells": {
+              "metric": "Runway (months)",
+              "input": "",
+              "calculation": "=IFERROR(B13/B14,\"\")"
+            }
+          }
+        ]
+      },
+      {
+        "id": "sfk_scenarios",
+        "name": "Scenarios",
+        "columns": [
+          {
+            "id": "scenario",
+            "label": "Scenario",
+            "width": 150,
+            "type": "text"
+          },
+          {
+            "id": "growth",
+            "label": "Monthly Growth Rate",
+            "width": 145,
+            "type": "text"
+          },
+          {
+            "id": "churn",
+            "label": "Monthly Churn",
+            "width": 130,
+            "type": "text"
+          },
+          {
+            "id": "price",
+            "label": "Price / Customer",
+            "width": 140,
+            "type": "text"
+          },
+          {
+            "id": "starting_customers",
+            "label": "Starting Customers",
+            "width": 150,
+            "type": "text"
+          },
+          {
+            "id": "new_customers",
+            "label": "New Customers / Month",
+            "width": 165,
+            "type": "text"
+          },
+          {
+            "id": "starting_cash",
+            "label": "Starting Cash",
+            "width": 140,
+            "type": "text"
+          },
+          {
+            "id": "fixed_costs",
+            "label": "Fixed Monthly Costs",
+            "width": 155,
+            "type": "text"
+          },
+          {
+            "id": "mrr_1",
+            "label": "Month 1 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "mrr_2",
+            "label": "Month 2 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "mrr_3",
+            "label": "Month 3 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "mrr_4",
+            "label": "Month 4 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "mrr_5",
+            "label": "Month 5 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "mrr_6",
+            "label": "Month 6 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "mrr_7",
+            "label": "Month 7 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "mrr_8",
+            "label": "Month 8 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "mrr_9",
+            "label": "Month 9 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "mrr_10",
+            "label": "Month 10 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "mrr_11",
+            "label": "Month 11 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "mrr_12",
+            "label": "Month 12 MRR",
+            "width": 120,
+            "type": "text"
+          },
+          {
+            "id": "net_burn",
+            "label": "Net Monthly Burn",
+            "width": 140,
+            "type": "text"
+          },
+          {
+            "id": "runway",
+            "label": "Runway (months)",
+            "width": 140,
+            "type": "text"
+          },
+          {
+            "id": "note",
+            "label": "Notes",
+            "width": 260,
+            "type": "text"
+          }
+        ],
+        "rows": [
+          {
+            "id": "scenario_1",
+            "cells": {
+              "scenario": "Conservative",
+              "growth": "",
+              "churn": "",
+              "price": "",
+              "starting_customers": "",
+              "new_customers": "",
+              "starting_cash": "",
+              "fixed_costs": "",
+              "mrr_1": "=D1*E1",
+              "mrr_2": "=I1*(1+B1-C1)+D1*F1",
+              "mrr_3": "=J1*(1+B1-C1)+D1*F1",
+              "mrr_4": "=K1*(1+B1-C1)+D1*F1",
+              "mrr_5": "=L1*(1+B1-C1)+D1*F1",
+              "mrr_6": "=M1*(1+B1-C1)+D1*F1",
+              "mrr_7": "=N1*(1+B1-C1)+D1*F1",
+              "mrr_8": "=O1*(1+B1-C1)+D1*F1",
+              "mrr_9": "=P1*(1+B1-C1)+D1*F1",
+              "mrr_10": "=Q1*(1+B1-C1)+D1*F1",
+              "mrr_11": "=R1*(1+B1-C1)+D1*F1",
+              "mrr_12": "=S1*(1+B1-C1)+D1*F1",
+              "net_burn": "=H1-T1",
+              "runway": "=IFERROR(G1/U1,\"\")",
+              "note": "Enter rates as decimals (e.g. 0.05 = 5%). A zero or negative net burn means the scenario is cash-flow positive."
+            }
+          },
+          {
+            "id": "scenario_2",
+            "cells": {
+              "scenario": "Base",
+              "growth": "",
+              "churn": "",
+              "price": "",
+              "starting_customers": "",
+              "new_customers": "",
+              "starting_cash": "",
+              "fixed_costs": "",
+              "mrr_1": "=D2*E2",
+              "mrr_2": "=I2*(1+B2-C2)+D2*F2",
+              "mrr_3": "=J2*(1+B2-C2)+D2*F2",
+              "mrr_4": "=K2*(1+B2-C2)+D2*F2",
+              "mrr_5": "=L2*(1+B2-C2)+D2*F2",
+              "mrr_6": "=M2*(1+B2-C2)+D2*F2",
+              "mrr_7": "=N2*(1+B2-C2)+D2*F2",
+              "mrr_8": "=O2*(1+B2-C2)+D2*F2",
+              "mrr_9": "=P2*(1+B2-C2)+D2*F2",
+              "mrr_10": "=Q2*(1+B2-C2)+D2*F2",
+              "mrr_11": "=R2*(1+B2-C2)+D2*F2",
+              "mrr_12": "=S2*(1+B2-C2)+D2*F2",
+              "net_burn": "=H2-T2",
+              "runway": "=IFERROR(G2/U2,\"\")",
+              "note": "Enter rates as decimals (e.g. 0.05 = 5%). A zero or negative net burn means the scenario is cash-flow positive."
+            }
+          },
+          {
+            "id": "scenario_3",
+            "cells": {
+              "scenario": "Optimistic",
+              "growth": "",
+              "churn": "",
+              "price": "",
+              "starting_customers": "",
+              "new_customers": "",
+              "starting_cash": "",
+              "fixed_costs": "",
+              "mrr_1": "=D3*E3",
+              "mrr_2": "=I3*(1+B3-C3)+D3*F3",
+              "mrr_3": "=J3*(1+B3-C3)+D3*F3",
+              "mrr_4": "=K3*(1+B3-C3)+D3*F3",
+              "mrr_5": "=L3*(1+B3-C3)+D3*F3",
+              "mrr_6": "=M3*(1+B3-C3)+D3*F3",
+              "mrr_7": "=N3*(1+B3-C3)+D3*F3",
+              "mrr_8": "=O3*(1+B3-C3)+D3*F3",
+              "mrr_9": "=P3*(1+B3-C3)+D3*F3",
+              "mrr_10": "=Q3*(1+B3-C3)+D3*F3",
+              "mrr_11": "=R3*(1+B3-C3)+D3*F3",
+              "mrr_12": "=S3*(1+B3-C3)+D3*F3",
+              "net_burn": "=H3-T3",
+              "runway": "=IFERROR(G3/U3,\"\")",
+              "note": "Enter rates as decimals (e.g. 0.05 = 5%). A zero or negative net burn means the scenario is cash-flow positive."
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

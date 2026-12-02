@@ -1,0 +1,109 @@
+{
+  "type": "document",
+  "data": {
+    "title": "One-Page Lean Canvas / Business Model Snapshot",
+    "subtitle": "Strategy & business foundation · Keep this lightweight early on; refine it as you learn.",
+    "blocks": [
+      {
+        "id": "sfk_1",
+        "type": "heading",
+        "text": "Product / Business Name",
+        "level": 2
+      },
+      {
+        "id": "sfk_2",
+        "type": "paragraph",
+        "text": "[Name]"
+      },
+      {
+        "id": "sfk_3",
+        "type": "heading",
+        "text": "One-Line Pitch (Who + Problem + Outcome)",
+        "level": 2
+      },
+      {
+        "id": "sfk_4",
+        "type": "paragraph",
+        "text": "I help [target customer] go from [current painful state] to [desired outcome] without [biggest frustration]."
+      },
+      {
+        "id": "sfk_5",
+        "type": "heading",
+        "text": "Top 3 Customer Problems",
+        "level": 2
+      },
+      {
+        "id": "sfk_6",
+        "type": "bullet_list",
+        "items": [
+          "[Problem 1]",
+          "[Problem 2]",
+          "[Problem 3]"
+        ]
+      },
+      {
+        "id": "sfk_7",
+        "type": "heading",
+        "text": "Core Solution / MVP Features",
+        "level": 2
+      },
+      {
+        "id": "sfk_8",
+        "type": "bullet_list",
+        "items": [
+          "[2–3 key capabilities that solve those problems]"
+        ]
+      },
+      {
+        "id": "sfk_9",
+        "type": "heading",
+        "text": "Channels (How Early Customers Find You)",
+        "level": 2
+      },
+      {
+        "id": "sfk_10",
+        "type": "paragraph",
+        "text": "[e.g., direct outreach, referrals, content, marketplace/storefront]"
+      },
+      {
+        "id": "sfk_11",
+        "type": "heading",
+        "text": "Revenue & Pricing Model",
+        "level": 2
+      },
+      {
+        "id": "sfk_12",
+        "type": "paragraph",
+        "text": "[e.g., monthly subscription, usage-based, setup + recurring]"
+      },
+      {
+        "id": "sfk_13",
+        "type": "heading",
+        "text": "Key Costs (Monthly)",
+        "level": 2
+      },
+      {
+        "id": "sfk_14",
+        "type": "paragraph",
+        "text": "[Hosting/APIs, domains/tools, contractors, marketing]"
+      },
+      {
+        "id": "sfk_15",
+        "type": "heading",
+        "text": "Biggest Risk to Test Next",
+        "level": 2
+      },
+      {
+        "id": "sfk_16",
+        "type": "paragraph",
+        "text": "[e.g., whether people renew after month 1 or pay full price without discounts]"
+      },
+      {
+        "id": "sfk_17",
+        "type": "callout",
+        "tone": "info",
+        "text": "Keep this as a living alignment tool, not a static business-plan binder. Fill the placeholders with what is known today."
+      }
+    ]
+  }
+}

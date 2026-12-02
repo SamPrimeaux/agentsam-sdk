@@ -222,6 +222,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
   const [initialArtifacts, setInitialArtifacts] = useState<CreativeArtifact[]>([]);
   const [initialWorkspace, setInitialWorkspace] = useState<CreativeType | undefined>();
   const [initialName, setInitialName] = useState<string | undefined>();
+  const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
   const [initialActiveId, setInitialActiveId] = useState<string | undefined>();
   const [initialRoute, setInitialRoute] = useState<"gallery" | "references" | "workflows" | "automations">("gallery");
   const [initialReferenceBoardId, setInitialReferenceBoardId] = useState<string | undefined>();
@@ -252,6 +253,8 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
         const requestedId = params.get("canvas") || "";
         const hostParam = params.get("host") || "";
         const view = params.get("view");
+        const requestedTemplate = params.get("template") || "";
+        setInitialTemplateId(requestedTemplate && requestedTemplate !== "brand-guidelines" ? requestedTemplate : undefined);
         setInitialRoute(view === "workflows" || view === "automations" ? view : params.get("library") === "sources" ? "references" : "gallery");
         setInitialReferenceBoardId(params.get("artboard") || undefined);
         const host = isCreativeType(hostParam) && getCreativeKind(hostParam).launch === "creative-workspace"
@@ -308,7 +311,9 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
             ? hostParam : undefined;
           setLocalFallback(true);
           setInitialWorkspace(!params.get("canvas") ? host : undefined);
-          setInitialName(host === "slides" && params.get("template") === "brand-guidelines" ? "Brand Guidelines" : undefined);
+          const requestedTemplate = params.get("template") || "";
+          setInitialTemplateId(requestedTemplate && requestedTemplate !== "brand-guidelines" ? requestedTemplate : undefined);
+          setInitialName(host === "slides" && requestedTemplate === "brand-guidelines" ? "Brand Guidelines" : undefined);
           setInitialActiveId(params.get("canvas") || undefined);
           setReady(true);
           return;
@@ -595,6 +600,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
       {...(localFallback ? {} : { initialArtifacts, onArtifactsChange })}
       initialWorkspace={initialWorkspace}
       initialName={initialName}
+      initialTemplateId={initialTemplateId}
       initialActiveId={initialActiveId}
       initialRoute={initialRoute}
       initialReferenceBoardId={initialReferenceBoardId}

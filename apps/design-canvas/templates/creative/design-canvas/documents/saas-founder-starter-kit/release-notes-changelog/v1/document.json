@@ -1,0 +1,72 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Release Notes / Changelog",
+    "subtitle": "Engineering, architecture & launch readiness · Focus on user benefit, not internal jargon.",
+    "blocks": [
+      {
+        "id": "sfk_1",
+        "type": "heading",
+        "text": "Release",
+        "level": 2
+      },
+      {
+        "id": "sfk_2",
+        "type": "paragraph",
+        "text": "[vX.Y.Z or Date] — [Short headline of what is in this drop]"
+      },
+      {
+        "id": "sfk_3",
+        "type": "heading",
+        "text": "New",
+        "level": 2
+      },
+      {
+        "id": "sfk_4",
+        "type": "bullet_list",
+        "items": [
+          "[Feature / capability] — [One sentence on what the user can now do]"
+        ]
+      },
+      {
+        "id": "sfk_5",
+        "type": "heading",
+        "text": "Improved",
+        "level": 2
+      },
+      {
+        "id": "sfk_6",
+        "type": "bullet_list",
+        "items": [
+          "[Enhancement] — [One sentence on the speed, clarity or reliability gained]"
+        ]
+      },
+      {
+        "id": "sfk_7",
+        "type": "heading",
+        "text": "Fixed",
+        "level": 2
+      },
+      {
+        "id": "sfk_8",
+        "type": "bullet_list",
+        "items": [
+          "[Bug fix] — [One sentence on what no longer breaks, in plain language]"
+        ]
+      },
+      {
+        "id": "sfk_9",
+        "type": "heading",
+        "text": "Additional Notes (Optional)",
+        "level": 2
+      },
+      {
+        "id": "sfk_10",
+        "type": "bullet_list",
+        "items": [
+          "[Compatibility, migration or action required from users, if applicable]"
+        ]
+      }
+    ]
+  }
+}
