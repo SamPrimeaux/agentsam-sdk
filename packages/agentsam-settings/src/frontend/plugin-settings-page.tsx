@@ -64,48 +64,104 @@ function EditTextModal({ title, description, label, initial, maxLength, multilin
   );
 }
 
-const iconUrlProblem = (value: string) => {
-  const text = value.trim();
-  if (!text) return "";
-  if (text.startsWith("/") && !text.startsWith("//")) return "";
-  try { const url = new URL(text); return url.protocol === "https:" && !url.username && !url.password ? "" : "Use an https:// image URL."; }
-  catch { return "Use an https:// image URL or a path on this site."; }
-};
+const ICON_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const ICON_MAX_BYTES = 512 * 1024;
+const ICON_MIN_PX = 128;
 
-function LogoModal({ plugin, busy, onSave, onClose }: {
-  plugin: SettingsPlugin; busy: boolean;
-  onSave: (patch: { iconUrl: string | null; iconDarkUrl: string | null; iconAlt: string | null }) => void; onClose: () => void;
+/** Checks a picked image before upload; returns a short message when it cannot be used. */
+async function iconProblem(file: File): Promise<string> {
+  if (!ICON_TYPES.includes(file.type)) return "Use a PNG, JPEG or WebP image.";
+  if (file.size > ICON_MAX_BYTES) return "Image must be 512 KB or smaller.";
+  const url = URL.createObjectURL(file);
+  try {
+    const size = await new Promise<{ w: number; h: number }>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve({ w: image.naturalWidth, h: image.naturalHeight });
+      image.onerror = () => reject(new Error("decode"));
+      image.src = url;
+    });
+    return Math.min(size.w, size.h) < ICON_MIN_PX ? `Image should be at least ${ICON_MIN_PX} x ${ICON_MIN_PX} px.` : "";
+  } catch { return "That file could not be read as an image."; }
+  finally { URL.revokeObjectURL(url); }
+}
+
+/** A clean "+" tile: click to choose or drag an image in. No URLs, ever. */
+export function IconDropzone({ file, currentUrl, label, onFile, disabled }: {
+  file: File | null; currentUrl?: string | null; label: string; onFile: (file: File | null) => void; disabled?: boolean;
 }) {
-  const [light, setLight] = useState(plugin.iconUrl || "");
-  const [dark, setDark] = useState(plugin.iconDarkUrl || "");
-  const [alt, setAlt] = useState(plugin.iconAlt || "");
-  const [broken, setBroken] = useState(false);
-  useEffect(() => setBroken(false), [light]);
-  const problem = iconUrlProblem(light) || iconUrlProblem(dark);
+  const [over, setOver] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [preview, setPreview] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!file) { setPreview(null); return; }
+    const url = URL.createObjectURL(file);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+  async function accept(candidate: File | undefined) {
+    if (!candidate) return;
+    const message = await iconProblem(candidate);
+    setProblem(message);
+    if (!message) onFile(candidate);
+  }
+  const shown = preview || currentUrl || null;
   return (
-    <Modal title="Plugin logo" description="Shown wherever this plugin appears for you. Square images at least 128px look best." onClose={onClose}>
-      <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!problem) onSave({ iconUrl: light.trim() || null, iconDarkUrl: dark.trim() || null, iconAlt: alt.trim() || null }); }}>
-        <div className="flex items-center gap-3">
-          <span className="flex size-16 items-center justify-center overflow-hidden rounded-2xl border border-border bg-muted/20">
-            {light.trim() && !problem && !broken
-              ? <img src={light.trim()} alt="" className="size-full object-contain p-2" onError={() => setBroken(true)}/>
-              : <span className="text-[20px] font-semibold text-muted-foreground">{(plugin.name || "?").slice(0, 1).toUpperCase()}</span>}
-          </span>
-          <p className="text-[11px] leading-5 text-muted-foreground">{broken ? "That image could not be loaded." : "Preview"}</p>
-        </div>
-        <label className="block space-y-1.5"><span className="text-[11px] font-medium">Logo URL</span>
-          <input autoFocus className={fieldClass} value={light} placeholder="https://…/logo.png" onChange={event => setLight(event.target.value)}/></label>
-        <label className="block space-y-1.5"><span className="text-[11px] font-medium">Dark theme logo URL <span className="text-muted-foreground">(optional)</span></span>
-          <input className={fieldClass} value={dark} placeholder="https://…/logo-dark.png" onChange={event => setDark(event.target.value)}/></label>
-        <label className="block space-y-1.5"><span className="text-[11px] font-medium">Alt text <span className="text-muted-foreground">(optional)</span></span>
+    <div className="flex items-center gap-3">
+      <button type="button" disabled={disabled} aria-label={label}
+        onClick={() => input.current?.click()}
+        onDragOver={event => { event.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={event => { event.preventDefault(); setOver(false); void accept(event.dataTransfer.files?.[0]); }}
+        className={"relative flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-dashed text-[22px] text-muted-foreground transition hover:border-foreground/50 hover:text-foreground disabled:opacity-40 "
+          + (over ? "border-foreground bg-muted/40" : "border-border bg-muted/15")}>
+        {shown ? <img src={shown} alt="" className="size-full object-contain p-2"/> : <span aria-hidden="true">+</span>}
+      </button>
+      <input ref={input} type="file" accept={ICON_TYPES.join(",")} className="sr-only" tabIndex={-1}
+        onChange={event => { const picked = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void accept(picked); }}/>
+      <div className="min-w-0 text-[11px] leading-5 text-muted-foreground">
+        <p className="font-medium text-foreground">{label}</p>
+        <p>PNG, JPEG or WebP, at least {ICON_MIN_PX} px, up to 512 KB. Drag an image in or click +.</p>
+        {problem ? <p role="alert" className="text-[var(--settings-danger-ink)]">{problem}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+function LogoModal({ plugin, host, busy, run, onClose }: {
+  plugin: SettingsPlugin; host: SettingsHost; busy: boolean;
+  run: <T>(operation: () => Promise<T>) => Promise<T | undefined>; onClose: () => void;
+}) {
+  const [light, setLight] = useState<File | null>(null);
+  const [dark, setDark] = useState<File | null>(null);
+  const [alt, setAlt] = useState(plugin.iconAlt || "");
+  const dirty = Boolean(light || dark) || alt.trim() !== (plugin.iconAlt || "");
+  async function apply(operation: () => Promise<void>) {
+    const done = await run(async () => { await operation(); return true; });
+    if (done) onClose();
+  }
+  return (
+    <Modal title="Plugin logo" description="Shown wherever this plugin appears for you." onClose={onClose}>
+      <form className="space-y-5" onSubmit={event => {
+        event.preventDefault();
+        if (!dirty) return;
+        void apply(async () => {
+          if (light) await host.uploadPluginIcon!(plugin.id, light, "light");
+          if (dark) await host.uploadPluginIcon!(plugin.id, dark, "dark");
+          if (alt.trim() !== (plugin.iconAlt || "")) await host.updatePluginProfile?.(plugin.id, { iconAlt: alt.trim() || null });
+        });
+      }}>
+        <IconDropzone file={light} currentUrl={plugin.iconUrl} label="Logo" onFile={setLight} disabled={busy}/>
+        <IconDropzone file={dark} currentUrl={plugin.iconDarkUrl} label="Dark theme logo (optional)" onFile={setDark} disabled={busy}/>
+        <label className="block space-y-1.5"><span className="text-[11px] font-medium">Description for screen readers <span className="text-muted-foreground">(optional)</span></span>
           <input className={fieldClass} value={alt} maxLength={120} onChange={event => setAlt(event.target.value)}/></label>
-        {problem ? <p role="alert" className="text-[11px] text-[var(--settings-danger-ink)]">{problem}</p> : null}
         <div className="flex items-center justify-between gap-2">
-          <button type="button" className="text-[11px] text-muted-foreground underline underline-offset-4 hover:text-foreground" disabled={busy}
-            onClick={() => onSave({ iconUrl: null, iconDarkUrl: null, iconAlt: null })}>Use default logo</button>
+          <button type="button" className="text-[11px] text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:opacity-40"
+            disabled={busy || !host.clearPluginIcon}
+            onClick={() => void apply(async () => { await host.clearPluginIcon!(plugin.id); await host.updatePluginProfile?.(plugin.id, { iconAlt: null }); })}>Use default logo</button>
           <div className="flex gap-2">
             <button type="button" className={secondaryButton} onClick={onClose}>Cancel</button>
-            <button type="submit" className={primaryButton} disabled={busy || Boolean(problem)}>Save</button>
+            <button type="submit" className={primaryButton} disabled={busy || !dirty || !host.uploadPluginIcon}>Save</button>
           </div>
         </div>
       </form>
@@ -241,7 +297,7 @@ export function PluginSettingsPage({ plugin, host, busy, error, notice, run, lif
           <ManageRow title="App description" description="Tell people what they can do with this app">
             <button type="button" className={secondaryButton} disabled={!host.updatePluginProfile} onClick={() => setModal("description")}>Edit</button></ManageRow>
           <ManageRow title="Logo" description="Change the image shown for this app">
-            <button type="button" className={secondaryButton} disabled={!host.updatePluginProfile} onClick={() => setModal("logo")}>Change</button></ManageRow>
+            <button type="button" className={secondaryButton} disabled={!host.uploadPluginIcon} onClick={() => setModal("logo")}>Change</button></ManageRow>
           <ManageRow title="Tools" description={`${plugin.toolCount} tool${plugin.toolCount === 1 ? "" : "s"} available from this app`}>
             <button type="button" className={secondaryButton} disabled={!host.listPluginTools} onClick={() => setModal("tools")}>View</button></ManageRow>
           {host.refreshPluginTools ? <ManageRow title="Refresh tools" description="Load the latest tools from the app's MCP server">
@@ -267,7 +323,7 @@ export function PluginSettingsPage({ plugin, host, busy, error, notice, run, lif
         onSave={value => void save({ displayName: value })} onClose={() => setModal(null)}/> : null}
       {modal === "description" ? <EditTextModal title="App description" description="Shown under the app's name." label="Description" initial={plugin.subtitle || ""} maxLength={280} multiline busy={busy}
         onSave={value => void save({ description: value })} onClose={() => setModal(null)}/> : null}
-      {modal === "logo" ? <LogoModal plugin={plugin} busy={busy} onSave={patch => void save(patch)} onClose={() => setModal(null)}/> : null}
+      {modal === "logo" ? <LogoModal plugin={plugin} host={host} busy={busy} run={run} onClose={() => setModal(null)}/> : null}
       {modal === "tools" ? <PluginToolsModal plugin={plugin} host={host} onClose={() => setModal(null)}/> : null}
     </div>
   );

@@ -73,6 +73,7 @@ import { completeConnectorOAuth, isConnectorOAuthCallbackRequest, refreshStudioG
 import { createLocalStudioPluginRuntime, loadPluginRegistry, updateLocalStudioPluginPreferences } from "./plugin-registry.js";
 import { updatePluginProfile } from "./plugin-profile.js";
 import { listPluginTools } from "./plugin-tools.js";
+import { savePluginIcon, readPluginIcon, clearPluginIcon, PLUGIN_ICON_MAX_BYTES } from "./plugin-icon.js";
 import { exportPluginPackage, applyPluginVersion, uninstallCustomMcp } from "./plugin-package.js";
 import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } from "./plugin-discovery.js";
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
@@ -1029,6 +1030,7 @@ export default {
     const pluginHealthMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/health$/i.exec(url.pathname);
     const pluginOAuthMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/oauth\/(start|disconnect)$/i.exec(url.pathname);
     const pluginSettingsMatch = /^\/api\/plugins\/([^/]+)$/.exec(url.pathname);
+    const pluginIconMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/icon$/i.exec(url.pathname);
     const pluginPackageMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/(package|version|tools)$/i.exec(url.pathname);
     const isDatabaseApi = isDatabaseRequest(url.pathname);
     const isWorkApi = isWorkRequest(url.pathname);
@@ -2099,6 +2101,28 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const status = code.includes('unavailable') ? 503 : code.includes('not_found') ? 404 :
           code.includes('conflict') || code.includes('requires_reconnect') ? 409 : 400;
         return marketplaceJson({ ok: false, error: code.slice(0, 140) }, status);
+      }
+    }
+    if (pluginIconMatch) {
+      if (!["GET", "POST", "DELETE"].includes(request.method)) return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "GET, POST, DELETE" });
+      const userId = await sessionAccount();
+      if (!userId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      const pluginId = pluginIconMatch[1];
+      try {
+        if (request.method === "GET") {
+          const icon = await readPluginIcon(env, userId, pluginId, url.searchParams.get("variant"));
+          return new Response(icon.body, { headers: { "content-type": icon.contentType, "x-content-type-options": "nosniff",
+            "cache-control": "private, max-age=31536000, immutable", "content-security-policy": "default-src 'none'; sandbox" } });
+        }
+        const origin = request.headers.get("origin");
+        if (origin && origin !== url.origin) return json({ ok: false, error: "origin_not_allowed" }, 403);
+        if (request.method === "DELETE") return json({ ok: true, ...(await clearPluginIcon(env, userId, pluginId)) });
+        if (Number(request.headers.get("content-length") || 0) > PLUGIN_ICON_MAX_BYTES) return json({ ok: false, error: "plugin_icon_too_large" }, 413);
+        const bytes = new Uint8Array(await request.arrayBuffer());
+        return json({ ok: true, ...(await savePluginIcon(env, userId, pluginId, url.searchParams.get("variant"), bytes)) });
+      } catch (error) {
+        const code = String(error?.code || error?.message || "plugin_icon_failed").slice(0, 120);
+        return json({ ok: false, error: code }, code.includes("not_found") ? 404 : code.includes("too_large") ? 413 : 400);
       }
     }
     if (pluginPackageMatch) {

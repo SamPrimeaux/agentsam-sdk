@@ -645,6 +645,8 @@ export type SettingsMcpRegistrationInput = {
   authMode: "oauth" | "none" | "optional";
   connectionMode: "server_url" | "tunnel";
   riskAcknowledged: true;
+  /** Optional logo picked in the dialog; uploaded after the server is registered. */
+  icon?: File;
 };
 
 export type SettingsMcpRegistrationResult = {
@@ -704,6 +706,10 @@ export interface SettingsHost {
   installPluginFromCatalog?(pluginKey: string): Promise<void>;
   removeCatalogPlugin?(pluginId: string): Promise<void>;
   /** Uninstall: disconnect and remove this account's installation (account-owned plugins stay reinstallable). */
+  /** Uploads a logo image (PNG, JPEG or WebP, up to 512 KB). The host stores it and points the plugin's presentation at it. */
+  uploadPluginIcon?(pluginId: string, file: File, variant?: "light" | "dark"): Promise<void>;
+  /** Removes uploaded logos so the plugin shows its default. */
+  clearPluginIcon?(pluginId: string): Promise<void>;
   /** Tools this plugin exposes to the account (the "Apps" tool list). */
   listPluginTools?(pluginId: string): Promise<SettingsPluginTool[]>;
   uninstallPlugin?(pluginId: string): Promise<void>;
