@@ -61,6 +61,7 @@ test("PUT validates provider fields, URLs, and never accepts secret material",as
    {provider:"s3",enabled:true,isDefault:false,config:{accessKey:"secret"}},
    {provider:"s3",enabled:true,isDefault:false,config:{endpoint:"http://insecure.example"}},
    {provider:"s3",enabled:false,isDefault:true,config:{}},
+   {provider:"artifacts_r2",enabled:true,isDefault:false,config:{accountId:"not-a-cloudflare-account-id"}},
  ]) {
    const res=await handleStudioStorageSettings(req("PUT",body),{DB:db},"acct1");
    assert.equal(res.status,400);
@@ -70,14 +71,18 @@ test("PUT validates provider fields, URLs, and never accepts secret material",as
 test("PUT saves per-account preferences and atomically moves the default",async()=>{
  const db=fakeDB();
  const first={provider:"s3",enabled:true,isDefault:true,config:{bucket:"media",region:"us-east-1"}};
- const second={provider:"google_drive",enabled:true,isDefault:true,config:{folderId:"folder-123"}};
- for(const body of [first,second]){
+ const second={provider:"google_drive",enabled:true,isDefault:true,config:{folderId:"folder-123",accountIdentifier:"owner@example.com"}};
+ const third={provider:"artifacts_r2",enabled:true,isDefault:true,config:{bucket:"owner-media",accountId:"0123456789abcdef0123456789abcdef",prefix:"agentsam"}};
+ for(const body of [first,second,third]){
    const res=await handleStudioStorageSettings(req("PUT",body),{DB:db},"acct1");
    assert.equal(res.status,200);
  }
  const rows=(await (await handleStudioStorageSettings(req(),{DB:db},"acct1")).json()).preferences;
  assert.equal(rows.filter(x=>x.isDefault).length,1);
- assert.equal(rows.find(x=>x.provider==="google_drive").isDefault,true);
+ assert.equal(rows.find(x=>x.provider==="artifacts_r2").isDefault,true);
+ assert.equal(rows.find(x=>x.provider==="google_drive").isDefault,false);
+ assert.equal(rows.find(x=>x.provider==="google_drive").config.accountIdentifier,"owner@example.com");
+ assert.equal(rows.find(x=>x.provider==="artifacts_r2").config.accountId,"0123456789abcdef0123456789abcdef");
  assert.equal(rows.find(x=>x.provider==="s3").isDefault,false);
 });
 

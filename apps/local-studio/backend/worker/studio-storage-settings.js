@@ -6,8 +6,8 @@ import { OAUTH_GRANT_PROVIDER_SQL } from "./oauth-grant-provider.js";
  */
 const respond=(body,status=200,extra={})=>Response.json(body,{status,headers:{"cache-control":"no-store",...extra}});
 const PROVIDERS={
-  artifacts_r2:["bucket","publicBaseUrl","prefix"],
-  google_drive:["folderId","folderName"],
+  artifacts_r2:["bucket","publicBaseUrl","prefix","accountId"],
+  google_drive:["folderId","folderName","accountIdentifier"],
   s3:["bucket","endpoint","region","prefix"],
   supabase:["bucket","projectUrl"],
   github:["repository","path"],
@@ -26,6 +26,13 @@ function normalizeConfig(provider,config) {
   for(const [key,value] of Object.entries(config)) {
     if(FORBIDDEN.test(key)||!PROVIDERS[provider].includes(key)||typeof value!=="string"||value.length>1024)return null;
     const text=value.trim();
+    if(key==="accountId" && text && !/^[a-f0-9]{32}$/i.test(text))return null;
+    if(key==="accountIdentifier" && text && (text.length>254 || /[\u0000-\u001f\u007f]/.test(text)))return null;
+    if(key==="bucket" && text && !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(text))return null;
+    if(key==="prefix" && text) {
+      const prefix=text.replace(/^\/+|\/+$/g,"");
+      if(!prefix || prefix.split("/").some(part=>!part || part==="." || part==="..") || /[\u0000-\u001f\u007f]/.test(prefix))return null;
+    }
     if(key==="endpoint"||key==="publicBaseUrl"||key==="projectUrl") {
       if(text) {
         try {const url=new URL(text);if(url.protocol!=="https:"||url.username||url.password||url.search||url.hash)return null;}

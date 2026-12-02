@@ -7,8 +7,17 @@ import { CREATIVE_TEMPLATES, createCreativeProject, listProjectTemplates, render
 import { importEvidencePackage } from "./evidence-import";
 import { CoProEditorSession } from "@inneranimalmedia/copro-editor";
 import { createCoProProject, createTrack, createClip, serializeCoProProject } from "@inneranimalmedia/copro-project";
-import { BrowserIndexedDbMediaStore } from "@inneranimalmedia/copro-storage";
-import { createMovieModeProjectStore, getInitialProjectId } from "./project-store";
+import {
+  BrowserIndexedDbProjectStore,
+  BrowserLocalStorageProjectStore,
+  FallbackProjectStore,
+  RemoteCoProProjectStore,
+  RemoteCoProMediaStore,
+  MirrorProjectStore,
+  MirrorMediaStore,
+  createBrowserMediaStore,
+} from "@inneranimalmedia/copro-storage";
+import { getInitialProjectId } from "./project-store";
 import { extractBrowserAudioWaveform, createBrowserVideoThumbnails } from "@inneranimalmedia/copro-media";
 import {
   CoProProjectsScreen,
@@ -78,91 +87,172 @@ function installCoProBrandIcons() {
   setLink("apple-touch-icon", "medium");
 }
 
-const store = createMovieModeProjectStore();
-// Browser-level source authority: project JSON stores IDs, original File bytes live in IndexedDB.
-const sourceStore = typeof globalThis.indexedDB === "undefined" ? null :
-  new BrowserIndexedDbMediaStore({ name:"agentsam.copro.media.v1" });
+// Storage adapters are created only after the authenticated browser session is known.
+// Each account gets a separate local namespace; remote storage is used only after the
+// Worker verifies that the selected provider can actually read and write.
+let projectStoreInstance: any = null;
+let sourceStoreInstance: any = null;
+let storageInitPromise: Promise<any> | null = null;
+let storageWarning: string | null = null;
+let storageWarningHandler: ((message: string | null) => void) | null = null;
 
-function makeDemoProject(id = "project:demo", title = "Weekend cut") {
-  const project = createCoProProject({ id, title, now:"2026-10-04T00:00:00.000Z" });
-
-  const video = createTrack({ id:"track:video", kind:"video", name:"Video" });
-  video.clips.push(
-    createClip({ id:"clip:1", assetId:"sample:unavailable:mountain", startUs:0, durationUs:4_500_000 }),
-    createClip({ id:"clip:2", assetId:"sample:unavailable:street", startUs:4_500_000, durationUs:3_200_000 }),
-    createClip({ id:"clip:3", assetId:"sample:unavailable:portrait", startUs:7_700_000, durationUs:4_200_000 })
-  );
-
-  const audio = createTrack({ id:"track:audio", kind:"audio", name:"Audio" });
-  audio.clips.push(createClip({
-    id:"audio:music",
-    assetId:"sample:unavailable:music-bed",
-    startUs:0,
-    durationUs:11_900_000,
-    volume:.72,
-  }));
-
-  const captions = createTrack({ id:"track:captions", kind:"captions", name:"Captions" });
-  captions.clips.push(
-    createClip({
-      id:"caption:1",
-      assetId:"caption:1",
-      startUs:350_000,
-      durationUs:2_600_000,
-      metadata:{ text:"Okay chat, today’s goal…" },
-    }),
-    createClip({
-      id:"caption:2",
-      assetId:"caption:2",
-      startUs:3_100_000,
-      durationUs:2_800_000,
-      metadata:{ text:"Make one cut worth watching." },
-    })
-  );
-
-  const overlay = createTrack({ id:"track:overlay", kind:"overlay", name:"Text" });
-  overlay.clips.push(createClip({
-    id:"overlay:title",
-    assetId:"text:title",
-    startUs:800_000,
-    durationUs:2_800_000,
-    metadata:{ text:"CO-PRODUCED WITH AGENTSAM" },
-  }));
-
-  project.tracks.push(video, audio, captions, overlay);
-  return project;
+function clearRemoteStorageWarning() {
+  storageWarning = null;
+  storageWarningHandler?.(null);
 }
 
-type ProbedMediaMetadata = { durationUs:number; width?:number; height?:number };
+function reportRemoteStorageError(error: any) {
+  const reason = String(error?.reason || error?.cause?.code || error?.cause?.message || error?.message || "remote_storage_unavailable");
+  storageWarning = reason === "moviemode_remote_media_too_large"
+    ? "This original is saved on this device, but it exceeds the current cloud-upload limit. Keep the local copy or use a supported remote upload route."
+    : "A local copy is saved on this device, but the selected cloud storage could not sync. Reconnect the provider in Settings → Storage, then reload MovieMode to retry.";
+  storageWarningHandler?.(storageWarning);
+}
 
-async function probeMediaMetadata(file: File): Promise<ProbedMediaMetadata> {
-  if (file.type.startsWith("image/")) {
+async function initializeMovieModeStorage() {
+  if (!storageInitPromise) {
+    storageInitPromise = (async () => {
+      if (typeof window === "undefined") throw new Error("copro_storage_browser_only");
+      const namespaceCacheKey = "agentsam.copro.account-namespace.v1";
+      let status: any = null;
+      try {
+        const response = await fetch("/api/admin/moviemode/storage", {
+          credentials: "same-origin",
+          headers: { Accept: "application/json" },
+        });
+        const body = await response.json().catch(() => ({}));
+        if (response.status === 401 || response.status === 403) {
+          const authError: any = new Error(body.error || "copro_storage_authentication_required");
+          authError.code = "copro_storage_authentication_required";
+          throw authError;
+        }
+        if (!response.ok || !body.ok || !body.localNamespace) {
+          throw new Error(body.error || "copro_storage_account_resolution_failed");
+        }
+        status = body;
+        try { globalThis.sessionStorage?.setItem(namespaceCacheKey, String(body.localNamespace)); } catch {}
+      } catch (error: any) {
+        if (error?.code === "copro_storage_authentication_required") {
+          throw error;
+        }
+        let cachedNamespace = "";
+        try { cachedNamespace = String(globalThis.sessionStorage?.getItem(namespaceCacheKey) || ""); } catch {}
+        if (!cachedNamespace) throw error;
+        status = {
+          ok: true,
+          provider: "local",
+          status: "fallback_local",
+          requestedProvider: null,
+          reason: "storage_provider_status_unavailable",
+          warning: "Storage settings could not be checked. MovieMode is using this account's previously provisioned local device storage; cloud sync is paused until reconnecting.",
+          localNamespace: cachedNamespace,
+        };
+      }
+      const namespace = String(status.localNamespace).replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 48);
+      if (!namespace) throw new Error("copro_storage_account_namespace_missing");
+
+      const localProjectStores: any[] = [];
+      try {
+        localProjectStores.push(new BrowserIndexedDbProjectStore({
+          databaseName: "agentsam.copro.projects.v1." + namespace,
+          legacyPrefixes: ["agentsam.copro.project:"],
+          legacyOwnerId: namespace,
+          legacyOwnerKey: "agentsam.copro.project:__owner__",
+        }));
+      } catch {}
+      try {
+        localProjectStores.push(new BrowserLocalStorageProjectStore({
+          prefix: "agentsam.copro.project.v2:" + namespace + ":",
+        }));
+      } catch {}
+      const localProjects = new FallbackProjectStore(localProjectStores);
+      const localMedia = createBrowserMediaStore({
+        databaseName: "agentsam.copro.media.v1." + namespace,
+        directoryName: "agentsam-copro-media-v1-" + namespace,
+        legacyDatabaseName: "agentsam.copro.media.v1",
+        legacyOwnerId: namespace,
+      });
+
+      if (status.status === "ready" && ["google_drive", "artifacts_r2"].includes(status.provider)) {
+        projectStoreInstance = new MirrorProjectStore({
+          local: localProjects,
+          remote: new RemoteCoProProjectStore(),
+          onRemoteError: reportRemoteStorageError,
+          onRemoteSuccess: clearRemoteStorageWarning,
+        });
+        sourceStoreInstance = new MirrorMediaStore({
+          local: localMedia,
+          remote: new RemoteCoProMediaStore(),
+          onRemoteError: reportRemoteStorageError,
+          onRemoteSuccess: clearRemoteStorageWarning,
+        });
+      } else {
+        projectStoreInstance = localProjects;
+        sourceStoreInstance = localMedia;
+      }
+      storageWarning = status.warning || null;
+      storageWarningHandler?.(storageWarning);
+      return status;
+    })().catch(error => {
+      storageInitPromise = null;
+      throw error;
+    });
+  }
+  return storageInitPromise;
+}
+
+const store = {
+  save: async (project: any) => { await initializeMovieModeStorage(); return projectStoreInstance.save(project); },
+  load: async (id: string) => { await initializeMovieModeStorage(); return projectStoreInstance.load(id); },
+  loadRecent: async () => { await initializeMovieModeStorage(); return projectStoreInstance.loadRecent(); },
+  list: async () => { await initializeMovieModeStorage(); return projectStoreInstance.list(); },
+  remove: async (id: string) => { await initializeMovieModeStorage(); return projectStoreInstance.remove(id); },
+};
+const sourceStore = {
+  put: async (item: any) => { await initializeMovieModeStorage(); return sourceStoreInstance.put(item); },
+  get: async (id: string) => { await initializeMovieModeStorage(); return sourceStoreInstance.get(id); },
+  list: async () => { await initializeMovieModeStorage(); return sourceStoreInstance.list(); },
+  save: async (id: string, file: File | Blob) => { await initializeMovieModeStorage(); return sourceStoreInstance.save(id, file); },
+  load: async (id: string) => { await initializeMovieModeStorage(); return sourceStoreInstance.load(id); },
+  loadMany: async (ids: Iterable<string>) => { await initializeMovieModeStorage(); return sourceStoreInstance.loadMany(ids); },
+  remove: async (id: string) => { await initializeMovieModeStorage(); return sourceStoreInstance.remove(id); },
+};
+async function probeMediaMetadata(file: File | Blob) {
+  if (typeof document === "undefined") return { durationUs: 0 };
+  if (file.type.startsWith("image/") && typeof createImageBitmap === "function") {
     try {
       const bitmap = await createImageBitmap(file);
-      const result = {durationUs:3_000_000,width:bitmap.width,height:bitmap.height};
+      const result = { durationUs: 0, width: bitmap.width, height: bitmap.height };
       bitmap.close();
       return result;
-    } catch { return {durationUs:3_000_000}; }
+    } catch { return { durationUs: 0 }; }
   }
-  if (!file.type.startsWith("video/") && !file.type.startsWith("audio/")) return {durationUs:3_000_000};
+  const media = document.createElement(file.type.startsWith("audio/") ? "audio" : "video");
   const url = URL.createObjectURL(file);
-  try {
-    const isVideo = file.type.startsWith("video/");
-    const media = document.createElement(isVideo ? "video" : "audio");
-    media.preload = "metadata";
-    media.src = url;
-    return await new Promise<ProbedMediaMetadata>((resolve) => {
-      const done = () => resolve({
-        durationUs:Math.max(100_000,Math.round((Number.isFinite(media.duration)&&media.duration>0?media.duration:8)*1_000_000)),
-        ...(media instanceof HTMLVideoElement && media.videoWidth>0 && media.videoHeight>0 ? {width:media.videoWidth,height:media.videoHeight} : {}),
-      });
-      media.addEventListener("loadedmetadata",done,{once:true});
-      media.addEventListener("error",()=>resolve({durationUs:8_000_000}),{once:true});
-      window.setTimeout(()=>resolve({durationUs:8_000_000}),2500);
-    });
-  } finally {
-    URL.revokeObjectURL(url);
+  media.preload = "metadata";
+  if (media instanceof HTMLVideoElement) {
+    media.muted = true;
+    media.playsInline = true;
   }
+  return new Promise<{durationUs:number;width?:number;height?:number}>((resolve) => {
+    let settled = false;
+    const finish = (result: {durationUs:number;width?:number;height?:number}) => {
+      if (settled) return;
+      settled = true;
+      media.removeAttribute("src");
+      media.load();
+      URL.revokeObjectURL(url);
+      resolve(result);
+    };
+    media.addEventListener("loadedmetadata", () => finish({
+      durationUs: Number.isFinite(media.duration) ? Math.max(0, Math.round(media.duration * 1_000_000)) : 0,
+      width: media instanceof HTMLVideoElement ? media.videoWidth || undefined : undefined,
+      height: media instanceof HTMLVideoElement ? media.videoHeight || undefined : undefined,
+    }), { once: true });
+    media.addEventListener("error", () => finish({ durationUs: 0 }), { once: true });
+    media.src = url;
+    media.load();
+  });
 }
 
 function mediaIdForFile(file: File) {
@@ -292,6 +382,7 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
       if (!thumbnailUrl && visualRecord) {
         const kind=visualRecord.kind || (visualRecord.type?.startsWith("image/")?"image":"video");
         if ((kind==="video" || kind==="scene") && visualRecord.thumbnails?.[0]) thumbnailUrl=visualRecord.thumbnails[0];
+        if (kind==="image" && visualRecord.previewUrl) thumbnailUrl=visualRecord.previewUrl;
         if (kind==="image" && visualRecord.file instanceof Blob) {
           const existing=mediaUrlsRef.current.get(visualRecord.id);
           const file=visualRecord.file instanceof File?visualRecord.file:new File([visualRecord.file],visualRecord.name||visualRecord.id,{type:visualRecord.type||"image/png",lastModified:visualRecord.lastModified||Date.now()});
@@ -406,7 +497,7 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
     // Hydrate original File bytes before media references are needed by the player.
     void sourceStore.list().then((records) => {
       if (cancelled) return;
-      const recovered: SessionMediaItem[] = records.map((record) => {
+      const recovered: SessionMediaItem[] = records.filter((record: any) => record.file instanceof Blob).map((record: any) => {
         // Older CoPro sources may be saved as Blob rather than File. Rewrap without
         // transcoding, so both source-store generations reopen the exact bytes.
         const file = record.file instanceof File ? record.file :
@@ -430,7 +521,7 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
         const known = new Set(current.map((item) => item.id));
         return [...current, ...recovered.filter((item) => !known.has(item.id))];
       });
-      setMediaPersistenceError(null);
+      setMediaPersistenceError(storageWarning);
     }).catch((error) => {
       if (!cancelled) {
         console.error("CoPro source recovery failed", error);
@@ -456,9 +547,11 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
 
   useEffect(() => {
     if (standalone) installCoProBrandIcons();
-    void refreshSavedProjects();
+    storageWarningHandler = setMediaPersistenceError;
     let cancelled = false;
-    void (initialProjectId.current?store.load(initialProjectId.current):store.loadRecent()).then((recent) => {
+    void initializeMovieModeStorage().then(() => refreshSavedProjects()).then(() =>
+      initialProjectId.current ? store.load(initialProjectId.current) : store.loadRecent()
+    ).then(async (recent) => {
       if (cancelled) return;
       if (!recent) {
         // A generated deep link may be opened in a fresh browser without any
@@ -477,6 +570,8 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
         setRestored(true);
         return;
       }
+      await hydrateProjectMedia(recent);
+      if (cancelled) return;
       autosaveProjectId.current=recent.id;
       sessionRef.current = new CoProEditorSession(recent);
       setProject(sessionRef.current.project);
@@ -497,7 +592,9 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
       if(autosaveProjectId.current!==project.id)return;
       void store.save(project).then(() => refreshSavedProjects()).catch((error) => {
         console.error("CoPro local save failed", error);
-        setMediaPersistenceError("Your latest changes could not be saved. Free storage and try again.");
+        setMediaPersistenceError(error?.code === "copro_remote_sync_failed_local_copy_saved"
+          ? storageWarning || "Your changes are saved locally, but cloud sync failed. Reconnect storage and retry."
+          : "Your latest changes could not be saved. Check local storage and try again.");
       });
     }, 180);
     return () => window.clearTimeout(timer);
@@ -545,18 +642,69 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
     })();
   }, []);
 
+  async function hydrateProjectMedia(targetProject: any) {
+    const assetIds: string[] = Array.from(new Set<string>((targetProject?.tracks ?? [])
+      .flatMap((track: any) => track.clips ?? [])
+      .map((clip: any) => clip.assetId)
+      .filter((id: unknown): id is string => typeof id === "string" && id.length > 0)));
+    if (!assetIds.length) return;
+    let records: any[] = [];
+    try {
+      records = await sourceStore.loadMany(assetIds);
+    } catch (error) {
+      console.warn("CoPro project media hydration failed", error);
+      setMediaPersistenceError(storageWarning || "The project opened, but some original media could not be retrieved. Reconnect storage or relink those files.");
+      return;
+    }
+    const recovered: SessionMediaItem[] = records.filter((record: any) => record.file instanceof Blob).map((record: any) => {
+      const file = record.file instanceof File ? record.file : new File(
+        [record.file],
+        record.name || record.id,
+        { type: record.type || "application/octet-stream", lastModified: record.lastModified || Date.now() },
+      );
+      const kind = record.kind || (file.type.startsWith("audio/") ? "audio" : file.type.startsWith("image/") ? "image" : "video");
+      const existingUrl = mediaUrlsRef.current.get(record.id);
+      const url = existingUrl ?? URL.createObjectURL(file);
+      if (!existingUrl) mediaUrlsRef.current.set(record.id, url);
+      return {
+        id: record.id,
+        name: record.name || file.name,
+        kind: /\.glb$/i.test(file.name) ? "scene" : kind,
+        url,
+        durationUs: record.durationUs,
+        file,
+        waveform: record.waveform,
+        thumbnails: record.thumbnails,
+        width: record.width,
+        height: record.height,
+      } as SessionMediaItem;
+    });
+    if (recovered.length) {
+      setMediaItems(current => {
+        const byId = new Map(current.map(item => [item.id, item]));
+        for (const item of recovered) byId.set(item.id, item);
+        return [...byId.values()];
+      });
+    }
+  }
+
   async function openProject(id: string) {
     const generation=++projectOpenGeneration.current;
     if(autosaveProjectId.current===sessionRef.current.project.id)await store.save(sessionRef.current.project);
     const summary = projects.find((item) => item.id === id);
     const saved = summary?.example ? null : await store.load(id);
     if (generation!==projectOpenGeneration.current || (!summary?.example && !saved)) return;
+    if (saved) await hydrateProjectMedia(saved);
+    if (generation!==projectOpenGeneration.current) return;
     if (saved?.tracks.some((track:any)=>track.clips.some((clip:any)=>clip.metadata?.creative))) {
       installProject(saved);
       setCreativeRenderer(()=>renderCreativeProjectFrame);
       setInitialTool(null);showScreen("editor");return;
     }
-    const next = saved ?? makeDemoProject("project:example-copy:" + Date.now(), (summary?.title ?? "CoPro") + " (example)");
+    const next = saved ?? createCoProProject({
+      id: "project:example-copy:" + Date.now(),
+      title: (summary?.title ?? "CoPro") + " (example)",
+    });
     await store.save(next);
     installProject(next);
     setInitialTool(null);
@@ -778,7 +926,11 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
         id:refreshed.id, name:refreshed.name, kind:refreshed.kind, file:refreshed.file,
         durationUs:refreshed.durationUs, waveform:refreshed.waveform, thumbnails:refreshed.thumbnails,
         width:refreshed.width, height:refreshed.height,
-      }).then(() => setMediaPersistenceError(null)).catch(() => setMediaPersistenceError("Source media could not be saved. Check available device storage."));
+      }).then(() => setMediaPersistenceError(storageWarning)).catch((error: any) => setMediaPersistenceError(
+        error?.code === "copro_remote_sync_failed_local_copy_saved"
+          ? storageWarning || "The original is saved locally, but cloud sync failed. Reconnect storage, then reload MovieMode to retry."
+          : "Source media could not be saved. Check available device storage."
+      ));
       return refreshed;
     }
 
@@ -810,16 +962,18 @@ export function MovieModeApp({ initialScreen = "projects", screen: requestedScre
     if (sourceStore) {
       try {
         await sourceStore.put({ id, name:item.name, kind, file, durationUs, waveform, width:item.width, height:item.height });
-        setMediaPersistenceError(null);
-      } catch (error) {
+        setMediaPersistenceError(storageWarning);
+      } catch (error: any) {
         console.error("CoPro media source save failed", error);
-        setMediaPersistenceError("Imported media is available for this session, but its original bytes were not saved. Free device storage or reimport before closing.");
+        setMediaPersistenceError(error?.code === "copro_remote_sync_failed_local_copy_saved"
+          ? storageWarning || "The original is saved locally, but cloud sync failed. Reconnect storage and retry."
+          : "Imported media is available for this session, but its original bytes could not be saved. Check device storage before closing.");
       }
     } else {
-      setMediaPersistenceError("Original media bytes could not be persisted. This browser has no IndexedDB storage.");
+      setMediaPersistenceError("Original media bytes could not be persisted. Enable local browser storage or choose a connected storage destination.");
     }
     // Build real visual derivatives in the background; no invented timeline frames.
-    // Raw original bytes are already in IndexedDB before this asynchronous pass.
+    // Original bytes are already in durable local storage before this asynchronous pass.
     if (kind === "video") {
       void createBrowserVideoThumbnails(item.url,{count:8}).then(async result => {
         if (!result.ok || !result.frames.length) return;

@@ -214,6 +214,7 @@ try {
     '/api/widgets',
     '/api/settings/new-tab',
     '/api/settings/browser',
+    '/api/admin/moviemode/storage',
     '/api/work/canvases',
     '/api/work/canvases/canvas_aaaaaaaaaaaa',
     '/api/work/canvases/canvas_aaaaaaaaaaaa/directions',

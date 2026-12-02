@@ -162,7 +162,15 @@ export class CloudflareApiClient {
     };
     let body;
     if (opts.body != null && method !== 'GET' && method !== 'HEAD') {
-      if (opts.body instanceof FormData || typeof opts.body === 'string' || Buffer.isBuffer(opts.body)) {
+      if (
+        opts.body instanceof FormData ||
+        typeof opts.body === 'string' ||
+        Buffer.isBuffer(opts.body) ||
+        opts.body instanceof ArrayBuffer ||
+        ArrayBuffer.isView(opts.body) ||
+        (typeof Blob !== 'undefined' && opts.body instanceof Blob) ||
+        (typeof ReadableStream !== 'undefined' && opts.body instanceof ReadableStream)
+      ) {
         body = opts.body;
       } else {
         if (!headers['Content-Type'] && !headers['content-type']) headers['Content-Type'] = 'application/json';
@@ -178,6 +186,15 @@ export class CloudflareApiClient {
       const fetchImpl = this.fetchImpl;
       res = await fetchImpl(url.toString(), { method, headers, body });
       const ct = String(res.headers.get('content-type') || '');
+      if (opts.stream) {
+        if (!res.ok) {
+          let errorJson = null;
+          const errorText = await res.clone().text().catch(() => '');
+          try { errorJson = errorText ? JSON.parse(errorText) : null; } catch {}
+          throw this.#fail(res, errorJson, { ...opts, capabilityId }, operation, url.pathname);
+        }
+        return { ok: true, http_status: res.status, headers: Object.fromEntries(res.headers), body: res.body };
+      }
       if (opts.raw || ct.includes('image/') || ct.includes('octet-stream') || ct.includes('text/html')) {
         const buf = Buffer.from(await res.arrayBuffer());
         if (!res.ok) throw this.#fail(res, null, { ...opts, capabilityId }, operation, url.pathname);
