@@ -48,6 +48,9 @@ export type LocalStudioPluginRecord = {
   category: string;
   display_name: string;
   display_name_override?: string | null;
+  icon_url_override?: string | null;
+  icon_dark_url_override?: string | null;
+  icon_alt_override?: string | null;
   short_name?: string | null;
   description?: string | null;
   description_override?: string | null;
@@ -281,8 +284,11 @@ export async function updateLocalStudioPlugin(
     enabled?: boolean;
     composer_visible?: boolean;
     settings_visible?: boolean;
-    display_name?: string;
-    description?: string;
+    display_name?: string | null;
+    description?: string | null;
+    icon_url?: string | null;
+    icon_dark_url?: string | null;
+    icon_alt?: string | null;
   },
 ) {
   const id = String(pluginId || "").trim();

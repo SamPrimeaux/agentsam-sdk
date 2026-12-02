@@ -143,8 +143,8 @@ function settingsPlugin(plugin: LocalStudioPluginRecord): SettingsPlugin {
     environment: plugin.environment,
     kind: plugin.plugin_kind,
     category: plugin.category,
-    name: plugin.display_name,
-    subtitle: plugin.description || plugin.provider_key + " " + plugin.plugin_kind,
+    name: plugin.display_name_override || plugin.display_name,
+    subtitle: plugin.description_override || plugin.description || plugin.provider_key + " " + plugin.plugin_kind,
     status: pluginHealthState(plugin),
     meta: plugin.setup_status,
     transport: plugin.transport,
@@ -158,9 +158,9 @@ function settingsPlugin(plugin: LocalStudioPluginRecord): SettingsPlugin {
     setupUrl: plugin.setup_url || null,
     disconnectUrl: plugin.disconnect_url || null,
     connectionRef: plugin.connection_ref || null,
-    iconUrl: plugin.icon_url || null,
-    iconDarkUrl: plugin.icon_dark_url || null,
-    iconAlt: plugin.icon_alt || null,
+    iconUrl: plugin.icon_url_override || plugin.icon_url || null,
+    iconDarkUrl: plugin.icon_dark_url_override || plugin.icon_dark_url || null,
+    iconAlt: plugin.icon_alt_override || plugin.icon_alt || null,
     iconFit: plugin.icon_fit || "contain",
     capabilities: plugin.capabilities || [],
     toolLanes: plugin.tool_lanes || [],
@@ -1101,6 +1101,15 @@ export const localStudioSettingsHost: SettingsHost = {
       throw new Error("plugin_oauth_url_invalid");
     }
     await openExternalUrl(response.authorize_url);
+  },
+  async updatePluginProfile(id, patch) {
+    const body: Record<string, string | null> = {};
+    if ("displayName" in patch) body.display_name = patch.displayName ?? null;
+    if ("description" in patch) body.description = patch.description ?? null;
+    if ("iconUrl" in patch) body.icon_url = patch.iconUrl ?? null;
+    if ("iconDarkUrl" in patch) body.icon_dark_url = patch.iconDarkUrl ?? null;
+    if ("iconAlt" in patch) body.icon_alt = patch.iconAlt ?? null;
+    await updateLocalStudioPlugin(id, body);
   },
   async disconnectPlugin(id) {
     const registry = await loadPluginSettings();

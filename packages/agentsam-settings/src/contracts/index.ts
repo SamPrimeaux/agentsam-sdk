@@ -703,7 +703,8 @@ export interface SettingsHost {
   beginPlatformPluginSetup?(plugin: SettingsPlatformPlugin): Promise<void>;
   disconnectPlugin?(id: string): Promise<void>;
   setPluginPresentation?(id: string, patch: {composerVisible?:boolean;settingsVisible?:boolean}): Promise<void>;
-  updatePluginProfile?(id: string, patch: {displayName:string;description:string}): Promise<void>;
+  /** Per-account presentation only (name, description, logo); a null/empty value clears that override. */
+  updatePluginProfile?(id: string, patch: {displayName?:string|null;description?:string|null;iconUrl?:string|null;iconDarkUrl?:string|null;iconAlt?:string|null}): Promise<void>;
   refreshPluginTools?(id: string): Promise<{pluginKey:string;registeredTools:number}>;
   setWidgetVisible?(id: string, visible: boolean): Promise<void>;
   /** Installed for the account's AgentSam New Tab. */
