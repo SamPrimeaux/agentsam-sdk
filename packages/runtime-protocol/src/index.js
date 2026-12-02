@@ -169,3 +169,5 @@ export function capabilitiesSatisfy(required = {}, available = {}) {
   }
   return { ok: missing.length === 0, missing };
 }
+
+export { dispatch, ADAPTERS } from './dispatch.js';

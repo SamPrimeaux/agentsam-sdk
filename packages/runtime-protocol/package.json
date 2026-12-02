@@ -1,0 +1,16 @@
+{
+  "name": "@inneranimalmedia/runtime-protocol",
+  "version": "0.1.0",
+  "description": "agentsam.runtime.v1 vocabulary and the terminal dispatcher (adapters: agentsamd, execos_legacy)",
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./dispatch": "./src/dispatch.js",
+    "./adapters/agentsamd": "./src/adapters/agentsamd.js",
+    "./adapters/execos-legacy": "./src/adapters/execos-legacy.js"
+  },
+  "files": ["src"],
+  "scripts": { "test": "node --test tests/*.test.mjs" },
+  "license": "MIT"
+}
