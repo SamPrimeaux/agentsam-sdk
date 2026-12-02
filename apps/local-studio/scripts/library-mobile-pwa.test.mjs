@@ -10,7 +10,9 @@ test('Library presents Work artifacts and Media through one shared page frame on
   const mediaAlias = read('../frontend/src/routes/(apps)/admin/media.tsx');
   const nav = read('../scripts/studio-navigation.mjs');
   assert.match(library, /export function UnifiedLibraryPage/);
-  assert.match(libraryRoute, /<UnifiedLibraryPage view=\{section === 'templates' \? 'templates' : 'artifacts'\} \/>/);
+  assert.match(libraryRoute, /if \(section === 'templates'\)/);
+  assert.match(libraryRoute, /<Navigate to="\/admin\/canvas" search=\{\{ workspace: 'creative', view: 'templates' \}\} replace \/>/);
+  assert.match(libraryRoute, /<UnifiedLibraryPage view="artifacts" \/>/);
   assert.match(library, /LocalStudioWorkPage surface="artifacts"/);
   assert.match(library, /<MediaLibraryPage \/>/);
   assert.match(library, /navigate\(\{ to: '\/media'/);
