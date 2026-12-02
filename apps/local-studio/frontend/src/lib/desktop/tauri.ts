@@ -58,6 +58,12 @@ export function isPackagedDesktop(): boolean {
 }
 
 
+/** The packaged Local Studio macOS window uses an integrated AppKit titlebar. */
+export function usesIntegratedDesktopChrome(): boolean {
+  return isPackagedDesktop() && typeof navigator !== "undefined" &&
+    /Mac/.test(navigator.platform) && getTauriWindowLabel() !== "agent-sam-pet";
+}
+
 export async function identitySessionExists(): Promise<boolean> {
   try {
     const status = await getDesktopIdentityStatus();

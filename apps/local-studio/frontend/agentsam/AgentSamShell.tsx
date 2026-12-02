@@ -31,7 +31,8 @@ import { AnnotationHelper } from './AnnotationHelper';
 import { DesktopIdentityPortal } from '@/components/desktop/DesktopIdentityPortal';
 import { DesktopStartupOverlay } from '@/components/desktop/DesktopStartupOverlay';
 import { ToolPermissionProvider } from '@/components/workbench/ToolPermissionProvider';
-import { isPackagedDesktop, listenDeepLinks, emitTauriEvent, listenTauriEvent, toggleAgentSamPet } from "@/lib/desktop/tauri";
+import { DesktopWindowChrome } from "@/components/desktop/DesktopWindowChrome";
+import { usesIntegratedDesktopChrome, isPackagedDesktop, listenDeepLinks, emitTauriEvent, listenTauriEvent, toggleAgentSamPet } from "@/lib/desktop/tauri";
 import { formatChromeTabShare, parseChromeTabShare, type ChromeTabShare } from '@/lib/desktop/chrome-share';
 import { AgentSamStatusBuddy } from './AgentSamStatusBuddy';
 import { AgentSamDuoHandoff } from './AgentSamDuoHandoff';
@@ -641,8 +642,13 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     workProjects,
     historyStatus,
   });
+  const desktopChrome = !embedded && usesIntegratedDesktopChrome();
+  const desktopTitle = isCodeApplication
+    ? state.chats.find(item => item.id === state.activeCodeSessionId)?.title || "Code"
+    : isConversation ? value.conversation?.title || "AgentSam" : value.brand?.name || "AgentSam";
   return <CompanionProvider accountKey={hostedAccountId || user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={false} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (hostedAccountId || (user && !user.isDevFallback ? user.id : "local"))}>
-    <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-side-stage={state.sideOpen && !compactViewport ? "open" : "closed"} data-side-dock={resolvedSideDock} style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties} data-platform-console="true" data-conversation={isConversation ? "true" : "false"} data-application-context={isCanvasRoute ? 'primetech' : isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
+    <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-side-stage={state.sideOpen && !compactViewport ? "open" : "closed"} data-side-dock={resolvedSideDock} style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties} data-platform-console="true" data-desktop-chrome={desktopChrome || undefined} data-conversation={isConversation ? "true" : "false"} data-application-context={isCanvasRoute ? 'primetech' : isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
+      {!embedded && isPackagedDesktop() && <DesktopWindowChrome visible={desktopChrome} title={desktopTitle} onNew={value.onCreateConversation} sideOpen={state.sideOpen} onSideToggle={toggleSharedSideStage} />}
       <Nav.Sidenav />
       <div className="agentsam-main">
         {isConversation ? (
@@ -675,7 +681,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
               <Nav.TopbarLogo toggle />
 
             </div>
-            {!compactViewport && <SidePanelToggle />}
+            {!compactViewport && !desktopChrome && <SidePanelToggle />}
           </div> : null}
           {state.sideOpen && !compactViewport && resolvedSideDock === 'left' ? <>
             <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties}>
@@ -740,15 +746,15 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   </Nav.Provider></TooltipProvider></ToolPermissionProvider></CompanionProvider>;
 }
 
-export function SidePanelToggle() {
-  const open = useWorkStore((state) => state.sideOpen);
-  const toggle = () => {
+function toggleSharedSideStage() {
     const state = useWorkStore.getState();
     if (window.matchMedia('(max-width: 767px)').matches) return;
     if (state.sideOpen) state.setSideOpen(false);
     else if (state.activeApplication === "code" && !state.sideTabs.some(tab => tab.kind !== "files")) state.openSideTab('newtab', { title: 'New tab', ephemeral: false });
     else if (state.sideTabs.length) state.setSideOpen(true);
     else state.openSideTab('browser');
-  };
-  return <button type="button" className="as-nav-button" aria-label={open ? "Close Side Stage" : "Open Side Stage"} aria-pressed={open} title={open ? "Close Side Stage" : "Open Side Stage"} onClick={toggle}><PanelRight size={18} /></button>;
+}
+export function SidePanelToggle() {
+  const open = useWorkStore((state) => state.sideOpen);
+  return <button type="button" className="as-nav-button" aria-label={open ? "Close Side Stage" : "Open Side Stage"} aria-pressed={open} title={open ? "Close Side Stage" : "Open Side Stage"} onClick={toggleSharedSideStage}><PanelRight size={18} /></button>;
 }

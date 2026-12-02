@@ -42,9 +42,25 @@ test('the shell still mounts the existing route, Code workspace, and shared desk
   const shell = source('AgentSamShell.tsx');
   const root = readFileSync(new URL('../src/routes/__root.tsx', import.meta.url), 'utf8');
 
-  assert.match(root, /return \(isApp \|\| isStudioShellAdminPath\(pathname\)\) \? <AgentSamShell \/> : <Outlet \/>/);
+  assert.match(root, /if \(isApp \|\| isStudioShellAdminPath\(pathname\)\) return <AgentSamShell \/>/);
+  assert.match(root, /if \(usesIntegratedDesktopChrome\(\)\)/);
+  assert.match(root, /return <Outlet \/>/);
   assert.match(shell, /<Outlet \/>/);
   assert.match(shell, /<CodeWorkspace active=\{isCodeApplication\} \/>/);
   assert.match(shell, /<SideStage workFocused=\{globalAssistantFocused\}/);
   assert.match(shell, /primaryChat=\{isCanvasRoute \?/);
+});
+
+test('macOS titlebar reuses shell navigation and side stage without changing hosted layouts', () => {
+  const shell = source('AgentSamShell.tsx');
+  const chrome = readFileSync(new URL('../src/components/desktop/DesktopWindowChrome.tsx', import.meta.url), 'utf8');
+  const css = source('platform-console.css');
+  assert.match(shell, /const desktopChrome = !embedded && usesIntegratedDesktopChrome\(\)/);
+  assert.match(shell, /onSideToggle=\{toggleSharedSideStage\}/);
+  assert.match(shell, /onNew=\{value.onCreateConversation\}/);
+  assert.match(chrome, /useNav\(\)/);
+  assert.match(chrome, /data-tauri-drag-region/);
+  assert.match(chrome, /history.back\(\)/);
+  assert.match(css, /\[data-desktop-chrome="true"\]/);
+  assert.doesNotMatch(chrome, /traffic-light.*button/);
 });

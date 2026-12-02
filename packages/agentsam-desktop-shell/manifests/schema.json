@@ -332,6 +332,7 @@
     "feature_flags": {
       "type": "object",
       "properties": {
+        "integrated_titlebar": { "type": "boolean", "default": false },
         "tray": {
           "type": "boolean",
           "default": true

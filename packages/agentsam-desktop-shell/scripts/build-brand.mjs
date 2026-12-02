@@ -400,6 +400,9 @@ const config = {
         width: 1200,
         height: 800,
         url: launchUrl,
+        ...(targetFamily === 'desktop' && manifest.feature_flags?.integrated_titlebar === true
+          ? { titleBarStyle: 'Overlay', hiddenTitle: true, trafficLightPosition: { x: 16, y: 21 }, minWidth: 920, minHeight: 560 }
+          : {}),
       },
     ],
     trayIcon: targetFamily === 'desktop' && manifest.feature_flags?.tray !== false ? { iconPath: trayIconPath } : undefined,

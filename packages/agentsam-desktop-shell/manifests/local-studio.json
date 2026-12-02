@@ -90,6 +90,7 @@
     "local_execution_node": true,
     "offline_shell": false,
     "desktop_spa": true,
+    "integrated_titlebar": true,
     "agentsamd_sidecar": true
   },
   "local_state": {

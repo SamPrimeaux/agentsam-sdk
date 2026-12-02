@@ -3,5 +3,5 @@
   "identifier": "native-events",
   "description": "Lets Studio windows receive native menu, tray, color-panel and pet events through the global event bridge. Without a capability file Tauri denies plugin:event|listen and every native event is silently dropped.",
   "windows": ["main", "studio-*", "agent-sam-pet"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:event:allow-emit"]
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:event:allow-emit", "core:window:allow-start-dragging", "core:window:allow-toggle-maximize"]
 }

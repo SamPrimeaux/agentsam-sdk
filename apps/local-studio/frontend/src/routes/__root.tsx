@@ -5,6 +5,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
 import { ConnectionDeepLinkBridge } from "@/components/desktop/ConnectionDeepLinkBridge";
 import { OpenWorkspaceDeepLinkBridge } from "@/components/desktop/OpenWorkspaceDeepLinkBridge";
+import { usesIntegratedDesktopChrome } from "@/lib/desktop/tauri";
 import { NativeCommandBridge } from "@/components/desktop/NativeCommandBridge";
 import appCss from "../styles.css?url";
 import { isStudioShellAdminPath } from "../../../shared/studio-admin-routes.mjs";
@@ -92,5 +93,7 @@ function ApplicationOutlet() {
     return <AgentSamShell />;
   }
   const isApp = pathname === "/" || /^\/(agentsam|chats|cms|sites|store|content|media|cad|samsketch|samspeaks|samsculpt|database|projects|artifacts|mail|tickets|collaborate|files|browse|cli|ship|widgets|goalguru|ideas|library|settings|docs|help)(\/|$)/.test(pathname);
-  return (isApp || isStudioShellAdminPath(pathname)) ? <AgentSamShell /> : <Outlet />;
+  if (isApp || isStudioShellAdminPath(pathname)) return <AgentSamShell />;
+  if (usesIntegratedDesktopChrome()) return <div style={{height:"100dvh",display:"flex",flexDirection:"column",overflow:"hidden"}}><div data-tauri-drag-region="" style={{height:44,flexShrink:0,background:"var(--background)"}}/><div style={{flex:1,minHeight:0,overflow:"auto"}}><Outlet /></div></div>;
+  return <Outlet />;
 }

@@ -91,3 +91,15 @@ test('connected desktop uses authenticated host authority, never a second Apps d
   assert.ok(!manifest.local_state.roles.includes('cms'));
   assert.equal(manifest.feature_flags.offline_shell, false);
 });
+
+test('Local Studio integrated chrome is generated and additional windows inherit it', () => {
+  const config = JSON.parse(readFileSync(path.join(shellRoot, 'src-tauri/tauri.conf.json'), 'utf8'));
+  const generator = readFileSync(path.join(shellRoot, 'scripts/build-brand.mjs'), 'utf8');
+  const menu = readFileSync(path.join(shellRoot, 'src-tauri/src/menu.rs'), 'utf8');
+  assert.equal(manifest.feature_flags.integrated_titlebar, true);
+  assert.match(generator, /integrated_titlebar === true/);
+  assert.equal(config.app.windows[0].titleBarStyle, 'Overlay');
+  assert.equal(config.app.windows[0].hiddenTitle, true);
+  assert.ok(config.app.windows[0].trafficLightPosition);
+  assert.match(menu, /WebviewWindowBuilder::from_config/);
+});

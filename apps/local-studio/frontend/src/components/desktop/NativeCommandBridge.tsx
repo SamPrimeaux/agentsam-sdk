@@ -94,6 +94,8 @@ export function NativeCommandBridge() {
       "app.check_updates": checkForUpdates,
       "app.cache_deleted": () => void toast("Local cache deleted. Projects, files, sessions, and credentials were kept."),
       "app.cache_delete_failed": () => void toast.error("Local cache could not be deleted."),
+      "view.toggle_sidebar": () => { window.dispatchEvent(new Event("agentsam:desktop-toggle-sidebar")); },
+      "view.toggle_side_stage": () => { window.dispatchEvent(new Event("agentsam:desktop-toggle-side-stage")); },
       "view.toggle_terminal": () => useWorkStore.getState().toggleTerminal(),
       "view.open_terminal": () => shell.ensureTerminalVisible(),
       "view.open_browser": () => {

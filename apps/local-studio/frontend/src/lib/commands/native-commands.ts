@@ -34,6 +34,8 @@ export const COMMANDS: readonly CommandSpec[] = [
   { id: "app.check_updates", title: "Check for Updates…", group: "App", palette: true },
   { id: "app.cache_deleted", title: "Local cache deleted", group: "App" },
   { id: "app.cache_delete_failed", title: "Local cache deletion failed", group: "App" },
+  { id: "view.toggle_sidebar", title: "Toggle Sidebar", group: "View" },
+  { id: "view.toggle_side_stage", title: "Toggle Side Stage", group: "View" },
   { id: "view.toggle_terminal", title: "Toggle Bottom Panel", group: "View", accel: "mod+j", palette: true },
   { id: "view.open_terminal", title: "Open Terminal", group: "View", palette: true },
   { id: "view.open_browser", title: "Open Browser Tab", group: "View", palette: true },

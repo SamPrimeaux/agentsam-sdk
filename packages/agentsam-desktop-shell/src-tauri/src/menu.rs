@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use tauri::{
     menu::{AboutMetadata, Menu, MenuItem, MenuItemBuilder, Submenu, SubmenuBuilder},
-    AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Wry,
+    AppHandle, Emitter, Manager, WebviewWindow, WebviewWindowBuilder, Wry,
 };
 
 pub const EVENT: &str = "agentsam://native-menu";
@@ -226,7 +226,8 @@ pub fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&unavailable(app, "browser_forward", "Forward in Browser")?)
         .build()?;
     let view_menu = SubmenuBuilder::new(app, "View")
-        .item(&unavailable(app, "toggle_sidebar", "Toggle Sidebar")?)
+        .item(&action(app, "view.toggle_sidebar", "Toggle Sidebar", None)?)
+        .item(&action(app, "view.toggle_side_stage", "Toggle Side Stage", None)?)
         .item(&action(
             app,
             "view.toggle_terminal",
@@ -335,9 +336,14 @@ pub fn target_window(app: &AppHandle) -> Option<WebviewWindow> {
 
 pub fn open_studio_window(app: &AppHandle) -> Result<WebviewWindow, String> {
     let label = format!("studio-{}", NEXT_WINDOW.fetch_add(1, Ordering::Relaxed));
-    WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
-        .title("AgentSam Local Studio")
-        .inner_size(1200.0, 800.0)
+    // New windows inherit the packaged main window's chrome, URL and sizing.
+    let mut config = app.config().app.windows.iter()
+        .find(|window| window.label == "main")
+        .cloned()
+        .ok_or_else(|| "Main window configuration missing".to_owned())?;
+    config.label = label;
+    WebviewWindowBuilder::from_config(app, &config)
+        .map_err(|e| e.to_string())?
         .build()
         .map_err(|e| e.to_string())
 }

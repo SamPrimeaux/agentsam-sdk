@@ -39,7 +39,8 @@ Legend: **Native** = handled in Rust. **Cmd** = forwarded as a command to the fr
 | View | Open Terminal | `view.open_terminal` | Cmd | ensures a terminal is visible |
 | View | Browser ▸ Open Browser Tab | `view.open_browser` | Cmd | `/browse` |
 | View | Browser ▸ Back/Forward | `browser_back`, `browser_forward` | Off | |
-| View | Toggle Sidebar / Pinned Summary / Navigation Panel / Switch Chat↔Tabs / Find / Prev-Next Sidebar Item / Prev-Next Tab | `toggle_sidebar`, `toggle_pinned_summary`, `toggle_nav_panel`, `switch_chat_tabs`, `find`, `prev_sidebar`, `next_sidebar`, `prev_tab`, `next_tab` | Off | no shared command exists |
+| View | Toggle Sidebar / Toggle Side Stage | `view.toggle_sidebar`, `view.toggle_side_stage` | Cmd | Shared navigation provider and Side Stage toggle; packaged visual acceptance pending |
+| View | Pinned Summary / Navigation Panel / Switch Chat↔Tabs / Find / Prev-Next Sidebar Item / Prev-Next Tab | `toggle_pinned_summary`, `toggle_nav_panel`, `switch_chat_tabs`, `find`, `prev_sidebar`, `next_sidebar`, `prev_tab`, `next_tab` | Off | no shared command exists |
 | View | Back ⌘[ / Forward ⌘] | `back`, `forward` | Native | `history.back()/forward()` |
 | View | Zoom In/Out/Actual Size | `zoom_in`, `zoom_out`, `zoom_reset` | Native | per-window zoom |
 | View | Enter Full Screen | (AppKit predefined) | Native | works |
