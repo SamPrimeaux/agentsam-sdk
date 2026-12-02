@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const shell = read('../frontend/agentsam/AgentSamShell.tsx');
+const appearance = read('../frontend/agentsam/use-shell-appearance.ts');
 const host = read('../frontend/public/admin/host-config.js');
 const css = read('../frontend/agentsam/shell.css');
 const platform = read('../frontend/agentsam/platform-console.css');
@@ -21,6 +22,7 @@ test('mobile push preserves full foreground width and shares drawer dimensions',
 });
 test('phone conversations do not mount a second dock and Home resyncs on entry', () => {
   assert.match(shell, /!\(compactViewport && isConversation\) && !isCodeApplication \? <AgentSamLaunchDock/);
-  assert.match(shell, /frame\.closest\('\.agentsam-shell'\)/);
-  assert.match(shell, /\[pathname, theme, accent, navTokens\]/);
+  assert.match(appearance, /frame\.closest\('\.agentsam-shell'\)/);
+  assert.match(appearance, /\[frameRef, pathname, theme, accent, navTokens\]/);
+  assert.match(shell, /useEmbeddedHomeAppearance\(embeddedHomeFrame, pathname, theme, accent, navTokens\)/);
 });

@@ -79,7 +79,7 @@ test('account-scoped appearance cache is first-paint authority until registry re
 
 test('React shell resolves the hosted account instead of skipping the registry for the dev fallback user', async () => {
   const { readFile } = await import('node:fs/promises');
-  const shell = await readFile(new URL('../frontend/agentsam/AgentSamShell.tsx', import.meta.url), 'utf8');
+  const shell = await readFile(new URL('../frontend/agentsam/use-shell-appearance.ts', import.meta.url), 'utf8');
   const hosted = await readFile(new URL('../frontend/src/lib/themes/hosted-account.ts', import.meta.url), 'utf8');
   // Regression: production ships VITE_AUTH_ENABLED=false → useCurrentUser() is `dev-user`;
   // gating applyActiveStudioTheme() on it left /media, /themes and AgentSam on the dark palette.

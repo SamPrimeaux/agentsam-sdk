@@ -1570,44 +1570,12 @@
 .agentsam-mobile-detached-composer{margin-top:auto;flex:none;width:100%;min-width:0;padding:10px clamp(10px,2vw,16px) max(12px,env(safe-area-inset-bottom));background:var(--nav-canvas,var(--canvas))}
 .agentsam-mobile-detached-composer > .agentsam-composer-shell{padding-inline:0;max-width:760px;margin-inline:auto}
 
-/* ChatGPT/Codex-style host product selector in the shared navigation header. */
-.as-nav-product-switcher { flex: 1 1 auto; min-width: 0; }
-.as-nav-product-switcher__trigger {
-  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0;
-  padding: 6px 9px; border: 0; border-radius: 10px; background: transparent;
-  color: var(--nav-text); text-align: left; font: inherit; cursor: pointer;
-  transition: background 120ms ease;
-}
-.as-nav-product-switcher__trigger:hover,
-.as-nav-product-switcher__trigger:focus-visible { background: var(--nav-hover); outline: none; }
-.as-nav-product-switcher__trigger:focus-visible { box-shadow: 0 0 0 2px var(--nav-accent); }
-.as-nav-product-switcher__mark { display: grid; place-items: center; flex: 0 0 22px; width: 22px; height: 22px; }
-.as-nav-product-mark { display: block; width: 22px; height: 22px; object-fit: contain; }
-.as-nav-product-mark--code { width: 24px; height: 22px; }
-.as-nav-product-switcher__mark .as-nav-logo-light,
-.as-nav-product-switcher__option-mark .as-nav-logo-light { display: none; }
-[data-nav-theme="light"] .as-nav-product-switcher__mark .as-nav-logo-dark,
-[data-nav-theme="light"] .as-nav-product-switcher__option-mark .as-nav-logo-dark { display: none; }
-[data-nav-theme="light"] .as-nav-product-switcher__mark .as-nav-logo-light,
-[data-nav-theme="light"] .as-nav-product-switcher__option-mark .as-nav-logo-light { display: block; }
-[data-nav-theme="light"] .as-nav-product-mark--code { filter: brightness(0); }
-.as-nav-product-switcher__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--nav-label-size); font-weight: var(--fw-heading, 600); }
-.as-nav-product-switcher__chevron { flex: 0 0 14px; width: 14px; height: 14px; margin-left: auto; color: var(--nav-muted); }
-.as-nav-product-switcher__option-mark { display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px; border: 1px solid var(--nav-border); border-radius: 9px; background: var(--nav-surface); }
-.as-nav-product-switcher__option-copy { display: flex; min-width: 0; flex: 1 1 auto; flex-direction: column; gap: 2px; }
-.as-nav-product-switcher__option-copy strong { color: var(--nav-text); font-size: 13px; font-weight: var(--fw-heading, 600); line-height: 1.25; }
-.as-nav-product-switcher__option-copy small { color: var(--nav-muted); font-size: 11px; line-height: 1.3; }
-.as-nav-sidenav:not([data-expanded="true"]) .as-nav-product-switcher { flex: 0 0 30px; width: 30px; }
-.as-nav-sidenav:not([data-expanded="true"]) .as-nav-product-switcher__trigger { justify-content: center; width: 30px; padding: 6px; }
-.as-nav-sidenav:not([data-expanded="true"]) .as-nav-product-switcher__label { display: none; }
-.as-nav-sidenav:not([data-expanded="true"]) .as-nav-product-switcher__chevron { margin-left: 0; }
-.agentsam-mobile-brand-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
-@media (max-width: 767px) {
-  .as-nav-sidenav .as-nav-product-switcher { display: none; }
-  .agentsam-mobile-brand-controls .as-nav-product-switcher { flex: 0 1 auto; min-width: 0; }
-  .agentsam-mobile-brand-controls .as-nav-product-switcher__trigger { width: auto; max-width: 150px; }
-}
-@media (prefers-reduced-motion: reduce) { .as-nav-product-switcher__trigger { transition: none; } }
+/* Product selector lives in agentsam-nav; only app-specific marks remain here. */
+.as-nav-product-mark { display:block; width:22px; height:22px; object-fit:contain; }
+.as-nav-product-mark--code { width:24px; height:22px; }
+[data-nav-theme="light"] .as-nav-product-mark--code { filter:brightness(0); }
+.agentsam-mobile-brand-controls { display:flex; align-items:center; gap:8px; min-width:0; }
+
 
 /* Composer attachment layout is shared by Chat, Work, Code and contextual surfaces. */
 .agentsam-composer-drop-enabled { position:relative; isolation:isolate; min-width:0; }

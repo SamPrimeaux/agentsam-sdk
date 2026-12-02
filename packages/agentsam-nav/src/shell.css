@@ -718,3 +718,24 @@
  .as-nav-mobile-push-shell .as-nav-mobile-drawer { background:var(--nav-sidebar); }
  .as-nav-scope.as-nav-popover { border-radius:34px; }
 }
+
+/* One product selector in the shared drawer, using account appearance tokens. */
+.as-nav-product-switcher-trigger { display:flex; align-items:center; justify-content:space-between; gap:8px; flex:1 1 0; min-width:0; min-height:36px; padding:6px 10px; border:1px solid transparent; border-radius:var(--nav-radius); color:var(--nav-text); background:transparent; font:inherit; font-size:var(--nav-label-size); font-weight:var(--fw-heading,600); text-align:left; cursor:pointer; }
+.as-nav-product-switcher-trigger > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.as-nav-product-switcher-trigger > svg { width:16px; height:16px; flex:none; color:var(--nav-muted); }
+@media (hover:hover) { .as-nav-product-switcher-trigger:hover { background:var(--nav-hover); } }
+.as-nav-product-switcher-trigger[data-state="open"] { background:var(--nav-hover); }
+.as-nav-product-switcher-trigger:focus-visible { outline:2px solid var(--nav-accent); outline-offset:-2px; }
+.as-nav-product-menu { min-width:min(260px,calc(100dvw - 24px)); }
+.as-nav-product-option { min-height:54px; }
+.as-nav-product-option-mark { display:grid; place-items:center; flex:0 0 34px!important; width:34px; height:34px; border:1px solid var(--nav-border); border-radius:var(--nav-radius); background:var(--nav-surface); }
+.as-nav-product-option-mark img { width:22px; height:22px; object-fit:contain; }
+.as-nav-product-option-invert { filter:brightness(0); }
+.as-nav-product-option-copy { display:flex; flex:1 1 auto; min-width:0; flex-direction:column; gap:2px; }
+.as-nav-product-option-copy strong { font-weight:var(--fw-heading,600); }
+.as-nav-product-option-copy small { color:var(--nav-muted); font-size:var(--nav-meta-size); }
+.as-nav-sidenav:not([data-expanded="true"]) .as-nav-product-switcher-trigger { display:none; }
+@media (max-width:900px) {
+  .as-nav-product-switcher-trigger { min-height:44px; font-size:var(--text-xl,21px); letter-spacing:-.025em; padding-inline:8px; }
+  .as-nav-sidenav-head .as-nav-search-launch { flex:none; }
+}

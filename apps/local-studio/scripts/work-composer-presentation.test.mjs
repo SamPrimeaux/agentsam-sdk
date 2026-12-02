@@ -142,7 +142,10 @@ test('Side Stage dock preference controls visual order and preserves resize dire
   const stage=read('frontend/src/components/workbench/side-stage.tsx');
   assert.match(shell, /const resolvedSideDock = state\.sideDock === 'auto'/);
   assert.match(shell, /data-side-dock=\{resolvedSideDock\}/);
-  assert.match(shell, /onDrag=\{delta => resizeSideStage\(dock === 'left' \? delta : -delta\)\}/);
+  const layout=read('frontend/agentsam/use-shell-side-stage-layout.tsx');
+  assert.match(layout, /onDrag=\{delta => resizeSideStage\(dock === 'left' \? delta : -delta\)\}/);
+  assert.match(shell, /stageSeparator\('left'\)/);
+  assert.match(shell, /stageSeparator\('right'\)/);
   assert.match(shell, /resolvedSideDock === 'left'/);
   assert.match(shell, /resolvedSideDock === 'right'/);
   assert.ok(shell.indexOf("resolvedSideDock === 'left'") < shell.indexOf('<main className="agentsam-route"'));
