@@ -154,6 +154,7 @@ const summary=row=>({
  id:row.id,name:row.name,revision:Number(safeMeta(row).revision)||1,
  updatedAt:new Date(Number(row.updated_at)*1000).toISOString(),
  itemCount:Number(safeMeta(row).itemCount)||0,
+ format:safeMeta(row).format??null,
  contentHash:row.content_hash,
  preview:row.thumbnail_r2_key?'/api/work/library/artifacts/'+encodeURIComponent(row.id)+'/file?preview=1':null,
 });
