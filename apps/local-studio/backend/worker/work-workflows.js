@@ -1,3 +1,5 @@
+import { handleWorkflowRuntimeRequest, isWorkflowRuntimeRequest } from './work-workflow-runtime.js';
+
 const PATH = "/api/work/workflows";
 const MAX_BODY_BYTES = 512 * 1024;
 const WORKFLOW_ID = /^wf_[a-zA-Z0-9_-]{8,80}$/;
@@ -193,10 +195,10 @@ function mapEdge(row) {
   };
 }
 
-async function listWorkflows(db, accountId) {
+async function listWorkflows(db, accountId, id = null) {
   const result = await db.prepare(
-    "SELECT * FROM agentsam_workflows WHERE scope_type='account' AND account_id=? AND lifecycle='draft' ORDER BY updated_at DESC, rowid DESC",
-  ).bind(accountId).all();
+    "SELECT * FROM agentsam_workflows WHERE scope_type='account' AND account_id=? AND lifecycle IN ('draft','active') AND (? IS NULL OR id=?) ORDER BY updated_at DESC, rowid DESC",
+  ).bind(accountId, id, id).all();
   const rows = result?.results || [];
   return Promise.all(rows.map(async (row) => {
     const [nodeResult, edgeResult] = await Promise.all([
@@ -221,6 +223,10 @@ async function listWorkflows(db, accountId) {
       edges: (edgeResult?.results || []).map(mapEdge),
     };
   }));
+}
+
+export async function loadAccountWorkflow(db, accountId, id) {
+  return (await listWorkflows(db, accountId, id))[0] || null;
 }
 
 function newRowId(prefix) {
@@ -340,15 +346,22 @@ function isConstraintError(error) {
 }
 
 export function isWorkflowCanvasRequest(pathname) {
-  return pathname === PATH;
+  return pathname === PATH || isWorkflowRuntimeRequest(pathname);
 }
 
-export async function handleWorkflowCanvasRequest(request, env, accountId) {
+export async function handleWorkflowCanvasRequest(request, env, accountId, actorId) {
   if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
   if (!env?.DB?.prepare || typeof env.DB.batch !== "function") {
     return json({ ok: false, error: "workflow_storage_unavailable" }, 503);
   }
 
+  if (isWorkflowRuntimeRequest(new URL(request.url).pathname)) {
+    try {
+      return await handleWorkflowRuntimeRequest(request, env, accountId, id => loadAccountWorkflow(env.DB, accountId, id), actorId);
+    } catch {
+      return json({ ok: false, error: "Workflow storage is unavailable." }, 503);
+    }
+  }
   const method = request.method.toUpperCase();
   if (method === "GET") {
     try {

@@ -94,3 +94,10 @@
  .pt-wf-library .pt-wf-templates{grid-template-columns:repeat(2,minmax(0,1fr))}
  .pt-wf-library .pt-wf-templates>button>span:nth-last-child(2){font-size:11px}
 }
+
+.pt-wf-run-panel { overflow: auto; padding: 12px; gap: 12px; }
+.pt-wf-run-panel label { display: grid; gap: 4px; }
+.pt-wf-run-panel textarea { width: 100%; min-height: 7em; resize: vertical; }
+.pt-wf-run-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pt-wf-run-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pt-wf-run-record { border-top: 1px solid var(--pt-border); padding-block: 8px; display: grid; gap: 6px; }
