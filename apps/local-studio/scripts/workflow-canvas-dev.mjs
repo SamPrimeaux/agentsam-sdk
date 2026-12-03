@@ -85,6 +85,21 @@ export function localWorkflowCanvasPlugin() {
         mkdirSync(directory,{recursive:true,mode:0o700});
         database=new DatabaseSync(resolve(directory,'workflow-canvas.sqlite'));
         database.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+        // The isolated local draft store has no project catalogue of its own.
+        // Keep the FK target present so the shared schema can also run locally.
+        database.exec(`CREATE TABLE IF NOT EXISTS projects (
+          id TEXT PRIMARY KEY, account_id TEXT, name TEXT, description TEXT, status TEXT, updated_at TEXT
+        );`);
+        // Upgrade an existing local draft store before the shared schema creates
+        // project-scoped indexes. CREATE TABLE IF NOT EXISTS cannot add columns.
+        for (const table of ['agentsam_workflows', 'agentsam_workflow_runs']) {
+          const exists = database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(table);
+          if (!exists) continue;
+          const columns = database.prepare(`PRAGMA table_info(${table})`).all();
+          if (!columns.some(column => column.name === 'project_id')) {
+            database.exec(`ALTER TABLE ${table} ADD COLUMN project_id TEXT REFERENCES projects(id) ON DELETE SET NULL;`);
+          }
+        }
         database.exec(readFileSync(new URL('./workflow-canvas-schema.sql', import.meta.url), 'utf8'));
         return database;
       });

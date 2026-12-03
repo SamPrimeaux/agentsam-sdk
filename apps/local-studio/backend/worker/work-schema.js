@@ -31,7 +31,7 @@ export const WORK_SCHEMA = Object.freeze([
     launch_date DATE,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    client_id TEXT, domain TEXT, priority INTEGER DEFAULT 50, description TEXT, owner_user_id TEXT,
+    client_id TEXT, domain TEXT, priority INTEGER DEFAULT 50, description TEXT, owner_user_id TEXT, account_id TEXT,
     metadata_json TEXT DEFAULT '{}', tags_json TEXT DEFAULT '[]', parent_id TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS calendar_events (

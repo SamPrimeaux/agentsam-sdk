@@ -1,5 +1,5 @@
 import { workflowMembership, canRunWorkflow } from './workflow-account.js';
-import { authorizeWorkflowProject, collectWorkflowProjectEvidence, isProjectCatchUp, WorkflowProjectError } from './workflow-project-access.js';
+import { authorizeWorkflowProject, collectWorkflowProjectEvidence, getAccountProject, isProjectCatchUp, WorkflowProjectError } from './workflow-project-access.js';
 // Local Studio adapter. D1 owns the published graph and run receipt;
 // Cloudflare owns execution, timing and pause/resume/terminate.
 const BASE = '/api/work/workflows';
@@ -119,7 +119,12 @@ function present(row, native) {
     (['queued', 'running', 'waiting'].includes(nativeStatus) ? nativeStatus : row.status);
   return {
     id: row.id, status, executionStatus: nativeStatus || null, scheduledAt: read(row.metadata_json).scheduledAt || null,
+    projectId: row.project_id || null,
+    triggerKind: row.trigger_kind || null, waitingReason: row.waiting_reason || null,
     createdAt: row.created_at, startedAt: row.started_at, completedAt: row.completed_at,
+    durationMs: row.started_at != null && row.completed_at != null
+      ? Math.max(0, (Number(row.completed_at) - Number(row.started_at)) * 1000) : null,
+    errorMessage: read(row.error_json).message || null,
     ...(status === 'completed' ? { output: read(row.output_json) } : {}),
     ...(['failed', 'timed_out'].includes(status) ? { error: read(row.error_json).message || 'Workflow execution failed.' } : {}),
   };
@@ -152,6 +157,9 @@ export async function handleWorkflowRuntimeRequest(request, env, accountId, load
   const db = env.DB;
   const graph = await loadGraph(id);
   if (!graph) return issue(404, 'Workflow not found.');
+  if (graph.projectId && !(await getAccountProject(db, accountId, graph.projectId))) {
+    return issue(404, 'Project not found in this account.');
+  }
   const runtime = env.CANVAS_WORKFLOW;
   const analysis = () => {
     const report = analyzeWorkflow(graph, env);
@@ -207,8 +215,17 @@ export async function handleWorkflowRuntimeRequest(request, env, accountId, load
   if (graph.lifecycle !== 'active') return issue(409, 'Publish this workflow first.');
   const supplied = body.input ?? {};
   const catchUp = isProjectCatchUp(graph);
-  const input = catchUp && object(supplied) && supplied.evidence === undefined ? { ...supplied, evidence: [] } : supplied;
-  if (!object(input) || !matchesSchema(input, graph.inputSchema)) return issue(400, 'Input does not match the workflow schema.');
+  if (!object(supplied)) return issue(400, 'Input does not match the workflow schema.');
+  let input = supplied;
+  if (catchUp) {
+    const projectId = graph.projectId || supplied.project_id;
+    if (!projectId) return issue(400, 'Attach this workflow to a project or provide a project_id.');
+    if (graph.projectId && supplied.project_id && supplied.project_id !== graph.projectId) {
+      return issue(403, 'This workflow is bound to a different project.');
+    }
+    input = { ...supplied, project_id: projectId, evidence: supplied.evidence ?? [] };
+  }
+  if (!matchesSchema(input, graph.inputSchema)) return issue(400, 'Input does not match the workflow schema.');
   if (catchUp) {
     try { await authorizeWorkflowProject(db,actorId,accountId,input.project_id); }
     catch (error) {
@@ -229,8 +246,8 @@ export async function handleWorkflowRuntimeRequest(request, env, accountId, load
   const metadata = JSON.stringify({ revision: graph.revision, scheduledAt, actorId });
   const serialized = JSON.stringify(input);
   const inserted = previous ? null : await db.prepare(`INSERT INTO agentsam_workflow_runs
-    (id,workflow_id,account_id,trigger_kind,status,input_json,metadata_json,cf_workflow_instance_id)
-    SELECT ?,id,account_id,?,'queued',?,?,? FROM agentsam_workflows
+    (id,workflow_id,account_id,project_id,trigger_kind,status,input_json,metadata_json,cf_workflow_instance_id)
+    SELECT ?,id,account_id,project_id,?,'queued',?,?,? FROM agentsam_workflows
     WHERE id=? AND ${scoped} AND revision=? AND lifecycle='active'
     AND (SELECT count(*) FROM agentsam_workflow_runs r WHERE r.account_id=? AND r.created_at>=unixepoch()-86400)<20
     ON CONFLICT(id) DO NOTHING`).bind(currentRun, trigger, serialized, metadata, currentRun, id, accountId, graph.revision, accountId).run();
@@ -266,6 +283,10 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph) {
       const graph = await loadGraph(db, accountId, workflowId);
       if (!row || terminal.has(row.status) || read(row.metadata_json).revision !== revision || graph?.revision !== revision || graph.lifecycle !== 'active') {
         throw new Error('Published revision is not available for this run.');
+      }
+      if ((graph.projectId || null) !== (row.project_id || null)) throw new Error('The workflow project changed after this run was queued.');
+      if (row.project_id && !(await getAccountProject(db, accountId, row.project_id))) {
+        throw new WorkflowProjectError('The project no longer belongs to this account.');
       }
       await db.prepare("UPDATE agentsam_workflow_runs SET status='running',started_at=coalesce(started_at,unixepoch()),updated_at=unixepoch() WHERE id=? AND account_id=? AND status='queued'").bind(id, accountId).run();
       const actorId = read(row.metadata_json).actorId;

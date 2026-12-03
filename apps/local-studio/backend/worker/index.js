@@ -65,6 +65,7 @@ import { handleWorkRequest, isWorkRequest } from "./work-service.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
+import { workflowScope, WORKFLOW_ACCOUNT_HEADER } from "./workflow-account.js";
 import {handleOpenScadLibraries} from "./cad-openscad-libraries.js";
 import { canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath } from "../../shared/studio-admin-routes.mjs";
 import { isLocalStudioEcommerceDocumentPath } from "../../shared/ecommerce-admin-routes.mjs";
@@ -1913,7 +1914,12 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
 
     if (url.pathname === '/api/studio/chats' || /^\/api\/studio\/chats\/[a-zA-Z0-9_-]+(?:\/messages)?$/.test(url.pathname)) {
-      return handleStudioChatHistory(request, env, await sessionUser());
+      const actorId = await sessionUser();
+      if (!actorId) return json({ error: 'unauthorized' }, 401);
+      const scope = await workflowScope(env.DB, actorId, request.headers.get(WORKFLOW_ACCOUNT_HEADER));
+      if (scope.error) return json({ error: scope.error }, scope.status || 403);
+      if (!scope.account) return json({ error: 'account_required', accounts: scope.accounts || [] }, 409);
+      return handleStudioChatHistory(request, env, scope.account.accountId);
     }
 
     if (isWorkApi) {

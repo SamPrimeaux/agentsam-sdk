@@ -255,7 +255,7 @@ async function readKnowledge({document,run,user,env,emit}) {
     const placeholders = ids.map(()=>'?').join(',');
     const {results=[]} = await env.DB.prepare(
       'SELECT id,name,content_markdown,content_checksum,version FROM agentsam_skill WHERE account_id=? AND is_active=1 AND id IN ('+placeholders+')',
-    ).bind(user.id,...ids).all();
+    ).bind(user.accountId,...ids).all();
     if (results.length !== ids.length) throw fail('canvas_selected_skill_unavailable',404);
     for (const row of results) {
       knowledge.skills.push({skill:{id:row.id,title:row.name},instructions:row.content_markdown,references:[]});
@@ -265,7 +265,7 @@ async function readKnowledge({document,run,user,env,emit}) {
   const projectId=clean(document.provenance?.projectId);
   if(projectId){
     if(!env.DB?.prepare)throw fail('canvas_project_storage_unavailable',503);
-    const project=await env.DB.prepare('SELECT id,name,description,project_type FROM projects WHERE id=? AND owner_user_id=?').bind(projectId,user.id).first();
+    const project=await env.DB.prepare('SELECT id,name,description,project_type FROM projects WHERE id=? AND account_id=?').bind(projectId,user.accountId).first();
     if(!project)throw fail('canvas_project_not_found',404);
     knowledge.project=project;
     await emit('project.loaded',{id:project.id,name:project.name,source:'projects'});

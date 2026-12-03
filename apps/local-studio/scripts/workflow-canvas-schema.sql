@@ -2,6 +2,7 @@
 CREATE TABLE IF NOT EXISTS agentsam_workflows (
  id TEXT PRIMARY KEY, workflow_key TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0),
  scope_type TEXT NOT NULL CHECK(scope_type IN ('platform','account')), account_id TEXT,
+ project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
  display_name TEXT NOT NULL CHECK(length(trim(display_name)) > 0), description TEXT, entry_node_key TEXT,
  lifecycle TEXT NOT NULL CHECK(lifecycle IN ('draft','active','disabled','retired')),
  input_schema_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(input_schema_json)),
@@ -46,7 +47,8 @@ CREATE TABLE IF NOT EXISTS agentsam_workflow_triggers (
 );
 CREATE TABLE IF NOT EXISTS agentsam_workflow_runs (
  id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES agentsam_workflows(id) ON DELETE RESTRICT,
- account_id TEXT NOT NULL, trigger_kind TEXT NOT NULL DEFAULT 'manual'
+ account_id TEXT NOT NULL, project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+ trigger_kind TEXT NOT NULL DEFAULT 'manual'
  CHECK(trigger_kind IN ('manual','agent','agent_chat','cursor','github_push','webhook','scheduled','cicd','deploy','api','hook')),
  trigger_ref TEXT, status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','waiting','completed','failed','cancelled','timed_out')),
  waiting_reason TEXT CHECK(waiting_reason IN ('human_input','external_event','sleep','retry')),
@@ -59,3 +61,8 @@ CREATE TABLE IF NOT EXISTS agentsam_workflow_runs (
  created_at INTEGER NOT NULL DEFAULT (unixepoch()), started_at INTEGER, heartbeat_at INTEGER, completed_at INTEGER,
  updated_at INTEGER NOT NULL DEFAULT (unixepoch()), UNIQUE(account_id,id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_agentsam_workflows_account_project_updated
+ ON agentsam_workflows(account_id, project_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agentsam_workflow_runs_account_project_created
+ ON agentsam_workflow_runs(account_id, project_id, created_at DESC);

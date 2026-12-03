@@ -1,5 +1,5 @@
 import { workflowScope, canEditWorkflow, canRunWorkflow, canManageWorkflowGrants, WORKFLOW_ACCOUNT_HEADER } from './workflow-account.js';
-import { workflowProjectSettings } from './workflow-project-access.js';
+import { getAccountProject, workflowProjectSettings } from './workflow-project-access.js';
 import { handleWorkflowRuntimeRequest, isWorkflowRuntimeRequest } from './work-workflow-runtime.js';
 
 const PATH = "/api/work/workflows";
@@ -136,11 +136,18 @@ function normalizeGraph(input) {
 
   const description = input.description == null ? null : String(input.description);
   if (description && description.length > 4000) fail("Workflow descriptions are too long.");
+  if (input.projectId !== undefined && input.projectId !== null && typeof input.projectId !== "string") {
+    fail("Choose a valid project for this workflow.");
+  }
+  const projectId = input.projectId === undefined ? undefined : input.projectId == null ? null : clean(input.projectId);
+  if (projectId !== undefined && projectId !== null && (!projectId || projectId.length > 128)) {
+    fail("Choose a valid project for this workflow.");
+  }
   const workflowKey = clean(input.workflowKey) || clean(input.id);
   if (workflowKey.length > 160) fail("Workflow keys are too long.");
 
   return {
-    id: clean(input.id), workflowKey, revision: input.revision, displayName, description,
+    id: clean(input.id), workflowKey, revision: input.revision, displayName, description, projectId,
     entryNodeKey,
     inputSchema: jsonObject(input.inputSchema),
     outputSchema: jsonObject(input.outputSchema),
@@ -197,10 +204,13 @@ function mapEdge(row) {
   };
 }
 
-async function listWorkflows(db, accountId, { all = false } = {}) {
+async function listWorkflows(db, accountId, { all = false, id = null, projectId = null } = {}) {
+  if (projectId && !(await getAccountProject(db, accountId, projectId))) {
+    throw new WorkflowRequestError(404, "Project not found in this account.");
+  }
   const result = await db.prepare(
-    "SELECT * FROM agentsam_workflows WHERE scope_type='account' AND account_id=? AND (?=1 OR lifecycle='draft') ORDER BY updated_at DESC, rowid DESC",
-  ).bind(accountId, all ? 1 : 0).all();
+    "SELECT * FROM agentsam_workflows WHERE scope_type='account' AND account_id=? AND (?=1 OR lifecycle='draft') AND (? IS NULL OR id=?) AND (? IS NULL OR project_id=?) ORDER BY updated_at DESC, rowid DESC",
+  ).bind(accountId, all ? 1 : 0, id, id, projectId, projectId).all();
   const rows = result?.results || [];
   return Promise.all(rows.map(async (row) => {
     const [nodeResult, edgeResult] = await Promise.all([
@@ -213,6 +223,7 @@ async function listWorkflows(db, accountId, { all = false } = {}) {
       revision: Number(row.revision),
       scopeType: row.scope_type,
       accountId: row.account_id,
+      projectId: row.project_id || null,
       displayName: row.display_name,
       description: row.description,
       lifecycle: row.lifecycle,
@@ -229,7 +240,7 @@ async function listWorkflows(db, accountId, { all = false } = {}) {
 }
 
 export async function loadAccountWorkflow(db, accountId, id) {
-  return (await listWorkflows(db, accountId, id))[0] || null;
+  return (await listWorkflows(db, accountId, { all: true, id }))[0] || null;
 }
 
 function newRowId(prefix) {
@@ -238,8 +249,12 @@ function newRowId(prefix) {
 
 async function saveWorkflow(db, accountId, graph) {
   const current = await db.prepare(
-    "SELECT revision, scope_type, account_id, lifecycle FROM agentsam_workflows WHERE id=?",
+    "SELECT revision, scope_type, account_id, lifecycle, project_id FROM agentsam_workflows WHERE id=?",
   ).bind(graph.id).first();
+  const projectId = graph.projectId === undefined ? (current?.project_id || null) : graph.projectId;
+  if (projectId && !(await getAccountProject(db, accountId, projectId))) {
+    throw new WorkflowRequestError(404, "Project not found in this account.");
+  }
 
   if (current) {
     if (current.scope_type !== "account" || current.account_id !== accountId
@@ -279,14 +294,15 @@ async function saveWorkflow(db, accountId, graph) {
   const gate = "EXISTS (SELECT 1 FROM agentsam_workflows WHERE id=? AND scope_type='account' AND account_id=? AND lifecycle='draft' AND revision=? AND json_extract(ui_json,'$.__write_token')=?)";
 
   const header = db.prepare(
-    "INSERT INTO agentsam_workflows (id, workflow_key, revision, scope_type, account_id, display_name, description, entry_node_key, lifecycle, input_schema_json, output_schema_json, metadata_json, ui_json) " +
-    "VALUES (?, ?, 1, 'account', ?, ?, ?, ?, 'draft', ?, ?, ?, ?) " +
-    "ON CONFLICT(id) DO UPDATE SET workflow_key=excluded.workflow_key, revision=agentsam_workflows.revision+1, display_name=excluded.display_name, description=excluded.description, entry_node_key=excluded.entry_node_key, input_schema_json=excluded.input_schema_json, output_schema_json=excluded.output_schema_json, metadata_json=excluded.metadata_json, ui_json=excluded.ui_json, updated_at=unixepoch() " +
+    "INSERT INTO agentsam_workflows (id, workflow_key, revision, scope_type, account_id, project_id, display_name, description, entry_node_key, lifecycle, input_schema_json, output_schema_json, metadata_json, ui_json) " +
+    "VALUES (?, ?, 1, 'account', ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?) " +
+    "ON CONFLICT(id) DO UPDATE SET workflow_key=excluded.workflow_key, revision=agentsam_workflows.revision+1, project_id=excluded.project_id, display_name=excluded.display_name, description=excluded.description, entry_node_key=excluded.entry_node_key, input_schema_json=excluded.input_schema_json, output_schema_json=excluded.output_schema_json, metadata_json=excluded.metadata_json, ui_json=excluded.ui_json, updated_at=unixepoch() " +
     "WHERE agentsam_workflows.scope_type='account' AND agentsam_workflows.account_id=excluded.account_id AND agentsam_workflows.lifecycle='draft' AND agentsam_workflows.revision=?",
   ).bind(
     graph.id,
     graph.workflowKey,
     accountId,
+    projectId,
     graph.displayName,
     graph.description,
     graph.entryNodeKey,
@@ -338,6 +354,7 @@ async function saveWorkflow(db, accountId, graph) {
     revision,
     scopeType: "account",
     accountId,
+    projectId,
     lifecycle: "draft",
     nodes,
     edges,
@@ -357,6 +374,7 @@ function mapRun(row) {
     id: row.id,
     workflowId: row.workflow_id,
     workflowName: row.display_name || null,
+    projectId: row.project_id || null,
     status: row.status,
     waitingReason: row.waiting_reason,
     triggerKind: row.trigger_kind,
@@ -364,18 +382,24 @@ function mapRun(row) {
     createdAt: Number(row.created_at),
     startedAt: row.started_at == null ? null : Number(row.started_at),
     completedAt: row.completed_at == null ? null : Number(row.completed_at),
+    durationMs: row.started_at != null && row.completed_at != null
+      ? Math.max(0, (Number(row.completed_at) - Number(row.started_at)) * 1000) : null,
   };
 }
 
 /** Recent runs for this account, newest first; optionally one workflow. */
 async function listRuns(db, accountId, url) {
   const workflowId = clean(url.searchParams.get("workflow_id"));
+  const projectId = clean(url.searchParams.get("project_id"));
   if (workflowId && !WORKFLOW_ID.test(workflowId)) throw new WorkflowRequestError(400, "Invalid workflow id.");
+  if (projectId && !(await getAccountProject(db, accountId, projectId))) {
+    throw new WorkflowRequestError(404, "Project not found in this account.");
+  }
   const limit = Math.min(Math.max(Number.parseInt(url.searchParams.get("limit") || "20", 10) || 20, 1), 100);
   const result = await db.prepare(
     "SELECT r.*, w.display_name FROM agentsam_workflow_runs r JOIN agentsam_workflows w ON w.id=r.workflow_id " +
-    "WHERE r.account_id=? AND (?='' OR r.workflow_id=?) ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?",
-  ).bind(accountId, workflowId, workflowId, limit).all();
+    "WHERE r.account_id=? AND (?='' OR r.workflow_id=?) AND (?='' OR r.project_id=?) ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?",
+  ).bind(accountId, workflowId, workflowId, projectId, projectId, limit).all();
   return (result?.results || []).map(mapRun);
 }
 
@@ -423,8 +447,16 @@ export async function handleWorkflowCanvasRequest(request, env, actorId) {
   }
   if (method === "GET") {
     try {
-      return json(await listWorkflows(env.DB, accountId, { all: url.searchParams.get("lifecycle") === "all" }));
-    } catch {
+      const workflowId = clean(url.searchParams.get("workflow_id"));
+      if (workflowId && !WORKFLOW_ID.test(workflowId)) throw new WorkflowRequestError(400, "Invalid workflow id.");
+      const projectId = clean(url.searchParams.get("project_id")) || null;
+      return json(await listWorkflows(env.DB, accountId, {
+        all: url.searchParams.get("lifecycle") === "all",
+        id: workflowId || null,
+        projectId,
+      }));
+    } catch (error) {
+      if (error instanceof WorkflowRequestError) return json({ ok: false, error: error.message }, error.status);
       return json({ ok: false, error: "workflow_storage_unavailable" }, 503);
     }
   }
