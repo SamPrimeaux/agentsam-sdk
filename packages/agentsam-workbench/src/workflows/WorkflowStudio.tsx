@@ -56,7 +56,7 @@ const NODE_META: Record<WorkflowNodeKind, { label: string; description: string; 
   action: { label: "Action", description: "Run a routed capability or a pinned tool", Icon: Zap },
   agent: { label: "Agent", description: "Delegate a bounded task to an agent profile", Icon: Bot },
   branch: { label: "Branch", description: "Choose a path using a condition", Icon: GitBranch },
-  approval: { label: "Approval", description: "Pause for an explicit human decision", Icon: ShieldCheck },
+  approval: { label: "Approval", description: "Pause until an account owner or admin reviews", Icon: ShieldCheck },
   parallel: { label: "Parallel", description: "Start independent branches", Icon: Layers3 },
   join: { label: "Join", description: "Wait for incoming branches", Icon: Merge },
   output: { label: "Output", description: "Produce a workflow result", Icon: CircleDot },
@@ -594,15 +594,15 @@ function WorkflowInspector({
             <label className="as-wf-field"><span>Resource ID path</span><input value={String(selectedNode.config?.resource_id_path ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("resource_id_path", event.target.value)} placeholder="e.g. campaign.id" /></label>
             <label className="as-wf-field"><span>Resource revision path</span><input value={String(selectedNode.config?.resource_revision_path ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("resource_revision_path", event.target.value)} placeholder="e.g. campaign.revision" /></label>
             <label className="as-wf-checkbox"><input type="checkbox" checked={selectedNode.config?.requires_approval === true} disabled={!canEdit} onChange={(event) => patchConfig("requires_approval", event.target.checked)} /><span>Require human approval before this action</span></label>
-            <small>The approval gate binds to this operation, capability, resource ID and exact revision. The action handler must enforce the expected revision.</small>
+            <small>This pauses the run until an account owner or admin approves or rejects. The decision is recorded against this published workflow revision; it does not grant provider permissions or execute an action by itself.</small>
           </section>
           </>
         ) : null}
 
         {selectedNode.kind === "approval" ? (
           <section className="as-wf-inspector-section">
-            <h4>Approval authority</h4>
-            <label className="as-wf-field"><span>Action being approved</span><select value={String(selectedNode.config?.target_node_key ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("target_node_key", event.target.value)}><option value="">Choose a connected action</option>{graph.nodes.filter((candidate) => candidate.kind === "action").map((candidate) => <option key={candidate.nodeKey} value={candidate.nodeKey}>{candidate.title} · {candidate.nodeKey}</option>)}</select></label>
+            <h4>Human review</h4>
+            <label className="as-wf-field"><span>Related action (optional)</span><select value={String(selectedNode.config?.target_node_key ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("target_node_key", event.target.value)}><option value="">Choose a connected action</option>{graph.nodes.filter((candidate) => candidate.kind === "action").map((candidate) => <option key={candidate.nodeKey} value={candidate.nodeKey}>{candidate.title} · {candidate.nodeKey}</option>)}</select></label>
             <label className="as-wf-field"><span>Approval summary</span><input value={String(selectedNode.config?.action_summary ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("action_summary", event.target.value)} placeholder="What will this approval authorize?" /></label>
             <label className="as-wf-field"><span>Risk level</span><select value={String(selectedNode.config?.risk_level ?? "high")} disabled={!canEdit} onChange={(event) => patchConfig("risk_level", event.target.value)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label>
             <label className="as-wf-field"><span>Approval expires after <small>(seconds)</small></span><input type="number" min="60" max="86400" step="60" value={Number(selectedNode.config?.ttl_sec ?? 3600)} disabled={!canEdit} onChange={(event) => patchConfig("ttl_sec", Math.max(60, Math.min(86400, Number(event.target.value) || 3600)))} /></label>
@@ -629,13 +629,31 @@ function WorkflowInspector({
 
   if (selectedEdge && selectedEdgeIndex != null) {
     const patch = (next: Partial<WorkflowGraphEdge>) => onGraphChange(updateEdgeInGraph(graph, selectedEdgeIndex, next));
+    const condition = selectedEdge.condition ?? {};
+    const patchCondition = (next: Record<string, unknown>) => patch({ condition: { ...condition, ...next } });
+    const operator = String(condition.operator || 'eq');
+    const value = condition.value;
+    const valueType = typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'string';
     return (
       <div className="as-wf-inspector-content">
         <div className="as-wf-inspector-heading"><strong>Connection</strong><code>{selectedEdge.fromNodeKey} → {selectedEdge.toNodeKey}</code></div>
-        <label className="as-wf-field"><span>Condition type</span><select value={selectedEdge.conditionType} disabled={!canEdit} onChange={(event) => patch({ conditionType: event.target.value as WorkflowGraphEdge["conditionType"] })}><option value="always">Always</option><option value="status">Status</option><option value="field">Field</option><option value="branch">Branch</option></select></label>
+        <label className="as-wf-field"><span>Condition type</span><select value={selectedEdge.conditionType} disabled={!canEdit} onChange={(event) => {
+          const type = event.target.value as WorkflowGraphEdge["conditionType"];
+          patch({ conditionType: type, condition: type === 'status' ? { from_status: 'success' } : type === 'field' ? { path: '', operator: 'eq', value: true } : type === 'branch' ? { operator: 'eq', value: true } : {} });
+        }}><option value="always">Always</option><option value="status">Status</option><option value="field">Field</option><option value="branch">Branch</option></select></label>
+        {selectedEdge.conditionType === 'status' ? <label className="as-wf-field"><span>Continue when the previous step</span><select value={String(condition.from_status || 'success')} disabled={!canEdit} onChange={(event) => patchCondition({ from_status: event.target.value })}><option value="success">Succeeds</option><option value="failed">Fails</option><option value="rejected">Is rejected</option><option value="skipped">Is skipped</option></select></label> : null}
+        {selectedEdge.conditionType === 'field' || selectedEdge.conditionType === 'branch' ? <>
+          <label className="as-wf-field"><span>Field path</span><input value={String(condition.path || '')} disabled={!canEdit} onChange={(event) => patchCondition({ path: event.target.value })} placeholder="$.prior_outputs.plan.parsed.reference_required" /></label>
+          <label className="as-wf-field"><span>Comparison</span><select value={operator} disabled={!canEdit} onChange={(event) => patchCondition({ operator: event.target.value })}><option value="eq">Equals</option><option value="neq">Does not equal</option><option value="gt">Greater than</option><option value="gte">At least</option><option value="lt">Less than</option><option value="lte">At most</option><option value="contains">Contains</option><option value="exists">Exists</option><option value="truthy">Is true</option></select></label>
+          {!['exists','truthy'].includes(operator) ? <>
+            <label className="as-wf-field"><span>Value type</span><select value={valueType} disabled={!canEdit} onChange={(event) => patchCondition({ value: event.target.value === 'boolean' ? true : event.target.value === 'number' ? 0 : '' })}><option value="string">Text</option><option value="number">Number</option><option value="boolean">True / false</option></select></label>
+            {valueType === 'boolean' ? <label className="as-wf-field"><span>Value</span><select value={String(value ?? true)} disabled={!canEdit} onChange={(event) => patchCondition({ value: event.target.value === 'true' })}><option value="true">True</option><option value="false">False</option></select></label> :
+              <label className="as-wf-field"><span>Value</span><input type={valueType === 'number' ? 'number' : 'text'} value={value == null ? '' : String(value)} disabled={!canEdit} onChange={(event) => patchCondition({ value: valueType === 'number' ? Number(event.target.value) : event.target.value })} /></label>}
+          </> : null}
+        </> : null}
         <label className="as-wf-field"><span>Priority</span><input type="number" value={selectedEdge.priority ?? 0} disabled={!canEdit} onChange={(event) => patch({ priority: Number(event.target.value) || 0 })} /></label>
         <label className="as-wf-field"><span>Connector label</span><input value={selectedEdge.ui?.label ?? ""} disabled={!canEdit} onChange={(event) => patch({ ui: { ...selectedEdge.ui, label: event.target.value } })} placeholder="Optional label" /></label>
-        <label className="as-wf-checkbox"><input type="checkbox" checked={Boolean(selectedEdge.isFallback)} disabled={!canEdit} onChange={(event) => patch({ isFallback: event.target.checked })} /><span>Fallback connection</span></label>
+        <label className="as-wf-checkbox"><input type="checkbox" checked={Boolean(selectedEdge.isFallback)} disabled={!canEdit || selectedEdge.conditionType !== 'always'} onChange={(event) => patch({ isFallback: event.target.checked })} /><span>Fallback connection</span></label>
         {canEdit ? <button type="button" className="as-wf-danger-button" onClick={() => onDeleteEdge(selectedEdgeIndex)}><Trash2 size={15} /> Remove connection</button> : null}
       </div>
     );
@@ -758,7 +776,9 @@ export function WorkflowStudio({
       setConnectFrom(null);
       return;
     }
-    const duplicate = workflow.edges.some((edge) => edge.fromNodeKey === connectFrom && edge.toNodeKey === nodeKey && edge.conditionType === "always" && (edge.priority ?? 0) === 0);
+    const siblings = workflow.edges.filter((edge) => edge.fromNodeKey === connectFrom);
+    const priority = siblings.length ? Math.max(...siblings.map(edge => Number(edge.priority || 0))) + 1 : 0;
+    const duplicate = siblings.some((edge) => edge.toNodeKey === nodeKey && edge.conditionType === "always");
     if (!duplicate) {
       emitChange({
         ...workflow,
@@ -766,7 +786,7 @@ export function WorkflowStudio({
           fromNodeKey: connectFrom,
           toNodeKey: nodeKey,
           conditionType: "always",
-          priority: 0,
+          priority,
           isFallback: false,
           ui: {},
         }],

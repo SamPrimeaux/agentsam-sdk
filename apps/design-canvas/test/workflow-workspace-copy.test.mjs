@@ -3,9 +3,18 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../src/WorkflowWorkspace.tsx', import.meta.url), 'utf8');
+const runPanel = await readFile(new URL('../src/WorkflowRunPanel.tsx', import.meta.url), 'utf8');
 
-test('workflow workspace copy describes saved workspace drafts, not device-only storage', () => {
+test('workflow library shows real graph covers and saved drafts plus published workflows', () => {
   assert.match(source, /Workflow storage is unavailable/);
-  assert.match(source, /Your saved workflow drafts will appear here/);
+  assert.match(source, /import \{ WorkflowCover \}/);
+  assert.match(source, /pt-wf-gallery/);
+  assert.match(source, /lifecycle=all/);
+  assert.match(source, /Published/);
+  assert.match(source, /Create a draft/);
+  assert.match(source, /canApprove=\{membership\?\.canManageGrants===true\}/);
+  assert.match(runPanel, /pendingApproval/);
+  assert.match(runPanel, />Approve</);
+  assert.match(runPanel, />Reject</);
   assert.doesNotMatch(source, /Local workflow storage is unavailable|on this device/);
 });

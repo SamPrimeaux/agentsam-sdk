@@ -22,8 +22,9 @@ function fixture(t) {
   const env = { DB, AGENTSAM_WAI: { run: async () => ({ response: { message: 'done' } }) }, CANVAS_WORKFLOW: {
     async create({ id, params }) {
       assert(!instances.has(id));
-      const state = { status: 'queued' };
-      const instance = { params, status: async () => ({ ...state }),
+      const state = { status: 'queued', events: [] };
+      const instance = { params, events: state.events, status: async () => ({ ...state }),
+        sendEvent: async event => { state.events.push(event); },
         pause: async () => { state.status = 'paused'; },
         resume: async () => { state.status = 'running'; },
         terminate: async () => { state.status = 'terminated'; } };
@@ -47,14 +48,14 @@ function fixture(t) {
   return { DB, env, id, graph, invoke, instances };
 }
 
-test('analyze and publish gate the exact saved revision and reject unsupported graphs', async t => {
+test('analyze and publish gate the exact saved revision and reject unsupported action graphs', async t => {
   const f = fixture(t);
   const { id, invoke, graph } = f;
-  const blocked = { ...graph, nodes: [{ nodeKey: 'write', kind: 'approval', title: 'Review' }, graph.nodes[1]] };
+  const blocked = { ...graph, nodes: [{ nodeKey: 'write', kind: 'action', title: 'Run action', resolutionMode: 'routed', capabilityKey: 'test.capability' }, graph.nodes[1]] };
   assert.equal((await invoke('', 'PUT', blocked)).status, 200);
   const report = await (await invoke('/'+id+'/analyze', 'POST', {})).json();
   assert.equal(report.runnable, false);
-  assert.match(report.errors.join(' '), /approval steps/);
+  assert.match(report.errors.join(' '), /action steps are not supported/);
   assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 1 })).status, 422);
   const saved = await (await invoke('', 'PUT', { ...graph, revision: 1 })).json();
   assert.equal(saved.revision, 2);
@@ -226,4 +227,125 @@ test('project-bound workflow runs persist the project association as a run snaps
   assert.equal(response.run.projectId, 'project_runtime');
   const row = await DB.prepare('SELECT project_id FROM agentsam_workflow_runs WHERE id=?').bind(response.run.id).first();
   assert.equal(row.project_id, 'project_runtime');
+});
+
+test('conditional field edges execute only the selected branch and persist the result', async t => {
+  const f = fixture(t);
+  const { DB, id, invoke, graph, instances, env } = f;
+  let calls = 0;
+  env.AGENTSAM_WAI.run = async () => ({
+    response: calls++ === 0 ? { reference_required: true } : { message: 'reference generated' },
+  });
+  const branchGraph = {
+    ...graph,
+    entryNodeKey: 'plan',
+    inputSchema: { type: 'object' },
+    outputSchema: { type: 'object' },
+    nodes: [
+      { nodeKey: 'plan', kind: 'agent', title: 'Plan', config: { system_prompt: 'Decide whether a reference is required.' } },
+      { nodeKey: 'gate', kind: 'branch', title: 'Reference required?', config: { branch_field: 'reference_required', source: 'prior_outputs.plan' } },
+      { nodeKey: 'reference', kind: 'agent', title: 'Generate reference', config: { system_prompt: 'Generate the reference.' } },
+      { nodeKey: 'done', kind: 'output', title: 'Return result' },
+    ],
+    edges: [
+      { fromNodeKey: 'plan', toNodeKey: 'gate', conditionType: 'always' },
+      { fromNodeKey: 'gate', toNodeKey: 'reference', conditionType: 'field', condition: { path: '$.prior_outputs.plan.reference_required', operator: 'eq', value: true }, priority: 0 },
+      { fromNodeKey: 'gate', toNodeKey: 'done', conditionType: 'field', condition: { path: '$.prior_outputs.plan.reference_required', operator: 'eq', value: false }, priority: 1 },
+      { fromNodeKey: 'reference', toNodeKey: 'done', conditionType: 'always' },
+    ],
+  };
+  await invoke('', 'PUT', branchGraph);
+  const report = await (await invoke('/' + id + '/analyze', 'POST', {})).json();
+  assert.equal(report.runnable, true, report.errors.join(' '));
+  await invoke('/' + id + '/publish', 'POST', { revision: 1 });
+  const started = await (await invoke('/' + id + '/start', 'POST', { input: {} }, { key: 'conditional-branch-run' })).json();
+  await executeCanvasWorkflow(env, instances.get(started.run.id).params, { do: async (...args) => args.at(-1)() }, loadAccountWorkflow);
+  const completed = await (await invoke('/' + id + '/runs/' + started.run.id, 'GET')).json();
+  assert.equal(completed.run.status, 'completed');
+  assert.deepEqual(completed.run.output, { message: 'reference generated' });
+  assert.equal(calls, 2);
+});
+
+test('approval steps wait durably, record decisions, and stop on rejection', async t => {
+  const approvedFixture = fixture(t);
+  const { DB, id, invoke, graph, instances, env } = approvedFixture;
+  const approvalGraph = {
+    ...graph,
+    inputSchema: { type: 'object' },
+    outputSchema: { type: 'object' },
+    entryNodeKey: 'review',
+    nodes: [
+      { nodeKey: 'review', kind: 'approval', title: 'Review brief', config: { action_summary: 'Review the brief before it is shared.', ttl_sec: 600 } },
+      { nodeKey: 'done', kind: 'output', title: 'Return reviewed brief' },
+    ],
+    edges: [{ fromNodeKey: 'review', toNodeKey: 'done', conditionType: 'always' }],
+  };
+  await invoke('', 'PUT', approvalGraph);
+  const report = await (await invoke('/' + id + '/analyze', 'POST', {})).json();
+  assert.equal(report.runnable, true, report.errors.join(' '));
+  await invoke('/' + id + '/publish', 'POST', { revision: 1 });
+  const started = await (await invoke('/' + id + '/start', 'POST', { input: { brief: 'draft' } }, { key: 'approval-accepted-run' })).json();
+  const instance = instances.get(started.run.id);
+  const step = {
+    do: async (...args) => args.at(-1)(),
+    waitForEvent: async (_name, options) => {
+      const row = await DB.prepare('SELECT metadata_json FROM agentsam_workflow_runs WHERE id=?').bind(started.run.id).first();
+      const pending = JSON.parse(row.metadata_json).pendingApproval;
+      assert.equal(options.type, pending.eventType);
+      const approvalResponse = await invoke('/' + id + '/runs/' + started.run.id + '/approvals/' + pending.id, 'POST', { decision: 'approved', note: 'Reviewed.' });
+      assert.equal(approvalResponse.status, 200);
+      return { payload: { approvalId: pending.id, decision: 'approved', actorId: 'user_a', accountId: 'acct_a', note: 'Reviewed.', decidedAt: Date.now() } };
+    },
+  };
+  await executeCanvasWorkflow(env, instance.params, step, loadAccountWorkflow);
+  const completed = await (await invoke('/' + id + '/runs/' + started.run.id, 'GET')).json();
+  assert.equal(completed.run.status, 'completed');
+  const metadata = await DB.prepare('SELECT metadata_json FROM agentsam_workflow_runs WHERE id=?').bind(started.run.id).first();
+  assert.equal(JSON.parse(metadata.metadata_json).approvalHistory[0].decision, 'approved');
+  assert.equal(JSON.parse(metadata.metadata_json).pendingApproval, undefined);
+
+  const rejectedFixture = fixture(t);
+  const rejectedGraph = { ...rejectedFixture.graph, inputSchema: { type: 'object' }, outputSchema: { type: 'object' },
+    entryNodeKey: 'review',
+    nodes: [
+      { nodeKey: 'review', kind: 'approval', title: 'Review brief', config: { action_summary: 'Review the brief.', ttl_sec: 600 } },
+      rejectedFixture.graph.nodes[1],
+    ],
+    edges: [{ fromNodeKey: 'review', toNodeKey: 'done', conditionType: 'always' }],
+  };
+  await rejectedFixture.invoke('', 'PUT', rejectedGraph);
+  await rejectedFixture.invoke('/' + rejectedFixture.id + '/publish', 'POST', { revision: 1 });
+  const rejectedStart = await (await rejectedFixture.invoke('/' + rejectedFixture.id + '/start', 'POST', { input: {} }, { key: 'approval-rejected-run' })).json();
+  await executeCanvasWorkflow(rejectedFixture.env, rejectedFixture.instances.get(rejectedStart.run.id).params, {
+    do: async (...args) => args.at(-1)(),
+    waitForEvent: async () => {
+      const row = await rejectedFixture.DB.prepare('SELECT metadata_json FROM agentsam_workflow_runs WHERE id=?').bind(rejectedStart.run.id).first();
+      const pending = JSON.parse(row.metadata_json).pendingApproval;
+      return { payload: { approvalId: pending.id, decision: 'rejected', actorId: 'user_a', accountId: 'acct_a', decidedAt: Date.now() } };
+    },
+  }, loadAccountWorkflow);
+  const rejected = await (await rejectedFixture.invoke('/' + rejectedFixture.id + '/runs/' + rejectedStart.run.id, 'GET')).json();
+  assert.equal(rejected.run.status, 'cancelled');
+  assert.equal(rejected.run.output.status, 'rejected');
+});
+
+test('production-length run IDs support run reads and owner/admin approval decisions', async t => {
+  const { DB, id, invoke, graph, instances } = fixture(t);
+  await invoke('', 'PUT', graph);
+  await invoke('/' + id + '/publish', 'POST', { revision: 1 });
+  const runId = 'wrun_0123456789abcdef';
+  const pending = { id: 'appr_0123456789abcdef0123456789abcdef', eventType: 'approval_0123456789abcdef0123456789abcdef', nodeKey: 'review', title: 'Review', actionSummary: 'Review this action.', createdAt: Date.now(), expiresAt: Date.now() + 60000 };
+  const metadata = { revision: 1, actorId: 'user_a', pendingApproval: pending };
+  await DB.prepare("INSERT INTO agentsam_workflow_runs (id,workflow_id,account_id,trigger_kind,status,waiting_reason,input_json,output_json,error_json,cf_workflow_instance_id,metadata_json,created_at,updated_at) VALUES (?,?,?,'manual','waiting','human_input','{}','{}','{}',?,?,unixepoch(),unixepoch())")
+    .bind(runId, id, 'acct_a', runId, JSON.stringify(metadata)).run();
+  const instance = { events: [], status: async () => ({ status: 'waiting' }), sendEvent: async event => { instance.events.push(event); } };
+  instances.set(runId, instance);
+  const detail = await (await invoke('/' + id + '/runs/' + runId, 'GET')).json();
+  assert.equal(detail.run.status, 'waiting');
+  assert.equal(detail.run.pendingApproval.id, pending.id);
+  const path = '/' + id + '/runs/' + runId + '/approvals/' + pending.id;
+  assert.equal((await invoke(path, 'POST', { decision: 'approved' }, { actor: 'viewer' })).status, 403);
+  assert.equal((await invoke(path, 'POST', { decision: 'approved' })).status, 200);
+  assert.equal(instance.events[0].type, pending.eventType);
+  assert.equal(instance.events[0].payload.decision, 'approved');
 });

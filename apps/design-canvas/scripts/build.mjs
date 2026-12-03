@@ -1,11 +1,14 @@
 import { build } from 'esbuild';
-import { cpSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 const here=fileURLToPath(new URL('../',import.meta.url));
 const root=resolve(here,'../..');
 const out=resolve(here,'dist');
+const localStudioModules=resolve(root,'apps/local-studio/node_modules');
+const reactRuntime=existsSync(resolve(localStudioModules,'react'))?resolve(localStudioModules,'react'):resolve(root,'node_modules/react');
+const reactDomRuntime=existsSync(resolve(localStudioModules,'react-dom'))?resolve(localStudioModules,'react-dom'):resolve(root,'node_modules/react-dom');
 rmSync(out,{recursive:true,force:true});mkdirSync(out,{recursive:true});
 execFileSync(process.execPath,[resolve(here,'scripts/generate-documents.mjs')],{stdio:'inherit'});
 // Build the shared Workbench frame first so the standalone app never bundles stale JS or CSS.
@@ -24,8 +27,8 @@ await build({
   '@':resolve(root,'apps/local-studio/frontend/src'),
   // The standalone bundle imports shared Workbench components from the Local Studio tree.
   // Resolve every React import to the host's single runtime to avoid invalid-hook-call failures.
-  'react':resolve(root,'apps/local-studio/node_modules/react'),
-  'react-dom':resolve(root,'apps/local-studio/node_modules/react-dom')
+  'react':reactRuntime,
+  'react-dom':reactDomRuntime
  }
 });
 cpSync(resolve(here,'index.html'),resolve(out,'index.html'));

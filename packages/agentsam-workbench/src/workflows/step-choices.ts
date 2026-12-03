@@ -16,8 +16,8 @@ const common: WorkflowStepChoice[] = [
   { id: 'approval', kind: 'approval', label: 'Request approval', hint: 'Wait for someone to review and approve the next action.', group: 'Common steps' },
   { id: 'output', kind: 'output', label: 'Return a result', hint: 'Choose what this workflow should hand back.', group: 'Common steps' },
   { id: 'branch', kind: 'branch', label: 'Choose a path', hint: 'Continue in different ways depending on a condition.', group: 'Logic' },
-  { id: 'parallel', kind: 'parallel', label: 'Do steps in parallel', hint: 'Start independent steps at the same time.', group: 'Logic' },
-  { id: 'join', kind: 'join', label: 'Wait for all paths', hint: 'Continue once the connected paths have finished.', group: 'Logic' },
+  { id: 'parallel', kind: 'parallel', label: 'Do steps in parallel', hint: 'Parallel execution is not available in the hosted runner yet.', group: 'Logic', disabled: true },
+  { id: 'join', kind: 'join', label: 'Wait for all paths', hint: 'Join steps are not available in the hosted runner yet.', group: 'Logic', disabled: true },
 ];
 
 export function workflowStepChoices(capabilities: WorkflowCapabilityOption[], tools: WorkflowToolOption[]): WorkflowStepChoice[] {
