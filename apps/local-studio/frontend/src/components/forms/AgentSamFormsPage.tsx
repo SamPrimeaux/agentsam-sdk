@@ -178,8 +178,8 @@ export function AgentSamFormsPage(){
           <a href={"/forms/embed/"+active.id} target="_blank" rel="noopener noreferrer"><Eye size={15}/> Open</a>
           <button onClick={()=>void copyEmbed("form")}><Code2 size={15}/> Copy form embed</button>
           {active.document.chat?.enabled&&<>
-            <a href={"/forms/embed/"+active.id+"?view=chat"} target="_blank" rel="noopener noreferrer"><MessageCircle size={15}/> Open help chat</a>
-            <button onClick={()=>void copyEmbed("chat")}><Code2 size={15}/> Copy chat embed</button>
+            <a href={"/forms/embed/"+active.id+"?view=chat"} target="_blank" rel="noopener noreferrer"><MessageCircle size={15}/> Preview assistant</a>
+            <button onClick={()=>void copyEmbed("chat")}><Code2 size={15}/> Copy assistant embed</button>
           </>}
         </>}
         <button disabled={busy||dirty} onClick={togglePublish}>{active.status==="published"?"Unpublish":"Publish"}</button>
@@ -266,15 +266,15 @@ export function AgentSamFormsPage(){
           <div className="as-forms-section-title">Appearance</div>
           <div className="as-forms-swatches">{colors.map(c=><IconAction key={c} label={"Use "+c+" accent"} hint={"Use "+c+" accent color"} className="as-forms-swatch" style={{"--form-swatch":c} as CSSProperties} onClick={()=>changeDoc(d=>({...d,appearance:{...d.appearance,accent:c,button:c}}))}><span className="sr-only">Use {c} accent</span></IconAction>)}</div>
           <label className="as-forms-setting">Background<input type="color" value={doc.appearance.background} onChange={e=>changeDoc(d=>({...d,appearance:{...d.appearance,background:e.target.value}}))}/></label>
-          <div className="as-forms-section-title">Help chat</div>
-          <label className="as-forms-toggle"><input type="checkbox" checked={doc.chat?.enabled===true} onChange={e=>updateChat(c=>({...c,enabled:e.target.checked}))}/> Offer a help chat</label>
-          <p className="as-forms-chat-note">Answer common questions with the replies you approve. Visitors can open this form when they need the team. Only published content is visible to visitors.</p>
+          <div className="as-forms-section-title">Website assistant</div>
+          <label className="as-forms-toggle"><input type="checkbox" checked={doc.chat?.enabled===true} onChange={e=>updateChat(c=>({...c,enabled:e.target.checked}))}/> Show a website assistant</label>
+          <p className="as-forms-chat-note">Give visitors quick answers using information your team approves. When they need more help, they can open your published contact form. Only published answers appear on your site.</p>
           {doc.chat?.enabled&&<>
-            <label className="as-forms-setting">Chat title<input value={doc.chat.title} maxLength={70} onChange={e=>updateChat(c=>({...c,title:e.target.value}))}/></label>
-            <label className="as-forms-setting">Greeting<textarea value={doc.chat.greeting} maxLength={300} onChange={e=>updateChat(c=>({...c,greeting:e.target.value}))}/></label>
+            <label className="as-forms-setting">Assistant name<input value={doc.chat.title} maxLength={70} onChange={e=>updateChat(c=>({...c,title:e.target.value}))}/></label>
+            <label className="as-forms-setting">Welcome message<textarea value={doc.chat.greeting} maxLength={300} onChange={e=>updateChat(c=>({...c,greeting:e.target.value}))}/></label>
             <div className="as-forms-chat-questions">
               {doc.chat.questions.map((item,i)=><div className="as-forms-chat-question" key={i}>
-                <label className="as-forms-setting">Question {i+1}<input value={item.question} maxLength={160} onChange={e=>updateChat(c=>({...c,questions:c.questions.map((q,j)=>j===i?{...q,question:e.target.value}:q)}))}/></label>
+                <label className="as-forms-setting">Visitor question {i+1}<input value={item.question} maxLength={160} onChange={e=>updateChat(c=>({...c,questions:c.questions.map((q,j)=>j===i?{...q,question:e.target.value}:q)}))}/></label>
                 <label className="as-forms-setting">Approved answer<textarea value={item.answer} maxLength={1000} onChange={e=>updateChat(c=>({...c,questions:c.questions.map((q,j)=>j===i?{...q,answer:e.target.value}:q)}))}/></label>
                 <button type="button" className="as-forms-danger" onClick={()=>updateChat(c=>({...c,questions:c.questions.filter((_,j)=>j!==i)}))}><Trash2 size={14}/> Remove question</button>
               </div>)}
