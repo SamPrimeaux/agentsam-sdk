@@ -225,10 +225,16 @@ test('FAQ chat is opt-in, exposes only published questions, and reuses the publi
   assert.match(csp,/connect-src 'none'; form-action 'none'/);
   const html=await response.text();
   assert.ok(html.includes('<script nonce="'+nonce+'">'));
+  assert.ok(html.includes('assistant-card'));
+  assert.ok(html.includes('HELP CENTER'));
+  assert.ok(html.includes('Popular questions'));
   assert.ok(html.includes('Where do you ship?'));
   assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
   assert.ok(!html.includes('<script>alert'));
+  assert.ok(html.includes('assistant-handoff'));
   assert.ok(html.includes('href="/forms/embed/'+id+'"'));
+  assert.ok(html.includes('Answers come from this website’s approved help content.'));
+  assert.doesNotMatch(html,/fetch\s*\(|XMLHttpRequest|WebSocket|https:\/\//);
   const form=await handleAgentSamFormsPublic(call('/forms/embed/'+id),{DB:db});
   assert.equal(form.headers.get('referrer-policy'),'same-origin');
   assert.equal(await (await open('HEAD')).text(),'');
