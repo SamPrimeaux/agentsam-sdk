@@ -341,3 +341,44 @@ test('media library metadata updates preserve provider bytes and owner-scope fav
   assert.equal(denied.status, 404);
   assert.equal(wrongOwner.calls.some(call => call.sql.startsWith('UPDATE')), false);
 });
+
+test('Canvas and SamSketch editor documents are labeled as created, not AgentSam-generated', async () => {
+  const h = dbHarness({ rows: { artifacts: [
+    artifactRow({ id: 'canvas_1', name: 'Portfolio Case Study', source: 'canvas.editor',
+      artifact_type: 'design-canvas', metadata_json: '{"creativeType":"slides","artboardCount":6}' }),
+    artifactRow({ id: 'sketch_1', name: 'Imported 3D scene', source: 'samsketch.editor',
+      artifact_type: 'samsketch-scene' }),
+    artifactRow({ id: 'generated_1', name: 'Generated brief', source: 'agent_response' }),
+  ] } });
+
+  const items = await listAccountLibraryResources(h.DB, 'owner_1');
+  assert.equal(items[0].sourceKind, 'created');
+  assert.equal(items[0].sourceLabel, 'Canvas');
+  assert.equal(items[1].sourceKind, 'created');
+  assert.equal(items[1].sourceLabel, 'SamSketch');
+  assert.equal(items[2].sourceKind, 'generated');
+  assert.equal(items[2].sourceLabel, 'Generated');
+});
+
+test('provider media uses registered public preview URLs and keeps upload provenance separate', async () => {
+  const h = dbHarness({ rows: { media: [
+    { id: 'qa_preview', filename: 'device-matrix.svg', media_kind: 'image', content_type: 'image/svg+xml',
+      provider: 'r2', source_uri: null, size_bytes: 512, updated_at: 1762500000,
+      metadata_json: JSON.stringify({ source: 'agent_sam', role: 'workflow-preview',
+        set_key: 'responsive-interface-qa-suite',
+        public_url: 'https://cdn.example/device-matrix.svg' }) },
+    { id: 'uploaded_image', filename: 'my-upload.png', media_kind: 'image', content_type: 'image/png',
+      provider: 'cloudflare_images', source_uri: 'https://images.example/my-upload.png', size_bytes: 1024,
+      updated_at: 1762500000, metadata_json: '{"sourceKind":"uploaded"}' },
+  ] } });
+
+  const items = await listAccountLibraryResources(h.DB, 'owner_1');
+  assert.equal(items[0].id, 'media:qa_preview');
+  assert.equal(items[0].open, 'https://cdn.example/device-matrix.svg');
+  assert.equal(items[0].preview, 'https://cdn.example/device-matrix.svg');
+  assert.equal(items[0].sourceKind, 'generated');
+  assert.equal(items[0].sourceLabel, 'PrimeTech preview');
+  assert.equal(items[1].id, 'media:uploaded_image');
+  assert.equal(items[1].sourceKind, 'uploaded');
+  assert.equal(items[1].open, 'https://images.example/my-upload.png');
+});

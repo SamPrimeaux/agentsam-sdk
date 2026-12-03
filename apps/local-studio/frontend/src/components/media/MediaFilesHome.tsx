@@ -17,7 +17,7 @@ import { mediaConnectUrl } from "./media-utils";
 type FilesTab = "suggested" | "pages" | "slides" | "sheets" | "sites" | "favorites" | "folders" | "images" | "all";
 type FilesView = "grid" | "list";
 type ProviderFilter = "all" | "agentsam" | "cloudflare-r2" | "cloudflare-images" | "cloudflare-stream" | "google-drive" | "local" | "cms";
-type SourceFilter = "all" | "uploaded" | "generated";
+type SourceFilter = "all" | "uploaded" | "generated" | "created";
 
 type LibraryItem = {
   id: string;
@@ -91,7 +91,7 @@ function safeProvider(value: string | null): ProviderFilter {
   return PROVIDERS.some((provider) => provider.value === value) ? value as ProviderFilter : "all";
 }
 function safeSource(value: string | null): SourceFilter {
-  return value === "uploaded" || value === "generated" ? value : "all";
+  return value === "uploaded" || value === "generated" || value === "created" ? value : "all";
 }
 function readSessionValue(key: string) {
   try { return typeof window !== "undefined" ? window.sessionStorage.getItem(key) || "" : ""; }
@@ -634,7 +634,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
             {normalizedKind(item) === "image" && item.preview ? <img src={item.preview} alt="" loading="lazy" /> : <Icon size={34} strokeWidth={1.5} />}
           </span>
           <span className="agentsam-files-card__footer">
-            <span>{item.sourceKind === "generated" ? "Generated" : item.sourceKind === "uploaded" ? "Uploaded" : fileTypeLabel(item)}{dateLabel(item) ? ` · ${dateLabel(item)}` : ""}</span>
+            <span>{item.sourceKind === "uploaded" ? "Uploaded" : item.sourceKind === "generated" ? (item.sourceLabel || "Generated") : item.sourceKind === "created" ? (item.sourceLabel || "Created in app") : (item.sourceLabel || fileTypeLabel(item))}{dateLabel(item) ? ` · ${dateLabel(item)}` : ""}</span>
             {(() => { const ProviderIcon = item.provider === "google-drive" ? Cloud : item.provider === "cms" ? Globe2 : item.provider === "agentsam" ? Sparkles : item.provider === "local" ? HardDrive : Cloud; return <span className="agentsam-files-card__provider" title={providerLabel(item)}><ProviderIcon size={13} /></span>; })()}
           </span>
         </button>
@@ -773,6 +773,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
                 <DropdownMenu.RadioItem value="all"><span className="agentsam-files-radio-dot" /> All</DropdownMenu.RadioItem>
                 <DropdownMenu.RadioItem value="uploaded"><span className="agentsam-files-radio-dot" /> Uploaded</DropdownMenu.RadioItem>
                 <DropdownMenu.RadioItem value="generated"><span className="agentsam-files-radio-dot" /> Generated</DropdownMenu.RadioItem>
+                <DropdownMenu.RadioItem value="created"><span className="agentsam-files-radio-dot" /> Created in editors</DropdownMenu.RadioItem>
               </DropdownMenu.RadioGroup>
               <DropdownMenu.Separator />
               <DropdownMenu.Label>Storage provider</DropdownMenu.Label>
@@ -814,6 +815,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
       </nav>
 
       <main className="agentsam-files-content">
+        <div className="agentsam-files-content-inner">
         {authRequired ? <div className="agentsam-files-empty agentsam-files-auth-required"><span className="agentsam-files-empty__icon"><HardDrive size={30} /></span><h2>Sign in to view your files</h2><p>This local preview is connected to your account library, but it needs an authenticated Studio session before it can read your files and projects. Sign in to this local Studio session, then refresh.</p><button type="button" className="agentsam-files-button is-primary" onClick={() => void loadLibrary(true)} disabled={refreshing}>{refreshing ? <Loader2 size={15} className="agentsam-media-spin" /> : <RefreshCw size={15} />} Refresh files</button></div> : <>
         {loadError ? <div className="agentsam-files-error"><Info size={16} /> <span>{loadError}</span><button type="button" onClick={() => setLoadError(null)} aria-label="Dismiss"><X size={15} /></button></div> : null}
         {cleanupMode ? <section className="agentsam-files-cleanup">
@@ -844,6 +846,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
           </>
         )}
         </>}
+        </div>
       </main>
 
       {selected.size ? <div className="agentsam-files-selection-bar">
