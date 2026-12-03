@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkflowGraph } from '@inneranimalmedia/agentsam-workbench/workflows';
 
 type Run = { id: string; status: string; executionStatus?: string; scheduledAt?: string; output?: object; error?: string };
-type Report = { runnable: boolean; errors: string[] };
+type Report = { runnable: boolean; errors: string[]; history: { total: number; byStatus: Record<string, number>; averageCompletedSeconds: number | null } };
 const terminal = new Set(['completed', 'failed', 'cancelled', 'timed_out']);
 
 export async function workflowCommand<T>(id: string, path: string, body?: object, key?: string): Promise<T> {
@@ -79,7 +79,10 @@ export function WorkflowRunPanel({ graph, save, onPublished, onClose }: {
       })}>Publish</button>}
     </div>
     {report && <div role="status">{report.runnable ? <p>Graph and runtime binding are ready. No steps were executed.</p> :
-      <ul>{report.errors.map(message => <li key={message}>{message}</li>)}</ul>}</div>}
+      <ul>{report.errors.map(message => <li key={message}>{message}</li>)}</ul>}
+      <p>{report.history.total} recorded runs · {report.history.byStatus.completed ?? 0} completed · {report.history.byStatus.failed ?? 0} failed</p>
+      {report.history.averageCompletedSeconds !== null && <p>Average completed run: {Math.round(report.history.averageCompletedSeconds)} s</p>}
+    </div>}
     {active && <>
       <label>Run inputs (JSON)<textarea spellCheck={false} value={input} onChange={event => setInput(event.target.value)} /></label>
       {Boolean(graph.inputSchema?.properties) && <details><summary>Input schema</summary><pre>{JSON.stringify(graph.inputSchema, null, 2)}</pre></details>}
