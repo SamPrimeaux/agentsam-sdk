@@ -10,7 +10,8 @@
     "precheck": "npm run prebuild",
     "check": "node scripts/verify-assets.mjs && tsc --noEmit",
     "test": "node scripts/verify-assets.mjs && node --test test/*.test.mjs",
-    "prebuild": "npm --prefix ../../packages/agentsam-occt run build && npm --prefix ../../packages/agentsam-workbench run build"
+    "prebuild": "npm --prefix ../../packages/agentsam-occt run build && npm --prefix ../../packages/agentsam-workbench run build",
+    "build:occt-browser": "node scripts/build-browser-occt.mjs"
   },
   "dependencies": {
     "@inneranimalmedia/agentsam-3d-viewer": "2.6.18",
@@ -18,7 +19,6 @@
     "@inneranimalmedia/agentsam-workbench": "file:../../packages/agentsam-workbench",
     "ajv": "^8.20.0",
     "fflate": "^0.8.2",
-    "opencascade.js": "^2.0.0-beta.b5ff984",
     "opentype.js": "^1.3.4",
     "react": "^19.3.1",
     "three": "^0.180.0"

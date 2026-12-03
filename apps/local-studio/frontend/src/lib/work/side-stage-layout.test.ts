@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeSideDock, reorderSideTabs, shouldRestoreSideStageOnStartup } from "./side-stage-layout.ts";
+import { normalizeSideDock, resolveSideDock, reorderSideTabs, shouldRestoreSideStageOnStartup } from "./side-stage-layout.ts";
 
 test("normalizes persisted Side Stage docking without changing the Chat/Work default", () => {
   assert.equal(normalizeSideDock("left"), "left");
@@ -8,6 +8,12 @@ test("normalizes persisted Side Stage docking without changing the Chat/Work def
   assert.equal(normalizeSideDock("auto"), "auto");
   assert.equal(normalizeSideDock("unexpected"), "auto");
   assert.equal(normalizeSideDock(null), "auto");
+});
+
+test("opens the Side Stage on the right by default while preserving explicit user placement", () => {
+  assert.equal(resolveSideDock("auto"), "right");
+  assert.equal(resolveSideDock("right"), "right");
+  assert.equal(resolveSideDock("left"), "left");
 });
 
 test("reorders stable Side Stage tab identities in either direction", () => {

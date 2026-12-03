@@ -14,6 +14,12 @@ import { assertWorkspaceFile, normalizeWorkspacePath, type FileWorkspace, type W
 export type WorkspaceEditorProps = {
   workspace: FileWorkspace;
   workspaceId: string;
+  /** Stable per-project/per-Code-session key for restoring open files and navigation. */
+  editorStateKey?: string;
+  /** In Code, the primary + action creates an independent workspace session. */
+  onNewTab?: () => void;
+  /** Place the project explorer on the requested side of Monaco. */
+  explorerSide?: 'left' | 'right';
   label: string;
   palette?: AgentSamEditorPalette;
   /** Authenticated LSP transport belongs to the host, not the IDE. */
@@ -44,8 +50,6 @@ export type WorkspaceEditorProps = {
   toolbarActions?: ReactNode;
   /** Hide the provider rail when the embedding workspace owns source selection. */
   hideSourceRail?: boolean;
-  /** Place the project explorer on the requested side of the editor. */
-  explorerSide?: "left" | "right";
   /** Host mirrors successful saves into its project/artifact index. */
   onFileSaved?: (file: WorkspaceFile) => void;
   onFileRenamed?: (from: string, to: string) => void;
@@ -65,7 +69,7 @@ export type UntitledEditorDraft = {
 type Tab = WorkspaceFile & { untitled?: boolean; targetDirectory?: string; value: string; status: SaveStatus; diagnostics: WorkspaceDiagnostic[]; editorDiagnostics: WorkspaceDiagnostic[]; error?: string; preview?: WorkspacePreview };
 type Panel = 'Explorer' | 'Search' | 'Timeline' | 'Problems' | 'Changes' | 'Snapshot' | 'References' | 'Dependencies';
 
-export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit, agent, lsp, onNavigate, onApplyWorkspaceEdit, sources, sourceId = 'local', onSourceSelect, showHostModes = false, renderMarkdown, onReconnect, onConnectionSettings, onActiveFileChange, initialFilePath, initialUntitledDrafts, onUntitledDraftsChange, connectionPanel, sourceSettingsPanel, toolbarContext, toolbarActions, hideSourceRail = false, explorerSide = "left", onFileSaved, onFileRenamed, onFileDeleted}: WorkspaceEditorProps) {
+export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTab, explorerSide = 'right', label, palette, onExit, agent, lsp, onNavigate, onApplyWorkspaceEdit, sources, sourceId = 'local', onSourceSelect, showHostModes = false, renderMarkdown, onReconnect, onConnectionSettings, onActiveFileChange, initialFilePath, initialUntitledDrafts, onUntitledDraftsChange, connectionPanel, sourceSettingsPanel, toolbarContext, toolbarActions, hideSourceRail = false, onFileSaved, onFileRenamed, onFileDeleted}: WorkspaceEditorProps) {
   const editorRoot = useRef<HTMLDivElement>(null);
   const [tree,setTree]=useState<WorkspaceEntry[]>([]);
   const [expanded,setExpanded]=useState<Set<string>>(()=>new Set());
@@ -105,6 +109,8 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
   const [sidebarWidth,setSidebarWidth]=useState(235);
   const [explorerOpen,setExplorerOpen]=useState(true);
   const [compactPane,setCompactPane]=useState<'files'|'editor'>(()=>initialFilePath||initialUntitledDrafts?.length?'editor':'files');
+  const [workspaceStateRestored,setWorkspaceStateRestored]=useState(false);
+  const persistenceKey=`agentsam-ide:workspace-state:v1:${editorStateKey||workspaceId}`;
   const [actionsOpen,setActionsOpen]=useState(false);
   const [splitPercent,setSplitPercent]=useState(50);
   const [changeEntries,setChangeEntries]=useState<import('../workspace/files.js').WorkspaceChange[]>([]);
@@ -210,8 +216,6 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
     catch(e){const reason=e instanceof Error?e.message:String(e);setTree([]);setTreeError(reason);setMessage(reason);}
     finally{setTreeLoading(false);}
   },[workspace]);
-  useEffect(()=>{void refresh();},[refresh]);
-
   const open=useCallback(async(path:string)=>{
     setExpanded(prev=>new Set([...prev,...workspaceParents(path)]));
     if(latestTabs.current.some(tab=>tab.path===path)){setActive(path);setCompactPane('editor');return;}
@@ -231,9 +235,75 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
       setActive(file.path);setCompactPane('editor');setMessage('');
     }catch(e){setMessage(e instanceof Error?e.message:String(e));}
   },[queue,workspace]);
+
+  const refreshRef=useRef(refresh);
+  const openRef=useRef(open);
+  const toggleFolderRef=useRef(toggleFolder);
+  refreshRef.current=refresh;
+  openRef.current=open;
+  toggleFolderRef.current=toggleFolder;
+
+  useEffect(()=>{
+    let cancelled=false;
+    setWorkspaceStateRestored(false);
+    loadedFolders.current.clear();
+    void (async()=>{
+      await refreshRef.current();
+      if(cancelled)return;
+      let saved: Record<string, unknown>|null=null;
+      try{saved=JSON.parse(localStorage.getItem(persistenceKey)||'null') as Record<string, unknown>|null;}catch{}
+      if(saved){
+        if(typeof saved.explorerOpen==='boolean')setExplorerOpen(saved.explorerOpen);
+        if(typeof saved.sidebarWidth==='number'&&Number.isFinite(saved.sidebarWidth))setSidebarWidth(Math.max(150,Math.min(520,saved.sidebarWidth)));
+        if(saved.panel==='Explorer'||saved.panel==='Search'||saved.panel==='Timeline'||saved.panel==='Problems'||saved.panel==='Changes'||saved.panel==='Snapshot'||saved.panel==='References'||saved.panel==='Dependencies')setPanel(saved.panel);
+        if(saved.compactPane==='files'||saved.compactPane==='editor')setCompactPane(saved.compactPane);
+        const drafts=Array.isArray(saved.untitledDrafts)?saved.untitledDrafts.filter((draft):draft is UntitledEditorDraft=>Boolean(draft&&typeof draft==='object'&&typeof (draft as UntitledEditorDraft).path==='string'&&typeof (draft as UntitledEditorDraft).value==='string')):[];
+        if(drafts.length){
+          const restoredDrafts:Tab[]=drafts.map(draft=>({path:draft.path,displayName:draft.displayName,content:draft.value,value:draft.value,version:'untitled',language:draft.language||'plaintext',status:'modified',untitled:true,targetDirectory:draft.targetDirectory,diagnostics:[],editorDiagnostics:[]}));
+          setTabs(restoredDrafts);
+          setActive(restoredDrafts[0]?.path||'');
+          onUntitledDraftsChange?.(drafts);
+        }else{
+          setTabs((initialUntitledDrafts||[]).map(draft=>({path:draft.path,displayName:draft.displayName,content:draft.value,value:draft.value,version:'untitled',language:draft.language||'plaintext',status:'modified',untitled:true,targetDirectory:draft.targetDirectory,diagnostics:[],editorDiagnostics:[]})));
+          setActive(initialUntitledDrafts?.[0]?.path||'');
+        }
+        const folders=Array.isArray(saved.expandedFolders)?saved.expandedFolders.filter((folder):folder is string=>typeof folder==='string').slice(0,120):[];
+        for(const folder of folders){if(cancelled)return;try{await toggleFolderRef.current(folder);}catch{}}
+        const openPaths=Array.isArray(saved.openPaths)?saved.openPaths.filter((filePath):filePath is string=>typeof filePath==='string').slice(0,32):[];
+        for(const filePath of openPaths){if(cancelled)return;await openRef.current(filePath);}
+        if(typeof saved.activePath==='string'&&(openPaths.includes(saved.activePath)||drafts.some(draft=>draft.path===saved.activePath)))setActive(saved.activePath);
+      }else if(initialFilePath){
+        await openRef.current(initialFilePath);
+      }
+      if(!cancelled)setWorkspaceStateRestored(true);
+    })();
+    return()=>{cancelled=true;};
+  },[persistenceKey]);
+
+  useEffect(()=>{
+    if(!workspaceStateRestored)return;
+    const state={
+      openPaths:tabs.filter(tab=>!tab.untitled&&!tab.preview).map(tab=>tab.path).slice(-32),
+      activePath:active,
+      expandedFolders:[...expanded].slice(-120),
+      explorerOpen,
+      sidebarWidth,
+      panel,
+      compactPane,
+      untitledDrafts:tabs.filter(tab=>tab.untitled).map(tab=>({path:tab.path,displayName:tab.displayName,value:tab.value,language:tab.language,targetDirectory:tab.targetDirectory})),
+    };
+    try{localStorage.setItem(persistenceKey,JSON.stringify(state));}catch{}
+  },[workspaceStateRestored,persistenceKey,tabs,active,expanded,explorerOpen,sidebarWidth,panel,compactPane]);
+
   useEffect(() => {
-    if (initialFilePath) void open(initialFilePath);
-  }, [initialFilePath, open]);
+    if (workspaceStateRestored && initialFilePath) void open(initialFilePath);
+  }, [workspaceStateRestored, initialFilePath, open]);
+
+  useEffect(()=>()=>{
+    for(const tab of latestTabs.current){
+      if(!tab.untitled&&tab.status!=='saved')void queue.flush(tab.path).catch(()=>undefined);
+    }
+  },[queue]);
 
   const edit=(path:string,value:string)=>{
     const tab=latestTabs.current.find(item=>item.path===path);
@@ -278,7 +348,7 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
       if (!(e.metaKey || e.ctrlKey) || !editorRoot.current?.contains(document.activeElement)) return;
       const k=e.key.toLowerCase();
       if(k==='s'){e.preventDefault();if(latestActive.current)void save(latestActive.current);}
-      if(k==='n'&&!e.shiftKey){e.preventDefault();createUntitled();}
+      if(k==='n'&&!e.shiftKey){e.preventDefault();(onNewTab??createUntitled)();}
       if(k==='p'){e.preventDefault();setPaletteMode(e.shiftKey?'command':'file');setPaletteQuery('');}
       if(k==='f'&&e.shiftKey){e.preventDefault();setPanel('Search');}
     };
@@ -476,7 +546,7 @@ export function WorkspaceEditor({workspace, workspaceId, label, palette, onExit,
       <nav aria-label="Editor actions">
         <button className="asi-compact-switch" type="button" aria-label="Show files" aria-pressed={compactPane==='files'} onClick={()=>{setCompactPane('files');setExplorerOpen(true);}}><Files size={16}/><span>Files</span></button>
         <button className="asi-compact-switch" type="button" aria-label="Show editor" aria-pressed={compactPane==='editor'} onClick={()=>setCompactPane('editor')}><Code2 size={16}/><span>Editor</span></button>
-        <button className="asi-action-primary" type="button" aria-label="New file" title="New file (⌘N / Ctrl+N)" onClick={()=>createUntitled()}><Plus size={15}/><span>New file</span></button>
+        <button className="asi-action-primary" type="button" aria-label={onNewTab?'New workspace tab':'New file'} title={onNewTab?'New workspace tab':'New file (⌘N / Ctrl+N)'} onClick={onNewTab??(()=>createUntitled())}><Plus size={15}/><span>{onNewTab?'New tab':'New file'}</span></button>
         <button className="asi-wide-only asi-explorer-toggle" type="button"
           aria-label={explorerOpen?'Collapse file tree':'Expand file tree'}
           title={explorerOpen?'Collapse file tree':'Expand file tree'} aria-pressed={explorerOpen}

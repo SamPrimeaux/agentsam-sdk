@@ -86,7 +86,6 @@
         "check": [
           "node_modules/vite/package.json",
           "node_modules/three/package.json",
-          "node_modules/opencascade.js/package.json",
           "node_modules/@inneranimalmedia/agentsam-occt/package.json",
           "node_modules/@inneranimalmedia/agentsam-3d-viewer/package.json",
           "node_modules/opentype.js/package.json"
