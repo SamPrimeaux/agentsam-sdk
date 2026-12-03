@@ -1,10 +1,15 @@
-import { ChevronLeft, ChevronRight, PanelLeft, PanelRight, Plus } from "lucide-react";
+import { PanelLeft, PanelRight } from "lucide-react";
 import { useNav } from "@inneranimalmedia/agentsam-nav";
 import { useEffect } from "react";
 
-/** Native traffic lights remain AppKit-owned; this row is only the webview content around them. */
-export function DesktopWindowChrome({ title, onNew, sideOpen, onSideToggle, visible = true }: {
-  title: string; onNew?: () => void; sideOpen: boolean; onSideToggle: () => void; visible?: boolean;
+/** Shared, compact native desktop frame. Product-specific controls are
+ * supplied by AgentSam or Code; the frame never merges their navigation.
+ */
+export function DesktopWindowChrome({ sideOpen, onSideToggle, showAgentSamControls = false, visible = true }: {
+  sideOpen: boolean;
+  onSideToggle: () => void;
+  showAgentSamControls?: boolean;
+  visible?: boolean;
 }) {
   const { open, toggle } = useNav();
   useEffect(() => {
@@ -12,20 +17,23 @@ export function DesktopWindowChrome({ title, onNew, sideOpen, onSideToggle, visi
     window.addEventListener("agentsam:desktop-toggle-sidebar", sidebar);
     return () => window.removeEventListener("agentsam:desktop-toggle-sidebar", sidebar);
   }, [toggle]);
-  useEffect(() => {
-    const side = () => onSideToggle();
-    window.addEventListener("agentsam:desktop-toggle-side-stage", side);
-    return () => window.removeEventListener("agentsam:desktop-toggle-side-stage", side);
-  }, [onSideToggle]);
+
   if (!visible) return null;
-  return <header className="as-desktop-window-chrome" aria-label="Desktop window toolbar" data-tauri-drag-region="">
-    <span className="as-desktop-traffic-space" aria-hidden="true" data-tauri-drag-region="" />
-    <button type="button" title={open ? "Close sidebar" : "Open sidebar"} aria-label={open ? "Close sidebar" : "Open sidebar"} aria-pressed={open} onClick={toggle}><PanelLeft size={17}/></button>
-    <button type="button" title="Back" aria-label="Back" onClick={() => history.back()}><ChevronLeft size={17}/></button>
-    <button type="button" title="Forward" aria-label="Forward" onClick={() => history.forward()}><ChevronRight size={17}/></button>
-    <span className="as-desktop-window-context" title={title}>{title}</span>
-    {onNew && <button type="button" title="New conversation" aria-label="New conversation" onClick={onNew}><Plus size={17}/></button>}
+
+  return <header className="as-desktop-window-chrome" aria-label="Desktop window controls" data-tauri-drag-region="">
+    <div className="as-desktop-window-leading">
+      <span className="as-desktop-traffic-space" aria-hidden="true" data-tauri-drag-region="" />
+      <button type="button" className="as-desktop-menu-toggle" title={open ? "Close main menu" : "Open main menu"} aria-label={open ? "Close main menu" : "Open main menu"} aria-pressed={open} onClick={toggle}>
+        <PanelLeft size={16}/>
+      </button>
+      {showAgentSamControls ? <div id="agentsam-desktop-thread-nav-slot" className="as-desktop-thread-nav-slot" aria-label="Thread history"/> : null}
+    </div>
+    <div className="as-desktop-window-center">
+      <div id="agentsam-chat-header-mode-slot" className="as-desktop-window-mode-slot" />
+      <button type="button" className="as-desktop-side-stage-toggle" title={sideOpen ? "Close Side Stage" : "Open Side Stage"} aria-label={sideOpen ? "Close Side Stage" : "Open Side Stage"} aria-pressed={sideOpen} onClick={onSideToggle}>
+        <PanelRight size={16}/>
+      </button>
+    </div>
     <span className="as-desktop-drag-space" data-tauri-drag-region="" />
-    <button type="button" title={sideOpen ? "Close Side Stage" : "Open Side Stage"} aria-label={sideOpen ? "Close Side Stage" : "Open Side Stage"} aria-pressed={sideOpen} onClick={onSideToggle}><PanelRight size={18}/></button>
   </header>;
 }

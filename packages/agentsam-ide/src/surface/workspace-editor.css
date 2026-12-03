@@ -1025,3 +1025,34 @@
   .asi-toolbar nav { flex:1 1 100%; }
   .asi-statusbar { display:none; }
 }
+
+/* Codex-style workspace composition: keep the editor central and the project
+   explorer at the far right. Narrow panes retain the existing Files/Editor switch. */
+@media (min-width:761px) {
+  .asi-ide[data-explorer-side="right"] .asi-main {
+    grid-template-columns:minmax(0,1fr) 7px minmax(150px,var(--asi-sidebar-width,235px));
+  }
+  .asi-ide[data-explorer-side="right"] .asi-main.asi-explorer-collapsed {
+    grid-template-columns:minmax(0,1fr) 0 0;
+  }
+  .asi-ide[data-explorer-side="right"] .asi-main > .asi-center { grid-column:1; }
+  .asi-ide[data-explorer-side="right"] .asi-main > .asi-grabbar { grid-column:2; }
+  .asi-ide[data-explorer-side="right"] .asi-main > .asi-aside {
+    grid-column:3;
+    border-right:0;
+    border-left:1px solid var(--asi-border);
+  }
+}
+
+.asi-ide .asi-toolbar nav > .asi-explorer-toggle {
+  color:var(--asi-accent);
+  border-color:color-mix(in srgb,var(--asi-accent) 34%,var(--asi-border));
+  background:color-mix(in srgb,var(--asi-accent) 11%,var(--asi-surface));
+}
+.asi-ide .asi-toolbar nav > .asi-explorer-toggle[aria-pressed="false"] {
+  background:transparent;
+  border-color:transparent;
+}
+.asi-ide .asi-toolbar nav > .asi-explorer-toggle:hover {
+  background:color-mix(in srgb,var(--asi-accent) 18%,var(--asi-surface));
+}

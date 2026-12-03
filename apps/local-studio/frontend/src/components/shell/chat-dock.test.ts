@@ -62,3 +62,30 @@ test("Design Canvas uses the shared desktop Side Stage with an AgentSam tab and 
   assert.match(stage, /openSideTab\("newtab", \{ ephemeral: false \}\)/);
   assert.match(stage, /setPrimaryChatSelected\(false\)/);
 });
+
+test("Code full view keeps the AgentSam composer over Monaco and exposes the Codex-style workspace controls", async () => {
+  const stage = await readFile(new URL("../workbench/side-stage.tsx", import.meta.url), "utf8");
+  const files = await readFile(new URL("../workbench/files.tsx", import.meta.url), "utf8");
+  const remoteFiles = await readFile(new URL("../workbench/remote-files-source.tsx", import.meta.url), "utf8");
+  const editor = await readFile(new URL("../../../../../../packages/agentsam-ide/src/surface/WorkspaceEditor.tsx", import.meta.url), "utf8");
+  const styles = await readFile(new URL("../../../../../../packages/agentsam-ide/src/surface/workspace-editor.css", import.meta.url), "utf8");
+
+  assert.ok(stage.includes("workFocused && codeActive && codeSessionId && !showingCodeChat"));
+  assert.ok(stage.includes('data-fullview-composer="true"'));
+  assert.ok(stage.includes('<Composer targetId={codeSessionId} targetKind="chat" workMode codeMode'));
+  assert.ok(stage.includes('label="Close Side Stage"'));
+  assert.ok(stage.includes('label={workFocused ? "Exit fullscreen" : "Enter fullscreen"}'));
+  const codeWorkspace = await readFile(new URL("../workbench/code-workspace.tsx", import.meta.url), "utf8");
+  assert.ok(codeWorkspace.includes('aria-label="Code conversation navigation"'));
+  assert.ok(codeWorkspace.includes('label="Previous code session"'));
+  assert.ok(codeWorkspace.includes('label="New code session"'));
+  assert.ok(files.includes("Terminal sessions"));
+  assert.ok(files.includes("New terminal"));
+  assert.ok(files.includes("Runtime &amp; host settings"));
+  assert.ok(files.includes('explorerSide="right"'));
+  assert.ok(remoteFiles.includes("explorerSide={explorerSide}"));
+  assert.ok(editor.includes("asi-explorer-toggle"));
+  assert.ok(editor.includes("Collapse file tree"));
+  assert.ok(editor.includes("data-explorer-side={explorerSide}"));
+  assert.ok(styles.includes('data-explorer-side="right"'));
+});
