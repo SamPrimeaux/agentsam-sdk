@@ -159,7 +159,17 @@ export async function handleWorkflowRuntimeRequest(request, env, accountId, load
     }
     return report;
   };
-  if (verb === 'analyze') return json({ ok: true, ...analysis() });
+  if (verb === 'analyze') {
+    const counted = await db.prepare(`SELECT status, count(*) AS total,
+      avg(CASE WHEN status='completed' AND started_at IS NOT NULL THEN completed_at-started_at END) AS avg_seconds
+      FROM agentsam_workflow_runs WHERE workflow_id=? AND account_id=? GROUP BY status`).bind(id, accountId).all();
+    const counts = counted.results || [];
+    return json({ ok: true, ...analysis(), history: {
+      total: counts.reduce((sum, row) => sum + row.total, 0),
+      byStatus: Object.fromEntries(counts.map(row => [row.status, row.total])),
+      averageCompletedSeconds: counts.find(row => row.status === 'completed')?.avg_seconds ?? null,
+    } });
+  }
   if (verb === 'runs') {
     if (targetRun) {
       const row = await getRun(db, targetRun, id, accountId);

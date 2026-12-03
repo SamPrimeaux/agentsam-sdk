@@ -77,6 +77,9 @@ test('runs require valid input; repeated starts use one native instance; executi
   const result = await (await invoke(url, 'GET')).json();
   assert.equal(result.run.status, 'completed');
   assert.deepEqual(result.run.output, { message: 'done' });
+  const analyzed = await (await invoke('/'+id+'/analyze', 'POST', {})).json();
+  assert.equal(analyzed.history.total, 1);
+  assert.equal(analyzed.history.byStatus.completed, 1);
   assert.equal((await invoke(url, 'GET', undefined, { account: 'acct_b' })).status, 404);
   assert.equal((await invoke(url+'/stop', 'POST', {})).status, 409);
 });
