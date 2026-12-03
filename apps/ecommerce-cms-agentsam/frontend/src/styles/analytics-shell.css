@@ -336,3 +336,112 @@
   .analytics-health .health-metric-value { font-size: 22px; }
   .analytics-health .health-actions .pill { flex-basis: 100%; }
 }
+
+/* Health: one scan path from measured signals to opt-in diagnostic detail. */
+.health-at-a-glance {container:agent-health / inline-size;display:grid;gap:14px}
+.health-at-a-glance .health-head {margin:0}
+.health-overview-meta {display:flex;flex-wrap:wrap;align-items:center;gap:8px 13px;font-size:11px;color:var(--muted)}
+.health-overview-meta a,.health-panel-empty a {text-decoration:underline;text-underline-offset:3px}
+.health-hero {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:hidden}
+.health-kpi {min-width:0;display:grid;align-content:start;gap:4px;padding:16px 17px}
+.health-kpi+ .health-kpi {border-inline-start:1px solid var(--line-soft)}
+.health-kpi span {font-size:12px;color:var(--fg-2,var(--muted))}
+.health-kpi strong {font-size:clamp(22px,3cqi,33px);line-height:1.18;font-variant-numeric:tabular-nums;letter-spacing:-.045em;overflow-wrap:anywhere}
+.health-kpi[data-attention=true] strong {color:var(--bad)}
+.health-kpi small,.health-note {font-size:11px;line-height:1.45;color:var(--muted)}
+.health-lead {display:grid;grid-template-columns:minmax(0,1.65fr) minmax(0,1fr);gap:14px}
+.health-lead > .card,.health-edge {min-width:0;overflow:hidden}
+.health-panel-head {display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;padding:15px 16px 12px}
+.health-panel-head h2,.health-drilldowns h2 {margin:0;font-size:15px;line-height:1.4;font-weight:650;letter-spacing:-.01em}
+.health-panel-head p {margin:2px 0 0;color:var(--muted);font-size:11px;line-height:1.45}
+.health-switch {display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;border:1px solid var(--line-soft);border-radius:9px;background:var(--bg-1,var(--surface))}
+.health-switch button {border:0;background:transparent;border-radius:6px;padding:5px 8px;min-height:31px;color:var(--fg-2,var(--muted));font:inherit;font-size:11px;white-space:nowrap;cursor:pointer}
+.health-switch button[aria-pressed=true] {background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--fg)}
+.health-switch button:focus-visible,.health-chart-note select:focus-visible,.health-disclosure summary:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
+.health-plot {display:grid;grid-template-columns:48px minmax(0,1fr);gap:8px;height:154px;margin:11px 17px 3px 11px}
+.health-y-axis {display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:10px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.health-plot-area {position:relative}
+.health-gridline {position:absolute;width:100%;left:0;border-top:1px dashed var(--line-soft);pointer-events:none}
+.health-plot-mark {position:absolute;bottom:0;min-height:1px;transform:translateX(-50%);background:color-mix(in srgb,var(--accent) 55%,transparent);border-radius:3px 3px 0 0}
+.health-plot-mark[data-mode=rate] {background:color-mix(in srgb,var(--bad) 60%,transparent)}
+.health-plot-mark[data-selected=true] {background:var(--accent)}
+.health-plot-mark[data-mode=rate][data-selected=true] {background:var(--bad)}
+.health-x-axis {display:flex;justify-content:space-between;margin:7px 16px 12px 67px;color:var(--muted);font-size:10px}
+.health-chart-note {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 16px 0;border-top:1px solid var(--line-soft);font-size:11px}
+.health-chart-note label {display:flex;align-items:center;gap:6px;color:var(--muted)}
+.health-chart-note select {font:inherit;color:var(--fg);background:var(--bg-1,var(--surface));border:1px solid var(--line);border-radius:6px;padding:4px 5px}
+.health-chart .health-note {margin:9px 16px 13px}
+.health-rank-list,.health-record-list {list-style:none;margin:0;padding:0}
+.health-rank-list {display:grid;gap:10px;padding:2px 16px 15px}
+.health-rank-list li {min-width:0;display:grid;gap:3px;font-size:12px}
+.health-rank-list li>div {display:flex;justify-content:space-between;gap:8px;text-transform:none}
+.health-rank-list li>div span {overflow-wrap:anywhere}
+.health-rank-list small {font-size:10px;color:var(--muted)}
+.health-rank-track {display:block;height:5px;border-radius:999px;background:var(--line-soft);overflow:hidden}
+.health-rank-track>span {display:block;height:100%;background:var(--accent);border-radius:inherit}
+.health-rank-track>span[data-metric=failures] {background:var(--bad)}
+.health-edge-metrics {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line-soft)}
+.health-edge-metrics .health-kpi strong {font-size:clamp(18px,2.3cqi,25px)}
+.health-panel-empty {padding:0 16px 14px;color:var(--muted);font-size:12px}
+.health-drilldowns {display:grid;gap:7px}
+.health-drilldowns h2 {margin:1px 0 4px}
+.health-disclosure {min-width:0;scroll-margin-top:10px}
+.health-disclosure summary {min-height:42px;display:flex;align-items:center;gap:8px;padding:8px 12px;cursor:pointer;list-style:none;font-size:12px;font-weight:620;outline-offset:-3px!important}
+.health-disclosure summary::-webkit-details-marker {display:none}
+.health-disclosure summary::before {content:"";width:6px;height:6px;margin-right:3px;border-bottom:1px solid currentColor;border-right:1px solid currentColor;transform:rotate(-45deg);flex:none;color:var(--muted)}
+.health-disclosure[open] summary::before {transform:rotate(45deg) translateY(-2px)}
+.health-disclosure summary small {margin-inline-start:auto;text-align:right;color:var(--muted);font-weight:400}
+.health-disclosure[open] summary {border-bottom:1px solid var(--line-soft)}
+.health-record-list li {display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:3px 12px;padding:8px 15px;font-size:11px;color:var(--muted);min-width:0;overflow-wrap:anywhere}
+.health-record-list li+li {border-top:1px solid var(--line-soft)}
+.health-record-list li>div {display:flex;flex-wrap:wrap;gap:3px 8px;min-width:0}
+.health-record-list strong {color:var(--fg)}
+.health-disclosure-body {padding:0 12px 12px;color:var(--muted);font-size:12px;min-width:0;overflow-wrap:anywhere}
+.health-disclosure-body>p {margin:10px 3px 0}
+@container agent-health (max-width:710px){
+ .health-lead {grid-template-columns:minmax(0,1fr)}
+ .health-hero {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .health-hero .health-kpi:nth-child(3) {border-inline-start:0}
+ .health-hero .health-kpi:nth-child(n+3) {border-top:1px solid var(--line-soft)}
+}
+@container agent-health (max-width:420px){
+ .health-kpi {padding:11px;gap:3px}
+ .health-panel-head {padding:12px}
+ .health-plot {grid-template-columns:39px minmax(0,1fr);height:126px;margin-inline:7px 12px}
+ .health-x-axis {margin-inline:54px 12px}
+}
+/* Use the host appearance for Health, rather than dark glass with inherited light-shell ink. */
+.health-at-a-glance {
+ --health-surface:var(--c-surface,var(--bg-1));
+ --fg:var(--c-ink);
+ --fg-2:var(--c-ink-2);
+ --muted:var(--c-muted);
+ --line:var(--c-line);
+ --line-soft:var(--c-line-2);
+ --accent:var(--c-focus);
+ --bad:var(--c-bad);
+ color:var(--fg);
+}
+.embed--light-shell .health-at-a-glance .card {
+ background:var(--health-surface);
+ border-color:var(--line);
+ box-shadow:none;
+ backdrop-filter:none;
+}
+.health-at-a-glance .health-switch,.health-at-a-glance .health-chart-note select {
+ background:var(--c-surface-2,var(--health-surface));
+}
+.health-at-a-glance .pill.good {background:var(--c-good-bg);color:var(--c-good)}
+.health-at-a-glance .pill.good .dot {background:var(--c-good)}
+@media (max-width: 680px) {
+ .embed--light-shell:has(.health-at-a-glance) .embed-bar--range-only {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:7px;justify-items:start;padding:8px 14px;
+ }
+ .embed--light-shell:has(.health-at-a-glance) .embed-bar--range-only nav[aria-label="Analytics views"] {
+  width:100%;column-gap:5px!important;row-gap:5px!important;
+ }
+ .embed--light-shell:has(.health-at-a-glance) .embed-bar--range-only nav[aria-label="Analytics views"] .btn {
+  min-height:34px;padding:6px 9px;font-size:11px;
+ }
+ .embed--light-shell:has(.health-at-a-glance) .embed-bar--range-only .seg {max-width:100%}
+}
