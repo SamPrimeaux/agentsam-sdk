@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { discoverPdfRuntime, inspectPdf, extractPdf, parsePopplerPage } from '../../src/sam/adapters/pdf-document.js';
+import { runDocument } from '../../src/commands/document.js';
 
 // Real two-page PDF, generated from original test text, with valid xref offsets.
 function fixturePdf({ blank = false } = {}) {
@@ -89,4 +90,14 @@ test('textless pages are not silently marked complete or emitted as empty segmen
     const segments = JSON.parse(await fs.readFile(path.join(outputDir, 'segments/index.json'), 'utf8'));
     assert.equal(segments.length, 1);
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+
+test('document CLI reports invalid syntax with a structured usage error', async () => {
+  await assert.rejects(runDocument(['unknown']), error => {
+    assert.equal(error.exitCode, 2);
+    assert.equal(error.envelope?.reason, 'input_invalid');
+    assert.match(error.message, /Use agentsam document/);
+    return true;
+  });
 });
