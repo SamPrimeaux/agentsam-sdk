@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { IconAction } from "@/components/ui/icon-action";
-import { ArrowLeft, Check, ClipboardCopy, Code2, Eye, FileText, Loader2, Mail, Plus, RotateCcw, Save, Send, ShieldCheck, Trash2, X } from "lucide-react";
+import { ArrowLeft, Check, ClipboardCopy, Code2, Eye, FileText, Loader2, Mail, MessageCircle, Plus, RotateCcw, Save, Send, ShieldCheck, Trash2, X } from "lucide-react";
 import "./AgentSamFormsPage.css";
 
 type FormField = { key:string; label:string; type:"text"|"email"|"tel"|"textarea"|"select"|"checkbox"; required:boolean; placeholder:string; options:string[] };
+type FormChat = { enabled:boolean; title:string; greeting:string; questions:{question:string;answer:string}[] };
 type FormDocument = {
   version:number; title:string; description:string; mode:"inline"|"popup"; fields:FormField[];
   appearance:{ background:string; text:string; accent:string; button:string; radius:number; font:string };
   behavior:{ trigger:string; device:string; pages:string };
   success:{ title:string; message:string };
+  chat?:FormChat;
 };
 type FormSummary = { id:string;site_id:string;key:string;title:string;description:string;status:"draft"|"published";version:number;updated_at:number;submission_count:number };
 type FormDetail = FormSummary & { document:FormDocument };
@@ -18,6 +20,15 @@ type ApiResult = {ok:boolean;error?:string;installed?:boolean;enabled?:boolean;s
 
 const API = "/api/forms";
 const INSTALL_KEY = "agentsamforms";
+const defaultChat = {enabled:false,title:"Help center",greeting:"Hi! Choose a common question below or type your own.",questions:[]} satisfies FormChat;
+const chatErrors:Record<string,string> = {
+  chat_invalid: "Check the help chat text lengths and question count.",
+  chat_question_required: "Add at least one question and answer to enable the help chat.",
+  chat_question_invalid: "Give each help chat question a unique title and an answer.",
+};
+const escapeAttribute = (value:string) => value.replace(/[&<>"']/g, c => ({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;",
+}[c] || c));
 const inputs:Record<FormField["type"],string> = {
   text:"Short text",email:"Email",tel:"Phone",textarea:"Long answer",select:"Dropdown",checkbox:"Consent checkbox",
 };
@@ -27,7 +38,7 @@ async function request(path:string,method="GET",body?:unknown):Promise<ApiResult
   const response = await fetch(path,{method,credentials:"same-origin",headers:body!==undefined?{"content-type":"application/json"}:{},
     body:body!==undefined?JSON.stringify(body):undefined,cache:"no-store"});
   const data:ApiResult = await response.json().catch(() => ({ok:false,error:"Invalid server response"}));
-  if (!response.ok || !data.ok) throw Error(data.error || "Request failed");
+  if (!response.ok || !data.ok) throw Error(chatErrors[data.error || ""] || data.error || "Request failed");
   return data;
 }
 function FieldPreview({field,value,setValue}:{field:FormField;value:string|boolean|undefined;setValue:(value:string|boolean)=>void}) {
@@ -101,6 +112,9 @@ export function AgentSamFormsPage(){
   const changeDoc=(update:(current:FormDocument)=>FormDocument)=>{
     setDoc(current=>current?update(current):null);setDirty(true);
   };
+  const updateChat=(update:(chat:FormChat)=>FormChat)=>changeDoc(current=>({
+    ...current,chat:update(current.chat || defaultChat),
+  }));
   const changeField=(index:number,patch:Partial<FormField>)=>changeDoc(current=>({
     ...current,fields:current.fields.map((field,i)=>i===index?{...field,...patch}:field),
   }));
@@ -136,12 +150,16 @@ export function AgentSamFormsPage(){
     if(submissions){setSubmissions(null);return;}
     const r=await request(API+"/"+active.id+"/submissions");setSubmissions(r.submissions||[]);
   });
-  const copyEmbed=async()=>{
-    if(!active || active.status!=="published")return;
-    const url=new URL("/forms/embed/"+active.id,window.location.origin).toString();
-    const code='<iframe src="'+url+'" title="'+active.title.replace(/"/g,"&quot;")+'" style="width:100%;min-height:650px;border:0" loading="lazy"></iframe>';
-    try { await navigator.clipboard.writeText(code);setNotice("Embed code copied."); }
-    catch {setError("Clipboard access unavailable. Open the public form to copy its URL.");}
+  const copyEmbed=async(view:"form"|"chat")=>{
+    if(!active || active.status!=="published" || (view==="chat" && !active.document.chat?.enabled))return;
+    const url=new URL("/forms/embed/"+active.id,window.location.origin);
+    if(view==="chat")url.searchParams.set("view","chat");
+    const title=view==="chat"?active.document.chat!.title:active.title;
+    const size=view==="chat"?"480px":"650px";
+    const sandbox=view==="chat"?"allow-scripts allow-forms allow-same-origin":"allow-forms allow-same-origin";
+    const code='<iframe src="'+escapeAttribute(url.toString())+'" title="'+escapeAttribute(title)+'" style="width:100%;min-height:'+size+';border:0" loading="lazy" referrerpolicy="no-referrer" sandbox="'+sandbox+'"></iframe>';
+    try { await navigator.clipboard.writeText(code);setNotice(view==="chat"?"Help chat embed copied.":"Form embed copied."); }
+    catch {setError("Clipboard access unavailable. Open the public page to copy its URL.");}
   };
    return <main className="as-forms-root">
     <header className="as-forms-header">
@@ -158,7 +176,11 @@ export function AgentSamFormsPage(){
         <span className={"as-forms-status "+active.status}>{active.status==="published"?"Published":"Draft"}</span>
         {active.status==="published"&&<>
           <a href={"/forms/embed/"+active.id} target="_blank" rel="noopener noreferrer"><Eye size={15}/> Open</a>
-          <button onClick={copyEmbed}><Code2 size={15}/> Copy embed</button>
+          <button onClick={()=>void copyEmbed("form")}><Code2 size={15}/> Copy form embed</button>
+          {active.document.chat?.enabled&&<>
+            <a href={"/forms/embed/"+active.id+"?view=chat"} target="_blank" rel="noopener noreferrer"><MessageCircle size={15}/> Preview assistant</a>
+            <button onClick={()=>void copyEmbed("chat")}><Code2 size={15}/> Copy assistant embed</button>
+          </>}
         </>}
         <button disabled={busy||dirty} onClick={togglePublish}>{active.status==="published"?"Unpublish":"Publish"}</button>
         {active.status==="draft"&&<button className="as-forms-primary" disabled={!dirty||busy} onClick={save}><Save size={15}/> Save</button>}
@@ -244,6 +266,21 @@ export function AgentSamFormsPage(){
           <div className="as-forms-section-title">Appearance</div>
           <div className="as-forms-swatches">{colors.map(c=><IconAction key={c} label={"Use "+c+" accent"} hint={"Use "+c+" accent color"} className="as-forms-swatch" style={{"--form-swatch":c} as CSSProperties} onClick={()=>changeDoc(d=>({...d,appearance:{...d.appearance,accent:c,button:c}}))}><span className="sr-only">Use {c} accent</span></IconAction>)}</div>
           <label className="as-forms-setting">Background<input type="color" value={doc.appearance.background} onChange={e=>changeDoc(d=>({...d,appearance:{...d.appearance,background:e.target.value}}))}/></label>
+          <div className="as-forms-section-title">Website assistant</div>
+          <label className="as-forms-toggle"><input type="checkbox" checked={doc.chat?.enabled===true} onChange={e=>updateChat(c=>({...c,enabled:e.target.checked}))}/> Show a website assistant</label>
+          <p className="as-forms-chat-note">Give visitors quick answers using information your team approves. When they need more help, they can open your published contact form. Only published answers appear on your site.</p>
+          {doc.chat?.enabled&&<>
+            <label className="as-forms-setting">Assistant name<input value={doc.chat.title} maxLength={70} onChange={e=>updateChat(c=>({...c,title:e.target.value}))}/></label>
+            <label className="as-forms-setting">Welcome message<textarea value={doc.chat.greeting} maxLength={300} onChange={e=>updateChat(c=>({...c,greeting:e.target.value}))}/></label>
+            <div className="as-forms-chat-questions">
+              {doc.chat.questions.map((item,i)=><div className="as-forms-chat-question" key={i}>
+                <label className="as-forms-setting">Visitor question {i+1}<input value={item.question} maxLength={160} onChange={e=>updateChat(c=>({...c,questions:c.questions.map((q,j)=>j===i?{...q,question:e.target.value}:q)}))}/></label>
+                <label className="as-forms-setting">Approved answer<textarea value={item.answer} maxLength={1000} onChange={e=>updateChat(c=>({...c,questions:c.questions.map((q,j)=>j===i?{...q,answer:e.target.value}:q)}))}/></label>
+                <button type="button" className="as-forms-danger" onClick={()=>updateChat(c=>({...c,questions:c.questions.filter((_,j)=>j!==i)}))}><Trash2 size={14}/> Remove question</button>
+              </div>)}
+            </div>
+            <button className="as-forms-chat-add" type="button" disabled={doc.chat.questions.length>=12} onClick={()=>updateChat(c=>({...c,questions:[...c.questions,{question:"",answer:""}]}))}><Plus size={14}/> Add question</button>
+          </>}
           <div className="as-forms-section-title">Success message</div>
           <label className="as-forms-setting">Title<input value={doc.success.title} onChange={e=>changeDoc(d=>({...d,success:{...d.success,title:e.target.value}}))}/></label>
           <label className="as-forms-setting">Message<textarea value={doc.success.message} onChange={e=>changeDoc(d=>({...d,success:{...d.success,message:e.target.value}}))}/></label>

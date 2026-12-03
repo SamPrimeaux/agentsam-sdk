@@ -104,3 +104,51 @@ test("vapid-key route reports not configured instead of leaking or crashing", as
 test("routes ignore paths they do not own", async () => {
   assert.equal(await handleNotifyRoutes(json("/api/push/nope", "GET"), makeEnv().env, "acct-1"), null);
 });
+
+
+test("Resend notification tool delegates to InnerAnimalMedia with the authenticated session", async () => {
+  const { env } = makeEnv();
+  const requests = [];
+  env.INNERANIMALMEDIA = {
+    fetch: async (request) => {
+      requests.push(request);
+      return Response.json({ ok: true, external_message_id: "re_platform_123" });
+    },
+  };
+  const { handlers } = createNotifyHost(env, { cookie: "session=opaque-session" });
+  const result = await handlers.notify({
+    args: { subject: "Workflow completed", message: "Your run finished." },
+    context: ctx,
+  });
+
+  assert.deepEqual(result, {
+    ok: true,
+    provider: "resend",
+    recipient_scope: "auth_user",
+    id: "re_platform_123",
+  });
+  assert.equal(requests.length, 1);
+  assert.equal(new URL(requests[0].url).pathname, "/api/agent/notifications/email");
+  assert.equal(requests[0].headers.get("cookie"), "session=opaque-session");
+  const payload = await requests[0].json();
+  assert.deepEqual(payload, {
+    approved: true,
+    subject: "Workflow completed",
+    message: "Your run finished.",
+  });
+  assert.equal("to" in payload, false);
+});
+
+test("Resend notification tool rejects arbitrary recipients and missing session cookies", async () => {
+  const { env } = makeEnv();
+  env.INNERANIMALMEDIA = { fetch: async () => Response.json({ ok: true, external_message_id: "re_ignored" }) };
+  const { handlers } = createNotifyHost(env);
+  await assert.rejects(
+    handlers.notify({ args: { to: "external@example.test", subject: "Hi", message: "Hello" }, context: ctx }),
+    /recipient_is_session_scoped/,
+  );
+  await assert.rejects(
+    handlers.notify({ args: { subject: "Hi", message: "Hello" }, context: ctx }),
+    /session_cookie_required/,
+  );
+});

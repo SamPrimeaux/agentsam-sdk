@@ -142,7 +142,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     go('/admin/store?site_id=' + encodeURIComponent(id));
   };
   const compactViewport = useCompactNavigation(901);
-  const { stageRef, globalAssistantWidth, globalAssistantFocused, stageSeparator, toggleSideStageFocus } =
+  const { stageRef, sideStageWidth, globalAssistantFocused, stageSeparator, toggleSideStageFocus } =
     useShellSideStageLayout(compactViewport);
   const hydratedRef = useRef(state.hydrated);
   const pendingChromeShares = useRef<ChromeTabShare[]>([]);
@@ -666,15 +666,12 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     };
   }, [embedded]);
   const desktopChrome = !embedded && usesIntegratedDesktopChrome();
-  const desktopTitle = isCodeApplication
-    ? state.chats.find(item => item.id === state.activeCodeSessionId)?.title || "Code"
-    : isConversation ? value.conversation?.title || "AgentSam" : value.brand?.name || "AgentSam";
   return <CompanionProvider accountKey={hostedAccountId || user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={false} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:" + (hostedAccountId || (user && !user.isDevFallback ? user.id : "local"))}>
-    <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-side-stage={state.sideOpen && !compactViewport ? "open" : "closed"} data-side-dock={resolvedSideDock} style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties} data-platform-console="true" data-desktop-chrome={desktopChrome || undefined} data-conversation={isConversation ? "true" : "false"} data-application-context={isCanvasRoute ? 'primetech' : isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
-      {!embedded && isPackagedDesktop() && <DesktopWindowChrome visible={desktopChrome} title={desktopTitle} onNew={value.onCreateConversation} sideOpen={state.sideOpen} onSideToggle={toggleSharedSideStage} />}
+    <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-side-stage={state.sideOpen && !compactViewport ? "open" : "closed"} data-side-dock={resolvedSideDock} style={{ "--platform-assistant-width": sideStageWidth + "px" } as CSSProperties} data-platform-console="true" data-desktop-chrome={desktopChrome || undefined} data-conversation={isConversation ? "true" : "false"} data-application-context={isCanvasRoute ? 'primetech' : isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
+      {!embedded && isPackagedDesktop() && <DesktopWindowChrome visible={desktopChrome} sideOpen={state.sideOpen} onSideToggle={toggleSharedSideStage} showAgentSamControls={isConversation} />}
       <Nav.Sidenav />
       <div className="agentsam-main">
-        {isConversation ? (
+        {isConversation && !desktopChrome ? (
           <Nav.Topbar className="platform-console-topbar" data-global-header="true">
             <div className="as-nav-topbar-leading">
               <div className="agentsam-mobile-brand-controls agentsam-nav-compact-only">
@@ -698,7 +695,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
           </Nav.Topbar>
         )}
         <OfflineBanner />
-        <div ref={stageRef} className="platform-console-stage" style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties} data-code-context={isCodeApplication ? "true" : "false"} data-side-dock={resolvedSideDock} data-side-open={state.sideOpen ? "true" : "false"} data-assistant-focused={globalAssistantFocused && state.sideOpen ? "true" : "false"}>
+        <div ref={stageRef} className="platform-console-stage" style={{ "--platform-assistant-width": sideStageWidth + "px" } as CSSProperties} data-code-context={isCodeApplication ? "true" : "false"} data-side-dock={resolvedSideDock} data-side-open={state.sideOpen ? "true" : "false"} data-assistant-focused={globalAssistantFocused && state.sideOpen ? "true" : "false"}>
           {isCodeApplication ? <div className="platform-console-code-controls">
             <div className="platform-console-code-mobile-menu agentsam-mobile-brand-controls">
               <Nav.TopbarLogo toggle />
@@ -707,7 +704,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
             {!compactViewport && !desktopChrome && <SidePanelToggle />}
           </div> : null}
           {state.sideOpen && !compactViewport && resolvedSideDock === 'left' ? <>
-            <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties}>
+            <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": sideStageWidth + "px" } as CSSProperties}>
               <SideStage workFocused={globalAssistantFocused} onFocusToggle={toggleSideStageFocus} sideDock="left" onDockChange={state.setSideDock}
                 primaryChat={isCanvasRoute ? <CanvasConversation onClose={() => state.setSideOpen(false)} /> : undefined} />
             </aside>
@@ -720,7 +717,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
           {codeVisited ? <div className="agentsam-code-route" hidden={!isCodeApplication}><CodeWorkspace active={isCodeApplication} /></div> : null}
           {state.sideOpen && !compactViewport && resolvedSideDock === 'right' ? <>
             {stageSeparator('right')}
-            <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": globalAssistantWidth + "px" } as CSSProperties}>
+            <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": sideStageWidth + "px" } as CSSProperties}>
               <SideStage workFocused={globalAssistantFocused} onFocusToggle={toggleSideStageFocus} sideDock="right" onDockChange={state.setSideDock}
                 primaryChat={isCanvasRoute ? <CanvasConversation onClose={() => state.setSideOpen(false)} /> : undefined} />
             </aside>
@@ -772,9 +769,27 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
 function toggleSharedSideStage() {
     const state = useWorkStore.getState();
     if (window.matchMedia('(max-width: 767px)').matches) return;
-    if (state.sideOpen) state.setSideOpen(false);
-    else if (state.activeApplication === "code" && !state.sideTabs.some(tab => tab.kind !== "files")) state.openSideTab('newtab', { title: 'New tab', ephemeral: false });
-    else if (state.sideTabs.length) state.setSideOpen(true);
+    if (state.sideOpen) {
+      state.setSideOpen(false);
+      return;
+    }
+    if (state.activeApplication === "code") {
+      const activeTab = state.sideTabs.find(tab => tab.id === state.activeSideTabId);
+      const filesTab = state.sideTabs.find(tab => tab.kind === "files" && !tab.url?.startsWith("/template-draft?"));
+      if (activeTab?.kind === "newtab" && !filesTab) {
+        state.convertSideTab(activeTab.id, "files", { title: "Files", ephemeral: false });
+      } else if (filesTab && (!activeTab || activeTab.kind === "newtab")) {
+        state.setActiveSideTab(filesTab.id);
+      } else if (activeTab) {
+        state.setSideOpen(true);
+      } else if (filesTab) {
+        state.setActiveSideTab(filesTab.id);
+      } else {
+        state.openSideTab("files", { title: "Files", ephemeral: false });
+      }
+      return;
+    }
+    if (state.sideTabs.length) state.setSideOpen(true);
     else state.openSideTab('browser');
 }
 export function SidePanelToggle() {

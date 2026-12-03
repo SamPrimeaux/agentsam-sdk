@@ -61,7 +61,7 @@ type EditorChromeProps = {
 export type DesignCanvasAppProps = {
   onAskAgentSam?: (context: AskContext) => void;
   canvasTools?: ReactNode;
-  onOpenWorkflowChat?: (title: string, comment: string) => void;
+  onOpenWorkflowChat?: (title: string, comment: string, intent?: "create" | "preview" | "discuss") => void;
   /** Existing agentsam-workbench conversation surface. The host owns its thread and composer. */
   assistant?: ReactNode;
   assistantOpen?: boolean;

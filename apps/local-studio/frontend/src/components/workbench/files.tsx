@@ -3,7 +3,7 @@
  * It must not maintain a second explorer/Monaco implementation.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FolderOpen, FolderPlus, GitBranch, Monitor, RefreshCw, Settings2 } from 'lucide-react';
+import { ChevronDown, FolderOpen, FolderPlus, GitBranch, Monitor, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { AgentSamFilesystem, type AgentSamFilesystemSource, type AgentSamFilesystemContext, type IDEFileSource, type IDEFileSourceId } from '@inneranimalmedia/agentsam-ide/surface';
 import type { AgentSamEditorPalette } from '@inneranimalmedia/agentsam-ide/monaco';
@@ -24,6 +24,7 @@ import { browserFsaAvailable, chooseBrowserFsaIDEWorkspace, restoreBrowserFsaIDE
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
 import { WorkspaceGate } from '@/components/workbench/workspace-gate';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { RemoteFilesSource } from '@/components/workbench/remote-files-source';
 import { useTerminalSessionStore } from '@/lib/work/terminal-sessions';
 import { TerminalPane } from '@/components/workbench/terminal';
@@ -67,13 +68,16 @@ export function FilesStage({ tab, active = true, onRequestFocus, projectId, onPr
     }
   }, [active, onRequestFocus]);
 
-  function toggleWorkspaceTerminal() {
-    if (!terminalOpen && project?.workspaceRoot) {
+  function toggleWorkspaceTerminal(preferredSessionId?: string) {
+    if (!terminalOpen) {
       const terminal = useTerminalSessionStore.getState();
-      const existing = terminal.sessions.find(session =>
-        session.cwd === project.workspaceRoot && session.cwdMode === 'project' && session.connectionId === 'runtime-auto');
-      if (existing) terminal.setActiveSession(existing.id);
-      else terminal.createSession({ cwd: project.workspaceRoot, cwdMode: 'project' });
+      if (preferredSessionId) terminal.setActiveSession(preferredSessionId);
+      else if (project?.workspaceRoot) {
+        const existing = terminal.sessions.find(session =>
+          session.cwd === project.workspaceRoot && session.cwdMode === 'project' && session.connectionId === 'runtime-auto');
+        if (existing) terminal.setActiveSession(existing.id);
+        else terminal.createSession({ cwd: project.workspaceRoot, cwdMode: 'project' });
+      }
     }
     setTerminalOpen(open => !open);
   }
@@ -92,14 +96,14 @@ export function FilesStage({ tab, active = true, onRequestFocus, projectId, onPr
         codeMode={codeMode}
       />
     </div>
-    {active && canOpenTerminal && terminalOpen ? <section className="h-[36%] min-h-28 shrink-0 border-t border-border" aria-label="Workspace terminal">
+    {active && terminalOpen && (codeMode || canOpenTerminal) ? <section className="h-[36%] min-h-28 shrink-0 border-t border-border" aria-label="Workspace terminal">
       <TerminalPane variant="side" />
     </section> : null}
   </section>;
 }
 
 
-function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect, onSourceChange, codeMode = false }: { tab: Pick<SideTab, 'fileId' | 'attachedResource'>; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: () => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void; onSourceChange?: (source: IDEFileSourceId) => void; codeMode?: boolean }) {
+function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect, onSourceChange, codeMode = false }: { tab: Pick<SideTab, 'fileId' | 'attachedResource'>; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: (preferredSessionId?: string) => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void; onSourceChange?: (source: IDEFileSourceId) => void; codeMode?: boolean }) {
   const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const { user, isPending: identityPending } = useCurrentUserState();
   const browserScope = !identityPending && user?.id ? user.id : '';
@@ -109,11 +113,27 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   const patchProject = useWorkStore(state => state.patchProject);
   const deleteProjectFile = useWorkStore(state => state.deleteFile);
   const selectProject = onProjectSelect ?? setActiveProject;
+  const terminalSessions = useTerminalSessionStore(state => state.sessions);
+  const activeTerminalSessionId = useTerminalSessionStore(state => state.activeSessionId);
+  const setActiveTerminalSession = useTerminalSessionStore(state => state.setActiveSession);
+  const createTerminalSession = useTerminalSessionStore(state => state.createSession);
   const projectFile = tab.fileId ? project?.files.find(file => file.id === tab.fileId) ?? null : null;
   const [connectOpen, setConnectOpen] = useState(false);
   const [runtimeProbeNonce, setRuntimeProbeNonce] = useState(0);
   const [runtimeProbe, setRuntimeProbe] = useState<Awaited<ReturnType<typeof discoverLocalRuntime>> | null>(null);
   const openRuntimeSettings = () => window.dispatchEvent(new CustomEvent('agentsam:navigate', { detail: { to: '/admin/settings/runtime' } }));
+  const openTerminalSession = (id: string) => {
+    if (terminalOpen) setActiveTerminalSession(id);
+    else onToggleTerminal(id);
+  };
+  const createWorkspaceTerminal = () => {
+    const id = createTerminalSession({
+      cwd: project?.workspaceRoot || undefined,
+      cwdMode: project?.workspaceRoot ? 'project' : undefined,
+    });
+    if (terminalOpen) setActiveTerminalSession(id);
+    else onToggleTerminal(id);
+  };
   const rememberedProjects = projects.filter(item => item.kind === 'filesystem' && (item.workspaceRoot || item.name));
   const sourceStorageKey = codeMode ? 'agentsam:code:ide:source' : 'agentsam:ide:source';
   const [source,setSource] = useState<IDEFileSourceId>(() => {
@@ -294,13 +314,51 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
       </> : null}
     </> : source !== 'local' ? <span className="work-files-context-pill">{sourceLabel}</span> : null}
   </div>;
+  const terminalControls = (
+    <div className="work-files-terminal-control flex items-center gap-0.5">
+      <IconAction type="button" variant="ghost"
+        label={terminalOpen ? 'Hide workspace terminal' : 'Show workspace terminal'}
+        hint="Open the terminal for this workspace"
+        aria-expanded={terminalOpen} onClick={() => onToggleTerminal()}>
+        <TerminalIcon className="size-4"/>
+      </IconAction>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <IconAction type="button" variant="ghost" label="Terminal sessions"
+            hint="Switch sessions, create a terminal, or connect the runtime">
+            <ChevronDown className="size-3.5"/>
+          </IconAction>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-64">
+          <DropdownMenuItem onSelect={() => onToggleTerminal()}>
+            <TerminalIcon className="size-3.5"/>
+            {terminalOpen ? 'Hide terminal panel' : 'Open terminal panel'}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={createWorkspaceTerminal}>
+            <Plus className="size-3.5"/>
+            New terminal
+          </DropdownMenuItem>
+          <div className="border-t border-border px-3 pb-1 pt-2 text-[11px] text-muted-foreground">Sessions</div>
+          {terminalSessions.map(session => (
+            <DropdownMenuItem key={session.id} onSelect={() => openTerminalSession(session.id)}>
+              <span className="min-w-0 flex-1 truncate">{session.title}</span>
+              <span className="ml-2 shrink-0 text-[10px] text-muted-foreground">{session.state}</span>
+              {session.id === activeTerminalSessionId ? <span className="ml-1 text-[10px] text-primary">Active</span> : null}
+            </DropdownMenuItem>
+          ))}
+          {codeMode ? <DropdownMenuItem onSelect={openRuntimeSettings}>
+            <Monitor className="size-3.5"/>
+            Runtime &amp; host settings
+          </DropdownMenuItem> : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
   const toolbarActions = <div className="work-files-toolbar-actions">
-    {source === 'local' && canOpenTerminal ? <IconAction type="button" variant="ghost"
-      label={terminalOpen ? 'Hide workspace terminal' : 'Show workspace terminal'}
-      aria-expanded={terminalOpen} onClick={onToggleTerminal}><TerminalIcon className="size-4"/></IconAction> : null}
-    {source === 'local' ? <>
+    {codeMode || (source === 'local' && canOpenTerminal) ? terminalControls : null}
+    {source === 'local' && !codeMode ? <>
       <IconAction type="button" variant="ghost" label="Runtime settings" onClick={openRuntimeSettings}><Settings2 className="size-4"/></IconAction>
-      {!codeMode ? <IconAction type="button" variant="ghost" label="Connect workspace" onClick={()=>setConnectOpen(true)}><FolderPlus className="size-4"/></IconAction> : null}
+      <IconAction type="button" variant="ghost" label="Connect workspace" onClick={()=>setConnectOpen(true)}><FolderPlus className="size-4"/></IconAction>
     </> : null}
   </div>;
   const attachmentWorkspace = useMemo(() =>
@@ -347,18 +405,18 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
       sourceId="local" onSourceSelect={setSource}
       initialFilePath={path} renderMarkdown={renderIDEWorkspaceMarkdown}
       toolbarContext={<span className="work-files-context-pill">Conversation attachment · {tab.attachedResource.name}</span>}
-      palette={palette} hideSourceRail onContextChange={publishFilesystemContext}/>;
+      palette={palette} hideSourceRail explorerSide="right" onContextChange={publishFilesystemContext}/>;
   }
   if (source === 'browser-folder' && !browserWorkspace) return <AgentSamFilesystem
     sources={localSources} sourceId="browser-folder" onSourceSelect={setSource}
-    hideSourceRail palette={palette} error={browserResumeHint ? 'Reconnect the previously selected browser folder to restore access.' : undefined}
+    hideSourceRail explorerSide="right" palette={palette} error={browserResumeHint ? 'Reconnect the previously selected browser folder to restore access.' : undefined}
     setup={<button type="button" className="rounded-md border border-border px-3 py-2 text-sm" onClick={()=>void (browserResumeHint ? reconnectBrowserFolder() : openBrowserFolder())}>
       {browserResumeHint ? 'Reconnect browser folder' : 'Choose browser folder'}
     </button>} />;
 
   if(source!=='local' && source!=='browser-folder')return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" data-surface={codeMode ? 'code' : undefined} aria-label="Connected file source">
     <div className="min-h-0 flex-1"><RemoteFilesSource active={active} source={source} onSelect={setSource}
-      palette={palette} hostConnected={Boolean(project?.kind==='filesystem'&&ready)}
+      palette={palette} hostConnected={Boolean(project?.kind==='filesystem'&&ready)} explorerSide="right"
       toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail /></div>
   </section>;
   const connectDialog = <Dialog open={active && connectOpen} onOpenChange={setConnectOpen}>
@@ -378,7 +436,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
             toolbarContext={<span className="work-files-context-pill" title="Limited browser folder compatibility">Browser folder · {browserWorkspaceName}</span>}
             toolbarActions={<IconAction type="button" variant="ghost" label="Connect native host"
               onClick={()=>{setBrowserWorkspace(null);setBrowserWorkspaceName('');setSource('local');setConnectOpen(true);}}><Monitor className="size-4"/></IconAction>}
-            palette={palette} hideSourceRail showHostModes onContextChange={publishFilesystemContext}/>}
+            palette={palette} hideSourceRail explorerSide="right" showHostModes onContextChange={publishFilesystemContext}/>}
     </div>
     {connectDialog}
   </section>;
@@ -386,7 +444,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   if (!project || projectNeedsConnection(project) || !ready)
     return <div className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" data-surface={codeMode ? 'code' : undefined}>
       <AgentSamFilesystem sources={localSources} sourceId="local" onSourceSelect={setSource}
-        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail
+        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail explorerSide="right"
         palette={palette} onContextChange={publishFilesystemContext} setup={<>
       {sourceNotice?<p role="alert" className="p-3 text-xs text-destructive">{sourceNotice}</p>:null}
       <section className="mx-3 mt-3 rounded-lg border border-border bg-card/50 p-3 text-xs" aria-label="Reconnect workspace files">
@@ -434,7 +492,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
       <AgentSamFilesystem renderMarkdown={renderIDEWorkspaceMarkdown}
         sources={localSources} sourceId="local" onSourceSelect={setSource}
         initialFilePath={projectFile?.path}
-        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail
+        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail explorerSide="right"
         onFileSaved={mirrorSavedFile} onFileRenamed={mirrorRenamedFile} onFileDeleted={mirrorDeletedFile}
         palette={palette} lsp={lsp} showHostModes onContextChange={publishFilesystemContext}/>
     </div>

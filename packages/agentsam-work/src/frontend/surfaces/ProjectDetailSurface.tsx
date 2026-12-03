@@ -12,8 +12,9 @@ import { ProjectChatsPanel } from "../ProjectChatsPanel";
 import { TimelineView } from "../TimelineView";
 import { ArtifactsSurface } from "./ArtifactsSurface";
 import { timelineItems } from "../ticket-plan";
+import { ProjectWorkflowsPanel } from "./ProjectWorkflowsPanel";
 
-type Tab = "overview" | "gallery" | "tickets" | "timeline" | "calendar" | "chats";
+type Tab = "overview" | "gallery" | "tickets" | "workflows" | "timeline" | "calendar" | "chats";
 
 export function ProjectDetailSurface({
   project,
@@ -39,7 +40,7 @@ export function ProjectDetailSurface({
   onNavigate: WorkNavigate;
   onOpenTicket?: (ticket: WorkTicket) => void;
   onCreateTicket?: () => void;
-  chatHost?: Pick<WorkHost, "listProjectChats" | "listAssignableChats" | "assignProjectChat" | "createProjectChat" | "projectInsights" | "projectTimer" | "projectApps" | "openArtifact">;
+  chatHost?: Pick<WorkHost, "listProjectChats" | "listAssignableChats" | "assignProjectChat" | "createProjectChat" | "projectInsights" | "projectTimer" | "projectApps" | "openArtifact" | "workflowProjects">;
   /** Host-supplied control for codebase / knowledge indexing. */
   knowledgeAction?: ReactNode;
 }) {
@@ -163,7 +164,7 @@ export function ProjectDetailSurface({
       </section>
 
       <div className="aw-tabs" role="tablist">
-        {([["overview", "Overview"], ["gallery", "Gallery " + (projectArtifacts.length || "")], ["tickets", `Tickets ${mine.length || ""}`], ["timeline", "Timeline"], ["chats", "Chats"], ["calendar", "Calendar"]] as Array<[Tab, string]>).map(([id, label]) => (
+        {([["overview", "Overview"], ["gallery", "Gallery " + (projectArtifacts.length || "")], ["tickets", `Tickets ${mine.length || ""}`], ["workflows", "Workflows"], ["timeline", "Timeline"], ["chats", "Chats"], ["calendar", "Calendar"]] as Array<[Tab, string]>).map(([id, label]) => (
           <button key={id} type="button" role="tab" className="aw-tab" data-active={tab === id} aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>
         ))}
       </div>
@@ -284,6 +285,10 @@ export function ProjectDetailSurface({
           onOpenTicket={onOpenTicket}
           onCreateTicket={onCreateTicket}
         />
+      ) : null}
+
+      {tab === "workflows" ? (
+        <ProjectWorkflowsPanel project={project} host={chatHost?.workflowProjects} />
       ) : null}
 
       {tab === "timeline" ? (

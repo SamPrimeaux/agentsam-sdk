@@ -65,6 +65,7 @@ import { handleWorkRequest, isWorkRequest } from "./work-service.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
+import { workflowScope, WORKFLOW_ACCOUNT_HEADER } from "./workflow-account.js";
 import {handleOpenScadLibraries} from "./cad-openscad-libraries.js";
 import { canonicalStudioPath, canonicalMediaDashboardPath, isMediaDashboardPath, isStudioAdminPath, resolveLegacyContentMediaPath, STUDIO_ADMIN_PRERENDERED_ROUTES, resolveRetiredStructurePath } from "../../shared/studio-admin-routes.mjs";
 import { isLocalStudioEcommerceDocumentPath } from "../../shared/ecommerce-admin-routes.mjs";
@@ -127,6 +128,8 @@ import { handleMediaServe } from "../../../ecommerce-cms-agentsam/backend/assets
 import { handleStudioContentMediaApi, resolveCloudflareProductMediaReference } from "./content-media-api.js";
 import { handleCompletefulWebhook } from "../../../ecommerce-cms-agentsam/backend/webhooks/completeful.js";
 import { serveCatalogImage } from "../../../ecommerce-cms-agentsam/backend/completeful/images.js";
+import { completefulRequest } from "../../../ecommerce-cms-agentsam/backend/completeful/client.js";
+import { resolveAccountProviderCredential } from "./provider-credential-runtime.js";
 
 const APP = localStudioApp;
 const ROUTE_PROJECTION = projectionFromAppManifest(APP);
@@ -420,6 +423,16 @@ async function handleList(env, accountId) {
     .bind(accountId)
     .all();
 
+  const connectionResult = await env.DB.prepare(
+    `SELECT p.plugin_key, i.secret_ref
+       FROM agentsam_plugin_installations i
+       JOIN agentsam_plugins p ON p.id = i.plugin_id
+      WHERE i.account_id = ? AND i.secret_ref IS NOT NULL`,
+  ).bind(accountId).all();
+  const selectedConnectionByProvider = new Map(
+    (connectionResult?.results || []).map((row) => [String(row.plugin_key || '').toLowerCase(), String(row.secret_ref || '')]),
+  );
+
   return json({
     ok: true,
     count: results?.length ?? 0,
@@ -444,6 +457,10 @@ async function handleList(env, accountId) {
         created_at: r.created_at,
         updated_at: r.updated_at,
         last4: typeof metadata.last4 === "string" ? metadata.last4 : null,
+        is_default_connection: selectedConnectionByProvider.get(String(r.service_name || '').toLowerCase()) === String(r.id),
+        validation_status: typeof metadata.validation_status === "string" ? metadata.validation_status : null,
+        validated_at: Number.isFinite(Number(metadata.validated_at)) ? Number(metadata.validated_at) : null,
+        last_validation_error: typeof metadata.last_validation_error === "string" ? metadata.last_validation_error : null,
       };
     }),
   });
@@ -611,6 +628,104 @@ function createIdentityCredentialResolver(env) {
   };
 }
 
+async function handleSetProviderConnection(env, accountId, provider, body = {}) {
+  const providerKey = String(provider || '').trim().toLowerCase();
+  const credentialId = String(body.credential_id || body.connection_id || '').trim();
+  if (!providerKey || !credentialId) return json({ ok: false, error: "provider_and_credential_required" }, 400);
+  const credential = await env.DB.prepare(
+    `SELECT id FROM user_secrets
+      WHERE id = ? AND account_id = ? AND LOWER(service_name) = ? AND is_active = 1
+        AND (expires_at IS NULL OR expires_at > unixepoch())
+      LIMIT 1`,
+  ).bind(credentialId, accountId, providerKey).first();
+  if (!credential) return json({ ok: false, error: "provider_credential_not_found" }, 404);
+  const plugin = await env.DB.prepare(
+    "SELECT id FROM agentsam_plugins WHERE LOWER(plugin_key) = ? LIMIT 1",
+  ).bind(providerKey).first();
+  if (!plugin?.id) return json({ ok: false, error: "provider_plugin_not_registered" }, 404);
+  const installation = await env.DB.prepare(
+    `SELECT id FROM agentsam_plugin_installations
+      WHERE plugin_id = ? AND account_id = ? ORDER BY updated_at DESC LIMIT 1`,
+  ).bind(plugin.id, accountId).first();
+  if (installation?.id) {
+    await env.DB.prepare(
+      `UPDATE agentsam_plugin_installations
+          SET secret_ref = ?, setup_status = 'configured', health_status = 'unknown',
+              last_error_code = NULL, last_error_message = NULL, updated_at = unixepoch()
+        WHERE id = ? AND account_id = ?`,
+    ).bind(credential.id, installation.id, accountId).run();
+  } else {
+    // Selecting a provider connection is the explicit install/enable action.
+    await env.DB.prepare(
+      `INSERT INTO agentsam_plugin_installations
+         (account_id, plugin_id, instance_key, enabled, setup_status, secret_ref, resource_scope_json, composer_visible, settings_visible)
+       VALUES (?, ?, 'default', 1, 'configured', ?, '{}', 1, 1)
+       ON CONFLICT(account_id, plugin_id, instance_key) DO UPDATE SET
+         secret_ref = excluded.secret_ref, setup_status = 'configured',
+         health_status = 'unknown', updated_at = unixepoch()`,
+    ).bind(accountId, plugin.id, credential.id).run();
+  }
+  return json({ ok: true, provider: providerKey, credential_id: credential.id, selected: true, installed: true });
+}
+
+async function handleTestProviderSecret(env, accountId, secretId) {
+  const row = await env.DB.prepare(
+    `SELECT id, service_name, metadata_json FROM user_secrets
+      WHERE id = ? AND account_id = ? AND is_active = 1 LIMIT 1`,
+  ).bind(secretId, accountId).first();
+  if (!row) return json({ ok: false, error: "not_found" }, 404);
+  const provider = String(row.service_name || "").toLowerCase();
+  if (provider !== "completeful") {
+    return json({ ok: false, error: "provider_test_not_supported", provider }, 400);
+  }
+  try {
+    const credential = await resolveAccountProviderCredential(env, accountId, {
+      provider,
+      kind: "provider_api_key",
+      credentialId: row.id,
+      allowEnvironmentFallback: false,
+    });
+    if (!credential?.value) return json({ ok: false, error: "provider_credential_missing" }, 409);
+    const providerEnv = { ...env, CAPP_KEY: credential.value };
+    const response = await completefulRequest(providerEnv, "GET", "/shops");
+    let metadata = {};
+    try { metadata = JSON.parse(row.metadata_json || "{}"); } catch { metadata = {}; }
+    metadata.validation_status = "connected";
+    metadata.validated_at = Math.floor(Date.now() / 1000);
+    delete metadata.last_validation_error;
+    await env.DB.prepare(
+      "UPDATE user_secrets SET metadata_json = ?, updated_at = unixepoch() WHERE id = ? AND account_id = ?",
+    ).bind(JSON.stringify(metadata), row.id, accountId).run();
+    await env.DB.prepare(
+      `UPDATE agentsam_plugin_installations SET secret_ref = COALESCE(secret_ref, ?),
+          setup_status = 'connected', health_status = 'healthy', last_error_code = NULL,
+          last_error_message = NULL, updated_at = unixepoch()
+        WHERE account_id = ? AND plugin_id = (SELECT id FROM agentsam_plugins WHERE plugin_key = 'completeful' LIMIT 1)
+          AND (secret_ref IS NULL OR secret_ref = ?)`,
+    ).bind(row.id, accountId, row.id).run();
+    return json({ ok: true, provider, status: "connected", request_id: response.meta?.request_id || null });
+  } catch (error) {
+    const code = String(error?.code || (error?.status === 401 || error?.status === 403 ? "provider_credential_rejected" : "provider_connection_failed"));
+    const status = error?.status === 401 || error?.status === 403 ? "auth_error" : "degraded";
+    let metadata = {};
+    try { metadata = JSON.parse(row.metadata_json || "{}"); } catch { metadata = {}; }
+    metadata.validation_status = status;
+    metadata.validated_at = Math.floor(Date.now() / 1000);
+    metadata.last_validation_error = code.slice(0, 100);
+    await env.DB.prepare(
+      "UPDATE user_secrets SET metadata_json = ?, updated_at = unixepoch() WHERE id = ? AND account_id = ?",
+    ).bind(JSON.stringify(metadata), row.id, accountId).run();
+    await env.DB.prepare(
+      `UPDATE agentsam_plugin_installations SET setup_status = 'configured', health_status = ?,
+          last_error_code = ?, last_error_message = ?, updated_at = unixepoch()
+        WHERE account_id = ? AND plugin_id = (SELECT id FROM agentsam_plugins WHERE plugin_key = 'completeful' LIMIT 1)
+          AND secret_ref = ?`,
+    ).bind(status, code.slice(0, 120), 'Provider connection validation failed', accountId, row.id).run();
+    const httpStatus = error?.status === 401 || error?.status === 403 ? 401 : 502;
+    return json({ ok: false, provider, status, error: code }, httpStatus);
+  }
+}
+
 /** Internal decrypt-for-use — never expose via public docs as a browser API. */
 async function handleUnwrap(env, accountId, body) {
   const secretId = String(body.id || body.secret_id || "").trim();
@@ -733,20 +848,34 @@ async function loadVaultCredentialsForAccount(env, accountId) {
  * Decryption uses the same AAD and vault master key as /api/vault/secrets.
  */
 async function completefulAccountEnvironment(env, accountId) {
-  if (!accountId || !env.DB) return env;
+  if (!accountId || !env.DB) return { ...env, CAPP_KEY: undefined, COMPLETEFUL_CREDENTIAL_SOURCE: "not_connected" };
   try {
-    const row = await env.DB.prepare(
-      "SELECT secret_name, service_name, secret_value_encrypted, metadata_json FROM user_secrets "
-      + "WHERE account_id = ? AND service_name = 'completeful' AND is_active = 1 "
-      + "ORDER BY updated_at DESC LIMIT 1",
+    const installation = await env.DB.prepare(
+      `SELECT i.secret_ref FROM agentsam_plugin_installations i
+         JOIN agentsam_plugins p ON p.id = i.plugin_id
+        WHERE i.account_id = ? AND p.plugin_key = 'completeful'
+        ORDER BY i.updated_at DESC LIMIT 1`,
     ).bind(accountId).first();
-    if (!row) return { ...env, CAPP_KEY: undefined, COMPLETEFUL_CREDENTIAL_SOURCE: "not_connected" };
-    const aad = accountId + ":" + row.service_name + ":" + row.secret_name;
-    const key = await decryptSecret(env, row.secret_value_encrypted, aad, row.metadata_json);
-    return { ...env, CAPP_KEY: key, COMPLETEFUL_CREDENTIAL_SOURCE: "account_vault" };
+    const credential = await resolveAccountProviderCredential(env, accountId, {
+      provider: "completeful",
+      kind: "provider_api_key",
+      credentialId: installation?.secret_ref || undefined,
+      allowEnvironmentFallback: false,
+    });
+    if (!credential?.value) {
+      return { ...env, CAPP_KEY: undefined, COMPLETEFUL_CREDENTIAL_SOURCE: "not_connected" };
+    }
+    return {
+      ...env,
+      CAPP_KEY: credential.value,
+      COMPLETEFUL_CREDENTIAL_SOURCE: "account_vault",
+      COMPLETEFUL_CREDENTIAL_ID: credential.credentialId || null,
+    };
   } catch (error) {
-    // Missing/broken vault must not silently switch to another account's key.
-    console.error("completeful_vault_resolution_failed", error?.name || "unknown");
+    // Missing, ambiguous or broken Vault credentials must never fall back to
+    // a different account or a Worker-wide provider key.
+    console.error("completeful_vault_resolution_failed", error?.message === "provider_connection_required"
+      ? "provider_connection_required" : error?.name || "unknown");
     return { ...env, CAPP_KEY: undefined, COMPLETEFUL_CREDENTIAL_SOURCE: "vault_unavailable" };
   }
 }
@@ -1785,7 +1914,12 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
 
     if (url.pathname === '/api/studio/chats' || /^\/api\/studio\/chats\/[a-zA-Z0-9_-]+(?:\/messages)?$/.test(url.pathname)) {
-      return handleStudioChatHistory(request, env, await sessionUser());
+      const actorId = await sessionUser();
+      if (!actorId) return json({ error: 'unauthorized' }, 401);
+      const scope = await workflowScope(env.DB, actorId, request.headers.get(WORKFLOW_ACCOUNT_HEADER));
+      if (scope.error) return json({ error: scope.error }, scope.status || 403);
+      if (!scope.account) return json({ error: 'account_required', accounts: scope.accounts || [] }, 409);
+      return handleStudioChatHistory(request, env, scope.account.accountId);
     }
 
     if (isWorkApi) {
@@ -2282,7 +2416,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const runtime = await createLocalStudioPluginRuntime(env, accountId, {
           toolKey,
           enforceAccountPolicy:true,
-          handlers: createNotifyHost(env, { origin: url.origin }).handlers,
+          handlers: createNotifyHost(env, { origin: url.origin, cookie: request.headers.get("cookie") || "" }).handlers,
           authorizeTool: ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
             // not a hard-coded provider allowlist, decides which installed
@@ -2657,9 +2791,24 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         return json({ ok: result.ok, revoked_at_unix: result.revoked_at_unix }, result.ok ? 200 : 404, headers);
       }
 
+      const providerConnection = url.pathname.match(/^\/api\/vault\/providers\/([^/]+)\/connection$/);
+      if (providerConnection && request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const res = await handleSetProviderConnection(env, userId, decodeURIComponent(providerConnection[1]), body);
+        Object.entries(headers).forEach(([k, v]) => res.headers.set(k, v));
+        return res;
+      }
+
       if (url.pathname === "/api/vault/unwrap" && request.method === "POST") {
         const body = await request.json().catch(() => ({}));
         const res = await handleUnwrap(env, userId, body);
+        Object.entries(headers).forEach(([k, v]) => res.headers.set(k, v));
+        return res;
+      }
+
+      const testSecret = url.pathname.match(/^\/api\/vault\/secrets\/([^/]+)\/test$/);
+      if (testSecret && request.method === "POST") {
+        const res = await handleTestProviderSecret(env, userId, decodeURIComponent(testSecret[1]));
         Object.entries(headers).forEach(([k, v]) => res.headers.set(k, v));
         return res;
       }

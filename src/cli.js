@@ -710,6 +710,10 @@ if (command === 'ast') {
     reportCliError(e);
     process.exitCode = 1;
   }
+} else if (command === 'design') {
+  const { runDesign } = await import('./commands/design.js');
+  const code = await runDesign(rest);
+  if (code) process.exitCode = code;
 } else if (command === 'workflows' || command === 'workflow') {
   try {
     const code = await runWorkflows(rest);

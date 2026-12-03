@@ -158,6 +158,30 @@ test('write tools fail closed for live credentials', async () => {
   );
 });
 
+test('webhook.ensure keeps signing secrets out of model input and resolves them from the host', async () => {
+  const definition = COMPLETEFUL_TOOL_DEFINITIONS.find((tool) => tool.toolKey === 'completeful.webhook.ensure');
+  assert.equal(Object.hasOwn(definition.inputSchema.properties, 'secret'), false);
+  let posted = null;
+  const client = createCompletefulClient({
+    apiKey: 'capp_test_example',
+    fetchImpl: async (_url, init) => {
+      if (init.method === 'GET') return new Response(JSON.stringify({ items: [] }), { status: 200 });
+      posted = JSON.parse(init.body);
+      return new Response(JSON.stringify({ id: 'wh_created', secret: 'must-not-return' }), { status: 201 });
+    },
+  });
+  const adapter = createCompletefulProviderAdapter(client);
+  const result = await adapter.invoke({
+    id: 'inv_webhook_create',
+    toolKey: 'completeful.webhook.ensure',
+    input: { shop_id: 'shop_1', topic: 'order:created', url: 'https://example.com/webhooks/completeful', secret: 'model-secret-must-be-ignored' },
+    webhookSecret: 'vault-generated-secret',
+    requestedAt: Date.now(),
+  });
+  assert.equal(posted.secret, 'vault-generated-secret');
+  assert.equal(result.output.webhook.secret, undefined);
+});
+
 test('webhook.ensure does not duplicate an existing topic and redacts secrets', async () => {
   let calls = 0;
   const client = createCompletefulClient({

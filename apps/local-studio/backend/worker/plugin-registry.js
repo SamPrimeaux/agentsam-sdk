@@ -11,6 +11,7 @@ import {
 } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { callCloudflareMcpTool, executeAgentSamCloudflareProgram, searchCloudflareApi } from './cloudflare-code-mode.js';
 import { executeCompletefulNative } from './completeful-native.js';
+import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { runRemotePluginTool } from './plugin-oauth.js';
 import { inspectOwnedPrimeTechArtifact } from './primetech-hosted-media.js';
 import { LOCAL_STUDIO_CLOUDFLARE_RUNTIME_MANIFEST } from './cloudflare-runtime-manifest.js';
@@ -285,7 +286,47 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
       return executeVectorizeTool({ tool, args, context: { ...context, env } });
     }
     if (tool.handler_key === 'completeful' || tool.plugin_key === 'completeful') {
-      return executeCompletefulNative(env, tool, args);
+      const resolver = createAccountProviderCredentialResolver(env, accountId, {
+        allowEnvironmentFallback: false,
+      });
+      const completefulInstallation = registry.plugins.find(row => row.plugin_key === 'completeful');
+      const configuredConnectionId = String(
+        tool.handler_config?.credential_id
+          || tool.handler_config?.connection_id
+          || completefulInstallation?.secret_ref
+          || context.providerConnections?.completeful
+          || context.completefulConnectionId
+          || '',
+      ).trim();
+      const credential = await resolver.resolve({
+        provider: 'completeful',
+        accountId,
+        connectionId: configuredConnectionId || undefined,
+        credentialId: configuredConnectionId || undefined,
+        kind: 'provider_api_key',
+        capability: tool.capability_key || undefined,
+        allowEnvironmentFallback: false,
+      });
+      if (!credential?.value) throw new Error('completeful_credential_missing');
+      const startedAt = Date.now();
+      try {
+        const result = await executeCompletefulNative(
+          { ...env, CAPP_KEY: credential.value },
+          tool,
+          args,
+          { accountId, connectionId: credential.connectionId, context },
+        );
+        const owner = registry.plugins.find(row => row.plugin_key === 'completeful');
+        if (owner) await recordToolHealth(env, accountId, owner, 'healthy', startedAt);
+        return result;
+      } catch (error) {
+        const failure = withFailureOrigin(error, 'provider');
+        const owner = registry.plugins.find(row => row.plugin_key === 'completeful');
+        if (owner) await recordToolHealth(env, accountId, owner,
+          /credential|auth|401|403/i.test(String(failure?.message || '')) ? 'auth_error' : 'unhealthy',
+          startedAt, failure);
+        throw failure;
+      }
     }
     throw new Error(`native_handler_unavailable:${tool.handler_key || 'unknown'}`);
   };

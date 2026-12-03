@@ -50,14 +50,21 @@ async function projectAccess(db, accountId) {
       policy.approval_mode !== 'auto' ? 'This account requires per-run approval, which Canvas does not yet support.' : null };
 }
 
-// New rows require explicit account ownership. A legacy bridge is only safe
-// for a personal account with no competing tenant ownership.
-const OWNER = `(p.owner_account_id=? OR (p.owner_account_id IS NULL AND ?='human'
-  AND p.owner_user_id=? AND (p.tenant_id IS NULL OR EXISTS (
-    SELECT 1 FROM tenants scope WHERE scope.id=p.tenant_id
-    AND (scope.owner_account_id IS NULL OR scope.owner_account_id=?)
-  ))))`;
-const binds = account => [account.accountId, account.accountType, account.accountId, account.accountId];
+// Project ownership is canonical on projects.account_id. Membership is checked
+// separately by workflowScope; legacy user/tenant fields are never auth fallbacks.
+export async function listAccountProjects(db, accountId) {
+  const result = await db.prepare(
+    'SELECT p.id,p.name FROM projects p WHERE p.account_id=? ORDER BY p.name,p.id LIMIT 200'
+  ).bind(accountId).all();
+  return result?.results || [];
+}
+
+export async function getAccountProject(db, accountId, projectId) {
+  return db.prepare(
+    'SELECT p.id,substr(p.name,1,180) AS name,p.status,substr(p.description,1,700) AS description,p.updated_at ' +
+    'FROM projects p WHERE p.id=? AND p.account_id=?'
+  ).bind(projectId, accountId).first();
+}
 
 export async function workflowProjectSettings(request, db, account, actorId) {
   const { accountId, role } = account;
@@ -86,9 +93,7 @@ export async function workflowProjectSettings(request, db, account, actorId) {
     }
   } else if (request.method !== 'GET') return json({ error:'Method not allowed.' },405);
   const access = await projectAccess(db,accountId);
-  const projects = access.canRun && canRunWorkflow(role) ? (await db.prepare(
-    `SELECT p.id,p.name FROM projects p WHERE ${OWNER} ORDER BY p.name,p.id LIMIT 200`
-  ).bind(...binds(account)).all()).results || [] : [];
+  const projects = access.canRun && canRunWorkflow(role) ? await listAccountProjects(db,accountId) : [];
   return json({ ...access, canManage:canManageWorkflowGrants(role), projects });
 }
 
@@ -98,9 +103,7 @@ export async function authorizeWorkflowProject(db, actorId, accountId, projectId
   const access = await projectAccess(db, accountId);
   if (!access.canRun) throw new WorkflowProjectError(access.blockedReason || 'The account has not trusted the project reader.');
   if (typeof projectId !== 'string' || !projectId || projectId.length>160) throw new WorkflowProjectError('Choose a Work project.',400);
-  const project = await db.prepare(`SELECT p.id,substr(p.name,1,180) AS name,p.status,
-     substr(p.description,1,700) AS description,p.updated_at FROM projects p WHERE p.id=? AND ${OWNER}`)
-     .bind(projectId,...binds(account)).first();
+  const project = await getAccountProject(db,accountId,projectId);
   if (!project) throw new WorkflowProjectError('Project not found in this account.',404);
   return project;
 }

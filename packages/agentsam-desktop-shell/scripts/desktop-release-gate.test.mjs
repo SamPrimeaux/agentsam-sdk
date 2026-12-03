@@ -98,8 +98,10 @@ test('Local Studio integrated chrome is generated and additional windows inherit
   const menu = readFileSync(path.join(shellRoot, 'src-tauri/src/menu.rs'), 'utf8');
   assert.equal(manifest.feature_flags.integrated_titlebar, true);
   assert.match(generator, /integrated_titlebar === true/);
+  assert.match(generator, /createUpdaterArtifacts:\s*true/);
   assert.equal(config.app.windows[0].titleBarStyle, 'Overlay');
   assert.equal(config.app.windows[0].hiddenTitle, true);
   assert.ok(config.app.windows[0].trafficLightPosition);
+  assert.equal(config.bundle.createUpdaterArtifacts, true, 'desktop releases must produce signed Tauri updater artifacts');
   assert.match(menu, /WebviewWindowBuilder::from_config/);
 });

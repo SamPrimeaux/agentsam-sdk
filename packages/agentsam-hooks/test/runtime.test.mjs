@@ -256,3 +256,16 @@ test('runtime rejects duplicate hook ids', () => {
   runtime.register('session_start', { id: 'same', handler: () => null });
   assert.throws(() => runtime.register('session_start', { id: 'same', handler: () => null }), /duplicate_hook_id/);
 });
+
+
+test('platform event is a supported generic host event for the D1 adapter', async () => {
+  const runtime = createHookRuntime();
+  runtime.register('platform_event', {
+    id: 'host-event',
+    handler: async ({ input }) => ({ metadata: { received: input.eventType } }),
+  });
+  const result = await runtime.dispatch('platform_event', { eventType: 'workflow.completed' });
+  assert.equal(result.receipts.length, 1);
+  assert.equal(result.receipts[0].status, 'completed');
+  assert.equal(result.output.metadata.received, 'workflow.completed');
+});

@@ -191,3 +191,55 @@ test('disable, draft site and forged account/site submissions fail closed',async
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM cms_globals WHERE id=?').get(id).n,1);
   sqlite.close();
 });
+
+test('FAQ chat is opt-in, exposes only published questions, and reuses the published contact form',async t=>{
+  const {db,sqlite}=fixture();t.after(()=>sqlite.close());
+  await install(db,'alice');
+  const seeded=await (await bootstrap(db,'alice','shop-a')).json();
+  const {id,version}=seeded.forms.find(form=>form.key==='contact-inquiry');
+  const doc=(await (await handleAgentSamFormsApi(call('/api/forms/'+id),{DB:db},'alice')).json()).form.document;
+  const chatPath='/forms/embed/'+id+'?view=chat';
+  const write=(document,owner='alice')=>handleAgentSamFormsApi(call('/api/forms/'+id,{method:'PUT',data:{version,document}}),{DB:db},owner);
+  const publish=action=>handleAgentSamFormsApi(call('/api/forms/'+id+'/'+action,{method:'POST'}),{DB:db},'alice');
+  const open=method=>handleAgentSamFormsPublic(call(chatPath,{method}),{DB:db});
+  assert.equal((await publish('publish')).status,200);
+  assert.equal((await open()).status,404);
+  assert.equal((await publish('unpublish')).status,200);
+  assert.equal((await write({...doc,chat:{enabled:true,questions:[]}})).status,400);
+  assert.equal((await write({...doc,chat:{enabled:true,questions:[
+    {question:'Shipping?',answer:'We ship.'},{question:' SHIPPING ',answer:'Duplicate.'},
+  ]}})).status,400);
+  const document={...doc,chat:{enabled:true,greeting:'Ask us about shipping',questions:[
+    {question:'Where do you ship?',answer:'We currently ship inside the US. <script>alert(1)</script>'},
+  ]}};
+  await install(db,'bob');
+  assert.equal((await write(document,'bob')).status,404);
+  assert.equal((await write(document)).status,200);
+  assert.equal((await open()).status,404);
+  assert.equal((await publish('publish')).status,200);
+  const response=await open();
+  assert.equal(response.status,200);
+  const csp=response.headers.get('content-security-policy');
+  const nonce=/script-src 'nonce-([a-f0-9-]+)'/.exec(csp)?.[1];
+  assert.ok(nonce);
+  assert.match(csp,/connect-src 'none'; form-action 'none'/);
+  const html=await response.text();
+  assert.ok(html.includes('<script nonce="'+nonce+'">'));
+  assert.ok(html.includes('assistant-card'));
+  assert.ok(html.includes('HELP CENTER'));
+  assert.ok(html.includes('Popular questions'));
+  assert.ok(html.includes('Where do you ship?'));
+  assert.ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(!html.includes('<script>alert'));
+  assert.ok(html.includes('assistant-handoff'));
+  assert.ok(html.includes('href="/forms/embed/'+id+'"'));
+  assert.ok(html.includes('Answers come from this website’s approved help content.'));
+  assert.doesNotMatch(html,/fetch\s*\(|XMLHttpRequest|WebSocket|https:\/\//);
+  const form=await handleAgentSamFormsPublic(call('/forms/embed/'+id),{DB:db});
+  assert.equal(form.headers.get('referrer-policy'),'same-origin');
+  assert.equal(await (await open('HEAD')).text(),'');
+  assert.equal((await open('POST')).status,405);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM cms_form_submissions').get().n,0);
+  assert.equal((await publish('unpublish')).status,200);
+  assert.equal((await open()).status,404);
+});

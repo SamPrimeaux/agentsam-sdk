@@ -166,13 +166,13 @@ async function body(request){
  try{const data=JSON.parse(raw||'{}');if(!obj(data))throw new Error();return data;}catch{throw new CanvasError('invalid_json');}
 }
 function requireDocument(document,id){if(!validateCanvasDocument(document))throw new CanvasError('invalid_document');if(id&&document.creativeWorkspace?.artifact?.id!==undefined&&document.creativeWorkspace.artifact.id!==id)throw new CanvasError('creative_artifact_id_mismatch');}
-async function readStored(env,row){
+async function readStored(env,row,canvasId=row.id){
  const asset=await env.ARTIFACTS.get(row.r2_key);
  if(!asset)throw new CanvasError('canvas_asset_missing_or_invalid',424);
  const bytes=await asset.arrayBuffer();
  if(await sha(bytes)!==row.content_hash)throw new CanvasError('canvas_asset_missing_or_invalid',424);
  let document;try{document=JSON.parse(new TextDecoder().decode(bytes));}catch{throw new CanvasError('canvas_asset_missing_or_invalid',424);}
- requireDocument(document,row.id);return document;
+ requireDocument(document,canvasId);return document;
 }
 export async function readCanvas(env,owner,id){
  const row=await env.DB.prepare(rowQuery).bind(id,owner).first();
@@ -226,7 +226,7 @@ export async function saveCanvas(env,owner,id,document,expectedHash,activeRun=nu
  }catch(error){await env.ARTIFACTS.delete?.(asset.key);if(thumbnailKey)await env.ARTIFACTS.delete?.(thumbnailKey);throw error;}
  return {canvas:canvasSummary({...row,name:document.name,content_hash:asset.hash,updated_at:now(),metadata_json:JSON.stringify({...prior,revision,artboardCount:document.artboards.length,history,...(document.creativeWorkspace?{creativeSchema:CREATIVE_SCHEMA,creativeType:document.creativeWorkspace.artifact.type}: {})})}),document};
 }
-async function createCanvas(env,owner,data){
+async function createCanvas(env,owner,data,accountId=null){
  const id=data.id;if(typeof id!=='string'||!/^canvas_[a-z0-9-]{12,80}$/.test(id))throw new CanvasError('invalid_canvas_id');
  const existing=await env.DB.prepare("SELECT id,user_id,artifact_type,archived_at FROM agentsam_artifacts WHERE id=?").bind(id).first();
  if(existing){
@@ -236,19 +236,20 @@ async function createCanvas(env,owner,data){
  const document=data.document||blankCanvasDocument();requireDocument(document,id);
  const user=await env.DB.prepare("SELECT default_account_id FROM auth_users WHERE id=?").bind(owner).first();
  if(!user)throw new CanvasError('unauthorized',401);
+ const selectedAccountId=clean(accountId)||clean(user.default_account_id)||owner;
  const asset=await putVerified(env,owner,id,1,document);
  const thumbnailKey=await putCanvasThumbnail(env,owner,id,1,document);
  try{
   const result=await env.DB.prepare("INSERT OR IGNORE INTO agentsam_artifacts (id,user_id,tenant_id,name,artifact_type,r2_key,source,file_size_bytes,content_hash,r2_bucket,scope,visibility,artifact_status,validation_status,mime_type,thumbnail_r2_key,metadata_json) VALUES (?,?,?,?,'design-canvas',?,'canvas.editor',?,?,'artifacts','user','private','draft','asset-verified','application/json',?,?)")
-   .bind(id,owner,clean(user.default_account_id)||owner,document.name,asset.key,asset.size,asset.hash,thumbnailKey,JSON.stringify({revision:1,artboardCount:document.artboards.length,history:[],...(document.creativeWorkspace?{creativeSchema:CREATIVE_SCHEMA,creativeType:document.creativeWorkspace.artifact.type}: {})})).run();
+   .bind(id,owner,selectedAccountId,document.name,asset.key,asset.size,asset.hash,thumbnailKey,JSON.stringify({revision:1,artboardCount:document.artboards.length,history:[],...(document.creativeWorkspace?{creativeSchema:CREATIVE_SCHEMA,creativeType:document.creativeWorkspace.artifact.type}: {})})).run();
   if(result.meta?.changes!==1){await env.ARTIFACTS.delete?.(asset.key);if(thumbnailKey)await env.ARTIFACTS.delete?.(thumbnailKey);const current=await readCanvas(env,owner,id);if(!current)throw new CanvasError('canvas_id_conflict',409);return {...current,created:false};}
  }catch(error){await env.ARTIFACTS.delete?.(asset.key);if(thumbnailKey)await env.ARTIFACTS.delete?.(thumbnailKey);throw error;}
  return {...await readCanvas(env,owner,id),created:true};
 }
-async function requireProject(env,owner,id){
+async function requireProject(env,accountId,id){
  if(!id)return null;
  if(typeof id!=='string'||!ID.test(id))throw new CanvasError('invalid_project_id');
- const project=await env.DB.prepare('SELECT id,name,description,project_type FROM projects WHERE id=? AND owner_user_id=?').bind(id,owner).first();
+ const project=await env.DB.prepare('SELECT id,name,description,project_type FROM projects WHERE id=? AND account_id=?').bind(id,accountId).first();
  if(!project)throw new CanvasError('project_not_found',404);
  return project;
 }
@@ -256,10 +257,10 @@ async function getRun(env,owner,id,runId){return env.DB.prepare(runQuery).bind(r
 async function latestRun(env,owner,id){
  return env.DB.prepare("SELECT * FROM agentsam_executions WHERE user_id=? AND execution_key=? AND execution_type='canvas-generation' ORDER BY started_at_unix DESC,rowid DESC LIMIT 1").bind(owner,id).first();
 }
-async function emitEvent(env,owner,id,runId,type,payload={},lease=null){
+async function emitEvent(env,owner,accountId,id,runId,type,payload={},lease=null){
  const eventId='estep_'+crypto.randomUUID();
  const guard=lease?" AND status='running' AND json_extract(metadata_json,'$.lease')=?":"";
- const values=[eventId,runId,id,type,JSON.stringify({type,payload}),owner,runId,owner,id];
+ const values=[eventId,runId,id,type,JSON.stringify({type,payload}),accountId,runId,owner,id];
  if(lease)values.push(lease);
  const inserted=await env.DB.prepare("INSERT INTO agentsam_execution_steps (id,execution_id,node_key,node_type,step_type,status,output_json,account_id,started_at,completed_at) SELECT ?,?,?,'canvas',?,'success',?,?,unixepoch(),unixepoch() WHERE EXISTS (SELECT 1 FROM agentsam_executions WHERE id=? AND user_id=? AND execution_key=?"+guard+")").bind(...values).run();
  if(inserted.meta?.changes!==1)throw new CanvasError('generation_cancelled',409);
@@ -270,7 +271,7 @@ async function emitEvent(env,owner,id,runId,type,payload={},lease=null){
  if(lease&&updated.meta?.changes!==1)throw new CanvasError('generation_cancelled',409);
  return eventId;
 }
-async function createRun(env,owner,id,data){
+async function createRun(env,owner,id,data,accountId=null){
  if(!RUN_ID.test(data.id))throw new CanvasError('invalid_run_id');
  const existing=await getRun(env,owner,id,data.id);if(existing)return {run:runSummary(existing),created:false};
  const current=await readCanvas(env,owner,id);if(!current)throw new CanvasError('canvas_not_found',404);
@@ -287,13 +288,14 @@ async function createRun(env,owner,id,data){
  }
  const user=await env.DB.prepare('SELECT default_account_id FROM auth_users WHERE id=?').bind(owner).first();if(!user)throw new CanvasError('unauthorized',401);
  const metadata={canvasId:id,base_revision:current.canvas.revision,base_hash:current.canvas.contentHash,direction_id:direction?.id,direction,instruction,skill_ids:data.skill_ids||[],selection:data.selection||[],provider:clean(data.provider),model_id:clean(data.model_id),cancelRequested:false,checkpoint:{},heartbeat:now()};
+ const selectedAccountId=clean(accountId)||clean(user.default_account_id)||owner;
  const result=await env.DB.prepare("INSERT OR IGNORE INTO agentsam_executions (id,tenant_id,workspace_id,user_id,execution_type,run_id,execution_key,status,started_at_unix,account_id,metadata_json) SELECT ?,?,?,?,'canvas-generation',?,?,'queued',unixepoch(),?,? WHERE NOT EXISTS (SELECT 1 FROM agentsam_executions WHERE execution_type='canvas-generation' AND execution_key=? AND user_id=? AND status IN ('queued','running'))")
-  .bind(data.id,clean(user.default_account_id)||owner,'',owner,data.id,id,clean(user.default_account_id)||owner,JSON.stringify(metadata),id,owner).run();
+  .bind(data.id,selectedAccountId,'',owner,data.id,id,selectedAccountId,JSON.stringify(metadata),id,owner).run();
  if(result.meta?.changes!==1){
   const retry=await getRun(env,owner,id,data.id);if(retry)return {run:runSummary(retry),created:false};
   throw new CanvasError('generation_already_active',409);
  }
- await emitEvent(env,owner,id,data.id,'run.queued',{canvasId:id,revision:current.canvas.revision});
+ await emitEvent(env,owner,selectedAccountId,id,data.id,'run.queued',{canvasId:id,revision:current.canvas.revision});
  return {run:runSummary(await getRun(env,owner,id,data.id)),created:true};
 }
 
@@ -335,13 +337,13 @@ async function executeRun(request,env,owner,id,runId,context){
     };
     const emit=async(type,payload={})=>{
      if(await shouldCancel())throw new CanvasError('generation_cancelled',409);
-     await emitEvent(env,owner,id,runId,type,payload,lease);
+     await emitEvent(env,owner,row.account_id,id,runId,type,payload,lease);
      send({type,payload,runId});
     };
     await emit('run.started',{canvasId:id,revision:current.canvas.revision});
     const service=await generationService(context);
     await service.executeCanvasGeneration({
-     env,user:{id:owner},document:current.document,run:{...runSummary(row),...initial,checkpoint:initial.checkpoint||{}},
+     env,user:{id:owner,accountId:context.accountId},document:current.document,run:{...runSummary(row),...initial,checkpoint:initial.checkpoint||{}},
      runtime:context.canvasRuntime,
      shouldCancel,emit,
      apply:async(document,operation={})=>{
@@ -356,7 +358,7 @@ async function executeRun(request,env,owner,id,runId,context){
     if(await shouldCancel())throw new CanvasError('generation_cancelled',409);
     const completed=await setRunStatus(env,owner,id,runId,'completed',null,lease);
     if(completed.meta?.changes!==1)throw new CanvasError('generation_cancelled',409);
-    await emitEvent(env,owner,id,runId,'run.completed',{canvasId:id,revision:current.canvas.revision});
+    await emitEvent(env,owner,row.account_id,id,runId,'run.completed',{canvasId:id,revision:current.canvas.revision});
     send({type:'run.status',status:'completed'});
    })().catch(async error=>{
     const code=error instanceof CanvasError?error.message:clean(error?.code)||clean(error?.message)||'generation_failed';
@@ -364,7 +366,7 @@ async function executeRun(request,env,owner,id,runId,context){
     if(current&&current.status==='running'&&meta(current).lease===lease){
      const status=cancelled?'interrupted':['generation_cancelled','canvas_generation_cancelled'].includes(code)?'cancelled':'failed';
      const detail={code,recoverable:true};
-     await emitEvent(env,owner,id,runId,'run.'+status,detail).catch(()=>{});
+     await emitEvent(env,owner,current.account_id,id,runId,'run.'+status,detail).catch(()=>{});
      await setRunStatus(env,owner,id,runId,status,detail,lease);
      send({type:'run.status',status,error:detail});
     }
@@ -410,14 +412,29 @@ export async function handleCanvasRequest(request,env,owner,context={}){
    return respond({ok:true,canvases:(rows.results||[]).map(canvasSummary)});
   }
   if(!id&&method==='POST'){
-   const result=await createCanvas(env,owner,await body(request));
+   const result=await createCanvas(env,owner,await body(request),context.accountId);
    return respond({ok:true,...result},result.created?201:200);
   }
   if(!id)throw new CanvasError('method_not_allowed',405);
   const row=await env.DB.prepare(rowQuery).bind(id,owner).first();
   if(!row)throw new CanvasError('canvas_not_found',404);
   if(!section){
-   if(method==='GET')return respond({ok:true,canvas:canvasSummary(row),document:await readStored(env,row)},200,{etag:'"'+row.content_hash+'"'});
+   if(method==='GET'){
+    const revisions=url.searchParams.getAll('revision');
+    if(revisions.length===0)return respond({ok:true,canvas:canvasSummary(row),document:await readStored(env,row)},200,{etag:'"'+row.content_hash+'"'});
+    const revision=Number(revisions[0]);
+    if(revisions.length!==1||!/^[1-9][0-9]*$/.test(revisions[0])||!Number.isSafeInteger(revision))throw new CanvasError('invalid_revision');
+    const current=canvasSummary(row);
+    if(revision===current.revision)return respond({ok:true,canvas:current,document:await readStored(env,row)},200,{etag:'"'+current.contentHash+'"'});
+    const history=meta(row).history;
+    const prior=Array.isArray(history)?history.find(item=>item?.revision===revision):null;
+    if(!prior)throw new CanvasError('revision_not_found',404);
+    const document=await readStored(env,prior,id);
+    const canvas={id,name:document.name,revision,contentHash:prior.content_hash,updatedAt:new Date(Number(prior.updated_at)*1000).toISOString(),
+     artboardCount:document.artboards.length,creativeSchema:document.creativeWorkspace?.schema??null,
+     creativeType:document.creativeWorkspace?.artifact?.type??null,archived:false};
+    return respond({ok:true,canvas,document},200,{etag:'"'+canvas.contentHash+'"'});
+   }
    if(method==='PUT'){
     const data=await body(request),expected=request.headers.get('if-match');
     if(!ifMatches(expected,row.content_hash))throw new CanvasError('revision_conflict',409);
@@ -442,18 +459,18 @@ export async function handleCanvasRequest(request,env,owner,context={}){
    if(!ifMatches(request.headers.get('if-match'),row.content_hash))throw new CanvasError('revision_conflict',409);
    const data=await body(request),revision=(meta(row).history||[]).find(r=>r.revision===data.revision);
    if(!revision)throw new CanvasError('revision_not_found',404);
-   const document=await readStored(env,revision);
+   const document=await readStored(env,revision,id);
    return respond({ok:true,...await saveCanvas(env,owner,id,document,row.content_hash)});
   }
   if(section==='directions'){
    const document=await readStored(env,row);
    if(method==='GET')return respond({ok:true,directions:document.directions||[],canvas:canvasSummary(row),document});
    if(method==='POST'){
-    const data=await body(request),project=await requireProject(env,owner,data.projectId);
+    const data=await body(request),project=await requireProject(env,context.accountId,data.projectId);
     if(data.brief!==undefined&&(typeof data.brief!=='string'||data.brief.length>12000))throw new CanvasError('invalid_brief');
     const next={...document,brief:data.brief??document.brief,provenance:{...document.provenance,...(project?{projectId:project.id}:{})}};
     const service=await generationService(context);
-    const prepared=await service.prepareCanvasDirections({env,user:{id:owner},document:next,context:{...data,host:document.host,project},runtime:context.canvasRuntime});
+    const prepared=await service.prepareCanvasDirections({env,user:{id:owner,accountId:context.accountId},document:next,context:{...data,host:document.host,project},runtime:context.canvasRuntime});
     const directions=Array.isArray(prepared)?prepared:prepared.directions;
     next.directions=directions;
     const result=await saveCanvas(env,owner,id,next,row.content_hash);
@@ -467,7 +484,7 @@ export async function handleCanvasRequest(request,env,owner,context={}){
   }
   if(section==='runs'){
    if(!runId&&method==='POST'){
-    const result=await createRun(env,owner,id,await body(request));return respond({ok:true,...result},result.created?202:200);
+    const result=await createRun(env,owner,id,await body(request),context.accountId);return respond({ok:true,...result},result.created?202:200);
    }
    if(!runId&&method==='GET'){
     const rows=await env.DB.prepare("SELECT * FROM agentsam_executions WHERE user_id=? AND execution_key=? AND execution_type='canvas-generation' ORDER BY started_at_unix DESC,rowid DESC LIMIT 100").bind(owner,id).all();
@@ -480,7 +497,7 @@ export async function handleCanvasRequest(request,env,owner,context={}){
     if(action==='cancel'&&method==='POST'){
      if(!['queued','running','interrupted'].includes(run.status))return respond({ok:true,run:runSummary(run)});
      const cancelledRun=await env.DB.prepare("UPDATE agentsam_executions SET status='cancelled',completed_at_unix=unixepoch(),metadata_json=json_set(metadata_json,'$.cancelRequested',json('true'),'$.heartbeat',unixepoch()) WHERE id=? AND user_id=? AND execution_key=? AND status IN ('queued','running','interrupted')").bind(runId,owner,id).run();
-     if(cancelledRun.meta?.changes===1)await emitEvent(env,owner,id,runId,'run.cancelled',{requestedBy:'user'});
+     if(cancelledRun.meta?.changes===1)await emitEvent(env,owner,run.account_id,id,runId,'run.cancelled',{requestedBy:'user'});
      return respond({ok:true,run:runSummary(await getRun(env,owner,id,runId))});
     }
     if(action==='retry'&&method==='POST'){
@@ -491,7 +508,7 @@ export async function handleCanvasRequest(request,env,owner,context={}){
      const retry=await env.DB.prepare("UPDATE agentsam_executions SET status='queued',completed_at_unix=NULL,metadata_json=json_set(metadata_json,'$.cancelRequested',json('false'),'$.error',json('null'),'$.base_hash',?,'$.base_revision',?,'$.checkpoint.contentHash',?,'$.heartbeat',unixepoch()) WHERE id=? AND user_id=? AND execution_key=? AND NOT EXISTS (SELECT 1 FROM agentsam_executions other WHERE other.execution_type='canvas-generation' AND other.execution_key=? AND other.user_id=? AND other.id<>? AND other.status IN ('queued','running'))")
       .bind(row.content_hash,canvasSummary(row).revision,row.content_hash,runId,owner,id,id,owner,runId).run();
      if(retry.meta?.changes!==1)throw new CanvasError('generation_already_active',409);
-     await emitEvent(env,owner,id,runId,'run.retry_requested',{revision:canvasSummary(row).revision});
+     await emitEvent(env,owner,run.account_id,id,runId,'run.retry_requested',{revision:canvasSummary(row).revision});
      return respond({ok:true,run:runSummary(await getRun(env,owner,id,runId))});
     }
    }

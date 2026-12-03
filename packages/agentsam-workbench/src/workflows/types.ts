@@ -37,6 +37,8 @@ export type WorkflowRunStatus =
   | "queued"
   | "running"
   | "waiting"
+  | "paused"
+  | "pausing"
   | "completed"
   | "failed"
   | "cancelled"
@@ -92,10 +94,17 @@ export type WorkflowGraph = {
   revision: number;
   scopeType: WorkflowScopeType;
   accountId?: string | null;
+  /** Optional account-owned project this workflow belongs to. */
+  projectId?: string | null;
+  /** Host-maintained update timestamp, when returned by persistence. */
+  updatedAt?: number | null;
   displayName: string;
   description?: string | null;
   lifecycle: WorkflowLifecycle;
   entryNodeKey?: string | null;
+  /** Workflow-level input and output contracts persisted by the host runtime. */
+  inputSchema?: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
   nodes: WorkflowGraphNode[];
   edges: WorkflowGraphEdge[];
@@ -148,6 +157,7 @@ export type WorkflowValidationResult = {
 export type WorkflowRunSummary = {
   id: string;
   status: WorkflowRunStatus;
+  projectId?: string | null;
   triggerKind?: string | null;
   waitingReason?: string | null;
   createdAt?: number | null;

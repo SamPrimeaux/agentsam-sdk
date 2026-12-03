@@ -32,3 +32,20 @@ const validation = validateEmbed('store_chat', definition.default_config);
 ```
 
 The package is a contract and catalog, not a separate CMS, editor, communication service or identity database.
+
+### Embed a published AgentSam Form or Help Chat
+
+In **Forms**, select the storefront and open its contact or intake form. Under
+**Help chat**, turn it on and write at least one public question and approved
+answer. Save the draft and explicitly publish it. Use **Copy form embed** for
+the standalone form or **Copy chat embed** for the question-and-answer panel.
+Both snippets work on an existing page that permits iframes, including pages
+outside the storefront. Reopen the form in Studio to review submissions.
+
+Help Chat reads the question and answer content from the form's existing
+site-owned CMS record. It matches questions in the visitor's browser, does not
+call an AI or agent runtime, and does not store chats. On a question without an
+approved match, visitors can open the same published contact form and decide
+whether to send a response. Unpublishing the form also takes down its Help Chat.
+This does not activate the separate Online Store Chat inbox component or
+provision an AI provider. No per-site chatbot service install is implied.

@@ -55,7 +55,7 @@ export async function handleStripeWebhook(request, env) {
     payload: event,
     headers,
     metadata: { object_type: obj?.object || null },
-    status: "processing",
+    status: "received",
     signatureValid: true,
     providerCreatedAtUnix: Number.isFinite(Number(event.created)) ? Number(event.created) : null,
   });

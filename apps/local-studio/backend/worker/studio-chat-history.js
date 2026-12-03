@@ -24,7 +24,7 @@ const clean = (value, max = 160) => String(value ?? "").trim().slice(0, max);
 async function authorizedProject(db, accountId, id) {
   if (!id) return true;
   return Boolean(await db.prepare(
-    "SELECT id FROM projects WHERE id = ? AND owner_user_id = ? LIMIT 1"
+    "SELECT id FROM projects WHERE id = ? AND account_id = ? LIMIT 1"
   ).bind(id, accountId).first());
 }
 

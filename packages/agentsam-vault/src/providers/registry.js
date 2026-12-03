@@ -51,6 +51,14 @@ export const DEFAULT_CREDENTIAL_PROVIDERS = Object.freeze([
     operations: { test: true, rotate: false, revoke: true },
   }),
   defineCredentialProvider({
+    id: 'completeful',
+    label: 'Completeful',
+    credential: { kind: CREDENTIAL_KINDS.PROVIDER_API_KEY, sensitive: true },
+    fields: [{ id: 'api_key', type: 'secret', required: true, label: 'Completeful API key' }],
+    capabilities: ['commerce.catalog.read', 'commerce.catalog.search', 'commerce.catalog.sync', 'commerce.design.create', 'commerce.product.sync', 'commerce.product.publish', 'commerce.order.quote', 'commerce.order.create', 'commerce.webhooks.read', 'commerce.webhooks.manage'],
+    operations: { test: true, rotate: true, revoke: true },
+  }),
+  defineCredentialProvider({
     id: 'cloudflare',
     label: 'Cloudflare',
     credential: { kind: CREDENTIAL_KINDS.OAUTH_CONNECTION, sensitive: true },

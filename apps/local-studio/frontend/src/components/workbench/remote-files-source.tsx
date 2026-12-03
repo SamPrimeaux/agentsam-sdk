@@ -26,10 +26,11 @@ function r2BucketId(bucket: {name:string; jurisdiction:string}) {
   return bucket.jurisdiction + ':' + bucket.name;
 }
 
-export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=true,toolbarContext,toolbarActions,hideSourceRail=false}:{
+export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=true,toolbarContext,toolbarActions,hideSourceRail=false,explorerSide="right"}:{
   source:IDEFileSourceId;onSelect:(s:IDEFileSourceId)=>void;
   palette:AgentSamEditorPalette;hostConnected:boolean;active?:boolean;
   toolbarContext?:ReactNode;toolbarActions?:ReactNode;hideSourceRail?:boolean;
+  explorerSide?:"left"|"right";
 }){
   const [catalog,setCatalog]=useState<IDESourceDiscovery>(empty);
   const [loading,setLoading]=useState(false);
@@ -232,7 +233,7 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
     <AgentSamFilesystem
       sources={filesystemSources} sourceId={source} onSourceSelect={onSelect}
       palette={palette} showHostModes renderMarkdown={renderIDEWorkspaceMarkdown}
-      toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail={hideSourceRail}
+      toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail={hideSourceRail} explorerSide={explorerSide}
       error={error || monacoFailure || undefined}
       onContextChange={context => { if(active)window.dispatchEvent(new CustomEvent('agentsam:filesystem-context', {detail:context})); }}
       setup={<div className="min-w-0 text-xs">

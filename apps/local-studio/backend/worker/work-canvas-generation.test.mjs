@@ -39,13 +39,13 @@ function provider(outputs,{onRequest,credential=true}={}) {
 }
 function execution(document,runtime,options={}) {
   const events=[],saved=[];
-  return {events,saved,args:{env:{},user:{id:'user-a'},document,run,emit:async(type,payload)=>events.push({type,payload}),
+  return {events,saved,args:{env:{},user:{id:'user-a',accountId:'account-a'},document,run,emit:async(type,payload)=>events.push({type,payload}),
     apply:async(next,receipt)=>{saved.push({document:structuredClone(next),receipt});return {document:next};},
     shouldCancel:async()=>false,runtime,...options}};
 }
 test('directions use actual provider result and do not load pretend skills',async()=>{
   const runtime=provider([{directions}]);
-  const result=await prepareCanvasDirections({env:{},user:{id:'user-a'},document:empty(),context:run,runtime});
+  const result=await prepareCanvasDirections({env:{},user:{id:'user-a',accountId:'account-a'},document:empty(),context:run,runtime});
   assert.deepEqual(result.directions,directions);
   assert.equal(result.model_id,'gpt-5.4-mini');
   assert.equal(runtime.calls.length,2);
@@ -127,7 +127,7 @@ test('private skill mentions resolve only the verified account and expose genuin
     env,run:{...run,instruction:'[skill:skill_private] Apply this guidance'},
   });
   await executeCanvasGeneration(e.args);
-  assert.deepEqual(bound,['user-a','skill_private']);
+  assert.deepEqual(bound,['account-a','skill_private']);
   assert.equal(e.events.find(e=>e.payload.id==='skill_private').payload.source,'private_skill_catalog');
 });
 test('private skill lookup failure does not silently continue',async()=>{

@@ -6,7 +6,8 @@ export class StudioRequestError extends Error {
 }
 
 export async function studioRequest(pathname, { method = 'GET', body, fetchImpl = fetch, env = process.env, home, authorityLoader = resolveAccountAuthority } = {}) {
-  const auth = await authorityLoader({ env, home });
+  // Studio uses the same signed-in session as its GUI, not a platform API key.
+  const auth = await authorityLoader({ env, home, browserSessionOnly: true });
   const origin = auth?.session?.host_origin;
   if (!auth?.value || !origin) throw new StudioRequestError('You are not signed in to a Local Studio yet. Run: agentsam login');
   let response;

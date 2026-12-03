@@ -85,48 +85,35 @@ export async function listAuthorizedCmsSites(db, actorUserId, { remoteWorkerName
   const configuredRemoteWorkers = new Set(remoteWorkerNames);
   if (!db?.prepare) throw new Error('cms_db_binding_unavailable');
   const result = await db.prepare(`
+    WITH actor_accounts AS (
+      SELECT m.account_id, m.role
+      FROM account_memberships m
+      JOIN accounts a ON a.id = m.account_id AND a.status = 'active'
+      JOIN auth_users u ON u.id = m.user_id AND u.status = 'active'
+      WHERE m.user_id = ? AND m.status = 'active'
+    ), actor_project_permissions AS (
+      SELECT pp.project_id, pp.permission_level
+      FROM project_permissions pp
+      WHERE pp.subject_type = 'user' AND pp.subject_id = ?
+        AND (pp.expires_at IS NULL OR pp.expires_at > unixepoch())
+    )
     SELECT p.id AS project_id, p.name, p.domain, p.worker_id, p.metadata_json,
-           p.tenant_id, t.workspace_id, t.owner_account_id AS account_id,
+           p.account_id, p.tenant_id, p.workspace_id,
            CASE
-             WHEN t.owner_account_id = ? THEN 'owner'
-             WHEN EXISTS (
-               SELECT 1 FROM memberships m
-               WHERE m.workspace_id = t.workspace_id AND m.account_id = ?
-                 AND m.role IN ('owner', 'admin')
-             ) THEN 'admin'
-             WHEN EXISTS (
-               SELECT 1 FROM memberships m
-               WHERE m.workspace_id = t.workspace_id AND m.account_id = ?
-                 AND m.role = 'member'
-             ) THEN 'editor'
-             WHEN EXISTS (
-               SELECT 1 FROM project_permissions pp
-               WHERE pp.project_id = p.id AND pp.tenant_id = p.tenant_id
-                 AND pp.subject_type = 'user' AND pp.subject_id = ?
-                 AND pp.permission_level IN ('owner', 'approver')
-                 AND (pp.expires_at IS NULL OR pp.expires_at > unixepoch())
-             ) THEN 'editor'
+             WHEN EXISTS (SELECT 1 FROM actor_accounts aa WHERE aa.account_id=p.account_id AND aa.role IN ('owner','admin')) THEN 'owner'
+             WHEN EXISTS (SELECT 1 FROM actor_accounts aa WHERE aa.account_id=p.account_id AND aa.role IN ('editor','member')) THEN 'editor'
+             WHEN EXISTS (SELECT 1 FROM actor_project_permissions ap WHERE ap.project_id=p.id AND ap.permission_level IN ('owner','approver')) THEN 'editor'
+             WHEN EXISTS (SELECT 1 FROM actor_project_permissions ap WHERE ap.project_id=p.id AND ap.permission_level='executor') THEN 'executor'
              ELSE 'viewer'
            END AS role
     FROM projects p
-    JOIN tenants t ON t.id = p.tenant_id AND t.is_active = 1
     WHERE p.worker_id IS NOT NULL
       AND (
-        t.owner_account_id = ?
-        OR EXISTS(
-          SELECT 1 FROM memberships m WHERE m.workspace_id = t.workspace_id
-            AND m.account_id = ? AND m.role IN ('owner','admin','member')
-        )
-        OR EXISTS(
-          SELECT 1 FROM project_permissions pp
-          WHERE pp.project_id = p.id AND pp.tenant_id = p.tenant_id
-            AND pp.subject_type = 'user' AND pp.subject_id = ?
-            AND pp.permission_level IN ('owner', 'approver','executor','viewer')
-            AND (pp.expires_at IS NULL OR pp.expires_at > unixepoch())
-        )
+        EXISTS (SELECT 1 FROM actor_accounts aa WHERE aa.account_id=p.account_id)
+        OR EXISTS (SELECT 1 FROM actor_project_permissions ap WHERE ap.project_id=p.id)
       )
     ORDER BY p.name ASC
-  `).bind(actor, actor, actor, actor, actor, actor, actor).all();
+  `).bind(actor, actor).all();
 
   const projects = (result.results || []).map((row) => {
     const meta = asJson(row.metadata_json);

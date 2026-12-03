@@ -6,9 +6,9 @@ import { handleWorkData, listTickets, createTicket, updateTicket, ticketAnalytic
 const ME = 'au_test_owner';
 const OTHER = 'au_someone_else';
 
-async function call(db, owner, method, path, body) {
+async function call(db, owner, method, path, body, accountId = owner) {
   const request = new Request('https://x.test' + path, { method, body: body ? JSON.stringify(body) : undefined, headers: { 'content-type': 'application/json' } });
-  const res = await handleWorkData(request, db, owner);
+  const res = await handleWorkData(request, db, owner, new URL(request.url), accountId);
   return { status: res.status, json: await res.json() };
 }
 
@@ -123,4 +123,17 @@ test('unauthenticated and unknown routes', async () => {
   assert.equal((await call(db, '', 'GET', '/api/tickets')).status, 401);
   const res = await handleWorkData(new Request('https://x.test/api/other'), db, ME);
   assert.equal(res, null);
+});
+
+
+test('projects are owned by account_id, not the creator user id', async () => {
+  const db = createSqliteD1();
+  const created = await call(db, ME, 'POST', '/api/projects', { name: 'Account A project' }, 'account_a');
+  assert.equal(created.status, 201);
+  assert.equal(created.json.project.accountId, 'account_a');
+  const id = created.json.project.id;
+  assert.equal((await call(db, ME, 'GET', '/api/projects', undefined, 'account_a')).json.projects.length, 1);
+  assert.equal((await call(db, ME, 'GET', '/api/projects', undefined, 'account_b')).json.projects.length, 0);
+  assert.equal((await call(db, ME, 'PATCH', `/api/projects/${id}`, { name: 'cross-account' }, 'account_b')).status, 404);
+  assert.equal((await call(db, ME, 'PATCH', `/api/projects/${id}`, { name: 'renamed' }, 'account_a')).status, 200);
 });

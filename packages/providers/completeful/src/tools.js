@@ -324,7 +324,6 @@ export const COMPLETEFUL_TOOL_DEFINITIONS = Object.freeze([
         shop_id: { type: 'string', minLength: 1 },
         url: { type: 'string', minLength: 1 },
         topic: { type: 'string', enum: webhookTopics },
-        secret: { type: 'string', minLength: 1 },
       },
       ['shop_id', 'url', 'topic'],
     ),
@@ -332,7 +331,6 @@ export const COMPLETEFUL_TOOL_DEFINITIONS = Object.freeze([
     sideEffectLevel: 'external_write',
     idempotencyMode: 'required',
     receiptMode: 'redacted',
-    sensitiveInputPaths: ['secret'],
     sensitiveOutputPaths: ['secret', 'signing_secret', 'webhook_secret'],
     emitsEvents: ['completeful.webhook.ensured'],
   }),
@@ -547,8 +545,9 @@ export async function executeCompletefulProviderTool(client, toolKey, input = {}
       }
 
       client.assertMutationAllowed();
-      const body = { url, topic };
-      if (input.secret) body.secret = String(input.secret);
+      const signingSecret = String(invocation?.webhookSecret || '').trim();
+      if (!signingSecret) throw codedError('Completeful webhook signing secret must be resolved by the host Vault', 'completeful_webhook_secret_unavailable');
+      const body = { url, topic, secret: signingSecret };
       const created = await client.request(
         'POST',
         `/shops/${encodeURIComponent(shopId)}/webhooks`,

@@ -43,13 +43,14 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const state = useWorkStore();
   const isAgentSamHome = pathname === '/admin/agentsam' && state.activeApplication === 'agentsam';
   const isAgentSamConversationRoute = isAgentSamHome || (pathname.startsWith('/admin/chats/') && state.activeApplication === 'agentsam');
-  const [globalHeaderTargets, setGlobalHeaderTargets] = useState<{ context: HTMLElement | null; mode: HTMLElement | null; actions: HTMLElement | null }>({ context: null, mode: null, actions: null });
+  const [globalHeaderTargets, setGlobalHeaderTargets] = useState<{ context: HTMLElement | null; mode: HTMLElement | null; actions: HTMLElement | null; threadNav: HTMLElement | null }>({ context: null, mode: null, actions: null, threadNav: null });
   useEffect(() => {
     if (!isAgentSamConversationRoute) return;
     setGlobalHeaderTargets({
       context: document.getElementById('agentsam-chat-header-context-slot'),
       mode: document.getElementById('agentsam-chat-header-mode-slot'),
       actions: document.getElementById('agentsam-chat-header-actions-slot'),
+      threadNav: document.getElementById('agentsam-desktop-thread-nav-slot'),
     });
   }, [isAgentSamConversationRoute, pathname]);
   const companion = useActiveCompanion();
@@ -299,7 +300,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   </div>;
   const chatHeaderContext = empty || isMobile ? null : <div className="agentsam-global-chat-context">
     <IconAction className="agentsam-header-action" label="New chat" hint="New chat (⌘N)" onClick={startNewChat}><SquarePen size={19} aria-hidden="true" /></IconAction>
-    {leadingControls}
+    {!globalHeaderTargets.threadNav ? leadingControls : null}
     <div className="agentsam-global-chat-title" title={empty ? 'AgentSam' : chat.title}>
       <span>{empty ? 'AgentSam' : chat.title}</span>
     </div>
@@ -345,6 +346,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   ) : null;
   return <div className="agentsam-page-layout" data-composer-mode={data.mode} data-work-remaster="true" data-work-surface={workSurface} data-application-context="agentsam" data-mobile-stage-focused={mobileFocusedStage ? "true" : undefined}>
     {isAgentSamConversationRoute && globalHeaderTargets.context ? createPortal(chatHeaderContext, globalHeaderTargets.context) : null}
+    {isAgentSamConversationRoute && globalHeaderTargets.threadNav ? createPortal(leadingControls, globalHeaderTargets.threadNav) : null}
     {isAgentSamConversationRoute && globalHeaderTargets.mode ? createPortal(globalModeControl || activeCompanionControl, globalHeaderTargets.mode) : null}
     {isAgentSamConversationRoute && globalHeaderTargets.actions ? createPortal(chatHeaderActions, globalHeaderTargets.actions) : null}
     {!isAgentSamConversationRoute ? <header className={"agentsam-conversation-topbar" + (empty ? " is-empty-thread" : " is-active-thread")}>

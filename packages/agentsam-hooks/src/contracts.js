@@ -16,6 +16,7 @@ export const HOOK_EVENTS = Object.freeze([
   'agent_stop',
   'subagent_start',
   'subagent_stop',
+  'platform_event',
 ]);
 
 export const PERMISSION_DECISIONS = Object.freeze(['allow', 'deny', 'ask']);

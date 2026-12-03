@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import {
   createCommunications, createGmailMcpEmailAdapter, createResendEmailAdapter,
-  createCallbackEmailAdapter, createNotificationOutboxStore,
+  createPlatformEmailAdapter, createCallbackEmailAdapter, createNotificationOutboxStore,
 } from '../src/index.js';
 
 function store() {
@@ -185,4 +185,46 @@ test('database adapter prevents completing a different account outbox row', asyn
     await assert.rejects(outbox.complete({id,accountId:'owner-b',ok:true,providerMessageId:'bad'}),/outbox_state_transition_failed/);
     assert.equal((await outbox.get({id,accountId:'owner-a'})).status,'queued');
   } finally {sqlite.close();}
+});
+
+
+test('platform email adapter delegates to the authenticated Worker without exposing recipients or keys', async () => {
+  let call;
+  const platform = createPlatformEmailAdapter({
+    sendMessage: async (input) => {
+      call = input;
+      return { ok: true, id: 'resend_platform_123' };
+    },
+  });
+  const result = await platform.send({
+    message: { subject: 'Workflow completed', text: 'Your workflow finished.' },
+    context,
+    meta: { purpose: 'agent.notify' },
+  });
+  assert.deepEqual(result, { ok: true, id: 'resend_platform_123' });
+  assert.deepEqual(call.message, {
+    subject: 'Workflow completed',
+    text: 'Your workflow finished.',
+    html: '',
+  });
+  assert.equal(call.purpose, 'agent.notify');
+  assert.equal('to' in call.message, false);
+  assert.equal('from' in call.message, false);
+});
+
+test('platform email adapter rejects caller-controlled recipients and requires a provider receipt', async () => {
+  const platform = createPlatformEmailAdapter({ sendMessage: async () => ({ ok: true }) });
+  await assert.rejects(
+    platform.send({ message: { to: ['external@example.test'], subject: 'Hi', text: 'Hello' }, context }),
+    /platform_email_recipient_is_session_scoped/,
+  );
+  const unconfirmed = await platform.send({
+    message: { subject: 'Hi', text: 'Hello' },
+    context,
+  });
+  assert.deepEqual(unconfirmed, {
+    ok: false,
+    code: 'provider_delivery_unconfirmed',
+    retryable: false,
+  });
 });

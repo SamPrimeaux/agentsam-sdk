@@ -77,6 +77,20 @@ Handlers receive one canonical envelope:
 
 Canonical wire fields use `snake_case`. JavaScript hook outputs also accept the common camel-case spellings, but command/HTTP integrations should emit the canonical form.
 
+## Host-owned platform events
+
+`platform_event` is the shared runtime event for host-owned lifecycle and domain events
+that are not one of the agent callback events above. The trusted host places the
+canonical event name in `input.eventType` and supplies the authenticated invocation
+context. Event producers must call the server-side dispatcher; clients must not be
+allowed to assert privileged lifecycle events directly.
+
+Local Studio adapts the existing `agentsam_hook` registry into this runtime and
+persists value-free receipts to `agentsam_hook_execution`. The adapter records event
+field names and correlation IDs, not raw payloads, credentials, or handler output
+values. Workflow lifecycle events can invoke another published, account-authorized
+workflow through the existing durable workflow binding.
+
 ## Cross-language command hook
 
 `.agentsam/hooks.json`:

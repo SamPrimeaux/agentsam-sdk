@@ -198,7 +198,7 @@ export async function refreshAccountSession(options = {}) {
  * explicit aak_* -> AGENTSAM_API_KEY -> stored browser OAuth -> OAuth refresh.
  */
 export async function resolveAccountAuthority(options = {}) {
-  const apiKey = resolveAccountApiKey(options);
+  const apiKey = options.browserSessionOnly ? {} : resolveAccountApiKey(options);
   if (apiKey.value) return apiKey;
   if (clean(options.explicit) && apiKey.error) return apiKey;
 

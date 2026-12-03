@@ -62,6 +62,32 @@ export function createGmailMcpEmailAdapter({ sendMessage } = {}) {
   });
 }
 
+/**
+ * Platform-owned email transport. The host resolves the recipient from the
+ * authenticated session and delegates delivery to its trusted platform Worker.
+ * No Resend key, sender, recipient, or provider URL is exposed to this adapter.
+ */
+export function createPlatformEmailAdapter({ sendMessage } = {}) {
+  if (typeof sendMessage !== 'function') throw new TypeError('platform_email_send_callback_required');
+  return Object.freeze({
+    id: 'inneranimalmedia-platform', channel: 'email',
+    async send({ message, context, meta } = {}) {
+      const subject = String(message?.subject || '').trim();
+      const text = typeof message?.text === 'string' ? message.text.trim() : '';
+      const html = typeof message?.html === 'string' ? message.html.trim() : '';
+      if (!subject || (!text && !html)) throw new TypeError('invalid_email_message');
+      if (message?.to != null || message?.from != null || message?.replyTo != null) {
+        throw new TypeError('platform_email_recipient_is_session_scoped');
+      }
+      return providerResult(await sendMessage({
+        message: { subject, text, html },
+        context,
+        purpose: meta?.purpose || null,
+      }));
+    },
+  });
+}
+
 /** SMTP, SES, Postmark, Graph, custom MCP, etc. use this same adapter contract. */
 export function createCallbackEmailAdapter({ id, send } = {}) {
   if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-_]{1,63}$/i.test(id) ||

@@ -1,8 +1,7 @@
 /**
- * Owner-scoped CRUD for Work: tickets, projects, calendar events.
- * Store-agnostic: `db` is any D1-compatible handle (hosted D1 or the local SQLite shim),
- * so the hosted worker and the desktop local store run the exact same logic.
- * Every query is scoped to `owner` (auth user id). There is no "all rows" fallback.
+ * Account-scoped CRUD for Work tickets and projects; personal calendar events remain user-scoped.
+ * Store-agnostic: `db` is any D1-compatible handle (hosted D1 or the local SQLite shim).
+ * Project/ticket access is scoped to account_id; owner_user_id is audit metadata only.
  */
 import { ensureWorkSchema } from './work-schema.js';
 
@@ -92,11 +91,11 @@ export function mapTicket(row) {
   };
 }
 
-export async function listTickets(db, owner) {
+export async function listTickets(db, accountId) {
   await ensureWorkSchema(db);
   const res = await db
     .prepare(`SELECT ${TICKET_COLS} FROM agentsam_tickets WHERE account_id = ? ORDER BY updated_at DESC LIMIT 1000`)
-    .bind(owner)
+    .bind(accountId)
     .all();
   return (res.results || []).map(mapTicket);
 }
@@ -105,28 +104,28 @@ async function rawTicket(db, owner, id) {
   return db.prepare(`SELECT ${TICKET_COLS} FROM agentsam_tickets WHERE id = ? AND account_id = ?`).bind(id, owner).first();
 }
 
-export async function getTicket(db, owner, id) {
+export async function getTicket(db, accountId, id) {
   await ensureWorkSchema(db);
-  const row = await rawTicket(db, owner, id);
+  const row = await rawTicket(db, accountId, id);
   if (!row) throw new WorkHttpError(404, 'ticket_not_found');
   return mapTicket(row);
 }
 
-async function recordTicketEvent(db, owner, ticketId, type, from, to, detail) {
+async function recordTicketEvent(db, accountId, actorId, ticketId, type, from, to, detail) {
   try {
     await db
       .prepare(
         `INSERT INTO agentsam_ticket_events (id, ticket_id, event_type, from_status, to_status, detail, created_at, actor_type, actor_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
       )
-      .bind(rid('tev'), ticketId, type, from, to, detail || null, nowSec(), owner)
+      .bind(rid('tev'), ticketId, type, from, to, detail || null, nowSec(), actorId || accountId)
       .run();
   } catch (err) {
     console.error('work_ticket_event_nonfatal', String(err));
   }
 }
 
-export async function createTicket(db, owner, body = {}) {
+export async function createTicket(db, accountId, body = {}, actorId = accountId) {
   await ensureWorkSchema(db);
   const id = rid('tkt');
   const now = nowSec();
@@ -158,17 +157,17 @@ export async function createTicket(db, owner, body = {}) {
       now,
       now,
       status === 'shipped' ? now : null,
-      owner,
+      accountId,
       clean(body.repositoryId) || 'repo_unscoped',
     )
     .run();
-  await recordTicketEvent(db, owner, id, 'created', null, status);
-  return getTicket(db, owner, id);
+  await recordTicketEvent(db, accountId, actorId, id, 'created', null, status);
+  return getTicket(db, accountId, id);
 }
 
-export async function updateTicket(db, owner, id, patch = {}) {
+export async function updateTicket(db, accountId, id, patch = {}, actorId = accountId) {
   await ensureWorkSchema(db);
-  const existing = await rawTicket(db, owner, id);
+  const existing = await rawTicket(db, accountId, id);
   if (!existing) throw new WorkHttpError(404, 'ticket_not_found');
   const sets = [];
   const args = [];
@@ -212,17 +211,17 @@ export async function updateTicket(db, owner, id, patch = {}) {
   set('updated_at', nowSec());
   await db
     .prepare(`UPDATE agentsam_tickets SET ${sets.join(', ')} WHERE id = ? AND account_id = ?`)
-    .bind(...args, id, owner)
+    .bind(...args, id, accountId)
     .run();
-  if (next !== previous) await recordTicketEvent(db, owner, id, 'status_change', previous, next, clean(patch.statusReason));
-  return getTicket(db, owner, id);
+  if (next !== previous) await recordTicketEvent(db, accountId, actorId, id, 'status_change', previous, next, clean(patch.statusReason));
+  return getTicket(db, accountId, id);
 }
 
-export async function deleteTicket(db, owner, id) {
+export async function deleteTicket(db, accountId, id) {
   await ensureWorkSchema(db);
-  const existing = await rawTicket(db, owner, id);
+  const existing = await rawTicket(db, accountId, id);
   if (!existing) throw new WorkHttpError(404, 'ticket_not_found');
-  await db.prepare('DELETE FROM agentsam_tickets WHERE id = ? AND account_id = ?').bind(id, owner).run();
+  await db.prepare('DELETE FROM agentsam_tickets WHERE id = ? AND account_id = ?').bind(id, accountId).run();
   try {
     await db.prepare('DELETE FROM agentsam_ticket_events WHERE ticket_id = ?').bind(id).run();
   } catch (err) {
@@ -263,6 +262,7 @@ export function mapProject(row, tickets = [], index = 0) {
   const progress = Math.max(0, Math.min(100, Number.isFinite(Number(meta.progress)) ? Number(meta.progress) : derived));
   return {
     id,
+    accountId: clean(row.account_id) || null,
     name,
     description: clean(row.description) || undefined,
     projectType: clean(row.project_type) || 'project',
@@ -291,25 +291,25 @@ export function mapProject(row, tickets = [], index = 0) {
   };
 }
 
-export async function listProjects(db, owner, tickets = []) {
+export async function listProjects(db, accountId, tickets = []) {
   await ensureWorkSchema(db);
   const res = await db
     .prepare(
-      `SELECT * FROM projects WHERE owner_user_id = ?
+      `SELECT * FROM projects WHERE account_id = ?
        ORDER BY CASE WHEN status = 'archived' THEN 1 ELSE 0 END, updated_at DESC LIMIT 300`,
     )
-    .bind(owner)
+    .bind(accountId)
     .all();
   return (res.results || []).map((row, i) => mapProject(row, tickets, i));
 }
 
-async function rawProject(db, owner, id) {
-  return db.prepare('SELECT * FROM projects WHERE id = ? AND owner_user_id = ?').bind(id, owner).first();
+async function rawProject(db, accountId, id) {
+  return db.prepare('SELECT * FROM projects WHERE id = ? AND account_id = ?').bind(id, accountId).first();
 }
 
 const META_KEYS = { objective: 'objective', githubRepo: 'repo', branch: 'branch', progress: 'progress', accent: 'accent', coverImageUrl: 'cover', starred: 'starred' };
 
-export async function createProject(db, owner, body = {}) {
+export async function createProject(db, accountId, actorId, body = {}) {
   await ensureWorkSchema(db);
   const name = clean(body.name);
   if (!name) throw new WorkHttpError(400, 'name_required');
@@ -320,18 +320,19 @@ export async function createProject(db, owner, body = {}) {
   const type = clean(body.projectType);
   await db
     .prepare(
-      `INSERT INTO projects (id, name, client_name, project_type, status, description, owner_user_id, client_id, domain, launch_date,
+      `INSERT INTO projects (id, account_id, name, client_name, project_type, status, description, owner_user_id, client_id, domain, launch_date,
          priority, tags_json, metadata_json)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .bind(
       id,
+      accountId,
       name,
       clean(body.clientName) || null,
       PROJECT_TYPES.includes(type) ? type : null,
       pick(body.status, PROJECT_STATUSES, 'discovery'),
       clean(body.description) || null,
-      owner,
+      actorId,
       clean(body.clientId) || null,
       clean(body.domain) || null,
       clean(body.launchDate) || null,
@@ -340,12 +341,12 @@ export async function createProject(db, owner, body = {}) {
       JSON.stringify(meta),
     )
     .run();
-  return mapProject(await rawProject(db, owner, id), []);
+  return mapProject(await rawProject(db, accountId, id), []);
 }
 
-export async function updateProject(db, owner, id, patch = {}) {
+export async function updateProject(db, accountId, id, patch = {}) {
   await ensureWorkSchema(db);
-  const existing = await rawProject(db, owner, id);
+  const existing = await rawProject(db, accountId, id);
   if (!existing) throw new WorkHttpError(404, 'project_not_found');
   const has = (key) => Object.prototype.hasOwnProperty.call(patch, key);
   const sets = [];
@@ -376,22 +377,22 @@ export async function updateProject(db, owner, id, patch = {}) {
   }
   if (sets.length) {
     set('updated_at', new Date().toISOString().slice(0, 19).replace('T', ' '));
-    await db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = ? AND owner_user_id = ?`).bind(...args, id, owner).run();
+    await db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = ? AND account_id = ?`).bind(...args, id, accountId).run();
   }
-  return mapProject(await rawProject(db, owner, id), []);
+  return mapProject(await rawProject(db, accountId, id), []);
 }
 
 /** Default = archive (reversible). `hard` removes the row; linked events keep working (project_id cleared). */
-export async function deleteProject(db, owner, id, { hard = false } = {}) {
+export async function deleteProject(db, accountId, id, { hard = false } = {}) {
   await ensureWorkSchema(db);
-  const existing = await rawProject(db, owner, id);
+  const existing = await rawProject(db, accountId, id);
   if (!existing) throw new WorkHttpError(404, 'project_not_found');
   if (!hard) {
-    await updateProject(db, owner, id, { status: 'archived' });
+    await updateProject(db, accountId, id, { status: 'archived' });
     return { id, archived: true };
   }
-  await db.prepare('UPDATE calendar_events SET project_id = NULL WHERE project_id = ? AND user_id = ?').bind(id, owner).run();
-  await db.prepare('DELETE FROM projects WHERE id = ? AND owner_user_id = ?').bind(id, owner).run();
+  await db.prepare('UPDATE calendar_events SET project_id = NULL WHERE project_id = ?').bind(id).run();
+  await db.prepare('DELETE FROM projects WHERE id = ? AND account_id = ?').bind(id, accountId).run();
   return { id, deleted: true };
 }
 
@@ -532,45 +533,46 @@ const respond = (data, status = 200) =>
   });
 
 /** Returns a Response, or null when the path is not a Work data route. */
-export async function handleWorkData(request, db, owner, url = new URL(request.url)) {
+export async function handleWorkData(request, db, actorId, url = new URL(request.url), accountId = actorId) {
   const method = request.method.toUpperCase();
   const path = url.pathname;
   const [, , resource, ...rest] = path.split('/');
   const id = rest[0] ? decodeURIComponent(rest[0]) : '';
   const calendarId = resource === 'calendar' ? decodeURIComponent(path.split('/')[4] || '') : '';
   if (!isWorkDataRequest(path)) return null;
-  if (!owner) return respond({ ok: false, error: 'unauthorized' }, 401);
+  if (!actorId) return respond({ ok: false, error: 'unauthorized' }, 401);
+  if ((resource === 'tickets' || resource === 'projects') && !accountId) return respond({ ok: false, error: 'account_required' }, 409);
   const body = ['POST', 'PATCH', 'PUT'].includes(method) ? await request.json().catch(() => ({})) : {};
   try {
     if (resource === 'tickets') {
       if (!id && method === 'GET') {
-        const tickets = await listTickets(db, owner);
+        const tickets = await listTickets(db, accountId);
         return respond({ ok: true, tickets, analytics: ticketAnalytics(tickets) });
       }
-      if (!id && method === 'POST') return respond({ ok: true, ticket: await createTicket(db, owner, body) }, 201);
-      if (id && method === 'GET') return respond({ ok: true, ticket: await getTicket(db, owner, id) });
-      if (id && (method === 'PATCH' || method === 'PUT')) return respond({ ok: true, ticket: await updateTicket(db, owner, id, body) });
-      if (id && method === 'DELETE') return respond({ ok: true, ...(await deleteTicket(db, owner, id)) });
+      if (!id && method === 'POST') return respond({ ok: true, ticket: await createTicket(db, accountId, body, actorId) }, 201);
+      if (id && method === 'GET') return respond({ ok: true, ticket: await getTicket(db, accountId, id) });
+      if (id && (method === 'PATCH' || method === 'PUT')) return respond({ ok: true, ticket: await updateTicket(db, accountId, id, body, actorId) });
+      if (id && method === 'DELETE') return respond({ ok: true, ...(await deleteTicket(db, accountId, id)) });
     }
     if (resource === 'projects') {
-      if (!id && method === 'GET') return respond({ ok: true, projects: await listProjects(db, owner, await listTickets(db, owner)) });
-      if (!id && method === 'POST') return respond({ ok: true, project: await createProject(db, owner, body) }, 201);
+      if (!id && method === 'GET') return respond({ ok: true, projects: await listProjects(db, accountId, await listTickets(db, accountId)) });
+      if (!id && method === 'POST') return respond({ ok: true, project: await createProject(db, accountId, actorId, body) }, 201);
       if (id && method === 'GET') {
-        const projects = await listProjects(db, owner, await listTickets(db, owner));
+        const projects = await listProjects(db, accountId, await listTickets(db, accountId));
         const project = projects.find((p) => p.id === id);
         if (!project) throw new WorkHttpError(404, 'project_not_found');
         return respond({ ok: true, project });
       }
-      if (id && (method === 'PATCH' || method === 'PUT')) return respond({ ok: true, project: await updateProject(db, owner, id, body) });
-      if (id && method === 'DELETE') return respond({ ok: true, ...(await deleteProject(db, owner, id, { hard: url.searchParams.get('hard') === '1' })) });
+      if (id && (method === 'PATCH' || method === 'PUT')) return respond({ ok: true, project: await updateProject(db, accountId, id, body) });
+      if (id && method === 'DELETE') return respond({ ok: true, ...(await deleteProject(db, accountId, id, { hard: url.searchParams.get('hard') === '1' })) });
     }
     if (resource === 'calendar') {
       if (!calendarId && method === 'GET') {
-        return respond({ ok: true, events: await listEvents(db, owner, { from: url.searchParams.get('from'), to: url.searchParams.get('to') }) });
+        return respond({ ok: true, events: await listEvents(db, actorId, { from: url.searchParams.get('from'), to: url.searchParams.get('to') }) });
       }
-      if (!calendarId && method === 'POST') return respond({ ok: true, event: await createEvent(db, owner, body) }, 201);
-      if (calendarId && (method === 'PATCH' || method === 'PUT')) return respond({ ok: true, event: await updateEvent(db, owner, calendarId, body) });
-      if (calendarId && method === 'DELETE') return respond({ ok: true, ...(await deleteEvent(db, owner, calendarId)) });
+      if (!calendarId && method === 'POST') return respond({ ok: true, event: await createEvent(db, actorId, body) }, 201);
+      if (calendarId && (method === 'PATCH' || method === 'PUT')) return respond({ ok: true, event: await updateEvent(db, actorId, calendarId, body) });
+      if (calendarId && method === 'DELETE') return respond({ ok: true, ...(await deleteEvent(db, actorId, calendarId)) });
     }
     return respond({ ok: false, error: 'method_not_allowed' }, 405);
   } catch (err) {

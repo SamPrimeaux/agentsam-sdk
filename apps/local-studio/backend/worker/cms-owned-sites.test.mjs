@@ -32,9 +32,11 @@ function fixture(projectRows = []) {
     prepare(sql) {
       if (/FROM projects p/.test(sql)) return {
         bind(...actors) {
-          assert.equal(actors.length, 7);
+          assert.equal(actors.length, 2);
           assert.ok(actors.every(a => a === actors[0]));
-          assert.doesNotMatch(sql, /cms_pages|project_slug/);
+          assert.match(sql, /account_memberships/);
+          assert.match(sql, /p\.account_id/);
+          assert.doesNotMatch(sql, /owner_account_id|memberships m WHERE m\.workspace_id|pp\.tenant_id|cms_pages|project_slug/);
           return { all: async () => ({ results: actors[0] === OWNER ? projectRows : [] }) };
         },
       };
@@ -168,7 +170,7 @@ test("configured signed Worker source wins over an archived local projection", a
   const db = fixture([{
     project_id: "proj_fuelnfreetime", name: "Fuel N Free Time",
     domain: "fuelnfreetime.com", worker_id: "fuelnfreetime",
-    metadata_json: "{}", tenant_id: "tenant_owner", workspace_id: "ws_owner",
+    metadata_json: "{}", account_id: OWNER, tenant_id: "tenant_owner", workspace_id: "ws_owner",
     role: "owner",
   }]);
   const sites = await listAuthorizedCmsSites(db, OWNER, {

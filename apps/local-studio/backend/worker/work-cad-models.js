@@ -46,7 +46,7 @@ export function groupCadArtifacts(rows) {
     .sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export async function handleWorkCadRequest(request, env, owner) {
+export async function handleWorkCadRequest(request, env, owner, accountId = owner) {
   const match = BASE.exec(new URL(request.url).pathname);
   if (!match) return response({ ok: false, error: 'not_found' }, 404);
   const isWrite = request.method === 'PUT' && Boolean(match[3]);
@@ -54,8 +54,8 @@ export async function handleWorkCadRequest(request, env, owner) {
   if (!env.DB?.prepare) return response({ ok: false, error: 'project_registry_unavailable' }, 503);
   const [, projectId, assetId] = match;
   if (projectId.length > 128 || (assetId && assetId.length > 128)) return response({ ok: false, error: 'invalid_project_reference' }, 400);
-  const project = await env.DB.prepare('SELECT id, name, tenant_id FROM projects WHERE id = ? AND owner_user_id = ?')
-    .bind(projectId, owner).first();
+  const project = await env.DB.prepare('SELECT id, name, tenant_id FROM projects WHERE id = ? AND account_id = ?')
+    .bind(projectId, accountId).first();
   if (!project) return response({ ok: false, error: 'project_not_found' }, 404);
   const stores = await env.DB.prepare("SELECT storage_name, metadata_json FROM project_storage WHERE project_id = ? AND storage_type = 'r2' AND status = 'active'")
     .bind(projectId).all();
