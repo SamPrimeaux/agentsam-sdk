@@ -105,3 +105,9 @@
 .as-forms-storefront{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;white-space:nowrap}
 .as-forms-storefront select{max-width:240px;min-height:34px;border:1px solid var(--border, #ddd);border-radius:8px;background:var(--card, #fff);color:inherit;padding:6px 10px;font:inherit}
 @media(max-width:760px){.as-forms-storefront{width:100%;justify-content:space-between}.as-forms-storefront select{max-width:68%;min-width:0}}
+
+.as-forms-chat-note{font-size:11px;color:var(--ff-muted);margin:8px 0 12px}
+.as-forms-chat-questions{display:grid;gap:8px}
+.as-forms-chat-question{border:1px solid var(--ff-line);border-radius:8px;padding:10px}
+.as-forms-chat-add{display:inline-flex;align-items:center;gap:6px;margin-top:9px;padding:6px 8px;border:1px solid var(--ff-line);background:var(--ff-surface2);color:var(--ff-text);border-radius:7px;cursor:pointer}
+.as-forms-chat-add:disabled{opacity:.65;cursor:default}
