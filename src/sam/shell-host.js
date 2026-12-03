@@ -24,6 +24,8 @@ import { findTesseract, createTesseractOcrEngine, createTesseractOcrOperations }
 import { createAudioTranscriptionOperations } from './adapters/audio-transcription.js';
 import { createWorkspaceMediaImportOperation, projectInstallationId } from './adapters/workspace-media.js';
 import { createPrimeTechCreativeOperations } from './packs/primetech-creative.js';
+import { localProjectRuntime } from '../lib/cad/project-cli.js';
+import { CAD_PROJECT_OPERATION_IDS } from './packs/cad/index.js';
 import { createAccountModelRuntime } from '../models/media-runtime.js';
 
 import { createCloudflareR2InventoryHandler, R2_INVENTORY_OPERATION } from './adapters/cloudflare-r2-inventory.js';
@@ -111,18 +113,35 @@ export function createShellSamAdapter({ state, authorize, trustedIdentity = null
       side_effects: ['read','platform_read','script_artifact_read'].includes(policy?.effect) ? 'none' : policy?.effect || 'local_write',
     }})) === true;
   };
+  const resolvePrincipal = async () => {
+    const principal = readTrustedIdentity();
+    if (!principal) throw new Error('sam_authenticated_session_required');
+    return principal;
+  };
+  const cadRuntime = localProjectRuntime(root);
+  const cad = {
+    projectTools: cadRuntime,
+    executionLanes: ['local'],
+    network: 'none',
+    resolveTrustedContext: resolvePrincipal,
+    authorize: async ({ principal }) => {
+      const current = readTrustedIdentity();
+      return !!current && current.accountId === principal?.accountId && current.actorId === principal?.actorId;
+    },
+    requestApproval: async ({ action, capabilityKey, projectId, input }) => authorize({
+      capability_id: capabilityKey || action,
+      input: { ...input, operation_id: action, project_id: projectId },
+      descriptor: { side_effects: 'local_write' },
+    }),
+  };
   const accountModelRuntime = accountModelAccess
     ? createAccountModelRuntime({ accountModelAccess })
     : null;
-  const samOS = createSamOS({core:true,generated:{
+  const samOS = createSamOS({core:true,cad,generated:{
     assetStore, scriptStore, processRuntime, scriptExecutionLanes: ['local'],
     accountModelRuntime,
     handlers: { [R2_INVENTORY_OPERATION]: r2InventoryHandler || createCloudflareR2InventoryHandler({home:state.home,root}) },
-    resolveTrustedContext: async () => {
-      const principal = readTrustedIdentity();
-      if (!principal) throw new Error('sam_authenticated_session_required');
-      return principal;
-    },
+    resolveTrustedContext: resolvePrincipal,
     authorize: permit,
   }});
   samOS.install(createPrimeTechCreativeOperations({projectRoot:root}));
@@ -157,6 +176,8 @@ export function createShellSamAdapter({ state, authorize, trustedIdentity = null
   }
   const procedureAllow = new Set(procedureOperationIds.filter(id => !!samOS.get(id)));
   const procedureClient = new AgentSamClient({os:samOS,cwd:root});
+  // Only expose project-root-scoped CAD operations; raw-path legacy tools stay private.
+  const cadOperationIds = CAD_PROJECT_OPERATION_IDS.filter(id => !!samOS.get(id));
   const modelAdapter = createSamCapabilityAdapter({
     os:samOS,
     // The model-facing adapter receives only installed local media/script tools
@@ -164,6 +185,7 @@ export function createShellSamAdapter({ state, authorize, trustedIdentity = null
     // remain private and are invoked only after the procedure approval gate.
     expose:[...new Set([
       ...LOCAL_MEDIA_OPERATIONS, ...LOCAL_SCRIPT_OPERATIONS, R2_INVENTORY_OPERATION,
+      ...cadOperationIds,
       ...procedureOperationIds.filter(id => {
         const op = samOS.get(id);
         return op?.risk === 'read_only' && op?.execution?.sideEffects === 'none';

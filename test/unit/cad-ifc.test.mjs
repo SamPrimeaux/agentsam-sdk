@@ -58,6 +58,7 @@ test('SAM advertises the four IFC operations with real input schemas and the rig
     assert.equal(d.ok, true, id);
     assert.equal(d.risk, risk, id);
     assert.equal(d.input_schema.type, 'object', id);
+    assert.deepEqual(d.capabilities, [id === 'cad.bim.ifc.edit' ? 'design.write' : 'design.read'], id);
   }
   const edit = (await sam.describe('cad.bim.ifc.edit')).input_schema;
   const ops = edit.properties.edits.items.oneOf.map(o => o.properties.op.const).sort();

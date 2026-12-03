@@ -15,7 +15,7 @@ export const cadBlenderInspectOp = defineSamOperation({
     sideEffects: 'none',
   },
   risk: 'read_only',
-  capabilities: ['cad.blender.inspect'],
+  capabilities: ['design.read'],
   cli: { command: [['cad', 'blender', 'inspect']] },
   docs: { section: 'CAD' },
   status: 'stable',

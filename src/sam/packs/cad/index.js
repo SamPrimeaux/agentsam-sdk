@@ -37,6 +37,7 @@ const PROJECT_NAMES = Object.freeze({
   design_model_render: 'cad.model.render',
   design_model_export: 'cad.model.export',
 });
+export const CAD_PROJECT_OPERATION_IDS = Object.freeze(Object.values(PROJECT_NAMES));
 const ID = { type: 'string', minLength: 1, maxLength: 100, pattern: '^[A-Za-z0-9_-]+$' };
 const JOB_INPUT = {
   type: 'object',
@@ -66,6 +67,7 @@ const needsApproval = new Set(['design_apply_operation', 'design_project_save', 
  */
 export function createCadOperations({
   projectTools, jobs, production, resolveTrustedContext, authorize, requestApproval,
+  executionLanes = ['local', 'remote'], network = 'required',
 } = {}) {
   if (!projectTools && !jobs && !production)
     throw new Error('sam_cad_host_adapter_required');
@@ -82,19 +84,21 @@ export function createCadOperations({
     throw new Error('sam_cad_job_executor_required');
   }
 
-  const scoped = async (action, input, ctx, approve = false) => {
+  const scoped = async (action, input, ctx, approve = false, capabilityKey = action) => {
     const principal = await resolveTrustedContext(ctx);
-    if (!principal?.accountId || !principal?.actorId || !principal?.tenantId) {
+    // Local project adapters are account/actor scoped; tenant identity is only
+    // required by remote job/provider adapters that explicitly use it.
+    if (!principal?.accountId || !principal?.actorId) {
       throw new Error('sam_cad_trusted_principal_required');
     }
     const projectId = input?.project_id ?? input?.project?.id;
     if (!projectId || typeof projectId !== 'string') {
       throw new Error('sam_cad_project_id_required');
     }
-    if (await authorize({ principal, action, projectId, jobId: input?.job_id }) !== true) {
+    if (await authorize({ principal, action, capabilityKey, projectId, jobId: input?.job_id }) !== true) {
       throw new Error('sam_cad_access_denied');
     }
-    if (approve && await requestApproval({ principal, action, projectId, input }) !== true) {
+    if (approve && await requestApproval({ principal, action, capabilityKey, projectId, input }) !== true) {
       throw new Error('sam_cad_approval_required');
     }
     return { principal, signal: ctx?.signal };
@@ -108,15 +112,17 @@ export function createCadOperations({
       id, version: 1, module: 'cad', action: id.slice(4),
       summary: tool.description, description: tool.description,
       execution: {
-        lanes: ['local', 'remote'], model: 'never', network: 'required',
-        sideEffects: write ? 'remote_write' : 'none',
+        lanes: [...executionLanes], model: 'never', network,
+        sideEffects: write ? (network === 'none' ? 'local_write' : 'remote_write') : 'none',
       },
       risk: write ? 'write' : 'read_only',
-      capabilities: [tool.capability_key, id],
+      // Studio operations keep their own IDs; authorization stays on the
+      // shared design.read / design.write / design.export capability family.
+      capabilities: [tool.capability_key],
       input_schema: tool.input_schema,
       status: 'stable',
       async handler(input = {}, ctx = {}) {
-        const scope = await scoped(tool.name, input, ctx, write);
+        const scope = await scoped(tool.name, input, ctx, write, tool.capability_key);
         return projectTools.execute(tool.name, input, scope);
       },
     });
@@ -125,14 +131,14 @@ export function createCadOperations({
   const job = (id, action, summary, schema, handler, write) => defineSamOperation({
     id, version: 1, module: 'cad', action,
     summary, description: summary,
-    execution: { lanes: ['local', 'remote'], model: 'never', network: 'required',
-      sideEffects: write ? 'remote_write' : 'none' },
+    execution: { lanes: [...executionLanes], model: 'never', network,
+      sideEffects: write ? (network === 'none' ? 'local_write' : 'remote_write') : 'none' },
     risk: write ? 'write' : 'read_only',
-    capabilities: [id],
+    capabilities: [action === 'job.status' ? 'design.read' : 'design.write'],
     input_schema: schema,
     status: 'stable',
     handler: async (input = {}, ctx = {}) => {
-      const scope = await scoped(action, input, ctx, write);
+      const scope = await scoped(action, input, ctx, write, write ? 'design.write' : 'design.read');
       return handler(input, scope);
     },
   });

@@ -39,7 +39,7 @@ const editSchema = {
 const base = (action, summary, description, extra) => ({
   version: 1, module: 'cad', action, summary, description, status: 'stable',
   execution: { lanes: ['local', 'sandbox'], model: 'never', network: 'none', ...extra.execution },
-  risk: extra.risk, capabilities: [`cad.bim.ifc.${action.replace('bim.ifc.', '')}`],
+  risk: extra.risk, capabilities: [action === 'bim.ifc.edit' ? 'design.write' : 'design.read'],
   cli: { command: [['cad', 'ifc', action.replace('bim.ifc.', '')]] }, docs: { section: 'CAD' },
   skill: 'agentsam-arch-bim',
 });

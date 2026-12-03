@@ -189,6 +189,8 @@ test('dependencies are validated and cyclic outputs cannot be scheduled', () => 
 test('SAM production operations are registered only when host port explicitly authorizes support', async () => {
   assert.throws(() => createCadProductionOperations(), /authorized_provider_required/);
   const calls = [];
+  const authorizationCalls = [];
+  const approvalCalls = [];
   const principal = { accountId: 'account_a', actorId: 'actor_a', tenantId: 'tenant_a' };
   const port = {
     supportedOperationIds: ['cad.presentation.render'],
@@ -198,15 +200,23 @@ test('SAM production operations are registered only when host port explicitly au
         receiptId:'samr_123',executor:{name:'blender',version:'5.0.1'}};
     }},
     resolveTrustedContext: async () => principal,
-    authorize: async () => true,
-    requestApproval: async () => true,
+    authorize: async request => { authorizationCalls.push(request); return true; },
+    requestApproval: async request => { approvalCalls.push(request); return true; },
   };
   const ops = createCadProductionOperations(port);
   assert.equal(ops.length, 1);
   assert.equal(ops[0].id, 'cad.presentation.render');
+  assert.deepEqual(ops[0].capabilities, ['design.export']);
   const out = await ops[0].handler({project_id:'p',revision:1,output_id:'o'});
   assert.equal(out.receiptId,'samr_123');
   assert.equal(calls.length,1);
+  assert.equal(authorizationCalls[0].operation, 'cad.presentation.render');
+  assert.equal(authorizationCalls[0].capabilityKey, 'design.export');
+  assert.equal(approvalCalls[0].action, 'cad.presentation.render');
+  assert.equal(approvalCalls[0].capabilityKey, 'design.export');
+  const readOnly = createCadProductionOperations({ ...port, supportedOperationIds: ['cad.quantity.takeoff'] });
+  assert.equal(readOnly[0].risk, 'read_only');
+  assert.deepEqual(readOnly[0].capabilities, ['design.read']);
   assert.equal(createCadOperations({production:port, ...port}).length, 1);
   const denied = createCadProductionOperations({...port, requestApproval:async()=>false});
   await assert.rejects(() => denied[0].handler({project_id:'p',revision:1,output_id:'o'}), /approval_required/);

@@ -1,4 +1,4 @@
-export declare const CAD_PRODUCTION_CAPABILITIES: ReadonlyArray<readonly [string,string,'read'|'write']>;
+export declare const CAD_PRODUCTION_CAPABILITIES: ReadonlyArray<readonly [string,string,'read'|'write','design.read'|'design.write'|'design.export']>;
 export declare function createCadProductionOperations(args:{
  provider:{execute:(operation:string,input:Record<string,unknown>,scope:unknown)=>Promise<unknown>};
  supportedOperationIds:string[];
