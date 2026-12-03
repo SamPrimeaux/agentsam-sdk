@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { createDesignClient } from '../lib/design-client.js';
 import { studioRequest } from '../lib/studio-client.js';
+import { usageError } from '../errors/index.js';
 
 export const DESIGN_HELP = `AgentSam · design
 
@@ -31,17 +32,17 @@ export async function runDesign(argv = [], options = {}) {
     env: options.env, home: options.home, fetchImpl: options.fetch,
   })) });
   try {
-    if (!Object.hasOwn(COMMANDS, command)) throw new Error('Unknown design command. Run: agentsam design --help');
+    if (!Object.hasOwn(COMMANDS, command)) throw usageError('Unknown design command. Run: agentsam design --help', { command: 'design', args: argv });
     const { values, positionals } = parseArgs({
       args, allowPositionals: true, options: { json: { type: 'boolean' }, ...COMMANDS[command] },
     });
-    if (positionals.length !== (command === 'list' ? 0 : 1)) throw new Error('Run agentsam design --help for usage.');
+    if (positionals.length !== (command === 'list' ? 0 : 1)) throw usageError('Run agentsam design --help for usage.', { command: 'design', args: argv });
     let result, lines;
     if (command === 'list') {
       result = await client.list({ source: values.source, kind: values.kind });
       lines = result.length ? result.map(show) : ['No saved designs match.'];
     } else if (command === 'get') {
-      if (values.revision !== undefined && !/^[1-9][0-9]*$/.test(values.revision)) throw new Error('Revision must be a positive integer.');
+      if (values.revision !== undefined && !/^[1-9][0-9]*$/.test(values.revision)) throw usageError('Revision must be a positive integer.', { command: 'design', args: argv });
       result = await client.get({ id: positionals[0],
         revision: values.revision === undefined ? undefined : Number(values.revision),
         expectedContentHash: values['expect-hash'] });
@@ -58,6 +59,6 @@ export async function runDesign(argv = [], options = {}) {
     return 0;
   } catch (err) {
     error(`Design: ${label(err.message)}\n`);
-    return 1;
+    return Number.isInteger(err?.exitCode) ? err.exitCode : 1;
   }
 }
