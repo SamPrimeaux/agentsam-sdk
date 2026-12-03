@@ -60,7 +60,7 @@ Current controls include:
 /whoami      authenticated IAM identity + safe credential status
 /session     current cumulative token/cost/resume receipt
 /cf          bounded Cloudflare/Workers operations
-/tunnel      real Cloudflare Tunnel picker backed by Wrangler
+/tunnel      Cloudflare Tunnel picker backed by Wrangler
 /pwd         working directory
 /cd          change working directory
 /git         Git operations

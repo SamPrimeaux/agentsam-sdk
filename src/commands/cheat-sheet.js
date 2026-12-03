@@ -55,11 +55,11 @@ const GROUPS = Object.freeze([
     commands: [
       ['setup runtime --list', 'Available runtime goal profiles'],
       ['setup runtime --dry-run', 'Constraint/GOAP plan, without adapter installation'],
-      ['runtime', 'Manage real local agentsamd runtime'],
+      ['runtime', 'Manage the local agentsamd runtime'],
       ['runtime doctor --json', 'Check runtime health'],
       ['terminal', 'Terminal identity, enrollment and sessions'],
       ['shell', 'Interactive AgentSam shell'],
-      ['connections', 'Registered provider and terminal connection evidence'],
+      ['connections', 'Provider and terminal connections'],
       ['tunnel', 'Cloudflare Tunnel operations via Wrangler'],
       ['compute', 'Customer Google Cloud compute helpers'],
       ['google-cloud', 'Customer GCP resources and connection inventory'],

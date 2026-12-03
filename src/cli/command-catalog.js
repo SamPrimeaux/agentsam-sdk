@@ -46,7 +46,7 @@ export const CLI_COMMAND_CATALOG = Object.freeze([
   { id: 'context', summary: 'Git + bridge context from any repo', topic: 'work', skill: 'agentsam-app-fundamentals' },
   {
     id: 'status',
-    summary: 'Account, models, terminal, and live deploy awareness',
+    summary: 'Account, models, terminal, and deploy status',
     topic: 'runtime',
     skill: 'agentsam-progression-guard',
     common: true,

@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { confirm, isCancel, select } from '@clack/prompts';
-import { SLASH_COMMANDS, SHELL_PHASES } from '../lib/slash-commands.js';
+import { SLASH_COMMANDS, SHELL_PHASES, skillSlashCommands } from '../lib/slash-commands.js';
 import { installPromptBox, renderInputPrompt } from '../ui/cli/prompt-box.js';
 import { runContext } from './context.js';
 import { runDb } from './db.js';
@@ -1546,8 +1546,14 @@ export async function runShell(argv = [], options = {}) {
   state.rl = rl;
   let promptTextRef = () => renderShellPrompt(state.cwd);
   const restorePaste = installPasteCollapse(rl, { output: process.stdout });
+  const menuCommands = (() => {
+    try {
+      return [...SLASH_COMMANDS, ...skillSlashCommands(new SkillRegistry({ home: state.home }).list())];
+    } catch { return SLASH_COMMANDS; }
+  })();
   const promptBox = richPrompt ? installPromptBox(rl, {
     output: process.stdout,
+    commands: menuCommands,
     getStatus: () => {
       const preferences = readCliPreferences(state.cwd) || {};
       const model = state.session?.provider_model_id || state.session?.model_key || (preferences.modelPreference && preferences.modelPreference !== 'auto' ? preferences.modelPreference : 'auto model');

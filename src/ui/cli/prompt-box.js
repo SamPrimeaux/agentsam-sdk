@@ -6,7 +6,7 @@
  * keyboard-shortcuts panel. Pure render functions + one readline installer.
  */
 import { PALETTE } from '../theme.js';
-import { SLASH_COMMANDS } from '../../lib/slash-commands.js';
+import { SLASH_COMMANDS, orderByGroup, groupSlashCommands, commandGroupLabel } from '../../lib/slash-commands.js';
 import { resolveCliBrandProfile } from './brand-profile.js';
 
 export const MENU_ROWS = 8;
@@ -21,7 +21,7 @@ export function matchSlash(query, commands = SLASH_COMMANDS) {
   if (!q.startsWith('/') || /\s/.test(q)) return [];
   const starts = commands.filter((c) => c.cmd.startsWith(q));
   const contains = commands.filter((c) => !c.cmd.startsWith(q) && (c.cmd.includes(q.slice(1)) || String(c.description).toLowerCase().includes(q.slice(1))));
-  return q === '/' ? [...commands] : [...starts, ...contains];
+  return q === '/' ? orderByGroup(commands) : [...starts, ...contains];
 }
 
 /** Window of `rows` items that always contains `selected`. */
@@ -49,8 +49,11 @@ export function renderSlashMenu({ items, selected = 0, offset = 0, cols = 80, ro
   const width = Math.max(...items.map((c) => c.cmd.length)) + 2;
   const out = items.slice(start, start + rows).map((c, i) => {
     const active = start + i === selected;
-    const desc = String(c.description).slice(0, Math.max(10, cols - width - 6));
-    const line = '  ' + c.cmd.padEnd(width) + desc;
+    const label = i === 0 || commandGroupLabel(items[start + i - 1]) !== commandGroupLabel(c) ? commandGroupLabel(c) : '';
+    const room = Math.max(10, cols - width - 6 - (label ? label.length + 2 : 0));
+    const desc = String(c.description).slice(0, room);
+    const body = '  ' + c.cmd.padEnd(width) + desc;
+    const line = label && cols - body.length > label.length + 2 ? body + ' '.repeat(cols - body.length - label.length - 2) + label : body;
     return active ? paint(line, hex(accent) + '\x1b[1m', color) : paint(line, hex(PALETTE.dim), color);
   });
   if (items.length > rows) out.push(paint('  ' + (selected + 1) + '/' + items.length + ' · ↑↓ scroll · tab complete · esc close', hex(PALETTE.subtle), color));
@@ -63,16 +66,49 @@ export const SHORTCUT_COLUMNS = Object.freeze([
   { title: 'Session', rows: [['enter', 'send'], ['esc', 'close menu / panel'], ['ctrl+c', 'cancel line · twice to exit'], ['/exit', 'leave AgentSam']] },
 ]);
 
-export function renderShortcutsPanel({ color = true, brand: brandInput = null } = {}) {
+function wrapNames(names, width) {
+  const rows = [];
+  let row = '';
+  for (const name of names) {
+    if (row && row.length + 2 + name.length > width) { rows.push(row); row = name; }
+    else row = row ? row + '  ' + name : name;
+  }
+  if (row) rows.push(row);
+  return rows;
+}
+
+export function renderShortcutsPanel({ color = true, brand: brandInput = null, commands = SLASH_COMMANDS, cols = 100 } = {}) {
   const brand = resolveCliBrandProfile(brandInput);
   const accent = brand.accent || PALETTE.teal300;
+  const dim = hex(PALETTE.dim);
   const lines = [paint('  Keyboard shortcuts', hex(accent), color)];
-  for (const col of SHORTCUT_COLUMNS) {
-    lines.push('', paint('  ' + col.title, '\x1b[1m', color));
-    for (const [key, what] of col.rows) {
-      const brandedWhat = String(what).replaceAll('AgentSam', brand.name);
-      lines.push('    ' + paint(key.padEnd(18), hex(accent), color) + paint(brandedWhat, hex(PALETTE.dim), color));
+  if (cols >= 150) {
+    const colW = Math.floor((cols - 4) / 3);
+    lines.push('', SHORTCUT_COLUMNS.map((c) => paint(('  ' + c.title).padEnd(colW), '\x1b[1m', color)).join(''));
+    const height = Math.max(...SHORTCUT_COLUMNS.map((c) => c.rows.length));
+    for (let i = 0; i < height; i += 1) {
+      lines.push(SHORTCUT_COLUMNS.map((c) => {
+        const row = c.rows[i];
+        if (!row) return ' '.repeat(colW);
+        const key = ('  ' + row[0]).padEnd(19);
+        return paint(key, hex(accent), color) + paint(String(row[1]).replaceAll('AgentSam', brand.name).slice(0, colW - 19).padEnd(colW - 19), dim, color);
+      }).join(''));
     }
+  } else {
+    for (const col of SHORTCUT_COLUMNS) {
+      lines.push('', paint('  ' + col.title, '\x1b[1m', color));
+      for (const [key, what] of col.rows) lines.push('    ' + paint(key.padEnd(18), hex(accent), color) + paint(String(what).replaceAll('AgentSam', brand.name), dim, color));
+    }
+  }
+  lines.push('', paint('  Commands', '\x1b[1m', color) + paint('  type / for the picker with descriptions', dim, color));
+  const groups = groupSlashCommands(commands);
+  const labelW = Math.max(14, ...groups.map((g) => g.label.length)) + 4;
+  for (const group of groups) {
+    const rows = wrapNames(group.commands.map((c) => c.cmd), Math.max(20, cols - labelW - 2));
+    rows.forEach((row, n) => lines.push('  ' + paint((n ? '' : group.label).padEnd(labelW - 2), hex(accent), color) + paint(row, dim, color)));
+  }
+  if (!groups.some((g) => g.lane === 'skills')) {
+    lines.push('  ' + paint('Skills'.padEnd(labelW - 2), hex(accent), color) + paint('none yet · add one with: agentsam skill create <id>', dim, color));
   }
   return lines;
 }
@@ -105,7 +141,7 @@ export function installPromptBox(rl, { output = process.stdout, getStatus = () =
   function redraw() {
     const status = renderStatusLine({ ...getStatus(), cols: cols(), color, brand });
     const typing = /^\/[^\s]+$/.test(rl.line);
-    const lines = state.panel ? renderShortcutsPanel({ color, brand })
+    const lines = state.panel ? renderShortcutsPanel({ color, brand, commands, cols: cols() })
       : state.items.length ? renderSlashMenu({ items: state.items, selected: state.selected, offset: state.offset, cols: cols(), color, brand })
         : typing ? renderSlashMenu({ items: [], cols: cols(), color, brand }) : [];
     below([status, ...lines]);

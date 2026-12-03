@@ -47,3 +47,31 @@ test('prompt chrome adopts the selected product brand', async () => {
   assert.equal(renderInputPrompt({ color: false, brand: 'primetech' }), '› ');
   assert.match(renderStatusLine({ color: false, brand: 'primetech' }), /auto/);
 });
+
+
+test('bare slash lists commands in group order and labels each group once', async () => {
+  const { SLASH_COMMANDS, groupSlashCommands, skillSlashCommands } = await import('../../src/lib/slash-commands.js');
+  const items = matchSlash('/', SLASH_COMMANDS);
+  assert.equal(items.length, SLASH_COMMANDS.length);
+  assert.equal(items[0].lane, 'model');
+  const labels = groupSlashCommands(SLASH_COMMANDS).map((g) => g.label);
+  assert.deepEqual(labels.slice(0, 3), ['Model', 'Context', 'Agent']);
+  assert.equal(new Set(labels).size, labels.length);
+  const menu = stripAnsi(renderSlashMenu({ items, selected: 0, cols: 120, color: false }).join('\n'));
+  assert.equal((menu.match(/Model\s*$/gm) || []).length, 1);
+  const skill = skillSlashCommands([{ trigger: '/ship', description: 'Ship it\nmore' }, { trigger: '/model', description: 'dup' }, { trigger: 'bad' }]);
+  assert.deepEqual(skill.map((c) => [c.cmd, c.description, c.lane]), [['/ship', 'Ship it', 'skills']]);
+});
+
+test('? panel lists every command by group, including skills, and says how to add one', async () => {
+  const { SLASH_COMMANDS, skillSlashCommands } = await import('../../src/lib/slash-commands.js');
+  const withSkill = [...SLASH_COMMANDS, ...skillSlashCommands([{ trigger: '/ship', description: 'Ship it' }])];
+  const panel = stripAnsi(renderShortcutsPanel({ color: false, commands: withSkill, cols: 100 }).join('\n'));
+  for (const label of ['Model', 'Context', 'Git', 'Account', 'Skills']) assert.match(panel, new RegExp(label));
+  for (const cmd of ['/model', '/diff', '/whoami', '/ship']) assert.ok(panel.includes(cmd), cmd);
+  assert.doesNotMatch(panel, /none yet/);
+  const empty = stripAnsi(renderShortcutsPanel({ color: false, cols: 100 }).join('\n'));
+  assert.match(empty, /agentsam skill create <id>/);
+  const wide = stripAnsi(renderShortcutsPanel({ color: false, cols: 177 }).join('\n'));
+  assert.match(wide, /Compose\s+Edit\s+Session/);
+});
