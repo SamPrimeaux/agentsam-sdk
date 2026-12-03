@@ -19,7 +19,7 @@
         "hiddenTitle": true,
         "trafficLightPosition": {
           "x": 16,
-          "y": 16
+          "y": 21
         },
         "minWidth": 920,
         "minHeight": 560
@@ -38,6 +38,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "createUpdaterArtifacts": true,
     "macOS": {
       "signingIdentity": "-",
       "entitlements": "entitlements.plist"
@@ -59,8 +60,7 @@
       "generated/local-provider-bridge.mjs": "runtime/provider/local-provider-bridge.mjs",
       "../scripts/native-lsp-bridge.mjs": "runtime/lsp/native-lsp-bridge.mjs",
       "../../agentsam-ide/src/lsp/host.mjs": "runtime/lsp/host.mjs"
-    },
-    "createUpdaterArtifacts": true
+    }
   },
   "plugins": {
     "deep-link": {
