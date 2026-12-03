@@ -17,14 +17,14 @@ import { mediaConnectUrl } from "./media-utils";
 type FilesTab = "suggested" | "pages" | "slides" | "sheets" | "sites" | "favorites" | "folders" | "images" | "all";
 type FilesView = "grid" | "list";
 type ProviderFilter = "all" | "agentsam" | "cloudflare-r2" | "cloudflare-images" | "cloudflare-stream" | "google-drive" | "local" | "cms";
-type SourceFilter = "all" | "uploaded" | "generated" | "created";
+type SourceFilter = "all" | "uploaded" | "generated";
 
 type LibraryItem = {
   id: string;
   name: string;
   kind: string;
   source?: string;
-  sourceKind?: SourceFilter | null;
+  sourceKind?: string | null;
   provider?: string;
   bucketName?: string | null;
   projectKey?: string | null;
@@ -90,8 +90,14 @@ function safeTab(value: string | null): FilesTab {
 function safeProvider(value: string | null): ProviderFilter {
   return PROVIDERS.some((provider) => provider.value === value) ? value as ProviderFilter : "all";
 }
+function normalizeSourceKind(value: string | null | undefined): "uploaded" | "generated" | null {
+  const kind = String(value || "").trim().toLowerCase();
+  if (kind === "uploaded" || kind === "imported") return "uploaded";
+  if (kind === "generated" || kind === "created") return "generated";
+  return null;
+}
 function safeSource(value: string | null): SourceFilter {
-  return value === "uploaded" || value === "generated" || value === "created" ? value : "all";
+  return normalizeSourceKind(value) || "all";
 }
 function readSessionValue(key: string) {
   try { return typeof window !== "undefined" ? window.sessionStorage.getItem(key) || "" : ""; }
@@ -374,7 +380,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
     if (tab === "folders" && currentProject) rows = rows.filter((item) => projectMatches(item, currentProject));
     if (projectFilterSelected && filterProject) rows = rows.filter((item) => projectMatches(item, filterProject));
     if (typeFilter !== "all") rows = rows.filter((item) => normalizedKind(item) === typeFilter);
-    if (sourceFilter !== "all") rows = rows.filter((item) => item.sourceKind === sourceFilter);
+    if (sourceFilter !== "all") rows = rows.filter((item) => normalizeSourceKind(item.sourceKind) === sourceFilter);
     if (providerFilter !== "all") rows = rows.filter((item) => item.provider === providerFilter);
     if (providerFilter === "cloudflare-r2") {
       if (params.get("resource") !== "selected" || !selectedBucket) rows = [];
@@ -718,7 +724,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
             )) : <span className="agentsam-files-preview-symbol"><Icon size={34} strokeWidth={1.45} /></span>}
           </span>
           <span className="agentsam-files-card__footer">
-            <span>{item.sourceKind === "uploaded" ? "Uploaded" : item.sourceKind === "generated" ? (item.sourceLabel || "Generated") : item.sourceKind === "created" ? (item.sourceLabel || "Created in app") : (item.sourceLabel || fileTypeLabel(item))}{dateLabel(item) ? ` · ${dateLabel(item)}` : ""}</span>
+            <span>{normalizeSourceKind(item.sourceKind) === "uploaded" ? "Uploaded" : normalizeSourceKind(item.sourceKind) === "generated" ? "Generated" : (item.sourceLabel || fileTypeLabel(item))}{dateLabel(item) ? ` · ${dateLabel(item)}` : ""}</span>
             {(() => { const ProviderIcon = item.provider === "google-drive" ? Cloud : item.provider === "cms" ? Globe2 : item.provider === "agentsam" ? Sparkles : item.provider === "local" ? HardDrive : Cloud; return <span className="agentsam-files-card__provider" title={providerLabel(item)}><ProviderIcon size={13} /></span>; })()}
           </span>
         </button>

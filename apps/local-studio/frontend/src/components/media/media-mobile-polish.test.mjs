@@ -30,6 +30,15 @@ test("Mobile grid preserves selection, menus and real media previews", () => {
   assert.match(style, /agentsam-media-thumb\.is-video img \{ object-fit: cover/);
 });
 
+test("Imported files are Uploaded and AgentSam-created files are Generated", () => {
+  const home = read("MediaFilesHome.tsx");
+  assert.match(home, /kind === "uploaded" \|\| kind === "imported"\) return "uploaded"/);
+  assert.match(home, /kind === "generated" \|\| kind === "created"\) return "generated"/);
+  assert.match(home, /normalizeSourceKind\(item\.sourceKind\) === sourceFilter/);
+  assert.match(home, /normalizeSourceKind\(item\.sourceKind\) === "generated" \? "Generated"/);
+  assert.doesNotMatch(home, /Created in app/);
+});
+
 test("Suggested Files is a bounded recent feed with real previews and a useful empty state", () => {
   const home = read("MediaFilesHome.tsx");
   const style = read("media-library.css");
@@ -47,5 +56,10 @@ test("Library keeps real creation covers and caps wide-screen artifact grids at 
   const theme = read("../../../../../../packages/agentsam-work/src/frontend/theme.css");
   assert.match(surface, /CREATIVE_WIDGET_COVERS/);
   assert.match(surface, /<img src={option\.cover}/);
-  assert.match(theme, /@container \(min-width:1080px\).*repeat\(5,minmax\(0,1fr\)\)/);
+  // The 1120px content cap, 190px minimum card width and 12px gap cap
+  // auto-fill at five columns; narrow library containers explicitly use two.
+  assert.match(theme, /\.agentsam-work-artifacts__content\s*\{[^}]*max-width:\s*1120px/);
+  assert.match(theme, /\.agentsam-library \.agentsam-work-artifacts__items\.is-grid\s*\{\s*grid-template-columns:\s*repeat\(auto-fill,\s*minmax\(190px,\s*1fr\)\)/);
+  assert.equal(Math.floor((1120 + 12) / (190 + 12)), 5);
+  assert.match(theme, /@media\(max-width:630px\)[\s\S]*\.agentsam-library \.agentsam-work-artifacts__items\.is-grid \{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 });
