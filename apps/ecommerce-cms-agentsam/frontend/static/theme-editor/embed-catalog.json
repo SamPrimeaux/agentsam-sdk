@@ -672,7 +672,8 @@
         ],
         "double_opt_in": true,
         "delay_ms": 0,
-        "source_type": "form"
+        "source_type": "form",
+        "kind": "signup"
       },
       "surfaces": [
         "storefront_embed",
@@ -799,7 +800,8 @@
         "double_opt_in": true,
         "dismissible": true,
         "delay_ms": 3000,
-        "source_type": "popup"
+        "source_type": "popup",
+        "kind": "signup"
       },
       "surfaces": [
         "storefront_embed"
@@ -1204,7 +1206,8 @@
         "campaign_ref": "",
         "utm_passthrough": true,
         "consent_text": "",
-        "delay_ms": 0
+        "delay_ms": 0,
+        "kind": "signup"
       },
       "surfaces": [
         "storefront_embed",
