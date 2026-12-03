@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { MousePointer2, ArrowUp } from 'lucide-react';
 import { AgentComposer, MiniAgentSam, type AnnotationSelection } from '@inneranimalmedia/agentsam-workbench/agent';
+import { resolveAnnotationScope } from '@inneranimalmedia/agentsam-workbench/agent/annotation-selection';
 import '@inneranimalmedia/agentsam-workbench/agent/mini-agentsam.css';
 import { useWorkStore, type ComposerAttachment } from '@/lib/work/store';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
@@ -19,17 +20,19 @@ export type DesignWorkspacePromptRequest = {
   error?: string;
 };
 
-export function AnnotationToggle({className=""}:{className?:string}={}) {
+export function AnnotationToggle({className="", scopeId="side-stage"}:{className?:string; scopeId?:string}={}) {
   const [active, setActive] = useState(false);
   useEffect(() => {
     const update = (event: Event) => setActive(Boolean((event as CustomEvent<{ selecting: boolean }>).detail?.selecting));
     window.addEventListener('agentsam:annotation-state', update);
     return () => window.removeEventListener('agentsam:annotation-state', update);
   }, []);
-  return <IconAction type="button" className={`as-nav-button as-side-stage-annotation ${className}`.trim()} data-annotation-control="" data-active={active ? 'true' : 'false'} aria-pressed={active} label={active ? 'Stop annotating' : 'Annotate page'} hint={active ? 'Stop annotating (Esc)' : 'Select an element to annotate'} onClick={() => window.dispatchEvent(new Event('agentsam:annotate'))}><MousePointer2 size={18} /></IconAction>;
+  return <IconAction type="button" className={`as-nav-button as-side-stage-annotation ${className}`.trim()} data-annotation-control="" data-active={active ? 'true' : 'false'} aria-pressed={active} label={active ? 'Stop annotating' : 'Annotate page'} hint={active ? 'Stop annotating (Esc)' : 'Select an element to annotate'} onClick={() => window.dispatchEvent(new CustomEvent('agentsam:annotate', { detail: { scopeId } }))}><MousePointer2 size={18} /></IconAction>;
 }
 export function AnnotationHelper() {
   const [selecting, setSelecting] = useState(false);
+  const [scopeId, setScopeId] = useState('side-stage');
+  const activeScopeId = useRef('side-stage');
   const [miniAttachments, setMiniAttachments] = useState<ComposerAttachment[]>([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -55,7 +58,17 @@ export function AnnotationHelper() {
     setMiniAttachments(items => { items.forEach(item => { if (item.previewUrl) URL.revokeObjectURL(item.previewUrl); }); return []; });
     setUploadError('');
   }, [selecting]);
-  useEffect(() => { const toggle = () => setSelecting((value) => !value); window.addEventListener('agentsam:annotate', toggle); return () => window.removeEventListener('agentsam:annotate', toggle); }, []);
+  useEffect(() => {
+    const toggle = (event: Event) => {
+      const requested = (event as CustomEvent<{ scopeId?: string }>).detail?.scopeId;
+      const nextScopeId = typeof requested === 'string' && requested.trim() ? requested.trim() : 'side-stage';
+      setScopeId(nextScopeId);
+      if (activeScopeId.current === nextScopeId) setSelecting(value => !value);
+      else { activeScopeId.current = nextScopeId; setSelecting(true); }
+    };
+    window.addEventListener('agentsam:annotate', toggle);
+    return () => window.removeEventListener('agentsam:annotate', toggle);
+  }, []);
   useEffect(() => { window.dispatchEvent(new CustomEvent('agentsam:annotation-state', { detail: { selecting } })); }, [selecting]);
   const activeMode = useWorkStore.getState().runModes[useWorkStore.getState().activeChatId] ?? 'agent';
   return <>
@@ -64,9 +77,7 @@ export function AnnotationHelper() {
       event.currentTarget.value = '';
       void attachMiniFiles(files);
     }}/>
-    <MiniAgentSam selecting={selecting} onSelectingChange={setSelecting} scope={() =>
-      Array.from(document.querySelectorAll<HTMLElement>('[data-agentsam-annotation-scope]')).find(element => element.getClientRects().length > 0) || null
-    } onSubmit={async (prompt, selection: AnnotationSelection) => {
+    <MiniAgentSam selecting={selecting} onSelectingChange={setSelecting} scope={() => resolveAnnotationScope(document, scopeId)} onSubmit={async (prompt, selection: AnnotationSelection) => {
     const store = useWorkStore.getState();
     // A specialist editor may claim this contextual prompt and execute it through
     // its own authenticated domain API. The shared MiniAgentSam remains the only UI.
