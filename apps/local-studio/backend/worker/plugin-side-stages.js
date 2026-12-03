@@ -63,11 +63,11 @@ export function projectSideStageContribution(row) {
   const stage = safeObject(metadata.side_stage);
   if (stage.version !== 1 || typeof stage.id !== "string" ||
       !TOKEN.test(stage.id)) return null;
-  const nativeCanvas = row.plugin_kind === 'native' && row.family_key === 'build' &&
+  const nativeCanvas = row.plugin_kind === 'native' &&
     row.plugin_key === 'agentsam-design-canvas' && stage.renderer === 'builtin' &&
     stage.id === 'design-canvas' && stage.tab_kind === 'design';
   const core = (row.plugin_kind === "native" &&
-    row.family_key === "core" && stage.renderer === "builtin") || nativeCanvas;
+    Number(row.built_in) === 1 && stage.renderer === "builtin") || nativeCanvas;
   const renderer = stage.renderer;
   let tabKind;
   let href;
@@ -113,7 +113,7 @@ export async function ensureCoreSideStageInstallations(db, accountId) {
        composer_visible,settings_visible)
     SELECT ?,p.id,'side-stage-v1',1,'configured','healthy',0,1
     FROM agentsam_plugins p
-    WHERE p.family_key='core' AND p.plugin_kind='native'
+    WHERE p.built_in=1 AND p.plugin_kind='native'
       AND json_extract(p.metadata_json,'$.side_stage.renderer')='builtin'
   `).bind(accountId).run();
 }
@@ -122,10 +122,10 @@ export async function listAccountSideStages(db, accountId, options = {}) {
   const includeDisabled = options.includeDisabled === true;
   await ensureCoreSideStageInstallations(db, accountId);
   const result = await db.prepare(`
-    SELECT p.id,p.plugin_key,p.family_key,p.plugin_kind,p.display_name,
+    SELECT p.id,p.plugin_key,p.built_in,p.plugin_kind,p.display_name,
            p.description,p.icon_url,p.metadata_json,p.sort_priority,
            own.enabled AS stage_enabled,
-           CASE WHEN p.family_key='core' AND p.plugin_kind='native' THEN 1
+           CASE WHEN p.built_in=1 AND p.plugin_kind='native' THEN 1
                 ELSE EXISTS (
                   SELECT 1 FROM agentsam_plugin_installations live
                   WHERE live.plugin_id=p.id AND live.account_id=?
@@ -171,7 +171,7 @@ export async function updateAccountSideStage(db, accountId, pluginId, enabled) {
       AND own.account_id=? AND own.instance_key='side-stage-v1'
     WHERE p.id=? AND json_type(p.metadata_json,'$.side_stage')='object'
       AND (
-        (p.family_key='core' AND p.plugin_kind='native'
+        (p.built_in=1 AND p.plugin_kind='native'
           AND json_extract(p.metadata_json,'$.side_stage.renderer')='builtin')
         OR EXISTS (
           SELECT 1 FROM agentsam_plugin_installations live

@@ -16,6 +16,7 @@ function fixture() {
       id TEXT PRIMARY KEY DEFAULT ('plg_' || lower(hex(randomblob(8)))),
       plugin_key TEXT NOT NULL UNIQUE,
       family_key TEXT NOT NULL,
+      built_in INTEGER NOT NULL DEFAULT 0,
       provider_key TEXT NOT NULL,
       plugin_kind TEXT NOT NULL,
       category TEXT NOT NULL,
@@ -45,6 +46,8 @@ function fixture() {
     );
   `);
   sqlite.exec(readFileSync(new URL("../backend/migrations/1352_agentsam_side_stage_contributions.sql", import.meta.url), "utf8"));
+  // Same backfill the production migration performs for rows seeded before built_in existed.
+  sqlite.exec("UPDATE agentsam_plugins SET built_in=1 WHERE family_key='core'");
   const db = {
     prepare(sql) {
       const statement = sqlite.prepare(sql);

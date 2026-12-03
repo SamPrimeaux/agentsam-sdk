@@ -208,7 +208,7 @@ export async function loadConnectionsRegistry(env, userId) {
   pluginRegistry.plugins = pluginRegistry.plugins.map((row) => applyOauthPluginState(row, oauthTokenRows, env));
   const cloudflarePlugin = pluginRegistry.plugins.find((row) => row.plugin_key === CLOUDFLARE_PLUGIN_KEY) || null;
   const nativeSideStage = row =>
-    row.family_key === 'core' && row.plugin_kind === 'native' &&
+    Number(row.built_in) === 1 && row.plugin_kind === 'native' &&
     row.metadata?.side_stage?.renderer === 'builtin';
   // Admin applications belong in Settings → Apps even when both surfaces
   // are backed by the same agentsam_plugins catalog. Do not count them as
@@ -216,13 +216,15 @@ export async function loadConnectionsRegistry(env, userId) {
   const nativeAdminApp = row => row.plugin_kind === 'native' &&
     Array.isArray(row.metadata?.app?.surfaces) &&
     row.metadata.app.surfaces.includes('admin-nav');
+  // 'side-stage-v1' rows only record whether a tab is switched on; they are not installs.
+  const isInstall = row => row.installation_key !== 'side-stage-v1';
   const settingsPlugins = pluginRegistry.plugins
-    .filter((row) => (row.settings_visible === 1 || row.settings_visible === true) && !nativeSideStage(row) && !nativeAdminApp(row))
+    .filter((row) => isInstall(row) && (row.settings_visible === 1 || row.settings_visible === true) && !nativeSideStage(row) && !nativeAdminApp(row))
     .map((row) => safePluginSettingsRecord(row, pluginRegistry.tools));
   const composerPlugins = pluginRegistry.plugins
     // Public catalog plugins and explicitly composer-visible installations are
     // discoverable even when disabled; readiness is a separate runtime state.
-    .filter((row) => (row.composer_visible === 1 || row.composer_visible === true || row.metadata?.store?.listed === 1)
+    .filter((row) => isInstall(row) && (row.composer_visible === 1 || row.composer_visible === true || row.metadata?.store?.listed === 1)
       && !nativeSideStage(row) && !nativeAdminApp(row))
     .map((row) => safePluginSettingsRecord(row, pluginRegistry.tools));
 

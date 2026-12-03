@@ -163,3 +163,11 @@ test("Gallery keeps AgentSam's built-in workspace tools out of the public galler
   assert.match(source, /searchParams\.set\("directoryTab", wanted\)/);
   assert.match(source, /directoryTab !== "personal"/);
 });
+
+test("Built-in tab follows the plugin's built_in flag and apps stay out of the plugin gallery", async () => {
+  const source = await readFile(new URL("../src/frontend/index.tsx", import.meta.url), "utf8");
+  assert.match(source, /entry\.platform\?\.builtIn === true/);
+  assert.match(source, /entry\.platform\?\.surface !== "app"/);
+  assert.doesNotMatch(source, /"AgentSam Workspace"/);
+  assert.match(source, /"data analytics": "Data & Analytics"/);
+});

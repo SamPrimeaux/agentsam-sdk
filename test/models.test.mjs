@@ -63,7 +63,7 @@ test('provider discovery snapshots stay compact in the existing AI plugin row an
 
 test('AI plugin discovery persists compact snapshots in the existing plugin row', async () => {
   const sqlite = new DatabaseSync(':memory:');
-  for (const file of ['0001_agentsam_plugin_runtime.sql', '0022_agentsam_plugin_registry.sql', '0023_agentsam_plugin_install_health.sql']) {
+  for (const file of ['0001_agentsam_plugin_runtime.sql', '0022_agentsam_plugin_registry.sql', '0023_agentsam_plugin_install_health.sql','20261202_plugin_built_in_and_categories.sql']) {
     sqlite.exec(readFileSync(new URL(`../migrations/d1/${file}`, import.meta.url), 'utf8'));
   }
   sqlite.exec(`

@@ -43,7 +43,7 @@ function setDefinition(sqlite,m,id=pluginId){
 }
 function dbFixture() {
   const sqlite=new DatabaseSync(':memory:');
-  for(const file of ['0001_agentsam_plugin_runtime.sql','0022_agentsam_plugin_registry.sql','0023_agentsam_plugin_install_health.sql'])
+  for(const file of ['0001_agentsam_plugin_runtime.sql','0022_agentsam_plugin_registry.sql','0023_agentsam_plugin_install_health.sql','20261202_plugin_built_in_and_categories.sql'])
     sqlite.exec(readFileSync(new URL('../../../migrations/d1/'+file,import.meta.url),'utf8'));
   sqlite.exec(readFileSync(new URL('../backend/migrations/1348_agentsam_public_plugin_oauth.sql',import.meta.url),'utf8'));
   // Minimal owner-scoped provider token store for the Cloudflare runtime materializer.

@@ -12,7 +12,7 @@ export async function installFirstPartyEntertainment(env,accountId,pluginKey) {
   if(!accountId)throw Error('plugin_account_required');
   if(!ENTERTAINMENT_PLUGIN_KEYS.includes(pluginKey))throw Error('plugin_catalog_entry_not_found');
   const plugin=await env.DB.prepare(
-    "SELECT id,plugin_key,family_key,plugin_kind,display_name,description,icon_url,metadata_json,sort_priority" +
+    "SELECT id,plugin_key,built_in,plugin_kind,display_name,description,icon_url,metadata_json,sort_priority" +
     " FROM agentsam_plugins WHERE plugin_key=? AND provider_key='inneranimalmedia'" +
     " AND plugin_kind='native' AND category='entertainment'" +
     " AND transport='native' AND auth_type='none' LIMIT 1"
