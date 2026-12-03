@@ -1,3 +1,4 @@
+import { INNERANIMAL_COMPANIONS } from "../../../agentsam/companions";
 import { listStudioThemes, themeManagement } from "@/lib/themes/inventory";
 import { studioAccountHost } from "@/lib/account/account-host";
 import { THEME_PROJECTS_CHANGED } from "@/lib/themes/projects";
@@ -7,6 +8,7 @@ import type {
   SettingsCatalogItem,
   SettingsAgent,
   SettingsAgentDraft,
+  SettingsAgentIdentity,
   SettingsAgentPolicy,
   SettingsGeneralPreferences,
   SettingsCatalogKind,
@@ -919,6 +921,21 @@ export const localStudioSettingsHost: SettingsHost = {
   async updateNotificationSettings(settings:SettingsNotificationProfileUpdate){
     await settingsRequest("/api/settings/notifications","PUT",settings);
     if(typeof window!=="undefined")window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
+  },
+  listAgentCompanions() {
+    return INNERANIMAL_COMPANIONS.filter(c=>c.selectable&&c.artworkStatus==="runtime-ready"&&c.portraitUrl).map(c=>({id:c.id,name:c.name,portraitUrl:c.portraitUrl!}));
+  },
+  async loadAgentIdentity(id:string) {
+    return settingsRequest<SettingsAgentIdentity & {ok:boolean}>("/api/settings/agents/"+encodeURIComponent(id)+"/identity");
+  },
+  async saveAgentAppearance(id:string,appearance:SettingsAgentIdentity["appearance"]) {
+    return settingsRequest<SettingsAgentIdentity & {ok:boolean}>("/api/settings/agents/"+encodeURIComponent(id)+"/appearance","PUT",appearance);
+  },
+  async reserveAgentMail(id:string,input:{localPart:string;domainId:string;senderName:string}) {
+    return settingsRequest<SettingsAgentIdentity & {ok:boolean}>("/api/settings/agents/"+encodeURIComponent(id)+"/mail","POST",input);
+  },
+  async releaseAgentMail(id:string) {
+    return settingsRequest<SettingsAgentIdentity & {ok:boolean}>("/api/settings/agents/"+encodeURIComponent(id)+"/mail","DELETE");
   },
   async saveAgent(draft:SettingsAgentDraft,id?:string) {
     const key=id?"/"+encodeURIComponent(id):"";

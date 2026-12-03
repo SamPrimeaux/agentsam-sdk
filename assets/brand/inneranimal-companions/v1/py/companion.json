@@ -70,6 +70,12 @@
       "fps": 7,
       "loop": false,
       "frames": 6
+    },
+    "communicating": {
+      "src": "animations/py-communicating.png",
+      "fps": 8,
+      "loop": true,
+      "frames": 12
     }
   },
   "avatar": "avatars/py-avatar-128.png",

@@ -70,6 +70,12 @@
       "fps": 7,
       "loop": false,
       "frames": 5
+    },
+    "communicating": {
+      "src": "animations/meaux-communicating.png",
+      "fps": 8,
+      "loop": true,
+      "frames": 12
     }
   },
   "avatar": "avatars/meaux-avatar-128.png",

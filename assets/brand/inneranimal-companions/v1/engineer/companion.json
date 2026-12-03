@@ -70,6 +70,12 @@
       "fps": 7,
       "loop": false,
       "frames": 6
+    },
+    "communicating": {
+      "src": "animations/engineer-communicating.png",
+      "fps": 8,
+      "loop": true,
+      "frames": 12
     }
   },
   "avatar": "avatars/engineer-avatar-128.png",

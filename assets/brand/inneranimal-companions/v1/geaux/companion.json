@@ -70,6 +70,12 @@
       "fps": 7,
       "loop": false,
       "frames": 6
+    },
+    "communicating": {
+      "src": "animations/geaux-communicating.png",
+      "fps": 8,
+      "loop": true,
+      "frames": 12
     }
   },
   "avatar": "avatars/geaux-avatar-128.png",

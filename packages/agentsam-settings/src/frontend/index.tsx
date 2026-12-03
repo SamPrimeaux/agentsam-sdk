@@ -1,4 +1,5 @@
 import "./agent-profiles.css";
+import { AgentIdentitySurface, type AgentProfileTab } from "./agent-identity-surface";
 import { PluginMobileFlow } from "./plugin-mobile-flow";
 import { PluginSettingsPage, PluginToolsModal, IconDropzone } from "./plugin-settings-page";
 import { useShellAppearance } from "../appearance";
@@ -931,10 +932,10 @@ function PluginDetailPage({open,title,description,onBack,children,agentProfile=f
         {!agentProfile && <ChevronRight className="size-3.5"/>}
         <span className="truncate text-foreground">{agentProfile ? "Agents" : title}</span>
       </nav>
-      <header className={agentProfile ? "space-y-2" : "border-b border-border/65 pb-4"}>
+      {!agentProfile&&<header className="border-b border-border/65 pb-4">
         <h2 className={cx("font-semibold tracking-[-0.03em] text-foreground", agentProfile ? "text-[31px]" : "text-[21px]")}>{title}</h2>
         {description ? <p className="mt-1 text-[12px] leading-5 text-muted-foreground">{description}</p>:null}
-      </header>
+      </header>}
     </div>
     {children}
   </section>;
@@ -2470,6 +2471,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
   snapshot:SettingsSnapshot;view:string;host:SettingsHost;onChanged:()=>Promise<void>;
 }){
   const [selected,setSelected]=useState<SettingsAgent|null>(null);
+  const [profileTab,setProfileTab]=useState<AgentProfileTab>("Identity");
   const [draft,setDraft]=useState<SettingsAgentDraft>(freshAgent);
   const initialEditorDraft=useRef<SettingsAgentDraft>(freshAgent());
   const [editing,setEditing]=useState(false);
@@ -2497,13 +2499,13 @@ function AgentsView({snapshot,view,host,onChanged}:{
   function startNew(template?:SettingsAgent){
     const next=template?{...agentDraft(template),modelId:"",active:true}:freshAgent();
     initialEditorDraft.current=next;
-    setSelected(null);
+    setSelected(null);setProfileTab("Identity");
     setDraft(next);
     setError("");setInstructionsEditorOpen(false);setEditing(true);
   }
   function startEdit(agent:SettingsAgent){
     initialEditorDraft.current=agentDraft(agent);
-    setSelected(agent);setDraft(agentDraft(agent));setError("");setInstructionsEditorOpen(false);setEditing(true);
+    setSelected(agent);setProfileTab("Identity");setDraft(agentDraft(agent));setError("");setInstructionsEditorOpen(false);setEditing(true);
   }
   async function saveAgent(){
     if(!host.saveAgent)return;
@@ -2540,7 +2542,9 @@ function AgentsView({snapshot,view,host,onChanged}:{
   if (editing) return (
       <PluginDetailPage agentProfile open={editing} title={selected?selected.name:"New agent"} description="Configure identity, tools, model, and execution rules for this account-owned agent."
         onBack={exitEditor}>
+        <AgentIdentitySurface key={selected?.id||"new"} agent={selected} draft={draft} host={host} tab={profileTab} onTab={setProfileTab}/>
         <div className="space-y-5">
+          <div hidden={profileTab!=="Identity"} className="space-y-5">
           <div className="border-b border-border/70 pb-3"><h3 className="text-[13px] font-semibold">Identity</h3><p className="mt-1 text-[11px] text-muted-foreground">Choose the name and short identifier used throughout your workspace.</p></div>
           <div className="grid gap-4 sm:grid-cols-2">
           {field("Agent name",draft.name,value=>setDraft(current=>({...current,name:value})),"Brand researcher")}
@@ -2570,12 +2574,19 @@ function AgentsView({snapshot,view,host,onChanged}:{
               className={cx(formClass,"min-h-[230px] resize-y leading-relaxed")} placeholder="Describe the role, task procedure and safeguards."/>
             <span className="block text-[10px] text-muted-foreground">Edit the instructions here or open the fullscreen document canvas. Save the agent profile to persist changes.</span>
           </label>
+          </div>
+          <div hidden={profileTab!=="Permissions"} className="space-y-5">
+          <h3 className="font-semibold">Permissions</h3>
+          <p className="text-sm text-muted-foreground">Agent tool access is limited by the account's connected resources and approval policy.</p>
           <label className="block space-y-2">
             <span className="text-[11px] font-medium">Allowed tool patterns (one per line)</span>
             <textarea rows={3} value={draft.allowedTools.join("\n")}
               onChange={event=>setDraft(current=>({...current,allowedTools:event.target.value.split(/[,\n]/).map(t=>t.trim()).filter(Boolean)}))}
               className={cx(formClass,"resize-y leading-relaxed")}/>
           </label>
+          </div>
+          <div hidden={profileTab!=="Computer"} className="space-y-5">
+          <h3 className="font-semibold">Computer & execution</h3>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="space-y-2 text-[11px] font-medium">Reasoning effort
               <select className={formClass} value={draft.reasoningEffort} onChange={event=>setDraft(current=>({...current,reasoningEffort:event.target.value as SettingsAgentDraft["reasoningEffort"]}))}>
@@ -2605,8 +2616,9 @@ function AgentsView({snapshot,view,host,onChanged}:{
             <input type="checkbox" checked={draft.active} onChange={event=>setDraft(current=>({...current,active:event.target.checked}))}/>
             Enabled
           </label>
+          </div>
           {error?<p role="alert" className="rounded-lg border border-red-500/30 p-3 text-[11px] text-[var(--settings-danger-ink)]">{error}</p>:null}
-          <div className="flex justify-end gap-2 border-t border-border/70 pt-4 max-sm:flex-col-reverse">
+          <div hidden={profileTab==="Mail"||profileTab==="Activity"} className="agent-profile-save-row justify-end gap-2 border-t border-border/70 pt-4 max-sm:flex-col-reverse">
             <button type="button" className="agent-profile-action rounded-lg border border-border px-4 py-2 text-[14px]" onClick={exitEditor}>Back to agents</button>
             <button type="button" disabled={busy||selected?.readOnly||!host.saveAgent} onClick={()=>void saveAgent()}
               className="agent-profile-primary agent-profile-confirm px-5 py-2 text-[14px] font-semibold disabled:opacity-40">Save agent</button>

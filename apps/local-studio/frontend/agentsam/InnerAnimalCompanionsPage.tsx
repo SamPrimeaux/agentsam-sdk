@@ -44,7 +44,7 @@ function openWorkWithBrief(companion: CustomCompanion | CompanionProfile) {
     visualNotes ? `Visual direction: ${visualNotes}` : '',
     signatureAction ? `Signature action: ${signatureAction}` : '',
     commissioningMode === 'agency' ? `Agency / B2B commission for: ${brandName || 'Brand name to be confirmed'}. Include brand-aligned identity, icon/avatar/portrait exports, ten starter actions and any requested custom states, transparent frame atlases, APNG runtime assets, a manifest, previews, and usage/licensing notes.` : '',
-    'Use the existing InnerAnimal v0.1 package contract: transparent 256×256 character frames, idle/blinking/thinking/working/waiting/attention/success/error/resting/signature states, APNG exports, animation metadata, atlas, contact sheet and previews.',
+    'Use the existing InnerAnimal v0.1 package contract: transparent 256×256 character frames, idle/blinking/thinking/working/waiting/attention/success/error/communicating/resting/signature states, APNG exports, animation metadata, atlas, contact sheet and previews.',
     'Place the runtime APNGs under assets/brand/inneranimal-companions/v1/custom/<slug>/animations/<slug>-<state>.png. Keep every frame and state independently reviewable, and return the exact /brand/inneranimal-companions/v1/custom/<slug>/animations/<slug>-<state>.png paths so they can be registered in the companion profile.',
     'Preserve original source art, do not overwrite or silently replace an existing character package, and present the finished character for visual approval before calling it production-ready.',
   ].filter(Boolean).join('\n');

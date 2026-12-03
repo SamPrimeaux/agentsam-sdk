@@ -187,3 +187,25 @@
 }
 .agent-instructions-canvas__tip:hover > .agent-instructions-canvas__tip-text,
 .agent-instructions-canvas__tip:focus-within > .agent-instructions-canvas__tip-text { display: block; }
+
+/* Native profile: theme-driven, shared with the existing settings shell. */
+.agent-profiles .agent-profile-lead{background:transparent;border-bottom:1px solid var(--border);border-radius:0;margin:0;padding:0 0 12px}
+.agent-profile-save-row:not([hidden]){display:flex}
+.agent-profiles [hidden]{display:none!important}
+.agent-identity-centered{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;min-width:0}
+.agent-identity-avatar{position:relative;display:grid;place-items:center;width:112px;height:112px;border:1px solid var(--border);border-radius:50%;background:var(--muted);color:var(--muted-foreground)}
+.agent-identity-avatar>img{width:100%;height:100%;object-fit:contain;border-radius:50%}
+.agent-identity-edit{position:absolute;bottom:-2px;right:-2px;width:37px;height:37px;display:grid;place-items:center;border:1px solid var(--border);border-radius:50%;background:var(--background);color:var(--foreground)}
+.agent-identity-edit:disabled{opacity:.45}
+.agent-identity-centered h2{font-size:clamp(24px,5vw,32px);font-weight:650;line-height:1.15;letter-spacing:-.03em}
+.agent-identity-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));width:100%;border-radius:28px;padding:4px;background:var(--muted);gap:2px}
+.agent-identity-tabs button{min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border-radius:24px;color:var(--muted-foreground);font-size:10px;line-height:1}
+.agent-identity-tabs button[aria-selected=true]{background:var(--background);color:var(--foreground)}
+.agent-identity-panel{border:1px solid var(--border);padding:16px;border-radius:16px;background:var(--background);color:var(--foreground)}
+.agent-companion-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px}
+.agent-companion-picker button{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;padding:7px;border:1px solid var(--border);border-radius:12px;font-size:11px}
+.agent-companion-picker button[aria-pressed=true]{border-color:var(--ring)}
+.agent-companion-picker img{width:62px;height:62px;object-fit:contain}
+.agent-mail-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:260px;gap:14px}
+.agent-identity-error{font-size:13px;border:1px solid var(--border);border-radius:12px;padding:12px;color:var(--destructive)}
+@media(max-width:480px){.agent-identity-tabs button{font-size:9px}.agent-identity-panel{padding:12px}}
