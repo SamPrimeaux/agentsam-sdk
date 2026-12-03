@@ -211,3 +211,26 @@ test('Page, Document and Spreadsheet artifacts persist through the shared creati
  const invalid={...blankCanvasDocument(),name:page.name,host:'page',creativeWorkspace:{schema:'agentsam.creative-workspace.v1',artifact:{...page,data:{...page.data,blocks:[{id:'pageblock_bad',type:'task_list',title:'To do',items:[{id:'task_bad',text:'Bad item',checked:'no'}]}]}}}};
  assert.equal(validateCanvasDocument(invalid),false);
 });
+
+test('retained revisions return verified historical bytes without restoring or crossing owners',async t=>{
+ const h=canvasStorageFixture();t.after(h.close);const first=await create(h);
+ const now={...first.document,name:'Current slide deck',creativeWorkspace:{
+  schema:'agentsam.creative-workspace.v1',
+  artifact:{id,type:'slides',name:'Current slide deck',createdAt:'2026-12-03',updatedAt:'2026-12-03',data:{slides:[]}},
+ }};
+ const saved=await call(h,'PUT','/'+id,{document:now},first.canvas.contentHash);
+ assert.equal(saved.status,200);
+ const old=await call(h,'GET','/'+id+'?revision=1');
+ assert.equal(old.status,200);
+ assert.equal(old.headers.get('etag'),'"'+first.canvas.contentHash+'"');
+ assert.deepEqual(await old.json(),{ok:true,canvas:first.canvas,document:first.document});
+ assert.equal((await (await call(h,'GET','/'+id+'?revision=2')).json()).canvas.creativeType,'slides');
+ assert.equal((await (await call(h,'GET','/'+id)).json()).canvas.revision,2);
+ assert.equal((await call(h,'GET','/'+id+'?revision=1',undefined,undefined,'owner_b')).status,404);
+ for(const query of ['0','02','1.0','1&revision=2','99999999999999999999']) {
+  assert.equal((await call(h,'GET','/'+id+'?revision='+query)).status,400);
+ }
+ assert.equal((await call(h,'GET','/'+id+'?revision=3')).status,404);
+ h.breakReads(true);
+ assert.equal((await call(h,'GET','/'+id+'?revision=1')).status,424);
+});

@@ -85,6 +85,7 @@
     "./identity/auth-portal/preview": "./packages/identity/scripts/preview-auth-portal.mjs",
     "./package.json": "./package.json",
     "./security": "./src/security/index.js",
+    "./design-client": "./src/lib/design-client.js",
     "./cad": "./src/lib/cad/index.js",
     "./cad-docker": "./src/lib/cad-docker.js",
     "./context": "./src/context/index.js",

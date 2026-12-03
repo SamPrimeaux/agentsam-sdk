@@ -135,6 +135,7 @@ export const CLI_COMMAND_CATALOG = Object.freeze([
   { id: 'codebaseindex', aliases: ['ingest', 'codebase-index'], summary: 'Guided codebase ingest: materials, allowlist, embeddings, storage', topic: 'work', skill: 'agentsam-codebaseindex', operation: 'codebaseindex.ingest', common: true },
   { id: 'site', summary: 'Project-scoped site.scrape crawl and evidence', topic: 'work', skill: 'agentsam-app-fundamentals', operation: 'site.scrape' },
   { id: 'brand', summary: 'Deterministic brand intelligence', topic: 'work', skill: 'agentsam-app-fundamentals', operation: 'brand.scan' },
+  { id: 'design', summary: 'Find and read saved Local Studio designs and scenes', topic: 'work', common: true, usage: ['agentsam design list [--source canvas|scene|all] [--kind <kind>] [--json]', 'agentsam design get <canvas_id|sketch_id> [--revision <n>] [--expect-hash <sha256>] [--json]', 'agentsam design history <canvas_id> [--json]'] },
   { id: 'workflows', aliases: ['workflow'], summary: 'See, create, review and edit your workflows, and watch their runs', topic: 'work', common: true, usage: ['agentsam workflows list [--all]', 'agentsam workflows review <name>', 'agentsam workflows runs [name]', 'agentsam workflows create <name>', 'agentsam workflows edit <name>'] },
   { id: 'plan', summary: 'Durable project-local work plans + domain plans', topic: 'work', skill: 'agentsam-app-fundamentals' },
   { id: 'security', aliases: ['sca'], summary: 'Dependency + trust-boundary scan', topic: 'work', skill: 'agentsam-progression-guard', operation: 'security.scan', common: true },

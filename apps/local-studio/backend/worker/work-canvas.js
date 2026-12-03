@@ -166,13 +166,13 @@ async function body(request){
  try{const data=JSON.parse(raw||'{}');if(!obj(data))throw new Error();return data;}catch{throw new CanvasError('invalid_json');}
 }
 function requireDocument(document,id){if(!validateCanvasDocument(document))throw new CanvasError('invalid_document');if(id&&document.creativeWorkspace?.artifact?.id!==undefined&&document.creativeWorkspace.artifact.id!==id)throw new CanvasError('creative_artifact_id_mismatch');}
-async function readStored(env,row){
+async function readStored(env,row,canvasId=row.id){
  const asset=await env.ARTIFACTS.get(row.r2_key);
  if(!asset)throw new CanvasError('canvas_asset_missing_or_invalid',424);
  const bytes=await asset.arrayBuffer();
  if(await sha(bytes)!==row.content_hash)throw new CanvasError('canvas_asset_missing_or_invalid',424);
  let document;try{document=JSON.parse(new TextDecoder().decode(bytes));}catch{throw new CanvasError('canvas_asset_missing_or_invalid',424);}
- requireDocument(document,row.id);return document;
+ requireDocument(document,canvasId);return document;
 }
 export async function readCanvas(env,owner,id){
  const row=await env.DB.prepare(rowQuery).bind(id,owner).first();
@@ -417,7 +417,22 @@ export async function handleCanvasRequest(request,env,owner,context={}){
   const row=await env.DB.prepare(rowQuery).bind(id,owner).first();
   if(!row)throw new CanvasError('canvas_not_found',404);
   if(!section){
-   if(method==='GET')return respond({ok:true,canvas:canvasSummary(row),document:await readStored(env,row)},200,{etag:'"'+row.content_hash+'"'});
+   if(method==='GET'){
+    const revisions=url.searchParams.getAll('revision');
+    if(revisions.length===0)return respond({ok:true,canvas:canvasSummary(row),document:await readStored(env,row)},200,{etag:'"'+row.content_hash+'"'});
+    const revision=Number(revisions[0]);
+    if(revisions.length!==1||!/^[1-9][0-9]*$/.test(revisions[0])||!Number.isSafeInteger(revision))throw new CanvasError('invalid_revision');
+    const current=canvasSummary(row);
+    if(revision===current.revision)return respond({ok:true,canvas:current,document:await readStored(env,row)},200,{etag:'"'+current.contentHash+'"'});
+    const history=meta(row).history;
+    const prior=Array.isArray(history)?history.find(item=>item?.revision===revision):null;
+    if(!prior)throw new CanvasError('revision_not_found',404);
+    const document=await readStored(env,prior,id);
+    const canvas={id,name:document.name,revision,contentHash:prior.content_hash,updatedAt:new Date(Number(prior.updated_at)*1000).toISOString(),
+     artboardCount:document.artboards.length,creativeSchema:document.creativeWorkspace?.schema??null,
+     creativeType:document.creativeWorkspace?.artifact?.type??null,archived:false};
+    return respond({ok:true,canvas,document},200,{etag:'"'+canvas.contentHash+'"'});
+   }
    if(method==='PUT'){
     const data=await body(request),expected=request.headers.get('if-match');
     if(!ifMatches(expected,row.content_hash))throw new CanvasError('revision_conflict',409);
@@ -442,7 +457,7 @@ export async function handleCanvasRequest(request,env,owner,context={}){
    if(!ifMatches(request.headers.get('if-match'),row.content_hash))throw new CanvasError('revision_conflict',409);
    const data=await body(request),revision=(meta(row).history||[]).find(r=>r.revision===data.revision);
    if(!revision)throw new CanvasError('revision_not_found',404);
-   const document=await readStored(env,revision);
+   const document=await readStored(env,revision,id);
    return respond({ok:true,...await saveCanvas(env,owner,id,document,row.content_hash)});
   }
   if(section==='directions'){
