@@ -220,7 +220,8 @@ SET name = 'AgentSam Ecommerce CMS',
     product_id = 23
 WHERE id = 'ecommerce-cms-agentsam';
 
--- Resolve all collection ownership from the canonical App Store site record; do not pin an account id into this reusable migration.\n-- Applications is the canonical family collection. These cross-listed product
+-- Resolve all collection ownership from the canonical App Store site record; do not pin an account id into this reusable migration.
+-- Applications is the canonical family collection. These cross-listed product
 -- references are intentional category membership, not duplicate products.
 UPDATE cms_collection_items
 SET sort_order = 10,
