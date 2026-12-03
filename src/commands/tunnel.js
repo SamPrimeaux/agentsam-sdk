@@ -185,7 +185,7 @@ async function guidedTunnel(options = {}) {
 const HELP = `Agent Sam · Cloudflare Tunnel
 
   agentsam tunnel
-      Guided picker over your real Cloudflare tunnels.
+      Guided picker over your Cloudflare tunnels.
 
   agentsam tunnel list
       Run Wrangler's tunnel list.

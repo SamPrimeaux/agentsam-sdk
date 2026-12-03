@@ -6,7 +6,7 @@
 - CLI commands: **81** (aliases not counted)
 - In-shell slash commands: **38**
 - Package catalog registrations: **55**
-- Physical packages with manifests: **57**
+- Physical packages with manifests: **59**
 - Apps with manifests: **10**
 
 ## CLI commands
@@ -49,15 +49,15 @@ Authority: `src/cli/command-catalog.js` (a command being listed does not guarant
 | `agentsam sam` | os | Inspect the SAM operations runtime, installed handlers and availability |
 | `agentsam engine` | — | Discover, audit, benchmark, and govern local AI engines |
 | `agentsam receipts` | — | Inspect receipt proofs and prune ephemeral AgentSam workdirs |
-| `agentsam status` | — | Account, models, terminal, and live deploy awareness |
+| `agentsam status` | — | Account, models, terminal, and deploy status |
 | `agentsam db` | — | Discover account-connected stores; query D1 and perform explicitly authorized writes; manage project SQLite |
 | `agentsam hooks` | hook | Inspect lifecycle hooks, sources, and execution receipts |
 | `agentsam start-local` | — | Local PTY WebSocket service |
 | `agentsam ollama` | — | Local Ollama setup/status/models |
 | `agentsam tunnel` | — | Cloudflare Tunnel via Wrangler |
 | `agentsam connections` | connection | Inspect execution connections |
-| `agentsam compute` | — | Alias for google-cloud compute/iam helpers |
-| `agentsam google-cloud` | gcp, gcloud | Google Cloud auth, projects, compute, IAM SAs, billing, doctor |
+| `agentsam compute` | — | Provider-neutral runtime inventory, capability selection and setup planning |
+| `agentsam google-cloud` | gcp, gcloud | Google Cloud auth, projects, Compute Engine, IAM and billing |
 | `agentsam billing` | costs | Billing account relationships (not --billing-project) |
 | `agentsam update` | — | Component update preview (gcloud-like) |
 | `agentsam deploy` | — | Graduate intentionally to cloud |
@@ -128,9 +128,9 @@ Authority: `src/lib/slash-commands.js`. A listed slash command is not evidence t
 | Command | Purpose |
 | --- | --- |
 | `/hooks` | Inspect lifecycle hook sources, order, and execution receipts |
-| `/agent` | Send a goal to the configured local Agent Sam runtime |
+| `/agent` | Send a goal to the local Agent Sam runtime |
 | `/goap` | Inspect and manage GOAP blackboard: /goap [status\|goal\|why\|plan\|list\|new\|switch\|close] |
-| `/skills` | List resolvable slash skill vocabulary |
+| `/skills` | List skills and their slash triggers |
 
 ### cloudflare (3)
 
@@ -138,14 +138,14 @@ Authority: `src/lib/slash-commands.js`. A listed slash command is not evidence t
 | --- | --- |
 | `/connections` | Inspect connected accounts, devices, and runtimes |
 | `/cf` | Cloudflare native reads, Wrangler status, and CPU profile analysis |
-| `/tunnel` | Choose and run a real Cloudflare Tunnel through Wrangler |
+| `/tunnel` | Choose and run a Cloudflare Tunnel through Wrangler |
 
 ### context (2)
 
 | Command | Purpose |
 | --- | --- |
 | `/context` | Inspect context size, sources, and usage |
-| `/compact` | Compact active provider context; status shows support, threshold, and receipt |
+| `/compact` | Compact the active provider context |
 
 ### data (1)
 
@@ -180,7 +180,7 @@ Authority: `src/lib/slash-commands.js`. A listed slash command is not evidence t
 | Command | Purpose |
 | --- | --- |
 | `/status` | Account, models, machine, and deployment status |
-| `/cheat-sheet` | Organized Agent Sam command groups |
+| `/cheat-sheet` | Show command groups at a glance |
 
 ### model (7)
 
@@ -192,7 +192,7 @@ Authority: `src/lib/slash-commands.js`. A listed slash command is not evidence t
 | `/reasoning` | Set reasoning effort for the selected model |
 | `/flex` | Use provider Flex processing when the selected model supports it |
 | `/standard` | Return to Standard provider processing |
-| `/models` | Probe providers and provider-verified known models |
+| `/models` | List available models and check provider access |
 
 ### observability (3)
 
@@ -207,7 +207,7 @@ Authority: `src/lib/slash-commands.js`. A listed slash command is not evidence t
 | Command | Purpose |
 | --- | --- |
 | `/settings` | Project, runtime, terminal, and model preferences |
-| `/help` | Show the factual implemented command catalog |
+| `/help` | Show the command catalog |
 | `/exit` | Exit Agent Sam shell and return to the host terminal |
 
 ### product (3)
@@ -307,7 +307,7 @@ Authority: `apps/*/package.json`. Apps may be examples or developer tools; deplo
 
 ## Reconciliation and proof gaps
 
-- Physical package manifests missing catalog registrations: `agentsam-architectural-intelligence`, `agentsam-communications`, `agentsam-embeds`, `agentsam-goalguru`, `financial-analytics`.
+- Physical package manifests missing catalog registrations: `agentsam-architectural-intelligence`, `agentsam-communications`, `agentsam-embeds`, `agentsam-fonts`, `agentsam-goalguru`, `financial-analytics`, `runtime-protocol`.
 - Catalog entries without an npm package.json (may use another distribution): `packages/connectors/cfoa`, `apps/local-studio/shared/agentsam`, `packages/agentsam-rapid-rust`.
 - Package entries needing classification: **52**.
 - Next gate: attach per-command and per-package install, authorization, runtime execution, and customer-consumer receipts before claiming `READY`.

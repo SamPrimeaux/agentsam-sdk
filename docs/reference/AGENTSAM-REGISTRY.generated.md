@@ -96,7 +96,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam skill` | start | Create, inspect, and install a specific skill |
 | `agentsam skills` | create | List or load portable skill instructions |
 | `agentsam start-local` | runtime | Local PTY WebSocket service |
-| `agentsam status` | runtime | Account, models, terminal, and live deploy awareness |
+| `agentsam status` | runtime | Account, models, terminal, and deploy status |
 | `agentsam terminal` | runtime | Manage terminal identity and enrollment, distinct from PTY sessions |
 | `agentsam tunnel` | runtime | Cloudflare Tunnel via Wrangler |
 | `agentsam update` | runtime | Component update preview (gcloud-like) |
