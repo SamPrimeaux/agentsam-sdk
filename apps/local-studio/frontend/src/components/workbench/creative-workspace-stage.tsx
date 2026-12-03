@@ -16,6 +16,7 @@ import {
 import { AnnotationToggle } from "../../../agentsam/AnnotationHelper";
 import { CanvasEntryStage } from "./canvas-entry-stage";
 import { useWorkStore } from "@/lib/work/store";
+import { workflowCreationSkill } from "@/lib/work/creation-skill";
 
 const API = "/api/work/canvases";
 const CREATIVE_SCHEMA = "agentsam.creative-workspace.v1";
@@ -652,15 +653,14 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
       initialActiveId={initialActiveId}
       initialRoute={initialRoute}
       initialReferenceBoardId={initialReferenceBoardId}
-      onOpenWorkflowChat={(title, comment) => {
+      onOpenWorkflowChat={(title, comment, intent) => {
         const store = useWorkStore.getState();
         if (!onShowChat) store.setActiveApplication("agentsam");
         store.setWorkSurface("chat");
         const existing = onShowChat && store.chats.find(chat => chat.id === store.activeChatId);
         const id = existing ? existing.id : store.startChat();
-        const draft = useWorkStore.getState().drafts[id];
         if (!existing) store.renameChat(id, title);
-        store.setDraft(id, [draft, "Workflow: " + title, comment].filter(Boolean).join("\n\n"));
+        store.setCreationDraft(id, workflowCreationSkill(title, intent === 'create' ? undefined : comment, intent));
         if (onShowChat) onShowChat();
         else window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/admin/agentsam" } }));
       }}

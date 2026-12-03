@@ -18,6 +18,7 @@ import { CodeWorkspace } from '@/components/workbench/code-workspace';
 import { CliDrawer } from '@/components/shell/cli-drawer';
 import { OfflineBanner } from '@/components/shell/offline-banner';
 import { useWorkStore } from '@/lib/work/store';
+import { workflowCreationSkill } from '@/lib/work/creation-skill';
 // Legacy browser conversations are intentionally read-only until the
 // canonical platform session migration is verified end to end.
 import { listAccountChats, patchAccountChat, trashAccountChat, type AccountChat } from '@/lib/work/account-chats';
@@ -204,16 +205,15 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       const raw = sessionStorage.getItem(key);
       sessionStorage.removeItem(key);
       if (!raw) return;
-      const { title, comment } = JSON.parse(raw);
+      const { title, comment, intent } = JSON.parse(raw);
       if (typeof title !== 'string') return;
       const work = useWorkStore.getState();
       work.setActiveApplication('agentsam');
       work.setWorkSurface('chat');
       setMode('work');
       const id = work.startChat();
-      const previousDraft = useWorkStore.getState().drafts[id];
       work.renameChat(id, title.slice(0, 160) || 'Workflow discussion');
-      work.setDraft(id, [previousDraft, 'Workflow: ' + title.slice(0, 160), typeof comment === 'string' ? comment.slice(0, 6000) : ''].filter(Boolean).join('\n\n'));
+      work.setCreationDraft(id, workflowCreationSkill(title, intent === 'create' ? undefined : comment, intent));
     } catch {
       toast.error('Could not open the workflow chat draft.');
     }
