@@ -2687,7 +2687,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
         </label>
         {error?<p role="alert" className="text-[11px] text-[var(--settings-danger-ink)]">{error}</p>:null}
         <button type="button" onClick={()=>void savePolicy()} disabled={busy||!host.updateAgentPolicy||!!snapshot.agentError}
-          className="min-h-11 rounded-full bg-[#0066e2] px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-[#1473e6] disabled:opacity-50">
+          className="min-h-11 rounded-full bg-primary px-5 py-2.5 text-[13px] font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50">
           Save execution policy
         </button>
       </div>

@@ -1,15 +1,22 @@
 .agent-profiles {
-  --profile-canvas: #171718;
-  --profile-surface: #1d1d1d;
-  --profile-nav: #2c2c2c;
-  --profile-ink: #fff;
-  --profile-muted: #a8aeb2;
-  --profile-accent: #0066e2;
-  --profile-accent-ink: #5b9dff;
-  --profile-positive: rgba(0, 169, 38, 0.16);
-  --profile-positive-ink: #4ade80;
-  --profile-outline: #3a3a3f;
-  --profile-field-outline: #858c92;
+  /* Colors resolve from the active cms_themes row. The account shell applies
+     the row's cssVars to :root (apps/local-studio/frontend/src/lib/themes/
+     inventory.ts) and projects semantic roles as --nav-* vars
+     (packages/agentsam-workbench/src/shell/appearance.mjs). No literal color
+     lives here: fallbacks walk the projection, then the settings package's
+     own preview defaults in portable.css. */
+  --profile-canvas: var(--bg-canvas, var(--nav-canvas, var(--settings-preview-shell)));
+  --profile-surface: var(--bg-surface, var(--nav-surface, var(--settings-preview-surface)));
+  --profile-nav: var(--bg-nav, var(--bg-sidebar, var(--nav-sidebar, var(--settings-preview-nav))));
+  --profile-ink: var(--text-main, var(--nav-ink, var(--settings-preview-text)));
+  --profile-muted: var(--text-muted, var(--text-secondary, var(--nav-inkMuted, var(--settings-preview-muted))));
+  --profile-accent: var(--color-primary, var(--nav-accent, var(--settings-preview-primary)));
+  --profile-accent-ink: var(--accent, var(--nav-accent, var(--settings-preview-primary)));
+  --profile-positive: color-mix(in srgb, var(--success, var(--accent, var(--nav-accent, var(--settings-preview-primary)))) 16%, transparent);
+  --profile-positive-ink: var(--success-ink, var(--success, var(--accent, var(--nav-accent, var(--settings-preview-primary)))));
+  --profile-outline: var(--border, var(--nav-border, var(--settings-preview-border)));
+  --profile-field-outline: color-mix(in srgb, var(--text-muted, var(--text-secondary, var(--nav-inkMuted, var(--settings-preview-muted)))) 55%, transparent);
+  --profile-on-accent: var(--primary-foreground, var(--profile-ink));
   min-width: 0;
   background: var(--profile-canvas);
   color: var(--profile-ink);
@@ -22,8 +29,8 @@
   margin: -16px -16px 0;
   padding: 16px;
   border-radius: 12px 12px 0 0;
-  background: radial-gradient(ellipse at 38% 0, #1d4e89, #12365e 56%, transparent),
-    linear-gradient(#12365e, #0a141f);
+  background: radial-gradient(ellipse at 38% 0, color-mix(in srgb, var(--profile-accent) 42%, var(--profile-surface)), color-mix(in srgb, var(--profile-accent) 22%, var(--profile-canvas)) 56%, transparent),
+    linear-gradient(color-mix(in srgb, var(--profile-accent) 22%, var(--profile-surface)), var(--profile-canvas));
 }
 .agent-profiles .agent-profile-lead :is(h2, nav span) { color: var(--profile-ink); }
 .agent-profiles .agent-profile-back {
@@ -66,7 +73,7 @@
 .agent-profiles .agent-profile-primary {
   min-height: 44px;
   background: var(--profile-accent);
-  color: #fff;
+  color: var(--profile-on-accent);
   border-radius: 999px;
 }
 .agent-profiles .agent-profile-confirm { min-height: 56px; }
@@ -92,8 +99,8 @@
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
   overflow: hidden;
-  background: var(--profile-canvas, var(--background, #111513));
-  color: var(--profile-ink, var(--foreground, #f5f5f5));
+  background: var(--profile-canvas, var(--bg-canvas, var(--background, #111513)));
+  color: var(--profile-ink, var(--text-main, var(--foreground, #f5f5f5)));
 }
 .agent-instructions-canvas__header {
   display: grid;
@@ -104,7 +111,7 @@
   min-height: 58px;
   padding: 7px 14px;
   border-bottom: 1px solid var(--profile-outline, var(--border, #343a36));
-  background: color-mix(in srgb, var(--profile-canvas, #111513) 94%, white 6%);
+  background: color-mix(in srgb, var(--profile-canvas, var(--bg-canvas, #111513)) 94%, white 6%);
 }
 .agent-instructions-canvas__icon,
 .agent-instructions-canvas__toolbar button,
@@ -125,26 +132,26 @@
 .agent-instructions-canvas__icon { width: 40px; height: 40px; border-radius: 50%; }
 .agent-instructions-canvas__file { display: grid; min-width: 0; gap: 2px; }
 .agent-instructions-canvas__file strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 650; }
-.agent-instructions-canvas__file span { color: var(--profile-muted, var(--muted-foreground, #9ca3af)); font-size: 10px; }
+.agent-instructions-canvas__file span { color: var(--profile-muted, var(--text-muted, var(--text-secondary, var(--muted-foreground, #9ca3af)))); font-size: 10px; }
 .agent-instructions-canvas__toolbar { display: flex; align-items: center; justify-content: center; gap: 3px; min-width: 0; }
 .agent-instructions-canvas__toolbar button { border-color: transparent; }
 .agent-instructions-canvas__toolbar button:hover:not(:disabled),
 .agent-instructions-canvas__icon:hover,
-.agent-instructions-canvas__preview:hover { background: var(--profile-surface, var(--muted, #252a27)); }
+.agent-instructions-canvas__preview:hover { background: var(--profile-surface, var(--bg-surface, var(--muted, #252a27))); }
 .agent-instructions-canvas__toolbar button:disabled { opacity: .35; cursor: default; }
 .agent-instructions-canvas__separator { width: 1px; height: 20px; margin: 0 5px; background: var(--profile-outline, var(--border, #343a36)); }
 .agent-instructions-canvas__actions { display: flex; justify-content: flex-end; align-items: center; gap: 7px; }
-.agent-instructions-canvas__preview { padding: 0 10px; color: var(--profile-muted, var(--muted-foreground, #a1a1aa)); font-size: 11px; }
-.agent-instructions-canvas__save { min-width: 66px; padding: 0 14px; border-color: var(--profile-accent, var(--primary, #80a98b)); background: var(--profile-accent, var(--primary, #80a98b)); color: #fff; font-size: 11px; font-weight: 650; }
+.agent-instructions-canvas__preview { padding: 0 10px; color: var(--profile-muted, var(--text-muted, var(--text-secondary, var(--muted-foreground, #a1a1aa)))); font-size: 11px; }
+.agent-instructions-canvas__save { min-width: 66px; padding: 0 14px; border-color: var(--profile-accent, var(--color-primary, var(--primary, #80a98b))); background: var(--profile-accent, var(--color-primary, var(--primary, #80a98b))); color: var(--profile-on-accent, var(--primary-foreground, var(--text-main))); font-size: 11px; font-weight: 650; }
 .agent-instructions-canvas__scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 34px 24px calc(54px + env(safe-area-inset-bottom, 0px)); }
 .agent-instructions-canvas__page { width: min(100%, 760px); margin: 0 auto; }
-.agent-instructions-canvas__note { max-width: 690px; margin: 0 0 42px; padding: 5px 0 5px 14px; border-left: 2px solid var(--profile-outline, #454c47); color: var(--profile-muted, #a1a1aa); font-size: 12px; line-height: 1.65; }
-.agent-instructions-canvas__note strong { color: var(--profile-ink, #f5f5f5); }
+.agent-instructions-canvas__note { max-width: 690px; margin: 0 0 42px; padding: 5px 0 5px 14px; border-left: 2px solid var(--profile-outline, var(--border, #454c47)); color: var(--profile-muted, var(--text-muted, var(--text-secondary, #a1a1aa))); font-size: 12px; line-height: 1.65; }
+.agent-instructions-canvas__note strong { color: var(--profile-ink, var(--text-main, #f5f5f5)); }
 .agent-instructions-canvas__page h1 { margin: 0; font-size: clamp(27px, 4vw, 38px); font-weight: 650; letter-spacing: -.035em; }
-.agent-instructions-canvas__subtitle { margin: 8px 0 26px; color: var(--profile-muted, #a1a1aa); font-size: 13px; }
+.agent-instructions-canvas__subtitle { margin: 8px 0 26px; color: var(--profile-muted, var(--text-muted, var(--text-secondary, #a1a1aa))); font-size: 13px; }
 .agent-instructions-canvas__editor { display: block; width: 100%; min-height: 56vh; padding: 0; border: 0; outline: 0; resize: vertical; background: transparent; color: inherit; font-family: inherit; font-size: 15px; font-weight: 400; line-height: 1.85; white-space: pre-wrap; overflow-wrap: anywhere; }
-.agent-instructions-canvas__editor:focus-visible { outline: 2px solid var(--profile-accent, var(--primary, #80a98b)); outline-offset: 7px; border-radius: 3px; }
-.agent-instructions-canvas__preview-content { color: var(--profile-ink, #f5f5f5); font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
+.agent-instructions-canvas__editor:focus-visible { outline: 2px solid var(--profile-accent, var(--color-primary, var(--primary, #80a98b))); outline-offset: 7px; border-radius: 3px; }
+.agent-instructions-canvas__preview-content { color: var(--profile-ink, var(--text-main, #f5f5f5)); font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
 .agent-instructions-canvas__preview-content > * + * { margin-top: 1.1em; }
 .agent-instructions-canvas__preview-content h1 { margin: 1.5em 0 .5em; font-size: 1.8em; }
 .agent-instructions-canvas__preview-content h2 { margin: 1.4em 0 .45em; font-size: 1.4em; font-weight: 650; }
@@ -152,9 +159,9 @@
 .agent-instructions-canvas__preview-content ul,
 .agent-instructions-canvas__preview-content ol { padding-left: 1.6em; }
 .agent-instructions-canvas__preview-content li + li { margin-top: .35em; }
-.agent-instructions-canvas__preview-content blockquote { padding-left: 14px; border-left: 2px solid var(--profile-outline, #454c47); color: var(--profile-muted, #a1a1aa); }
-.agent-instructions-canvas__preview-content pre { overflow-x: auto; padding: 14px; border: 1px solid var(--profile-outline, #343a36); border-radius: 10px; background: var(--profile-surface, #202622); font-size: 12px; }
-.agent-instructions-canvas__preview-content code { padding: 1px 4px; border-radius: 4px; background: var(--profile-surface, #202622); font-size: .9em; }
+.agent-instructions-canvas__preview-content blockquote { padding-left: 14px; border-left: 2px solid var(--profile-outline, var(--border, #454c47)); color: var(--profile-muted, var(--text-muted, var(--text-secondary, #a1a1aa))); }
+.agent-instructions-canvas__preview-content pre { overflow-x: auto; padding: 14px; border: 1px solid var(--profile-outline, var(--border, #343a36)); border-radius: 10px; background: var(--profile-surface, var(--bg-surface, #202622)); font-size: 12px; }
+.agent-instructions-canvas__preview-content code { padding: 1px 4px; border-radius: 4px; background: var(--profile-surface, var(--bg-surface, #202622)); font-size: .9em; }
 .agent-instructions-canvas__preview-content pre code { padding: 0; background: transparent; }
 @media (max-width: 760px) {
   .agent-instructions-canvas__header { grid-template-columns: 40px minmax(0, 1fr) auto; gap: 8px; padding-inline: 10px; }
@@ -176,7 +183,7 @@
 .agent-instructions-canvas__tip-text {
   position: absolute; top: 100%; left: 50%; z-index: 30; margin-top: 4px; transform: translateX(-50%);
   display: none; white-space: nowrap; pointer-events: none; padding: 4px 8px; border-radius: 6px; font-size: 11px;
-  color: inherit; background: var(--profile-surface, var(--background, #111)); border: 1px solid var(--profile-outline, var(--border, #343a36));
+  color: inherit; background: var(--profile-surface, var(--bg-surface, var(--background, #111))); border: 1px solid var(--profile-outline, var(--border, #343a36));
 }
 .agent-instructions-canvas__tip:hover > .agent-instructions-canvas__tip-text,
 .agent-instructions-canvas__tip:focus-within > .agent-instructions-canvas__tip-text { display: block; }
