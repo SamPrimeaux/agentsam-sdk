@@ -56,6 +56,10 @@ function MachineRow({ machine, onChanged, onError }: { machine: Machine; onChang
           <Input aria-label="Tunnel address" placeholder="Public https:// address of a tunnel to this machine" value={tunnelUrl} onChange={event => setTunnelUrl(event.target.value)} />
           <Button type="submit" size="sm" variant="outline" disabled={busy || tunnelUrl.trim() === (machine.tunnel?.publicUrl ?? "")}>{tunnelUrl.trim() ? "Save tunnel" : "Clear tunnel"}</Button>
         </form>
+        <p className="text-xs text-muted-foreground sm:col-span-2">
+          {machine.tunnel ? `Tunnel via ${machine.tunnel.provider}: ${machine.tunnel.status}. ` : ""}
+          To start one from this machine, run <code>agentsamd expose</code> there (needs cloudflared), or paste the address of a tunnel you already run.
+        </p>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {!machine.isDefault && !pending ? <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(() => updateMachine(machine.connectionId, { isDefault: true }))}>Make default</Button> : null}
