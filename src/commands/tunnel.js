@@ -8,6 +8,9 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { confirm, isCancel, select, text } from '@clack/prompts';
 import { runWranglerNative } from '../cloudflare/index.js';
+import { DEFAULT_LOCAL_PORT, detectProviders } from '../tunnel/providers.js';
+import { usageError } from '../../packages/agentsam-errors/src/cli.js';
+import { runTunnelSession } from '../tunnel/session.js';
 
 const DEFAULT_QUICK_URL = 'http://127.0.0.1:18766';
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
@@ -114,7 +117,7 @@ async function chooseExistingTunnel(options = {}) {
   return rows.find((row) => row.id === choice) || null;
 }
 
-async function guidedTunnel(options = {}) {
+async function guidedCloudflare(options = {}) {
   const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const write = options.write || ((value) => process.stdout.write(value));
 
@@ -182,29 +185,64 @@ async function guidedTunnel(options = {}) {
   await runInteractiveWrangler(['run', selected.id], options);
 }
 
-const HELP = `Agent Sam · Cloudflare Tunnel
+const HELP = `Make this computer reachable from outside
 
   agentsam tunnel
-      Guided picker over your Cloudflare tunnels.
+      Guided: pick how (Cloudflare, Tailscale, ngrok, SSH, or your own address).
 
-  agentsam tunnel list
-      Run Wrangler's tunnel list.
+  agentsam tunnel providers
+      Show the ways available and which are installed on this computer.
 
-  agentsam tunnel info <name-or-id>
-      Inspect one tunnel through Wrangler.
+  agentsam tunnel start --via <how> [--port ${DEFAULT_LOCAL_PORT}] [--target you@server] [--yes]
+      Start one without questions. <how> is cloudflare, tailscale, ngrok or ssh.
+      Ctrl+C stops it.
 
-  agentsam tunnel run <name-or-id>
-      Start that tunnel's connector on this machine. Ctrl+C stops it.
+  Cloudflare account tunnels (named, permanent), through Wrangler:
+  agentsam tunnel cloudflare            guided list / create / run
+  agentsam tunnel cloudflare list | info <name> | run <name> | create <name> | quick-start [url]
 
-  agentsam tunnel create <name>
-      Create a remotely managed Cloudflare Tunnel through Wrangler.
-
-  agentsam tunnel quick-start [url]
-      Start a temporary Quick Tunnel. Default: ${DEFAULT_QUICK_URL}
-
-AgentSam delegates tunnel lifecycle to Wrangler; it does not mint a parallel
-named-tunnel system or copy tunnel credentials into project configuration.
+To connect this computer to Local Studio and set this up in one go:
+  agentsam runtime connect
 `;
+
+async function guidedTunnel(options = {}) {
+  const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const write = options.write || ((value) => process.stdout.write(value));
+  if (!interactive) { write(HELP); return; }
+  const found = detectProviders({ env: options.env });
+  const choice = await select({
+    message: 'How do you want to make this computer reachable?',
+    options: [
+      ...found.map((p) => ({ value: p.id, label: p.label, hint: `${p.installed ? 'installed' : 'not installed'} · ${p.summary}` })),
+      { value: '__cf__', label: 'Cloudflare account tunnels', hint: 'named, permanent tunnels through Wrangler' },
+      { value: '__back__', label: 'Back' },
+    ],
+  });
+  if (isCancel(choice) || choice === '__back__') return;
+  if (choice === '__cf__') { await guidedCloudflare(options); return; }
+  let target;
+  if (choice === 'ssh') {
+    target = await text({ message: 'Which server should reach this computer? (user@host)', placeholder: 'you@your-server.example.com' });
+    if (isCancel(target)) return;
+  }
+  await runTunnelSession({ providerId: choice, port: DEFAULT_LOCAL_PORT, target, interactive: true, write, env: options.env, home: options.home });
+}
+
+function printProviders(write, options = {}) {
+  write('\nWays to make this computer reachable:\n\n');
+  for (const p of detectProviders({ env: options.env })) {
+    write(`  ${p.id.padEnd(11)} ${p.label}  [${p.installed ? 'installed' : 'not installed'}]\n`);
+    write(`  ${' '.repeat(11)} ${p.summary}\n`);
+    if (!p.installed) write(`  ${' '.repeat(11)} Install: ${p.install}\n`);
+  }
+  write(`\n  url         An address I already have (use: agentsam runtime connect --via url --address https://…)\n\n`);
+}
+
+function flagValue(args, name) {
+  const i = args.findIndex((a) => a === `--${name}` || a.startsWith(`--${name}=`));
+  if (i < 0) return undefined;
+  return args[i].includes('=') ? args[i].split('=').slice(1).join('=') : args[i + 1];
+}
 
 export async function runTunnel(argv = [], options = {}) {
   const args = [...argv];
@@ -227,6 +265,32 @@ export async function runTunnel(argv = [], options = {}) {
 
   if (!subcommand) {
     await guidedTunnel(options);
+    return;
+  }
+
+  if (subcommand === 'providers') {
+    printProviders(write, options);
+    return;
+  }
+
+  if (subcommand === 'start') {
+    const via = flagValue(args, 'via');
+    if (!via) throw usageError('Say how to make this computer reachable', { command: 'agentsam tunnel', hints: { example: 'agentsam tunnel start --via cloudflare', providers: 'agentsam tunnel providers' } });
+    const code = await runTunnelSession({
+      providerId: via, port: Number(flagValue(args, 'port') || DEFAULT_LOCAL_PORT), target: flagValue(args, 'target'),
+      remotePort: flagValue(args, 'remote-port'), yes: args.includes('--yes'),
+      interactive: options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY),
+      write, env: options.env, home: options.home, spawn: options.spawn, onSignal: options.onSignal ?? true,
+    });
+    if (code) process.exitCode = code;
+    return;
+  }
+
+  if (subcommand === 'cloudflare') {
+    return runTunnel(args.slice(1).length ? args.slice(1) : ['--cloudflare-guided'], options);
+  }
+  if (subcommand === '--cloudflare-guided') {
+    await guidedCloudflare(options);
     return;
   }
 

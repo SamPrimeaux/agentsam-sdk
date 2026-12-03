@@ -25,7 +25,7 @@ export const SLASH_COMMANDS = [
   { cmd: '/session', description: 'Show current session usage, cost, and resume receipt', lane: 'observability' },
   { cmd: '/usage', description: 'Show token usage, spend breakdown, and resume command', lane: 'observability' },
   { cmd: '/cf', description: 'Cloudflare native reads, Wrangler status, and CPU profile analysis', lane: 'cloudflare' },
-  { cmd: '/tunnel', description: 'Choose and run a Cloudflare Tunnel through Wrangler', lane: 'cloudflare' },
+  { cmd: '/tunnel', description: 'Make this computer reachable (Cloudflare, Tailscale, ngrok, SSH)', lane: 'local' },
   { cmd: '/pwd', description: 'Print working directory', lane: 'terminal' },
   { cmd: '/cd', description: 'Change working directory', lane: 'terminal' },
   { cmd: '/git', description: 'Run an explicit Git subcommand', lane: 'git' },

@@ -84,7 +84,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam resume` | start | Resume a saved AgentSam session |
 | `agentsam robotics` | work | SAM Robotics: robotics.scene.inspect/object.locate/grasp.plan/motion.plan/validate/simulate/execute/verify, robot.home, execution.cancel (model: never) |
 | `agentsam run` | work | Inspect and control AgentSam runs across local or hosted control planes |
-| `agentsam runtime` | runtime | Manage the local agentsamd runtime and daemon |
+| `agentsam runtime` | runtime | Connect this computer to Local Studio and manage its background service |
 | `agentsam rust` | runtime | Rust/Wasm scaffold, doctor, check, build, dev, explicit deploy |
 | `agentsam sam` | runtime | Inspect the SAM operations runtime, installed handlers and availability |
 | `agentsam scaffold` | create | Generate CMS or worker-api starter |
@@ -98,7 +98,7 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam start-local` | runtime | Local PTY WebSocket service |
 | `agentsam status` | runtime | Account, models, terminal, and deploy status |
 | `agentsam terminal` | runtime | Manage terminal identity and enrollment, distinct from PTY sessions |
-| `agentsam tunnel` | runtime | Cloudflare Tunnel via Wrangler |
+| `agentsam tunnel` | runtime | Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address |
 | `agentsam update` | runtime | Component update preview (gcloud-like) |
 | `agentsam whoami` | start | Authenticated account + tokenPermissions |
 

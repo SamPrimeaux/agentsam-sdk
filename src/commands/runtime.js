@@ -24,6 +24,7 @@ import {
   bootstrapDarwinLaunchAgent,
   unloadDarwinLaunchAgent,
 } from '../lib/setup/runtime-persist.js';
+import { runConnect, runDisconnect, CONNECT_HELP } from './runtime-connect.js';
 import { RUNTIME_PROTOCOL_SCHEMA } from '../../packages/runtime-protocol/src/index.js';
 
 const execFileAsync = promisify(execFile);
@@ -38,18 +39,26 @@ function writeLine(write, value = '') {
 
 function printHelp(write) {
   writeLine(write, '');
-  writeLine(write, '  Agent Sam · runtime (agentsamd)');
+  writeLine(write, '  Agent Sam · this computer');
   writeLine(write, '');
-  writeLine(write, '  agentsam runtime status [--json]');
-  writeLine(write, '  agentsam runtime doctor [--json]');
-  writeLine(write, '  agentsam runtime install [--yes]   build agentsamd + install persistence/bin');
-  writeLine(write, '  agentsam runtime start');
-  writeLine(write, '  agentsam runtime stop');
-  writeLine(write, '  agentsam runtime probe');
+  writeLine(write, '  Get started');
+  writeLine(write, '    agentsam runtime connect       Connect this computer to your Local Studio (guided)');
+  writeLine(write, '    agentsam runtime disconnect    Stop being connected');
   writeLine(write, '');
-  writeLine(write, '  Persistence: LaunchAgent (Mac) · Scheduled Task (Windows) · spawn+pid (Linux).');
-  writeLine(write, '  Machine daemon ≠ agentsam-go-worker (Cloudflare service).');
-  writeLine(write, '  Setup planner: agentsam setup runtime');
+  writeLine(write, '  Day to day');
+  writeLine(write, '    agentsam runtime status        Is it connected and running?');
+  writeLine(write, '    agentsam runtime start         Start the background service');
+  writeLine(write, '    agentsam runtime stop          Stop it');
+  writeLine(write, '');
+  writeLine(write, '  When something is wrong');
+  writeLine(write, '    agentsam runtime doctor        Check everything and say what to fix');
+  writeLine(write, '    agentsam runtime probe         Quick "is it answering?" test');
+  writeLine(write, '');
+  writeLine(write, '  Advanced');
+  writeLine(write, '    agentsam runtime install       Build and install the background service (agentsamd)');
+  writeLine(write, '    agentsam tunnel                Make this computer reachable from outside');
+  writeLine(write, '');
+  writeLine(write, '  Add --json to status/doctor/probe for machine-readable output.');
   writeLine(write, '');
 }
 
@@ -194,7 +203,8 @@ export async function runRuntime(argv = [], options = {}) {
   const sub = args[0] || 'status';
 
   if (argv.includes('help') || argv.includes('--help') || argv.includes('-h')) {
-    printHelp(write);
+    if (sub === 'connect' || sub === 'disconnect') write(CONNECT_HELP);
+    else printHelp(write);
     return 0;
   }
 
@@ -239,6 +249,13 @@ export async function runRuntime(argv = [], options = {}) {
       writeLine(write, '');
     }
     return sub === 'doctor' ? (probe.ok ? 0 : 2) : 0;
+  }
+
+  if (sub === 'connect' || sub === 'disconnect') {
+    const rest = argv.filter((a) => a !== 'help' && a !== '--help' && a !== '-h').slice(argv.indexOf(sub) + 1);
+    if (argv.includes('--help') || argv.includes('-h') || argv.includes('help')) { write(CONNECT_HELP); return 0; }
+    const sharedOptions = { ...options, write, env, home: options.home };
+    return sub === 'connect' ? runConnect(rest, sharedOptions) : runDisconnect(rest, sharedOptions);
   }
 
   if (sub === 'probe') {

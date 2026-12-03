@@ -44,7 +44,7 @@ Authority: `src/cli/command-catalog.js` (a command being listed does not guarant
 | Command | Aliases | Advertised purpose |
 | --- | --- | --- |
 | `agentsam py` | — | Manage and use the native Python SDK through the main AgentSam CLI |
-| `agentsam runtime` | agentsamd | Manage the local agentsamd runtime and daemon |
+| `agentsam runtime` | agentsamd | Connect this computer to Local Studio and manage its background service |
 | `agentsam terminal` | — | Manage terminal identity and enrollment, distinct from PTY sessions |
 | `agentsam sam` | os | Inspect the SAM operations runtime, installed handlers and availability |
 | `agentsam engine` | — | Discover, audit, benchmark, and govern local AI engines |
@@ -54,7 +54,7 @@ Authority: `src/cli/command-catalog.js` (a command being listed does not guarant
 | `agentsam hooks` | hook | Inspect lifecycle hooks, sources, and execution receipts |
 | `agentsam start-local` | — | Local PTY WebSocket service |
 | `agentsam ollama` | — | Local Ollama setup/status/models |
-| `agentsam tunnel` | — | Cloudflare Tunnel via Wrangler |
+| `agentsam tunnel` | — | Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address |
 | `agentsam connections` | connection | Inspect execution connections |
 | `agentsam compute` | — | Provider-neutral runtime inventory, capability selection and setup planning |
 | `agentsam google-cloud` | gcp, gcloud | Google Cloud auth, projects, Compute Engine, IAM and billing |
@@ -132,13 +132,12 @@ Authority: `src/lib/slash-commands.js`. A listed slash command is not evidence t
 | `/goap` | Inspect and manage GOAP blackboard: /goap [status\|goal\|why\|plan\|list\|new\|switch\|close] |
 | `/skills` | List skills and their slash triggers |
 
-### cloudflare (3)
+### cloudflare (2)
 
 | Command | Purpose |
 | --- | --- |
 | `/connections` | Inspect connected accounts, devices, and runtimes |
 | `/cf` | Cloudflare native reads, Wrangler status, and CPU profile analysis |
-| `/tunnel` | Choose and run a Cloudflare Tunnel through Wrangler |
 
 ### context (2)
 
@@ -175,12 +174,13 @@ Authority: `src/lib/slash-commands.js`. A listed slash command is not evidence t
 | `/logout` | Sign out locally without deleting provider credentials |
 | `/whoami` | Show authenticated account identity and safe credential status |
 
-### local (2)
+### local (3)
 
 | Command | Purpose |
 | --- | --- |
 | `/status` | Account, models, machine, and deployment status |
 | `/cheat-sheet` | Show command groups at a glance |
+| `/tunnel` | Make this computer reachable (Cloudflare, Tailscale, ngrok, SSH) |
 
 ### model (7)
 

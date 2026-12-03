@@ -162,7 +162,7 @@
       "description": "Add an explicit feature/capability selection",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "f2b95dbac38040eb1e5568182f3393116860fa9d4a4998ed0b17cef6ddf16e07",
+      "source_sha256": "aa86d60c108edf8586bb9ddecf4e0f87ab203cf24e6361cc22232a1cc51b9249",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -185,7 +185,7 @@
       "description": "Create/list/rotate AgentSam API keys (aak_*)",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "6071670340365c912e61884800aa5ae34ad939a7ce566e8d2154b10ede91b1b7",
+      "source_sha256": "2fb95f51a8f7b52538f0f409499f97a6e39cca27969a587bd563a2eba911c48c",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -207,7 +207,7 @@
       "description": "Bundled AgentSam apps launcher",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "a1317b65e2333766d44293e46f0589bca828dfb7e2e64424ca715b76b9997220",
+      "source_sha256": "f4ba6b995c514f64b81e663b1260e243b5618430ffb5ba3b844ecf15b9b22f97",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -227,7 +227,7 @@
       "description": "Choose software architecture using deterministic questions",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "c9c5faa7bf5e6f6b6941da634e46f03a4eda2d9dce6659a5756d4eeb8f487a38",
+      "source_sha256": "3d5850ce6347639cd56e1586dc4bef35c22215ab9d21537d38c4c90ba1cfef74",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -247,7 +247,7 @@
       "description": "Inspect live code AST and creative resource objects without an index",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "b86e89d205df33486e6e8b45aaadc0df46bec6e26a6952d90a50f1cf01fb1dfb",
+      "source_sha256": "3867935fdc893104fc77f692564a4f6ac5d631a9c1652f9c4f606b44e708331e",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -267,7 +267,7 @@
       "description": "AutoRAG configure/probe helpers",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "123ae7e073590cdf96ab9d168bf5ecbbb32aedd734600c339e79fce0298f1f80",
+      "source_sha256": "efa1bf7514dc59767c939e2f8f05e9f268999d828886be5e6890c871502fe2fb",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -289,7 +289,7 @@
       "description": "Billing account relationships (not --billing-project)",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "66b4f11f58bd1fddd14e20117d119067fefde319a7ec9130ec4eb5ae5f9d2d88",
+      "source_sha256": "8b6370e68ad0b1d659d1d7f1ee1f768566d0f51eb24d4243213487cf0b7f635a",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -309,7 +309,7 @@
       "description": "Deterministic brand intelligence",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "c5db0d42226ba35d9f9afee82ba1dd37796f244d1dc96d24de08916c8f8bb4d0",
+      "source_sha256": "af9ca05e21cd80dbd31c277d0a1b9f9b909214f65330ed36039902b255132a93",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -329,7 +329,7 @@
       "description": "CAD: project tools (design_project_*/design_model_*), Blender/OpenSCAD/FreeCAD, OCCT native via design_model_build",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "12fcfc19ad405c36547cc79da3989c397ae643ab372b8ab2adfc30b3fdb23336",
+      "source_sha256": "d787b284581dbcab83e83808cc4423a3776d68d35c8785381f854aa825446369",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -349,7 +349,7 @@
       "description": "Inspect capability contracts, including experimental and package-only APIs",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "ccdabca4294d82e765316228d45c50f79404d0bd32b5a965b90e166903075a22",
+      "source_sha256": "f1f78cecdc5a8e88ea1bb23827711541cc674169bc0debbfa04e4eff9022a1ad",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -371,7 +371,7 @@
       "description": "Organized command groups (gcloud-like)",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "14f787c033b4c46729a5895f75d0b8bd51c182f5c7f2a9bee0aef8154387be23",
+      "source_sha256": "3eace8a6adb983b7580860e1f666c825ca85e3f9f86cf0a11b83e65f02a84abf",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -391,7 +391,7 @@
       "description": "Choose an execution runtime from explicit goals",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "5bfb517381404c791a7d9188c18ca58ca38e9822517de47b982d995e7c2e42e7",
+      "source_sha256": "9928ed017684da916106ebe72b45e6a2aebe1d3bd6d3cec8a27af4625d3d36f5",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -413,7 +413,7 @@
       "description": "Wrangler reads + Worker CPU profiles",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "d5f99500f0497bfc26344d51ed1f7ea0f53e5086f93ba65f63ecda9b9aa60c7f",
+      "source_sha256": "5368f10628294dc3588d72d1238d39efb24827ba766de1219ce1b6211db0bdbc",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -436,7 +436,7 @@
       "description": "Guided codebase ingest: materials, allowlist, embeddings, storage",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "3e9548c6afc6b94b89ced4a7f173db8c9e94bc8153e3c9d3085c37c77a1efcb2",
+      "source_sha256": "c2d236349f700a358ebd978dae6dc896fb5eac1a151bb66ae4a2cbefed600031",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -456,7 +456,7 @@
       "description": "Provider-neutral runtime inventory, capability selection and setup planning",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "12b526d81ca2b14c973d2e39c793bab7222f2a37210f45d81ee4886d636ff909",
+      "source_sha256": "fd58fea92f2beea1cce0f72d2874625563fc48ba0ca7769d2103c625c3ff99e2",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -478,7 +478,7 @@
       "description": "Inspect execution connections",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "63592af5586605302a01c7a3a227ee25ffc9246f8ae64d20f06dd435feee4b75",
+      "source_sha256": "07bdb48276c32f26e38da06237cfab3f36ec44f40fea3889a30a2ba52ce1c539",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -498,7 +498,7 @@
       "description": "Git + bridge context from any repo",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "0b291979a0e988031277837fdd846d32dca8baf3cb66192803a95c3be5bb112c",
+      "source_sha256": "2876281b08e483bc218c41ecf29dcabc66abf20688dacd628e41e64348f71729",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -518,7 +518,7 @@
       "description": "Scaffold a new AgentSam project from a preset",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "80b09f0127cc90dd00520201fd71d4608fc6715a43f8c0f39dcc602175613ba2",
+      "source_sha256": "f9f2cd86485bc4fb74b3155e3d619b4147eb8568cdb2588c3332ef1e3ba2ec30",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -540,7 +540,7 @@
       "description": "Audit credentials, drift, and failure remediation (never prints secrets)",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "ef437bad739a939df6edffdd871ee070f3474e87bffba960aec5599c18501186",
+      "source_sha256": "f3c353d6e7f47b9b94b9f752ee1138f7931f96199125898e401fdf99755cf724",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -560,7 +560,7 @@
       "description": "Discover account-connected stores; query D1 and perform explicitly authorized writes; manage project SQLite",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "b6a657cb28279516094832124ef1e10fd49e187a86f2518ceed8bbacb363533f",
+      "source_sha256": "2957388c92befbef327e492b843e90c68fceedf1dffb07533231e182a235339f",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -580,7 +580,7 @@
       "description": "Graduate intentionally to cloud",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "6d4a2644effe3c6182db2be4a551a936d991f199d82e89eea0cc3a451ea13345",
+      "source_sha256": "54eeb2905a78565b72d009840ba1ba33eba54b0dc81a831589447da397c24d3f",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -600,7 +600,7 @@
       "description": "Merkle deploy/checkpoint receipts",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "6a171d86da280ede1a57e9d49e64d29930162b21916d0c1b1dcee3d3cd0b7651",
+      "source_sha256": "7b8b5167e7d5781a4238a1ef49bbadde670e00d116569ba277f5249b13a37026",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -620,7 +620,7 @@
       "description": "Run this project’s npm dev script",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "5a507cf5e5c38699ddeda87f1f4c2ad7ee08f717ca5eb9d784c23d85434a2433",
+      "source_sha256": "579430fcfae06509eb69ee21ef0f42119f6fe75ff7f56769382472e2060b6b1d",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -640,7 +640,7 @@
       "description": "Build/run supported containers",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "d1e602be4fb01d184bfb5047a10cdbdcf374631d521fd6937eb7e2570fc5ca86",
+      "source_sha256": "c97de51bf1be5426c34b19cff6bc6e72f9593dbcf9bd73e1f84375faa329978d",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -660,7 +660,7 @@
       "description": "Offline toolchain diagnosis with repair commands",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "617d8c421cee645d48212fb641c717f154e3b082f1ddabb75651d7a5aeaa3b51",
+      "source_sha256": "e277dc08306ff3a5d468fad2df8a5c45cbb13de8e82dd4bceb52612f263f2dc7",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -680,7 +680,7 @@
       "description": "Discover, audit, benchmark, and govern local AI engines",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "a4d3fe03a1e04bf1e7ba8f8dde06b0e5b7bcd9a97f0826bf4b7d7bf10daa23e6",
+      "source_sha256": "635213ba5676bfe03975e3b377d405da3c36feccf4118ae36939a36c3f36e7c8",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -700,7 +700,7 @@
       "description": "Provider profile / shell loader helpers",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "37bd5f7f95155a5b1866b3cd528677b63a411d29fbf6c0d6773053565bcfd7a5",
+      "source_sha256": "7b1126cea8f8f22097c238ba122de807ae66f743df88fd5840ae293a9119eb29",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -720,7 +720,7 @@
       "description": "Context fixtures and live eval telemetry",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "3a126d65461f14e6cacd3ebac7064b46c415b40518d2d6436b253335ad56d138",
+      "source_sha256": "3a1484a20f4ca4ce15239ec04b8863b13031aa5025d3a30abcdd0270984e9512",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -740,7 +740,7 @@
       "description": "Run the existing AgentSam coding agent noninteractively with scoped permissions",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "c91f819f22a13807cb86c0424da56ff121598235e7bffd0cff8916b20b5ce35d",
+      "source_sha256": "fc65c52dc55d1b79827594887fafabf74806a211ec39e8e5623154899613cfb5",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -760,7 +760,7 @@
       "description": "Explain a runtime or package from the offline catalog",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "78c2f22bb1fae48d671901b7b54b13260a650f8038491a76b745f18dd29e58d0",
+      "source_sha256": "1312e74942a14449e413fbb2cfccb19f4c613dd6618760962a1824f18fc0b8b3",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -780,7 +780,7 @@
       "description": "Go product discover/build/deploy",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "9e02090ba1c8da9bb32b330863c0222d1f918b86d0e08d242cba8b362fb053f1",
+      "source_sha256": "f674443b8f20d90e2dd13f841919ca8493979ba65c40e48fe1ee19bfb59c661e",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -802,7 +802,7 @@
       "description": "List and manage shared account goals",
       "topic": "inside",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "62346c4585ffdfb4b06a804310f51e0ca12c12b4288d61c2e4858646ae328708",
+      "source_sha256": "905a2580345cd87fa51045d074e2669c29cf391cf212c73ccdb96194b6d83997",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -822,7 +822,7 @@
       "description": "Inspect local GOAP and manage shared repository goals",
       "topic": "inside",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "1f9c5924ae5dc6b658fda7618f29a806601e057ec5ec93ddbd5fd33cb70dcc62",
+      "source_sha256": "8b85cac97edbbb7f897a13afa3f4df794d92950d6cbe8072318ef8b614f42760",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -845,7 +845,7 @@
       "description": "Google Cloud auth, projects, Compute Engine, IAM and billing",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "38e282712d94ecc0a3199b5c2c030a8ce55dd7cd533e5d3707d54b1a66ebe2d1",
+      "source_sha256": "914f9967642966fc3579db27b615f1579fb7a90d141892b6c227395d7e267e10",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -865,7 +865,7 @@
       "description": "Interactive or topic help from this catalog",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "e3fc2ce0c66c86ad2070e145d0161a28fde824dcf05fd94a95f3ae3bac86600a",
+      "source_sha256": "7a565bc4a5aa52712c9fd8c85c0cd214320458c7c29894823ffd174d5585f6d9",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -887,7 +887,7 @@
       "description": "Inspect lifecycle hooks, sources, and execution receipts",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "169be0918f966c887e723484204d68e1bc1fe280060c5a2d4404df04c05fdd30",
+      "source_sha256": "f585c3ab33de89d49c0b5539b56c26cc3afa07dd850e7e0136cad3688ccb3024",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -907,7 +907,7 @@
       "description": "Identity portal, providers, protocol surfaces",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "74c6ff1fe19e669bde1ae22f116bc152c7b376704618cb58d0ab9669df15d501",
+      "source_sha256": "6962effed8b3c8bd850aa682a63a6a15d1420dd0569e628af578d19783ac91ff",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -927,7 +927,7 @@
       "description": "Plan/run incremental AST (+ optional embeddings)",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "b52c26b572deb7b85cd8dd12d055a749b354b18a8cb9ca7c43f48afdacf99cdd",
+      "source_sha256": "a536e333321a2d8092be5554e267472b75d9a63e4cd65a7093f7b5bd78ec5c4e",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -947,7 +947,7 @@
       "description": "Knowledge setup or local scaffold",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "cee6d4ea64ad2d886c36f73b02f5bcc5a398fa51ad879fc5f819f1692923b47b",
+      "source_sha256": "73e8889902154c4cd4d52856e37da93d829b800472bbfeac14e4171e8e69d7d6",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -967,7 +967,7 @@
       "description": "Bounded repository inspect / authority view",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "048a005495698a47e7c08f16f7a937f779b326572797398cc18282c99d43cf07",
+      "source_sha256": "7131a268869189f1571bd80ca736cbe32db5aed6085fcd6fac455081c88e09d7",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -987,7 +987,7 @@
       "description": "Install an explicitly selected plugin",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "8615c1f7acbda81e84327fae11dbe3063aff0caf2006e97b5b75be8bc4dfe47d",
+      "source_sha256": "fddb3ac9edb01e0e75d4a615e5bd61b20af54f3759919be04a3b135d1e093af9",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1007,7 +1007,7 @@
       "description": "Sign in and persist machine-local session",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "e631fbc64cb71f697bcfd636305fbb6456c1f441d7416479ecaaca94271bf822",
+      "source_sha256": "88f05a11af82e350e933a0c20789939d53d2815e5d2d242e72dcd5e0e3202788",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1027,7 +1027,7 @@
       "description": "Sign out locally",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "e00e0dd13b724f709334862dc4e133f863f346c6405f6b366091148cf7941797",
+      "source_sha256": "fc6ad53a963e5b8b6062c58dd1997c543b0c7a7176a9b34d707b723d7e6b4b2f",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1047,7 +1047,7 @@
       "description": "Machine inspection, evidence crawl, and read-only code reuse proposals",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "cb91f2a99256707143b6feb4d250f635e71c77831b072672971f04a7e4257b9b",
+      "source_sha256": "5cfce3469bb813bc1679a39c3bb480fad6b7f2cf8233648b13d4b44e304348ca",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1067,7 +1067,7 @@
       "description": "Create MCP servers, connect remote servers, and inspect tools",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "df5e057f6b67878a7a5f60508b8f938df9fdd4d638fb25c008ce5783aef84e12",
+      "source_sha256": "775ef9c0ed917c254ba7720ac22dc33ac85143c567a39bc850c06db046af8c14",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1087,7 +1087,7 @@
       "description": "Source-backed long-horizon memory via authorized remote MCP",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "dfc7d36a4a9e675c2135b07814a536765e771a2ab6a254ca63e42196c2140406",
+      "source_sha256": "590c4259e147f9cb373ec008bbb508cca5db258b650ab6b7260c0fb199403a90",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1107,7 +1107,7 @@
       "description": "Preflight designs against portable manufacturing profiles",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "aae5b239866431723cce50e9069aa21f1639b80bea6f9fc3d9fdb9ac380bbcf6",
+      "source_sha256": "0916b8b708d13c5b551a0520efd4258ed365bc7871da04548bdcf4b7dd0c37d8",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1127,7 +1127,7 @@
       "description": "File integrity snapshots and explorer",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "e60c5deac2bb46d77f100865055983d14fbaae29c41b3c443b9ca4aa5a6130f6",
+      "source_sha256": "e63b66005c8f037b0df647bddb1973059c970b9250c1232d60d99e8ab39da169",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1147,7 +1147,7 @@
       "description": "Create a small local gadget",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "ad74c1863e299160ee4106a64e17501485b3e098f99506dd2eac6257dbca48ec",
+      "source_sha256": "42ae7de5fd19a4f5c9441f8de18f6fda9fc8728e24b66137faedb43c10a5d03c",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1167,7 +1167,7 @@
       "description": "Discover machine-local provider models and signed-in account-vault model inventory",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "a4b6621ca61fb5c4cd3c5e5c88d3256273a8f03bacd8db901a95b5600895e058",
+      "source_sha256": "5abad7f1f23f4e02e792ebaf97054322842f6d9d3f7977280bccb05200ad6a3d",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1187,7 +1187,7 @@
       "description": "Local Ollama setup/status/models",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "186757b7714d761e505b9eae67beef9da1e693481a6a1f3b095e1b126f8be95c",
+      "source_sha256": "1ca3f601b0b0483d971a2c2b66d97bd7259ceaf5b6f7df8784258003bebbc946",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1210,7 +1210,7 @@
       "description": "Open AgentSam Local Studio (desktop app) here or at a directory",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "3fdd298fb34ef80718221e567beb30ca432b5164a26f9445e33a5f6624ba2ed0",
+      "source_sha256": "2fb484c7e67706d83d656563b16fb586c788108d91a76679548fdbda6c4bbc0d",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1230,7 +1230,7 @@
       "description": "Audit, verify, and plan publication of distributable packages",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "e145ae396b5e1ea4c9416b497727c13ff07065d123cc217c26d330bc2e2c1bd0",
+      "source_sha256": "dd8655e5619608d430c8c42e1760c5e473028253f34a2419bbc75121882270c9",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1250,7 +1250,7 @@
       "description": "Durable project-local work plans + domain plans",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "fd81bd8467dd5dddcd63618cb6422855eb5d05ee7135d63fb62347d8114b56a0",
+      "source_sha256": "4a81ecfed9869ec0ae5e774435af2a21df102a18f615e3db5cf3423b84acbe66",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1270,7 +1270,7 @@
       "description": "Inspect and verify governed plugin products",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "f6ae65c659ed762501e6d54353f8cfc6bf08f00016a8d5547c266955336556ab",
+      "source_sha256": "3fc88175f47125e78966a8bc0f35010ffc559558f75ed7b10e3334ccaf7b7834",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1290,7 +1290,7 @@
       "description": "Install and manage AgentSam plugins",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "8963ee70cd96f857374b1e35f9c319dce648b0fd2fd3e164ec285eb95cd0ba66",
+      "source_sha256": "af2d8de5af5626853bb01370628e75d6b35e4e99dc8927e53c8f4fa120cad61d",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1310,7 +1310,7 @@
       "description": "Configure machine-local provider credentials using secure OS-backed storage; account vault credentials remain Worker-owned",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "ec219646108b61e25e6d395f5b380209e0954fb94a41f509b571c73c68069512",
+      "source_sha256": "451ebea611fc2032ce6bf5093c8a5e0773b6ec9f7c1696959c568ac3aa5e816c",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1330,7 +1330,7 @@
       "description": "Manage and use the native Python SDK through the main AgentSam CLI",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "c8650b5d8708297cd1fe72d0d84db6c50640bcfb7f59fb70b6a4e1154559529b",
+      "source_sha256": "6f4beab2f5d41dd4cd46b902bac0c910d9fa259702b7de2d5a3e249943b1c8a4",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1350,7 +1350,7 @@
       "description": "Inspect receipt proofs and prune ephemeral AgentSam workdirs",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "250902b38d461c7ee62fe113c134d4c477d27a779bfaaf25c424109658d0ce93",
+      "source_sha256": "d6522935d1b322a76072dbe9e3011c58a58e6ae37ca8bed1a07f2ebeb6529fcd",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1370,7 +1370,7 @@
       "description": "Bounded-worker packets + finding reports",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "3227804c3b1c4ea626cefa557884bc1a5222ec38320fd93de913940c63781b96",
+      "source_sha256": "a0495fdff0394038743c62293170c4297a72368052dfb92cc812100c311525d6",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1390,7 +1390,7 @@
       "description": "Repository snapshot / observations",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "e1f6dd25be98834015e01b75d6abda732dd636376ed7c7b7b87049d09d67b566",
+      "source_sha256": "26d43cd344626a955875812a4f5d3994d41475ebda4005c2e2f88016d9ac19ce",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1410,7 +1410,7 @@
       "description": "Resume a saved AgentSam session",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "73d67588178364d722aa206cba863cbed2b334a317d3316db388eff78061124c",
+      "source_sha256": "bbe9fed3a034b67da23ee07ed7fb400ae2501c718c0a7d5349453edbe207b62b",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1430,7 +1430,7 @@
       "description": "SAM Robotics: robotics.scene.inspect/object.locate/grasp.plan/motion.plan/validate/simulate/execute/verify, robot.home, execution.cancel (model: never)",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "d1d7924dbeee3f2b03ce3e72e500149db7b2eb1041f680c3c6a968f4714d03a2",
+      "source_sha256": "03fb68d742c54664b283953f39626d1d0bb54e60793c36af35077838665f7716",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1452,7 +1452,7 @@
       "description": "Inspect and control AgentSam runs across local or hosted control planes",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "a45914236e28ed2908757064430fd04041a38048ee3423ea767e7756e8d5724a",
+      "source_sha256": "6de193fd5183ce7fbff16adca064d22a3d90d93c437455f2355958a42ae74386",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1471,10 +1471,10 @@
         "agentsamd"
       ],
       "display_name": "agentsam runtime",
-      "description": "Manage the local agentsamd runtime and daemon",
+      "description": "Connect this computer to Local Studio and manage its background service",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "8002cef652c3ec0cffec9afcb00f31250c6bf1efe5f48bd3f9549f69998a0ceb",
+      "source_sha256": "ef9455dc48c7992ff68837e98561430f4adce3a5d91e670f21dd2b05969831c8",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1497,7 +1497,7 @@
       "description": "Rust/Wasm scaffold, doctor, check, build, dev, explicit deploy",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "b359ffc4e01c002d5d5516720249dc7e27dfe66542afcedc5a014e62c724026f",
+      "source_sha256": "c4671f2427df5248ce276369f76dee3058305f7bf2d8ec775edbe3f64178d595",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1519,7 +1519,7 @@
       "description": "Inspect the SAM operations runtime, installed handlers and availability",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "344262392201d8c5d0cb6481e58096bd1df0c3f988c748ebe67ffccfd5acec6e",
+      "source_sha256": "52951d33f5417dd52b83cda16ac69e4b793f2356604f6965e30229f28ff97c66",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1539,7 +1539,7 @@
       "description": "Generate CMS or worker-api starter",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "9c63896a64697be69ebc4f9f78bd38065792865b4b846669f3389956d6eddd30",
+      "source_sha256": "4e669b76d7fe7bb874d57724f4a33810c8e83e8276f4e24216e6134ee37764c0",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1559,7 +1559,7 @@
       "description": "Retrieve indexed code/text",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "5df2bf2432c2d2d3a629ac70642bdaac538160b5672d0e959a45d38166e6a1fd",
+      "source_sha256": "e0ca4175cbc25cc61ab2abae7d80f7e46c695bdbfe1484280806a16d2da976e0",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1581,7 +1581,7 @@
       "description": "Dependency + trust-boundary scan",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "7aa4e0c7bfb023befbdc762a56f7153b371a22d2306b5bb29f248886a932d9be",
+      "source_sha256": "bb2e6e5c34156e062b56b2908d6a834867be3d6c0657ef464332bd4db283b2dd",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1601,7 +1601,7 @@
       "description": "Discover → plan → approve → install capabilities (Homebrew-style)",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "e58a5a1989402151f045b5280450b41859ce468e98f92e7525483bebe8c9dcaa",
+      "source_sha256": "a639df5bd52d8facaf5a4297b76c8ca71493f326ca4be0a43587e9ee91cd3a48",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1621,7 +1621,7 @@
       "description": "Interactive slash-command shell",
       "topic": "inside",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "00ad9e3f25d391b5a75b066bbd92dbd74b2cafcae59a3645678fb83805203b12",
+      "source_sha256": "bccdd5c22d8fa333c00290e8919d24e4b9561d5d87694fb9e8b8ef0016d7e7fe",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1641,7 +1641,7 @@
       "description": "Project-scoped site.scrape crawl and evidence",
       "topic": "work",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "4ec54ed9bccd4cce931755b95dcebe3b52d119abd7946ca99c7679fcbafedbab",
+      "source_sha256": "0e05aecce7905362a0a5096afc63707aed6c39e61d391513b3f526dde47910d4",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1661,7 +1661,7 @@
       "description": "Create, inspect, and install a specific skill",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "5d9995b4f1b84d4b84ffb339798cf18acd64849bcab969885c602e5bd7462713",
+      "source_sha256": "339c0df9e5a6442e92bc79cfe7668557f69c1fffbd17101b61929213433b3dd7",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1683,7 +1683,7 @@
       "description": "List or load portable skill instructions",
       "topic": "create",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "d9845f7c2f6d7cb3e7765abf75e5c014db084902c93b242b28e8f41522d3aa49",
+      "source_sha256": "16f7a9c6a762b1ac28442b3aba831e42c6d052b6512c1c8a6280af54c2643bbd",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1703,7 +1703,7 @@
       "description": "Local PTY WebSocket service",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "5e1baf7476a114616cbcf2dcc9c3af62dd97738ff3750087d552115ad46249bb",
+      "source_sha256": "5bc70d351296a2fa96599fbaebb050a0b1c8553764726caadd02ea4c67099ef0",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1720,10 +1720,10 @@
       ],
       "aliases": [],
       "display_name": "agentsam status",
-      "description": "Account, models, terminal, and live deploy awareness",
+      "description": "Account, models, terminal, and deploy status",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "bf399c7a8c3838f38d39db4893030d0c669462920afaf702427f94b65c4b172f",
+      "source_sha256": "84575aaf62fb6fff4cc6d30129507ba4df1cf7cf337002c79e9d7885cf0fdc94",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1743,7 +1743,7 @@
       "description": "Manage terminal identity and enrollment, distinct from PTY sessions",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "05d3f44012cfb0b98b166383d8b040389dcb7b74e5ea078763393e9e9552d413",
+      "source_sha256": "000db4ec4de56b8bcade4c0a9a46d4064412b67c7c610ea0fd591528baba3c2f",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1760,10 +1760,10 @@
       ],
       "aliases": [],
       "display_name": "agentsam tunnel",
-      "description": "Cloudflare Tunnel via Wrangler",
+      "description": "Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "e00e8ba1eb31b640591bd519a1397e506c13418499a2a7b06f49cf004d7157de",
+      "source_sha256": "be123cc4dbf6295523817792f02b820e24e258dbd626de749fd29d8f97ad5e87",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1783,7 +1783,7 @@
       "description": "Component update preview (gcloud-like)",
       "topic": "runtime",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "60b4e395d7b6678d40d5f65dbbdcd24344f182bfedc408f9056253e113107c06",
+      "source_sha256": "0e56da6c13160d25c8e6e55119e8fe5791ac33e4a5e8da7503656a4e6d81b174",
       "release_state": "source_only",
       "is_active": false,
       "verification": null
@@ -1803,7 +1803,7 @@
       "description": "Authenticated account + tokenPermissions",
       "topic": "start",
       "source_path": "src/cli/command-catalog.js",
-      "source_sha256": "9052a9093c62450ad8bb7a7c827d67e95fddf5e990a80895559354c220c52488",
+      "source_sha256": "02938d5f847bce80bd45e6e9a8c91747bdf291b06e1507efa2b59d9aa8bc1961",
       "release_state": "source_only",
       "is_active": false,
       "verification": null

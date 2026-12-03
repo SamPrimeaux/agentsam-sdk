@@ -1,0 +1,121 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { buildTunnelCommand, providerById, startTunnel, TUNNEL_PROVIDERS } from '../../src/tunnel/providers.js';
+import { runTunnelSession } from '../../src/tunnel/session.js';
+import { readMachineConfig, writeMachineConfig, pairThisMachine } from '../../src/lib/machine-connection.js';
+import { runRuntime } from '../../src/commands/runtime.js';
+
+function fakeSpawn(lines, { exitAfter = 5 } = {}) {
+  const calls = [];
+  const spawn = (bin, args) => {
+    calls.push({ bin, args });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => setImmediate(() => child.emit('exit', 0));
+    setTimeout(() => { for (const l of lines) child.stderr.emit('data', l + '\n'); }, 1);
+    setTimeout(() => child.emit('exit', 0), exitAfter);
+    return child;
+  };
+  spawn.calls = calls;
+  return spawn;
+}
+
+const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), 'agsm-home-'));
+const okFetch = (log, body = {}, status = 200) => async (url, init) => {
+  log.push({ url, init });
+  return { status, json: async () => body };
+};
+
+test('every provider builds a command and ssh requires a target', () => {
+  for (const p of TUNNEL_PROVIDERS.filter((x) => !x.needs)) {
+    const cmd = buildTunnelCommand(p, { port: 18765 });
+    assert.equal(cmd.bin, p.bin);
+    assert.ok(cmd.args.length > 0);
+  }
+  assert.throws(() => buildTunnelCommand(providerById('ssh'), {}), /needs a server/);
+  assert.throws(() => buildTunnelCommand(providerById('ssh'), { target: '-oProxyCommand=x' }), /does not look right/);
+  assert.deepEqual(buildTunnelCommand(providerById('ssh'), { target: 'me@box', port: 18765 }).args.slice(-3), ['-R', '18765:127.0.0.1:18765', 'me@box']);
+});
+
+test('startTunnel finds each provider address in program output once', async () => {
+  const seen = [];
+  const spawn = fakeSpawn(['INF |  https://quiet-river-1234.trycloudflare.com  |', 'again https://quiet-river-1234.trycloudflare.com']);
+  const t = startTunnel(providerById('cloudflare'), { port: 18765 }, { spawn, onUp: (u) => seen.push(u) });
+  await t.done;
+  assert.deepEqual(seen, ['https://quiet-river-1234.trycloudflare.com']);
+  assert.deepEqual(spawn.calls[0].args, ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:18765']);
+});
+
+test('ssh announces its address after the short wait and tailscale url is recognised', async () => {
+  const seen = [];
+  const ssh = { ...providerById('ssh'), readyAfterMs: 2 };
+  const t = startTunnel(ssh, { target: 'me@box', port: 18765 }, { spawn: fakeSpawn([], { exitAfter: 20 }), onUp: (u) => seen.push(u) });
+  await t.done;
+  assert.deepEqual(seen, ['http://127.0.0.1:18765']);
+  assert.match('Available within your tailnet:\nhttps://mac.tail1234.ts.net/', providerById('tailscale').urlPattern);
+});
+
+test('session: public provider needs --yes when not interactive, and reports then clears the address', async () => {
+  const home = tmpHome();
+  writeMachineConfig({ server: 'https://studio.test', connectionId: 'conn_a', instanceId: 'tinst_a', credential: 'agsc_x', endpointUrl: 'http://127.0.0.1:18765' }, home);
+  const out = []; const log = [];
+  const refused = await runTunnelSession({ providerId: 'cloudflare', yes: false, interactive: false, write: (v) => out.push(v), home, spawn: fakeSpawn([]), onSignal: false });
+  assert.equal(refused, 1);
+  assert.match(out.join(''), /--yes/);
+
+  out.length = 0;
+  const code = await runTunnelSession({
+    providerId: 'cloudflare', yes: true, write: (v) => out.push(v), home, onSignal: false,
+    fetch: okFetch(log), spawn: fakeSpawn(['https://abc-def.trycloudflare.com']),
+  });
+  assert.equal(code, 0);
+  const bodies = log.map((l) => JSON.parse(l.init.body));
+  assert.deepEqual(bodies[0].tunnel, { provider: 'cloudflare', publicUrl: 'https://abc-def.trycloudflare.com' });
+  assert.equal(bodies[1].tunnel, null);
+  assert.equal(log[0].init.headers.authorization, 'Bearer agsc_x');
+  assert.match(out.join(''), /Reachable at https:\/\/abc-def/);
+});
+
+test('pairThisMachine saves the credential file and explains a used code', async () => {
+  const home = tmpHome(); const log = [];
+  const { cfg, file } = await pairThisMachine({ server: 'https://studio.test/some/path', code: 'agsm-AAAA-BBBB-CCCC', home, fetch: okFetch(log, { connectionId: 'conn_z', instanceId: 'tinst_z', credential: 'agsc_z' }, 201) });
+  assert.equal(cfg.server, 'https://studio.test');
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(readMachineConfig(home).credential, 'agsc_z');
+  await assert.rejects(pairThisMachine({ server: 'https://studio.test', code: 'x', home: tmpHome(), fetch: okFetch([], { error: 'machine_code_invalid_or_used' }, 400) }), /wrong, already used, or expired/);
+});
+
+test('runtime connect: local-only end to end, then disconnect', async () => {
+  const home = tmpHome(); const out = []; const log = [];
+  const fetch = okFetch(log, { connectionId: 'conn_q', instanceId: 'tinst_q', credential: 'agsc_q' }, 201);
+  let code = await runRuntime(['connect', '--server', 'https://studio.test', '--code', 'agsm-AAAA-BBBB-CCCC', '--local'], { write: (v) => out.push(v), home, fetch, interactive: false });
+  assert.equal(code, 0);
+  assert.match(out.join(''), /Paired with https:\/\/studio.test/);
+  assert.match(out.join(''), /this computer only/);
+  assert.ok(readMachineConfig(home));
+
+  out.length = 0;
+  code = await runRuntime(['disconnect', '--yes'], { write: (v) => out.push(v), home, fetch: okFetch([]), interactive: false });
+  assert.equal(code, 0);
+  assert.equal(readMachineConfig(home), null);
+  assert.match(out.join(''), /Disconnected/);
+});
+
+test('runtime connect: missing pieces tell you the exact flag; help is grouped', async () => {
+  const out = [];
+  const code = await runRuntime(['connect'], { write: (v) => out.push(v), home: tmpHome(), interactive: false });
+  assert.equal(code, 1);
+  assert.match(out.join(''), /--server https:\/\//);
+  out.length = 0;
+  await runRuntime(['--help'], { write: (v) => out.push(v) });
+  const help = out.join('');
+  assert.ok(help.indexOf('Get started') < help.indexOf('Day to day') && help.indexOf('Day to day') < help.indexOf('When something is wrong'));
+  out.length = 0;
+  await runRuntime(['connect', '--help'], { write: (v) => out.push(v) });
+  assert.match(out.join(''), /--via cloudflare \| tailscale \| ngrok/);
+});
