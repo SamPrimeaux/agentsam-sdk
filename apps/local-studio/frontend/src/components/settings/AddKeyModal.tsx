@@ -113,7 +113,7 @@ export function AddKeyModal({
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-ink/70 data-[state=closed]:opacity-0 data-[state=open]:opacity-100 motion-safe:transition-opacity motion-safe:duration-150" />
-        <DialogPrimitive.Content className="fixed inset-x-0 bottom-0 z-50 flex max-h-[92vh] w-full flex-col rounded-t-2xl bg-card shadow-hairline data-[state=closed]:translate-y-full data-[state=open]:translate-y-0 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out sm:inset-y-0 sm:left-auto sm:right-0 sm:max-h-none sm:w-[min(28rem,100vw)] sm:rounded-none sm:border-l sm:border-border sm:data-[state=closed]:translate-x-full sm:data-[state=closed]:translate-y-0 sm:data-[state=open]:translate-x-0">
+        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 flex max-h-[min(42rem,calc(100dvh-2rem))] w-[min(42rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl data-[state=closed]:scale-[0.98] data-[state=closed]:opacity-0 data-[state=open]:scale-100 data-[state=open]:opacity-100 motion-safe:transition-all motion-safe:duration-200">
           <header className="flex shrink-0 items-start justify-between gap-4 border-b border-border p-5">
             <div className="flex min-w-0 items-center gap-3">
               <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted text-accent shadow-hairline">
@@ -121,7 +121,7 @@ export function AddKeyModal({
               </span>
               <div className="min-w-0">
                 <DialogPrimitive.Title className="text-lg font-medium tracking-tight text-foreground">
-                  Add API key
+                  Add provider secret
                 </DialogPrimitive.Title>
                 <DialogPrimitive.Description className="mt-1 text-sm leading-relaxed text-muted-foreground">
                   Encrypted to your account. Plaintext is never shown again after save.
@@ -180,7 +180,7 @@ export function AddKeyModal({
                     revealed={showValue}
                     value={value}
                     onChange={(event) => setValue(event.target.value)}
-                    placeholder="Paste key or token"
+                    placeholder={service === "completeful" ? "Paste your Completeful API key" : "Paste key or token"}
                     className="h-11 pr-12"
                     required
                     minLength={8}
@@ -195,7 +195,7 @@ export function AddKeyModal({
                   </button>
                 </div>
                 <span className="block text-xs font-normal text-muted-foreground">
-                  This key will not be shown again after you save it.
+                  Encrypted to your account. The value will not be shown again after saving.
                 </span>
               </label>
 

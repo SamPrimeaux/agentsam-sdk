@@ -3,15 +3,9 @@ import {
   insertAgentSamWebhookEvent,
   pickWebhookHeaders,
 } from "../agentsam/webhook-events.js";
+import { resolveAccountCredential } from "@inneranimalmedia/agentsam-vault";
 
 const STALE_WINDOW_SECONDS = 5 * 60;
-
-function topicToEnvSuffix(topic) {
-  return String(topic || "")
-    .toUpperCase()
-    .replace(/[^A-Z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-}
 
 async function hmacHex(secret, message) {
   const key = await crypto.subtle.importKey(
@@ -19,10 +13,10 @@ async function hmacHex(secret, message) {
     new TextEncoder().encode(secret),
     { name: "HMAC", hash: "SHA-256" },
     false,
-    ["sign"]
+    ["sign"],
   );
   const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
-  return [...new Uint8Array(sigBuf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return [...new Uint8Array(sigBuf)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function timingSafeEqualHex(a, b) {
@@ -44,34 +38,74 @@ function toUnix(value) {
 
 function providerObjectId(event) {
   const data = event?.data || {};
-  return (
-    data.order_id ||
-    data.product_id ||
-    data.shop_id ||
-    data.id ||
-    event?.resource_id ||
-    null
-  );
+  return data.order_id || data.product_id || data.shop_id || data.id || event?.resource_id || null;
 }
 
-async function lookupWebhook(env, topic) {
-  try {
-    return (
-      (await env.DB.prepare(
-        `SELECT id, provider_webhook_id, provider_resource_id, secret_ref
-         FROM agentsam_webhooks
-         WHERE provider = 'completeful'
-           AND status = 'active'
-           AND json_extract(events_json, '$[0]') = ?
-         ORDER BY updated_at_unix DESC
-         LIMIT 1`
-      )
-        .bind(topic)
-        .first()) || {}
-    );
-  } catch {
-    return {};
+async function lookupWebhook(env, topic, event, request) {
+  const resourceId = event?.data?.shop_id || event?.shop_id || event?.data?.shop?.id || event?.resource_id || null;
+  const providerWebhookId = event?.webhook_id || event?.webhook?.id || request.headers.get("x-capp-webhook-id") || null;
+  const clauses = [
+    "provider = 'completeful'",
+    "status = 'active'",
+    "EXISTS (SELECT 1 FROM json_each(agentsam_webhooks.events_json) AS registered_event WHERE registered_event.value = ?)",
+  ];
+  const params = [topic];
+  if (providerWebhookId) {
+    clauses.push("provider_webhook_id = ?");
+    params.push(String(providerWebhookId));
   }
+  if (resourceId) {
+    clauses.push("provider_resource_id = ?");
+    params.push(String(resourceId));
+  }
+
+  const result = await env.DB.prepare(
+    `SELECT id, account_id, provider, provider_webhook_id,
+            provider_resource_id, secret_ref
+       FROM agentsam_webhooks
+      WHERE ${clauses.join(" AND ")}
+      ORDER BY updated_at_unix DESC LIMIT 3`,
+  ).bind(...params).all();
+  const rows = result?.results || [];
+  if (rows.length > 1) {
+    return { ambiguous: true, provider_resource_id: resourceId, provider_webhook_id: providerWebhookId };
+  }
+  return rows[0] || {};
+}
+
+async function resolveWebhookSecret(env, registry) {
+  if (!registry?.id || !registry.account_id || !registry.secret_ref) return null;
+  const credential = await resolveAccountCredential({
+    env,
+    accountId: registry.account_id,
+    provider: registry.provider || "completeful",
+    kind: "app_secret",
+    credentialId: registry.secret_ref,
+    purpose: "webhook_signing",
+    actor: "webhook:completeful",
+  });
+  return credential?.value || null;
+}
+
+async function recordWebhookFailure(env, details) {
+  if (!details.accountId) return null;
+  return insertAgentSamWebhookEvent(env, {
+    webhookId: details.webhookId || null,
+    accountId: details.accountId,
+    provider: "completeful",
+    eventType: details.topic,
+    providerEventId: details.providerEventId,
+    providerObjectId: details.objectId,
+    payload: details.event,
+    headers: details.headers,
+    metadata: { phase: "verify", ip_address: details.ipAddress },
+    status: "failed",
+    signatureValid: false,
+    errorCode: details.errorCode,
+    errorMessage: details.errorMessage,
+    providerCreatedAtUnix: details.providerCreatedAtUnix,
+    retryFailed: false,
+  });
 }
 
 export async function handleCompletefulWebhook(request, env) {
@@ -84,129 +118,70 @@ export async function handleCompletefulWebhook(request, env) {
   const ipAddress = clientIp(request);
   const sigHeader = request.headers.get("x-capp-signature") || "";
   const [tPart, sigPart] = sigHeader.split(",");
-  const t = (tPart || "").replace("t=", "").trim();
-  const sig = (sigPart || "").replace("v1=", "").trim();
+  const timestamp = (tPart || "").replace("t=", "").trim();
+  const signature = (sigPart || "").replace("v1=", "").trim();
 
-  let event = null;
+  let event;
   try {
     event = JSON.parse(rawBody);
   } catch {
-    await insertAgentSamWebhookEvent(env, {
-      provider: "completeful",
-      eventType: "invalid_json",
-      payload: rawBody,
-      headers,
-      metadata: { phase: "parse", ip_address: ipAddress },
-      status: "failed",
-      signatureValid: false,
-      errorCode: "invalid_json",
-      errorMessage: "invalid json",
-      retryFailed: false,
-    });
+    // An invalid body cannot be associated with a provider/account safely.
     return Response.json({ error: "invalid json" }, { status: 400 });
   }
 
-  const topic = event?.type || "unknown";
-  const registry = await lookupWebhook(env, topic);
-  const envSuffix = topicToEnvSuffix(topic);
-  // Prefer an existing per-topic secret during migration; otherwise one
-  // Worker secret can sign every Completeful topic for this installation.
-  const topicSecretName = `COMPLETEFUL_WEBHOOK_SECRET_${envSuffix}`;
-  const secret = env[topicSecretName] || env.COMPLETEFUL_WEBHOOK_SECRET;
+  const topic = String(event?.type || "unknown");
+  const registry = await lookupWebhook(env, topic, event, request).catch(() => ({}));
+  if (registry.ambiguous) {
+    return Response.json({ error: "webhook registration is ambiguous" }, { status: 401 });
+  }
+  if (!registry.id || !registry.account_id) {
+    return Response.json({ error: "unknown webhook registration" }, { status: 401 });
+  }
+
+  const accountId = registry.account_id;
   const providerEventId = event?.id || null;
   const providerCreatedAtUnix = toUnix(event?.created || event?.created_at);
   const objectId = providerObjectId(event);
+  const failure = (errorCode, errorMessage) => recordWebhookFailure(env, {
+    webhookId: registry.id,
+    accountId,
+    topic,
+    providerEventId,
+    providerCreatedAtUnix,
+    objectId,
+    event,
+    headers,
+    ipAddress,
+    errorCode,
+    errorMessage,
+  });
 
-  if (!t || !sig) {
-    await insertAgentSamWebhookEvent(env, {
-      webhookId: registry.id || null,
-      provider: "completeful",
-      eventType: topic,
-      providerEventId,
-      providerObjectId: objectId,
-      payload: event,
-      headers,
-      metadata: { phase: "verify", ip_address: ipAddress },
-      status: "failed",
-      signatureValid: false,
-      errorCode: "missing_signature",
-      errorMessage: "missing signature",
-      providerCreatedAtUnix,
-      retryFailed: false,
-    });
+  if (!timestamp || !signature) {
+    await failure("missing_signature", "missing signature");
     return Response.json({ error: "missing signature" }, { status: 400 });
   }
 
+  const secret = await resolveWebhookSecret(env, registry).catch(() => null);
   if (!secret) {
-    await insertAgentSamWebhookEvent(env, {
-      webhookId: registry.id || null,
-      provider: "completeful",
-      eventType: topic,
-      providerEventId,
-      providerObjectId: objectId,
-      payload: event,
-      headers,
-      metadata: {
-        phase: "verify",
-        ip_address: ipAddress,
-        expected_secret_ref: registry.secret_ref || (
-          env[topicSecretName] ? topicSecretName : "COMPLETEFUL_WEBHOOK_SECRET"
-        ),
-      },
-      status: "failed",
-      signatureValid: false,
-      errorCode: "secret_missing",
-      errorMessage: `no secret configured for topic ${topic}`,
-      providerCreatedAtUnix,
-      retryFailed: false,
-    });
-    return Response.json({ error: "unknown topic" }, { status: 401 });
+    await failure("vault_webhook_secret_missing", "account Vault webhook signing secret is missing");
+    return Response.json({ error: "webhook secret unavailable" }, { status: 401 });
   }
 
   const nowSeconds = Math.floor(Date.now() / 1000);
-  if (Math.abs(nowSeconds - Number(t)) > STALE_WINDOW_SECONDS) {
-    await insertAgentSamWebhookEvent(env, {
-      webhookId: registry.id || null,
-      provider: "completeful",
-      eventType: topic,
-      providerEventId,
-      providerObjectId: objectId,
-      payload: event,
-      headers,
-      metadata: { phase: "verify", ip_address: ipAddress },
-      status: "failed",
-      signatureValid: false,
-      errorCode: "stale_signature",
-      errorMessage: "stale signature timestamp",
-      providerCreatedAtUnix,
-      retryFailed: false,
-    });
+  if (Math.abs(nowSeconds - Number(timestamp)) > STALE_WINDOW_SECONDS) {
+    await failure("stale_signature", "stale signature timestamp");
     return Response.json({ error: "stale" }, { status: 401 });
   }
 
-  const expected = await hmacHex(secret, `${t}.${rawBody}`);
-  if (!timingSafeEqualHex(sig.toLowerCase(), expected.toLowerCase())) {
-    await insertAgentSamWebhookEvent(env, {
-      webhookId: registry.id || null,
-      provider: "completeful",
-      eventType: topic,
-      providerEventId,
-      providerObjectId: objectId,
-      payload: event,
-      headers,
-      metadata: { phase: "verify", ip_address: ipAddress },
-      status: "failed",
-      signatureValid: false,
-      errorCode: "signature_mismatch",
-      errorMessage: "signature mismatch",
-      providerCreatedAtUnix,
-      retryFailed: false,
-    });
+  const expected = await hmacHex(secret, `${timestamp}.${rawBody}`);
+  if (!timingSafeEqualHex(signature.toLowerCase(), expected.toLowerCase())) {
+    await failure("signature_mismatch", "signature mismatch");
     return Response.json({ error: "bad signature" }, { status: 401 });
   }
 
   const claim = await insertAgentSamWebhookEvent(env, {
-    webhookId: registry.id || null,
+    webhookId: registry.id,
+    accountId,
     provider: "completeful",
     eventType: topic,
     providerEventId,
@@ -218,17 +193,18 @@ export async function handleCompletefulWebhook(request, env) {
       completeful_webhook_id: registry.provider_webhook_id || null,
       ip_address: ipAddress,
     },
-    status: "processed",
+    status: "received",
     signatureValid: true,
     providerCreatedAtUnix,
   });
 
-  return Response.json(
-    {
-      ok: true,
-      duplicate: claim.duplicate,
-      agentsam_event_id: claim.id,
-    },
-    { status: 200 }
-  );
+  if (claim.error) {
+    return Response.json({ error: "webhook event could not be recorded" }, { status: 503 });
+  }
+  return Response.json({
+    ok: true,
+    received: true,
+    duplicate: claim.duplicate,
+    agentsam_event_id: claim.id,
+  }, { status: 200 });
 }

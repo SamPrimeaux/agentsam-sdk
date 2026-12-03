@@ -24,8 +24,10 @@
   },
   "configuration": {
     "plugin_key": "completeful",
-    "credential_secret": "CAPP_KEY",
-    "live_writes_gate": "COMPLETEFUL_ALLOW_LIVE_WRITES"
+    "credential_source": "agentsam_vault",
+    "credential_provider": "completeful",
+    "credential_kind": "provider_api_key",
+    "live_writes_gate": "account_tool_policy_and_provider_key_mode"
   },
   "extensions": [
     "product-studio"
@@ -37,32 +39,35 @@
       "read": [
         "commerce.catalog.read",
         "commerce.catalog.search",
-        "commerce.order.quote"
+        "commerce.order.quote",
+        "commerce.webhooks.read"
       ],
       "write": [
         "commerce.catalog.sync",
         "commerce.design.create",
-        "commerce.product.sync"
+        "commerce.product.sync",
+        "commerce.webhooks.manage"
       ],
       "approval_required": [
         "commerce.order.create",
         "commerce.product.publish"
       ]
     },
-    "notes": "Catalog read/search/sync are backed by the curated Completeful AgentSam adapter. Other registered provider operations stay degraded until that adapter implements them; approval gates remain declared for order creation and product publishing.",
+    "notes": "All provider calls resolve the signed-in account's Completeful connection through AgentSam Vault and use the shared Product Studio client. External writes remain subject to provider key mode and AgentSam approval policy.",
     "execution": {
       "callable_now": [
         "commerce.catalog.read",
         "commerce.catalog.search",
-        "commerce.catalog.sync"
-      ],
-      "registered_but_degraded": [
+        "commerce.catalog.sync",
         "commerce.design.create",
         "commerce.order.quote",
         "commerce.order.create",
         "commerce.product.sync",
-        "commerce.product.publish"
-      ]
+        "commerce.product.publish",
+        "commerce.webhooks.read",
+        "commerce.webhooks.manage"
+      ],
+      "registered_but_degraded": []
     }
   },
   "routes": [

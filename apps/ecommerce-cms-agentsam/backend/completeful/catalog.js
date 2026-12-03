@@ -1,4 +1,5 @@
 import { completefulRequest } from "./client.js";
+import { requireApplicationAccountId } from "../lib/account-context.js";
 
 const DEFAULT_INCLUDE = "variants,print_locations,images,mockups,shipping";
 const DEFAULT_PAGE_LIMIT = 3;
@@ -78,20 +79,9 @@ export async function getCompletefulSyncState(env) {
   ).first();
 }
 
-export async function getCompletefulCounts(env) {
-  // The Completeful catalog schema is installed independently from the
-  // optional webhook-subscription registry on a fresh AgentSam D1 instance.
-  // Never take down the product catalog/status when that optional table is absent.
-  let subscriptions = 0;
-  try {
-    const row = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM agentsam_webhooks "
-      + "WHERE provider = 'completeful' AND status != 'retired'",
-    ).first();
-    subscriptions = Number(row?.n || 0);
-  } catch (error) {
-    if (!/no such table: agentsam_webhooks/i.test(String(error?.message || error))) throw error;
-  }
+export async function getCompletefulCounts(env, accountId = null) {
+  const owner = String(accountId || requireApplicationAccountId()).trim();
+  if (!owner) throw new Error("completeful_account_required");
   const counts = await env.DB.prepare(
     `SELECT
        (SELECT COUNT(*) FROM completeful_shops) AS shops,
@@ -105,9 +95,11 @@ export async function getCompletefulCounts(env) {
        (SELECT COUNT(*) FROM completeful_order_links) AS order_links,
        (SELECT COUNT(*) FROM completeful_operations) AS operations,
        (SELECT COUNT(*) FROM agentsam_webhook_events
-         WHERE provider = 'completeful') AS webhook_events`,
-  ).first();
-  return { ...counts, webhook_subscriptions: subscriptions };
+         WHERE provider = 'completeful' AND account_id = ?) AS webhook_events,
+       (SELECT COUNT(*) FROM agentsam_webhooks
+         WHERE provider = 'completeful' AND account_id = ? AND status != 'retired') AS webhook_subscriptions`,
+  ).bind(owner, owner).first();
+  return counts || {};
 }
 
 export async function refreshCompletefulShops(env) {

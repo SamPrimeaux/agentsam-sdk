@@ -1,11 +1,12 @@
 /**
  * Completeful AgentSam tool adapter.
  *
- * Curated business tools call the existing Completeful provider/catalog modules
- * directly so the AgentSam runtime and admin HTTP routes share one backend.
+ * Curated catalog tools use the existing mirror; provider writes and quotes use
+ * the portable Completeful provider contract over the same Product Studio client.
  */
 
 import {
+  assertCompletefulMutationAllowed,
   completefulApiBase,
   completefulKeyMode,
   completefulLiveWritesAllowed,
@@ -21,6 +22,25 @@ import {
   selectPrimaryCompletefulShop,
   syncCompletefulCatalog,
 } from "../completeful/catalog.js";
+import { executeCompletefulProviderTool } from "../../../../packages/providers/completeful/src/tools.js";
+
+function providerClient(env) {
+  return {
+    request: (method, path, options) => completefulRequest(env, method, path, options),
+    assertMutationAllowed: () => assertCompletefulMutationAllowed(env),
+  };
+}
+
+function providerInvocation(params = {}) {
+  const idempotencyKey = String(params.idempotency_key || params.idempotencyKey || params.invocation_id || "").trim();
+  return idempotencyKey ? { id: idempotencyKey, idempotencyKey } : {};
+}
+
+function providerBody(params = {}, omit = []) {
+  if (params.body && typeof params.body === "object" && !Array.isArray(params.body)) return params.body;
+  const excluded = new Set(["shop_id", "idempotency_key", "idempotencyKey", "invocation_id", ...omit]);
+  return Object.fromEntries(Object.entries(params).filter(([key]) => !excluded.has(key)));
+}
 
 function buildCatalogUrl(params = {}) {
   const url = new URL("https://agentsam.invalid/api/admin/completeful/catalog");
@@ -77,36 +97,27 @@ async function semanticCatalogSearch(env, params = {}) {
 }
 
 async function listWebhookSubscriptions(env, params = {}) {
-  const clauses = ["provider = 'completeful'"];
-  const bindings = [];
+  const accountId = String(env.AGENTSAM_ACCOUNT_ID || requireApplicationAccountId() || '').trim();
+  if (!accountId) return { ok: false, error: "account_required" };
+  const clauses = ["account_id = ?", "provider = 'completeful'"];
+  const values = [accountId];
+  if (params.shop_id) { clauses.push("provider_resource_id = ?"); values.push(String(params.shop_id)); }
   if (params.topic) {
-    clauses.push("json_extract(events_json, '$[0]') = ?");
-    bindings.push(String(params.topic));
+    clauses.push("EXISTS (SELECT 1 FROM json_each(agentsam_webhooks.events_json) AS registered_event WHERE registered_event.value = ?)");
+    values.push(String(params.topic));
   }
-  if (params.status) {
-    clauses.push("status = ?");
-    bindings.push(String(params.status));
-  }
-  const where = `WHERE ${clauses.join(" AND ")}`;
-  const { results } = await env.DB.prepare(
-    `SELECT id,
-            provider_webhook_id AS completeful_webhook_id,
-            provider_resource_id AS completeful_shop_id,
-            json_extract(events_json, '$[0]') AS topic,
-            endpoint_url AS url,
-            status,
-            secret_ref,
-            last_verified_at_unix AS last_verified_at,
-            created_at_unix AS created_at,
-            updated_at_unix AS updated_at
-       FROM agentsam_webhooks
-       ${where}
-       ORDER BY topic, updated_at_unix DESC`,
-  )
-    .bind(...bindings)
-    .all();
-
-  return { ok: true, provider: "completeful", subscriptions: results || [] };
+  if (params.status) { clauses.push("status = ?"); values.push(String(params.status)); }
+  const limit = Math.min(Math.max(1, Number(params.limit || 50)), 100);
+  const result = await env.DB.prepare(
+    `SELECT id, provider_webhook_id AS completeful_webhook_id,
+            provider_resource_id AS completeful_shop_id, events_json,
+            endpoint_url AS url, status, last_verified_at_unix AS last_verified_at,
+            last_event_at_unix AS last_event_at, last_error_code,
+            created_at_unix AS created_at, updated_at_unix AS updated_at
+       FROM agentsam_webhooks WHERE ${clauses.join(' AND ')}
+      ORDER BY updated_at_unix DESC LIMIT ?`,
+  ).bind(...values, limit).all();
+  return { ok: true, provider: "completeful", subscriptions: result?.results || [] };
 }
 
 export async function executeCompletefulTool(env, tool, params = {}) {
@@ -186,14 +197,44 @@ export async function executeCompletefulTool(env, tool, params = {}) {
     case "catalog.search":
       return semanticCatalogSearch(env, params);
 
+    case "design.create":
+      return executeCompletefulProviderTool(
+        providerClient(env), "completeful.design.create",
+        { body: providerBody(params) }, providerInvocation(params),
+      );
+
+    case "product.sync":
+      return executeCompletefulProviderTool(
+        providerClient(env), "completeful.product.create",
+        { shop_id: String(params.shop_id || "").trim(), body: providerBody(params) }, providerInvocation(params),
+      );
+
+    case "product.publish":
+      return executeCompletefulProviderTool(
+        providerClient(env), "completeful.product.publish",
+        { shop_id: String(params.shop_id || "").trim(), product_id: String(params.product_id || "").trim() },
+        providerInvocation(params),
+      );
+
+    case "order.quote":
+      return executeCompletefulProviderTool(
+        providerClient(env), "completeful.order.quote",
+        { shop_id: String(params.shop_id || "").trim(), body: providerBody(params) }, {},
+      );
+
+    case "order.create":
+      return executeCompletefulProviderTool(
+        providerClient(env), "completeful.order.create",
+        { shop_id: String(params.shop_id || "").trim(), body: providerBody(params) }, providerInvocation(params),
+      );
+
     case "webhooks.list":
       return listWebhookSubscriptions(env, params);
 
-    // #UNFINISHEDTOOLS: not implemented here (and not in backend/completeful as modules): design create/export,
-    // mockup render (per color x side), order quote/create, webhook subscription CRUD, catalog assets,
-    // print_files[] multi-location. Design/render logic is inline in backend/admin/product-studio.js. Add each as
-    // an `operation` here AND in COMPLETEFUL_EXECUTABLE_OPERATIONS (tool-handlers.js) when it is real.
-    // Audit: docs/AGENTSAM_MERCH_AND_TOOLS_AUDIT_20261015.md (F6). Tracked: tkt_13207989954e4171.
+    // Mockup render, webhook subscription reconciliation, catalog asset retrieval,
+    // and print_files[] multi-location remain separate provider capabilities.
+    // This adapter now executes design creation, product sync/publish, and order
+    // quote/create through the shared portable Completeful provider contract.
     default:
       return {
         ok: false,

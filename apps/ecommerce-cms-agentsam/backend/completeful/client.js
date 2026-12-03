@@ -2,8 +2,9 @@ import { requireApplicationAccountId } from "../lib/account-context.js";
 // Completeful Partner API client (host shim).
 // Portable provider package: @inneranimalmedia/agentsam-provider-completeful
 //   → agentsam-sdk/packages/providers/completeful
-// This host file keeps FNF env names (CAPP_KEY) and remains the Worker import
-// surface until the app depends on the published package. No requireApplicationAccountId().
+// Compatibility shim for the Product Studio host. Local Studio injects CAPP_KEY
+// from the authenticated account's AgentSam Vault for one request only; it is not
+// a per-customer Worker binding or a provider credential source of truth.
 //
 // Source contract: docs/providers/completeful/openapi.json
 // The browser never receives CAPP_KEY. All provider traffic goes through the
@@ -106,7 +107,7 @@ export async function completefulRequest(
       status: 503,
       code: "completeful_not_configured",
       path,
-      remediation: "Install a Completeful capp_test_ API key as the Worker secret CAPP_KEY.",
+      remediation: "Connect a Completeful API key in AgentSam Settings → Keys & Secrets, then select that connection for the Completeful plugin.",
     });
   }
 

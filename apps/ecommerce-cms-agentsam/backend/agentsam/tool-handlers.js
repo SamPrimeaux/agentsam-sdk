@@ -13,9 +13,8 @@ import { executeCompletefulTool } from "./completeful-tools.js";
 import { executeAdminAppTool } from "./admin-app-tools.js";
 import { CORE_EXECUTABLE_TOOL_KEYS, SELF_CONFIRMING_TOOL_KEYS, executeCoreTool } from "./core-tools.js";
 
-// Media operations are offered only for account-scoped active D1 rows
-// and only when their named executor exists in CORE_EXECUTABLE_TOOL_KEYS.
-// Remaining provider operations stay unavailable until their real adapters ship.
+// Completeful tools are offered only when their named operation is implemented
+// by the shared provider adapter or the local catalog mirror.
 const COMPLETEFUL_EXECUTABLE_OPERATIONS = new Set([
   "status",
   "shops.list",
@@ -27,6 +26,11 @@ const COMPLETEFUL_EXECUTABLE_OPERATIONS = new Set([
   "catalog.semantic",
   "catalog.search",
   "catalog.sync",
+  "design.create",
+  "product.sync",
+  "product.publish",
+  "order.quote",
+  "order.create",
   "webhooks.list",
 ]);
 

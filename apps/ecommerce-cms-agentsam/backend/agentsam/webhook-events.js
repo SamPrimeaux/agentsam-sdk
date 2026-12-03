@@ -8,16 +8,18 @@ export const WEBHOOK_ENDPOINT_IDS = {
 };
 
 const DAY = 86400;
+const WEBHOOK_EVENT_STATUSES = new Set(["received", "processed", "failed", "ignored"]);
 
 function newRowId() {
   return `whe_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 }
 
 function retentionForStatus(status, now = Math.floor(Date.now() / 1000)) {
+  if (!WEBHOOK_EVENT_STATUSES.has(status)) throw new Error("webhook_event_status_invalid");
   if (status === "ignored") {
     return { payloadExpiresAt: now + 3 * DAY, expiresAt: now + 14 * DAY };
   }
-  if (status === "failed" || status === "dead_letter") {
+  if (status === "failed") {
     return { payloadExpiresAt: now + 30 * DAY, expiresAt: now + 90 * DAY };
   }
   return { payloadExpiresAt: now + 7 * DAY, expiresAt: now + 30 * DAY };
@@ -74,6 +76,7 @@ export function pickWebhookHeaders(request) {
     "svix-signature",
     "stripe-signature",
     "x-capp-signature",
+    "x-capp-webhook-id",
     "x-webhook-id",
     "x-request-id",
     "content-type",
@@ -107,6 +110,8 @@ export async function insertAgentSamWebhookEvent(
   {
     webhookId = null,
     endpointId = null,
+    accountId = null,
+    tenantId = null,
     provider,
     eventType,
     providerEventId = null,
@@ -127,6 +132,8 @@ export async function insertAgentSamWebhookEvent(
 ) {
   const id = newRowId();
   const now = Math.floor(Date.now() / 1000);
+  const resolvedAccountId = accountId || requireApplicationAccountId();
+  const resolvedTenantId = tenantId || resolvedAccountId;
   const resolvedWebhookId = webhookId || endpointId || null;
   const resolvedObjectId = providerObjectId || eventId || null;
   const resolvedDedupeKey = await resolveDedupeKey({
@@ -140,33 +147,35 @@ export async function insertAgentSamWebhookEvent(
     headers,
   });
   const { payloadExpiresAt, expiresAt } = retentionForStatus(status, now);
-  const terminal = new Set(["processed", "failed", "ignored", "dead_letter"]);
+  const terminal = new Set(["processed", "failed", "ignored"]);
   const processedAt = terminal.has(status) ? now : null;
 
   try {
     const result = await env.DB.prepare(
       `INSERT INTO agentsam_webhook_events (
-         id, account_id, webhook_id, provider, event_type,
-         provider_event_id, provider_object_id, dedupe_key,
+         id, tenant_id, account_id, webhook_id, provider, event_type,
+         event_id, provider_event_id, provider_object_id, dedupe_key,
          status, signature_valid, attempt_count,
          payload_json, headers_json, metadata_json,
          error_code, error_message, processing_error,
          provider_created_at_unix, received_at_unix, processed_at_unix,
          payload_expires_at_unix, expires_at_unix
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(account_id, provider, dedupe_key) DO NOTHING`
     )
       .bind(
         id,
-        requireApplicationAccountId(),
+        resolvedTenantId,
+        resolvedAccountId,
         resolvedWebhookId,
         provider,
         eventType,
         providerEventId,
+        providerEventId,
         resolvedObjectId,
         resolvedDedupeKey,
         status,
-        signatureValid == null ? null : signatureValid ? 1 : 0,
+        signatureValid == null ? 1 : signatureValid ? 1 : 0,
         payload != null ? JSON.stringify(payload) : null,
         headers != null ? JSON.stringify(headers) : null,
         JSON.stringify(metadata || {}),
@@ -186,9 +195,9 @@ export async function insertAgentSamWebhookEvent(
         await env.DB.prepare(
           `UPDATE agentsam_webhooks
            SET last_event_at_unix = ?, updated_at_unix = ?
-           WHERE id = ? AND account_id = ?`
+           WHERE id = ? AND account_id = ?`,
         )
-          .bind(now, now, resolvedWebhookId, requireApplicationAccountId())
+          .bind(now, now, resolvedWebhookId, resolvedAccountId)
           .run()
           .catch(() => {});
       }
@@ -207,18 +216,18 @@ export async function insertAgentSamWebhookEvent(
        WHERE account_id = ? AND provider = ? AND dedupe_key = ?
        LIMIT 1`
     )
-      .bind(requireApplicationAccountId(), provider, resolvedDedupeKey)
+      .bind(resolvedAccountId, provider, resolvedDedupeKey)
       .first();
 
     if (
       existing?.id &&
       retryFailed &&
-      (existing.status === "failed" || existing.status === "dead_letter")
+      existing.status === "failed"
     ) {
-      const retryRetention = retentionForStatus("processing", now);
+      const retryRetention = retentionForStatus("received", now);
       await env.DB.prepare(
         `UPDATE agentsam_webhook_events
-         SET status = 'processing',
+         SET status = 'received',
              attempt_count = COALESCE(attempt_count, 0) + 1,
              signature_valid = ?,
              payload_json = COALESCE(?, payload_json),
@@ -230,7 +239,7 @@ export async function insertAgentSamWebhookEvent(
              processed_at_unix = NULL,
              payload_expires_at_unix = ?,
              expires_at_unix = ?
-         WHERE id = ?`
+         WHERE id = ? AND account_id = ?`
       )
         .bind(
           signatureValid == null ? null : signatureValid ? 1 : 0,
@@ -239,15 +248,23 @@ export async function insertAgentSamWebhookEvent(
           JSON.stringify(metadata || {}),
           retryRetention.payloadExpiresAt,
           retryRetention.expiresAt,
-          existing.id
+          existing.id,
+          resolvedAccountId
         )
         .run();
+      if (resolvedWebhookId) {
+        await env.DB.prepare(
+          `UPDATE agentsam_webhooks
+           SET last_event_at_unix = ?, updated_at_unix = ?
+           WHERE id = ? AND account_id = ?`,
+        ).bind(now, now, resolvedWebhookId, resolvedAccountId).run().catch(() => {});
+      }
 
       return {
         id: existing.id,
         duplicate: false,
         retry: true,
-        status: "processing",
+        status: "received",
         dedupeKey: resolvedDedupeKey,
       };
     }
@@ -281,13 +298,15 @@ export async function updateAgentSamWebhookEvent(
     errorMessage = null,
     processingError = null,
     metadata = null,
+    accountId = null,
   }
 ) {
   if (!id) return { ok: false, reason: "missing_event_id" };
+  const resolvedAccountId = accountId || requireApplicationAccountId();
 
   const now = Math.floor(Date.now() / 1000);
   const { payloadExpiresAt, expiresAt } = retentionForStatus(status, now);
-  const terminal = new Set(["processed", "failed", "ignored", "dead_letter"]);
+  const terminal = new Set(["processed", "failed", "ignored"]);
   const processedAt = terminal.has(status) ? now : null;
 
   try {
@@ -317,7 +336,7 @@ export async function updateAgentSamWebhookEvent(
         payloadExpiresAt,
         expiresAt,
         id,
-        requireApplicationAccountId()
+        resolvedAccountId
       )
       .run();
     return { ok: true, changes: result.meta?.changes ?? 0 };

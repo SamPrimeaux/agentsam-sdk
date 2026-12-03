@@ -179,7 +179,7 @@ async function handleResendChannel(request, env, { channel, webhookId, secret })
     payload: event,
     headers,
     metadata: { channel, mail_table: "mail_messages", ip_address: ipAddress },
-    status: "processing",
+    status: "received",
     signatureValid: true,
   });
 
