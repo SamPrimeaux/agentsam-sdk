@@ -122,7 +122,7 @@ function providerLabel(item: LibraryItem) {
 }
 function normalizedKind(item: LibraryItem) {
   const name = String(item.name || "").toLowerCase();
-  const mime = String(item.mime || "").toLowerCase();
+  const mime = String(item.mime || "").split(";")[0].trim().toLowerCase();
   const type = String(item.artifactType || "").toLowerCase();
   const creative = String(item.creativeType || "").toLowerCase();
   if (mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|avif|heic|svg)$/.test(name)) return "image";
@@ -136,16 +136,68 @@ function normalizedKind(item: LibraryItem) {
 }
 function itemIcon(item: LibraryItem) {
   const kind = normalizedKind(item);
+  const name = String(item.name || "").toLowerCase();
+  const mime = String(item.mime || "").split(";")[0].trim().toLowerCase();
+  if (mime === "text/html" || /\.html?$/i.test(name)) return Globe2;
   if (kind === "image") return ImageIcon;
   if (kind === "video") return Film;
   if (kind === "audio") return Music2;
   if (kind === "model" || kind === "product") return Box;
   if (kind === "presentation") return Presentation;
   if (kind === "spreadsheet") return Table2;
+  if (kind === "archive") return Archive;
   if (kind === "code") return Code2;
   if (kind === "design") return Sparkles;
   if (kind === "document" || kind === "note") return FileText;
   return File;
+}
+function isSvgItem(item: LibraryItem) {
+  return String(item.mime || "").split(";")[0].trim().toLowerCase() === "image/svg+xml" || /\.svg$/i.test(String(item.name || ""));
+}
+function itemPreviewUrl(item: LibraryItem) {
+  // Public SVGs can be displayed directly. Private originals stay on their
+  // authenticated download endpoint and are fetched as an image blob below.
+  if (isSvgItem(item) && /^https:\/\//i.test(item.open || "")) return item.open || null;
+  return item.preview || (normalizedKind(item) === "image" ? item.open || null : null);
+}
+function PrivateSvgPreview({ url, alt }: { url: string; alt: string }) {
+  const [source, setSource] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    let objectUrl: string | null = null;
+    void fetch(url, { credentials: "same-origin", signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("SVG preview unavailable");
+        const blob = await response.blob();
+        const responseType = (response.headers.get("content-type") || blob.type).split(";")[0].trim().toLowerCase();
+        const imageType = responseType.startsWith("image/") ? responseType
+          : !responseType || responseType === "application/octet-stream" ? "image/svg+xml" : "";
+        if (!imageType) throw new Error("The file response is not an image");
+        // SVG is only placed in an img element (never an iframe/object), where
+        // browsers disable script execution and external document navigation.
+        const nextObjectUrl = URL.createObjectURL(new Blob([blob], { type: imageType }));
+        if (!active) {
+          URL.revokeObjectURL(nextObjectUrl);
+          return;
+        }
+        objectUrl = nextObjectUrl;
+        setSource(nextObjectUrl);
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [url]);
+  if (source) return <img src={source} alt={alt} loading="lazy" decoding="async" />;
+  return <span className={`agentsam-files-preview-symbol${failed ? " is-failed" : " is-loading"}`}>
+    {failed ? <ImageIcon size={34} strokeWidth={1.45} /> : <Loader2 size={24} className="agentsam-media-spin" />}
+  </span>;
 }
 function fileTypeLabel(item: LibraryItem) {
   const kind = normalizedKind(item);
@@ -195,6 +247,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
   const projectSelected = params.get("project") === "selected";
 
   const [items, setItems] = useState<LibraryItem[]>([]);
+  const [failedPreviews, setFailedPreviews] = useState<Set<string>>(new Set());
   const [projects, setProjects] = useState<Project[]>([]);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
   const [sites, setSites] = useState<Site[]>([]);
@@ -286,6 +339,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
   }, []);
 
   useEffect(() => { void loadLibrary(); }, [loadLibrary]);
+  useEffect(() => { setFailedPreviews(new Set()); }, [items]);
 
   useEffect(() => {
     if (tab !== "sites" || sitesLoaded) return;
@@ -333,7 +387,9 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
     else if (sort === "size") rows = [...rows].sort((a, b) => (b.sizeBytes || 0) - (a.sizeBytes || 0));
     else if (sort === "oldest") rows = [...rows].sort((a, b) => (a.updatedAt || 0) - (b.updatedAt || 0));
     else rows = [...rows].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    return rows;
+    // Suggested is a bounded activity view: the 50 most recently added or
+    // updated account-owned resources. All remains the complete collection.
+    return tab === "suggested" ? rows.slice(0, 50) : rows;
   }, [currentProject, filterProject, items, params, projectFilterSelected, providerFilter, query, sort, sourceFilter, tab, typeFilter, selectedBucket]);
 
   const folderProjects = useMemo(() => {
@@ -348,6 +404,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
 
   const openTab = (nextTab: FilesTab) => {
     const config = FILE_TABS.find((item) => item.id === nextTab)!;
+    setVisibleLimit(20);
     setSelected(new Set());
     setSelectedProject("");
     try { localStorage.removeItem(`agentsam.files.v1.${accountId}.project`); } catch { /* optional */ }
@@ -619,9 +676,30 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
   const selectedItems = filteredItems.filter((item) => selected.has(item.id));
   const selectedManageableItems = selectedItems.filter(canManage);
   const showFolders = tab === "folders" && !currentProject;
+  const hasActiveFileFilters = Boolean(query.trim() || sourceFilter !== "all" || providerFilter !== "all" || typeFilter !== "all" || projectFilterSelected);
+  const clearFileFilters = () => {
+    setQuery("");
+    setSelected(new Set());
+    setSelectedProject("");
+    setProjectFilterId("");
+    try {
+      window.sessionStorage.removeItem(`agentsam.files.v1.${accountId}.search`);
+      localStorage.removeItem(`agentsam.files.v1.${accountId}.project`);
+      localStorage.removeItem(`agentsam.files.v1.${accountId}.project-filter`);
+    } catch { /* optional browser preferences */ }
+    updateSearch({ search: null, q: null, source: null, provider: null, type: null, project_filter: null, project: null, resource: null, sort: null });
+  };
 
   const renderItemCard = (item: LibraryItem) => {
+    const kind = normalizedKind(item);
+    const name = String(item.name || "").toLowerCase();
+    const mime = String(item.mime || "").split(";")[0].trim().toLowerCase();
+    const isHtml = mime === "text/html" || /\.html?$/i.test(name);
+    const isSvg = isSvgItem(item);
     const Icon = itemIcon(item);
+    const preview = itemPreviewUrl(item);
+    const hasPreview = Boolean(preview && !failedPreviews.has(item.id));
+    const privateSvgPreview = Boolean(isSvg && preview?.startsWith("/") && !preview.startsWith("//"));
     return (
       <article key={item.id} data-file-id={item.id} className={`agentsam-files-card${selected.has(item.id) ? " is-selected" : ""}`} data-file-card>
         <button type="button" className="agentsam-files-card__select" aria-label={selected.has(item.id) ? "Deselect " + item.name : "Select " + item.name}
@@ -630,8 +708,14 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
         </button>
         <button type="button" className="agentsam-files-card__open" onClick={(event) => handleItemOpen(event, item)}>
           <span className="agentsam-files-card__header"><Icon size={14} strokeWidth={1.8} /><strong title={item.name}>{item.name}</strong></span>
-          <span className={`agentsam-files-card__preview is-${normalizedKind(item)}`}>
-            {normalizedKind(item) === "image" && item.preview ? <img src={item.preview} alt="" loading="lazy" /> : <Icon size={34} strokeWidth={1.5} />}
+          <span className={`agentsam-files-card__preview is-${isHtml ? "html" : kind}${hasPreview ? " has-preview" : " is-placeholder"}`}>
+            {hasPreview && preview ? (privateSvgPreview ? (
+              <PrivateSvgPreview url={preview} alt={item.name} />
+            ) : mime === "application/pdf" ? (
+              <iframe title={`${item.name} preview`} src={`${preview}#toolbar=0&navpanes=0`} loading="lazy" tabIndex={-1} sandbox="allow-same-origin" referrerPolicy="no-referrer" />
+            ) : (
+              <img src={preview} alt="" loading="lazy" decoding="async" onError={() => setFailedPreviews((previous) => new Set(previous).add(item.id))} />
+            )) : <span className="agentsam-files-preview-symbol"><Icon size={34} strokeWidth={1.45} /></span>}
           </span>
           <span className="agentsam-files-card__footer">
             <span>{item.sourceKind === "uploaded" ? "Uploaded" : item.sourceKind === "generated" ? (item.sourceLabel || "Generated") : item.sourceKind === "created" ? (item.sourceLabel || "Created in app") : (item.sourceLabel || fileTypeLabel(item))}{dateLabel(item) ? ` · ${dateLabel(item)}` : ""}</span>
@@ -701,7 +785,7 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
 
   const renderItems = (heading: string | null, rows: LibraryItem[]) => (
     <section className="agentsam-files-section">
-      {heading ? <div className="agentsam-files-section__heading"><h2>{heading}</h2><span>{rows.length.toLocaleString()}</span></div> : null}
+      {heading || tab === "suggested" ? <div className="agentsam-files-section__heading"><h2>{heading || "Recently added and updated"}</h2><span>{rows.length.toLocaleString()}</span></div> : null}
       {rows.length ? view === "grid" ? (
         <div className={`agentsam-files-grid${selectionRect ? " is-selecting" : ""}`} onPointerDown={handleSelectionPointerDown} onPointerMove={handleSelectionPointerMove} onPointerUp={handleSelectionPointerUp} onPointerCancel={handleSelectionPointerUp}>
           {rows.slice(0, visibleLimit).map(renderItemCard)}
@@ -712,6 +796,22 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
           <div className="agentsam-files-list__head"><span>Name</span><span>Storage</span><span>Modified</span><span>Size</span><span /></div>
           {rows.slice(0, visibleLimit).map(renderListRow)}
           {selectionRect ? <div className="agentsam-files-selection-rect" style={selectionRect} /> : null}
+        </div>
+      ) : tab === "suggested" ? (
+        <div className="agentsam-files-empty agentsam-files-suggested-empty">
+          <span className="agentsam-files-empty__icon">{hasActiveFileFilters ? <Search size={28} /> : <Sparkles size={28} />}</span>
+          <h2>{hasActiveFileFilters ? "No recent files match these filters" : "Your recent files will appear here"}</h2>
+          <p>{hasActiveFileFilters
+            ? "Clear the active filters to see your latest files across connected storage."
+            : "Suggested stays grounded in your own files, showing the items you have most recently added or updated. Nothing is pre-filled."}</p>
+          <div className="agentsam-files-empty-actions">
+            {hasActiveFileFilters ? (
+              <button type="button" className="agentsam-files-button is-primary" onClick={clearFileFilters}>Clear filters</button>
+            ) : <>
+              <button type="button" className="agentsam-files-button is-primary" onClick={() => startArtifactCreation("docs")}><FileText size={15} /> Create a document</button>
+              <button type="button" className="agentsam-files-button" onClick={() => void openConnectModal()}><Cloud size={15} /> Connect storage</button>
+            </>}
+          </div>
         </div>
       ) : <div className="agentsam-files-empty-inline">{providerFilter === "cloudflare-r2" && !selectedBucket ? "Choose a bucket to view its registered files." : tab === "favorites" ? "No favorites yet." : "No files in this view yet."}</div>}
       {rows.length > visibleLimit ? <button type="button" className="agentsam-files-load-more" onClick={() => setVisibleLimit((limit) => limit + 20)}>Load more</button> : null}
@@ -863,9 +963,19 @@ export function MediaFilesHome({ accountId }: { accountId: string }) {
             <div className="agentsam-files-dialog-head"><div><DialogTitle>{activeItem.name}</DialogTitle><DialogDescription>{fileTypeLabel(activeItem)}{activeItem.sizeLabel ? ` · ${activeItem.sizeLabel}` : ""}</DialogDescription></div><button type="button" onClick={() => setActiveItem(null)} aria-label="Close preview"><X size={18} /></button></div>
             <div className="agentsam-files-preview-body">
               <div className="agentsam-files-preview-stage">
-                {normalizedKind(activeItem) === "image" && (activeItem.preview || activeItem.open) ? <img src={activeItem.preview || activeItem.open || ""} alt={activeItem.name} />
-                  : activeItem.mime === "application/pdf" && activeItem.open ? <iframe title={activeItem.name} src={activeItem.open} />
-                    : <div className="agentsam-files-preview-fallback">{(() => { const Icon = itemIcon(activeItem); return <Icon size={54} strokeWidth={1.3} />; })()}<strong>{activeItem.name}</strong><span>{activeItem.description || "Preview is not available for this file type."}</span>{activeItem.open ? <a href={activeItem.open} target="_blank" rel="noreferrer">Open original <ExternalLink size={14} /></a> : null}</div>}
+                {normalizedKind(activeItem) === "video" && activeItem.open ? (
+                  <video controls preload="metadata" poster={itemPreviewUrl(activeItem) || undefined} src={activeItem.open} aria-label={activeItem.name} />
+                ) : normalizedKind(activeItem) === "audio" && activeItem.open ? (
+                  <audio controls preload="metadata" src={activeItem.open} aria-label={activeItem.name} />
+                ) : activeItem.mime === "application/pdf" && activeItem.open ? (
+                  <iframe title={activeItem.name} src={activeItem.open} sandbox="allow-same-origin" referrerPolicy="no-referrer" />
+                ) : isSvgItem(activeItem) && itemPreviewUrl(activeItem)?.startsWith("/") ? (
+                  <PrivateSvgPreview url={itemPreviewUrl(activeItem) || ""} alt={activeItem.name} />
+                ) : itemPreviewUrl(activeItem) && !failedPreviews.has(activeItem.id) ? (
+                  <img src={itemPreviewUrl(activeItem) || ""} alt={activeItem.name} onError={() => setFailedPreviews((previous) => new Set(previous).add(activeItem.id))} />
+                ) : (
+                  <div className="agentsam-files-preview-fallback">{(() => { const Icon = itemIcon(activeItem); return <Icon size={54} strokeWidth={1.3} />; })()}<strong>{activeItem.name}</strong><span>{activeItem.description || "Preview is not available for this file type."}</span>{activeItem.open ? <a href={activeItem.open} target="_blank" rel="noreferrer">Open original <ExternalLink size={14} /></a> : null}</div>
+                )}
               </div>
               <aside className="agentsam-files-preview-inspector"><h3>Details</h3><dl><dt>Type</dt><dd>{fileTypeLabel(activeItem)}</dd><dt>Storage</dt><dd>{providerLabel(activeItem)}</dd><dt>Modified</dt><dd>{dateLabel(activeItem) || "—"}</dd><dt>Size</dt><dd>{activeItem.sizeLabel || "—"}</dd>{activeItem.bucketName ? <><dt>Bucket</dt><dd>{activeItem.bucketName}</dd></> : null}{activeItem.projectKey ? <><dt>Project</dt><dd>{projects.find((project) => projectMatches(activeItem, project))?.name || activeItem.projectKey}</dd></> : null}</dl>
                 <div className="agentsam-files-preview-actions">{activeItem.open ? <button type="button" onClick={() => downloadItem(activeItem)}><Download size={15} /> Download original</button> : null}{canManage(activeItem) ? <><button type="button" onClick={() => { setRenameTarget(activeItem); setRenameValue(activeItem.name); setActiveItem(null); }}><Pencil size={15} /> Rename</button><button type="button" onClick={() => void toggleFavorite(activeItem)}><Star size={15} /> {activeItem.starred ? "Remove favorite" : "Add to favorites"}</button></> : null}</div>

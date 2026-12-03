@@ -778,7 +778,19 @@
 .agentsam-files-card__open { display: flex; flex-direction: column; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .agentsam-files-card__preview { display: grid; place-items: center; width: 100%; aspect-ratio: 1.55; overflow: hidden; border-bottom: 1px solid var(--files-border); background: color-mix(in oklab, var(--background) 72%, var(--files-card)); color: var(--files-muted); }
 .agentsam-files-card__preview.is-image { background: color-mix(in oklab, var(--background) 85%, var(--files-card)); }
-.agentsam-files-card__preview img { width: 100%; height: 100%; object-fit: cover; }
+.agentsam-files-card__preview img, .agentsam-files-card__preview iframe { display: block; width: 100%; height: 100%; border: 0; }
+.agentsam-files-card__preview img { object-fit: cover; }
+.agentsam-files-card__preview iframe { pointer-events: none; }
+.agentsam-files-card__preview.is-presentation img,
+.agentsam-files-card__preview.is-spreadsheet img,
+.agentsam-files-card__preview.is-document img,
+.agentsam-files-card__preview.is-design img,
+.agentsam-files-card__preview.is-code img,
+.agentsam-files-card__preview.is-model img { object-fit: contain; padding: .45rem; box-sizing: border-box; }
+.agentsam-files-preview-symbol { display: grid; place-items: center; width: 100%; height: 100%; color: var(--files-muted); background: radial-gradient(ellipse at 50% 42%, color-mix(in oklab, var(--files-hover) 58%, transparent), transparent 68%); }
+.agentsam-files-preview-symbol svg { opacity: .78; }
+.agentsam-files-preview-symbol.is-loading { opacity: .58; }
+.agentsam-files-card__preview.is-html .agentsam-files-preview-symbol { opacity: .72; }
 .agentsam-files-card__preview.is-presentation, .agentsam-files-card__preview.is-spreadsheet, .agentsam-files-card__preview.is-document { color: color-mix(in oklab, var(--primary, #8a8f98) 70%, var(--foreground)); }
 .agentsam-files-card__meta { display: grid; gap: .28rem; min-width: 0; padding: .7rem .75rem .75rem; }
 .agentsam-files-card__meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; font-weight: 620; }
@@ -828,6 +840,8 @@
 .agentsam-files-empty p { max-width: 28rem; margin: 0 0 .6rem; color: var(--files-muted); font-size: .84rem; line-height: 1.55; }
 .agentsam-files-empty__icon { display: grid; place-items: center; width: 3.6rem; height: 3.6rem; border: 1px solid var(--files-border); border-radius: 1rem; background: var(--files-card); color: var(--files-muted); }
 .agentsam-files-empty-inline { min-height: 5rem; padding: 1rem; font-size: .82rem; }
+.agentsam-files-empty-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .55rem; margin-top: .35rem; }
+.agentsam-files-suggested-empty { min-height: min(42vh, 22rem); }
 .agentsam-files-sites { min-height: 18rem; }
 .agentsam-files-site-card { display: flex; flex-direction: column; gap: .45rem; min-height: 10rem; padding: .9rem; border: 1px solid var(--files-border); border-radius: .8rem; background: var(--files-card); color: var(--foreground); text-decoration: none; }
 .agentsam-files-site-card__icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .6rem; background: var(--files-hover); color: var(--files-muted); }
@@ -1033,6 +1047,8 @@
   .agentsam-files-preview-stage { min-height: 16rem; }
   .agentsam-files-preview-stage > img { max-height: 45dvh; }
   .agentsam-files-preview-stage > iframe { height: 45dvh; }
+  .agentsam-files-preview-stage > video { max-height: 45dvh; }
+  .agentsam-files-preview-stage > audio { width: 100%; }
   .agentsam-files-cleanup { grid-template-columns: minmax(0, 1fr); }
 }
 @container files-workspace (min-width: 560px) {
@@ -1055,5 +1071,5 @@
   .agentsam-files-folders { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 @container files-workspace (min-width: 1600px) {
-  .agentsam-files-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .agentsam-files-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
