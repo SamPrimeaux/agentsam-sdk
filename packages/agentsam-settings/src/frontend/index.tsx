@@ -974,7 +974,7 @@ function AddMcpServerDialog({open,busy,error,onClose,onAdd}:{
     let parsed:URL;
     try{parsed=new URL(url.trim());}catch{setValidationError("Enter a valid public HTTPS endpoint.");return;}
     if(parsed.protocol!=="https:"||!parsed.hostname.includes(".")){
-      setValidationError("Use a public HTTPS endpoint. Localhost and private addresses must be exposed through a tunnel first.");return;
+      setValidationError("Enter a public HTTPS endpoint. Localhost and private-network addresses are not reachable from AgentSam.");return;
     }
     await onAdd({url:parsed.toString(),name:name.trim()||undefined,description:description.trim()||undefined,
       authMode,connectionMode,riskAcknowledged:true,...(icon?{icon}:{})});
@@ -991,16 +991,15 @@ function AddMcpServerDialog({open,busy,error,onClose,onAdd}:{
         <div className="space-y-4">
           <IconDropzone file={icon} label="Icon (optional)" onFile={setIcon} disabled={busy}/>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="space-y-1.5"><span className="text-[11px] font-medium text-foreground">Name <span className="font-normal text-muted-foreground">(optional)</span></span><input className={inputClass} value={name} onChange={event=>setName(event.target.value)} maxLength={80} placeholder="My MCP server"/></label>
-            <label className="space-y-1.5"><span className="text-[11px] font-medium text-foreground">Description <span className="font-normal text-muted-foreground">(optional)</span></span><input className={inputClass} value={description} onChange={event=>setDescription(event.target.value)} maxLength={400} placeholder="What this server provides"/></label>
+            <label className="space-y-1.5"><span className="text-[11px] font-medium text-foreground">Name</span><input className={inputClass} value={name} onChange={event=>setName(event.target.value)} maxLength={80} placeholder="Custom Tool"/></label>
+            <label className="space-y-1.5"><span className="text-[11px] font-medium text-foreground">Description <span className="font-normal text-muted-foreground">(optional)</span></span><input className={inputClass} value={description} onChange={event=>setDescription(event.target.value)} maxLength={400} placeholder="Explain what it does in a few words"/></label>
           </div>
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-[11px] font-medium text-foreground">Connection</span><div className="inline-flex rounded-xl border border-border bg-muted/30 p-1" role="group" aria-label="Connection type">
               <button type="button" onClick={()=>setConnectionMode("server_url")} aria-pressed={connectionMode==="server_url"} className={cx("rounded-lg px-3 py-1.5 text-[10px] font-medium transition",connectionMode==="server_url"?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground")}>Server URL</button>
               <button type="button" onClick={()=>setConnectionMode("tunnel")} aria-pressed={connectionMode==="tunnel"} className={cx("rounded-lg px-3 py-1.5 text-[10px] font-medium transition",connectionMode==="tunnel"?"bg-background text-foreground shadow-sm":"text-muted-foreground hover:text-foreground")}>Tunnel</button>
             </div></div>
-            <input type="url" required className={inputClass} value={url} onChange={event=>setUrl(event.target.value)} placeholder={connectionMode==="tunnel"?"https://your-tunnel.example.com/mcp":"https://example.com/mcp"} autoComplete="url"/>
-            <p className="text-[10px] leading-4 text-muted-foreground">{connectionMode==="tunnel"?"Paste the public HTTPS endpoint exposed by an already-running AgentSam or Cloudflare Tunnel. This attaches to an existing tunnel; it does not create or start one.":"Enter the public HTTPS endpoint for the MCP server. Localhost, private-network addresses and insecure HTTP endpoints are blocked."}</p>
+            <input type="url" required className={inputClass} value={url} onChange={event=>setUrl(event.target.value)} placeholder="https://example.com/mcp" autoComplete="url"/>
           </div>
           <div className="space-y-2">
             <label htmlFor="custom-mcp-auth" className="text-[11px] font-medium text-foreground">Authentication</label>
@@ -1012,7 +1011,7 @@ function AddMcpServerDialog({open,busy,error,onClose,onAdd}:{
             <p className="text-[10px] leading-4 text-muted-foreground">{authMode==="oauth"?"AgentSam discovers the server's protected-resource and authorization metadata, then uses the shared OAuth 2.1 PKCE broker.":authMode==="none"?"Use only when the endpoint is intentionally unauthenticated and protected by its own network controls. Write tools still require approval.":"AgentSam uses OAuth when valid protected-resource metadata is advertised. It falls back to no-auth only when the server explicitly has no OAuth resource metadata."}</p>
           </div>
           <div className="rounded-xl border border-border/70 bg-muted/10">
-            <button type="button" onClick={()=>setAdvanced(value=>!value)} aria-expanded={advanced} className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left"><span><span className="block text-[11px] font-medium">Advanced OAuth settings</span><span className="mt-0.5 block text-[10px] text-muted-foreground">Discovery, issuer validation and scopes</span></span><ChevronDown className={cx("size-4 text-muted-foreground transition",advanced&&"rotate-180")}/></button>
+            <button type="button" onClick={()=>setAdvanced(value=>!value)} aria-expanded={advanced} className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left"><span><span className="block text-[11px] font-medium">Advanced OAuth settings</span><span className="mt-0.5 block text-[10px] text-muted-foreground">Review discovered OAuth settings or enter them manually, then set default scopes</span></span><ChevronDown className={cx("size-4 text-muted-foreground transition",advanced&&"rotate-180")}/></button>
             {advanced?<div className="border-t border-border/70 px-3 py-3 text-[10px] leading-5 text-muted-foreground">OAuth metadata and scopes are discovered from the server using the MCP authorization standards. AgentSam validates the advertised issuer and resource, rejects redirects and cross-origin metadata, and keeps OAuth credentials in the server-side vault. Manual issuer overrides are intentionally not accepted in this form.</div>:null}
           </div>
           <div className="rounded-xl border border-border bg-muted/20 p-3">
