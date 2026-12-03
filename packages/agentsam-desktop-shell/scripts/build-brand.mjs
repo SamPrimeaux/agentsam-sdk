@@ -410,6 +410,11 @@ const config = {
   bundle: {
     active: true,
     icon: BUNDLE_ICONS,
+    // Tauri must emit the signed updater archive alongside the app/DMG. Keep
+    // this aligned with the updater plugin and the desktop release gate.
+    ...(targetFamily === 'desktop' && manifest.feature_flags?.auto_update !== false
+      ? { createUpdaterArtifacts: true }
+      : {}),
     ...(targetFamily === 'desktop' ? { macOS: { signingIdentity: process.env.APPLE_SIGNING_IDENTITY || '-', entitlements: 'entitlements.plist' } } : {}),
     ...(agentsamdSidecar ? { externalBin: ['binaries/agentsamd', 'binaries/node'] } : {}),
     ...(desktopSpa
