@@ -29,6 +29,16 @@ export function LocalStudioSettingsPage({
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const requestedView = unitId === "customize" && requestedViewProp === "panels" ? "apps" : requestedViewProp;
+  const settingsHost = embedded ? localStudioSettingsHost : {
+    ...localStudioSettingsHost,
+    openCompanionStudio: (agentId: string) => {
+      void navigate({ to: pathname as never, search: (previous: Record<string, unknown>) => ({ ...previous, view: "companions", agent_id: agentId }) as never, replace: true } as never);
+    },
+  };
+  const backToSubagents = () => {
+    if (embedded) return;
+    void navigate({ to: pathname as never, search: (previous: Record<string, unknown>) => ({ ...previous, view: "subagents", agent_id: undefined }) as never, replace: true } as never);
+  };
 
   useEffect(() => {
     if (unitId !== "customize" || !connectedPluginKey) return;
@@ -56,10 +66,14 @@ export function LocalStudioSettingsPage({
     return () => { cancelled = true; };
   }, [unitId, connectedPluginKey, embedded, navigate, pathname]);
 
+  if (unitId === "customize" && requestedView === "companions") {
+    return <InnerAnimalCompanionsPage onBack={backToSubagents}/>;
+  }
+
   return (
     <SettingsProductPage
       manifest={localStudioSettingsManifest}
-      host={localStudioSettingsHost}
+      host={settingsHost}
       unitId={unitId}
       requestedView={requestedView}
       onViewChange={(view) => {
@@ -75,7 +89,6 @@ export function LocalStudioSettingsPage({
         if (unit === "runtime") return <RuntimeManagerPage embedded />;
         if (unit === "themes" && view === "navigation") return <PlatformNavigationSettings />;
         if (unit === "customize" && view === "apps") return <AppsManagementPage />;
-        if (unit === "customize" && view === "companions") return <InnerAnimalCompanionsPage />;
         if (unit === "customize" && view === "hooks") return <HooksManagementPage />;
         if (unit === "network" && view === "browser") return <BrowserSettings />;
         return null;

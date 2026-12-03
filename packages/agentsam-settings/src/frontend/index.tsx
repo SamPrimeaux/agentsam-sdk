@@ -2507,6 +2507,32 @@ function AgentsView({snapshot,view,host,onChanged}:{
     initialEditorDraft.current=agentDraft(agent);
     setSelected(agent);setProfileTab("Identity");setDraft(agentDraft(agent));setError("");setInstructionsEditorOpen(false);setEditing(true);
   }
+  if(view==="subagents"&&!editing){
+    const companions=host.listAgentCompanions?.()||[];
+    return <Section title="Subagents" description="Each profile owns its instructions, model, permissions, appearance and optional email identity. Open a profile to configure it." action={<button type="button" onClick={()=>startNew()} disabled={!host.saveAgent} className="min-h-10 rounded-full bg-primary px-4 py-2 text-[12px] font-semibold text-primary-foreground disabled:opacity-40">+ Create subagent</button>}>
+      <div className="space-y-4">
+        {snapshot.agents.length ? (
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {snapshot.agents.map(agent=>{
+              const companion=companions.find(item=>item.id===agent.slug)||companions.find(item=>item.id==="geaux");
+              return <button key={agent.id} type="button" onClick={()=>startEdit(agent)} aria-label={"Open profile for "+agent.name} className="agent-profile-card flex min-h-28 items-center gap-4 rounded-2xl border border-border/70 p-4 text-left transition-colors hover:border-[var(--profile-accent)] hover:bg-muted/30">
+                <span className="grid size-14 shrink-0 place-items-center overflow-hidden rounded-2xl border border-border/70 bg-muted text-lg font-semibold">
+                  {companion?.portraitUrl?<img src={companion.portraitUrl} alt={companion.name} className="h-full w-full object-cover"/>:agent.name.slice(0,1).toUpperCase()}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13px] font-semibold">{agent.name}</span>
+                  <span className="mt-1 block truncate text-[11px] text-muted-foreground">{agent.slug} · {agent.active?"Enabled":"Archived"}</span>
+                  <span className="mt-1 block truncate text-[11px] text-muted-foreground">{agent.modelId||"No model"}{companion?" · "+companion.name:""}</span>
+                </span>
+                <span className="shrink-0 text-[11px] font-medium text-muted-foreground">Edit →</span>
+              </button>;
+            })}
+          </div>
+        ):<div className="rounded-2xl border border-dashed border-border/70 p-6"><p className="text-[13px] font-medium">No subagents yet.</p><p className="mt-1 text-[12px] text-muted-foreground">Create a profile to give an agent its own instructions, tools, appearance and email identity.</p></div>}
+        {snapshot.agentError?<p role="alert" className="text-[11px] text-[var(--settings-warning-ink)]">{snapshot.agentError}</p>:null}
+      </div>
+    </Section>;
+  }
   async function saveAgent(){
     if(!host.saveAgent)return;
     if(!draft.name.trim()||!draft.slug.trim()||draft.instructions.trim().length<8){
@@ -2796,22 +2822,7 @@ function CustomizeView({
       error={snapshot.catalogErrors?.hooks} host={host} onChanged={onChanged} />;
   }
   if(view === "subagents") {
-    return <Section title="Subagent profiles" description="The same account-owned agent registry as Settings → Agents. No duplicate browser-only definitions.">
-      <div className="space-y-4">
-        {snapshot.agents.length ? (
-          <div className="grid gap-4 sm:grid-cols-2">
-            {snapshot.agents.map(agent=><div key={agent.id} className="rounded-2xl border border-border/70 p-4 sm:p-5">
-              <p className="text-[13px] font-semibold">{agent.name}</p>
-              <p className="mt-1 text-[11px] text-muted-foreground">{agent.slug} · {agent.active?"Enabled":"Archived"} · {agent.modelId||"No model"}</p>
-              <p className="mt-2.5 text-[12px] leading-5 text-muted-foreground">{agent.description}</p>
-            </div>)}
-          </div>
-        ):<p className="text-[12px] text-muted-foreground">No personal agent profiles saved yet.</p>}
-        {snapshot.agentError?<p role="alert" className="text-[11px] text-[var(--settings-warning-ink)]">{snapshot.agentError}</p>:null}
-        {host.openSettingsUnit?<button type="button" onClick={()=>host.openSettingsUnit?.("agents")}
-          className="min-h-11 rounded-full border border-border px-5 py-2.5 text-[12px] font-medium hover:bg-muted">Create or edit agents →</button>:null}
-      </div>
-    </Section>;
+    return <AgentsView snapshot={snapshot} view="subagents" host={host} onChanged={onChanged}/>;
   }
 
   const registries: Record<CatalogRegistryKind, SettingsCatalogItem[]> = {

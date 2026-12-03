@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const root = resolve(import.meta.dirname, '../../..');
+const read = (path) => readFileSync(resolve(root, path), 'utf8');
+
+test('Companions is nested under subagent profiles, not a redundant Customize tab', () => {
+  const manifest = read('apps/local-studio/frontend/src/components/settings/localStudioSettingsManifest.ts');
+  const page = read('apps/local-studio/frontend/src/components/settings/LocalStudioSettingsPage.tsx');
+  const settings = read('packages/agentsam-settings/src/frontend/index.tsx');
+  const identity = read('packages/agentsam-settings/src/frontend/agent-identity-surface.tsx');
+  const companions = read('apps/local-studio/frontend/agentsam/InnerAnimalCompanionsPage.tsx');
+  const catalog = read('apps/local-studio/frontend/agentsam/companions.ts');
+
+  assert.match(manifest, /\{ id: "subagents", label: "Subagents" \}/);
+  assert.doesNotMatch(manifest, /\{ id: "companions", label: "Companions" \}/);
+  assert.match(settings, /if\(view==="subagents"&&!editing\)/);
+  assert.match(settings, /onClick=\{\(\)=>startEdit\(agent\)\}/);
+  assert.match(settings, /\+ Create subagent/);
+  assert.match(identity, /Manage companion library and habitats/);
+  assert.match(page, /openCompanionStudio/);
+  assert.match(page, /view: "companions"/);
+  assert.match(page, /<InnerAnimalCompanionsPage onBack=\{backToSubagents\}/);
+  assert.match(companions, /Back to Subagents/);
+  assert.match(catalog, /\$\{id\}-communicating\.png/);
+  for (const id of ['architect','bella','bruneaux','coder','engineer','geaux','meaux','nyra','py','roux','toro']) {
+    assert.ok(existsSync(resolve(root, `assets/brand/inneranimal-companions/v1/${id}/animations/${id}-communicating.png`)), `missing communicating artwork for ${id}`);
+  }
+});

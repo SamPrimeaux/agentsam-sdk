@@ -690,6 +690,8 @@ export interface SettingsHost {
   openBillingPortal?(): Promise<void>;
   saveAgent?(draft: SettingsAgentDraft, id?: string): Promise<void>;
   listAgentCompanions?(): SettingsAgentCompanion[];
+  /** Opens the existing companion library in the context of this agent profile. */
+  openCompanionStudio?(agentId: string): void;
   loadAgentIdentity?(agentId:string): Promise<SettingsAgentIdentity>;
   saveAgentAppearance?(agentId:string, appearance:SettingsAgentIdentity["appearance"]): Promise<SettingsAgentIdentity>;
   reserveAgentMail?(agentId:string, input:{localPart:string;domainId:string;senderName:string}): Promise<SettingsAgentIdentity>;

@@ -93,6 +93,7 @@ export function AgentIdentitySurface({agent,draft,host,tab,onTab}:{agent:Setting
       <div className="agent-companion-picker">
         {companions.map(c=><button type="button" key={c.id} disabled={busy} aria-pressed={appearance.companionId===c.id&&!appearance.avatarDataUrl} onClick={()=>void changeAppearance({companionId:c.id,avatarDataUrl:null})}><img src={c.portraitUrl} alt=""/><span>{c.name}</span></button>)}
       </div>
+      {agent && host.openCompanionStudio ? <button type="button" className={action+" w-full"} onClick={()=>host.openCompanionStudio?.(agent.id)}>Manage companion library and habitats</button> : null}
     </section>}
     {error&&<p className="agent-identity-error" role="alert">{error.replace(/_/g," ")}</p>}
     {tab==="Activity"&&<section className="agent-identity-panel"><h3 className="font-semibold">Activity</h3><p className="text-sm text-muted-foreground mt-2">Per-agent run history is not linked to these profiles yet. No activity is fabricated.</p>{data?.mail&&<p className="text-sm mt-3">Mail · {data.mail.address} · {data.mail.status.replace(/_/g," ")}</p>}</section>}

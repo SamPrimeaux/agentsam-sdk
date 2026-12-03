@@ -111,7 +111,7 @@ function CompanionOnboardingWizard() {
               <h2 className="text-3xl font-semibold">{recommendation.name}</h2>
               <p className="mt-1 text-sm text-emerald-200/75">{recommendation.animal} · {recommendation.role}</p>
               <p className="mt-4 text-sm leading-6 text-white/65">{recommendation.description}</p>
-              <p className="mt-4 text-xs leading-5 text-white/45">This is a starting match, not a permanent assignment. Your full companion library and habitat packs remain available in Settings → Customize → Companions.</p>
+              <p className="mt-4 text-xs leading-5 text-white/45">This is a starting match, not a permanent assignment. Your full companion library and habitat packs remain available in Settings → Customize → Subagents → open an agent profile → Customize appearance.</p>
             </div>
           </div>
           {(saveError || error) ? <p role="alert" className="mt-6 rounded-xl border border-rose-400/25 bg-rose-400/10 px-4 py-3 text-xs text-rose-100">{saveError || error}</p> : null}
