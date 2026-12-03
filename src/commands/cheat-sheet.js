@@ -11,6 +11,7 @@ const GROUPS = Object.freeze([
     commands: [
       ['create', 'Scaffold a project from a preset'],
       ['add', 'Select a project feature/capability'],
+      ['workflows', 'See, create, review and edit your workflows; watch their runs'],
       ['plan', 'Durable project-local plans and task evidence'],
       ['goap', 'GOAP blackboard and dry-run sequencing'],
       ['run', 'Inspect/control local or hosted runs'],

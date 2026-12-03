@@ -65,6 +65,7 @@ import { runBilling } from './commands/billing.js';
 import { runUpdate } from './commands/update.js';
 import { runSetup } from './commands/setup.js';
 import { runRuntime } from './commands/runtime.js';
+import { runWorkflows } from './commands/workflows.js';
 import { runRun } from './commands/run.js';
 import { applyPresetSelection, runAdd, runCapabilities, runDev, runInspect } from './commands/product.js';
 import { listPresets, resolvePreset } from './presets/index.js';
@@ -705,6 +706,14 @@ if (command === 'ast') {
 } else if (command === 'ollama') {
   try {
     await runOllama(rest);
+  } catch (e) {
+    reportCliError(e);
+    process.exitCode = 1;
+  }
+} else if (command === 'workflows' || command === 'workflow') {
+  try {
+    const code = await runWorkflows(rest);
+    if (code) process.exitCode = code;
   } catch (e) {
     reportCliError(e);
     process.exitCode = 1;

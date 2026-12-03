@@ -460,6 +460,7 @@ cli:
     - codebaseindex
     - site
     - brand
+    - workflows
     - plan
     - security
     - merkle
