@@ -160,7 +160,7 @@ export function MintCredentialModal({
               <DialogPrimitive.Description className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 {secretOnce
                   ? "This is the only time the full key is shown. Copy it and store it somewhere safe."
-                  : "Keys let the AgentSam CLI, SDK and your other tools sign in without a password."}
+                  : "Use AgentSam from your own code, machines and workers."}
               </DialogPrimitive.Description>
             </div>
             <DialogPrimitive.Close asChild>
@@ -218,8 +218,8 @@ export function MintCredentialModal({
                 <div role="radiogroup" aria-label="Key type" className="grid gap-2 sm:grid-cols-2">
                   {(
                     [
-                      ["account", "Account key", "Connects a computer, the CLI or the SDK to your account. It acts as you.", "AGENTSAM_API_KEY"],
-                      ["service", "Service key", "Lets your own workers and services connect to AgentSam on their own, not as a person.", "AGENTSAM_BRIDGE_KEY"],
+                      ["account", "API key", "Use AgentSam programmatically from the CLI, the SDK or your own scripts, with access to your account.", "AGENTSAM_API_KEY"],
+                      ["service", "Bridge key", "Connect your AgentSam to your own workers and services so they can work together.", "AGENTSAM_BRIDGE_KEY"],
                     ] as const
                   ).map(([value, label, blurb, envHint]) => (
                     <button
@@ -297,7 +297,7 @@ export function MintCredentialModal({
                 </div>
                 <p className="mt-2 text-xs leading-5 text-muted-foreground">
                   {access === "all"
-                    ? "Can do everything your account can do."
+                    ? "Can do anything your account can do in AgentSam."
                     : access === "read-only"
                       ? "Can view data but can't change anything."
                       : "You choose exactly which actions this key can take."}
