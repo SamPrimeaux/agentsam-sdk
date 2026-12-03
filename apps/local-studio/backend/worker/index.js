@@ -62,6 +62,7 @@ import { loadConnectionsRegistry, safePluginSettingsRecord } from "./connections
 import { readAccountSideStageCatalog, updateAccountSideStage } from "./plugin-side-stages.js";
 import { handleDatabaseRequest, isDatabaseRequest } from "./database-service.js";
 import { handleWorkRequest, isWorkRequest } from "./work-service.js";
+export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
 import {handleOpenScadLibraries} from "./cad-openscad-libraries.js";
@@ -1793,7 +1794,6 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       // Resolve provider credentials lazily and only from this verified account.
       let canvasCredentials;
       return handleWorkRequest(request, env, userId, {
-        accountId: url.pathname.startsWith("/api/work/workflows") ? await sessionAccount() : null,
         waitUntil: context?.waitUntil ? (task) => context.waitUntil(task) : undefined,
         canvasRuntime: {
           resolveCredential: async (providerId) => {
@@ -2282,7 +2282,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const runtime = await createLocalStudioPluginRuntime(env, accountId, {
           toolKey,
           enforceAccountPolicy:true,
-          handlers: createNotifyHost(env, { origin: url.origin }).handlers,
+          handlers: createNotifyHost(env, { origin: url.origin, cookie: request.headers.get("cookie") || "" }).handlers,
           authorizeTool: ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
             // not a hard-coded provider allowlist, decides which installed

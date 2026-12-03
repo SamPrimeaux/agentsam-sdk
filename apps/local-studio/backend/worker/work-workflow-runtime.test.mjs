@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { createSqliteD1 } from './work-sqlite-d1.js';
+import { handleWorkflowCanvasRequest, loadAccountWorkflow } from './work-workflows.js';
+import { executeCanvasWorkflow } from './work-workflow-runtime.js';
+
+function fixture(t) {
+  const DB = createSqliteD1();
+  DB.exec(readFileSync(new URL('../../scripts/workflow-canvas-schema.sql', import.meta.url), 'utf8'));
+  t.after(() => DB.close());
+  DB.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY,status TEXT,display_name TEXT,type TEXT);
+    CREATE TABLE auth_users(id TEXT PRIMARY KEY,status TEXT,default_account_id TEXT);
+    CREATE TABLE account_memberships(account_id TEXT,user_id TEXT,role TEXT,status TEXT);
+    INSERT INTO accounts VALUES ('acct_a','active','A','human'),('acct_b','active','B','organization');
+    INSERT INTO auth_users VALUES ('user_a','active','acct_a'),('user_b','active','acct_b'),('editor','active','acct_b'),('viewer','active','acct_a'),('multi','active',NULL);
+    INSERT INTO account_memberships VALUES ('acct_a','user_a','owner','active'),('acct_b','user_b','owner','active'),
+      ('acct_b','user_a','member','active'),('acct_b','editor','editor','active'),('acct_a','viewer','viewer','active'),
+      ('acct_a','multi','member','active'),('acct_b','multi','member','active');`);
+  const instances = new Map();
+  const env = { DB, AGENTSAM_WAI: { run: async () => ({ response: { message: 'done' } }) }, CANVAS_WORKFLOW: {
+    async create({ id, params }) {
+      assert(!instances.has(id));
+      const state = { status: 'queued' };
+      const instance = { params, status: async () => ({ ...state }),
+        pause: async () => { state.status = 'paused'; },
+        resume: async () => { state.status = 'running'; },
+        terminate: async () => { state.status = 'terminated'; } };
+      instances.set(id, instance);
+      return instance;
+    },
+    async get(id) { if (!instances.has(id)) throw new Error('missing instance'); return instances.get(id); },
+  } };
+  const id = 'wf_canvas_test_0001';
+  const graph = { id, workflowKey: 'canvas.test', revision: 0, displayName: 'Workflow', entryNodeKey: 'write',
+    inputSchema: { type: 'object', required: ['evidence'] },
+    outputSchema: { type: 'object', required: ['message'] },
+    nodes: [{ nodeKey: 'write', kind: 'agent', title: 'Summarize', config: { system_prompt: 'Summarize evidence' } },
+      { nodeKey: 'done', kind: 'output', title: 'Return' }],
+    edges: [{ fromNodeKey: 'write', toNodeKey: 'done', conditionType: 'always' }] };
+  const invoke = (path, method, body, { account = 'acct_a', actor = 'user_a', key, origin } = {}) => handleWorkflowCanvasRequest(
+    new Request('https://studio.example/api/work/workflows' + path, {
+      method, headers: { 'content-type': 'application/json', ...(account?{'x-agentsam-account':account}:{}), ...(key ? { 'idempotency-key': key } : {}), ...(origin ? { origin } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }), env, actor);
+  return { DB, env, id, graph, invoke, instances };
+}
+
+test('analyze and publish gate the exact saved revision and reject unsupported graphs', async t => {
+  const f = fixture(t);
+  const { id, invoke, graph } = f;
+  const blocked = { ...graph, nodes: [{ nodeKey: 'write', kind: 'approval', title: 'Review' }, graph.nodes[1]] };
+  assert.equal((await invoke('', 'PUT', blocked)).status, 200);
+  const report = await (await invoke('/'+id+'/analyze', 'POST', {})).json();
+  assert.equal(report.runnable, false);
+  assert.match(report.errors.join(' '), /approval steps/);
+  assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 1 })).status, 422);
+  const saved = await (await invoke('', 'PUT', { ...graph, revision: 1 })).json();
+  assert.equal(saved.revision, 2);
+  assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 1 })).status, 409);
+  assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 2 }, { account: 'acct_b', actor:'user_b' })).status, 404);
+  assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 2 }, { origin: 'https://other.example' })).status, 403);
+  assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 2 })).status, 200);
+  assert.equal((await (await invoke('', 'GET')).json())[0].lifecycle, 'active');
+  assert.equal((await invoke('', 'PUT', saved)).status, 409);
+});
+
+test('runs require valid input; repeated starts use one native instance; execution persists real output', async t => {
+  const { id, invoke, graph, instances, env } = fixture(t);
+  const start = '/'+id+'/start';
+  const req = { input: { evidence: ['checked'] } };
+  const options = { key: 'stable-request' };
+  await invoke('', 'PUT', graph);
+  assert.equal((await invoke(start, 'POST', req, options)).status, 409);
+  await invoke('/'+id+'/publish', 'POST', { revision: 1 });
+  assert.equal((await invoke(start, 'POST', {}, options)).status, 400);
+  const a = await (await invoke(start, 'POST', req, options)).json();
+  const b = await (await invoke(start, 'POST', req, options)).json();
+  assert.equal(a.run.id, b.run.id);
+  assert.equal(instances.size, 1);
+  assert.equal((await invoke(start, 'POST', { input: { evidence: [] } }, options)).status, 409);
+  const instance = instances.get(a.run.id);
+  await executeCanvasWorkflow(env, instance.params, { do: async (...args) => args.at(-1)() }, loadAccountWorkflow);
+  const url = '/'+id+'/runs/'+a.run.id;
+  const result = await (await invoke(url, 'GET')).json();
+  assert.equal(result.run.status, 'completed');
+  assert.deepEqual(result.run.output, { message: 'done' });
+  const analyzed = await (await invoke('/'+id+'/analyze', 'POST', {})).json();
+  assert.equal(analyzed.history.total, 1);
+  assert.equal(analyzed.history.byStatus.completed, 1);
+  assert.equal((await invoke(url, 'GET', undefined, { account: 'acct_b' })).status, 404);
+  assert.equal((await invoke(url+'/stop', 'POST', {})).status, 409);
+});
+
+test('schedule uses a future native wake; pause, resume and stop are provider controls', async t => {
+  const { id, invoke, graph, instances } = fixture(t);
+  const options = { key: 'schedule-request' };
+  await invoke('', 'PUT', graph);
+  await invoke('/'+id+'/publish', 'POST', { revision: 1 });
+  const path = '/'+id+'/schedule';
+  assert.equal((await invoke(path, 'POST', { at: '2000-01-01T00:00:00Z', input: { evidence: [] } }, options)).status, 400);
+  const at = new Date(Date.now() + 60_000).toISOString();
+  const result = await (await invoke(path, 'POST', { at, input: { evidence: [] } }, options)).json();
+  const instance = instances.get(result.run.id);
+  assert.equal(instance.params.scheduledAt, at);
+  const url = '/'+id+'/runs/'+result.run.id;
+  assert.equal((await (await invoke(url+'/pause', 'POST', {})).json()).run.status, 'paused');
+  assert.equal((await (await invoke(url+'/resume', 'POST', {})).json()).run.status, 'running');
+  assert.equal((await (await invoke(url+'/stop', 'POST', {})).json()).run.status, 'cancelled');
+  assert.equal((await (await invoke(url, 'GET')).json()).run.status, 'cancelled');
+});
+
+test('invalid model output marks the run failed without returning model contents', async t => {
+  const { id, invoke, graph, instances, env } = fixture(t);
+  env.AGENTSAM_WAI.run = async () => ({ response: 'not-json' });
+  await invoke('', 'PUT', graph);
+  await invoke('/'+id+'/publish', 'POST', { revision: 1 });
+  const response = await (await invoke('/'+id+'/start', 'POST', { input: { evidence: [] } }, { key: 'failure-request' })).json();
+  const instance = instances.get(response.run.id);
+  await assert.rejects(executeCanvasWorkflow(env, instance.params, { do: async (...args) => args.at(-1)() }, loadAccountWorkflow));
+  const result = await (await invoke('/'+id+'/runs/'+response.run.id, 'GET')).json();
+  assert.equal(result.run.status, 'failed');
+  assert(!JSON.stringify(result).includes('not-json'));
+});
+
+test('multi-account context uses verified membership, not the actor ID or workspace', async t => {
+  const { invoke, graph, id } = fixture(t);
+  const context = await (await invoke('/context','GET',undefined,{actor:'multi',account:null})).json();
+  assert.equal(context.accountId,null);
+  assert.equal(context.accounts.length,2);
+  assert.equal((await invoke('','GET',undefined,{actor:'multi',account:null})).status,409);
+  assert.equal((await invoke('','GET',undefined,{actor:'user_a',account:'forged'})).status,403);
+  assert.equal((await invoke('','PUT',graph,{account:'acct_b'})).status,403);
+  assert.equal((await invoke('','PUT',graph,{account:'acct_b',actor:'editor'})).status,200);
+  const saved = await (await invoke('','GET',undefined,{account:'acct_b'})).json();
+  assert.equal(saved[0].accountId,'acct_b');
+  assert.deepEqual(await (await invoke('','GET',undefined,{actor:'viewer'})).json(),[]);
+  assert.equal((await invoke('/'+id+'/publish','POST',{revision:1},{account:'acct_b'})).status,403);
+});
+
+test('a scheduled run fails closed if the initiating member is removed before execution', async t=>{
+  const { invoke, graph, id, DB, instances, env } = fixture(t);
+  await invoke('','PUT',graph,{account:'acct_b',actor:'editor'});
+  await invoke('/'+id+'/publish','POST',{revision:1},{account:'acct_b',actor:'editor'});
+  const response=await invoke('/'+id+'/schedule','POST',{at:new Date(Date.now()+60000).toISOString(),input:{evidence:[]}},
+    {account:'acct_b',key:'member-revocation-key'});
+  const {run}=await response.json();
+  DB.exec("UPDATE account_memberships SET status='revoked' WHERE account_id='acct_b' AND user_id='user_a'");
+  assert.equal((await invoke('/'+id+'/runs/'+run.id,'GET',undefined,{account:'acct_b'})).status,403);
+  await assert.rejects(executeCanvasWorkflow(env,instances.get(run.id).params,{sleepUntil:async()=>{},do:async(...args)=>args.at(-1)()},loadAccountWorkflow));
+  const read=await(await invoke('/'+id+'/runs/'+run.id,'GET',undefined,{account:'acct_b',actor:'user_b'})).json();
+  assert.equal(read.run.status,'failed');
+  assert.match(read.run.error,/no longer run/);
+});
+
+test('project reader trusts an account grant, attributes the decision, and never crosses ownership',async t=>{
+  const {invoke,graph,id,DB,instances,env}=fixture(t);
+  DB.exec(`
+    CREATE TABLE tenants(id TEXT PRIMARY KEY,owner_account_id TEXT);
+    CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,status TEXT,description TEXT,updated_at TEXT,owner_user_id TEXT,tenant_id TEXT);
+    CREATE TABLE agentsam_tickets(id TEXT PRIMARY KEY,account_id TEXT,project TEXT,title TEXT,status TEXT,status_reason TEXT,updated_at INTEGER);
+    CREATE TABLE agentsam_capabilities(capability_key TEXT PRIMARY KEY,domain TEXT,verb TEXT,description TEXT,is_mutating INT,is_active INT DEFAULT 1);
+    CREATE TABLE agentsam_tools(id TEXT PRIMARY KEY,tool_name TEXT,tool_key TEXT,display_name TEXT,tool_category TEXT,handler_type TEXT,handler_key TEXT,
+      capability_key TEXT,description TEXT,input_schema TEXT,output_schema TEXT,account_id TEXT,plugin_id TEXT,plugin_key TEXT,
+      is_active INT DEFAULT 1,is_degraded INT DEFAULT 0,risk_level TEXT DEFAULT 'low',connector_access_class TEXT DEFAULT 'read',dispatch_target TEXT DEFAULT 'internal',
+      requires_approval INT DEFAULT 0,requires_confirmation INT DEFAULT 0,max_calls_per_session INT,oauth_visible INT DEFAULT 0,connector_visible INT DEFAULT 0);
+    CREATE TABLE agentsam_tool_policy(tool_id TEXT PRIMARY KEY,risk_level TEXT,dispatch_target TEXT,connector_access_class TEXT,
+      requires_approval INT DEFAULT 0,requires_confirmation INT DEFAULT 0,max_calls_per_session INT,oauth_visible INT DEFAULT 0,connector_visible INT DEFAULT 0);
+    CREATE TABLE agentsam_tool_capabilities(tool_id TEXT,capability_key TEXT,is_primary INT,requirement_type TEXT DEFAULT 'required',PRIMARY KEY(tool_id,capability_key));
+    CREATE TABLE agentsam_account_policy(account_id TEXT,approval_mode TEXT,max_tool_risk TEXT,network_enabled INT,max_cost_per_call_usd REAL,max_cost_per_session_usd REAL);
+    CREATE TABLE agentsam_mcp_allowlist(id TEXT,user_id TEXT,workspace_id TEXT,tool_key TEXT,agentsam_tools_id TEXT,notes TEXT,is_allowed INT,
+      requires_approval INT,preference TEXT,granted_by TEXT,max_calls_per_day INT,risk_level_override TEXT,agent_id TEXT,UNIQUE(user_id,workspace_id,tool_key));
+    INSERT INTO agentsam_account_policy(account_id,approval_mode,max_tool_risk,network_enabled) VALUES ('acct_b','auto','medium',1);
+  `);
+  DB.exec(readFileSync(new URL('../migrations/1417_workflow_project_access.sql',import.meta.url),'utf8'));
+  DB.exec(`
+    INSERT INTO tenants VALUES ('foreign_tenant','acct_a');
+    INSERT INTO projects VALUES ('p1','B project','active','Work in scope','2026-12-02 10:00:00','editor',NULL,'acct_b'),
+      ('p2','Other project','active','Must not leak',NULL,'user_a',NULL,'acct_a'),
+      ('p3','Conflicting historical row','active','Must not leak',NULL,'acct_a','foreign_tenant',NULL);
+    INSERT INTO agentsam_tickets VALUES ('ok','acct_b','p1','Linked','active',NULL,1),
+      ('leak','acct_a','p1','Wrong account','active',NULL,1),('loose','acct_b','B project','Name only','active',NULL,1);
+  `);
+  const member={account:'acct_b',actor:'user_a',origin:'https://studio.example'};
+  const owner={...member,actor:'user_b'};
+  const editor={...member,actor:'editor'};
+  assert.equal((await invoke('/project-access','PUT',{trusted:true},member)).status,403);
+  const allowed=await(await invoke('/project-access','PUT',{trusted:true},owner)).json();
+  assert.equal(allowed.canRun,true);
+  assert.deepEqual(allowed.projects.map(p=>p.id),['p1']);
+  const grant=await DB.prepare('SELECT user_id,granted_by,workspace_id FROM agentsam_mcp_allowlist').first();
+  assert.deepEqual({...grant},{user_id:'acct_b',granted_by:'user_b',workspace_id:''});
+  const draft={...graph,workflowKey:'project.catch_up',inputSchema:{type:'object',required:['project_id','evidence']},outputSchema:{}};
+  await invoke('','PUT',draft,editor);
+  await invoke('/'+id+'/publish','POST',{revision:1},editor);
+  assert.equal((await invoke('/'+id+'/start','POST',{input:{project_id:'p2'}},{...member,key:'outsider-key-123'})).status,404);
+  const started=await(await invoke('/'+id+'/start','POST',{input:{project_id:'p1'}},{...member,key:'owned-project-123'})).json();
+  env.AGENTSAM_WAI.run=async(_,settings)=>{
+    const {initial_input}=JSON.parse(settings.messages[1].content);
+    assert.deepEqual(initial_input.evidence.map(item=>item.id),['work-project:p1','work-ticket:ok']);
+    return {response:{project_id:'p1',status:'insufficient_evidence',changes:[],open_items:[],next_action:null}};
+  };
+  await executeCanvasWorkflow(env,instances.get(started.run.id).params,{do:async(...args)=>args.at(-1)()},loadAccountWorkflow);
+  const result=await(await invoke('/'+id+'/runs/'+started.run.id,'GET',undefined,member)).json();
+  assert.equal(result.run.status,'completed');
+  await invoke('/project-access','PUT',{trusted:false},owner);
+  assert.equal((await invoke('/'+id+'/start','POST',{input:{project_id:'p1'}},{...member,key:'after-revoke-123'})).status,403);
+});

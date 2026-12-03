@@ -1,3 +1,7 @@
+import { workflowScope, canEditWorkflow, canRunWorkflow, canManageWorkflowGrants, WORKFLOW_ACCOUNT_HEADER } from './workflow-account.js';
+import { workflowProjectSettings } from './workflow-project-access.js';
+import { handleWorkflowRuntimeRequest, isWorkflowRuntimeRequest } from './work-workflow-runtime.js';
+
 const PATH = "/api/work/workflows";
 const MAX_BODY_BYTES = 512 * 1024;
 const WORKFLOW_ID = /^wf_[a-zA-Z0-9_-]{8,80}$/;
@@ -224,6 +228,10 @@ async function listWorkflows(db, accountId, { all = false } = {}) {
   }));
 }
 
+export async function loadAccountWorkflow(db, accountId, id) {
+  return (await listWorkflows(db, accountId, id))[0] || null;
+}
+
 function newRowId(prefix) {
   return prefix + crypto.randomUUID().replaceAll("-", "");
 }
@@ -341,7 +349,7 @@ function isConstraintError(error) {
 }
 
 export function isWorkflowCanvasRequest(pathname) {
-  return pathname === PATH || pathname === `${PATH}/runs`;
+  return pathname === PATH || pathname === `${PATH}/runs` || pathname === PATH + "/context" || pathname === PATH + "/project-access" || isWorkflowRuntimeRequest(pathname);
 }
 
 function mapRun(row) {
@@ -371,12 +379,37 @@ async function listRuns(db, accountId, url) {
   return (result?.results || []).map(mapRun);
 }
 
-export async function handleWorkflowCanvasRequest(request, env, accountId) {
-  if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
+export async function handleWorkflowCanvasRequest(request, env, actorId) {
+  if (!actorId) return json({ ok: false, error: "unauthorized" }, 401);
   if (!env?.DB?.prepare || typeof env.DB.batch !== "function") {
     return json({ ok: false, error: "workflow_storage_unavailable" }, 503);
   }
 
+  const path = new URL(request.url).pathname;
+  let scope;
+  try { scope = await workflowScope(env.DB, actorId, request.headers.get(WORKFLOW_ACCOUNT_HEADER)); }
+  catch { return json({ ok: false, error: "Workflow account membership is unavailable." }, 503); }
+  if (scope.error) return json({ ok: false, error: scope.error }, scope.status);
+  if (path === PATH + "/context") {
+    if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
+    return json({ accounts: scope.accounts, accountId: scope.account?.accountId || null });
+  }
+  if (!scope.account) return json({ ok: false, error: "Choose an account to continue." }, 409);
+  const { accountId, role } = scope.account;
+  if (path === PATH + "/project-access") {
+    if (request.method === "PUT" && !canManageWorkflowGrants(role)) return json({ ok: false, error: "Only account owners and admins can change workflow access." }, 403);
+    try { return await workflowProjectSettings(request, env.DB, scope.account, actorId); }
+    catch { return json({ ok: false, error: "Workflow project permissions are unavailable." }, 503); }
+  }
+  if (isWorkflowRuntimeRequest(path)) {
+    try {
+      if (request.method === "POST" && path.endsWith("/publish") && !canEditWorkflow(role)) return json({ ok: false, error: "You cannot publish workflows for this account." }, 403);
+      if (request.method === "POST" && !path.endsWith("/publish") && !path.endsWith("/analyze") && !canRunWorkflow(role)) return json({ ok: false, error: "You cannot control workflow runs for this account." }, 403);
+      return await handleWorkflowRuntimeRequest(request, env, accountId, id => loadAccountWorkflow(env.DB, accountId, id), actorId);
+    } catch {
+      return json({ ok: false, error: "Workflow storage is unavailable." }, 503);
+    }
+  }
   const method = request.method.toUpperCase();
   const url = new URL(request.url);
   if (url.pathname === `${PATH}/runs`) {
@@ -399,6 +432,7 @@ export async function handleWorkflowCanvasRequest(request, env, accountId) {
     return json({ ok: false, error: "method_not_allowed" }, 405);
   }
 
+  if (!canEditWorkflow(role)) return json({ ok: false, error: "You cannot edit workflows for this account." }, 403);
   try {
     const graph = await readGraph(request);
     return json(await saveWorkflow(env.DB, accountId, graph));

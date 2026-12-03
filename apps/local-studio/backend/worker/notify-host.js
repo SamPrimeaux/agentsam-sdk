@@ -5,7 +5,7 @@
  */
 import {
   createNotificationOutboxStore, createImessageChannel, createPushChannel,
-  normalizeHandle, vapidPublicKey,
+  createPlatformEmailAdapter, normalizeHandle, vapidPublicKey,
 } from "@inneranimalmedia/agentsam-communications";
 
 const decode = (v) => { try { const o = JSON.parse(String(v || "{}")); return o && typeof o === "object" && !Array.isArray(o) ? o : {}; } catch { return {}; } };
@@ -65,7 +65,7 @@ export function createPushSubscriptions(env) {
   };
 }
 
-export function createNotifyHost(env, { origin = "https://localhost", fetchImpl = fetch } = {}) {
+export function createNotifyHost(env, { origin = "https://localhost", fetchImpl = fetch, cookie = "" } = {}) {
   const outbox = createNotificationOutboxStore(env.DB);
   const subscriptions = createPushSubscriptions(env);
 
@@ -91,9 +91,60 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
     authorize: async ({ context }) => context.force === true || (await loadNotifyPrefs(env, context.accountId)).channels.push === true,
   });
 
+  const platformEmail = createPlatformEmailAdapter({
+    sendMessage: async ({ message }) => {
+      const service = env.INNERANIMALMEDIA;
+      if (!service || typeof service.fetch !== "function") {
+        return { ok: false, code: "inneranimalmedia_service_binding_unavailable" };
+      }
+      if (!cookie) return { ok: false, code: "session_cookie_required" };
+
+      const response = await service.fetch(new Request(
+        "https://inneranimalmedia.internal/api/agent/notifications/email",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie },
+          body: JSON.stringify({
+            approved: true,
+            subject: message.subject,
+            message: message.text,
+            html: message.html || undefined,
+          }),
+        },
+      ));
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || payload?.ok !== true) {
+        return {
+          ok: false,
+          code: payload?.error || "platform_email_send_failed",
+          retryable: response.status >= 500,
+        };
+      }
+      return { ok: true, id: payload.external_message_id || null };
+    },
+  });
+
   // Tool handlers, keyed by agentsam_tools.handler_key. Errors keep their codes
   // so agents see "imessage_not_authorized" rather than a generic failure.
   const handlers = {
+    notify: async ({ args, context }) => {
+      if (args.to != null || args.from != null) throw new TypeError("recipient_is_session_scoped");
+      const subject = String(args.subject || "").trim();
+      const text = String(args.message ?? args.text ?? "").trim();
+      const html = typeof args.html === "string" ? args.html.trim() : "";
+      if (!subject || (!text && !html)) throw new TypeError("subject_and_message_required");
+      const result = await platformEmail.send({
+        message: { subject, text, html },
+        context,
+        meta: { purpose: "agent.notify" },
+      });
+      if (!result.ok) {
+        const error = new Error(result.code || "platform_email_send_failed");
+        error.code = result.code || "platform_email_send_failed";
+        throw error;
+      }
+      return { ok: true, provider: "resend", recipient_scope: "auth_user", id: result.id };
+    },
     imessage_send: async ({ args, context }) =>
       imessage.send({ context, text: args.text, to: args.to, purpose: "agent.imessage" }),
     imessage_request_approval: async ({ args, context }) => {
