@@ -321,3 +321,42 @@
 .as-wf-advanced[open]>summary{margin-bottom:10px;color:var(--as-wf-text)}
 .as-wf-advanced>.as-wf-inspector-section:first-of-type{border-top:0;padding-top:0}
 .as-wf-advanced>.as-wf-field{margin-block:8px}
+
+
+/* First-run workflow builder: a clear start point, then a focused next action. */
+.as-wf-canvas-empty{padding:28px;overflow:auto;background-image:radial-gradient(color-mix(in srgb,var(--as-wf-border) 70%,transparent) 1px,transparent 1px);background-size:22px 22px}
+.as-wf-empty-flow{display:flex!important;width:min(100%,440px);max-width:440px!important;flex-direction:column;align-items:stretch!important;gap:14px!important;padding:22px;border:1px solid var(--as-wf-border);border-radius:18px;background:color-mix(in srgb,var(--as-wf-panel) 94%,transparent);box-shadow:0 18px 54px color-mix(in srgb,var(--as-wf-text) 8%,transparent);text-align:left!important}
+.as-wf-empty-eyebrow{font-size:10px!important;font-weight:700;letter-spacing:.12em;color:var(--as-wf-muted)}
+.as-wf-empty-trigger{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:center;gap:12px;padding:14px;border:1px solid color-mix(in srgb,var(--as-wf-accent) 38%,var(--as-wf-border));border-radius:13px;background:color-mix(in srgb,var(--as-wf-accent) 6%,var(--as-wf-panel))}
+.as-wf-empty-trigger__icon{display:grid;place-items:center;width:38px;height:38px;border:1px solid var(--as-wf-border);border-radius:11px;background:var(--as-wf-panel);color:var(--as-wf-accent)}
+.as-wf-empty-trigger>span:nth-child(2){display:flex;min-width:0;flex-direction:column;gap:4px}
+.as-wf-empty-trigger strong{font-size:13px!important}
+.as-wf-empty-trigger small{font-size:11px!important;line-height:1.45;color:var(--as-wf-muted)}
+.as-wf-empty-default{padding:3px 7px;border:1px solid var(--as-wf-border);border-radius:999px;background:var(--as-wf-panel);font-size:10px!important;color:var(--as-wf-muted)}
+.as-wf-empty-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.as-wf-empty-actions button{display:grid;grid-template-columns:18px minmax(0,1fr) 14px;align-items:center;gap:8px;min-width:0;padding:11px;border:1px solid var(--as-wf-border);border-radius:11px;background:var(--as-wf-panel);color:var(--as-wf-text);text-align:left;cursor:pointer}
+.as-wf-empty-actions button:hover{border-color:var(--as-wf-accent);background:var(--as-wf-panel-soft)}
+.as-wf-empty-actions button>svg:first-child{color:var(--as-wf-accent)}
+.as-wf-empty-actions button>span{display:flex;min-width:0;flex-direction:column;gap:3px}
+.as-wf-empty-actions strong{font-size:11px!important}
+.as-wf-empty-actions small{font-size:10px!important;line-height:1.35;color:var(--as-wf-muted)}
+.as-wf-empty-actions button>svg:last-child{color:var(--as-wf-muted)}
+.as-wf-empty-add{display:flex;align-items:center;justify-content:center;gap:8px;min-height:40px;border:1px solid var(--as-wf-accent);border-radius:10px;background:var(--as-wf-accent);color:white;font-size:12px;font-weight:650;cursor:pointer}
+.as-wf-empty-add:hover{filter:brightness(1.06)}
+.as-wf-empty-flow>p{margin:0;font-size:10px;line-height:1.5;color:var(--as-wf-muted);text-align:center}
+.as-wf-picker-search{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;padding:8px;border:1px solid var(--as-wf-border);border-radius:8px;background:var(--as-wf-panel)}
+.as-wf-picker-search>svg{flex:none;color:var(--as-wf-muted)}
+.as-wf-picker-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:var(--as-wf-text);font:inherit;font-size:12px}
+.as-wf-picker-search button{flex:none;border:0;background:transparent;color:var(--as-wf-muted);cursor:pointer}
+.as-wf-picker-group>p{margin:8px 7px 5px;color:var(--as-wf-muted);font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.as-wf-picker-note{padding:12px 8px;color:var(--as-wf-muted);font-size:11px;line-height:1.45}
+.as-wf-edge-insert[data-orientation="horizontal"]{border-color:var(--as-wf-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--as-wf-accent) 12%,transparent)}
+.as-wf-advanced{margin-top:8px}
+.as-wf-advanced>summary{display:flex;align-items:center;gap:6px;min-height:28px}
+.as-wf-advanced>summary::marker{color:var(--as-wf-muted)}
+.as-wf-advanced .as-wf-inspector-section{padding-top:8px}
+@container workflow-workspace (max-width:540px){
+ .as-wf-empty-flow{padding:14px;border-radius:14px}
+ .as-wf-empty-actions{grid-template-columns:1fr}
+ .as-wf-canvas-empty{padding:14px}
+}

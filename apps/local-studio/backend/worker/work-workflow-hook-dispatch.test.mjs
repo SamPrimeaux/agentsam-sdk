@@ -36,6 +36,35 @@ async function fixture(t) {
   await DB.prepare("INSERT INTO accounts VALUES('acct_a','active','Main account','human')").run();
   await DB.prepare("INSERT INTO auth_users VALUES('user_a','active','acct_a')").run();
   await DB.prepare("INSERT INTO account_memberships VALUES('acct_a','user_a','owner','active')").run();
+  DB.exec(`
+    CREATE TABLE agentsam_approval_queue (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL, workflow_run_id TEXT, execution_step_id TEXT,
+      capability_key TEXT, workflow_key TEXT, tool_name TEXT NOT NULL DEFAULT '', tool_id TEXT,
+      tool_key TEXT NOT NULL DEFAULT '', handler_key TEXT NOT NULL DEFAULT '', route_key TEXT NOT NULL DEFAULT '',
+      action_summary TEXT NOT NULL, sanitized_input_json TEXT NOT NULL DEFAULT '{}',
+      response_json TEXT NOT NULL DEFAULT '{}', metadata_json TEXT NOT NULL DEFAULT '{}',
+      risk_level TEXT NOT NULL DEFAULT 'medium', approval_type TEXT NOT NULL DEFAULT 'workflow',
+      status TEXT NOT NULL DEFAULT 'pending', approved_by TEXT, decided_at INTEGER,
+      expires_at INTEGER, created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+    CREATE TABLE agentsam_execution_steps (
+      id TEXT PRIMARY KEY, execution_id TEXT, workflow_run_id TEXT NOT NULL, agent_run_id TEXT,
+      node_key TEXT NOT NULL, node_type TEXT, step_type TEXT, tool_name TEXT,
+      status TEXT NOT NULL DEFAULT 'pending', input_json TEXT DEFAULT '{}', output_json TEXT DEFAULT '{}',
+      error_json TEXT DEFAULT '{}', started_at INTEGER, completed_at INTEGER, latency_ms INTEGER,
+      attempt INTEGER NOT NULL DEFAULT 1, sequence_index INTEGER NOT NULL DEFAULT 0, edge_taken TEXT,
+      tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0,
+      quality_score REAL, approval_id TEXT, created_at_unix INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch()), account_id TEXT NOT NULL, capability_key TEXT,
+      tool_id TEXT, tool_key TEXT, connection_id TEXT, runtime_lease_id TEXT, orchestration_key TEXT,
+      workflow_revision INTEGER, authorized_operation TEXT, resource_type TEXT, resource_id TEXT,
+      resource_revision TEXT, provider_request_id TEXT, metadata_json TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE UNIQUE INDEX idx_hook_test_workflow_node_attempt
+      ON agentsam_execution_steps(account_id,workflow_run_id,node_key,attempt);
+    CREATE UNIQUE INDEX idx_hook_test_workflow_orchestration
+      ON agentsam_execution_steps(workflow_run_id,orchestration_key);
+  `);
   const graph=async (id,name,inputSchema)=>{
     await DB.prepare(`INSERT INTO agentsam_workflows(id,workflow_key,revision,scope_type,account_id,display_name,entry_node_key,lifecycle,input_schema_json,output_schema_json,metadata_json,ui_json)
       VALUES(?,?,1,'account','acct_a',?,'write','active',?,'{"type":"object","required":["message"]}','{}','{}')`)

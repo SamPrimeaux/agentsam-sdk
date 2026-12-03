@@ -231,7 +231,7 @@ async function recordToolHealth(env, accountId, plugin, status, startedAt, error
 export async function createLocalStudioPluginRuntime(env, accountId, options = {}) {
   let registry = await loadPluginRegistry(env, accountId);
   let plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
-  if (!plugin && (!options.toolKey || options.toolKey.startsWith('cloudflare-api-runtime.'))) {
+  if (!plugin && options.materializeCloudflare !== false && (!options.toolKey || options.toolKey.startsWith('cloudflare-api-runtime.'))) {
     await materializeCloudflarePlugin(env, accountId, { connected: true });
     registry = await loadPluginRegistry(env, accountId);
     plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
@@ -257,21 +257,23 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
       throw failure;
     }
   };
-  const mcpDispatch = async ({ tool, args }) => {
+  const mcpDispatch = async ({ tool, args, context }) => {
     const startedAt = Date.now();
     try {
       const owner = registry.plugins.find(row => row.plugin_key === tool.plugin_key);
-      const result = owner?.installation_key === 'catalog-v1'
-        ? await runRemotePluginTool(env, accountId, tool, args, options.mcpFetch || fetch)
-        : await callCloudflareMcpTool(tool.handler_config?.remote_tool || tool.handler_key, args, {
-            endpoint: tool.handler_config?.server_url,
-          });
-      if(owner)await recordToolHealth(env, accountId, owner, 'healthy', startedAt);
+      const result = tool.plugin_key === 'cloudflare-api-runtime'
+        ? await dispatch({ tool, args, context })
+        : owner?.installation_key === 'catalog-v1'
+          ? await runRemotePluginTool(env, accountId, tool, args, options.mcpFetch || fetch)
+          : await callCloudflareMcpTool(tool.handler_config?.remote_tool || tool.handler_key, args, {
+              endpoint: tool.handler_config?.server_url,
+            });
+      if(owner && tool.plugin_key !== 'cloudflare-api-runtime') await recordToolHealth(env, accountId, owner, 'healthy', startedAt);
       return result;
     } catch (error) {
       const failure = withFailureOrigin(error, 'provider');
       const owner=registry.plugins.find(row=>row.plugin_key===tool.plugin_key);
-      if(owner)await recordToolHealth(env, accountId, owner, /auth|scope|token/i.test(String(failure?.message||''))?'auth_error':'unhealthy', startedAt, failure);
+      if(owner && tool.plugin_key !== 'cloudflare-api-runtime') await recordToolHealth(env, accountId, owner, /auth|scope|token/i.test(String(failure?.message||''))?'auth_error':'unhealthy', startedAt, failure);
       throw failure;
     }
   };
@@ -351,7 +353,12 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
         : true;
     },
     requireApproval: options.requireApproval,
-    needsApproval: options.enforceAccountPolicy ? async entry=>(await evaluate(entry.tool)).needsApproval : undefined,
+    needsApproval: (options.enforceAccountPolicy || typeof options.needsApproval === 'function')
+      ? async entry => Boolean(
+          (options.enforceAccountPolicy && (await evaluate(entry.tool)).needsApproval) ||
+          (typeof options.needsApproval === 'function' && await options.needsApproval(entry))
+        )
+      : undefined,
     resolveCost: options.resolveCost,
   });
 }

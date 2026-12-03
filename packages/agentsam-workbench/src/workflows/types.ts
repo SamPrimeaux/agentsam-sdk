@@ -31,7 +31,8 @@ export type WorkflowNodeStatus =
   | "skipped"
   | "approval_pending"
   | "timed_out"
-  | "retrying";
+  | "retrying"
+  | "cancelled";
 
 export type WorkflowRunStatus =
   | "queued"
@@ -116,6 +117,9 @@ export type WorkflowCapabilityOption = {
   label: string;
   description?: string;
   ready?: boolean;
+  toolCount?: number;
+  isMutating?: boolean;
+  operations?: string[];
 };
 
 export type WorkflowToolOption = {
@@ -129,6 +133,8 @@ export type WorkflowToolOption = {
   dispatchTarget?: string | null;
   riskLevel?: string | null;
   requiresApproval?: boolean;
+  availabilityReason?: string;
+  operations?: string[];
 };
 
 export type WorkflowAgentProfileOption = {
@@ -170,17 +176,27 @@ export type WorkflowRunSummary = {
 export type WorkflowRunStep = {
   id: string;
   nodeKey: string;
+  kind?: WorkflowNodeKind | string;
+  stepType?: string | null;
   status: WorkflowNodeStatus;
   attempt?: number;
   startedAt?: number | null;
   completedAt?: number | null;
   latencyMs?: number | null;
+  durationMs?: number | null;
   errorMessage?: string | null;
   outputSummary?: string | null;
+  input?: Record<string, unknown>;
+  output?: Record<string, unknown>;
+  error?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+  edgeTaken?: string | null;
   approvalId?: string | null;
   approvalStatus?: string | null;
   capabilityKey?: string | null;
+  toolName?: string | null;
   toolKey?: string | null;
+  workflowRevision?: number | null;
   authorizedOperation?: string | null;
   resourceType?: string | null;
   resourceId?: string | null;
@@ -215,4 +231,6 @@ export type WorkflowStudioProps = {
   onChange?: (workflow: WorkflowGraph) => void;
   onRetry?: () => void;
   onClose?: () => void;
+  onOpenTriggers?: () => void;
+  onOpenRuns?: () => void;
 };

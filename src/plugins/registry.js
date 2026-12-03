@@ -352,21 +352,41 @@ export async function recordAiPluginModelDiscovery(db, value = {}) {
 }
 
 export async function recordToolCall(db, value = {}) {
-  const accountId = clean(value.accountId);
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(accountId)) throw new TypeError('authenticated_account_required');
-  const callId = clean(value.id) || id('atcl');
-  await runMutation(db, `
-    INSERT INTO agentsam_tool_call_log (
-      id, account_id, agent_run_id, conversation_id, call_index, tool_key, status, duration_ms,
-      error_code, failure_origin, cost_usd, input_tokens, output_tokens, cost_basis, source_client,
-      cache_hit, external_execution, result_source, created_at_unix, cache_eligible
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), ?)
-  `, [
-    callId, accountId, value.agentRunId || null, value.conversationId || null, value.callIndex ?? null,
+  const callId = value.id || id('atcl');
+  const common = [
+    callId, value.accountId, value.agentRunId || null, value.conversationId || null, value.callIndex ?? null,
     value.toolKey, value.status, Math.max(0, Number(value.durationMs || 0)), value.errorCode || '', value.failureOrigin || null,
     Math.max(0, Number(value.costUsd || 0)), Math.max(0, Number(value.inputTokens || 0)), Math.max(0, Number(value.outputTokens || 0)),
-    value.costBasis || 'unknown', value.sourceClient || 'agentsam-sdk', value.cacheHit ? 1 : 0, value.externalExecution === false ? 0 : 1,
-    value.resultSource || 'live', value.cacheEligible ? 1 : 0,
-  ]);
+    value.costBasis || 'unknown', value.sourceClient || 'agentsam-sdk', value.cacheHit ? 1 : 0,
+    value.externalExecution === false ? 0 : 1, value.resultSource || 'live', value.cacheEligible ? 1 : 0,
+  ];
+  const baseSql = `INSERT INTO agentsam_tool_call_log (
+    id, account_id, agent_run_id, conversation_id, call_index, tool_key, status, duration_ms,
+    error_code, failure_origin, cost_usd, input_tokens, output_tokens, cost_basis, source_client,
+    cache_hit, external_execution, result_source, created_at_unix, cache_eligible
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), ?)`;
+  const hasWorkflowContext = Boolean(value.workflowRunId || value.executionStepId || value.workflowNodeKey || value.workflowRevision != null);
+  if (!hasWorkflowContext) {
+    await runMutation(db, baseSql, common);
+    return callId;
+  }
+
+  const workflowSql = `INSERT INTO agentsam_tool_call_log (
+    id, account_id, agent_run_id, conversation_id, call_index, tool_key, status, duration_ms,
+    error_code, failure_origin, cost_usd, input_tokens, output_tokens, cost_basis, source_client,
+    cache_hit, external_execution, result_source, created_at_unix, cache_eligible,
+    workflow_run_id, execution_step_id, workflow_node_key, workflow_revision
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch(), ?, ?, ?, ?, ?)`;
+  try {
+    await runMutation(db, workflowSql, [
+      ...common, value.workflowRunId || null, value.executionStepId || null,
+      value.workflowNodeKey || null, value.workflowRevision ?? null,
+    ]);
+  } catch (error) {
+    // Older Postgres/plugin registries may not yet have the D1 workflow-correlation
+    // columns. Preserve ordinary telemetry there; D1 enforces the full correlation.
+    if (!/no such column|has no column named|column .* does not exist/i.test(String(error?.message || error))) throw error;
+    await runMutation(db, baseSql, common);
+  }
   return callId;
 }

@@ -16,7 +16,7 @@ export {
   recordAiPluginModelDiscovery,
   recordToolCall,
 } from './registry.js';
-export { createPluginRuntime, createPluginCapabilityAdapter, executeAgentSamTool } from './runtime.js';
+export { createPluginRuntime, createPluginCapabilityAdapter, executeAgentSamTool, resolvePluginDispatchTarget } from './runtime.js';
 export { resolveProjectPluginScope, resolveProjectPluginResources, resolveProjectRuntimeResources, resolveProjectVectorizeScope } from './resource-scope.js';
 export { resolveVectorizeConfig, executeVectorizeTool } from './vectorize.js';
 
