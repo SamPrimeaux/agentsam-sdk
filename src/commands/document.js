@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util';
+import { usageError } from '../errors/index.js';
 import { discoverPdfRuntime, inspectPdf, extractPdf } from '../sam/adapters/pdf-document.js';
 
 export async function runDocument(argv) {
@@ -9,7 +10,7 @@ export async function runDocument(argv) {
   } });
   const [command, source, ...extra] = positionals;
   if (extra.length || !['doctor', 'inspect', 'extract'].includes(command) || (command !== 'doctor' && !source) || (command === 'doctor' && source)) {
-    throw new Error('Use agentsam document doctor|inspect FILE.pdf|extract FILE.pdf --output NEW_DIRECTORY');
+    throw usageError('Use agentsam document doctor|inspect FILE.pdf|extract FILE.pdf --output NEW_DIRECTORY', { command: 'document', args: argv });
   }
   const result = command === 'doctor' ? await discoverPdfRuntime() :
     command === 'inspect' ? await inspectPdf(source) :
