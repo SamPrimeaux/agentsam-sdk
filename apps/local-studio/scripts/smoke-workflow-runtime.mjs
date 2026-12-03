@@ -13,9 +13,9 @@ const mf = new Miniflare(convertV4MiniflareOptions({
     { type: 'ESModule', path:worker+'test-entrypoint.js', contents: `
       import { handleWorkflowCanvasRequest } from './work-workflows.js';
       export { CanvasWorkflow } from './canvas-workflow-entrypoint.js';
-      export default { fetch: (request, env) => handleWorkflowCanvasRequest(request, env, 'account_a', 'user_a') };
+      export default { fetch: (request, env) => handleWorkflowCanvasRequest(request, env, 'user_a') };
     ` },
-    ...['work-workflows.js','work-workflow-runtime.js','canvas-workflow-entrypoint.js'].map(file=>({type:'ESModule',path:worker+file,contents:readFileSync(worker+file,'utf8')})),
+    ...['work-workflows.js','work-workflow-runtime.js','workflow-account.js','workflow-project-access.js','account-policy.js','canvas-workflow-entrypoint.js'].map(file=>({type:'ESModule',path:worker+file,contents:readFileSync(worker+file,'utf8')})),
   ],
   d1Databases: { DB: 'workflow-test' },
   workflows: { CANVAS_WORKFLOW: { name: 'canvas-workflow', className: 'CanvasWorkflow' } },
@@ -23,7 +23,15 @@ const mf = new Miniflare(convertV4MiniflareOptions({
 try {
   const DB = await mf.getD1Database('DB');
   const schema = readFileSync(new URL('./workflow-canvas-schema.sql', import.meta.url),'utf8').replace(/^--.*$/gm,'').split(';').map(x=>x.trim()).filter(Boolean);
-  await DB.batch(schema.map(x=>DB.prepare(x)));
+  const identities=[
+    'CREATE TABLE accounts(id TEXT PRIMARY KEY,status TEXT,display_name TEXT,type TEXT)',
+    'CREATE TABLE auth_users(id TEXT PRIMARY KEY,status TEXT,default_account_id TEXT)',
+    'CREATE TABLE account_memberships(account_id TEXT,user_id TEXT,role TEXT,status TEXT)',
+    "INSERT INTO accounts VALUES ('account_a','active','A','organization')",
+    "INSERT INTO auth_users VALUES ('user_a','active','account_a')",
+    "INSERT INTO account_memberships VALUES ('account_a','user_a','owner','active')",
+  ];
+  await DB.batch([...schema,...identities].map(x=>DB.prepare(x)));
   const id = 'wf_output_workerd';
   const graph = { id, revision:0, displayName:'Native Output', entryNodeKey:'done', nodes:[{ nodeKey:'done',kind:'output',title:'Print receipt' }],edges:[] };
   async function req(path,method,body,key) {

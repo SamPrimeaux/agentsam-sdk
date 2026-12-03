@@ -23,8 +23,12 @@ function workflow(overrides = {}) {
 function fixture() {
   const DB = createSqliteD1();
   DB.exec([
-    "CREATE TABLE accounts(id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active')",
+    "CREATE TABLE accounts(id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active',display_name TEXT,type TEXT DEFAULT 'human')",
     "INSERT INTO accounts(id,status) VALUES ('account_a','active'),('account_b','active')",
+    "CREATE TABLE auth_users(id TEXT PRIMARY KEY,status TEXT,default_account_id TEXT)",
+    "CREATE TABLE account_memberships(account_id TEXT,user_id TEXT,role TEXT,status TEXT)",
+    "INSERT INTO auth_users VALUES ('user_a','active','account_a'),('user_b','active','account_b')",
+    "INSERT INTO account_memberships VALUES ('account_a','user_a','owner','active'),('account_b','user_b','owner','active')",
     "CREATE TABLE agentsam_capabilities(capability_key TEXT PRIMARY KEY)",
     "CREATE TABLE agentsam_tools(id TEXT PRIMARY KEY)",
     "CREATE TABLE agentsam_workflows (id TEXT PRIMARY KEY, workflow_key TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0), scope_type TEXT NOT NULL CHECK(scope_type IN ('platform','account')), account_id TEXT REFERENCES accounts(id), display_name TEXT NOT NULL CHECK(length(trim(display_name)) > 0), description TEXT, entry_node_key TEXT, lifecycle TEXT NOT NULL CHECK(lifecycle IN ('draft','active','disabled','retired')), input_schema_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(input_schema_json)), output_schema_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(output_schema_json)), metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)), ui_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(ui_json)), created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()), CHECK((scope_type='platform' AND account_id IS NULL) OR (scope_type='account' AND account_id IS NOT NULL)))",
@@ -45,7 +49,7 @@ function request(method, body) {
 }
 
 function call(DB, method, body, accountId = 'account_a') {
-  return handleWorkRequest(request(method, body), { DB }, 'verified-user', { accountId });
+  return handleWorkRequest(request(method, body), { DB }, accountId === 'account_b' ? 'user_b' : 'user_a');
 }
 
 test('workflow drafts are routed through the authenticated Work API', async () => {
@@ -53,7 +57,7 @@ test('workflow drafts are routed through the authenticated Work API', async () =
   assert.equal(isWorkRequest(path + '/other'), false);
   const h = fixture();
   try {
-    const denied = await handleWorkRequest(request('GET'), { DB: h.DB }, 'verified-user', {});
+    const denied = await handleWorkRequest(request('GET'), { DB: h.DB }, null, {});
     assert.equal(denied.status, 401);
     const list = await call(h.DB, 'GET');
     assert.equal(list.status, 200);
@@ -178,7 +182,7 @@ test('a concurrent winner cannot be overwritten by stale child-row writes', asyn
       },
     };
 
-    const response = await handleWorkRequest(request('PUT', stale), { DB: racingDb }, 'verified-user', { accountId: 'account_a' });
+    const response = await handleWorkRequest(request('PUT', stale), { DB: racingDb }, 'user_a');
     assert.equal(response.status, 409);
     const node = await h.DB.prepare("SELECT title FROM agentsam_workflow_nodes WHERE workflow_id=? AND node_key='review'").bind(workflowId).first();
     assert.equal(node.title, 'Review brief');
