@@ -1,0 +1,154 @@
+/**
+ * agentsam runtime connect | disconnect
+ *
+ * Connects this computer to an AgentSam Local Studio: pair it with a one-time
+ * code, then (optionally) make it reachable from outside through a tunnel.
+ * Every step can be answered by prompt or by flag.
+ */
+import { cancel, confirm, intro, isCancel, outro, select, text } from '@clack/prompts';
+import {
+  DEFAULT_DAEMON_ADDRESS, normalizeServer, pairThisMachine, readMachineConfig, removeMachineConfig, reportMachine,
+} from '../lib/machine-connection.js';
+import { DEFAULT_LOCAL_PORT, TUNNEL_PROVIDERS, detectProviders, providerById } from '../tunnel/providers.js';
+import { runTunnelSession } from '../tunnel/session.js';
+
+const line = (write, v = '') => write(`${v}\n`);
+
+export function parseConnectFlags(args = []) {
+  const flags = {};
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (!arg.startsWith('--')) continue;
+    const [key, inline] = arg.slice(2).split('=');
+    const boolean = ['yes', 'json', 'local'].includes(key);
+    flags[key] = boolean ? true : (inline ?? args[++i]);
+  }
+  return flags;
+}
+
+export const CONNECT_HELP = `
+  Connect this computer to Local Studio
+
+  agentsam runtime connect
+      Walks you through it. You'll need the address of your Local Studio and a
+      pairing code (Settings → Machines & Runtimes → Add machine).
+
+  Or in one line:
+  agentsam runtime connect --server https://your-studio --code agsm-XXXX-XXXX-XXXX
+      Add --via <how> to also make this computer reachable from outside:
+        --via cloudflare | tailscale | ngrok    needs that program installed
+        --via ssh --target you@your-server      reach it from a server you own
+        --via url --address https://…           use an address you already have
+      Leave --via off to keep it on this computer only.
+      Add --yes to skip questions.
+
+  agentsam runtime disconnect
+      Stop telling Local Studio about this computer and forget its secret.
+`;
+
+async function ask(promptFn, options) {
+  const answer = await promptFn(options);
+  if (isCancel(answer)) { cancel('Cancelled. Nothing was changed.'); return undefined; }
+  return answer;
+}
+
+export async function runConnect(args = [], options = {}) {
+  const write = options.write || ((v) => process.stdout.write(v));
+  const env = options.env || process.env;
+  const flags = parseConnectFlags(args);
+  const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const prompts = { text, select, confirm, ...(options.prompts || {}) };
+  const ctx = { home: options.home, fetch: options.fetch, env };
+  if (interactive && !flags.json) intro('Connect this computer to Local Studio');
+
+  // 1. Pair (skip when already paired and no new code given).
+  let cfg = readMachineConfig(ctx.home);
+  if (cfg && !flags.code) {
+    line(write, `  Already connected to ${cfg.server}. (Use --code to connect to a different studio.)`);
+  } else {
+    let server = flags.server || cfg?.server || env.AGENTSAM_SERVER;
+    let code = flags.code;
+    if (!server) {
+      if (!interactive) { line(write, '  I need the address of your Local Studio: --server https://your-studio'); return 1; }
+      server = await ask(prompts.text, { message: 'What is the address of your Local Studio?', placeholder: 'https://agentsam.example.com', validate: (v) => { try { normalizeServer(v); } catch (e) { return e.message; } } });
+      if (server === undefined) return 1;
+    }
+    if (!code) {
+      if (!interactive) { line(write, '  I need a pairing code: --code agsm-XXXX-XXXX-XXXX\n  Make one in Local Studio → Settings → Machines & Runtimes → Add machine.'); return 1; }
+      code = await ask(prompts.text, { message: 'Pairing code (from Machines & Runtimes → Add machine)', placeholder: 'agsm-XXXX-XXXX-XXXX', validate: (v) => (String(v || '').trim() ? undefined : 'Paste the code from Local Studio') });
+      if (code === undefined) return 1;
+    }
+    try {
+      const paired = await pairThisMachine({ server, code, endpointUrl: flags.endpoint || DEFAULT_DAEMON_ADDRESS, ...ctx });
+      cfg = paired.cfg;
+      line(write, `  ✓ Paired with ${cfg.server}`);
+    } catch (error) {
+      line(write, `  ✕ ${error.message}`);
+      return 1;
+    }
+  }
+
+  // 2. How should it be reached?
+  let via = flags.via ? String(flags.via).toLowerCase() : (flags.local ? 'local' : undefined);
+  if (!via && interactive && !flags.yes) {
+    const found = detectProviders({ env });
+    via = await ask(prompts.select, {
+      message: 'Where will you use this computer from?',
+      options: [
+        { value: 'local', label: 'Only on this computer', hint: 'nothing is opened to the network' },
+        ...found.map((p) => ({ value: p.id, label: p.label, hint: `${p.installed ? 'installed' : 'not installed'} · ${p.visibility === 'public' ? 'public address' : 'private'}` })),
+        { value: 'url', label: 'An address I already have', hint: 'you run your own tunnel, VPN or proxy' },
+      ],
+    });
+    if (via === undefined) return 1;
+  }
+  via = via || 'local';
+
+  let outcome = 'This computer is connected for use on this computer only.';
+  if (via === 'url') {
+    let address = flags.address;
+    if (!address && interactive) address = await ask(prompts.text, { message: 'The https address that reaches this computer', placeholder: 'https://my-machine.example.com' });
+    if (!address || !/^https:\/\//i.test(address)) { line(write, '  The address must start with https://   (--address https://…)'); return 1; }
+    try { await reportMachine(cfg, { tunnel: { provider: 'url', publicUrl: address }, fetch: ctx.fetch }); }
+    catch (error) { line(write, `  ✕ ${error.message}`); return 1; }
+    outcome = `Local Studio will reach this computer at ${address}.`;
+  } else if (via !== 'local') {
+    const provider = providerById(via);
+    if (!provider) { line(write, `  I don't know "${via}". Choose one of: local, url, ${TUNNEL_PROVIDERS.map((p) => p.id).join(', ')}`); return 1; }
+    let target = flags.target;
+    if (provider.needs?.includes('target') && !target && interactive) {
+      target = await ask(prompts.text, { message: 'Which server should reach this computer? (user@host)', placeholder: 'you@your-server.example.com' });
+      if (target === undefined) return 1;
+    }
+    line(write, '');
+    const code = await runTunnelSession({
+      providerId: provider.id, port: Number(flags.port || DEFAULT_LOCAL_PORT), target, remotePort: flags['remote-port'],
+      yes: Boolean(flags.yes), interactive, write, env, home: ctx.home, fetch: ctx.fetch, spawn: options.spawn, onSignal: options.onSignal ?? true,
+    });
+    if (interactive && !flags.json) outro(code === 0 ? 'Done.' : 'Stopped.');
+    return code;
+  }
+
+  line(write, `  ✓ ${outcome}`);
+  line(write, '  See it in Local Studio: Settings → Machines & Runtimes.');
+  if (interactive && !flags.json) outro('Connected.');
+  return 0;
+}
+
+export async function runDisconnect(args = [], options = {}) {
+  const write = options.write || ((v) => process.stdout.write(v));
+  const flags = parseConnectFlags(args);
+  const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
+  const cfg = readMachineConfig(options.home);
+  if (!cfg) { line(write, '  This computer is not connected to a Local Studio.'); return 0; }
+  if (!flags.yes) {
+    if (!interactive) { line(write, '  Run again with --yes to disconnect.'); return 1; }
+    const ok = await (options.prompts?.confirm || confirm)({ message: `Disconnect this computer from ${cfg.server}?`, initialValue: false });
+    if (isCancel(ok) || ok !== true) { line(write, '  Okay, nothing changed.'); return 0; }
+  }
+  try { await reportMachine(cfg, { tunnel: null, fetch: options.fetch }); } catch { /* the studio may be offline; still forget locally */ }
+  removeMachineConfig(options.home);
+  line(write, '  ✓ Disconnected. This computer\'s secret was removed.');
+  line(write, `  It stays in the list at ${cfg.server} until you remove it in Machines & Runtimes.`);
+  return 0;
+}

@@ -151,10 +151,15 @@
       "aliases": [
         "agentsamd"
       ],
-      "summary": "Manage the local agentsamd runtime and daemon",
+      "summary": "Connect this computer to Local Studio and manage its background service",
       "topic": "runtime",
       "usage": [
-        "agentsam runtime --help"
+        "agentsam runtime connect                connect this computer to Local Studio (guided)",
+        "agentsam runtime disconnect",
+        "agentsam runtime status",
+        "agentsam runtime start | stop",
+        "agentsam runtime doctor                 check everything and say what to fix",
+        "agentsam runtime help                   same list, grouped by when you need it"
       ],
       "operation": null
     },
@@ -314,7 +319,7 @@
     {
       "id": "status",
       "aliases": [],
-      "summary": "Account, models, terminal, and live deploy awareness",
+      "summary": "Account, models, terminal, and deploy status",
       "topic": "runtime",
       "usage": [
         "agentsam status [--offline] [--no-discover] [--json] [-i|--interactive]"
@@ -522,10 +527,12 @@
     {
       "id": "tunnel",
       "aliases": [],
-      "summary": "Cloudflare Tunnel via Wrangler",
+      "summary": "Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address",
       "topic": "runtime",
       "usage": [
-        "agentsam tunnel"
+        "agentsam tunnel",
+        "agentsam tunnel providers",
+        "agentsam tunnel start --via <cloudflare|tailscale|ngrok|ssh>"
       ],
       "operation": null
     },
