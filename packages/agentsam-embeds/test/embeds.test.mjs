@@ -27,6 +27,13 @@ test('new marketing embeds do not ship with placeholder campaign copy or fixed c
   }
 });
 
+test('signup embeds explicitly select signup behavior so the shared form widget renders consent', () => {
+  for (const key of ['newsletter_subscribe', 'newsletter_modal', 'grow_capture']) {
+    const embed = getEmbed(key);
+    assert.equal(embed.default_config.kind, 'signup', key + ' must render the consent checkbox and signup payload');
+  }
+});
+
 test('store chat exposes the left-panel fields', () => {
   const keys = getEmbed('store_chat').editor_fields.map((f) => f.key);
   for (const k of ['greeting', 'show_featured_products', 'accent', 'style', 'icon', 'label', 'horizontal_position', 'vertical_position', 'font_size', 'border_radius']) assert.ok(keys.includes(k), k);
