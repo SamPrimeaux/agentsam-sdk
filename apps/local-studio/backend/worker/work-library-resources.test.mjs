@@ -119,7 +119,10 @@ test('AgentSam-owned artifact delivery remains owner-scoped through its platform
 test('Cloudflare account buckets are not wired as Worker R2 bindings', () => {
   const config = readFileSync(new URL('../wrangler.jsonc', import.meta.url), 'utf8');
   assert.doesNotMatch(config, /INNERANIMALMEDIA_ASSETS|CAJUNENGRAVINCOMPANY_ASSETS|AUTORAG_BUCKET|inneranimalmedia-autorag/);
-  assert.doesNotMatch(config, /"binding"\s*:\s*"IAM_API"|"service"\s*:\s*"inneranimalmedia"/);
+  // INNERANIMALMEDIA is retained only as the platform-email notification relay
+  // in notify-host.js; it is not an IAM_API or a Cloudflare account-bucket binding.
+  assert.doesNotMatch(config, /"binding"\s*:\s*"IAM_API"/);
+  assert.match(config, /"binding"\s*:\s*"INNERANIMALMEDIA"[\s\S]*?"service"\s*:\s*"inneranimalmedia"/);
   assert.match(config, /\"bucket_name\": \"artifacts\"/);
 });
 
