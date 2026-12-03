@@ -6,7 +6,7 @@ All paths below start with `/api/work/workflows`. Existing GET lists owned draft
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| POST | `/:workflowId/analyze` | Analyze the saved graph. Reports blocked steps and missing runtime bindings, without running steps. |
+| POST | `/:workflowId/analyze` | Analyze the saved graph. Reports blocked steps, missing runtime bindings and account-scoped run totals, without running steps. |
 | POST | `/:workflowId/publish` | Publish the exact saved `revision` if analysis passes. The published graph is immutable; duplicate it to edit a new draft. |
 | POST | `/:workflowId/start` | Start the published graph with `{ "input": {} }`. |
 | POST | `/:workflowId/schedule` | Schedule a single run with `{ "at": "<ISO timestamp>", "input": {} }` up to 30 days ahead. |
@@ -18,4 +18,4 @@ Commands require JSON. Start and Schedule require an `Idempotency-Key` header; r
 
 The supported execution lane is a linear chain of up to five **Agent** steps followed by **Output**, or an **Output** alone. Agent steps produce bounded JSON using the platform Workers AI binding; they cannot access tools or execute writes. Unsupported graphs, approval gates, external agent profiles, tool actions and conditional/fan-out edges remain editable drafts and are blocked from publication. Project catch-up currently requires caller-supplied evidence; it validates citation IDs and URLs but does not fetch project data on its own. Recurrence is not supported.
 
-For verification, first run `node --test apps/local-studio/backend/worker/work-workflow-runtime.test.mjs` from the repo root. After deploying to an authorized preview with the Workflow binding, exercise an Output-only draft (no model spend): analyze, publish, schedule, pause, resume, stop, then start a separate run and verify a completed D1 receipt. Next verify a read-only agent run with approved sample evidence. The local tests emulate the provider controls and do not establish that a hosted deployment succeeded.
+For verification, first run `node --test apps/local-studio/backend/worker/work-workflow-runtime.test.mjs` from the repo root. Then run `node apps/local-studio/scripts/smoke-workflow-runtime.mjs` to exercise the actual Workerd workflow engine against isolated local D1. After deploying to an authorized preview with the Workflow binding, exercise an Output-only draft (no model spend): analyze, publish, schedule, pause, resume, stop, then start a separate run and verify a completed D1 receipt. Next verify a read-only agent run with approved sample evidence. The local tests emulate the provider controls and do not establish that a hosted deployment succeeded.
