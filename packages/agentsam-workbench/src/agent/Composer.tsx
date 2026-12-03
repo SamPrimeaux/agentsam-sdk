@@ -15,6 +15,8 @@ export interface AgentComposerProps {
   toolbarStart?: ReactNode;
   /** Structured preview area for pending attachments, kept inside the composer surface. */
   attachmentPreview?: ReactNode;
+  /** Compact, non-editable context shown alongside the draft text. */
+  inputLeading?: ReactNode;
   /** Shared file-drop handling for hosts that support attachments. */
   onFilesDrop?: (files: File[]) => void | Promise<void>;
   dropHint?: string;
@@ -49,6 +51,7 @@ export function AgentComposer({
   placeholder = 'Work with AgentSam',
   toolbarStart,
   attachmentPreview,
+  inputLeading,
   onFilesDrop,
   dropHint = 'Drop files to attach',
   toolbarEnd,
@@ -96,7 +99,8 @@ export function AgentComposer({
   }
 
   // Controlled draft changes (history restore, mode changes, attachments) must resize too.
-  useEffect(() => { resize(); }, [value, maxHeight]);
+  const hasLeading = Boolean(inputLeading);
+  useEffect(() => { resize(); }, [value, maxHeight, hasLeading]);
 
   function resize() {
     const el = areaRef.current;
@@ -116,6 +120,28 @@ export function AgentComposer({
 
   const defaultSend = <button type="button" disabled={disabled || (!value.trim() && !hasPendingContent)} onClick={() => void onSend()}>Send</button>;
   const defaultStop = <button type="button" onClick={() => void onCancel?.()}>Stop</button>;
+
+  const draftInput = (
+    <textarea
+      {...textareaProps}
+      ref={areaRef}
+      value={value}
+      rows={textareaProps?.rows ?? 1}
+      placeholder={placeholder}
+      disabled={disabled}
+      className={inputClassName}
+      aria-label={textareaProps?.['aria-label'] ?? placeholder}
+      onChange={(event) => {
+        onChange(event.target.value);
+        resize();
+      }}
+      onInput={(event) => {
+        textareaProps?.onInput?.(event);
+        resize();
+      }}
+      onKeyDown={onKeyDown}
+    />
+  );
 
   return (
     <div
@@ -137,25 +163,9 @@ export function AgentComposer({
         </div>
       ) : null}
       {attachmentPreview ? <div className="agentsam-composer-attachments">{attachmentPreview}</div> : null}
-      <textarea
-        {...textareaProps}
-        ref={areaRef}
-        value={value}
-        rows={textareaProps?.rows ?? 1}
-        placeholder={placeholder}
-        disabled={disabled}
-        className={inputClassName}
-        aria-label={textareaProps?.['aria-label'] ?? placeholder}
-        onChange={(event) => {
-          onChange(event.target.value);
-          resize();
-        }}
-        onInput={(event) => {
-          textareaProps?.onInput?.(event);
-          resize();
-        }}
-        onKeyDown={onKeyDown}
-      />
+      {inputLeading
+        ? <div className="agentsam-composer-input-row">{inputLeading}{draftInput}</div>
+        : draftInput}
       <div className={toolbarClassName} role="group" aria-label="Composer controls">
         {toolbarStart}
         <span style={{ flex: 1 }} />

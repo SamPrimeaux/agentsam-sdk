@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, Copy, Download, GitBranch, MessageSquare, Pencil, Plus, Palette, ShieldCheck, Workflow, X } from 'lucide-react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import { ArrowLeft, ChevronDown, Copy, Download, GitBranch, MessageSquare, Pencil, Plus, Palette, ShieldCheck, Sparkles, Workflow, X } from 'lucide-react';
 import { WorkflowStudio, type WorkflowGraph, type WorkflowNodeKind } from '@inneranimalmedia/agentsam-workbench/workflows';
 import '@inneranimalmedia/agentsam-workbench/workflows/workflow-studio.css';
 import './workflow-workspace.css';
+import { WorkflowCover } from './WorkflowCover';
 import { brandAssetDeliverables, brandAssetFields, brandAssetPrompt, brandAssetSteps, brandAssetTemplateId } from './brand-asset-workflow';
 
 export const workflowTemplates: { id:string; title:string; description:string; category?:string; icon:typeof Workflow; steps:Array<[WorkflowNodeKind,string,string]> }[] = [
@@ -36,6 +37,21 @@ export const workflowTemplates: { id:string; title:string; description:string; c
     steps:brandAssetSteps.map(node=>[node.kind,node.title,node.description || '']) },
 ];
 
+function templateSteps(template: typeof workflowTemplates[number]) {
+  return template.steps.map(([kind, title, description], index) => ({
+    nodeKey: 'step-' + (index + 1), kind, title, description,
+  }));
+}
+function linearEdges(nodes: {nodeKey: string}[]): WorkflowGraph['edges'] {
+  return nodes.slice(1).map((node, index) => ({
+    fromNodeKey: nodes[index].nodeKey, toNodeKey: node.nodeKey, conditionType: 'always',
+  }));
+}
+const templatePreviews = workflowTemplates.map(template => {
+  const nodes = templateSteps(template);
+  return { template, graph: { nodes, edges: linearEdges(nodes), entryNodeKey: nodes[0]?.nodeKey } };
+});
+
 type Note = { id:string; text:string };
 type Discussion = { title:string; notes:Note[] };
 const endpoint = import.meta.env.DEV ? '/api/local/workflow-canvas' : '/api/work/workflows';
@@ -48,16 +64,15 @@ async function request<T>(graph?:WorkflowGraph):Promise<T> {
 }
 function createGraph(template?:typeof workflowTemplates[number]):WorkflowGraph {
   const id='wf_'+crypto.randomUUID();
-  const steps=template?.steps.map(([kind,title,description],index)=>({
-    nodeKey:'step-'+(index+1),kind,title,description,
-    config:kind==='approval'?{action_summary:description}:{},
+  const steps=template ? templateSteps(template).map((node,index)=>({
+    ...node, config:node.kind==='approval'?{action_summary:node.description}:{},
     ui:{position:{x:40,y:35+index*148}},
-  })) || [];
+  })) : [];
   const isBrandAssetTemplate=template?.id===brandAssetTemplateId;
   const nodes=isBrandAssetTemplate?brandAssetSteps.map((node,index)=>({...node,ui:{position:{x:40,y:35+index*148}}})):steps;
   return { id, workflowKey:id, scopeType:'platform', lifecycle:'draft', revision:0, displayName:template?.title||'Untitled workflow',
     description:template?.description, ...(template?{metadata:{templateId:template.id,templateVersion:1}}:{}), entryNodeKey:nodes[0]?.nodeKey, nodes,
-    edges:nodes.slice(1).map((node,index)=>({fromNodeKey:nodes[index].nodeKey,toNodeKey:node.nodeKey,conditionType:'always'})),
+    edges:linearEdges(nodes),
   };
 }
 
@@ -70,9 +85,10 @@ export async function createWorkflowFromTemplate(templateId: string): Promise<Wo
 export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:{
   onClose:()=>void;
   canvasTools?: ReactNode;
-  onAsk?:(title:string,text:string)=>void;
+  onAsk?:(title:string,text:string,intent?:'create'|'preview'|'discuss')=>void;
   initialDraft?:WorkflowGraph|null;
 }) {
+  const libraryId=useId();
   const [drafts,setDrafts]=useState<WorkflowGraph[]>(initialDraft ? [initialDraft] : []);
   const [graph,setGraph]=useState<WorkflowGraph|null>(initialDraft);
   const [chat,setChat]=useState(false);
@@ -128,7 +144,7 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
       <button className="pt-wf-icon" title="Workflow library" aria-label="Workflow library" onClick={()=>{if(JSON.stringify(graph)!==JSON.stringify(drafts.find(item=>item.id===graph.id))&&!window.confirm('Leave this workflow and discard unsaved changes?'))return;setGraph(null);setActions(false);}}><ArrowLeft size={18}/></button>
       <div className="pt-wf-menu-wrap">
         {renameWorkflow?<form onSubmit={event=>{event.preventDefault();const title=String(new FormData(event.currentTarget).get('title')||'').trim();if(title){const next={...graph,displayName:title};setGraph(next);void save(next).then(setGraph).catch(cause=>setError((cause as Error).message));}setRenameWorkflow(false);}}><input name="title" aria-label="Workflow title" maxLength={160} required autoFocus defaultValue={graph.displayName} onFocus={event=>event.currentTarget.select()} onKeyDown={event=>{if(event.key==='Escape')setRenameWorkflow(false);}}/><button type="submit">Done</button></form>:<button className="pt-wf-bar-title" aria-label="Workflow actions" aria-expanded={actions} onClick={()=>setActions(!actions)}><Workflow size={17}/><span>{graph.displayName}</span><ChevronDown size={14}/></button>}
-        {actions&&<div className="pt-wf-popover"><button onClick={()=>{setActions(false);setRenameWorkflow(true);}}><Pencil size={15}/> Rename workflow</button><button disabled={busy} onClick={()=>{const id='wf_'+crypto.randomUUID();void create({...graph,id,workflowKey:id,revision:0,lifecycle:'draft',displayName:graph.displayName+' copy'});}}><Copy size={15}/> Duplicate draft</button><button onClick={exportDraft}><Download size={15}/> Export workflow JSON</button>{onAsk&&<button onClick={()=>{setActions(false);onAsk(graph.displayName,graph.description||'');}}><MessageSquare size={15}/> Open AgentSam chat</button>}</div>}
+        {actions&&<div className="pt-wf-popover"><button onClick={()=>{setActions(false);setRenameWorkflow(true);}}><Pencil size={15}/> Rename workflow</button><button disabled={busy} onClick={()=>{const id='wf_'+crypto.randomUUID();void create({...graph,id,workflowKey:id,revision:0,lifecycle:'draft',displayName:graph.displayName+' copy'});}}><Copy size={15}/> Duplicate draft</button><button onClick={exportDraft}><Download size={15}/> Export workflow JSON</button>{onAsk&&<button onClick={()=>{setActions(false);onAsk(graph.displayName,graph.description||'','discuss');}}><MessageSquare size={15}/> Open AgentSam chat</button>}</div>}
       </div>
       {isBrandAssetTemplate&&<button type="button" className="pt-wf-icon" aria-label="Configure brand workflow" aria-pressed={setupOpen} title="Configure brand workflow" onClick={()=>{setSetupOpen(!setupOpen);setChat(false);}}><Palette size={18}/></button>}
       <div className="pt-wf-mode" aria-label="Workspace view">
@@ -156,7 +172,7 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
           setBusy(true);setError('');
           void save({...graph,metadata:{...graph.metadata,setup}}).then(saved=>{
             setGraph(saved);
-            if(preview)onAsk?.(saved.displayName,brandAssetPrompt(setup,saved.nodes));
+            if(preview)onAsk?.(saved.displayName,brandAssetPrompt(setup,saved.nodes),'preview');
             setSetupOpen(false);
           }).catch(cause=>setError((cause as Error).message)).finally(()=>setBusy(false));
         }}>
@@ -179,15 +195,39 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
         <form className="pt-wf-compose" onSubmit={event=>{event.preventDefault();const text=note.trim();if(text)void commitDiscussion({...discussion,notes:[...discussion.notes,{id:crypto.randomUUID(),text}]}).then(ok=>{if(ok)setNote('');});}}>
           <textarea aria-label="Discussion note" placeholder="Add a local note…" value={note} maxLength={6000} onChange={event=>setNote(event.target.value)}/>
           <button className="pt-wf-primary" disabled={!note.trim()||busy}>Add note</button>
-          {onAsk&&<button type="button" disabled={!note.trim()} onClick={()=>onAsk(graph.displayName,note.trim())}>Draft with AgentSam</button>}
+          {onAsk&&<button type="button" disabled={!note.trim()} onClick={()=>onAsk(graph.displayName,note.trim(),'discuss')}>Draft with AgentSam</button>}
         </form>
       </aside>}
     </div> : <main className="pt-wf-library">
-      <h1>Workflows</h1>
-      <p>Choose a reusable workflow, edit its steps and review it before connecting live actions.</p>
-      <div className="pt-wf-templates">{[...workflowTemplates].sort((a,b)=>{const order=["customer-follow-up","team-onboarding","weekly-project-digest"];const rank=(id:string)=>order.includes(id)?order.indexOf(id):99;return rank(a.id)-rank(b.id)}).map(template=><button disabled={loading||busy} key={template.id} onClick={()=>void create(createGraph(template))}><span className="pt-wf-template-preview" aria-hidden="true"><svg viewBox="0 0 240 112"><path d="M120 28v15m0 26v15" stroke="currentColor" opacity=".32" strokeDasharray="3 3"/>{template.steps.slice(0,3).map(([kind,title],index)=><g key={index} transform={'translate(30 '+(5+index*36)+')'}><rect width="180" height="29" rx="7" fill="var(--pt-panel)" stroke="var(--pt-border)"/><rect x="6" y="6" width="17" height="17" rx="5" fill="var(--pt-hover)"/><path d={kind==='output'?'M11 14h7m-3-3 3 3-3 3':'M10 14l3 3 5-6'} fill="none" stroke="var(--pt-accent)" strokeWidth="1.4"/><text x="29" y="17" fontSize="9" fill="currentColor">{title.length>28?title.slice(0,27)+'…':title}</text></g>)}</svg></span><strong>{template.title}</strong><span>{template.description}</span><span className="pt-wf-template-link">Review draft <ArrowRight size={15}/></span></button>)}</div>
-      <h2>Your drafts</h2>
-      {loading?<p>Loading drafts…</p>:drafts.length?<div className="pt-wf-drafts">{drafts.map(item=><button key={item.id} onClick={()=>open(item)}><Workflow size={17}/><strong>{item.displayName}</strong><span>{item.nodes.length} steps</span><ArrowRight size={16}/></button>)}</div>:<p>Your saved workflow drafts will appear here.</p>}
+      <div className="pt-wf-library-heading">
+        <div><h1>Workflows</h1><p className="pt-wf-library-intro">Pick up where you left off or start from a template.</p></div>
+        {onAsk && <button type="button" className="pt-wf-ask" onClick={() => onAsk('Workflow Creator', 'Help me create a workflow', 'create')}><Sparkles size={15} aria-hidden="true"/>Create with AgentSam</button>}
+      </div>
+      <section className="pt-wf-collection" aria-labelledby={libraryId + "-saved"} aria-busy={loading}>
+        <h2 id={libraryId + "-saved"}>Saved workflows</h2>
+        {loading ? <p className="pt-wf-library-note" role="status">Loading saved workflows…</p> :
+          drafts.length ? <div className="pt-wf-gallery">
+            {drafts.map(item => <button type="button" className="pt-wf-card" key={item.id} onClick={() => open(item)}>
+              <WorkflowCover graph={item}/>
+              <span className="pt-wf-card-title">{item.displayName}</span>
+              <span className="pt-wf-card-meta">{item.nodes.length === 1 ? '1 step' : item.nodes.length + ' steps'}</span>
+            </button>)}
+          </div> : !error && <div className="pt-wf-empty">
+            <Workflow size={20} aria-hidden="true"/>
+            <div><strong>No saved workflows yet</strong><p>Your saved workflow drafts will appear here.</p></div>
+            <button type="button" onClick={() => void create(createGraph())} disabled={busy}>New draft</button>
+          </div>}
+      </section>
+      <section className="pt-wf-collection" aria-labelledby={libraryId + "-templates"}>
+        <h2 id={libraryId + "-templates"}>Start from a template</h2>
+        <div className="pt-wf-gallery">
+          {templatePreviews.map(({ template, graph: preview }) => <button type="button" className="pt-wf-card" key={template.id} disabled={loading || busy} onClick={() => void create(createGraph(template))}>
+            <WorkflowCover graph={preview}/>
+            <span className="pt-wf-card-title">{template.title}</span>
+            <span className="pt-wf-card-meta pt-wf-card-description">{template.description}</span>
+          </button>)}
+        </div>
+      </section>
     </main>}
   </div>;
 }

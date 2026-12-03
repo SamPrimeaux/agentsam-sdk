@@ -16,6 +16,7 @@ import { selectStudioWorkspaceForTurn } from "@inneranimalmedia/agentsam-local-s
 import { localStudioRuntimeVisuals } from "@/lib/runtime-visuals/local-studio-runtime";
 import { DEFAULT_LOCAL_WORKSPACE_URL } from "@/lib/work/workspace-fs";
 import { selectProjectTrails } from "./thread-selectors";
+import { creationPrompt, formatCreationSkill, restoreCreationDrafts, type CreationSkill } from "./creation-skill";
 import type {
   Artifact,
   ChatMessage,
@@ -192,6 +193,7 @@ type FollowupQueuedSend = {
   runMode: AgentRunMode;
   createdAt: number;
   annotations?: PendingAnnotation[];
+  creationSkill?: CreationSkill;
 };
 
 /** Unsent composer resources survive Chat / Work / floating Stage transitions.
@@ -217,6 +219,7 @@ type WorkState = {
   chats: Chat[];
   activeChatId: string;
   drafts: Record<string, string>;
+  draftCreationSkills: Record<string, CreationSkill>;
   pendingComposerAttachments: Record<string, ComposerAttachment[]>;
   pendingAnnotations: Record<string, PendingAnnotation[]>;
   sidebarOpen: boolean;
@@ -256,6 +259,8 @@ type WorkState = {
   setHydrated: (value: boolean) => void;
   setSearch: (value: string) => void;
   setDraft: (id: string, value: string) => void;
+  setCreationDraft: (id: string, skill: CreationSkill, visiblePrompt?: string) => void;
+  removeCreationSkill: (id: string) => void;
   setPendingComposerAttachments: (id: string, next: ComposerAttachment[] | ((current: ComposerAttachment[]) => ComposerAttachment[])) => void;
   setPendingAnnotations: (id: string, next: PendingAnnotation[] | ((current: PendingAnnotation[]) => PendingAnnotation[])) => void;
   setNavView: (view: NavView) => void;
@@ -313,7 +318,7 @@ type WorkState = {
     targetId: string,
     targetKind: "chat" | "side",
     text?: string,
-    context?: { projectId?: string; modelSelection?: StudioModelSelection; runMode?: AgentRunMode; queuedAnnotations?: PendingAnnotation[]; attachments?: ChatAttachmentReference[] },
+    context?: { projectId?: string; modelSelection?: StudioModelSelection; runMode?: AgentRunMode; queuedAnnotations?: PendingAnnotation[]; queuedCreationSkill?: CreationSkill; attachments?: ChatAttachmentReference[] },
   ) => Promise<void>;
   stop: (id: string) => void;
   removeFollowup: (id: string) => void;
@@ -332,6 +337,7 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
   | "chats"
   | "activeChatId"
   | "drafts"
+  | "draftCreationSkills"
   | "sidebarOpen"
   | "sideOpen"
   | "sideFocused"
@@ -395,7 +401,7 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
     activeCodeSessionId,
     chats,
     activeChatId: chats.some((t) => t.id === raw?.activeChatId) ? raw!.activeChatId! : chats[0]!.id,
-    drafts: raw?.drafts ?? {},
+    ...restoreCreationDrafts(raw?.drafts, raw?.draftCreationSkills),
     sidebarOpen: raw?.sidebarOpen ?? true,
     sideOpen: raw?.sideOpen ?? false,
     sideFocused: raw?.sideFocused ?? false,
@@ -521,6 +527,19 @@ export const useWorkStore = create<WorkState>()(
       setHydrated: (value) => set({ hydrated: value }),
       setSearch: (search) => set({ search }),
       setDraft: (id, value) => set((s) => ({ drafts: { ...s.drafts, [id]: value } })),
+      setCreationDraft: (id, skill, visiblePrompt) => set((s) => {
+        const draft = s.drafts[id]?.trimEnd();
+        // Re-opening the same action leaves an edited, unsent request intact.
+        if (draft && JSON.stringify(s.draftCreationSkills[id]) === JSON.stringify(skill)) return s;
+        return {
+          drafts: { ...s.drafts, [id]: [draft, visiblePrompt?.trim() || creationPrompt(skill)].filter(Boolean).join("\n\n") },
+          draftCreationSkills: { ...s.draftCreationSkills, [id]: skill },
+        };
+      }),
+      removeCreationSkill: (id) => set((s) => {
+        const { [id]: _removed, ...rest } = s.draftCreationSkills;
+        return { draftCreationSkills: rest };
+      }),
       setPendingComposerAttachments: (id, next) => set((s) => ({
         pendingComposerAttachments: {
           ...s.pendingComposerAttachments,
@@ -567,7 +586,7 @@ export const useWorkStore = create<WorkState>()(
       setActiveChat: (id) => set({ activeChatId: id, navView: "chats" }),
       startChat: () => {
         const current = get().chats.find((t) => t.id === get().activeChatId);
-        if (current && current.messages.length === 0 && (current.title === "New chat" || current.title === "New session")) {
+        if (current && current.messages.length === 0 && !get().drafts[current.id]?.trim() && !get().draftCreationSkills[current.id] && !get().pendingComposerAttachments[current.id]?.length && !get().pendingAnnotations[current.id]?.length && (current.title === "New chat" || current.title === "New session")) {
           return current.id;
         }
         const chat = newChat({ projectId: get().activeProjectId });
@@ -639,7 +658,7 @@ export const useWorkStore = create<WorkState>()(
           ))
             .slice(-16)
             .map((m) => ({
-            role: m.role, content: m.content + formatAnnotationContext(m.metadata?.annotations),
+            role: m.role, content: m.content + formatCreationSkill(m.metadata?.creationSkill) + formatAnnotationContext(m.metadata?.annotations),
             attachments: Array.isArray(m.metadata?.attachments)
               ? m.metadata.attachments as ChatAttachmentReference[] : [],
           }));
@@ -805,6 +824,7 @@ export const useWorkStore = create<WorkState>()(
           chats: s.chats.map((t) => (t.id === id ? { ...t, pinned: !t.pinned } : t)),
         })),
       deleteChat: (id) => {
+        get().removeCreationSkill(id);
         get().stop(id);
         localStudioRuntimeVisuals.releaseSurface(id);
         set((s) => {
@@ -1109,6 +1129,7 @@ export const useWorkStore = create<WorkState>()(
             confirmDiscardId: s.confirmDiscardId === id ? null : s.confirmDiscardId,
           };
         });
+        get().removeCreationSkill(id);
         get().stop(id);
         localStudioRuntimeVisuals.releaseSurface(id);
       },
@@ -1228,6 +1249,7 @@ export const useWorkStore = create<WorkState>()(
           modelSelection: next.modelSelection,
           runMode: next.runMode,
           queuedAnnotations: next.annotations ?? [],
+          queuedCreationSkill: next.creationSkill,
         });
       },
       send: async (targetId, targetKind, text, context) => {
@@ -1246,6 +1268,7 @@ export const useWorkStore = create<WorkState>()(
         }
         const fromQueue = context?.queuedAnnotations !== undefined;
         const annotations = context?.queuedAnnotations ?? state.pendingAnnotations[targetId] ?? [];
+        const creationSkill = fromQueue ? context?.queuedCreationSkill : state.draftCreationSkills[targetId];
         const draft = (text ?? state.drafts[targetId] ?? "").trim() || (annotations.length ? 'Review selected annotation' : '');
         if (!draft && !pendingAttachments.length && !annotations.length) return;
         // Preserve unsent annotations rather than losing their context in an offline/queued turn.
@@ -1263,7 +1286,9 @@ export const useWorkStore = create<WorkState>()(
             runMode: context?.runMode ?? state.runModes[targetId] ?? defaultRunModeForTarget(targetKind),
             createdAt: Date.now(),
             annotations: annotations.length ? structuredClone(annotations) : undefined,
+            creationSkill,
           };
+          get().removeCreationSkill(targetId);
           set((s) => ({
             drafts: { ...s.drafts, [targetId]: "" },
             pendingAnnotations: { ...s.pendingAnnotations, [targetId]: [] },
@@ -1284,11 +1309,13 @@ export const useWorkStore = create<WorkState>()(
             runMode: context?.runMode ?? state.runModes[targetId] ?? defaultRunModeForTarget(targetKind),
             createdAt: Date.now(),
           };
+          if (!fromQueue) get().removeCreationSkill(targetId);
           const userMsg: ChatMessage = {
             id: uid(),
             role: "user",
             content: queued.text,
             createdAt: Date.now(),
+            ...(creationSkill ? { metadata: { creationSkill } } : {}),
           };
           const note: ChatMessage = {
             id: noteId,
@@ -1329,12 +1356,14 @@ export const useWorkStore = create<WorkState>()(
           role: "user",
           content: draft.slice(0, 12000),
           createdAt: Date.now(),
-          ...((pendingAttachments.length || annotations.length) ? { metadata: {
+          ...((pendingAttachments.length || annotations.length || creationSkill) ? { metadata: {
+            ...(creationSkill ? { creationSkill } : {}),
             ...(pendingAttachments.length ? { attachments: pendingAttachments } : {}),
             ...(annotations.length ? { annotations } : {}),
           } } : {}),
         };
         if (annotations.length && !fromQueue) get().setPendingAnnotations(targetId, []);
+        if (creationSkill && !fromQueue) get().removeCreationSkill(targetId);
         const assistantId = uid();
         const assistantMsg: ChatMessage = {
           id: assistantId,
@@ -1422,7 +1451,7 @@ export const useWorkStore = create<WorkState>()(
           ))
           .slice(-16)
           .map((m) => ({
-            role: m.role, content: m.content + formatAnnotationContext(m.metadata?.annotations),
+            role: m.role, content: m.content + formatCreationSkill(m.metadata?.creationSkill) + formatAnnotationContext(m.metadata?.annotations),
             attachments: Array.isArray(m.metadata?.attachments)
               ? m.metadata.attachments as ChatAttachmentReference[] : [],
           }));
@@ -1620,6 +1649,7 @@ export const useWorkStore = create<WorkState>()(
                 modelSelection: next.modelSelection,
                 runMode: next.runMode,
                 queuedAnnotations: next.annotations ?? [],
+                queuedCreationSkill: next.creationSkill,
               });
             }
           }
@@ -1703,6 +1733,7 @@ export const useWorkStore = create<WorkState>()(
         chats: s.chats,
         activeChatId: s.activeChatId,
         drafts: s.drafts,
+        draftCreationSkills: s.draftCreationSkills,
         sidebarOpen: s.sidebarOpen,
         sideOpen: s.sideOpen,
         sideFocused: s.sideFocused,

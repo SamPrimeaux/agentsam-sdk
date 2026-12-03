@@ -306,3 +306,18 @@
 .as-wf-edge-insert{position:absolute;z-index:3;transform:translate(-50%,-50%)}
 .as-wf-edge-insert:hover,.as-wf-mobile-insert:hover{border-color:var(--as-wf-accent);color:var(--as-wf-accent)}
 @container (max-width:680px){.as-wf-mobile-node{min-height:56px;border-radius:12px}.as-wf-mobile-node__body strong{font-size:13px;white-space:normal}.as-wf-mobile-node__body small{font-size:11px;white-space:normal}.as-wf-mobile-branches{min-height:35px;padding-left:13px;gap:8px}.as-wf-mobile-branches span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.as-wf-mobile-insert{position:relative;z-index:2;flex:none}.as-wf-mobile-flow__item{padding-bottom:4px}}
+
+/* The default editor describes what a step does; implementation detail stays in Advanced. */
+.as-wf-node-menu {max-height:min(52dvh,420px);overflow:auto;overscroll-behavior:contain}
+.as-wf-picker-search{position:sticky;top:-6px;z-index:1;display:flex;gap:5px;padding:5px;background:var(--as-wf-panel)}
+.as-wf-picker-search input{min-width:0;flex:1;padding:6px 8px;border-radius:6px;border:1px solid var(--as-wf-border);background:var(--as-wf-bg);color:var(--as-wf-text)}
+.as-wf-node-menu .as-wf-picker-search button{display:grid;place-items:center;grid-template-columns:auto;padding:5px}
+.as-wf-picker-group{display:grid}
+.as-wf-picker-group>p,.as-wf-picker-note{margin:3px 7px;color:var(--as-wf-muted);font-size:11px}
+.as-wf-picker-group>p{font-weight:650}
+.as-wf-picker-note{padding:5px 2px}
+.as-wf-advanced{padding:8px 0;border-top:1px solid var(--as-wf-border)}
+.as-wf-advanced>summary{cursor:pointer;color:var(--as-wf-muted);font-size:11px}
+.as-wf-advanced[open]>summary{margin-bottom:10px;color:var(--as-wf-text)}
+.as-wf-advanced>.as-wf-inspector-section:first-of-type{border-top:0;padding-top:0}
+.as-wf-advanced>.as-wf-field{margin-block:8px}

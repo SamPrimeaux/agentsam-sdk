@@ -1,6 +1,6 @@
 import { ASK_AGENTSAM_LAUNCH_EVENT } from '@inneranimalmedia/agentsam-workbench/widgets';
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, ArrowUp, FolderOpen, ImagePlus, Maximize2, Mic, FileCode, FileText, Monitor, Palette, Paperclip, Pause, Play, Plug, Square, Target, Trash2, X } from "lucide-react";
+import { AudioLines, ArrowUp, FolderOpen, ImagePlus, Maximize2, Mic, FileCode, FileText, Monitor, Palette, Paperclip, Pause, Play, Plug, Square, Target, Trash2, Workflow, X } from "lucide-react";
 import { AgentComposer, GoalStatusStrip } from "@inneranimalmedia/agentsam-workbench/agent";
 import { Button } from "@/components/ui/button";
 import { IconAction } from "@/components/ui/icon-action";
@@ -23,6 +23,7 @@ import { buildNavigateDeepLink } from "@/lib/desktop/open-deep-link";
 import { VoiceMode as VoiceSession } from "./voice-mode";
 import { startDictation, canDictate } from "./voice-session";
 import "./work-voice.css";
+import { CREATION_SKILL_LABELS } from "@/lib/work/creation-skill";
 
 const EMPTY_PENDING_ATTACHMENTS: ComposerAttachment[] = [];
 const EMPTY_PENDING_ANNOTATIONS: PendingAnnotation[] = [];
@@ -65,6 +66,8 @@ export function Composer({
   codeMode?: boolean;
 }) {
   const value = useWorkStore((s) => s.drafts[targetId] ?? "");
+  const creationSkill = useWorkStore((s) => s.draftCreationSkills[targetId]);
+  const removeCreationSkill = useWorkStore((s) => s.removeCreationSkill);
   const { user } = useCurrentUserState();
   const [staging, setStaging] = useState(false);
   const stagingRef = useRef(false);
@@ -321,6 +324,18 @@ export function Composer({
     finally { setSubmitting(false); }
   }
 
+  const creationSkillChip = creationSkill ? (
+    <div className="as-composer-context-chip as-composer-creation-chip" data-composer-skill={creationSkill.kind}>
+      {creationSkill.kind === "plugin" ? <Plug size={14} aria-hidden="true" /> : <Workflow size={14} aria-hidden="true" />}
+      <span>{CREATION_SKILL_LABELS[creationSkill.kind]}</span>
+      <IconAction type="button" size="icon-sm" variant="ghost" className="as-composer-context-remove"
+        label={`Remove ${CREATION_SKILL_LABELS[creationSkill.kind]} skill`}
+        onClick={() => removeCreationSkill(targetId)}>
+        <X className="size-3.5" />
+      </IconAction>
+    </div>
+  ) : null;
+
   const attachmentPreview = (pendingAttachments.length || pendingAnnotations.length) ? (
     <div className="as-composer-attachment-preview" role="group" aria-label="Message context and attached files">
       <div className="as-composer-attachment-grid">
@@ -518,11 +533,12 @@ export function Composer({
         toolbarStart={<>{trigger}{codeMode && <CodeApprovalMenu sessionId={targetId}/>}{imageMode ? <button type="button" className="as-work-mode-indicator" onClick={() => setImageMode(false)} title="Leave image creation mode"><ImagePlus size={14}/> Image creation <X size={13}/></button> : null}</>}
         toolbarEnd={<><ModelSelect workStyle gauge /><IconAction type="button" size="icon-sm" variant="ghost" className="as-composer-dictate rounded-full" data-listening={dictating} label={dictating ? 'Stop dictation' : 'Dictate'} onClick={beginDictation}><Mic size={17}/></IconAction></>}
         attachmentPreview={attachmentPreview}
+        inputLeading={creationSkillChip}
         onFilesDrop={files => onFiles(files)}
         dropHint="Drop files to attach"
         sendControl={sendControl}
         cancelControl={cancelControl}
-        containerClassName={cn('agentsam-composer-surface mx-auto flex w-full min-w-0 max-w-6xl flex-col rounded-2xl bg-card p-2 pl-3 shadow-hairline', contextual && 'as-image-context-composer', workMode && 'as-work-composer-surface', codeMode && 'as-code-composer-surface', artifactContext && 'as-artifact-composer', (value.trim() || pendingAttachments.length || pendingAnnotations.length) && 'has-draft')}
+        containerClassName={cn('agentsam-composer-surface mx-auto flex w-full min-w-0 max-w-6xl flex-col rounded-2xl bg-card p-2 pl-3 shadow-hairline', contextual && 'as-image-context-composer', workMode && 'as-work-composer-surface', codeMode && 'as-code-composer-surface', artifactContext && 'as-artifact-composer', (value.trim() || creationSkill || pendingAttachments.length || pendingAnnotations.length) && 'has-draft')}
         inputClassName={cn(
           "flex min-h-[44px] max-h-52 w-full resize-none rounded-lg bg-transparent px-1 py-2.5 text-sm text-foreground placeholder:text-muted-foreground",
           "focus:outline-none focus-visible:outline-none focus-visible:shadow-none disabled:cursor-not-allowed disabled:opacity-40",

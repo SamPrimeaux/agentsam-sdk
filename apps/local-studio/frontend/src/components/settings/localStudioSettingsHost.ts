@@ -869,18 +869,9 @@ export const localStudioSettingsHost: SettingsHost = {
     }));
   },
   startPluginCreation() {
-    const current = useWorkStore.getState();
-    const active = current.chats.find((chat) => chat.id === current.activeChatId);
-    const hasUnsentDraft = Boolean(current.activeChatId && current.drafts[current.activeChatId]?.trim());
-    if (active && active.messages.length === 0 && hasUnsentDraft) {
-      useWorkStore.setState({ activeChatId: undefined });
-    }
     const state = useWorkStore.getState();
     const chatId = state.startChat();
-    state.setDraft(
-      chatId,
-      "Help me build the AgentSam Plugin Creator plugin: a user-facing, AI-assisted tool that helps people create, configure, test, package, install, and maintain other AgentSam plugins. Treat this as a production product, not a demo. First clarify the intended users and creation workflow. Then design the plugin's own manifest, guided UI, tool and input/output schemas, provider connections and OAuth scopes, account ownership, permission and approval boundaries, and full CRUD for user-owned plugin definitions and settings. Include validation, safe defaults, tests, packaging, versioning, and installation. Keep internal registries and implementation details behind clear user-facing screens. Do not invent capabilities, expose secrets, or grant permissions. Confirm the brief before creating code, then produce the complete plugin package and implementation plan.",
-    );
+    state.setCreationDraft(chatId, { kind: "plugin" });
     state.setRunMode(chatId, "agent");
     state.setActiveApplication("agentsam");
     state.setWorkSurface("chat");
