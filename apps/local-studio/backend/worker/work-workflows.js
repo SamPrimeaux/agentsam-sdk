@@ -1,3 +1,5 @@
+import { handleWorkflowRuntimeRequest, isWorkflowRuntimeRequest } from './work-workflow-runtime.js';
+
 const PATH = "/api/work/workflows";
 const MAX_BODY_BYTES = 512 * 1024;
 const WORKFLOW_ID = /^wf_[a-zA-Z0-9_-]{8,80}$/;
@@ -224,6 +226,10 @@ async function listWorkflows(db, accountId, { all = false } = {}) {
   }));
 }
 
+export async function loadAccountWorkflow(db, accountId, id) {
+  return (await listWorkflows(db, accountId, id))[0] || null;
+}
+
 function newRowId(prefix) {
   return prefix + crypto.randomUUID().replaceAll("-", "");
 }
@@ -341,7 +347,7 @@ function isConstraintError(error) {
 }
 
 export function isWorkflowCanvasRequest(pathname) {
-  return pathname === PATH || pathname === `${PATH}/runs`;
+  return pathname === PATH || pathname === `${PATH}/runs` || isWorkflowRuntimeRequest(pathname);
 }
 
 function mapRun(row) {
@@ -371,12 +377,19 @@ async function listRuns(db, accountId, url) {
   return (result?.results || []).map(mapRun);
 }
 
-export async function handleWorkflowCanvasRequest(request, env, accountId) {
+export async function handleWorkflowCanvasRequest(request, env, accountId, actorId) {
   if (!accountId) return json({ ok: false, error: "unauthorized" }, 401);
   if (!env?.DB?.prepare || typeof env.DB.batch !== "function") {
     return json({ ok: false, error: "workflow_storage_unavailable" }, 503);
   }
 
+  if (isWorkflowRuntimeRequest(new URL(request.url).pathname)) {
+    try {
+      return await handleWorkflowRuntimeRequest(request, env, accountId, id => loadAccountWorkflow(env.DB, accountId, id), actorId);
+    } catch {
+      return json({ ok: false, error: "Workflow storage is unavailable." }, 503);
+    }
+  }
   const method = request.method.toUpperCase();
   const url = new URL(request.url);
   if (url.pathname === `${PATH}/runs`) {

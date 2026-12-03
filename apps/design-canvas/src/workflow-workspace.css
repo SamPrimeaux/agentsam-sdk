@@ -116,3 +116,10 @@
  .pt-wf-workspace .as-wf-inspector{max-width:100%;min-width:0}
  .pt-wf-discussion{width:100%;max-width:100%;border-left:0}
 }
+
+.pt-wf-run-panel { overflow: auto; padding: 12px; gap: 12px; }
+.pt-wf-run-panel label { display: grid; gap: 4px; }
+.pt-wf-run-panel textarea { width: 100%; min-height: 7em; resize: vertical; }
+.pt-wf-run-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pt-wf-run-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pt-wf-run-record { border-top: 1px solid var(--pt-border); padding-block: 8px; display: grid; gap: 6px; }
