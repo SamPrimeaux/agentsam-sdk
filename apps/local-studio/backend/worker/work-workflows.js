@@ -240,6 +240,7 @@ async function listWorkflows(db, accountId, { all = false, id = null, projectId 
 }
 
 export async function loadAccountWorkflow(db, accountId, id) {
+  if (!accountId || !id) return null;
   return (await listWorkflows(db, accountId, { all: true, id }))[0] || null;
 }
 

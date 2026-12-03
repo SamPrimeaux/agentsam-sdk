@@ -256,6 +256,16 @@ async function settingsRequest<T extends {ok?:boolean;error?:string}>(
   return payload;
 }
 
+export const studioHooksApi = {
+  list: () => settingsRequest<{ok:boolean;hooks?:StudioHookApiRecord[];access?:CatalogAccess}>("/api/settings/hooks"),
+  workflows: () => settingsRequest<{ok:boolean;workflows?:Array<{id:string;name:string;workflowKey:string;revision:number;accountId:string;accountName:string}>}>("/api/settings/hooks/workflows"),
+  executions: (id:string) => settingsRequest<{ok:boolean;executions?:Array<{id:string;status:string;eventType:string|null;action:string|null;actor:string|null;targetType:string|null;targetId:string|null;workflowRunId:string|null;durationMs:number|null;ranAt:string|null}>}>("/api/settings/hooks/"+encodeURIComponent(id)+"/executions"),
+  create: (value:Record<string,unknown>) => settingsRequest<{ok:boolean;id:string}>("/api/settings/hooks","POST",value),
+  update: (id:string,value:Record<string,unknown>) => settingsRequest<{ok:boolean;id:string}>("/api/settings/hooks/"+encodeURIComponent(id),"PUT",value),
+  toggle: (id:string,enabled:boolean) => settingsRequest<{ok:boolean;enabled:boolean}>("/api/settings/hooks/"+encodeURIComponent(id)+"/enabled","PUT",{enabled}),
+  archive: (id:string) => settingsRequest<{ok:boolean;archived:boolean}>("/api/settings/hooks/"+encodeURIComponent(id),"DELETE"),
+};
+
 function unixDate(value?: number | null): string {
   return value ? new Date(value * 1000).toISOString() : "Never";
 }
@@ -407,10 +417,10 @@ type StudioRuleApiRecord = {
   id:string;name:string;content:string;enabled:boolean;applyMode:string;globs:string;
 };
 type StudioHookApiRecord = {
-  id:string;name:string;subtitle:string;status:"healthy"|"attention"|"blocked"|"unknown";
-  meta:string;enabled:boolean;readOnly:boolean;trigger:string;provider:string;handlerType:string;
+  id:string;name:string;subtitle:string;description?:string;status:"healthy"|"attention"|"blocked"|"unknown";
+  meta:string;enabled:boolean;readOnly:boolean;canToggle?:boolean;trigger:string;provider:string;handlerType:string;
   eventType:string|null;runCount:number;lastRunAt:string|null;lastStatus:string|null;
-  priority:number;workflowId:string|null;
+  lastDurationMs?:number|null;priority:number;workflowId:string|null;workflowName?:string|null;
 };
 type CatalogAccess = NonNullable<SettingsSnapshot["catalogAccess"]>[SettingsCatalogKind];
 function isStudioRuleRecord(value:unknown):value is StudioRuleApiRecord {
@@ -504,11 +514,12 @@ function isStudioHookRecord(value:unknown):value is StudioHookApiRecord {
 async function loadAccountHooks():Promise<{items:SettingsCatalogItem[];access?:CatalogAccess}> {
   const data=await settingsRequest<{ok:boolean;hooks?:unknown[];access?:CatalogAccess}>("/api/settings/hooks");
   return {access:data.access,items:(data.hooks||[]).filter(isStudioHookRecord).map(hook=>({
-    id:hook.id,name:hook.name,subtitle:hook.subtitle,meta:hook.meta,
+    id:hook.id,name:hook.name,subtitle:hook.subtitle,description:hook.description||hook.subtitle,meta:hook.meta,
     status:hook.status,enabled:hook.enabled,readOnly:hook.readOnly,
     trigger:hook.trigger,provider:hook.provider,handlerType:hook.handlerType,
     eventType:hook.eventType||undefined,runCount:hook.runCount,lastRunAt:hook.lastRunAt||undefined,
-    lastStatus:hook.lastStatus||undefined,priority:hook.priority,workflowId:hook.workflowId||undefined,
+    lastStatus:hook.lastStatus||undefined,lastDurationMs:hook.lastDurationMs||undefined,
+    priority:hook.priority,workflowId:hook.workflowId||undefined,workflowName:hook.workflowName||undefined,
   }))};
 }
 function loadNativeCommandCatalog(preferences?:SettingsGeneralPreferences):SettingsCatalogItem[] {

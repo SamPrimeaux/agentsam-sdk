@@ -2,25 +2,66 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleStudioHooks } from './studio-hooks.js';
 
-const hookColumns=['id','user_id','provider','trigger','handler_type','is_active','hook_key','event_type','priority','workflow_id'];
-const executionColumns=['hook_id','user_id','status','ran_at','duration_ms'];
-function fakeDb({hook, hooks=[hook], changes=1, schemaAvailable=true}={}){
-  return {prepare(sql){
+const hookColumns=['id','user_id','provider','trigger','handler_type','handler_config','is_active','hook_key','event_type','priority','workflow_id','metadata'];
+const executionColumns=['id','hook_id','user_id','status','ran_at','duration_ms','workflow_run_id'];
+function fakeDb({hooks=[],workflows=[],executions=[],schemaAvailable=true}={}){
+  const state={hooks:hooks.map(row=>({...row})),workflows:workflows.map(row=>({...row})),executions:executions.map(row=>({...row}))};
+  return {state,prepare(sql){
     let args=[];
     const statement={
       bind(...values){args=values;return statement;},
       all:async()=>{
         if(sql.includes("PRAGMA table_info('agentsam_hook')"))return {results:schemaAvailable?hookColumns.map(name=>({name})):[]};
         if(sql.includes("PRAGMA table_info('agentsam_hook_execution')"))return {results:schemaAvailable?executionColumns.map(name=>({name})):[]};
-        if(sql.includes('FROM agentsam_hook h'))return {results:hooks.filter(Boolean)};
+        if(sql.includes('FROM agentsam_hook h'))return {results:state.hooks.filter(row=>row.user_id===args[0]&&row.handler_type!=='web_push'&&!JSON.parse(row.metadata||'{}').archived)};
+        if(sql.includes('FROM agentsam_workflows w'))return {results:state.workflows.filter(row=>row.user_id===args[0]&&row.lifecycle==='active')};
+        if(sql.includes('FROM agentsam_hook_execution WHERE hook_id=?'))return {results:state.executions.filter(row=>row.hook_id===args[0]&&row.user_id===args[1])};
         throw new Error('unexpected_all:'+sql);
       },
       first:async()=>{
-        if(sql.includes('FROM agentsam_hook WHERE id=?'))return hook&&hook.id===args[0]&&hook.user_id===args[1]
-          ?{provider:hook.provider,handler_type:hook.handler_type}:null;
+        if(sql.includes('FROM agentsam_hook WHERE id=? AND user_id=?')){
+          const row=state.hooks.find(item=>item.id===args[0]&&item.user_id===args[1]);
+          return row?{id:row.id,user_id:row.user_id,provider:row.provider,handler_type:row.handler_type,metadata:row.metadata}:null;
+        }
+        if(sql.includes('SELECT id FROM agentsam_hook WHERE id=?')){
+          const row=state.hooks.find(item=>item.id===args[0]&&item.user_id===args[1]&&!JSON.parse(item.metadata||'{}').archived);
+          return row?{id:row.id}:null;
+        }
+        if(sql.includes('SELECT id FROM agentsam_hook WHERE user_id=? AND hook_key=?')){
+          const row=state.hooks.find(item=>item.user_id===args[0]&&item.hook_key===args[1]&&item.id!==args[2]&&!JSON.parse(item.metadata||'{}').archived);
+          return row?{id:row.id}:null;
+        }
+        if(sql.includes('FROM agentsam_workflows w')){
+          const row=state.workflows.find(item=>item.id===args[1]&&item.user_id===args[0]&&item.lifecycle==='active');
+          return row?row:null;
+        }
         throw new Error('unexpected_first:'+sql);
       },
-      run:async()=>({meta:{changes}}),
+      run:async()=>{
+        if(sql.includes('INSERT INTO agentsam_hook')){
+          const [id,user_id,trigger,metadata,is_active,event_type,hook_key,handler_type,priority,workflow_id]=args;
+          state.hooks.push({id,user_id,provider:'account',trigger,metadata,is_active,event_type,hook_key,handler_type,priority,workflow_id,handler_config:'{}'});
+          return {meta:{changes:1}};
+        }
+        if(sql.includes('UPDATE agentsam_hook SET is_active=0,metadata=')){
+          const row=state.hooks.find(item=>item.id===args[1]&&item.user_id===args[2]);
+          if(!row)return {meta:{changes:0}};
+          row.is_active=0;row.metadata=args[0];return {meta:{changes:1}};
+        }
+        if(sql.includes('UPDATE agentsam_hook SET is_active=?')){
+          const row=state.hooks.find(item=>item.id===args[1]&&item.user_id===args[2]);
+          if(!row)return {meta:{changes:0}};
+          row.is_active=args[0];return {meta:{changes:1}};
+        }
+        if(sql.includes('UPDATE agentsam_hook SET trigger=?')){
+          const [trigger,event_type,hook_key,handler_type,priority,workflow_id,metadata,is_active,id,user_id]=args;
+          const row=state.hooks.find(item=>item.id===id&&item.user_id===user_id);
+          if(!row)return {meta:{changes:0}};
+          Object.assign(row,{trigger,event_type,hook_key,handler_type,priority,workflow_id,metadata,is_active});
+          return {meta:{changes:1}};
+        }
+        throw new Error('unexpected_run:'+sql);
+      },
     };
     return statement;
   }};
@@ -34,10 +75,12 @@ function request(method,path,body){
 const baseHook={id:'hook_email_reply_log',user_id:'acct_a',hook_key:'hook_email_reply_log',provider:'resend',
   trigger:'email_reply',handler_type:'agent_turn',event_type:'email_reply',is_active:1,run_count:9,
   last_run_at:'2026-12-01 00:39:49',priority:100,workflow_id:null,execution_count:9,
-  last_status:'success',last_execution_at:'2026-12-01 00:39:49',handler_config:'{"secret":"must-not-leak"}',command:'do-not-return'};
+  last_status:'success',last_execution_at:'2026-12-01 00:39:49',metadata:'{"description":"Email reply handler"}',
+  handler_config:'{"secret":"must-not-leak"}',command:'do-not-return'};
+const activeWorkflow={id:'wf_12345678',user_id:'acct_a',display_name:'Notify project owner',workflow_key:'notify-owner',revision:3,lifecycle:'active',account_id:'account_1',account_name:'Main account'};
 
-test('lists only safe account hook metadata and never exposes handler secrets',async()=>{
-  const db=fakeDb({hook:baseHook});
+ test('lists only safe account hook metadata and never exposes handler secrets',async()=>{
+  const db=fakeDb({hooks:[baseHook]});
   const response=await handleStudioHooks(request('GET','/api/settings/hooks'),{DB:db},'acct_a');
   assert.equal(response.status,200);
   const body=await response.json();
@@ -46,31 +89,73 @@ test('lists only safe account hook metadata and never exposes handler secrets',a
   assert.equal(body.hooks[0].provider,'resend');
   assert.equal(body.hooks[0].status,'healthy');
   assert.equal(body.hooks[0].runCount,9);
-  assert.equal(body.hooks[0].readOnly,false);
+  assert.equal(body.hooks[0].readOnly,true,'unsupported integration handlers remain managed');
+  assert.equal(body.hooks[0].canToggle,true,'account-owned integrations remain pausable');
   assert.equal(JSON.stringify(body).includes('must-not-leak'),false);
   assert.equal(JSON.stringify(body).includes('do-not-return'),false);
-  assert.deepEqual(body.access,{create:false,update:false,remove:false,toggle:true});
+  assert.deepEqual(body.access,{create:true,update:true,remove:true,toggle:true});
 });
 
-test('requires an authenticated account and enforces ownership on toggle',async()=>{
-  const db=fakeDb({hook:baseHook});
+test('creates account-owned workflow hooks only for accessible published workflows',async()=>{
+  const db=fakeDb({workflows:[activeWorkflow]});
+  const payload={name:'Notify on completion',description:'Send the next workflow a completion event',eventType:'workflow.completed',handlerType:'workflow',workflowId:activeWorkflow.id,priority:20,enabled:true};
+  const response=await handleStudioHooks(request('POST','/api/settings/hooks',payload),{DB:db},'acct_a');
+  assert.equal(response.status,201);
+  const row=db.state.hooks[0];
+  assert.equal(row.provider,'account');
+  assert.equal(row.trigger,'stop');
+  assert.equal(row.event_type,'workflow.completed');
+  assert.equal(row.handler_type,'workflow');
+  assert.equal(row.workflow_id,activeWorkflow.id);
+  assert.equal(JSON.parse(row.handler_config).secret,undefined);
+  const denied=fakeDb({workflows:[]});
+  const deniedResponse=await handleStudioHooks(request('POST','/api/settings/hooks',payload),{DB:denied},'acct_b');
+  assert.equal(deniedResponse.status,400);
+  assert.equal((await deniedResponse.json()).error,'hook_workflow_not_available');
+});
+
+test('updates account-owned hooks, toggles them, and archives without deleting receipts',async()=>{
+  const db=fakeDb({hooks:[{...baseHook,provider:'account',handler_type:'log_only',event_type:'workflow.completed',trigger:'stop'}]});
+  const updated=await handleStudioHooks(request('PUT','/api/settings/hooks/hook_email_reply_log',{
+    name:'Updated hook',description:'Updated description',eventType:'workflow.failed',handlerType:'log_only',workflowId:null,priority:40,enabled:true,
+  }),{DB:db},'acct_a');
+  assert.equal(updated.status,200);
+  assert.equal(db.state.hooks[0].event_type,'workflow.failed');
+  assert.equal(db.state.hooks[0].trigger,'error');
+  const paused=await handleStudioHooks(request('PUT','/api/settings/hooks/hook_email_reply_log/enabled',{enabled:false}),{DB:db},'acct_a');
+  assert.equal(paused.status,200);
+  assert.equal(db.state.hooks[0].is_active,0);
+  const removed=await handleStudioHooks(request('DELETE','/api/settings/hooks/hook_email_reply_log'),{DB:db},'acct_a');
+  assert.equal(removed.status,200);
+  assert.equal(JSON.parse(db.state.hooks[0].metadata).archived,true);
+  assert.equal(db.state.hooks[0].is_active,0);
+});
+
+test('exposes published workflow choices and safe execution receipts',async()=>{
+  const db=fakeDb({workflows:[activeWorkflow],hooks:[{...baseHook,provider:'account',handler_type:'log_only'}],executions:[{
+    id:'hexec_123',hook_id:baseHook.id,user_id:'acct_a',status:'success',event_type:'workflow.completed',action:'workflow',
+    actor:'acct_a',target_type:'workflow',target_id:activeWorkflow.id,workflow_run_id:'wrun_123',duration_ms:82,ran_at:'2026-12-03 05:00:00',
+    payload_json:'{"private":"do-not-expose"}',output:'{"secret":"do-not-expose"}',
+  }]});
+  const workflows=await (await handleStudioHooks(request('GET','/api/settings/hooks/workflows'),{DB:db},'acct_a')).json();
+  assert.equal(workflows.workflows.length,1);
+  const history=await (await handleStudioHooks(request('GET',`/api/settings/hooks/${baseHook.id}/executions`),{DB:db},'acct_a')).json();
+  assert.equal(history.executions[0].workflowRunId,'wrun_123');
+  assert.equal(JSON.stringify(history).includes('do-not-expose'),false);
+});
+
+test('requires authentication, enforces ownership, and protects managed hooks',async()=>{
+  const db=fakeDb({hooks:[baseHook]});
   assert.equal((await handleStudioHooks(request('GET','/api/settings/hooks'),{DB:db},null)).status,401);
-  const response=await handleStudioHooks(request('PUT','/api/settings/hooks/hook_email_reply_log/enabled',{enabled:false}),{DB:db},'acct_b');
-  assert.equal(response.status,404);
-});
-
-test('allows account-owned hook toggles but blocks platform-managed handlers',async()=>{
-  const db=fakeDb({hook:baseHook});
-  const ok=await handleStudioHooks(request('PUT','/api/settings/hooks/hook_email_reply_log/enabled',{enabled:false}),{DB:db},'acct_a');
-  assert.equal(ok.status,200);
-  const managed=fakeDb({hook:{...baseHook,provider:'system'}});
+  assert.equal((await handleStudioHooks(request('PUT','/api/settings/hooks/hook_email_reply_log/enabled',{enabled:false}),{DB:db},'acct_b')).status,404);
+  const managed=fakeDb({hooks:[{...baseHook,provider:'system'}]});
   const blocked=await handleStudioHooks(request('PUT','/api/settings/hooks/hook_email_reply_log/enabled',{enabled:false}),{DB:managed},'acct_a');
   assert.equal(blocked.status,409);
   assert.equal((await blocked.json()).error,'hook_managed_by_platform');
 });
 
 test('reports unavailable hook schema instead of presenting an empty registry',async()=>{
-  const response=await handleStudioHooks(request('GET','/api/settings/hooks'),{DB:fakeDb({hook:baseHook,schemaAvailable:false})},'acct_a');
+  const response=await handleStudioHooks(request('GET','/api/settings/hooks'),{DB:fakeDb({hooks:[baseHook],schemaAvailable:false})},'acct_a');
   assert.equal(response.status,503);
   assert.equal((await response.json()).error,'hooks_unavailable');
 });

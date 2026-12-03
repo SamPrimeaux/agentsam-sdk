@@ -3,7 +3,7 @@ export type HookEvent =
   | 'user_prompt_submitted' | 'user_prompt_transformed'
   | 'pre_model_use' | 'post_model_use'
   | 'pre_tool_use' | 'post_tool_use' | 'post_tool_use_failure'
-  | 'error_occurred' | 'agent_stop' | 'subagent_start' | 'subagent_stop';
+  | 'error_occurred' | 'agent_stop' | 'subagent_start' | 'subagent_stop' | 'platform_event';
 export type PermissionDecision = 'allow' | 'deny' | 'ask';
 export type ErrorHandlingDecision = 'retry' | 'skip' | 'abort';
 export type HookFailureMode = 'open' | 'closed' | 'error';
