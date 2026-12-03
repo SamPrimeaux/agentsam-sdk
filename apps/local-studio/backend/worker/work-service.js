@@ -287,7 +287,7 @@ export async function handleWorkRequest(request, env, accountId, context = {}) {
     const canvasCms = /^\/api\/work\/canvases\/([A-Za-z0-9_-]+)\/cms\/(validate|convert)$/.exec(url.pathname);
     if (canvasCms) return handleCanvasCms(request, env, accountId, canvasCms[1], canvasCms[2]);
     if (isCanvasRequest(url.pathname)) return handleCanvasRequest(request, env, accountId, context);
-    if (isWorkflowCanvasRequest(url.pathname)) return handleWorkflowCanvasRequest(request, env, context.accountId, accountId);
+    if (isWorkflowCanvasRequest(url.pathname)) return handleWorkflowCanvasRequest(request, env, accountId);
     if (isWorkCadRequest(url.pathname)) return handleWorkCadRequest(request, env, accountId);
     if (isWorkCadCatalogRequest(url.pathname)) return handleWorkCadCatalogRequest(request, env, accountId);
     if (isSamSketchSceneRequest(url.pathname)) return handleSamSketchSceneRequest(request, env, accountId);

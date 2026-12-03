@@ -2,14 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkflowGraph } from '@inneranimalmedia/agentsam-workbench/workflows';
 
 type Run = { id: string; status: string; executionStatus?: string; scheduledAt?: string; output?: object; error?: string };
+type ProjectAccess = { ready:boolean; trusted:boolean; canRun:boolean; canGrant:boolean; canManage:boolean; blockedReason?:string; projects:{id:string;name:string}[] };
+async function projectAccess(accountId:string, trusted?:boolean):Promise<ProjectAccess> {
+  const response=await fetch('/api/work/workflows/project-access',{cache:'no-store',
+    headers:{'x-agentsam-account':accountId,...(trusted===undefined?{}:{'content-type':'application/json'})},
+    ...(trusted===undefined?{}:{method:'PUT',body:JSON.stringify({trusted})})});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||'Project access is unavailable.');
+  return data;
+}
 type Report = { runnable: boolean; errors: string[]; history: { total: number; byStatus: Record<string, number>; averageCompletedSeconds: number | null } };
 const terminal = new Set(['completed', 'failed', 'cancelled', 'timed_out']);
 
-export async function workflowCommand<T>(id: string, path: string, body?: object, key?: string): Promise<T> {
+export async function workflowCommand<T>(id: string, path: string, body?: object, key?: string, accountId?: string): Promise<T> {
   const response = await fetch('/api/work/workflows/' + encodeURIComponent(id) + '/' + path, {
-    ...(body !== undefined ? { method: 'POST', body: JSON.stringify(body), headers: {
-      'content-type': 'application/json', ...(key ? { 'idempotency-key': key } : {}),
-    } } : {}),
+    ...(body !== undefined ? { method: 'POST', body: JSON.stringify(body) } : {}),
+    headers:{ ...(accountId?{'x-agentsam-account':accountId}:{}),
+      ...(body!==undefined?{'content-type':'application/json'}:{}), ...(key?{'idempotency-key':key}:{}) },
     cache: 'no-store',
   });
   const value = await response.json().catch(() => null);
@@ -17,8 +26,8 @@ export async function workflowCommand<T>(id: string, path: string, body?: object
   return value as T;
 }
 
-export function WorkflowRunPanel({ graph, save, onPublished, onClose }: {
-  graph: WorkflowGraph; save: (graph: WorkflowGraph) => Promise<WorkflowGraph>;
+export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, save, onPublished, onClose }: {
+  graph: WorkflowGraph; accountId:string; canEdit:boolean; canRun:boolean; save: (graph: WorkflowGraph) => Promise<WorkflowGraph>;
   onPublished: (graph: WorkflowGraph) => void; onClose: () => void;
 }) {
   const [runs, setRuns] = useState<Run[]>([]);
@@ -29,10 +38,19 @@ export function WorkflowRunPanel({ graph, save, onPublished, onClose }: {
   const [at, setAt] = useState('');
   const pending = useRef<{ signature: string; key: string } | null>(null);
   const active = graph.lifecycle === 'active';
+  const isCatchUp=graph.workflowKey==='project.catch_up'||graph.metadata?.templateId==='project-catch-up';
+  const [access,setAccess]=useState<ProjectAccess>();
+  const [projectId,setProjectId]=useState('');
+  useEffect(()=>{
+    if(!isCatchUp||!accountId)return;
+    let mounted=true;
+    void projectAccess(accountId).then(value=>{if(mounted)setAccess(value);}).catch((cause:Error)=>{if(mounted)setError(cause.message);});
+    return()=>{mounted=false;};
+  },[isCatchUp,accountId]);
   const refresh = useCallback(async () => {
-    const data = await workflowCommand<{ runs: Run[] }>(graph.id, 'runs');
+    const data = await workflowCommand<{ runs: Run[] }>(graph.id, 'runs', undefined, undefined, accountId);
     setRuns(data.runs);
-  }, [graph.id]);
+  }, [graph.id, accountId]);
 
   const inProgress = runs.some(run => !terminal.has(run.status) && run.status !== 'paused');
   useEffect(() => {
@@ -54,11 +72,12 @@ export function WorkflowRunPanel({ graph, save, onPublished, onClose }: {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Inputs must be a JSON object.');
     const date = new Date(at);
     if (verb === 'schedule' && !Number.isFinite(date.getTime())) throw new Error('Choose a date and time.');
-    const body = verb === 'schedule' ? { input: value, at: date.toISOString() } : { input: value };
+    const runInput=isCatchUp?{...value,project_id:projectId}:value;
+    const body = verb === 'schedule' ? { input: runInput, at: date.toISOString() } : { input: runInput };
     const signature = JSON.stringify([verb, body]);
     const key = pending.current?.signature === signature ? pending.current.key : crypto.randomUUID();
     pending.current = { signature, key };
-    await workflowCommand(graph.id, verb, body, key);
+    await workflowCommand(graph.id, verb, body, key, accountId);
     pending.current = null;
     await refresh();
   }
@@ -69,12 +88,12 @@ export function WorkflowRunPanel({ graph, save, onPublished, onClose }: {
     <div className="pt-wf-run-actions">
       <button disabled={busy} onClick={() => void action(async () => {
         setReport(undefined);
-        setReport(await workflowCommand<Report>(graph.id, 'analyze', {}));
+        setReport(await workflowCommand<Report>(graph.id, 'analyze', {}, undefined, accountId));
       })} title="Check the saved workflow without running it">Analyze</button>
-      {!active && <button className="pt-wf-primary" disabled={busy} onClick={() => void action(async () => {
+      {!active && canEdit && <button className="pt-wf-primary" disabled={busy} onClick={() => void action(async () => {
         const saved = await save(graph);
         onPublished(saved);
-        const result = await workflowCommand<{ graph: WorkflowGraph }>(graph.id, 'publish', { revision: saved.revision });
+        const result = await workflowCommand<{ graph: WorkflowGraph }>(graph.id, 'publish', { revision: saved.revision }, undefined, accountId);
         onPublished(result.graph);
       })}>Publish</button>}
     </div>
@@ -83,13 +102,26 @@ export function WorkflowRunPanel({ graph, save, onPublished, onClose }: {
       <p>{report.history.total} recorded runs · {report.history.byStatus.completed ?? 0} completed · {report.history.byStatus.failed ?? 0} failed</p>
       {report.history.averageCompletedSeconds !== null && <p>Average completed run: {Math.round(report.history.averageCompletedSeconds)} s</p>}
     </div>}
+    {isCatchUp && <section className="pt-wf-run-record">
+      <strong>Account project access</strong>
+      <p>Read the selected project and linked ticket statuses for the brief. No changes or external app access.</p>
+      {access?.blockedReason && <p>{access.blockedReason}</p>}
+      {access?.canManage&&(access.canGrant||access.trusted)&&<button disabled={busy} onClick={()=>void action(async()=>{
+        if(!access.trusted&&!window.confirm('Allow this account’s workflows to read a selected Work project and its linked ticket statuses when an authorized member starts a run?'))return;
+        setAccess(await projectAccess(accountId,!access.trusted));
+      })}>{access.trusted?'Revoke account access':'Allow project reads'}</button>}
+      {access?.canRun&&<label>Work project<select value={projectId} onChange={event=>setProjectId(event.target.value)}>
+        <option value="">Select a project</option>{access.projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}
+      </select></label>}
+      {access?.canRun&&!access.projects.length&&<p>No Work projects have verified ownership under this account.</p>}
+    </section>}
     {active && <>
       <label>Run inputs (JSON)<textarea spellCheck={false} value={input} onChange={event => setInput(event.target.value)} /></label>
       {Boolean(graph.inputSchema?.properties) && <details><summary>Input schema</summary><pre>{JSON.stringify(graph.inputSchema, null, 2)}</pre></details>}
       <div className="pt-wf-run-actions">
-        <button className="pt-wf-primary" disabled={busy} onClick={() => void action(() => submit('start'))}>Start</button>
+        <button className="pt-wf-primary" disabled={busy||!canRun||(isCatchUp&&(!access?.canRun||!projectId))} onClick={() => void action(() => submit('start'))}>Start</button>
         <label>Run once at your local time<input type="datetime-local" value={at} onChange={event => setAt(event.target.value)} /></label>
-        <button disabled={busy || !at} onClick={() => void action(() => submit('schedule'))}>Schedule</button>
+        <button disabled={busy||!at||!canRun||(isCatchUp&&(!access?.canRun||!projectId))} onClick={() => void action(() => submit('schedule'))}>Schedule</button>
       </div>
       <div className="pt-wf-run-actions"><strong>Recent runs</strong><button disabled={busy} onClick={() => void action(refresh)}>Refresh</button></div>
       {runs.length === 0 && <p>No runs recorded.</p>}
@@ -97,13 +129,13 @@ export function WorkflowRunPanel({ graph, save, onPublished, onClose }: {
         <strong>{run.status}</strong>{run.scheduledAt && <time dateTime={run.scheduledAt}>{new Date(run.scheduledAt).toLocaleString()}</time>}
         {run.error && <p>{run.error}</p>}
         {run.output && <details><summary>Output</summary><pre>{JSON.stringify(run.output, null, 2)}</pre></details>}
-        {!terminal.has(run.status) && <div className="pt-wf-run-actions">
+        {canRun && !terminal.has(run.status) && <div className="pt-wf-run-actions">
           {run.status !== 'pausing' && <button disabled={busy || !run.executionStatus} onClick={() => void action(async () => {
-            await workflowCommand(graph.id, 'runs/' + run.id + '/' + (run.status === 'paused' ? 'resume' : 'pause'), {});
+            await workflowCommand(graph.id, 'runs/' + run.id + '/' + (run.status === 'paused' ? 'resume' : 'pause'), {}, undefined, accountId);
             await refresh();
           })}>{run.status === 'paused' ? 'Resume' : 'Pause'}</button>}
           <button disabled={busy || !run.executionStatus} onClick={() => void action(async () => {
-            await workflowCommand(graph.id, 'runs/' + run.id + '/stop', {});
+            await workflowCommand(graph.id, 'runs/' + run.id + '/stop', {}, undefined, accountId);
             await refresh();
           })}>Stop</button>
         </div>}
