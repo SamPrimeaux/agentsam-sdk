@@ -122,9 +122,9 @@ test('account-owned SDK migrations resolve account identity from canonical recor
   ];
 
   assert.match(appStoreSource, /SELECT account_id FROM cms_sites WHERE id = 'app-store'/);
-  assert.match(appStoreSource, /SELECT m\\.user_id FROM cms_sites s JOIN account_memberships m/);
-  assert.match(skillSource, /u\\.user_key = l\\.user_id OR u\\.superadmin_group_id = l\\.user_id/);
-  assert.match(skillSource, /COALESCE\\(u\\.default_account_id, u\\.id\\)/);
+  assert.match(appStoreSource, /SELECT m\.user_id FROM cms_sites s JOIN account_memberships m/);
+  assert.match(skillSource, /u\.user_key = l\.user_id OR u\.superadmin_group_id = l\.user_id/);
+  assert.match(skillSource, /COALESCE\(u\.default_account_id, u\.id\)/);
 
   for (const [name, source] of sources) {
     assert.doesNotMatch(source, /\bau_[a-f0-9]{12,}\b/i, name);
