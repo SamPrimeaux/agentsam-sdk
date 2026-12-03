@@ -3,6 +3,10 @@
 **Execution priority:** CAD Creator is Lane 1. SamSketch is Lane 2. Shared infrastructure is Lane 0 and must be exercised immediately in the active product; it is not a pretext for months of untested abstraction.  
 **Scope guard:** These waves add a portable editor UX system, not a new global shell, second geometry kernel, duplicate media catalog or rewritten app-specific document model.
 
+## Residential product outcome overlay (2026-12-03)
+
+See [Residential Development Product Plan](RESIDENTIAL_DEVELOPMENT_PLAN.md) for the A–Z residential lifecycle, CAD interface requirements and R00–R11 product batches. These batches are outcome gates layered over W00–W07, not a replacement roadmap. Start with reconciliation of existing work and R01–R02 usable project/precision authoring; do not prioritize world presentation ahead of an actual editable plan. The first substantive residential milestone is R03–R06 (semantic building, drawings/sheets, schedules/quantities and spatial analysis). Preserve the shared contracts and all proven capabilities. No planned batch is treated as implemented or approved for execution by this cross-reference.
+
 ## Wave overview
 
 | Wave | Primary lane | Visible result required to exit | State |
