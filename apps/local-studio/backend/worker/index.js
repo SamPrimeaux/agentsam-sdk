@@ -62,7 +62,6 @@ import { loadConnectionsRegistry, safePluginSettingsRecord } from "./connections
 import { readAccountSideStageCatalog, updateAccountSideStage } from "./plugin-side-stages.js";
 import { handleDatabaseRequest, isDatabaseRequest } from "./database-service.js";
 import { handleWorkRequest, isWorkRequest } from "./work-service.js";
-import { isWorkflowCanvasRequest } from "./work-workflows.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
@@ -1795,7 +1794,6 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       // Resolve provider credentials lazily and only from this verified account.
       let canvasCredentials;
       return handleWorkRequest(request, env, userId, {
-        accountId: isWorkflowCanvasRequest(url.pathname) ? await sessionAccount() : null,
         waitUntil: context?.waitUntil ? (task) => context.waitUntil(task) : undefined,
         canvasRuntime: {
           resolveCredential: async (providerId) => {
