@@ -11,14 +11,14 @@ const palettes = {
   dark: {
     canvas: '#171717', sidebar: '#212121', surface: '#262626', popover: '#292929',
     text: '#ececec', muted: '#aaaaaa', border: '#ffffff1a', hover: '#ffffff0d',
-    selected: '#ffffff12', danger: '#ff8b8b', topbar: '#111113', search: '#25242a',
-    ink: '#ececec', inkMuted: '#aaaaaa',
+    selected: '#ffffff12', danger: '#ff8b8b', success: '#34d399', warning: '#fbbf24',
+    topbar: '#111113', search: '#25242a', ink: '#ececec', inkMuted: '#aaaaaa', radius: '12px',
   },
   light: {
     canvas: '#fafafa', sidebar: '#f1f1f1', surface: '#ffffff', popover: '#ffffff',
     text: '#202020', muted: '#636363', border: '#0000001f', hover: '#00000008',
-    selected: '#0000000d', danger: '#b42323', topbar: '#141414', search: '#262626',
-    ink: '#202020', inkMuted: '#636363',
+    selected: '#0000000d', danger: '#b42323', success: '#15803d', warning: '#b45309',
+    topbar: '#141414', search: '#262626', ink: '#202020', inkMuted: '#636363', radius: '12px',
   },
 };
 const roles = {
@@ -35,7 +35,10 @@ const roles = {
   border: ['--border-nav', '--border', '--border-subtle', '--color-border'],
   hover: ['--bg-hover', '--primary-dim', '--bg-secondary'],
   selected: ['--primary-dim', '--bg-hover', '--bg-secondary'],
-  danger: ['--accent-danger', '--color-error'],
+  danger: ['--accent-danger', '--color-error', '--color-destructive'],
+  success: ['--accent-success', '--color-success', '--success'],
+  warning: ['--accent-warning', '--color-warning', '--warning'],
+  radius: ['--nav-radius', '--radius'],
   topbar: ['--bg-topbar', '--c-topbar'],
   search: ['--bg-search', '--c-search-bg'],
 };
@@ -179,6 +182,14 @@ export function applyStudioShellAppearance(appearance, root) {
     const value = appearance.tokens[role] ?? appearance.tokens[role === 'ink' ? 'text' : role === 'inkMuted' ? 'muted' : role];
     if (value) root.style.setProperty(name, value);
   }
+  // Shared semantic aliases consumed by Work and other host-mounted products.
+  root.style.setProperty('--color-border', appearance.tokens.border);
+  root.style.setProperty('--color-accent', appearance.accentColor);
+  root.style.setProperty('--color-destructive', appearance.tokens.danger);
+  root.style.setProperty('--color-success', appearance.tokens.success);
+  root.style.setProperty('--color-warning', appearance.tokens.warning);
+  if (appearance.tokens.font) root.style.setProperty('--font-sans', appearance.tokens.font);
+  if (appearance.tokens.radius) root.style.setProperty('--radius', appearance.tokens.radius);
 }
 
 /** @param {string|null|undefined} accountId */

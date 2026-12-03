@@ -37,6 +37,14 @@
   width: var(--agentsam-nav-collapsed-width);
   min-width: var(--agentsam-nav-collapsed-width);
 }
+/* Project workspaces use the Claude-style top-left toggle rather than a
+   permanently visible icon rail. The full drawer still opens on demand. */
+.agentsam-nav--project-detail[data-open="false"]:not([data-mobile="true"]) {
+  width: 0;
+  min-width: 0;
+  overflow: hidden;
+  border-inline-end-width: 0;
+}
 
 .agentsam-nav__header,
 .agentsam-nav__footer { padding: .75rem; }

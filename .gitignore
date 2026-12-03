@@ -105,3 +105,6 @@ apps/local-studio/.local-media-intake/
 
 # Generated from the canonical AgentSam Identity package at Ecommerce build time
 /apps/ecommerce-cms-agentsam/frontend/static/identity-portal/
+
+# Generated standalone AgentSam Work curation preview
+/packages/agentsam-work/preview-dist/

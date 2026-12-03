@@ -107,21 +107,24 @@ test('desktop WorkHost transports the same CRUD API paths through the authentica
   for (const method of ['GET', 'POST', 'PATCH', 'DELETE']) assert.match(bridge, new RegExp('"'+ method + '" => Method::' + method));
 });
 
-test('project portfolio maps real ticket records into a selectable timeline, never fake milestones', () => {
+test('project portfolio keeps real ticket planning and project timeline is an editable calendar', () => {
   const read = (name) => readFileSync(new URL('../src/frontend/' + name, import.meta.url), 'utf8');
   const portfolio = read('ProjectPortfolio.tsx');
   const plan = read('ticket-plan.ts');
-  const timeline = read('TimelineView.tsx');
+  const calendar = read('ProjectTimelineCalendar.tsx');
   const detail = read('surfaces/ProjectDetailSurface.tsx');
   assert.match(portfolio, /sameProject/);
   assert.match(portfolio, /onOpenTicket/);
   assert.match(portfolio, /timelineItems/);
   assert.match(plan, /provenance: "scheduled"/);
   assert.match(plan, /provenance: "activity"/);
-  assert.match(timeline, /Observed changes, not planned dates/);
-  assert.match(timeline, /Only user-scheduled dates/);
-  assert.match(detail, /hideModeTabs/);
-  assert.match(detail, /not verification evidence/);
+  assert.match(detail, /ProjectTimelineCalendar/);
+  assert.match(detail, /hideTimelineMode/);
+  assert.match(calendar, /data-view=\{view\}/);
+  assert.match(calendar, /onDrop=\{\(event\) => handleDrop\(event, day\)\}/);
+  assert.match(calendar, /moveTicket/);
+  assert.match(calendar, /createTicketOn/);
+  assert.match(calendar, /EventEditor/);
 });
 
 test('ticket queue uses compact actionable recommendations and supports collapsing filters', () => {
@@ -149,18 +152,33 @@ test('Work project conversations are assigned Local Studio chats, not IAM record
   assert.match(contracts, /createProjectChat/);
 });
 
-test('project overview starts a conversation in its linked chat and keeps Work center-stage', () => {
+test('project detail uses a full-width data-backed overview with real breadcrumb and project resources', () => {
   const detail = readFileSync(new URL('../src/frontend/surfaces/ProjectDetailSurface.tsx', import.meta.url), 'utf8');
   const projects = readFileSync(new URL('../src/frontend/surfaces/ProjectsSurface.tsx', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/frontend/theme.css', import.meta.url), 'utf8');
+  const localStudio = readFileSync(new URL('../../../apps/local-studio/frontend/src/components/work/LocalStudioWorkPage.tsx', import.meta.url), 'utf8');
+  const appShell = readFileSync(new URL('../../../apps/local-studio/frontend/src/components/shell/AppShellFrame.tsx', import.meta.url), 'utf8');
   const adapter = readFileSync(new URL('../../../apps/local-studio/frontend/src/lib/project-chat-links.ts', import.meta.url), 'utf8');
   const workspace = readFileSync(new URL('../../../apps/local-studio/frontend/src/components/shell/chat-workspace.tsx', import.meta.url), 'utf8');
   assert.match(detail, /className="aw-project-composer"/);
   assert.match(detail, /createProjectChat\(project\.id, message \|\| undefined\)/);
-  assert.match(detail, /aw-project-detail__details/);
+  assert.match(detail, /aw-project-sidebar/);
+  assert.match(detail, /aw-project-metrics/);
+  assert.match(detail, /aw-project-work-item/);
+  assert.match(detail, /Pinned/);
+  assert.match(detail, /Recent sessions/);
+  assert.match(detail, /aw-project-topbar/);
+  assert.match(detail, /aria-haspopup="menu"/);
+  assert.match(detail, /navigationToggle/);
   assert.match(projects, /aw-projects-page/);
   assert.match(css, /\.agentsam-work \.aw-projects-page \{ width: 100%; max-width: 1040px;/);
-  assert.match(css, /\.aw-project-detail__layout \{ display: flex; flex-direction: column;/);
+  assert.match(css, /\.aw-project-home-layout/);
+  assert.match(css, /\.aw-project-detail \.aw-project-home-layout \{\s*max-width: none;/);
+  assert.match(css, /\.aw-project-metrics/);
+  assert.match(css, /\.aw-project-sidebar/);
+  assert.match(css, /\.aw-project-topbar/);
+  assert.match(localStudio, /navigationToggle=\{surface === "project-detail" \? <Nav\.Trigger \/>/);
+  assert.match(appShell, /isProjectDetailRoute/);
   assert.match(css, /\.aw-work-content-layout\[data-ticket-open="true"\] \.aw-work-content-primary \{ display: none; \}/);
   assert.match(adapter, /if \(message\) void store\.send\(id, "chat", message, \{ projectId \}\)/);
   assert.match(workspace, /Math\.min\(560, window\.innerWidth \* 0\.36\)/);
@@ -178,11 +196,30 @@ test('Work delegates installed project apps to the host instead of defining a se
   assert.doesNotMatch(detail, /\/admin\/cad/);
 });
 
-test("Project Gallery uses explicit project-linked media and Work Artifacts source views",()=>{
+test("isolated preview calendar supports local-only event create, edit, and delete",()=>{
+  const preview=readFileSync(new URL('../scripts/preview-host.ts',import.meta.url),'utf8');
+  assert.match(preview,/calendar: \{ create: true, update: true, delete: true \}/);
+  assert.match(preview,/async createEvent\(input: WorkEventInput/);
+  assert.match(preview,/async updateEvent\(id: string, patch: WorkEventInput\)/);
+  assert.match(preview,/async deleteEvent\(id: string\)/);
+  assert.match(preview,/source: "primary"/);
+  assert.match(preview,/commit\(\);/);
+});
+
+test("Project context uses explicit project-linked media and project covers can be selected from Media",()=>{
   const detail=readFileSync(new URL('../src/frontend/surfaces/ProjectDetailSurface.tsx',import.meta.url),'utf8');
+  const editor=readFileSync(new URL('../src/frontend/ProjectEditor.tsx',import.meta.url),'utf8');
+  const projects=readFileSync(new URL('../src/frontend/surfaces/ProjectsSurface.tsx',import.meta.url),'utf8');
   const artifacts=readFileSync(new URL('../src/frontend/surfaces/ArtifactsSurface.tsx',import.meta.url),'utf8');
-  assert.match(detail,/a\.projectId === project\.id/);
-  assert.match(detail,/tab === "gallery"/);
+  assert.match(detail,/artifact\.projectId === project\.id/);
+  assert.match(detail,/panel === "context"/);
+  assert.doesNotMatch(detail,/tab === "gallery"/);
+  assert.match(detail,/openArtifact/);
+  assert.match(editor,/coverImageUrl/);
+  assert.match(editor,/mediaLibraryHref/);
+  assert.match(editor,/Upload in Media Library/);
+  assert.match(editor,/onRefreshAssets/);
+  assert.match(projects,/p\.coverImageUrl/);
   assert.match(artifacts,/initialSource/);
   assert.match(artifacts,/view === "trash"/);
   assert.match(artifacts,/onOpenArtifact/);

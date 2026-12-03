@@ -1,4 +1,4 @@
-import type { WorkHost, WorkSnapshot } from "../contracts/index";
+import type { WorkHost, WorkSnapshot } from "../../src/contracts/index";
 
 /** Demo-only: a calendar slot `dayOffset` days from today at `hour` (fractional) for `minutes`. */
 function fixtureSlot(dayOffset: number, hour: number, minutes: number) {
