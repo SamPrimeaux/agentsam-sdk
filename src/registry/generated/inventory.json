@@ -6,7 +6,7 @@
     "packages/catalog/generated/packages.json"
   ],
   "counts": {
-    "commands": 81,
+    "commands": 82,
     "capabilities": 93,
     "packages": 55
   },
@@ -782,6 +782,22 @@
         "agentsam brand"
       ],
       "operation": "brand.scan"
+    },
+    {
+      "id": "workflows",
+      "aliases": [
+        "workflow"
+      ],
+      "summary": "See, create, review and edit your workflows, and watch their runs",
+      "topic": "work",
+      "usage": [
+        "agentsam workflows list [--all]",
+        "agentsam workflows review <name>",
+        "agentsam workflows runs [name]",
+        "agentsam workflows create <name>",
+        "agentsam workflows edit <name>"
+      ],
+      "operation": null
     },
     {
       "id": "plan",

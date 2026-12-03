@@ -193,10 +193,10 @@ function mapEdge(row) {
   };
 }
 
-async function listWorkflows(db, accountId) {
+async function listWorkflows(db, accountId, { all = false } = {}) {
   const result = await db.prepare(
-    "SELECT * FROM agentsam_workflows WHERE scope_type='account' AND account_id=? AND lifecycle='draft' ORDER BY updated_at DESC, rowid DESC",
-  ).bind(accountId).all();
+    "SELECT * FROM agentsam_workflows WHERE scope_type='account' AND account_id=? AND (?=1 OR lifecycle='draft') ORDER BY updated_at DESC, rowid DESC",
+  ).bind(accountId, all ? 1 : 0).all();
   const rows = result?.results || [];
   return Promise.all(rows.map(async (row) => {
     const [nodeResult, edgeResult] = await Promise.all([
@@ -212,6 +212,7 @@ async function listWorkflows(db, accountId) {
       displayName: row.display_name,
       description: row.description,
       lifecycle: row.lifecycle,
+      updatedAt: Number(row.updated_at),
       entryNodeKey: row.entry_node_key,
       inputSchema: decode(row.input_schema_json),
       outputSchema: decode(row.output_schema_json),
@@ -340,7 +341,34 @@ function isConstraintError(error) {
 }
 
 export function isWorkflowCanvasRequest(pathname) {
-  return pathname === PATH;
+  return pathname === PATH || pathname === `${PATH}/runs`;
+}
+
+function mapRun(row) {
+  return {
+    id: row.id,
+    workflowId: row.workflow_id,
+    workflowName: row.display_name || null,
+    status: row.status,
+    waitingReason: row.waiting_reason,
+    triggerKind: row.trigger_kind,
+    error: decode(row.error_json),
+    createdAt: Number(row.created_at),
+    startedAt: row.started_at == null ? null : Number(row.started_at),
+    completedAt: row.completed_at == null ? null : Number(row.completed_at),
+  };
+}
+
+/** Recent runs for this account, newest first; optionally one workflow. */
+async function listRuns(db, accountId, url) {
+  const workflowId = clean(url.searchParams.get("workflow_id"));
+  if (workflowId && !WORKFLOW_ID.test(workflowId)) throw new WorkflowRequestError(400, "Invalid workflow id.");
+  const limit = Math.min(Math.max(Number.parseInt(url.searchParams.get("limit") || "20", 10) || 20, 1), 100);
+  const result = await db.prepare(
+    "SELECT r.*, w.display_name FROM agentsam_workflow_runs r JOIN agentsam_workflows w ON w.id=r.workflow_id " +
+    "WHERE r.account_id=? AND (?='' OR r.workflow_id=?) ORDER BY r.created_at DESC, r.rowid DESC LIMIT ?",
+  ).bind(accountId, workflowId, workflowId, limit).all();
+  return (result?.results || []).map(mapRun);
 }
 
 export async function handleWorkflowCanvasRequest(request, env, accountId) {
@@ -350,9 +378,19 @@ export async function handleWorkflowCanvasRequest(request, env, accountId) {
   }
 
   const method = request.method.toUpperCase();
+  const url = new URL(request.url);
+  if (url.pathname === `${PATH}/runs`) {
+    if (method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
+    try {
+      return json(await listRuns(env.DB, accountId, url));
+    } catch (error) {
+      if (error instanceof WorkflowRequestError) return json({ ok: false, error: error.message }, error.status);
+      return json({ ok: false, error: "workflow_storage_unavailable" }, 503);
+    }
+  }
   if (method === "GET") {
     try {
-      return json(await listWorkflows(env.DB, accountId));
+      return json(await listWorkflows(env.DB, accountId, { all: url.searchParams.get("lifecycle") === "all" }));
     } catch {
       return json({ ok: false, error: "workflow_storage_unavailable" }, 503);
     }
