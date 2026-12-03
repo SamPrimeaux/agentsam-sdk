@@ -47,10 +47,23 @@ const when = value => {
   const timestamp = dt(value);
   return { updatedAt: timestamp, updatedLabel: timestamp ? new Date(timestamp).toLocaleDateString() : null };
 };
+function artifactOrigin(value) {
+  const origin = safe(value).toLowerCase();
+  if (origin === 'canvas.editor') return { sourceKind: 'created', sourceLabel: 'Canvas' };
+  if (origin === 'samsketch.editor') return { sourceKind: 'created', sourceLabel: 'SamSketch' };
+  if (/(^|[._-])(upload|uploaded|import|imported|drive|dropbox|sharepoint)([._-]|$)/.test(origin))
+    return { sourceKind: 'uploaded', sourceLabel: 'Uploaded' };
+  if (origin === 'cad.artifact.delivery' || origin === 'sam.evidence'
+    || /(^|[._-])(agent|generation|generate|generated|assistant|workflow|tool)([._-]|$)/.test(origin))
+    return { sourceKind: 'generated', sourceLabel: 'Generated' };
+  return { sourceKind: null, sourceLabel: null };
+}
 
 /** No cross-account queries, key guessing, or provider-auth assumptions. */
 export async function listAccountLibraryResources(db, owner) {
   if (!owner || !db?.prepare) return [];
+  // Files lists saved resources and provider-owned media. The reusable template catalog
+  // (studio_templates) is intentionally separate and is not surfaced as user files.
   const reads = [
     db.prepare(`SELECT id,name,description,source,project_key,r2_bucket,artifact_type,mime_type,file_size_bytes,updated_at,
         thumbnail_r2_key,preview_r2_key,public_url,thumbnail_url,preview_url,is_public,archived_at,metadata_json
@@ -71,7 +84,7 @@ export async function listAccountLibraryResources(db, owner) {
     try { return (await task)?.results ?? []; }
     catch (e) { console.warn('work_library_source_failed',String(e?.name || 'database_error')); return []; }
   }));
-  const [artifacts,cmsAssets,media,templates] = results;
+  const [artifacts,cmsAssets,media,cmsArtifacts] = results;
 
   const stored = artifacts.map(row => {
     const name = safe(row.name) || 'Untitled artifact';
@@ -93,14 +106,11 @@ export async function listAccountLibraryResources(db, owner) {
       Number(attributes.artboardCount) > 0
       || ['page','document','spreadsheet','slides','system','whiteboard','code'].includes(creativeType)
     );
-    const origin = safe(row.source).toLowerCase();
-    const sourceKind = /(upload|import|drive|dropbox|sharepoint)/.test(origin) ? 'uploaded'
-      : /(agent|generation|canvas|editor|plan|tool|workflow|assistant|create|design|samsketch)/.test(origin) ? 'generated'
-        : null;
+    const { sourceKind, sourceLabel } = artifactOrigin(row.source);
     const bucketName = safe(row.r2_bucket) || 'artifacts';
     return {
       starred: attributes.library?.starred === true,
-      id:'artifact:'+row.id,name,kind,source:'artifacts',sourceKind,provider:bucketName === 'artifacts' ? 'agentsam' : 'cloudflare-r2',
+      id:'artifact:'+row.id,name,kind,source:'artifacts',sourceKind,sourceLabel,provider:bucketName === 'artifacts' ? 'agentsam' : 'cloudflare-r2',
       bucketName,projectKey:safe(row.project_key)||null,description:safe(row.description)||null,creativeType,
       mime:safe(row.mime_type)||null,sizeBytes:Number(row.file_size_bytes)||0,
       providerId:row.id,artifactType:safe(row.artifact_type)||null,sizeLabel:readableSize(row.file_size_bytes),
@@ -133,32 +143,43 @@ export async function listAccountLibraryResources(db, owner) {
   const registered = media.map(row => {
     const name = safe(row.filename) || 'Media asset';
     const kind = kindOf(name,row.content_type,row.media_kind);
-    // A provider identity is not proof that a private object has a public URL.
-    const url = safeWebUrl(row.source_uri);
+    let mediaMeta = {};
+    try { mediaMeta = JSON.parse(row.metadata_json || '{}') || {}; } catch { /* Keep malformed legacy metadata opaque. */ }
+    // Prefer the provider URI, then an explicitly registered public URL. Never
+    // infer a public URL from a bucket name, object key, or provider identifier.
+    const url = safeWebUrl(row.source_uri)
+      || safeWebUrl(mediaMeta.public_url || mediaMeta.publicUrl || mediaMeta.url);
+    const imagePreview = safeWebUrl(mediaMeta.thumbnail_url || mediaMeta.thumbnailUrl) || url;
     const source = row.provider === 'cloudflare_stream' ? 'stream'
       : row.provider === 'cloudflare_images' ? 'cf_images'
       : row.provider === 'google_drive' ? 'google-drive'
       : row.provider === 'r2' ? 'r2' : row.provider === 'local' ? 'local' : 'artifacts';
-    let mediaMeta = {};
-    try { mediaMeta = JSON.parse(row.metadata_json || '{}') || {}; } catch { /* Keep malformed legacy metadata opaque. */ }
     const rawOrigin = safe(mediaMeta.sourceKind || mediaMeta.source_kind || mediaMeta.origin || mediaMeta.source).toLowerCase();
-    const sourceKind = ['uploaded','generated'].includes(rawOrigin) ? rawOrigin : null;
+    const role = safe(mediaMeta.role).toLowerCase();
+    const setKey = safe(mediaMeta.set_key || mediaMeta.setKey).toLowerCase();
+    const sourceKind = ['uploaded','generated','created'].includes(rawOrigin) ? rawOrigin
+      : ['agent_sam','agentsam'].includes(rawOrigin) ? 'generated' : null;
+    const sourceLabel = role === 'workflow-preview' && setKey === 'responsive-interface-qa-suite'
+      ? 'PrimeTech preview'
+      : sourceKind === 'uploaded' ? 'Uploaded'
+        : sourceKind === 'generated' ? 'Generated'
+          : sourceKind === 'created' ? 'Created' : null;
     const provider = row.provider === 'cloudflare_stream' ? 'cloudflare-stream'
       : row.provider === 'cloudflare_images' ? 'cloudflare-images'
       : row.provider === 'google_drive' ? 'google-drive'
       : row.provider === 'r2' ? 'cloudflare-r2' : row.provider === 'local' ? 'local' : 'other';
     return {
-      id:'media:'+row.id,name,kind,source,sourceKind,provider,bucketName:safe(row.bucket_name)||null,
+      id:'media:'+row.id,name,kind,source,sourceKind,sourceLabel,provider,bucketName:safe(row.bucket_name)||null,
       providerAccountId:safe(row.provider_account_id)||null,providerResourceId:safe(row.provider_resource_id)||null,
       projectKey:safe(mediaMeta.projectKey || mediaMeta.project_key)||null,
       mime:safe(row.content_type)||null,sizeBytes:Number(row.size_bytes)||0,
       providerId:row.provider_resource_id||row.id,artifactType:safe(row.media_kind)||null,sizeLabel:readableSize(row.size_bytes),
       ...when(row.updated_at),
-      preview:kind==='image'&&url?url:null,
+      preview:kind==='image'?imagePreview:null,
       open:url,resourceType:'media',durationMs:Number(row.duration_ms)||null,
     };
   });
-  const themes = templates.map(row => {
+  const cmsArtifactItems = cmsArtifacts.map(row => {
     const name = safe(row.artifact_key).replace(/[-_]+/g,' ') || 'CMS design';
     return {
       id:'cms-artifact:'+row.id,name,kind:kindOf(name,null,row.artifact_type),
@@ -167,7 +188,7 @@ export async function listAccountLibraryResources(db, owner) {
       sourceLabel:'CMS · '+row.artifact_type,
     };
   });
-  return [...stored,...cms,...registered,...themes];
+  return [...stored,...cms,...registered,...cmsArtifactItems];
 }
 
 /** Verify the artifact's owner in D1, then read the original storage authority. */
