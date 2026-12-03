@@ -5,6 +5,7 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  CalendarClock,
   ChevronDown,
   CircleDot,
   GitBranch,
@@ -17,6 +18,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Search,
   Save,
   ShieldCheck,
   Sparkles,
@@ -53,25 +55,26 @@ import type {
 } from "./types";
 
 const NODE_META: Record<WorkflowNodeKind, { label: string; description: string; Icon: typeof Zap }> = {
-  action: { label: "Action", description: "Run a routed capability or a pinned tool", Icon: Zap },
-  agent: { label: "Agent", description: "Delegate a bounded task to an agent profile", Icon: Bot },
-  branch: { label: "Branch", description: "Choose a path using a condition", Icon: GitBranch },
-  approval: { label: "Approval", description: "Pause until an account owner or admin reviews", Icon: ShieldCheck },
+  action: { label: "Action", description: "Do something in a connected app or service", Icon: Zap },
+  agent: { label: "Agent", description: "Ask an AgentSam agent to complete a bounded task", Icon: Bot },
+  branch: { label: "Branch", description: "Choose the next path based on a result", Icon: GitBranch },
+  approval: { label: "Approval", description: "Pause so an account owner or admin can review", Icon: ShieldCheck },
   parallel: { label: "Parallel", description: "Start independent branches", Icon: Layers3 },
   join: { label: "Join", description: "Wait for incoming branches", Icon: Merge },
-  output: { label: "Output", description: "Produce a workflow result", Icon: CircleDot },
+  output: { label: "Result", description: "Return the result of this workflow", Icon: CircleDot },
 };
 
-const NODE_KINDS = Object.keys(NODE_META) as WorkflowNodeKind[];
+const NODE_KINDS: WorkflowNodeKind[] = ["action", "agent", "branch", "approval", "output"];
 const STATUS_LABEL: Record<WorkflowNodeStatus, string> = {
   idle: "Idle", pending: "Pending", queued: "Queued", running: "Running", waiting: "Waiting",
   success: "Succeeded", completed: "Completed", failed: "Failed", skipped: "Skipped",
-  approval_pending: "Approval needed", timed_out: "Timed out", retrying: "Retrying",
+  approval_pending: "Approval needed", timed_out: "Timed out", retrying: "Retrying", cancelled: "Cancelled",
 };
 
 function statusTone(status?: WorkflowNodeStatus | WorkflowRunSummary["status"]): string {
   if (status === "success" || status === "completed") return "success";
   if (status === "failed" || status === "timed_out") return "danger";
+  if (status === "cancelled") return "neutral";
   if (status === "waiting" || status === "approval_pending") return "warning";
   if (status === "running" || status === "retrying") return "active";
   return "neutral";
@@ -90,13 +93,13 @@ function formatDuration(ms?: number | null): string | null {
 }
 
 function nodeSubtitle(node: WorkflowGraphNode): string {
-  if (node.kind === "action") {
-    if (node.resolutionMode === "routed" && node.capabilityKey) return node.capabilityKey;
-    if (node.resolutionMode === "pinned" && node.pinnedToolId) return node.pinnedToolId;
-    return "Action not configured";
-  }
-  if (node.kind === "agent" && node.agentProfileId) return node.agentProfileId;
-  return node.description?.trim() || NODE_META[node.kind].label;
+  if (node.description?.trim()) return node.description.trim();
+  if (node.kind === "action") return node.capabilityKey || node.pinnedToolId ? "Connected action" : "Choose an action to run";
+  if (node.kind === "agent") return node.agentProfileId ? "Agent profile selected" : "Choose an agent profile";
+  if (node.kind === "approval") return "Wait for an account review";
+  if (node.kind === "branch") return "Choose a path from the result";
+  if (node.kind === "output") return "Return a workflow result";
+  return NODE_META[node.kind].description;
 }
 
 function nodeStatusByKey(steps: WorkflowRunStep[] = []): Record<string, WorkflowNodeStatus> {
@@ -197,10 +200,15 @@ function RunPanel({ run, steps = [] }: { run: WorkflowRunSummary; steps?: Workfl
             <li key={step.id}>
               <span className={`as-wf-step-dot as-wf-step-dot--${statusTone(step.status)}`} />
               <span className="as-wf-run-steps__name">{step.nodeKey}</span>
-              <span className="as-wf-run-steps__status">{displayStatus(step.status)}</span>
+              <span className="as-wf-run-steps__status">{step.kind ? `${step.kind} · ` : ""}{displayStatus(step.status)}</span>
+              {step.toolName || step.toolKey ? <small>{step.toolName || step.toolKey}{step.capabilityKey ? ` · ${step.capabilityKey}` : ""}</small> : null}
+              {step.authorizedOperation ? <small>{step.authorizedOperation}</small> : null}
+              {step.resourceType ? <small>{step.resourceType}/{step.resourceId}{step.resourceRevision ? ` · revision ${step.resourceRevision}` : ""}</small> : null}
+              {step.approvalId ? <small>Approval {step.approvalId}</small> : null}
+              {step.edgeTaken ? <small>Continued to {step.edgeTaken}</small> : null}
               {step.attempt && step.attempt > 1 ? <small>Attempt {step.attempt}</small> : null}
-              {formatDuration(step.latencyMs) ? <small>{formatDuration(step.latencyMs)}</small> : null}
-              {step.errorMessage ? <p className="as-wf-run-steps__error">{step.errorMessage}</p> : null}
+              {formatDuration(step.latencyMs ?? step.durationMs) ? <small>{formatDuration(step.latencyMs ?? step.durationMs)}</small> : null}
+              {step.errorMessage || step.error?.message ? <p className="as-wf-run-steps__error">{step.errorMessage || String(step.error?.message)}</p> : null}
             </li>
           ))}
         </ol>
@@ -223,6 +231,9 @@ type WorkflowCanvasProps = {
   onPositionsChange: (positions: Record<string, { x: number; y: number }>) => void;
   onAutoLayout: () => void;
   onInsertEdge?: (index: number) => void;
+  onOpenTriggers?: () => void;
+  onOpenRuns?: () => void;
+  onAddFirstStep?: () => void;
 };
 
 type CanvasDrag =
@@ -261,6 +272,9 @@ function WorkflowCanvas({
   onPositionsChange,
   onAutoLayout,
   onInsertEdge,
+  onOpenTriggers,
+  onOpenRuns,
+  onAddFirstStep,
 }: WorkflowCanvasProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<CanvasDrag | null>(null);
@@ -457,8 +471,13 @@ function WorkflowCanvas({
             </svg>
             {!readOnly&&onInsertEdge&&graph.edges.map((edge,index)=>{
               const from=positions[edge.fromNodeKey],to=positions[edge.toNodeKey];
-              if(!from||!to||Math.abs(from.x-to.x)>8||to.y-from.y<WORKFLOW_NODE_SIZE.height+24)return null;
-              return <button key={'insert-'+index} type="button" className="as-wf-edge-insert" style={{left:from.x+WORKFLOW_NODE_SIZE.width/2,top:(from.y+WORKFLOW_NODE_SIZE.height+to.y)/2}} aria-label={'Insert step after '+(nodeByKey.get(edge.fromNodeKey)?.title||'node')} onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onInsertEdge(index)}}><Plus size={14}/></button>;
+              if(!from||!to)return null;
+              const vertical=Math.abs(from.x-to.x)<8&&to.y>from.y+WORKFLOW_NODE_SIZE.height+24;
+              const horizontal=Math.abs(from.y-to.y)<8&&Math.abs(to.x-from.x)>WORKFLOW_NODE_SIZE.width+24;
+              if(!vertical&&!horizontal)return null;
+              const left=vertical?from.x+WORKFLOW_NODE_SIZE.width/2:(from.x+WORKFLOW_NODE_SIZE.width+to.x)/2;
+              const top=vertical?(from.y+WORKFLOW_NODE_SIZE.height+to.y)/2:from.y+WORKFLOW_NODE_SIZE.height/2;
+              return <button key={'insert-'+index} type="button" className="as-wf-edge-insert" data-orientation={horizontal?'horizontal':'vertical'} style={{left,top}} aria-label={'Insert step between '+(nodeByKey.get(edge.fromNodeKey)?.title||'step')+' and '+(nodeByKey.get(edge.toNodeKey)?.title||'next step')} onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onInsertEdge(index)}}><Plus size={14}/></button>;
             })}
             {orderedNodes.map((node) => {
               const position = positions[node.nodeKey] ?? { x: 0, y: 0 };
@@ -497,7 +516,20 @@ function WorkflowCanvas({
           </div>
         ) : (
           <div className="as-wf-canvas-empty" data-canvas-background="true">
-            <div><WorkflowIcon size={28} /><strong>Your workflow starts here</strong><span>Add a node to begin shaping the graph.</span></div>
+            <div className="as-wf-empty-flow" data-canvas-background="true">
+              <span className="as-wf-empty-eyebrow">WORKFLOW START</span>
+              <div className="as-wf-empty-trigger">
+                <span className="as-wf-empty-trigger__icon"><Play size={18}/></span>
+                <span><strong>Start manually</strong><small>Run this workflow from AgentSam whenever you need it.</small></span>
+                <span className="as-wf-empty-default">Default</span>
+              </div>
+              <div className="as-wf-empty-actions">
+                {onOpenTriggers&&<button type="button" onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onOpenTriggers();}}><Zap size={15}/><span><strong>Workflow events</strong><small>Start when another workflow runs</small></span><ChevronDown size={14}/></button>}
+                {onOpenRuns&&<button type="button" onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onOpenRuns();}}><CalendarClock size={15}/><span><strong>Schedule a run</strong><small>Choose a one-time date and time</small></span><ChevronDown size={14}/></button>}
+              </div>
+              <button type="button" className="as-wf-empty-add" onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onAddFirstStep?.();}}><Plus size={16}/> Add your first step</button>
+              <p>More external start methods will appear when their event and webhook runtimes are connected.</p>
+            </div>
           </div>
         )}
       </div>
@@ -563,65 +595,75 @@ function WorkflowInspector({
     const patchConfig = (key: string, value: unknown) => patch({
       config: { ...(selectedNode.config ?? {}), [key]: value },
     });
+    const selectedActionTool = selectedNode.kind === 'action' ? tools.find(option => option.id === selectedNode.pinnedToolId) : null;
+    const selectedActionCapability = selectedNode.kind === 'action' ? capabilities.find(option => option.key === selectedNode.capabilityKey) : null;
+    const actionOperations = selectedNode.kind === 'action'
+      ? (selectedNode.resolutionMode === 'pinned' ? selectedActionTool?.operations : selectedActionCapability?.operations) || []
+      : [];
     return (
       <div className="as-wf-inspector-content">
         <div className="as-wf-inspector-identity">
           <span className={`as-wf-kind-icon as-wf-kind-icon--${selectedNode.kind}`}><span>{NODE_META[selectedNode.kind].label}</span></span>
-          <code>{selectedNode.nodeKey}</code>
         </div>
-        <label className="as-wf-field"><span>Node name</span><input value={selectedNode.title} disabled={!canEdit} onChange={(event) => patch({ title: event.target.value })} /></label>
+        <label className="as-wf-field"><span>Step name</span><input value={selectedNode.title} disabled={!canEdit} onChange={(event) => patch({ title: event.target.value })} /></label>
         <label className="as-wf-field"><span>Description</span><textarea rows={3} value={selectedNode.description ?? ""} disabled={!canEdit} onChange={(event) => patch({ description: event.target.value })} placeholder="What does this step do?" /></label>
 
         {selectedNode.kind === "action" ? (
           <>
           <section className="as-wf-inspector-section">
-            <h4>Action resolution</h4>
-            <label className="as-wf-field"><span>Resolution</span><select value={selectedNode.resolutionMode ?? ""} disabled={!canEdit} onChange={(event) => patch({ resolutionMode: event.target.value as "routed" | "pinned", capabilityKey: null, pinnedToolId: null })}><option value="" disabled>Choose resolution</option><option value="routed">Routed capability</option><option value="pinned">Pinned tool</option></select></label>
+            <h4>Choose an action</h4>
+            <label className="as-wf-field"><span>How should AgentSam choose it?</span><select value={selectedNode.resolutionMode ?? ""} disabled={!canEdit} onChange={(event) => patch({ resolutionMode: event.target.value as "routed" | "pinned", capabilityKey: null, pinnedToolId: null })}><option value="" disabled>Choose resolution</option><option value="routed">Match an available action</option><option value="pinned">Choose a specific tool</option></select></label>
             {selectedNode.resolutionMode === "routed" ? (
-              capabilities.length ? <label className="as-wf-field"><span>Capability</span><select value={selectedNode.capabilityKey ?? ""} disabled={!canEdit} onChange={(event) => patch({ capabilityKey: event.target.value || null })}><option value="">Choose a capability</option>{capabilities.map((option) => <option key={option.key} value={option.key} disabled={option.ready === false}>{option.label}{option.ready === false ? " · unavailable" : ""}</option>)}</select><small>Only capabilities supplied by the host are selectable.</small></label> : <div className="as-wf-notice"><AlertCircle size={15} /> No capability options were supplied by the host.</div>
+              capabilities.length ? <label className="as-wf-field"><span>Action type</span><select value={selectedNode.capabilityKey ?? ""} disabled={!canEdit} onChange={(event) => patch({ capabilityKey: event.target.value || null })}><option value="">Choose a capability</option>{capabilities.map((option) => <option key={option.key} value={option.key} disabled={option.ready === false}>{option.label}{option.ready === false ? " · unavailable" : ""}</option>)}</select><small>{selectedActionCapability?.description || 'Only actions available to this account can be selected.'}{selectedActionCapability?.toolCount && selectedActionCapability.toolCount > 1 ? ' Multiple tools provide this capability; choose an exact operation or pin one tool.' : ''}</small></label> : <div className="as-wf-notice"><AlertCircle size={15} /> No executable capabilities are available to this account.</div>
             ) : null}
             {selectedNode.resolutionMode === "pinned" ? (
-              tools.length ? <label className="as-wf-field"><span>Tool</span><select value={selectedNode.pinnedToolId ?? ""} disabled={!canEdit} onChange={(event) => {
+              tools.length ? <label className="as-wf-field"><span>Specific tool</span><select value={selectedNode.pinnedToolId ?? ""} disabled={!canEdit} onChange={(event) => {
                 const option = tools.find((candidate) => candidate.id === event.target.value);
                 patch({ pinnedToolId: event.target.value || null, capabilityKey: option?.capabilityKey ?? null });
-              }}><option value="">Choose a tool</option>{tools.map((option) => <option key={option.id} value={option.id} disabled={option.ready === false || !option.capabilityKey}>{option.label}{option.ready === false || !option.capabilityKey ? " · unavailable" : ""}</option>)}</select><small>The pinned tool must be registered under a capability available to this account.</small></label> : <div className="as-wf-notice"><AlertCircle size={15} /> No tool options were supplied by the host.</div>
+              }}><option value="">Choose a tool</option>{tools.map((option) => <option key={option.id} value={option.id} disabled={option.ready === false || !option.capabilityKey}>{option.label}{option.ready === false || !option.capabilityKey ? " · unavailable" : ""}</option>)}</select><small>{selectedActionTool?.availabilityReason || selectedActionTool?.description || 'The pinned tool is rechecked against account policy and capability grants when the run executes.'}</small></label> : <div className="as-wf-notice"><AlertCircle size={15} /> No registered tools are available to this account.</div>
             ) : null}
           </section>
-          <section className="as-wf-inspector-section">
-            <h4>Authorized operation</h4>
-            <label className="as-wf-field"><span>Operation key</span><input value={String(selectedNode.config?.authorized_operation ?? selectedNode.config?.operation ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("authorized_operation", event.target.value)} placeholder="e.g. campaign.publish" /></label>
+          <details className="as-wf-advanced"><summary>Advanced action settings</summary><section className="as-wf-inspector-section"><h4>Operation and resource details</h4>
+            {actionOperations.length ? <label className="as-wf-field"><span>Registered operation</span><select value={String(selectedNode.config?.authorized_operation ?? selectedNode.config?.operation ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("authorized_operation", event.target.value)}><option value="">Choose operation</option>{actionOperations.map(operation => <option key={operation} value={operation}>{operation}</option>)}</select></label> :
+              <label className="as-wf-field"><span>Operation key</span><input value={String(selectedNode.config?.authorized_operation ?? selectedNode.config?.operation ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("authorized_operation", event.target.value)} placeholder="Registered operation key (optional)" /></label>}
             <label className="as-wf-field"><span>Resource type</span><input value={String(selectedNode.config?.resource_type ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("resource_type", event.target.value)} placeholder="e.g. marketing.campaign" /></label>
             <label className="as-wf-field"><span>Resource ID path</span><input value={String(selectedNode.config?.resource_id_path ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("resource_id_path", event.target.value)} placeholder="e.g. campaign.id" /></label>
             <label className="as-wf-field"><span>Resource revision path</span><input value={String(selectedNode.config?.resource_revision_path ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("resource_revision_path", event.target.value)} placeholder="e.g. campaign.revision" /></label>
-            <label className="as-wf-checkbox"><input type="checkbox" checked={selectedNode.config?.requires_approval === true} disabled={!canEdit} onChange={(event) => patchConfig("requires_approval", event.target.checked)} /><span>Require human approval before this action</span></label>
-            <small>This pauses the run until an account owner or admin approves or rejects. The decision is recorded against this published workflow revision; it does not grant provider permissions or execute an action by itself.</small>
-          </section>
+            <label className="as-wf-field"><span>What should the reviewer check?</span><input value={String(selectedNode.config?.action_summary ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("action_summary", event.target.value)} placeholder="Describe the exact change this action will make" /></label>
+            <label className="as-wf-field"><span>Approval expires after <small>(seconds)</small></span><input type="number" min="60" max="86400" step="60" value={Number(selectedNode.config?.approval_ttl_sec ?? 86400)} disabled={!canEdit} onChange={(event) => patchConfig("approval_ttl_sec", Math.max(60, Math.min(86400, Number(event.target.value) || 86400)))} /></label>
+            <label className="as-wf-checkbox"><input type="checkbox" checked={selectedNode.config?.requires_approval === true} disabled={!canEdit} onChange={(event) => patchConfig("requires_approval", event.target.checked)} /><span>Also require human approval</span></label>
+            <small>Previous step output is checked against the selected action's registered input. Account policy can require approval even when the optional review setting is off. Provider credentials are resolved by AgentSam at run time; secrets are never stored in the workflow.</small>
+          </section></details>
           </>
         ) : null}
 
         {selectedNode.kind === "approval" ? (
           <section className="as-wf-inspector-section">
-            <h4>Human review</h4>
-            <label className="as-wf-field"><span>Related action (optional)</span><select value={String(selectedNode.config?.target_node_key ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("target_node_key", event.target.value)}><option value="">Choose a connected action</option>{graph.nodes.filter((candidate) => candidate.kind === "action").map((candidate) => <option key={candidate.nodeKey} value={candidate.nodeKey}>{candidate.title} · {candidate.nodeKey}</option>)}</select></label>
+            <h4>Review before continuing</h4>
+            <label className="as-wf-field"><span>Action this review covers (optional)</span><select value={String(selectedNode.config?.target_node_key ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("target_node_key", event.target.value)}><option value="">Choose a connected action</option>{graph.nodes.filter((candidate) => candidate.kind === "action").map((candidate) => <option key={candidate.nodeKey} value={candidate.nodeKey}>{candidate.title} · {candidate.nodeKey}</option>)}</select></label>
             <label className="as-wf-field"><span>Approval summary</span><input value={String(selectedNode.config?.action_summary ?? "")} disabled={!canEdit} onChange={(event) => patchConfig("action_summary", event.target.value)} placeholder="What will this approval authorize?" /></label>
             <label className="as-wf-field"><span>Risk level</span><select value={String(selectedNode.config?.risk_level ?? "high")} disabled={!canEdit} onChange={(event) => patchConfig("risk_level", event.target.value)}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label>
-            <label className="as-wf-field"><span>Approval expires after <small>(seconds)</small></span><input type="number" min="60" max="86400" step="60" value={Number(selectedNode.config?.ttl_sec ?? 3600)} disabled={!canEdit} onChange={(event) => patchConfig("ttl_sec", Math.max(60, Math.min(86400, Number(event.target.value) || 3600)))} /></label>
-            <small>This gate pauses the durable run. It cannot authorize a different tool, operation, resource or revision.</small>
+            <details className="as-wf-advanced"><summary>Advanced review settings</summary>
+              <label className="as-wf-field"><span>Request expires after <small>(seconds)</small></span><input type="number" min="60" max="86400" step="60" value={Number(selectedNode.config?.ttl_sec ?? 3600)} disabled={!canEdit} onChange={(event) => patchConfig("ttl_sec", Math.max(60, Math.min(86400, Number(event.target.value) || 3600)))} /></label>
+            </details>
+            <small>This step pauses the run until an authorized account reviewer responds. Approval is limited to the configured action and published revision.</small>
           </section>
         ) : null}
 
         {selectedNode.kind === "agent" ? (
           <section className="as-wf-inspector-section">
-            <h4>Agent profile</h4>
-            <label className="as-wf-field"><span>Agent instructions</span><textarea value={String(selectedNode.config?.system_prompt ?? "")} maxLength={12000} disabled={!canEdit} onChange={(event) => patchConfig("system_prompt", event.target.value)} placeholder="Describe the JSON result this step should return." /></label>
-            {agentProfiles.length ? <label className="as-wf-field"><span>Profile</span><select value={selectedNode.agentProfileId ?? ""} disabled={!canEdit} onChange={(event) => patch({ agentProfileId: event.target.value || null })}><option value="">Select an agent profile</option>{agentProfiles.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label> : <div className="as-wf-notice">No agent profiles were supplied by the host.</div>}
+            <h4>Choose an agent</h4>
+            <label className="as-wf-field"><span>What should the agent do?</span><textarea value={String(selectedNode.config?.system_prompt ?? "")} maxLength={12000} disabled={!canEdit} onChange={(event) => patchConfig("system_prompt", event.target.value)} placeholder="Describe the JSON result this step should return." /></label>
+            {agentProfiles.length ? <label className="as-wf-field"><span>Agent profile</span><select value={selectedNode.agentProfileId ?? ""} disabled={!canEdit} onChange={(event) => patch({ agentProfileId: event.target.value || null })}><option value="">Select an agent profile</option>{agentProfiles.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label> : <div className="as-wf-notice">No agent profiles were supplied by the host.</div>}
           </section>
         ) : null}
 
-        <section className="as-wf-inspector-section">
-          <h4>Execution limits</h4>
-          <label className="as-wf-field"><span>Timeout <small>(milliseconds)</small></span><input type="number" min="1" step="1000" value={selectedNode.timeoutMs ?? ""} disabled={!canEdit} placeholder="No node-specific limit" onChange={(event) => patch({ timeoutMs: event.target.value ? Math.max(1, Number(event.target.value)) : null })} /></label>
-        </section>
+        <details className="as-wf-advanced">
+          <summary>Advanced execution settings</summary>
+          <section className="as-wf-inspector-section">
+            <label className="as-wf-field"><span>Step time limit <small>(milliseconds)</small></span><input type="number" min="1" step="1000" value={selectedNode.timeoutMs ?? ""} disabled={!canEdit} placeholder="Use the workflow default" onChange={(event) => patch({ timeoutMs: event.target.value ? Math.max(1, Number(event.target.value)) : null })} /></label>
+          </section>
+        </details>
         {canEdit ? <button type="button" className="as-wf-danger-button" onClick={() => onDeleteNode(selectedNode.nodeKey)}><Trash2 size={15} /> Remove node</button> : null}
       </div>
     );
@@ -636,14 +678,14 @@ function WorkflowInspector({
     const valueType = typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'string';
     return (
       <div className="as-wf-inspector-content">
-        <div className="as-wf-inspector-heading"><strong>Connection</strong><code>{selectedEdge.fromNodeKey} → {selectedEdge.toNodeKey}</code></div>
-        <label className="as-wf-field"><span>Condition type</span><select value={selectedEdge.conditionType} disabled={!canEdit} onChange={(event) => {
+        <div className="as-wf-inspector-heading"><strong>When to continue</strong><span>{graph.nodes.find(node=>node.nodeKey===selectedEdge.fromNodeKey)?.title||'Previous step'} → {graph.nodes.find(node=>node.nodeKey===selectedEdge.toNodeKey)?.title||'Next step'}</span></div>
+        <label className="as-wf-field"><span>Continue when</span><select value={selectedEdge.conditionType} disabled={!canEdit} onChange={(event) => {
           const type = event.target.value as WorkflowGraphEdge["conditionType"];
           patch({ conditionType: type, condition: type === 'status' ? { from_status: 'success' } : type === 'field' ? { path: '', operator: 'eq', value: true } : type === 'branch' ? { operator: 'eq', value: true } : {} });
-        }}><option value="always">Always</option><option value="status">Status</option><option value="field">Field</option><option value="branch">Branch</option></select></label>
+        }}><option value="always">Always</option><option value="status">The previous step has a status</option><option value="field">A result field matches</option><option value="branch">A branch condition matches</option></select></label>
         {selectedEdge.conditionType === 'status' ? <label className="as-wf-field"><span>Continue when the previous step</span><select value={String(condition.from_status || 'success')} disabled={!canEdit} onChange={(event) => patchCondition({ from_status: event.target.value })}><option value="success">Succeeds</option><option value="failed">Fails</option><option value="rejected">Is rejected</option><option value="skipped">Is skipped</option></select></label> : null}
         {selectedEdge.conditionType === 'field' || selectedEdge.conditionType === 'branch' ? <>
-          <label className="as-wf-field"><span>Field path</span><input value={String(condition.path || '')} disabled={!canEdit} onChange={(event) => patchCondition({ path: event.target.value })} placeholder="$.prior_outputs.plan.parsed.reference_required" /></label>
+          <label className="as-wf-field"><span>Result field</span><input value={String(condition.path || '')} disabled={!canEdit} onChange={(event) => patchCondition({ path: event.target.value })} placeholder="result.status or prior_outputs.plan.ready" /></label>
           <label className="as-wf-field"><span>Comparison</span><select value={operator} disabled={!canEdit} onChange={(event) => patchCondition({ operator: event.target.value })}><option value="eq">Equals</option><option value="neq">Does not equal</option><option value="gt">Greater than</option><option value="gte">At least</option><option value="lt">Less than</option><option value="lte">At most</option><option value="contains">Contains</option><option value="exists">Exists</option><option value="truthy">Is true</option></select></label>
           {!['exists','truthy'].includes(operator) ? <>
             <label className="as-wf-field"><span>Value type</span><select value={valueType} disabled={!canEdit} onChange={(event) => patchCondition({ value: event.target.value === 'boolean' ? true : event.target.value === 'number' ? 0 : '' })}><option value="string">Text</option><option value="number">Number</option><option value="boolean">True / false</option></select></label>
@@ -651,9 +693,11 @@ function WorkflowInspector({
               <label className="as-wf-field"><span>Value</span><input type={valueType === 'number' ? 'number' : 'text'} value={value == null ? '' : String(value)} disabled={!canEdit} onChange={(event) => patchCondition({ value: valueType === 'number' ? Number(event.target.value) : event.target.value })} /></label>}
           </> : null}
         </> : null}
-        <label className="as-wf-field"><span>Priority</span><input type="number" value={selectedEdge.priority ?? 0} disabled={!canEdit} onChange={(event) => patch({ priority: Number(event.target.value) || 0 })} /></label>
-        <label className="as-wf-field"><span>Connector label</span><input value={selectedEdge.ui?.label ?? ""} disabled={!canEdit} onChange={(event) => patch({ ui: { ...selectedEdge.ui, label: event.target.value } })} placeholder="Optional label" /></label>
-        <label className="as-wf-checkbox"><input type="checkbox" checked={Boolean(selectedEdge.isFallback)} disabled={!canEdit || selectedEdge.conditionType !== 'always'} onChange={(event) => patch({ isFallback: event.target.checked })} /><span>Fallback connection</span></label>
+        <details className="as-wf-advanced"><summary>Advanced connection settings</summary>
+          <label className="as-wf-field"><span>Connection priority</span><input type="number" value={selectedEdge.priority ?? 0} disabled={!canEdit} onChange={(event) => patch({ priority: Number(event.target.value) || 0 })} /></label>
+          <label className="as-wf-field"><span>Label on canvas</span><input value={selectedEdge.ui?.label ?? ""} disabled={!canEdit} onChange={(event) => patch({ ui: { ...selectedEdge.ui, label: event.target.value } })} placeholder="Optional label" /></label>
+          <label className="as-wf-checkbox"><input type="checkbox" checked={Boolean(selectedEdge.isFallback)} disabled={!canEdit || selectedEdge.conditionType !== 'always'} onChange={(event) => patch({ isFallback: event.target.checked })} /><span>Use as fallback path</span></label>
+        </details>
         {canEdit ? <button type="button" className="as-wf-danger-button" onClick={() => onDeleteEdge(selectedEdgeIndex)}><Trash2 size={15} /> Remove connection</button> : null}
       </div>
     );
@@ -664,7 +708,7 @@ function WorkflowInspector({
       <div className="as-wf-inspector-heading"><strong>Workflow settings</strong><span>Revision {graph.revision}</span></div>
       <label className="as-wf-field"><span>Name</span><input value={graph.displayName} disabled={!canEdit} onChange={(event) => onGraphChange({ ...graph, displayName: event.target.value })} /></label>
       <label className="as-wf-field"><span>Description</span><textarea rows={4} value={graph.description ?? ""} disabled={!canEdit} onChange={(event) => onGraphChange({ ...graph, description: event.target.value })} placeholder="What should this workflow accomplish?" /></label>
-      <label className="as-wf-field"><span>Entry node</span><select value={graph.entryNodeKey ?? ""} disabled={!canEdit} onChange={(event) => onGraphChange({ ...graph, entryNodeKey: event.target.value || null })}><option value="">Choose an entry node</option>{graph.nodes.map((node) => <option key={node.nodeKey} value={node.nodeKey}>{node.title}</option>)}</select><small>Drafts may omit an entry node; activation requires one.</small></label>
+      <label className="as-wf-field"><span>First step</span><select value={graph.entryNodeKey ?? ""} disabled={!canEdit} onChange={(event) => onGraphChange({ ...graph, entryNodeKey: event.target.value || null })}><option value="">Choose an entry node</option>{graph.nodes.map((node) => <option key={node.nodeKey} value={node.nodeKey}>{node.title}</option>)}</select><small>Choose the first step AgentSam should run. Publishing requires a first step.</small></label>
       <div className="as-wf-settings-facts"><div><span>Scope</span><strong>{graph.scopeType === "account" ? "Account" : "Platform"}</strong></div><div><span>Lifecycle</span><strong>{graph.lifecycle}</strong></div><div><span>Nodes</span><strong>{graph.nodes.length}</strong></div><div><span>Connections</span><strong>{graph.edges.length}</strong></div></div>
       <p className="as-wf-inspector-footnote">Workflow identity, revisioning and persistence remain host-owned.</p>
     </div>
@@ -686,12 +730,15 @@ export function WorkflowStudio({
   onChange,
   onRetry,
   onClose,
+  onOpenTriggers,
+  onOpenRuns,
 }: WorkflowStudioProps) {
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null);
   const [selectedEdgeIndex, setSelectedEdgeIndex] = useState<number | null>(null);
   const [connectMode, setConnectMode] = useState(false);
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [nodeSearch, setNodeSearch] = useState("");
   const [insertEdgeIndex,setInsertEdgeIndex]=useState<number|null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [validation, setValidation] = useState<WorkflowValidationResult | null>(null);
@@ -737,15 +784,22 @@ export function WorkflowStudio({
       const edges=workflow.edges.flatMap((item,index)=>index===insertEdgeIndex?[{...item,toNodeKey:node.nodeKey},{fromNodeKey:node.nodeKey,toNodeKey:item.toNodeKey,conditionType:"always" as const}]:[item]);
       const existing=resolveWorkflowNodePositions(workflow.nodes,workflow.edges);
       const from=existing[edge.fromNodeKey],to=existing[edge.toNodeKey];
-      const vertical=from&&to&&Math.abs(from.x-to.x)<8&&to.y>from.y;
-      const nodes=workflow.nodes.map(item=>vertical&&existing[item.nodeKey].y>=to.y?{...item,ui:{...item.ui,position:{x:existing[item.nodeKey].x,y:existing[item.nodeKey].y+148}}}:item);
-      const position=vertical?{x:from.x,y:from.y+148}:undefined;
+      const vertical=Boolean(from&&to&&Math.abs(from.x-to.x)<8&&to.y>from.y+WORKFLOW_NODE_SIZE.height);
+      const horizontal=Boolean(from&&to&&Math.abs(from.y-to.y)<8&&to.x>from.x+WORKFLOW_NODE_SIZE.width);
+      const nodes=workflow.nodes.map(item=>{
+        const point=existing[item.nodeKey];
+        if(vertical&&point.y>=to!.y)return {...item,ui:{...item.ui,position:{x:point.x,y:point.y+164}}};
+        if(horizontal&&point.x>=to!.x)return {...item,ui:{...item.ui,position:{x:point.x+316,y:point.y}}};
+        return item;
+      });
+      const position=vertical?{x:from!.x,y:from!.y+164}:horizontal?{x:from!.x+316,y:from!.y}:undefined;
       emitChange({...workflow,nodes:[...nodes,{...node,ui:{...node.ui,...(position?{position}:{})}}],edges});
     }else emitChange({ ...workflow, nodes: [...workflow.nodes, node],entryNodeKey:workflow.entryNodeKey||(!workflow.nodes.length?node.nodeKey:undefined) });
     setInsertEdgeIndex(null);
     setSelectedNodeKey(node.nodeKey);
     setSelectedEdgeIndex(null);
     setPaletteOpen(false);
+    setNodeSearch("");
   }, [capabilities.length, canEdit, emitChange, tools.length, workflow,insertEdgeIndex]);
 
   const deleteNode = useCallback((nodeKey: string) => {
@@ -927,15 +981,18 @@ export function WorkflowStudio({
             <div className="as-wf-editor-toolbar__left">
               {canEdit ? (
                 <div className="as-wf-add-wrap">
-                  <button type="button" className="as-wf-button" aria-expanded={paletteOpen} onClick={() => {setInsertEdgeIndex(null);setPaletteOpen((value) => !value)}}><Plus size={15} />{insertEdgeIndex!==null&&paletteOpen?"Insert step":"Add node"}<ChevronDown size={13} /></button>
-                  {paletteOpen ? <div className="as-wf-node-menu" role="menu">{NODE_KINDS.map((kind) => {
-                    const Icon = NODE_META[kind].Icon;
-                    const disabled = kind === "action" && !capabilities.length && !tools.length;
-                    return <button type="button" key={kind} role="menuitem" disabled={disabled} onClick={() => addNode(kind)}><span className={`as-wf-node-menu__icon as-wf-node-menu__icon--${kind}`}><Icon size={16} /></span><span><strong>{NODE_META[kind].label}</strong><small>{disabled ? "No capability or tool catalog supplied" : NODE_META[kind].description}</small></span><Plus size={14} /></button>;
-                  })}</div> : null}
+                  <button type="button" className="as-wf-button" aria-expanded={paletteOpen} onClick={() => {setInsertEdgeIndex(null);setPaletteOpen((value) => !value);setNodeSearch("")}}><Plus size={15} />{insertEdgeIndex!==null&&paletteOpen?"Insert step":"Add step"}<ChevronDown size={13} /></button>
+                  {paletteOpen ? <div className="as-wf-node-menu" role="menu" aria-label="Choose a workflow step">
+                    <div className="as-wf-picker-search"><Search size={15}/><input autoFocus aria-label="Search steps" placeholder="Search steps…" value={nodeSearch} onChange={event=>setNodeSearch(event.target.value)}/>{nodeSearch&&<button type="button" aria-label="Clear search" onClick={()=>setNodeSearch("")}><X size={13}/></button>}</div>
+                    <div className="as-wf-picker-group"><p>Available steps</p>{NODE_KINDS.filter(kind=>(NODE_META[kind].label+' '+NODE_META[kind].description).toLowerCase().includes(nodeSearch.trim().toLowerCase())).map((kind) => {
+                      const Icon = NODE_META[kind].Icon;
+                      const disabled = kind === "action" && !capabilities.length && !tools.length;
+                      return <button type="button" key={kind} role="menuitem" disabled={disabled} onClick={() => addNode(kind)}><span className={`as-wf-node-menu__icon as-wf-node-menu__icon--${kind}`}><Icon size={16} /></span><span><strong>{NODE_META[kind].label}</strong><small>{disabled ? "No connected actions are available to this account" : NODE_META[kind].description}</small></span><Plus size={14} /></button>;
+                    })}{!NODE_KINDS.some(kind=>(NODE_META[kind].label+' '+NODE_META[kind].description).toLowerCase().includes(nodeSearch.trim().toLowerCase()))&&<p className="as-wf-picker-note">No steps match “{nodeSearch}”. Try another search.</p>}</div>
+                  </div> : null}
                 </div>
               ) : null}
-              <button type="button" className={`as-wf-button${connectMode ? " as-wf-button--selected" : ""}`} disabled={!canEdit || workflow.nodes.length < 2} aria-pressed={connectMode} onClick={() => { setConnectMode((value) => !value); setConnectFrom(null); setSelectedNodeKey(null); setSelectedEdgeIndex(null); }}><GitBranch size={15} />{connectMode ? "Cancel connection" : "Connect nodes"}</button>
+              <button type="button" className={`as-wf-button${connectMode ? " as-wf-button--selected" : ""}`} disabled={!canEdit || workflow.nodes.length < 2} aria-pressed={connectMode} onClick={() => { setConnectMode((value) => !value); setConnectFrom(null); setSelectedNodeKey(null); setSelectedEdgeIndex(null); }}><GitBranch size={15} />{connectMode ? "Cancel connection" : "Connect steps"}</button>
               {connectMode && connectFrom ? <span className="as-wf-connect-hint">From {connectFrom}</span> : null}
             </div>
             <div className="as-wf-editor-toolbar__right">
@@ -957,7 +1014,10 @@ export function WorkflowStudio({
             onConnectNode={connectNode}
             onPositionsChange={updatePositions}
             onAutoLayout={autoLayout}
-            onInsertEdge={index=>{setInsertEdgeIndex(index);setPaletteOpen(true)}}
+            onInsertEdge={index=>{setInsertEdgeIndex(index);setPaletteOpen(true);setNodeSearch("")}}
+            onOpenTriggers={()=>{setInspectorOpen(false);onOpenTriggers?.();}}
+            onOpenRuns={()=>{setInspectorOpen(false);onOpenRuns?.();}}
+            onAddFirstStep={()=>{setInsertEdgeIndex(null);setPaletteOpen(true);setNodeSearch("")}}
           />
 
           {validation ? <ValidationPanel result={validation} hostChecked={validationHostChecked} /> : null}

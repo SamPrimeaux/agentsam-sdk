@@ -18,3 +18,13 @@ test('workflow library shows real graph covers and saved drafts plus published w
   assert.match(runPanel, />Reject</);
   assert.doesNotMatch(source, /Local workflow storage is unavailable|on this device/);
 });
+
+
+test('local workflow preview keeps editing in memory and disables live execution', () => {
+  assert.match(source, /LOCAL PREVIEW/);
+  assert.match(source, /if\(localPreview\)/);
+  assert.match(source, /accountId:'local-preview'/);
+  assert.match(source, /setDrafts\(current=>\[saved/);
+  assert.match(runPanel, /if\(previewMode\) return/);
+  assert.match(runPanel, /Publishing, scheduling, approvals and runtime controls remain disconnected/);
+});

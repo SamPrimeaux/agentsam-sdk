@@ -18,6 +18,39 @@ function fixture(t) {
     INSERT INTO account_memberships VALUES ('acct_a','user_a','owner','active'),('acct_b','user_b','owner','active'),
       ('acct_b','user_a','member','active'),('acct_b','editor','editor','active'),('acct_a','viewer','viewer','active'),
       ('acct_a','multi','member','active'),('acct_b','multi','member','active');`);
+  DB.exec(`
+    CREATE TABLE agentsam_approval_queue (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
+      workflow_run_id TEXT REFERENCES agentsam_workflow_runs(id) ON DELETE SET NULL,
+      execution_step_id TEXT REFERENCES agentsam_execution_steps(id) ON DELETE SET NULL,
+      capability_key TEXT, workflow_key TEXT, tool_name TEXT NOT NULL DEFAULT '', tool_id TEXT, tool_key TEXT NOT NULL DEFAULT '',
+      handler_key TEXT NOT NULL DEFAULT '', route_key TEXT NOT NULL DEFAULT '', action_summary TEXT NOT NULL,
+      sanitized_input_json TEXT NOT NULL DEFAULT '{}', response_json TEXT NOT NULL DEFAULT '{}',
+      metadata_json TEXT NOT NULL DEFAULT '{}', risk_level TEXT NOT NULL DEFAULT 'medium'
+        CHECK(risk_level IN ('low','medium','high','critical')),
+      approval_type TEXT NOT NULL DEFAULT 'tool'
+        CHECK(approval_type IN ('tool','workflow','command','script','deploy','db_write','r2_write','github_write','terminal','hook','spawn','escalation','route_upgrade')),
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','denied','expired')),
+      approved_by TEXT, decided_at INTEGER, expires_at INTEGER, created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+    CREATE TABLE agentsam_execution_steps (
+      id TEXT PRIMARY KEY, execution_id TEXT, workflow_run_id TEXT NOT NULL, agent_run_id TEXT,
+      node_key TEXT NOT NULL, node_type TEXT, step_type TEXT, tool_name TEXT,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','running','success','failed','skipped','approval_pending','timed_out','retrying','cancelled')),
+      input_json TEXT DEFAULT '{}', output_json TEXT DEFAULT '{}', error_json TEXT DEFAULT '{}',
+      started_at INTEGER, completed_at INTEGER, latency_ms INTEGER, attempt INTEGER NOT NULL DEFAULT 1, sequence_index INTEGER NOT NULL DEFAULT 0,
+      edge_taken TEXT, tokens_in INTEGER NOT NULL DEFAULT 0, tokens_out INTEGER NOT NULL DEFAULT 0,
+      cost_usd REAL NOT NULL DEFAULT 0, quality_score REAL,
+      approval_id TEXT REFERENCES agentsam_approval_queue(id) ON DELETE SET NULL,
+      created_at_unix INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      account_id TEXT NOT NULL REFERENCES accounts(id), capability_key TEXT, tool_id TEXT, tool_key TEXT,
+      connection_id TEXT, runtime_lease_id TEXT, orchestration_key TEXT, workflow_revision INTEGER,
+      authorized_operation TEXT, resource_type TEXT, resource_id TEXT, resource_revision TEXT,
+      provider_request_id TEXT, metadata_json TEXT NOT NULL DEFAULT '{}',
+      UNIQUE(account_id,workflow_run_id,node_key,attempt), UNIQUE(workflow_run_id,orchestration_key),
+      FOREIGN KEY(account_id,workflow_run_id) REFERENCES agentsam_workflow_runs(account_id,id)
+    );
+  `);
   const instances = new Map();
   const env = { DB, AGENTSAM_WAI: { run: async () => ({ response: { message: 'done' } }) }, CANVAS_WORKFLOW: {
     async create({ id, params }) {
@@ -40,11 +73,11 @@ function fixture(t) {
     nodes: [{ nodeKey: 'write', kind: 'agent', title: 'Summarize', config: { system_prompt: 'Summarize evidence' } },
       { nodeKey: 'done', kind: 'output', title: 'Return' }],
     edges: [{ fromNodeKey: 'write', toNodeKey: 'done', conditionType: 'always' }] };
-  const invoke = (path, method, body, { account = 'acct_a', actor = 'user_a', key, origin } = {}) => handleWorkflowCanvasRequest(
+  const invoke = (path, method, body, { account = 'acct_a', actor = 'user_a', key, origin } = {}, workflowActionOptions = {}) => handleWorkflowCanvasRequest(
     new Request('https://studio.example/api/work/workflows' + path, {
       method, headers: { 'content-type': 'application/json', ...(account?{'x-agentsam-account':account}:{}), ...(key ? { 'idempotency-key': key } : {}), ...(origin ? { origin } : {}) },
       body: body === undefined ? undefined : JSON.stringify(body),
-    }), env, actor);
+    }), env, actor, workflowActionOptions);
   return { DB, env, id, graph, invoke, instances };
 }
 
@@ -53,10 +86,12 @@ test('analyze and publish gate the exact saved revision and reject unsupported a
   const { id, invoke, graph } = f;
   const blocked = { ...graph, nodes: [{ nodeKey: 'write', kind: 'action', title: 'Run action', resolutionMode: 'routed', capabilityKey: 'test.capability' }, graph.nodes[1]] };
   assert.equal((await invoke('', 'PUT', blocked)).status, 200);
-  const report = await (await invoke('/'+id+'/analyze', 'POST', {})).json();
+  const report = await (await invoke('/'+id+'/analyze', 'POST', {}, {}, { resolveWorkflowAction: async () => { throw new Error('No installed and executable tool currently provides this capability.'); } })).json();
   assert.equal(report.runnable, false);
-  assert.match(report.errors.join(' '), /action steps are not supported/);
-  assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 1 })).status, 422);
+  assert.match(report.errors.join(' '), /tool registry|registered capability|installed and executable tool/i);
+  assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 1 }, {}, {
+    resolveWorkflowAction: async () => { throw new Error('No installed and executable tool currently provides this capability.'); },
+  })).status, 422);
   const saved = await (await invoke('', 'PUT', { ...graph, revision: 1 })).json();
   assert.equal(saved.revision, 2);
   assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 1 })).status, 409);
@@ -334,10 +369,18 @@ test('production-length run IDs support run reads and owner/admin approval decis
   await invoke('', 'PUT', graph);
   await invoke('/' + id + '/publish', 'POST', { revision: 1 });
   const runId = 'wrun_0123456789abcdef';
-  const pending = { id: 'appr_0123456789abcdef0123456789abcdef', eventType: 'approval_0123456789abcdef0123456789abcdef', nodeKey: 'review', title: 'Review', actionSummary: 'Review this action.', createdAt: Date.now(), expiresAt: Date.now() + 60000 };
+  const stepId = 'estep_0123456789abcdef0123456789abcdef';
+  const pending = { id: 'appr_0123456789abcdef0123456789abcdef', eventType: 'approval_0123456789abcdef0123456789abcdef', nodeKey: 'review', stepType: 'approval', executionStepId: stepId, title: 'Review', actionSummary: 'Review this action.', createdAt: Date.now(), expiresAt: Date.now() + 60000 };
   const metadata = { revision: 1, actorId: 'user_a', pendingApproval: pending };
   await DB.prepare("INSERT INTO agentsam_workflow_runs (id,workflow_id,account_id,trigger_kind,status,waiting_reason,input_json,output_json,error_json,cf_workflow_instance_id,metadata_json,created_at,updated_at) VALUES (?,?,?,'manual','waiting','human_input','{}','{}','{}',?,?,unixepoch(),unixepoch())")
     .bind(runId, id, 'acct_a', runId, JSON.stringify(metadata)).run();
+  await DB.prepare(`INSERT INTO agentsam_execution_steps
+    (id,workflow_run_id,node_key,node_type,step_type,status,account_id,workflow_revision,started_at)
+    VALUES (?,?,'review','approval','approval','approval_pending','acct_a',1,unixepoch())`).bind(stepId, runId).run();
+  await DB.prepare(`INSERT INTO agentsam_approval_queue
+    (id,account_id,workflow_run_id,execution_step_id,workflow_key,action_summary,approval_type,status,expires_at)
+    VALUES (?,'acct_a',?,?,'canvas.test','Review this action.','workflow','pending',?)`)
+    .bind(pending.id, runId, stepId, Math.floor(pending.expiresAt / 1000)).run();
   const instance = { events: [], status: async () => ({ status: 'waiting' }), sendEvent: async event => { instance.events.push(event); } };
   instances.set(runId, instance);
   const detail = await (await invoke('/' + id + '/runs/' + runId, 'GET')).json();
@@ -348,4 +391,121 @@ test('production-length run IDs support run reads and owner/admin approval decis
   assert.equal((await invoke(path, 'POST', { decision: 'approved' })).status, 200);
   assert.equal(instance.events[0].type, pending.eventType);
   assert.equal(instance.events[0].payload.decision, 'approved');
+});
+
+test('a published action node executes after its exact approval and returns a redacted durable tool receipt', async t => {
+  const f = fixture(t);
+  const { DB, id, invoke, env, instances } = f;
+  env.AGENTSAM_WAI.run = async () => ({
+    response: { campaign: { id: 'cmp_12', revision: 7, name: 'Spring launch' } },
+  });
+  const resolved = {
+    tool: {
+      id: 'tool_campaign_create',
+      tool_key: 'brand.campaign.create',
+      display_name: 'Create campaign',
+      input_schema: { type: 'object', required: ['campaign'], properties: { campaign: { type: 'object' } } },
+      output_schema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    },
+    mapping: { capability_key: 'marketing.campaign.create', domain: 'marketing', verb: 'campaign.create' },
+    effectiveTool: { risk_level: 'medium' },
+    plugin: { transport: 'remote_jsonrpc' },
+    operation: 'campaign.create',
+    requiresApproval: true,
+  };
+  const actionGraph = {
+    ...f.graph,
+    entryNodeKey: 'review',
+    inputSchema: { type: 'object', required: ['campaign'], properties: { campaign: { type: 'object' } } },
+    outputSchema: { type: 'object', required: ['id'], properties: { id: { type: 'string' } } },
+    nodes: [
+      { nodeKey: 'review', kind: 'approval', title: 'Approve campaign creation',
+        config: { action_summary: 'Review the campaign before creating it.', target_node_key: 'create', ttl_sec: 600 } },
+      { nodeKey: 'create', kind: 'action', title: 'Create campaign', resolutionMode: 'pinned',
+        capabilityKey: 'marketing.campaign.create', pinnedToolId: 'tool_campaign_create',
+        config: { authorized_operation: 'campaign.create', resource_type: 'campaign',
+          resource_id_path: '$.campaign.id', resource_revision_path: '$.campaign.revision' },
+        inputSchema: { type: 'object' }, outputSchema: { type: 'object', required: ['id'] } },
+      { nodeKey: 'done', kind: 'output', title: 'Return created campaign' },
+    ],
+    edges: [
+      { fromNodeKey: 'review', toNodeKey: 'create', conditionType: 'always' },
+      { fromNodeKey: 'create', toNodeKey: 'done', conditionType: 'always' },
+    ],
+  };
+  await invoke('', 'PUT', actionGraph);
+  const workflowActionOptions = { resolveWorkflowAction: async () => resolved };
+  const analysis = await (await invoke('/' + id + '/analyze', 'POST', {}, {}, workflowActionOptions)).json();
+  assert.equal(analysis.runnable, true, analysis.errors.join(' '));
+  await invoke('/' + id + '/publish', 'POST', { revision: 1 }, {}, workflowActionOptions);
+  const started = await (await invoke('/' + id + '/start', 'POST', {
+    input: { campaign: { id: 'cmp_12', revision: 7, name: 'Spring launch' } },
+  }, { key: 'workflow-action-receipt' }, workflowActionOptions)).json();
+  const runId = started.run.id;
+  let executionCount = 0;
+  const actionRuntime = {
+    resolve: async (_env, _accountId, node) => {
+      assert.equal(node.nodeKey, 'create');
+      return resolved;
+    },
+    execute: async (_env, input) => {
+      executionCount += 1;
+      assert.equal(input.node.nodeKey, 'create');
+      assert.equal(input.approval.targetNodeKey, 'create');
+      assert.equal(input.approval.toolId, 'tool_campaign_create');
+      assert.equal(input.approval.resourceId, 'cmp_12');
+      assert.equal(input.approval.resourceRevision, '7');
+      return {
+        output: { id: 'cmp_created', api_token: 'must-not-be-stored' },
+        tool: { id: 'tool_campaign_create', toolKey: 'brand.campaign.create' },
+      };
+    },
+  };
+  const step = {
+    do: async (...args) => args.at(-1)(),
+    waitForEvent: async (_name, options) => {
+      const row = await DB.prepare('SELECT metadata_json FROM agentsam_workflow_runs WHERE id=?').bind(runId).first();
+      const pending = JSON.parse(row.metadata_json).pendingApproval;
+      assert.equal(options.type, pending.eventType);
+      assert.equal(pending.toolId, 'tool_campaign_create');
+      assert.equal(pending.capabilityKey, 'marketing.campaign.create');
+      assert.equal(pending.resourceId, 'cmp_12');
+      const response = await invoke('/' + id + '/runs/' + runId + '/approvals/' + pending.id, 'POST', {
+        decision: 'approved', note: 'Campaign checked.',
+      });
+      assert.equal(response.status, 200);
+      return { payload: {
+        approvalId: pending.id, decision: 'approved', actorId: 'user_a', accountId: 'acct_a',
+        note: 'Campaign checked.', decidedAt: Date.now(),
+      } };
+    },
+  };
+  await executeCanvasWorkflow(env, instances.get(runId).params, step, loadAccountWorkflow, actionRuntime);
+  assert.equal(executionCount, 1);
+  const detail = await (await invoke('/' + id + '/runs/' + runId, 'GET')).json();
+  assert.equal(detail.run.status, 'completed');
+  assert.equal(detail.run.output.id, 'cmp_created');
+  assert.equal(detail.run.output.api_token, '[redacted]');
+  assert.equal(detail.run.steps.length, 3);
+  assert.equal(detail.run.steps[0].kind, 'approval');
+  assert.equal(detail.run.steps[0].status, 'completed');
+  assert.equal(detail.run.steps[0].approvalId, detail.run.approvalHistory[0].approvalId);
+  assert.equal(detail.run.steps[1].kind, 'action');
+  assert.equal(detail.run.steps[1].status, 'completed');
+  assert.equal(detail.run.steps[1].toolKey, 'brand.campaign.create');
+  assert.equal(detail.run.steps[1].approvalId, detail.run.approvalHistory[0].approvalId);
+  assert.equal(detail.run.steps[1].output.api_token, '[redacted]');
+  assert.equal(detail.run.steps[2].kind, 'output');
+  assert.equal(detail.run.steps[2].status, 'completed');
+  const stored = await DB.prepare(`SELECT input_json,output_json,status,execution_id,workflow_revision,authorized_operation
+    FROM agentsam_execution_steps WHERE account_id=? AND workflow_run_id=? AND node_key='create'`).bind('acct_a', runId).first();
+  assert.equal(stored.status, 'success');
+  assert.equal(stored.execution_id, null);
+  assert.equal(stored.workflow_revision, 1);
+  assert.equal(stored.authorized_operation, 'campaign.create');
+  assert.equal(JSON.parse(stored.output_json).api_token, '[redacted]');
+  assert.equal(stored.input_json.includes('must-not-be-stored'), false);
+  const approvalRow = await DB.prepare('SELECT status,execution_step_id FROM agentsam_approval_queue WHERE id=?').bind(detail.run.approvalHistory[0].approvalId).first();
+  assert.equal(approvalRow.status, 'approved');
+  assert.equal(approvalRow.execution_step_id, detail.run.steps[0].id);
 });

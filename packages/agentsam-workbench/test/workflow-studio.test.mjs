@@ -107,9 +107,13 @@ test('workflow editor is exported as a host-mounted UI package surface', () => {
   assert.match(source, /onInsertEdge/);
   assert.match(source, /insertEdgeIndex/);
   assert.match(source, /as-wf-edge-insert/);
-  assert.match(source, /Field path/);
+  assert.match(source, /Result field/);
   assert.match(source, /from_status/);
-  assert.match(source, /Fallback connection/);
+  assert.match(source, /Use as fallback path/);
+  assert.match(source, /Search steps/);
+  assert.match(source, /Add step/);
+  assert.match(source, /Advanced action settings/);
+  assert.match(source, /onOpenTriggers/);
   const choices = readFileSync(new URL('../src/workflows/step-choices.ts', import.meta.url), 'utf8');
   assert.match(choices, /parallel.*disabled: true/);
   assert.match(choices, /join.*disabled: true/);

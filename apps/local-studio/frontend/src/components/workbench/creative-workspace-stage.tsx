@@ -226,6 +226,8 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
   const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
   const [initialActiveId, setInitialActiveId] = useState<string | undefined>();
   const [initialRoute, setInitialRoute] = useState<"gallery" | "references" | "workflows" | "automations" | "templates">("gallery");
+  const [workflowPreview, setWorkflowPreview] = useState(false);
+  const [workflowPreviewEmpty, setWorkflowPreviewEmpty] = useState(false);
   const [initialReferenceBoardId, setInitialReferenceBoardId] = useState<string | undefined>();
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [documentActionMessage, setDocumentActionMessage] = useState("");
@@ -302,19 +304,23 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
 
       try {
         const params = new URL(tab.url || "/canvas", window.location.origin).searchParams;
+        const browserParams = new URLSearchParams(window.location.search);
+        const workflowPreviewParam = params.get("workflowPreview") ?? browserParams.get("workflowPreview");
         const requestedId = params.get("canvas") || "";
         const hostParam = params.get("host") || "";
-        const view = params.get("view");
+        const view = workflowPreviewParam ? "workflows" : params.get("view");
         const requestedTemplate = params.get("template") || "";
         const host = isCreativeType(hostParam) && getCreativeKind(hostParam).launch === "creative-workspace"
           ? hostParam : undefined;
 
         setInitialTemplateId(requestedTemplate && requestedTemplate !== "brand-guidelines" ? requestedTemplate : undefined);
         setInitialRoute(view === "workflows" || view === "automations" || view === "templates" ? view : params.get("library") === "sources" ? "references" : "gallery");
+        setWorkflowPreview(Boolean(import.meta.env.DEV && workflowPreviewParam));
+        setWorkflowPreviewEmpty(workflowPreviewParam === "empty");
         setInitialReferenceBoardId(params.get("artboard") || undefined);
         setInitialWorkspace(!requestedId ? host : undefined);
         setInitialName(host === "slides" && requestedTemplate === "brand-guidelines" ? "Brand Guidelines" : undefined);
-        urlPinned.current = Boolean(requestedId) || params.get("workspace") === "creative";
+        urlPinned.current = Boolean(requestedId) || params.get("workspace") === "creative" || Boolean(workflowPreviewParam);
 
         if (!requestedId) {
           // Gallery, templates, workflows and new-document launches do not need
@@ -652,6 +658,8 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
       initialTemplateId={initialTemplateId}
       initialActiveId={initialActiveId}
       initialRoute={initialRoute}
+      workflowPreview={workflowPreview}
+      workflowPreviewEmpty={workflowPreviewEmpty}
       initialReferenceBoardId={initialReferenceBoardId}
       onOpenWorkflowChat={(title, comment, intent) => {
         const store = useWorkStore.getState();

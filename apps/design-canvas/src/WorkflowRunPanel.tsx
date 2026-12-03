@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkflowGraph } from '@inneranimalmedia/agentsam-workbench/workflows';
+import { ShieldCheck } from 'lucide-react';
 
-type PendingApproval = { id:string; nodeKey:string; title:string; actionSummary:string; targetNodeKey?:string|null; riskLevel?:string|null; revision?:number|null; createdAt:number; expiresAt:number };
-type Run = { id: string; status: string; executionStatus?: string; scheduledAt?: string; output?: object; error?: string; pendingApproval?:PendingApproval|null };
+type PendingApproval = { id:string; nodeKey:string; title:string; actionSummary:string; targetNodeKey?:string|null; toolId?:string|null; toolKey?:string|null; capabilityKey?:string|null; authorizedOperation?:string|null; resourceType?:string|null; resourceId?:string|null; resourceRevision?:string|null; riskLevel?:string|null; revision?:number|null; createdAt:number; expiresAt:number };
+type RunStep = { id:string; nodeKey:string; kind:string; stepType?:string|null; status:string; attempt:number; toolName?:string|null; toolKey?:string|null; capabilityKey?:string|null; workflowRevision?:number|null; authorizedOperation?:string|null; resourceType?:string|null; resourceId?:string|null; resourceRevision?:string|null; approvalId?:string|null; startedAt?:number|null; completedAt?:number|null; durationMs?:number|null; input?:object; output?:object; error?:object; metadata?:object; edgeTaken?:string|null };
+type Run = { id: string; status: string; executionStatus?: string; scheduledAt?: string; output?: object; error?: string; pendingApproval?:PendingApproval|null; steps?:RunStep[] };
 type ProjectAccess = { ready:boolean; trusted:boolean; canRun:boolean; canGrant:boolean; canManage:boolean; blockedReason?:string; projects:{id:string;name:string}[] };
 async function projectAccess(accountId:string, trusted?:boolean):Promise<ProjectAccess> {
   const response=await fetch('/api/work/workflows/project-access',{cache:'no-store',
@@ -27,9 +29,9 @@ export async function workflowCommand<T>(id: string, path: string, body?: object
   return value as T;
 }
 
-export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, canApprove, save, onPublished, onClose }: {
+export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, canApprove, save, onPublished, onClose, previewMode=false }: {
   graph: WorkflowGraph; accountId:string; canEdit:boolean; canRun:boolean; canApprove:boolean; save: (graph: WorkflowGraph) => Promise<WorkflowGraph>;
-  onPublished: (graph: WorkflowGraph) => void; onClose: () => void;
+  onPublished: (graph: WorkflowGraph) => void; onClose: () => void; previewMode?:boolean;
 }) {
   const [runs, setRuns] = useState<Run[]>([]);
   const [report, setReport] = useState<Report>();
@@ -43,11 +45,11 @@ export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, canApprove
   const [access,setAccess]=useState<ProjectAccess>();
   const [projectId,setProjectId]=useState('');
   useEffect(()=>{
-    if(!isCatchUp||!accountId)return;
+    if(previewMode||!isCatchUp||!accountId)return;
     let mounted=true;
     void projectAccess(accountId).then(value=>{if(mounted)setAccess(value);}).catch((cause:Error)=>{if(mounted)setError(cause.message);});
     return()=>{mounted=false;};
-  },[isCatchUp,accountId]);
+  },[isCatchUp,accountId,previewMode]);
   const refresh = useCallback(async () => {
     const data = await workflowCommand<{ runs: Run[] }>(graph.id, 'runs', undefined, undefined, accountId);
     setRuns(data.runs);
@@ -55,13 +57,13 @@ export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, canApprove
 
   const inProgress = runs.some(run => !terminal.has(run.status) && run.status !== 'paused');
   useEffect(() => {
-    if (!active) return;
+    if (previewMode || !active) return;
     let present = true;
     const read = () => refresh().catch((cause: Error) => { if (present) setError(cause.message); });
     void read();
     const timer = inProgress ? window.setInterval(() => void read(), 4000) : undefined;
     return () => { present = false; window.clearInterval(timer); };
-  }, [active, inProgress, refresh]);
+  }, [active, inProgress, refresh, previewMode]);
 
   async function action(fn: () => Promise<void>) {
     if (busy) return;
@@ -88,6 +90,11 @@ export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, canApprove
     pending.current = null;
     await refresh();
   }
+
+  if(previewMode) return <aside className="pt-wf-discussion pt-wf-run-panel" aria-label="Workflow execution preview">
+    <header><strong>Runs</strong><button type="button" onClick={onClose}>Close</button></header>
+    <div className="pt-wf-run-preview"><ShieldCheck size={20}/><div><strong>Live execution is disabled in this preview</strong><p>You can review the editor, add steps, connect paths and adjust settings. Publishing, scheduling, approvals and runtime controls remain disconnected so this preview cannot write to your account or production database.</p></div></div>
+  </aside>;
 
   return <aside className="pt-wf-discussion pt-wf-run-panel" aria-label="Workflow execution">
     <header><strong>{active ? 'Published workflow' : 'Workflow operations'}</strong><button type="button" onClick={onClose}>Close</button></header>
@@ -137,7 +144,9 @@ export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, canApprove
         {run.pendingApproval && <div className="pt-wf-approval">
           <strong>Approval needed · {run.pendingApproval.title}</strong>
           <p>{run.pendingApproval.actionSummary}</p>
-          {run.pendingApproval.targetNodeKey && <small>Related action: {run.pendingApproval.targetNodeKey} · {run.pendingApproval.riskLevel||'review'} risk · revision {run.pendingApproval.revision}</small>}
+          {run.pendingApproval.toolKey && <small>Tool: {run.pendingApproval.toolKey} · Capability: {run.pendingApproval.capabilityKey}{run.pendingApproval.authorizedOperation ? ' · Operation: '+run.pendingApproval.authorizedOperation : ''}</small>}
+          {run.pendingApproval.resourceType && <small>Resource: {run.pendingApproval.resourceType}/{run.pendingApproval.resourceId}{run.pendingApproval.resourceRevision ? ' · revision '+run.pendingApproval.resourceRevision : ''}</small>}
+          {run.pendingApproval.targetNodeKey && <small>Related action: {run.pendingApproval.targetNodeKey} · {run.pendingApproval.riskLevel||'review'} risk · workflow revision {run.pendingApproval.revision}</small>}
           <small>Expires {new Date(run.pendingApproval.expiresAt).toLocaleString()}</small>
           {canApprove ? <div className="pt-wf-run-actions">
             <button className="pt-wf-primary" disabled={busy} onClick={()=>void action(()=>decideApproval(run,'approved'))}>Approve</button>
@@ -145,6 +154,20 @@ export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, canApprove
           </div> : <p>Waiting for an account owner or admin to review this request.</p>}
         </div>}
         {run.error && <p>{run.error}</p>}
+        {run.steps?.length ? <details className="pt-wf-run-steps"><summary>Execution steps · {run.steps.length}</summary>
+          {run.steps.map(step=><article key={step.id} className="pt-wf-run-step">
+            <div><strong>{step.nodeKey}</strong><span>{step.kind} · {step.status}</span></div>
+            {(step.toolName || step.toolKey || step.capabilityKey || step.authorizedOperation) &&
+              <small>{step.toolName || step.toolKey}{step.capabilityKey ? ' · '+step.capabilityKey : ''}{step.authorizedOperation ? ' · '+step.authorizedOperation : ''}</small>}
+            {step.resourceType && <small>{step.resourceType}/{step.resourceId}{step.resourceRevision ? ' · revision '+step.resourceRevision : ''}</small>}
+            {step.workflowRevision!=null && <small>Workflow revision {step.workflowRevision}</small>}
+            {step.durationMs!=null && <small>{(step.durationMs/1000).toFixed(2)}s · attempt {step.attempt}</small>}
+            {step.edgeTaken && <small>Continued to {step.edgeTaken}</small>}
+            {step.approvalId && <small>Approval {step.approvalId}</small>}
+            {step.output && Object.keys(step.output).length>0 && <details><summary>Redacted output</summary><pre>{JSON.stringify(step.output,null,2)}</pre></details>}
+            {step.error && Object.keys(step.error).length>0 && <pre>{JSON.stringify(step.error,null,2)}</pre>}
+          </article>)}
+        </details> : null}
         {run.output && <details><summary>Output</summary><pre>{JSON.stringify(run.output, null, 2)}</pre></details>}
         {canRun && !terminal.has(run.status) && <div className="pt-wf-run-actions">
           {run.status !== 'pausing' && <button disabled={busy || !run.executionStatus} onClick={() => void action(async () => {

@@ -75,6 +75,8 @@ export type DesignCanvasAppProps = {
   initialActiveId?: string;
   initialReferenceBoardId?: string;
   initialRoute?: 'gallery' | 'references' | 'brands' | 'workflows' | 'automations' | 'templates';
+  workflowPreview?:boolean;
+  workflowPreviewEmpty?:boolean;
   onArtifactsChange?: (artifacts: CreativeArtifact[]) => void;
   onActiveArtifactChange?: (artifactId: string | null, artifact?: CreativeArtifact | null) => void;
   onOpenCode?: (context?: AskContext) => void;
@@ -1365,7 +1367,7 @@ function ArtifactCard({ artifact, onOpen, onRename, onDuplicate, onDelete, onTog
   </article>;
 }
 
-export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools, assistant, assistantOpen: controlledAssistantOpen, onAssistantOpenChange, assistantDock, onAssistantDockChange, initialArtifacts, initialWorkspace, initialName, initialTemplateId, initialActiveId, initialReferenceBoardId, initialRoute, onArtifactsChange, onActiveArtifactChange, onOpenCode, onMoveArtifact, onRefreshArtifact, onManagePermissions, onGiveFeedback, onToggleOutputs, outputsOpen = false, onSaveStatusChange, onShareArtifact, onSaveToLibrary, embedded = false }: DesignCanvasAppProps) {
+export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools, assistant, assistantOpen: controlledAssistantOpen, onAssistantOpenChange, assistantDock, onAssistantDockChange, initialArtifacts, initialWorkspace, initialName, initialTemplateId, initialActiveId, initialReferenceBoardId, initialRoute, workflowPreview = false, workflowPreviewEmpty = false, onArtifactsChange, onActiveArtifactChange, onOpenCode, onMoveArtifact, onRefreshArtifact, onManagePermissions, onGiveFeedback, onToggleOutputs, outputsOpen = false, onSaveStatusChange, onShareArtifact, onSaveToLibrary, embedded = false }: DesignCanvasAppProps) {
   const [initialState] = useState(() => {
     const loaded = normalizeArtifacts(initialArtifacts ?? (embedded && !onArtifactsChange ? [] : readArtifacts()));
     if (initialReferenceBoardId) return { artifacts: loaded, activeId: '', route: 'references' as const };
@@ -1905,7 +1907,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
               ? <AgentSamBuildEditor artifact={active} leading={leading} documentActions={documentActions} onOpenCode={onOpenCode}/>
               : <DesignEditor artifact={active} onChange={updateActive} onOpenReferences={openSourceTemplates} onAsk={ask} {...editorChrome}/> : null;
   if (route === 'brands') return brandDraftsOpen ? <BrandCanvasApp canvasTools={canvasTools} onExit={() => setBrandDraftsOpen(false)}/> : <PortfolioCatalog onExit={() => setRoute(active ? 'editor' : 'gallery')} onDrafts={()=>setBrandDraftsOpen(true)} references={sourceTemplates} templates={studioTemplates} templatesLoading={templatesLoading} templatesError={templatesError} onTemplate={applyStudioTemplate} templateBusyId={templateBusyId} templateError={templateActionError}/>;
-  if (route === 'workflows') return <WorkflowWorkspace canvasTools={canvasTools} initialDraft={initialWorkflowDraft} onClose={() => {
+  if (route === 'workflows') return <WorkflowWorkspace canvasTools={canvasTools} initialDraft={initialWorkflowDraft} previewMode={workflowPreview} previewEmpty={workflowPreviewEmpty} onClose={() => {
     if (returnToAutomationTemplates) {
       setTemplateInitialCategory('automations');
       setGalleryTemplates(true);

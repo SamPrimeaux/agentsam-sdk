@@ -1,6 +1,7 @@
 import { workflowScope, canEditWorkflow, canRunWorkflow, canManageWorkflowGrants, WORKFLOW_ACCOUNT_HEADER } from './workflow-account.js';
 import { getAccountProject, workflowProjectSettings } from './workflow-project-access.js';
 import { handleWorkflowRuntimeRequest, isWorkflowRuntimeRequest } from './work-workflow-runtime.js';
+import { listWorkflowActionCatalog } from './workflow-action-runtime.js';
 
 const PATH = "/api/work/workflows";
 const MAX_BODY_BYTES = 512 * 1024;
@@ -404,7 +405,7 @@ async function listRuns(db, accountId, url) {
   return (result?.results || []).map(mapRun);
 }
 
-export async function handleWorkflowCanvasRequest(request, env, actorId) {
+export async function handleWorkflowCanvasRequest(request, env, actorId, workflowActionOptions = {}) {
   if (!actorId) return json({ ok: false, error: "unauthorized" }, 401);
   if (!env?.DB?.prepare || typeof env.DB.batch !== "function") {
     return json({ ok: false, error: "workflow_storage_unavailable" }, 503);
@@ -417,7 +418,12 @@ export async function handleWorkflowCanvasRequest(request, env, actorId) {
   if (scope.error) return json({ ok: false, error: scope.error }, scope.status);
   if (path === PATH + "/context") {
     if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405);
-    return json({ accounts: scope.accounts, accountId: scope.account?.accountId || null });
+    let actionCatalog = { available: false, tools: [], capabilities: [] };
+    if (scope.account?.accountId) {
+      try { actionCatalog = await listWorkflowActionCatalog(env, scope.account.accountId, workflowActionOptions); }
+      catch { actionCatalog = { available: false, tools: [], capabilities: [], error: 'The account tool registry is unavailable.' }; }
+    }
+    return json({ accounts: scope.accounts, accountId: scope.account?.accountId || null, actionCatalog });
   }
   if (!scope.account) return json({ ok: false, error: "Choose an account to continue." }, 409);
   const { accountId, role } = scope.account;
@@ -432,7 +438,7 @@ export async function handleWorkflowCanvasRequest(request, env, actorId) {
       const approvalDecision = /\/runs\/wrun_(?:[a-f0-9]{16}|[a-f0-9]{32})\/approvals\/appr_[a-f0-9]{32}$/.test(path);
       if (request.method === "POST" && approvalDecision && !canManageWorkflowGrants(role)) return json({ ok: false, error: "Only account owners and admins can approve workflow actions." }, 403);
       if (request.method === "POST" && !path.endsWith("/publish") && !path.endsWith("/analyze") && !canRunWorkflow(role)) return json({ ok: false, error: "You cannot control workflow runs for this account." }, 403);
-      return await handleWorkflowRuntimeRequest(request, env, accountId, id => loadAccountWorkflow(env.DB, accountId, id), actorId);
+      return await handleWorkflowRuntimeRequest(request, env, accountId, id => loadAccountWorkflow(env.DB, accountId, id), actorId, workflowActionOptions);
     } catch {
       return json({ ok: false, error: "Workflow storage is unavailable." }, 503);
     }

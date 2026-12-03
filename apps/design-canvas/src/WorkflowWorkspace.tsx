@@ -1,10 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, Copy, Download, GitBranch, MessageSquare, Pencil, Plus, Palette, ShieldCheck, Workflow, X } from 'lucide-react';
-import { WorkflowStudio, type WorkflowGraph, type WorkflowNodeKind } from '@inneranimalmedia/agentsam-workbench/workflows';
+import { ArrowLeft, ArrowRight, ChevronDown, Copy, Download, GitBranch, History, MessageSquare, Pencil, Plus, Palette, ShieldCheck, Workflow, X, Zap } from 'lucide-react';
+import { WorkflowStudio, type WorkflowGraph, type WorkflowNodeKind, type WorkflowToolOption, type WorkflowCapabilityOption } from '@inneranimalmedia/agentsam-workbench/workflows';
 import '@inneranimalmedia/agentsam-workbench/workflows/workflow-studio.css';
 import './workflow-workspace.css';
 import { WorkflowCover } from './WorkflowCover';
 import { WorkflowRunPanel } from './WorkflowRunPanel';
+import { WorkflowTriggersPanel } from './WorkflowTriggersPanel';
 import { brandAssetDeliverables, brandAssetFields, brandAssetPrompt, brandAssetSteps, brandAssetTemplateId } from './brand-asset-workflow';
 
 export const workflowTemplates: { id:string; title:string; description:string; category?:string; icon:typeof Workflow; steps:Array<[WorkflowNodeKind,string,string]> }[] = [
@@ -42,11 +43,11 @@ export const workflowTemplates: { id:string; title:string; description:string; c
 ];
 
 type WorkflowAccount = { id:string; label:string; role:string; canEdit:boolean; canRun:boolean; canManageGrants:boolean };
-type WorkflowContext = { accounts:WorkflowAccount[]; accountId:string|null };
+type WorkflowContext = { accounts:WorkflowAccount[]; accountId:string|null; actionCatalog?:{available:boolean;tools:WorkflowToolOption[];capabilities:WorkflowCapabilityOption[];error?:string} };
 const hostedEndpoint = '/api/work/workflows';
 type Note = { id:string; text:string };
 type Discussion = { title:string; notes:Note[] };
-const endpoint = import.meta.env.DEV ? '/api/local/workflow-canvas' : hostedEndpoint;
+const endpoint = hostedEndpoint;
 
 async function request<T>(graph?:WorkflowGraph, accountId?:string, path = endpoint):Promise<T> {
   const response=await fetch(path, {cache:'no-store', headers:{...(accountId?{'x-agentsam-account':accountId}:{}),...(graph?{'Content-Type':'application/json'}:{})},
@@ -60,16 +61,16 @@ function createGraph(template?:typeof workflowTemplates[number]):WorkflowGraph {
   const steps=template?.steps.map(([kind,title,description],index)=>({
     nodeKey:'step-'+(index+1),kind,title,description,
     config:kind==='approval'?{action_summary:description}:{},
-    ui:{position:{x:40,y:35+index*148}},
+    ui:{position:{x:40+index*316,y:35}},
   })) || [];
   const isBrandAssetTemplate=template?.id===brandAssetTemplateId;
-  let nodes=isBrandAssetTemplate?brandAssetSteps.map((node,index)=>({...node,ui:{position:{x:40,y:35+index*148}}})):steps;
+  let nodes=isBrandAssetTemplate?brandAssetSteps.map((node,index)=>({...node,ui:{position:{x:40+index*316,y:35}}})):steps;
   const catchUp=template?.id==='project-catch-up';
   if(catchUp)nodes=nodes.map(node=>node.kind==='agent'?{...node,config:{system_prompt:
     'Return JSON with project_id, status (changes_found or insufficient_evidence), summary, changes, open_items, next_action, coverage_gaps. Changes and open items contain {text,sources:[{evidence_id,url}]}; next_action is that object or null. Cite exact supplied evidence IDs and URLs. If there is no since timestamp, describe a baseline and do not claim recent changes. If since is present, include only verified newer changes. Mention external sources that were not checked. Never infer missing facts.'}}:node);
   return { id, workflowKey:id,
     ...(catchUp?{inputSchema:{type:'object',required:['project_id','evidence'],properties:{project_id:{type:'string'},evidence:{type:'array',maxItems:30,items:{type:'object',required:['id','url'],properties:{id:{type:'string'},url:{type:'string'}}}}}},
-      outputSchema:{type:'object',required:['project_id','status','summary','changes','open_items','next_action','coverage_gaps'],properties:{project_id:{type:'string'},status:{enum:['changes_found','insufficient_evidence']},summary:{type:'string'},changes:{type:'array',maxItems:5},open_items:{type:'array',maxItems:5},coverage_gaps:{type:'array',items:{type:'string'}}}}}:{}), scopeType:'platform', lifecycle:'draft', revision:0, displayName:template?.title||'Untitled workflow',
+      outputSchema:{type:'object',required:['project_id','status','summary','changes','open_items','next_action','coverage_gaps'],properties:{project_id:{type:'string'},status:{enum:['changes_found','insufficient_evidence']},summary:{type:'string'},changes:{type:'array',maxItems:5},open_items:{type:'array',maxItems:5},coverage_gaps:{type:'array',items:{type:'string'}}}}}:{}), scopeType:'account', lifecycle:'draft', revision:0, displayName:template?.title||'Untitled workflow',
     description:template?.description, ...(template?{metadata:{templateId:template.id,templateVersion:1}}:{}), entryNodeKey:nodes[0]?.nodeKey, nodes,
     edges:nodes.slice(1).map((node,index)=>({fromNodeKey:nodes[index].nodeKey,toNodeKey:node.nodeKey,conditionType:'always'})),
   };
@@ -81,11 +82,13 @@ export async function createWorkflowFromTemplate(templateId: string): Promise<Wo
   return request<WorkflowGraph>(createGraph(template));
 }
 
-export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:{
+export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null,previewMode=false,previewEmpty=false}:{
   onClose:()=>void;
   canvasTools?: ReactNode;
   onAsk?:(title:string,text:string)=>void;
   initialDraft?:WorkflowGraph|null;
+  previewMode?:boolean;
+  previewEmpty?:boolean;
 }) {
   const [drafts,setDrafts]=useState<WorkflowGraph[]>(initialDraft ? [initialDraft] : []);
   const [graph,setGraph]=useState<WorkflowGraph|null>(initialDraft);
@@ -100,32 +103,53 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
   const [error,setError]=useState('');
   const [setupOpen,setSetupOpen]=useState(false);
   const [runsOpen,setRunsOpen]=useState(false);
+  const [triggersOpen,setTriggersOpen]=useState(false);
   const [accounts,setAccounts]=useState<WorkflowAccount[]>([]);
+  const [actionTools,setActionTools]=useState<WorkflowToolOption[]>([]);
+  const [actionCapabilities,setActionCapabilities]=useState<WorkflowCapabilityOption[]>([]);
   const [selected,setSelected]=useState<string>(initialDraft?.accountId || '');
   const membership=accounts.find(account=>account.id===selected);
-  const canEdit=import.meta.env.DEV || membership?.canEdit===true;
+  const canEdit=membership?.canEdit===true;
   const published=graph?.lifecycle==='active';
+  const localPreview=Boolean(previewMode&&import.meta.env.DEV);
   const isBrandAssetTemplate=graph?.metadata?.templateId===brandAssetTemplateId;
   async function load(accountId?:string){
     setLoading(true);setError('');
     try{
-      if(import.meta.env.DEV){setDrafts(await request<WorkflowGraph[]>(undefined,undefined,endpoint+'?lifecycle=all'));return;}
       const context=await request<WorkflowContext>(undefined,accountId,hostedEndpoint+'/context');
       setAccounts(context.accounts);
+      setActionTools(context.actionCatalog?.tools || []);
+      setActionCapabilities(context.actionCatalog?.capabilities || []);
       setSelected(context.accountId || '');
       setDrafts(context.accountId ? await request<WorkflowGraph[]>(undefined,context.accountId,hostedEndpoint+'?lifecycle=all') : []);
     }
     catch(cause){setError((cause as Error).message);}
     finally{setLoading(false);}
   }
-  useEffect(()=>{void load(initialDraft?.accountId || undefined);},[]);
+  useEffect(()=>{
+    if(localPreview){
+      const template=workflowTemplates.find(item=>item.id===brandAssetTemplateId);
+      const base=initialDraft || createGraph(previewEmpty?undefined:template);
+      const sample:WorkflowGraph={...base,id:'wf_local_preview',workflowKey:'workflow.local.preview',accountId:'local-preview',scopeType:'account',lifecycle:'draft',revision:1,displayName:previewEmpty?'New workflow':'Brand Asset Organization',metadata:{...base.metadata,localPreview:true}};
+      setAccounts([{id:'local-preview',label:'Local preview account',role:'owner',canEdit:true,canRun:false,canManageGrants:false}]);
+      setSelected('local-preview');setActionTools([]);setActionCapabilities([]);setDrafts([sample]);setGraph(sample);setLoading(false);setError('');
+      return;
+    }
+    void load(initialDraft?.accountId || undefined);
+  },[localPreview,previewEmpty]);
   async function save(next:WorkflowGraph){
-    const saved=await request<WorkflowGraph>(next,next.accountId || selected || undefined);
+    if(localPreview){
+      const saved:WorkflowGraph={...next,accountId:'local-preview',scopeType:'account',revision:next.revision||1};
+      setDrafts(current=>[saved,...current.filter(item=>item.id!==saved.id)]);
+      return saved;
+    }
+    const payload:WorkflowGraph={...next,scopeType:'account',accountId:next.accountId||selected||undefined};
+    const saved=await request<WorkflowGraph>(payload,payload.accountId || selected || undefined);
     setDrafts(current=>[saved,...current.filter(item=>item.id!==saved.id)]);
     return saved;
   }
   function open(next:WorkflowGraph){
-    setGraph(next);setRunsOpen(false);setSetupOpen(false);setRenameWorkflow(false);setNote('');setRename(false);setChatMenu(false);setActions(false);setError('');
+    setGraph(next);setRunsOpen(false);setTriggersOpen(false);setSetupOpen(false);setRenameWorkflow(false);setNote('');setRename(false);setChatMenu(false);setActions(false);setError('');
   }
   async function create(next:WorkflowGraph){
     if(busy)return;
@@ -150,6 +174,7 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
   }
 
   return <div className="pt-workflows" data-specialty-canvas="workflow" onKeyDown={event=>{if(event.key==='Escape'){setActions(false);setChatMenu(false);}}}>
+    {localPreview&&<div className="pt-wf-preview-banner"><strong>LOCAL PREVIEW</strong><span>Sample workflow · edits stay in this tab. Publishing, live runs and trigger changes are disabled.</span></div>}
     {graph ? <header className="pt-wf-bar">
       <button className="pt-wf-icon" title="Workflow library" aria-label="Workflow library" onClick={()=>{if(JSON.stringify(graph)!==JSON.stringify(drafts.find(item=>item.id===graph.id))&&!window.confirm('Leave this workflow and discard unsaved changes?'))return;setGraph(null);setActions(false);}}><ArrowLeft size={18}/></button>
       <div className="pt-wf-menu-wrap">
@@ -158,9 +183,10 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
       </div>
       {isBrandAssetTemplate&&!published&&canEdit&&<button type="button" className="pt-wf-icon" aria-label="Configure brand workflow" aria-pressed={setupOpen} title="Configure brand workflow" onClick={()=>{setSetupOpen(!setupOpen);setChat(false);}}><Palette size={18}/></button>}
       <div className="pt-wf-mode" aria-label="Workspace view">
-        <button aria-label="Workflow canvas" aria-pressed={!chat&&!runsOpen} onClick={()=>{setChat(false);setRunsOpen(false);}}><Workflow size={15}/><span>Canvas</span></button>
-        <button aria-label="Workflow discussion" aria-pressed={chat} onClick={()=>{setChat(true);setRunsOpen(false);setSetupOpen(false);}}><MessageSquare size={15}/><span>Discussion</span></button>
-        {!import.meta.env.DEV&&<button aria-pressed={runsOpen} onClick={()=>{setRunsOpen(!runsOpen);setChat(false);setSetupOpen(false);}}>Runs</button>}
+        <button aria-label="Workflow canvas" aria-pressed={!chat&&!runsOpen&&!triggersOpen} onClick={()=>{setChat(false);setRunsOpen(false);setTriggersOpen(false);}}><Workflow size={15}/><span>Canvas</span></button>
+        <button aria-label="Workflow triggers" aria-pressed={triggersOpen} onClick={()=>{setTriggersOpen(!triggersOpen);setChat(false);setRunsOpen(false);setSetupOpen(false);}}><Zap size={15}/><span>Triggers</span></button>
+        <button aria-label="Workflow discussion" aria-pressed={chat} onClick={()=>{setChat(true);setRunsOpen(false);setTriggersOpen(false);setSetupOpen(false);}}><MessageSquare size={15}/><span>Discussion</span></button>
+        <button aria-label="Workflow runs" aria-pressed={runsOpen} onClick={()=>{setRunsOpen(!runsOpen);setChat(false);setTriggersOpen(false);setSetupOpen(false);}}><History size={15}/><span>Runs</span></button>
       </div>
       {canvasTools}
     </header> : <header className="pt-wf-bar">
@@ -173,9 +199,10 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
       {canvasTools}
     </header>}
     {error&&<div className="pt-wf-error" role="alert">{error}<button onClick={()=>void load(selected||undefined)}>Retry</button></div>}
-    {graph ? <div className="pt-wf-workspace" data-discussion={chat||runsOpen}>
-      <WorkflowStudio hideIdentity workflow={graph} readOnly={published||!canEdit} host={{saveDraft:save}} onChange={setGraph}/>
-      {runsOpen&&<WorkflowRunPanel key={graph.id} graph={graph} accountId={graph.accountId||selected} canEdit={canEdit} canRun={membership?.canRun===true} canApprove={membership?.canManageGrants===true} save={save} onPublished={next=>{setGraph(next);setDrafts(current=>[next,...current.filter(item=>item.id!==next.id)]);}} onClose={()=>setRunsOpen(false)}/>}
+    {graph ? <div className="pt-wf-workspace" data-discussion={chat||runsOpen||triggersOpen}>
+      <WorkflowStudio hideIdentity workflow={graph} readOnly={published||!canEdit} tools={actionTools} capabilities={actionCapabilities} host={{saveDraft:save}} onChange={setGraph} onOpenTriggers={()=>{setTriggersOpen(true);setChat(false);setRunsOpen(false);}} onOpenRuns={()=>{setRunsOpen(true);setChat(false);setTriggersOpen(false);}}/>
+      {triggersOpen&&<WorkflowTriggersPanel key={graph.id} graph={graph} previewMode={localPreview} onClose={()=>setTriggersOpen(false)} onOpenRuns={()=>{setTriggersOpen(false);setRunsOpen(true);}}/>}
+      {runsOpen&&<WorkflowRunPanel key={graph.id} previewMode={localPreview} graph={graph} accountId={graph.accountId||selected} canEdit={canEdit} canRun={membership?.canRun===true} canApprove={membership?.canManageGrants===true} save={save} onPublished={next=>{setGraph(next);setDrafts(current=>[next,...current.filter(item=>item.id!==next.id)]);}} onClose={()=>setRunsOpen(false)}/>}
       {isBrandAssetTemplate&&setupOpen&&<aside className="pt-wf-discussion pt-wf-setup" aria-label="Brand workflow setup">
         <header><strong>Configure brand workflow</strong><button type="button" className="pt-wf-icon" aria-label="Close setup" onClick={()=>setSetupOpen(false)}><X size={17}/></button></header>
         <form key={graph.id} onSubmit={event=>{
