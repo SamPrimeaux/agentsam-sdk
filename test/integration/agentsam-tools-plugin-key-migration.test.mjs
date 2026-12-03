@@ -27,7 +27,7 @@ test('Cloudflare tool registrations survive plugin registry cutover by natural p
     apply(db, '0012_agentsam_tools_required_seed.sql');
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM agentsam_tools WHERE plugin_key='agentsam-mcp'").get().n, 3);
     apply(db, '0022_agentsam_plugin_registry.sql');
-    apply(db, '0023_agentsam_plugin_install_health.sql');
+    apply(db, '0023_agentsam_plugin_install_health.sql','20261202_plugin_built_in_and_categories.sql');
     apply(db, '0028_drop_unused_tool_handler_families.sql');
     apply(db, '0029_agentsam_tools_account_plugin_key_unique.sql');
 

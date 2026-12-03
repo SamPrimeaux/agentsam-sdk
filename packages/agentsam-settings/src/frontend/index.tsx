@@ -153,32 +153,27 @@ type PluginGalleryEntry = {
   platform: SettingsPlatformPlugin | null;
 };
 
-function pluginCategoryLabel(category: string, provider = "") {
+// One taxonomy for the gallery. Categories are stored as slugs on the plugin row; this only turns a slug
+// into a label and fixes the order sections appear in. Anything unlisted still renders, after the known ones.
+const PLUGIN_CATEGORY_ORDER = [
+  "business", "productivity", "communication", "creativity", "developer tools", "finance",
+  "entertainment", "education", "sales", "operations", "data analytics", "security",
+];
+const PLUGIN_CATEGORY_LABELS: Record<string, string> = {
+  "developer tools": "Developer Tools",
+  "data analytics": "Data & Analytics",
+};
+
+function pluginCategoryLabel(category: string) {
   const raw = String(category || "").trim();
   const normalized = raw.toLowerCase().replace(/[_-]+/g, " ");
-  if (provider.toLowerCase() === "cloudflare") return "Cloudflare";
-  const labels: Record<string, string> = {
-    workspace: "AgentSam Workspace",
-    creativity: "Creativity",
-    design: "Creativity",
-    "developer tools": "Developer Tools",
-    communication: "Communication",
-    productivity: "Productivity",
-    entertainment: "Entertainment",
-    app: "Apps",
-    "small business": "Small Business",
-    "business operations": "Business Operations",
-    "ai machine learning": "AI & Machine Learning",
-    "developer platform": "Developer Platform",
-    "zone management": "Cloudflare",
-    "zero trust": "Cloudflare",
-    "network observability": "Cloudflare",
-    "media messaging": "Cloudflare",
-    "app security": "Cloudflare",
-    "account resources": "Cloudflare",
-  };
-  if (labels[normalized]) return labels[normalized];
+  if (PLUGIN_CATEGORY_LABELS[normalized]) return PLUGIN_CATEGORY_LABELS[normalized];
   return raw ? raw.replace(/[_-]+/g, " ").replace(/(^|\s)([a-z])/g, (_match, space, letter) => space + letter.toUpperCase()) : "Other";
+}
+
+function pluginCategoryRank(label: string) {
+  const index = PLUGIN_CATEGORY_ORDER.findIndex(key => pluginCategoryLabel(key) === label);
+  return index === -1 ? PLUGIN_CATEGORY_ORDER.length : index;
 }
 
 function groupPluginGalleryEntries<T>(
@@ -1180,12 +1175,13 @@ function PluginCustomizeView({
 
   // Built-ins are the workspace tools that ship inside AgentSam (Files, Terminal, Canvas, …). They are
   // not something to browse and install, so they live in their own tab instead of the public gallery.
-  const isBuiltinEntry = (entry: PluginGalleryEntry) => pluginCategoryLabel(entry.category, entry.provider) === "AgentSam Workspace";
+  // The flag comes from the plugin row (built_in). Apps have their own Settings tab, so they are not listed here.
+  const isBuiltinEntry = (entry: PluginGalleryEntry) => entry.platform?.builtIn === true;
   const groupedPublicEntries = useMemo(
     () => groupPluginGalleryEntries(
-      filteredPublicEntries.filter(entry => isBuiltinEntry(entry) === (directoryTab === "builtin")),
-      entry => directoryTab === "builtin" ? "Built into AgentSam" : pluginCategoryLabel(entry.category, entry.provider),
-    ),
+      filteredPublicEntries.filter(entry => entry.platform?.surface !== "app" && isBuiltinEntry(entry) === (directoryTab === "builtin")),
+      entry => directoryTab === "builtin" ? "Built into AgentSam" : pluginCategoryLabel(entry.category),
+    ).sort((x, y) => pluginCategoryRank(x.label) - pluginCategoryRank(y.label)),
     [filteredPublicEntries, directoryTab],
   );
 
@@ -1208,7 +1204,7 @@ function PluginCustomizeView({
   });
 
   const groupedInstalledCards = useMemo(
-    () => groupPluginGalleryEntries(installedCards, plugin => pluginCategoryLabel(plugin.category, plugin.providerKey)),
+    () => groupPluginGalleryEntries(installedCards, plugin => pluginCategoryLabel(plugin.category)),
     [installedCards],
   );
 
@@ -1953,7 +1949,7 @@ function PluginCustomizeView({
             <section className="space-y-2" aria-label="Plugin information">
               <h3 className="text-[14px] font-semibold">Information</h3>
               <div className="overflow-hidden rounded-xl border border-border/80 px-3">
-                <PreferenceRow label="Category" description="Plugin directory category." value={pluginCategoryLabel(selectedPlatform.category, selectedPlatform.provider)}/>
+                <PreferenceRow label="Category" description="Plugin directory category." value={pluginCategoryLabel(selectedPlatform.category)}/>
                 <PreferenceRow label="Provider" description="Service or publisher." value={selectedPlatform.provider}/>
                 <PreferenceRow label="Type" description="Registered integration type." value={selectedPlatform.kind}/>
                 <PreferenceRow label="Version" description="Registered plugin version." value={selectedPlatform.version}/>

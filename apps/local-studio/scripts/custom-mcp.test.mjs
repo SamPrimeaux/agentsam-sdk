@@ -16,7 +16,7 @@ const token='tok_'+'x'.repeat(30);
 
 function fixture() {
   const sqlite=new DatabaseSync(':memory:');
-  for(const f of ['0001_agentsam_plugin_runtime.sql','0022_agentsam_plugin_registry.sql','0023_agentsam_plugin_install_health.sql'])
+  for(const f of ['0001_agentsam_plugin_runtime.sql','0022_agentsam_plugin_registry.sql','0023_agentsam_plugin_install_health.sql','20261202_plugin_built_in_and_categories.sql'])
     sqlite.exec(readFileSync(new URL('../../../migrations/d1/'+f,import.meta.url),'utf8'));
   sqlite.exec(readFileSync(new URL('../backend/migrations/1348_agentsam_public_plugin_oauth.sql',import.meta.url),'utf8'));
   sqlite.exec('CREATE TABLE accounts(id TEXT PRIMARY KEY,email TEXT,display_name TEXT)');

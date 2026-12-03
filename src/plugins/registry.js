@@ -19,7 +19,7 @@ async function runMutation(db, sql, args = []) {
 // agentsam_plugin_installations. Every reader goes through this one projection
 // so callers keep seeing {account_id, installation_key, is_enabled, setup_status, health_*}.
 const PLUGIN_VIEW_SQL = `
-  SELECT p.id, p.plugin_key, p.family_key, p.version, p.provider_key, p.plugin_kind, p.category,
+  SELECT p.id, p.plugin_key, p.family_key, p.built_in, p.version, p.provider_key, p.plugin_kind, p.category,
     p.display_name, p.short_name, p.description, p.mention_aliases_json, p.endpoint_url, p.transport,
     p.auth_type, p.oauth_connect_url, p.capabilities_json, p.tool_lanes_json, p.config_json, p.metadata_json,
     p.icon_url, p.icon_dark_url, p.icon_alt, p.icon_fit, p.sort_priority, p.health_strategy,
@@ -251,10 +251,20 @@ export async function updatePluginPreferences(db, options = {}) {
 }
 
 export async function recordPluginHealthCheck(db, value = {}) {
+  // Page loads probe constantly. They update the installation's current state, but only write a history
+  // row when that state changed, so the log records transitions instead of one row per visit.
+  const quietSource = (value.checkSource || 'manual') === 'page_load';
+  let unchanged = false;
+  if (quietSource) {
+    const current = await db.prepare(
+      'SELECT health_status FROM agentsam_plugin_installations WHERE plugin_id=? AND account_id=? ORDER BY updated_at DESC LIMIT 1'
+    ).bind(value.pluginId, value.accountId).first().catch(() => null);
+    unchanged = current?.health_status === value.status;
+  }
   const startedAt = Number(value.startedAt || Math.floor(Date.now() / 1000));
   const completedAt = Number(value.completedAt || Math.floor(Date.now() / 1000));
   const checkId = id('plgh');
-  await runMutation(db, `
+  if (!unchanged) await runMutation(db, `
     INSERT INTO agentsam_plugin_health_checks (
       id, plugin_id, plugin_key, account_id, environment, check_kind, check_source, status,
       started_at, completed_at, latency_ms, http_status, provider_request_id, error_code, error_message, details_json, created_at
