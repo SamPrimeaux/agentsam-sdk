@@ -119,6 +119,7 @@ test('account-owned SDK migrations resolve account identity from canonical recor
   ];
   for (const [name, source] of sources) {
     assert.doesNotMatch(source, /\bau_[a-f0-9]{12,}\b/i, name);
-    assert.doesNotMatch(source, /info@inneranimals\.com|tenant_sam_primeaux|sam_primeaux/i, name);
+    assert.doesNotMatch(source, /\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b/, name);
+    assert.doesNotMatch(source, /\btenant_[a-z0-9]+_[a-z0-9_]+\b/i, name);
   }
 });
