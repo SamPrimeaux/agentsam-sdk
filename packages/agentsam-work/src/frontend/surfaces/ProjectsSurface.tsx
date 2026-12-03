@@ -22,6 +22,8 @@ export function ProjectsSurface({
   actions = {},
   onNavigate,
   headerActions,
+  mediaLibraryHref,
+  onRefreshAssets,
 }: {
   projects: WorkProject[];
   tickets?: WorkTicket[];
@@ -32,6 +34,8 @@ export function ProjectsSurface({
   onNavigate: WorkNavigate;
   /** Host-supplied extras (for example a knowledge/indexing entry point). */
   headerActions?: ReactNode;
+  mediaLibraryHref?: string;
+  onRefreshAssets?: () => Promise<unknown> | void;
 }) {
   const [tab, setTab] = useState<Tab>("all");
   // A project catalog is the entry point on every device. Timeline is an
@@ -163,6 +167,7 @@ export function ProjectsSurface({
               return <article
                 key={p.id}
                 className="aw-project-v3"
+                data-menu-open={menu === p.id ? "true" : "false"}
                 role="link"
                 tabIndex={0}
                 onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); onNavigate("/projects/" + encodeURIComponent(p.id)); } }}
@@ -198,7 +203,7 @@ export function ProjectsSurface({
                 </div>
                 </div>
                 {caps.update || caps.delete ? <div className="aw-menu aw-project-v3__menu" onClick={(event) => event.stopPropagation()}>
-                  <button type="button" className="aw-icon-btn" aria-label={"More actions for " + p.name} aria-expanded={menu === p.id} onClick={() => setMenu(menu === p.id ? null : p.id)}><MoreHorizontal size={18}/></button>
+                  <button type="button" className="aw-icon-btn" aria-label={"More actions for " + p.name} aria-haspopup="menu" aria-expanded={menu === p.id} onClick={() => setMenu(menu === p.id ? null : p.id)}><MoreHorizontal size={18}/></button>
                   {menu === p.id ? <div className="aw-menu__list" role="menu">
                     <button type="button" onClick={() => onNavigate("/projects/" + encodeURIComponent(p.id))}>Open</button>
                     {caps.update ? <button type="button" onClick={() => { setMenu(null); setEditing(p); }}>Edit</button> : null}
@@ -217,6 +222,8 @@ export function ProjectsSurface({
         <ProjectEditor
           project={editing === "new" ? null : editing}
           coverImages={artifacts}
+          mediaLibraryHref={mediaLibraryHref}
+          onRefreshAssets={onRefreshAssets}
           onClose={() => setEditing(null)}
           onSave={async (input) => {
             if (editing === "new") await actions.createProject?.(input);

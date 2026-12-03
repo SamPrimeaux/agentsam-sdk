@@ -30,6 +30,7 @@ export function TicketsSurface({
   embedded = false,
   initialMode = "queue",
   hideModeTabs = false,
+  hideTimelineMode = false,
   onCreate,
   onUpdate,
   onDelete,
@@ -48,6 +49,8 @@ export function TicketsSurface({
   initialMode?: "queue" | "board" | "timeline";
   /** Project detail already owns the top-level view switch. */
   hideModeTabs?: boolean;
+  /** The project workspace owns a separate calendar timeline. */
+  hideTimelineMode?: boolean;
   onCreate?: (input: WorkTicketInput & { title: string }) => Promise<unknown>;
   onUpdate?: (id: string, patch: WorkTicketInput) => Promise<unknown>;
   onDelete?: (id: string) => Promise<unknown>;
@@ -56,7 +59,7 @@ export function TicketsSurface({
   onOpenTicket?: (ticket: WorkTicket) => void;
   onCreateTicket?: () => void;
 }) {
-  const [mode, setMode] = useState<Mode>(initialMode);
+  const [mode, setMode] = useState<Mode>(hideTimelineMode && initialMode === "timeline" ? "queue" : initialMode);
   const [query, setQuery] = useState("");
   const [showFilters, setShowFilters] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(min-width: 800px)").matches
@@ -219,7 +222,7 @@ export function TicketsSurface({
 
       {!hideModeTabs ? (
         <div className="aw-tabs" role="tablist">
-          {(["queue", "board", "timeline"] as Mode[]).map((m) => (
+          {(["queue", "board", ...(hideTimelineMode ? [] : ["timeline"])] as Mode[]).map((m) => (
             <button key={m} type="button" role="tab" className="aw-tab" data-active={mode === m} aria-selected={mode === m} onClick={() => setMode(m)}>
               {m === "queue" ? "Queue" : m === "board" ? "Board" : "Timeline"}
             </button>

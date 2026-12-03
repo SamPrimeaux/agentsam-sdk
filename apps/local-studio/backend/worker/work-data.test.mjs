@@ -55,22 +55,26 @@ test('tickets: insert directly as shipped works (closed_at populated)', async ()
 
 test('projects: create, derive counts from tickets, update meta, archive, hard delete, owner isolation', async () => {
   const db = createSqliteD1();
-  const p = await call(db, ME, 'POST', '/api/projects', { name: 'Acme Site', projectType: 'landing-page', status: 'development', objective: 'Launch', githubRepo: 'acme/site' });
+  const coverA = 'https://media.example.test/acme-cover.webp';
+  const p = await call(db, ME, 'POST', '/api/projects', { name: 'Acme Site', projectType: 'landing-page', status: 'development', objective: 'Launch', githubRepo: 'acme/site', coverImageUrl: coverA });
   assert.equal(p.status, 201);
   const pid = p.json.project.id;
   assert.equal(p.json.project.status, 'development');
   assert.equal(p.json.project.objective, 'Launch');
+  assert.equal(p.json.project.coverImageUrl, coverA, 'project cover persists through the existing metadata_json record');
   await createTicket(db, ME, { title: 'a', project: pid, status: 'shipped' });
   await createTicket(db, ME, { title: 'b', project: 'Acme Site', status: 'active' });
   const list = (await call(db, ME, 'GET', '/api/projects')).json.projects;
   assert.equal(list[0].openTasks, 1);
   assert.equal(list[0].progress, 50);
 
-  const upd = await call(db, ME, 'PATCH', `/api/projects/${pid}`, { name: 'Acme Web', progress: 80, starred: true, objective: '' });
+  const coverB = 'https://media.example.test/acme-cover-v2.webp';
+  const upd = await call(db, ME, 'PATCH', `/api/projects/${pid}`, { name: 'Acme Web', progress: 80, starred: true, objective: '', coverImageUrl: coverB });
   assert.equal(upd.json.project.name, 'Acme Web');
   assert.equal(upd.json.project.progress, 80);
   assert.equal(upd.json.project.starred, true);
   assert.equal(upd.json.project.objective, null);
+  assert.equal(upd.json.project.coverImageUrl, coverB, 'editing a project can replace its cover image');
 
   assert.equal((await call(db, OTHER, 'PATCH', `/api/projects/${pid}`, { name: 'x' })).status, 404);
   assert.equal((await call(db, OTHER, 'GET', '/api/projects')).json.projects.length, 0);

@@ -32,3 +32,33 @@ The editor itself is `WorkflowStudio` from
 its existing workspace/Side Stage and supplies its authoritative graph and
 explicit host operations. Neither package creates a new workflow registry,
 database table, endpoint, queue, or route.
+
+
+## Local project curation preview
+
+The package includes a localhost-only preview for refining the existing Projects catalog and project workspace. It renders the same `WorkProduct`, `ProjectsSurface`, `ProjectDetailSurface`, and editors used by the host application, in embedded mode so it does not invent a second AgentSam navigation shell.
+
+From the repository root:
+
+```sh
+npm --prefix packages/agentsam-work run preview
+```
+
+Open `http://127.0.0.1:4179`.
+
+The preview uses the existing Local Studio Worker at `127.0.0.1:8787` for two authenticated, read-only requests:
+
+- `GET /api/work/snapshot?surface=projects` — seeds the browser-local preview with the account's real project and ticket records.
+- `GET /api/studio/themes` — loads the active account theme from `cms_themes` through the shared workbench appearance projector.
+
+The Worker is the existing Local Studio `dev:cf-preview` configuration, whose D1 binding targets the existing `inneranimalmedia-business` database. It runs locally on `127.0.0.1:8787`; it is not deployed. Open the preview from the same `127.0.0.1` host used by your Local Studio sign-in so the browser session cookie can be forwarded. If the Local Studio frontend is already running on `127.0.0.1:8080`, sign in there and then reload `http://127.0.0.1:4179`. The preview then hydrates the account's real projects/tickets and active `cms_themes` record. If no local session is available, it falls back to its sample seed and shared system theme.
+
+**All project and ticket create, edit, archive, and delete actions stay in this browser's `localStorage`.** The preview server only proxies the two GET routes above; it rejects other API paths and all non-GET requests. It never sends project or ticket mutations to D1.
+
+Build the local static assets without starting the server:
+
+```sh
+npm --prefix packages/agentsam-work run preview:build
+```
+
+The output is written to `packages/agentsam-work/preview-dist/`. The static output alone does not include the localhost API proxy and is not intended to be deployed as a second hosted application.

@@ -38,7 +38,10 @@ test('project detail owns a first-class workflow tab and mounts the reusable can
   const panel = await readFile(new URL('../src/frontend/surfaces/ProjectWorkflowsPanel.tsx', import.meta.url), 'utf8');
   const contracts = await readFile(new URL('../src/contracts/index.ts', import.meta.url), 'utf8');
   const graphTypes = await readFile(new URL('../../agentsam-workbench/src/workflows/types.ts', import.meta.url), 'utf8');
-  assert.match(detail, /\["workflows", "Workflows"\]/);
+  assert.match(detail, /setTab\("workflows"\)\}>Workflows/);
+  assert.match(detail, /setTab\("files"\)\}>Files/);
+  assert.match(detail, /<ArtifactsSurface[\s\S]*title=\{project\.name \+ " · Files"\}/);
+  assert.match(detail, /<ProjectTimelineCalendar/);
   assert.match(detail, /<ProjectWorkflowsPanel project=\{project\} host=\{chatHost\?\.workflowProjects\}/);
   assert.match(panel, /<WorkflowStudio/);
   assert.match(panel, /host\.list\(project\.id, accountId\)/);

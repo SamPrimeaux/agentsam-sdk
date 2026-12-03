@@ -19,9 +19,13 @@ export function ProjectEditor({
   onSave,
   onClose,
   coverImages = [],
+  mediaLibraryHref,
+  onRefreshAssets,
 }: {
   project: WorkProject | null;
   coverImages?: WorkArtifact[];
+  mediaLibraryHref?: string;
+  onRefreshAssets?: () => Promise<unknown> | void;
   onSave: (input: WorkProjectInput & { name: string }) => Promise<void>;
   onClose: () => void;
 }) {
@@ -81,6 +85,29 @@ export function ProjectEditor({
       <Field label="Current objective" full>
         <input className="aw-input" value={objective} onChange={(e) => setObjective(e.target.value)} placeholder="What should happen next?" />
       </Field>
+          <Field label="Cover image" full>
+            <div className="aw-project-cover-field">
+              <input className="aw-input" type="url" placeholder="Existing Media Library or hosted image URL"
+                aria-label="Project cover image URL" value={coverImageUrl}
+                onChange={(event) => setCoverImageUrl(event.target.value)}/>
+              {coverImageUrl ? <img src={coverImageUrl} alt="Project cover preview" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : null}
+              <div className="aw-project-cover-tools">
+                {mediaLibraryHref ? <a href={mediaLibraryHref} target="_blank" rel="noreferrer">Upload in Media Library</a> : null}
+                {onRefreshAssets ? <button type="button" onClick={() => void onRefreshAssets()}>Refresh library</button> : null}
+                {coverImageUrl ? <button type="button" onClick={() => setCoverImageUrl("")}>Remove image</button> : null}
+              </div>
+              {coverImages.length ? <div className="aw-project-cover-options" role="group" aria-label="Choose a cover from Media Library">
+                {coverImages.filter((item) => item.kind === "image" && item.preview).slice(0, 12).map((item) => (
+                  <button key={item.id} type="button" data-active={coverImageUrl === item.preview}
+                    aria-label={"Use " + item.name + " as project cover"} aria-pressed={coverImageUrl === item.preview}
+                    onClick={() => setCoverImageUrl(item.preview || "")}>
+                    <img src={item.preview || ""} alt=""/><span>{item.name}</span>
+                  </button>
+                ))}
+              </div> : null}
+              <small>Choose an existing image, or upload one in Media Library and refresh this list. The project stores the selected asset reference; it does not create a duplicate media file.</small>
+            </div>
+          </Field>
       {project ? (
         <div className="aw-progress-control">
           <label htmlFor="aw-project-progress">Perceived completion <strong>{progress}%</strong></label>
@@ -91,24 +118,6 @@ export function ProjectEditor({
       <details className="aw-project-more" open={Boolean(project)}>
         <summary>More project details</summary>
         <div className="aw-project-more__fields">
-          <Field label="Cover image" full>
-            <div className="aw-project-cover-field">
-              <input className="aw-input" type="url" placeholder="Existing Media Library or hosted image URL"
-                aria-label="Project cover image URL" value={coverImageUrl}
-                onChange={(event) => setCoverImageUrl(event.target.value)}/>
-              {coverImageUrl ? <img src={coverImageUrl} alt="Project cover preview" onError={(event) => { event.currentTarget.style.display = "none"; }} /> : null}
-              {coverImages.length ? <div className="aw-project-cover-options" role="group" aria-label="Choose a cover from Media Library">
-                {coverImages.filter((item) => item.kind === "image" && item.preview).slice(0, 12).map((item) => (
-                  <button key={item.id} type="button" data-active={coverImageUrl === item.preview}
-                    aria-label={"Use " + item.name + " as project cover"} aria-pressed={coverImageUrl === item.preview}
-                    onClick={() => setCoverImageUrl(item.preview || "")}>
-                    <img src={item.preview || ""} alt=""/><span>{item.name}</span>
-                  </button>
-                ))}
-              </div> : null}
-              <small>Choose an existing Media Library asset or use an existing hosted image URL. Nothing is duplicated in storage.</small>
-            </div>
-          </Field>
           <Field label="Description" full>
             <textarea className="aw-textarea" style={{ minHeight: 80 }} value={description} onChange={(e) => setDescription(e.target.value)} />
           </Field>
@@ -146,24 +155,32 @@ export function ProjectDeleteDialog({
   onArchive,
   onDelete,
   onClose,
+  intent = "both",
 }: {
   project: WorkProject;
   onArchive?: () => Promise<void>;
   onDelete?: () => Promise<void>;
   onClose: () => void;
+  intent?: "archive" | "delete" | "both";
 }) {
   const { busy, error, run } = useAction();
+  const archiveOnly = intent === "archive";
+  const deleteOnly = intent === "delete";
   return (
-    <Drawer title={`Remove “${project.name}”`} onClose={onClose}>
+    <Drawer title={archiveOnly ? `Archive “${project.name}”` : deleteOnly ? `Delete “${project.name}”` : `Remove “${project.name}”`} onClose={onClose}>
       <ErrorLine message={error} />
       <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55 }}>
-        Archiving hides the project but keeps its tickets and events, and you can restore it any time. Deleting is permanent; its tickets stay but lose their project link, and its calendar events are unlinked.
+        {archiveOnly
+          ? "Archiving hides this project but keeps its tickets, events and files. You can restore it later."
+          : deleteOnly
+            ? "Deleting permanently removes this project. Its tickets remain but lose their project link, and its calendar events are unlinked."
+            : "Archiving hides the project but keeps its tickets and events, and you can restore it any time. Deleting is permanent; its tickets stay but lose their project link, and its calendar events are unlinked."}
       </p>
       <div className="aw-actions">
-        {onArchive && project.status !== "archived" ? (
+        {!deleteOnly && onArchive && project.status !== "archived" ? (
           <button type="button" className="aw-btn aw-btn--primary" disabled={busy} onClick={() => void run(async () => { await onArchive(); onClose(); })}>Archive project</button>
         ) : null}
-        {onDelete ? (
+        {!archiveOnly && onDelete ? (
           <button type="button" className="aw-btn aw-btn--danger" disabled={busy} onClick={() => void run(async () => { await onDelete(); onClose(); })}>Delete permanently</button>
         ) : null}
         <button type="button" className="aw-btn" onClick={onClose}>Cancel</button>

@@ -6,6 +6,7 @@ import type {
   WorkNavigate,
   WorkSnapshot,
   WorkSurfaceId,
+  WorkTicketInput,
 } from "../contracts/index";
 import { WorkShell, type WorkShellPresentation } from "./WorkShell";
 import { CalendarSurface } from "./surfaces/CalendarSurface";
@@ -71,6 +72,8 @@ export function WorkProduct({
   artifactView,
   artifactId,
   onClearArtifactFocus,
+  navigationToggle,
+  mediaLibraryHref,
 }: {
   host: WorkHost;
   surface: WorkSurfaceId;
@@ -90,15 +93,25 @@ export function WorkProduct({
   artifactView?: 'all' | 'yours' | 'shared' | 'recent' | 'starred' | 'trash';
   artifactId?: string | null;
   onClearArtifactFocus?: () => void;
+  /** Host-owned navigation toggle shown in the project breadcrumb header. */
+  navigationToggle?: ReactNode;
+  /** Host-owned route for uploading/selecting project images. */
+  mediaLibraryHref?: string;
 }) {
   const [range, setRange] = useState<{ from?: string; to?: string }>({});
   const calendarRange = surface === "calendar" && range.from ? range : {};
   const cacheKey = surface === "calendar" && range.from ? `calendar:${range.from}:${range.to}` : surface;
   const [openTicket, setOpenTicket] = useState<WorkTicket | "new" | null>(null);
+  const [ticketDraftDefaults, setTicketDraftDefaults] = useState<WorkTicketInput | undefined>();
   const [quickCreate, setQuickCreate] = useState<null | "menu" | "project" | "ticket" | "event">(null);
   useEffect(() => {
     if (!openTicket) return;
-    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setOpenTicket(null); };
+    const close = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpenTicket(null);
+        setTicketDraftDefaults(undefined);
+      }
+    };
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [openTicket]);
@@ -428,6 +441,8 @@ export function WorkProduct({
           actions={actions}
           onNavigate={onNavigate}
           headerActions={headerActions}
+          mediaLibraryHref={mediaLibraryHref}
+          onRefreshAssets={actions.refresh}
         />
       ) : null}
       {surface === "project-detail" && project ? (
@@ -440,10 +455,15 @@ export function WorkProduct({
           capabilities={snapshot.capabilities}
           actions={actions}
           onNavigate={onNavigate}
-          onOpenTicket={setOpenTicket}
-          onCreateTicket={() => setOpenTicket("new")}
+          onOpenTicket={(ticket) => { setTicketDraftDefaults(undefined); setOpenTicket(ticket); }}
+          onCreateTicket={(defaults) => {
+            setTicketDraftDefaults(defaults ?? (project ? { project: project.id } : undefined));
+            setOpenTicket("new");
+          }}
           chatHost={host}
           knowledgeAction={knowledgeAction}
+          navigationToggle={navigationToggle}
+          mediaLibraryHref={mediaLibraryHref}
         />
       ) : null}
         </div>
@@ -451,12 +471,12 @@ export function WorkProduct({
         <TicketEditor
           key={openTicket === "new" ? "create-ticket" : openTicket.id}
           ticket={openTicket === "new" ? null : snapshot.tickets.find((t) => t.id === openTicket.id) || openTicket}
-          defaults={openTicket === "new" && project && surface === "project-detail" ? { project: project.id } : undefined}
+          defaults={openTicket === "new" && project && surface === "project-detail" ? { project: project.id, ...(ticketDraftDefaults ?? {}) } : undefined}
           projects={snapshot.projects}
           lanes={lanes}
           canSave={openTicket === "new" ? Boolean(actions.createTicket) : (snapshot.capabilities?.tickets.update ?? Boolean(actions.updateTicket))}
           canDelete={openTicket !== "new" && (snapshot.capabilities?.tickets.delete ?? Boolean(actions.deleteTicket))}
-          onClose={() => setOpenTicket(null)}
+          onClose={() => { setOpenTicket(null); setTicketDraftDefaults(undefined); }}
           onSave={async (input) => {
             if (openTicket === "new") await actions.createTicket?.(input);
             else await actions.updateTicket?.(openTicket.id, input);

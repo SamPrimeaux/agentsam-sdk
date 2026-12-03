@@ -1,26 +1,26 @@
 :root {
-  /* The host is the only owner of appearance. Work inherits its active
-     theme; project identity/status colors are scoped on individual items. */
-  --agentsam-work-canvas: var(--color-background, var(--background, Canvas));
-  --agentsam-work-panel: var(--color-card, var(--card, Canvas));
-  --agentsam-work-panel-subtle: var(--color-muted, var(--muted, color-mix(in srgb, CanvasText 5%, Canvas)));
-  --agentsam-work-text: var(--color-foreground, var(--foreground, CanvasText));
-  --agentsam-work-muted: var(--color-muted-foreground, var(--muted-foreground, color-mix(in srgb, CanvasText 65%, Canvas)));
-  --agentsam-work-border: var(--color-border, var(--border, color-mix(in srgb, CanvasText 17%, Canvas)));
-  --agentsam-work-accent: var(--color-accent, var(--accent, Highlight));
+  /* cms_themes is the appearance authority. The host projects its active
+     record through the shared workbench --nav-* semantic token contract. */
+  --agentsam-work-canvas: var(--nav-canvas, var(--color-background, var(--background, Canvas)));
+  --agentsam-work-panel: var(--nav-surface, var(--color-card, var(--card, Canvas)));
+  --agentsam-work-panel-subtle: color-mix(in srgb, var(--nav-sidebar, var(--agentsam-work-panel)) 68%, var(--agentsam-work-panel) 32%);
+  --agentsam-work-text: var(--nav-ink, var(--color-foreground, var(--foreground, CanvasText)));
+  --agentsam-work-muted: var(--nav-inkMuted, var(--color-muted-foreground, var(--muted-foreground, color-mix(in srgb, CanvasText 65%, Canvas))));
+  --agentsam-work-border: var(--nav-border, var(--color-border, var(--border, color-mix(in srgb, CanvasText 17%, Canvas))));
+  --agentsam-work-accent: var(--nav-accent, var(--color-accent, var(--accent, Highlight)));
   --agentsam-work-accent-soft: color-mix(in srgb, var(--agentsam-work-accent) 15%, transparent);
-  --agentsam-work-nav-active: color-mix(in srgb, var(--agentsam-work-accent) 13%, transparent);
-  --agentsam-work-danger: var(--color-destructive, var(--destructive, #c45c4a));
-  --agentsam-work-success: var(--color-success, #188038);
-  --agentsam-work-warning: var(--color-warning, #bf730c);
-  --agentsam-work-radius: var(--radius, 12px);
+  --agentsam-work-nav-active: var(--nav-selected, color-mix(in srgb, var(--agentsam-work-accent) 13%, transparent));
+  --agentsam-work-danger: var(--nav-danger, var(--color-destructive, var(--destructive, #c45c4a)));
+  --agentsam-work-success: var(--nav-success, var(--color-success, #188038));
+  --agentsam-work-warning: var(--nav-warning, var(--color-warning, #bf730c));
+  --agentsam-work-radius: var(--nav-radius, var(--radius, 12px));
 }
 
 .agentsam-work {
   color: var(--agentsam-work-text);
   background: var(--agentsam-work-canvas);
   /* Consume host typography — never force Inter over AgentSam Instrument tokens */
-  font-family: var(--font-sans, "Instrument Sans", ui-sans-serif, system-ui, sans-serif);
+  font-family: var(--nav-font, var(--font-sans, "Instrument Sans", ui-sans-serif, system-ui, sans-serif));
 }
 
 .agentsam-work * {
@@ -1550,7 +1550,6 @@
 @media (max-width: 900px) {
   .aw-project-detail[data-active-tab="chats"] .aw-project-detail__main,
   .aw-project-detail[data-active-tab="tickets"] .aw-project-detail__main,
-  .aw-project-detail[data-active-tab="workflows"] .aw-project-detail__main,
   .aw-project-detail[data-active-tab="timeline"] .aw-project-detail__main,
   .aw-project-detail[data-active-tab="calendar"] .aw-project-detail__main {
     order: -1;
@@ -1879,7 +1878,7 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
 .agentsam-artifact-hub__pagination button:focus-visible {outline:2px solid var(--agentsam-work-accent);outline-offset:2px;}
 .agentsam-artifact-hub__saved {margin-top:23px;}
 .agentsam-artifact-hub__items {display:grid;gap:10px;margin-top:11px;}
-.agentsam-artifact-hub__items.is-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+.agentsam-artifact-hub__items.is-grid {grid-template-columns:repeat(3,minmax(0,1fr));}
 .agentsam-artifact-hub__items.is-list {grid-template-columns:minmax(0,1fr);}
 .agentsam-artifact-hub__item {display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--agentsam-work-border);border-radius:11px;background:var(--agentsam-work-panel);transition:border-color 140ms ease,background 140ms ease;}
 .agentsam-artifact-hub__item:hover {border-color:color-mix(in srgb,var(--agentsam-work-accent) 45%,var(--agentsam-work-border));background:var(--agentsam-work-panel-subtle);}
@@ -1956,11 +1955,6 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
 }
 @container (max-width:660px) {.agentsam-artifact-hub__create-grid {grid-template-columns:repeat(3,minmax(0,1fr));}}
 @container (max-width:330px) {.agentsam-artifact-hub__create-grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
-/* Artifact cards respond to the actual library surface width, not the device
-   viewport. Wide workspaces stop at five calm columns; tablets use three/four. */
-@container (min-width:600px) {.agentsam-artifact-hub__items.is-grid {grid-template-columns:repeat(3,minmax(0,1fr));}}
-@container (min-width:840px) {.agentsam-artifact-hub__items.is-grid {grid-template-columns:repeat(4,minmax(0,1fr));}}
-@container (min-width:1080px) {.agentsam-artifact-hub__items.is-grid {grid-template-columns:repeat(5,minmax(0,1fr));}}
 
 /* Host-driven workflow library surface. It adds no routes or persistence. */
 .aw-workflows {
@@ -2067,7 +2061,1249 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
  .agentsam-artifact-hub__action-content button {min-height:50px;font-size:17px;}
 }
 
+/* Claude-inspired project directory: compact two-column rows, not large empty
+   cover canvases. Optional user-selected artwork is shown only as a thumbnail. */
+.aw-project-browser {
+  width: min(100%, 820px);
+  margin-inline: auto;
+  padding: clamp(22px, 4vh, 38px) clamp(16px, 3vw, 30px) 64px;
+}
+.aw-project-browser__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin: 0 0 22px;
+}
+.aw-project-browser__header h1 {
+  margin: 0;
+  color: var(--agentsam-work-text);
+  font-size: 23px;
+  font-weight: 620;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+}
+.aw-project-browser__actions { display: flex; align-items: center; gap: 8px; }
+.aw-project-browser__icon-button,
+.aw-project-entry__star,
+.aw-project-entry__more {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--agentsam-work-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.aw-project-browser__icon-button:hover,
+.aw-project-entry__star:hover,
+.aw-project-entry__more:hover {
+  color: var(--agentsam-work-text);
+  border-color: var(--agentsam-work-border);
+  background: var(--agentsam-work-panel-subtle);
+}
+.aw-project-browser__new { min-height: 35px; padding-inline: 13px; font-size: 12px; white-space: nowrap; }
+.aw-project-browser__sort { position: relative; }
+.aw-project-browser__popover,
+.aw-project-entry__popover {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  min-width: 190px;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 11px;
+  background: var(--agentsam-work-panel);
+  color: var(--agentsam-work-text);
+  box-shadow: 0 14px 38px color-mix(in srgb, var(--agentsam-work-text) 19%, transparent);
+}
+.aw-project-browser__popover-label {
+  padding: 7px 9px 4px;
+  color: var(--agentsam-work-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+.aw-project-browser__popover button,
+.aw-project-entry__popover button {
+  min-height: 33px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--agentsam-work-text);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.aw-project-browser__popover button:hover,
+.aw-project-browser__popover button[aria-checked="true"],
+.aw-project-entry__popover button:hover { background: var(--agentsam-work-panel-subtle); }
+.aw-project-browser__popover-divider { height: 1px; margin: 4px 3px; background: var(--agentsam-work-border); }
+.aw-project-browser__search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  margin: -8px 0 16px;
+  padding: 0 11px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 10px;
+  color: var(--agentsam-work-muted);
+  background: var(--agentsam-work-panel);
+}
+.aw-project-browser__search input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  color: var(--agentsam-work-text);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+}
+.aw-project-browser__search button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; color: var(--agentsam-work-muted); background: transparent; cursor: pointer; }
+.aw-project-browser__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 8px;
+}
+.aw-project-entry {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 58px;
+  gap: 11px;
+  padding: 8px 9px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--agentsam-work-text);
+  background: var(--agentsam-work-panel-subtle);
+  cursor: pointer;
+  transition: background .14s ease, border-color .14s ease;
+}
+.aw-project-entry:hover,
+.aw-project-entry:focus-visible {
+  z-index: 2;
+  border-color: var(--agentsam-work-border);
+  background: var(--agentsam-work-panel);
+  outline: none;
+}
+.aw-project-entry[data-menu-open="true"] { z-index: 5; }
+.aw-project-entry[data-archived="true"] { opacity: .72; }
+.aw-project-entry__media {
+  display: grid;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--aw-accent) 24%, var(--agentsam-work-border));
+  border-radius: 8px;
+  color: var(--aw-accent);
+  background: color-mix(in srgb, var(--aw-accent) 11%, var(--agentsam-work-panel));
+}
+.aw-project-entry__media img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.aw-project-entry__identity { display: grid; flex: 1; min-width: 0; gap: 4px; }
+.aw-project-entry__identity strong {
+  overflow: hidden;
+  color: var(--agentsam-work-text);
+  font-size: 12px;
+  font-weight: 640;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aw-project-entry__identity small {
+  overflow: hidden;
+  color: var(--agentsam-work-muted);
+  font-size: 10px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aw-project-entry__star { width: 29px; height: 29px; opacity: .62; }
+.aw-project-entry__star[aria-pressed="true"] { color: var(--agentsam-work-accent); opacity: 1; }
+.aw-project-entry:hover .aw-project-entry__star,
+.aw-project-entry:focus-within .aw-project-entry__star { opacity: 1; }
+.aw-project-entry__menu { position: relative; flex: none; }
+.aw-project-entry__more { width: 29px; height: 29px; }
+.aw-project-entry__popover { top: calc(100% + 4px); min-width: 170px; }
+.aw-project-entry__popover button[data-danger] { color: var(--agentsam-work-danger); }
+.aw-project-browser__empty {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: 54px 18px;
+  color: var(--agentsam-work-muted);
+  text-align: center;
+}
+.aw-project-browser__empty strong { color: var(--agentsam-work-text); font-size: 14px; }
+.aw-project-browser__empty span { max-width: 360px; font-size: 12px; line-height: 1.5; }
+.aw-project-browser__empty .aw-btn { margin-top: 7px; }
+@media (max-width: 600px) {
+  .aw-project-browser { padding: 18px 14px 48px; }
+  .aw-project-browser__header { gap: 10px; margin-bottom: 17px; }
+  .aw-project-browser__header h1 { font-size: 21px; }
+  .aw-project-browser__actions { gap: 4px; }
+  .aw-project-browser__new { min-height: 33px; padding-inline: 10px; font-size: 11px; }
+  .aw-project-browser__grid { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  .aw-project-entry { min-height: 57px; }
+}
 
+/* Project entry view follows the Claude project-space hierarchy while keeping
+   AgentSam's real project identity and action contracts. */
+.aw-project-detail__breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 28px;
+  color: var(--agentsam-work-muted);
+  font-size: 12px;
+}
+.aw-project-detail__breadcrumb > button {
+  padding: 4px 0;
+  border: 0;
+  color: var(--agentsam-work-muted);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.aw-project-detail__breadcrumb > button:hover { color: var(--agentsam-work-text); }
+.aw-project-detail__breadcrumb > span[aria-current="page"] {
+  overflow: hidden;
+  color: var(--agentsam-work-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.aw-project-detail__breadcrumb-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.aw-project-detail__icon-button,
+.aw-project-detail__menu > summary {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--agentsam-work-muted);
+  background: transparent;
+  list-style: none;
+  cursor: pointer;
+}
+.aw-project-detail__menu > summary::-webkit-details-marker { display: none; }
+.aw-project-detail__icon-button:hover,
+.aw-project-detail__menu > summary:hover { border-color: var(--agentsam-work-border); color: var(--agentsam-work-text); background: var(--agentsam-work-panel-subtle); }
+.aw-project-detail__icon-button[aria-pressed="true"] { color: var(--agentsam-work-accent); }
+.aw-project-detail__menu { position: relative; }
+.aw-project-detail__menu > div {
+  position: absolute;
+  z-index: 80;
+  top: calc(100% + 5px);
+  right: 0;
+  display: grid;
+  min-width: 180px;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 11px;
+  background: var(--agentsam-work-panel);
+  box-shadow: 0 14px 38px color-mix(in srgb, var(--agentsam-work-text) 19%, transparent);
+}
+.aw-project-detail__menu > div button {
+  min-height: 34px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--agentsam-work-text);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.aw-project-detail__menu > div button:hover { background: var(--agentsam-work-panel-subtle); }
+.aw-project-detail__menu > div button[data-danger] { color: var(--agentsam-work-danger); }
+.aw-project-detail__hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  max-width: 760px;
+  margin: 0 auto 24px;
+}
+.aw-project-detail__hero-copy { min-width: 0; padding-top: 1px; }
+.aw-project-detail__hero-copy h1 {
+  margin: 0;
+  color: var(--agentsam-work-text);
+  font-size: clamp(23px, 3vw, 30px);
+  font-weight: 650;
+  line-height: 1.18;
+  letter-spacing: -.035em;
+}
+.aw-project-detail__hero-copy > p {
+  max-width: 720px;
+  margin: 7px 0 0;
+  color: var(--agentsam-work-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.aw-project-detail__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; color: var(--agentsam-work-muted); font-size: 10px; }
+.aw-project-detail__hero .aw-project-detail__avatar,
+.aw-project-detail__hero .aw-project-detail__initials {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  object-fit: cover;
+}
+.aw-project-detail__hero .aw-project-detail__initials { display: grid; place-items: center; font-size: 12px; }
+.aw-project-detail .aw-project-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+  padding: 13px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 14px;
+  background: var(--agentsam-work-panel);
+  box-shadow: 0 3px 16px color-mix(in srgb, var(--agentsam-work-text) 4%, transparent);
+}
+.aw-project-detail .aw-project-composer__field label { margin-bottom: 6px; font-size: 11px; font-weight: 650; }
+.aw-project-detail .aw-project-composer__field .aw-textarea {
+  min-height: 58px;
+  padding: 4px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+}
+.aw-project-detail .aw-project-composer__field small { display: block; margin-top: 4px; color: var(--agentsam-work-muted); font-size: 10px; line-height: 1.4; }
+.aw-project-detail .aw-project-composer > .aw-btn { flex: none; min-height: 34px; font-size: 11px; }
+@media (max-width: 700px) {
+  .aw-project-detail__breadcrumb { margin-bottom: 20px; }
+  .aw-project-detail__hero { margin-bottom: 18px; }
+  .aw-project-detail .aw-project-composer { grid-template-columns: minmax(0, 1fr); }
+  .aw-project-detail .aw-project-composer > .aw-btn { justify-self: end; }
+}
+
+/* Claude-style project workspace: one breadcrumb row, a focused session home,
+   contextual project controls, and full-width work views. */
+.aw-project-detail {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  padding: 0 28px 36px;
+  color: var(--agentsam-work-text);
+}
+.aw-project-topbar {
+  position: sticky;
+  z-index: 90;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  margin: 0 -28px 28px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--agentsam-work-border);
+  background: var(--agentsam-work-canvas);
+}
+.aw-project-topbar__leading,
+.aw-project-topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.aw-project-topbar__leading > button:first-child,
+.aw-project-topbar__nav {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--agentsam-work-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.aw-project-topbar__leading > button:first-child:hover,
+.aw-project-topbar__nav:hover {
+  color: var(--agentsam-work-text);
+  background: var(--agentsam-work-panel-subtle);
+}
+.aw-project-topbar__projects {
+  padding: 5px 0;
+  border: 0;
+  color: var(--agentsam-work-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.aw-project-topbar__projects:hover { color: var(--agentsam-work-text); }
+.aw-project-topbar__slash { color: var(--agentsam-work-muted); font-size: 12px; }
+.aw-project-topbar__menu { position: relative; min-width: 0; }
+.aw-project-topbar__project-trigger {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(48vw, 340px);
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--agentsam-work-text);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.aw-project-topbar__project-trigger:hover,
+.aw-project-topbar__project-trigger[aria-expanded="true"] {
+  border-color: var(--agentsam-work-border);
+  background: var(--agentsam-work-panel-subtle);
+}
+.aw-project-topbar__project-trigger span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aw-project-topbar__project-trigger svg { flex: none; color: var(--agentsam-work-muted); }
+.aw-project-topbar__popover {
+  position: absolute;
+  z-index: 150;
+  top: calc(100% + 7px);
+  left: 0;
+  display: grid;
+  min-width: 185px;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 11px;
+  background: var(--agentsam-work-panel);
+  box-shadow: 0 14px 38px color-mix(in srgb, var(--agentsam-work-text) 19%, transparent);
+}
+.aw-project-topbar__popover button {
+  min-height: 34px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--agentsam-work-text);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.aw-project-topbar__popover button:hover { background: var(--agentsam-work-panel-subtle); }
+.aw-project-topbar__popover button[data-danger] { color: var(--agentsam-work-danger); }
+.aw-project-topbar__actions { margin-left: auto; }
+.aw-project-topbar__actions .aw-knowledge-action { min-height: 30px; padding: 4px 9px; font-size: 11px; }
+.aw-project-topbar__icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--agentsam-work-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.aw-project-topbar__icon:hover,
+.aw-project-topbar__icon[aria-pressed="true"] {
+  border-color: var(--agentsam-work-border);
+  color: var(--agentsam-work-text);
+  background: var(--agentsam-work-panel-subtle);
+}
+.aw-project-workspace { width: 100%; max-width: 1180px; margin: 0 auto; }
+.aw-project-identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  max-width: 760px;
+  margin: 0 auto 19px;
+}
+.aw-project-identity__image,
+.aw-project-identity__fallback {
+  display: grid;
+  flex: 0 0 38px;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 9px;
+  object-fit: cover;
+}
+.aw-project-identity__fallback {
+  color: var(--agentsam-work-accent);
+  background: var(--agentsam-work-panel-subtle);
+  font-size: 11px;
+  font-weight: 700;
+}
+.aw-project-identity__copy { min-width: 0; padding-top: 1px; }
+.aw-project-identity__copy h1 {
+  margin: 0;
+  color: var(--agentsam-work-text);
+  font-size: 21px;
+  font-weight: 620;
+  line-height: 1.25;
+  letter-spacing: -.025em;
+}
+.aw-project-identity__copy > p {
+  margin: 4px 0 0;
+  color: var(--agentsam-work-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.aw-project-identity__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 7px;
+  color: var(--agentsam-work-muted);
+  font-size: 10px;
+}
+.aw-project-identity__meta .aw-pill { min-height: 18px; padding: 1px 7px; font-size: 9px; }
+.aw-project-work-tabs {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  max-width: 760px;
+  margin: 0 auto 18px;
+  border-bottom: 1px solid var(--agentsam-work-border);
+}
+.aw-project-work-tabs button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 1px;
+  border: 0;
+  color: var(--agentsam-work-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.aw-project-work-tabs button:hover,
+.aw-project-work-tabs button[data-active="true"] { color: var(--agentsam-work-text); }
+.aw-project-work-tabs button[data-active="true"] { font-weight: 650; }
+.aw-project-work-tabs button[data-active="true"]::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--agentsam-work-accent);
+  content: "";
+}
+.aw-project-work-tabs button span { color: var(--agentsam-work-muted); font-size: 10px; }
+.aw-project-home-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 205px;
+  align-items: start;
+  gap: 34px;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.aw-project-home-main { min-width: 0; }
+.aw-project-detail .aw-project-composer {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  min-height: 112px;
+  padding: 12px 13px 9px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 12px;
+  background: var(--agentsam-work-panel);
+  box-shadow: 0 2px 12px color-mix(in srgb, var(--agentsam-work-text) 4%, transparent);
+}
+.aw-project-detail .aw-project-composer__field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.aw-project-detail .aw-project-composer__field label {
+  color: var(--agentsam-work-muted);
+  font-size: 10px;
+  font-weight: 550;
+}
+.aw-project-detail .aw-project-composer__field .aw-textarea {
+  min-height: 38px;
+  max-height: 160px;
+  padding: 2px 0;
+  border: 0;
+  outline: 0;
+  resize: vertical;
+  color: var(--agentsam-work-text);
+  background: transparent;
+  box-shadow: none;
+  font-size: 12px;
+}
+.aw-project-detail .aw-project-composer__field .aw-textarea:focus { outline: none; box-shadow: none; }
+.aw-project-detail .aw-project-composer__field small {
+  color: var(--agentsam-work-muted);
+  font-size: 9px;
+  line-height: 1.35;
+}
+.aw-project-composer__controls { display: flex; align-items: center; justify-content: space-between; }
+.aw-project-composer__controls button {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--agentsam-work-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.aw-project-composer__controls button:last-child { color: var(--agentsam-work-text); }
+.aw-project-composer__controls button:hover:not(:disabled) { background: var(--agentsam-work-panel-subtle); }
+.aw-project-composer__controls button:disabled { opacity: .35; cursor: not-allowed; }
+.aw-project-sessions { display: grid; gap: 22px; margin-top: 26px; }
+.aw-project-sessions__group { display: grid; gap: 0; min-width: 0; }
+.aw-project-sessions__group h2 {
+  margin: 0 0 7px;
+  color: var(--agentsam-work-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+.aw-project-sessions__group > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; }
+.aw-project-sessions__group > header h2 { margin: 0; }
+.aw-project-sessions__group > header button {
+  padding: 2px 0;
+  border: 0;
+  color: var(--agentsam-work-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.aw-project-sessions__group > header button:hover { color: var(--agentsam-work-text); }
+.aw-project-session {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--agentsam-work-border) 70%, transparent);
+  color: var(--agentsam-work-text);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.aw-project-session:hover .aw-project-session__title { color: var(--agentsam-work-accent); }
+.aw-project-session__title { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.aw-project-session__date { color: var(--agentsam-work-muted); font-size: 9px; white-space: nowrap; }
+.aw-project-session svg { color: var(--agentsam-work-muted); }
+.aw-project-sessions__empty { margin: 0; padding: 9px 0; color: var(--agentsam-work-muted); font-size: 11px; }
+.aw-project-context-panel { display: grid; min-width: 0; padding-top: 1px; }
+.aw-project-context-row {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  min-height: 37px;
+  padding: 0 5px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--agentsam-work-border) 65%, transparent);
+  color: var(--agentsam-work-text);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.aw-project-context-row:hover { background: var(--agentsam-work-panel-subtle); }
+.aw-project-context-row > svg { color: var(--agentsam-work-muted); }
+.aw-project-context-row > span { min-width: 0; font-size: 10px; }
+.aw-project-context-row > small { color: var(--agentsam-work-muted); font-size: 9px; }
+.aw-project-context-panel__privacy { padding: 12px 5px; color: var(--agentsam-work-muted); font-size: 9px; }
+.aw-project-full-view { width: 100%; max-width: 1180px; margin: 0 auto; }
+.aw-project-full-view__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+}
+.aw-project-full-view__header h2 { margin: 0; font-size: 18px; font-weight: 620; letter-spacing: -.02em; }
+.aw-project-full-view__header p { margin: 4px 0 0; color: var(--agentsam-work-muted); font-size: 11px; }
+.aw-project-panel-content { display: grid; gap: 15px; color: var(--agentsam-work-text); font-size: 12px; line-height: 1.5; }
+.aw-project-panel-content > p { margin: 0; color: var(--agentsam-work-muted); }
+.aw-project-panel-content section { display: grid; gap: 5px; padding-top: 12px; border-top: 1px solid var(--agentsam-work-border); }
+.aw-project-panel-content section > strong { font-size: 11px; }
+.aw-project-panel-content section p { margin: 0; color: var(--agentsam-work-muted); }
+.aw-project-panel-content section small { color: var(--agentsam-work-muted); font-size: 10px; }
+.aw-project-panel-content__empty { padding: 12px; border: 1px dashed var(--agentsam-work-border); border-radius: 9px; }
+.aw-project-panel-link { width: fit-content; color: var(--agentsam-work-accent); font-size: 11px; text-decoration: none; }
+.aw-project-panel-link:hover { text-decoration: underline; }
+.aw-project-context-files { display: grid; gap: 4px; }
+.aw-project-context-files button,
+.aw-project-scheduled-item {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 5px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--agentsam-work-text);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.aw-project-context-files button:hover,
+.aw-project-scheduled-item:hover { border-color: var(--agentsam-work-border); background: var(--agentsam-work-panel-subtle); }
+.aw-project-context-files button > span { display: grid; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 6px; background: var(--agentsam-work-panel-subtle); }
+.aw-project-context-files button img { width: 100%; height: 100%; object-fit: cover; }
+.aw-project-context-files button strong { overflow: hidden; font-size: 10px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.aw-project-context-files button > svg,
+.aw-project-scheduled-item > svg { color: var(--agentsam-work-muted); }
+.aw-project-scheduled-item { grid-template-columns: minmax(0, 1fr) auto; width: 100%; }
+.aw-project-scheduled-item span { display: grid; gap: 3px; min-width: 0; }
+.aw-project-scheduled-item strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.aw-project-scheduled-item small { color: var(--agentsam-work-muted); font-size: 10px; }
+.aw-project-panel-apps { display: grid; gap: 7px; }
+.aw-project-panel-apps .aw-btn { justify-content: space-between; }
+.aw-project-calendar { display: grid; gap: 12px; width: 100%; }
+.aw-project-calendar__toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.aw-project-calendar__period,
+.aw-project-calendar__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.aw-project-calendar__period h2 { margin: 0; font-size: 15px; font-weight: 620; letter-spacing: -.02em; }
+.aw-project-calendar__stepper { display: flex; gap: 3px; }
+.aw-project-calendar__stepper button,
+.aw-project-calendar__today {
+  display: grid;
+  place-items: center;
+  min-width: 29px;
+  height: 29px;
+  padding: 0 8px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 7px;
+  color: var(--agentsam-work-text);
+  background: var(--agentsam-work-panel);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.aw-project-calendar__stepper button:hover,
+.aw-project-calendar__today:hover { background: var(--agentsam-work-panel-subtle); }
+.aw-project-calendar__view { display: flex; padding: 2px; border: 1px solid var(--agentsam-work-border); border-radius: 8px; background: var(--agentsam-work-panel); }
+.aw-project-calendar__view button { min-height: 25px; padding: 0 9px; border: 0; border-radius: 6px; color: var(--agentsam-work-muted); background: transparent; font: inherit; font-size: 10px; cursor: pointer; }
+.aw-project-calendar__view button[data-active="true"] { color: var(--agentsam-work-text); background: var(--agentsam-work-panel-subtle); box-shadow: 0 1px 2px color-mix(in srgb, var(--agentsam-work-text) 9%, transparent); }
+.aw-project-calendar__scroll { min-width: 0; overflow-x: auto; border: 1px solid var(--agentsam-work-border); border-radius: 10px; }
+.aw-project-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 770px;
+  gap: 1px;
+  background: var(--agentsam-work-border);
+}
+.aw-project-calendar__weekday {
+  min-height: 30px;
+  padding: 8px 9px 6px;
+  color: var(--agentsam-work-muted);
+  background: var(--agentsam-work-panel);
+  font-size: 9px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+.aw-project-calendar__day {
+  display: flex;
+  min-width: 0;
+  min-height: 116px;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px;
+  outline: 0;
+  background: var(--agentsam-work-canvas);
+  transition: background .12s ease, box-shadow .12s ease;
+}
+.aw-project-calendar__grid[data-view="week"] .aw-project-calendar__day { min-height: 230px; }
+.aw-project-calendar__day:hover { background: var(--agentsam-work-panel); }
+.aw-project-calendar__day[data-today="true"] { box-shadow: inset 0 0 0 1px var(--agentsam-work-accent); }
+.aw-project-calendar__day[data-outside="true"] { background: var(--agentsam-work-panel); }
+.aw-project-calendar__day[data-outside="true"] .aw-project-calendar__day-number { opacity: .45; }
+.aw-project-calendar__day[data-drop-active="true"] { box-shadow: inset 0 0 0 2px var(--agentsam-work-accent); background: var(--agentsam-work-panel-subtle); }
+.aw-project-calendar__day-head { display: flex; align-items: center; justify-content: space-between; min-height: 20px; }
+.aw-project-calendar__day-number {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--agentsam-work-text);
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.aw-project-calendar__day[data-today="true"] .aw-project-calendar__day-number { color: var(--agentsam-work-on-accent, var(--agentsam-work-text)); background: var(--agentsam-work-accent); }
+.aw-project-calendar__day-add { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; color: var(--agentsam-work-muted); background: transparent; opacity: 0; cursor: pointer; }
+.aw-project-calendar__day:hover .aw-project-calendar__day-add { opacity: 1; }
+.aw-project-calendar__day-add:hover { color: var(--agentsam-work-text); background: var(--agentsam-work-panel-subtle); }
+.aw-project-calendar__items { display: grid; align-content: start; gap: 3px; min-width: 0; }
+.aw-project-calendar__item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  min-height: 20px;
+  padding: 3px 5px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  color: var(--agentsam-work-text);
+  background: var(--agentsam-work-panel-subtle);
+  text-align: left;
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+.aw-project-calendar__item[data-kind="event"] { background: color-mix(in srgb, var(--agentsam-work-accent) 12%, var(--agentsam-work-panel)); }
+.aw-project-calendar__item[data-readonly="true"] { cursor: pointer; opacity: .8; }
+.aw-project-calendar__item[data-status="shipped"] { opacity: .55; }
+.aw-project-calendar__item[draggable="true"] { cursor: grab; }
+.aw-project-calendar__item[draggable="true"]:active { cursor: grabbing; }
+.aw-project-calendar__item span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.aw-project-calendar__item-dot { flex: 0 0 5px; width: 5px; height: 5px; border-radius: 50%; background: var(--agentsam-work-accent); }
+.aw-project-calendar__item[data-status="shipped"] .aw-project-calendar__item-dot { background: var(--agentsam-work-success); }
+.aw-project-calendar__item[data-status="blocked"] .aw-project-calendar__item-dot { background: var(--agentsam-work-danger); }
+.aw-project-calendar__more { padding: 1px 5px; color: var(--agentsam-work-muted); font-size: 9px; }
+.aw-project-calendar__footer { display: grid; gap: 9px; padding: 11px 12px; border: 1px solid var(--agentsam-work-border); border-radius: 9px; background: var(--agentsam-work-panel); }
+.aw-project-calendar__footer > div:first-child { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.aw-project-calendar__footer strong { font-size: 10px; font-weight: 620; }
+.aw-project-calendar__footer span { color: var(--agentsam-work-muted); font-size: 9px; }
+.aw-project-calendar__unscheduled { display: flex; flex-wrap: wrap; gap: 5px; }
+.aw-project-calendar__unscheduled button {
+  max-width: 220px;
+  padding: 5px 8px;
+  overflow: hidden;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 6px;
+  color: var(--agentsam-work-text);
+  background: var(--agentsam-work-canvas);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+.aw-project-calendar__unscheduled button[draggable="true"] { cursor: grab; }
+.aw-project-calendar__unscheduled button:hover { border-color: var(--agentsam-work-accent); }
+.aw-project-cover-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 7px; }
+.aw-project-cover-tools a,
+.aw-project-cover-tools button { padding: 0; border: 0; color: var(--agentsam-work-accent); background: transparent; font: inherit; font-size: 10px; text-decoration: none; cursor: pointer; }
+.aw-project-cover-tools a:hover,
+.aw-project-cover-tools button:hover { text-decoration: underline; }
+.aw-project-cover-tools button:last-child { color: var(--agentsam-work-danger); }
+.aw-project-entry[data-menu-open="true"] { z-index: 130; overflow: visible; }
+.aw-project-entry__menu { position: relative; z-index: 140; }
+.aw-project-entry__popover { z-index: 150; }
+.work-preview-nav {
+  position: fixed;
+  z-index: 200;
+  top: 54px;
+  left: 12px;
+  display: grid;
+  min-width: 190px;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 11px;
+  background: var(--agentsam-work-panel);
+  box-shadow: 0 14px 38px color-mix(in srgb, var(--agentsam-work-text) 19%, transparent);
+}
+.work-preview-nav button { min-height: 34px; padding: 7px 9px; border: 0; border-radius: 7px; color: var(--agentsam-work-text); background: transparent; text-align: left; font: inherit; font-size: 12px; cursor: pointer; }
+.work-preview-nav button:hover { background: var(--agentsam-work-panel-subtle); }
+.work-preview-nav small { padding: 6px 9px 2px; color: var(--agentsam-work-muted); font-size: 9px; }
+@media (max-width: 760px) {
+  .aw-project-detail { padding: 0 14px 28px; }
+  .aw-project-topbar { margin: 0 -14px 20px; padding: 0 14px; }
+  .aw-project-home-layout { grid-template-columns: minmax(0, 1fr); gap: 22px; }
+  .aw-project-context-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--agentsam-work-border); padding-top: 10px; }
+  .aw-project-context-panel__privacy { grid-column: 1 / -1; }
+  .aw-project-work-tabs { gap: 18px; }
+  .aw-project-identity { margin-bottom: 16px; }
+  .aw-project-calendar__toolbar { align-items: flex-start; }
+  .aw-project-calendar__actions { width: 100%; justify-content: space-between; }
+  .aw-project-calendar__day-add { opacity: 1; }
+}
+@media (max-width: 440px) {
+  .aw-project-topbar__project-trigger { max-width: 48vw; }
+  .aw-project-identity__copy h1 { font-size: 18px; }
+  .aw-project-context-panel { grid-template-columns: minmax(0, 1fr); }
+  .aw-project-calendar__period { gap: 6px; }
+  .aw-project-calendar__period h2 { font-size: 13px; }
+  .aw-project-calendar__actions .aw-btn { min-height: 30px; padding-inline: 8px; font-size: 10px; }
+}
+
+/* Keep project overflow menus above neighboring cards instead of clipping them. */
+.aw-project-v3[data-menu-open="true"] { position: relative; z-index: 130; overflow: visible; }
+.aw-project-v3[data-menu-open="true"] .aw-menu { position: relative; z-index: 140; }
+.aw-project-v3[data-menu-open="true"] .aw-menu__list { z-index: 150; }
+
+.aw-project-calendar__item[data-range-start="true"] { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+.aw-project-calendar__item[data-range-end="true"] { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+.aw-project-calendar__item:not([data-range-start="true"]) { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.aw-project-calendar__item:not([data-range-end="true"]) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.aw-project-calendar__more {
+  width: fit-content;
+  padding: 2px 5px;
+  border: 0;
+  color: var(--agentsam-work-muted);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  font-size: 9px;
+  cursor: pointer;
+}
+.aw-project-calendar__more:hover { color: var(--agentsam-work-accent); text-decoration: underline; }
+.aw-project-calendar__unscheduled { max-height: 150px; overflow: auto; }
+.aw-project-calendar__day-detail { display: grid; gap: 5px; }
+.aw-project-calendar__day-detail > button {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 9px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 8px;
+  color: var(--agentsam-work-text);
+  background: var(--agentsam-work-panel);
+  text-align: left;
+  cursor: pointer;
+}
+.aw-project-calendar__day-detail > button:hover { background: var(--agentsam-work-panel-subtle); }
+.aw-project-calendar__day-detail > button > span:last-child { display: grid; gap: 3px; min-width: 0; }
+.aw-project-calendar__day-detail strong { font-size: 11px; }
+.aw-project-calendar__day-detail small { color: var(--agentsam-work-muted); font-size: 9px; }
+.aw-project-calendar__day-detail > p { margin: 0; padding: 12px; color: var(--agentsam-work-muted); font-size: 11px; }
+
+.aw-project-calendar__day-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+
+/* Full-width project workspace: data-backed overview, working queue and project resources. */
+.aw-project-detail .aw-project-workspace { max-width: 1280px; }
+.aw-project-detail .aw-project-identity {
+  max-width: none;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 20px;
+  padding: 4px 0 20px;
+  border-bottom: 1px solid var(--agentsam-work-border);
+}
+.aw-project-detail .aw-project-identity__image,
+.aw-project-detail .aw-project-identity__fallback {
+  flex-basis: 58px;
+  width: 58px;
+  height: 58px;
+  border-radius: 13px;
+}
+.aw-project-detail .aw-project-identity__fallback { font-size: 16px; }
+.aw-project-identity__copy { flex: 1 1 auto; }
+.aw-project-identity__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 5px;
+  color: var(--agentsam-work-muted);
+  font-size: 10px;
+  font-weight: 580;
+  text-transform: capitalize;
+}
+.aw-project-detail .aw-project-identity__copy h1 { font-size: clamp(23px, 2vw, 29px); letter-spacing: -.035em; }
+.aw-project-detail .aw-project-identity__copy > p { max-width: 760px; margin-top: 6px; font-size: 12px; }
+.aw-project-detail .aw-project-identity__meta { gap: 9px; margin-top: 10px; font-size: 10px; }
+.aw-project-detail .aw-project-identity__meta .aw-pill { min-height: 21px; padding: 2px 9px; font-size: 10px; }
+.aw-project-identity__repo { display: inline-flex; align-items: center; gap: 5px; }
+.aw-project-identity__actions { display: flex; flex: none; align-items: center; gap: 8px; }
+.aw-project-identity__actions .aw-btn { min-height: 34px; padding-inline: 12px; font-size: 11px; }
+.aw-project-detail .aw-project-work-tabs { max-width: none; gap: 25px; margin: 0 0 20px; }
+.aw-project-detail .aw-project-work-tabs button { min-height: 40px; font-size: 12px; }
+.aw-project-overview { display: grid; gap: 18px; }
+.aw-project-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.aw-project-metric {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 86px;
+  padding: 14px 16px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 12px;
+  background: var(--agentsam-work-panel);
+}
+.aw-project-metric__icon {
+  display: grid;
+  flex: 0 0 34px;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 9px;
+  color: var(--agentsam-work-muted);
+  background: var(--agentsam-work-panel-subtle);
+}
+.aw-project-metric > div { display: grid; min-width: 0; gap: 2px; }
+.aw-project-metric small { color: var(--agentsam-work-muted); font-size: 10px; }
+.aw-project-metric strong { color: var(--agentsam-work-text); font-size: 21px; font-weight: 650; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.aw-project-metric > div > span:not(.aw-project-progress) { overflow: hidden; color: var(--agentsam-work-muted); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.aw-project-progress { display: block; width: min(150px, 100%); height: 4px; margin-top: 4px; overflow: hidden; border-radius: 999px; background: var(--agentsam-work-panel-subtle); }
+.aw-project-progress i { display: block; height: 100%; border-radius: inherit; background: var(--agentsam-work-accent); }
+.aw-project-detail .aw-project-home-layout {
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr) minmax(270px, 320px);
+  align-items: start;
+  gap: 18px;
+  margin: 0;
+}
+.aw-project-home-main { display: grid; gap: 16px; }
+.aw-project-section,
+.aw-project-sidebar-card {
+  min-width: 0;
+  padding: 17px 18px;
+  border: 1px solid var(--agentsam-work-border);
+  border-radius: 13px;
+  background: var(--agentsam-work-panel);
+}
+.aw-project-section__header,
+.aw-project-sidebar-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  margin-bottom: 13px;
+}
+.aw-project-section__eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--agentsam-work-muted);
+  font-size: 9px;
+  font-weight: 650;
+  letter-spacing: .09em;
+}
+.aw-project-section__header h2,
+.aw-project-sidebar-card > header h2 {
+  margin: 0;
+  color: var(--agentsam-work-text);
+  font-size: 15px;
+  font-weight: 640;
+  letter-spacing: -.015em;
+}
+.aw-project-section__header h2 span { margin-left: 4px; color: var(--agentsam-work-muted); font-size: 11px; font-weight: 500; }
+.aw-project-section__header p { margin: 4px 0 0; color: var(--agentsam-work-muted); font-size: 10px; }
+.aw-project-scope { display: inline-flex; align-items: center; gap: 6px; color: var(--agentsam-work-muted); font-size: 9px; white-space: nowrap; }
+.aw-project-scope > span { width: 6px; height: 6px; border-radius: 50%; background: var(--agentsam-work-success); }
+.aw-project-detail .aw-project-composer {
+  min-height: 0;
+  gap: 9px;
+  padding: 12px 13px 9px;
+  border-color: color-mix(in srgb, var(--agentsam-work-border) 85%, var(--agentsam-work-text));
+  background: var(--agentsam-work-panel-subtle);
+  box-shadow: none;
+}
+.aw-project-detail .aw-project-composer__field label { color: var(--agentsam-work-text); font-size: 11px; font-weight: 580; }
+.aw-project-detail .aw-project-composer__field .aw-textarea { min-height: 66px; font-size: 12px; }
+.aw-project-composer__controls { gap: 12px; }
+.aw-project-composer__controls > span { min-width: 0; color: var(--agentsam-work-muted); font-size: 9px; }
+.aw-project-composer__controls > div { display: flex; flex: none; align-items: center; gap: 5px; }
+.aw-project-composer__controls button:last-child { color: var(--agentsam-work-panel); background: var(--agentsam-work-text); }
+.aw-project-composer__controls button:last-child:hover:not(:disabled) { opacity: .84; background: var(--agentsam-work-text); }
+.aw-project-section__actions { display: flex; align-items: center; gap: 10px; }
+.aw-project-text-action,
+.aw-project-sidebar-card > header > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 0;
+  border: 0;
+  color: var(--agentsam-work-muted);
+  background: transparent;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.aw-project-text-action:hover,
+.aw-project-sidebar-card > header > button:hover { color: var(--agentsam-work-text); }
+.aw-project-section__actions .aw-btn { min-height: 30px; padding-inline: 9px; font-size: 10px; }
+.aw-project-work-list { display: grid; }
+.aw-project-work-item {
+  display: grid;
+  grid-template-columns: 13px minmax(0, 1fr) auto 15px;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 51px;
+  padding: 8px 3px;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--agentsam-work-border) 78%, transparent);
+  color: var(--agentsam-work-text);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.aw-project-work-item:first-child { border-top: 0; }
+.aw-project-work-item:hover:not(:disabled) { background: var(--agentsam-work-panel-subtle); }
+.aw-project-work-item:disabled { cursor: default; }
+.aw-project-work-item__status { display: grid; place-items: center; width: 12px; height: 12px; border: 1.5px solid var(--agentsam-work-muted); border-radius: 50%; }
+.aw-project-work-item__status i { width: 5px; height: 5px; border-radius: 50%; background: transparent; }
+.aw-project-work-item__status[data-tone="accent"] { border-color: var(--agentsam-work-accent); }
+.aw-project-work-item__status[data-tone="accent"] i { background: var(--agentsam-work-accent); }
+.aw-project-work-item__status[data-tone="warning"] { border-color: var(--agentsam-work-warning); }
+.aw-project-work-item__status[data-tone="warning"] i { background: var(--agentsam-work-warning); }
+.aw-project-work-item__status[data-tone="danger"] { border-color: var(--agentsam-work-danger); }
+.aw-project-work-item__status[data-tone="danger"] i { background: var(--agentsam-work-danger); }
+.aw-project-work-item__copy { display: grid; min-width: 0; gap: 4px; }
+.aw-project-work-item__copy strong { overflow: hidden; color: var(--agentsam-work-text); font-size: 11px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
+.aw-project-work-item__copy small { color: var(--agentsam-work-muted); font-size: 9px; }
+.aw-project-work-item__priority { padding: 3px 7px; border: 1px solid var(--agentsam-work-border); border-radius: 999px; color: var(--agentsam-work-muted); font-size: 9px; text-transform: capitalize; }
+.aw-project-work-item > svg { color: var(--agentsam-work-muted); }
+.aw-project-empty-work { display: flex; align-items: center; gap: 12px; padding: 10px 2px 2px; }
+.aw-project-empty-work > span { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: var(--agentsam-work-success); background: var(--agentsam-work-panel-subtle); }
+.aw-project-empty-work > div { flex: 1; min-width: 0; }
+.aw-project-empty-work strong { color: var(--agentsam-work-text); font-size: 11px; }
+.aw-project-empty-work p { margin: 3px 0 0; color: var(--agentsam-work-muted); font-size: 10px; line-height: 1.4; }
+.aw-project-empty-work .aw-btn { flex: none; min-height: 30px; padding-inline: 9px; font-size: 10px; }
+.aw-project-recent-section .aw-project-sessions { gap: 13px; margin-top: 0; }
+.aw-project-sessions__group h2,
+.aw-project-sessions__group h3 { margin: 0 0 6px; color: var(--agentsam-work-muted); font-size: 9px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
+.aw-project-session { grid-template-columns: 18px minmax(0, 1fr) auto 14px; min-height: 39px; gap: 9px; padding: 7px 4px; border-radius: 6px; }
+.aw-project-session__marker { display: grid; place-items: center; color: var(--agentsam-work-muted); }
+.aw-project-session__marker svg { width: 13px; height: 13px; }
+.aw-project-session__title { font-size: 10px; }
+.aw-project-session__date { font-size: 9px; }
+.aw-project-sessions__empty-state { display: flex; align-items: center; gap: 10px; padding: 11px 3px; color: var(--agentsam-work-muted); }
+.aw-project-sessions__empty-state > span { display: grid; gap: 3px; }
+.aw-project-sessions__empty-state strong { color: var(--agentsam-work-text); font-size: 10px; font-weight: 560; }
+.aw-project-sessions__empty-state small { font-size: 9px; }
+.aw-project-sidebar { display: grid; gap: 13px; min-width: 0; }
+.aw-project-sidebar-card { padding: 14px 15px; }
+.aw-project-sidebar-card > header { margin-bottom: 9px; }
+.aw-project-sidebar-card > header h2 { font-size: 12px; }
+.aw-project-sidebar-card > header > span { color: var(--agentsam-work-muted); font-size: 8px; font-weight: 650; letter-spacing: .08em; }
+.aw-project-resources { padding-bottom: 7px; }
+.aw-project-resource-row {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 54px;
+  padding: 6px 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--agentsam-work-border) 76%, transparent);
+  color: var(--agentsam-work-text);
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.aw-project-resource-row:hover { background: var(--agentsam-work-panel-subtle); }
+.aw-project-resource-row__icon { display: grid; place-items: center; width: 29px; height: 29px; border: 1px solid var(--agentsam-work-border); border-radius: 8px; color: var(--agentsam-work-muted); }
+.aw-project-resource-row > span:nth-child(2) { display: grid; min-width: 0; gap: 3px; }
+.aw-project-resource-row strong { overflow: hidden; font-size: 10px; font-weight: 580; text-overflow: ellipsis; white-space: nowrap; }
+.aw-project-resource-row small { overflow: hidden; color: var(--agentsam-work-muted); font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
+.aw-project-resource-row > small { font-size: 9px; }
+.aw-project-linked-files { display: grid; }
+.aw-project-linked-file {
+  display: grid;
+  grid-template-columns: 29px minmax(0, 1fr) 14px;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 43px;
+  padding: 5px 0;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--agentsam-work-border) 76%, transparent);
+  color: var(--agentsam-work-text);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.aw-project-linked-file:disabled { cursor: default; opacity: .75; }
+.aw-project-linked-file > span:first-child { display: grid; place-items: center; width: 28px; height: 28px; overflow: hidden; border: 1px solid var(--agentsam-work-border); border-radius: 6px; color: var(--agentsam-work-muted); }
+.aw-project-linked-file img { width: 100%; height: 100%; object-fit: cover; }
+.aw-project-linked-file > span:nth-child(2) { display: grid; min-width: 0; gap: 3px; }
+.aw-project-linked-file strong { overflow: hidden; font-size: 9px; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
+.aw-project-linked-file small { color: var(--agentsam-work-muted); font-size: 8px; text-transform: capitalize; }
+.aw-project-linked-file > svg { color: var(--agentsam-work-muted); }
+.aw-project-detail-field { display: flex; align-items: flex-start; gap: 9px; padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--agentsam-work-border) 76%, transparent); color: var(--agentsam-work-muted); }
+.aw-project-detail-field > svg { flex: none; margin-top: 2px; }
+.aw-project-detail-field > span { display: grid; min-width: 0; gap: 3px; }
+.aw-project-detail-field small { color: var(--agentsam-work-muted); font-size: 8px; }
+.aw-project-detail-field strong { overflow-wrap: anywhere; color: var(--agentsam-work-text); font-size: 9px; font-weight: 550; }
+.aw-project-detail-tags { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--agentsam-work-border) 76%, transparent); }
+.aw-project-detail-tags span { padding: 3px 7px; border-radius: 999px; color: var(--agentsam-work-muted); background: var(--agentsam-work-panel-subtle); font-size: 8px; text-transform: capitalize; }
+.aw-project-time-card > header > svg { color: var(--agentsam-work-muted); }
+.aw-project-time-card__value { display: flex; align-items: baseline; gap: 5px; color: var(--agentsam-work-text); font-size: 27px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.aw-project-time-card__value small { color: var(--agentsam-work-muted); font-size: 10px; font-weight: 450; }
+.aw-project-time-card > p { margin: 4px 0 0; color: var(--agentsam-work-muted); font-size: 9px; line-height: 1.4; }
+.aw-project-time-card > .aw-btn { width: 100%; min-height: 31px; margin-top: 10px; font-size: 10px; }
+.aw-project-time-card > .aw-project-time-card__message { margin-top: 7px; }
+.aw-project-tools-card > button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 9px 0; border: 0; border-top: 1px solid var(--agentsam-work-border); color: var(--agentsam-work-text); background: transparent; text-align: left; cursor: pointer; }
+.aw-project-tools-card > button > span { display: grid; gap: 3px; }
+.aw-project-tools-card > button strong { font-size: 10px; font-weight: 580; }
+.aw-project-tools-card > button small { color: var(--agentsam-work-muted); font-size: 8px; }
+.aw-project-tools-card > button > svg { flex: none; color: var(--agentsam-work-muted); }
+@media (max-width: 1040px) {
+  .aw-project-detail .aw-project-home-layout { grid-template-columns: minmax(0, 1fr) 285px; gap: 14px; }
+  .aw-project-metrics { gap: 8px; }
+  .aw-project-metric { padding-inline: 11px; }
+}
+@media (max-width: 820px) {
+  .aw-project-detail .aw-project-home-layout { grid-template-columns: minmax(0, 1fr); }
+  .aw-project-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .aw-project-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .aw-project-detail .aw-project-identity { align-items: flex-start; flex-wrap: wrap; gap: 11px; padding-bottom: 15px; }
+  .aw-project-detail .aw-project-identity__image,
+  .aw-project-detail .aw-project-identity__fallback { flex-basis: 46px; width: 46px; height: 46px; }
+  .aw-project-identity__copy { flex: 1 1 calc(100% - 60px); }
+  .aw-project-detail .aw-project-identity__copy h1 { font-size: 21px; }
+  .aw-project-identity__actions { width: 100%; padding-left: 57px; }
+  .aw-project-identity__actions .aw-btn { flex: 1; }
+  .aw-project-detail .aw-project-work-tabs { gap: 19px; overflow-x: auto; }
+  .aw-project-section { padding: 14px; }
+  .aw-project-sidebar { grid-template-columns: minmax(0, 1fr); }
+  .aw-project-section__header { align-items: flex-start; }
+  .aw-project-scope { display: none; }
+  .aw-project-empty-work { align-items: flex-start; flex-wrap: wrap; }
+  .aw-project-empty-work > div { flex-basis: calc(100% - 48px); }
+  .aw-project-empty-work .aw-btn { margin-left: 46px; }
+}
 .aw-project-workflows { min-width: 0; width: 100%; }
 .aw-project-workflows__editor-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; color: var(--agentsam-work-muted); font-size: 12px; }
 .aw-project-workflows__runtime-note { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--agentsam-work-border); border-radius: var(--agentsam-work-radius); background: var(--agentsam-work-panel-subtle); color: var(--agentsam-work-muted); font-size: 12px; line-height: 1.5; }
