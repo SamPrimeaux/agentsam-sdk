@@ -77,7 +77,7 @@ import { savePluginIcon, readPluginIcon, clearPluginIcon, PLUGIN_ICON_MAX_BYTES 
 import { exportPluginPackage, applyPluginVersion, uninstallCustomMcp } from "./plugin-package.js";
 import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } from "./plugin-discovery.js";
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
-import { mintMachineEnrollment, redeemMachineEnrollment, listMachines, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel } from "./machine-pairing.js";
+import { mintMachineEnrollment, redeemMachineEnrollment, listMachines, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel, reportMachine } from "./machine-pairing.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
@@ -1903,7 +1903,16 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       }
     }
     const machinePairRoute = url.pathname === "/api/machines/pair";
+    const machineReportRoute = url.pathname === "/api/machines/report";
     const machineRoute = /^\/api\/machines(?:\/(conn_[a-z0-9]+)(?:\/(rotate|revoke|tunnel))?)?$/i.exec(url.pathname);
+    if (machineReportRoute) {
+      // Daemon heartbeat; authenticated by the machine credential, not a browser session.
+      if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
+      const credential=(request.headers.get('authorization')||'').replace(/^Bearer\s+/i,'');
+      const body=await request.json().catch(()=>({}));
+      try{return json({ok:true,...await reportMachine(env,credential,body)});}
+      catch(error){const code=String(error?.code||'machine_request_failed');return json({ok:false,error:code},code==='machine_credential_invalid'?401:400);}
+    }
     if (machinePairRoute || machineRoute) {
       const machineError=(error)=>{
         const code=String(error?.code||error?.message||'machine_request_failed').slice(0,120);

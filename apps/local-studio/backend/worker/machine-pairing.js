@@ -206,3 +206,23 @@ export async function setMachineTunnel(env, accountId, connectionId, tunnel) {
     .bind(JSON.stringify(metadata), nowSeconds(), accountId, connectionId).run();
   return { connectionId, tunnel: metadata.tunnel || null };
 }
+
+/**
+ * The paired daemon reports in with its own credential: a heartbeat plus an
+ * optional tunnel address it started (or null once the tunnel stops).
+ */
+export async function reportMachine(env, credential, report = {}) {
+  const identity = await authenticateMachine(env, credential);
+  if (!identity) fail('machine_credential_invalid');
+  const now = nowSeconds();
+  const statements = [
+    env.DB.prepare(`UPDATE terminal_connections SET health_status='healthy',health_checked_at=?,health_error=NULL,updated_at=?
+      WHERE account_id=? AND id=?`).bind(now, now, identity.accountId, identity.connectionId),
+    env.DB.prepare(`UPDATE terminal_instances SET last_seen_at=?,status='ready',updated_at=?
+      WHERE account_id=? AND id=(SELECT instance_id FROM terminal_connections WHERE account_id=? AND id=?)`)
+      .bind(now, now, identity.accountId, identity.accountId, identity.connectionId),
+  ];
+  await env.DB.batch(statements);
+  if (report.tunnel !== undefined) await setMachineTunnel(env, identity.accountId, identity.connectionId, report.tunnel);
+  return { connectionId: identity.connectionId, reportedAt: now };
+}

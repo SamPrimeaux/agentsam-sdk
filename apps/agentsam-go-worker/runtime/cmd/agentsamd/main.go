@@ -33,6 +33,9 @@ func main() {
 	listen := flag.String("listen", envOr("AGENTSAMD_LISTEN", "127.0.0.1:18765"), "HTTP listen address")
 	relayURL := flag.String("relay-url", "", "wss:// relay endpoint agentsamd dials out to (transport direct_wss); empty disables")
 	relayTokenFile := flag.String("relay-token-file", "", "file holding the relay connection credential (default ~/.agentsam/relay.token)")
+	if len(os.Args) > 1 && os.Args[1] == "expose" {
+		os.Exit(runExpose(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "pair" {
 		os.Exit(runPair(os.Args[2:]))
 	}

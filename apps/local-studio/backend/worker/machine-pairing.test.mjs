@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import {
   mintMachineEnrollment, redeemMachineEnrollment, authenticateMachine, listMachines,
-  updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel,
+  updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel, reportMachine,
 } from './machine-pairing.js';
 
 const migration = readFileSync(new URL('../migrations/1405_local_studio_terminal_schema_alignment.sql', import.meta.url), 'utf8');
@@ -108,4 +108,19 @@ test('control operations are account-scoped: update, default, rotate, revoke, tu
   await removeMachine(env, 'acct-a', a.connectionId);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials').get().n, 0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_instances').get().n, 1);
+});
+
+test('a paired daemon reports a heartbeat and the tunnel it started; a revoked credential cannot report', async () => {
+  const { env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
+  const paired = await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'http://127.0.0.1:18765' });
+  await reportMachine(env, paired.credential, { tunnel: { provider: 'cloudflared', publicUrl: 'https://quiet-river.trycloudflare.com' } });
+  let [machine] = await listMachines(env, 'acct-a');
+  assert.equal(machine.health, 'healthy');
+  assert.equal(machine.tunnel.publicUrl, 'https://quiet-river.trycloudflare.com');
+  await reportMachine(env, paired.credential, { tunnel: null });
+  [machine] = await listMachines(env, 'acct-a');
+  assert.equal(machine.tunnel, null);
+  await revokeMachineCredentials(env, 'acct-a', minted.connectionId);
+  await assert.rejects(reportMachine(env, paired.credential, {}), { code: 'machine_credential_invalid' });
 });
