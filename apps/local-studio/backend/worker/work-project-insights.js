@@ -7,11 +7,11 @@ import { readProjectMeasurements } from './work-project-metrics.js';
 const clean = (value) => String(value ?? '').trim();
 const num = (value) => Number.isFinite(Number(value)) ? Number(value) : 0;
 
-export async function readProjectInsights(db, ownerId, projectId) {
-  const owner = clean(ownerId);
+export async function readProjectInsights(db, accountId, projectId, { actorId = accountId } = {}) {
+  const owner = clean(accountId);
   const id = clean(projectId);
   if (!owner || !id) return null;
-  const project = await db.prepare('SELECT id FROM projects WHERE id = ? AND owner_user_id = ?').bind(id, owner).first();
+  const project = await db.prepare('SELECT id FROM projects WHERE id = ? AND account_id = ?').bind(id, owner).first();
   if (!project) return null;
   const costsTable = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'project_costs'").first();
   let costs = null;
@@ -37,7 +37,7 @@ export async function readProjectInsights(db, ownerId, projectId) {
       const doc = await db.prepare(
         'SELECT id, title, version' + (stamp ? ', ' + stamp + ' AS updated' : '') + ' FROM agentsam_rules_document WHERE ' + where
         + ' AND user_id = ? AND is_active = 1' + (stamp ? ' ORDER BY ' + stamp + ' DESC' : '') + ' LIMIT 1'
-      ).bind(...params, owner).first();
+      ).bind(...params, actorId).first();
       if (doc) {
         const updatedAt = stamp === 'updated_at_epoch' && Number(doc.updated) > 0
           ? new Date(Number(doc.updated) * 1000).toISOString() : doc.updated ?? null;
@@ -46,7 +46,7 @@ export async function readProjectInsights(db, ownerId, projectId) {
     }
   }
   let measurements = null;
-  try { measurements = await readProjectMeasurements(db, owner, id, { authorized: true }); }
+  try { measurements = await readProjectMeasurements(db, owner, id, { authorized: true, actorId }); }
   catch (err) { console.error('project_measurements_unavailable', String(err)); }
   // The current USD ledger supersedes a generic legacy sum once available.
   // Keep the old guarded cost query only for older local schemas.

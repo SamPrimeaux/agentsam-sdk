@@ -12,7 +12,8 @@ import { AutoRagWorkflowDialog } from "@inneranimalmedia/agentsam-workbench/know
 import "@inneranimalmedia/agentsam-workbench/knowledge/autorag-workflow.css";
 import { localStudioAutoRagHost } from "@/lib/knowledge/autorag-host";
 import { getDesktopWorkspaceContext } from "@/lib/desktop/tauri";
-import type { WorkHost, WorkSurfaceId, WorkProject, WorkProjectApp, WorkArtifact, WorkSnapshot } from "@inneranimalmedia/agentsam-work/contracts";
+import type { WorkHost, WorkSurfaceId, WorkProject, WorkProjectApp, WorkArtifact, WorkSnapshot, WorkWorkflowSummary, WorkflowProjectHost } from "@inneranimalmedia/agentsam-work/contracts";
+import type { WorkflowGraph, WorkflowRunSummary, WorkflowStudioHost, WorkflowValidationResult } from "@inneranimalmedia/agentsam-workbench/workflows";
 import "@inneranimalmedia/agentsam-work/theme.css";
 
 /** Work reads from the live account-owned HTTP or desktop host. */
@@ -193,6 +194,125 @@ function withIndexedLocalArtifacts(snapshot: WorkSnapshot): WorkSnapshot {
   const localFiles = listLocalWorkspaceArtifacts(state.projects, state.chats);
   return { ...snapshot, artifacts: [...snapshot.artifacts, ...localFiles] };
 }
+type WorkflowRequestOptions = { method?: "GET" | "POST" | "PUT"; body?: unknown; idempotencyKey?: string };
+
+async function workflowApi<T>(accountId: string, path: string, options: WorkflowRequestOptions = {}): Promise<T> {
+  const headers: Record<string, string> = { "x-agentsam-account": accountId };
+  if (options.body !== undefined) headers["content-type"] = "application/json";
+  if (options.idempotencyKey) headers["idempotency-key"] = options.idempotencyKey;
+  const response = await fetch(path, {
+    method: options.method || "GET",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers,
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+  });
+  const payload = await response.json().catch(() => null) as (Record<string, unknown> | null);
+  if (!response.ok) {
+    const message = typeof payload?.error === "string" ? payload.error : `Workflow request failed (${response.status}).`;
+    throw new Error(message);
+  }
+  return payload as T;
+}
+
+function createWorkflowProjectHost(): WorkflowProjectHost {
+  const list = async (projectId: string, accountId: string): Promise<WorkWorkflowSummary[]> => {
+    const query = new URLSearchParams({ lifecycle: "all", project_id: projectId });
+    const graphs = await workflowApi<WorkflowGraph[]>(accountId, `/api/work/workflows?${query.toString()}`);
+    const latestRuns = await Promise.all(graphs.map(async graph => {
+      const params = new URLSearchParams({ workflow_id: graph.id, project_id: projectId, limit: "1" });
+      try { return await workflowApi<WorkflowRunSummary[]>(accountId, `/api/work/workflows/runs?${params.toString()}`); }
+      catch { return []; }
+    }));
+    return graphs.map((graph, index) => {
+      const latest = latestRuns[index]?.[0];
+      return {
+        id: graph.id,
+        workflowKey: graph.workflowKey,
+        revision: graph.revision,
+        scopeType: "account",
+        projectId: graph.projectId || null,
+        displayName: graph.displayName,
+        description: graph.description || null,
+        lifecycle: graph.lifecycle,
+        nodeCount: graph.nodes.length,
+        edgeCount: graph.edges.length,
+        updatedAt: graph.updatedAt ?? null,
+        latestRun: latest ? {
+          id: latest.id, status: latest.status, triggerKind: latest.triggerKind || null,
+          createdAt: latest.createdAt ?? null, durationMs: latest.durationMs ?? null,
+        } : null,
+      };
+    });
+  };
+
+  const create = async (projectId: string, accountId: string, projectName: string): Promise<WorkflowGraph> => {
+    const suffix = crypto.randomUUID().replaceAll("-", "");
+    const name = projectName.trim().slice(0, 120) || "Project";
+    const graph: WorkflowGraph = {
+      id: `wf_${suffix}`, workflowKey: `project.workflow.${suffix.slice(0, 12)}`, revision: 0,
+      scopeType: "account", accountId, projectId, displayName: `${name} workflow`,
+      description: `Workflow attached to ${name}.`, lifecycle: "draft", entryNodeKey: null,
+      inputSchema: { type: "object", properties: {}, additionalProperties: true },
+      outputSchema: { type: "object", properties: {}, additionalProperties: true },
+      metadata: { origin: "project-workspace" }, ui: {}, nodes: [], edges: [],
+    };
+    return workflowApi<WorkflowGraph>(accountId, "/api/work/workflows", { method: "PUT", body: graph });
+  };
+
+  const load = async (workflowId: string, projectId: string, accountId: string): Promise<WorkflowGraph> => {
+    const query = new URLSearchParams({ lifecycle: "all", workflow_id: workflowId, project_id: projectId });
+    const graphs = await workflowApi<WorkflowGraph[]>(accountId, `/api/work/workflows?${query.toString()}`);
+    const graph = graphs[0];
+    if (!graph || graph.projectId !== projectId) throw new Error("Workflow not found in this project.");
+    return graph;
+  };
+
+  const editor = (accountId: string): WorkflowStudioHost => ({
+    saveDraft: graph => workflowApi<WorkflowGraph>(accountId, "/api/work/workflows", { method: "PUT", body: graph }),
+    validate: async graph => {
+      const report = await workflowApi<{ runnable?: boolean; errors?: string[]; steps?: string[] }>(
+        accountId, `/api/work/workflows/${encodeURIComponent(graph.id)}/analyze`, { method: "POST", body: {} },
+      );
+      const issues = (report.errors || []).map((message, index) => ({
+        severity: "error" as const, code: `runtime_${index + 1}`, message,
+      }));
+      return { ok: report.runnable === true, issues } satisfies WorkflowValidationResult;
+    },
+    activate: async graph => {
+      const report = await workflowApi<{ runnable?: boolean; errors?: string[] }>(
+        accountId, `/api/work/workflows/${encodeURIComponent(graph.id)}/analyze`, { method: "POST", body: {} },
+      );
+      if (!report.runnable) throw new Error((report.errors || ["Workflow is not runnable by the current executor."]).join(" "));
+      const result = await workflowApi<{ graph?: WorkflowGraph }>(
+        accountId, `/api/work/workflows/${encodeURIComponent(graph.id)}/publish`, { method: "POST", body: { revision: graph.revision } },
+      );
+      if (!result.graph) throw new Error("The workflow publish operation returned no saved graph.");
+      return result.graph;
+    },
+    run: async (graph, input = {}) => {
+      const runInput = { ...input };
+      if (graph.workflowKey === "project.catch_up" && graph.projectId && !runInput.project_id) runInput.project_id = graph.projectId;
+      const result = await workflowApi<{ run?: WorkflowRunSummary }>(
+        accountId, `/api/work/workflows/${encodeURIComponent(graph.id)}/start`, {
+          method: "POST", body: { input: runInput }, idempotencyKey: `workflow_run_${crypto.randomUUID()}`,
+        },
+      );
+      if (!result.run) throw new Error("The workflow start operation returned no run receipt.");
+      return result.run;
+    },
+  });
+
+  return {
+    list, create, load, editor,
+    run: async (graph, accountId) => {
+      const host = editor(accountId);
+      if (!host.run) throw new Error("Workflow execution is not available in this workspace.");
+      return host.run(graph, graph.workflowKey === "project.catch_up" && graph.projectId ? { project_id: graph.projectId } : {});
+    },
+  };
+}
+
 /** Shared live projects/tickets authority for Work and the AgentSam composer. */
 export function sharedLiveWorkHost(): WorkHost {
   if (isPackagedDesktop()) {
@@ -202,6 +322,7 @@ export function sharedLiveWorkHost(): WorkHost {
         ...desktop,
         snapshot: async request => withIndexedLocalArtifacts(await desktop.snapshot(request)),
         openArtifact: openLibraryArtifact,
+        workflowProjects: createWorkflowProjectHost(),
       };
     }
     return sharedDesktopWorkHost;
@@ -213,6 +334,7 @@ export function sharedLiveWorkHost(): WorkHost {
       ...localStudioProjectChats,
       projectApps: studioProjectApps,
       openArtifact: openLibraryArtifact,
+      workflowProjects: createWorkflowProjectHost(),
       async snapshot(request = {}) {
         const selected = request.mailConnectionId || readStoredMailConnectionId();
         const snapshot = await base.snapshot({

@@ -1550,6 +1550,7 @@
 @media (max-width: 900px) {
   .aw-project-detail[data-active-tab="chats"] .aw-project-detail__main,
   .aw-project-detail[data-active-tab="tickets"] .aw-project-detail__main,
+  .aw-project-detail[data-active-tab="workflows"] .aw-project-detail__main,
   .aw-project-detail[data-active-tab="timeline"] .aw-project-detail__main,
   .aw-project-detail[data-active-tab="calendar"] .aw-project-detail__main {
     order: -1;
@@ -2065,3 +2066,14 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
  .agentsam-artifact-hub__action-trigger:not(:focus-visible) {position:absolute;opacity:0;width:1px;height:1px;padding:0;overflow:hidden;pointer-events:none;}
  .agentsam-artifact-hub__action-content button {min-height:50px;font-size:17px;}
 }
+
+
+.aw-project-workflows { min-width: 0; width: 100%; }
+.aw-project-workflows__editor-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; color: var(--agentsam-work-muted); font-size: 12px; }
+.aw-project-workflows__runtime-note { margin: 0 0 12px; padding: 10px 12px; border: 1px solid var(--agentsam-work-border); border-radius: var(--agentsam-work-radius); background: var(--agentsam-work-panel-subtle); color: var(--agentsam-work-muted); font-size: 12px; line-height: 1.5; }
+.aw-project-workflows__runtime-note strong { color: var(--agentsam-work-text); }
+.aw-project-workflows__editor { min-width: 0; min-height: 640px; }
+.aw-project-workflows__loading, .aw-project-workflows__blocked, .aw-project-workflows__error { display: flex; align-items: center; gap: 9px; padding: 14px; border: 1px solid var(--agentsam-work-border); border-radius: var(--agentsam-work-radius); color: var(--agentsam-work-muted); font-size: 13px; }
+.aw-project-workflows__spinner { animation: aw-project-workflows-spin 1s linear infinite; }
+.aw-project-workflows__error { margin: 0 0 12px; border-color: color-mix(in srgb, var(--agentsam-work-danger) 35%, var(--agentsam-work-border)); color: var(--agentsam-work-danger); }
+@keyframes aw-project-workflows-spin { to { transform: rotate(360deg); } }

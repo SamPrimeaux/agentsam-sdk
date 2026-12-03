@@ -296,7 +296,7 @@ export async function mutateAccountLibraryArtifact(request, env, owner, id) {
       fields.push('project_key=NULL');
     } else {
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(projectId)) return Response.json({error:'invalid_project'}, {status:400});
-      const project = await env.DB.prepare('SELECT id FROM projects WHERE id=? AND owner_user_id=? LIMIT 1')
+      const project = await env.DB.prepare('SELECT id FROM projects WHERE id=? AND account_id=? LIMIT 1')
         .bind(projectId,owner).first();
       if (!project) return Response.json({error:'project_not_found'}, {status:404});
       fields.push('project_key=?'); binds.push(project.id);
@@ -349,7 +349,7 @@ export async function mutateAccountLibraryMediaAsset(request, env, owner, id) {
     if (!projectId) delete metadata.library.projectKey;
     else {
       if (!/^[A-Za-z0-9_-]{1,128}$/.test(projectId)) return Response.json({error:'invalid_project'}, {status:400});
-      const project = await env.DB.prepare('SELECT id FROM projects WHERE id=? AND owner_user_id=? LIMIT 1')
+      const project = await env.DB.prepare('SELECT id FROM projects WHERE id=? AND account_id=? LIMIT 1')
         .bind(projectId,owner).first();
       if (!project) return Response.json({error:'project_not_found'}, {status:404});
       metadata.library.projectKey = project.id;

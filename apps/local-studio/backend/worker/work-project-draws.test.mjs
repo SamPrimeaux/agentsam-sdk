@@ -6,10 +6,10 @@ test('real project drawing uses canonical ownership plus storage registration, n
   const db=createSqliteD1(':memory:');
   try{
     db.exec([
-      "CREATE TABLE projects(id TEXT PRIMARY KEY,owner_user_id TEXT)",
+      "CREATE TABLE projects(id TEXT PRIMARY KEY,owner_user_id TEXT,account_id TEXT)",
       "CREATE TABLE project_storage(id TEXT PRIMARY KEY,project_id TEXT)",
       "CREATE TABLE project_draws(id INTEGER PRIMARY KEY,project_id TEXT,storage_id TEXT,title TEXT,filename TEXT,generation_type TEXT,created_at TEXT,sha256 TEXT,r2_key TEXT)",
-      "INSERT INTO projects VALUES ('house','owner'),('other','someone_else')",
+      "INSERT INTO projects VALUES ('house','creator','owner'),('other','other-creator','someone_else')",
       "INSERT INTO project_storage VALUES ('s1','house'),('s2','other')",
       "INSERT INTO project_draws VALUES (1,'house','s1','House BIM','house.pdf','bim_review_sheet','2026-10-28 12:00:00',NULL,'private/secret.key')",
       "INSERT INTO project_draws VALUES (2,'other','s2','Other BIM','other.pdf','bim_drafting_sheet','2026-10-28 12:00:00',NULL,'private/other.key')",
@@ -31,10 +31,10 @@ test('registered CAD file streams through private owner-scoped R2 proxy', async(
  let accessed=0;
  try{
    db.exec([
-     "CREATE TABLE projects (id TEXT PRIMARY KEY, owner_user_id TEXT)",
+     "CREATE TABLE projects (id TEXT PRIMARY KEY, owner_user_id TEXT, account_id TEXT)",
      "CREATE TABLE project_storage (id TEXT PRIMARY KEY, project_id TEXT,storage_type TEXT,storage_name TEXT,status TEXT)",
      "CREATE TABLE project_draws (id INTEGER PRIMARY KEY, project_id TEXT,storage_id TEXT,r2_key TEXT,filename TEXT,title TEXT)",
-     "INSERT INTO projects VALUES ('house','owner'),('other','someone-else')",
+     "INSERT INTO projects VALUES ('house','creator','owner'),('other','other-creator','someone-else')",
      "INSERT INTO project_storage VALUES ('cad-storage','house','r2','cad','active')",
      "INSERT INTO project_draws VALUES (12,'house','cad-storage','private/floor.pdf','floor.pdf','Floor')"
    ].join(';\n')+';');

@@ -7,6 +7,7 @@ import { handleWorkCadRequest, isWorkCadRequest } from './work-cad-models.js';
 import { handleWorkCadCatalogRequest, isWorkCadCatalogRequest } from './work-cad-catalog.js';
 import { handleCanvasRequest, isCanvasRequest } from './work-canvas.js';
 import { handleWorkflowCanvasRequest, isWorkflowCanvasRequest } from './work-workflows.js';
+import { workflowScope, WORKFLOW_ACCOUNT_HEADER } from './workflow-account.js';
 import { handleCanvasCms } from './work-canvas-cms.js';
 import { handleSamSketchSceneRequest, isSamSketchSceneRequest } from './work-samsketch-scenes.js';
 import { readProjectInsights } from './work-project-insights.js';
@@ -184,8 +185,8 @@ function relativeLabel(unixSeconds) {
 
 /** Read a registered private drawing only through its owning project and
  * its matching R2 storage registration. No raw bucket key in the client URL. */
-export async function readProjectDrawingFile(env, owner, projectId, drawingId) {
-  if(!env.DB?.prepare || !env.CAD_PROJECT_ASSETS?.get || !clean(owner) ||
+export async function readProjectDrawingFile(env, accountId, projectId, drawingId) {
+  if(!env.DB?.prepare || !env.CAD_PROJECT_ASSETS?.get || !clean(accountId) ||
      !/^\d+$/.test(String(drawingId))) {
     return json({ok:false,error:'drawing_unavailable'},404);
   }
@@ -193,9 +194,9 @@ export async function readProjectDrawingFile(env, owner, projectId, drawingId) {
     "SELECT d.r2_key,d.filename,d.title FROM project_draws d " +
     "JOIN projects p ON p.id=d.project_id " +
     "JOIN project_storage s ON s.id=d.storage_id AND s.project_id=p.id " +
-    "WHERE d.id=? AND d.project_id=? AND p.owner_user_id=? " +
+    "WHERE d.id=? AND d.project_id=? AND p.account_id=? " +
     "AND LOWER(s.storage_type)='r2' AND s.storage_name='cad' AND s.status='active' LIMIT 1"
-  ).bind(Number(drawingId),projectId,owner).first();
+  ).bind(Number(drawingId),projectId,accountId).first();
   if(!row || !clean(row.r2_key))return json({ok:false,error:'drawing_not_found'},404);
   const file=await env.CAD_PROJECT_ASSETS.get(clean(row.r2_key));
   if(!file)return json({ok:false,error:'drawing_file_missing'},404);
@@ -221,15 +222,15 @@ export async function readProjectDrawingFile(env, owner, projectId, drawingId) {
 /** Registered CAD drawings are still first-class project files, even before
  * they are reindexed into media_assets. Require both the canonical project owner
  * and an existing matching project_storage registration. Never expose R2 keys. */
-export async function loadProjectDraws(db,owner) {
-  if (!db?.prepare || !clean(owner)) return [];
+export async function loadProjectDraws(db,accountId) {
+  if (!db?.prepare || !clean(accountId)) return [];
   try {
     const result = await db.prepare(
       "SELECT d.id,d.project_id,d.title,d.filename,d.generation_type,d.created_at,d.sha256 " +
       "FROM project_draws d JOIN projects p ON p.id=d.project_id " +
       "JOIN project_storage s ON s.id=d.storage_id AND s.project_id=d.project_id " +
-      "WHERE p.owner_user_id=? ORDER BY d.created_at DESC,d.id DESC LIMIT 500"
-    ).bind(owner).all();
+      "WHERE p.account_id=? ORDER BY d.created_at DESC,d.id DESC LIMIT 500"
+    ).bind(accountId).all();
     return (result.results||[]).map(row=>{
       const name=clean(row.title)||clean(row.filename)||('CAD drawing '+row.id);
       const when=Date.parse(clean(row.created_at).replace(' ','T')+'Z');
@@ -282,38 +283,52 @@ export async function handleWorkRequest(request, env, accountId, context = {}) {
   if (!accountId) return json({ ok: false, error: 'unauthorized' }, 401);
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
+  const actorId = accountId;
+  const accountScopedData = isWorkDataRequest(url.pathname) && /^\/api\/(tickets|projects)(?:\/|$)/.test(url.pathname);
+  const projectRoute = /^\/api\/work\/projects\/[^/]+\/(?:insights|draws\/\d+\/file|timer\/(?:start|stop))$/.test(url.pathname);
+  const workSnapshotRoute = url.pathname === '/api/work/snapshot';
+  const canvasRoute = isCanvasRequest(url.pathname);
+  const cadRoute = isWorkCadRequest(url.pathname);
+  const libraryRoute = url.pathname.startsWith('/api/work/library/');
+  let workAccountId = actorId;
+  if (accountScopedData || projectRoute || workSnapshotRoute || canvasRoute || cadRoute || libraryRoute) {
+    const scope = await workflowScope(env.DB, actorId, request.headers.get(WORKFLOW_ACCOUNT_HEADER));
+    if (scope.error) return json({ ok: false, error: scope.error }, scope.status || 403);
+    if (!scope.account) return json({ ok: false, error: 'account_required', accounts: scope.accounts || [] }, 409);
+    workAccountId = scope.account.accountId;
+  }
 
   try {
     const canvasCms = /^\/api\/work\/canvases\/([A-Za-z0-9_-]+)\/cms\/(validate|convert)$/.exec(url.pathname);
     if (canvasCms) return handleCanvasCms(request, env, accountId, canvasCms[1], canvasCms[2]);
-    if (isCanvasRequest(url.pathname)) return handleCanvasRequest(request, env, accountId, context);
+    if (canvasRoute) return handleCanvasRequest(request, env, actorId, { ...context, accountId: workAccountId });
     if (isWorkflowCanvasRequest(url.pathname)) return handleWorkflowCanvasRequest(request, env, accountId);
-    if (isWorkCadRequest(url.pathname)) return handleWorkCadRequest(request, env, accountId);
+    if (cadRoute) return handleWorkCadRequest(request, env, actorId, workAccountId);
     if (isWorkCadCatalogRequest(url.pathname)) return handleWorkCadCatalogRequest(request, env, accountId);
     if (isSamSketchSceneRequest(url.pathname)) return handleSamSketchSceneRequest(request, env, accountId);
     const privateAsset = /^\/api\/work\/library\/artifacts\/([A-Za-z0-9_-]+)\/file$/.exec(url.pathname);
-    if (privateAsset && method === 'GET') return serveAccountLibraryFile(env, accountId, privateAsset[1], url.searchParams.get('preview') === '1', { accountId: url.searchParams.get('account') || '' });
+    if (privateAsset && method === 'GET') return serveAccountLibraryFile(env, workAccountId, privateAsset[1], url.searchParams.get('preview') === '1', { accountId: url.searchParams.get('account') || '' });
     const artifactPatch = /^\/api\/work\/library\/artifacts\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
-    if (artifactPatch && method === 'PATCH') return mutateAccountLibraryArtifact(request, env, accountId, artifactPatch[1]);
+    if (artifactPatch && method === 'PATCH') return mutateAccountLibraryArtifact(request, env, workAccountId, artifactPatch[1]);
     const mediaPatch = /^\/api\/work\/library\/media\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
-    if (mediaPatch && method === 'PATCH') return mutateAccountLibraryMediaAsset(request, env, accountId, mediaPatch[1]);
-    const dataResponse = await handleWorkData(request, env.DB, accountId, url);
+    if (mediaPatch && method === 'PATCH') return mutateAccountLibraryMediaAsset(request, env, workAccountId, mediaPatch[1]);
+    const dataResponse = await handleWorkData(request, env.DB, actorId, url, workAccountId);
     if (dataResponse) return dataResponse;
     const insightsRoute = /^\/api\/work\/projects\/([^/]+)\/insights$/.exec(url.pathname);
     if (insightsRoute && method === 'GET') {
       const id = decodeURIComponent(insightsRoute[1]);
-      const insights = await readProjectInsights(env.DB, accountId, id);
+      const insights = await readProjectInsights(env.DB, workAccountId, id, { actorId });
       return insights ? json({ ok: true, insights }) : json({ ok: false, error: 'project_not_found' }, 404);
     }
 
     const fileRoute = /^\/api\/work\/projects\/([^/]+)\/draws\/(\d+)\/file$/.exec(url.pathname);
     if(fileRoute && method==='GET'){
-      return readProjectDrawingFile(env,accountId,decodeURIComponent(fileRoute[1]),fileRoute[2]);
+      return readProjectDrawingFile(env,workAccountId,decodeURIComponent(fileRoute[1]),fileRoute[2]);
     }
     const timerRoute = /^\/api\/work\/projects\/([^/]+)\/timer\/(start|stop)$/.exec(url.pathname);
     if (timerRoute && method === 'POST') {
       const id = decodeURIComponent(timerRoute[1]);
-      return handleProjectTimer(request, env.DB, accountId, id, timerRoute[2]);
+      return handleProjectTimer(request, env.DB, workAccountId, actorId, id, timerRoute[2]);
     }
 
     if (url.pathname === '/api/work/snapshot' && method === 'GET') {
@@ -325,11 +340,11 @@ export async function handleWorkRequest(request, env, accountId, context = {}) {
       const needsMail = surface === 'mail';
 
       const [tickets, registeredLibrary, projectDraws, gmailConnections, cloudflareMail] = await Promise.all([
-        needsTickets ? listTickets(env.DB, accountId) : Promise.resolve([]),
-        needsArtifacts ? listAccountLibraryResources(env.DB, accountId) : Promise.resolve([]),
-        needsArtifacts ? loadProjectDraws(env.DB, accountId) : Promise.resolve([]),
-        needsMail ? listGmailConnections(env, accountId) : Promise.resolve([]),
-        needsMail ? loadCloudflareMailConnection(env, accountId) : Promise.resolve(null),
+        needsTickets ? listTickets(env.DB, workAccountId) : Promise.resolve([]),
+        needsArtifacts ? listAccountLibraryResources(env.DB, workAccountId) : Promise.resolve([]),
+        needsArtifacts ? loadProjectDraws(env.DB, workAccountId) : Promise.resolve([]),
+        needsMail ? listGmailConnections(env, workAccountId) : Promise.resolve([]),
+        needsMail ? loadCloudflareMailConnection(env, workAccountId) : Promise.resolve(null),
       ]);
       // Prefer registered project metadata without losing the existing R2 view.
       const artifacts = [...registeredLibrary, ...projectDraws];
@@ -342,12 +357,12 @@ export async function handleWorkRequest(request, env, accountId, context = {}) {
         : (gmailConnections.length === 1 ? gmailConnections[0].id : '');
       const selectedGmailAccount = gmailAccountFromConnectionId(selectedGmailId);
       const [projects, mail, calendar] = await Promise.all([
-        needsProjects ? listProjects(env.DB, accountId, tickets) : Promise.resolve([]),
+        needsProjects ? listProjects(env.DB, workAccountId, tickets) : Promise.resolve([]),
         needsMail && selectedGmailAccount
-          ? loadGmailMessages(env, accountId, selectedGmailAccount)
+          ? loadGmailMessages(env, workAccountId, selectedGmailAccount)
           : Promise.resolve([]),
         needsCalendar
-          ? listEvents(env.DB, accountId, { from: url.searchParams.get('from'), to: url.searchParams.get('to') })
+          ? listEvents(env.DB, actorId, { from: url.searchParams.get('from'), to: url.searchParams.get('to') })
           : Promise.resolve([]),
       ]);
       const snapshot = {

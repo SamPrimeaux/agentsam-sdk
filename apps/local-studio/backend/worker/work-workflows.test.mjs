@@ -29,9 +29,11 @@ function fixture() {
     "CREATE TABLE account_memberships(account_id TEXT,user_id TEXT,role TEXT,status TEXT)",
     "INSERT INTO auth_users VALUES ('user_a','active','account_a'),('user_b','active','account_b')",
     "INSERT INTO account_memberships VALUES ('account_a','user_a','owner','active'),('account_b','user_b','owner','active')",
+    "CREATE TABLE projects(id TEXT PRIMARY KEY,account_id TEXT NOT NULL REFERENCES accounts(id),name TEXT NOT NULL,status TEXT,description TEXT,updated_at TEXT)",
+    "INSERT INTO projects VALUES ('project_a','account_a','Project A','active','', '2026-12-03'),('project_b','account_b','Project B','active','', '2026-12-03')",
     "CREATE TABLE agentsam_capabilities(capability_key TEXT PRIMARY KEY)",
     "CREATE TABLE agentsam_tools(id TEXT PRIMARY KEY)",
-    "CREATE TABLE agentsam_workflows (id TEXT PRIMARY KEY, workflow_key TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0), scope_type TEXT NOT NULL CHECK(scope_type IN ('platform','account')), account_id TEXT REFERENCES accounts(id), display_name TEXT NOT NULL CHECK(length(trim(display_name)) > 0), description TEXT, entry_node_key TEXT, lifecycle TEXT NOT NULL CHECK(lifecycle IN ('draft','active','disabled','retired')), input_schema_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(input_schema_json)), output_schema_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(output_schema_json)), metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)), ui_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(ui_json)), created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()), CHECK((scope_type='platform' AND account_id IS NULL) OR (scope_type='account' AND account_id IS NOT NULL)))",
+    "CREATE TABLE agentsam_workflows (id TEXT PRIMARY KEY, workflow_key TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision > 0), scope_type TEXT NOT NULL CHECK(scope_type IN ('platform','account')), account_id TEXT REFERENCES accounts(id), project_id TEXT REFERENCES projects(id) ON DELETE SET NULL, display_name TEXT NOT NULL CHECK(length(trim(display_name)) > 0), description TEXT, entry_node_key TEXT, lifecycle TEXT NOT NULL CHECK(lifecycle IN ('draft','active','disabled','retired')), input_schema_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(input_schema_json)), output_schema_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(output_schema_json)), metadata_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata_json)), ui_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(ui_json)), created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()), CHECK((scope_type='platform' AND account_id IS NULL) OR (scope_type='account' AND account_id IS NOT NULL)))",
     "CREATE TABLE agentsam_workflow_nodes (id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL REFERENCES agentsam_workflows(id) ON DELETE CASCADE, node_key TEXT NOT NULL CHECK(length(trim(node_key)) > 0), node_kind TEXT NOT NULL CHECK(node_kind IN ('action','agent','branch','approval','parallel','join','output')), title TEXT NOT NULL CHECK(length(trim(title)) > 0), description TEXT, resolution_mode TEXT CHECK(resolution_mode IS NULL OR resolution_mode IN ('routed','pinned')), capability_key TEXT REFERENCES agentsam_capabilities(capability_key) ON DELETE RESTRICT, pinned_tool_id TEXT REFERENCES agentsam_tools(id) ON DELETE RESTRICT, agent_profile_id TEXT, config_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(config_json)), input_schema_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(input_schema_json)), output_schema_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(output_schema_json)), retry_policy_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(retry_policy_json)), timeout_ms INTEGER CHECK(timeout_ms IS NULL OR timeout_ms > 0), ui_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(ui_json)), created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()), UNIQUE(workflow_id,node_key), CHECK((node_kind='action' AND ((resolution_mode='routed' AND capability_key IS NOT NULL AND pinned_tool_id IS NULL) OR (resolution_mode='pinned' AND pinned_tool_id IS NOT NULL))) OR (node_kind<>'action' AND resolution_mode IS NULL AND capability_key IS NULL AND pinned_tool_id IS NULL)))",
     "CREATE TABLE agentsam_workflow_edges (id TEXT PRIMARY KEY, workflow_id TEXT NOT NULL, from_node_key TEXT NOT NULL, to_node_key TEXT NOT NULL, condition_type TEXT NOT NULL DEFAULT 'always' CHECK(condition_type IN ('always','status','field','branch')), condition_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(condition_json)), priority INTEGER NOT NULL DEFAULT 0, is_fallback INTEGER NOT NULL DEFAULT 0 CHECK(is_fallback IN (0,1)), ui_json TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(ui_json)), created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()), CHECK(from_node_key <> to_node_key), FOREIGN KEY(workflow_id,from_node_key) REFERENCES agentsam_workflow_nodes(workflow_id,node_key) ON DELETE CASCADE, FOREIGN KEY(workflow_id,to_node_key) REFERENCES agentsam_workflow_nodes(workflow_id,node_key) ON DELETE CASCADE, UNIQUE(workflow_id,from_node_key,to_node_key,condition_type,priority))",
     "INSERT INTO agentsam_workflows (id,workflow_key,revision,scope_type,account_id,display_name,lifecycle) VALUES ('wf_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','platform.sample',1,'platform',NULL,'Platform sample','draft')",
@@ -40,16 +42,16 @@ function fixture() {
   return { DB, close: () => DB.close() };
 }
 
-function request(method, body) {
-  return new Request('https://studio.example' + path, {
+function request(method, body, requestPath = path) {
+  return new Request('https://studio.example' + requestPath, {
     method,
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
 
-function call(DB, method, body, accountId = 'account_a') {
-  return handleWorkRequest(request(method, body), { DB }, accountId === 'account_b' ? 'user_b' : 'user_a');
+function call(DB, method, body, accountId = 'account_a', requestPath = path) {
+  return handleWorkRequest(request(method, body, requestPath), { DB }, accountId === 'account_b' ? 'user_b' : 'user_a');
 }
 
 test('workflow drafts are routed through the authenticated Work API', async () => {
@@ -188,5 +190,31 @@ test('a concurrent winner cannot be overwritten by stale child-row writes', asyn
     assert.equal(node.title, 'Review brief');
     const header = await h.DB.prepare('SELECT revision FROM agentsam_workflows WHERE id=?').bind(workflowId).first();
     assert.equal(header.revision, 2);
+  } finally { h.close(); }
+});
+
+
+test('workflow definitions are attached to a verified project in the owning account', async () => {
+  const h = fixture();
+  try {
+    const createdResponse = await call(h.DB, 'PUT', workflow({ projectId: 'project_a' }));
+    assert.equal(createdResponse.status, 200);
+    const created = await createdResponse.json();
+    assert.equal(created.projectId, 'project_a');
+
+    const projectList = await call(h.DB, 'GET', undefined, 'account_a', `${path}?lifecycle=all&project_id=project_a`);
+    assert.equal(projectList.status, 200);
+    const items = await projectList.json();
+    assert.deepEqual(items.map((item) => item.id), [workflowId]);
+    assert.equal(items[0].projectId, 'project_a');
+
+    const otherProject = await call(h.DB, 'GET', undefined, 'account_a', `${path}?lifecycle=all&project_id=project_b`);
+    assert.equal(otherProject.status, 404);
+    const otherAccount = await call(h.DB, 'GET', undefined, 'account_b', `${path}?lifecycle=all&project_id=project_a`);
+    assert.equal(otherAccount.status, 404);
+
+    const detached = await call(h.DB, 'PUT', { ...created, projectId: null, displayName: 'Account workflow' });
+    assert.equal(detached.status, 200);
+    assert.equal((await detached.json()).projectId, null);
   } finally { h.close(); }
 });

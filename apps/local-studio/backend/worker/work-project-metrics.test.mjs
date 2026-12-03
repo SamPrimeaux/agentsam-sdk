@@ -10,8 +10,8 @@ const migration = readFileSync(new URL('../migrations/1349_projects_metrics_time
 function setup() {
  const db=createSqliteD1(':memory:');
  db.exec([
-  "CREATE TABLE projects (id TEXT PRIMARY KEY,owner_user_id TEXT,tenant_id TEXT,name TEXT)",
-  "INSERT INTO projects VALUES ('p1','owner','tenant','DreamHouse'),('p2','other','tenant','Other')",
+  "CREATE TABLE projects (id TEXT PRIMARY KEY,owner_user_id TEXT,tenant_id TEXT,name TEXT,account_id TEXT)",
+  "INSERT INTO projects VALUES ('p1','owner','tenant','DreamHouse','owner'),('p2','other','tenant','Other','other')",
   "CREATE TABLE project_metrics (id INTEGER PRIMARY KEY,project_id INTEGER NOT NULL,total_hours REAL,total_cost REAL,api_tokens_used INTEGER,last_updated TEXT,FOREIGN KEY(project_id) REFERENCES projects(id))",
   "INSERT INTO project_metrics (project_id,total_hours,total_cost,api_tokens_used) VALUES ('p1',37.5,42,999)",
   "CREATE TABLE time_entries (id TEXT PRIMARY KEY,user_id TEXT NOT NULL,tenant_id TEXT NOT NULL,workspace_id TEXT,project_id TEXT,project_name TEXT,description TEXT NOT NULL,hours REAL NOT NULL,rate_cents INTEGER,started_at INTEGER,ended_at INTEGER,source TEXT NOT NULL,billable INTEGER,approved INTEGER,created_at INTEGER,updated_at INTEGER)",
@@ -36,15 +36,15 @@ test('migration preserves legacy estimates and fixes project id to TEXT',async()
 test('start stop end-to-end, ledger authority and no duplicate timers',async()=>{
  const db=setup();try{
   assert.equal(isWorkRequest('/api/work/projects/p1/timer/start'),true);
-  const start=()=>handleProjectTimer(new Request('https://local/api/work/projects/p1/timer/start',{method:'POST',body:'{}'}),db,'owner','p1','start');
+  const start=()=>handleProjectTimer(new Request('https://local/api/work/projects/p1/timer/start',{method:'POST',body:'{}'}),db,'owner','owner','p1','start');
   let r=await start();assert.equal(r.status,200);let data=await r.json();
   assert.equal(data.metricsPersisted,true);
   assert.ok(data.measurements.activeTimer.id);
   const timerId=data.measurements.activeTimer.id;
   assert.equal((await start()).status,409);
-  r=await handleProjectTimer(new Request('https://local/',{method:'POST',body:JSON.stringify({timerId})}),db,'other','p1','stop');
-  assert.equal(r.status,404);
-  r=await handleProjectTimer(new Request('https://local/',{method:'POST',body:JSON.stringify({timerId})}),db,'owner','p1','stop');
+  r=await handleProjectTimer(new Request('https://local/',{method:'POST',body:JSON.stringify({timerId})}),db,'owner','other','p1','stop');
+  assert.equal(r.status,409);
+  r=await handleProjectTimer(new Request('https://local/',{method:'POST',body:JSON.stringify({timerId})}),db,'owner','owner','p1','stop');
   assert.equal(r.status,200);data=await r.json();
   assert.equal(data.measurements.activeTimer,null);
   assert.equal(data.measurements.measured.entries,1);
@@ -52,7 +52,7 @@ test('start stop end-to-end, ledger authority and no duplicate timers',async()=>
   assert.equal(data.measurements.costs.apiTokens,1800);
   assert.equal(data.measurements.legacy.hours,37.5);
   assert.equal((await db.prepare("SELECT time_entry_count FROM project_metrics WHERE project_id='p1'").first()).time_entry_count,1);
-  assert.equal((await handleProjectTimer(new Request('https://local/',{method:'POST',body:JSON.stringify({timerId})}),db,'owner','p1','stop')).status,409);
+  assert.equal((await handleProjectTimer(new Request('https://local/',{method:'POST',body:JSON.stringify({timerId})}),db,'owner','owner','p1','stop')).status,409);
   assert.equal(await readProjectMeasurements(db,'other','p1'),null);
  }finally{db.close();}
 });

@@ -9,7 +9,7 @@ import {
 
 const schema = `
 CREATE TABLE accounts (id TEXT PRIMARY KEY);
-CREATE TABLE projects (id TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL);
+CREATE TABLE projects (id TEXT PRIMARY KEY, owner_user_id TEXT NOT NULL, account_id TEXT NOT NULL);
 CREATE TABLE agentsam_chat_sessions (
   conversation_id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -60,7 +60,7 @@ async function setupDb() {
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec(schema);
   await db.prepare("INSERT INTO accounts(id) VALUES (?), (?)").bind("acct-a", "acct-b").run();
-  await db.prepare("INSERT INTO projects(id,owner_user_id) VALUES (?,?)").bind("project-a", "acct-a").run();
+  await db.prepare("INSERT INTO projects(id,owner_user_id,account_id) VALUES (?,?,?)").bind("project-a", "creator-a", "acct-a").run();
   await db.prepare(`INSERT INTO agentsam_chat_sessions
     (conversation_id,account_id,title,message_count,r2_messages_key)
     VALUES ('conv-a','acct-a','Account A chat',2,'agentsam/thread-payloads/conv-a/messages.jsonl'),

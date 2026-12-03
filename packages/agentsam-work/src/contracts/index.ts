@@ -1,3 +1,4 @@
+import type { WorkflowGraph, WorkflowRunSummary, WorkflowStudioHost } from "@inneranimalmedia/agentsam-workbench/workflows";
 export type WorkSurfaceId =
   | "calendar"
   | "tickets"
@@ -169,6 +170,8 @@ export const WORK_PROJECT_TYPES = [
 export type WorkProject = {
   id: string;
   name: string;
+  /** Canonical account owner; null means ownership is not yet verified. */
+  accountId?: string | null;
   description?: string;
   projectType?: string;
   status: WorkProjectStatus;
@@ -235,7 +238,7 @@ export type WorkMailMessage = {
 
 export type WorkWorkflowLifecycle = "draft" | "active" | "disabled" | "retired";
 export type WorkWorkflowScope = "platform" | "account";
-export type WorkWorkflowRunStatus = "queued" | "running" | "waiting" | "completed" | "failed" | "cancelled" | "timed_out";
+export type WorkWorkflowRunStatus = "queued" | "running" | "waiting" | "paused" | "pausing" | "completed" | "failed" | "cancelled" | "timed_out";
 
 /** Read model for the Work library; the host maps its authoritative workflow record into this shape. */
 export type WorkWorkflowSummary = {
@@ -243,6 +246,7 @@ export type WorkWorkflowSummary = {
   workflowKey: string;
   revision: number;
   scopeType: WorkWorkflowScope;
+  projectId?: string | null;
   displayName: string;
   description?: string | null;
   lifecycle: WorkWorkflowLifecycle;
@@ -385,8 +389,18 @@ export type WorkProjectInsights = {
   } | null;
   connections?: { type: string; name: string; configured: boolean; verification: string }[];
 };
+export type WorkflowProjectHost = {
+  list: (projectId: string, accountId: string) => Promise<WorkWorkflowSummary[]>;
+  create: (projectId: string, accountId: string, projectName: string) => Promise<WorkflowGraph>;
+  load: (workflowId: string, projectId: string, accountId: string) => Promise<WorkflowGraph>;
+  editor: (accountId: string) => WorkflowStudioHost;
+  run: (graph: WorkflowGraph, accountId: string) => Promise<WorkflowRunSummary>;
+};
+
 export interface WorkHost {
   snapshot(request?: WorkSnapshotRequest): Promise<WorkSnapshot>;
+  /** Project-scoped workflow canvas, backed by the account-owned workflow API. */
+  workflowProjects?: WorkflowProjectHost;
   /** Open an artifact in a host-owned editor/provider; the package never invents download URLs. */
   openArtifact?(artifact: WorkArtifact): void | Promise<void>;
   /** Host-owned workflow actions. No route, storage provider, or execution service is assumed. */

@@ -32,3 +32,30 @@ test('WorkProduct mounts workflows through the existing Work surface and host ca
   assert.match(contracts, /workflows\?: WorkWorkflowSummary\[\]/);
   assert.doesNotMatch(product, /"\/workflows"|`\/workflows/);
 });
+
+test('project detail owns a first-class workflow tab and mounts the reusable canvas', async () => {
+  const detail = await readFile(new URL('../src/frontend/surfaces/ProjectDetailSurface.tsx', import.meta.url), 'utf8');
+  const panel = await readFile(new URL('../src/frontend/surfaces/ProjectWorkflowsPanel.tsx', import.meta.url), 'utf8');
+  const contracts = await readFile(new URL('../src/contracts/index.ts', import.meta.url), 'utf8');
+  const graphTypes = await readFile(new URL('../../agentsam-workbench/src/workflows/types.ts', import.meta.url), 'utf8');
+  assert.match(detail, /\["workflows", "Workflows"\]/);
+  assert.match(detail, /<ProjectWorkflowsPanel project=\{project\} host=\{chatHost\?\.workflowProjects\}/);
+  assert.match(panel, /<WorkflowStudio/);
+  assert.match(panel, /host\.list\(project\.id, accountId\)/);
+  assert.match(panel, /host\.create\(project\.id, accountId, project\.name\)/);
+  assert.match(panel, /host\.load\(item\.id, project\.id, accountId\)/);
+  assert.match(panel, /host\.editor\(accountId\)/);
+  assert.match(panel, /host\.run\(graph, accountId\)/);
+  assert.match(panel, /Execution boundary/);
+  assert.match(contracts, /workflowProjects\?: WorkflowProjectHost/);
+  assert.match(graphTypes, /projectId\?: string \| null/);
+});
+
+test('project workflow panel never opens a project workflow without verified account ownership', async () => {
+  const panel = await readFile(new URL('../src/frontend/surfaces/ProjectWorkflowsPanel.tsx', import.meta.url), 'utf8');
+  const api = await readFile(new URL('../../../apps/local-studio/backend/worker/work-workflows.js', import.meta.url), 'utf8');
+  assert.match(panel, /if \(!accountId\)/);
+  assert.match(panel, /verified account owner/);
+  assert.match(api, /getAccountProject\(db, accountId, projectId\)/);
+  assert.match(api, /project not found in this account/i);
+});

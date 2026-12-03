@@ -24,6 +24,10 @@ export type WorkflowsSurfaceProps = {
   loading?: boolean;
   error?: string | null;
   selectedId?: string | null;
+  eyebrow?: string;
+  title?: string;
+  description?: string;
+  createLabel?: string;
   onOpen?: (workflow: WorkflowsLibraryItem) => void | Promise<void>;
   onCreate?: () => void | WorkflowsLibraryItem | Promise<void | WorkflowsLibraryItem>;
   onRun?: (workflow: WorkflowsLibraryItem) => void | Promise<void>;
@@ -76,6 +80,10 @@ export function WorkflowsSurface({
   loading = false,
   error = null,
   selectedId = null,
+  eyebrow = "Work",
+  title = "Workflows",
+  description = "Reusable processes and automations available to this workspace.",
+  createLabel = "New workflow",
   onOpen,
   onCreate,
   onRun,
@@ -156,11 +164,11 @@ export function WorkflowsSurface({
     <section className="agentsam-work aw-workflows">
       <header className="aw-workflows__header">
         <div>
-          <span className="aw-workflows__eyebrow">Work</span>
-          <h1>Workflows</h1>
-          <p>Reusable processes and automations available to this workspace.</p>
+          <span className="aw-workflows__eyebrow">{eyebrow}</span>
+          <h1>{title}</h1>
+          <p>{description}</p>
         </div>
-        {onCreate ? <button type="button" className="aw-btn aw-btn--primary" disabled={creating} onClick={() => void createWorkflow()}><Plus size={15} />{creating ? "Creating…" : "New workflow"}</button> : null}
+        {onCreate ? <button type="button" className="aw-btn aw-btn--primary" disabled={creating} onClick={() => void createWorkflow()}><Plus size={15} />{creating ? "Creating…" : createLabel}</button> : null}
       </header>
 
       {actionError ? <div className="aw-workflows__error" role="alert"><AlertCircle size={15} />{actionError}<button type="button" onClick={() => setActionError(null)} aria-label="Dismiss error"><X size={14} /></button></div> : null}

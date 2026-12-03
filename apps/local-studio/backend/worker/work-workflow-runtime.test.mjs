@@ -7,6 +7,7 @@ import { executeCanvasWorkflow } from './work-workflow-runtime.js';
 
 function fixture(t) {
   const DB = createSqliteD1();
+  DB.exec(`CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,status TEXT,description TEXT,updated_at TEXT,owner_user_id TEXT,tenant_id TEXT,workspace_id TEXT,client_name TEXT,client_id TEXT);`);
   DB.exec(readFileSync(new URL('../../scripts/workflow-canvas-schema.sql', import.meta.url), 'utf8'));
   t.after(() => DB.close());
   DB.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY,status TEXT,display_name TEXT,type TEXT);
@@ -61,7 +62,8 @@ test('analyze and publish gate the exact saved revision and reject unsupported g
   assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 2 }, { account: 'acct_b', actor:'user_b' })).status, 404);
   assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 2 }, { origin: 'https://other.example' })).status, 403);
   assert.equal((await invoke('/'+id+'/publish', 'POST', { revision: 2 })).status, 200);
-  assert.equal((await (await invoke('', 'GET')).json())[0].lifecycle, 'active');
+  assert.deepEqual(await (await invoke('', 'GET')).json(), [], 'Canvas default list remains drafts-only');
+  assert.equal((await (await invoke('?lifecycle=all', 'GET')).json())[0].lifecycle, 'active');
   assert.equal((await invoke('', 'PUT', saved)).status, 409);
 });
 
@@ -156,28 +158,32 @@ test('a scheduled run fails closed if the initiating member is removed before ex
 test('project reader trusts an account grant, attributes the decision, and never crosses ownership',async t=>{
   const {invoke,graph,id,DB,instances,env}=fixture(t);
   DB.exec(`
-    CREATE TABLE tenants(id TEXT PRIMARY KEY,owner_account_id TEXT);
-    CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,status TEXT,description TEXT,updated_at TEXT,owner_user_id TEXT,tenant_id TEXT);
+    CREATE TABLE tenants(id TEXT PRIMARY KEY,name TEXT,owner_account_id TEXT);
+    CREATE TABLE workspaces(id TEXT PRIMARY KEY,user_id TEXT,tenant_id TEXT,owner_tenant_id TEXT);
+    CREATE TABLE clients(id TEXT PRIMARY KEY,name TEXT,display_name TEXT,contact_name TEXT,is_internal INT);
     CREATE TABLE agentsam_tickets(id TEXT PRIMARY KEY,account_id TEXT,project TEXT,title TEXT,status TEXT,status_reason TEXT,updated_at INTEGER);
-    CREATE TABLE agentsam_capabilities(capability_key TEXT PRIMARY KEY,domain TEXT,verb TEXT,description TEXT,is_mutating INT,is_active INT DEFAULT 1);
+    CREATE TABLE agentsam_capabilities(capability_key TEXT PRIMARY KEY,domain TEXT,verb TEXT,description TEXT,is_mutating INT,is_active INT DEFAULT 1,updated_at INT);
     CREATE TABLE agentsam_tools(id TEXT PRIMARY KEY,tool_name TEXT,tool_key TEXT,display_name TEXT,tool_category TEXT,handler_type TEXT,handler_key TEXT,
-      capability_key TEXT,description TEXT,input_schema TEXT,output_schema TEXT,account_id TEXT,plugin_id TEXT,plugin_key TEXT,
+      capability_key TEXT,description TEXT,input_schema TEXT,output_schema TEXT,account_id TEXT,plugin_id TEXT,plugin_key TEXT,is_global INT DEFAULT 1,
       is_active INT DEFAULT 1,is_degraded INT DEFAULT 0,risk_level TEXT DEFAULT 'low',connector_access_class TEXT DEFAULT 'read',dispatch_target TEXT DEFAULT 'internal',
-      requires_approval INT DEFAULT 0,requires_confirmation INT DEFAULT 0,max_calls_per_session INT,oauth_visible INT DEFAULT 0,connector_visible INT DEFAULT 0);
+      requires_approval INT DEFAULT 0,requires_confirmation INT DEFAULT 0,max_calls_per_session INT,oauth_visible INT DEFAULT 0,connector_visible INT DEFAULT 0,updated_at INT);
     CREATE TABLE agentsam_tool_policy(tool_id TEXT PRIMARY KEY,risk_level TEXT,dispatch_target TEXT,connector_access_class TEXT,
-      requires_approval INT DEFAULT 0,requires_confirmation INT DEFAULT 0,max_calls_per_session INT,oauth_visible INT DEFAULT 0,connector_visible INT DEFAULT 0);
+      requires_approval INT DEFAULT 0,requires_confirmation INT DEFAULT 0,max_calls_per_session INT,oauth_visible INT DEFAULT 0,connector_visible INT DEFAULT 0,updated_at INT);
     CREATE TABLE agentsam_tool_capabilities(tool_id TEXT,capability_key TEXT,is_primary INT,requirement_type TEXT DEFAULT 'required',PRIMARY KEY(tool_id,capability_key));
     CREATE TABLE agentsam_account_policy(account_id TEXT,approval_mode TEXT,max_tool_risk TEXT,network_enabled INT,max_cost_per_call_usd REAL,max_cost_per_session_usd REAL);
     CREATE TABLE agentsam_mcp_allowlist(id TEXT,user_id TEXT,workspace_id TEXT,tool_key TEXT,agentsam_tools_id TEXT,notes TEXT,is_allowed INT,
       requires_approval INT,preference TEXT,granted_by TEXT,max_calls_per_day INT,risk_level_override TEXT,agent_id TEXT,UNIQUE(user_id,workspace_id,tool_key));
     INSERT INTO agentsam_account_policy(account_id,approval_mode,max_tool_risk,network_enabled) VALUES ('acct_b','auto','medium',1);
   `);
-  DB.exec(readFileSync(new URL('../migrations/1417_workflow_project_access.sql',import.meta.url),'utf8'));
+  DB.exec(readFileSync(new URL('../migrations/1421_projects_account_ownership.sql',import.meta.url),'utf8'));
   DB.exec(`
-    INSERT INTO tenants VALUES ('foreign_tenant','acct_a');
-    INSERT INTO projects VALUES ('p1','B project','active','Work in scope','2026-12-02 10:00:00','editor',NULL,'acct_b'),
-      ('p2','Other project','active','Must not leak',NULL,'user_a',NULL,'acct_a'),
-      ('p3','Conflicting historical row','active','Must not leak',NULL,'acct_a','foreign_tenant',NULL);
+    INSERT INTO tenants VALUES ('foreign_tenant','Foreign tenant','acct_a');
+    INSERT INTO projects(id,name,status,description,updated_at,owner_user_id,tenant_id) VALUES
+      ('p1','B project','active','Work in scope','2026-12-02 10:00:00','editor',NULL),
+      ('p2','Other project','active','Must not leak',NULL,'user_a',NULL),
+      ('p3','Conflicting historical row','active','Must not leak',NULL,'acct_a','foreign_tenant');
+    UPDATE projects SET account_id='acct_b' WHERE id='p1';
+    UPDATE projects SET account_id='acct_a' WHERE id='p2';
     INSERT INTO agentsam_tickets VALUES ('ok','acct_b','p1','Linked','active',NULL,1),
       ('leak','acct_a','p1','Wrong account','active',NULL,1),('loose','acct_b','B project','Name only','active',NULL,1);
   `);
@@ -205,4 +211,19 @@ test('project reader trusts an account grant, attributes the decision, and never
   assert.equal(result.run.status,'completed');
   await invoke('/project-access','PUT',{trusted:false},owner);
   assert.equal((await invoke('/'+id+'/start','POST',{input:{project_id:'p1'}},{...member,key:'after-revoke-123'})).status,403);
+});
+
+test('project-bound workflow runs persist the project association as a run snapshot', async t => {
+  const f = fixture(t);
+  const { DB, id, invoke, graph } = f;
+  DB.exec(`ALTER TABLE projects ADD COLUMN account_id TEXT;
+    INSERT INTO projects(id,account_id,name,description,status,updated_at) VALUES ('project_runtime','acct_a','Runtime project','','active','2026-12-03');`);
+  const projectGraph = { ...graph, projectId: 'project_runtime' };
+  const saved = await (await invoke('', 'PUT', projectGraph)).json();
+  assert.equal(saved.projectId, 'project_runtime');
+  await invoke('/' + id + '/publish', 'POST', { revision: 1 });
+  const response = await (await invoke('/' + id + '/start', 'POST', { input: { evidence: [] } }, { key: 'project-bound-run-key' })).json();
+  assert.equal(response.run.projectId, 'project_runtime');
+  const row = await DB.prepare('SELECT project_id FROM agentsam_workflow_runs WHERE id=?').bind(response.run.id).first();
+  assert.equal(row.project_id, 'project_runtime');
 });

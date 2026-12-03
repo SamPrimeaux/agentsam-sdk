@@ -7,7 +7,7 @@ export function canvasStorageFixture(){
  DB.exec(`
  CREATE TABLE auth_users(id TEXT PRIMARY KEY,default_account_id TEXT);
  INSERT INTO auth_users VALUES ('owner_a','account_a'),('owner_b','account_b');
- CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,description TEXT,project_type TEXT,owner_user_id TEXT);
+ CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,description TEXT,project_type TEXT,owner_user_id TEXT,account_id TEXT);
  CREATE TABLE agentsam_artifacts(
  id TEXT PRIMARY KEY,user_id TEXT NOT NULL,tenant_id TEXT NOT NULL,name TEXT NOT NULL,artifact_type TEXT NOT NULL,
  r2_key TEXT NOT NULL,source TEXT NOT NULL,file_size_bytes INTEGER,content_hash TEXT,r2_bucket TEXT DEFAULT 'artifacts',
