@@ -165,6 +165,12 @@ export type SettingsAgent = {
   maxConcurrentThreads?: number;
   updatedAt?: string;
 };
+export type SettingsAgentCompanion = { id:string; name:string; portraitUrl:string };
+export type SettingsAgentIdentity = {
+  appearance:{companionId:string|null;avatarDataUrl:string|null};
+  mail:{id:string;address:string;senderName:string;status:string;domainId:string}|null;
+  domains:{id:string;domain:string;canSend:boolean;canReceive:boolean}[];
+};
 export type SettingsAgentDraft = {
   name: string;slug: string;description: string;instructions: string;
   modelId: string;allowedTools: string[];runInBackground: boolean;
@@ -683,6 +689,11 @@ export interface SettingsHost {
   /** Host generates a fresh provider session after checking account ownership. */
   openBillingPortal?(): Promise<void>;
   saveAgent?(draft: SettingsAgentDraft, id?: string): Promise<void>;
+  listAgentCompanions?(): SettingsAgentCompanion[];
+  loadAgentIdentity?(agentId:string): Promise<SettingsAgentIdentity>;
+  saveAgentAppearance?(agentId:string, appearance:SettingsAgentIdentity["appearance"]): Promise<SettingsAgentIdentity>;
+  reserveAgentMail?(agentId:string, input:{localPart:string;domainId:string;senderName:string}): Promise<SettingsAgentIdentity>;
+  releaseAgentMail?(agentId:string): Promise<SettingsAgentIdentity>;
   archiveAgent?(id: string): Promise<void>;
   updateAgentPolicy?(policy: SettingsAgentPolicy): Promise<void>;
   setModelVisibility?(input: {

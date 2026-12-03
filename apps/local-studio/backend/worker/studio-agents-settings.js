@@ -1,4 +1,5 @@
 import { routineRead } from "./account-policy.js";
+import { handleStudioAgentIdentity } from "./studio-agent-identity.js";
 /**
  * Canonical, account-scoped Settings access to existing
  * agentsam_subagent_profile and agentsam_user_policy.
@@ -192,6 +193,7 @@ export async function handleStudioAgentSettings(request,env,accountId){
  if(!accountId)return response({ok:false,error:"unauthorized"},401);
  if(!env.DB)return response({ok:false,error:"database_unavailable"},503);
  const path=new URL(request.url).pathname;
+ if(/\/[^/]+\/(identity|appearance|mail)$/.test(path))return handleStudioAgentIdentity(request,env,accountId);
  if(path==="/api/settings/agents/policy")return policy(request,env,accountId);
  if(path==="/api/settings/agents/policy/trusted-actions")return trustedActions(request,env,accountId);
  return profiles(request,env,accountId);

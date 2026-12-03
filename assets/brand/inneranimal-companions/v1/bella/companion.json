@@ -117,6 +117,12 @@
       "kind": "apng",
       "sourceKeyframe": "keyframes/bella-tail-wag.png",
       "motion": "Light whole-character sway around the tail-wag pose."
+    },
+    "communicating": {
+      "src": "animations/bella-communicating.png",
+      "fps": 8,
+      "loop": true,
+      "frames": 12
     }
   },
   "galleryStates": [
@@ -312,6 +318,6 @@
   "sourcePackage": "InnerAnimal-Bella-v1.0.0.zip",
   "sourceArchiveSha256": "aa4201f7e387321dc3cd628cb6449e063cbd053b76a45639df83e0158e9ae902",
   "animationFrameCount": 128,
-  "runtimeStateCount": 10,
+  "runtimeStateCount": 11,
   "releasePackage": "InnerAnimal-Bella-v1.1.0.zip"
 }

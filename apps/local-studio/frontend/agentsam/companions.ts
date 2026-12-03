@@ -1,5 +1,5 @@
 export const COMPANION_STATE_IDS = [
-  'idle', 'working', 'thinking', 'attention', 'success', 'signature', 'waiting', 'error', 'resting', 'blinking',
+  'idle', 'working', 'thinking', 'attention', 'success', 'signature', 'waiting', 'error', 'resting', 'blinking', 'communicating',
 ] as const;
 
 /** Core states remain suggested defaults, while character-specific states are open slugs. */
@@ -16,6 +16,7 @@ export const COMPANION_STATE_LABELS: Array<{ id: CompanionState; label: string; 
   { id: 'error', label: 'Error', description: 'A problem needs review.' },
   { id: 'resting', label: 'Resting', description: 'Taking a quiet pause.' },
   { id: 'blinking', label: 'Blinking', description: 'A small idle expression.' },
+  { id: 'communicating', label: 'Communicating', description: 'Reading, composing, sending or receiving a message.' },
 ];
 
 export type CompanionAnimation = {
@@ -179,7 +180,7 @@ function builtIn(
     ...(options.signatureAction ? { signatureAction: options.signatureAction } : {}),
     ...(options.visualIdentity ? { visualIdentity: options.visualIdentity } : {}),
     ...(options.visualNotes ? { visualNotes: options.visualNotes } : {}),
-    ...(options.galleryStates ? { galleryStates: options.galleryStates.map(({ asset, ...state }) => ({ ...state, src: `${base}/animations/${asset}.png` })) } : {}),
+    ...(options.galleryStates ? { galleryStates: [...options.galleryStates.map(({ asset, ...state }) => ({ ...state, src: `${base}/animations/${asset}.png` })), { id: 'communicating', label: 'Communicating', description: 'Sending and receiving a message.', src: `${base}/animations/${id}-communicating.png`, frames: 12, fps: 8, loop: true }] } : {}),
   };
 }
 

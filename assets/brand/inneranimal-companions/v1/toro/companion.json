@@ -109,6 +109,12 @@
       "frames": 4,
       "fps": 6.25,
       "loop": true
+    },
+    "communicating": {
+      "src": "animations/toro-communicating.png",
+      "fps": 8,
+      "loop": true,
+      "frames": 12
     }
   },
   "avatar": "avatars/toro-avatar-128.png",
@@ -125,7 +131,7 @@
   "sourcePackage": "InnerAnimal-Field-Operations-v1.0.0.zip",
   "sourceSha256": "cc21fde4b510e32e453423b1fd27a7001ca5635f23acac45a0654e19dbe7673f",
   "frameCount": 40,
-  "runtimeStateCount": 10,
+  "runtimeStateCount": 11,
   "animationFrameCount": 40,
   "atlas": "atlases/toro-sprite-atlas-4x10.png",
   "structuralValidation": {

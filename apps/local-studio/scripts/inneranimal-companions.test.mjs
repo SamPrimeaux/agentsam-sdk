@@ -74,7 +74,7 @@ test('all built-in companion runtime states are transparent 256px APNG assets', 
     assert.equal(manifest.id, id);
     assert.ok(['pending', 'approved'].includes(manifest.visualApproval), 'source art retains explicit review status');
     assert.equal(manifest.structuralValidation.ok, true);
-    assert.equal(Object.keys(manifest.states).length, 10);
+    assert.equal(Object.keys(manifest.states).length, 11);
     for (const [state, record] of Object.entries(manifest.states)) {
       const file = path.join(folder, record.src);
       assert.ok(existsSync(file), `${id}/${state} source APNG exists`);
@@ -94,8 +94,8 @@ test('all built-in companion runtime states are transparent 256px APNG assets', 
       assert.ok(existsSync(path.join(folder, image)), `${id}/${image} portrait exists`);
     }
   }
-  assert.equal(totalStates, 110);
-  assert.equal(totalFrames, 585);
+  assert.equal(totalStates, 121);
+  assert.equal(totalFrames, 717);
 });
 
 test('Bella preserves all 16 source keyframes and exposes 16 eight-frame gallery animations', () => {
@@ -105,7 +105,7 @@ test('Bella preserves all 16 source keyframes and exposes 16 eight-frame gallery
   assert.equal(manifest.sourcePackage, 'InnerAnimal-Bella-v1.0.0.zip');
   assert.equal(manifest.releasePackage, 'InnerAnimal-Bella-v1.1.0.zip');
   assert.equal(manifest.animationFrameCount, 128);
-  assert.equal(manifest.runtimeStateCount, 10);
+  assert.equal(manifest.runtimeStateCount, 11);
   assert.equal(manifest.galleryStates.length, 16);
   assert.equal(new Set(manifest.galleryStates.map((state) => state.id)).size, 16);
   for (const state of manifest.galleryStates) {
