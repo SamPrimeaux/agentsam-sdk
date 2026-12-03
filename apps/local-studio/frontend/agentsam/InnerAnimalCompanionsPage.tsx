@@ -72,7 +72,7 @@ function Preview({ companion, state, srcOverride }: { companion: CompanionProfil
   </div>;
 }
 
-export function InnerAnimalCompanionsPage() {
+export function InnerAnimalCompanionsPage({onBack}:{onBack?:()=>void}={}) {
   const { settings, activeCompanion, loading, saving, error, refresh, save } = useCompanionSettings();
   const [view, setView] = useState<CompanionView>('library');
   const [previewState, setPreviewState] = useState<string>('idle');
@@ -237,6 +237,7 @@ export function InnerAnimalCompanionsPage() {
         <p className="mt-1 max-w-2xl text-[11px] leading-5 text-muted-foreground">Create character briefs, review the original animated family, and choose who joins you in AgentSam Work.</p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        {onBack ? <button type="button" onClick={onBack} className="inline-flex h-9 items-center rounded-lg border border-border px-3 text-[11px] font-medium text-muted-foreground hover:bg-muted">Back to Subagents</button> : null}
         <button type="button" onClick={() => { window.location.href = '/onboarding/companion'; }} className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-[11px] font-medium text-muted-foreground hover:bg-muted">
           <Compass className="size-3.5" /> Discover your InnerAnimal
         </button>
