@@ -1,0 +1,62 @@
+export type MachineTunnel = { provider: string; publicUrl: string; status: "running" | "stopped"; updatedAt: number };
+
+export type Machine = {
+  instanceId: string;
+  connectionId: string;
+  name: string;
+  provider: string;
+  status: string;
+  hostname: string | null;
+  platform: string | null;
+  arch: string | null;
+  capabilities: { tools?: string[]; [key: string]: unknown };
+  lastSeenAt: number | null;
+  runtimeAdapter: string;
+  transport: string;
+  endpointUrl: string | null;
+  isDefault: boolean;
+  isActive: boolean;
+  priority: number;
+  health: string;
+  healthCheckedAt: number | null;
+  tunnel: MachineTunnel | null;
+  activeCredentials: number;
+  credentialLastUsed: number | null;
+};
+
+export type MachineEnrollment = { instanceId: string; connectionId: string; name: string; code: string; expiresAt: number };
+
+type MachinePatch = Partial<{ name: string; priority: number; isActive: boolean; isDefault: boolean; endpointUrl: string | null }>;
+
+async function machineRequest<T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    credentials: "same-origin",
+    headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const payload = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string } & Record<string, unknown>;
+  if (!response.ok || payload.ok === false) throw new Error(machineErrorMessage(payload.error));
+  return payload as T;
+}
+
+const MESSAGES: Record<string, string> = {
+  unauthorized: "Sign in again to manage machines.",
+  machine_not_found: "That machine no longer exists.",
+  machine_name_required: "Enter a name.",
+  machine_priority_invalid: "Priority must be a whole number from 0 to 1000.",
+  machine_endpoint_invalid: "Enter a valid http(s) address.",
+  machine_tunnel_url_invalid: "A tunnel address must start with https://.",
+};
+export function machineErrorMessage(code?: string): string {
+  return (code && MESSAGES[code]) || "That didn't work. Try again.";
+}
+
+export const listMachines = () => machineRequest<{ machines: Machine[] }>("/api/machines").then(value => value.machines);
+export const createMachineEnrollment = (name: string) => machineRequest<MachineEnrollment>("/api/machines", "POST", { name });
+export const updateMachine = (id: string, patch: MachinePatch) => machineRequest<unknown>(`/api/machines/${id}`, "PATCH", patch);
+export const removeMachine = (id: string) => machineRequest<unknown>(`/api/machines/${id}`, "DELETE");
+export const rotateMachineCredential = (id: string) => machineRequest<{ credential: string }>(`/api/machines/${id}/rotate`, "POST", {});
+export const revokeMachineCredentials = (id: string) => machineRequest<unknown>(`/api/machines/${id}/revoke`, "POST", {});
+export const setMachineTunnel = (id: string, tunnel: { provider?: string; publicUrl: string } | null) =>
+  tunnel ? machineRequest<unknown>(`/api/machines/${id}/tunnel`, "PUT", tunnel) : machineRequest<unknown>(`/api/machines/${id}/tunnel`, "DELETE");
