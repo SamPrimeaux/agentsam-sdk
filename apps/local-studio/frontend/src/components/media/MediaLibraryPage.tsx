@@ -31,6 +31,7 @@ import {
   type SortKey,
 } from "./media-utils";
 import "./media-library.css";
+import { MediaFilesHome } from "./MediaFilesHome";
 
 const PAGE_SIZE = 100;
 
@@ -86,6 +87,8 @@ function mergeById(prev: MediaAsset[], next: MediaAsset[]) {
  */
 export function MediaLibraryPage() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const searchStr = useRouterState({ select: (state) => state.location.searchStr });
+  const storageMode = new URLSearchParams(searchStr).get("mode") === "storage";
   const surface = resolveMediaSurface(pathname);
   const { user, isPending } = useCurrentUserState();
 
@@ -98,6 +101,11 @@ export function MediaLibraryPage() {
   }
   if (!user) return <RedirectToSignIn />;
 
+  if (surface.kind === "file" && !storageMode) return <MediaFilesHome key={String(user.id)} accountId={String(user.id)} />;
+  if (surface.kind === "file" && storageMode) return <>
+    <div className="agentsam-files-storage-return"><a href="/media/files">← Back to Files</a><span>Provider upload and storage tools</span></div>
+    <MediaLibraryBody key={String(user.id)} surface={surface} accountId={String(user.id)} returnTo={pathname} />
+  </>;
   return <MediaLibraryBody key={String(user.id)} surface={surface} accountId={String(user.id)} returnTo={pathname} />;
 }
 

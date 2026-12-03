@@ -52,16 +52,18 @@ const when = value => {
 export async function listAccountLibraryResources(db, owner) {
   if (!owner || !db?.prepare) return [];
   const reads = [
-    db.prepare(`SELECT id,name,artifact_type,mime_type,file_size_bytes,updated_at,
+    db.prepare(`SELECT id,name,description,source,project_key,r2_bucket,artifact_type,mime_type,file_size_bytes,updated_at,
         thumbnail_r2_key,preview_r2_key,public_url,thumbnail_url,preview_url,is_public,archived_at,metadata_json
       FROM agentsam_artifacts WHERE user_id=? ORDER BY updated_at DESC LIMIT 400`).bind(owner).all(),
     db.prepare(`SELECT a.id,a.filename,a.label,a.mime_type,a.category,a.size,a.thumbnail_url,a.public_url,
         a.updated_at,s.name AS site_name
       FROM cms_assets a JOIN cms_sites s ON s.id=a.site_id
       WHERE s.account_id=? ORDER BY a.updated_at DESC LIMIT 250`).bind(owner).all(),
-    db.prepare(`SELECT id,filename,media_kind,content_type,size_bytes,provider,source_uri,
-        provider_resource_id,updated_at,status,duration_ms
-      FROM media_assets WHERE created_by_user_id=? ORDER BY updated_at DESC LIMIT 250`).bind(owner).all(),
+    db.prepare(`SELECT m.id,m.filename,m.media_kind,m.content_type,m.size_bytes,m.provider,m.provider_account_id,
+        m.provider_resource_id,m.bucket_id,m.object_key,m.source_uri,m.metadata_json,m.updated_at,m.status,m.duration_ms,
+        b.bucket_name
+      FROM media_assets m LEFT JOIN r2_buckets b ON b.id=m.bucket_id
+      WHERE m.created_by_user_id=? ORDER BY m.updated_at DESC LIMIT 250`).bind(owner).all(),
     db.prepare(`SELECT id,artifact_key,artifact_type,content_mode,created_at,version,status,
         metadata_json FROM cms_artifacts WHERE account_id=? ORDER BY created_at DESC LIMIT 100`).bind(owner).all(),
   ];
@@ -91,9 +93,16 @@ export async function listAccountLibraryResources(db, owner) {
       Number(attributes.artboardCount) > 0
       || ['page','document','spreadsheet','slides','system','whiteboard','code'].includes(creativeType)
     );
+    const origin = safe(row.source).toLowerCase();
+    const sourceKind = /(upload|import|drive|dropbox|sharepoint)/.test(origin) ? 'uploaded'
+      : /(agent|generation|canvas|editor|plan|tool|workflow|assistant|create|design|samsketch)/.test(origin) ? 'generated'
+        : null;
+    const bucketName = safe(row.r2_bucket) || 'artifacts';
     return {
       starred: attributes.library?.starred === true,
-      id:'artifact:'+row.id,name,kind,source:'artifacts',mime:safe(row.mime_type)||null,
+      id:'artifact:'+row.id,name,kind,source:'artifacts',sourceKind,provider:bucketName === 'artifacts' ? 'agentsam' : 'cloudflare-r2',
+      bucketName,projectKey:safe(row.project_key)||null,description:safe(row.description)||null,creativeType,
+      mime:safe(row.mime_type)||null,sizeBytes:Number(row.file_size_bytes)||0,
       providerId:row.id,artifactType:safe(row.artifact_type)||null,sizeLabel:readableSize(row.file_size_bytes),
       ...when(row.updated_at),
       deleted: Boolean(row.archived_at),
@@ -114,9 +123,9 @@ export async function listAccountLibraryResources(db, owner) {
     const url = safeWebUrl(row.public_url);
     const image = kind === 'image' ? safeWebUrl(row.thumbnail_url) || url : null;
     return {
-      id:'cms:'+row.id,name,kind,source:'artifacts',
+      id:'cms:'+row.id,name,kind,source:'artifacts',provider:'cms',sourceKind:null,
       mime:safe(row.mime_type)||null,providerId:row.id,artifactType:safe(row.category)||null,
-      sizeLabel:readableSize(row.size),
+      sizeBytes:Number(row.size)||0,sizeLabel:readableSize(row.size),
       ...when(row.updated_at),preview:image,open:url,resourceType:'cms',
       sourceLabel:row.site_name ? 'CMS · '+row.site_name : 'CMS',
     };
@@ -130,8 +139,19 @@ export async function listAccountLibraryResources(db, owner) {
       : row.provider === 'cloudflare_images' ? 'cf_images'
       : row.provider === 'google_drive' ? 'google-drive'
       : row.provider === 'r2' ? 'r2' : row.provider === 'local' ? 'local' : 'artifacts';
+    let mediaMeta = {};
+    try { mediaMeta = JSON.parse(row.metadata_json || '{}') || {}; } catch { /* Keep malformed legacy metadata opaque. */ }
+    const rawOrigin = safe(mediaMeta.sourceKind || mediaMeta.source_kind || mediaMeta.origin || mediaMeta.source).toLowerCase();
+    const sourceKind = ['uploaded','generated'].includes(rawOrigin) ? rawOrigin : null;
+    const provider = row.provider === 'cloudflare_stream' ? 'cloudflare-stream'
+      : row.provider === 'cloudflare_images' ? 'cloudflare-images'
+      : row.provider === 'google_drive' ? 'google-drive'
+      : row.provider === 'r2' ? 'cloudflare-r2' : row.provider === 'local' ? 'local' : 'other';
     return {
-      id:'media:'+row.id,name,kind,source,mime:safe(row.content_type)||null,
+      id:'media:'+row.id,name,kind,source,sourceKind,provider,bucketName:safe(row.bucket_name)||null,
+      providerAccountId:safe(row.provider_account_id)||null,providerResourceId:safe(row.provider_resource_id)||null,
+      projectKey:safe(mediaMeta.projectKey || mediaMeta.project_key)||null,
+      mime:safe(row.content_type)||null,sizeBytes:Number(row.size_bytes)||0,
       providerId:row.provider_resource_id||row.id,artifactType:safe(row.media_kind)||null,sizeLabel:readableSize(row.size_bytes),
       ...when(row.updated_at),
       preview:kind==='image'&&url?url:null,
@@ -142,8 +162,8 @@ export async function listAccountLibraryResources(db, owner) {
     const name = safe(row.artifact_key).replace(/[-_]+/g,' ') || 'CMS design';
     return {
       id:'cms-artifact:'+row.id,name,kind:kindOf(name,null,row.artifact_type),
-      source:'artifacts',providerId:row.id,artifactType:safe(row.artifact_type)||null,
-      ...when(row.created_at),preview:null,open:null,resourceType:'cms-artifact',
+      source:'artifacts',provider:'cms',sourceKind:null,providerId:row.id,artifactType:safe(row.artifact_type)||null,
+      sizeBytes:0,...when(row.created_at),preview:null,open:null,resourceType:'cms-artifact',
       sourceLabel:'CMS · '+row.artifact_type,
     };
   });
@@ -231,7 +251,7 @@ export async function mutateAccountLibraryArtifact(request, env, owner, id) {
   try { body = await request.json(); }
   catch { return Response.json({error:'invalid_request'}, {status:400}); }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return Response.json({error:'invalid_request'}, {status:400});
-  const allowed = ['name','starred','archived'];
+  const allowed = ['name','starred','archived','projectId'];
   const fields = [];
   const binds = [];
   if (Object.keys(body).some(key=>!allowed.includes(key))) return Response.json({error:'invalid_fields'}, {status:400});
@@ -249,8 +269,78 @@ export async function mutateAccountLibraryArtifact(request, env, owner, id) {
     if (typeof body.archived !== 'boolean') return Response.json({error:'invalid_archive'}, {status:400});
     fields.push(body.archived ? 'archived_at=unixepoch()' : 'archived_at=NULL');
   }
+  if (Object.hasOwn(body,'projectId')) {
+    const projectId = safe(body.projectId);
+    if (!projectId) {
+      fields.push('project_key=NULL');
+    } else {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(projectId)) return Response.json({error:'invalid_project'}, {status:400});
+      const project = await env.DB.prepare('SELECT id FROM projects WHERE id=? AND owner_user_id=? LIMIT 1')
+        .bind(projectId,owner).first();
+      if (!project) return Response.json({error:'project_not_found'}, {status:404});
+      fields.push('project_key=?'); binds.push(project.id);
+    }
+  }
   if (!fields.length) return Response.json({error:'no_changes'}, {status:400});
   await env.DB.prepare('UPDATE agentsam_artifacts SET '+fields.join(', ')+',updated_at=unixepoch() WHERE id=? AND user_id=?')
     .bind(...binds,id,owner).run();
   return Response.json({ok:true}, {headers:{'cache-control':'private, no-store'}});
+}
+
+
+export async function mutateAccountLibraryMediaAsset(request, env, owner, id) {
+  if (request.method.toUpperCase() !== 'PATCH') return Response.json({error:'method_not_allowed'}, {status:405});
+  let body;
+  try { body = await request.json(); } catch { return Response.json({error:'invalid_json'}, {status:400}); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return Response.json({error:'invalid_body'}, {status:400});
+  const allowed = ['name','starred','archived','projectId'];
+  if (Object.keys(body).some((key) => !allowed.includes(key))) return Response.json({error:'unsupported_fields'}, {status:400});
+  const row = await env.DB.prepare(`SELECT id,filename,metadata_json,status FROM media_assets
+    WHERE id=? AND created_by_user_id=? LIMIT 1`).bind(id,owner).first();
+  if (!row) return Response.json({error:'not_found'}, {status:404});
+  let metadata = {};
+  try { metadata = JSON.parse(row.metadata_json || '{}') || {}; } catch { metadata = {}; }
+  metadata.library = metadata.library && typeof metadata.library === 'object' ? metadata.library : {};
+  const fields = [];
+  const values = [];
+  if (Object.hasOwn(body,'name')) {
+    const name = safe(body.name);
+    if (!name || name.length > 240 || /[\/\\\u0000-\u001f]/.test(name)) return Response.json({error:'invalid_name'}, {status:400});
+    fields.push('filename=?'); values.push(name);
+  }
+  if (Object.hasOwn(body,'starred')) {
+    if (typeof body.starred !== 'boolean') return Response.json({error:'invalid_starred'}, {status:400});
+    metadata.library.starred = body.starred;
+  }
+  if (Object.hasOwn(body,'archived')) {
+    if (typeof body.archived !== 'boolean') return Response.json({error:'invalid_archive'}, {status:400});
+    if (body.archived) {
+      metadata.library.previousStatus = safe(row.status) || 'ready';
+      fields.push("status='archived'");
+    } else {
+      const previous = safe(metadata.library.previousStatus) || 'ready';
+      fields.push('status=?'); values.push(previous);
+      delete metadata.library.previousStatus;
+    }
+  }
+  if (Object.hasOwn(body,'projectId')) {
+    const projectId = safe(body.projectId);
+    if (!projectId) delete metadata.library.projectKey;
+    else {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(projectId)) return Response.json({error:'invalid_project'}, {status:400});
+      const project = await env.DB.prepare('SELECT id FROM projects WHERE id=? AND owner_user_id=? LIMIT 1')
+        .bind(projectId,owner).first();
+      if (!project) return Response.json({error:'project_not_found'}, {status:404});
+      metadata.library.projectKey = project.id;
+    }
+  }
+  if (Object.hasOwn(body,'starred') || Object.hasOwn(body,'projectId') || Object.hasOwn(body,'archived')) {
+    fields.push('metadata_json=?'); values.push(JSON.stringify(metadata));
+  }
+  if (!fields.length) return Response.json({error:'no_changes'}, {status:400});
+  fields.push("updated_at=datetime('now')");
+  const result = await env.DB.prepare(`UPDATE media_assets SET ${fields.join(', ')} WHERE id=? AND created_by_user_id=?`)
+    .bind(...values,id,owner).run();
+  if (result?.meta?.changes === 0) return Response.json({error:'not_found'}, {status:404});
+  return Response.json({ok:true,id:'media:'+id});
 }

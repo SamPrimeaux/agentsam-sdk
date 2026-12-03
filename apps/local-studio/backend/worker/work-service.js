@@ -2,7 +2,7 @@
  * Hosted WorkHost API — real account-owned snapshot for Artifacts / Projects / Tickets.
  */
 
-import { listAccountLibraryResources, serveAccountLibraryFile, mutateAccountLibraryArtifact } from './work-library-resources.js';
+import { listAccountLibraryResources, serveAccountLibraryFile, mutateAccountLibraryArtifact, mutateAccountLibraryMediaAsset } from './work-library-resources.js';
 import { handleWorkCadRequest, isWorkCadRequest } from './work-cad-models.js';
 import { handleWorkCadCatalogRequest, isWorkCadCatalogRequest } from './work-cad-catalog.js';
 import { handleCanvasRequest, isCanvasRequest } from './work-canvas.js';
@@ -257,6 +257,7 @@ export function isWorkRequest(pathname) {
   return (
     pathname === '/api/work/snapshot' ||
     /^\/api\/work\/library\/artifacts\/[A-Za-z0-9_-]+(?:\/file)?$/.test(pathname) ||
+    /^\/api\/work\/library\/media\/[A-Za-z0-9_-]+$/.test(pathname) ||
     isCanvasRequest(pathname) ||
     isWorkflowCanvasRequest(pathname) ||
     /^\/api\/work\/canvases\/[A-Za-z0-9_-]+\/cms\/(validate|convert)$/.test(pathname) ||
@@ -294,6 +295,8 @@ export async function handleWorkRequest(request, env, accountId, context = {}) {
     if (privateAsset && method === 'GET') return serveAccountLibraryFile(env, accountId, privateAsset[1], url.searchParams.get('preview') === '1', { accountId: url.searchParams.get('account') || '' });
     const artifactPatch = /^\/api\/work\/library\/artifacts\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
     if (artifactPatch && method === 'PATCH') return mutateAccountLibraryArtifact(request, env, accountId, artifactPatch[1]);
+    const mediaPatch = /^\/api\/work\/library\/media\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
+    if (mediaPatch && method === 'PATCH') return mutateAccountLibraryMediaAsset(request, env, accountId, mediaPatch[1]);
     const dataResponse = await handleWorkData(request, env.DB, accountId, url);
     if (dataResponse) return dataResponse;
     const insightsRoute = /^\/api\/work\/projects\/([^/]+)\/insights$/.exec(url.pathname);

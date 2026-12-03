@@ -689,3 +689,340 @@
   .agentsam-media-item { min-width: 0; }
   .agentsam-media-viewer__stage { min-height: 0; }
 }
+
+/* ---- Account-owned Files surface (/media/files) ---- */
+.agentsam-files-home {
+  --files-border: color-mix(in oklab, var(--border, #343941) 88%, transparent);
+  --files-muted: var(--muted-foreground, #969da7);
+  --files-card: var(--card, #171a20);
+  --files-hover: color-mix(in oklab, var(--foreground, #fff) 5%, transparent);
+  overflow: hidden;
+}
+.agentsam-files-header {
+  display: flex; align-items: end; justify-content: space-between; gap: 1rem;
+  padding: 1.35rem clamp(1rem, 2.6vw, 2.4rem) 1rem;
+}
+.agentsam-files-title { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+.agentsam-files-title h1 { margin: 0; font-size: clamp(1.45rem, 2vw, 1.8rem); line-height: 1.15; font-weight: 680; letter-spacing: -.035em; }
+.agentsam-files-context { display: inline-flex; align-items: center; gap: .35rem; color: var(--files-muted); font-size: .75rem; }
+.agentsam-files-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: .5rem; min-width: 0; }
+.agentsam-files-search {
+  display: flex; align-items: center; gap: .55rem; height: 2.45rem; width: clamp(12rem, 25vw, 23rem);
+  padding: 0 .75rem; border: 1px solid var(--files-border); border-radius: .72rem;
+  background: var(--files-card); color: var(--files-muted);
+}
+.agentsam-files-search:focus-within { border-color: var(--primary, #64748b); box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary, #64748b) 18%, transparent); }
+.agentsam-files-search input { min-width: 0; width: 100%; border: 0; outline: 0; background: transparent; color: var(--foreground); font: inherit; font-size: .84rem; }
+.agentsam-files-search input::placeholder { color: var(--files-muted); }
+.agentsam-files-search button, .agentsam-files-dialog-head > button, .agentsam-files-bucket-popover__head button { display: grid; place-items: center; border: 0; background: transparent; color: var(--files-muted); cursor: pointer; }
+.agentsam-files-button, .agentsam-files-icon-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .42rem; height: 2.45rem; padding: 0 .78rem;
+  border: 1px solid var(--files-border); border-radius: .72rem; background: var(--files-card); color: var(--foreground);
+  font: inherit; font-size: .82rem; white-space: nowrap; cursor: pointer; transition: background 120ms,border-color 120ms;
+}
+.agentsam-files-button:hover, .agentsam-files-icon-button:hover { background: var(--files-hover); border-color: color-mix(in oklab, var(--files-border) 55%, var(--foreground) 25%); }
+.agentsam-files-button.is-primary { border-color: var(--primary, #64748b); background: var(--primary, #64748b); color: var(--primary-foreground, white); font-weight: 620; }
+.agentsam-files-button.is-primary:hover { background: color-mix(in oklab, var(--primary, #64748b) 88%, black); }
+.agentsam-files-button.is-danger { border-color: #b44c48; background: #a83e3a; color: #fff; }
+.agentsam-files-button:disabled, .agentsam-files-icon-button:disabled { opacity: .48; cursor: not-allowed; }
+.agentsam-files-button.is-new { padding-inline: .9rem; }
+.agentsam-files-icon-button { width: 2.45rem; padding: 0; }
+.agentsam-files-icon-button.is-active { border-color: var(--primary, #64748b); background: var(--files-hover); }
+.agentsam-files-view-toggle { display: inline-flex; align-items: center; gap: 2px; height: 2.45rem; padding: 3px; border: 1px solid var(--files-border); border-radius: .72rem; background: var(--files-card); }
+.agentsam-files-view-toggle button { display: grid; place-items: center; width: 2rem; height: 2rem; border: 0; border-radius: .5rem; background: transparent; color: var(--files-muted); cursor: pointer; }
+.agentsam-files-view-toggle button.is-active { background: var(--files-hover); color: var(--foreground); box-shadow: inset 0 0 0 1px var(--files-border); }
+.agentsam-files-tabs {
+  display: flex; align-items: center; gap: .18rem; overflow-x: auto; scrollbar-width: none;
+  padding: 0 clamp(1rem, 2.6vw, 2.4rem); border-bottom: 1px solid var(--files-border);
+}
+.agentsam-files-tabs::-webkit-scrollbar { display: none; }
+.agentsam-files-tabs button {
+  flex: 0 0 auto; position: relative; height: 2.85rem; padding: 0 .9rem; border: 0; border-radius: .55rem .55rem 0 0;
+  background: transparent; color: var(--files-muted); font: inherit; font-size: .84rem; cursor: pointer;
+}
+.agentsam-files-tabs button:hover { color: var(--foreground); background: var(--files-hover); }
+.agentsam-files-tabs button.is-active { color: var(--foreground); font-weight: 620; }
+.agentsam-files-tabs button.is-active::after { position: absolute; content: ""; left: .65rem; right: .65rem; bottom: -1px; height: 2px; border-radius: 2px 2px 0 0; background: var(--primary, #8a8f98); }
+.agentsam-files-content { min-height: 0; flex: 1 1 auto; overflow: auto; padding: 1.2rem clamp(1rem, 2.6vw, 2.4rem) 5rem; }
+.agentsam-files-section { margin: 0 0 1.75rem; }
+.agentsam-files-section__heading { display: flex; align-items: baseline; gap: .55rem; margin: 0 0 .8rem; }
+.agentsam-files-section__heading h2 { margin: 0; font-size: 1.03rem; font-weight: 650; letter-spacing: -.018em; }
+.agentsam-files-section__heading > span { color: var(--files-muted); font-size: .75rem; }
+.agentsam-files-folders { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .7rem; }
+.agentsam-files-folder {
+  display: flex; align-items: center; gap: .7rem; min-width: 0; padding: .65rem .75rem;
+  border: 1px solid var(--files-border); border-radius: .8rem; background: var(--files-card); color: var(--foreground);
+  text-align: left; cursor: pointer; transition: border-color 120ms,background 120ms;
+}
+.agentsam-files-folder:hover { border-color: color-mix(in oklab, var(--primary, #64748b) 55%, var(--files-border)); background: var(--files-hover); }
+.agentsam-files-folder__cover { display: grid; place-items: center; flex: 0 0 2.7rem; width: 2.7rem; height: 2.35rem; overflow: hidden; border-radius: .48rem; background: color-mix(in oklab, var(--primary, #64748b) 12%, var(--files-card)); color: var(--files-muted); }
+.agentsam-files-folder__cover img { width: 100%; height: 100%; object-fit: cover; }
+.agentsam-files-folder__meta { display: grid; min-width: 0; flex: 1; gap: .2rem; }
+.agentsam-files-folder__meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; font-weight: 620; }
+.agentsam-files-folder__meta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--files-muted); font-size: .72rem; }
+.agentsam-files-folder > svg { flex: 0 0 auto; color: var(--files-muted); }
+.agentsam-files-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .8rem; }
+.agentsam-files-card {
+  position: relative; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+  border: 1px solid var(--files-border); border-radius: .85rem; background: var(--files-card);
+  transition: border-color 120ms,background 120ms,transform 120ms;
+}
+.agentsam-files-card:hover, .agentsam-files-card.is-selected { border-color: color-mix(in oklab, var(--primary, #64748b) 60%, var(--files-border)); background: color-mix(in oklab, var(--files-card) 92%, var(--primary, #64748b) 8%); }
+.agentsam-files-card__open { display: flex; flex-direction: column; width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.agentsam-files-card__preview { display: grid; place-items: center; width: 100%; aspect-ratio: 1.55; overflow: hidden; border-bottom: 1px solid var(--files-border); background: color-mix(in oklab, var(--background) 72%, var(--files-card)); color: var(--files-muted); }
+.agentsam-files-card__preview.is-image { background: color-mix(in oklab, var(--background) 85%, var(--files-card)); }
+.agentsam-files-card__preview img { width: 100%; height: 100%; object-fit: cover; }
+.agentsam-files-card__preview.is-presentation, .agentsam-files-card__preview.is-spreadsheet, .agentsam-files-card__preview.is-document { color: color-mix(in oklab, var(--primary, #8a8f98) 70%, var(--foreground)); }
+.agentsam-files-card__meta { display: grid; gap: .28rem; min-width: 0; padding: .7rem .75rem .75rem; }
+.agentsam-files-card__meta strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .82rem; font-weight: 620; }
+.agentsam-files-card__meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--files-muted); font-size: .72rem; }
+.agentsam-files-card__select {
+  position: absolute; z-index: 2; top: .55rem; left: .55rem; display: grid; place-items: center;
+  width: 1.45rem; height: 1.45rem; border: 1px solid color-mix(in oklab, var(--files-border) 65%, var(--foreground) 15%);
+  border-radius: .42rem; background: color-mix(in oklab, var(--background) 82%, transparent); color: var(--foreground);
+  opacity: 0; cursor: pointer; backdrop-filter: blur(8px);
+}
+.agentsam-files-card:hover .agentsam-files-card__select, .agentsam-files-card.is-selected .agentsam-files-card__select, .agentsam-files-card__select:focus-visible { opacity: 1; }
+.agentsam-files-card__select span { width: .72rem; height: .72rem; border: 1px solid currentColor; border-radius: .18rem; }
+.agentsam-files-card__more { position: absolute; right: .45rem; bottom: .55rem; display: grid; place-items: center; width: 1.8rem; height: 1.8rem; border: 0; border-radius: .45rem; background: transparent; color: var(--files-muted); opacity: 0; cursor: pointer; }
+.agentsam-files-card:hover .agentsam-files-card__more, .agentsam-files-card__more[data-state="open"] { opacity: 1; }
+.agentsam-files-card__more:hover { background: var(--files-hover); color: var(--foreground); }
+.agentsam-files-menu {
+  z-index: 90; min-width: 12rem; padding: .35rem; border: 1px solid var(--files-border); border-radius: .7rem;
+  background: var(--popover, var(--card)); color: var(--foreground); box-shadow: 0 12px 34px color-mix(in oklab, black 25%, transparent);
+}
+.agentsam-files-menu [role="menuitem"], .agentsam-files-menu [role="menuitemradio"] { display: flex; align-items: center; gap: .55rem; min-height: 2.1rem; padding: .4rem .55rem; border-radius: .42rem; outline: 0; font-size: .8rem; cursor: pointer; }
+.agentsam-files-menu [role="menuitem"]:focus, .agentsam-files-menu [role="menuitemradio"]:focus { background: var(--files-hover); }
+.agentsam-files-menu [data-disabled] { opacity: .42; cursor: not-allowed; }
+.agentsam-files-menu [role="separator"] { height: 1px; margin: .35rem .25rem; background: var(--files-border); }
+.agentsam-files-menu [data-radix-menu-label] { padding: .42rem .55rem .28rem; color: var(--files-muted); font-size: .69rem; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; }
+.agentsam-files-menu .is-danger { color: #e07b74; }
+.agentsam-files-radio-dot { display: inline-block; width: .8rem; height: .8rem; border: 1px solid var(--files-muted); border-radius: 50%; }
+.agentsam-files-menu [data-state="checked"] .agentsam-files-radio-dot { border: .25rem solid var(--primary, #8a8f98); }
+.agentsam-files-filter-menu { width: 17rem; max-height: min(75vh, 34rem); overflow-y: auto; }
+.agentsam-files-new-menu { min-width: 13.5rem; }
+.agentsam-files-list { overflow: hidden; border: 1px solid var(--files-border); border-radius: .8rem; background: var(--files-card); }
+.agentsam-files-list__head, .agentsam-files-row { display: grid; grid-template-columns: minmax(15rem, 1.7fr) minmax(8rem, .9fr) minmax(7rem, .75fr) 5rem 2.2rem; align-items: center; gap: .7rem; padding: .55rem .75rem; }
+.agentsam-files-list__head { border-bottom: 1px solid var(--files-border); color: var(--files-muted); font-size: .7rem; }
+.agentsam-files-row { min-height: 3.25rem; border-bottom: 1px solid var(--files-border); }
+.agentsam-files-row:last-child { border-bottom: 0; }
+.agentsam-files-row:hover, .agentsam-files-row.is-selected { background: var(--files-hover); }
+.agentsam-files-row__check { display: none; }
+.agentsam-files-row__name { display: flex; align-items: center; gap: .65rem; min-width: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.agentsam-files-row__name > span:last-child { display: grid; min-width: 0; gap: .16rem; }
+.agentsam-files-row__name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .8rem; font-weight: 590; }
+.agentsam-files-row__name small, .agentsam-files-row__provider, .agentsam-files-row__date, .agentsam-files-row__size { color: var(--files-muted); font-size: .72rem; }
+.agentsam-files-row__icon { display: grid; place-items: center; flex: 0 0 2rem; width: 2rem; height: 2rem; border-radius: .45rem; background: var(--files-hover); color: var(--files-muted); }
+.agentsam-files-row .agentsam-files-card__more { position: static; opacity: 1; }
+.agentsam-files-load-more { display: block; margin: 1rem auto 0; padding: .5rem .9rem; border: 1px solid var(--files-border); border-radius: .6rem; background: var(--files-card); color: var(--foreground); font: inherit; font-size: .8rem; cursor: pointer; }
+.agentsam-files-empty, .agentsam-files-empty-inline, .agentsam-files-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; min-height: 12rem; padding: 2rem; color: var(--files-muted); text-align: center; }
+.agentsam-files-empty { min-height: min(50vh, 25rem); }
+.agentsam-files-empty h2 { margin: .3rem 0 0; color: var(--foreground); font-size: 1.1rem; font-weight: 650; }
+.agentsam-files-empty p { max-width: 28rem; margin: 0 0 .6rem; color: var(--files-muted); font-size: .84rem; line-height: 1.55; }
+.agentsam-files-empty__icon { display: grid; place-items: center; width: 3.6rem; height: 3.6rem; border: 1px solid var(--files-border); border-radius: 1rem; background: var(--files-card); color: var(--files-muted); }
+.agentsam-files-empty-inline { min-height: 5rem; padding: 1rem; font-size: .82rem; }
+.agentsam-files-sites { min-height: 18rem; }
+.agentsam-files-site-card { display: flex; flex-direction: column; gap: .45rem; min-height: 10rem; padding: .9rem; border: 1px solid var(--files-border); border-radius: .8rem; background: var(--files-card); color: var(--foreground); text-decoration: none; }
+.agentsam-files-site-card__icon { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: .6rem; background: var(--files-hover); color: var(--files-muted); }
+.agentsam-files-site-card strong { font-size: .85rem; }
+.agentsam-files-site-card small { color: var(--files-muted); font-size: .74rem; }
+.agentsam-files-site-card__foot { display: flex; align-items: center; justify-content: space-between; margin-top: auto; color: var(--files-muted); font-size: .72rem; }
+.agentsam-files-breadcrumb { display: flex; align-items: center; gap: .55rem; margin: .1rem 0 1.2rem; color: var(--files-muted); font-size: .82rem; }
+.agentsam-files-breadcrumb button { display: inline-flex; align-items: center; gap: .35rem; border: 0; background: transparent; color: var(--files-muted); cursor: pointer; }
+.agentsam-files-breadcrumb button:hover { color: var(--foreground); }
+.agentsam-files-breadcrumb strong { color: var(--foreground); font-weight: 620; }
+.agentsam-files-error { display: flex; align-items: center; gap: .5rem; margin: 0 0 1rem; padding: .65rem .8rem; border: 1px solid color-mix(in oklab, #bd615a 50%, var(--files-border)); border-radius: .65rem; color: var(--foreground); font-size: .8rem; }
+.agentsam-files-error span { flex: 1; }
+.agentsam-files-error button { display: grid; place-items: center; border: 0; background: transparent; color: var(--files-muted); cursor: pointer; }
+.agentsam-files-selection-bar { position: absolute; z-index: 40; left: 50%; bottom: 1rem; transform: translateX(-50%); display: flex; align-items: center; gap: .45rem; max-width: calc(100% - 2rem); padding: .55rem .65rem; border: 1px solid var(--files-border); border-radius: .9rem; background: var(--popover, var(--card)); box-shadow: 0 10px 35px color-mix(in oklab, black 28%, transparent); }
+.agentsam-files-selection-bar strong { padding: 0 .4rem; white-space: nowrap; font-size: .78rem; }
+.agentsam-files-selection-bar button { display: inline-flex; align-items: center; gap: .35rem; min-height: 2rem; padding: 0 .55rem; border: 0; border-radius: .5rem; background: transparent; color: var(--foreground); font: inherit; font-size: .75rem; white-space: nowrap; cursor: pointer; }
+.agentsam-files-selection-bar button:hover { background: var(--files-hover); }
+.agentsam-files-selection-bar button:disabled { opacity: .4; cursor: not-allowed; }
+.agentsam-files-selection-bar button.is-clear { color: var(--files-muted); }
+.agentsam-files-hidden-input { display: none; }
+.agentsam-files-bucket-wrap { position: relative; }
+.agentsam-files-bucket-popover { position: absolute; z-index: 80; top: calc(100% + .4rem); right: 0; width: min(20rem, calc(100vw - 2rem)); max-height: 22rem; overflow: auto; padding: .4rem; border: 1px solid var(--files-border); border-radius: .75rem; background: var(--popover, var(--card)); box-shadow: 0 12px 34px color-mix(in oklab, black 28%, transparent); }
+.agentsam-files-bucket-popover__head { display: flex; align-items: center; justify-content: space-between; padding: .45rem .5rem; border-bottom: 1px solid var(--files-border); font-size: .78rem; }
+.agentsam-files-bucket-popover > button { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: .55rem .5rem; border: 0; border-radius: .4rem; background: transparent; color: var(--foreground); text-align: left; font: inherit; font-size: .78rem; cursor: pointer; }
+.agentsam-files-bucket-popover > button:hover { background: var(--files-hover); }
+.agentsam-files-bucket-popover p, .agentsam-files-muted { display: flex; align-items: center; gap: .4rem; padding: .65rem .5rem; color: var(--files-muted); font-size: .75rem; }
+.agentsam-files-cleanup { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .5rem .8rem; margin: 0 0 1.25rem; padding: .9rem; border: 1px solid var(--files-border); border-radius: .8rem; background: var(--files-card); }
+.agentsam-files-cleanup > div:first-child strong { font-size: .9rem; }
+.agentsam-files-cleanup p { margin: .2rem 0 0; color: var(--files-muted); font-size: .76rem; }
+.agentsam-files-cleanup__row { grid-column: 1 / -1; display: flex; align-items: center; gap: .8rem; padding-top: .5rem; border-top: 1px solid var(--files-border); font-size: .78rem; }
+.agentsam-files-cleanup__row span { flex: 1; }
+.agentsam-files-cleanup__row small { color: var(--files-muted); }
+.agentsam-files-cleanup__row button { border: 0; background: transparent; color: var(--primary, var(--foreground)); cursor: pointer; font: inherit; font-size: .75rem; }
+.agentsam-files-preview-dialog { width: min(68rem, calc(100vw - 2rem)) !important; max-width: none !important; max-height: min(88dvh, 54rem); overflow: hidden; padding: 0 !important; }
+.agentsam-files-dialog-head { display: flex; align-items: start; justify-content: space-between; gap: 1rem; padding: 1rem 1.1rem; border-bottom: 1px solid var(--files-border); }
+.agentsam-files-dialog-head > div { min-width: 0; }
+.agentsam-files-dialog-head [data-radix-dialog-title] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agentsam-files-preview-body { display: grid; grid-template-columns: minmax(0,1fr) 16rem; min-height: 26rem; max-height: calc(88dvh - 4.2rem); }
+.agentsam-files-preview-stage { display: grid; place-items: center; min-width: 0; min-height: 24rem; padding: 1rem; background: color-mix(in oklab, var(--background) 80%, black 10%); }
+.agentsam-files-preview-stage > img { max-width: 100%; max-height: 68dvh; object-fit: contain; }
+.agentsam-files-preview-stage > iframe { width: 100%; height: 68dvh; border: 0; background: white; }
+.agentsam-files-preview-fallback { display: flex; flex-direction: column; align-items: center; gap: .7rem; max-width: 28rem; color: var(--files-muted); text-align: center; }
+.agentsam-files-preview-fallback strong { color: var(--foreground); font-size: .9rem; }
+.agentsam-files-preview-fallback span { font-size: .78rem; }
+.agentsam-files-preview-fallback a { display: inline-flex; align-items: center; gap: .4rem; margin-top: .5rem; color: var(--foreground); font-size: .8rem; }
+.agentsam-files-preview-inspector { overflow: auto; padding: 1rem; border-left: 1px solid var(--files-border); }
+.agentsam-files-preview-inspector h3 { margin: 0 0 .8rem; font-size: .82rem; font-weight: 650; }
+.agentsam-files-preview-inspector dl { display: grid; grid-template-columns: 1fr; gap: .25rem; margin: 0; }
+.agentsam-files-preview-inspector dt { margin-top: .55rem; color: var(--files-muted); font-size: .68rem; }
+.agentsam-files-preview-inspector dd { margin: 0; overflow-wrap: anywhere; font-size: .78rem; }
+.agentsam-files-preview-actions { display: grid; gap: .4rem; margin-top: 1rem; }
+.agentsam-files-preview-actions button { display: flex; align-items: center; gap: .45rem; padding: .5rem; border: 1px solid var(--files-border); border-radius: .5rem; background: transparent; color: var(--foreground); text-align: left; font: inherit; font-size: .75rem; cursor: pointer; }
+.agentsam-files-small-dialog { width: min(28rem, calc(100vw - 2rem)) !important; }
+.agentsam-files-small-dialog input, .agentsam-files-small-dialog select { width: 100%; box-sizing: border-box; height: 2.45rem; margin-top: 1rem; padding: 0 .7rem; border: 1px solid var(--files-border); border-radius: .55rem; background: var(--background); color: var(--foreground); font: inherit; font-size: .84rem; }
+.agentsam-files-dialog-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-top: 1rem; }
+.agentsam-files-connect-dialog { width: min(35rem, calc(100vw - 2rem)) !important; }
+.agentsam-files-connect-list { display: grid; gap: .55rem; margin-top: 1.1rem; }
+.agentsam-files-connect-row { display: flex; align-items: center; gap: .7rem; padding: .75rem; border: 1px solid var(--files-border); border-radius: .7rem; }
+.agentsam-files-connect-icon { display: grid; place-items: center; flex: 0 0 2.5rem; width: 2.5rem; height: 2.5rem; border-radius: .6rem; background: var(--files-hover); color: var(--files-muted); }
+.agentsam-files-connect-row > span:nth-child(2) { display: grid; flex: 1; min-width: 0; gap: .18rem; }
+.agentsam-files-connect-row strong { font-size: .82rem; }
+.agentsam-files-connect-row small { color: var(--files-muted); font-size: .72rem; }
+.agentsam-files-connect-row > button, .agentsam-files-connect-row > a { padding: .42rem .7rem; border: 1px solid var(--files-border); border-radius: .5rem; background: var(--files-card); color: var(--foreground); font: inherit; font-size: .75rem; text-decoration: none; cursor: pointer; }
+.agentsam-files-connected { display: inline-flex; align-items: center; gap: .3rem; color: var(--files-muted); font-size: .72rem; white-space: nowrap; }
+.agentsam-files-connect-footnote { margin: .9rem 0 0; color: var(--files-muted); font-size: .7rem; line-height: 1.5; }
+
+@media (min-width: 1700px) { .agentsam-files-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 1180px) {
+  .agentsam-files-folders { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .agentsam-files-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .agentsam-files-header { align-items: stretch; flex-direction: column; gap: .8rem; }
+  .agentsam-files-toolbar { justify-content: flex-start; }
+  .agentsam-files-search { flex: 1; width: auto; }
+  .agentsam-files-folders { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agentsam-files-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .agentsam-files-list__head, .agentsam-files-row { grid-template-columns: minmax(12rem, 1.6fr) minmax(6rem, .8fr) 5rem 2rem; }
+  .agentsam-files-list__head span:nth-child(3), .agentsam-files-row__date { display: none; }
+}
+@media (max-width: 620px) {
+  .agentsam-files-header { padding: .85rem .8rem .7rem; }
+  .agentsam-files-title h1 { font-size: 1.35rem; }
+  .agentsam-files-toolbar { flex-wrap: wrap; gap: .38rem; }
+  .agentsam-files-search { flex-basis: 100%; height: 2.35rem; }
+  .agentsam-files-button, .agentsam-files-icon-button, .agentsam-files-view-toggle { height: 2.3rem; }
+  .agentsam-files-view-toggle button { height: 1.9rem; }
+  .agentsam-files-tabs { padding: 0 .6rem; }
+  .agentsam-files-tabs button { height: 2.55rem; padding-inline: .72rem; font-size: .78rem; }
+  .agentsam-files-content { padding: .9rem .8rem 5rem; }
+  .agentsam-files-folders { grid-template-columns: 1fr; gap: .5rem; }
+  .agentsam-files-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+  .agentsam-files-card__preview { aspect-ratio: 1.3; }
+  .agentsam-files-card__select, .agentsam-files-card__more { opacity: 1; }
+  .agentsam-files-card__meta { padding: .55rem .6rem .65rem; }
+  .agentsam-files-card__meta strong { font-size: .76rem; }
+  .agentsam-files-card__meta > span { font-size: .67rem; }
+  .agentsam-files-list__head { display: none; }
+  .agentsam-files-row { grid-template-columns: 1fr 2rem; gap: .4rem; padding: .55rem .5rem; }
+  .agentsam-files-row__provider, .agentsam-files-row__date, .agentsam-files-row__size { display: none; }
+  .agentsam-files-row .agentsam-files-card__more { grid-column: 2; grid-row: 1; }
+  .agentsam-files-selection-bar { left: .55rem; right: .55rem; bottom: .55rem; transform: none; justify-content: space-between; gap: .15rem; padding: .4rem; }
+  .agentsam-files-selection-bar strong { font-size: .7rem; }
+  .agentsam-files-selection-bar button { padding: 0 .35rem; font-size: .68rem; }
+  .agentsam-files-preview-body { grid-template-columns: 1fr; overflow: auto; }
+  .agentsam-files-preview-inspector { border-left: 0; border-top: 1px solid var(--files-border); }
+  .agentsam-files-preview-stage { min-height: 16rem; }
+  .agentsam-files-preview-stage > img { max-height: 45dvh; }
+  .agentsam-files-preview-stage > iframe { height: 45dvh; }
+  .agentsam-files-cleanup { grid-template-columns: 1fr; }
+}
+.agentsam-files-storage-return { display:flex; align-items:center; gap:.8rem; padding:.55rem clamp(1rem,2.6vw,2.4rem); border-bottom:1px solid var(--files-border, var(--border)); color:var(--muted-foreground); font-size:.75rem; }
+.agentsam-files-storage-return a { color:var(--foreground); text-decoration:none; font-weight:620; }
+.agentsam-files-storage-return a:hover { text-decoration:underline; }
+
+/* GPT Files-inspired composition: centered library, pill tabs, tall file tiles. */
+.agentsam-files-header,
+.agentsam-files-tabs,
+.agentsam-files-content {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  box-sizing: border-box;
+}
+.agentsam-files-header { padding: 1.2rem 1.25rem .9rem; }
+.agentsam-files-tabs { padding: 0 1.25rem .45rem; gap: .2rem; }
+.agentsam-files-tabs button {
+  height: 2.35rem;
+  margin-block: .2rem;
+  padding-inline: .95rem;
+  border-radius: 999px;
+}
+.agentsam-files-tabs button.is-active {
+  background: var(--files-hover);
+  box-shadow: inset 0 0 0 1px var(--files-border);
+}
+.agentsam-files-tabs button.is-active::after { display: none; }
+.agentsam-files-content { padding: 1.05rem 1.25rem 5rem; }
+.agentsam-files-search { border-radius: 999px; }
+.agentsam-files-button.is-new { border-radius: 999px; padding-inline: 1rem; font-weight: 620; }
+.agentsam-files-icon-button { border-radius: 999px; }
+.agentsam-files-view-toggle { border: 0; background: transparent; padding: 0; gap: .15rem; }
+.agentsam-files-view-toggle button { width: 2.35rem; height: 2.35rem; border-radius: 999px; }
+.agentsam-files-view-toggle button.is-active { box-shadow: none; background: var(--files-hover); }
+.agentsam-files-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .75rem; }
+.agentsam-files-card { border-radius: .72rem; }
+.agentsam-files-card__open { height: 100%; }
+.agentsam-files-card__header {
+  display: flex; align-items: center; gap: .48rem; width: 100%; min-width: 0;
+  min-height: 2.35rem; padding: .45rem .62rem;
+  border-bottom: 1px solid var(--files-border); color: var(--foreground); text-align: left;
+}
+.agentsam-files-card__header > svg { flex: 0 0 auto; color: var(--files-muted); }
+.agentsam-files-card__header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .74rem; font-weight: 590; }
+.agentsam-files-card__preview { aspect-ratio: 1.2 / 1; border-bottom: 0; }
+.agentsam-files-card__preview img { object-fit: cover; }
+.agentsam-files-card__footer {
+  display: flex; align-items: center; min-width: 0; min-height: 1.9rem; gap: .25rem;
+  padding: .32rem 2.25rem .38rem .62rem; color: var(--files-muted); font-size: .68rem;
+}
+.agentsam-files-card__footer > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agentsam-files-card__provider {
+  position: absolute; right: 2.15rem; bottom: .62rem; display: grid; place-items: center;
+  width: 1.15rem; height: 1.15rem; border-radius: .3rem; background: var(--files-hover); color: var(--files-muted);
+}
+.agentsam-files-card__select { left: auto; right: .55rem; top: .48rem; border-radius: 50%; }
+.agentsam-files-card__more { right: .35rem; bottom: .3rem; }
+.agentsam-files-section { margin-bottom: 1.25rem; }
+@media (min-width: 1181px) { .agentsam-files-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
+@media (max-width: 1180px) {
+  .agentsam-files-header, .agentsam-files-tabs, .agentsam-files-content { max-width: 100%; }
+  .agentsam-files-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .agentsam-files-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .agentsam-files-header { padding: .85rem .8rem .7rem; }
+  .agentsam-files-tabs { padding: 0 .6rem .35rem; }
+  .agentsam-files-content { padding: .9rem .8rem 5rem; }
+  .agentsam-files-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agentsam-files-card__preview { aspect-ratio: 1.15 / 1; }
+  .agentsam-files-card__select { opacity: 1; }
+  .agentsam-files-card__more { opacity: 1; }
+}
+.agentsam-files-button.is-new { background: var(--secondary, var(--files-card)); color: var(--secondary-foreground, var(--foreground)); border-color: transparent; }
+.agentsam-files-grid.is-selecting, .agentsam-files-list.is-selecting { user-select: none; cursor: crosshair; }
+.agentsam-files-selection-rect { position: absolute; z-index: 5; pointer-events: none; border: 1px solid var(--primary, #64748b); border-radius: .35rem; background: color-mix(in oklab, var(--primary, #64748b) 14%, transparent); }
+.agentsam-files-grid, .agentsam-files-list { position: relative; }
+
+/* The menu portal now lives inside the themed Files surface, so it inherits
+   that surface's light/dark tokens instead of resolving against document.body. */
+.agentsam-files-menu {
+  --files-menu-surface: var(--popover, var(--card, var(--background, #15191f)));
+  --files-menu-border: var(--files-border, var(--border, #3b414a));
+  --files-menu-muted: var(--files-muted, var(--muted-foreground, #9aa3ad));
+  --files-menu-hover: var(--files-hover, color-mix(in oklab, var(--foreground, #f4f6f8) 8%, var(--files-menu-surface)));
+  background-color: var(--files-menu-surface) !important;
+  border-color: var(--files-menu-border);
+}
+.agentsam-files-menu [role="menuitem"]:focus,
+.agentsam-files-menu [role="menuitemradio"]:focus,
+.agentsam-files-menu [role="menuitem"]:hover,
+.agentsam-files-menu [role="menuitemradio"]:hover { background: var(--files-menu-hover); }
+.agentsam-files-menu [data-radix-menu-label] { color: var(--files-menu-muted); }

@@ -5,9 +5,10 @@ import {
   listAccountLibraryResources,
   serveAccountLibraryFile,
   mutateAccountLibraryArtifact,
+  mutateAccountLibraryMediaAsset,
 } from './work-library-resources.js';
 
-function dbHarness({ rows = {}, fileRow = null, existingRow = null, runResult = { meta: { changes: 1 } } } = {}) {
+function dbHarness({ rows = {}, fileRow = null, existingRow = null, mediaRow = null, projectRow = null, runResult = { meta: { changes: 1 } } } = {}) {
   const calls = [];
   const DB = {
     prepare(sql) {
@@ -27,6 +28,8 @@ function dbHarness({ rows = {}, fileRow = null, existingRow = null, runResult = 
             async first() {
               if (sql.includes('SELECT r2_bucket')) return fileRow;
               if (sql.includes('SELECT id FROM agentsam_artifacts')) return existingRow;
+              if (sql.includes('SELECT id,filename,metadata_json,status FROM media_assets')) return mediaRow;
+              if (sql.includes('FROM projects')) return projectRow;
               return null;
             },
             async run() { return runResult; },
@@ -43,7 +46,7 @@ const artifactRow = (overrides = {}) => ({
   file_size_bytes: 2048, updated_at: 1762500000, thumbnail_r2_key: 'thumbs/dreamhouse.webp',
   preview_r2_key: null, public_url: 'https://public.example/private.glb', thumbnail_url: null,
   preview_url: null, is_public: 0, archived_at: null, metadata_json: '{"library":{"starred":true}}',
-  r2_bucket: 'cad', r2_key: 'users/owner_1/dreamhouse.glb', ...overrides,
+  r2_bucket: 'cad', r2_key: 'users/owner_1/dreamhouse.glb', source: 'agent_response', project_key: 'dreamhouse', ...overrides,
 });
 
 test('account Library aggregates only owner-scoped source records and preserves provider identity', async () => {
@@ -65,6 +68,10 @@ test('account Library aggregates only owner-scoped source records and preserves 
   assert.equal(items[0].open, '/api/work/library/artifacts/art_1/file');
   assert.equal(items[0].preview, '/api/work/library/artifacts/art_1/file?preview=1');
   assert.equal(items[0].starred, true);
+  assert.equal(items[0].projectKey, 'dreamhouse');
+  assert.equal(items[0].sourceKind, 'generated');
+  assert.equal(items[0].provider, 'cloudflare-r2');
+  assert.equal(items[0].sizeBytes, 2048);
   assert.equal(items[1].open, 'https://cdn.example/logo.png');
   assert.equal(items[1].sourceLabel, 'CMS · InnerAnimalMedia');
   assert.equal(items[2].source, 'stream');
@@ -285,4 +292,52 @@ test('artifact mutations validate fields and always constrain writes by owner', 
     method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ starred: true }),
   }), { DB: otherOwner.DB }, 'other_owner', 'art_1');
   assert.equal(notFound.status, 404);
+});
+
+
+test('artifact project assignment is owner-scoped and stores the existing project relationship', async () => {
+  const h = dbHarness({ existingRow: { id: 'art_1' }, projectRow: { id: 'proj_1' } });
+  const response = await mutateAccountLibraryArtifact(new Request('https://studio.example/', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: 'proj_1' }),
+  }), { DB: h.DB }, 'owner_1', 'art_1');
+  assert.equal(response.status, 200);
+  const lookup = h.calls.find(call => call.sql.includes('FROM projects'));
+  assert.deepEqual(lookup.values, ['proj_1', 'owner_1']);
+  const update = h.calls.find(call => call.sql.startsWith('UPDATE'));
+  assert.match(update.sql, /project_key=\?/);
+  assert.deepEqual(update.values, ['proj_1', 'art_1', 'owner_1']);
+
+  const missing = dbHarness({ existingRow: { id: 'art_1' }, projectRow: null });
+  const rejected = await mutateAccountLibraryArtifact(new Request('https://studio.example/', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: 'proj_other' }),
+  }), { DB: missing.DB }, 'owner_1', 'art_1');
+  assert.equal(rejected.status, 404);
+  assert.equal(missing.calls.some(call => call.sql.startsWith('UPDATE')), false);
+});
+
+
+test('media library metadata updates preserve provider bytes and owner-scope favorites, names, archive and project links', async () => {
+  const mediaRow = { id: 'media_1', filename: 'launch.mp4', metadata_json: '{"keep":true}', status: 'ready' };
+  const h = dbHarness({ mediaRow, projectRow: { id: 'proj_1' } });
+  const response = await mutateAccountLibraryMediaAsset(new Request('https://studio.example/', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Launch final.mp4', starred: true, projectId: 'proj_1' }),
+  }), { DB: h.DB }, 'owner_1', 'media_1');
+  assert.equal(response.status, 200);
+  const update = h.calls.find(call => call.sql.startsWith('UPDATE media_assets'));
+  assert.match(update.sql, /WHERE id=\? AND created_by_user_id=\?/);
+  assert.equal(update.values[0], 'Launch final.mp4');
+  const metadata = JSON.parse(update.values[1]);
+  assert.equal(metadata.keep, true);
+  assert.equal(metadata.library.starred, true);
+  assert.equal(metadata.library.projectKey, 'proj_1');
+  assert.deepEqual(update.values.slice(-2), ['media_1', 'owner_1']);
+  assert.equal(h.calls.some(call => call.sql.startsWith('DELETE')), false);
+
+  const wrongOwner = dbHarness({ mediaRow: null });
+  const denied = await mutateAccountLibraryMediaAsset(new Request('https://studio.example/', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ starred: true }),
+  }), { DB: wrongOwner.DB }, 'other_owner', 'media_1');
+  assert.equal(denied.status, 404);
+  assert.equal(wrongOwner.calls.some(call => call.sql.startsWith('UPDATE')), false);
 });
