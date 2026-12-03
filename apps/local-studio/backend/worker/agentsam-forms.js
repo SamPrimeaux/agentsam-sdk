@@ -1,3 +1,5 @@
+import { normalizeFormChat, renderFormChat } from './agentsam-form-chat.js';
+
 /**
  * AgentSamForms — a first-party account-owned Forms app.
  * Shared data contracts are extracted from Companions' Form Studio adapter.
@@ -122,11 +124,12 @@ export function normalizeFormDocument(raw) {
   const a = raw.appearance && typeof raw.appearance === 'object' ? raw.appearance : {};
   const b = raw.behavior && typeof raw.behavior === 'object' ? raw.behavior : {};
   const s = raw.success && typeof raw.success === 'object' ? raw.success : {};
+  const chat = normalizeFormChat(raw.chat);
   const mode = String(raw.mode || 'inline');
   if (!FORM_MODES.has(mode)) throw Error('mode_invalid');
   return {
     version: 1, title: smallString(raw.title, 120), description: optionalString(raw.description, 500),
-    mode, fields: normalizeFields(raw.fields),
+    mode, fields: normalizeFields(raw.fields), ...(chat ? { chat } : {}),
     appearance: {
       background: color(a.background, '#ffffff'), text: color(a.text, '#191919'),
       accent: color(a.accent, '#238552'), button: color(a.button, '#238552'),
@@ -237,7 +240,7 @@ function validateSubmission(document, submitted) {
   }
   return values;
 }
-const slugErrors = new Set(['text_required','text_invalid','field_invalid','fields_invalid','field_key_invalid','field_type_invalid','field_options_invalid','document_invalid','mode_invalid','submission_invalid','submission_too_large','content_type_invalid','json_invalid','field_value_invalid','field_value_too_long','email_invalid','option_invalid','version_invalid']);
+const slugErrors = new Set(['chat_invalid','chat_question_invalid','chat_question_required','text_required','text_invalid','field_invalid','fields_invalid','field_key_invalid','field_type_invalid','field_options_invalid','document_invalid','mode_invalid','submission_invalid','submission_too_large','content_type_invalid','json_invalid','field_value_invalid','field_value_too_long','email_invalid','option_invalid','version_invalid']);
 function asError(e) {
   const message = String(e?.message || e);
   const validation = slugErrors.has(message) || message.startsWith('required_');
@@ -341,7 +344,8 @@ function formHtml(row, message = null) {
 
 
 export async function handleAgentSamFormsPublic(request,env) {
-  const path=new URL(request.url).pathname;
+  const url=new URL(request.url);
+  const path=url.pathname;
   const embed=/^\/forms\/embed\/(cmsg_[a-f0-9]{16})\/?$/.exec(path);
   const submit=/^\/api\/forms\/public\/(cmsg_[a-f0-9]{16})\/?$/.exec(path);
   if (!embed && !submit) return null;
@@ -358,8 +362,19 @@ export async function handleAgentSamFormsPublic(request,env) {
     ).bind(FORMS_APP_KEY,id).first();
     if (!record) return new Response('Form not found',{status:404,headers:publicHeaders});
     const row={...record,document_json:record.inline_content_json};
+    if (embed && url.searchParams.get('view')==='chat') {
+      const doc=normalizeFormDocument(JSON.parse(row.document_json));
+      if (!doc.chat?.enabled) return new Response('Chat not found',{status:404,headers:publicHeaders});
+      const nonce=crypto.randomUUID();
+      return new Response(request.method==='HEAD'?null:renderFormChat({id,chat:doc.chat,appearance:doc.appearance,nonce}),{
+        headers:{...publicHeaders,'content-type':'text/html; charset=utf-8',
+          'content-security-policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; frame-ancestors *; base-uri 'none'`},
+      });
+    }
     if (embed) return new Response(request.method==='HEAD'?null:formHtml(row),{
-      headers:{...publicHeaders,'content-type':'text/html; charset=utf-8',
+      // A native same-origin form POST needs its Origin even when the page is framed
+      // cross-site. no-referrer can turn this navigation's Origin into "null".
+      headers:{...publicHeaders,'referrer-policy':'same-origin','content-type':'text/html; charset=utf-8',
         'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors *; base-uri 'none'"},
     });
     const origin=request.headers.get('origin');
