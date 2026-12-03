@@ -84,6 +84,7 @@
       "stream": "ed136b38bbf1476395ab8326f75b77a3"
     }
   ],
+  "workflows": [{ "name": "agentsam-canvas-workflows", "binding": "CANVAS_WORKFLOW", "class_name": "CanvasWorkflow" }],
   "ai": {
     "binding": "AGENTSAM_WAI"
   },

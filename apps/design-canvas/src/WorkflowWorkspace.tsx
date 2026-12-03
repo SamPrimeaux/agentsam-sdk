@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, Copy, Download, GitBranch, MessageS
 import { WorkflowStudio, type WorkflowGraph, type WorkflowNodeKind } from '@inneranimalmedia/agentsam-workbench/workflows';
 import '@inneranimalmedia/agentsam-workbench/workflows/workflow-studio.css';
 import './workflow-workspace.css';
+import { WorkflowRunPanel } from './WorkflowRunPanel';
 import { brandAssetDeliverables, brandAssetFields, brandAssetPrompt, brandAssetSteps, brandAssetTemplateId } from './brand-asset-workflow';
 
 export const workflowTemplates: { id:string; title:string; description:string; category?:string; icon:typeof Workflow; steps:Array<[WorkflowNodeKind,string,string]> }[] = [
@@ -85,6 +86,8 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [setupOpen,setSetupOpen]=useState(false);
+  const [runsOpen,setRunsOpen]=useState(false);
+  const published=graph?.lifecycle==='active';
   const isBrandAssetTemplate=graph?.metadata?.templateId===brandAssetTemplateId;
   async function load(){
     setLoading(true);setError('');
@@ -99,7 +102,7 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
     return saved;
   }
   function open(next:WorkflowGraph){
-    setGraph(next);setSetupOpen(false);setRenameWorkflow(false);setNote('');setRename(false);setChatMenu(false);setActions(false);setError('');
+    setGraph(next);setRunsOpen(false);setSetupOpen(false);setRenameWorkflow(false);setNote('');setRename(false);setChatMenu(false);setActions(false);setError('');
   }
   async function create(next:WorkflowGraph){
     if(busy)return;
@@ -110,7 +113,7 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
   }
   const discussion=(graph?.ui?.discussion as Discussion|undefined) || {title:'Workflow discussion',notes:[]};
   async function commitDiscussion(next:Discussion){
-    if(!graph||busy)return false;
+    if(!graph||published||busy)return false;
     setBusy(true);setError('');
     try{setGraph(await save({...graph,ui:{...graph.ui,discussion:next}}));return true;}
     catch(cause){setError((cause as Error).message);return false;}
@@ -128,12 +131,13 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
       <button className="pt-wf-icon" title="Workflow library" aria-label="Workflow library" onClick={()=>{if(JSON.stringify(graph)!==JSON.stringify(drafts.find(item=>item.id===graph.id))&&!window.confirm('Leave this workflow and discard unsaved changes?'))return;setGraph(null);setActions(false);}}><ArrowLeft size={18}/></button>
       <div className="pt-wf-menu-wrap">
         {renameWorkflow?<form onSubmit={event=>{event.preventDefault();const title=String(new FormData(event.currentTarget).get('title')||'').trim();if(title){const next={...graph,displayName:title};setGraph(next);void save(next).then(setGraph).catch(cause=>setError((cause as Error).message));}setRenameWorkflow(false);}}><input name="title" aria-label="Workflow title" maxLength={160} required autoFocus defaultValue={graph.displayName} onFocus={event=>event.currentTarget.select()} onKeyDown={event=>{if(event.key==='Escape')setRenameWorkflow(false);}}/><button type="submit">Done</button></form>:<button className="pt-wf-bar-title" aria-label="Workflow actions" aria-expanded={actions} onClick={()=>setActions(!actions)}><Workflow size={17}/><span>{graph.displayName}</span><ChevronDown size={14}/></button>}
-        {actions&&<div className="pt-wf-popover"><button onClick={()=>{setActions(false);setRenameWorkflow(true);}}><Pencil size={15}/> Rename workflow</button><button disabled={busy} onClick={()=>{const id='wf_'+crypto.randomUUID();void create({...graph,id,workflowKey:id,revision:0,lifecycle:'draft',displayName:graph.displayName+' copy'});}}><Copy size={15}/> Duplicate draft</button><button onClick={exportDraft}><Download size={15}/> Export workflow JSON</button>{onAsk&&<button onClick={()=>{setActions(false);onAsk(graph.displayName,graph.description||'');}}><MessageSquare size={15}/> Open AgentSam chat</button>}</div>}
+        {actions&&<div className="pt-wf-popover">{!published&&<button onClick={()=>{setActions(false);setRenameWorkflow(true);}}><Pencil size={15}/> Rename workflow</button>}<button disabled={busy} onClick={()=>{const id='wf_'+crypto.randomUUID();void create({...graph,id,workflowKey:id,revision:0,lifecycle:'draft',displayName:graph.displayName+' copy'});}}><Copy size={15}/> Duplicate draft</button><button onClick={exportDraft}><Download size={15}/> Export workflow JSON</button>{onAsk&&<button onClick={()=>{setActions(false);onAsk(graph.displayName,graph.description||'');}}><MessageSquare size={15}/> Open AgentSam chat</button>}</div>}
       </div>
-      {isBrandAssetTemplate&&<button type="button" className="pt-wf-icon" aria-label="Configure brand workflow" aria-pressed={setupOpen} title="Configure brand workflow" onClick={()=>{setSetupOpen(!setupOpen);setChat(false);}}><Palette size={18}/></button>}
+      {isBrandAssetTemplate&&!published&&<button type="button" className="pt-wf-icon" aria-label="Configure brand workflow" aria-pressed={setupOpen} title="Configure brand workflow" onClick={()=>{setSetupOpen(!setupOpen);setChat(false);}}><Palette size={18}/></button>}
       <div className="pt-wf-mode" aria-label="Workspace view">
-        <button aria-label="Workflow canvas" aria-pressed={!chat} onClick={()=>setChat(false)}><Workflow size={15}/><span>Canvas</span></button>
-        <button aria-label="Workflow discussion" aria-pressed={chat} onClick={()=>{setChat(true);setSetupOpen(false);}}><MessageSquare size={15}/><span>Discussion</span></button>
+        <button aria-label="Workflow canvas" aria-pressed={!chat&&!runsOpen} onClick={()=>{setChat(false);setRunsOpen(false);}}><Workflow size={15}/><span>Canvas</span></button>
+        <button aria-label="Workflow discussion" aria-pressed={chat} onClick={()=>{setChat(true);setRunsOpen(false);setSetupOpen(false);}}><MessageSquare size={15}/><span>Discussion</span></button>
+        {!import.meta.env.DEV&&<button aria-pressed={runsOpen} onClick={()=>{setRunsOpen(!runsOpen);setChat(false);setSetupOpen(false);}}>Runs</button>}
       </div>
       {canvasTools}
     </header> : <header className="pt-wf-bar">
@@ -143,8 +147,9 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
       {canvasTools}
     </header>}
     {error&&<div className="pt-wf-error" role="alert">{error}<button onClick={()=>void load()}>Retry</button></div>}
-    {graph ? <div className="pt-wf-workspace" data-discussion={chat}>
-      <WorkflowStudio hideIdentity workflow={graph} host={{saveDraft:save}} onChange={setGraph}/>
+    {graph ? <div className="pt-wf-workspace" data-discussion={chat||runsOpen}>
+      <WorkflowStudio hideIdentity workflow={graph} readOnly={published} host={{saveDraft:save}} onChange={setGraph}/>
+      {runsOpen&&<WorkflowRunPanel key={graph.id} graph={graph} save={save} onPublished={next=>{setGraph(next);setDrafts(current=>[next,...current.filter(item=>item.id!==next.id)]);}} onClose={()=>setRunsOpen(false)}/>}
       {isBrandAssetTemplate&&setupOpen&&<aside className="pt-wf-discussion pt-wf-setup" aria-label="Brand workflow setup">
         <header><strong>Configure brand workflow</strong><button type="button" className="pt-wf-icon" aria-label="Close setup" onClick={()=>setSetupOpen(false)}><X size={17}/></button></header>
         <form key={graph.id} onSubmit={event=>{
@@ -169,25 +174,25 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
       </aside>}
       {chat&&<aside className="pt-wf-discussion" aria-label="Workflow discussion">
         <header>
-          {rename?<form onSubmit={event=>{event.preventDefault();const title=String(new FormData(event.currentTarget).get('title')||'').trim();if(title)void commitDiscussion({...discussion,title}).then(ok=>{if(ok)setRename(false);});}}><input autoFocus name="title" aria-label="Discussion title" required maxLength={120} defaultValue={discussion.title} onFocus={event=>event.currentTarget.select()} onKeyDown={event=>{if(event.key==='Escape')setRename(false);}}/><button disabled={busy}>Save</button></form>:<div className="pt-wf-menu-wrap">
+          {rename&&!published?<form onSubmit={event=>{event.preventDefault();const title=String(new FormData(event.currentTarget).get('title')||'').trim();if(title)void commitDiscussion({...discussion,title}).then(ok=>{if(ok)setRename(false);});}}><input autoFocus name="title" aria-label="Discussion title" required maxLength={120} defaultValue={discussion.title} onFocus={event=>event.currentTarget.select()} onKeyDown={event=>{if(event.key==='Escape')setRename(false);}}/><button disabled={busy}>Save</button></form>:<div className="pt-wf-menu-wrap">
             <button className="pt-wf-bar-title" aria-label="Discussion actions" aria-expanded={chatMenu} onClick={()=>setChatMenu(!chatMenu)}><span>{discussion.title}</span><ChevronDown size={14}/></button>
-            {chatMenu&&<div className="pt-wf-popover"><button onClick={()=>{setChatMenu(false);setRename(true);}}><Pencil size={15}/> Rename discussion</button></div>}
+            {chatMenu&&!published&&<div className="pt-wf-popover"><button onClick={()=>{setChatMenu(false);setRename(true);}}><Pencil size={15}/> Rename discussion</button></div>}
           </div>}
           <button className="pt-wf-icon" aria-label="Close discussion" onClick={()=>setChat(false)}><X size={17}/></button>
         </header>
         <div className="pt-wf-notes">{discussion.notes.length?discussion.notes.map(item=><p key={item.id}>{item.text}</p>):<p>Add a note to keep a decision with this draft.</p>}</div>
-        <form className="pt-wf-compose" onSubmit={event=>{event.preventDefault();const text=note.trim();if(text)void commitDiscussion({...discussion,notes:[...discussion.notes,{id:crypto.randomUUID(),text}]}).then(ok=>{if(ok)setNote('');});}}>
+        {!published&&<form className="pt-wf-compose" onSubmit={event=>{event.preventDefault();const text=note.trim();if(text)void commitDiscussion({...discussion,notes:[...discussion.notes,{id:crypto.randomUUID(),text}]}).then(ok=>{if(ok)setNote('');});}}>
           <textarea aria-label="Discussion note" placeholder="Add a local note…" value={note} maxLength={6000} onChange={event=>setNote(event.target.value)}/>
           <button className="pt-wf-primary" disabled={!note.trim()||busy}>Add note</button>
           {onAsk&&<button type="button" disabled={!note.trim()} onClick={()=>onAsk(graph.displayName,note.trim())}>Draft with AgentSam</button>}
-        </form>
+        </form>}
       </aside>}
     </div> : <main className="pt-wf-library">
       <h1>Workflows</h1>
       <p>Choose a reusable workflow, edit its steps and review it before connecting live actions.</p>
       <div className="pt-wf-templates">{[...workflowTemplates].sort((a,b)=>{const order=["customer-follow-up","team-onboarding","weekly-project-digest"];const rank=(id:string)=>order.includes(id)?order.indexOf(id):99;return rank(a.id)-rank(b.id)}).map(template=><button disabled={loading||busy} key={template.id} onClick={()=>void create(createGraph(template))}><span className="pt-wf-template-preview" aria-hidden="true"><svg viewBox="0 0 240 112"><path d="M120 28v15m0 26v15" stroke="currentColor" opacity=".32" strokeDasharray="3 3"/>{template.steps.slice(0,3).map(([kind,title],index)=><g key={index} transform={'translate(30 '+(5+index*36)+')'}><rect width="180" height="29" rx="7" fill="var(--pt-panel)" stroke="var(--pt-border)"/><rect x="6" y="6" width="17" height="17" rx="5" fill="var(--pt-hover)"/><path d={kind==='output'?'M11 14h7m-3-3 3 3-3 3':'M10 14l3 3 5-6'} fill="none" stroke="var(--pt-accent)" strokeWidth="1.4"/><text x="29" y="17" fontSize="9" fill="currentColor">{title.length>28?title.slice(0,27)+'…':title}</text></g>)}</svg></span><strong>{template.title}</strong><span>{template.description}</span><span className="pt-wf-template-link">Review draft <ArrowRight size={15}/></span></button>)}</div>
-      <h2>Your drafts</h2>
-      {loading?<p>Loading drafts…</p>:drafts.length?<div className="pt-wf-drafts">{drafts.map(item=><button key={item.id} onClick={()=>open(item)}><Workflow size={17}/><strong>{item.displayName}</strong><span>{item.nodes.length} steps</span><ArrowRight size={16}/></button>)}</div>:<p>Your saved workflow drafts will appear here.</p>}
+      <h2>Your workflows</h2>
+      {loading?<p>Loading drafts…</p>:drafts.length?<div className="pt-wf-drafts">{drafts.map(item=><button key={item.id} onClick={()=>open(item)}><Workflow size={17}/><strong>{item.displayName}</strong><span>{item.lifecycle==='active'?'Published':'Draft'} · {item.nodes.length} steps</span><ArrowRight size={16}/></button>)}</div>:<p>Your saved workflow drafts will appear here.</p>}
     </main>}
   </div>;
 }

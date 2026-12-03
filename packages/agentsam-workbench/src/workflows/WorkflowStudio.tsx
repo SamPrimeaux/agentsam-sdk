@@ -613,6 +613,7 @@ function WorkflowInspector({
         {selectedNode.kind === "agent" ? (
           <section className="as-wf-inspector-section">
             <h4>Agent profile</h4>
+            <label className="as-wf-field"><span>Agent instructions</span><textarea value={String(selectedNode.config?.system_prompt ?? "")} maxLength={12000} disabled={!canEdit} onChange={(event) => patchConfig("system_prompt", event.target.value)} placeholder="Describe the JSON result this step should return." /></label>
             {agentProfiles.length ? <label className="as-wf-field"><span>Profile</span><select value={selectedNode.agentProfileId ?? ""} disabled={!canEdit} onChange={(event) => patch({ agentProfileId: event.target.value || null })}><option value="">Select an agent profile</option>{agentProfiles.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label> : <div className="as-wf-notice">No agent profiles were supplied by the host.</div>}
           </section>
         ) : null}
