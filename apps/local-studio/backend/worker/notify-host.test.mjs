@@ -135,7 +135,6 @@ test("Resend notification tool delegates to InnerAnimalMedia with the authentica
     approved: true,
     subject: "Workflow completed",
     message: "Your run finished.",
-    html: undefined,
   });
   assert.equal("to" in payload, false);
 });
