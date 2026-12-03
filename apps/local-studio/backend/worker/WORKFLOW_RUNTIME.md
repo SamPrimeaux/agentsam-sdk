@@ -1,23 +1,49 @@
-# Workflow Canvas execution
+# Local Studio Workflow Runtime
 
-The signed-in Local Studio Worker uses the account-owned graph and run tables in its existing D1 binding. Cloudflare Workflows owns durable timing and instance controls via `CANVAS_WORKFLOW`. No second workflow database or cron poller is needed. The local Vite-only Canvas still edits drafts and does not pretend to execute them.
+The Workflow Canvas stores account-owned workflow definitions in D1 and delegates durable execution, scheduled wake-ups, pause, resume, termination and event waits to the Cloudflare Workflows binding.
 
-All paths below start with `/api/work/workflows`. The authenticated session identifies the actor; `account_memberships` identifies the accounts they may act in. Requests may select an account with `X-AgentSam-Account`; the header confers no privileges. Without it, the server uses the active member's verified default account, or their sole membership. No workspace is required. Existing GET lists account drafts and published graphs; PUT edits drafts for owners, admins or editors only. Grants are managed by owners or admins. Run receipts retain the initiating actor and the runner rechecks membership after a scheduled wake.
+## Supported graph behavior
 
-| Method | Path | Behavior |
-| --- | --- | --- |
-| GET | `/context` | List the actor's active account scopes and identify the selected account, if any. |
-| GET / PUT | `/project-access` | Inspect or explicitly grant/revoke the account's Project Catch-up reader. Owners and admins manage the grant. |
-| POST | `/:workflowId/analyze` | Analyze the saved graph. Reports blocked steps, missing runtime bindings and account-scoped run totals, without running steps. |
-| POST | `/:workflowId/publish` | Publish the exact saved `revision` if analysis passes. The published graph is immutable; duplicate it to edit a new draft. |
-| POST | `/:workflowId/start` | Start the published graph with `{ "input": {} }`. |
-| POST | `/:workflowId/schedule` | Schedule a single run with `{ "at": "<ISO timestamp>", "input": {} }` up to 30 days ahead. |
-| GET | `/:workflowId/runs` | List recent account-owned runs with linked runtime status. |
-| GET | `/:workflowId/runs/:runId` | Read observed status and the persisted result if complete. |
-| POST | `/:workflowId/runs/:runId/{pause,resume,stop}` | Invoke the native instance control and report observed status. Stop does not reverse a model call already made. |
+The hosted runner currently executes these node kinds:
 
-Commands require JSON. Start and Schedule require an `Idempotency-Key` header; reuse that key with the same inputs after an unconfirmed response. The workspace sends it automatically. A duplicate submission does not create another provider instance. Runs are capped at 20 starts per account per day. No run is created by publishing.
+- agent — bounded JSON-in/JSON-out step using the configured Workers AI binding. It does not expose tools to the model.
+- branch — routing-only step. Outgoing connections are evaluated against the initial input and prior step outputs.
+- approval — durable human review gate. The run is marked waiting with waiting_reason=human_input; an account owner or admin can approve or reject it through the authenticated run API. Approval receipts are retained in agentsam_workflow_runs.metadata_json.
+- output — validates and returns the selected result.
 
-The supported execution lane is a linear chain of up to five **Agent** steps followed by **Output**, or an **Output** alone. Agent steps produce bounded JSON using the platform Workers AI binding; they cannot access tools or execute writes. Unsupported graphs, approval gates, external agent profiles, tool actions and conditional/fan-out edges remain editable drafts and are blocked from publication. Project Catch-up adds the selected Work project and up to 20 exact-ID linked tickets to the evidence after checking the account policy and the account-wide grant in the existing allowlist. The action is registered as `work.project.read` and is not externally dispatchable. It does not load any provider tokens. `projects.owner_account_id` is the explicit ownership column; a personal account can also read its own legacy rows if no other known account owns their tenant. Shared projects without explicit ownership and ambiguous legacy records must be reconciled before use. Migration 1417 does not backfill ownership or add an account grant. Per-run approvals, external actions and recurring schedules are not supported.
+Supported connection conditions are always, status, field and branch. Field conditions use a bounded JSON path rooted at $ (for example $.prior_outputs.plan.parsed.reference_required) and the supported operators in workflow-edge-routing.js. Multiple outgoing connections need unique priorities and either a fallback or an exhaustive true/false pair. Rejected approvals do not follow an unconditional fallback.
 
-For verification, first run `node --test apps/local-studio/backend/worker/work-workflow-runtime.test.mjs` from the repo root. Then run `node apps/local-studio/scripts/smoke-workflow-runtime.mjs` to exercise the actual Workerd workflow engine against isolated local D1. After deploying to an authorized preview with the Workflow binding, exercise an Output-only draft (no model spend): analyze, publish, schedule, pause, resume, stop, then start a separate run and verify a completed D1 receipt. Next verify a read-only agent run with approved sample evidence. The local tests emulate the provider controls and do not establish that a hosted deployment succeeded.
+Action, parallel and join nodes are intentionally not runnable in the hosted runner yet. The editor disables parallel/join choices and Analyze reports action nodes as unavailable until the registered tool executor is connected. Do not present these node kinds as executable.
+
+## Durable controls
+
+- POST /api/work/workflows/:id/analyze validates graph structure, supported node kinds, connection conditions, schemas and runtime bindings without executing steps.
+- POST /api/work/workflows/:id/publish activates the exact saved revision.
+- POST /api/work/workflows/:id/start creates or recovers an idempotent run.
+- POST /api/work/workflows/:id/schedule creates a bounded future run.
+- GET /api/work/workflows/:id/runs returns the account-scoped run history.
+- POST /api/work/workflows/:id/runs/:runId/pause|resume|stop controls the Cloudflare Workflow instance.
+- POST /api/work/workflows/:id/runs/:runId/approvals/:approvalId submits an owner/admin approval decision.
+
+D1 stores the run receipt, immutable workflow revision reference, project association snapshot, output/error JSON and bounded approval history. Cloudflare Workflows owns the live execution state. The runtime dispatches workflow.started, workflow.completed and workflow.failed through the shared hook runtime.
+
+## Project ownership
+
+A project-bound workflow stores agentsam_workflows.project_id. The project must resolve through projects.account_id for the same account. Run creation snapshots the project ID into agentsam_workflow_runs.project_id; execution rechecks project ownership and initiating-user membership. Workspaces organize projects but do not grant access.
+
+project.catch_up is a read-only context reader for a selected account-owned project and linked ticket evidence. It does not attach a workflow to a project; the workflow association is the persisted project_id field.
+
+## Security and limits
+
+- Account scope and membership are resolved on every request and again before execution.
+- Run inputs and outputs are bounded JSON objects and validated against supported schemas.
+- Runs are idempotent by account, workflow and idempotency key; account starts are rate-limited.
+- Project evidence is read-only, account-owned and citation-checked.
+- Approval events are bound to the pending approval ID, run, account and published revision. Only account owners/admins can submit decisions.
+- Error receipts contain a safe summary rather than model output or provider secrets.
+
+## Verification
+
+Run the focused suite from apps/local-studio/backend:
+
+node --test worker/workflow-edge-routing.test.mjs worker/work-workflow-runtime.test.mjs worker/work-workflows.test.mjs worker/work-workflows-cli.test.mjs worker/workflow-project-access.test.mjs

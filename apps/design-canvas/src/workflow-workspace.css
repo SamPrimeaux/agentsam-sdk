@@ -123,3 +123,7 @@
 .pt-wf-run-panel pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pt-wf-run-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .pt-wf-run-record { border-top: 1px solid var(--pt-border); padding-block: 8px; display: grid; gap: 6px; }
+
+.pt-wf-approval{display:grid;gap:8px;margin:10px 0;padding:12px;border:1px solid var(--pt-border);border-radius:12px;background:var(--pt-panel)}
+.pt-wf-approval p{margin:0;color:var(--pt-muted);font-size:13px;line-height:1.5}
+.pt-wf-approval small{color:var(--pt-muted)}

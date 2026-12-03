@@ -12,8 +12,9 @@ test('Theme Store Add uses a native authenticated install route, not the embedde
   assert.match(sites,/RedirectToSignIn/);
   assert.match(sites,/startedAttempt\.current === attempt/);
   assert.match(sites,/fetch\('\/api\/admin\/website-themes\//);
-  assert.match(sites,/result\.scope !== 'site'/);
-  assert.match(sites,/window\.location\.replace\(destination\.href\)/);
+  assert.match(sites,/result\.scope !== 'account'/);
+  assert.match(sites,/navigateApp\(destination\.pathname \+ destination\.search\)/);
+  assert.doesNotMatch(sites,/window\.location\.replace/);
   assert.doesNotMatch(sites,/<iframe|EcommerceAppView|indexedDB|localStorage/);
   assert.match(store,/<Navigate to="\/admin\/sites" search=\{selected\} replace \/>/);
   assert.doesNotMatch(store,/if \(search\.theme_sku \|\| search\.action/);
@@ -24,7 +25,8 @@ test('Server validates checksum-addressed release and owns installation without 
   assert.match(installer,/getWebsiteThemeInstallIndex/);
   assert.match(installer,/getVerifiedInstallProject/);
   assert.match(installer,/crypto\.subtle\.digest\('SHA-256'/);
-  assert.match(installer,/createAuthorizedCmsSite/);
-  assert.match(installer,/installThemeDraftSite/);
+  assert.match(installer,/requireCmsSiteAccess/);
+  assert.match(installer,/configuredCmsWorkers/);
+  assert.match(installer,/installThemeDraft/);
   assert.match(installer,/\/admin\/sites\//);
 });

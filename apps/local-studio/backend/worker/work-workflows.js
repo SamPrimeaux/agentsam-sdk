@@ -429,6 +429,8 @@ export async function handleWorkflowCanvasRequest(request, env, actorId) {
   if (isWorkflowRuntimeRequest(path)) {
     try {
       if (request.method === "POST" && path.endsWith("/publish") && !canEditWorkflow(role)) return json({ ok: false, error: "You cannot publish workflows for this account." }, 403);
+      const approvalDecision = /\/runs\/wrun_(?:[a-f0-9]{16}|[a-f0-9]{32})\/approvals\/appr_[a-f0-9]{32}$/.test(path);
+      if (request.method === "POST" && approvalDecision && !canManageWorkflowGrants(role)) return json({ ok: false, error: "Only account owners and admins can approve workflow actions." }, 403);
       if (request.method === "POST" && !path.endsWith("/publish") && !path.endsWith("/analyze") && !canRunWorkflow(role)) return json({ ok: false, error: "You cannot control workflow runs for this account." }, 403);
       return await handleWorkflowRuntimeRequest(request, env, accountId, id => loadAccountWorkflow(env.DB, accountId, id), actorId);
     } catch {

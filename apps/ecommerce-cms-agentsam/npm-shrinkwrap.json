@@ -14,7 +14,7 @@
         "@inneranimalmedia/agentsam-embeds": "2.6.18",
         "@inneranimalmedia/agentsam-merch": "2.6.18",
         "@inneranimalmedia/agentsam-sdk": "2.6.18",
-        "@inneranimalmedia/agentsam-vault": "2.6.18",
+        "@inneranimalmedia/agentsam-vault": "file:../../packages/agentsam-vault",
         "@jsquash/jpeg": "1.6.0",
         "@jsquash/png": "3.1.1",
         "@jsquash/resize": "2.1.1",
@@ -67,6 +67,14 @@
         "svgo": {
           "optional": true
         }
+      }
+    },
+    "../../packages/agentsam-vault": {
+      "name": "@inneranimalmedia/agentsam-vault",
+      "version": "2.6.18",
+      "license": "FSL-1.1-MIT",
+      "engines": {
+        "node": ">=22"
       }
     },
     "node_modules/@asamuzakjp/css-color": {
@@ -1617,13 +1625,8 @@
       }
     },
     "node_modules/@inneranimalmedia/agentsam-vault": {
-      "version": "2.6.18",
-      "resolved": "https://registry.npmjs.org/@inneranimalmedia/agentsam-vault/-/agentsam-vault-2.6.18.tgz",
-      "integrity": "sha512-7BTn9g4zkZxdvX1Wxnj3zQno3T9zJm3F+vnBt9mhUlGvgm+ypJiBVeGvlug93aW/bxaRCP02yKDm74oTeaGRMQ==",
-      "license": "FSL-1.1-MIT",
-      "engines": {
-        "node": ">=22"
-      }
+      "resolved": "../../packages/agentsam-vault",
+      "link": true
     },
     "node_modules/@jridgewell/resolve-uri": {
       "version": "3.1.3",

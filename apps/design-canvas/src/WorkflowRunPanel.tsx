@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { WorkflowGraph } from '@inneranimalmedia/agentsam-workbench/workflows';
 
-type Run = { id: string; status: string; executionStatus?: string; scheduledAt?: string; output?: object; error?: string };
+type PendingApproval = { id:string; nodeKey:string; title:string; actionSummary:string; targetNodeKey?:string|null; riskLevel?:string|null; revision?:number|null; createdAt:number; expiresAt:number };
+type Run = { id: string; status: string; executionStatus?: string; scheduledAt?: string; output?: object; error?: string; pendingApproval?:PendingApproval|null };
 type ProjectAccess = { ready:boolean; trusted:boolean; canRun:boolean; canGrant:boolean; canManage:boolean; blockedReason?:string; projects:{id:string;name:string}[] };
 async function projectAccess(accountId:string, trusted?:boolean):Promise<ProjectAccess> {
   const response=await fetch('/api/work/workflows/project-access',{cache:'no-store',
@@ -26,8 +27,8 @@ export async function workflowCommand<T>(id: string, path: string, body?: object
   return value as T;
 }
 
-export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, save, onPublished, onClose }: {
-  graph: WorkflowGraph; accountId:string; canEdit:boolean; canRun:boolean; save: (graph: WorkflowGraph) => Promise<WorkflowGraph>;
+export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, canApprove, save, onPublished, onClose }: {
+  graph: WorkflowGraph; accountId:string; canEdit:boolean; canRun:boolean; canApprove:boolean; save: (graph: WorkflowGraph) => Promise<WorkflowGraph>;
   onPublished: (graph: WorkflowGraph) => void; onClose: () => void;
 }) {
   const [runs, setRuns] = useState<Run[]>([]);
@@ -66,6 +67,12 @@ export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, save, onPu
     if (busy) return;
     setBusy(true); setError('');
     try { await fn(); } catch (cause) { setError((cause as Error).message); } finally { setBusy(false); }
+  }
+  async function decideApproval(run:Run, decision:'approved'|'rejected') {
+    const pending=run.pendingApproval;
+    if(!pending)return;
+    await workflowCommand(graph.id,'runs/'+run.id+'/approvals/'+pending.id,{decision},undefined,accountId);
+    await refresh();
   }
   async function submit(verb: 'start' | 'schedule') {
     const value: unknown = JSON.parse(input);
@@ -127,6 +134,16 @@ export function WorkflowRunPanel({ graph, accountId, canEdit, canRun, save, onPu
       {runs.length === 0 && <p>No runs recorded.</p>}
       {runs.map(run => <section key={run.id} className="pt-wf-run-record">
         <strong>{run.status}</strong>{run.scheduledAt && <time dateTime={run.scheduledAt}>{new Date(run.scheduledAt).toLocaleString()}</time>}
+        {run.pendingApproval && <div className="pt-wf-approval">
+          <strong>Approval needed · {run.pendingApproval.title}</strong>
+          <p>{run.pendingApproval.actionSummary}</p>
+          {run.pendingApproval.targetNodeKey && <small>Related action: {run.pendingApproval.targetNodeKey} · {run.pendingApproval.riskLevel||'review'} risk · revision {run.pendingApproval.revision}</small>}
+          <small>Expires {new Date(run.pendingApproval.expiresAt).toLocaleString()}</small>
+          {canApprove ? <div className="pt-wf-run-actions">
+            <button className="pt-wf-primary" disabled={busy} onClick={()=>void action(()=>decideApproval(run,'approved'))}>Approve</button>
+            <button disabled={busy} onClick={()=>void action(()=>decideApproval(run,'rejected'))}>Reject</button>
+          </div> : <p>Waiting for an account owner or admin to review this request.</p>}
+        </div>}
         {run.error && <p>{run.error}</p>}
         {run.output && <details><summary>Output</summary><pre>{JSON.stringify(run.output, null, 2)}</pre></details>}
         {canRun && !terminal.has(run.status) && <div className="pt-wf-run-actions">

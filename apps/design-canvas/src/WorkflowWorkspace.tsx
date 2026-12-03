@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, Copy, Download, GitBranch, MessageS
 import { WorkflowStudio, type WorkflowGraph, type WorkflowNodeKind } from '@inneranimalmedia/agentsam-workbench/workflows';
 import '@inneranimalmedia/agentsam-workbench/workflows/workflow-studio.css';
 import './workflow-workspace.css';
+import { WorkflowCover } from './WorkflowCover';
 import { WorkflowRunPanel } from './WorkflowRunPanel';
 import { brandAssetDeliverables, brandAssetFields, brandAssetPrompt, brandAssetSteps, brandAssetTemplateId } from './brand-asset-workflow';
 
@@ -108,11 +109,11 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
   async function load(accountId?:string){
     setLoading(true);setError('');
     try{
-      if(import.meta.env.DEV){setDrafts(await request<WorkflowGraph[]>());return;}
+      if(import.meta.env.DEV){setDrafts(await request<WorkflowGraph[]>(undefined,undefined,endpoint+'?lifecycle=all'));return;}
       const context=await request<WorkflowContext>(undefined,accountId,hostedEndpoint+'/context');
       setAccounts(context.accounts);
       setSelected(context.accountId || '');
-      setDrafts(context.accountId ? await request<WorkflowGraph[]>(undefined,context.accountId) : []);
+      setDrafts(context.accountId ? await request<WorkflowGraph[]>(undefined,context.accountId,hostedEndpoint+'?lifecycle=all') : []);
     }
     catch(cause){setError((cause as Error).message);}
     finally{setLoading(false);}
@@ -174,7 +175,7 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
     {error&&<div className="pt-wf-error" role="alert">{error}<button onClick={()=>void load(selected||undefined)}>Retry</button></div>}
     {graph ? <div className="pt-wf-workspace" data-discussion={chat||runsOpen}>
       <WorkflowStudio hideIdentity workflow={graph} readOnly={published||!canEdit} host={{saveDraft:save}} onChange={setGraph}/>
-      {runsOpen&&<WorkflowRunPanel key={graph.id} graph={graph} accountId={graph.accountId||selected} canEdit={canEdit} canRun={membership?.canRun===true} save={save} onPublished={next=>{setGraph(next);setDrafts(current=>[next,...current.filter(item=>item.id!==next.id)]);}} onClose={()=>setRunsOpen(false)}/>}
+      {runsOpen&&<WorkflowRunPanel key={graph.id} graph={graph} accountId={graph.accountId||selected} canEdit={canEdit} canRun={membership?.canRun===true} canApprove={membership?.canManageGrants===true} save={save} onPublished={next=>{setGraph(next);setDrafts(current=>[next,...current.filter(item=>item.id!==next.id)]);}} onClose={()=>setRunsOpen(false)}/>}
       {isBrandAssetTemplate&&setupOpen&&<aside className="pt-wf-discussion pt-wf-setup" aria-label="Brand workflow setup">
         <header><strong>Configure brand workflow</strong><button type="button" className="pt-wf-icon" aria-label="Close setup" onClick={()=>setSetupOpen(false)}><X size={17}/></button></header>
         <form key={graph.id} onSubmit={event=>{
@@ -213,11 +214,37 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null}:
         </form>}
       </aside>}
     </div> : <main className="pt-wf-library">
-      <h1>Workflows</h1>
-      <p>Choose a reusable workflow, edit its steps and review it before connecting live actions.</p>
-      <div className="pt-wf-templates">{[...workflowTemplates].sort((a,b)=>{const order=["project-catch-up","customer-follow-up","team-onboarding","weekly-project-digest"];const rank=(id:string)=>order.includes(id)?order.indexOf(id):99;return rank(a.id)-rank(b.id)}).map(template=><button disabled={loading||busy} key={template.id} onClick={()=>void create(createGraph(template))}><span className="pt-wf-template-preview" aria-hidden="true"><svg viewBox="0 0 240 112"><path d="M120 28v15m0 26v15" stroke="currentColor" opacity=".32" strokeDasharray="3 3"/>{template.steps.slice(0,3).map(([kind,title],index)=><g key={index} transform={'translate(30 '+(5+index*36)+')'}><rect width="180" height="29" rx="7" fill="var(--pt-panel)" stroke="var(--pt-border)"/><rect x="6" y="6" width="17" height="17" rx="5" fill="var(--pt-hover)"/><path d={kind==='output'?'M11 14h7m-3-3 3 3-3 3':'M10 14l3 3 5-6'} fill="none" stroke="var(--pt-accent)" strokeWidth="1.4"/><text x="29" y="17" fontSize="9" fill="currentColor">{title.length>28?title.slice(0,27)+'…':title}</text></g>)}</svg></span><strong>{template.title}</strong><span>{template.description}</span><span className="pt-wf-template-link">Review draft <ArrowRight size={15}/></span></button>)}</div>
-      <h2>Your workflows</h2>
-      {loading?<p>Loading drafts…</p>:drafts.length?<div className="pt-wf-drafts">{drafts.map(item=><button key={item.id} onClick={()=>open(item)}><Workflow size={17}/><strong>{item.displayName}</strong><span>{item.lifecycle==='active'?'Published':'Draft'} · {item.nodes.length} steps</span><ArrowRight size={16}/></button>)}</div>:<p>Your saved workflow drafts will appear here.</p>}
+      <div className="pt-wf-library-heading">
+        <div>
+          <h1>Workflows</h1>
+          <p className="pt-wf-library-intro">Build a reusable process, connect the steps and review it before turning it on.</p>
+        </div>
+      </div>
+      <section className="pt-wf-collection" aria-labelledby="pt-wf-templates-heading">
+        <h2 id="pt-wf-templates-heading">Start with a template</h2>
+        <div className="pt-wf-gallery">
+          {[...workflowTemplates].sort((a,b)=>{const order=["project-catch-up","customer-follow-up","team-onboarding","weekly-project-digest"];const rank=(id:string)=>order.includes(id)?order.indexOf(id):99;return rank(a.id)-rank(b.id)}).map(template=>{
+            const preview=createGraph(template);
+            return <button className="pt-wf-card" disabled={loading||busy} key={template.id} onClick={()=>void create(createGraph(template))}>
+              <WorkflowCover graph={preview}/>
+              <span className="pt-wf-card-title">{template.title}</span>
+              <span className="pt-wf-card-meta">{template.category||'Starter workflow'} · {template.steps.length} steps</span>
+              <span className="pt-wf-card-description pt-wf-library-intro">{template.description}</span>
+            </button>;
+          })}
+        </div>
+      </section>
+      <section className="pt-wf-collection" aria-labelledby="pt-wf-saved-heading">
+        <h2 id="pt-wf-saved-heading">Your workflows</h2>
+        {loading ? <div className="pt-wf-empty"><Workflow size={19}/><div><strong>Loading workflows…</strong><p>Getting your saved drafts and published workflows.</p></div></div> :
+          drafts.length ? <div className="pt-wf-gallery">{drafts.map(item=><button className="pt-wf-card" key={item.id} onClick={()=>open(item)}>
+            <WorkflowCover graph={item}/>
+            <span className="pt-wf-card-title">{item.displayName}</span>
+            <span className="pt-wf-card-meta">{item.lifecycle==='active'?'Published':item.lifecycle==='disabled'?'Paused':item.lifecycle==='retired'?'Archived':'Draft'} · {item.nodes.length} {item.nodes.length===1?'step':'steps'}</span>
+            <span className="pt-wf-card-description pt-wf-library-intro">{item.description||'Open this workflow to review its steps and settings.'}</span>
+          </button>)}</div> :
+          <div className="pt-wf-empty"><Workflow size={19}/><div><strong>No saved workflows yet</strong><p>Start from a template above or create a blank draft.</p></div><button type="button" disabled={busy||loading||!canEdit} onClick={()=>void create(createGraph())}>Create a draft</button></div>}
+      </section>
     </main>}
   </div>;
 }
