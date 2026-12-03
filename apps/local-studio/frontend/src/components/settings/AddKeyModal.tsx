@@ -28,6 +28,7 @@ export function AddKeyModal({
   const [servicesLoading, setServicesLoading] = useState(false);
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
+  const [senderEmail, setSenderEmail] = useState("");
   const [showValue, setShowValue] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,6 +38,7 @@ export function AddKeyModal({
     setError(null);
     setName("");
     setValue("");
+    setSenderEmail("");
     setShowValue(false);
     setService(initialService);
   }, [open, initialService]);
@@ -76,6 +78,10 @@ export function AddKeyModal({
       setError("Name is required — pick any label you will recognize later.");
       return;
     }
+    if (service === "resend" && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(senderEmail.trim())) {
+      setError("Enter a sender address on a domain verified in your Resend account.");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -97,7 +103,17 @@ export function AddKeyModal({
         };
         throw new Error(friendly[code] || (code && !/^[a-z_]+$/.test(code) ? code : "We couldn't save this key. Please try again."));
       }
+      if (service === "resend") {
+        const connection = await vaultRequest<{ error?: string }>("/api/vault/providers/resend/connection", {
+          method: "POST",
+          body: { credential_id: response.data.vault_item_id, from_email: senderEmail.trim().toLowerCase() },
+        });
+        if (!connection.ok) {
+          throw new Error(`Your key was saved, but the Resend connection was not selected: ${connection.data.error || "connection_failed"}`);
+        }
+      }
       setValue("");
+      setSenderEmail("");
       onSaved();
       onOpenChange(false);
     } catch (caught) {
@@ -173,6 +189,23 @@ export function AddKeyModal({
                 </span>
               </label>
 
+              {service === "resend" ? (
+                <label className="block space-y-2 text-sm font-medium text-foreground">
+                  <span>Verified sender address</span>
+                  <Input
+                    type="email"
+                    value={senderEmail}
+                    onChange={(event) => setSenderEmail(event.target.value)}
+                    placeholder="notifications@your-domain.com"
+                    autoComplete="email"
+                    required
+                  />
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    Must use a domain verified in this Resend account. AgentSam notifications will send from this address.
+                  </span>
+                </label>
+              ) : null}
+
               <label className="block space-y-2 text-sm font-medium text-foreground">
                 <span>API key</span>
                 <div className="relative">
@@ -215,7 +248,7 @@ export function AddKeyModal({
                   Cancel
                 </Button>
               </DialogPrimitive.Close>
-              <Button type="submit" disabled={saving || servicesLoading || !services.length || !service || value.trim().length < 8 || !name.trim()}>
+              <Button type="submit" disabled={saving || servicesLoading || !services.length || !service || value.trim().length < 8 || !name.trim() || (service === "resend" && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(senderEmail.trim()))}>
                 {saving ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : null}
                 {saving ? "Encrypting…" : "Save"}
               </Button>

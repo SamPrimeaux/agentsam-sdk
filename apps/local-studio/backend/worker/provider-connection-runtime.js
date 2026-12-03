@@ -1,0 +1,79 @@
+const validEmail = (value) => {
+  const email = String(value || "").trim();
+  return email.length <= 254 && /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email);
+};
+
+function decode(value) {
+  try {
+    const parsed = JSON.parse(String(value || "{}"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+const result = (body, statusCode = 200) => ({ body, statusCode });
+
+/** Select an account-owned provider credential for the default plugin installation. */
+export async function selectProviderConnection(env, accountId, provider, body = {}) {
+  const providerKey = String(provider || "").trim().toLowerCase();
+  const credentialId = String(body.credential_id || body.connection_id || "").trim();
+  if (!providerKey || !credentialId) return result({ ok: false, error: "provider_and_credential_required" }, 400);
+
+  const credential = await env.DB.prepare(
+    `SELECT id FROM user_secrets
+      WHERE id = ? AND account_id = ? AND LOWER(service_name) = ? AND is_active = 1
+        AND (expires_at IS NULL OR expires_at > unixepoch())
+      LIMIT 1`,
+  ).bind(credentialId, accountId, providerKey).first();
+  if (!credential) return result({ ok: false, error: "provider_credential_not_found" }, 404);
+
+  const plugin = await env.DB.prepare(
+    "SELECT id FROM agentsam_plugins WHERE LOWER(plugin_key) = ? LIMIT 1",
+  ).bind(providerKey).first();
+  if (!plugin?.id) return result({ ok: false, error: "provider_plugin_not_registered" }, 404);
+
+  const installation = await env.DB.prepare(
+    `SELECT id, config_json FROM agentsam_plugin_installations
+      WHERE plugin_id = ? AND account_id = ? AND instance_key = 'default' LIMIT 1`,
+  ).bind(plugin.id, accountId).first();
+  const config = decode(installation?.config_json);
+
+  if (providerKey === "resend") {
+    const fromEmail = String(body.from_email || config.email_sender?.from_email || "").trim().toLowerCase();
+    if (!validEmail(fromEmail)) return result({ ok: false, error: "resend_sender_email_required" }, 400);
+    config.email_sender = {
+      ...(config.email_sender && typeof config.email_sender === "object" ? config.email_sender : {}),
+      from_email: fromEmail,
+    };
+  }
+  const configJson = JSON.stringify(config);
+
+  if (installation?.id) {
+    await env.DB.prepare(
+      `UPDATE agentsam_plugin_installations
+          SET secret_ref = ?, enabled = 1, setup_status = 'configured', health_status = 'unknown',
+              config_json = ?, last_error_code = NULL, last_error_message = NULL, updated_at = unixepoch()
+        WHERE id = ? AND account_id = ?`,
+    ).bind(credential.id, configJson, installation.id, accountId).run();
+  } else {
+    // Selecting a provider connection is the explicit install/enable action.
+    await env.DB.prepare(
+      `INSERT INTO agentsam_plugin_installations
+         (account_id, plugin_id, instance_key, enabled, setup_status, secret_ref, resource_scope_json, composer_visible, settings_visible, config_json)
+       VALUES (?, ?, 'default', 1, 'configured', ?, '{}', 1, 1, ?)
+       ON CONFLICT(account_id, plugin_id, instance_key) DO UPDATE SET
+         secret_ref = excluded.secret_ref, enabled = 1, setup_status = 'configured',
+         config_json = excluded.config_json, health_status = 'unknown', updated_at = unixepoch()`,
+    ).bind(accountId, plugin.id, credential.id, configJson).run();
+  }
+
+  return result({
+    ok: true,
+    provider: providerKey,
+    credential_id: credential.id,
+    selected: true,
+    installed: true,
+    ...(providerKey === "resend" ? { sender_email: config.email_sender.from_email } : {}),
+  });
+}

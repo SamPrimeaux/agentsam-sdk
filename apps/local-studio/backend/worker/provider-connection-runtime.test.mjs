@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { selectProviderConnection } from "./provider-connection-runtime.js";
+
+function makeEnv({ installation = null } = {}) {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(`
+    CREATE TABLE user_secrets (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, service_name TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1, expires_at INTEGER);
+    CREATE TABLE agentsam_plugins (id TEXT PRIMARY KEY, plugin_key TEXT NOT NULL);
+    CREATE TABLE agentsam_plugin_installations (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL, plugin_id TEXT NOT NULL, instance_key TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 0, setup_status TEXT NOT NULL DEFAULT 'unconfigured', secret_ref TEXT,
+      resource_scope_json TEXT NOT NULL DEFAULT '{}', composer_visible INTEGER NOT NULL DEFAULT 1,
+      settings_visible INTEGER NOT NULL DEFAULT 1, config_json TEXT NOT NULL DEFAULT '{}',
+      health_status TEXT DEFAULT 'unknown', last_error_code TEXT, last_error_message TEXT,
+      updated_at INTEGER DEFAULT (unixepoch()), UNIQUE(account_id,plugin_id,instance_key)
+    );
+  `);
+  sqlite.prepare("INSERT INTO agentsam_plugins (id,plugin_key) VALUES ('plugin-resend','resend'),('plugin-completeful','completeful')").run();
+  sqlite.prepare("INSERT INTO user_secrets (id,account_id,service_name,is_active) VALUES ('resend-key','acct-1','resend',1),('other-key','acct-2','resend',1),('completeful-key','acct-1','completeful',1)").run();
+  if (installation) sqlite.prepare(`INSERT INTO agentsam_plugin_installations
+    (id,account_id,plugin_id,instance_key,enabled,setup_status,secret_ref,config_json)
+    VALUES ('install-resend','acct-1','plugin-resend','default',0,'unconfigured',NULL,?)`).run(JSON.stringify(installation));
+  const DB = { prepare: (sql) => ({ bind: (...args) => {
+    const statement = sqlite.prepare(sql);
+    return { first: () => statement.get(...args) || null, run: () => ({ meta: { changes: statement.run(...args).changes } }) };
+  } }) };
+  return { env: { DB }, sqlite };
+}
+
+test("Resend selection requires a verified-sender address before installing the connection", async () => {
+  const { env, sqlite } = makeEnv();
+  const result = await selectProviderConnection(env, "acct-1", "resend", { credential_id: "resend-key" });
+  assert.equal(result.statusCode, 400);
+  assert.equal(result.body.error, "resend_sender_email_required");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_plugin_installations").get().n, 0);
+});
+
+test("Resend selection enables only the explicit account installation and saves its sender", async () => {
+  const { env, sqlite } = makeEnv();
+  const result = await selectProviderConnection(env, "acct-1", "resend", {
+    credential_id: "resend-key", from_email: "notifications@example.test",
+  });
+  assert.equal(result.statusCode, 200);
+  assert.equal(result.body.selected, true);
+  assert.equal(result.body.sender_email, "notifications@example.test");
+  const row = sqlite.prepare("SELECT enabled,setup_status,secret_ref,config_json FROM agentsam_plugin_installations WHERE account_id='acct-1'").get();
+  assert.equal(row.enabled, 1);
+  assert.equal(row.setup_status, "configured");
+  assert.equal(row.secret_ref, "resend-key");
+  assert.equal(JSON.parse(row.config_json).email_sender.from_email, "notifications@example.test");
+});
+
+test("Resend selection preserves existing plugin config when rotating its credential", async () => {
+  const { env, sqlite } = makeEnv({ installation: { keep: "this", email_sender: { from_email: "mail@example.test" } } });
+  const result = await selectProviderConnection(env, "acct-1", "resend", { credential_id: "resend-key" });
+  assert.equal(result.statusCode, 200);
+  const row = sqlite.prepare("SELECT enabled,config_json FROM agentsam_plugin_installations WHERE id='install-resend'").get();
+  assert.equal(row.enabled, 1);
+  assert.deepEqual(JSON.parse(row.config_json), { keep: "this", email_sender: { from_email: "mail@example.test" } });
+});
+
+test("provider selection cannot attach another account's secret", async () => {
+  const { env, sqlite } = makeEnv();
+  const result = await selectProviderConnection(env, "acct-1", "resend", {
+    credential_id: "other-key", from_email: "notifications@example.test",
+  });
+  assert.equal(result.statusCode, 404);
+  assert.equal(result.body.error, "provider_credential_not_found");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_plugin_installations").get().n, 0);
+});

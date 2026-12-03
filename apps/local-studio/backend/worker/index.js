@@ -4,6 +4,8 @@ import { serveCadChessAsset } from "./cad-chess-assets.js";
 import { handleComposerActionAssetRequest } from "./composer-action-assets.js";
 import { handleStudioNotifications } from "./studio-notifications.js";
 import { createNotifyHost, handleNotifyRoutes } from "./notify-host.js";
+import { testResendProviderConnection } from "./resend-provider.js";
+import { selectProviderConnection } from "./provider-connection-runtime.js";
 import { handleStudioConversationShares, handlePublicConversationShare } from "./studio-conversation-shares.js";
 import { handleStudioQueueObservability } from "./studio-queue-observability.js";
 import { serveStudioNavigationAsset } from "./studio-navigation-asset.js";
@@ -629,43 +631,8 @@ function createIdentityCredentialResolver(env) {
 }
 
 async function handleSetProviderConnection(env, accountId, provider, body = {}) {
-  const providerKey = String(provider || '').trim().toLowerCase();
-  const credentialId = String(body.credential_id || body.connection_id || '').trim();
-  if (!providerKey || !credentialId) return json({ ok: false, error: "provider_and_credential_required" }, 400);
-  const credential = await env.DB.prepare(
-    `SELECT id FROM user_secrets
-      WHERE id = ? AND account_id = ? AND LOWER(service_name) = ? AND is_active = 1
-        AND (expires_at IS NULL OR expires_at > unixepoch())
-      LIMIT 1`,
-  ).bind(credentialId, accountId, providerKey).first();
-  if (!credential) return json({ ok: false, error: "provider_credential_not_found" }, 404);
-  const plugin = await env.DB.prepare(
-    "SELECT id FROM agentsam_plugins WHERE LOWER(plugin_key) = ? LIMIT 1",
-  ).bind(providerKey).first();
-  if (!plugin?.id) return json({ ok: false, error: "provider_plugin_not_registered" }, 404);
-  const installation = await env.DB.prepare(
-    `SELECT id FROM agentsam_plugin_installations
-      WHERE plugin_id = ? AND account_id = ? ORDER BY updated_at DESC LIMIT 1`,
-  ).bind(plugin.id, accountId).first();
-  if (installation?.id) {
-    await env.DB.prepare(
-      `UPDATE agentsam_plugin_installations
-          SET secret_ref = ?, setup_status = 'configured', health_status = 'unknown',
-              last_error_code = NULL, last_error_message = NULL, updated_at = unixepoch()
-        WHERE id = ? AND account_id = ?`,
-    ).bind(credential.id, installation.id, accountId).run();
-  } else {
-    // Selecting a provider connection is the explicit install/enable action.
-    await env.DB.prepare(
-      `INSERT INTO agentsam_plugin_installations
-         (account_id, plugin_id, instance_key, enabled, setup_status, secret_ref, resource_scope_json, composer_visible, settings_visible)
-       VALUES (?, ?, 'default', 1, 'configured', ?, '{}', 1, 1)
-       ON CONFLICT(account_id, plugin_id, instance_key) DO UPDATE SET
-         secret_ref = excluded.secret_ref, setup_status = 'configured',
-         health_status = 'unknown', updated_at = unixepoch()`,
-    ).bind(accountId, plugin.id, credential.id).run();
-  }
-  return json({ ok: true, provider: providerKey, credential_id: credential.id, selected: true, installed: true });
+  const selected = await selectProviderConnection(env, accountId, provider, body);
+  return json(selected.body, selected.statusCode);
 }
 
 async function handleTestProviderSecret(env, accountId, secretId) {
@@ -675,6 +642,10 @@ async function handleTestProviderSecret(env, accountId, secretId) {
   ).bind(secretId, accountId).first();
   if (!row) return json({ ok: false, error: "not_found" }, 404);
   const provider = String(row.service_name || "").toLowerCase();
+  if (provider === "resend") {
+    const result = await testResendProviderConnection(env, accountId, row.id);
+    return json(result.body, result.statusCode);
+  }
   if (provider !== "completeful") {
     return json({ ok: false, error: "provider_test_not_supported", provider }, 400);
   }
@@ -2416,7 +2387,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const runtime = await createLocalStudioPluginRuntime(env, accountId, {
           toolKey,
           enforceAccountPolicy:true,
-          handlers: createNotifyHost(env, { origin: url.origin, cookie: request.headers.get("cookie") || "" }).handlers,
+          handlers: createNotifyHost(env, { origin: url.origin }).handlers,
           authorizeTool: ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
             // not a hard-coded provider allowlist, decides which installed

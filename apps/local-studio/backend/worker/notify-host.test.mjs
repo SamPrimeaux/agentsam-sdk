@@ -6,11 +6,19 @@ import { webcrypto as crypto } from "node:crypto";
 import { createNotifyHost, handleNotifyRoutes } from "./notify-host.js";
 import { generateVapidKeys } from "@inneranimalmedia/agentsam-communications";
 
-function makeEnv({ channels = {}, phone = "+1 (337) 555-0100", vapid } = {}) {
+function makeEnv({ channels = {}, phone = "+1 (337) 555-0100", vapid, resend = false } = {}) {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(readFileSync(new URL("../../../../migrations/runtime/0010_agentsam_notifications.sql", import.meta.url), "utf8"));
   sqlite.exec(`
-    CREATE TABLE accounts (id TEXT PRIMARY KEY, meta_json TEXT);
+    CREATE TABLE accounts (id TEXT PRIMARY KEY, meta_json TEXT, email TEXT, notification_email TEXT, status TEXT DEFAULT 'active');
+    CREATE TABLE agentsam_plugins (id TEXT PRIMARY KEY, plugin_key TEXT NOT NULL);
+    CREATE TABLE agentsam_plugin_installations (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL, plugin_id TEXT NOT NULL, instance_key TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 0, setup_status TEXT NOT NULL DEFAULT 'unconfigured',
+      secret_ref TEXT, config_json TEXT NOT NULL DEFAULT '{}', health_status TEXT DEFAULT 'unknown',
+      last_error_code TEXT, last_error_message TEXT, updated_at INTEGER DEFAULT (unixepoch()),
+      UNIQUE(account_id, plugin_id, instance_key)
+    );
     CREATE TABLE agentsam_hook (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, provider TEXT, external_id TEXT, trigger TEXT NOT NULL,
       command TEXT NOT NULL DEFAULT '', target_id TEXT NOT NULL DEFAULT '', metadata TEXT, is_active INTEGER DEFAULT 1, hook_key TEXT,
       handler_type TEXT, handler_config TEXT, event_type TEXT, updated_at TEXT);
@@ -19,7 +27,15 @@ function makeEnv({ channels = {}, phone = "+1 (337) 555-0100", vapid } = {}) {
       risk_level TEXT NOT NULL DEFAULT 'medium', status TEXT NOT NULL DEFAULT 'pending', approved_by TEXT, decided_at INTEGER,
       expires_at INTEGER, notified_at INTEGER);
   `);
-  sqlite.prepare("INSERT INTO accounts VALUES ('acct-1', ?)").run(JSON.stringify({ notifications: { phone, channels } }));
+  sqlite.prepare("INSERT INTO accounts (id, meta_json, email, notification_email, status) VALUES ('acct-1', ?, 'owner@example.test', 'alerts@example.test', 'active')")
+    .run(JSON.stringify({ notifications: { phone, channels } }));
+  sqlite.prepare("INSERT INTO agentsam_plugins (id, plugin_key) VALUES ('plugin-resend', 'resend')").run();
+  if (resend) {
+    sqlite.prepare(`INSERT INTO agentsam_plugin_installations
+      (id, account_id, plugin_id, instance_key, enabled, setup_status, secret_ref, config_json)
+      VALUES ('install-resend', 'acct-1', 'plugin-resend', 'default', 1, 'connected', 'usec-resend', ?)`)
+      .run(JSON.stringify({ email_sender: { from_email: 'notifications@example.test' } }));
+  }
   const DB = { prepare: (sql) => ({ bind: (...a) => { const st = sqlite.prepare(sql); return { run: () => ({ meta: { changes: st.run(...a).changes } }), first: () => st.get(...a) || null, all: () => ({ results: st.all(...a) }) }; } }) };
   return { env: { DB, VAPID_PRIVATE_JWK: vapid ? JSON.stringify(vapid) : undefined }, sqlite };
 }
@@ -106,16 +122,21 @@ test("routes ignore paths they do not own", async () => {
 });
 
 
-test("Resend notification tool delegates to InnerAnimalMedia with the authenticated session", async () => {
-  const { env } = makeEnv();
+test("Resend notification tool sends through the account-selected Vault credential", async () => {
+  const { env } = makeEnv({ resend: true });
   const requests = [];
-  env.INNERANIMALMEDIA = {
-    fetch: async (request) => {
-      requests.push(request);
-      return Response.json({ ok: true, external_message_id: "re_platform_123" });
+  const { handlers } = createNotifyHost(env, {
+    resolveCredential: async (_env, accountId, query) => {
+      assert.equal(accountId, "acct-1");
+      assert.equal(query.provider, "resend");
+      assert.equal(query.credentialId, "usec-resend");
+      return { value: "re_test_account_key" };
     },
-  };
-  const { handlers } = createNotifyHost(env, { cookie: "session=opaque-session" });
+    fetchImpl: async (url, init) => {
+      requests.push({ url: String(url), init });
+      return Response.json({ id: "re_account_123" });
+    },
+  });
   const result = await handlers.notify({
     args: { subject: "Workflow completed", message: "Your run finished." },
     context: ctx,
@@ -124,24 +145,23 @@ test("Resend notification tool delegates to InnerAnimalMedia with the authentica
   assert.deepEqual(result, {
     ok: true,
     provider: "resend",
-    recipient_scope: "auth_user",
-    id: "re_platform_123",
+    recipient_scope: "account_notification",
+    id: "re_account_123",
   });
   assert.equal(requests.length, 1);
-  assert.equal(new URL(requests[0].url).pathname, "/api/agent/notifications/email");
-  assert.equal(requests[0].headers.get("cookie"), "session=opaque-session");
-  const payload = await requests[0].json();
-  assert.deepEqual(payload, {
-    approved: true,
+  assert.equal(requests[0].url, "https://api.resend.com/emails");
+  assert.equal(requests[0].init.headers.authorization, "Bearer re_test_account_key");
+  assert.deepEqual(JSON.parse(requests[0].init.body), {
+    from: "notifications@example.test",
+    to: ["alerts@example.test"],
     subject: "Workflow completed",
-    message: "Your run finished.",
+    text: "Your run finished.",
   });
-  assert.equal("to" in payload, false);
+  assert.equal(env.INNERANIMALMEDIA, undefined);
 });
 
-test("Resend notification tool rejects arbitrary recipients and missing session cookies", async () => {
+test("Resend notification requires an account connection and rejects arbitrary recipients", async () => {
   const { env } = makeEnv();
-  env.INNERANIMALMEDIA = { fetch: async () => Response.json({ ok: true, external_message_id: "re_ignored" }) };
   const { handlers } = createNotifyHost(env);
   await assert.rejects(
     handlers.notify({ args: { to: "external@example.test", subject: "Hi", message: "Hello" }, context: ctx }),
@@ -149,6 +169,6 @@ test("Resend notification tool rejects arbitrary recipients and missing session 
   );
   await assert.rejects(
     handlers.notify({ args: { subject: "Hi", message: "Hello" }, context: ctx }),
-    /session_cookie_required/,
+    /resend_not_connected/,
   );
 });
