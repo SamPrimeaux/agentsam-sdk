@@ -151,7 +151,7 @@ export function MintCredentialModal({
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal container={shellContainer()}>
         <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-ink/70" />
-        <DialogPrimitive.Content className="fixed top-1/2 left-1/2 z-50 w-[min(30rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-card p-5 shadow-hairline">
+        <DialogPrimitive.Content className="fixed top-1/2 left-1/2 z-50 max-h-[calc(100vh-2rem)] w-[min(34rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-card p-5 shadow-hairline">
           <div className="flex items-start justify-between gap-4">
             <div>
               <DialogPrimitive.Title className="text-lg font-medium tracking-tight text-foreground">
@@ -159,8 +159,8 @@ export function MintCredentialModal({
               </DialogPrimitive.Title>
               <DialogPrimitive.Description className="mt-1 text-sm leading-relaxed text-muted-foreground">
                 {secretOnce
-                  ? "Shown once. Copy it somewhere safe before you close this."
-                  : "Personal keys act as you. Service keys are for workers and integrations."}
+                  ? "This is the only time the full key is shown. Copy it and store it somewhere safe."
+                  : "Keys let the AgentSam CLI, SDK and your other tools sign in without a password."}
               </DialogPrimitive.Description>
             </div>
             <DialogPrimitive.Close asChild>
@@ -173,7 +173,7 @@ export function MintCredentialModal({
           {secretOnce ? (
             <div className="mt-6 space-y-4">
               <div className="rounded-lg bg-muted px-3 py-2 text-sm text-foreground shadow-hairline">
-                You will not be able to view this key again after closing.
+                Once you close this window you can't view the key again. If you lose it, revoke it and create a new one.
               </div>
               <label className="block space-y-2 text-sm font-medium text-foreground">
                 <span>{envName}</span>
@@ -214,57 +214,60 @@ export function MintCredentialModal({
           ) : (
             <form className="mt-6 space-y-4" onSubmit={(event) => void mint(event)}>
               <div>
-                <span className="mb-2 block text-sm font-medium text-foreground">Credential type</span>
-                <div className="inline-flex rounded-lg bg-muted p-0.5 shadow-hairline">
+                <span className="mb-2 block text-sm font-medium text-foreground">Key type</span>
+                <div role="radiogroup" aria-label="Key type" className="grid gap-2 sm:grid-cols-2">
                   {(
                     [
-                      ["account", "Account", "AGENTSAM_API_KEY · aak_*"],
-                      ["service", "Service", "AGENTSAM_BRIDGE_KEY · brk_*"],
+                      ["account", "Account key", "Connects a computer, the CLI or the SDK to your account. It acts as you.", "AGENTSAM_API_KEY"],
+                      ["service", "Service key", "Lets your own workers and services connect to AgentSam on their own, not as a person.", "AGENTSAM_BRIDGE_KEY"],
                     ] as const
-                  ).map(([value, label, hint]) => (
+                  ).map(([value, label, blurb, envHint]) => (
                     <button
                       key={value}
                       type="button"
+                      role="radio"
+                      aria-checked={kind === value}
                       onClick={() => {
                         setKind(value);
                         setAccess(value === "service" ? "read-only" : "all");
                       }}
                       className={
-                        kind === value
-                          ? "rounded-md bg-foreground px-3 py-2 text-left text-xs font-medium text-background"
-                          : "rounded-md px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
+                        "rounded-xl p-3 text-left shadow-hairline transition-colors " +
+                        (kind === value ? "bg-muted text-foreground ring-1 ring-foreground/40" : "text-muted-foreground hover:bg-muted/50 hover:text-foreground")
                       }
                     >
-                      <span className="block">{label}</span>
-                      <span className="mt-0.5 block opacity-70">{hint}</span>
+                      <span className="block text-sm font-medium text-foreground">{label}</span>
+                      <span className="mt-1 block text-xs leading-5">{blurb}</span>
+                      <code className="mt-2 block truncate text-[11px] opacity-70">{envHint}</code>
                     </button>
                   ))}
                 </div>
               </div>
 
               <label className="block space-y-2 text-sm font-medium text-foreground">
-                <span>Name</span>
+                <span>Key name</span>
                 <Input
                   value={name}
                   onChange={(event) => setName(event.target.value)}
-                  placeholder={kind === "service" ? "AgentSam production" : "Development machine"}
+                  placeholder={kind === "service" ? "e.g. Production workers" : "e.g. Studio MacBook"}
                   required
                   maxLength={120}
                   autoFocus
                 />
+                <span className="block text-xs font-normal text-muted-foreground">A label only you see, so you can tell your keys apart.</span>
               </label>
 
               <label className="block space-y-2 text-sm font-medium text-foreground">
-                <span>Expiration</span>
+                <span>Expires</span>
                 <select
                   value={expiration}
                   onChange={(event) => setExpiration(event.target.value)}
                   className="h-11 w-full rounded-lg bg-muted px-3 text-sm text-foreground shadow-hairline focus-visible:outline-none"
                 >
                   <option value="never">Never</option>
-                  <option value="30 days">30 days</option>
-                  <option value="90 days">90 days</option>
-                  <option value="1 year">1 year</option>
+                  <option value="30 days">After 30 days</option>
+                  <option value="90 days">After 90 days</option>
+                  <option value="1 year">After 1 year</option>
                 </select>
               </label>
 
@@ -273,9 +276,9 @@ export function MintCredentialModal({
                 <div className="inline-flex rounded-lg bg-muted p-0.5 shadow-hairline">
                   {(
                     [
-                      ["all", "Everything I can do"],
+                      ["all", "Full access"],
                       ["read-only", "Read only"],
-                      ["custom", "Choose"],
+                      ["custom", "Custom"],
                     ] as const
                   ).map(([value, label]) => (
                     <button
@@ -292,6 +295,13 @@ export function MintCredentialModal({
                     </button>
                   ))}
                 </div>
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                  {access === "all"
+                    ? "Can do everything your account can do."
+                    : access === "read-only"
+                      ? "Can view data but can't change anything."
+                      : "You choose exactly which actions this key can take."}
+                </p>
                 {access === "custom" ? (
                   <div className="mt-3 space-y-2">
                     {capsFailed ? (
@@ -300,15 +310,30 @@ export function MintCredentialModal({
                       </p>
                     ) : (
                       <>
+                        <p className="text-xs text-muted-foreground">{picked.length} selected</p>
                         <Input
                           value={filter}
                           onChange={(event) => setFilter(event.target.value)}
                           placeholder="Search permissions"
+                          aria-label="Search permissions"
                         />
                         <div className="max-h-56 space-y-3 overflow-y-auto rounded-lg bg-muted p-3 shadow-hairline">
                           {groups.map(([domain, items]) => (
                             <div key={domain}>
-                              <p className="mb-1 text-xs font-medium text-foreground">{domain}</p>
+                              <div className="mb-1 flex items-center justify-between">
+                                <p className="text-xs font-medium capitalize text-foreground">{domain.replace(/[_-]+/g, " ")}</p>
+                                <button
+                                  type="button"
+                                  className="text-[11px] text-muted-foreground hover:text-foreground"
+                                  onClick={() => {
+                                    const keys = items.map((cap) => cap.capability_key);
+                                    const all = keys.every((key) => picked.includes(key));
+                                    setPicked((current) => all ? current.filter((key) => !keys.includes(key)) : Array.from(new Set([...current, ...keys])));
+                                  }}
+                                >
+                                  {items.every((cap) => picked.includes(cap.capability_key)) ? "Clear" : "Select all"}
+                                </button>
+                              </div>
                               {items.map((cap) => (
                                 <label key={cap.capability_key} className="flex items-start gap-2 py-1 text-sm text-foreground">
                                   <input
@@ -320,7 +345,7 @@ export function MintCredentialModal({
                                   <span>
                                     {cap.verb}
                                     {cap.is_mutating ? (
-                                      <span className="ml-2 text-xs text-muted-foreground">changes data</span>
+                                      <span className="ml-2 rounded bg-background px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">Can change data</span>
                                     ) : null}
                                     <span className="block text-xs text-muted-foreground">{cap.description}</span>
                                   </span>
