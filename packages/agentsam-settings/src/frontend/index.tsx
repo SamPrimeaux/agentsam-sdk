@@ -305,7 +305,7 @@ function PluginOverflowMenu({
 
 function statusTone(status: HealthState | SettingsCredential["status"]) {
   if (status === "healthy" || status === "active") {
-    return "border-emerald-500/20 bg-emerald-500/8 text-[var(--settings-success-ink)]";
+    return "border-emerald-500/25 bg-emerald-500/12 text-[var(--settings-success-ink)]";
   }
   if (status === "attention" || status === "expired") {
     return "border-amber-500/20 bg-amber-500/8 text-[var(--settings-warning-ink)]";
@@ -326,11 +326,11 @@ export function StatusPill({
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-medium capitalize",
+        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium capitalize",
         statusTone(status),
       )}
     >
-      <span className="size-1.5 rounded-full bg-current opacity-90" />
+      <span className="size-2 rounded-full bg-current opacity-90" />
       {label ?? status}
     </span>
   );
@@ -673,14 +673,14 @@ function PageHeader({
   if (unit.id === "customize") return null;
   const Icon = ICONS[unit.icon] ?? CircleDot;
   return (
-    <header className="flex flex-col gap-4 border-b border-border/70 pb-5 sm:flex-row sm:items-start sm:justify-between">
+    <header className="flex flex-col gap-5 border-b border-border/70 pb-6 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex items-start gap-3">
-        <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/25">
+        <div className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/25">
           <Icon className="size-4" strokeWidth={1.7} />
         </div>
         <div>
           <h1 className="text-[21px] font-semibold tracking-[-0.025em]">{unit.label}</h1>
-          <p className="mt-1 max-w-2xl text-[12px] leading-5 text-muted-foreground">{unit.description}</p>
+          <p className="mt-1.5 max-w-2xl text-[13px] leading-6 text-muted-foreground">{unit.description}</p>
         </div>
       </div>
       <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
@@ -705,14 +705,14 @@ function SegmentNav({
     ? activeView
     : unit.views[0]?.id;
   return (
-    <div className="-mx-1 flex gap-1 overflow-x-auto px-1 py-4">
+    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 py-5">
       {unit.views.map((view) => (
         <button
           key={view.id}
           type="button"
           onClick={() => onViewChange?.(view.id)}
           className={cx(
-            "shrink-0 rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors",
+            "min-h-9 shrink-0 rounded-full px-3.5 py-2 text-[12px] font-medium transition-colors",
             view.id === selected
               ? "bg-muted text-foreground"
               : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -737,11 +737,11 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="py-5 first:pt-0">
-      <div className="mb-3 flex items-start justify-between gap-4">
+    <section className="py-6 first:pt-0">
+      <div className="mb-4 flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-[14px] font-semibold">{title}</h2>
-          {description && <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{description}</p>}
+          <h2 className="text-[15px] font-semibold">{title}</h2>
+          {description && <p className="mt-1.5 text-[12px] leading-5 text-muted-foreground">{description}</p>}
         </div>
         {action}
       </div>
@@ -2633,16 +2633,16 @@ function AgentsView({snapshot,view,host,onChanged}:{
   if(view==="cloud"){
     return <Section title="Cloud agent execution" description="Remote runners are separate from saved agent profiles and connected provider accounts.">
       {snapshot.cloudAgents.length ? <Catalog items={snapshot.cloudAgents} /> : (
-        <div className="rounded-xl border border-dashed border-border/70 p-5">
-          <p className="text-[13px] font-medium">No remote runner is connected yet.</p>
-          <p className="mt-2 max-w-2xl text-[11px] leading-relaxed text-muted-foreground">
+        <div className="rounded-2xl border border-dashed border-border/70 p-6">
+          <p className="text-[14px] font-medium">No remote runner is connected yet.</p>
+          <p className="mt-2.5 max-w-2xl text-[12px] leading-6 text-muted-foreground">
             Your saved agent profiles and local runtime remain available. Connect a machine or hosted execution lane before expecting work to run remotely.
           </p>
-          {host.openSettingsUnit ? <div className="mt-4 flex flex-wrap gap-2">
+          {host.openSettingsUnit ? <div className="mt-5 flex flex-wrap gap-3">
             <button type="button" onClick={() => host.openSettingsUnit?.("runtime")}
-              className="rounded-lg border border-border px-3 py-2 text-[11px] hover:bg-muted">Configure machines &amp; runtimes</button>
+              className="min-h-11 rounded-full border border-border px-4 py-2.5 text-[12px] font-medium hover:bg-muted">Configure machines &amp; runtimes</button>
             <button type="button" onClick={() => host.openSettingsUnit?.("customize")}
-              className="rounded-lg border border-border px-3 py-2 text-[11px] hover:bg-muted">Manage provider connections</button>
+              className="min-h-11 rounded-full border border-border px-4 py-2.5 text-[12px] font-medium hover:bg-muted">Manage provider connections</button>
           </div> : null}
         </div>
       )}
@@ -2651,7 +2651,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
   if(view==="policy"){
     return <Section title="Agent execution policy" description="Control when AgentSam can delegate work, run in parallel, and call connected MCP tools.">
       {snapshot.agentError?<p role="alert" className="text-[12px] text-[var(--settings-warning-ink)]">{snapshot.agentError}</p>:null}
-      <div className="space-y-4 rounded-xl border border-border/70 p-4">
+      <div className="space-y-4 rounded-2xl border border-border/70 p-5">
         <label className="block space-y-2 text-[12px]">
           <span className="font-medium">Default approval mode</span>
           <select className={formClass} value={policy.approvalMode||"ask"} onChange={event=>setPolicy(current=>({...current,approvalMode:event.target.value as SettingsAgentPolicy["approvalMode"]}))}>
@@ -2687,7 +2687,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
         </label>
         {error?<p role="alert" className="text-[11px] text-[var(--settings-danger-ink)]">{error}</p>:null}
         <button type="button" onClick={()=>void savePolicy()} disabled={busy||!host.updateAgentPolicy||!!snapshot.agentError}
-          className="rounded-lg bg-primary px-4 py-2 text-[12px] font-medium text-primary-foreground disabled:opacity-50">
+          className="min-h-11 rounded-full bg-[#0066e2] px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-[#1473e6] disabled:opacity-50">
           Save execution policy
         </button>
       </div>
@@ -2697,7 +2697,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
     <div className="agent-profiles space-y-5">
       <Section title="My agents"
         action={<button type="button" onClick={()=>startNew()} disabled={!host.saveAgent}
-          className="agent-profile-primary inline-flex items-center gap-2 px-4 py-2 text-[14px] font-semibold disabled:opacity-50">
+          className="agent-profile-primary inline-flex items-center gap-2 px-5 py-2 text-[14px] font-semibold disabled:opacity-50">
           <Plus className="size-3.5"/> New agent
         </button>}>
         {snapshot.agentError?<p role="alert" className="rounded-xl border border-amber-500/30 p-4 text-[12px] text-[var(--settings-warning-ink)]">
@@ -2705,25 +2705,25 @@ function AgentsView({snapshot,view,host,onChanged}:{
         </p>:snapshot.agents.length?(
           <div className="agent-profile-grid">
             {snapshot.agents.map(agent=>(
-              <article key={agent.id} className="agent-profile-card p-4">
+              <article key={agent.id} className="agent-profile-card p-5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-center gap-2">
                     <Bot className="size-5 shrink-0 text-muted-foreground"/>
-                    <div className="min-w-0"><p className="truncate text-[13px] font-semibold">{agent.name}</p>
-                    <p className="text-[10px] text-muted-foreground">/{agent.slug}</p></div>
+                    <div className="min-w-0"><p className="truncate text-[14px] font-semibold">{agent.name}</p>
+                    <p className="text-[11px] text-muted-foreground">/{agent.slug}</p></div>
                   </div>
-                  <span className={cx("rounded-full px-2 py-1 text-[10px]",agent.active?"agent-profile-enabled":"bg-muted text-muted-foreground")}>
+                  <span className={cx("rounded-full px-2.5 py-1 text-[11px] font-medium",agent.active?"agent-profile-enabled":"bg-muted text-muted-foreground")}>
                     {agent.active?"Enabled":"Archived"}
                   </span>
                 </div>
-                <p className="mt-3 line-clamp-2 text-[11px] text-muted-foreground">{agent.description||"No description"}</p>
-                <p className="mt-2 truncate text-[10px] text-muted-foreground">Model: {agent.modelId||"Unassigned"}</p>
-                <div className="mt-4 flex gap-2 border-t border-border/70 pt-3">
-                  <button type="button" className="agent-profile-action rounded-lg border border-border px-3 py-1.5 text-[14px] hover:bg-muted" onClick={()=>startEdit(agent)}>
+                <p className="mt-3 line-clamp-2 text-[12px] leading-5 text-muted-foreground">{agent.description||"No description"}</p>
+                <p className="mt-2.5 truncate text-[11px] text-muted-foreground">Model: {agent.modelId||"Unassigned"}</p>
+                <div className="mt-5 flex gap-2 border-t border-border/70 pt-4">
+                  <button type="button" className="agent-profile-action rounded-lg border border-border px-4 py-2 text-[13px] font-medium hover:bg-muted" onClick={()=>startEdit(agent)}>
                     {agent.readOnly?"View":"Edit"} profile
                   </button>
                   {!agent.readOnly&&agent.active&&host.archiveAgent?
-                    <button type="button" disabled={busy} className="agent-profile-action rounded-lg px-3 py-1.5 text-[14px] text-muted-foreground hover:text-[var(--settings-danger-ink)]" onClick={()=>void archive(agent)}>Archive</button>:null}
+                    <button type="button" disabled={busy} className="agent-profile-action rounded-lg px-4 py-2 text-[13px] font-medium text-muted-foreground hover:text-[var(--settings-danger-ink)]" onClick={()=>void archive(agent)}>Archive</button>:null}
                 </div>
               </article>
             ))}
@@ -2735,10 +2735,10 @@ function AgentsView({snapshot,view,host,onChanged}:{
       <Section title="Available templates" description="Existing platform agent profiles. Copy a template into your account before making changes.">
         <div className="agent-profile-grid">
           {(snapshot.agentTemplates||[]).map(agent=>(
-            <button type="button" key={agent.id} onClick={()=>startNew(agent)} className="agent-profile-card p-4 text-left hover:border-[var(--profile-accent)]">
-              <p className="text-[12px] font-medium">{agent.name}</p>
-              <p className="mt-1 line-clamp-2 text-[10px] text-muted-foreground">{agent.description||"Reusable agent template"}</p>
-              <p className="mt-2 text-[14px] text-[var(--profile-accent)]">Create from template →</p>
+            <button type="button" key={agent.id} onClick={()=>startNew(agent)} className="agent-profile-card p-5 text-left hover:border-[var(--profile-accent)]">
+              <p className="text-[13px] font-semibold">{agent.name}</p>
+              <p className="mt-1.5 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{agent.description||"Reusable agent template"}</p>
+              <p className="mt-2.5 text-[13px] font-medium text-[var(--profile-accent-ink)]">Create from template →</p>
             </button>
           ))}
         </div>
@@ -2785,19 +2785,19 @@ function CustomizeView({
   }
   if(view === "subagents") {
     return <Section title="Subagent profiles" description="The same account-owned agent registry as Settings → Agents. No duplicate browser-only definitions.">
-      <div className="space-y-3">
+      <div className="space-y-4">
         {snapshot.agents.length ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {snapshot.agents.map(agent=><div key={agent.id} className="rounded-xl border border-border/70 p-3">
-              <p className="text-[12px] font-medium">{agent.name}</p>
-              <p className="mt-1 text-[10px] text-muted-foreground">{agent.slug} · {agent.active?"Enabled":"Archived"} · {agent.modelId||"No model"}</p>
-              <p className="mt-2 text-[11px] text-muted-foreground">{agent.description}</p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {snapshot.agents.map(agent=><div key={agent.id} className="rounded-2xl border border-border/70 p-4 sm:p-5">
+              <p className="text-[13px] font-semibold">{agent.name}</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">{agent.slug} · {agent.active?"Enabled":"Archived"} · {agent.modelId||"No model"}</p>
+              <p className="mt-2.5 text-[12px] leading-5 text-muted-foreground">{agent.description}</p>
             </div>)}
           </div>
         ):<p className="text-[12px] text-muted-foreground">No personal agent profiles saved yet.</p>}
         {snapshot.agentError?<p role="alert" className="text-[11px] text-[var(--settings-warning-ink)]">{snapshot.agentError}</p>:null}
         {host.openSettingsUnit?<button type="button" onClick={()=>host.openSettingsUnit?.("agents")}
-          className="rounded-lg border border-border px-4 py-2 text-[12px] hover:bg-muted">Create or edit agents →</button>:null}
+          className="min-h-11 rounded-full border border-border px-5 py-2.5 text-[12px] font-medium hover:bg-muted">Create or edit agents →</button>:null}
       </div>
     </Section>;
   }
