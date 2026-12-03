@@ -3,25 +3,27 @@ import assert from "node:assert/strict";
 import { listAuthorizedCmsSites, requireCmsSiteAccess, resolveCmsSiteAccess, readCmsSiteSelector, readCmsAssistantSiteSelector, isCmsThemeEditorRoute, createAuthorizedCmsSite } from "./cms-authority.js";
 
 const OWNER = "au_siteowner56789";
+const OWNER_ACCOUNT = "acct_siteowner56789";
 const OTHER = "au_otheractor123";
+const OTHER_ACCOUNT = "acct_otheraccount123";
 const owned = [
   {
-    id: "site_sdk", account_id: OWNER, slug: "agentsam-sdk",
+    id: "site_sdk", account_id: OWNER_ACCOUNT, slug: "agentsam-sdk",
     name: "AgentSam SDK", primary_domain: "agentsam.inneranimalmedia.com",
     worker_id: "wr_agentsam_sdk", status: "active", has_pages: 1,
   },
   {
-    id: "site_empty", account_id: OWNER, slug: "new-site",
+    id: "site_empty", account_id: OWNER_ACCOUNT, slug: "new-site",
     name: "New site", primary_domain: null, worker_id: null,
     status: "draft", has_pages: 0,
   },
   {
-    id: "site_remote", account_id: OWNER, slug: "fuelnfreetime",
+    id: "site_remote", account_id: OWNER_ACCOUNT, slug: "fuelnfreetime",
     name: "Fuel N Free Time", primary_domain: "fuelnfreetime.com",
     worker_id: "fuelnfreetime", status: "active", has_pages: 0,
   },
   {
-    id: "site_private", account_id: OTHER, slug: "other-business",
+    id: "site_private", account_id: OTHER_ACCOUNT, slug: "other-business",
     name: "Private customer", primary_domain: null, worker_id: null,
     status: "active", has_pages: 0,
   },
@@ -41,14 +43,16 @@ function fixture(projectRows = []) {
         },
       };
       if (/FROM cms_sites s/.test(sql)) {
-        assert.match(sql, /s.account_id\s*=\s*\?/);
+        assert.match(sql, /FROM account_memberships m/);
+        assert.match(sql, /JOIN actor_accounts aa ON aa.account_id = s.account_id/);
         assert.match(sql, /s.status\s*!=\s*'archived'/);
         assert.match(sql, /cp.site_id\s*=\s*s.id/);
         assert.match(sql, /cp.status\s*<>\s*'archived'/);
         assert.doesNotMatch(sql, /project_id|project_slug|is_active|is_homepage/);
-        return { bind(actor) { return { all: async () => ({
-          results: owned.filter(row => row.account_id === actor &&
-            row.status !== "archived" && (!row.worker_id || row.has_pages)),
+        return { bind(actor) { const account = actor === OWNER ? OWNER_ACCOUNT : OTHER_ACCOUNT; return { all: async () => ({
+          results: owned.filter(row => row.account_id === account &&
+            row.status !== "archived" && (!row.worker_id || row.has_pages))
+            .map(row => ({ ...row, membership_role: actor === OWNER ? 'owner' : 'viewer' })),
         }) }; } };
       }
       throw new Error("Unexpected database query: " + sql);
@@ -142,7 +146,7 @@ test("SDK site is visible from cms_sites without legacy page/project identity", 
   assert.deepEqual(sites.map(s => s.slug), ["agentsam-sdk", "new-site"]);
   const sdk = sites[0];
   assert.equal(sdk.id, "site_sdk");
-  assert.equal(sdk.account_id, OWNER);
+  assert.equal(sdk.account_id, OWNER_ACCOUNT);
   assert.equal(Object.hasOwn(sdk, "project_id"), false);
   assert.equal(Object.hasOwn(sdk, "workspace_id"), false);
   assert.equal(sdk.source, "shared-d1");
@@ -156,12 +160,14 @@ test("cross-account sites and unconfigured remote sites are not exposed", async 
   const db = fixture();
   assert.deepEqual(await listAuthorizedCmsSites(db, OTHER), [
     {
-      id: "site_private", account_id: OTHER, slug: "other-business", name: "Private customer",
+      id: "site_private", account_id: OTHER_ACCOUNT, slug: "other-business", name: "Private customer",
       domain: null, primary_domain: null, domain_aliases_json: null, settings_json: null,
       worker_id: null, status: "active", is_default: false, updated_at: null, page_count: 0,
-      source: "shared-d1", role: "owner", can_edit: true, can_publish: true,
+      source: "shared-d1", role: "viewer", can_edit: false, can_publish: false,
     },
   ]);
+  assert.equal((await requireCmsSiteAccess(db, OTHER, "other-business", "read")).ok, true);
+  assert.equal((await requireCmsSiteAccess(db, OTHER, "other-business", "write")).status, 403);
   assert.equal((await requireCmsSiteAccess(db, OTHER, "agentsam-sdk")).status, 404);
   assert.equal((await requireCmsSiteAccess(db, OWNER, "fuelnfreetime")).status, 404);
 });
@@ -196,7 +202,7 @@ test("site-scoped operations require an explicit authorized site; project IDs ar
 
 
 test('Local Studio creates the site row under its authenticated account and shared settings contract', async () => {
-  const account = OWNER;
+  const account = OWNER_ACCOUNT;
   const captured = { insert: null, defaultUpdate: null };
   const row = {
     id: 'cmssite_created12345678', account_id: account, name: 'New customer site',
@@ -207,6 +213,7 @@ test('Local Studio creates the site row under its authenticated account and shar
     prepare(sql) {
       return {
         bind(...values) {
+          if (/FROM auth_users u/.test(sql)) return { first: async () => ({ account_id: account, role: 'owner' }) };
           if (/SELECT id FROM cms_sites WHERE account_id/.test(sql)) return { first: async () => null };
           if (/INSERT INTO cms_sites/.test(sql)) return { run: async () => { captured.insert = values; } };
           if (/UPDATE cms_sites SET is_default/.test(sql)) return { run: async () => { captured.defaultUpdate = values; } };
@@ -216,12 +223,12 @@ test('Local Studio creates the site row under its authenticated account and shar
       };
     },
   };
-  const created = await createAuthorizedCmsSite(db, account, {
+  const created = await createAuthorizedCmsSite(db, OWNER, {
     name: row.name, slug: row.slug, primary_domain: row.primary_domain,
     status: 'draft', is_default: false, settings: { store: { homeTitle: 'A real site' } },
   });
   assert.equal(created.id, row.id);
-  assert.equal(captured.insert[1], account, 'tenant comes from the authenticated actor');
+  assert.equal(captured.insert[1], account, 'account_id resolves from the authenticated actor membership');
   assert.equal(captured.insert[3], row.slug);
   assert.equal(captured.insert[7], 'draft');
   assert.equal(captured.insert[8], 0);
