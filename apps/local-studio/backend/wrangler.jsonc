@@ -96,6 +96,11 @@
     {
       "binding": "PLUGIN_CATALOG",
       "service": "agentsam-plugin-mcp"
+    },
+    {
+      "binding": "INNERANIMALMEDIA",
+      "service": "inneranimalmedia",
+      "remote": true
     }
   ],
   "vpc_services": [
