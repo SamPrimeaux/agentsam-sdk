@@ -826,7 +826,7 @@ if (command === 'ast') {
   catch (e) { reportCliError(e); process.exitCode = 1; }
 } else if (command === 'document') {
   try { await (await import('./commands/document.js')).runDocument(rest); }
-  catch (e) { reportCliError(e); process.exitCode = 1; }
+  catch (e) { reportCliError(e); process.exitCode = Number.isInteger(e?.exitCode) ? e.exitCode : 1; }
 } else if (['index', 'search', 'repo'].includes(command)) {
   try {
     const commands = await import('./commands/knowledge.js');
