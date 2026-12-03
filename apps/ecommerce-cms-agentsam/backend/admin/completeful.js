@@ -121,7 +121,7 @@ async function status(env) {
     provider: "completeful",
     api_base: await completefulApiBase(env),
     key_mode: mode,
-    credential_source: env.COMPLETEFUL_CREDENTIAL_SOURCE || (mode === "missing" ? null : "worker_secret"),
+    credential_source: mode === "missing" ? null : "account_vault",
     setup_href: "/settings/keys?add=completeful",
     allow_live_writes: completefulLiveWritesAllowed(env),
     primary_shop: primaryShop,

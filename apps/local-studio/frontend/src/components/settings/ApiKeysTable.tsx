@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { KeyRound, Loader2, ShieldCheck, Trash2 } from "lucide-react";
+import { KeyRound, Loader2, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   accountInventoryRequest,
@@ -18,6 +18,7 @@ const SERVICE_LABELS: Record<string, string> = {
   grok: "xAI / Grok",
   cursor: "Cursor",
   cloudflare: "Cloudflare",
+  completeful: "Completeful",
   meshy: "Meshy",
   resend: "Resend",
   tavily: "Tavily",
@@ -35,11 +36,17 @@ function canonicalProvider(service: string): string {
 }
 
 function providerStatus(
-  service: string,
+  secret: VaultSecret,
   inventory: AccountInventoryPayload | null,
   selected: boolean,
 ): string {
-  const provider = canonicalProvider(service);
+  const provider = canonicalProvider(secret.service);
+  if (provider === "completeful") {
+    if (secret.validation_status === "connected") return "Connected";
+    if (secret.validation_status === "auth_error") return "Authentication failed";
+    if (secret.validation_status === "degraded") return "Connection check failed";
+    return "Not checked";
+  }
   if (!MODEL_PROVIDER_IDS.has(provider)) return "Not checked";
   if (!selected) return "Not selected";
   if (!inventory) return "Not checked";
@@ -81,6 +88,7 @@ export function ApiKeysTable({
   const [error, setError] = useState<string | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [testingId, setTestingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -126,6 +134,41 @@ export function ApiKeysTable({
     }
   }
 
+  async function setDefaultConnection(id: string) {
+    setError(null);
+    try {
+      const response = await vaultRequest<{ error?: string }>(
+        "/api/vault/providers/completeful/connection",
+        { method: "POST", body: { credential_id: id } },
+      );
+      if (!response.ok) throw new Error(response.data.error || "Could not select Completeful connection");
+      await load();
+      onChanged?.();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not select Completeful connection");
+    }
+  }
+
+  async function testConnection(id: string) {
+    setTestingId(id);
+    setError(null);
+    try {
+      const response = await vaultRequest<{ error?: string; status?: string }>(
+        `/api/vault/secrets/${encodeURIComponent(id)}/test`,
+        { method: "POST" },
+      );
+      if (!response.ok) throw new Error(response.data.error || "Provider connection check failed");
+      await load();
+      onChanged?.();
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : "Provider connection check failed";
+      await load();
+      setError(message);
+    } finally {
+      setTestingId(null);
+    }
+  }
+
   if (loading) {
     return (
       <div className="flex min-h-56 items-center justify-center rounded-2xl bg-card shadow-hairline">
@@ -156,7 +199,7 @@ export function ApiKeysTable({
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl bg-card shadow-hairline">
-          <div className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,1fr)_9rem_8rem] gap-4 border-b border-border px-5 py-3 text-xs font-medium uppercase tracking-wider text-muted-foreground md:grid">
+          <div className="hidden grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,1fr)_9rem_12rem] gap-4 border-b border-border px-5 py-3 text-xs font-medium uppercase tracking-wider text-muted-foreground md:grid">
             <span>Name</span>
             <span>Service</span>
             <span>Secret</span>
@@ -172,12 +215,12 @@ export function ApiKeysTable({
                 || SERVICE_LABELS[providerId]
                 || secret.service
                 || "—";
-              const status = providerStatus(secret.service, inventory, selected);
+              const status = providerStatus(secret, inventory, selected);
               const confirming = confirmId === secret.id;
               return (
                 <li
                   key={secret.id}
-                  className="grid gap-4 px-5 py-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,1fr)_9rem_8rem] md:items-center"
+                  className="grid gap-4 px-5 py-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,1fr)_9rem_12rem] md:items-center"
                 >
                   <div className="flex min-w-0 items-center gap-3">
                     <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-accent">
@@ -198,6 +241,27 @@ export function ApiKeysTable({
                   </p>
                   <p className="text-sm text-muted-foreground">{formatUnixDate(secret.updated_at)}</p>
                   <div className="flex flex-wrap justify-start gap-1 md:justify-end">
+                    {providerId === "completeful" ? (
+                      <>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={testingId === secret.id || revoking === secret.id}
+                          onClick={() => void testConnection(secret.id)}
+                        >
+                          {testingId === secret.id ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+                          Test
+                        </Button>
+                        {secret.is_default_connection ? (
+                          <span className="inline-flex h-8 items-center rounded-md px-2 text-xs font-medium text-muted-foreground">Default</span>
+                        ) : (
+                          <Button type="button" variant="ghost" size="sm" onClick={() => void setDefaultConnection(secret.id)}>
+                            Use
+                          </Button>
+                        )}
+                      </>
+                    ) : null}
                     {confirming ? (
                       <>
                         <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmId(null)}>
