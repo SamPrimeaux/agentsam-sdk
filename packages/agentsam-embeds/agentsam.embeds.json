@@ -732,7 +732,8 @@
         ],
         "double_opt_in": true,
         "delay_ms": 0,
-        "source_type": "form"
+        "source_type": "form",
+        "kind": "signup"
       },
       "editor_fields": [
         {
@@ -869,7 +870,8 @@
         "double_opt_in": true,
         "dismissible": true,
         "delay_ms": 3000,
-        "source_type": "popup"
+        "source_type": "popup",
+        "kind": "signup"
       },
       "editor_fields": [
         {
@@ -1293,7 +1295,8 @@
         "campaign_ref": "",
         "utm_passthrough": true,
         "consent_text": "",
-        "delay_ms": 0
+        "delay_ms": 0,
+        "kind": "signup"
       },
       "editor_fields": [
         {

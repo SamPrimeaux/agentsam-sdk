@@ -23,4 +23,4 @@ into that public path, without adding another source implementation.
   an account-enrollment requirement for an existing dashboard user.
 - The embedded Assistant is demonstrative unless a supported AI service is connected.
 
-- App Store shared Assistant preview: `/primetech/experience/?assistantPreview=1#tour` (same popup code, simulated delivery only).
+- The App Store product showcase now renders the PrimeTech assistant as a reusable, data-driven template; it no longer depends on an iframe to this route. The standalone public mount remains available for legacy direct links while the App Store migration is reviewed.
