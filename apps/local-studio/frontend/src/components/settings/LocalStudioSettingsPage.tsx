@@ -12,6 +12,7 @@ import { AppsManagementPage } from "./AppsManagementPage";
 import { BrowserSettings } from "./BrowserSettings";
 import { RuntimeManagerPage } from "@/components/runtime/RuntimeManagerPage";
 import { PlatformNavigationSettings } from "./PlatformNavigationSettings";
+import { HooksManagementPage } from "./HooksManagementPage";
 
 export function LocalStudioSettingsPage({
   unitId,
@@ -75,6 +76,7 @@ export function LocalStudioSettingsPage({
         if (unit === "themes" && view === "navigation") return <PlatformNavigationSettings />;
         if (unit === "customize" && view === "apps") return <AppsManagementPage />;
         if (unit === "customize" && view === "companions") return <InnerAnimalCompanionsPage />;
+        if (unit === "customize" && view === "hooks") return <HooksManagementPage />;
         if (unit === "network" && view === "browser") return <BrowserSettings />;
         return null;
       }}
