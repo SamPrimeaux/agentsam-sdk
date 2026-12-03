@@ -88,13 +88,17 @@ test('typed lookup stays in its own store and does not guess formats or revision
   ]);
 });
 
-test('CLI rejects unsupported flags before making a request', async () => {
+test('CLI reports structured usage errors before making a request', async () => {
   let err = '';
   assert.equal(await runDesign(['get', canvasId, '--revision', '01'], {
     error: text => { err += text; },
     request() { assert.fail('unexpected request'); },
-  }), 1);
+  }), 2);
   assert.match(err, /positive integer/);
+  assert.equal(await runDesign(['unknown'], { error: text => { err += text; } }), 2);
+  assert.match(err, /Unknown design command/);
+  assert.equal(await runDesign(['get'], { error: text => { err += text; } }), 2);
+  assert.match(err, /design --help/);
 });
 
 

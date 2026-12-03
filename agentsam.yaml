@@ -452,6 +452,7 @@ cli:
     - mcp
     - eval
     - ast
+    - document
     - index
     - search
     - memory
@@ -460,6 +461,7 @@ cli:
     - codebaseindex
     - site
     - brand
+    - design
     - workflows
     - plan
     - security

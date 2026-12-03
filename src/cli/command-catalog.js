@@ -108,6 +108,7 @@ export const CLI_COMMAND_CATALOG = Object.freeze([
   },
   { id: 'eval', summary: 'Context fixtures and live eval telemetry', topic: 'runtime', skill: 'agentsam-app-fundamentals' },
   { id: 'ast', summary: 'Inspect live code AST and creative resource objects without an index', topic: 'work', common: true, usage: ['agentsam ast symbols NAME [--cwd PATH]', 'agentsam ast match --pattern PATTERN --lang python [--cwd PATH]', 'agentsam ast scene FILE.gltf [--cwd PATH]', 'agentsam ast cad FILE.json [--cwd PATH]'] },
+  { id: 'document', summary: 'Inspect and extract PDFs locally with page-level evidence', topic: 'work', usage: ['agentsam document doctor', 'agentsam document inspect FILE.pdf', 'agentsam document extract FILE.pdf --output NEW_DIRECTORY [--start-page N] [--end-page N] [--render] [--ocr auto|off|required]'] },
   { id: 'index', summary: 'Plan/run incremental AST (+ optional embeddings)', topic: 'work', skill: 'agentsam-codebaseindex', operation: 'codebaseindex.ingest' },
   { id: 'search', summary: 'Retrieve indexed code/text', topic: 'work', skill: 'agentsam-codebaseindex' },
   { id: 'memory', summary: 'Source-backed long-horizon memory via authorized remote MCP', topic: 'work',

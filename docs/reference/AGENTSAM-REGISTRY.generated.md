@@ -8,7 +8,7 @@
 
 | Source authority | Count | Meaning |
 | --- | ---: | --- |
-| `src/cli/command-catalog.js` | 82 | Registered top-level CLI command entries |
+| `src/cli/command-catalog.js` | 84 | Registered top-level CLI command entries |
 | `protocol/capabilities/manifest.json` | 93 | Capability and agent-primitive declarations |
 | `src/lib/setup/recipes.js` | 4 | Native prerequisite install recipes |
 | `apps/*/agentsam.app.json and packages/*/agentsam.app.json` | 7 | APP manifests discoverable from this checkout |
@@ -42,9 +42,11 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam db` | runtime | Discover account-connected stores; query D1 and perform explicitly authorized writes; manage project SQLite |
 | `agentsam deploy` | runtime | Graduate intentionally to cloud |
 | `agentsam deploy-receipt` | runtime | Merkle deploy/checkpoint receipts |
+| `agentsam design` | work | Find and read saved Local Studio designs and scenes |
 | `agentsam dev` | work | Run this project’s npm dev script |
 | `agentsam dockerize` | create | Build/run supported containers |
 | `agentsam doctor` | start | Offline toolchain diagnosis with repair commands |
+| `agentsam document` | work | Inspect and extract PDFs locally with page-level evidence |
 | `agentsam engine` | runtime | Discover, audit, benchmark, and govern local AI engines |
 | `agentsam env` | start | Provider profile / shell loader helpers |
 | `agentsam eval` | runtime | Context fixtures and live eval telemetry |

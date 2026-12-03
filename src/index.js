@@ -334,5 +334,7 @@ export {
   finalizeInboundOAuth,
 } from '../packages/identity/src/index.js';
 
+export { discoverPdfRuntime, inspectPdf, extractPdf } from './sam/adapters/pdf-document.js';
+
 export const version = pkg.version;
 export const name = pkg.name;

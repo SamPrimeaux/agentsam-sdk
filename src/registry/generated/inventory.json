@@ -6,7 +6,7 @@
     "packages/catalog/generated/packages.json"
   ],
   "counts": {
-    "commands": 82,
+    "commands": 84,
     "capabilities": 93,
     "packages": 55
   },
@@ -697,6 +697,18 @@
       "operation": null
     },
     {
+      "id": "document",
+      "aliases": [],
+      "summary": "Inspect and extract PDFs locally with page-level evidence",
+      "topic": "work",
+      "usage": [
+        "agentsam document doctor",
+        "agentsam document inspect FILE.pdf",
+        "agentsam document extract FILE.pdf --output NEW_DIRECTORY [--start-page N] [--end-page N] [--render] [--ocr auto|off|required]"
+      ],
+      "operation": null
+    },
+    {
       "id": "index",
       "aliases": [],
       "summary": "Plan/run incremental AST (+ optional embeddings)",
@@ -782,6 +794,18 @@
         "agentsam brand"
       ],
       "operation": "brand.scan"
+    },
+    {
+      "id": "design",
+      "aliases": [],
+      "summary": "Find and read saved Local Studio designs and scenes",
+      "topic": "work",
+      "usage": [
+        "agentsam design list [--source canvas|scene|all] [--kind <kind>] [--json]",
+        "agentsam design get <canvas_id|sketch_id> [--revision <n>] [--expect-hash <sha256>] [--json]",
+        "agentsam design history <canvas_id> [--json]"
+      ],
+      "operation": null
     },
     {
       "id": "workflows",
