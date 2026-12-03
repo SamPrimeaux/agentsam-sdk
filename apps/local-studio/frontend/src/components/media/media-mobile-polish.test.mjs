@@ -29,3 +29,23 @@ test("Mobile grid preserves selection, menus and real media previews", () => {
   assert.match(style, /agentsam-media-tabs::-webkit-scrollbar/);
   assert.match(style, /agentsam-media-thumb\.is-video img \{ object-fit: cover/);
 });
+
+test("Suggested Files is a bounded recent feed with real previews and a useful empty state", () => {
+  const home = read("MediaFilesHome.tsx");
+  const style = read("media-library.css");
+  assert.match(home, /return tab === "suggested" \? rows\.slice\(0, 50\) : rows/);
+  assert.match(home, /Recently added and updated/);
+  assert.match(home, /PrivateSvgPreview/);
+  assert.match(home, /No recent files match these filters/);
+  assert.match(home, /Connect storage/);
+  assert.match(style, /@container files-workspace \(min-width: 1600px\)[\s\S]*repeat\(5, minmax\(0, 1fr\)\)/);
+  assert.doesNotMatch(style, /@container files-workspace \(min-width: 1600px\)[\s\S]*repeat\(6,/);
+});
+
+test("Library keeps real creation covers and caps wide-screen artifact grids at five columns", () => {
+  const surface = read("../../../../../../packages/agentsam-work/src/frontend/surfaces/ArtifactsSurface.tsx");
+  const theme = read("../../../../../../packages/agentsam-work/src/frontend/theme.css");
+  assert.match(surface, /CREATIVE_WIDGET_COVERS/);
+  assert.match(surface, /<img src={option\.cover}/);
+  assert.match(theme, /@container \(min-width:1080px\).*repeat\(5,minmax\(0,1fr\)\)/);
+});

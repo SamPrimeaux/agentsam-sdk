@@ -1878,7 +1878,7 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
 .agentsam-artifact-hub__pagination button:focus-visible {outline:2px solid var(--agentsam-work-accent);outline-offset:2px;}
 .agentsam-artifact-hub__saved {margin-top:23px;}
 .agentsam-artifact-hub__items {display:grid;gap:10px;margin-top:11px;}
-.agentsam-artifact-hub__items.is-grid {grid-template-columns:repeat(3,minmax(0,1fr));}
+.agentsam-artifact-hub__items.is-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
 .agentsam-artifact-hub__items.is-list {grid-template-columns:minmax(0,1fr);}
 .agentsam-artifact-hub__item {display:flex;flex-direction:column;min-width:0;overflow:hidden;border:1px solid var(--agentsam-work-border);border-radius:11px;background:var(--agentsam-work-panel);transition:border-color 140ms ease,background 140ms ease;}
 .agentsam-artifact-hub__item:hover {border-color:color-mix(in srgb,var(--agentsam-work-accent) 45%,var(--agentsam-work-border));background:var(--agentsam-work-panel-subtle);}
@@ -1955,6 +1955,11 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
 }
 @container (max-width:660px) {.agentsam-artifact-hub__create-grid {grid-template-columns:repeat(3,minmax(0,1fr));}}
 @container (max-width:330px) {.agentsam-artifact-hub__create-grid {grid-template-columns:repeat(2,minmax(0,1fr));}}
+/* Artifact cards respond to the actual library surface width, not the device
+   viewport. Wide workspaces stop at five calm columns; tablets use three/four. */
+@container (min-width:600px) {.agentsam-artifact-hub__items.is-grid {grid-template-columns:repeat(3,minmax(0,1fr));}}
+@container (min-width:840px) {.agentsam-artifact-hub__items.is-grid {grid-template-columns:repeat(4,minmax(0,1fr));}}
+@container (min-width:1080px) {.agentsam-artifact-hub__items.is-grid {grid-template-columns:repeat(5,minmax(0,1fr));}}
 
 /* Host-driven workflow library surface. It adds no routes or persistence. */
 .aw-workflows {
