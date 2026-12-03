@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, FolderOpen, Laptop } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, FolderOpen, Laptop, SquarePen } from "lucide-react";
+import { IconAction } from "@/components/ui/icon-action";
 import { Composer } from "@/components/workbench/composer";
 import { CodeBranchPicker } from "./code-branch-picker";
 import { MessageList } from "@/components/workbench/thread";
@@ -20,13 +21,21 @@ export function CodeWorkspace({ active = true }: Props) {
   const projects = useWorkStore(state => state.projects);
   const activeCodeProjectId = useWorkStore(state => state.activeCodeProjectId);
   const activeCodeSessionId = useWorkStore(state => state.activeCodeSessionId);
+  const codeSessionIds = useWorkStore(state => state.codeSessionIds);
   const chats = useWorkStore(state => state.chats);
+  const setActiveCodeSession = useWorkStore(state => state.setActiveCodeSession);
   const setActiveCodeProject = useWorkStore(state => state.setActiveCodeProject);
+  const sideTabs = useWorkStore(state => state.sideTabs);
+  const openSideTab = useWorkStore(state => state.openSideTab);
+  const setActiveSideTab = useWorkStore(state => state.setActiveSideTab);
   const createCodeSession = useWorkStore(state => state.createCodeSession);
 
   const codeProject = projects.find(project => project.id === activeCodeProjectId) ?? null;
   const codeChat = chats.find(chat => chat.id === activeCodeSessionId) ?? null;
   const streaming = useWorkStore(state => Boolean(activeCodeSessionId && state.streamingIds.includes(activeCodeSessionId)));
+  const activeCodeSessionIndex = activeCodeSessionId ? codeSessionIds.indexOf(activeCodeSessionId) : -1;
+  const previousCodeSessionId = activeCodeSessionIndex >= 0 ? codeSessionIds[activeCodeSessionIndex + 1] ?? null : null;
+  const nextCodeSessionId = activeCodeSessionIndex > 0 ? codeSessionIds[activeCodeSessionIndex - 1] ?? null : null;
 
   const projectOptions = useMemo(() => [...projects].sort((a, b) =>
     Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (b.updatedAt || 0) - (a.updatedAt || 0)), [projects]);
@@ -47,6 +56,11 @@ export function CodeWorkspace({ active = true }: Props) {
     setActiveCodeProject(id);
     setConnectOpen(false);
     setConnectNew(false);
+    if (id) {
+      const filesTab = sideTabs.find(tab => tab.kind === "files" && !tab.url?.startsWith("/template-draft?"));
+      if (filesTab) setActiveSideTab(filesTab.id);
+      else openSideTab("files", { title: "Files", ephemeral: false });
+    }
   }
 
   return (
@@ -57,6 +71,24 @@ export function CodeWorkspace({ active = true }: Props) {
       data-code-primary="conversation"
       aria-label="Code workspace"
     >
+      <header className="code-workspace__header" aria-label="Code conversation navigation">
+        <div className="code-workspace__header-leading">
+          <IconAction label="Previous code session" hint="Previous code session" disabled={!previousCodeSessionId}
+            onClick={() => previousCodeSessionId && setActiveCodeSession(previousCodeSessionId)}>
+            <ArrowLeft size={17} aria-hidden="true" />
+          </IconAction>
+          <IconAction label="Next code session" hint="Next code session" disabled={!nextCodeSessionId}
+            onClick={() => nextCodeSessionId && setActiveCodeSession(nextCodeSessionId)}>
+            <ArrowRight size={17} aria-hidden="true" />
+          </IconAction>
+          <IconAction label="New code session" hint="New code session" onClick={() => createCodeSession()}>
+            <SquarePen size={18} aria-hidden="true" />
+          </IconAction>
+          <div className="code-workspace__header-title" title={codeChat?.title ?? "Code"}>
+            {codeChat?.title ?? "Code"}
+          </div>
+        </div>
+      </header>
       <div className="code-workspace__body">
         <div className="code-workspace__start">
           {showThread ? (

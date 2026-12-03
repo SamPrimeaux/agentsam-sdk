@@ -24,6 +24,37 @@
   overflow: hidden;
 }
 
+.code-workspace__header {
+  display: flex;
+  flex: 0 0 48px;
+  align-items: center;
+  min-width: 0;
+  height: 48px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+}
+
+.code-workspace__header-leading {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+
+.code-workspace__header-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 8px;
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 520;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .code-workspace__start {
   display: flex;
   flex: 1 1 auto;
@@ -508,3 +539,7 @@
 .code-gauge-advanced { display:flex; flex-direction:column; gap:12px; }
 .code-gauge-advanced label { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .code-gauge-advanced select { background:var(--nav-surface,var(--muted)); color:var(--nav-text,var(--foreground)); padding:6px; border-radius:6px; }
+
+@media (max-width:900px) {
+  .code-workspace__header { display:none; }
+}

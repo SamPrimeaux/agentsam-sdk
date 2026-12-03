@@ -57,10 +57,33 @@ test('macOS titlebar reuses shell navigation and side stage without changing hos
   const css = source('platform-console.css');
   assert.match(shell, /const desktopChrome = !embedded && usesIntegratedDesktopChrome\(\)/);
   assert.match(shell, /onSideToggle=\{toggleSharedSideStage\}/);
-  assert.match(shell, /onNew=\{value.onCreateConversation\}/);
+  assert.match(shell, /showAgentSamControls=\{isConversation\}/);
+  assert.match(shell, /sideOpen=\{state\.sideOpen\}/);
+  assert.match(chrome, /as-desktop-side-stage-toggle/);
+  assert.match(shell, /isConversation && !desktopChrome/);
   assert.match(chrome, /useNav\(\)/);
+  assert.match(chrome, /aria-label=\{open \? "Close main menu" : "Open main menu"\}/);
+  assert.match(chrome, /agentsam-desktop-thread-nav-slot/);
+  assert.match(chrome, /agentsam-chat-header-mode-slot/);
+  assert.match(shell, /agentsam-chat-header-actions-slot/);
   assert.match(chrome, /data-tauri-drag-region/);
-  assert.match(chrome, /history.back\(\)/);
-  assert.match(css, /\[data-desktop-chrome="true"\]/);
+  assert.doesNotMatch(chrome, /history\.(back|forward)\(\)/);
+  assert.match(css, /padding-top:32px/);
+  assert.match(css, /height:32px/);
+  assert.match(css, /platform-console-topbar \{ display:none !important/);
   assert.doesNotMatch(chrome, /traffic-light.*button/);
+});
+
+test('desktop chrome preserves AgentSam Chat/Work and visited-thread navigation while Code remains separate', () => {
+  const shell = source('AgentSamShell.tsx');
+  const page = source('AgentSamPage.tsx');
+  assert.match(shell, /productSwitcher: \{/);
+  assert.match(shell, /active: isCodeApplication \? 'code' : 'agentsam'/);
+  assert.match(shell, /<CodeWorkspace active=\{isCodeApplication\} \/>/);
+  assert.match(page, /const globalModeControl = isAgentSamConversationRoute && empty/);
+  assert.match(page, /<Nav.ModeSwitcher \/>/);
+  assert.match(page, /visitThread\(-1\)/);
+  assert.match(page, /visitThread\(1\)/);
+  assert.match(page, /globalHeaderTargets\.threadNav \? createPortal\(leadingControls/);
+  assert.match(page, /globalHeaderTargets\.mode \? createPortal\(globalModeControl \|\| activeCompanionControl/);
 });

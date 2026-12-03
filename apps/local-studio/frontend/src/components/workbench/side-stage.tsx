@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type ReactNode } from "react";
 import { AgentConversationSurface } from "@inneranimalmedia/agentsam-workbench/agent";
-import { Box, Database, ExternalLink, FileCode, Film, Globe, Layers, Maximize2, Minimize2, MoreHorizontal, Plus, Target, Users, X, LayoutGrid, ArrowLeft, ArrowRight, GripVertical, LoaderCircle, CheckCircle2 } from "lucide-react";
+import { Box, Database, ExternalLink, FileCode, Film, Globe, Layers, Maximize2, Minimize2, MoreHorizontal, Plus, Target, Users, X, LayoutGrid, ArrowLeft, ArrowRight, GripVertical, LoaderCircle, CheckCircle2, PanelLeftClose, PanelRightClose } from "lucide-react";
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { Button } from "@/components/ui/button";
 import { SplitHandle } from "@/components/shell/split-handle";
@@ -125,7 +125,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   // preserve cached tab state, draft text and conversations for re-enabling.
   const hasPrimaryChat = Boolean(primaryChat);
   const visibleTabs = (registry.loaded && !registry.error ? tabs.filter(registered) : tabs)
-    .filter(item => (!codeActive || item.kind !== "files") && (!hasPrimaryChat || item.kind !== "design"));
+    .filter(item => !hasPrimaryChat || item.kind !== "design");
   const codeChatTabId = codeSessionId ? `primary-code-chat:${codeSessionId}` : null;
   const showingCodeChat = Boolean(codeActive && workFocused && codeChatTabId && activeId === codeChatTabId);
   const showingPrimaryChat = Boolean(hasPrimaryChat && primaryChatSelected);
@@ -218,6 +218,18 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-background" data-qa-region="side-stage">
       <div data-desktop-stage-tabs="" className="flex h-12 items-center gap-1 border-b border-border px-2">
+        <div className="flex shrink-0 items-center gap-0.5" data-side-stage-controls="">
+          <IconAction type="button" variant="ghost" label="Close Side Stage"
+            hint="Hide the current workspace panel" onClick={() => setSideOpen(false)}>
+            {sideDock === "left" ? <PanelLeftClose className="size-4" /> : <PanelRightClose className="size-4" />}
+          </IconAction>
+          {onFocusToggle ? <IconAction type="button" variant="ghost"
+            label={workFocused ? "Exit fullscreen" : "Enter fullscreen"}
+            hint={workFocused ? "Restore the split workspace" : "Expand the editor and keep AgentSam available"}
+            onClick={onFocusToggle}>
+            {workFocused ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </IconAction> : null}
+        </div>
         <div className="scrollbar-thin flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {primaryChat ? <button
             type="button"
@@ -403,20 +415,6 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
           hint="Open Media in its dedicated workspace"
           onClick={() => window.dispatchEvent(new CustomEvent("agentsam:navigate", { detail: { to: "/media" } }))}
         ><ExternalLink className="size-4" /></IconAction>}
-        {onFocusToggle && (
-          <Button
-            type="button"
-            size="sm"
-            variant={workFocused ? "secondary" : "ghost"}
-            className="h-8 shrink-0 gap-1.5 px-2 text-xs"
-            aria-label={workFocused ? "Exit fullscreen" : "Enter fullscreen"}
-            title={workFocused ? "Exit fullscreen and restore the split" : "Expand workspace and float the chat"}
-            onClick={onFocusToggle}
-          >
-            {workFocused ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-            <span>{workFocused ? "Exit fullscreen" : "Fullscreen"}</span>
-          </Button>
-        )}
       </div>
 
       <div className="min-h-0 flex-1" data-agentsam-annotation-scope="" data-side-stage-kind={showingPrimaryChat || showingCodeChat ? "primary-chat" : tab?.kind || "newtab"}>
@@ -472,9 +470,10 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         </>}
       </div>
 
-      {workFocused && codeActive && codeChat && codeSessionId && !showingCodeChat ? (
+      {workFocused && codeActive && codeSessionId && !showingCodeChat ? (
         <div
           className="agentsam-fullview-chat"
+          data-fullview-composer="true"
           style={{
             "--agentsam-fullview-chat-width": fullViewChatWidth + "px",
             "--agentsam-fullview-chat-height": fullViewChatHeight + "px",
@@ -490,12 +489,12 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
             onClick={() => setFullViewChatOpen((value) => !value)}
           >
             <Users className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate">{codeChat.title || "AgentSam"}</span>
+            <span className="min-w-0 flex-1 truncate">{codeChat?.title || "AgentSam"}</span>
             {fullViewChatOpen ? <Minimize2 className="size-4 shrink-0" /> : <Maximize2 className="size-4 shrink-0" />}
           </button>
           {fullViewChatOpen ? (
             <div className="min-h-0 flex-1 overflow-y-auto border-b border-border">
-              <MessageList messages={codeChat.messages} chatId={codeSessionId} streaming={codeStreaming} />
+              <MessageList messages={codeChat?.messages ?? []} chatId={codeSessionId} streaming={codeStreaming} />
             </div>
           ) : null}
           <div className="shrink-0 border-t border-border p-2">

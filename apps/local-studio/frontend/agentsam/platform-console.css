@@ -324,26 +324,36 @@
   .platform-console .agentsam-nav-compact-only { display: none; }
 }
 
-/* Packaged macOS only: one integrated toolbar, with real system traffic lights.
-   The existing nav and workspace remain the same flex children. */
-.agentsam-shell[data-desktop-chrome="true"] { position:relative; padding-top:44px; box-sizing:border-box; }
-.as-desktop-window-chrome { position:absolute; inset:0 0 auto; z-index:55; height:44px; display:flex; align-items:center; gap:4px; padding:0 8px 0 0; background:var(--nav-sidebar); color:var(--nav-text); border-bottom:1px solid var(--nav-border); user-select:none; }
-.as-desktop-traffic-space { flex:0 0 92px; height:100%; }
-.as-desktop-drag-space { flex:1 1 auto; height:100%; min-width:12px; }
-.as-desktop-window-context { min-width:0; max-width:min(340px,32vw); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; font-weight:500; padding:6px 10px; border-radius:7px; background:var(--nav-surface); }
-.as-desktop-window-chrome button { flex:none; display:grid; place-items:center; width:30px; height:30px; border:0; border-radius:7px; color:var(--nav-muted); background:transparent; }
-.as-desktop-window-chrome button:hover,.as-desktop-window-chrome button[aria-pressed="true"] { color:var(--nav-text); background:var(--nav-hover); }
-.as-desktop-window-chrome button:focus-visible { outline:2px solid var(--nav-accent); outline-offset:-2px; }
+/* Packaged desktop frame follows the supplied three-state reference:
+   left = native traffic lights + app navigation + AgentSam thread history;
+   center = AgentSam Chat/Work (when applicable) + Side Stage toggle;
+   the remaining titlebar stays draggable. */
+.agentsam-shell[data-desktop-chrome="true"] { position:relative; padding-top:32px; box-sizing:border-box; }
+.agentsam-shell[data-desktop-chrome="true"] .platform-console-topbar { display:none !important; }
+.as-desktop-window-chrome { position:absolute; inset:0 0 auto; z-index:55; height:32px; display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; padding:0 8px 0 0; background:var(--nav-canvas); color:var(--nav-text); border-bottom:1px solid var(--nav-border); user-select:none; }
+.as-desktop-window-leading { grid-column:1; display:flex; align-items:center; gap:4px; min-width:0; height:100%; }
+.as-desktop-traffic-space { flex:0 0 68px; height:100%; }
+.as-desktop-window-center { grid-column:2; justify-self:center; display:flex; align-items:center; justify-content:center; gap:8px; min-width:0; height:100%; }
+.as-desktop-drag-space { grid-column:3; min-width:8px; height:100%; }
+.as-desktop-window-leading > button,
+.as-desktop-window-center > button { flex:none; display:grid; place-items:center; width:24px; min-width:24px; height:24px; min-height:24px; padding:0; border:0; border-radius:6px; color:var(--nav-muted); background:transparent; }
+.as-desktop-window-leading > button:hover,
+.as-desktop-window-center > button:hover,
+.as-desktop-window-leading > button[aria-pressed="true"],
+.as-desktop-window-center > button[aria-pressed="true"] { color:var(--nav-text); background:var(--nav-hover); }
+.as-desktop-window-leading > button:focus-visible,
+.as-desktop-window-center > button:focus-visible { outline:2px solid var(--nav-accent); outline-offset:-2px; }
+.as-desktop-window-mode-slot { display:flex; align-items:center; justify-content:center; flex:none; min-width:0; }
+.as-desktop-window-mode-slot:empty { display:none; }
+.as-desktop-window-center .agentsam-global-mode-control { display:flex; align-items:center; justify-content:center; width:auto; min-width:0; min-height:0; max-width:none; gap:0; }
+.as-desktop-window-center .agentsam-global-mode-control .as-nav-mode-switch { display:flex; align-items:center; justify-content:center; flex:none; width:144px; min-width:144px; height:24px; min-height:24px; box-sizing:border-box; padding:2px; gap:2px; border-radius:999px; }
+.as-desktop-window-center .agentsam-global-mode-control .as-nav-mode-switch > button { display:flex; align-items:center; justify-content:center; flex:1 1 0; width:auto; min-width:0; height:20px; min-height:20px; padding:0 10px; border:0; border-radius:999px; font-size:12px; line-height:1; white-space:nowrap; }
+.as-desktop-window-center .agentsam-active-companion-control { display:flex; align-items:center; min-height:24px; max-width:180px; }
+.as-desktop-thread-nav-slot { display:flex; align-items:center; gap:2px; min-width:0; }
+.as-desktop-thread-nav-slot .agentsam-topbar-leading { display:flex; align-items:center; gap:2px; }
+.as-desktop-thread-nav-slot .agentsam-topbar-leading > button { width:24px; min-width:24px; height:24px; min-height:24px; padding:0; }
 .agentsam-shell[data-desktop-chrome="true"] > .as-nav-sidenav-reserve { height:100%; }
 @container studio-stage (max-width:760px) {
   .agentsam-shell[data-desktop-chrome="true"] .platform-console-assistant { position:relative; inset:auto; width:auto; max-width:calc(100% - 12px); box-shadow:none; }
   .agentsam-shell[data-desktop-chrome="true"] .platform-console-stage > .studio-separator { position:relative; inset:auto; display:flex; width:12px; flex:0 0 12px; }
 }
-
-/* Do not duplicate the new-chat, title or Side Stage controls in the web toolbar.
-   Previous/next visited thread remain distinct from native window history. */
-.agentsam-shell[data-desktop-chrome="true"] .agentsam-global-chat-context > .agentsam-header-action,
-.agentsam-shell[data-desktop-chrome="true"] .agentsam-global-chat-title,
-.agentsam-shell[data-desktop-chrome="true"] .agentsam-start-stage-toggle,
-.agentsam-shell[data-desktop-chrome="true"] .agentsam-topbar-browser-actions { display:none; }
-.agentsam-shell[data-desktop-chrome="true"] .as-desktop-window-chrome button:disabled { opacity:.38; }

@@ -8,6 +8,10 @@ type SideDock = 'left' | 'right';
 export function useShellSideStageLayout(compactViewport: boolean) {
   const sideOpen = useWorkStore(state => state.sideOpen);
   const sideFocused = useWorkStore(state => state.sideFocused);
+  const sideTabs = useWorkStore(state => state.sideTabs);
+  const activeSideTabId = useWorkStore(state => state.activeSideTabId);
+  const activeSideTab = activeSideTabId ? sideTabs.find(tab => tab.id === activeSideTabId) : sideTabs[0];
+  const filesWorkspaceActive = activeSideTab?.kind === "files";
   const workSurface = useWorkStore(state => state.workSurface);
   const setSideOpen = useWorkStore(state => state.setSideOpen);
   const setSideFocused = useWorkStore(state => state.setSideFocused);
@@ -22,6 +26,9 @@ export function useShellSideStageLayout(compactViewport: boolean) {
       return 390;
     }
   });
+
+  const [filesWorkspaceWidth, setFilesWorkspaceWidth] = useState(768);
+  const [filesWorkspaceWidthReady, setFilesWorkspaceWidthReady] = useState(false);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const requestedStageWidth = useRef<number | undefined>(undefined);
@@ -43,7 +50,35 @@ export function useShellSideStageLayout(compactViewport: boolean) {
     }
   }, [globalAssistantWidth]);
 
-  const splitMax = () => Math.max(260, (stageRef.current?.clientWidth ?? 900) - 344);
+  useEffect(() => {
+    const fallback = Math.max(420, Math.min(960, Math.round(window.innerWidth * 0.5)));
+    try {
+      const stored = Number(localStorage.getItem("agentsam.studio.filesPanelWidth"));
+      if (Number.isFinite(stored) && stored >= 420 && stored <= 5120) setFilesWorkspaceWidth(stored);
+      else setFilesWorkspaceWidth(fallback);
+    } catch {
+      setFilesWorkspaceWidth(fallback);
+    }
+    setFilesWorkspaceWidthReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!filesWorkspaceWidthReady) return;
+    try {
+      localStorage.setItem("agentsam.studio.filesPanelWidth", String(filesWorkspaceWidth));
+    } catch {
+      // Layout remains usable when storage is unavailable.
+    }
+  }, [filesWorkspaceWidth, filesWorkspaceWidthReady]);
+
+  const splitMax = () => Math.max(420, (stageRef.current?.clientWidth ?? (typeof window === "undefined" ? 900 : window.innerWidth - 48)) - 344);
+  const requestedWidth = filesWorkspaceActive ? filesWorkspaceWidth : globalAssistantWidth;
+  const minimumWidth = filesWorkspaceActive ? 420 : 260;
+  const sideStageWidth = Math.min(requestedWidth, splitMax());
+  const setRequestedWidth = (width: number) => {
+    if (filesWorkspaceActive) setFilesWorkspaceWidth(width);
+    else setGlobalAssistantWidth(width);
+  };
 
   const resizeSideStage = (delta: number) => {
     const max = splitMax();
@@ -53,11 +88,11 @@ export function useShellSideStageLayout(compactViewport: boolean) {
       requestedStageWidth.current = max;
     }
     const requested = Math.max(
-      260,
-      (requestedStageWidth.current ?? Math.min(globalAssistantWidth, max)) + delta,
+      minimumWidth,
+      (requestedStageWidth.current ?? Math.min(requestedWidth, max)) + delta,
     );
     requestedStageWidth.current = requested;
-    setGlobalAssistantWidth(Math.min(max, requested));
+    setRequestedWidth(Math.min(max, requested));
   };
 
   const finishSideStageResize = () => {
@@ -68,15 +103,15 @@ export function useShellSideStageLayout(compactViewport: boolean) {
 
   const toggleSideStageFocus = () => {
     requestedStageWidth.current = undefined;
-    if (sideFocused) setGlobalAssistantWidth(width => Math.min(width, splitMax()));
+    if (sideFocused) setRequestedWidth(Math.min(requestedWidth, splitMax()));
     setSideFocused(!sideFocused);
   };
 
   const stageSeparator = (dock: SideDock) => (
     <SplitHandle
       label={sideFocused ? 'Restore layout' : 'Resize Side Stage'}
-      value={sideFocused ? undefined : globalAssistantWidth}
-      min={260}
+      value={sideFocused ? undefined : sideStageWidth}
+      min={minimumWidth}
       max={splitMax()}
       onDrag={delta => resizeSideStage(dock === 'left' ? delta : -delta)}
       onDragEnd={finishSideStageResize}
@@ -86,7 +121,7 @@ export function useShellSideStageLayout(compactViewport: boolean) {
 
   return {
     stageRef,
-    globalAssistantWidth,
+    sideStageWidth,
     globalAssistantFocused: sideFocused,
     stageSeparator,
     toggleSideStageFocus,
