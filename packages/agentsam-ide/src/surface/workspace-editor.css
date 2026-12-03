@@ -1026,8 +1026,7 @@
   .asi-statusbar { display:none; }
 }
 
-/* Codex-style workspace composition: keep the editor central and the project
-   explorer at the far right. Narrow panes retain the existing Files/Editor switch. */
+/* Codex-style layout: Monaco remains central and the active project's explorer is on the right. */
 @media (min-width:761px) {
   .asi-ide[data-explorer-side="right"] .asi-main {
     grid-template-columns:minmax(0,1fr) 7px minmax(150px,var(--asi-sidebar-width,235px));
@@ -1043,6 +1042,9 @@
     border-left:1px solid var(--asi-border);
   }
 }
+.asi-ide .asi-explorer-toggle { color:var(--primary,var(--asi-ink)); }
+.asi-ide .asi-explorer-toggle:hover { color:var(--primary,var(--asi-ink)); }
+
 
 .asi-ide .asi-toolbar nav > .asi-explorer-toggle {
   color:var(--asi-accent);

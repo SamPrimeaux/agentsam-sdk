@@ -455,14 +455,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         {tab?.kind === "database" ? <DatabaseStage /> : null}
         {tab?.kind === "data" ? <DataArtifactStage tab={tab} /> : null}
         {tab?.kind === "apps" ? <AppLibraryStage /> : null}
-        {tab?.kind === "newtab" ? codeActive ? <div className="flex h-full flex-col items-center justify-center gap-8 px-6 text-sm text-muted-foreground">
-          <div className="grid w-full max-w-sm grid-cols-2 gap-2">
-            <button type="button" className="rounded-xl border border-border bg-muted/50 p-5 text-left text-foreground hover:bg-muted" onClick={() => openSideTab('browser', { ephemeral: false })}><Globe className="mb-4 size-4" />Browser</button>
-            <button type="button" className="rounded-xl border border-border bg-muted/50 p-5 text-left text-foreground hover:bg-muted" onClick={() => openSideTab('files', { ephemeral: false })}><FileCode className="mb-4 size-4" />Files</button>
-            <button type="button" className="rounded-xl border border-border bg-muted/50 p-5 text-left text-foreground hover:bg-muted" onClick={() => openSideTab('terminal', { ephemeral: false })}><TerminalIcon className="mb-4 size-4" />Terminal</button>
-
-          </div>
-        </div> : <NewTabStage tab={tab} /> : null}
+        {tab?.kind === "newtab" ? <NewTabStage tab={tab} /> : null}
         {tab?.kind === "item" ? <ItemStage tab={tab} /> : null}
         {tab?.kind === "terminal" ? <TerminalPane variant="side" /> : null}
         {tab?.kind === "goal" ? <GoalEditor chatId={tab.parentChatId ?? undefined} /> : null}

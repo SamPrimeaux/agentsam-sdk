@@ -2,7 +2,7 @@
  * Side Stage Files is a host of the shared @inneranimalmedia/agentsam-ide UI.
  * It must not maintain a second explorer/Monaco implementation.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, FolderOpen, FolderPlus, GitBranch, Monitor, Plus, RefreshCw, Settings2 } from 'lucide-react';
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { AgentSamFilesystem, type AgentSamFilesystemSource, type AgentSamFilesystemContext, type IDEFileSource, type IDEFileSourceId } from '@inneranimalmedia/agentsam-ide/surface';
@@ -42,13 +42,20 @@ const descriptions: Record<IDEFileSourceId, string> = {
   docker: 'Docker container filesystem — optional local isolation provider; not required for local machine access',
 };
 
-export function FilesStage({ tab, active = true, onRequestFocus, projectId, onProjectSelect, codeMode = false }: {
-  tab: SideTab;
+const EMPTY_FILES_STAGE_TAB: Pick<SideTab, 'fileId' | 'attachedResource'> = { fileId: null, attachedResource: null };
+
+export function FilesStage({ tab = EMPTY_FILES_STAGE_TAB, active = true, onRequestFocus, projectId, onProjectSelect, codeMode = false, editorStateKey, onNewWorkspaceTab, toolbarContextAddon, toolbarActionsAddon, explorerSide = 'right' }: {
+  tab?: Pick<SideTab, 'fileId' | 'attachedResource'>;
   active?: boolean;
   onRequestFocus?: () => void;
   projectId?: string | null;
   onProjectSelect?: (id: string) => void;
   codeMode?: boolean;
+  editorStateKey?: string;
+  onNewWorkspaceTab?: () => void;
+  toolbarContextAddon?: ReactNode;
+  toolbarActionsAddon?: ReactNode;
+  explorerSide?: 'left' | 'right';
 }) {
   const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const [terminalOpen, setTerminalOpen] = useState(false);
@@ -94,6 +101,11 @@ export function FilesStage({ tab, active = true, onRequestFocus, projectId, onPr
         projectId={projectId}
         onProjectSelect={onProjectSelect}
         codeMode={codeMode}
+        editorStateKey={editorStateKey}
+        onNewWorkspaceTab={onNewWorkspaceTab}
+        toolbarContextAddon={toolbarContextAddon}
+        toolbarActionsAddon={toolbarActionsAddon}
+        explorerSide={explorerSide}
       />
     </div>
     {active && terminalOpen && (codeMode || canOpenTerminal) ? <section className="h-[36%] min-h-28 shrink-0 border-t border-border" aria-label="Workspace terminal">
@@ -103,7 +115,7 @@ export function FilesStage({ tab, active = true, onRequestFocus, projectId, onPr
 }
 
 
-function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect, onSourceChange, codeMode = false }: { tab: Pick<SideTab, 'fileId' | 'attachedResource'>; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: (preferredSessionId?: string) => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void; onSourceChange?: (source: IDEFileSourceId) => void; codeMode?: boolean }) {
+function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerminal, onTerminalAvailabilityChange, projectId, onProjectSelect, onSourceChange, codeMode = false, editorStateKey, onNewWorkspaceTab, toolbarContextAddon, toolbarActionsAddon, explorerSide = 'right' }: { tab: Pick<SideTab, 'fileId' | 'attachedResource'>; active: boolean; terminalOpen: boolean; canOpenTerminal: boolean; onToggleTerminal: (preferredSessionId?: string) => void; onTerminalAvailabilityChange: (unavailable: boolean) => void; projectId?: string | null; onProjectSelect?: (id: string) => void; onSourceChange?: (source: IDEFileSourceId) => void; codeMode?: boolean; editorStateKey?: string; onNewWorkspaceTab?: () => void; toolbarContextAddon?: ReactNode; toolbarActionsAddon?: ReactNode; explorerSide?: 'left' | 'right' }) {
   const project = useWorkStore(state => state.projects.find(item => item.id === (projectId === undefined ? state.activeProjectId : projectId)) ?? null);
   const { user, isPending: identityPending } = useCurrentUserState();
   const browserScope = !identityPending && user?.id ? user.id : '';
@@ -299,6 +311,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     : source === 'r2' ? 'Cloudflare R2' : source === 'drive' ? 'Google Drive'
     : source === 'container' ? 'Cloudflare Container' : 'Docker container';
   const toolbarContext = <div className="work-files-context">
+    {toolbarContextAddon}
     <select aria-label="File source" value={source} onChange={event => setSource(event.target.value as IDEFileSourceId)}>
       <option value="local">Local machine</option><option value="browser-folder">Browser folder</option><option value="github">GitHub</option><option value="r2">Cloudflare R2</option>
       <option value="drive">Google Drive</option><option value="container">Cloudflare Container filesystem</option><option value="docker">Docker container filesystem</option>
@@ -355,6 +368,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     </div>
   );
   const toolbarActions = <div className="work-files-toolbar-actions">
+    {toolbarActionsAddon}
     {codeMode || (source === 'local' && canOpenTerminal) ? terminalControls : null}
     {source === 'local' && !codeMode ? <>
       <IconAction type="button" variant="ghost" label="Runtime settings" onClick={openRuntimeSettings}><Settings2 className="size-4"/></IconAction>
@@ -405,19 +419,21 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
       sourceId="local" onSourceSelect={setSource}
       initialFilePath={path} renderMarkdown={renderIDEWorkspaceMarkdown}
       toolbarContext={<span className="work-files-context-pill">Conversation attachment · {tab.attachedResource.name}</span>}
-      palette={palette} hideSourceRail explorerSide="right" onContextChange={publishFilesystemContext}/>;
+      editorStateKey={editorStateKey} onNewTab={onNewWorkspaceTab} explorerSide={explorerSide}
+      palette={palette} hideSourceRail onContextChange={publishFilesystemContext}/>;
   }
   if (source === 'browser-folder' && !browserWorkspace) return <AgentSamFilesystem
     sources={localSources} sourceId="browser-folder" onSourceSelect={setSource}
-    hideSourceRail explorerSide="right" palette={palette} error={browserResumeHint ? 'Reconnect the previously selected browser folder to restore access.' : undefined}
+    hideSourceRail explorerSide={explorerSide} editorStateKey={editorStateKey} onNewTab={onNewWorkspaceTab} palette={palette} error={browserResumeHint ? 'Reconnect the previously selected browser folder to restore access.' : undefined}
     setup={<button type="button" className="rounded-md border border-border px-3 py-2 text-sm" onClick={()=>void (browserResumeHint ? reconnectBrowserFolder() : openBrowserFolder())}>
       {browserResumeHint ? 'Reconnect browser folder' : 'Choose browser folder'}
     </button>} />;
 
   if(source!=='local' && source!=='browser-folder')return <section className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" data-surface={codeMode ? 'code' : undefined} aria-label="Connected file source">
     <div className="min-h-0 flex-1"><RemoteFilesSource active={active} source={source} onSelect={setSource}
-      palette={palette} hostConnected={Boolean(project?.kind==='filesystem'&&ready)} explorerSide="right"
-      toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail /></div>
+      palette={palette} hostConnected={Boolean(project?.kind==='filesystem'&&ready)}
+      toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail
+      editorStateKey={editorStateKey} onNewTab={onNewWorkspaceTab} explorerSide={explorerSide} /></div>
   </section>;
   const connectDialog = <Dialog open={active && connectOpen} onOpenChange={setConnectOpen}>
     <DialogContent>
@@ -434,9 +450,10 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
             sources={localSources} sourceId="browser-folder" onSourceSelect={setSource}
             initialFilePath={projectFile?.path}
             toolbarContext={<span className="work-files-context-pill" title="Limited browser folder compatibility">Browser folder · {browserWorkspaceName}</span>}
+            editorStateKey={editorStateKey} onNewTab={onNewWorkspaceTab} explorerSide={explorerSide}
             toolbarActions={<IconAction type="button" variant="ghost" label="Connect native host"
               onClick={()=>{setBrowserWorkspace(null);setBrowserWorkspaceName('');setSource('local');setConnectOpen(true);}}><Monitor className="size-4"/></IconAction>}
-            palette={palette} hideSourceRail explorerSide="right" showHostModes onContextChange={publishFilesystemContext}/>}
+            palette={palette} hideSourceRail showHostModes onContextChange={publishFilesystemContext}/>}
     </div>
     {connectDialog}
   </section>;
@@ -444,8 +461,8 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   if (!project || projectNeedsConnection(project) || !ready)
     return <div className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" data-surface={codeMode ? 'code' : undefined}>
       <AgentSamFilesystem sources={localSources} sourceId="local" onSourceSelect={setSource}
-        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail explorerSide="right"
-        palette={palette} onContextChange={publishFilesystemContext} setup={<>
+        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail explorerSide={explorerSide}
+        editorStateKey={editorStateKey} onNewTab={onNewWorkspaceTab} palette={palette} onContextChange={publishFilesystemContext} setup={<>
       {sourceNotice?<p role="alert" className="p-3 text-xs text-destructive">{sourceNotice}</p>:null}
       <section className="mx-3 mt-3 rounded-lg border border-border bg-card/50 p-3 text-xs" aria-label="Reconnect workspace files">
         <div className="flex items-center justify-between gap-2">
@@ -492,7 +509,8 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
       <AgentSamFilesystem renderMarkdown={renderIDEWorkspaceMarkdown}
         sources={localSources} sourceId="local" onSourceSelect={setSource}
         initialFilePath={projectFile?.path}
-        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail explorerSide="right"
+        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail explorerSide={explorerSide}
+        editorStateKey={editorStateKey} onNewTab={onNewWorkspaceTab}
         onFileSaved={mirrorSavedFile} onFileRenamed={mirrorRenamedFile} onFileDeleted={mirrorDeletedFile}
         palette={palette} lsp={lsp} showHostModes onContextChange={publishFilesystemContext}/>
     </div>

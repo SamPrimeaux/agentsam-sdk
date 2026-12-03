@@ -19,6 +19,7 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepPrimAPI_MakePrism.hxx>
+#include <BRepPrimAPI_MakeSphere.hxx>
 #include <BRepPrimAPI_MakeRevol.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Tool.hxx>
@@ -189,6 +190,8 @@ void applyFeature(Model &m, const Obj &o) {
   else if (t == "cylinder")
     s = BRepPrimAPI_MakeCylinder(positive(o, "radius"), positive(o, "height"))
             .Shape();
+  else if (t == "sphere")
+    s = BRepPrimAPI_MakeSphere(positive(o, "radius")).Shape();
   else if (t == "revolve") {
     double a = val(o, "angle", 360);
     if (std::abs(a) < 1e-7 || std::abs(a) > 360)

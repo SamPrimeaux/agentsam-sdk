@@ -1,6 +1,6 @@
 /**
- * Browser OCCT adapter. Hosts inject the OpenCascade.js loader so each app can
- * resolve its own WASM asset URL and keep the 50 MB kernel out of initial loads.
+ * Browser OCCT adapter. Hosts inject an app-specific OpenCascade.js loader so
+ * each app can ship a minimal, lazy-loaded WASM profile for its real operations.
  * All Boolean and GLB-export logic lives here rather than in each app.
  */
 export type CadParameters = {

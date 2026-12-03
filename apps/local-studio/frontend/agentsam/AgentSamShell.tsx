@@ -714,7 +714,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
             ? <iframe ref={embeddedHomeFrame} title="AgentSam admin home" src="/ecommerce-cms-agentsam/admin/home.html?__agentsamEmbedded=1"
                 className="agentsam-embedded-home-frame h-full min-h-0 w-full flex-1 border-0" />
             : <Outlet />}</main>
-          {codeVisited ? <div className="agentsam-code-route" hidden={!isCodeApplication}><CodeWorkspace active={isCodeApplication} /></div> : null}
+          {codeVisited ? <div className="agentsam-code-route" hidden={!isCodeApplication}><CodeWorkspace active={isCodeApplication} onSideStageToggle={toggleSharedSideStage} /></div> : null}
           {state.sideOpen && !compactViewport && resolvedSideDock === 'right' ? <>
             {stageSeparator('right')}
             <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": sideStageWidth + "px" } as CSSProperties}>
@@ -776,16 +776,15 @@ function toggleSharedSideStage() {
     if (state.activeApplication === "code") {
       const activeTab = state.sideTabs.find(tab => tab.id === state.activeSideTabId);
       const filesTab = state.sideTabs.find(tab => tab.kind === "files" && !tab.url?.startsWith("/template-draft?"));
-      if (activeTab?.kind === "newtab" && !filesTab) {
-        state.convertSideTab(activeTab.id, "files", { title: "Files", ephemeral: false });
-      } else if (filesTab && (!activeTab || activeTab.kind === "newtab")) {
-        state.setActiveSideTab(filesTab.id);
-      } else if (activeTab) {
+      const newTab = state.sideTabs.find(tab => tab.kind === "newtab");
+      if (activeTab) {
         state.setSideOpen(true);
       } else if (filesTab) {
         state.setActiveSideTab(filesTab.id);
+      } else if (newTab) {
+        state.setActiveSideTab(newTab.id);
       } else {
-        state.openSideTab("files", { title: "Files", ephemeral: false });
+        state.openSideTab("newtab", { title: "New tab", ephemeral: false });
       }
       return;
     }

@@ -31,4 +31,10 @@ for (const record of source.parts) {
   const file = path.join(publicDir, record.deliveryPath);
   if (!existsSync(file) || statSync(file).size !== record.deliveryBytes) throw new Error("Missing or changed source asset: " + record.deliveryPath);
 }
-console.log("SamSketch assets verified: 20 compositions, 47 source parts, " + source.previews + " authored previews.");
+const occtDir = path.join(root, "src/vendor/occt");
+const occtJs = path.join(occtDir, "opencascade.samsketch.js");
+const occtWasm = path.join(occtDir, "opencascade.samsketch.wasm");
+if (!existsSync(occtJs) || !existsSync(occtWasm)) throw new Error("SamSketch browser OCCT profile is incomplete.");
+const occtWasmBytes = statSync(occtWasm).size;
+if (occtWasmBytes > 8 * 1024 * 1024) throw new Error("SamSketch browser OCCT profile exceeded its 8 MiB raw WASM budget.");
+console.log("SamSketch assets verified: 20 compositions, 47 source parts, " + source.previews + " authored previews, and a " + (occtWasmBytes / 1024 / 1024).toFixed(2) + " MiB browser OCCT profile.");

@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><title>SamSketch OCCT smoke</title></head><body>starting
+<script type="module">
+try {
+  const { createBooleanGLB } = await import('/src/cad.ts');
+  const before = performance.getEntriesByType('resource').filter(x => x.name.includes('opencascade.samsketch.wasm')).length;
+  const glb = await createBooleanGLB({ outerRadius: 1.2, cutterRadius: 0.78, cutX: 0.65, cutY: 0, cutZ: 0.2 });
+  const magic = new DataView(glb).getUint32(0, true).toString(16);
+  const wasmRequests = performance.getEntriesByType('resource').filter(x => x.name.includes('opencascade.samsketch.wasm')).length;
+  document.body.textContent = JSON.stringify({ ok: true, bytes: glb.byteLength, magic, wasmRequestsBefore: before, wasmRequestsAfter: wasmRequests });
+} catch (error) {
+  document.body.textContent = JSON.stringify({ ok: false, error: String(error), stack: error?.stack });
+}
+</script></body></html>
