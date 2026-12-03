@@ -13,7 +13,29 @@ SELECT
   l.id,
   CASE
     WHEN l.user_id GLOB 'au_*' THEN l.user_id
-    WHEN l.user_id = 'sam_primeaux' THEN 'au_8a5b76b737a9f14c'
+    WHEN EXISTS (
+      SELECT 1
+      FROM auth_users u
+      JOIN account_memberships m
+        ON m.account_id = COALESCE(u.default_account_id, u.id)
+       AND m.user_id = u.id
+       AND m.role = 'owner'
+       AND m.status = 'active'
+      WHERE u.status = 'active'
+        AND (u.user_key = l.user_id OR u.superadmin_group_id = l.user_id)
+    ) THEN (
+      SELECT COALESCE(u.default_account_id, u.id)
+      FROM auth_users u
+      JOIN account_memberships m
+        ON m.account_id = COALESCE(u.default_account_id, u.id)
+       AND m.user_id = u.id
+       AND m.role = 'owner'
+       AND m.status = 'active'
+      WHERE u.status = 'active'
+        AND (u.user_key = l.user_id OR u.superadmin_group_id = l.user_id)
+      ORDER BY CASE WHEN u.default_account_id IS NOT NULL THEN 0 ELSE 1 END
+      LIMIT 1
+    )
     WHEN l.user_id IN ('platform', 'system') THEN l.user_id
     WHEN l.person_uuid IS NOT NULL AND TRIM(l.person_uuid) != '' THEN 'person:' || l.person_uuid
     WHEN l.tenant_id IS NOT NULL AND TRIM(l.tenant_id) != '' THEN 'tenant:' || l.tenant_id
