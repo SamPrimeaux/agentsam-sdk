@@ -15,6 +15,7 @@ await build({
  bundle:true,platform:'browser',format:'iife',target:'es2022',jsx:'automatic',
  define:{'import.meta.env.DEV':'false'},
  loader:{'.svg':'dataurl'},
+ define:{'import.meta.env.DEV':'false'},
  outdir:out,entryNames:'app',minify:true,logLevel:'info',
  alias:{
   '@inneranimalmedia/agentsam-workbench/creative-covers':resolve(root,'packages/agentsam-workbench/dist/widgets/creative-covers.js'),
