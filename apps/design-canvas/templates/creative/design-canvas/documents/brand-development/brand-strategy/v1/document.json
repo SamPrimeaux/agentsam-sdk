@@ -1,0 +1,293 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Brand Strategy",
+    "subtitle": "The strategic blueprint connecting business objectives, customer needs, competitive choices and a coherent brand experience.",
+    "blocks": [
+      {
+        "id": "brand_strategy_working_draft",
+        "type": "callout",
+        "tone": "info",
+        "text": "Working template. Replace guidance with verified information and approved decisions. Keep evidence, assumptions and recommendations distinct. Do not mark this document approved until its review gate is complete."
+      },
+      {
+        "id": "brand_strategy_purpose_heading",
+        "type": "heading",
+        "text": "Purpose and document boundary",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_purpose_body",
+        "type": "paragraph",
+        "text": "Define the strategic choices that connect business objectives to customer value, differentiation and a consistent brand experience. Brand Strategy establishes the choices and logic of the brand. Brand Positioning will sharpen the intended competitive place; the Marketing Plan will turn strategy into execution."
+      },
+      {
+        "id": "brand_strategy_section_01_heading",
+        "type": "heading",
+        "text": "Executive strategic thesis",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_section_01_guidance",
+        "type": "paragraph",
+        "text": "Summarize the central strategic choice in a short, decision-oriented statement. Explain the opportunity and why this approach is preferable to the alternatives."
+      },
+      {
+        "id": "brand_strategy_section_01_prompts",
+        "type": "bullet_list",
+        "items": [
+          "The strategic opportunity",
+          "The audience and problem to prioritize",
+          "The central choice the organization is making"
+        ]
+      },
+      {
+        "id": "brand_strategy_section_02_heading",
+        "type": "heading",
+        "text": "Business context and objectives",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_section_02_guidance",
+        "type": "paragraph",
+        "text": "Describe the organization, business model, current offerings, operating constraints and outcomes the brand must support."
+      },
+      {
+        "id": "brand_strategy_section_02_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Business model and revenue or service model",
+          "Products, services and strategic initiatives",
+          "Business objectives and constraints",
+          "How the vision and mission shape the strategy"
+        ]
+      },
+      {
+        "id": "brand_strategy_section_03_heading",
+        "type": "heading",
+        "text": "Market landscape",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_section_03_guidance",
+        "type": "paragraph",
+        "text": "Analyze the market conditions that matter to the brand. Distinguish observed facts from forecasts and assumptions."
+      },
+      {
+        "id": "brand_strategy_section_03_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Category structure and relevant market shifts",
+          "Customer expectations and emerging needs",
+          "Distribution, technology, regulatory or cultural factors",
+          "Sources, dates and confidence for important claims"
+        ]
+      },
+      {
+        "id": "brand_strategy_section_04_heading",
+        "type": "heading",
+        "text": "Target audiences and segments",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_section_04_guidance",
+        "type": "paragraph",
+        "text": "Define the audience groups that matter most and the evidence behind prioritization. Avoid vague demographic descriptions without behavioral relevance."
+      },
+      {
+        "id": "brand_strategy_section_04_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Priority segments and the job each is trying to complete",
+          "Needs, motivations, barriers and decision criteria",
+          "Buying or adoption context",
+          "Segments intentionally deprioritized"
+        ]
+      },
+      {
+        "id": "brand_strategy_section_05_heading",
+        "type": "heading",
+        "text": "Customer problems and unmet needs",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_section_05_guidance",
+        "type": "paragraph",
+        "text": "Explain the customer problems the brand is best positioned to address. Rank problems by importance and fit with the organization’s capabilities."
+      },
+      {
+        "id": "brand_strategy_section_05_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Problem statements in customer language",
+          "Evidence of frequency, urgency and impact",
+          "Current workarounds and unmet needs",
+          "Where the organization has a credible ability to help"
+        ]
+      },
+      {
+        "id": "brand_strategy_section_06_heading",
+        "type": "heading",
+        "text": "Competitive and alternative landscape",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_section_06_guidance",
+        "type": "paragraph",
+        "text": "Compare direct competitors, indirect alternatives and the option of doing nothing. Evaluate the value customers perceive rather than only visual identity."
+      },
+      {
+        "id": "brand_strategy_section_06_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Direct competitors and their propositions",
+          "Indirect substitutes and internal workarounds",
+          "Points of parity required to be credible",
+          "Gaps or opportunities supported by evidence"
+        ]
+      },
+      {
+        "id": "brand_strategy_section_07_heading",
+        "type": "heading",
+        "text": "Differentiation and value proposition",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_section_07_guidance",
+        "type": "paragraph",
+        "text": "Define the specific value the brand can own and the reasons the difference matters to the audience."
+      },
+      {
+        "id": "brand_strategy_section_07_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Meaningful points of difference",
+          "Functional and emotional value",
+          "Reasons to believe and proof requirements",
+          "Claims the organization should not make"
+        ]
+      },
+      {
+        "id": "brand_strategy_section_08_heading",
+        "type": "heading",
+        "text": "Brand promise and strategic pillars",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_section_08_guidance",
+        "type": "paragraph",
+        "text": "State the consistent expectation customers should be able to rely on, then define the few strategic pillars that make the promise real."
+      },
+      {
+        "id": "brand_strategy_section_08_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Brand promise and its limits",
+          "Three to five strategic pillars",
+          "Behaviors and capabilities required for each pillar",
+          "How pillars guide trade-offs"
+        ]
+      },
+      {
+        "id": "brand_strategy_section_09_heading",
+        "type": "heading",
+        "text": "Brand personality and experience",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_section_09_guidance",
+        "type": "paragraph",
+        "text": "Describe the character and experience customers should encounter across interactions. Keep this connected to strategy rather than treating personality as decoration."
+      },
+      {
+        "id": "brand_strategy_section_09_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Personality traits and what they mean in practice",
+          "Desired customer experience across key moments",
+          "Behaviors that reinforce or contradict the strategy",
+          "Service and communication implications"
+        ]
+      },
+      {
+        "id": "brand_strategy_section_10_heading",
+        "type": "heading",
+        "text": "Strategic priorities and roadmap",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_section_10_guidance",
+        "type": "paragraph",
+        "text": "Turn the strategy into a prioritized sequence of initiatives with owners, dependencies and decision points."
+      },
+      {
+        "id": "brand_strategy_section_10_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Near-term strategic priorities",
+          "Medium-term initiatives and dependencies",
+          "Capabilities or investments required",
+          "Work deliberately deferred"
+        ]
+      },
+      {
+        "id": "brand_strategy_section_11_heading",
+        "type": "heading",
+        "text": "Success measures and learning agenda",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_section_11_guidance",
+        "type": "paragraph",
+        "text": "Define how the organization will know whether the strategy is working and what evidence should trigger a change."
+      },
+      {
+        "id": "brand_strategy_section_11_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Brand, customer and business indicators",
+          "Baseline and target only where supported",
+          "Measurement cadence and accountable owner",
+          "Questions that require further research"
+        ]
+      },
+      {
+        "id": "brand_strategy_evidence_heading",
+        "type": "heading",
+        "text": "Evidence, assumptions and open decisions",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_evidence_body",
+        "type": "paragraph",
+        "text": "Separate verified facts, source-backed claims, assumptions, decisions and recommendations. Never invent customer proof, market statistics, certifications, legal claims, performance results or approved brand specifications. Preserve source references and mark missing evidence as an open question."
+      },
+      {
+        "id": "brand_strategy_evidence_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Verified facts and source references",
+          "Assumptions or recommendations that are not yet approved",
+          "Missing evidence, unresolved questions and the owner for each",
+          "Decisions made during review and the rationale"
+        ]
+      },
+      {
+        "id": "brand_strategy_approval_heading",
+        "type": "heading",
+        "text": "Review and approval record",
+        "level": 2
+      },
+      {
+        "id": "brand_strategy_approval_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Document owner and accountable approver",
+          "Reviewers and review date",
+          "Approval decision and effective date",
+          "Conditions, follow-up actions and next review date"
+        ]
+      }
+    ]
+  }
+}

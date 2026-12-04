@@ -1,0 +1,315 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Marketing Plan",
+    "subtitle": "An actionable marketing program that connects business objectives to audiences, channels, campaigns, investment and measurement.",
+    "blocks": [
+      {
+        "id": "marketing_plan_working_draft",
+        "type": "callout",
+        "tone": "info",
+        "text": "Working template. Replace guidance with verified information and approved decisions. Keep evidence, assumptions and recommendations distinct. Do not mark this document approved until its review gate is complete."
+      },
+      {
+        "id": "marketing_plan_purpose_heading",
+        "type": "heading",
+        "text": "Purpose and document boundary",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_purpose_body",
+        "type": "paragraph",
+        "text": "Translate approved brand strategy, positioning and messaging into a measurable marketing program. The Marketing Plan is an execution and measurement program. It should inherit positioning and messaging rather than redefine the brand strategy."
+      },
+      {
+        "id": "marketing_plan_section_01_heading",
+        "type": "heading",
+        "text": "Executive summary",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_01_guidance",
+        "type": "paragraph",
+        "text": "Summarize the business outcome, audience priority, strategic approach, investment and most important success measures."
+      },
+      {
+        "id": "marketing_plan_section_01_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary business outcome",
+          "Priority audience and customer need",
+          "Main growth or engagement strategy",
+          "Investment range and measurement approach"
+        ]
+      },
+      {
+        "id": "marketing_plan_section_02_heading",
+        "type": "heading",
+        "text": "Marketing objectives",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_02_guidance",
+        "type": "paragraph",
+        "text": "Set a small number of measurable objectives tied to business outcomes. Distinguish targets from baselines and assumptions."
+      },
+      {
+        "id": "marketing_plan_section_02_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Objective and intended outcome",
+          "Baseline and target with source",
+          "Time horizon and accountable owner",
+          "Leading indicators that can be influenced by marketing"
+        ]
+      },
+      {
+        "id": "marketing_plan_section_03_heading",
+        "type": "heading",
+        "text": "Market and audience priorities",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_03_guidance",
+        "type": "paragraph",
+        "text": "Define which audiences and markets receive attention first and why."
+      },
+      {
+        "id": "marketing_plan_section_03_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Priority audience segments",
+          "Customer needs and decision triggers",
+          "Market timing or seasonal considerations",
+          "Audiences or markets intentionally deferred"
+        ]
+      },
+      {
+        "id": "marketing_plan_section_04_heading",
+        "type": "heading",
+        "text": "Positioning and message strategy",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_04_guidance",
+        "type": "paragraph",
+        "text": "Translate the approved positioning and verbal identity into the message each audience needs at each stage of its decision."
+      },
+      {
+        "id": "marketing_plan_section_04_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Positioning to reinforce",
+          "Primary message and supporting proof",
+          "Audience-specific objections and responses",
+          "Claims that require substantiation"
+        ]
+      },
+      {
+        "id": "marketing_plan_section_05_heading",
+        "type": "heading",
+        "text": "Customer journey",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_05_guidance",
+        "type": "paragraph",
+        "text": "Map discovery, evaluation, purchase or adoption, onboarding and retention. Identify the friction and information needs at each stage."
+      },
+      {
+        "id": "marketing_plan_section_05_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Journey stages and customer questions",
+          "Touchpoints and conversion actions",
+          "Trust signals and proof required",
+          "Handoffs between marketing, sales, product and service"
+        ]
+      },
+      {
+        "id": "marketing_plan_section_06_heading",
+        "type": "heading",
+        "text": "Channel strategy",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_06_guidance",
+        "type": "paragraph",
+        "text": "Choose channels based on audience behavior, strategic fit, cost, capability and measurable contribution."
+      },
+      {
+        "id": "marketing_plan_section_06_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Website, search, social, email, advertising and partner channels as relevant",
+          "Role of each channel in the journey",
+          "Operating requirements and owner",
+          "Why a channel is prioritized or excluded"
+        ]
+      },
+      {
+        "id": "marketing_plan_section_07_heading",
+        "type": "heading",
+        "text": "Content strategy",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_07_guidance",
+        "type": "paragraph",
+        "text": "Define the content themes, formats and proof needed to communicate value consistently."
+      },
+      {
+        "id": "marketing_plan_section_07_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Content pillars and audience purpose",
+          "Formats and distribution channels",
+          "Evidence, expertise or assets needed",
+          "Repurposing and review standards"
+        ]
+      },
+      {
+        "id": "marketing_plan_section_08_heading",
+        "type": "heading",
+        "text": "Campaign portfolio",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_08_guidance",
+        "type": "paragraph",
+        "text": "Describe the campaigns that support the objectives. Each campaign should have an audience, proposition, action, owner and measurement plan."
+      },
+      {
+        "id": "marketing_plan_section_08_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Campaign concept and objective",
+          "Audience and message",
+          "Offer, call to action and landing experience",
+          "Dependencies, owner and success criteria"
+        ]
+      },
+      {
+        "id": "marketing_plan_section_09_heading",
+        "type": "heading",
+        "text": "Budget and resource allocation",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_09_guidance",
+        "type": "paragraph",
+        "text": "Show how investment and team capacity will be allocated. Use ranges and explicit assumptions until costs are verified."
+      },
+      {
+        "id": "marketing_plan_section_09_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Budget by channel or campaign",
+          "People, production and technology requirements",
+          "Fixed versus variable costs",
+          "Assumptions, constraints and approval limits"
+        ]
+      },
+      {
+        "id": "marketing_plan_section_10_heading",
+        "type": "heading",
+        "text": "Marketing calendar",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_10_guidance",
+        "type": "paragraph",
+        "text": "Sequence campaign, content, launch and optimization work over the planning horizon. Record owners and dependencies."
+      },
+      {
+        "id": "marketing_plan_section_10_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Milestones and planned dates",
+          "Campaign and content cadence",
+          "Launch dependencies and review gates",
+          "Capacity constraints and contingency windows"
+        ]
+      },
+      {
+        "id": "marketing_plan_section_11_heading",
+        "type": "heading",
+        "text": "Performance indicators and reporting",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_11_guidance",
+        "type": "paragraph",
+        "text": "Define how performance will be measured and how data quality will be checked."
+      },
+      {
+        "id": "marketing_plan_section_11_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary KPIs and supporting metrics",
+          "Metric definition, source and cadence",
+          "Owner and reporting audience",
+          "Attribution limitations and data gaps"
+        ]
+      },
+      {
+        "id": "marketing_plan_section_12_heading",
+        "type": "heading",
+        "text": "Measurement and optimization",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_section_12_guidance",
+        "type": "paragraph",
+        "text": "Describe how results will change future decisions. Define experiments and the conditions for continuing, adjusting or stopping work."
+      },
+      {
+        "id": "marketing_plan_section_12_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Experiment or test hypothesis",
+          "Decision threshold and review date",
+          "Optimization actions",
+          "Risks, dependencies and escalation path"
+        ]
+      },
+      {
+        "id": "marketing_plan_evidence_heading",
+        "type": "heading",
+        "text": "Evidence, assumptions and open decisions",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_evidence_body",
+        "type": "paragraph",
+        "text": "Separate verified facts, source-backed claims, assumptions, decisions and recommendations. Never invent customer proof, market statistics, certifications, legal claims, performance results or approved brand specifications. Preserve source references and mark missing evidence as an open question."
+      },
+      {
+        "id": "marketing_plan_evidence_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Verified facts and source references",
+          "Assumptions or recommendations that are not yet approved",
+          "Missing evidence, unresolved questions and the owner for each",
+          "Decisions made during review and the rationale"
+        ]
+      },
+      {
+        "id": "marketing_plan_approval_heading",
+        "type": "heading",
+        "text": "Review and approval record",
+        "level": 2
+      },
+      {
+        "id": "marketing_plan_approval_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Document owner and accountable approver",
+          "Reviewers and review date",
+          "Approval decision and effective date",
+          "Conditions, follow-up actions and next review date"
+        ]
+      }
+    ]
+  }
+}

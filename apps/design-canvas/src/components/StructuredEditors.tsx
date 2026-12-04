@@ -46,7 +46,23 @@ function workspaceSnapshot(artifact: CreativeArtifact, selection?: { id: string;
 }
 
 function askContext(artifact: CreativeArtifact, kind: string, label: string): DesignCanvasAgentContext {
-  return { artifactId: artifact.id, artifactType: artifact.type, title: artifact.name, selection: { id: artifact.id, kind, label } };
+  const profile = artifact.templateRef?.documentProfile;
+  const comment = profile ? [
+    `Document profile: ${profile.label} (${profile.key}).`,
+    `Collection and stage: ${profile.collection_title} · ${profile.stage_label}.`,
+    `Purpose: ${profile.purpose}`,
+    `Core question: ${profile.core_question}`,
+    `Suggested sequence references (informational only; not linked or enforced): ${profile.dependencies.map(item => item.title + (item.required ? ' (recommended first)' : ' (optional)')).join(', ') || 'None'}.`,
+    `Required inputs: ${profile.required_inputs.join('; ')}.`,
+    `Expected outputs: ${profile.outputs.join('; ')}.`,
+    `Research policy: ${profile.research_policy}.`,
+    `Evidence policy: ${profile.evidence_policy}`,
+    `Approval required: ${profile.approval_required ? 'yes' : 'no'}.`,
+    'This is a standalone prebuilt template. Do not automatically hydrate brand context, search connected brand tools, fetch upstream documents, attach source records, or create links between documents. Use only material explicitly provided by the user for this task. Suggested sequence references are planning guidance, not prerequisites to opening or editing this document. If the user later requests integrations, wait for that explicit request.',
+    'For required research, gather current source-backed market and competitor evidence before making recommendations.',
+    'Do not invent proof, customer results, market statistics, legal claims or approved identity specifications. Mark missing evidence and decisions explicitly.',
+  ].join('\n') : undefined;
+  return { artifactId: artifact.id, artifactType: artifact.type, title: artifact.name, ...(comment ? { comment } : {}), selection: { id: artifact.id, kind, label } };
 }
 
 function Frame({ artifact, stageLabel, selection, children, chrome }: {
@@ -146,6 +162,7 @@ export function PageEditor({ artifact, onChange, onAsk, ...chrome }: Props) {
 
 export function DocumentEditor({ artifact, onChange, onAsk, ...chrome }: Props) {
   const data = artifact.data as TextDocument;
+  const profile = artifact.templateRef?.documentProfile;
   const addBlock = (type: DocumentBlock['type']) => {
     const id = makeId('docblock');
     const block: DocumentBlock = type === 'heading' ? { id, type, text: 'New section', level: 2 }
@@ -169,6 +186,16 @@ export function DocumentEditor({ artifact, onChange, onAsk, ...chrome }: Props) 
         </div>
         {onAsk ? <button type="button" className="dcx-structured-ask" onClick={() => onAsk(askContext(artifact, 'document-content', 'Review and develop this document'))}><AgentSamMark size={15}/> Ask AgentSam</button> : null}
       </div>
+      {profile ? <aside className="dcx-document-profile" aria-label="Document profile">
+        <div className="dcx-document-profile__meta">
+          <span>{artifact.templateRef?.packTitle || profile.collection_title}</span>
+          <span>{profile.stage_label}</span>
+          <span>Step {profile.sequence}</span>
+          {profile.approval_required ? <span>Approval required</span> : null}
+        </div>
+        <strong>{profile.core_question}</strong>
+        {profile.dependencies.length ? <p><b>Suggested sequence (not linked or enforced):</b> {profile.dependencies.map(item => item.title + (item.required ? ' (recommended first)' : ' (optional)')).join(' · ')}</p> : <p>Standalone template · no sequence references listed.</p>}
+      </aside> : null}
       <article className="dcx-document-paper">
         <input className="dcx-structured-title" aria-label="Document title" value={data.title} onChange={(event) => onChange({ ...data, title: event.target.value })} placeholder="Untitled document"/>
         <input className="dcx-structured-subtitle" aria-label="Document subtitle" value={data.subtitle} onChange={(event) => onChange({ ...data, subtitle: event.target.value })} placeholder="Add a subtitle or short description"/>

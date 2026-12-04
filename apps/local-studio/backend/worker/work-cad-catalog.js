@@ -18,6 +18,8 @@ const TEMPLATE_KINDS = new Set([
   'image_generation_template', 'image_template',
   'automation_template',
 ]);
+const BRAND_DOCUMENT_KEY = /^templates\/creative\/design-canvas\/documents\/brand-development\/[a-z0-9-]+\/v[1-9][0-9]*\/document\.json$/;
+const MAX_BRAND_DOCUMENT_BYTES = 512 * 1024;
 const SLUG = /^[a-z0-9][a-z0-9_.-]{0,63}$/i;
 const json = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'private, max-age=60' } });
 
@@ -60,6 +62,7 @@ export function toCatalogItem(row) {
     description: row.description || '',
     useCase: row.use_case || '',
     updatedAt: row.updated_at || null,
+    version: Number(row.version || 1),
     specs,
     compatibleApps: parseList(row.compatible_apps_json),
     renderer: row.renderer_key || null,
@@ -106,7 +109,7 @@ export async function handleWorkCadCatalogRequest(request, env, owner, options =
       binds.push(app, app);
     }
     const rows = await env.DB.prepare(
-      `SELECT id, app_id, resource_kind, pack_slug, pack_title, category, title, description, use_case, updated_at, specs_json,
+      `SELECT id, app_id, resource_kind, pack_slug, pack_title, category, title, description, use_case, updated_at, version, specs_json,
               compatible_apps_json, payload_bucket_id, payload_r2_key, preview_bucket_id, preview_r2_key, renderer_key, sort_order
          FROM studio_templates
         WHERE ${where.join(' AND ')}
@@ -117,7 +120,7 @@ export async function handleWorkCadCatalogRequest(request, env, owner, options =
   }
 
   const row = await env.DB.prepare(
-    `SELECT s.resource_kind, s.payload_r2_key, s.preview_r2_key,
+    `SELECT s.resource_kind, s.pack_slug, s.payload_bucket_id, s.payload_sha256, s.payload_r2_key, s.preview_r2_key,
             pb.binding_name AS payload_binding_name, vb.binding_name AS preview_binding_name,
             pb.bucket_name AS payload_bucket_name, vb.bucket_name AS preview_bucket_name,
             pb.access_mode AS payload_access_mode, vb.access_mode AS preview_access_mode,
@@ -141,7 +144,29 @@ export async function handleWorkCadCatalogRequest(request, env, owner, options =
   const missing = () => json({ ok: false, error: preview ? 'preview_not_found' : 'payload_not_found' }, 404);
   if (!key) return missing();
   let object;
-  if (row[prefix + 'access_mode'] === 'oauth_api') {
+  if (action === 'payload' && row.resource_kind === 'document_template' && row.pack_slug === 'brand-development') {
+    if (!owner) return json({ ok: false, error: 'unauthorized' }, 401);
+    // Only this platform pack uses the dedicated catalog binding. Keep all other
+    // theme-store operations, including the font catalog, on their current authorization.
+    if (row.payload_bucket_id !== 'r2_platform_theme_store' ||
+        row.payload_bucket_name !== 'theme-store' || row.payload_ownership !== 'platform' ||
+        row.payload_owner !== 'platform' || !BRAND_DOCUMENT_KEY.test(key)) return missing();
+    if (typeof env.PLATFORM_TEMPLATE_PAYLOADS?.get !== 'function')
+      return json({ ok: false, error: 'template_storage_unavailable' }, 503);
+    let bytes;
+    try {
+      const template = await env.PLATFORM_TEMPLATE_PAYLOADS.get(key);
+      if (!template) return missing();
+      if (!Number.isInteger(template.size) || template.size < 1 || template.size > MAX_BRAND_DOCUMENT_BYTES)
+        return json({ ok: false, error: 'template_payload_invalid' }, 502);
+      bytes = await template.arrayBuffer();
+    } catch {
+      return json({ ok: false, error: 'template_storage_unavailable' }, 503);
+    }
+    const actual = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
+    if (actual !== row.payload_sha256) return json({ ok: false, error: 'template_payload_invalid' }, 502);
+    object = { body: bytes, httpMetadata: { contentType: 'application/json' } };
+  } else if (row[prefix + 'access_mode'] === 'oauth_api') {
     if (!owner) return json({ ok: false, error: 'unauthorized' }, 401);
     const platform = row[prefix + 'ownership'] === 'platform' && row[prefix + 'owner'] === 'platform';
     if (!platform && row[prefix + 'owner'] !== owner) return missing();

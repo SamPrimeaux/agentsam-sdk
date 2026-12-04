@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toCatalogItem, payloadSlug, isWorkCadCatalogRequest, handleWorkCadCatalogRequest } from './work-cad-catalog.js';
@@ -11,8 +12,9 @@ test('tab comes from specs.tab, else a structural rule, and no kind is dropped',
   assert.equal(toCatalogItem({ ...base, resource_kind: 'moviemode_clip' }).tab, 'objects');
   assert.equal(toCatalogItem({ ...base, resource_kind: 'moviemode_clip', specs_json: '{"tab":"scenes"}' }).tab, 'scenes');
   assert.deepEqual(toCatalogItem({ ...base, resource_kind: 'x', compatible_apps_json: '["*","a"]' }).compatibleApps, ['*', 'a']);
-  const business = toCatalogItem({ ...base, resource_kind: 'document_template', pack_slug: 'saas-founder-starter-kit', pack_title: 'SaaS Founder Starter Kit', use_case: 'Create a concise brief.' });
+  const business = toCatalogItem({ ...base, resource_kind: 'document_template', pack_slug: 'saas-founder-starter-kit', pack_title: 'SaaS Founder Starter Kit', use_case: 'Create a concise brief.', version: '3' });
   assert.equal(business.packSlug, 'saas-founder-starter-kit');
+  assert.equal(business.version, 3);
   assert.equal(business.useCase, 'Create a concise brief.');
   assert.equal(business.updatedAt, null);
 });
@@ -165,42 +167,79 @@ test('OAuth catalog payloads honor recorded access mode and never use an ambient
   assert.equal((await handleWorkCadCatalogRequest(request, env)).status, 401);
 });
 
-test('creative template payloads in theme-store use the connected Cloudflare OAuth R2 reader', async () => {
-  const accountId = 'a'.repeat(32);
-  const owner = 'owner_platform_templates';
-  let requestedUrl = '', authorization = '';
+test('platform-owned theme-store template payloads use the dedicated Worker R2 binding without OAuth', async () => {
+  const key = 'templates/creative/design-canvas/documents/brand-development/vision-statement/v1/document.json';
+  let requestedKey = '', oauthCalls = 0;
   const env = {
     DB: { prepare: () => ({ bind: () => ({ first: async () => ({
-      resource_kind: 'page_template',
-      payload_r2_key: 'templates/creative/design-canvas/pages/to-do-list/v1/page.json',
-      payload_binding_name: null,
+      resource_kind: 'document_template',
+      payload_r2_key: key,
+      payload_binding_name: 'THEME_STORE',
       payload_bucket_name: 'theme-store',
-      payload_access_mode: 'oauth_api',
-      payload_connection_user_id: owner,
-      payload_account: accountId,
+      payload_access_mode: 'binding',
+      payload_connection_user_id: null,
+      payload_account: null,
       payload_ownership: 'platform',
       payload_owner: 'platform',
     }) }) }) },
+    THEME_STORE: {
+      get: async objectKey => {
+        requestedKey = objectKey;
+        return {
+          body: new TextEncoder().encode('{"type":"document","data":{"title":"Vision Statement","blocks":[]}}'),
+          httpMetadata: { contentType: 'application/json' },
+        };
+      },
+    },
   };
   const options = {
-    listConnections: async (_env, requestedOwner) => {
-      assert.equal(requestedOwner, owner);
-      return [{ status: 'connected', cloudflareAccountId: accountId }];
-    },
-    resolveCredential: async ({ ownerId, explicitAccountId }) => {
-      assert.equal(ownerId, owner);
-      assert.equal(explicitAccountId, accountId);
-      return { status: 'ready', bearerToken: 'oauth-test-token', accountId, grantedScopes: ['workers-r2-bucket-item.read'] };
-    },
-    fetchImpl: async (url, init) => {
-      requestedUrl = String(url);
-      authorization = init.headers.authorization;
-      return new Response('{"type":"page","data":{"title":"To-do List","blocks":[]}}', { status: 200, headers: { 'content-type': 'application/json' } });
-    },
+    listConnections: async () => { oauthCalls++; throw Error('platform template reads must not require Cloudflare OAuth'); },
+    resolveCredential: async () => { oauthCalls++; throw Error('platform template reads must not resolve a user credential'); },
+    fetchImpl: async () => { oauthCalls++; throw Error('platform template reads must not call the Cloudflare API'); },
   };
-  const response = await handleWorkCadCatalogRequest(new Request('https://x/api/work/cad/catalog/tpl_page_todo/payload'), env, owner, options);
+  const response = await handleWorkCadCatalogRequest(
+    new Request('https://x/api/work/cad/catalog/tpl_bd_vision_statement_v1/payload'),
+    env,
+    'viewer',
+    options,
+  );
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /To-do List/);
-  assert.equal(authorization, 'Bearer oauth-test-token');
-  assert.equal(requestedUrl, 'https://api.cloudflare.com/client/v4/accounts/' + accountId + '/r2/buckets/theme-store/objects/templates/creative/design-canvas/pages/to-do-list/v1/page.json');
+  assert.match(await response.text(), /Vision Statement/);
+  assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
+  assert.equal(requestedKey, key);
+  assert.equal(oauthCalls, 0);
+});
+
+test('Brand Development payloads use only the dedicated platform binding and verified catalog hash', async () => {
+  const key = 'templates/creative/design-canvas/documents/brand-development/vision-statement/v1/document.json';
+  const bytes = new TextEncoder().encode(JSON.stringify({ blocks: [] }));
+  let row = {
+    resource_kind: 'document_template', pack_slug: 'brand-development', payload_r2_key: key,
+    payload_bucket_id: 'r2_platform_theme_store', payload_bucket_name: 'theme-store',
+    payload_ownership: 'platform', payload_owner: 'platform', payload_access_mode: 'oauth_api',
+    payload_sha256: createHash('sha256').update(bytes).digest('hex'),
+  };
+  let storageReads = 0;
+  const env = {
+    DB: { prepare: () => ({ bind: () => ({ first: async () => row }) }) },
+    PLATFORM_TEMPLATE_PAYLOADS: { get: async requested => {
+      assert.equal(requested, key); storageReads++;
+      return { size: bytes.byteLength, arrayBuffer: async () => bytes.buffer };
+    } },
+  };
+  const request = () => new Request('https://studio.example/api/work/cad/catalog/tpl_bd_vision_statement_v1/payload');
+  const correctlyServed = await handleWorkCadCatalogRequest(request(), env, 'actor_a');
+  assert.equal(correctlyServed.status, 200);
+  assert.deepEqual(await correctlyServed.json(), { blocks: [] });
+  assert.equal((await handleWorkCadCatalogRequest(request(), env)).status, 401);
+  assert.equal((await handleWorkCadCatalogRequest(request(), { DB: env.DB }, 'actor_a')).status, 503);
+  row = { ...row, payload_ownership: 'account' };
+  assert.equal((await handleWorkCadCatalogRequest(request(), env, 'actor_a')).status, 404);
+  row = { ...row, payload_ownership: 'platform', payload_r2_key: 'fonts/private.json' };
+  assert.equal((await handleWorkCadCatalogRequest(request(), env, 'actor_a')).status, 404);
+  assert.equal(storageReads, 1);
+  row = { ...row, payload_r2_key: key, payload_sha256: '0'.repeat(64) };
+  const bad = await handleWorkCadCatalogRequest(request(), env, 'actor_a');
+  assert.equal(bad.status, 502);
+  assert.equal((await bad.json()).error, 'template_payload_invalid');
 });

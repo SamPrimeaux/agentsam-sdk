@@ -1,0 +1,263 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Mission Statement",
+    "subtitle": "The organization’s present-day purpose, work, audience and contribution — distinct from the future aspiration in its vision.",
+    "blocks": [
+      {
+        "id": "mission_statement_working_draft",
+        "type": "callout",
+        "tone": "info",
+        "text": "Working template. Replace guidance with verified information and approved decisions. Keep evidence, assumptions and recommendations distinct. Do not mark this document approved until its review gate is complete."
+      },
+      {
+        "id": "mission_statement_purpose_heading",
+        "type": "heading",
+        "text": "Purpose and document boundary",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_purpose_body",
+        "type": "paragraph",
+        "text": "Explain why the organization exists now, what it does, whom it serves and the value its work creates. This document explains the organization’s present purpose and contribution. It is not a long-term vision, a product catalogue or a tagline."
+      },
+      {
+        "id": "mission_statement_section_01_heading",
+        "type": "heading",
+        "text": "Organizational purpose",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_section_01_guidance",
+        "type": "paragraph",
+        "text": "State the fundamental reason the organization exists in the present. Explain why its work matters beyond the fact that it sells a product or service."
+      },
+      {
+        "id": "mission_statement_section_01_prompts",
+        "type": "bullet_list",
+        "items": [
+          "The need or opportunity that justifies the organization’s existence",
+          "The value that would be missing if the organization did not exist",
+          "The belief that guides its contribution"
+        ]
+      },
+      {
+        "id": "mission_statement_section_02_heading",
+        "type": "heading",
+        "text": "People and organizations served",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_section_02_guidance",
+        "type": "paragraph",
+        "text": "Identify the people the organization serves and the context in which they need help. Be specific enough to guide decisions."
+      },
+      {
+        "id": "mission_statement_section_02_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary audiences and customer groups",
+          "Important secondary beneficiaries",
+          "Needs, constraints and circumstances that shape their choices"
+        ]
+      },
+      {
+        "id": "mission_statement_section_03_heading",
+        "type": "heading",
+        "text": "Problem or need addressed",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_section_03_guidance",
+        "type": "paragraph",
+        "text": "Describe the practical or systemic problem the organization is equipped to address. Distinguish observed customer problems from internal assumptions."
+      },
+      {
+        "id": "mission_statement_section_03_prompts",
+        "type": "bullet_list",
+        "items": [
+          "The customer or beneficiary problem",
+          "Evidence that the problem is real and consequential",
+          "What current alternatives fail to provide"
+        ]
+      },
+      {
+        "id": "mission_statement_section_04_heading",
+        "type": "heading",
+        "text": "Primary activities",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_section_04_guidance",
+        "type": "paragraph",
+        "text": "Describe what the organization actually does to serve its audience. Focus on durable activities rather than temporary campaigns or internal job titles."
+      },
+      {
+        "id": "mission_statement_section_04_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Core products, services or activities",
+          "How those activities are delivered",
+          "Capabilities that are essential to the mission"
+        ]
+      },
+      {
+        "id": "mission_statement_section_05_heading",
+        "type": "heading",
+        "text": "Value delivered",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_section_05_guidance",
+        "type": "paragraph",
+        "text": "Explain the practical value and meaningful outcomes customers or beneficiaries receive. Avoid unsupported superlatives."
+      },
+      {
+        "id": "mission_statement_section_05_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Functional outcomes",
+          "Emotional or relationship value, where supported",
+          "How customers can recognize that the value was delivered"
+        ]
+      },
+      {
+        "id": "mission_statement_section_06_heading",
+        "type": "heading",
+        "text": "Approach and principles",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_section_06_guidance",
+        "type": "paragraph",
+        "text": "Describe how the organization carries out its work and the principles that distinguish its approach."
+      },
+      {
+        "id": "mission_statement_section_06_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Operating principles",
+          "Standards of quality, service or accountability",
+          "How the organization works with customers, partners and communities"
+        ]
+      },
+      {
+        "id": "mission_statement_section_07_heading",
+        "type": "heading",
+        "text": "Mission statement",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_section_07_guidance",
+        "type": "paragraph",
+        "text": "Write a concise statement that combines purpose, work, audience and value. Prefer clear language over abstract corporate wording."
+      },
+      {
+        "id": "mission_statement_section_07_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary mission statement",
+          "Short-form version for profiles or introductions",
+          "Terms that should retain a consistent meaning"
+        ]
+      },
+      {
+        "id": "mission_statement_section_08_heading",
+        "type": "heading",
+        "text": "Mission narrative",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_section_08_guidance",
+        "type": "paragraph",
+        "text": "Expand the statement into a practical explanation of what the organization does, whom it serves and how its contribution works."
+      },
+      {
+        "id": "mission_statement_section_08_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Purpose and problem",
+          "Activities and approach",
+          "Value delivered to the intended audience"
+        ]
+      },
+      {
+        "id": "mission_statement_section_09_heading",
+        "type": "heading",
+        "text": "Organizational boundaries",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_section_09_guidance",
+        "type": "paragraph",
+        "text": "Make the mission useful by clarifying what the organization does not exist to do. Identify adjacent opportunities that should remain out of scope."
+      },
+      {
+        "id": "mission_statement_section_09_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Work that clearly belongs within the mission",
+          "Requests or opportunities outside the mission",
+          "Conditions that would justify revisiting the boundary"
+        ]
+      },
+      {
+        "id": "mission_statement_section_10_heading",
+        "type": "heading",
+        "text": "Operating implications and measures",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_section_10_guidance",
+        "type": "paragraph",
+        "text": "Translate the mission into present-day operating priorities and indicators of whether the organization is delivering its promised value."
+      },
+      {
+        "id": "mission_statement_section_10_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Priorities and capabilities required",
+          "Customer or beneficiary outcomes to monitor",
+          "Owners and evidence sources for each measure"
+        ]
+      },
+      {
+        "id": "mission_statement_evidence_heading",
+        "type": "heading",
+        "text": "Evidence, assumptions and open decisions",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_evidence_body",
+        "type": "paragraph",
+        "text": "Separate verified facts, source-backed claims, assumptions, decisions and recommendations. Never invent customer proof, market statistics, certifications, legal claims, performance results or approved brand specifications. Preserve source references and mark missing evidence as an open question."
+      },
+      {
+        "id": "mission_statement_evidence_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Verified facts and source references",
+          "Assumptions or recommendations that are not yet approved",
+          "Missing evidence, unresolved questions and the owner for each",
+          "Decisions made during review and the rationale"
+        ]
+      },
+      {
+        "id": "mission_statement_approval_heading",
+        "type": "heading",
+        "text": "Review and approval record",
+        "level": 2
+      },
+      {
+        "id": "mission_statement_approval_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Document owner and accountable approver",
+          "Reviewers and review date",
+          "Approval decision and effective date",
+          "Conditions, follow-up actions and next review date"
+        ]
+      }
+    ]
+  }
+}

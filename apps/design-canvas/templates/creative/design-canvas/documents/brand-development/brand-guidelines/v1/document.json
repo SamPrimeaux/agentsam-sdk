@@ -1,0 +1,399 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Brand Guidelines & Style Guide",
+    "subtitle": "The practical, versioned reference for applying the approved brand identity consistently across every touchpoint.",
+    "blocks": [
+      {
+        "id": "brand_guidelines_working_draft",
+        "type": "callout",
+        "tone": "info",
+        "text": "Working template. Replace guidance with verified information and approved decisions. Keep evidence, assumptions and recommendations distinct. Do not mark this document approved until its review gate is complete."
+      },
+      {
+        "id": "brand_guidelines_purpose_heading",
+        "type": "heading",
+        "text": "Purpose and document boundary",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_purpose_body",
+        "type": "paragraph",
+        "text": "Document the approved identity system and its practical usage rules without inventing or silently changing brand assets or tokens. This is the operational manual for an approved identity. It is not a moodboard, a proposal for a new identity or a substitute for the canonical BrandPack, Design System tokens and source assets."
+      },
+      {
+        "id": "brand_guidelines_section_01_heading",
+        "type": "heading",
+        "text": "Authority, scope and version",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_01_guidance",
+        "type": "paragraph",
+        "text": "Identify which brand, business units, products and channels this guide governs. Make the approval status and effective version unmistakable."
+      },
+      {
+        "id": "brand_guidelines_section_01_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Brand and entity covered",
+          "Document owner and approving authority",
+          "Version, effective date and revision history",
+          "Applications and teams in scope"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_02_heading",
+        "type": "heading",
+        "text": "Brand overview",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_02_guidance",
+        "type": "paragraph",
+        "text": "Summarize the approved brand identity and link it to the approved strategy, positioning and creative direction."
+      },
+      {
+        "id": "brand_guidelines_section_02_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Brand purpose and approved positioning summary",
+          "Personality and experience principles",
+          "Approved creative direction reference",
+          "Related authoritative documents"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_03_heading",
+        "type": "heading",
+        "text": "Logo system",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_03_guidance",
+        "type": "paragraph",
+        "text": "Inventory the approved logo masters, symbols, wordmarks and variants. Link to canonical asset IDs and source files rather than embedding untracked copies."
+      },
+      {
+        "id": "brand_guidelines_section_03_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary logo and master asset reference",
+          "Secondary marks, symbols and wordmarks",
+          "Approved color and monochrome variants",
+          "File formats and canonical asset IDs"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_04_heading",
+        "type": "heading",
+        "text": "Logo usage",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_04_guidance",
+        "type": "paragraph",
+        "text": "Define precise rules for applying the logo. Populate measurements only from approved source specifications."
+      },
+      {
+        "id": "brand_guidelines_section_04_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Clear space and construction rules",
+          "Minimum sizes and legibility requirements",
+          "Placement, background and contrast guidance",
+          "Incorrect uses and prohibited modifications"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_05_heading",
+        "type": "heading",
+        "text": "Color system",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_05_guidance",
+        "type": "paragraph",
+        "text": "Document the approved color tokens and their semantic roles. Do not invent values when the Design System or BrandPack does not contain them."
+      },
+      {
+        "id": "brand_guidelines_section_05_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary, secondary and supporting colors",
+          "HEX, RGB, CMYK and other required values from approved tokens",
+          "Semantic roles and combinations",
+          "Contrast requirements and prohibited combinations"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_06_heading",
+        "type": "heading",
+        "text": "Typography",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_06_guidance",
+        "type": "paragraph",
+        "text": "Document the approved typefaces and hierarchy, including licensing and fallback requirements where verified."
+      },
+      {
+        "id": "brand_guidelines_section_06_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary and supporting typefaces",
+          "Weights, sizes, line heights and hierarchy",
+          "Usage by heading, body, interface and display role",
+          "Fallbacks, licensing and availability notes"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_07_heading",
+        "type": "heading",
+        "text": "Graphic elements",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_07_guidance",
+        "type": "paragraph",
+        "text": "Describe approved patterns, shapes, textures, illustrations and supporting graphic devices."
+      },
+      {
+        "id": "brand_guidelines_section_07_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Canonical source asset or token reference",
+          "Construction and variation rules",
+          "Scale, color and placement behavior",
+          "Prohibited or unapproved treatments"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_08_heading",
+        "type": "heading",
+        "text": "Photography and imagery",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_08_guidance",
+        "type": "paragraph",
+        "text": "Define the image selection and art-direction rules that preserve a coherent visual world."
+      },
+      {
+        "id": "brand_guidelines_section_08_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Subject matter and composition",
+          "Lighting, environment and image treatment",
+          "Cropping, overlays and accessibility text",
+          "Usage rights, provenance and source references"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_09_heading",
+        "type": "heading",
+        "text": "Iconography",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_09_guidance",
+        "type": "paragraph",
+        "text": "Document the approved icon family, stroke or fill behavior, sizing and semantic conventions."
+      },
+      {
+        "id": "brand_guidelines_section_09_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Canonical icon family and source files",
+          "Grid, stroke, corner and sizing rules",
+          "When to use icons, illustrations or text labels",
+          "Accessibility and prohibited substitutions"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_10_heading",
+        "type": "heading",
+        "text": "Layout and composition",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_10_guidance",
+        "type": "paragraph",
+        "text": "Specify the principles that govern spacing, grids, alignment, hierarchy and responsive composition."
+      },
+      {
+        "id": "brand_guidelines_section_10_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Grid and container rules",
+          "Spacing and alignment tokens",
+          "Content hierarchy and density",
+          "Responsive and adaptive behavior"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_11_heading",
+        "type": "heading",
+        "text": "Digital applications",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_11_guidance",
+        "type": "paragraph",
+        "text": "Show how the identity is applied to websites, applications, social channels and digital communications."
+      },
+      {
+        "id": "brand_guidelines_section_11_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Digital color and typography usage",
+          "Logo placement and responsive behavior",
+          "UI, social and email examples",
+          "Accessibility and interaction requirements"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_12_heading",
+        "type": "heading",
+        "text": "Print and physical applications",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_12_guidance",
+        "type": "paragraph",
+        "text": "Document how approved identity elements translate into print, packaging, signage and physical environments."
+      },
+      {
+        "id": "brand_guidelines_section_12_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Print color and production requirements",
+          "Stationery, brochure and packaging examples",
+          "Signage, environmental and merchandise use",
+          "Production proofs and vendor handoff requirements"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_13_heading",
+        "type": "heading",
+        "text": "Accessibility and inclusive use",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_13_guidance",
+        "type": "paragraph",
+        "text": "Set practical requirements for readable, inclusive and accessible brand applications."
+      },
+      {
+        "id": "brand_guidelines_section_13_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Color contrast and text readability",
+          "Alternative text and non-color cues",
+          "Motion and reduced-motion considerations",
+          "Inclusive imagery and language"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_14_heading",
+        "type": "heading",
+        "text": "Usage rules and exceptions",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_14_guidance",
+        "type": "paragraph",
+        "text": "Make the approved and prohibited uses easy to understand and provide a process for legitimate exceptions."
+      },
+      {
+        "id": "brand_guidelines_section_14_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Non-negotiable identity rules",
+          "Common mistakes and prohibited applications",
+          "Exception request and review process",
+          "How to report outdated or incorrect assets"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_15_heading",
+        "type": "heading",
+        "text": "Governance and change control",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_15_guidance",
+        "type": "paragraph",
+        "text": "Define how the identity is maintained, approved and revised over time."
+      },
+      {
+        "id": "brand_guidelines_section_15_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Document owner and approvers",
+          "Revision history and change rationale",
+          "How new assets or tokens become approved",
+          "Retirement and replacement of old materials"
+        ]
+      },
+      {
+        "id": "brand_guidelines_section_16_heading",
+        "type": "heading",
+        "text": "Approved asset register",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_section_16_guidance",
+        "type": "paragraph",
+        "text": "List the canonical source assets and linked representations that implement this guide."
+      },
+      {
+        "id": "brand_guidelines_section_16_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Asset ID, role and canonical source",
+          "Approved master and delivery variants",
+          "Usage rights, provenance and owner",
+          "Missing or pending assets that block full approval"
+        ]
+      },
+      {
+        "id": "brand_guidelines_evidence_heading",
+        "type": "heading",
+        "text": "Evidence, assumptions and open decisions",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_evidence_body",
+        "type": "paragraph",
+        "text": "Use only approved BrandPack, BrandContract, Design System tokens and linked asset records for specifications. If an approved value or asset is missing, mark it as pending. Never invent HEX, RGB, CMYK, font, logo-clear-space or minimum-size values."
+      },
+      {
+        "id": "brand_guidelines_evidence_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Verified facts and source references",
+          "Assumptions or recommendations that are not yet approved",
+          "Missing evidence, unresolved questions and the owner for each",
+          "Decisions made during review and the rationale"
+        ]
+      },
+      {
+        "id": "brand_guidelines_approval_heading",
+        "type": "heading",
+        "text": "Review and approval record",
+        "level": 2
+      },
+      {
+        "id": "brand_guidelines_approval_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Document owner and accountable approver",
+          "Reviewers and review date",
+          "Approval decision and effective date",
+          "Conditions, follow-up actions and next review date"
+        ]
+      }
+    ]
+  }
+}

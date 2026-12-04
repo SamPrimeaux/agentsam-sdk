@@ -1,0 +1,305 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Brand Story",
+    "subtitle": "The master narrative connecting the organization’s origin, beliefs, purpose, customer relationship and intended transformation.",
+    "blocks": [
+      {
+        "id": "brand_story_working_draft",
+        "type": "callout",
+        "tone": "info",
+        "text": "Working template. Replace guidance with verified information and approved decisions. Keep evidence, assumptions and recommendations distinct. Do not mark this document approved until its review gate is complete."
+      },
+      {
+        "id": "brand_story_purpose_heading",
+        "type": "heading",
+        "text": "Purpose and document boundary",
+        "level": 2
+      },
+      {
+        "id": "brand_story_purpose_body",
+        "type": "paragraph",
+        "text": "Turn the organization’s real history, beliefs and intended contribution into a coherent and adaptable narrative. The Brand Story is the master narrative, not a chronological biography or a collection of slogans. Messaging will turn this narrative into reusable messages and language rules."
+      },
+      {
+        "id": "brand_story_section_01_heading",
+        "type": "heading",
+        "text": "Narrative premise",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_01_guidance",
+        "type": "paragraph",
+        "text": "State the central idea the story must communicate and the audience for whom it matters most."
+      },
+      {
+        "id": "brand_story_section_01_prompts",
+        "type": "bullet_list",
+        "items": [
+          "The belief at the heart of the story",
+          "The audience and context",
+          "The change the story should help people understand"
+        ]
+      },
+      {
+        "id": "brand_story_section_02_heading",
+        "type": "heading",
+        "text": "Origin",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_02_guidance",
+        "type": "paragraph",
+        "text": "Describe how the organization began, using verified history and meaningful context rather than a generic founder myth."
+      },
+      {
+        "id": "brand_story_section_02_prompts",
+        "type": "bullet_list",
+        "items": [
+          "When and where the organization began",
+          "The circumstances that led to its creation",
+          "Important people, events or decisions supported by evidence"
+        ]
+      },
+      {
+        "id": "brand_story_section_03_heading",
+        "type": "heading",
+        "text": "Founding motivation",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_03_guidance",
+        "type": "paragraph",
+        "text": "Explain what motivated the founders or organization to act and why the problem mattered to them."
+      },
+      {
+        "id": "brand_story_section_03_prompts",
+        "type": "bullet_list",
+        "items": [
+          "The original motivation",
+          "The experience or insight that prompted action",
+          "What has changed since the organization began"
+        ]
+      },
+      {
+        "id": "brand_story_section_04_heading",
+        "type": "heading",
+        "text": "The problem or opportunity",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_04_guidance",
+        "type": "paragraph",
+        "text": "Describe the situation that made the organization necessary. Keep the problem grounded in the real experiences of the people affected."
+      },
+      {
+        "id": "brand_story_section_04_prompts",
+        "type": "bullet_list",
+        "items": [
+          "The problem customers or communities faced",
+          "Why existing options were insufficient",
+          "Evidence and examples that demonstrate the need"
+        ]
+      },
+      {
+        "id": "brand_story_section_05_heading",
+        "type": "heading",
+        "text": "Core belief and purpose",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_05_guidance",
+        "type": "paragraph",
+        "text": "State the belief that shapes the organization’s perspective and connect it to its present-day mission."
+      },
+      {
+        "id": "brand_story_section_05_prompts",
+        "type": "bullet_list",
+        "items": [
+          "What the organization believes about the problem or opportunity",
+          "Why that belief matters",
+          "How the belief influences decisions and behavior"
+        ]
+      },
+      {
+        "id": "brand_story_section_06_heading",
+        "type": "heading",
+        "text": "Values in action",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_06_guidance",
+        "type": "paragraph",
+        "text": "Show how the organization’s values are demonstrated through choices, practices and relationships rather than simply listing adjectives."
+      },
+      {
+        "id": "brand_story_section_06_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Values and their practical meaning",
+          "Examples of decisions that demonstrate each value",
+          "Behaviors that would contradict those values"
+        ]
+      },
+      {
+        "id": "brand_story_section_07_heading",
+        "type": "heading",
+        "text": "Transformation",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_07_guidance",
+        "type": "paragraph",
+        "text": "Describe the change the organization helps customers or beneficiaries make. Keep the customer’s experience central and avoid overstating outcomes."
+      },
+      {
+        "id": "brand_story_section_07_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Starting situation and friction",
+          "The role the organization plays",
+          "The desired or evidenced outcome"
+        ]
+      },
+      {
+        "id": "brand_story_section_08_heading",
+        "type": "heading",
+        "text": "Customer relationship",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_08_guidance",
+        "type": "paragraph",
+        "text": "Explain the role customers, users or partners play in the story and the relationship the organization intends to build."
+      },
+      {
+        "id": "brand_story_section_08_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Who the customer is in the narrative",
+          "What the organization contributes and what it does not control",
+          "How trust and participation are earned"
+        ]
+      },
+      {
+        "id": "brand_story_section_09_heading",
+        "type": "heading",
+        "text": "Differentiation and proof",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_09_guidance",
+        "type": "paragraph",
+        "text": "Explain what makes the organization’s perspective or approach distinctive and support it with real examples."
+      },
+      {
+        "id": "brand_story_section_09_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Distinctive choices or capabilities",
+          "Customer stories and approved testimonials",
+          "Milestones, outcomes or evidence with source references",
+          "Claims that remain unverified"
+        ]
+      },
+      {
+        "id": "brand_story_section_10_heading",
+        "type": "heading",
+        "text": "Master brand narrative",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_10_guidance",
+        "type": "paragraph",
+        "text": "Write the complete narrative in a natural, coherent voice. It should connect origin, belief, purpose, customer and future without sounding like a list of company facts."
+      },
+      {
+        "id": "brand_story_section_10_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Long-form master story",
+          "A concise story summary",
+          "A clear transition from history to present work and future ambition"
+        ]
+      },
+      {
+        "id": "brand_story_section_11_heading",
+        "type": "heading",
+        "text": "Story variations",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_11_guidance",
+        "type": "paragraph",
+        "text": "Adapt the master story without changing its meaning or introducing unsupported claims."
+      },
+      {
+        "id": "brand_story_section_11_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Short introduction or elevator story",
+          "Website About narrative",
+          "Company profile or partner version",
+          "Presentation, social and recruiting versions"
+        ]
+      },
+      {
+        "id": "brand_story_section_12_heading",
+        "type": "heading",
+        "text": "Future narrative and stewardship",
+        "level": 2
+      },
+      {
+        "id": "brand_story_section_12_guidance",
+        "type": "paragraph",
+        "text": "Describe where the story is heading and how future updates should be grounded in real events and approved proof."
+      },
+      {
+        "id": "brand_story_section_12_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Future direction connected to the vision",
+          "Proof points to collect over time",
+          "Owner and approval process for narrative changes"
+        ]
+      },
+      {
+        "id": "brand_story_evidence_heading",
+        "type": "heading",
+        "text": "Evidence, assumptions and open decisions",
+        "level": 2
+      },
+      {
+        "id": "brand_story_evidence_body",
+        "type": "paragraph",
+        "text": "Separate verified facts, source-backed claims, assumptions, decisions and recommendations. Never invent customer proof, market statistics, certifications, legal claims, performance results or approved brand specifications. Preserve source references and mark missing evidence as an open question."
+      },
+      {
+        "id": "brand_story_evidence_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Verified facts and source references",
+          "Assumptions or recommendations that are not yet approved",
+          "Missing evidence, unresolved questions and the owner for each",
+          "Decisions made during review and the rationale"
+        ]
+      },
+      {
+        "id": "brand_story_approval_heading",
+        "type": "heading",
+        "text": "Review and approval record",
+        "level": 2
+      },
+      {
+        "id": "brand_story_approval_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Document owner and accountable approver",
+          "Reviewers and review date",
+          "Approval decision and effective date",
+          "Conditions, follow-up actions and next review date"
+        ]
+      }
+    ]
+  }
+}
