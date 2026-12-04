@@ -50,3 +50,53 @@ test('Work project CRUD is scoped by verified account membership and account_id'
     db.close();
   }
 });
+
+test('Canvas requests resolve active account membership and use account ownership instead of creator user_id', async () => {
+  const { canvasStorageFixture } = await import('./test/canvas-storage-fixture.mjs');
+  const { blankCanvasDocument } = await import('./work-canvas.js');
+  const h = canvasStorageFixture();
+  try {
+    h.DB.exec(
+      "ALTER TABLE auth_users ADD COLUMN status TEXT NOT NULL DEFAULT 'active';\n" +
+      "CREATE TABLE accounts(id TEXT PRIMARY KEY,display_name TEXT,type TEXT,status TEXT);\n" +
+      "CREATE TABLE account_memberships(account_id TEXT,user_id TEXT,role TEXT,status TEXT);\n" +
+      "INSERT INTO accounts VALUES ('account_a','Account A','business','active'),('account_b','Account B','business','active');\n" +
+      "INSERT INTO account_memberships VALUES ('account_a','owner_a','owner','active'),('account_b','owner_b','owner','active'),('account_a','owner_b','editor','active');\n" +
+      "INSERT INTO auth_users(id,default_account_id,status) VALUES ('viewer_user','account_a','active');\n" +
+      "INSERT INTO account_memberships VALUES ('account_a','viewer_user','viewer','active');"
+    );
+
+    const canvasId = 'canvas_shared-account-12345678';
+    const send = async (actorId, path, method='GET', body, accountId, extraHeaders={}) => {
+      const headers = { ...extraHeaders };
+      if (body !== undefined) headers['content-type'] = 'application/json';
+      if (accountId) headers['x-agentsam-account'] = accountId;
+      return handleWorkRequest(new Request('https://local.test' + path, {
+        method, headers, body: body === undefined ? undefined : JSON.stringify(body),
+      }), h.env, actorId);
+    };
+
+    const created = await send('owner_a','/api/work/canvases','POST',{
+      id:canvasId,document:blankCanvasDocument(),
+    },'account_a');
+    assert.equal(created.status,201);
+
+    const shared = await send('owner_b','/api/work/canvases/'+canvasId);
+    assert.equal(shared.status,404,'the member default account does not expose another account');
+    const selected = await send('owner_b','/api/work/canvases/'+canvasId,'GET',undefined,'account_a');
+    assert.equal(selected.status,200,'an active editor can open a document owned by the selected account');
+
+    const viewer = await send('viewer_user','/api/work/canvases/'+canvasId);
+    assert.equal(viewer.status,200,'a viewer can read account documents');
+    const viewerWrite = await send('viewer_user','/api/work/canvases/'+canvasId,'PUT',{
+      document:{...blankCanvasDocument(),name:'Forbidden viewer edit'},
+    },'account_a',{'if-match':'*'});
+    assert.equal(viewerWrite.status,403,'a viewer cannot mutate account documents');
+
+    const stored = await h.DB.prepare('SELECT user_id,account_id FROM agentsam_artifacts WHERE id=?').bind(canvasId).first();
+    assert.equal(stored.user_id,'owner_a');
+    assert.equal(stored.account_id,'account_a');
+  } finally {
+    h.close();
+  }
+});

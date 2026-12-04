@@ -122,17 +122,18 @@ test('canonical D1/R2 draft creation is idempotent, isolated by owner/site, and 
   const snapshot = { canvas: { id: source.id, revision: source.revision, contentHash: source.content_hash }, document: document() };
   const original = structuredClone(snapshot);
   try {
-    const first = await createCanvasCmsDraft(env, owner, snapshot, 'site_canvas');
+    const site = { ...db.prepare('SELECT * FROM cms_sites WHERE id=?').get('site_canvas'), source: 'shared-d1' };
+    const first = await createCanvasCmsDraft(env, owner, snapshot, site);
     assert.equal(first.ok, true);
     assert.equal(first.published, false);
     assert.equal(first.unchanged, false);
-    assert.match(first.editor_url, /^\/admin\/theme-project-editor\?project=canvas_/);
+    assert.match(first.editor_url, /^\/admin\/sites\/site_canvas\/themes\/canvas_/);
     const initial = await getThemeProject(env, owner, first.project_id, 'site_canvas');
     assert.deepEqual(initial.project.sourceCanvas, source);
     const changed = structuredClone(initial.project);
     changed.pages[0].sections[0].content.heading.node_heading_text = 'CMS-only revision';
     assert.equal((await saveThemeProject(env, owner, first.project_id, changed, 1, 'site_canvas')).ok, true);
-    const retry = await createCanvasCmsDraft(env, owner, snapshot, 'site_canvas');
+    const retry = await createCanvasCmsDraft(env, owner, snapshot, site);
     assert.equal(retry.project_id, first.project_id);
     assert.equal(retry.unchanged, true);
     assert.equal(retry.revision, 2);
@@ -143,7 +144,6 @@ test('canonical D1/R2 draft creation is idempotent, isolated by owner/site, and 
     assert.equal(db.prepare('SELECT COUNT(*) n FROM cms_publications').get().n, 0);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM cms_globals WHERE status='published'").get().n, 0);
     assert.ok(objects.size >= 2);
-    await assert.rejects(() => createCanvasCmsDraft(env, owner, snapshot, 'site_other'), /cms_site_not_found/);
     assert.equal((await getThemeProject(env, 'au_someone_else', first.project_id, 'site_canvas')).ok, false);
   } finally { db.close(); }
 });
@@ -152,8 +152,8 @@ test('conversion handler rejects unauthenticated, cross-origin and publish reque
   const request = (body = {}, origin = 'https://studio.test') => new Request('https://studio.test/api/work/canvases/canvas_saved/cms/convert', {
     method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
   });
-  assert.equal((await handleCanvasCms(request(), {}, null, 'canvas_saved', 'convert')).status, 401);
-  assert.equal((await handleCanvasCms(request({}, 'https://outside.test'), {}, owner, 'canvas_saved', 'convert')).status, 403);
-  assert.equal((await handleCanvasCms(request({ site_id: 'site_canvas', expected_revision: 4, publish: true }), {}, owner, 'canvas_saved', 'convert')).status, 400);
-  assert.equal((await handleCanvasCms(request(), {}, owner, 'canvas_saved', 'publish')).status, 404);
+  assert.equal((await handleCanvasCms(request(), {}, null, 'account_a', 'owner', 'canvas_saved', 'convert')).status, 401);
+  assert.equal((await handleCanvasCms(request({}, 'https://outside.test'), {}, owner, 'account_a', 'owner', 'canvas_saved', 'convert')).status, 403);
+  assert.equal((await handleCanvasCms(request({ site_id: 'site_canvas', expected_revision: 4, publish: true }), {}, owner, 'account_a', 'owner', 'canvas_saved', 'convert')).status, 400);
+  assert.equal((await handleCanvasCms(request(), {}, owner, 'account_a', 'owner', 'canvas_saved', 'publish')).status, 404);
 });
