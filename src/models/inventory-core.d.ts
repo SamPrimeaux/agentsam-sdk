@@ -144,6 +144,12 @@ export function sanitizeInventoryForClient(status?: Partial<CredentialScopedInve
     reasoning_efforts: string[];
     service_tiers: string[];
     capabilities: Record<string, unknown>;
+    credential_id: string | null;
+    credential_name: string | null;
+    credential_last4: string | null;
+    credential_source: string | null;
+    availability_status: string;
+    visible: boolean;
     chat_eligible: boolean;
     eligibility_reason: string | null;
     eligibility_source: string;

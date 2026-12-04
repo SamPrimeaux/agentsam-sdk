@@ -59,13 +59,13 @@ function mapExecution(policy) {
  */
 export function createGeneratedSamOperations({
   defineSamOperation, registerSamOperation, getSamOperation,
-  handlers = {}, assetStore, sharp, subjectSegmenter, imageProvider, imageEditEnabled,
+  handlers = {}, assetStore, sharp, subjectSegmenter, accountModelRuntime,
   scriptStore, processRuntime, scriptExecutionLanes = null,
   resolveTrustedContext, authorize, extra = {},
 } = {}) {
   if (typeof defineSamOperation !== 'function' || typeof registerSamOperation !== 'function') reject('sam_kernel_registry_required');
   if (typeof resolveTrustedContext !== 'function' || typeof authorize !== 'function') reject('trusted_identity_and_policy_required');
-  const native = createMediaHandlers({ assetStore, sharp, subjectSegmenter, imageProvider, imageEditEnabled });
+  const native = createMediaHandlers({ assetStore, sharp, subjectSegmenter, accountModelRuntime });
   const nativeScripts = createScriptHandlers({ scriptStore, processRuntime });
   const all = { ...native, ...nativeScripts, ...handlers };
   const installed = [], unavailable = [], aliases = [];

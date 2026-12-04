@@ -19,3 +19,5 @@ export {
   toChatCompletionsMessages,
   toOllamaMessages,
 } from './multimodal-input.js';
+
+export { createOpenAIImageGenerationAdapter } from './openai-media.js';
