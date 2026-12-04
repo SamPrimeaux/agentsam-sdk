@@ -1,0 +1,263 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Vision Statement",
+    "subtitle": "The long-term future the organization intends to help create, expressed as a memorable statement and a practical strategic reference.",
+    "blocks": [
+      {
+        "id": "vision_statement_working_draft",
+        "type": "callout",
+        "tone": "info",
+        "text": "Working template. Replace guidance with verified information and approved decisions. Keep evidence, assumptions and recommendations distinct. Do not mark this document approved until its review gate is complete."
+      },
+      {
+        "id": "vision_statement_purpose_heading",
+        "type": "heading",
+        "text": "Purpose and document boundary",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_purpose_body",
+        "type": "paragraph",
+        "text": "Define the desired future state and the meaningful long-term impact the organization is committed to pursuing. This document describes the future we are working toward. It is not the mission, a product roadmap, a sales slogan or a list of quarterly targets."
+      },
+      {
+        "id": "vision_statement_section_01_heading",
+        "type": "heading",
+        "text": "Future aspiration",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_section_01_guidance",
+        "type": "paragraph",
+        "text": "Describe the organization’s most meaningful long-term ambition. State what it wants to become or help make possible, without reducing the vision to a revenue target or product feature list."
+      },
+      {
+        "id": "vision_statement_section_01_prompts",
+        "type": "bullet_list",
+        "items": [
+          "The future state the organization is pursuing",
+          "The time horizon implied by the ambition",
+          "Why this aspiration is consequential and worth sustained effort"
+        ]
+      },
+      {
+        "id": "vision_statement_section_02_heading",
+        "type": "heading",
+        "text": "Desired future state",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_section_02_guidance",
+        "type": "paragraph",
+        "text": "Make the future concrete. Explain what will be different for customers, the industry, the community or the wider environment if the organization succeeds."
+      },
+      {
+        "id": "vision_statement_section_02_prompts",
+        "type": "bullet_list",
+        "items": [
+          "What becomes easier, safer, more accessible, more valuable or newly possible",
+          "What changes in the market or ecosystem",
+          "What should remain true as the organization grows"
+        ]
+      },
+      {
+        "id": "vision_statement_section_03_heading",
+        "type": "heading",
+        "text": "Beneficiaries",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_section_03_guidance",
+        "type": "paragraph",
+        "text": "Identify the people and groups who benefit, including direct customers and any wider communities or partners affected by the change."
+      },
+      {
+        "id": "vision_statement_section_03_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary beneficiaries and their needs",
+          "Secondary beneficiaries and ecosystem effects",
+          "Who may be excluded or negatively affected, and how that risk is addressed"
+        ]
+      },
+      {
+        "id": "vision_statement_section_04_heading",
+        "type": "heading",
+        "text": "Long-term impact",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_section_04_guidance",
+        "type": "paragraph",
+        "text": "Describe the durable contribution the organization intends to make. Distinguish the impact it can influence from outcomes that depend on external conditions."
+      },
+      {
+        "id": "vision_statement_section_04_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Customer or user impact",
+          "Industry or community impact",
+          "Long-term capabilities, standards or opportunities the organization hopes to strengthen"
+        ]
+      },
+      {
+        "id": "vision_statement_section_05_heading",
+        "type": "heading",
+        "text": "Ambition and distinctiveness",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_section_05_guidance",
+        "type": "paragraph",
+        "text": "Explain what makes this ambition distinctive and credible for this organization rather than interchangeable with another company’s aspiration."
+      },
+      {
+        "id": "vision_statement_section_05_prompts",
+        "type": "bullet_list",
+        "items": [
+          "The belief or insight behind the ambition",
+          "The capabilities or perspective that make the organization suited to pursue it",
+          "The meaningful tension or challenge the ambition asks the organization to address"
+        ]
+      },
+      {
+        "id": "vision_statement_section_06_heading",
+        "type": "heading",
+        "text": "Vision statement",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_section_06_guidance",
+        "type": "paragraph",
+        "text": "Write one concise, memorable statement of the desired future. It should be understandable without the surrounding document and should not read like an advertisement."
+      },
+      {
+        "id": "vision_statement_section_06_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary statement",
+          "Short alternative wording, if useful",
+          "Terms that need a shared definition"
+        ]
+      },
+      {
+        "id": "vision_statement_section_07_heading",
+        "type": "heading",
+        "text": "Vision narrative",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_section_07_guidance",
+        "type": "paragraph",
+        "text": "Expand the statement into a clear narrative that helps employees, customers and partners understand the future being pursued and why it matters."
+      },
+      {
+        "id": "vision_statement_section_07_prompts",
+        "type": "bullet_list",
+        "items": [
+          "The world or market as it exists today",
+          "The future the organization is working toward",
+          "The role the organization intends to play in creating that future"
+        ]
+      },
+      {
+        "id": "vision_statement_section_08_heading",
+        "type": "heading",
+        "text": "Strategic implications",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_section_08_guidance",
+        "type": "paragraph",
+        "text": "Translate the vision into decision principles. Show how it should shape priorities, investments, partnerships and trade-offs."
+      },
+      {
+        "id": "vision_statement_section_08_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Decisions the vision should encourage",
+          "Trade-offs the organization should be willing to make",
+          "Activities or opportunities that do not advance the vision"
+        ]
+      },
+      {
+        "id": "vision_statement_section_09_heading",
+        "type": "heading",
+        "text": "Success indicators",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_section_09_guidance",
+        "type": "paragraph",
+        "text": "Define observable signals of progress. Separate leading indicators from long-term impact measures and record baselines only when evidence exists."
+      },
+      {
+        "id": "vision_statement_section_09_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Leading indicators and the behavior they measure",
+          "Long-term outcomes and intended time horizons",
+          "Baseline, target, owner and measurement source for each indicator"
+        ]
+      },
+      {
+        "id": "vision_statement_section_10_heading",
+        "type": "heading",
+        "text": "Evidence, assumptions and open questions",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_section_10_guidance",
+        "type": "paragraph",
+        "text": "Record the evidence supporting the ambition and the assumptions that still require validation. Do not present aspirations as established facts."
+      },
+      {
+        "id": "vision_statement_section_10_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Verified facts and source references",
+          "Assumptions requiring validation",
+          "Unresolved questions and decisions needed before approval"
+        ]
+      },
+      {
+        "id": "vision_statement_evidence_heading",
+        "type": "heading",
+        "text": "Evidence, assumptions and open decisions",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_evidence_body",
+        "type": "paragraph",
+        "text": "Separate verified facts, source-backed claims, assumptions, decisions and recommendations. Never invent customer proof, market statistics, certifications, legal claims, performance results or approved brand specifications. Preserve source references and mark missing evidence as an open question."
+      },
+      {
+        "id": "vision_statement_evidence_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Verified facts and source references",
+          "Assumptions or recommendations that are not yet approved",
+          "Missing evidence, unresolved questions and the owner for each",
+          "Decisions made during review and the rationale"
+        ]
+      },
+      {
+        "id": "vision_statement_approval_heading",
+        "type": "heading",
+        "text": "Review and approval record",
+        "level": 2
+      },
+      {
+        "id": "vision_statement_approval_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Document owner and accountable approver",
+          "Reviewers and review date",
+          "Approval decision and effective date",
+          "Conditions, follow-up actions and next review date"
+        ]
+      }
+    ]
+  }
+}

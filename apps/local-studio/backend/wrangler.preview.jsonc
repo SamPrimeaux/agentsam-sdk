@@ -79,6 +79,11 @@
     {
       "binding": "ARTIFACTS",
       "bucket_name": "artifacts"
+    },
+    {
+      "binding": "PLATFORM_TEMPLATE_PAYLOADS",
+      "bucket_name": "theme-store",
+      "remote": true
     }
   ],
   "pipelines": [

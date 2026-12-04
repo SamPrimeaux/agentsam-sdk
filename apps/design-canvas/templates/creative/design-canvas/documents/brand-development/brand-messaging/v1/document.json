@@ -1,0 +1,316 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Brand Messaging & Verbal Identity",
+    "subtitle": "The language system defining what the brand says, how it says it and how communication adapts to context.",
+    "blocks": [
+      {
+        "id": "brand_messaging_working_draft",
+        "type": "callout",
+        "tone": "info",
+        "text": "Working template. Replace guidance with verified information and approved decisions. Keep evidence, assumptions and recommendations distinct. Do not mark this document approved until its review gate is complete."
+      },
+      {
+        "id": "brand_messaging_purpose_heading",
+        "type": "heading",
+        "text": "Purpose and document boundary",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_purpose_body",
+        "type": "paragraph",
+        "text": "Create a consistent verbal identity and reusable message system grounded in approved positioning and the real brand story. Messaging is the reusable language system. It should not rewrite the master Brand Story or invent a new market position."
+      },
+      {
+        "id": "brand_messaging_section_01_heading",
+        "type": "heading",
+        "text": "Verbal identity overview",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_01_guidance",
+        "type": "paragraph",
+        "text": "Summarize the role language plays in expressing the brand and the principles that should remain consistent across channels."
+      },
+      {
+        "id": "brand_messaging_section_01_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Communication objectives",
+          "Audience expectations",
+          "Relationship between positioning, story and messaging",
+          "Language characteristics to preserve"
+        ]
+      },
+      {
+        "id": "brand_messaging_section_02_heading",
+        "type": "heading",
+        "text": "Brand voice",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_02_guidance",
+        "type": "paragraph",
+        "text": "Define the stable personality expressed through language. Use clear contrasts and practical behavioral descriptions."
+      },
+      {
+        "id": "brand_messaging_section_02_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Core voice traits and what each means",
+          "How the voice should sound in practice",
+          "What the voice should never become",
+          "Examples of on-brand and off-brand language"
+        ]
+      },
+      {
+        "id": "brand_messaging_section_03_heading",
+        "type": "heading",
+        "text": "Tone by context",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_03_guidance",
+        "type": "paragraph",
+        "text": "Explain how tone changes appropriately without changing the underlying voice."
+      },
+      {
+        "id": "brand_messaging_section_03_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Customer support and service",
+          "Marketing and campaign communication",
+          "Product and interface language",
+          "Sensitive, urgent or high-stakes communication"
+        ]
+      },
+      {
+        "id": "brand_messaging_section_04_heading",
+        "type": "heading",
+        "text": "Messaging pillars",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_04_guidance",
+        "type": "paragraph",
+        "text": "Define the small set of themes the brand should communicate consistently and the evidence supporting each one."
+      },
+      {
+        "id": "brand_messaging_section_04_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Pillar name and strategic role",
+          "Audience need it addresses",
+          "Supporting messages and proof",
+          "Topics or claims outside the pillar"
+        ]
+      },
+      {
+        "id": "brand_messaging_section_05_heading",
+        "type": "heading",
+        "text": "Core messages",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_05_guidance",
+        "type": "paragraph",
+        "text": "Write the messages people should understand after interacting with the brand. Prioritize clarity and consistency."
+      },
+      {
+        "id": "brand_messaging_section_05_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary brand message",
+          "Supporting messages",
+          "Proof points and examples",
+          "Message hierarchy and approved wording"
+        ]
+      },
+      {
+        "id": "brand_messaging_section_06_heading",
+        "type": "heading",
+        "text": "Value propositions",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_06_guidance",
+        "type": "paragraph",
+        "text": "Express the value offered to different audiences without overstating what the organization can deliver."
+      },
+      {
+        "id": "brand_messaging_section_06_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary value proposition",
+          "Audience-specific value propositions",
+          "Functional and emotional value",
+          "Reasons to believe and substantiation requirements"
+        ]
+      },
+      {
+        "id": "brand_messaging_section_07_heading",
+        "type": "heading",
+        "text": "Taglines and slogans",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_07_guidance",
+        "type": "paragraph",
+        "text": "Develop short expressions only after the underlying strategy and message are clear. Record rationale and intended usage."
+      },
+      {
+        "id": "brand_messaging_section_07_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Approved tagline, if one exists",
+          "Candidate alternatives and rationale",
+          "Where each expression may be used",
+          "Trademark, legal or cultural review still required"
+        ]
+      },
+      {
+        "id": "brand_messaging_section_08_heading",
+        "type": "heading",
+        "text": "Elevator pitch",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_08_guidance",
+        "type": "paragraph",
+        "text": "Create concise explanations for different conversation lengths and contexts."
+      },
+      {
+        "id": "brand_messaging_section_08_prompts",
+        "type": "bullet_list",
+        "items": [
+          "One-sentence introduction",
+          "Short spoken pitch",
+          "Longer company explanation",
+          "Words or claims that must remain consistent"
+        ]
+      },
+      {
+        "id": "brand_messaging_section_09_heading",
+        "type": "heading",
+        "text": "Audience-specific messaging",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_09_guidance",
+        "type": "paragraph",
+        "text": "Adapt messages to different audience needs while preserving the same brand position."
+      },
+      {
+        "id": "brand_messaging_section_09_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Audience and situation",
+          "Primary concern or motivation",
+          "Message and supporting proof",
+          "Call to action or next step"
+        ]
+      },
+      {
+        "id": "brand_messaging_section_10_heading",
+        "type": "heading",
+        "text": "Vocabulary and terminology",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_10_guidance",
+        "type": "paragraph",
+        "text": "Define preferred terms and explain language that should be avoided or used only in specific contexts."
+      },
+      {
+        "id": "brand_messaging_section_10_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Preferred terminology and definitions",
+          "Terms that create confusion or imply unsupported claims",
+          "Product, service and category naming conventions",
+          "Capitalization, spelling and style conventions"
+        ]
+      },
+      {
+        "id": "brand_messaging_section_11_heading",
+        "type": "heading",
+        "text": "Claims and language restrictions",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_11_guidance",
+        "type": "paragraph",
+        "text": "Document claims that require evidence, legal review or qualification. Make it easy for writers to avoid misleading statements."
+      },
+      {
+        "id": "brand_messaging_section_11_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Claims with approved substantiation",
+          "Claims requiring review",
+          "Prohibited or high-risk wording",
+          "Required disclaimers or qualifications"
+        ]
+      },
+      {
+        "id": "brand_messaging_section_12_heading",
+        "type": "heading",
+        "text": "Writing principles and examples",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_section_12_guidance",
+        "type": "paragraph",
+        "text": "Turn the verbal identity into practical guidance through examples across the channels the organization actually uses."
+      },
+      {
+        "id": "brand_messaging_section_12_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Website and landing page copy",
+          "Social and campaign examples",
+          "Email and customer communications",
+          "Product, sales and support examples",
+          "Review checklist for future content"
+        ]
+      },
+      {
+        "id": "brand_messaging_evidence_heading",
+        "type": "heading",
+        "text": "Evidence, assumptions and open decisions",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_evidence_body",
+        "type": "paragraph",
+        "text": "Separate verified facts, source-backed claims, assumptions, decisions and recommendations. Never invent customer proof, market statistics, certifications, legal claims, performance results or approved brand specifications. Preserve source references and mark missing evidence as an open question."
+      },
+      {
+        "id": "brand_messaging_evidence_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Verified facts and source references",
+          "Assumptions or recommendations that are not yet approved",
+          "Missing evidence, unresolved questions and the owner for each",
+          "Decisions made during review and the rationale"
+        ]
+      },
+      {
+        "id": "brand_messaging_approval_heading",
+        "type": "heading",
+        "text": "Review and approval record",
+        "level": 2
+      },
+      {
+        "id": "brand_messaging_approval_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Document owner and accountable approver",
+          "Reviewers and review date",
+          "Approval decision and effective date",
+          "Conditions, follow-up actions and next review date"
+        ]
+      }
+    ]
+  }
+}

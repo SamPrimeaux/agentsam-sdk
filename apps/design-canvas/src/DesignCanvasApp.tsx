@@ -23,7 +23,7 @@ import {
   Artboard, AssetToken, CodeDocument, ColorToken, CreativeArtifact, CreativeObject, CreativeType, CreativeComment, ChartType,
   DesignDocument, DesignSystemDocument, PageDocument, TextDocument, SpreadsheetDocument, ScaleToken, ShadowToken, Slide, SlidesDocument,
   TypeToken, artifactHasImages, contrastRatio, duplicateArtifact, makeArtifact, makeId, makeSlidePreset, reorderSlides,
-  normalizeArtifacts, readArtifacts, writeArtifacts, STORAGE_KEY, isPageDocument, isTextDocument, isSpreadsheetDocument, isCodeDocument, reidentifyCreativeData
+  normalizeArtifacts, readArtifacts, writeArtifacts, STORAGE_KEY, isPageDocument, isTextDocument, isSpreadsheetDocument, isCodeDocument, isCreativeDocumentProfile, reidentifyCreativeData
 } from './creative-model';
 import { ArtboardMenu, CreationMenu, DocumentActionsMenu, InsertMenu, PresentMenu, SlideInsertToolbar, SlideLayoutMenu, ViewMenu, ZoomControls, MenuPopover, MenuAction, MenuDivider, type ShapeKind } from './components/EditorMenus';
 import { SelectionFormattingToolbar } from './components/SelectionFormattingToolbar';
@@ -1720,7 +1720,17 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
       }
       if (template.kind === 'document_template') {
         if (payload.type !== 'document' || !isTextDocument(payload.data)) throw new Error('The saved Document template does not contain valid editable document blocks.');
-        create(makeArtifact('document', template.title, reidentifyCreativeData(payload.data)));
+        const artifact = makeArtifact('document', template.title, reidentifyCreativeData(payload.data));
+        const documentProfile = template.specs?.document_profile;
+        artifact.templateRef = {
+          id: template.id,
+          version: Number(template.version) || 1,
+          resourceKind: template.kind,
+          packSlug: template.packSlug || null,
+          packTitle: template.pack || null,
+          ...(isCreativeDocumentProfile(documentProfile) ? { documentProfile } : {}),
+        };
+        create(artifact);
         setTemplateBrowserOpen(false);
 
         return true;

@@ -17,6 +17,7 @@ export type TemplateBrowserItem = {
   cover?: string;
   specs?: Record<string, unknown>;
   renderer?: string | null;
+  version?: number;
   sortOrder?: number;
 };
 
@@ -195,12 +196,17 @@ export function TemplateBrowserDialog({ open, inline = false, initialCategory = 
     const stock = visible.filter(item => item.kind === 'slide_template');
     const prompts = visible.filter(item => item.kind === 'image_generation_template' || item.kind === 'image_template');
     const native = visible.filter(item => !stock.includes(item) && !prompts.includes(item));
-    const fallbackTitle = category === 'slides' ? 'Complete presentations' : category === 'automations' ? 'Automation workflows' : 'Editable templates';
-    const starterKit = native.filter(item => item.packSlug === 'saas-founder-starter-kit' || item.pack === 'SaaS Founder Starter Kit');
-    const general = native.filter(item => !starterKit.includes(item));
+    const fallbackTitle = category === 'documents' ? 'Document templates' : category === 'slides' ? 'Complete presentations' : category === 'automations' ? 'Automation workflows' : 'Editable templates';
+    const general: TemplateBrowserItem[] = [];
+    const packs = new Map<string, TemplateBrowserItem[]>();
+    for (const item of native) {
+      const packTitle = item.pack?.trim() || item.packSlug?.replace(/[-_]+/g, ' ').replace(/\b\w/g, character => character.toUpperCase()) || '';
+      if (!packTitle) general.push(item);
+      else packs.set(packTitle, [...(packs.get(packTitle) || []), item]);
+    }
     return [
       { title: fallbackTitle, items: general },
-      { title: 'SaaS Founder Starter Kit', items: starterKit },
+      ...Array.from(packs, ([title, items]) => ({ title, items })),
       { title: 'Reusable stock slides', items: stock },
       { title: 'Image generation presets', items: prompts },
     ].filter(group => group.items.length);

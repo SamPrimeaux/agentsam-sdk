@@ -85,6 +85,32 @@ export type DocumentBlock =
   | { id: string; type: 'callout'; tone: 'info' | 'success' | 'warning'; text: string }
   | { id: string; type: 'divider' };
 export type TextDocument = { title: string; subtitle: string; blocks: DocumentBlock[] };
+export type CreativeDocumentDependency = { key: string; title: string; required: boolean };
+export type CreativeDocumentProfile = {
+  key: string;
+  label: string;
+  collection: string;
+  collection_title: string;
+  stage: string;
+  stage_label: string;
+  sequence: number;
+  purpose: string;
+  core_question: string;
+  dependencies: CreativeDocumentDependency[];
+  required_inputs: string[];
+  outputs: string[];
+  approval_required: boolean;
+  research_policy: 'required' | 'optional' | 'not_required';
+  evidence_policy: string;
+};
+export type CreativeTemplateReference = {
+  id: string;
+  version: number;
+  resourceKind: string;
+  packSlug?: string | null;
+  packTitle?: string | null;
+  documentProfile?: CreativeDocumentProfile;
+};
 export type SpreadsheetColumn = { id: string; label: string; width?: number; type?: 'text' | 'number' | 'date' | 'status' | 'priority' };
 export type SpreadsheetCellStyle = { bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean; align?: 'left' | 'center' | 'right'; fill?: string; color?: string; border?: boolean };
 export type SpreadsheetRow = { id: string; cells: Record<string, string>; cellStyles?: Record<string, SpreadsheetCellStyle> };
@@ -123,6 +149,8 @@ export type CreativeArtifact = {
   workspace?: CreativeWorkspace;
   /** Provider-derived sharing metadata when supplied by the host artifact source. */
   shared?: boolean;
+  /** Original catalog template and its document-specific production profile. */
+  templateRef?: CreativeTemplateReference;
   data: PageDocument | TextDocument | SpreadsheetDocument | SlidesDocument | DesignDocument | DesignSystemDocument | CodeDocument;
 };
 export const STORAGE_KEY = 'agentsam.design-canvas.creative-workspace.v1';
@@ -206,6 +234,24 @@ export function makeArtifact(type: CreativeType, name?: string, data?: CreativeA
   const initial = data || (type === 'page' ? blankPage() : type === 'document' ? blankDocument() : type === 'spreadsheet' ? blankSpreadsheet() : type === 'slides' ? blankSlides() : type === 'system' ? blankSystem() : type === 'code' ? blankCodeDocument() : type === 'whiteboard' ? blankWhiteboard() : blankDesign());
   const defaultName = getCreativeKind(type).defaultName;
   return { id, type, workspace: workspace || type, name: name || defaultName, createdAt: now, updatedAt: now, data: initial };
+}
+
+export function isCreativeDocumentProfile(value: unknown): value is CreativeDocumentProfile {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const profile = value as Record<string, unknown>;
+  const text = (item: unknown, max: number) => typeof item === 'string' && item.trim().length > 0 && item.length <= max;
+  const strings = (items: unknown, maxItems = 40) => Array.isArray(items) && items.length <= maxItems && items.every(item => text(item, 240));
+  const dependencies = Array.isArray(profile.dependencies) && profile.dependencies.length <= 24 && profile.dependencies.every(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+    const dependency = item as Record<string, unknown>;
+    return text(dependency.key, 96) && text(dependency.title, 160) && typeof dependency.required === 'boolean';
+  });
+  return text(profile.key, 96) && /^[a-z][a-z0-9_.-]*$/i.test(String(profile.key)) &&
+    text(profile.label, 160) && text(profile.collection, 80) && text(profile.collection_title, 160) &&
+    text(profile.stage, 80) && text(profile.stage_label, 160) && Number.isInteger(profile.sequence) && Number(profile.sequence) > 0 &&
+    text(profile.purpose, 1200) && text(profile.core_question, 500) && dependencies &&
+    strings(profile.required_inputs) && strings(profile.outputs) && typeof profile.approval_required === 'boolean' &&
+    ['required', 'optional', 'not_required'].includes(String(profile.research_policy)) && text(profile.evidence_policy, 2400);
 }
 
 export function isCodeDocument(value: unknown): value is CodeDocument {

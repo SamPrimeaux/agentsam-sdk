@@ -1,0 +1,293 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Brand Positioning",
+    "subtitle": "A focused competitive definition of who the brand serves, what category it competes in and why customers should choose it.",
+    "blocks": [
+      {
+        "id": "brand_positioning_working_draft",
+        "type": "callout",
+        "tone": "info",
+        "text": "Working template. Replace guidance with verified information and approved decisions. Keep evidence, assumptions and recommendations distinct. Do not mark this document approved until its review gate is complete."
+      },
+      {
+        "id": "brand_positioning_purpose_heading",
+        "type": "heading",
+        "text": "Purpose and document boundary",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_purpose_body",
+        "type": "paragraph",
+        "text": "Define the brand’s intended competitive position and validate that it is relevant, differentiated and credible. Positioning is a concise competitive choice, not a restatement of the entire Brand Strategy, a slogan or a list of product features."
+      },
+      {
+        "id": "brand_positioning_section_01_heading",
+        "type": "heading",
+        "text": "Positioning summary",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_section_01_guidance",
+        "type": "paragraph",
+        "text": "State the intended position in plain language and identify the audience, category, difference and proof that make it credible."
+      },
+      {
+        "id": "brand_positioning_section_01_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Target audience",
+          "Market category or frame of reference",
+          "Most important customer need",
+          "Distinctive value and reason to believe"
+        ]
+      },
+      {
+        "id": "brand_positioning_section_02_heading",
+        "type": "heading",
+        "text": "Target market",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_section_02_guidance",
+        "type": "paragraph",
+        "text": "Specify the customer group for whom the position is designed. Explain why this group is the priority and what context shapes its decisions."
+      },
+      {
+        "id": "brand_positioning_section_02_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary target segment",
+          "Relevant behavioral or situational characteristics",
+          "Buying or adoption context",
+          "Important exclusions or secondary audiences"
+        ]
+      },
+      {
+        "id": "brand_positioning_section_03_heading",
+        "type": "heading",
+        "text": "Market category",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_section_03_guidance",
+        "type": "paragraph",
+        "text": "Define the category customers should use to understand and compare the brand. Explain whether the brand competes within an existing category or is establishing a new frame."
+      },
+      {
+        "id": "brand_positioning_section_03_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Category name in customer language",
+          "Category expectations and conventions",
+          "What customers compare the brand against",
+          "Any category education required"
+        ]
+      },
+      {
+        "id": "brand_positioning_section_04_heading",
+        "type": "heading",
+        "text": "Customer need",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_section_04_guidance",
+        "type": "paragraph",
+        "text": "Identify the need or job that matters most to the target audience and why existing alternatives leave it unresolved."
+      },
+      {
+        "id": "brand_positioning_section_04_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Core functional need",
+          "Emotional or social need, where evidenced",
+          "Urgency and consequences of the problem",
+          "Evidence from customer research"
+        ]
+      },
+      {
+        "id": "brand_positioning_section_05_heading",
+        "type": "heading",
+        "text": "Competitive alternatives",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_section_05_guidance",
+        "type": "paragraph",
+        "text": "List the options customers realistically consider, including direct competitors, substitutes and doing nothing."
+      },
+      {
+        "id": "brand_positioning_section_05_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Direct competitors and their positioning",
+          "Indirect alternatives and workarounds",
+          "Where alternatives perform well",
+          "Where the customer still experiences friction"
+        ]
+      },
+      {
+        "id": "brand_positioning_section_06_heading",
+        "type": "heading",
+        "text": "Points of parity",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_section_06_guidance",
+        "type": "paragraph",
+        "text": "Define the baseline expectations the brand must meet to be considered credible in the category."
+      },
+      {
+        "id": "brand_positioning_section_06_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Essential product or service standards",
+          "Trust, support, accessibility or reliability expectations",
+          "Category conventions worth meeting",
+          "Parity claims that require proof"
+        ]
+      },
+      {
+        "id": "brand_positioning_section_07_heading",
+        "type": "heading",
+        "text": "Point of difference",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_section_07_guidance",
+        "type": "paragraph",
+        "text": "Define the one or two differences that matter most to the target audience and are difficult for alternatives to replicate credibly."
+      },
+      {
+        "id": "brand_positioning_section_07_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Primary point of difference",
+          "Supporting differentiators",
+          "Why the difference matters to the customer",
+          "What evidence demonstrates the difference"
+        ]
+      },
+      {
+        "id": "brand_positioning_section_08_heading",
+        "type": "heading",
+        "text": "Functional and emotional benefits",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_section_08_guidance",
+        "type": "paragraph",
+        "text": "Translate the difference into practical outcomes and the feelings or perceptions customers should reasonably associate with the brand."
+      },
+      {
+        "id": "brand_positioning_section_08_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Functional benefits and customer outcomes",
+          "Emotional benefits supported by the experience",
+          "Benefits that are distinctive versus expected",
+          "Claims that need validation"
+        ]
+      },
+      {
+        "id": "brand_positioning_section_09_heading",
+        "type": "heading",
+        "text": "Reasons to believe",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_section_09_guidance",
+        "type": "paragraph",
+        "text": "Document the evidence that makes the positioning believable. Separate current proof from capabilities or proof still being developed."
+      },
+      {
+        "id": "brand_positioning_section_09_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Verified product or service capabilities",
+          "Customer evidence, case studies or measurable outcomes",
+          "Credentials, processes or partnerships",
+          "Proof gaps and owners responsible for closing them"
+        ]
+      },
+      {
+        "id": "brand_positioning_section_10_heading",
+        "type": "heading",
+        "text": "Positioning statement and narrative",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_section_10_guidance",
+        "type": "paragraph",
+        "text": "Write the internal positioning statement and an expanded narrative that can guide product, marketing and sales decisions."
+      },
+      {
+        "id": "brand_positioning_section_10_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Positioning statement in a consistent sentence structure",
+          "Expanded explanation of the intended position",
+          "Terms and phrases that should remain consistent"
+        ]
+      },
+      {
+        "id": "brand_positioning_section_11_heading",
+        "type": "heading",
+        "text": "Positioning validation",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_section_11_guidance",
+        "type": "paragraph",
+        "text": "Define how to test relevance, differentiation and credibility with the intended audience before treating the position as settled."
+      },
+      {
+        "id": "brand_positioning_section_11_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Customer interview or concept-test questions",
+          "Competitor comparison criteria",
+          "Signals of confusion or weak differentiation",
+          "Decision thresholds and next steps"
+        ]
+      },
+      {
+        "id": "brand_positioning_evidence_heading",
+        "type": "heading",
+        "text": "Evidence, assumptions and open decisions",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_evidence_body",
+        "type": "paragraph",
+        "text": "Separate verified facts, source-backed claims, assumptions, decisions and recommendations. Never invent customer proof, market statistics, certifications, legal claims, performance results or approved brand specifications. Preserve source references and mark missing evidence as an open question."
+      },
+      {
+        "id": "brand_positioning_evidence_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Verified facts and source references",
+          "Assumptions or recommendations that are not yet approved",
+          "Missing evidence, unresolved questions and the owner for each",
+          "Decisions made during review and the rationale"
+        ]
+      },
+      {
+        "id": "brand_positioning_approval_heading",
+        "type": "heading",
+        "text": "Review and approval record",
+        "level": 2
+      },
+      {
+        "id": "brand_positioning_approval_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Document owner and accountable approver",
+          "Reviewers and review date",
+          "Approval decision and effective date",
+          "Conditions, follow-up actions and next review date"
+        ]
+      }
+    ]
+  }
+}

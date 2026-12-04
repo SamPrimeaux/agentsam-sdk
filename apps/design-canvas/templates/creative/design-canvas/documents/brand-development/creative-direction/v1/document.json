@@ -1,0 +1,315 @@
+{
+  "type": "document",
+  "data": {
+    "title": "Creative Direction",
+    "subtitle": "The conceptual and visual blueprint for how the brand should look, feel and tell its story across creative work.",
+    "blocks": [
+      {
+        "id": "creative_direction_working_draft",
+        "type": "callout",
+        "tone": "info",
+        "text": "Working template. Replace guidance with verified information and approved decisions. Keep evidence, assumptions and recommendations distinct. Do not mark this document approved until its review gate is complete."
+      },
+      {
+        "id": "creative_direction_purpose_heading",
+        "type": "heading",
+        "text": "Purpose and document boundary",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_purpose_body",
+        "type": "paragraph",
+        "text": "Translate the approved brand strategy into a coherent creative concept and actionable visual direction. Creative Direction defines the concept and intended expression. It is not the final Brand Guidelines manual and should not invent approved logo, color or typography specifications."
+      },
+      {
+        "id": "creative_direction_section_01_heading",
+        "type": "heading",
+        "text": "Creative brief",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_01_guidance",
+        "type": "paragraph",
+        "text": "Define the creative assignment in a way that gives the team a shared problem to solve."
+      },
+      {
+        "id": "creative_direction_section_01_prompts",
+        "type": "bullet_list",
+        "items": [
+          "What is being created and why",
+          "Primary audience and context",
+          "Desired audience response or behavior",
+          "Deliverables, channels, constraints and approval owner"
+        ]
+      },
+      {
+        "id": "creative_direction_section_02_heading",
+        "type": "heading",
+        "text": "Creative objectives",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_02_guidance",
+        "type": "paragraph",
+        "text": "State what the creative work must accomplish and how success will be judged."
+      },
+      {
+        "id": "creative_direction_section_02_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Communication objective",
+          "Perception or experience objective",
+          "Required messages and proof",
+          "Practical production and accessibility requirements"
+        ]
+      },
+      {
+        "id": "creative_direction_section_03_heading",
+        "type": "heading",
+        "text": "Creative territories",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_03_guidance",
+        "type": "paragraph",
+        "text": "Develop two or three genuinely distinct creative territories. Each territory should have a concept, narrative, visual logic and clear trade-offs."
+      },
+      {
+        "id": "creative_direction_section_03_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Territory name and central idea",
+          "Concept narrative and audience relevance",
+          "Visual atmosphere, composition and material language",
+          "Strengths, risks and applications"
+        ]
+      },
+      {
+        "id": "creative_direction_section_04_heading",
+        "type": "heading",
+        "text": "Selected concept and rationale",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_04_guidance",
+        "type": "paragraph",
+        "text": "Record the selected territory and why it is the strongest expression of the approved strategy."
+      },
+      {
+        "id": "creative_direction_section_04_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Selected concept and decision owner",
+          "Strategic fit and audience relevance",
+          "Why alternatives were not selected",
+          "Open conditions before production"
+        ]
+      },
+      {
+        "id": "creative_direction_section_05_heading",
+        "type": "heading",
+        "text": "Art direction",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_05_guidance",
+        "type": "paragraph",
+        "text": "Define the photographic and artistic treatment that creates a recognizable visual world."
+      },
+      {
+        "id": "creative_direction_section_05_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Photography and imagery approach",
+          "Lighting, composition, camera perspective and environment",
+          "Subject direction, materials and atmosphere",
+          "Image treatment and retouching boundaries"
+        ]
+      },
+      {
+        "id": "creative_direction_section_06_heading",
+        "type": "heading",
+        "text": "Design direction",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_06_guidance",
+        "type": "paragraph",
+        "text": "Translate the concept into design choices without fabricating final brand tokens. Reference approved design-system values where they exist."
+      },
+      {
+        "id": "creative_direction_section_06_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Typography roles and hierarchy",
+          "Color behavior and approved token references",
+          "Grid, spacing, composition and graphic treatments",
+          "Iconography, illustration and motion principles"
+        ]
+      },
+      {
+        "id": "creative_direction_section_07_heading",
+        "type": "heading",
+        "text": "Visual storytelling",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_07_guidance",
+        "type": "paragraph",
+        "text": "Explain how imagery, layout, words and sequence work together to communicate the idea."
+      },
+      {
+        "id": "creative_direction_section_07_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Narrative arc or communication sequence",
+          "Role of imagery and supporting copy",
+          "How the concept adapts across formats",
+          "What must remain consistent across touchpoints"
+        ]
+      },
+      {
+        "id": "creative_direction_section_08_heading",
+        "type": "heading",
+        "text": "Moodboards and creative references",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_08_guidance",
+        "type": "paragraph",
+        "text": "Record references with enough context to make them useful and respectful. Each reference needs a source and an explanation of what it informs."
+      },
+      {
+        "id": "creative_direction_section_08_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Reference title, creator and source URL",
+          "Date accessed and relevant usage context",
+          "Specific qualities to study",
+          "Elements not to copy or reproduce"
+        ]
+      },
+      {
+        "id": "creative_direction_section_09_heading",
+        "type": "heading",
+        "text": "Creative principles and guardrails",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_09_guidance",
+        "type": "paragraph",
+        "text": "Define the principles that keep execution coherent while allowing appropriate variation."
+      },
+      {
+        "id": "creative_direction_section_09_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Principles that every execution should follow",
+          "Treatments or clichés to avoid",
+          "Accessibility and representation considerations",
+          "How exceptions are reviewed"
+        ]
+      },
+      {
+        "id": "creative_direction_section_10_heading",
+        "type": "heading",
+        "text": "Application examples",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_10_guidance",
+        "type": "paragraph",
+        "text": "Show how the direction should translate into real touchpoints and production formats."
+      },
+      {
+        "id": "creative_direction_section_10_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Website and product surfaces",
+          "Campaign and social applications",
+          "Sales, presentation or print applications",
+          "Environmental, motion or spatial applications where relevant"
+        ]
+      },
+      {
+        "id": "creative_direction_section_11_heading",
+        "type": "heading",
+        "text": "Concept evaluation and approval",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_11_guidance",
+        "type": "paragraph",
+        "text": "Compare the creative options against explicit criteria and record the approved direction."
+      },
+      {
+        "id": "creative_direction_section_11_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Strategic fit and audience relevance",
+          "Distinctiveness and recognizability",
+          "Flexibility across applications",
+          "Production feasibility and approval record"
+        ]
+      },
+      {
+        "id": "creative_direction_section_12_heading",
+        "type": "heading",
+        "text": "Production handoff",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_section_12_guidance",
+        "type": "paragraph",
+        "text": "Give the production team a practical brief with deliverables, source assets, specifications and review gates."
+      },
+      {
+        "id": "creative_direction_section_12_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Required assets and editable source files",
+          "Formats, dimensions and delivery destinations",
+          "Production owner and collaborators",
+          "Review, revision and final acceptance criteria"
+        ]
+      },
+      {
+        "id": "creative_direction_evidence_heading",
+        "type": "heading",
+        "text": "Evidence, assumptions and open decisions",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_evidence_body",
+        "type": "paragraph",
+        "text": "Separate verified facts, source-backed claims, assumptions, decisions and recommendations. Never invent customer proof, market statistics, certifications, legal claims, performance results or approved brand specifications. Preserve source references and mark missing evidence as an open question."
+      },
+      {
+        "id": "creative_direction_evidence_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Verified facts and source references",
+          "Assumptions or recommendations that are not yet approved",
+          "Missing evidence, unresolved questions and the owner for each",
+          "Decisions made during review and the rationale"
+        ]
+      },
+      {
+        "id": "creative_direction_approval_heading",
+        "type": "heading",
+        "text": "Review and approval record",
+        "level": 2
+      },
+      {
+        "id": "creative_direction_approval_prompts",
+        "type": "bullet_list",
+        "items": [
+          "Document owner and accountable approver",
+          "Reviewers and review date",
+          "Approval decision and effective date",
+          "Conditions, follow-up actions and next review date"
+        ]
+      }
+    ]
+  }
+}

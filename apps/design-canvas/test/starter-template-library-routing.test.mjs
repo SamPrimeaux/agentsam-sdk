@@ -31,11 +31,13 @@ test('The canonical gallery can be opened directly and keeps its original browsi
   }
 });
 
-test('SaaS Founder Starter Kit remains in the canonical studio_templates catalog and is grouped in the gallery', () => {
+test('Template packs remain catalog-driven and are grouped generically in the gallery', () => {
   assert.match(migration, /SaaS Founder Starter Kit/);
   assert.match(migration, /saas-founder-starter-kit/);
   assert.match(browser, /pack\?: string \| null/);
-  assert.match(browser, /item\.packSlug === 'saas-founder-starter-kit'/);
+  assert.match(browser, /const packs = new Map/);
+  assert.match(browser, /item\.pack\?\.trim\(\)/);
+  assert.match(browser, /item\.packSlug/);
   assert.match(app, /\/api\/work\/cad\/catalog\?app=design-canvas/);
 });
 

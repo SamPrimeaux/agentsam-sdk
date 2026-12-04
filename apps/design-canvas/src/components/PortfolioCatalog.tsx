@@ -19,7 +19,7 @@ export function PortfolioCatalog({onExit,onDrafts,references,templates,templates
  const source=tab==='brands'?brands:tab==='products'?products:tab==='apps'?apps:{items:templates as unknown as RecordRow[],loading:templatesLoading,error:templatesError};
  const category=(r:RecordRow)=>tab==='brands'?val(r.architecture_model):tab==='products'?val(r.product_kind):val(r.kind);
  const categories=useMemo(()=>Array.from(new Set(source.items.map(category).filter(Boolean))).sort(),[source.items,tab]);
- const visible=source.items.filter(r=>(filter==='all'||category(r)===filter)&&[title(r),val(r.description),val(r.slug),val(r.sku),val(r.collection)].join(' ').toLowerCase().includes(q.toLowerCase().trim()));
+ const visible=source.items.filter(r=>(filter==='all'||category(r)===filter)&&[title(r),val(r.description),val(r.slug),val(r.sku),val(r.collection),val(r.pack),val(r.packSlug),val(r.useCase)].join(' ').toLowerCase().includes(q.toLowerCase().trim()));
  const assets=rows((detail?.assets as RecordRow|undefined)?.items);
  const label=(s:string)=>s.replace(/_/g,' ');
  return <div className="bc-root pc-root"><header className="bc-top">{onExit&&<button className="bc-icon" aria-label="Back to Design" onClick={onExit}><ArrowLeft size={17}/></button>}<div className="bc-title"><strong>Brand & product library</strong><span>Registered portfolio</span></div><div className="bc-spacer"/><button className="bc-btn" onClick={onDrafts}>Local brand drafts</button><button className="bc-icon" aria-label="Refresh catalog" onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button></header>

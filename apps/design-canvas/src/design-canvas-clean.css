@@ -111,3 +111,13 @@
 .dcx-slide-list .dcx-thumb-preview .dcx-slide-thumb-surface {
   width:100%;height:100%;max-width:none;max-height:none;margin:0;box-shadow:none;pointer-events:none;touch-action:auto;
 }
+
+
+/* Document templates retain their strategic identity without requiring a separate editor per document type. */
+.dcx-document-profile{box-sizing:border-box;width:min(780px,calc(100% - 32px));margin:0 auto 16px;padding:12px 16px;border:1px solid var(--dcx-line);border-radius:14px;background:var(--dcx-panel);color:var(--dcx-text);display:grid;gap:8px}
+.dcx-document-profile__meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.dcx-document-profile__meta span{font-size:10px;line-height:1.4;font-weight:650;letter-spacing:.04em;text-transform:uppercase;color:var(--dcx-muted);padding:4px 7px;border:1px solid var(--dcx-line);border-radius:999px}
+.dcx-document-profile>strong{font-size:14px;line-height:1.5;font-weight:650}
+.dcx-document-profile>p{margin:0;font-size:12px;line-height:1.55;color:var(--dcx-muted)}
+.dcx-document-profile>p b{color:var(--dcx-text);font-weight:650}
+@media(max-width:680px){.dcx-document-profile{width:calc(100% - 20px);margin-bottom:12px;padding:10px 12px}.dcx-document-profile__meta span{font-size:9px}}
