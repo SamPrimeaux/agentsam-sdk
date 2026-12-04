@@ -236,6 +236,122 @@ test('the spine connects to the studio like any MCP server and its tools run end
   assert.ok(Array.isArray(result.servers)||Array.isArray(result.structuredContent?.servers));
 });
 
+test('AgentSam Remote Control tools are account-scoped and return safe summaries',async()=>{
+  const {sqlite,env}=fixture();
+  const insertProject=sqlite.prepare(`INSERT INTO projects(id,name,description,status,priority,account_id) VALUES (?,?,?,?,?,?)`);
+  insertProject.run('proj_alpha','Alpha project','Owned by Alpha','development',10,A);
+  insertProject.run('proj_bravo','Bravo project','Owned by Bravo','design',20,B);
+
+  const insertWorkflow=sqlite.prepare(`INSERT INTO agentsam_workflows
+    (id,workflow_key,revision,scope_type,account_id,display_name,description,entry_node_key,lifecycle,
+     input_schema_json,output_schema_json,created_at,updated_at,project_id)
+    VALUES (?,?,1,'account',?,?,?,?,?,'{}','{}',100,110,?)`);
+  insertWorkflow.run('wf_alpha','alpha-flow',A,'Alpha workflow','Account-owned workflow','start','active','proj_alpha');
+  insertWorkflow.run('wf_bravo','bravo-flow',B,'Bravo workflow','Other account workflow','start','active','proj_bravo');
+  sqlite.prepare(`INSERT INTO agentsam_workflow_nodes(id,workflow_id,node_key,node_kind,title,description,created_at,updated_at)
+    VALUES ('node_alpha','wf_alpha','start','output','Start','Safe structural summary only',100,110)`).run();
+  sqlite.prepare(`INSERT INTO agentsam_workflow_runs
+    (id,workflow_id,account_id,trigger_kind,status,waiting_reason,input_json,output_json,error_json,created_at,started_at,completed_at,project_id)
+    VALUES ('wrun_alpha','wf_alpha',?,'manual','completed',NULL,'{}','{}','{}',100,110,120,'proj_alpha')`).run(A);
+  sqlite.prepare(`INSERT INTO agentsam_workflow_runs
+    (id,workflow_id,account_id,trigger_kind,status,waiting_reason,input_json,output_json,error_json,created_at,started_at,completed_at,project_id)
+    VALUES ('wrun_bravo','wf_bravo',?,'manual','completed',NULL,'{}','{}','{}',100,110,120,'proj_bravo')`).run(B);
+
+  sqlite.prepare(`INSERT INTO agentsam_agent_run
+    (id,account_id,mode,status,source_client,surface,created_at_unix,started_at_unix,completed_at_unix,
+     latency_ms,model_call_count,tool_call_count,input_tokens,output_tokens,cost_usd)
+    VALUES ('arun_alpha',?,'agent','completed','chat','work',100,110,120,10,1,2,20,30,0.01)`).run(A);
+  sqlite.prepare(`INSERT INTO agentsam_agent_run
+    (id,account_id,mode,status,source_client,surface,created_at_unix,started_at_unix,completed_at_unix,
+     latency_ms,model_call_count,tool_call_count,input_tokens,output_tokens,cost_usd)
+    VALUES ('arun_bravo',?,'agent','completed','chat','work',100,110,120,10,1,2,20,30,0.01)`).run(B);
+
+  sqlite.prepare(`INSERT INTO terminal_instances
+    (id,account_id,name,provider,substrate,provider_product,lifecycle,hostname,platform,arch,hw_model,status,
+     expires_at,last_seen_at,created_at,updated_at)
+    VALUES ('machine_alpha',?,'Alpha Mac','local','macos',NULL,'persistent','alpha.local','macOS','arm64','Mac','ready',NULL,100,100,110)`).run(A);
+  sqlite.prepare(`INSERT INTO terminal_instances
+    (id,account_id,name,provider,substrate,provider_product,lifecycle,hostname,platform,arch,hw_model,status,
+     expires_at,last_seen_at,created_at,updated_at)
+    VALUES ('machine_bravo',?,'Bravo Mac','local','macos',NULL,'persistent','bravo.local','macOS','arm64','Mac','ready',NULL,100,100,110)`).run(B);
+  sqlite.prepare(`INSERT INTO terminal_connections
+    (id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_default,is_active,priority,health_status,health_checked_at)
+    VALUES ('conn_alpha',?,'machine_alpha','Local PTY','agentsamd','workers_binding','service_binding',1,1,1,'healthy',110)`).run(A);
+  sqlite.prepare(`INSERT INTO agentsam_approval_queue
+    (id,account_id,approval_type,risk_level,status,action_summary,workflow_key,tool_name,tool_key,capability_key,workflow_run_id,created_at,expires_at)
+    VALUES ('approval_alpha',?,'tool','medium','pending','Review a pending action',NULL,'agent action',NULL,'agent.execute',NULL,100,200)`).run(A);
+  sqlite.prepare(`INSERT INTO agentsam_approval_queue
+    (id,account_id,approval_type,risk_level,status,action_summary,workflow_key,tool_name,tool_key,capability_key,workflow_run_id,created_at,expires_at)
+    VALUES ('approval_bravo',?,'tool','medium','pending','Other account action',NULL,'agent action',NULL,'agent.execute',NULL,100,200)`).run(B);
+
+  sqlite.prepare(`INSERT INTO agentsam_plugins
+    (id,plugin_key,family_key,provider_key,plugin_kind,display_name,transport,auth_type,endpoint_url,category)
+    VALUES ('plg_alpha','alpha-plugin','connections','alpha','mcp','Alpha plugin','remote_jsonrpc','oauth','https://alpha.example/mcp','developer-tools')`).run();
+  sqlite.prepare(`INSERT INTO agentsam_plugins
+    (id,plugin_key,family_key,provider_key,plugin_kind,display_name,transport,auth_type,endpoint_url,category)
+    VALUES ('plg_bravo','bravo-plugin','connections','bravo','mcp','Bravo plugin','remote_jsonrpc','oauth','https://bravo.example/mcp','developer-tools')`).run();
+  sqlite.prepare(`INSERT INTO agentsam_plugin_installations(id,account_id,plugin_id,instance_key,enabled,setup_status)
+    VALUES ('install_alpha',?,'plg_alpha','default',1,'connected')`).run(A);
+  sqlite.prepare(`INSERT INTO agentsam_plugin_installations(id,account_id,plugin_id,instance_key,enabled,setup_status)
+    VALUES ('install_bravo',?,'plg_bravo','default',1,'connected')`).run(B);
+  const insertTool=sqlite.prepare(`INSERT INTO agentsam_tools
+    (tool_name,display_name,tool_category,handler_type,description,risk_level,requires_approval,is_active,is_degraded,
+     is_global,tool_key,capability_key,domain,oauth_visible,dispatch_target,connector_visible,connector_access_class,
+     account_id,sort_priority,connector_priority)
+    VALUES (?,?,?,'agent',?,'low',0,1,0,0,?,?,?,1,'internal',1,'read',?,10,1)`);
+  insertTool.run('alpha_tool','Alpha tool','agent','Alpha searchable tool','alpha.tool','agent.read','agent',A);
+  insertTool.run('bravo_tool','Bravo tool','agent','Bravo searchable tool','agent.bravo','agent.read','agent',B);
+
+  const {mintStudioCredential}=await import('../backend/worker/agentsam-credentials-mint.js');
+  const key=await mintStudioCredential(env,{accountId:A,kind:'account',scopes:REMOTE_CONTROL_DEFAULT_SCOPES});
+  const ctx=ctxFor(A);
+  const call=async(name,args={})=>{
+    const response=await rpc(env,ctx,key.secret_once,'tools/call',{name,arguments:args});
+    assert.equal(response.status,200);
+    const payload=await response.json();
+    assert.equal(payload.result.isError,undefined,payload.result.content?.[0]?.text);
+    return payload.result.structuredContent;
+  };
+
+  const overview=await call('get_account_overview');
+  assert.deepEqual(overview.counts,{projects:1,workflows:1,agent_runs:1,machines:1,installed_plugins:1,pending_approvals:1});
+  assert.deepEqual((await call('list_projects')).projects.map(row=>row.id),['proj_alpha']);
+  assert.equal((await call('get_project',{project_id:'proj_alpha'})).project.id,'proj_alpha');
+  await assert.rejects(()=>call('get_project',{project_id:'proj_bravo'}),/project_not_found/);
+  assert.deepEqual((await call('list_workflows')).workflows.map(row=>row.id),['wf_alpha']);
+  const workflow=(await call('get_workflow',{workflow_id:'wf_alpha'})).workflow;
+  assert.equal(workflow.id,'wf_alpha');assert.equal(workflow.nodes.length,1);
+  assert.equal('config_json' in workflow.nodes[0],false);
+  assert.deepEqual((await call('list_workflow_runs')).runs.map(row=>row.id),['wrun_alpha']);
+  assert.deepEqual((await call('list_agent_runs')).runs.map(row=>row.id),['arun_alpha']);
+  const machines=(await call('list_machines')).machines;
+  assert.deepEqual(machines.map(row=>row.id),['machine_alpha']);
+  assert.equal('endpoint_url' in machines[0],false);
+  assert.deepEqual((await call('list_pending_approvals')).approvals.map(row=>row.id),['approval_alpha']);
+  const plugins=(await call('list_plugins')).plugins;
+  assert.deepEqual(plugins.map(row=>row.plugin_key),['alpha-plugin']);
+  assert.equal('secret_ref' in plugins[0],false);
+  const tools=(await call('search_tools',{query:'alpha'})).tools;
+  assert.deepEqual(tools.map(row=>row.tool_key),['alpha.tool']);
+});
+
+test('OAuth consent allows the account to opt into a write scope instead of granting it by default',async()=>{
+  const {env}=fixture();const ctx=ctxFor(A);
+  const {net,client_id,query,verifier}=await authorizeAndExchange(env,ctx);
+  const selected=[...REMOTE_CONTROL_DEFAULT_SCOPES,'mcp.servers.write'];
+  const form=allowForm(query,selected);
+  const response=await net(ORIGIN+ROUTES.authorize,{method:'POST',headers:{origin:ORIGIN,'content-type':'application/x-www-form-urlencoded'},body:form});
+  const code=new URL(response.headers.get('location')).searchParams.get('code');
+  const token=await net(ORIGIN+ROUTES.token,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},
+    body:new URLSearchParams({grant_type:'authorization_code',code,client_id,redirect_uri:'https://client.example/cb',code_verifier:verifier})});
+  const grant=await token.json();
+  assert.equal(token.status,200);
+  assert.ok(grant.scope.split(' ').includes('mcp.servers.write'));
+  const list=await (await rpc(env,ctx,grant.access_token,'tools/list',{})).json();
+  assert.ok(list.result.tools.some(tool=>tool.name==='add_mcp_server'));
+  assert.ok(list.result.tools.some(tool=>tool.name==='remove_mcp_server'));
+});
+
 test('legacy /mcp-oauth/* paths still serve the OAuth handlers while metadata advertises /oauth/mcp/*',async()=>{
   const {env}=fixture();
   const ctx=ctxFor();
