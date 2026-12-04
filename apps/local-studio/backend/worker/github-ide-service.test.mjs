@@ -141,16 +141,40 @@ test('GitHub Changes compare is account scoped and identifies renamed committed 
     fetchImpl:async (resource,options)=>{
       assert.equal(options.headers.authorization,'Bearer token-secret');
       assert.ok(String(resource).includes('/repos/Example/my-app/compare/main...feature%2Feditor?per_page=100'));
-      return Response.json({files:[
-        {filename:'src/workbench.ts',status:'modified',sha},
-        {filename:'src/current.ts',previous_filename:'src/previous.ts',status:'renamed',sha:nextSha},
+      return Response.json({ahead_by:2,behind_by:1,files:[
+        {filename:'src/workbench.ts',status:'modified',sha,additions:4,deletions:2,patch:'@@ -1,2 +1,4 @@\n-old\n+new\n+extra'},
+        {filename:'src/current.ts',previous_filename:'src/previous.ts',status:'renamed',sha:nextSha,additions:1,deletions:1,patch:'@@ -1 +1 @@\n-old\n+new'},
       ]});
     },
   }));
   assert.equal(response.status,200);
   assert.deepEqual(response.files.map(file=>file.path),['src/workbench.ts','src/current.ts']);
   assert.equal(response.files[1].previous_path,'src/previous.ts');
+  assert.equal(response.files[0].additions,4);
+  assert.equal(response.files[0].deletions,2);
+  assert.equal(response.ahead,2);
+  assert.equal(response.behind,1);
   assert.equal(JSON.stringify(response).includes('token-secret'),false);
+  const selectedDiff=await parse(await handleIdeSourceRequest(
+    get('/api/work/ide/github/changes?'+new URLSearchParams({...Object.fromEntries(query),path:'src/workbench.ts'})),
+    await env(),owner,{fetchImpl:async resource=>{
+      const url=String(resource);
+      if(url.includes('/compare/'))return Response.json({ahead_by:2,behind_by:1,files:[
+        {filename:'src/workbench.ts',status:'modified',sha,additions:4,deletions:2,patch:'@@ -1,2 +1,4 @@\n-old\n+new\n+extra'},
+        {filename:'src/current.ts',previous_filename:'src/previous.ts',status:'renamed',sha:nextSha,additions:1,deletions:1,patch:'@@ -1 +1 @@\n-old\n+new'},
+      ]});
+      if(url.endsWith('/contents/src/workbench.ts?ref=main'))return Response.json({type:'file',encoding:'base64',size:4,content:btoa('old\n')});
+      if(url.endsWith('/contents/src/workbench.ts?ref=feature%2Feditor'))return Response.json({type:'file',encoding:'base64',size:4,content:btoa('new\n')});
+      throw Error('Unexpected GitHub diff request: '+url);
+    }},
+  ));
+  assert.equal(selectedDiff.status,200);
+  assert.equal(selectedDiff.file.path,'src/workbench.ts');
+  assert.match(selectedDiff.file.patch,/\+extra/);
+  assert.equal(selectedDiff.file.additions,4);
+  assert.equal(selectedDiff.file.originalText,'old\n');
+  assert.equal(selectedDiff.file.modifiedText,'new\n');
+  assert.equal(selectedDiff.file.binary,false);
   const same=await parse(await handleIdeSourceRequest(
     get('/api/work/ide/github/changes?'+new URLSearchParams({...Object.fromEntries(params),base:'main'})),
     await env(),owner,{fetchImpl:async()=>{throw Error('same branch should skip provider');}},

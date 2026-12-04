@@ -101,7 +101,7 @@ test('analytics account identity is resolved from accounts.id, not accepted from
   assert.equal(await resolveStudioAccountIdForUser(db, 'au_session'), 'au_session');
   assert.equal(await resolveStudioAccountIdForUser(db, 'au_missing'), null);
   assert.equal(seen.length, 2);
-  assert.ok(seen.every((entry) => entry.sql.includes('FROM accounts WHERE id = ?')));
+  assert.ok(seen.every((entry) => entry.sql.includes('FROM auth_users u') && entry.sql.includes('JOIN accounts a') && entry.sql.includes('account_memberships')));
   assert.deepEqual(seen.map((entry) => entry.values[0]), ['au_session', 'au_missing']);
   assert.equal(await resolveStudioAccountIdForUser(db, null), null);
   await assert.rejects(resolveStudioAccountIdForUser(null, 'au_session'), StudioIdentityUnavailableError);

@@ -125,7 +125,8 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   assert.match(shell, /platform-console-code-controls/);
   assert.match(shell, /<SidePanelToggle \/>/);
   assert.match(shell, /state\.activeApplication === \"code\"/);
-  assert.match(shell, /state\.convertSideTab\(activeTab\.id, \"files\"/);
+  assert.match(shell, /const newTab = state\.sideTabs\.find\(tab => tab\.kind === \"newtab\"\)/);
+  assert.match(shell, /state\.openSideTab\(\"newtab\", \{ title: \"New tab\", ephemeral: false \}\)/);
   assert.match(shell, /window\.matchMedia\('\(max-width: 767px\)'\)/);
   assert.match(shell, /data-side-stage=\{state\.sideOpen/);
   assert.match(shell, /useShellSideStageLayout\(compactViewport\)/);

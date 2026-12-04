@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import Editor, { type BeforeMount, type OnMount, type Monaco, type EditorProps } from '@monaco-editor/react';
+import Editor, { DiffEditor, type BeforeMount, type OnMount, type Monaco, type EditorProps, type DiffBeforeMount } from '@monaco-editor/react';
 import { languageIdFromPath } from './model.js';
 import { workspaceDocumentUri } from './workspace.js';
 import { LspClient, type LspTransport } from '../lsp/client.js';
@@ -291,4 +291,58 @@ export function AgentSamMonacoEditor({
       options={{ ...DEFAULT_OPTIONS, ...options, ...(readOnly !== undefined ? { readOnly } : {}) }}
     />
   );
+}
+
+
+export type AgentSamMonacoDiffEditorProps = {
+  workspaceId: string;
+  path: string;
+  original: string;
+  modified: string;
+  languageId?: string;
+  palette?: AgentSamEditorPalette;
+  themeId?: string;
+  renderSideBySide?: boolean;
+  height?: string | number;
+  className?: string;
+};
+
+/** Read-only, real Monaco diff editor. The workspace host supplies both authorized file versions. */
+export function AgentSamMonacoDiffEditor({
+  workspaceId, path, original, modified, languageId, palette,
+  themeId = 'agentsam-ide', renderSideBySide = true, height = '100%', className,
+}: AgentSamMonacoDiffEditorProps) {
+  const language = languageId || languageIdFromPath(path);
+  const beforeMount: DiffBeforeMount = monaco => {
+    if (palette) defineAgentSamEditorTheme(monaco, themeId, palette);
+  };
+  const modelPath = `__agentsam_diff__/${encodeURIComponent(path)}`;
+  return <DiffEditor
+    original={original}
+    modified={modified}
+    language={language}
+    originalModelPath={workspaceDocumentUri({ workspaceId, path: `${modelPath}/original` })}
+    modifiedModelPath={workspaceDocumentUri({ workspaceId, path: `${modelPath}/modified` })}
+    theme={palette ? themeId : themeId === 'agentsam-ide' ? 'vs-dark' : themeId}
+    beforeMount={beforeMount}
+    height={height}
+    className={className}
+    options={{
+      automaticLayout: true,
+      readOnly: true,
+      originalEditable: false,
+      renderSideBySide,
+      enableSplitViewResizing: true,
+      renderIndicators: true,
+      renderOverviewRuler: true,
+      ignoreTrimWhitespace: false,
+      minimap: { enabled: false },
+      scrollBeyondLastLine: false,
+      wordWrap: 'off',
+      diffWordWrap: 'off',
+      fontSize: 12,
+      lineNumbers: 'on',
+      renderMarginRevertIcon: false,
+    }}
+  />;
 }

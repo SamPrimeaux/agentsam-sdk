@@ -126,8 +126,14 @@ export async function handleGithubIdeSourceRequest(request,env,owner,opts={}){
     if(method!=='GET')return error('method_not_allowed',405);
     const base=String(sp.get('base')||'');
     if(!safeBranch(base))return error('github_base_branch_required');
-    // Compare committed branches, not a local working tree or user staging.
-    if(base===branch)return json({ok:true,base,branch,files:[]});
+    const requestedPath=String(sp.get('path')||'');
+    if(requestedPath&&!safePath(requestedPath))return error('github_path_invalid');
+    // This is a committed base-branch comparison. Local working-tree and staged
+    // changes belong to the paired local runtime, never this GitHub provider.
+    if(base===branch){
+      if(requestedPath)return error('github_diff_not_found',404);
+      return json({ok:true,base,branch,ahead:0,behind:0,files:[]});
+    }
     const result=await requestProvider(fetchImpl,token,
       '/repos/'+repo+'/compare/'+encodeURIComponent(base)+'...'+encodeURIComponent(branch)+'?per_page=100');
     if(!result.ok)return error(result.code,result.status);
@@ -135,11 +141,46 @@ export async function handleGithubIdeSourceRequest(request,env,owner,opts={}){
     if(!Array.isArray(files))return error('github_compare_invalid',502);
     // Never misrepresent an incomplete GitHub compare as a complete Changes list.
     if(files.length>=100)return error('github_compare_too_large',409);
-    return json({ok:true,base,branch,files:files.filter(file=>safePath(file.filename)).map(file=>({
+    const mapped=files.filter(file=>safePath(file.filename)).map(file=>({
       path:file.filename,status:String(file.status||'modified'),
       previous_path:file.previous_filename&&safePath(file.previous_filename)?file.previous_filename:null,
       sha:typeof file.sha==='string'?file.sha:null,
-    }))});
+      additions:Number.isFinite(Number(file.additions))?Number(file.additions):null,
+      deletions:Number.isFinite(Number(file.deletions))?Number(file.deletions):null,
+    }));
+    if(requestedPath){
+      const file=mapped.find(item=>item.path===requestedPath);
+      if(!file)return error('github_diff_not_found',404);
+      const raw=files.find(item=>item.filename===requestedPath);
+      const patch=typeof raw?.patch==='string'?raw.patch:null;
+      const readTextAtRef=async(ref,relativePath)=>{
+        const content=await requestProvider(fetchImpl,token,
+          '/repos/'+repo+'/contents/'+toPath(relativePath)+'?ref='+encodeURIComponent(ref));
+        if(!content.ok)return {ok:false,status:content.status,code:content.code};
+        const body=content.data;
+        if(!body||body.type!=='file'||body.encoding!=='base64'||Number(body.size||0)>MAX_BYTES)return {ok:true,text:null};
+        try{return {ok:true,text:decodeText(body.content||'')};}
+        catch(error){
+          if(error?.message==='file_too_large'||error?.message==='binary_file_not_editable')return {ok:true,text:null};
+          return {ok:false,status:502,code:'github_diff_content_invalid'};
+        }
+      };
+      const oldPath=file.previous_path||file.path;
+      const [original,modified]=await Promise.all([
+        file.status==='added'?Promise.resolve({ok:true,text:''}):readTextAtRef(base,oldPath),
+        file.status==='removed'?Promise.resolve({ok:true,text:''}):readTextAtRef(branch,file.path),
+      ]);
+      if(!original.ok)return error(original.code||'github_diff_original_unavailable',original.status||502);
+      if(!modified.ok)return error(modified.code||'github_diff_modified_unavailable',modified.status||502);
+      const originalText=original.text;
+      const modifiedText=modified.text;
+      const binary=originalText===null||modifiedText===null;
+      return json({ok:true,base,branch,file:{...file,patch,binary,
+        originalText:binary?null:originalText,modifiedText:binary?null:modifiedText}});
+    }
+    return json({ok:true,base,branch,
+      ahead:Number(result.data?.ahead_by)||0,behind:Number(result.data?.behind_by)||0,
+      files:mapped});
   }
   const filePath=String(sp.get('path')||'');
   if(filePath && !safePath(filePath))return error('github_path_invalid');
