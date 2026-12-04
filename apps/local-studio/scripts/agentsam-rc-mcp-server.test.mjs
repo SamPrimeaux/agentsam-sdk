@@ -427,6 +427,31 @@ test('the Remote Control registry migration registers only the MCP identity, not
   assert.equal(plugin.auth_type, 'oauth');
 });
 
+test('Remote Control migration preserves OAuth grants and installations by plugin ID when renaming the legacy identity', () => {
+  const { sqlite } = fixture();
+  const insertPlugin = (id, pluginKey, displayName) => sqlite.prepare(`
+    INSERT INTO agentsam_plugins (id,plugin_key,family_key,version,provider_key,plugin_kind,category,display_name,transport,auth_type)
+    VALUES (?,?, 'connections','1.0.0','agentsam','mcp','developer-tools',?,'remote_jsonrpc','oauth')
+  `).run(id, pluginKey, displayName);
+  insertPlugin('plg_legacy_mcp', 'agentsam-studio-mcp', 'Legacy Studio MCP');
+  insertPlugin('plg_remote_control', 'agentsam-rc', 'AgentSam Remote Control');
+  sqlite.prepare(`INSERT INTO agentsam_plugin_installations (account_id,plugin_id,instance_key,enabled,setup_status)
+    VALUES ('acct_owner','plg_legacy_mcp','catalog-v1',1,'connected')`).run();
+  sqlite.prepare(`INSERT INTO agentsam_plugin_oauth_grants
+    (account_id,plugin_id,client_id,resource_url,issuer_url,credentials_ciphertext,scopes_json,expires_at)
+    VALUES ('acct_owner','plg_legacy_mcp','client-1','https://studio.example/mcp','https://studio.example','ciphertext','[]',9999999999)`).run();
+  sqlite.prepare(`INSERT INTO agentsam_plugin_oauth_states
+    (state_hash,account_id,plugin_id,client_id,verifier_ciphertext,scopes_json,resource_url,redirect_uri,source_client,expires_at)
+    VALUES ('state-1','acct_owner','agentsam-studio-mcp','client-1','verifier','[]','https://studio.example/mcp','https://client.example/callback','as-code',9999999999)`).run();
+
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1430_agentsam_remote_control_registry.sql', import.meta.url), 'utf8'));
+
+  assert.equal(sqlite.prepare(`SELECT plugin_id FROM agentsam_plugin_installations WHERE account_id='acct_owner' AND instance_key='catalog-v1'`).get().plugin_id, 'plg_remote_control');
+  assert.equal(sqlite.prepare(`SELECT plugin_id FROM agentsam_plugin_oauth_grants WHERE account_id='acct_owner'`).get().plugin_id, 'plg_remote_control');
+  assert.equal(sqlite.prepare(`SELECT plugin_id FROM agentsam_plugin_oauth_states WHERE state_hash='state-1'`).get().plugin_id, 'agentsam-rc');
+  assert.equal(sqlite.prepare(`SELECT COUNT(*) AS count FROM agentsam_plugins WHERE plugin_key='agentsam-studio-mcp'`).get().count, 0);
+});
+
 test('terminal tools resolve account-selected runtime lanes instead of embedding providers or machine IDs', () => {
   const { sqlite } = fixture();
   sqlite.exec(readFileSync(new URL('../backend/migrations/1430_agentsam_remote_control_registry.sql', import.meta.url), 'utf8'));

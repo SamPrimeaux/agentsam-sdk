@@ -12,10 +12,17 @@ JOIN agentsam_plugins new_plugin ON new_plugin.plugin_key='agentsam-rc';
 
 INSERT OR IGNORE INTO agentsam_plugin_oauth_grants
   (account_id,plugin_id,client_id,resource_url,issuer_url,credentials_ciphertext,scopes_json,expires_at,connected_at,updated_at)
-SELECT account_id,'agentsam-rc',client_id,resource_url,issuer_url,credentials_ciphertext,scopes_json,expires_at,connected_at,updated_at
-FROM agentsam_plugin_oauth_grants WHERE plugin_id='agentsam-studio-mcp';
-DELETE FROM agentsam_plugin_oauth_grants WHERE plugin_id='agentsam-studio-mcp'
-  AND EXISTS (SELECT 1 FROM agentsam_plugins WHERE plugin_key='agentsam-rc');
+SELECT grant_row.account_id,new_plugin.id,grant_row.client_id,grant_row.resource_url,grant_row.issuer_url,
+       grant_row.credentials_ciphertext,grant_row.scopes_json,grant_row.expires_at,grant_row.connected_at,grant_row.updated_at
+FROM agentsam_plugin_oauth_grants grant_row
+JOIN agentsam_plugins old_plugin
+  ON (grant_row.plugin_id=old_plugin.id OR grant_row.plugin_id=old_plugin.plugin_key)
+ AND old_plugin.plugin_key='agentsam-studio-mcp'
+JOIN agentsam_plugins new_plugin ON new_plugin.plugin_key='agentsam-rc';
+DELETE FROM agentsam_plugin_oauth_grants
+ WHERE (plugin_id IN (SELECT id FROM agentsam_plugins WHERE plugin_key='agentsam-studio-mcp')
+        OR plugin_id='agentsam-studio-mcp')
+   AND EXISTS (SELECT 1 FROM agentsam_plugins WHERE plugin_key='agentsam-rc');
 UPDATE agentsam_plugin_oauth_states SET plugin_id='agentsam-rc' WHERE plugin_id='agentsam-studio-mcp';
 
 DELETE FROM agentsam_tools AS legacy
@@ -48,7 +55,7 @@ UPDATE agentsam_tools
        plugin_id=(SELECT id FROM agentsam_plugins WHERE plugin_key='agentsam-rc')
  WHERE plugin_key='agentsam-studio-mcp';
 UPDATE agentsam_plugin_oauth_grants
-   SET plugin_id='agentsam-rc'
+   SET plugin_id=(SELECT id FROM agentsam_plugins WHERE plugin_key='agentsam-rc')
  WHERE plugin_id='agentsam-studio-mcp';
 
 -- The plugin definition is global; OAuth grants and tool execution remain account-bound.

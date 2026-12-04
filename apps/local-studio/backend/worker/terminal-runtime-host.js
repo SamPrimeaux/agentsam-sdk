@@ -61,13 +61,34 @@ function connectionStore(env, accountId) {
   };
 }
 
+function runtimeCredentialResolver(env, accountId) {
+  const vault = createAccountProviderCredentialResolver(env, accountId, {
+    actor: 'agentsamrc:terminal-runtime',
+  });
+  const platformBridgeCredential = (connection) => {
+    if (clean(connection?.auth_mode).toLowerCase() !== 'platform_bridge') return null;
+    if (clean(connection?.credential_ref) !== 'AGENTSAM_BRIDGE_KEY') {
+      throw fail('runtime_platform_bridge_credential_invalid');
+    }
+    const value = clean(env.AGENTSAM_BRIDGE_KEY);
+    if (!value) throw fail('runtime_platform_bridge_credential_missing');
+    return { value, source: 'platform_binding' };
+  };
+  return Object.freeze({
+    async resolveById(query, connection) {
+      return platformBridgeCredential(connection) || vault.resolveById(query, connection);
+    },
+    async resolve(query, connection) {
+      return platformBridgeCredential(connection) || vault.resolve(query, connection);
+    },
+  });
+}
+
 function runtimeClient(env, accountId) {
   if (!env?.DB) throw fail('terminal_registry_unavailable');
   return createRuntimeClient({
     connectionStore: connectionStore(env, accountId),
-    credentialResolver: createAccountProviderCredentialResolver(env, accountId, {
-      actor: 'agentsamrc:terminal-runtime',
-    }),
+    credentialResolver: runtimeCredentialResolver(env, accountId),
     adapters: ADAPTERS,
     fetch: env.RUNTIME_FETCH || fetch,
     maxAttempts: 1,

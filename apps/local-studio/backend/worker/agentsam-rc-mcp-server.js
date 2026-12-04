@@ -400,6 +400,7 @@ async function listMcpToolRows(db, accountId, scopes, capabilities) {
   for (const row of result?.results || []) {
     const tool = {
       ...row,
+      is_mcp_surface: true,
       input_schema: parseJson(row.input_schema, { type: 'object', properties: {} }),
       output_schema: parseJson(row.output_schema, null),
       handler_config: parseJson(row.handler_config, {}),

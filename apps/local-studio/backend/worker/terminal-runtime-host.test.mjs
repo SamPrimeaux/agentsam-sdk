@@ -13,7 +13,7 @@ const connection = {
   hostname: 'machine', platform: 'darwin', arch: 'arm64', capabilities_json: '{"exec":true}', last_seen_at: 1,
 };
 
-function makeEnv({ connections = [connection], fetchImpl = null } = {}) {
+function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null } = {}) {
   const jobs = new Map();
   const objects = new Map();
   const calls = [];
@@ -64,6 +64,7 @@ function makeEnv({ connections = [connection], fetchImpl = null } = {}) {
   };
   const env = {
     DB,
+    ...(bridgeKey ? { AGENTSAM_BRIDGE_KEY: bridgeKey } : {}),
     TERMINAL_OUTPUTS_BUCKET: 'iam-platform',
     TERMINAL_OUTPUTS: {
       async put(key, value) { objects.set(key, String(value)); },
@@ -110,6 +111,52 @@ test('terminal execution uses the account-selected connection and persists a sco
   const request = state.calls.find((call) => call.kind === 'execute');
   assert.equal(request.url, 'https://machine.example/v1/exec');
   assert.deepEqual(JSON.parse(request.init.body).args, ['-c', 'pwd']);
+});
+
+test('platform bridge connections resolve only the registered Worker bridge secret', async () => {
+  const remote = {
+    ...connection,
+    id: 'conn_remote',
+    name: 'IAM Tunnel',
+    runtime_adapter: 'execos_legacy',
+    auth_mode: 'platform_bridge',
+    credential_ref: 'AGENTSAM_BRIDGE_KEY',
+    endpoint_url: 'https://terminal.example',
+    provider: 'google_cloud',
+    substrate: 'vm',
+    provider_metadata_json: '{}',
+  };
+  const state = makeEnv({ connections: [remote], bridgeKey: 'bridge-test-secret' });
+  const handlers = createTerminalRuntimeHandlers(state.env);
+  const result = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'remote' } },
+    args: { command: 'hostname' },
+    context: { accountId: ACCOUNT },
+  });
+  assert.equal(result.connection_id, 'conn_remote');
+  const request = state.calls.find((call) => call.kind === 'execute');
+  assert.equal(request.url, 'https://terminal.example/run');
+  assert.equal(request.init.headers['X-ExecOS-Key'], 'bridge-test-secret');
+});
+
+test('platform bridge connections fail closed when the registered Worker secret is unavailable or mismatched', async () => {
+  const remote = {
+    ...connection, id: 'conn_remote', runtime_adapter: 'execos_legacy',
+    auth_mode: 'platform_bridge', credential_ref: 'AGENTSAM_BRIDGE_KEY', substrate: 'vm',
+  };
+  const missing = makeEnv({ connections: [remote] });
+  const missingHandlers = createTerminalRuntimeHandlers(missing.env);
+  await assert.rejects(() => missingHandlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'remote' } },
+    args: { command: 'hostname' }, context: { accountId: ACCOUNT },
+  }), { code: 'runtime_platform_bridge_credential_missing' });
+
+  const mismatched = makeEnv({ connections: [{ ...remote, credential_ref: 'UNTRUSTED_ENV_NAME' }], bridgeKey: 'bridge-test-secret' });
+  const mismatchedHandlers = createTerminalRuntimeHandlers(mismatched.env);
+  await assert.rejects(() => mismatchedHandlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'remote' } },
+    args: { command: 'hostname' }, context: { accountId: ACCOUNT },
+  }), { code: 'runtime_platform_bridge_credential_invalid' });
 });
 
 test('terminal output retrieval is account-scoped and reads only the job-specific artifact key', async () => {
