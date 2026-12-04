@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Terminal execution tools are projections of the account-owned runtime registry.
 -- Provider identity, machine IDs, credentials, image names and runtime services are
 -- selected from registered connections at execution time, never seeded here.

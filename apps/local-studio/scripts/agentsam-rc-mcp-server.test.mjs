@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition, resolveStudioMcpRoutePaths } from '../backend/worker/agentsam-rc-mcp-server.js';
 import { resolveManifestRouteNamespace } from '../backend/worker/manifest-route-namespace.js';
 import { mintStudioCredential } from '../backend/worker/agentsam-credentials-mint.js';
+import { migrationEngine } from './migration-plan.mjs';
 
 const ORIGIN = 'https://studio.customer.example';
 const APP_MANIFEST = JSON.parse(readFileSync(new URL('../agentsam.app.json', import.meta.url), 'utf8'));
@@ -523,4 +524,16 @@ test('manifest-defined legacy OAuth aliases continue to serve the canonical hand
   assert.ok(legacy.status < 300);
   assert.ok((await legacy.json()).client_id);
   assert.equal((await net(ORIGIN + '/mcp-oauth/nope')).status, 404);
+});
+
+
+test('Remote Control, terminal runtime, and Google Cloud registry migrations are D1-only', () => {
+  for (const file of [
+    '1430_agentsam_remote_control_registry.sql',
+    '1431_agentsam_terminal_runtime_registry.sql',
+    '1432_google_cloud_oauth_connection.sql',
+  ]) {
+    const sql = readFileSync(new URL('../backend/migrations/' + file, import.meta.url), 'utf8');
+    assert.equal(migrationEngine(sql), 'd1', file + ' must not run against the Postgres migration target');
+  }
 });
