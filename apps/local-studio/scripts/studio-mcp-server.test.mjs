@@ -7,9 +7,10 @@ import {handleStudioMcpServer,ensureStudioMcpDefinition,STUDIO_MCP_PLUGIN_KEY} f
 import {registerCustomMcp} from '../backend/worker/custom-mcp.js';
 import {listCatalogForAccount,installFromCatalog} from '../backend/worker/plugin-discovery.js';
 import {beginPluginOAuth,completePluginOAuth,runRemotePluginTool} from '../backend/worker/plugin-oauth.js';
+import {REMOTE_CONTROL_DEFAULT_SCOPES,REMOTE_CONTROL_SCOPES} from '../backend/worker/studio-mcp-remote-control.js';
 
 const ORIGIN='https://studio.customer.example';
-const ROUTES={endpoint:'/mcp',authorize:'/oauth/mcp/authorize',token:'/oauth/mcp/token',register:'/oauth/mcp/register',legacy:'/mcp-oauth'};
+const ROUTES={endpoint:'/mcp',connect:'/oauth/mcp/connect',authorize:'/oauth/mcp/authorize',token:'/oauth/mcp/token',register:'/oauth/mcp/register',legacy:'/mcp-oauth'};
 const A='au_alpha',B='au_bravo';
 const callbackUrl=ORIGIN+'/api/plugins/oauth/callback';
 
@@ -22,8 +23,59 @@ function fixture() {
     CREATE TABLE agentsam_api_credentials(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,credential_hash TEXT NOT NULL UNIQUE,prefix TEXT NOT NULL,label TEXT NOT NULL,
       authority_type TEXT NOT NULL DEFAULT 'service',client_type TEXT NOT NULL DEFAULT 'ci',subject_type TEXT NOT NULL,subject_id TEXT NOT NULL,scopes_json TEXT NOT NULL DEFAULT '[]',
       max_files INTEGER,max_embed_chars INTEGER,allowed_embedding_profiles_json TEXT,created_at_unix INTEGER NOT NULL DEFAULT (unixepoch()),expires_at_unix INTEGER,
-      revoked_at_unix INTEGER,last_used_at_unix INTEGER,minted_by TEXT,rotated_from TEXT)`);
+      revoked_at_unix INTEGER,last_used_at_unix INTEGER,minted_by TEXT,rotated_from TEXT);
+    INSERT INTO accounts(id,email,display_name) VALUES ('${A}','alpha@example.test','Alpha'),('${B}','bravo@example.test','Bravo');
+    CREATE TABLE IF NOT EXISTS projects(
+      id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT,client_name TEXT,project_type TEXT,status TEXT,
+      tech_stack TEXT,design_system_version TEXT,launch_date TEXT,priority INTEGER,created_at TEXT,updated_at TEXT,account_id TEXT
+    );
+    CREATE TABLE IF NOT EXISTS agentsam_agent_run(
+      id TEXT PRIMARY KEY,account_id TEXT NOT NULL,mode TEXT NOT NULL,status TEXT NOT NULL,source_client TEXT,surface TEXT,model_key TEXT,
+      created_at_unix INTEGER,started_at_unix INTEGER,completed_at_unix INTEGER,latency_ms INTEGER,
+      model_call_count INTEGER,tool_call_count INTEGER,input_tokens INTEGER,output_tokens INTEGER,cost_usd REAL,error_code TEXT
+    );
+    CREATE TABLE IF NOT EXISTS agentsam_workflows(
+      id TEXT PRIMARY KEY,workflow_key TEXT NOT NULL,revision INTEGER,scope_type TEXT,account_id TEXT,display_name TEXT,description TEXT,
+      entry_node_key TEXT,lifecycle TEXT,input_schema_json TEXT,output_schema_json TEXT,created_at INTEGER,updated_at INTEGER,project_id TEXT
+    );
+    CREATE TABLE IF NOT EXISTS agentsam_workflow_nodes(
+      id TEXT PRIMARY KEY,workflow_id TEXT NOT NULL,node_key TEXT NOT NULL,node_kind TEXT NOT NULL,title TEXT NOT NULL,
+      description TEXT,resolution_mode TEXT,capability_key TEXT,pinned_tool_id TEXT,timeout_ms INTEGER,config_json TEXT DEFAULT '{}',
+      input_schema_json TEXT DEFAULT '{}',output_schema_json TEXT DEFAULT '{}',retry_policy_json TEXT DEFAULT '{}',ui_json TEXT DEFAULT '{}',
+      created_at INTEGER,updated_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS agentsam_workflow_edges(
+      id TEXT PRIMARY KEY,workflow_id TEXT NOT NULL,from_node_key TEXT NOT NULL,to_node_key TEXT NOT NULL,
+      condition_type TEXT,priority INTEGER,is_fallback INTEGER,created_at INTEGER,updated_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS agentsam_workflow_runs(
+      id TEXT PRIMARY KEY,workflow_id TEXT NOT NULL,account_id TEXT NOT NULL,trigger_kind TEXT,status TEXT,waiting_reason TEXT,
+      input_json TEXT DEFAULT '{}',output_json TEXT DEFAULT '{}',error_json TEXT DEFAULT '{}',created_at INTEGER,
+      started_at INTEGER,completed_at INTEGER,project_id TEXT
+    );
+    CREATE TABLE IF NOT EXISTS terminal_instances(
+      id TEXT PRIMARY KEY,account_id TEXT NOT NULL,name TEXT,provider TEXT,substrate TEXT,provider_product TEXT,lifecycle TEXT,
+      hostname TEXT,platform TEXT,arch TEXT,hw_model TEXT,status TEXT,expires_at INTEGER,last_seen_at INTEGER,created_at INTEGER,updated_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS terminal_connections(
+      id TEXT PRIMARY KEY,account_id TEXT NOT NULL,instance_id TEXT NOT NULL,name TEXT,runtime_adapter TEXT,transport TEXT,
+      auth_mode TEXT,is_default INTEGER,is_active INTEGER,priority INTEGER,health_status TEXT,health_checked_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS agentsam_approval_queue(
+      id TEXT PRIMARY KEY,account_id TEXT NOT NULL,approval_type TEXT,risk_level TEXT,status TEXT,action_summary TEXT,
+      workflow_key TEXT,tool_name TEXT,tool_key TEXT,capability_key TEXT,workflow_run_id TEXT,created_at INTEGER,expires_at INTEGER
+    )`);
   sqlite.exec(readFileSync(new URL('../backend/migrations/1409_studio_mcp_capabilities.sql',import.meta.url),'utf8'));
+  const capabilities=[
+    ['platform.read','platform','read','Read account overview, integrations and tool catalog.',0],
+    ['platform.audit','platform','audit','Read pending approval requests.',0],
+    ['agent.read','agent','read','Read agent activity.',0],
+    ['workflow.read','workflow','read','Read account-owned workflows and run history.',0],
+    ['work.project.read','work.project','read','Read account-owned projects.',0],
+    ['terminal.read','terminal','read','Read registered machine and connection status.',0],
+  ];
+  const insertCapability=sqlite.prepare('INSERT OR IGNORE INTO agentsam_capabilities(capability_key,domain,verb,description,is_mutating) VALUES (?,?,?,?,?)');
+  for(const row of capabilities)insertCapability.run(...row);
   const DB={
     prepare(sql){const stmt=sqlite.prepare(sql);let params=[];const b={
       bind(...v){params=v;return b},first(){return stmt.get(...params)||null},
@@ -44,6 +96,15 @@ const networkTo=(env,ctx)=>async(url,init={})=>{
 const rpc=(env,ctx,token,method,params,id=1)=>networkTo(env,ctx)(ORIGIN+ROUTES.endpoint,{method:'POST',
   headers:{'content-type':'application/json',...(token?{authorization:'Bearer '+token}:{})},body:JSON.stringify({jsonrpc:'2.0',id,method,params})});
 
+function allowForm(query, selectedScopes=REMOTE_CONTROL_DEFAULT_SCOPES) {
+  const form=new URLSearchParams(query);
+  const requested=form.get('scope')||REMOTE_CONTROL_DEFAULT_SCOPES.join(' ');
+  form.set('decision','allow');
+  form.set('requested_scopes',requested);
+  for(const scope of selectedScopes)if(requested.split(/\\s+/).includes(scope))form.append('scope',scope);
+  return form;
+}
+
 async function authorizeAndExchange(env,ctx,{verifierSeed='v'.repeat(50)}={}) {
   const net=networkTo(env,ctx);
   const reg=await net(ORIGIN+ROUTES.register,{method:'POST',headers:{'content-type':'application/json'},
@@ -52,7 +113,7 @@ async function authorizeAndExchange(env,ctx,{verifierSeed='v'.repeat(50)}={}) {
   const {client_id}=await reg.json();
   const challenge=createHash('sha256').update(verifierSeed).digest('base64url');
   const q=new URLSearchParams({response_type:'code',client_id,redirect_uri:'https://client.example/cb',code_challenge:challenge,
-    code_challenge_method:'S256',state:'st1',resource:ORIGIN+ROUTES.endpoint});
+    code_challenge_method:'S256',state:'st1',resource:ORIGIN+ROUTES.endpoint,scope:REMOTE_CONTROL_SCOPES.join(' ')});
   return {net,client_id,challenge,query:q,verifier:verifierSeed};
 }
 
@@ -87,7 +148,7 @@ test('full OAuth: register, consent, single-use code, PKCE, revocable account ke
   assert.match((await net(ORIGIN+ROUTES.authorize+'?'+plain)).headers.get('location'),/error=invalid_request/);
 
   // Consent POST needs same-origin.
-  const form=new URLSearchParams(query);form.set('decision','allow');
+  const form=allowForm(query);
   const csrf=await net(ORIGIN+ROUTES.authorize,{method:'POST',headers:{origin:'https://evil.example','content-type':'application/x-www-form-urlencoded'},body:form});
   assert.equal(csrf.status,403);
   const denied=new URLSearchParams(query);denied.set('decision','deny');
@@ -111,7 +172,7 @@ test('full OAuth: register, consent, single-use code, PKCE, revocable account ke
   const token=await net(ORIGIN+ROUTES.token,{method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},
     body:new URLSearchParams({grant_type:'authorization_code',code:code2,client_id,redirect_uri:'https://client.example/cb',code_verifier:verifier})});
   const grant=await token.json();
-  assert.equal(token.status,200);assert.match(grant.access_token,/^aak_/);assert.equal(grant.scope,'mcp.servers.read mcp.servers.write');
+  assert.equal(token.status,200);assert.match(grant.access_token,/^aak_/);assert.equal(grant.scope,REMOTE_CONTROL_DEFAULT_SCOPES.join(' '));
   const stored=sqlite.prepare('SELECT * FROM agentsam_api_credentials').get();
   assert.equal(stored.account_id,A);assert.notEqual(stored.credential_hash,grant.access_token); // hash-only at rest
   assert.ok(stored.expires_at_unix>0);
@@ -119,7 +180,11 @@ test('full OAuth: register, consent, single-use code, PKCE, revocable account ke
   const init=await (await rpc(env,ctx,grant.access_token,'initialize',{protocolVersion:'2025-11-25'})).json();
   assert.equal(init.result.protocolVersion,'2025-11-25');
   const list=await (await rpc(env,ctx,grant.access_token,'tools/list',{})).json();
-  assert.deepEqual(list.result.tools.map(t=>t.name).sort(),['add_mcp_server','check_mcp_server','list_mcp_servers','remove_mcp_server']);
+  assert.deepEqual(list.result.tools.map(t=>t.name).sort(),[
+    'check_mcp_server','get_account_overview','get_project','get_workflow','list_agent_runs',
+    'list_machines','list_pending_approvals','list_plugins','list_projects','list_workflow_runs',
+    'list_workflows','list_mcp_servers','search_tools',
+  ].sort());
 
   // Revocation takes effect immediately.
   sqlite.prepare('UPDATE agentsam_api_credentials SET revoked_at_unix=unixepoch()').run();
@@ -132,7 +197,7 @@ test('a read-only key sees and may call only read tools; other accounts are neve
   const ro=await mintStudioCredential(env,{accountId:A,kind:'account',scopes:['mcp.servers.read']});
   const ctx=ctxFor(A);
   const list=await (await rpc(env,ctx,ro.secret_once,'tools/list',{})).json();
-  assert.deepEqual(list.result.tools.map(t=>t.name),['list_mcp_servers']);
+  assert.deepEqual(list.result.tools.map(t=>t.name).sort(),['check_mcp_server','list_mcp_servers']);
   const call=await (await rpc(env,ctx,ro.secret_once,'tools/call',{name:'add_mcp_server',arguments:{url:'https://x.example/mcp'}})).json();
   assert.equal(call.result.isError,true);assert.match(call.result.content[0].text,/insufficient_scope/);
   sqlite.prepare(`INSERT INTO agentsam_plugins(id,plugin_key,family_key,provider_key,plugin_kind,display_name,transport,auth_type,endpoint_url,category)
@@ -158,12 +223,12 @@ test('the spine connects to the studio like any MCP server and its tools run end
   // The browser step: consent page, then Allow.
   const page=await net(authUrl.toString());
   assert.equal(page.status,200);assert.match(await page.text(),/Allow/);
-  const form=new URLSearchParams(authUrl.search);form.set('decision','allow');
+  const form=allowForm(authUrl.searchParams);
   const allow=await net(ORIGIN+ROUTES.authorize,{method:'POST',headers:{origin:ORIGIN,'content-type':'application/x-www-form-urlencoded'},body:form});
   const callback=allow.headers.get('location');
   assert.ok(callback.startsWith(callbackUrl));
   const done=await completePluginOAuth(env,new Request(callback),net);
-  assert.equal(done.registered_tools,4);
+  assert.equal(done.registered_tools,13);
   const tool=sqlite.prepare("SELECT * FROM agentsam_tools WHERE plugin_key=? AND tool_key='list_mcp_servers'").get(STUDIO_MCP_PLUGIN_KEY);
   assert.equal(tool.requires_approval,0);
   const result=await runRemotePluginTool(env,A,tool,{},net);
