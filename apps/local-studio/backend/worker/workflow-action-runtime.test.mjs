@@ -74,6 +74,9 @@ function fixture(t, overrides = {}) {
   ].join('\n'));
   const selectedTool = { ...tool, ...(overrides.tool || {}) };
   const selectedPlugin = { ...plugin, ...(overrides.plugin || {}) };
+  DB.prepare('INSERT INTO agentsam_mcp_allowlist VALUES (?,?,?,?,?,?,?,?,?)').bind(
+    accountId, '', selectedTool.tool_key, 1, 'allow', null, 0, null, null,
+  ).run();
   DB.prepare('INSERT INTO agentsam_tools VALUES (?,?,?,?,?,?,?,?,?,?,?)').bind(
     selectedTool.id, selectedTool.tool_key, selectedTool.account_id, selectedTool.is_global,
     selectedTool.is_active, selectedTool.is_degraded, selectedTool.risk_level,
@@ -151,6 +154,9 @@ test('routed capability resolves the exact registered operation and rejects ambi
   ).run();
   f.DB.prepare('INSERT INTO agentsam_tool_policy VALUES (?,?,?,?,?,?)').bind(
     secondTool.id, 'medium', 0, 0, 'write', 'mcp',
+  ).run();
+  f.DB.prepare('INSERT INTO agentsam_mcp_allowlist VALUES (?,?,?,?,?,?,?,?,?)').bind(
+    accountId, '', secondTool.tool_key, 1, 'allow', null, 0, null, null,
   ).run();
 
   const routedWithoutOperation = actionNode({ config: { ...actionNode().config, authorized_operation: '' } });
