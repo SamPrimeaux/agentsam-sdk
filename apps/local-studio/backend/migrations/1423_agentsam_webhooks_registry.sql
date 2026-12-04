@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Canonical, provider-agnostic registry for outbound webhook subscriptions.
 -- Ownership is the authenticated account. Provider credentials and signing
 -- secrets remain encrypted in user_secrets; this table stores opaque refs only.
