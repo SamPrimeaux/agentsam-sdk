@@ -4,12 +4,28 @@ import { createSqliteD1 } from '../../apps/local-studio/backend/worker/work-sqli
 import { handleWorkRequest, isWorkRequest } from '../../apps/local-studio/backend/worker/work-service.js';
 import { blankCanvasDocument } from '../../apps/local-studio/backend/worker/work-canvas.js';
 
-// Isolated actual SQLite, with the production D1 columns and constraints read on
-// 2026-11-06. R2 is a fault-injectable byte store; no live credentials or writes.
+// Isolated SQLite using the account-membership ownership contract current on
+// 2026-12-03. R2 is a fault-injectable byte store; no live credentials or writes.
 const SCHEMA = `
-CREATE TABLE accounts(id TEXT PRIMARY KEY);
-CREATE TABLE auth_users(id TEXT PRIMARY KEY, default_account_id TEXT REFERENCES accounts(id));
-CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT, description TEXT, project_type TEXT, owner_user_id TEXT);
+CREATE TABLE accounts(
+ id TEXT PRIMARY KEY, display_name TEXT NOT NULL DEFAULT 'Account',
+ type TEXT NOT NULL DEFAULT 'human', status TEXT NOT NULL DEFAULT 'active'
+);
+CREATE TABLE auth_users(
+ id TEXT PRIMARY KEY, default_account_id TEXT REFERENCES accounts(id),
+ status TEXT NOT NULL DEFAULT 'active'
+);
+CREATE TABLE account_memberships(
+ account_id TEXT NOT NULL REFERENCES accounts(id),
+ user_id TEXT NOT NULL REFERENCES auth_users(id),
+ role TEXT NOT NULL CHECK(role IN ('owner','admin','member','viewer')),
+ status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+ PRIMARY KEY(account_id,user_id)
+);
+CREATE TABLE projects(
+ id TEXT PRIMARY KEY, name TEXT, description TEXT, project_type TEXT,
+ account_id TEXT NOT NULL REFERENCES accounts(id)
+);
 CREATE TABLE agentsam_artifacts (
  id TEXT PRIMARY KEY, user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, workspace_id TEXT,
  name TEXT NOT NULL, description TEXT, artifact_type TEXT NOT NULL DEFAULT 'html',
@@ -43,9 +59,15 @@ CREATE TABLE agentsam_execution_steps (
  created_at_unix INTEGER NOT NULL DEFAULT (unixepoch()), account_id TEXT, capability_key TEXT,
  tool_id TEXT, tool_key TEXT, connection_id TEXT, runtime_lease_id TEXT, orchestration_key TEXT
 );
-INSERT INTO accounts(id) VALUES ('shared_account');
-INSERT INTO auth_users(id,default_account_id) VALUES ('owner_one','shared_account'),('owner_two','shared_account');
-INSERT INTO projects VALUES ('private_project','Private project','Owned context','website','owner_two');
+INSERT INTO accounts(id,display_name,type,status) VALUES
+ ('shared_account','Shared account','human','active'),
+ ('private_account','Private account','human','active');
+INSERT INTO auth_users(id,default_account_id,status)
+ VALUES ('owner_one','shared_account','active'),('owner_two','private_account','active');
+INSERT INTO account_memberships(account_id,user_id,role,status) VALUES
+ ('shared_account','owner_one','owner','active'),
+ ('private_account','owner_two','owner','active');
+INSERT INTO projects VALUES ('private_project','Private project','Owned context','website','private_account');
 `;
 const CANVAS = 'canvas_aaaaaaaaaaaa';
 const RUN = 'run_aaaaaaaaaaaa';

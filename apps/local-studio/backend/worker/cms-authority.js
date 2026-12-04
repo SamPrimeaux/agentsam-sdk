@@ -3,9 +3,9 @@ import { mergeSiteSettings } from '@inneranimalmedia/agentsam-cms/site-settings'
 /**
  * Authorized site inventory for the Local Studio CMS.
  *
- * The shared D1 project/tenant/membership records determine which sites an IAM
- * account may see and edit. A client-supplied site slug is NEVER an authorization
- * assertion. External Worker sites retain their original CMS/database authority.
+ * Account memberships and explicit project permissions determine which sites an
+ * authenticated user may see and edit. Tenant/workspace IDs are contextual metadata,
+ * not ownership authority. A client-supplied site slug is NEVER authorization.
  */
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,127}$/i;
 const WRITERS = new Set(['owner', 'admin', 'editor']);
@@ -31,9 +31,26 @@ function asJson(value) {
 
 
 
-/** Create a website only inside the authenticated Local Studio account. */
+async function resolveActorDefaultAccount(db, actorUserId) {
+  const actor = cmsActorRequired(actorUserId);
+  const membership = await db.prepare(`
+    SELECT a.id AS account_id, m.role
+      FROM auth_users u
+      JOIN accounts a ON a.id = u.default_account_id AND a.status = 'active'
+      JOIN account_memberships m ON m.account_id = a.id AND m.user_id = u.id AND m.status = 'active'
+     WHERE u.id = ? AND u.status = 'active'
+     LIMIT 1
+  `).bind(actor).first();
+  if (!membership?.account_id || !['owner', 'admin'].includes(String(membership.role || ''))) {
+    throw new Error('cms_account_required');
+  }
+  return membership.account_id;
+}
+
+/** Create a website only inside the authenticated user's active default account. */
 export async function createAuthorizedCmsSite(db, actorUserId, input = {}) {
-  const accountId = cmsActorRequired(actorUserId);
+  if (!db?.prepare) throw new Error('cms_db_binding_unavailable');
+  const accountId = await resolveActorDefaultAccount(db, actorUserId);
   if (!db?.prepare) throw new Error('cms_db_binding_unavailable');
   const name = String(input.name || '').trim();
   const slug = String(input.slug || '').trim().toLowerCase();
@@ -161,8 +178,16 @@ export async function listAuthorizedCmsSites(db, actorUserId, { remoteWorkerName
   let ownedRows = [];
   try {
     ({ results: ownedRows = [] } = await db.prepare(`
+      WITH actor_accounts AS (
+        SELECT m.account_id, m.role
+          FROM account_memberships m
+          JOIN accounts a ON a.id = m.account_id AND a.status = 'active'
+          JOIN auth_users u ON u.id = m.user_id AND u.status = 'active'
+         WHERE m.user_id = ? AND m.status = 'active'
+      )
       SELECT s.id, s.account_id, s.slug, s.name, s.primary_domain,
         s.domain_aliases_json, s.settings_json, s.worker_id, s.status, s.is_default, s.updated_at,
+        aa.role AS membership_role,
         (SELECT COUNT(*) FROM cms_pages cp
           WHERE cp.site_id = s.id AND cp.status <> 'archived') AS page_count,
         EXISTS(
@@ -170,7 +195,8 @@ export async function listAuthorizedCmsSites(db, actorUserId, { remoteWorkerName
           WHERE cp.site_id = s.id AND cp.status <> 'archived'
         ) AS has_pages
       FROM cms_sites s
-      WHERE s.account_id = ? AND s.status != 'archived'
+      JOIN actor_accounts aa ON aa.account_id = s.account_id
+      WHERE s.status != 'archived'
         AND (s.worker_id IS NULL OR EXISTS(
           SELECT 1 FROM cms_pages cp
           WHERE cp.site_id = s.id AND cp.status <> 'archived'
@@ -187,6 +213,8 @@ export async function listAuthorizedCmsSites(db, actorUserId, { remoteWorkerName
     if (!SLUG.test(String(row.slug || ''))) continue;
     const existing = bySlug.get(row.slug);
     if (existing?.source === 'worker') continue;
+    const membershipRole = String(row.membership_role || 'viewer');
+    const role = membershipRole === 'member' ? 'editor' : membershipRole;
     bySlug.set(row.slug, {
       id: row.id,
       account_id: row.account_id,
@@ -202,9 +230,9 @@ export async function listAuthorizedCmsSites(db, actorUserId, { remoteWorkerName
       updated_at: row.updated_at || null,
       page_count: Number(row.page_count || 0),
       source: 'shared-d1',
-      role: 'owner',
-      can_edit: true,
-      can_publish: true,
+      role,
+      can_edit: WRITERS.has(role),
+      can_publish: PUBLISHERS.has(role),
     });
   }
   return [...bySlug.values()].sort((a, b) =>

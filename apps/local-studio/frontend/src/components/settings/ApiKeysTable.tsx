@@ -47,6 +47,13 @@ function providerStatus(
     if (secret.validation_status === "degraded") return "Connection check failed";
     return "Not checked";
   }
+  if (provider === "resend") {
+    if (!selected) return "Not selected";
+    if (secret.validation_status === "connected") return "Connected · sender verified";
+    if (secret.validation_status === "auth_error") return "Authentication failed";
+    if (secret.validation_status === "degraded") return "Connection check failed";
+    return "Selected · not checked";
+  }
   if (!MODEL_PROVIDER_IDS.has(provider)) return "Not checked";
   if (!selected) return "Not selected";
   if (!inventory) return "Not checked";
@@ -134,18 +141,24 @@ export function ApiKeysTable({
     }
   }
 
-  async function setDefaultConnection(id: string) {
+  async function setDefaultConnection(provider: string, id: string) {
     setError(null);
     try {
       const response = await vaultRequest<{ error?: string }>(
-        "/api/vault/providers/completeful/connection",
+        `/api/vault/providers/${encodeURIComponent(provider)}/connection`,
         { method: "POST", body: { credential_id: id } },
       );
-      if (!response.ok) throw new Error(response.data.error || "Could not select Completeful connection");
+      if (!response.ok) {
+        const detail = response.data.error || "connection_failed";
+        if (provider === "resend" && detail === "resend_sender_email_required") {
+          throw new Error("Add the Resend key again with its verified sender address to connect it.");
+        }
+        throw new Error(detail || `Could not select ${provider} connection`);
+      }
       await load();
       onChanged?.();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not select Completeful connection");
+      setError(caught instanceof Error ? caught.message : `Could not select ${provider} connection`);
     }
   }
 
@@ -209,7 +222,9 @@ export function ApiKeysTable({
           <ul className="divide-y divide-border">
             {secrets.map((secret) => {
               const providerId = canonicalProvider(secret.service);
-              const selected = !selectedProviders.has(providerId);
+              const selected = MODEL_PROVIDER_IDS.has(providerId)
+                ? !selectedProviders.has(providerId)
+                : secret.is_default_connection === true;
               if (MODEL_PROVIDER_IDS.has(providerId) && selected) selectedProviders.add(providerId);
               const service = SERVICE_LABELS[String(secret.service || "").toLowerCase()]
                 || SERVICE_LABELS[providerId]
@@ -241,13 +256,13 @@ export function ApiKeysTable({
                   </p>
                   <p className="text-sm text-muted-foreground">{formatUnixDate(secret.updated_at)}</p>
                   <div className="flex flex-wrap justify-start gap-1 md:justify-end">
-                    {providerId === "completeful" ? (
+                    {providerId === "completeful" || providerId === "resend" ? (
                       <>
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          disabled={testingId === secret.id || revoking === secret.id}
+                          disabled={testingId === secret.id || revoking === secret.id || (providerId === "resend" && !secret.is_default_connection)}
                           onClick={() => void testConnection(secret.id)}
                         >
                           {testingId === secret.id ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
@@ -256,7 +271,7 @@ export function ApiKeysTable({
                         {secret.is_default_connection ? (
                           <span className="inline-flex h-8 items-center rounded-md px-2 text-xs font-medium text-muted-foreground">Default</span>
                         ) : (
-                          <Button type="button" variant="ghost" size="sm" onClick={() => void setDefaultConnection(secret.id)}>
+                          <Button type="button" variant="ghost" size="sm" onClick={() => void setDefaultConnection(providerId, secret.id)}>
                             Use
                           </Button>
                         )}
