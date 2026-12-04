@@ -24,6 +24,7 @@ import { findTesseract, createTesseractOcrEngine, createTesseractOcrOperations }
 import { createAudioTranscriptionOperations } from './adapters/audio-transcription.js';
 import { createWorkspaceMediaImportOperation, projectInstallationId } from './adapters/workspace-media.js';
 import { createPrimeTechCreativeOperations } from './packs/primetech-creative.js';
+import { createAccountModelRuntime } from '../models/media-runtime.js';
 
 import { createCloudflareR2InventoryHandler, R2_INVENTORY_OPERATION } from './adapters/cloudflare-r2-inventory.js';
 
@@ -33,6 +34,7 @@ const LOCAL_MEDIA_OPERATIONS = Object.freeze([
   'media.local.import',
   'media.asset.inspect',
   'media.image.inspect',
+  'media.image.generate',
   'media.image.ocr',
   'media.image.analyze',
   'media.image.background.remove',
@@ -73,7 +75,7 @@ export async function resolveShellSamIdentity({ state, authorityLoader = resolve
   } catch { return null; }
 }
 
-export function createShellSamAdapter({ state, authorize, trustedIdentity = null, mediaBindings = null, procedureOperationIds = [], r2InventoryHandler = null, visionAnalyze = null, transcribeAudio = null, modelIdentity = null } = {}) {
+export function createShellSamAdapter({ state, authorize, trustedIdentity = null, mediaBindings = null, procedureOperationIds = [], r2InventoryHandler = null, visionAnalyze = null, transcribeAudio = null, modelIdentity = null, accountModelAccess = null } = {}) {
   if (!state?.cwd || typeof authorize !== 'function') return null;
   const readTrustedIdentity = () => {
     const session = readAccountSession({home:state.home});
@@ -109,8 +111,12 @@ export function createShellSamAdapter({ state, authorize, trustedIdentity = null
       side_effects: ['read','platform_read','script_artifact_read'].includes(policy?.effect) ? 'none' : policy?.effect || 'local_write',
     }})) === true;
   };
+  const accountModelRuntime = accountModelAccess
+    ? createAccountModelRuntime({ accountModelAccess })
+    : null;
   const samOS = createSamOS({core:true,generated:{
     assetStore, scriptStore, processRuntime, scriptExecutionLanes: ['local'],
+    accountModelRuntime,
     handlers: { [R2_INVENTORY_OPERATION]: r2InventoryHandler || createCloudflareR2InventoryHandler({home:state.home,root}) },
     resolveTrustedContext: async () => {
       const principal = readTrustedIdentity();

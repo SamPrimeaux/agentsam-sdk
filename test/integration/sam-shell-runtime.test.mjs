@@ -35,6 +35,16 @@ test('CLI model catalog uses authenticated local SAM handlers, imports source, c
     assert.equal(samAdapter.canInvoke('media.local.import'),true);
     assert.equal(samAdapter.canInvoke('media.asset.inspect'),true);
     assert.equal(samAdapter.canInvoke('media.model.validate'),true);
+    assert.equal(samAdapter.canInvoke('media.image.generate'),false);
+    const modelEnabledAdapter=createShellSamAdapter({
+      state,
+      authorize:async()=>true,
+      accountModelAccess:{
+        listAvailableModels:async()=>({availableModels:[]}),
+        resolveCredential:async()=>null,
+      },
+    });
+    assert.equal(modelEnabledAdapter.canInvoke('media.image.generate'),true);
     assert.equal(samAdapter.canInvoke('sam.superbash'),true);
     assert.equal(samAdapter.canInvoke('sam.script.save'),true);
     assert.equal(samAdapter.canInvoke('sam.script.get'),true);

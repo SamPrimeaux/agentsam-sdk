@@ -29,10 +29,24 @@ test('missing actor/install identity rejects transformation',async()=>{
   const f=fixture();const handlers=createMediaHandlers({assetStore:f.store,sharp:mockSharp});
   await assert.rejects(handlers['media.image.background.remove']({assetId:'asset_a'},{accountId:'a'}),/trusted_execution_identity_required/);
 });
-test('generation tool connects to explicitly supplied provider, not a placeholder',async()=>{
-  const calls=[];const handlers=createMediaHandlers({imageProvider:async(name,input,ctx)=>{calls.push({name,input,ctx});return {image_url:'https://example.invalid/img.png'};}});
-  const out=await handlers['media.image.generate']({prompt:'drawing',userId:'forged'},identity);
-  assert.equal(out.image_url,'https://example.invalid/img.png');
-  assert.equal(calls[0].name,'imgx_generate_image');assert.equal(calls[0].input.userId,undefined);
+test('image generation selects an account model runtime and persists generated assets',async()=>{
+  const calls=[],saved=[];
+  const runtime={generate:async request=>{
+    calls.push(request);
+    return {ok:true,provider:'openai',model:'gpt-6-luna',modelKey:'openai:gpt-6-luna',responseId:'resp_image',
+      images:[{bytes:Buffer.from([1,2,3]),contentType:'image/png',metadata:{revisedPrompt:'clean studio illustration'}}]};
+  }};
+  const assetStore={importAsset:async input=>{saved.push(input);return {id:'ast_generated',contentType:input.contentType,sha256:'a'.repeat(64),byteLength:input.bytes.length};}};
+  const handlers=createMediaHandlers({assetStore,accountModelRuntime:runtime});
+  const out=await handlers['media.image.generate']({prompt:'drawing',model:'openai:gpt-6-luna',userId:'forged'},identity);
+  assert.equal(out.ok,true);
+  assert.equal(out.assets[0].assetId,'ast_generated');
+  assert.equal(calls[0].accountId,'a');
+  assert.equal(calls[0].mediaType,'image');
+  assert.equal(calls[0].model,'openai:gpt-6-luna');
+  assert.equal(calls[0].input.userId,undefined);
+  assert.equal(saved[0].accountId,'a');
+  assert.equal(saved[0].installationId,'ia');
+  assert.equal(saved[0].metadata.provider,'openai');
   assert.equal(handlers['media.image.edit'],undefined);
 });

@@ -57,7 +57,7 @@ async function imageTransform(sharp, asset, config) {
 }
 
 /** All handlers are real, but only install when an authorized asset store exists. */
-export function createMediaHandlers({ assetStore, sharp: suppliedSharp, subjectSegmenter, imageProvider, imageEditEnabled = false } = {}) {
+export function createMediaHandlers({ assetStore, sharp: suppliedSharp, subjectSegmenter, accountModelRuntime } = {}) {
   const handlers = {};
   if (assetStore?.getOwnedAsset && assetStore?.writeDerivative) {
     handlers['media.image.background.remove'] = async (input, ctx) => {
@@ -122,19 +122,60 @@ export function createMediaHandlers({ assetStore, sharp: suppliedSharp, subjectS
       return { ...inspection, validationLevel: 'structural_only', conformanceVerified: false };
     };
   }
-  if (typeof imageProvider === 'function') {
-    for (const [name, legacy] of [['media.image.generate', 'imgx_generate_image'], ...(imageEditEnabled ? [['media.image.edit', 'imgx_edit_image']] : [])]) {
-      handlers[name] = async (input, ctx) => {
-        assertIdentity(ctx);
-        if (!String(input.prompt || '').trim()) fail('prompt_required');
-        const safe = { ...input };
-        // The host's verified identity is authoritative; model-provided IDs are ignored.
-        for (const key of ['accountId', 'account_id', 'tenantId', 'tenant_id', 'userId', 'user_id', 'actorId', 'workspaceId']) delete safe[key];
-        const output = await imageProvider(legacy, safe, ctx);
-        if (output?.ok === false || (!output?.image_url && !output?.preview_url)) fail('image_provider_missing_result');
-        return output;
+  if (typeof accountModelRuntime?.generate === 'function' && typeof assetStore?.importAsset === 'function') {
+    handlers['media.image.generate'] = async (input, ctx) => {
+      assertIdentity(ctx);
+      if (!String(input.prompt || '').trim()) fail('prompt_required');
+      const safe = { ...input };
+      // Never trust identity or credential selectors supplied by model arguments.
+      for (const key of ['accountId', 'account_id', 'tenantId', 'tenant_id', 'userId', 'user_id', 'actorId', 'workspaceId', 'credentialId', 'credential_id']) delete safe[key];
+      const output = await accountModelRuntime.generate({
+        accountId: ctx.accountId,
+        mediaType: 'image',
+        model: typeof safe.model === 'string' ? safe.model : null,
+        input: safe,
+        signal: ctx.signal,
+      });
+      if (!Array.isArray(output?.images) || !output.images.length) fail('account_model_image_result_missing');
+      const assets = [];
+      for (const image of output.images) {
+        if (!(image?.bytes instanceof Uint8Array) || !image.bytes.byteLength) fail('account_model_image_bytes_missing');
+        const saved = await assetStore.importAsset({
+          accountId: ctx.accountId,
+          actorId: ctx.actorId,
+          installationId: ctx.installationId,
+          bytes: image.bytes,
+          contentType: image.contentType || 'image/png',
+          metadata: {
+            source: 'agentsam_account_model_generation',
+            provider: output.provider,
+            model: output.model,
+            modelKey: output.modelKey || null,
+            responseId: output.responseId || null,
+            revisedPrompt: image.metadata?.revisedPrompt || output.revisedPrompt || null,
+            generation: image.metadata || {},
+          },
+        });
+        if (!saved?.id) fail('generated_media_asset_persist_failed');
+        assets.push({
+          assetId: saved.id,
+          contentType: saved.contentType || image.contentType || 'image/png',
+          sha256: saved.sha256 || null,
+          byteLength: saved.byteLength || image.bytes.byteLength,
+        });
+      }
+      return {
+        ok: true,
+        mediaType: 'image',
+        provider: output.provider,
+        model: output.model,
+        modelKey: output.modelKey || null,
+        responseId: output.responseId || null,
+        responseIds: output.responseIds || [],
+        revisedPrompt: output.revisedPrompt || null,
+        assets,
       };
-    }
+    };
   }
   return handlers;
 }

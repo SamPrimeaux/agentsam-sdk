@@ -178,11 +178,13 @@ export function createOpenAIResponsesAdapter(options = {}) {
 
   async function request(pathname, body, runtime = {}) {
     if (!apiKey) throw new Error(`${providerId}_api_key_required`);
+    const timeoutSignal = optionalSignal(runtime.timeoutMs ?? timeoutMs);
+    const signal = runtime.signal && timeoutSignal ? AbortSignal.any([runtime.signal, timeoutSignal]) : runtime.signal || timeoutSignal;
     const response = await fetchImpl(`${baseUrl}${pathname}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
       body: JSON.stringify(body),
-      signal: optionalSignal(runtime.timeoutMs ?? timeoutMs),
+      signal,
     });
 
     let rawText = '';
@@ -260,6 +262,7 @@ export function createOpenAIResponsesAdapter(options = {}) {
       parallel_tool_calls: params.parallelToolCalls !== false,
       ...(clean(params.instructions) ? { instructions: String(params.instructions) } : {}),
       ...(tools.length ? { tools } : {}),
+      ...(params.toolChoice ? { tool_choice: structuredClone(params.toolChoice) } : {}),
       ...(previousResponseId ? { previous_response_id: previousResponseId } : {}),
       ...(Number.isInteger(params.maxOutputTokens) && params.maxOutputTokens > 0
         ? { max_output_tokens: params.maxOutputTokens }
