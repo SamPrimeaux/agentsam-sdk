@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Work project ownership is account-scoped. Runtime authorization uses
 -- projects.account_id and account_memberships; legacy user/tenant/workspace
 -- columns are not authorization fallbacks.

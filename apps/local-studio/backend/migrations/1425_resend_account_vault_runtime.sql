@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Resend runs inside Local Studio. Its API key is selected from the authenticated
 -- account's user_secrets row; no cross-Worker platform mail relay is required.
 -- Preserve the existing execution policy and all per-account enablement choices.

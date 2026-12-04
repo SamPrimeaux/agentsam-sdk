@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Agent identity belongs to an account. A mailbox reservation is not a live provider route.
 CREATE TABLE IF NOT EXISTS agentsam_agent_appearance (
  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,

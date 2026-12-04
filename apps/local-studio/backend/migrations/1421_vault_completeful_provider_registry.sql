@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Completeful is a first-class provider backed by the account-owned Vault.
 -- Preserve existing user_secrets rows and refresh stale provider metadata.
 INSERT INTO agentsam_service_registry

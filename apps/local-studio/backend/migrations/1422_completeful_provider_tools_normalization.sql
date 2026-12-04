@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Normalize the legacy Fuel N Free Time-specific tool names in place.
 -- IDs and tool_key values are preserved so existing history and grants remain valid.
 UPDATE agentsam_tools SET
