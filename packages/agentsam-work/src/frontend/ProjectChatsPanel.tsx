@@ -65,7 +65,7 @@ export function ProjectChatsPanel({
     setError(null);
     try {
       const id = await host.createProjectChat(projectId);
-      onNavigate("/chats/" + encodeURIComponent(id));
+      onNavigate("/chats/" + encodeURIComponent(id) + "?project=" + encodeURIComponent(projectId));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not create chat");
     } finally {
@@ -111,12 +111,12 @@ export function ProjectChatsPanel({
         <div className="aw-project-chats__list">
           {chats.map((chat) => <div key={chat.id} className="aw-project-chats__item">
             <span className="aw-project-chats__mark"><MessageSquare size={17}/></span>
-            <button type="button" className="aw-project-chats__text" onClick={() => onNavigate("/chats/" + encodeURIComponent(chat.id))}>
+            <button type="button" className="aw-project-chats__text" onClick={() => onNavigate("/chats/" + encodeURIComponent(chat.id) + "?project=" + encodeURIComponent(projectId))}>
               <strong>{chat.title}</strong>
               <small>{chat.messageCount} messages · {chat.updatedAt ? formatDate(new Date(chat.updatedAt).toISOString()) : "No date"}</small>
             </button>
             <button type="button" className="aw-project-chats__unlink" aria-label={"Remove " + chat.title + " from this project"} disabled={busy} onClick={() => void assign(chat.id, null)}><Unlink size={15}/></button>
-            <button type="button" className="aw-project-chats__open" aria-label={"Open " + chat.title} onClick={() => onNavigate("/chats/" + encodeURIComponent(chat.id))}><ArrowUpRight size={17}/></button>
+            <button type="button" className="aw-project-chats__open" aria-label={"Open " + chat.title} onClick={() => onNavigate("/chats/" + encodeURIComponent(chat.id) + "?project=" + encodeURIComponent(projectId))}><ArrowUpRight size={17}/></button>
           </div>)}
         </div>
       ) : <p className="aw-ticket-table__empty">No chats assigned yet. Choose an existing Studio conversation or create one for this project.</p>}

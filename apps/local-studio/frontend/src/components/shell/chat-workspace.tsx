@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useRef, useState, type PointerEvent, type CSSProperties } from "react";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowLeftRight, Columns2, Maximize2, Minimize2, Settings, Share, Users } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Columns2, Folder, Maximize2, Minimize2, MoreHorizontal, Settings, Share, Users } from "lucide-react";
 import { TerminalIcon } from "@/lib/icons/terminal-icon";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChatThread } from "@/components/workbench/thread";
 import { SideStage } from "@/components/workbench/side-stage";
@@ -29,6 +30,7 @@ function restorePaneWidth(key: string, fallback: number, min: number, max: numbe
 }
 
 export function ChatWorkspace({ chat }: { chat: Chat }) {
+  const workProject = useWorkStore((s) => s.projects.find((project) => project.id === chat.workProjectId) ?? null);
   const sideOpen = useWorkStore((s) => s.sideOpen);
   const codeActive = useWorkStore((s) => s.activeApplication === "code");
   const codeChatAvailable = useWorkStore((s) => Boolean(s.activeCodeSessionId && s.chats.some((item) => item.id === s.activeCodeSessionId)));
@@ -250,101 +252,103 @@ export function ChatWorkspace({ chat }: { chat: Chat }) {
       />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-qa-region="chat-pane">
-        <header className={cn("flex min-h-12 shrink-0 items-center gap-1 border-b border-border px-2", stageFull && "hidden")} data-qa-region="work-header">
+        <header className={cn("grid min-h-14 shrink-0 grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-2 border-b border-border px-3 md:flex md:min-h-12 md:gap-1 md:px-2", stageFull && "hidden")} data-qa-region="work-header">
           <Button asChild size="icon" variant="ghost" className="size-11 text-foreground md:hidden md:size-8">
-            <Link to="/admin/chats" aria-label="Back to chats">
-              <ArrowLeft className="size-4" />
-            </Link>
+            {workProject ? (
+              <Link to="/admin/projects/$projectId" params={{ projectId: workProject.id }} aria-label="Back to project">
+                <ArrowLeft className="size-4" />
+              </Link>
+            ) : (
+              <Link to="/admin/chats" aria-label="Back to chats">
+                <ArrowLeft className="size-4" />
+              </Link>
+            )}
           </Button>
-          <input
-            value={chat.title}
-            onChange={(e) => renameChat(chat.id, e.target.value)}
-            className="min-w-0 flex-1 bg-transparent px-2 text-sm font-medium tracking-tight outline-none"
-            aria-label="Chat title"
-          />
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="size-11 md:size-8"
-                aria-label="Copy chat"
-                onClick={() => void share()}
-              >
-                <Share className="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Copy chat</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="size-11 md:size-8"
-                aria-label="Open co-worker"
-                onClick={() => openSideTab("chat")}
-              >
-                <Users className="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Co-worker</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                size="icon"
-                variant={terminalOpen ? "secondary" : "ghost"}
-                className="size-11 md:size-8"
-                aria-label="Toggle CLI drawer"
-                onClick={toggleTerminal}
-              >
-                <TerminalIcon className="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>CLI drawer</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                className="size-11 md:size-8"
-                aria-label="Settings"
-                onClick={() => setSettingsOpen(true)}
-              >
-                <Settings className="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Settings</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                size="icon"
-                variant={sideOpen ? "secondary" : "ghost"}
-                className="hidden size-8 md:inline-flex"
-                aria-label="Toggle side stage"
-                onClick={toggleDual}
-              >
-                <Columns2 className="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Side stage</TooltipContent>
-          </Tooltip>
-          {sideOpen ? <Tooltip>
-            <TooltipTrigger asChild>
-              <Button type="button" size="icon" variant="ghost" className="hidden size-8 md:inline-flex" aria-label={chatDock === "left" ? "Move AgentSam chat to the right" : "Move AgentSam chat to the left"} onClick={() => setChatDock((dock) => dock === "left" ? "right" : "left")}>
-                <ArrowLeftRight className="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Swap chat and stage</TooltipContent>
-          </Tooltip> : null}
+          {workProject ? (
+            <Link
+              to="/admin/projects/$projectId"
+              params={{ projectId: workProject.id }}
+              className="flex min-w-0 items-center justify-center gap-2 truncate rounded-lg px-2 text-[15px] font-semibold tracking-tight text-foreground md:mr-auto md:justify-start md:text-sm"
+              aria-label={`Open project ${workProject.name}`}
+            >
+              <Folder className="size-[17px] shrink-0" />
+              <span className="truncate">{workProject.name}</span>
+            </Link>
+          ) : (
+            <input
+              value={chat.title}
+              onChange={(e) => renameChat(chat.id, e.target.value)}
+              className="min-w-0 flex-1 bg-transparent px-2 text-sm font-medium tracking-tight outline-none"
+              aria-label="Chat title"
+            />
+          )}
+          <div className="flex items-center justify-end gap-1 md:ml-auto">
+            <div className="hidden items-center gap-1 md:flex">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" size="icon" variant="ghost" className="size-8" aria-label="Copy chat" onClick={() => void share()}>
+                    <Share className="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Copy chat</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" size="icon" variant="ghost" className="size-8" aria-label="Open co-worker" onClick={() => openSideTab("chat")}>
+                    <Users className="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Co-worker</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" size="icon" variant={terminalOpen ? "secondary" : "ghost"} className="size-8" aria-label="Toggle CLI drawer" onClick={toggleTerminal}>
+                    <TerminalIcon className="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>CLI drawer</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" size="icon" variant="ghost" className="size-8" aria-label="Settings" onClick={() => setSettingsOpen(true)}>
+                    <Settings className="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Settings</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" size="icon" variant={sideOpen ? "secondary" : "ghost"} className="size-8" aria-label="Toggle side stage" onClick={toggleDual}>
+                    <Columns2 className="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Side stage</TooltipContent>
+              </Tooltip>
+              {sideOpen ? <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" size="icon" variant="ghost" className="size-8" aria-label={chatDock === "left" ? "Move AgentSam chat to the right" : "Move AgentSam chat to the left"} onClick={() => setChatDock((dock) => dock === "left" ? "right" : "left")}>
+                    <ArrowLeftRight className="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Swap chat and stage</TooltipContent>
+              </Tooltip> : null}
+            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" size="icon" variant="ghost" className="size-11 md:hidden" aria-label="More chat options">
+                  <MoreHorizontal className="size-5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" sideOffset={8} className="min-w-56">
+                <DropdownMenuItem className="min-h-11 gap-3" onSelect={() => void share()}><Share className="size-4"/>Copy chat</DropdownMenuItem>
+                <DropdownMenuItem className="min-h-11 gap-3" onSelect={() => openSideTab("chat")}><Users className="size-4"/>Co-worker</DropdownMenuItem>
+                <DropdownMenuItem className="min-h-11 gap-3" onSelect={toggleTerminal}><TerminalIcon className="size-4"/>CLI drawer</DropdownMenuItem>
+                <DropdownMenuItem className="min-h-11 gap-3" onSelect={() => setSettingsOpen(true)}><Settings className="size-4"/>Settings</DropdownMenuItem>
+                <DropdownMenuSeparator/>
+                <DropdownMenuItem className="min-h-11 gap-3" onSelect={toggleDual}><Columns2 className="size-4"/>{sideOpen ? "Close side stage" : "Open side stage"}</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </header>
 
         <div className="studio-workspace relative flex min-h-0 min-w-0 flex-1" data-qa-region="workspace-panels">{workspacePanes}</div>

@@ -3,17 +3,24 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarClock,
+  Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   Clock3,
+  Copy,
+  ExternalLink,
   FileText,
   FolderOpen,
   GitBranch,
   Globe2,
   ListTodo,
   MessageSquarePlus,
+  MoreHorizontal,
+  Pin,
   Plus,
   Star,
+  X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
@@ -43,6 +50,29 @@ import { isOpen, priorityRank, sameProject, STATUS_LABEL, STATUS_ORDER, STATUS_T
 type Tab = "home" | "tickets" | "timeline" | "files" | "workflows";
 type ProjectPanel = "instructions" | "context" | "memory" | "scheduled" | "sessions";
 type EventEditorState = { event: WorkCalendarEvent | null; draft?: { start: string; end: string; projectId?: string | null } };
+type PreviewScheduledTask = {
+  id: string;
+  name: string;
+  instructions: string;
+  trigger: string;
+  frequency: string;
+  time: string;
+  model: string;
+  autonomy: string;
+};
+
+function projectSessionDate(timestamp: number): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return "";
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = Math.floor((today - day) / 86_400_000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return days + " days ago";
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 
 export function ProjectDetailSurface({
   project,
@@ -59,6 +89,7 @@ export function ProjectDetailSurface({
   knowledgeAction,
   navigationToggle,
   mediaLibraryHref,
+  composerControls,
 }: {
   project: WorkProject;
   projects?: WorkProject[];
@@ -74,10 +105,17 @@ export function ProjectDetailSurface({
   knowledgeAction?: ReactNode;
   navigationToggle?: ReactNode;
   mediaLibraryHref?: string;
+  composerControls?: ReactNode;
 }) {
-  const [tab, setTab] = useState<Tab>("home");
+  const [tab, setTab] = useState<Tab>(() => {
+    if (typeof window === "undefined") return "home";
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    return requested === "tickets" || requested === "timeline" || requested === "files" || requested === "workflows"
+      ? requested
+      : "home";
+  });
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
-  const projectMenuRef = useRef<HTMLDivElement>(null);
+  const projectMenuRef = useRef<HTMLElement>(null);
   const [editing, setEditing] = useState(false);
   const [removalIntent, setRemovalIntent] = useState<"archive" | "delete" | null>(null);
   const [panel, setPanel] = useState<ProjectPanel | null>(null);
@@ -91,6 +129,15 @@ export function ProjectDetailSurface({
   const [insightsError, setInsightsError] = useState("");
   const [timerBusy, setTimerBusy] = useState(false);
   const [timerMessage, setTimerMessage] = useState("");
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [scheduledTasks, setScheduledTasks] = useState<PreviewScheduledTask[]>([]);
+  const [toast, setToast] = useState("");
+  const [instructionsDraft, setInstructionsDraft] = useState(project.objective ?? "");
+  const [instructionsSaving, setInstructionsSaving] = useState(false);
+  const [instructionsError, setInstructionsError] = useState("");
+  const [contextComposerOpen, setContextComposerOpen] = useState(false);
+  const [contextDraft, setContextDraft] = useState("");
+  const [localContextEntries, setLocalContextEntries] = useState<string[]>([]);
 
   const projectApps = chatHost?.projectApps?.(project) ?? [];
   const projectArtifacts = useMemo(
@@ -117,7 +164,7 @@ export function ProjectDetailSurface({
   const canDelete = capabilities?.projects.delete ?? Boolean(actions.deleteProject);
   const pinnedChats = useMemo(() => projectChats.filter((chat) => chat.starred), [projectChats]);
   const recentChats = useMemo(
-    () => projectChats.filter((chat) => !chat.starred).sort((left, right) => right.updatedAt - left.updatedAt),
+    () => [...projectChats].sort((left, right) => right.updatedAt - left.updatedAt),
     [projectChats],
   );
   const nextTickets = useMemo(() => projectTickets
@@ -139,6 +186,14 @@ export function ProjectDetailSurface({
   );
   const progressValue = Math.max(0, Math.min(100, Number.isFinite(project.progress) ? project.progress : 0));
   const totalTaskCount = project.totalTasks ?? projectTickets.length;
+
+  useEffect(() => {
+    setInstructionsDraft(project.objective ?? "");
+    setInstructionsError("");
+    setLocalContextEntries([]);
+    setContextComposerOpen(false);
+    setScheduledTasks([]);
+  }, [project.id]);
 
   useEffect(() => {
     if (!projectMenuOpen) return;
@@ -197,7 +252,7 @@ export function ProjectDetailSurface({
       const message = initialMessage.trim();
       const chatId = await chatHost.createProjectChat(project.id, message || undefined);
       setChatDraft("");
-      onNavigate("/chats/" + encodeURIComponent(chatId));
+      onNavigate("/chats/" + encodeURIComponent(chatId) + "?project=" + encodeURIComponent(project.id));
     } catch (cause) {
       setChatError(cause instanceof Error ? cause.message : "Could not create project session");
     } finally {
@@ -222,6 +277,32 @@ export function ProjectDetailSurface({
       setTimerMessage(cause instanceof Error ? cause.message : "Work timer unavailable");
     } finally {
       setTimerBusy(false);
+    }
+  }
+
+  async function copyProjectLink() {
+    const href = window.location.origin + "/projects/" + encodeURIComponent(project.id);
+    try {
+      await navigator.clipboard.writeText(href);
+      setToast("Project link copied");
+    } catch {
+      setToast("Clipboard access is unavailable in this browser");
+    }
+    setProjectMenuOpen(false);
+  }
+
+  async function saveInstructions() {
+    if (!actions.updateProject || instructionsSaving) return;
+    setInstructionsSaving(true);
+    setInstructionsError("");
+    try {
+      await actions.updateProject(project.id, { objective: instructionsDraft.trim() || null });
+      setPanel(null);
+      setToast("Instructions updated");
+    } catch (cause) {
+      setInstructionsError(cause instanceof Error ? cause.message : "Could not save project instructions");
+    } finally {
+      setInstructionsSaving(false);
     }
   }
 
@@ -254,12 +335,12 @@ export function ProjectDetailSurface({
 
   return (
     <div className="aw-page aw-project-detail" data-active-tab={tab} style={{ ["--aw-accent" as string]: project.accent }}>
-      <header className="aw-project-topbar">
+      <header className="aw-project-topbar" ref={projectMenuRef}>
         <div className="aw-project-topbar__leading">
-          {navigationToggle}
-          <button type="button" className="aw-project-topbar__projects" onClick={() => onNavigate("/projects")}>Projects</button>
+          <span className="aw-project-topbar__desktop-nav">{navigationToggle}</span>
+          <button type="button" className="aw-project-topbar__projects" aria-label="Back to projects" onClick={() => onNavigate("/projects")}>Projects</button>
           <span className="aw-project-topbar__slash" aria-hidden="true">/</span>
-          <div className="aw-project-topbar__menu" ref={projectMenuRef}>
+          <div className="aw-project-topbar__menu">
             <button
               type="button"
               className="aw-project-topbar__project-trigger"
@@ -271,7 +352,26 @@ export function ProjectDetailSurface({
               <ChevronDown size={14}/>
             </button>
             {projectMenuOpen ? (
-              <div className="aw-project-topbar__popover" role="menu" aria-label="Project actions">
+              <div className="aw-project-topbar__popover" role="menu" aria-label="Project menu">
+                {([
+                  ["home", "Chats"],
+                  ["tickets", "Tickets (" + projectTickets.length + ")"],
+                  ["timeline", "Timeline"],
+                  ["files", "Sources (" + projectArtifacts.length + ")"],
+                  ["workflows", "Workflows"],
+                ] as Array<[Tab, string]>).map(([nextTab, label]) => (
+                  <button key={nextTab} type="button" role="menuitem" data-active={tab === nextTab} onClick={() => { setTab(nextTab); setProjectMenuOpen(false); }}>{label}</button>
+                ))}
+                <div className="aw-project-menu__divider"/>
+                <button type="button" role="menuitem" onClick={() => { setPanel("instructions"); setProjectMenuOpen(false); }}>Instructions</button>
+                <button type="button" role="menuitem" onClick={() => { setPanel("context"); setProjectMenuOpen(false); }}>Project context</button>
+                <button type="button" role="menuitem" onClick={() => { setPanel("memory"); setProjectMenuOpen(false); }}>Memory</button>
+                <button type="button" role="menuitem" onClick={() => { setPanel("scheduled"); setProjectMenuOpen(false); }}>Scheduled</button>
+                <div className="aw-project-menu__divider"/>
+                {canEdit ? <button type="button" role="menuitem" onClick={() => { void actions.updateProject?.(project.id, { starred: !project.starred }); setProjectMenuOpen(false); }}>{project.starred ? "Unpin project" : "Pin project"}</button> : null}
+                <button type="button" role="menuitem" onClick={() => { window.open("/projects/" + encodeURIComponent(project.id), "_blank", "noopener,noreferrer"); setProjectMenuOpen(false); }}>Open in new tab <ExternalLink size={14}/></button>
+                <button type="button" role="menuitem" onClick={() => void copyProjectLink()}>Copy link <Copy size={14}/></button>
+                <div className="aw-project-menu__divider"/>
                 {canEdit ? <button type="button" role="menuitem" onClick={editProject}>Edit details</button> : null}
                 {canEdit && project.status !== "archived"
                   ? <button type="button" role="menuitem" onClick={() => { setProjectMenuOpen(false); setRemovalIntent("archive"); }}>Archive</button>
@@ -291,11 +391,20 @@ export function ProjectDetailSurface({
               aria-pressed={Boolean(project.starred)}
               onClick={() => { void actions.updateProject?.(project.id, { starred: !project.starred }); }}
             >
-              <Star size={17} fill={project.starred ? "currentColor" : "none"}/>
+              <Pin size={17} fill={project.starred ? "currentColor" : "none"}/>
             </button>
           ) : null}
+          <button type="button" className="aw-project-topbar__more" aria-label="More project options"
+            aria-haspopup="menu" aria-expanded={projectMenuOpen} onClick={() => setProjectMenuOpen((open) => !open)}>
+            <MoreHorizontal size={19}/>
+          </button>
         </div>
       </header>
+
+      <nav className="aw-project-mobile-tabs" role="tablist" aria-label="Project workspace">
+        <button type="button" role="tab" aria-selected={tab === "home"} data-active={tab === "home"} onClick={() => setTab("home")}>Chats</button>
+        <button type="button" role="tab" aria-selected={tab === "files"} data-active={tab === "files"} onClick={() => setTab("files")}>Sources</button>
+      </nav>
 
       <div className="aw-project-workspace">
         <header className="aw-project-identity">
@@ -359,13 +468,14 @@ export function ProjectDetailSurface({
                     <span className="aw-project-scope"><span/> Project scoped</span>
                   </header>
                   {chatError ? <p role="alert" className="aw-error">{chatError}</p> : null}
+                  <div className="aw-project-session-composer">
                   <form className="aw-project-composer" onSubmit={(event) => { event.preventDefault(); void newProjectChat(chatDraft); }}>
                     <div className="aw-project-composer__field">
-                      <label htmlFor="aw-project-chat-prompt">What would you like to work on?</label>
+                      <label htmlFor="aw-project-chat-prompt">New session in {project.name}</label>
                       <textarea
                         id="aw-project-chat-prompt"
                         className="aw-textarea"
-                        rows={3}
+                        rows={2}
                         value={chatDraft}
                         onChange={(event) => setChatDraft(event.target.value)}
                         onKeyDown={(event) => {
@@ -374,12 +484,12 @@ export function ProjectDetailSurface({
                             if (chatHost?.createProjectChat && chatDraft.trim() && !creatingChat) void newProjectChat(chatDraft);
                           }
                         }}
-                        placeholder="Describe the next thing you want to build, solve, or organize…"
+                        placeholder={"New session in " + project.name}
                         aria-label={"Start a new session in " + project.name}
                       />
                     </div>
                     <div className="aw-project-composer__controls">
-                      <span>{chatHost?.createProjectChat ? "Project context is available in the session." : "Session launch is unavailable in this preview."}</span>
+                      <span>{chatHost?.createProjectChat ? "Project context is available in the session." : "Project chat is not available right now."}</span>
                       <div>
                         <button type="button" aria-label="Start a blank session" title="Start a blank session" disabled={!chatHost?.createProjectChat || creatingChat} onClick={() => void newProjectChat("")}><Plus size={17}/></button>
                         <button type="submit" aria-label="Start session" title="Start session" disabled={!chatHost?.createProjectChat || !chatDraft.trim() || creatingChat}>
@@ -388,6 +498,8 @@ export function ProjectDetailSurface({
                       </div>
                     </div>
                   </form>
+                  <div className="aw-project-model-controls">{composerControls}</div>
+                  </div>
                 </section>
 
                 <section className="aw-project-section aw-project-next-section">
@@ -423,45 +535,29 @@ export function ProjectDetailSurface({
 
                 <section className="aw-project-section aw-project-recent-section">
                   <header className="aw-project-section__header">
-                    <div><span className="aw-project-section__eyebrow">CONVERSATIONS</span><h2>Recent sessions</h2></div>
+                    <div><h2>Recents</h2></div>
                     {chatHost?.listProjectChats ? <button type="button" className="aw-project-text-action" onClick={() => setPanel("sessions")}>View all <ArrowRight size={14}/></button> : null}
                   </header>
-                  <section className="aw-project-sessions" aria-label="Project sessions">
-                    {pinnedChats.length ? (
-                      <div className="aw-project-sessions__group">
-                        <h3>Pinned</h3>
-                        {pinnedChats.map((chat) => (
-                          <button key={chat.id} type="button" className="aw-project-session" onClick={() => onNavigate("/chats/" + encodeURIComponent(chat.id))}>
-                            <span className="aw-project-session__marker"><Star size={13} fill="currentColor"/></span>
-                            <span className="aw-project-session__title">{chat.title}</span>
-                            <span className="aw-project-session__date">{timeAgo(new Date(chat.updatedAt).toISOString())}</span>
-                            <ArrowUpRight size={14}/>
-                          </button>
-                        ))}
-                      </div>
-                    ) : null}
-                    <div className="aw-project-sessions__group">
-                      {pinnedChats.length ? <h3>Recent</h3> : null}
-                      {chatsLoading ? <p className="aw-project-sessions__empty">Loading project sessions…</p> : recentChats.length ? (
-                        recentChats.slice(0, 5).map((chat) => (
-                          <button key={chat.id} type="button" className="aw-project-session" onClick={() => onNavigate("/chats/" + encodeURIComponent(chat.id))}>
-                            <span className="aw-project-session__marker"><MessageSquarePlus size={13}/></span>
-                            <span className="aw-project-session__title">{chat.title}</span>
-                            <span className="aw-project-session__date">{timeAgo(new Date(chat.updatedAt).toISOString())}</span>
-                            <ArrowUpRight size={14}/>
-                          </button>
-                        ))
-                      ) : !pinnedChats.length ? (
-                        <div className="aw-project-sessions__empty-state"><MessageSquarePlus size={18}/><span><strong>No sessions yet</strong><small>Start a session above and it will appear here.</small></span></div>
-                      ) : <p className="aw-project-sessions__empty">No recent sessions outside your pinned list.</p>}
-                    </div>
+                  <section className="aw-project-sessions" aria-label="Recent sessions">
+                    {chatsLoading ? <p className="aw-project-sessions__empty">Loading project sessions…</p> : recentChats.length ? (
+                      recentChats.slice(0, 8).map((chat) => (
+                        <button key={chat.id} type="button" className="aw-project-session" onClick={() => onNavigate("/chats/" + encodeURIComponent(chat.id))}>
+                          <span className="aw-project-session__marker">{chat.starred ? <Star size={13} fill="currentColor"/> : <MessageSquarePlus size={13}/>}</span>
+                          <span className="aw-project-session__title">{chat.title}</span>
+                          <span className="aw-project-session__date">{projectSessionDate(chat.updatedAt)}</span>
+                          <ArrowUpRight size={14}/>
+                        </button>
+                      ))
+                    ) : (
+                      <div className="aw-project-sessions__empty-state"><MessageSquarePlus size={18}/><span><strong>No sessions yet</strong><small>Start a session above and it will appear here.</small></span></div>
+                    )}
                   </section>
                 </section>
               </main>
 
               <aside className="aw-project-sidebar" aria-label="Project details and resources">
                 <section className="aw-project-sidebar-card aw-project-resources">
-                  <header><h2>Project resources</h2><span>WORKSPACE</span></header>
+                  <header><h2>Workspace</h2></header>
                   <button type="button" className="aw-project-resource-row" onClick={() => setPanel("instructions")}>
                     <span className="aw-project-resource-row__icon"><FileText size={16}/></span>
                     <span><strong>Instructions</strong><small>{project.description || project.objective ? "Guidance and objectives" : "Add project guidance"}</small></span>
@@ -469,17 +565,17 @@ export function ProjectDetailSurface({
                   </button>
                   <button type="button" className="aw-project-resource-row" onClick={() => setPanel("context")}>
                     <span className="aw-project-resource-row__icon"><FolderOpen size={16}/></span>
-                    <span><strong>Context & files</strong><small>{projectArtifacts.length ? `${projectArtifacts.length} linked files` : "Files and project links"}</small></span>
-                    <small>Open</small>
+                    <span><strong>Context</strong><small>{projectArtifacts.length ? `${projectArtifacts.length} linked files` : "Files and project links"}</small></span>
+                    <small>{projectArtifacts.length ? "View" : "Add"}</small>
                   </button>
                   <button type="button" className="aw-project-resource-row" onClick={() => setPanel("memory")}>
                     <span className="aw-project-resource-row__icon"><GitBranch size={16}/></span>
-                    <span><strong>Memory & rules</strong><small>{insights?.rules?.title || "Project-specific knowledge"}</small></span>
-                    <small>{insights?.rules ? "View" : "Review"}</small>
+                    <span><strong>Memory</strong><small>{insights?.rules?.title || "Project-specific knowledge"}</small></span>
+                    <small>View</small>
                   </button>
                   <button type="button" className="aw-project-resource-row" onClick={() => setPanel("scheduled")}>
                     <span className="aw-project-resource-row__icon"><CalendarClock size={16}/></span>
-                    <span><strong>Schedule</strong><small>{upcoming.length ? `${upcoming.length} upcoming item${upcoming.length === 1 ? "" : "s"}` : "Project events and milestones"}</small></span>
+                    <span><strong>Scheduled</strong><small>{upcoming.length ? `${upcoming.length} upcoming item${upcoming.length === 1 ? "" : "s"}` : "Scheduled tasks and reminders"}</small></span>
                     <small>{actions.createEvent ? "Add" : "View"}</small>
                   </button>
                 </section>
@@ -558,7 +654,7 @@ export function ProjectDetailSurface({
             onOpenArtifact={chatHost?.openArtifact}
             title={project.name + " · Files"}
             showCreateSection={false}
-            emptyMessage="No registered files are associated with this project yet. Attach files from the Media Library — only explicitly linked project files appear here."
+            emptyMessage="Add files and references that AgentSam should use while working on this project."
           />
         ) : null}
 
@@ -585,20 +681,57 @@ export function ProjectDetailSurface({
       </div>
 
       {panel === "instructions" ? (
-        <Drawer title="Instructions" onClose={() => setPanel(null)}>
+        <Drawer
+          title="Instructions"
+          onClose={() => setPanel(null)}
+          footer={canEdit ? (
+            <>
+              <button type="button" className="aw-btn" onClick={() => setPanel(null)}>Cancel</button>
+              <button type="button" className="aw-btn aw-btn--primary" disabled={instructionsSaving} onClick={() => void saveInstructions()}>{instructionsSaving ? "Saving…" : "Save instructions"}</button>
+            </>
+          ) : undefined}
+        >
           <div className="aw-project-panel-content">
-            <p>Project guidance is shown here from the saved project description and objective. These fields are not automatically inserted into new sessions.</p>
-            <section><strong>Objective</strong><p>{project.objective || "No project objective added yet."}</p></section>
-            <section><strong>Description</strong><p>{project.description || "No project description added yet."}</p></section>
-            {canEdit ? <button type="button" className="aw-btn aw-btn--primary" onClick={editProject}>Edit project details</button> : null}
+            <p>Give AgentSam durable guidance for work inside this project.</p>
+            <label className="aw-project-panel-field">
+              <span>Project instructions</span>
+              <textarea rows={9} value={instructionsDraft} onChange={(event) => setInstructionsDraft(event.target.value)} placeholder="Describe the goals, constraints, preferred approach and important decisions for this project…" disabled={!canEdit}/>
+            </label>
+            {instructionsError ? <p role="alert" className="aw-error">{instructionsError}</p> : null}
+            <small className="aw-project-panel-hint">These instructions are stored with the project objective.</small>
           </div>
         </Drawer>
       ) : null}
 
       {panel === "context" ? (
-        <Drawer title="Context" onClose={() => setPanel(null)}>
+        <Drawer
+          title="Context"
+          onClose={() => { setPanel(null); setContextComposerOpen(false); setContextDraft(""); }}
+          footer={<button type="button" className="aw-btn aw-btn--primary" onClick={() => setContextComposerOpen((open) => !open)}><Plus size={14}/> Add context</button>}
+        >
           <div className="aw-project-panel-content">
-            <p>Only explicitly associated files and project links appear here. Nothing is inferred from filenames or injected into a session automatically.</p>
+            <p>Keep the files, links and notes that AgentSam should be able to refer to while working on this project.</p>
+            {contextComposerOpen ? (
+              <form className="aw-project-context-composer" onSubmit={(event) => {
+                event.preventDefault();
+                if (!contextDraft.trim()) return;
+                setLocalContextEntries((items) => [contextDraft.trim(), ...items]);
+                setContextDraft("");
+                setContextComposerOpen(false);
+              }}>
+                <label className="aw-project-panel-field">
+                  <span>Link or note</span>
+                  <textarea rows={3} value={contextDraft} onChange={(event) => setContextDraft(event.target.value)} placeholder="Paste a reference URL or add a short note…"/>
+                </label>
+                <div><button type="button" className="aw-btn" onClick={() => setContextComposerOpen(false)}>Cancel</button><button type="submit" className="aw-btn aw-btn--primary" disabled={!contextDraft.trim()}>Add context</button></div>
+              </form>
+            ) : null}
+            {localContextEntries.length ? (
+              <section className="aw-project-local-context">
+                <strong>Project context</strong>
+                {localContextEntries.map((entry, index) => <p key={index}>{entry}</p>)}
+              </section>
+            ) : null}
             {projectArtifacts.length ? (
               <div className="aw-project-context-files">
                 {projectArtifacts.map((artifact) => (
@@ -653,14 +786,40 @@ export function ProjectDetailSurface({
       ) : null}
 
       {panel === "scheduled" ? (
-        <Drawer title="Scheduled" onClose={() => setPanel(null)} footer={actions.createEvent ? <button type="button" className="aw-btn aw-btn--primary" onClick={openNewEvent}><Plus size={14}/> Add event</button> : undefined}>
+        <Drawer
+          title="Scheduled"
+          onClose={() => setPanel(null)}
+          footer={
+            <>
+              <button type="button" className="aw-btn aw-btn--primary" onClick={() => { setPanel(null); setScheduleOpen(true); }}><Plus size={14}/> New scheduled task</button>
+              {actions.createEvent ? <button type="button" className="aw-btn" onClick={openNewEvent}>Add calendar event</button> : null}
+            </>
+          }
+        >
           <div className="aw-project-panel-content">
-            {upcoming.length ? upcoming.map((event) => (
-              <button key={event.id} type="button" className="aw-project-scheduled-item" onClick={() => { setPanel(null); setEventEditor({ event }); }}>
-                <span><strong>{event.title}</strong><small>{formatDate(event.start)} · {new Date(event.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</small></span>
-                <ArrowUpRight size={14}/>
-              </button>
-            )) : <p className="aw-project-panel-content__empty">Nothing scheduled for this project yet.</p>}
+            {scheduledTasks.length ? (
+              <section className="aw-project-scheduled-list">
+                <strong>Assistant tasks</strong>
+                {scheduledTasks.map((task) => (
+                  <article key={task.id} className="aw-project-scheduled-task">
+                    <span><strong>{task.name}</strong><small>{task.frequency} · {task.time} · {task.model}</small></span>
+                    <span className="aw-project-scheduled-task__status">Draft</span>
+                  </article>
+                ))}
+              </section>
+            ) : null}
+            {upcoming.length ? (
+              <section className="aw-project-scheduled-list">
+                <strong>Calendar events</strong>
+                {upcoming.map((event) => (
+                  <button key={event.id} type="button" className="aw-project-scheduled-item" onClick={() => { setPanel(null); setEventEditor({ event }); }}>
+                    <span><strong>{event.title}</strong><small>{formatDate(event.start)} · {new Date(event.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</small></span>
+                    <ArrowUpRight size={14}/>
+                  </button>
+                ))}
+              </section>
+            ) : null}
+            {!scheduledTasks.length && !upcoming.length ? <p className="aw-project-panel-content__empty">Nothing scheduled for this project yet.</p> : null}
           </div>
         </Drawer>
       ) : null}
@@ -670,6 +829,20 @@ export function ProjectDetailSurface({
           {chatHost ? <ProjectChatsPanel projectId={project.id} host={chatHost} onNavigate={onNavigate}/> : <p>No project chat connection is available.</p>}
         </Drawer>
       ) : null}
+
+      {scheduleOpen ? (
+        <ScheduledTaskDialog
+          projectName={project.name}
+          onClose={() => setScheduleOpen(false)}
+          onSave={(task) => {
+            setScheduledTasks((items) => [task, ...items]);
+            setScheduleOpen(false);
+            setToast("Schedule added");
+          }}
+        />
+      ) : null}
+
+      {toast ? <div className="aw-project-toast" role="status"><span>{toast}</span><button type="button" aria-label="Dismiss notification" onClick={() => setToast("")}><X size={13}/></button></div> : null}
 
       {eventEditor ? (
         <EventEditor
@@ -707,6 +880,111 @@ export function ProjectDetailSurface({
           onDelete={removalIntent === "delete" && actions.deleteProject ? deleteProject : undefined}
         />
       ) : null}
+    </div>
+  );
+}
+
+
+function ScheduledTaskDialog({
+  projectName,
+  onClose,
+  onSave,
+}: {
+  projectName: string;
+  onClose: () => void;
+  onSave: (task: PreviewScheduledTask) => void;
+}) {
+  const [name, setName] = useState("Daily project briefing");
+  const [instructions, setInstructions] = useState("Review recent project activity, summarize what changed and identify the next useful actions.");
+  const [autonomy, setAutonomy] = useState("Auto");
+  const model = "Assigned agent's default";
+  const [trigger, setTrigger] = useState("Schedule");
+  const [frequency, setFrequency] = useState("Daily");
+  const [time, setTime] = useState("12:38");
+  const [advanced, setAdvanced] = useState(false);
+  const [requireApproval, setRequireApproval] = useState(true);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div className="aw-schedule-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="aw-schedule-dialog" role="dialog" aria-modal="true" aria-labelledby="aw-schedule-title">
+        <header className="aw-schedule-dialog__head">
+          <h2 id="aw-schedule-title">New scheduled task</h2>
+          <button type="button" className="aw-icon-btn" aria-label="Close" onClick={onClose}><X size={17}/></button>
+        </header>
+        <div className="aw-schedule-dialog__body">
+          <label className="aw-schedule-field">
+            <span>Name</span>
+            <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Give this task a name"/>
+          </label>
+          <label className="aw-schedule-field">
+            <span>Instructions</span>
+            <textarea rows={4} value={instructions} onChange={(event) => setInstructions(event.target.value)} placeholder={"What should AgentSam do for " + projectName + "?"}/>
+          </label>
+          <div className="aw-schedule-model-row">
+            <label className="aw-schedule-field">
+              <span>Execution</span>
+              <select value={autonomy} onChange={(event) => setAutonomy(event.target.value)}>
+                <option>Auto</option>
+                <option>Ask before actions</option>
+                <option>Review first</option>
+              </select>
+            </label>
+            <label className="aw-schedule-field">
+              <span>Model</span>
+              <input value={model} readOnly aria-label="Model"/>
+            </label>
+          </div>
+          <div className="aw-schedule-info">
+            <span className="aw-schedule-info__icon">i</span>
+            <p>This task will use the project context. Approval-required actions can pause for your review.</p>
+          </div>
+          <div className="aw-schedule-trigger">
+            <span>Trigger</span>
+            <label><select value={trigger} onChange={(event) => setTrigger(event.target.value)}><option>Schedule</option><option>Project event</option><option>Manual</option></select></label>
+            {trigger === "Schedule" ? (
+              <>
+                <label><select value={frequency} onChange={(event) => setFrequency(event.target.value)}><option>Daily</option><option>Weekdays</option><option>Weekly</option><option>Monthly</option></select></label>
+                <label className="aw-schedule-time"><input type="time" value={time} onChange={(event) => setTime(event.target.value)}/></label>
+              </>
+            ) : null}
+          </div>
+          <button type="button" className="aw-schedule-advanced-toggle" aria-expanded={advanced} onClick={() => setAdvanced((open) => !open)}>
+            <span>Advanced settings</span><ChevronDown size={15}/>
+          </button>
+          {advanced ? (
+            <div className="aw-schedule-advanced">
+              <label><input type="checkbox" checked={requireApproval} onChange={(event) => setRequireApproval(event.target.checked)}/> Require approval before external actions</label>
+              <p>Execution limits, notifications and retry behavior are controlled by the Local Studio host.</p>
+            </div>
+          ) : null}
+        </div>
+        <footer className="aw-schedule-dialog__foot">
+          <button type="button" className="aw-btn" onClick={onClose}>Cancel</button>
+          <button
+            type="button"
+            className="aw-btn aw-btn--primary"
+            disabled={!name.trim() || !instructions.trim()}
+            onClick={() => onSave({
+              id: "preview_schedule_" + Date.now(),
+              name: name.trim(),
+              instructions: instructions.trim(),
+              trigger,
+              frequency,
+              time,
+              model,
+              autonomy: requireApproval ? autonomy + " · approval required" : autonomy,
+            })}
+          >Create</button>
+        </footer>
+      </section>
     </div>
   );
 }

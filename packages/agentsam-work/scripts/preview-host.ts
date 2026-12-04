@@ -3,6 +3,7 @@ import type {
   WorkEventInput,
   WorkHost,
   WorkProject,
+  WorkProjectChat,
   WorkProjectInput,
   WorkSnapshot,
   WorkTicket,
@@ -12,13 +13,20 @@ import { populatedWorkFixture } from "../test/fixtures/work-host";
 
 const STORAGE_KEY = "agentsam-work-curation-preview-v2";
 const PROJECT_ACCENTS = ["#7561ed", "#2f8f83", "#d18b38", "#477ac7", "#b65c82", "#65758b"];
+const CHAT_STORAGE_KEY = "agentsam-work-preview-project-chats-v1";
 const PREVIEW_NAV: WorkSnapshot["nav"] = [
   { id: "projects", label: "Projects", href: "/projects", group: "work" },
 ];
 
 function freshSnapshot(): WorkSnapshot {
+  const seed = structuredClone(populatedWorkFixture);
+  const updateOffsets = [23, 4 * 24, 11 * 24, 3 * 24, 8 * 24, 2 * 24, 16 * 24];
   return {
-    ...structuredClone(populatedWorkFixture),
+    ...seed,
+    projects: seed.projects.map((project, index) => ({
+      ...project,
+      updatedAt: new Date(Date.now() - (updateOffsets[index] ?? 24) * 60 * 60 * 1000).toISOString(),
+    })),
     fixtureName: "agentsam-work-curation-preview",
     source: "local",
     nav: PREVIEW_NAV,
@@ -38,7 +46,7 @@ function loadStoredSnapshot(): { snapshot: WorkSnapshot; stored: boolean } {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return { snapshot: initial, stored: false };
     const stored = JSON.parse(raw) as Partial<WorkSnapshot>;
-    if (!Array.isArray(stored.projects) || !Array.isArray(stored.tickets)) {
+    if (!Array.isArray(stored.projects) || !Array.isArray(stored.tickets) || stored.projects.length === 0) {
       return { snapshot: initial, stored: false };
     }
     return {
@@ -75,7 +83,22 @@ export function createPreviewWorkHost(): PreviewWorkHost {
   const loaded = loadStoredSnapshot();
   let current = loaded.snapshot;
   let hasStoredSnapshot = loaded.stored;
+  let localMutated = false;
   let hydration: Promise<void> | null = null;
+  let projectChats: Record<string, WorkProjectChat[]> = {};
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage.getItem(CHAT_STORAGE_KEY);
+      if (raw) projectChats = JSON.parse(raw) as Record<string, WorkProjectChat[]>;
+    } catch {
+      projectChats = {};
+    }
+  }
+
+  const persistChats = () => {
+    if (typeof window === "undefined") return;
+    try { window.localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(projectChats)); } catch { /* Preview remains usable without storage. */ }
+  };
 
   const persist = () => {
     if (typeof window === "undefined") return;
@@ -96,6 +119,7 @@ export function createPreviewWorkHost(): PreviewWorkHost {
             credentials: "same-origin",
             cache: "no-store",
             headers: { accept: "application/json" },
+            signal: AbortSignal.timeout(3500),
           });
           if (!response.ok) throw new Error("work_snapshot_" + response.status);
           const payload = await response.json();
@@ -103,6 +127,8 @@ export function createPreviewWorkHost(): PreviewWorkHost {
           if (!remote || !Array.isArray(remote.projects) || !Array.isArray(remote.tickets)) {
             throw new Error("work_snapshot_shape_invalid");
           }
+          if (remote.projects.length === 0) throw new Error("work_snapshot_empty_using_preview_seed");
+          if (localMutated) return;
           const localDefaults = freshSnapshot();
           current = {
             ...localDefaults,
@@ -113,6 +139,7 @@ export function createPreviewWorkHost(): PreviewWorkHost {
             capabilities: localDefaults.capabilities,
           };
           persist();
+          window.dispatchEvent(new Event("agentsam:work-refresh"));
           console.info(`[AgentSam Work preview] Loaded ${current.projects.length} account-owned projects; edits remain browser-local.`);
         } catch (error) {
           console.info("[AgentSam Work preview] Local Studio snapshot unavailable; using the preview seed.", error);
@@ -132,6 +159,7 @@ export function createPreviewWorkHost(): PreviewWorkHost {
   };
 
   const commit = () => {
+    localMutated = true;
     current = {
       ...current,
       fixtureName: "agentsam-work-curation-preview",
@@ -143,8 +171,45 @@ export function createPreviewWorkHost(): PreviewWorkHost {
 
   return {
     async snapshot() {
-      await hydrateFromLocalStudio();
+      // Render the curated preview immediately. Account data can replace it
+      // asynchronously; WorkProduct listens for the refresh event below.
+      if (!hasStoredSnapshot && typeof window !== "undefined") void hydrateFromLocalStudio();
       return structuredClone(current);
+    },
+
+    async listProjectChats(projectId: string) {
+      return structuredClone(projectChats[projectId] ?? []);
+    },
+
+    async listAssignableChats() {
+      return Object.entries(projectChats).flatMap(([workProjectId, chats]) =>
+        chats.map((chat) => ({ ...structuredClone(chat), workProjectId })),
+      );
+    },
+
+    async assignProjectChat(chatId: string, projectId: string | null) {
+      let selected: WorkProjectChat | undefined;
+      for (const [ownerId, chats] of Object.entries(projectChats)) {
+        const found = chats.find((chat) => chat.id === chatId);
+        if (found) selected = found;
+        projectChats[ownerId] = chats.filter((chat) => chat.id !== chatId);
+      }
+      if (selected && projectId) projectChats[projectId] = [selected, ...(projectChats[projectId] ?? [])];
+      persistChats();
+    },
+
+    async createProjectChat(projectId: string, initialMessage = "") {
+      const message = initialMessage.trim();
+      const chat: WorkProjectChat = {
+        id: newId("preview_chat"),
+        title: message ? message.replace(/\s+/g, " ").slice(0, 72) : "New session",
+        updatedAt: Date.now(),
+        messageCount: message ? 1 : 0,
+        starred: false,
+      };
+      projectChats[projectId] = [chat, ...(projectChats[projectId] ?? [])];
+      persistChats();
+      return chat.id;
     },
 
     async createProject(input: WorkProjectInput & { name: string }) {
@@ -300,8 +365,13 @@ export function createPreviewWorkHost(): PreviewWorkHost {
     reset() {
       current = freshSnapshot();
       hasStoredSnapshot = false;
+      localMutated = false;
       hydration = null;
-      if (typeof window !== "undefined") window.localStorage.removeItem(STORAGE_KEY);
+      if (typeof window !== "undefined") {
+        window.localStorage.removeItem(STORAGE_KEY);
+        window.localStorage.removeItem(CHAT_STORAGE_KEY);
+        projectChats = {};
+      }
     },
   };
 }

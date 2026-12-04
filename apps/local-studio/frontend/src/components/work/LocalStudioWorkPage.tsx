@@ -8,6 +8,7 @@ import { startArtifactCreation, openLibraryArtifact } from "@/lib/work/artifact-
 import { localStudioProjectChats } from "@/lib/project-chat-links";
 import { isPackagedDesktop, listenDeepLinks, openExternalUrl } from "@/lib/desktop/tauri";
 import { WorkProduct } from "@inneranimalmedia/agentsam-work/frontend";
+import { ProjectComposerControls } from "./ProjectComposerControls";
 import { Nav } from "@inneranimalmedia/agentsam-nav";
 import { AutoRagWorkflowDialog } from "@inneranimalmedia/agentsam-workbench/knowledge";
 import "@inneranimalmedia/agentsam-workbench/knowledge/autorag-workflow.css";
@@ -502,6 +503,7 @@ export function LocalStudioWorkPage({
         projectId={projectId}
         ticketId={ticketId}
         navigationToggle={surface === "project-detail" ? <Nav.Trigger /> : undefined}
+        composerControls={surface === "project-detail" ? <ProjectComposerControls /> : undefined}
         mediaLibraryHref="/media/files"
         headerActions={showAutoRag && isPackagedDesktop() ? <button type="button" className="aw-btn aw-knowledge-action" onClick={openAutoRag}>Knowledge</button> : undefined}
         knowledgeAction={showAutoRag && isPackagedDesktop() ? <button type="button" className="aw-btn aw-knowledge-action" onClick={openAutoRag}>Knowledge</button> : undefined}

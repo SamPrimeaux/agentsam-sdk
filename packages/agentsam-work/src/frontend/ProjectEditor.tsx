@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { Plus, X } from "lucide-react";
 import { WORK_PROJECT_STATUSES, WORK_PROJECT_TYPES, type WorkProject, type WorkProjectInput, type WorkProjectStatus, type WorkArtifact } from "../contracts/index";
 import { Drawer, ErrorLine, Field, useAction } from "./shared";
 
@@ -186,5 +187,107 @@ export function ProjectDeleteDialog({
         <button type="button" className="aw-btn" onClick={onClose}>Cancel</button>
       </div>
     </Drawer>
+  );
+}
+
+
+export function ProjectCreateDialog({
+  onSave,
+  onClose,
+}: {
+  onSave: (input: WorkProjectInput & { name: string }) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState("");
+  const [goal, setGoal] = useState("");
+  const [context, setContext] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const { busy, error, run } = useAction();
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  return (
+    <div className="aw-create-project-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <section className="aw-create-project-dialog" role="dialog" aria-modal="true" aria-labelledby="aw-create-project-title">
+        <header className="aw-create-project-dialog__head">
+          <h2 id="aw-create-project-title">Create a project</h2>
+          <button type="button" className="aw-icon-btn" aria-label="Close" onClick={onClose}><X size={17}/></button>
+        </header>
+        <form
+          className="aw-create-project-dialog__form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run(async () => {
+              if (!name.trim()) throw new Error("Project name is required");
+              await onSave({
+                name: name.trim(),
+                objective: goal.trim() || null,
+                description: context.trim(),
+                status: "discovery",
+              });
+              onClose();
+            });
+          }}
+        >
+          <label className="aw-create-project-field">
+            <span>What are you working on?</span>
+            <input
+              autoFocus
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Name your project"
+              aria-label="Project name"
+            />
+          </label>
+          <div className="aw-create-project-context">
+            <div>
+              <strong>Project details <span>optional</span></strong>
+              <small>Add an objective or useful background when you need it.</small>
+            </div>
+            <button type="button" className="aw-create-project-context__toggle" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>
+              {detailsOpen ? <X size={14}/> : <Plus size={14}/>}
+              {detailsOpen ? "Hide details" : "Add details"}
+            </button>
+          </div>
+          {detailsOpen ? (
+            <>
+              <label className="aw-create-project-field">
+                <span>Objective</span>
+                <textarea
+                  rows={2}
+                  value={goal}
+                  onChange={(event) => setGoal(event.target.value)}
+                  placeholder="What would you like to accomplish?"
+                  aria-label="Project objective"
+                />
+              </label>
+              <label className="aw-create-project-field aw-create-project-field--context">
+                <span>Context</span>
+                <textarea
+                  rows={3}
+                  value={context}
+                  onChange={(event) => setContext(event.target.value)}
+                  placeholder="Add background, references or useful details…"
+                  aria-label="Optional project context"
+                />
+              </label>
+            </>
+          ) : null}
+          {error ? <p className="aw-create-project-error" role="alert">{error}</p> : null}
+          <footer className="aw-create-project-dialog__foot">
+            <button type="button" className="aw-create-project-cancel" onClick={onClose}>Cancel</button>
+            <button type="submit" className="aw-create-project-submit" disabled={busy || !name.trim()}>
+              {busy ? "Creating…" : "Create project"}
+            </button>
+          </footer>
+        </form>
+      </section>
+    </div>
   );
 }
