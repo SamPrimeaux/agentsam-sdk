@@ -67,7 +67,7 @@ test('rejects corrupted packages, traversal and altered board bytes',async()=>{
 });
 test('source edits and comments survive create, reopen and conflict-aware updates through the shared Canvas API',async t=>{
   const fixture=canvasStorageFixture();t.after(fixture.close);
-  const fetcher=(url,init)=>handleCanvasRequest(new Request('https://studio.example'+url,init),fixture.env,'owner_a',{});
+  const fetcher=(url,init)=>handleCanvasRequest(new Request('https://studio.example'+url,init),fixture.env,'owner_a',{accountId:'account_a',accountRole:'owner'});
   const project=await unpack();
   const artifact=model.makeArtifact('code','Source project',project);
   const first=await model.persistCreativeArtifact(artifact,undefined,fetcher);
@@ -81,6 +81,6 @@ test('source edits and comments survive create, reopen and conflict-aware update
   const again=await model.loadCreativeArtifacts(fetcher);
   assert.deepEqual(again.artifacts[0].data,updated.data);
   await assert.rejects(model.persistCreativeArtifact(artifact,first,fetcher));
-  const other=(url,init)=>handleCanvasRequest(new Request('https://studio.example'+url,init),fixture.env,'owner_b',{});
+  const other=(url,init)=>handleCanvasRequest(new Request('https://studio.example'+url,init),fixture.env,'owner_b',{accountId:'account_b',accountRole:'owner'});
   assert.equal((await model.loadCreativeArtifacts(other)).artifacts.length,0);
 });

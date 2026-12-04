@@ -20,9 +20,10 @@ test('CLI and GUI read the same saved Canvas document through the existing Worke
   const fixture = canvasStorageFixture(); t.after(fixture.close);
   const origin = 'https://studio.test';
   const document = { ...blankCanvasDocument(), name: 'Design brief', provenance: { projectId: 'project_1' } };
+  const scopes = { owner_a: { accountId: 'account_a', accountRole: 'owner' }, owner_b: { accountId: 'account_b', accountRole: 'owner' } };
   const write = await handleCanvasRequest(new Request(origin + '/api/work/canvases', {
     method: 'POST', body: JSON.stringify({ id: canvasId, document }),
-  }), fixture.env, 'owner_a');
+  }), fixture.env, 'owner_a', scopes.owner_a);
   assert.equal(write.status, 201);
   const saved = await write.json();
   const sceneDocument = { version: 1, name: 'Working scene', brand: 'agentsam', chapter: 0, items: [] };
@@ -36,7 +37,7 @@ test('CLI and GUI read the same saved Canvas document through the existing Worke
     // Stand-in for the Worker's verified auth boundary; storage predicates are real SQLite.
     const owner = request.headers.get('authorization')?.replace('Bearer ', '');
     return url.pathname.startsWith('/api/work/canvases')
-      ? handleCanvasRequest(request, fixture.env, owner)
+      ? handleCanvasRequest(request, fixture.env, owner, scopes[owner])
       : handleSamSketchSceneRequest(request, fixture.env, owner);
   };
   const clientRequest = owner => path => studioRequest(path, {

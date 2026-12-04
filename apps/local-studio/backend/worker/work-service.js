@@ -279,33 +279,35 @@ export function isWorkRequest(pathname) {
   );
 }
 
-export async function handleWorkRequest(request, env, accountId, context = {}) {
-  if (!accountId) return json({ ok: false, error: 'unauthorized' }, 401);
+export async function handleWorkRequest(request, env, actorId, context = {}) {
+  if (!actorId) return json({ ok: false, error: 'unauthorized' }, 401);
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
-  const actorId = accountId;
   const accountScopedData = isWorkDataRequest(url.pathname) && /^\/api\/(tickets|projects)(?:\/|$)/.test(url.pathname);
   const projectRoute = /^\/api\/work\/projects\/[^/]+\/(?:insights|draws\/\d+\/file|timer\/(?:start|stop))$/.test(url.pathname);
   const workSnapshotRoute = url.pathname === '/api/work/snapshot';
-  const canvasRoute = isCanvasRequest(url.pathname);
+  const canvasCmsRoute = /^\/api\/work\/canvases\/([A-Za-z0-9_-]+)\/cms\/(validate|convert)$/.test(url.pathname);
+  const canvasRoute = isCanvasRequest(url.pathname) || canvasCmsRoute;
   const cadRoute = isWorkCadRequest(url.pathname);
   const libraryRoute = url.pathname.startsWith('/api/work/library/');
   let workAccountId = actorId;
+  let workAccountRole = '';
   if (accountScopedData || projectRoute || workSnapshotRoute || canvasRoute || cadRoute || libraryRoute) {
     const scope = await workflowScope(env.DB, actorId, request.headers.get(WORKFLOW_ACCOUNT_HEADER));
     if (scope.error) return json({ ok: false, error: scope.error }, scope.status || 403);
     if (!scope.account) return json({ ok: false, error: 'account_required', accounts: scope.accounts || [] }, 409);
     workAccountId = scope.account.accountId;
+    workAccountRole = scope.account.role;
   }
 
   try {
     const canvasCms = /^\/api\/work\/canvases\/([A-Za-z0-9_-]+)\/cms\/(validate|convert)$/.exec(url.pathname);
-    if (canvasCms) return handleCanvasCms(request, env, accountId, canvasCms[1], canvasCms[2]);
-    if (canvasRoute) return handleCanvasRequest(request, env, actorId, { ...context, accountId: workAccountId });
-    if (isWorkflowCanvasRequest(url.pathname)) return handleWorkflowCanvasRequest(request, env, accountId);
+    if (canvasCms) return handleCanvasCms(request, env, actorId, workAccountId, workAccountRole, canvasCms[1], canvasCms[2]);
+    if (canvasRoute) return handleCanvasRequest(request, env, actorId, { ...context, accountId: workAccountId, accountRole: workAccountRole });
+    if (isWorkflowCanvasRequest(url.pathname)) return handleWorkflowCanvasRequest(request, env, actorId);
     if (cadRoute) return handleWorkCadRequest(request, env, actorId, workAccountId);
-    if (isWorkCadCatalogRequest(url.pathname)) return handleWorkCadCatalogRequest(request, env, accountId);
-    if (isSamSketchSceneRequest(url.pathname)) return handleSamSketchSceneRequest(request, env, accountId);
+    if (isWorkCadCatalogRequest(url.pathname)) return handleWorkCadCatalogRequest(request, env, actorId);
+    if (isSamSketchSceneRequest(url.pathname)) return handleSamSketchSceneRequest(request, env, actorId);
     const privateAsset = /^\/api\/work\/library\/artifacts\/([A-Za-z0-9_-]+)\/file$/.exec(url.pathname);
     if (privateAsset && method === 'GET') return serveAccountLibraryFile(env, workAccountId, privateAsset[1], url.searchParams.get('preview') === '1', { accountId: url.searchParams.get('account') || '' });
     const artifactPatch = /^\/api\/work\/library\/artifacts\/([A-Za-z0-9_-]+)$/.exec(url.pathname);
@@ -385,27 +387,27 @@ export async function handleWorkRequest(request, env, accountId, context = {}) {
       return json({ ok: true, snapshot });
     }
 
-    if (isIdeSourceRequest(url.pathname)) return handleIdeSourceRequest(request, env, accountId);
-    if (isConnectorWorkRequest(url.pathname)) return handleConnectorWorkRequest(request, env, accountId);
+    if (isIdeSourceRequest(url.pathname)) return handleIdeSourceRequest(request, env, actorId);
+    if (isConnectorWorkRequest(url.pathname)) return handleConnectorWorkRequest(request, env, actorId);
 
     if (url.pathname === '/api/work/gmail/oauth/start' && method === 'POST') {
-      return beginGmailOAuth(request, env, accountId);
+      return beginGmailOAuth(request, env, actorId);
     }
 
     if (url.pathname === '/api/work/gmail/status' && method === 'GET') {
-      return json({ ok: true, connections: await listGmailConnections(env, accountId) });
+      return json({ ok: true, connections: await listGmailConnections(env, actorId) });
     }
 
     if (url.pathname === '/api/work/gmail/disconnect' && method === 'POST') {
       const body = await request.json().catch(() => ({}));
       const accountIdentifier = gmailAccountFromConnectionId(body.connection_id || body.connectionId);
-      return json(await disconnectGmail(env, accountId, accountIdentifier));
+      return json(await disconnectGmail(env, actorId, accountIdentifier));
     }
 
     if (url.pathname === '/api/mail/send' && method === 'POST') {
       const body = await request.json().catch(() => ({}));
       const accountIdentifier = gmailAccountFromConnectionId(body.connection_id || body.connectionId);
-      return json(await sendGmailMessage(env, accountId, body, accountIdentifier));
+      return json(await sendGmailMessage(env, actorId, body, accountIdentifier));
     }
 
     const mailMatch = url.pathname.match(/^\/api\/mail\/email\/([^/]+)$/);
@@ -413,7 +415,7 @@ export async function handleWorkRequest(request, env, accountId, context = {}) {
       const messageId = decodeURIComponent(mailMatch[1]);
       const body = await request.json().catch(() => ({}));
       const accountIdentifier = gmailAccountFromConnectionId(body.connection_id || body.connectionId);
-      return json(await mutateGmailMessage(env, accountId, messageId, body, accountIdentifier));
+      return json(await mutateGmailMessage(env, actorId, messageId, body, accountIdentifier));
     }
 
     return json({ ok: false, error: 'not_found' }, 404);

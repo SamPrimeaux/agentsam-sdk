@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createSqliteD1 } from '../../apps/local-studio/backend/worker/work-sqlite-d1.js';
 import { handleWorkRequest, isWorkRequest } from '../../apps/local-studio/backend/worker/work-service.js';
 import { blankCanvasDocument } from '../../apps/local-studio/backend/worker/work-canvas.js';
@@ -69,6 +70,7 @@ INSERT INTO account_memberships(account_id,user_id,role,status) VALUES
  ('private_account','owner_two','owner','active');
 INSERT INTO projects VALUES ('private_project','Private project','Owned context','website','private_account');
 `;
+const OWNERSHIP_MIGRATION = readFileSync(new URL('../../apps/local-studio/backend/migrations/1430_design_canvas_account_ownership.sql', import.meta.url), 'utf8');
 const CANVAS = 'canvas_aaaaaaaaaaaa';
 const RUN = 'run_aaaaaaaaaaaa';
 const base = '/api/work/canvases';
@@ -80,7 +82,7 @@ const request = (method, path='', body, headers={}) => new Request(url(path), {
 const directions = ['one','two','three','four'].map((id,index)=>({id,title:'Direction '+index,description:'Distinct composition '+index,creativeIntent:'Distinct layout hierarchy '+index}));
 const initial = () => ({...blankCanvasDocument(),directions});
 function setup(t, generationService) {
- const DB=createSqliteD1(); DB.exec(SCHEMA); t.after(()=>DB.close());
+ const DB=createSqliteD1(); DB.exec(SCHEMA); DB.exec(OWNERSHIP_MIGRATION); t.after(()=>DB.close());
  const objects=new Map(); let failWrite=false;
  const ARTIFACTS={
   async put(key,value){if(failWrite)throw new Error('storage temporarily unavailable');objects.set(key,new Uint8Array(value));},
@@ -125,7 +127,7 @@ test('one principal cannot read or mutate another principal Canvas within the sa
  const list=await (await h.invoke('GET','',undefined,'owner_two')).json();
  assert.deepEqual(list.canvases,[]);
  const row=await h.DB.prepare('SELECT * FROM agentsam_artifacts WHERE id=?').bind(CANVAS).first();
- assert.equal(row.user_id,'owner_one'); assert.equal(row.tenant_id,'shared_account');
+ assert.equal(row.user_id,'owner_one'); assert.equal(row.account_id,'shared_account');
  assert.equal(row.visibility,'private'); assert.equal(row.is_public,0); assert.equal(row.archived_at,null);
 });
 

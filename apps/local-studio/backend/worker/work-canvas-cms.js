@@ -274,8 +274,12 @@ export async function createCanvasCmsDraft(env, actor, snapshot, site) {
   }, actor);
 }
 
-export async function handleCanvasCms(request, env, actor, canvasId, action) {
+export async function handleCanvasCms(request, env, actor, accountId, accountRole, canvasId, action) {
   if (!actor) return json({ ok: false, error: 'unauthorized' }, 401);
+  if (!accountId || !['owner', 'admin', 'editor', 'member', 'viewer'].includes(accountRole))
+    return json({ ok: false, error: 'account_membership_required' }, 403);
+  if (action === 'convert' && accountRole === 'viewer')
+    return json({ ok: false, error: 'canvas_write_forbidden' }, 403);
   if (!['validate', 'convert'].includes(action)) return json({ ok: false, error: 'not_found' }, 404);
   if (request.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
   if (request.headers.get('origin') !== new URL(request.url).origin)
@@ -290,7 +294,7 @@ export async function handleCanvasCms(request, env, actor, canvasId, action) {
   try {
     if (!env.DB || !env.WEBSITE_ASSETS) throw failure('cms_storage_unavailable', 503);
     const { readCanvas } = await import('./work-canvas.js');
-    const snapshot = await readCanvas(env, actor, canvasId);
+    const snapshot = await readCanvas(env, accountId, canvasId);
     if (!snapshot) throw failure('canvas_not_found', 404);
     if (snapshot.canvas.revision !== body.expected_revision)
       return json({ ok: false, error: 'canvas_revision_conflict', revision: snapshot.canvas.revision }, 409);

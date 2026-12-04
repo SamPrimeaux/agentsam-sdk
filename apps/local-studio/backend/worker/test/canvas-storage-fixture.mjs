@@ -9,7 +9,7 @@ export function canvasStorageFixture(){
  INSERT INTO auth_users VALUES ('owner_a','account_a'),('owner_b','account_b');
  CREATE TABLE projects(id TEXT PRIMARY KEY,name TEXT,description TEXT,project_type TEXT,owner_user_id TEXT,account_id TEXT);
  CREATE TABLE agentsam_artifacts(
- id TEXT PRIMARY KEY,user_id TEXT NOT NULL,tenant_id TEXT NOT NULL,name TEXT NOT NULL,artifact_type TEXT NOT NULL,
+ id TEXT PRIMARY KEY,user_id TEXT NOT NULL,tenant_id TEXT NOT NULL,account_id TEXT,name TEXT NOT NULL,artifact_type TEXT NOT NULL,
  r2_key TEXT NOT NULL,source TEXT NOT NULL,file_size_bytes INTEGER,content_hash TEXT,r2_bucket TEXT DEFAULT 'artifacts',
  scope TEXT DEFAULT 'user',visibility TEXT DEFAULT 'private',artifact_status TEXT DEFAULT 'draft',validation_status TEXT,
  mime_type TEXT,thumbnail_r2_key TEXT,metadata_json TEXT DEFAULT '{}',created_at INTEGER DEFAULT(unixepoch()),updated_at INTEGER DEFAULT(unixepoch()),archived_at INTEGER);
