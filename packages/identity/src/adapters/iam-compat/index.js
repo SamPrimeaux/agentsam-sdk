@@ -131,20 +131,26 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
     },
 
     async findUserByEmail(email) {
+      const hasDefaultAccountId = await hasColumn(db, 'auth_users', 'default_account_id');
+      const accountIdField = hasDefaultAccountId ? 'u.default_account_id' : 'NULL AS default_account_id';
+      const accountJoin = hasDefaultAccountId ? 'COALESCE(u.default_account_id, u.id)' : 'u.id';
       const row = await db.prepare(
-        `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status,
+        `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status, ${accountIdField},
                 a.status AS account_status, u.created_at, u.updated_at
-         FROM auth_users u LEFT JOIN accounts a ON a.id = u.id
+         FROM auth_users u LEFT JOIN accounts a ON a.id = ${accountJoin}
          WHERE u.email = ? COLLATE NOCASE LIMIT 1`,
       ).bind(String(email || '').trim().toLowerCase()).first();
       return row || null;
     },
 
     async findUserById(userId) {
+      const hasDefaultAccountId = await hasColumn(db, 'auth_users', 'default_account_id');
+      const accountIdField = hasDefaultAccountId ? 'u.default_account_id' : 'NULL AS default_account_id';
+      const accountJoin = hasDefaultAccountId ? 'COALESCE(u.default_account_id, u.id)' : 'u.id';
       const row = await db.prepare(
-        `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status,
+        `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status, ${accountIdField},
                 a.status AS account_status, u.created_at, u.updated_at
-         FROM auth_users u LEFT JOIN accounts a ON a.id = u.id
+         FROM auth_users u LEFT JOIN accounts a ON a.id = ${accountJoin}
          WHERE u.id = ? LIMIT 1`,
       ).bind(userId).first();
       return row || null;
@@ -194,12 +200,15 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
     },
 
     async findUserByProvider(provider, providerSubject) {
+      const hasDefaultAccountId = await hasColumn(db, 'auth_users', 'default_account_id');
+      const accountIdField = hasDefaultAccountId ? 'u.default_account_id' : 'NULL AS default_account_id';
+      const accountJoin = hasDefaultAccountId ? 'COALESCE(u.default_account_id, u.id)' : 'u.id';
       const row = await db.prepare(
-        `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status,
+        `SELECT u.id, u.email, u.display_name, u.password_hash, u.salt, u.status, ${accountIdField},
                 a.status AS account_status, u.created_at, u.updated_at
          FROM account_identities ai
          JOIN accounts a ON a.id = ai.account_id
-         JOIN auth_users u ON u.id = a.id
+         JOIN auth_users u ON ${accountJoin} = a.id
          WHERE ai.provider = ? AND ai.provider_subject = ?
          LIMIT 1`,
       ).bind(provider, providerSubject).first();

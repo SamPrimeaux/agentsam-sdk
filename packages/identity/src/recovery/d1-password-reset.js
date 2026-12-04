@@ -221,7 +221,7 @@ export function createD1PasswordResetService(config) {
           `UPDATE accounts SET updated_at = ? WHERE id = ? AND status = 'active'
            AND EXISTS (SELECT 1 FROM identity_recovery_attempts
                        WHERE id = ? AND status = 'consumed' AND metadata_json = ?)`,
-        ).bind(now, user.id, attempt.id, claim),
+        ).bind(now, user.accountId || user.id, attempt.id, claim),
         db.prepare(
           `UPDATE auth_sessions SET revoked_at = ?, last_active_at = ?, revoke_reason = 'password_reset'
            WHERE user_id = ? AND revoked_at IS NULL

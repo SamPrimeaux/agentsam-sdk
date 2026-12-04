@@ -79,6 +79,7 @@ function buildPasswordResetService(env, adapter, options = {}) {
     if (Object.prototype.hasOwnProperty.call(user, 'account_status') && user.account_status !== 'active') return null;
     return {
       id: user.id,
+      accountId: user.default_account_id || user.id,
       email: user.email,
       name: user.display_name || user.name || null,
       password_hash: user.password_hash,
@@ -412,7 +413,10 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     }
     try {
       const user = await adapter.findUserByEmail(email);
-      const consumed = user && String(user.status || 'active') === 'active'
+      const userActive = user && String(user.status || 'active') === 'active';
+      const accountActive = user && (!Object.prototype.hasOwnProperty.call(user, 'account_status')
+        || String(user.account_status) === 'active');
+      const consumed = userActive && accountActive
         ? await adapter.consumeBackupCode(user.id, await backupCodeCandidateHashes(code))
         : false;
       if (!consumed) {
@@ -449,11 +453,12 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
       return jsonResponse({ ok: false, error: 'account_api_not_supported' }, 501);
     }
     const userId = ctx.user.id;
+    const accountId = ctx.user.default_account_id || userId;
     const currentSessionId = ctx.sessionId || ctx.session?.id || null;
     try {
       if (path === '/api/account' && method === 'GET') {
         const [profile, backupCodes, sessions] = await Promise.all([
-          adapter.getAccountProfile(userId),
+          adapter.getAccountProfile(userId, accountId),
           adapter.getBackupCodeStatus(userId),
           adapter.listUserSessions(userId),
         ]);
@@ -478,9 +483,31 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
         const body = await request.json().catch(() => ({}));
         const checked = validateProfilePatch(body);
         if (!checked.ok) return jsonResponse({ ok: false, error: checked.error, field: checked.field }, 400);
-        const profile = await adapter.updateAccountProfile(userId, checked.patch);
-        await adapter.logAuthEvent?.({ userId, eventType: 'profile_update', status: 'ok', request });
+        const profile = await adapter.updateAccountProfile(userId, checked.patch, accountId);
+        await adapter.logAuthEvent?.({ userId, accountId, eventType: 'profile_update', status: 'ok', request });
         return jsonResponse({ ok: true, profile });
+      }
+
+      if (path === '/api/account/email' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const email = String(body.email || '').trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+          return jsonResponse({ ok: false, error: 'email_invalid' }, 400);
+        }
+        if (email === String(ctx.user.email || '').toLowerCase()) {
+          return jsonResponse({ ok: false, error: 'email_unchanged' }, 400);
+        }
+        if (!hasLocalPassword(ctx.user)) {
+          return jsonResponse({ ok: false, error: 'password_required' }, 409);
+        }
+        const currentPassword = String(body.current_password ?? body.currentPassword ?? '');
+        if (!currentPassword) return jsonResponse({ ok: false, error: 'current_password_required' }, 400);
+        const validPassword = await verifyPassword(currentPassword, ctx.user.salt, ctx.user.password_hash);
+        if (!validPassword) return jsonResponse({ ok: false, error: 'current_password_invalid' }, 403);
+        const result = await adapter.changeAccountEmail(userId, email, accountId);
+        if (!result?.ok) return jsonResponse({ ok: false, error: result?.error || 'email_change_failed' }, 409);
+        await adapter.logAuthEvent?.({ userId, accountId, eventType: 'account_email_change', status: 'ok', request });
+        return jsonResponse({ ok: true, profile: result.profile });
       }
 
       if (path === '/api/account/sessions' && method === 'GET') {
