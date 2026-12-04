@@ -12,6 +12,16 @@
 import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 import { mintStudioCredential } from './agentsam-credentials-mint.js';
 import { registerCustomMcp, removeCustomMcp, checkMcpHealth } from './custom-mcp.js';
+import {
+  REMOTE_CONTROL_DEFAULT_SCOPES,
+  REMOTE_CONTROL_READ_ONLY_SCOPES,
+  REMOTE_CONTROL_SCOPE_CATALOG,
+  REMOTE_CONTROL_SCOPES,
+  REMOTE_CONTROL_TOOLS,
+  REMOTE_CONTROL_WRITE_SCOPES,
+  ensureRemoteControlCapabilities,
+  runRemoteControlTool,
+} from './studio-mcp-remote-control.js';
 
 export const STUDIO_MCP_PLUGIN_KEY = 'agentsam-studio-mcp';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -20,7 +30,7 @@ const CODE_TTL = 60;
 const CLIENT_TTL = 30 * 24 * 3600;
 const SCOPE_READ = 'mcp.servers.read';
 const SCOPE_WRITE = 'mcp.servers.write';
-const SCOPES = [SCOPE_READ, SCOPE_WRITE];
+const SCOPES = REMOTE_CONTROL_SCOPES;
 
 const now = () => Math.floor(Date.now() / 1000);
 const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -49,33 +59,66 @@ function redirectAllowed(value) {
 /** Absolute URLs for every route this server exposes, from the registry-resolved paths. */
 export function studioMcpUrls(origin, routes) {
   const resourcePath = routes.endpoint;
+  const connectPath = routes.connect || '/oauth/mcp/connect';
   return {
     issuer: origin,
     resource: origin + resourcePath,
     resourceMetadata: `${origin}/.well-known/oauth-protected-resource${resourcePath}`,
+    authorizationServerMetadata: `${origin}/.well-known/oauth-authorization-server`,
+    connect: origin + connectPath,
     authorize: origin + routes.authorize,
     token: origin + routes.token,
     register: origin + routes.register,
   };
 }
 
-/** Make the MCP server itself a first-class entry in the account's MCP list. */
+/** Make the MCP server itself a first-class, account-aware integration. */
 export async function ensureStudioMcpDefinition(env, accountId, origin, routes) {
   const db = env?.DB;
   if (!db || !accountId) return;
-  const endpoint = origin + routes.endpoint;
-  const existing = await db.prepare('SELECT id,endpoint_url FROM agentsam_plugins WHERE plugin_key=?').bind(STUDIO_MCP_PLUGIN_KEY).first();
-  const config = JSON.stringify({ oauth_resource: endpoint, oauth_scopes: SCOPES, read_only_scopes: [SCOPE_READ] });
-  const metadata = JSON.stringify({ first_party: true, standard_mcp: true, identity_mode: 'oauth_state_bound', connect_label: 'Connect Local Studio', docs_url: origin });
+  await ensureRemoteControlCapabilities(db);
+  const urls = studioMcpUrls(origin, routes);
+  const config = JSON.stringify({
+    oauth_resource: urls.resource,
+    oauth_issuer: urls.issuer,
+    oauth_scopes: SCOPES,
+    default_scopes: REMOTE_CONTROL_DEFAULT_SCOPES,
+    read_only_scopes: REMOTE_CONTROL_READ_ONLY_SCOPES,
+    write_scopes: REMOTE_CONTROL_WRITE_SCOPES,
+    scope_catalog: REMOTE_CONTROL_SCOPE_CATALOG,
+    protocol: 'streamable-http',
+  });
+  const metadata = JSON.stringify({
+    first_party: true,
+    standard_mcp: true,
+    identity_mode: 'self_hosted_account_oauth',
+    oauth_issuer: urls.issuer,
+    oauth_authorization_server_metadata_url: urls.authorizationServerMetadata,
+    oauth_protected_resource_metadata_url: urls.resourceMetadata,
+    connect_label: 'Connect AgentSam',
+    connect_url: urls.connect,
+    scope_groups: REMOTE_CONTROL_SCOPE_CATALOG,
+    docs_url: urls.connect,
+  });
+  const capabilities = JSON.stringify(SCOPES);
+  const toolLanes = JSON.stringify(['mcp', 'agent', 'workflow', 'project', 'terminal', 'platform']);
+  const description = 'Connect to your AgentSam account to inspect projects, workflows, agent activity, connected machines, approvals, installed plugins and available tools. Manage MCP connections with account-scoped permissions.';
+  const existing = await db.prepare('SELECT id FROM agentsam_plugins WHERE plugin_key=?').bind(STUDIO_MCP_PLUGIN_KEY).first();
   if (!existing) {
-    await db.prepare(`INSERT INTO agentsam_plugins (plugin_key,family_key,provider_key,plugin_kind,category,display_name,short_name,
-      description,endpoint_url,transport,auth_type,capabilities_json,tool_lanes_json,config_json,metadata_json,health_strategy,sort_priority)
-      VALUES (?,'connections','agentsam','mcp','developer-tools','Local Studio','Studio',?,?,'remote_jsonrpc','oauth',?,?,?,?,'mcp_ping',5)`)
-      .bind(STUDIO_MCP_PLUGIN_KEY, 'Manage this studio\'s MCP servers from any MCP client.', endpoint,
-        JSON.stringify(['mcp.servers.read', 'mcp.servers.write']), JSON.stringify(['mcp']), config, metadata).run();
-  } else if (existing.endpoint_url !== endpoint) {
-    await db.prepare('UPDATE agentsam_plugins SET endpoint_url=?,config_json=?,metadata_json=?,updated_at=unixepoch() WHERE plugin_key=?')
-      .bind(endpoint, config, metadata, STUDIO_MCP_PLUGIN_KEY).run();
+    await db.prepare(`INSERT INTO agentsam_plugins
+      (plugin_key,family_key,version,provider_key,plugin_kind,category,display_name,short_name,description,
+       endpoint_url,transport,auth_type,oauth_connect_url,capabilities_json,tool_lanes_json,config_json,metadata_json,
+       health_strategy,sort_priority)
+      VALUES (?,'connections','1.0.0','agentsam','mcp','developer-tools','AgentSam Remote Control','Remote Control',?,
+        ?,'remote_jsonrpc','oauth',?,?,?,?,?,'mcp_ping',5)`)
+      .bind(STUDIO_MCP_PLUGIN_KEY, description, urls.resource, urls.connect, capabilities, toolLanes, config, metadata).run();
+  } else {
+    await db.prepare(`UPDATE agentsam_plugins SET
+      display_name='AgentSam Remote Control',short_name='Remote Control',description=?,
+      endpoint_url=?,transport='remote_jsonrpc',auth_type='oauth',oauth_connect_url=?,
+      capabilities_json=?,tool_lanes_json=?,config_json=?,metadata_json=?,health_strategy='mcp_ping',
+      updated_at=unixepoch() WHERE id=?`)
+      .bind(description, urls.resource, urls.connect, capabilities, toolLanes, config, metadata, existing.id).run();
   }
 }
 
@@ -128,7 +171,7 @@ function authorizeParams(url) {
   return {
     clientId: q.get('client_id') || '', redirectUri: q.get('redirect_uri') || '', challenge: q.get('code_challenge') || '',
     method: q.get('code_challenge_method') || '', state: q.get('state') || '', responseType: q.get('response_type') || '',
-    resource: q.get('resource') || '',
+    resource: q.get('resource') || '', scope: q.get('scope') || '',
   };
 }
 
@@ -137,11 +180,14 @@ function page(title, body, status = 200) {
 <meta name="color-scheme" content="light dark"><title>${esc(title)}</title>
 <style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;font:15px/1.5 system-ui,sans-serif;background:Canvas;color:CanvasText}
-main{width:min(92vw,26rem);padding:2rem;border:1px solid color-mix(in srgb,CanvasText 18%,transparent);border-radius:14px}
+main{width:min(92vw,34rem);padding:2rem;border:1px solid color-mix(in srgb,CanvasText 18%,transparent);border-radius:14px}
 h1{font-size:1.15rem;margin:0 0 .5rem}p{margin:.4rem 0;opacity:.8}ul{padding-left:1.1rem;margin:.75rem 0}
 .row{display:flex;gap:.6rem;margin-top:1.25rem}button{flex:1;padding:.65rem;border-radius:9px;font:inherit;cursor:pointer;
 border:1px solid color-mix(in srgb,CanvasText 30%,transparent);background:transparent;color:inherit}
-button.primary{background:CanvasText;color:Canvas;border-color:CanvasText}button:focus-visible{outline:2px solid Highlight;outline-offset:2px}</style>
+button.primary{background:CanvasText;color:Canvas;border-color:CanvasText}button:focus-visible{outline:2px solid Highlight;outline-offset:2px}
+fieldset{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:10px;padding:.75rem;margin:.9rem 0}
+legend{font-weight:600;padding:0 .3rem}.permission{display:flex;gap:.65rem;align-items:flex-start;padding:.5rem 0}
+.permission input{margin-top:.25rem}.permission span{display:grid;gap:.1rem}.permission small{opacity:.7;font-size:.82rem}</style>
 <main>${body}</main></html>`;
   return new Response(html, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https: http:", 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', ...NO_STORE } });
 }
@@ -153,7 +199,9 @@ async function validateAuthorize(env, params, urls) {
   if (params.responseType !== 'code') return fail('unsupported_response_type');
   if (params.method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(params.challenge)) return fail('invalid_request');
   if (params.resource && params.resource !== urls.resource) return fail('invalid_target');
-  return { client };
+  const requestedScopes = [...new Set((params.scope || REMOTE_CONTROL_DEFAULT_SCOPES.join(' ')).split(/\\s+/).filter(Boolean))];
+  if (!requestedScopes.length || requestedScopes.some((scope) => !SCOPES.includes(scope))) return fail('invalid_scope');
+  return { client, requestedScopes };
 }
 
 function backTo(redirectUri, params) {
@@ -171,6 +219,7 @@ async function handleAuthorize(request, env, urls, ctx) {
     if (!form) return page('Request not valid', '<h1>Request not valid</h1>', 400);
     for (const key of ['client_id', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'state', 'response_type', 'resource'])
       url.searchParams.set(key, String(form.get(key) || ''));
+    url.searchParams.set('scope', String(form.get('requested_scopes') || params.scope || REMOTE_CONTROL_DEFAULT_SCOPES.join(' ')));
     Object.assign(params, authorizeParams(url));
   } else if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, { allow: 'GET, POST' });
 
@@ -192,20 +241,33 @@ async function handleAuthorize(request, env, urls, ctx) {
     const fields = Object.entries({ client_id: params.clientId, redirect_uri: params.redirectUri, code_challenge: params.challenge,
       code_challenge_method: params.method, state: params.state, response_type: 'code', resource: params.resource })
       .map(([k, v]) => `<input type="hidden" name="${k}" value="${esc(v)}">`).join('');
-    return page('Connect to Local Studio', `<h1>Connect ${esc(checked.client.name)}?</h1>
-<p>${esc(checked.client.name)} will be able to, for your account:</p>
-<ul><li>See your MCP servers and their connection status</li><li>Add, check and remove MCP servers</li></ul>
+    const requested = new Set(checked.requestedScopes);
+    const scopeFields = REMOTE_CONTROL_SCOPE_CATALOG
+      .filter((scope) => requested.has(scope.key))
+      .map((scope) => {
+        const checkedAttr = scope.defaultEnabled ? ' checked' : '';
+        const kind = scope.readOnly ? 'Read only' : 'Changes';
+        return `<label class="permission"><input type="checkbox" name="scope" value="${esc(scope.key)}"${checkedAttr}>
+          <span><strong>${esc(scope.label)}</strong><small>${esc(scope.description)} · ${kind}</small></span></label>`;
+      }).join('');
+    return page('Connect to AgentSam', `<h1>Connect ${esc(checked.client.name)} to AgentSam?</h1>
+<p>Choose the account permissions this MCP client may use. You can reconnect later to change them.</p>
 <form method="post" action="${esc(new URL(urls.authorize).pathname)}">${fields}
-<div class="row"><button name="decision" value="deny" type="submit">Cancel</button><button class="primary" name="decision" value="allow" type="submit" autofocus>Allow</button></div></form>`);
+<input type="hidden" name="requested_scopes" value="${esc(checked.requestedScopes.join(' '))}">
+<fieldset><legend>Permissions for this account</legend>${scopeFields}</fieldset>
+<div class="row"><button name="decision" value="deny" type="submit">Cancel</button><button class="primary" name="decision" value="allow" type="submit" autofocus>Allow selected</button></div></form>`);
   }
 
   // POST: same-origin form submit only (CSRF).
   if (request.headers.get('origin') !== urls.issuer) return page('Request not valid', '<h1>Request not valid</h1>', 403);
   if (form.get('decision') !== 'allow') return backTo(params.redirectUri, { error: 'access_denied', state: params.state, iss: urls.issuer });
+  const selectedScopes = [...new Set(form.getAll('scope').map((scope) => String(scope)))];
+  if (!selectedScopes.length || selectedScopes.some((scope) => !checked.requestedScopes.includes(scope) || !SCOPES.includes(scope)))
+    return page('Choose permissions', '<h1>Choose at least one available permission.</h1>', 400);
   const code = random(32);
   await env.DB.prepare(`INSERT INTO agentsam_plugin_oauth_states (state_hash,account_id,plugin_id,client_id,verifier_ciphertext,scopes_json,
     resource_url,redirect_uri,source_client,expires_at) VALUES (?,?,?,?,?,?,?,?,'as-code',?)`)
-    .bind(await sha256Hex('code:' + code), accountId, STUDIO_MCP_PLUGIN_KEY, params.clientId, params.challenge, JSON.stringify(SCOPES),
+    .bind(await sha256Hex('code:' + code), accountId, STUDIO_MCP_PLUGIN_KEY, params.clientId, params.challenge, JSON.stringify(selectedScopes),
       urls.resource, params.redirectUri, now() + CODE_TTL).run();
   return backTo(params.redirectUri, { code, state: params.state, iss: urls.issuer });
 }
@@ -235,10 +297,10 @@ async function handleToken(request, env, urls) {
 
 const hasScope = (scopes, key) => scopes.includes('*') || scopes.includes(key) || scopes.some((s) => s.endsWith('.*') && key.startsWith(s.slice(0, -1)));
 
-const TOOLS = [
-  { name: 'list_mcp_servers', scope: SCOPE_READ, description: 'List this studio account\'s MCP servers with connection status and health.',
+const MCP_SERVER_TOOLS = [
+  { name: 'list_mcp_servers', scope: SCOPE_READ, description: 'List this account\'s connected MCP servers with connection status and health.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations: { readOnlyHint: true } },
-  { name: 'check_mcp_server', scope: SCOPE_WRITE, description: 'Check that an MCP server is reachable and its connection works.',
+  { name: 'check_mcp_server', scope: SCOPE_READ, description: 'Probe an MCP server and refresh its connection-health result.',
     inputSchema: { type: 'object', properties: { plugin_id: { type: 'string' } }, required: ['plugin_id'], additionalProperties: false },
     annotations: { readOnlyHint: false, idempotentHint: true } },
   { name: 'add_mcp_server', scope: SCOPE_WRITE, description: 'Add an MCP server by its HTTPS URL. The server must support OAuth discovery.',
@@ -248,6 +310,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { plugin_id: { type: 'string' } }, required: ['plugin_id'], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true } },
 ];
+const TOOLS = [...REMOTE_CONTROL_TOOLS, ...MCP_SERVER_TOOLS];
 
 async function runTool(name, args, env, accountId) {
   if (name === 'list_mcp_servers') {
@@ -260,7 +323,17 @@ async function runTool(name, args, env, accountId) {
   if (name === 'check_mcp_server') return checkMcpHealth(env, accountId, String(args.plugin_id || ''));
   if (name === 'add_mcp_server') return registerCustomMcp(env, accountId, { url: args.url, name: args.name });
   if (name === 'remove_mcp_server') { await removeCustomMcp(env, accountId, String(args.plugin_id || '')); return { removed: true }; }
-  throw Object.assign(new Error('unknown_tool'), { rpc: -32602 });
+  return runRemoteControlTool(name, args, env, accountId);
+}
+
+function handleConnect(request, urls) {
+  if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405, { allow: 'GET' });
+  return page('AgentSam Remote Control', `<h1>AgentSam Remote Control</h1>
+<p>Connect an MCP-compatible client to your AgentSam account using OAuth. Your account chooses which permissions to grant during authorization.</p>
+<p><strong>MCP endpoint</strong><br><code>${esc(urls.resource)}</code></p>
+<ul><li>Account-scoped projects, workflows and agent activity</li><li>Connected machine and integration status</li><li>Pending approvals and tool discovery</li><li>Optional MCP connection management</li></ul>
+<p><a href="${esc(urls.resourceMetadata)}">Protected resource metadata</a></p>
+<p><a href="${esc(urls.authorizationServerMetadata)}">OAuth authorization-server metadata</a></p>`);
 }
 
 async function handleMcp(request, env, urls) {
@@ -283,7 +356,7 @@ async function handleMcp(request, env, urls) {
     case 'initialize': {
       const asked = message.params?.protocolVersion;
       return reply({ protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0], capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'agentsam-local-studio', version: '1.0.0' } });
+        serverInfo: { name: 'agentsam-remote-control', version: '1.0.0' } });
     }
     case 'ping': return reply({});
     case 'tools/list':
@@ -324,6 +397,7 @@ export async function handleStudioMcpServer(request, env, ctx) {
   if (path === `/.well-known/oauth-protected-resource${ctx.routes.endpoint}` || path === '/.well-known/oauth-protected-resource')
     return json({ resource: urls.resource, authorization_servers: [urls.issuer], bearer_methods_supported: ['header'], scopes_supported: SCOPES });
   if (path === '/.well-known/oauth-authorization-server') return json(metadataResponse(urls));
+  if (path === (ctx.routes.connect || '/oauth/mcp/connect')) return handleConnect(request, urls);
   if (path === ctx.routes.register) return handleRegister(request, env, urls);
   if (path === ctx.routes.authorize) return handleAuthorize(request, env, urls, ctx);
   if (path === ctx.routes.token) return handleToken(request, env, urls);
