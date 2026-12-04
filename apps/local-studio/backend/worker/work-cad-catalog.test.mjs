@@ -167,47 +167,44 @@ test('OAuth catalog payloads honor recorded access mode and never use an ambient
   assert.equal((await handleWorkCadCatalogRequest(request, env)).status, 401);
 });
 
-test('platform-owned theme-store template payloads use the dedicated Worker R2 binding without OAuth', async () => {
-  const key = 'templates/creative/design-canvas/documents/brand-development/vision-statement/v1/document.json';
-  let requestedKey = '', oauthCalls = 0;
+test('creative template payloads in theme-store use the connected Cloudflare OAuth R2 reader', async () => {
+  const accountId = 'a'.repeat(32);
+  const owner = 'owner_platform_templates';
+  let requestedUrl = '', authorization = '';
   const env = {
     DB: { prepare: () => ({ bind: () => ({ first: async () => ({
-      resource_kind: 'document_template',
-      payload_r2_key: key,
-      payload_binding_name: 'THEME_STORE',
+      resource_kind: 'page_template',
+      payload_r2_key: 'templates/creative/design-canvas/pages/to-do-list/v1/page.json',
+      payload_binding_name: null,
       payload_bucket_name: 'theme-store',
-      payload_access_mode: 'binding',
-      payload_connection_user_id: null,
-      payload_account: null,
+      payload_access_mode: 'oauth_api',
+      payload_connection_user_id: owner,
+      payload_account: accountId,
       payload_ownership: 'platform',
       payload_owner: 'platform',
     }) }) }) },
-    THEME_STORE: {
-      get: async objectKey => {
-        requestedKey = objectKey;
-        return {
-          body: new TextEncoder().encode('{"type":"document","data":{"title":"Vision Statement","blocks":[]}}'),
-          httpMetadata: { contentType: 'application/json' },
-        };
-      },
-    },
   };
   const options = {
-    listConnections: async () => { oauthCalls++; throw Error('platform template reads must not require Cloudflare OAuth'); },
-    resolveCredential: async () => { oauthCalls++; throw Error('platform template reads must not resolve a user credential'); },
-    fetchImpl: async () => { oauthCalls++; throw Error('platform template reads must not call the Cloudflare API'); },
+    listConnections: async (_env, requestedOwner) => {
+      assert.equal(requestedOwner, owner);
+      return [{ status: 'connected', cloudflareAccountId: accountId }];
+    },
+    resolveCredential: async ({ ownerId, explicitAccountId }) => {
+      assert.equal(ownerId, owner);
+      assert.equal(explicitAccountId, accountId);
+      return { status: 'ready', bearerToken: 'oauth-test-token', accountId, grantedScopes: ['workers-r2-bucket-item.read'] };
+    },
+    fetchImpl: async (url, init) => {
+      requestedUrl = String(url);
+      authorization = init.headers.authorization;
+      return new Response('{"type":"page","data":{"title":"To-do List","blocks":[]}}', { status: 200, headers: { 'content-type': 'application/json' } });
+    },
   };
-  const response = await handleWorkCadCatalogRequest(
-    new Request('https://x/api/work/cad/catalog/tpl_bd_vision_statement_v1/payload'),
-    env,
-    'viewer',
-    options,
-  );
+  const response = await handleWorkCadCatalogRequest(new Request('https://x/api/work/cad/catalog/tpl_page_todo/payload'), env, owner, options);
   assert.equal(response.status, 200);
-  assert.match(await response.text(), /Vision Statement/);
-  assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8');
-  assert.equal(requestedKey, key);
-  assert.equal(oauthCalls, 0);
+  assert.match(await response.text(), /To-do List/);
+  assert.equal(authorization, 'Bearer oauth-test-token');
+  assert.equal(requestedUrl, 'https://api.cloudflare.com/client/v4/accounts/' + accountId + '/r2/buckets/theme-store/objects/templates/creative/design-canvas/pages/to-do-list/v1/page.json');
 });
 
 test('Brand Development payloads use only the dedicated platform binding and verified catalog hash', async () => {
