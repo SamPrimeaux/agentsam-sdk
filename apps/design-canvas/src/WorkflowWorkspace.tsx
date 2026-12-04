@@ -4,7 +4,7 @@ import { WorkflowStudio, type WorkflowGraph, type WorkflowNodeKind, type Workflo
 import '@inneranimalmedia/agentsam-workbench/workflows/workflow-studio.css';
 import './workflow-workspace.css';
 import { WorkflowCover } from './WorkflowCover';
-import { WorkflowRunPanel } from './WorkflowRunPanel';
+import { WorkflowRunPanel, workflowCommand } from './WorkflowRunPanel';
 import { WorkflowTriggersPanel } from './WorkflowTriggersPanel';
 import { brandAssetDeliverables, brandAssetFields, brandAssetPrompt, brandAssetSteps, brandAssetTemplateId } from './brand-asset-workflow';
 
@@ -61,10 +61,10 @@ function createGraph(template?:typeof workflowTemplates[number]):WorkflowGraph {
   const steps=template?.steps.map(([kind,title,description],index)=>({
     nodeKey:'step-'+(index+1),kind,title,description,
     config:kind==='approval'?{action_summary:description}:{},
-    ui:{position:{x:40+index*316,y:35}},
+    ui:{position:{x:40+index*352,y:35}},
   })) || [];
   const isBrandAssetTemplate=template?.id===brandAssetTemplateId;
-  let nodes=isBrandAssetTemplate?brandAssetSteps.map((node,index)=>({...node,ui:{position:{x:40+index*316,y:35}}})):steps;
+  let nodes=isBrandAssetTemplate?brandAssetSteps.map((node,index)=>({...node,ui:{position:{x:40+index*352,y:35}}})):steps;
   const catchUp=template?.id==='project-catch-up';
   if(catchUp)nodes=nodes.map(node=>node.kind==='agent'?{...node,config:{system_prompt:
     'Return JSON with project_id, status (changes_found or insufficient_evidence), summary, changes, open_items, next_action, coverage_gaps. Changes and open items contain {text,sources:[{evidence_id,url}]}; next_action is that object or null. Cite exact supplied evidence IDs and URLs. If there is no since timestamp, describe a baseline and do not claim recent changes. If since is present, include only verified newer changes. Mention external sources that were not checked. Never infer missing facts.'}}:node);
@@ -200,7 +200,43 @@ export function WorkflowWorkspace({onClose,onAsk,canvasTools,initialDraft=null,p
     </header>}
     {error&&<div className="pt-wf-error" role="alert">{error}<button onClick={()=>void load(selected||undefined)}>Retry</button></div>}
     {graph ? <div className="pt-wf-workspace" data-discussion={chat||runsOpen||triggersOpen}>
-      <WorkflowStudio hideIdentity workflow={graph} readOnly={published||!canEdit} tools={actionTools} capabilities={actionCapabilities} host={{saveDraft:save}} onChange={setGraph} onOpenTriggers={()=>{setTriggersOpen(true);setChat(false);setRunsOpen(false);}} onOpenRuns={()=>{setRunsOpen(true);setChat(false);setTriggersOpen(false);}}/>
+      <WorkflowStudio
+        hideIdentity
+        workflow={graph}
+        readOnly={published||!canEdit}
+        tools={actionTools}
+        capabilities={actionCapabilities}
+        host={{
+          saveDraft: save,
+          ...(!localPreview ? {
+            validationUsesSavedDraft: true,
+            validate: async (saved) => {
+              const result = await workflowCommand<{ runnable: boolean; errors: string[] }>(
+                saved.id, 'analyze', {}, undefined, saved.accountId || selected,
+              );
+              return {
+                ok: result.runnable,
+                issues: (result.errors || []).map((message, index) => ({
+                  severity: 'error' as const,
+                  code: 'workflow_runtime_' + index,
+                  message,
+                })),
+              };
+            },
+            activate: async (next: WorkflowGraph) => {
+              const saved = await save(next);
+              const result = await workflowCommand<{ graph: WorkflowGraph }>(
+                saved.id, 'publish', { revision: saved.revision }, undefined, saved.accountId || selected,
+              );
+              setDrafts(current => [result.graph, ...current.filter(item => item.id !== result.graph.id)]);
+              return result.graph;
+            },
+          } : {}),
+        }}
+        onChange={setGraph}
+        onOpenTriggers={()=>{setTriggersOpen(true);setChat(false);setRunsOpen(false);}}
+        onOpenRuns={()=>{setRunsOpen(true);setChat(false);setTriggersOpen(false);}}
+      />
       {triggersOpen&&<WorkflowTriggersPanel key={graph.id} graph={graph} previewMode={localPreview} onClose={()=>setTriggersOpen(false)} onOpenRuns={()=>{setTriggersOpen(false);setRunsOpen(true);}}/>}
       {runsOpen&&<WorkflowRunPanel key={graph.id} previewMode={localPreview} graph={graph} accountId={graph.accountId||selected} canEdit={canEdit} canRun={membership?.canRun===true} canApprove={membership?.canManageGrants===true} save={save} onPublished={next=>{setGraph(next);setDrafts(current=>[next,...current.filter(item=>item.id!==next.id)]);}} onClose={()=>setRunsOpen(false)}/>}
       {isBrandAssetTemplate&&setupOpen&&<aside className="pt-wf-discussion pt-wf-setup" aria-label="Brand workflow setup">

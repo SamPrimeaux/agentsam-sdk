@@ -178,3 +178,61 @@
 .pt-wf-run-preview>svg{flex:none;color:var(--pt-accent)}
 .pt-wf-run-preview strong{font-size:12px}
 .pt-wf-run-preview p{margin:5px 0 0;color:var(--pt-muted);font-size:10px;line-height:1.55}
+
+
+/* Workflow workspace shell refinement */
+.pt-wf-bar {
+  min-height: 48px;
+  padding: 6px 14px;
+  gap: 10px;
+}
+.pt-wf-bar-title { font-size: 14px; font-weight: 620; }
+.pt-wf-mode {
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--pt-border);
+  border-radius: 10px;
+  background: var(--pt-hover);
+}
+.pt-wf-mode button {
+  min-height: 32px;
+  padding: 6px 11px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.pt-wf-mode button[aria-pressed="true"] {
+  background: var(--pt-panel);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--pt-ink) 12%, transparent);
+}
+.pt-wf-workspace .as-wf-header {
+  min-height: 46px;
+  padding: 6px 14px;
+  background: var(--pt-panel);
+}
+.pt-wf-workspace .as-wf-editor-toolbar {
+  min-height: 44px;
+  padding: 6px 12px;
+}
+.pt-wf-workspace .as-wf-button {
+  min-height: 33px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.pt-wf-workspace .as-wf-node {
+  border-radius: 13px;
+  box-shadow: 0 5px 16px color-mix(in srgb, var(--pt-ink) 10%, transparent);
+}
+.pt-wf-workspace .as-wf-step-library { background: var(--pt-panel); }
+.pt-wf-workspace .as-wf-canvas-toolbar {
+  min-height: 36px;
+  padding: 4px 8px;
+  background: var(--pt-panel);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--pt-ink) 12%, transparent);
+}
+@container workflow-workspace (max-width: 680px) {
+  .pt-wf-bar { min-height: 44px; padding: 5px 7px; gap: 4px; }
+  .pt-wf-mode { margin-left: auto; }
+  .pt-wf-mode button { min-height: 30px; padding: 5px 7px; }
+  .pt-wf-discussion { width: 100%; }
+}

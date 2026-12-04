@@ -74,6 +74,27 @@ test('action nodes require exactly one valid resolution path', () => {
   assert.equal(validateWorkflowGraph(pinned).ok, true);
 });
 
+test('agent steps require instructions and reject unsupported external profiles', () => {
+  const missingPrompt = graph({ nodes: [node('start', 'agent'), node('finish', 'output')] });
+  const missing = validateWorkflowGraph(missingPrompt);
+  assert.equal(missing.ok, false);
+  assert.ok(missing.issues.some((issue) => issue.code === 'workflow_agent_prompt_required'));
+
+  const configured = graph({ nodes: [
+    { ...node('start', 'agent'), config: { system_prompt: 'Return a concise JSON status object.' } },
+    node('finish', 'output'),
+  ] });
+  assert.equal(validateWorkflowGraph(configured).ok, true);
+
+  const unsupported = graph({ nodes: [
+    { ...node('start', 'agent'), agentProfileId: 'profile_external', config: { system_prompt: 'Return JSON.' } },
+    node('finish', 'output'),
+  ] });
+  const result = validateWorkflowGraph(unsupported);
+  assert.equal(result.ok, false);
+  assert.ok(result.issues.some((issue) => issue.code === 'workflow_agent_profile_unsupported'));
+});
+
 test('edge endpoints and duplicate graph connections are checked', () => {
   const invalid = graph({
     edges: [
@@ -103,6 +124,16 @@ test('workflow editor is exported as a host-mounted UI package surface', () => {
   assert.doesNotMatch(source, /fetch\s*\(/);
   assert.doesNotMatch(source, /\/api\//);
   assert.match(source, /host\?\.saveDraft/);
+  assert.match(source, /host\?\.validate/);
+  assert.match(source, /host\?\.activate/);
+  assert.match(source, /WorkflowStepPalette/);
+  assert.match(source, /data-palette-open/);
+  assert.match(source, /sourceNodeKey/);
+  assert.match(source, /onOpenRuns/);
+  assert.match(source, /Agent instructions/);
+  assert.match(source, /Workers AI runtime/);
+  assert.match(source, /Clear profile and use workflow runtime/);
+  assert.doesNotMatch(source, /No agent profiles were supplied by the host/);
   assert.match(source, /host\?\.run/);
   assert.match(source, /onInsertEdge/);
   assert.match(source, /insertEdgeIndex/);

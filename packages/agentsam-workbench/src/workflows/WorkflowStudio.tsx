@@ -13,6 +13,8 @@ import {
   Layers3,
   Maximize2,
   Merge,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Play,
@@ -40,7 +42,6 @@ import {
   WORKFLOW_NODE_SIZE,
 } from "./model";
 import type {
-  WorkflowAgentProfileOption,
   WorkflowCapabilityOption,
   WorkflowGraph,
   WorkflowGraphEdge,
@@ -56,7 +57,7 @@ import type {
 
 const NODE_META: Record<WorkflowNodeKind, { label: string; description: string; Icon: typeof Zap }> = {
   action: { label: "Action", description: "Do something in a connected app or service", Icon: Zap },
-  agent: { label: "Agent", description: "Ask an AgentSam agent to complete a bounded task", Icon: Bot },
+  agent: { label: "Agent", description: "Run a bounded prompt and return structured JSON", Icon: Bot },
   branch: { label: "Branch", description: "Choose the next path based on a result", Icon: GitBranch },
   approval: { label: "Approval", description: "Pause so an account owner or admin can review", Icon: ShieldCheck },
   parallel: { label: "Parallel", description: "Start independent branches", Icon: Layers3 },
@@ -65,6 +66,11 @@ const NODE_META: Record<WorkflowNodeKind, { label: string; description: string; 
 };
 
 const NODE_KINDS: WorkflowNodeKind[] = ["action", "agent", "branch", "approval", "output"];
+const STEP_GROUPS: Array<{ label: string; kinds: WorkflowNodeKind[] }> = [
+  { label: "Do the work", kinds: ["agent", "action"] },
+  { label: "Control the flow", kinds: ["branch", "approval"] },
+  { label: "Finish", kinds: ["output"] },
+];
 const STATUS_LABEL: Record<WorkflowNodeStatus, string> = {
   idle: "Idle", pending: "Pending", queued: "Queued", running: "Running", waiting: "Waiting",
   success: "Succeeded", completed: "Completed", failed: "Failed", skipped: "Skipped",
@@ -95,7 +101,7 @@ function formatDuration(ms?: number | null): string | null {
 function nodeSubtitle(node: WorkflowGraphNode): string {
   if (node.description?.trim()) return node.description.trim();
   if (node.kind === "action") return node.capabilityKey || node.pinnedToolId ? "Connected action" : "Choose an action to run";
-  if (node.kind === "agent") return node.agentProfileId ? "Agent profile selected" : "Choose an agent profile";
+  if (node.kind === "agent") return "Write the task instructions";
   if (node.kind === "approval") return "Wait for an account review";
   if (node.kind === "branch") return "Choose a path from the result";
   if (node.kind === "output") return "Return a workflow result";
@@ -130,7 +136,7 @@ function updateEdgeInGraph(
   };
 }
 
-function newNode(kind: WorkflowNodeKind, graph: WorkflowGraph): WorkflowGraphNode {
+function newNode(kind: WorkflowNodeKind, graph: WorkflowGraph, anchorNodeKey?: string): WorkflowGraphNode {
   const nodeKey = createWorkflowNodeKey(kind, graph.nodes.map((node) => node.nodeKey));
   const node: WorkflowGraphNode = {
     nodeKey,
@@ -143,9 +149,98 @@ function newNode(kind: WorkflowNodeKind, graph: WorkflowGraph): WorkflowGraphNod
     node.resolutionMode = "routed";
     node.capabilityKey = null;
   }
-  const layout = autoLayoutWorkflowNodes([...graph.nodes, node], graph.edges);
-  node.ui = { position: layout[nodeKey] };
+
+  // Preserve saved positions. New steps are placed beside the selected step
+  // (or the rightmost step), instead of recalculating the entire graph.
+  const positions = resolveWorkflowNodePositions(graph.nodes, graph.edges);
+  const anchor = anchorNodeKey ? positions[anchorNodeKey] : null;
+  const rightmost = Object.entries(positions).sort((a, b) =>
+    b[1].x - a[1].x || a[1].y - b[1].y,
+  )[0]?.[1];
+  const origin = anchor || rightmost;
+  node.ui = {
+    position: origin
+      ? { x: origin.x + WORKFLOW_NODE_SIZE.width + 84, y: origin.y }
+      : { x: 72, y: 72 },
+  };
   return node;
+}
+
+function WorkflowStepPalette({
+  search,
+  onSearch,
+  canEdit,
+  capabilities,
+  tools,
+  insertMode,
+  onAdd,
+  onClose,
+}: {
+  search: string;
+  onSearch: (value: string) => void;
+  canEdit: boolean;
+  capabilities: WorkflowCapabilityOption[];
+  tools: WorkflowToolOption[];
+  insertMode: boolean;
+  onAdd: (kind: WorkflowNodeKind) => void;
+  onClose: () => void;
+}) {
+  const query = search.trim().toLowerCase();
+  const groups = STEP_GROUPS.map((group) => ({
+    ...group,
+    kinds: group.kinds.filter((kind) =>
+      (NODE_META[kind].label + " " + NODE_META[kind].description).toLowerCase().includes(query),
+    ),
+  })).filter((group) => group.kinds.length > 0);
+
+  return (
+    <aside id="as-wf-step-library" className="as-wf-step-library" aria-label="Workflow step library">
+      <header className="as-wf-step-library__header">
+        <div>
+          <strong>{insertMode ? "Insert a step" : "Add a step"}</strong>
+          <small>{insertMode ? "This step will be placed into the selected connection." : "Choose what should happen next."}</small>
+        </div>
+        <button type="button" className="as-wf-icon-button" aria-label="Close step library" onClick={onClose}><X size={15} /></button>
+      </header>
+      <label className="as-wf-step-library__search">
+        <Search size={15} />
+        <input autoFocus aria-label="Search available steps" placeholder="Search steps…" value={search} onChange={(event) => onSearch(event.target.value)} />
+        {search ? <button type="button" aria-label="Clear step search" onClick={() => onSearch("")}><X size={13} /></button> : null}
+      </label>
+      <div className="as-wf-step-library__items">
+        {groups.map((group) => (
+          <section className="as-wf-step-library__group" key={group.label}>
+            <h3>{group.label}</h3>
+            {group.kinds.map((kind) => {
+              const Icon = NODE_META[kind].Icon;
+              const unavailable = kind === "action" && !capabilities.length && !tools.length;
+              return (
+                <button
+                  type="button"
+                  className="as-wf-step-library__item"
+                  key={kind}
+                  disabled={!canEdit || unavailable}
+                  onClick={() => onAdd(kind)}
+                >
+                  <span className={"as-wf-step-library__icon as-wf-step-library__icon--" + kind}><Icon size={17} /></span>
+                  <span className="as-wf-step-library__copy">
+                    <strong>{NODE_META[kind].label}</strong>
+                    <small>{unavailable ? "No connected actions are available to this account." : NODE_META[kind].description}</small>
+                  </span>
+                  <Plus size={15} />
+                </button>
+              );
+            })}
+          </section>
+        ))}
+        {!groups.length ? <p className="as-wf-step-library__empty">No steps match “{search}”. Try another search.</p> : null}
+      </div>
+      <footer className="as-wf-step-library__footer">
+        <span>{NODE_KINDS.length} step types</span>
+        <span>Save the draft to keep your changes</span>
+      </footer>
+    </aside>
+  );
 }
 
 function statusFromIssueCount(result: WorkflowValidationResult): string {
@@ -418,10 +513,10 @@ function WorkflowCanvas({
           <button type="button" onClick={fitGraph} aria-label="Fit graph to canvas"><Maximize2 size={15} /></button>
         </div>
         <div className="as-wf-canvas-toolbar__group">
-          <button type="button" data-active={snap} aria-pressed={snap} onClick={() => setSnap((value) => !value)} title="Snap nodes to grid"><Grip size={15} /><span>Snap</span></button>
-          {!readOnly ? <button type="button" onClick={onAutoLayout} title="Arrange nodes"><Sparkles size={15} /><span>Auto arrange</span></button> : null}
+          <button type="button" data-active={snap} aria-pressed={snap} onClick={() => setSnap((value) => !value)} title="Snap steps to grid"><Grip size={15} /><span>Snap</span></button>
+          {!readOnly ? <button type="button" onClick={onAutoLayout} title="Auto arrange steps"><Sparkles size={15} /><span>Auto arrange</span></button> : null}
         </div>
-        <span className="as-wf-canvas-hint">{connectMode ? (connectFrom ? "Choose a destination node" : "Choose a source node") : "Drag nodes · drag empty space to pan · scroll to zoom"}</span>
+        <span className="as-wf-canvas-hint">{connectMode ? (connectFrom ? "Choose the next step" : "Choose the starting step") : "Drag steps · drag the canvas to pan · scroll to zoom"}</span>
       </div>
 
       <div
@@ -479,7 +574,7 @@ function WorkflowCanvas({
               const top=vertical?(from.y+WORKFLOW_NODE_SIZE.height+to.y)/2:from.y+WORKFLOW_NODE_SIZE.height/2;
               return <button key={'insert-'+index} type="button" className="as-wf-edge-insert" data-orientation={horizontal?'horizontal':'vertical'} style={{left,top}} aria-label={'Insert step between '+(nodeByKey.get(edge.fromNodeKey)?.title||'step')+' and '+(nodeByKey.get(edge.toNodeKey)?.title||'next step')} onPointerDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onInsertEdge(index)}}><Plus size={14}/></button>;
             })}
-            {orderedNodes.map((node) => {
+            {orderedNodes.map((node, nodeIndex) => {
               const position = positions[node.nodeKey] ?? { x: 0, y: 0 };
               const Icon = NODE_META[node.kind].Icon;
               const status = statuses[node.nodeKey] ?? "idle";
@@ -501,6 +596,7 @@ function WorkflowCanvas({
                 >
                   <span className="as-wf-node__icon"><Icon size={18} /></span>
                   <span className="as-wf-node__body">
+                    <span className="as-wf-node__step">STEP {String(nodeIndex + 1).padStart(2, "0")}</span>
                     <strong>{node.title}</strong>
                     <small>{nodeSubtitle(node)}</small>
                     <span className="as-wf-node__meta">
@@ -573,7 +669,6 @@ function WorkflowInspector({
   canEdit,
   capabilities,
   tools,
-  agentProfiles,
   onGraphChange,
   onDeleteNode,
   onDeleteEdge,
@@ -585,7 +680,6 @@ function WorkflowInspector({
   canEdit: boolean;
   capabilities: WorkflowCapabilityOption[];
   tools: WorkflowToolOption[];
-  agentProfiles: WorkflowAgentProfileOption[];
   onGraphChange: (next: WorkflowGraph) => void;
   onDeleteNode: (nodeKey: string) => void;
   onDeleteEdge: (index: number) => void;
@@ -652,9 +746,15 @@ function WorkflowInspector({
 
         {selectedNode.kind === "agent" ? (
           <section className="as-wf-inspector-section">
-            <h4>Choose an agent</h4>
-            <label className="as-wf-field"><span>What should the agent do?</span><textarea value={String(selectedNode.config?.system_prompt ?? "")} maxLength={12000} disabled={!canEdit} onChange={(event) => patchConfig("system_prompt", event.target.value)} placeholder="Describe the JSON result this step should return." /></label>
-            {agentProfiles.length ? <label className="as-wf-field"><span>Agent profile</span><select value={selectedNode.agentProfileId ?? ""} disabled={!canEdit} onChange={(event) => patch({ agentProfileId: event.target.value || null })}><option value="">Select an agent profile</option>{agentProfiles.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label> : <div className="as-wf-notice">No agent profiles were supplied by the host.</div>}
+            <h4>Agent instructions</h4>
+            <label className="as-wf-field"><span>What should this step produce?</span><textarea value={String(selectedNode.config?.system_prompt ?? "")} maxLength={12000} disabled={!canEdit} onChange={(event) => patchConfig("system_prompt", event.target.value)} placeholder="Describe the JSON result this step should return." /></label>
+            <div className="as-wf-notice">This step runs a bounded prompt through the workflow's Workers AI runtime. It returns structured JSON and does not have tool access. Account-model routing and AgentSam subagent profiles are not connected to this runtime yet.</div>
+            {selectedNode.agentProfileId ? (
+              <div className="as-wf-notice" role="alert">
+                This saved agent profile is not supported by the current workflow runtime.
+                {canEdit ? <button type="button" className="as-wf-inline-action" onClick={() => patch({ agentProfileId: null })}>Clear profile and use workflow runtime</button> : null}
+              </div>
+            ) : null}
           </section>
         ) : null}
 
@@ -664,7 +764,7 @@ function WorkflowInspector({
             <label className="as-wf-field"><span>Step time limit <small>(milliseconds)</small></span><input type="number" min="1" step="1000" value={selectedNode.timeoutMs ?? ""} disabled={!canEdit} placeholder="Use the workflow default" onChange={(event) => patch({ timeoutMs: event.target.value ? Math.max(1, Number(event.target.value)) : null })} /></label>
           </section>
         </details>
-        {canEdit ? <button type="button" className="as-wf-danger-button" onClick={() => onDeleteNode(selectedNode.nodeKey)}><Trash2 size={15} /> Remove node</button> : null}
+        {canEdit ? <button type="button" className="as-wf-danger-button" onClick={() => onDeleteNode(selectedNode.nodeKey)}><Trash2 size={15} /> Remove step</button> : null}
       </div>
     );
   }
@@ -708,8 +808,8 @@ function WorkflowInspector({
       <div className="as-wf-inspector-heading"><strong>Workflow settings</strong><span>Revision {graph.revision}</span></div>
       <label className="as-wf-field"><span>Name</span><input value={graph.displayName} disabled={!canEdit} onChange={(event) => onGraphChange({ ...graph, displayName: event.target.value })} /></label>
       <label className="as-wf-field"><span>Description</span><textarea rows={4} value={graph.description ?? ""} disabled={!canEdit} onChange={(event) => onGraphChange({ ...graph, description: event.target.value })} placeholder="What should this workflow accomplish?" /></label>
-      <label className="as-wf-field"><span>First step</span><select value={graph.entryNodeKey ?? ""} disabled={!canEdit} onChange={(event) => onGraphChange({ ...graph, entryNodeKey: event.target.value || null })}><option value="">Choose an entry node</option>{graph.nodes.map((node) => <option key={node.nodeKey} value={node.nodeKey}>{node.title}</option>)}</select><small>Choose the first step AgentSam should run. Publishing requires a first step.</small></label>
-      <div className="as-wf-settings-facts"><div><span>Scope</span><strong>{graph.scopeType === "account" ? "Account" : "Platform"}</strong></div><div><span>Lifecycle</span><strong>{graph.lifecycle}</strong></div><div><span>Nodes</span><strong>{graph.nodes.length}</strong></div><div><span>Connections</span><strong>{graph.edges.length}</strong></div></div>
+      <label className="as-wf-field"><span>First step</span><select value={graph.entryNodeKey ?? ""} disabled={!canEdit} onChange={(event) => onGraphChange({ ...graph, entryNodeKey: event.target.value || null })}><option value="">Choose a starting step</option>{graph.nodes.map((node) => <option key={node.nodeKey} value={node.nodeKey}>{node.title}</option>)}</select><small>Choose the first step AgentSam should run. Publishing requires a first step.</small></label>
+      <div className="as-wf-settings-facts"><div><span>Scope</span><strong>{graph.scopeType === "account" ? "Account" : "Platform"}</strong></div><div><span>Lifecycle</span><strong>{graph.lifecycle}</strong></div><div><span>Steps</span><strong>{graph.nodes.length}</strong></div><div><span>Connections</span><strong>{graph.edges.length}</strong></div></div>
       <p className="as-wf-inspector-footnote">Workflow identity, revisioning and persistence remain host-owned.</p>
     </div>
   );
@@ -724,7 +824,6 @@ export function WorkflowStudio({
   readOnly = false,
   capabilities = [],
   tools = [],
-  agentProfiles = [],
   run = null,
   runSteps = [],
   onChange,
@@ -764,6 +863,7 @@ export function WorkflowStudio({
 
   const canEdit = Boolean(!readOnly && workflow && onChange && host?.saveDraft);
   const dirty = Boolean(workflow && savedSignature && JSON.stringify(workflow) !== savedSignature);
+  const canValidateSavedDraft = !host?.validationUsesSavedDraft || !dirty;
   const selectedNode = workflow?.nodes.find((node) => node.nodeKey === selectedNodeKey) ?? null;
   const selectedEdge = workflow && selectedEdgeIndex != null ? workflow.edges[selectedEdgeIndex] ?? null : null;
   const statuses = useMemo(() => nodeStatusByKey(runSteps), [runSteps]);
@@ -778,37 +878,69 @@ export function WorkflowStudio({
   const addNode = useCallback((kind: WorkflowNodeKind) => {
     if (!workflow || !canEdit) return;
     if (kind === "action" && !capabilities.length && !tools.length) return;
-    const node = newNode(kind, workflow);
-    const edge=insertEdgeIndex===null?undefined:workflow.edges[insertEdgeIndex];
-    if(edge&&insertEdgeIndex!==null){
-      const edges=workflow.edges.flatMap((item,index)=>index===insertEdgeIndex?[{...item,toNodeKey:node.nodeKey},{fromNodeKey:node.nodeKey,toNodeKey:item.toNodeKey,conditionType:"always" as const}]:[item]);
-      const existing=resolveWorkflowNodePositions(workflow.nodes,workflow.edges);
-      const from=existing[edge.fromNodeKey],to=existing[edge.toNodeKey];
-      const vertical=Boolean(from&&to&&Math.abs(from.x-to.x)<8&&to.y>from.y+WORKFLOW_NODE_SIZE.height);
-      const horizontal=Boolean(from&&to&&Math.abs(from.y-to.y)<8&&to.x>from.x+WORKFLOW_NODE_SIZE.width);
-      const nodes=workflow.nodes.map(item=>{
-        const point=existing[item.nodeKey];
-        if(vertical&&point.y>=to!.y)return {...item,ui:{...item.ui,position:{x:point.x,y:point.y+164}}};
-        if(horizontal&&point.x>=to!.x)return {...item,ui:{...item.ui,position:{x:point.x+316,y:point.y}}};
+
+    const edge = insertEdgeIndex === null ? undefined : workflow.edges[insertEdgeIndex];
+    const selectedExists = Boolean(selectedNodeKey && workflow.nodes.some((item) => item.nodeKey === selectedNodeKey));
+    const terminalNodes = workflow.nodes.filter((item) =>
+      !workflow.edges.some((connection) => connection.fromNodeKey === item.nodeKey),
+    );
+    const sourceNodeKey = edge?.fromNodeKey || (selectedExists
+      ? selectedNodeKey
+      : terminalNodes.length === 1 ? terminalNodes[0].nodeKey : null);
+    const node = newNode(kind, workflow, sourceNodeKey || undefined);
+
+    if (edge && insertEdgeIndex !== null) {
+      const edges = workflow.edges.flatMap((item, index) => index === insertEdgeIndex
+        ? [{ ...item, toNodeKey: node.nodeKey }, { fromNodeKey: node.nodeKey, toNodeKey: item.toNodeKey, conditionType: "always" as const }]
+        : [item]);
+      const existing = resolveWorkflowNodePositions(workflow.nodes, workflow.edges);
+      const from = existing[edge.fromNodeKey], to = existing[edge.toNodeKey];
+      const vertical = Boolean(from && to && Math.abs(from.x - to.x) < 8 && to.y > from.y + WORKFLOW_NODE_SIZE.height);
+      const horizontal = Boolean(from && to && Math.abs(from.y - to.y) < 8 && to.x > from.x + WORKFLOW_NODE_SIZE.width);
+      const nodes = workflow.nodes.map((item) => {
+        const point = existing[item.nodeKey];
+        if (vertical && point.y >= to!.y) return { ...item, ui: { ...item.ui, position: { x: point.x, y: point.y + WORKFLOW_NODE_SIZE.height + 64 } } };
+        if (horizontal && point.x >= to!.x) return { ...item, ui: { ...item.ui, position: { x: point.x + WORKFLOW_NODE_SIZE.width + 84, y: point.y } } };
         return item;
       });
-      const position=vertical?{x:from!.x,y:from!.y+164}:horizontal?{x:from!.x+316,y:from!.y}:undefined;
-      emitChange({...workflow,nodes:[...nodes,{...node,ui:{...node.ui,...(position?{position}:{})}}],edges});
-    }else emitChange({ ...workflow, nodes: [...workflow.nodes, node],entryNodeKey:workflow.entryNodeKey||(!workflow.nodes.length?node.nodeKey:undefined) });
+      const position = vertical
+        ? { x: from!.x, y: from!.y + WORKFLOW_NODE_SIZE.height + 64 }
+        : horizontal ? { x: from!.x + WORKFLOW_NODE_SIZE.width + 84, y: from!.y } : undefined;
+      emitChange({ ...workflow, nodes: [...nodes, { ...node, ui: { ...node.ui, ...(position ? { position } : {}) } }], edges });
+    } else {
+      const siblingEdges = sourceNodeKey ? workflow.edges.filter((item) => item.fromNodeKey === sourceNodeKey) : [];
+      const nextEdges = sourceNodeKey ? [...workflow.edges, {
+        fromNodeKey: sourceNodeKey,
+        toNodeKey: node.nodeKey,
+        conditionType: "always" as const,
+        priority: siblingEdges.length ? Math.max(...siblingEdges.map((item) => Number(item.priority || 0))) + 1 : 0,
+        isFallback: false,
+        ui: {},
+      }] : workflow.edges;
+      emitChange({
+        ...workflow,
+        nodes: [...workflow.nodes, node],
+        edges: nextEdges,
+        entryNodeKey: workflow.entryNodeKey || (!workflow.nodes.length ? node.nodeKey : undefined),
+      });
+    }
+
     setInsertEdgeIndex(null);
     setSelectedNodeKey(node.nodeKey);
     setSelectedEdgeIndex(null);
+    setInspectorOpen(true);
     setPaletteOpen(false);
     setNodeSearch("");
-  }, [capabilities.length, canEdit, emitChange, tools.length, workflow,insertEdgeIndex]);
+  }, [capabilities.length, canEdit, emitChange, tools.length, workflow, insertEdgeIndex, selectedNodeKey]);
 
   const deleteNode = useCallback((nodeKey: string) => {
     if (!workflow || !canEdit) return;
+    const nodes = workflow.nodes.filter((node) => node.nodeKey !== nodeKey);
     emitChange({
       ...workflow,
-      nodes: workflow.nodes.filter((node) => node.nodeKey !== nodeKey),
+      nodes,
       edges: workflow.edges.filter((edge) => edge.fromNodeKey !== nodeKey && edge.toNodeKey !== nodeKey),
-      entryNodeKey: workflow.entryNodeKey === nodeKey ? null : workflow.entryNodeKey,
+      entryNodeKey: workflow.entryNodeKey === nodeKey ? nodes[0]?.nodeKey ?? null : workflow.entryNodeKey,
     });
     setSelectedNodeKey(null);
   }, [canEdit, emitChange, workflow]);
@@ -889,7 +1021,7 @@ export function WorkflowStudio({
     const local = validateWorkflowGraph(workflow);
     setValidationHostChecked(false);
     try {
-      if (host?.validate) {
+      if (host?.validate && canValidateSavedDraft) {
         const remote = await host.validate(workflow);
         setValidation({
           ok: local.ok && remote.ok,
@@ -906,7 +1038,7 @@ export function WorkflowStudio({
     } finally {
       setBusy(null);
     }
-  }, [host, workflow]);
+  }, [canValidateSavedDraft, host, workflow]);
 
   const handleActivate = useCallback(async () => {
     if (!workflow || !host?.activate) return;
@@ -917,15 +1049,26 @@ export function WorkflowStudio({
     setBusy("activate");
     setActionError(null);
     try {
+      if (host.validate && canValidateSavedDraft) {
+        const remote = await host.validate(workflow);
+        const combined = {
+          ok: local.ok && remote.ok,
+          issues: [...local.issues, ...remote.issues],
+          receiptId: remote.receiptId,
+        };
+        setValidation(combined);
+        setValidationHostChecked(true);
+        if (!combined.ok) return;
+      }
       const activated = await host.activate(workflow);
       onChange?.(activated);
       setSavedSignature(JSON.stringify(activated));
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : "The host could not activate this workflow.");
+      setActionError(cause instanceof Error ? cause.message : "The host could not publish this workflow.");
     } finally {
       setBusy(null);
     }
-  }, [host, onChange, workflow]);
+  }, [canValidateSavedDraft, host, onChange, workflow]);
 
   const handleRun = useCallback(async () => {
     if (!workflow || !host?.run || workflow.lifecycle !== "active") return;
@@ -952,7 +1095,7 @@ export function WorkflowStudio({
   }
 
   const canActivate = Boolean(host?.activate && workflow.lifecycle === "draft");
-  const canRun = Boolean(host?.run && workflow.lifecycle === "active");
+  const canRun = Boolean((host?.run || onOpenRuns) && workflow.lifecycle === "active");
   const issueCount = validation?.issues.length ?? 0;
 
   return (
@@ -966,37 +1109,48 @@ export function WorkflowStudio({
           </div>
         </div>}
         <div className="as-wf-header__actions">
-          <button type="button" className="as-wf-button" onClick={() => void handleValidate()} disabled={busy !== null}><CheckCircle2 size={15} />{host?.validate ? "Validate" : "Check structure"}</button>
-          {canActivate ? <button type="button" className="as-wf-button" onClick={() => void handleActivate()} disabled={busy !== null || !validateWorkflowGraph(workflow, { forActivation: true }).ok}><Check size={15} />Activate</button> : null}
-          {canRun ? <button type="button" className="as-wf-button as-wf-button--primary" onClick={() => void handleRun()} disabled={busy !== null}><Play size={15} />{busy === "run" ? "Starting…" : "Run"}</button> : null}
+          <button type="button" className="as-wf-button" onClick={() => void handleValidate()} disabled={busy !== null}><CheckCircle2 size={15} />{host?.validate && canValidateSavedDraft ? "Validate" : "Check structure"}</button>
+          {canActivate ? <button type="button" className="as-wf-button" onClick={() => void handleActivate()} disabled={busy !== null || !validateWorkflowGraph(workflow, { forActivation: true }).ok}><Check size={15} />{busy === "activate" ? "Publishing…" : "Publish"}</button> : null}
+          {canRun ? <button type="button" className="as-wf-button as-wf-button--primary" onClick={() => host?.run ? void handleRun() : onOpenRuns?.()} disabled={busy !== null}><Play size={15} />{busy === "run" ? "Starting…" : "Run"}</button> : null}
           {canEdit ? <button type="button" className="as-wf-button as-wf-button--primary" onClick={() => void handleSave()} disabled={busy !== null || !dirty}><Save size={15} />{busy === "save" ? "Saving…" : dirty ? "Save draft" : "Saved"}</button> : <span className="as-wf-readonly"><ShieldCheck size={14} />View only</span>}
         </div>
       </header>
 
       {actionError ? <div className="as-wf-action-error" role="alert"><AlertCircle size={15} />{actionError}<button type="button" onClick={() => setActionError(null)} aria-label="Dismiss error"><X size={14} /></button></div> : null}
 
-      <div className="as-wf-studio-body" data-inspector-open={inspectorOpen}>
+      <div className="as-wf-studio-body" data-inspector-open={inspectorOpen} data-palette-open={paletteOpen}>
+        {paletteOpen ? <WorkflowStepPalette
+          search={nodeSearch}
+          onSearch={setNodeSearch}
+          canEdit={canEdit}
+          capabilities={capabilities}
+          tools={tools}
+          insertMode={insertEdgeIndex !== null}
+          onAdd={addNode}
+          onClose={() => { setPaletteOpen(false); setInsertEdgeIndex(null); }}
+        /> : null}
         <section className="as-wf-editor-main">
           <div className="as-wf-editor-toolbar">
             <div className="as-wf-editor-toolbar__left">
               {canEdit ? (
-                <div className="as-wf-add-wrap">
-                  <button type="button" className="as-wf-button" aria-expanded={paletteOpen} onClick={() => {setInsertEdgeIndex(null);setPaletteOpen((value) => !value);setNodeSearch("")}}><Plus size={15} />{insertEdgeIndex!==null&&paletteOpen?"Insert step":"Add step"}<ChevronDown size={13} /></button>
-                  {paletteOpen ? <div className="as-wf-node-menu" role="menu" aria-label="Choose a workflow step">
-                    <div className="as-wf-picker-search"><Search size={15}/><input autoFocus aria-label="Search steps" placeholder="Search steps…" value={nodeSearch} onChange={event=>setNodeSearch(event.target.value)}/>{nodeSearch&&<button type="button" aria-label="Clear search" onClick={()=>setNodeSearch("")}><X size={13}/></button>}</div>
-                    <div className="as-wf-picker-group"><p>Available steps</p>{NODE_KINDS.filter(kind=>(NODE_META[kind].label+' '+NODE_META[kind].description).toLowerCase().includes(nodeSearch.trim().toLowerCase())).map((kind) => {
-                      const Icon = NODE_META[kind].Icon;
-                      const disabled = kind === "action" && !capabilities.length && !tools.length;
-                      return <button type="button" key={kind} role="menuitem" disabled={disabled} onClick={() => addNode(kind)}><span className={`as-wf-node-menu__icon as-wf-node-menu__icon--${kind}`}><Icon size={16} /></span><span><strong>{NODE_META[kind].label}</strong><small>{disabled ? "No connected actions are available to this account" : NODE_META[kind].description}</small></span><Plus size={14} /></button>;
-                    })}{!NODE_KINDS.some(kind=>(NODE_META[kind].label+' '+NODE_META[kind].description).toLowerCase().includes(nodeSearch.trim().toLowerCase()))&&<p className="as-wf-picker-note">No steps match “{nodeSearch}”. Try another search.</p>}</div>
-                  </div> : null}
-                </div>
+                <button
+                  type="button"
+                  className={"as-wf-button" + (paletteOpen ? " as-wf-button--selected" : "")}
+                  aria-expanded={paletteOpen}
+                  aria-controls="as-wf-step-library"
+                  onClick={() => { setInsertEdgeIndex(null); setPaletteOpen((value) => !value); setNodeSearch(""); }}
+                >
+                  {paletteOpen ? <PanelLeftClose size={15} /> : <PanelLeftOpen size={15} />}
+                  {paletteOpen ? "Hide steps" : "Add step"}
+                </button>
               ) : null}
               <button type="button" className={`as-wf-button${connectMode ? " as-wf-button--selected" : ""}`} disabled={!canEdit || workflow.nodes.length < 2} aria-pressed={connectMode} onClick={() => { setConnectMode((value) => !value); setConnectFrom(null); setSelectedNodeKey(null); setSelectedEdgeIndex(null); }}><GitBranch size={15} />{connectMode ? "Cancel connection" : "Connect steps"}</button>
-              {connectMode && connectFrom ? <span className="as-wf-connect-hint">From {connectFrom}</span> : null}
+              {connectMode ? <span className="as-wf-connect-hint" aria-live="polite">{connectFrom
+                ? "From " + (workflow.nodes.find((node) => node.nodeKey === connectFrom)?.title || "step") + " · choose the next step"
+                : "Choose the starting step"}</span> : null}
             </div>
             <div className="as-wf-editor-toolbar__right">
-              <span>{workflow.nodes.length} nodes</span><span>{workflow.edges.length} connections</span>
+              <span>{workflow.nodes.length} {workflow.nodes.length === 1 ? "step" : "steps"}</span><span>{workflow.edges.length} {workflow.edges.length === 1 ? "connection" : "connections"}</span>
               <button type="button" className="as-wf-icon-button" onClick={() => setInspectorOpen((value) => !value)} aria-label={inspectorOpen ? "Hide inspector" : "Show inspector"}>{inspectorOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}</button>
             </div>
           </div>
@@ -1026,7 +1180,7 @@ export function WorkflowStudio({
 
         {inspectorOpen ? (
           <aside className="as-wf-inspector">
-            <div className="as-wf-inspector-header"><strong>{selectedNode ? "Node properties" : selectedEdge ? "Connection properties" : "Properties"}</strong><button type="button" className="as-wf-icon-button" aria-label="Close properties" onClick={()=>setInspectorOpen(false)}><X size={16}/></button></div>
+            <div className="as-wf-inspector-header"><strong>{selectedNode ? "Step settings" : selectedEdge ? "Connection settings" : "Workflow settings"}</strong><button type="button" className="as-wf-icon-button" aria-label="Close properties" onClick={()=>setInspectorOpen(false)}><X size={16}/></button></div>
             <WorkflowInspector
               graph={workflow}
               selectedNode={selectedNode}
@@ -1035,7 +1189,6 @@ export function WorkflowStudio({
               canEdit={canEdit}
               capabilities={capabilities}
               tools={tools}
-              agentProfiles={agentProfiles}
               onGraphChange={emitChange}
               onDeleteNode={deleteNode}
               onDeleteEdge={deleteEdge}

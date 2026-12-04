@@ -212,6 +212,8 @@ export type WorkflowRunStep = {
 export type WorkflowStudioHost = {
   saveDraft?: (graph: WorkflowGraph) => Promise<WorkflowGraph>;
   validate?: (graph: WorkflowGraph) => Promise<WorkflowValidationResult>;
+  /** The host validates the saved revision, not the in-memory graph. */
+  validationUsesSavedDraft?: boolean;
   activate?: (graph: WorkflowGraph) => Promise<WorkflowGraph>;
   run?: (graph: WorkflowGraph, input?: Record<string, unknown>) => Promise<WorkflowRunSummary>;
 };
@@ -225,6 +227,7 @@ export type WorkflowStudioProps = {
   readOnly?: boolean;
   capabilities?: WorkflowCapabilityOption[];
   tools?: WorkflowToolOption[];
+  /** Kept for host compatibility; this editor does not offer external agent profiles. */
   agentProfiles?: WorkflowAgentProfileOption[];
   run?: WorkflowRunSummary | null;
   runSteps?: WorkflowRunStep[];

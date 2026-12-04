@@ -28,3 +28,15 @@ test('local workflow preview keeps editing in memory and disables live execution
   assert.match(runPanel, /if\(previewMode\) return/);
   assert.match(runPanel, /Publishing, scheduling, approvals and runtime controls remain disconnected/);
 });
+
+
+test('workflow editor delegates live validation and publishing to the canonical runtime', () => {
+  assert.match(source, /import \{ WorkflowRunPanel, workflowCommand \}/);
+  assert.match(source, /validationUsesSavedDraft: true/);
+  assert.match(source, /validate: async \(saved\) =>/);
+  assert.match(source, /saved\.id, 'analyze', \{\}/);
+  assert.match(source, /activate: async \(next: WorkflowGraph\)/);
+  assert.match(source, /saved\.id, 'publish', \{ revision: saved\.revision \}/);
+  assert.match(source, /!localPreview/);
+  assert.match(source, /onOpenRuns=\{\(\)=>/);
+});
