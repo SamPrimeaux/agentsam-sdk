@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Register the first-party AgentSam Remote Control MCP transport identity.
 -- Tools and permissions remain exclusively in the canonical AgentSam registries.
 

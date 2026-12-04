@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Google Cloud is an account-owned OAuth connection, not a shared platform
 -- service account or a baked-in project. The selected Google identity and
 -- project are persisted separately from the portable runtime adapter.
