@@ -9,6 +9,14 @@
 
 An AgentSam-assisted spatial design and CAD workspace for creating, inspecting, iterating, and validating structured design artifacts across product, fabrication, robotics, and spatial workflows.
 
+## Residential design and development — product scope expansion (2026-12-03)
+
+The primary initial product outcome is now an editable, measurable, revisioned residential design and documentation project, not an isolated geometry or world viewer. PrimeTech is the umbrella product direction; CAD Creator is the current application. Architects, residential designers, drafters, engineers and builders join the existing creator audience. The required interface includes a project browser, contextual drafting and building tools, editable 2D/3D views, source-aware properties, documentation/sheets, schedules, quantities, spatial analysis and review/export. Specialized disciplines and construction lifecycle integrations are phased, not asserted as available.
+
+The [Residential Development Product Plan](../architecture/primetech/RESIDENTIAL_DEVELOPMENT_PLAN.md) specifies the A–Z project lifecycle, required authoring workspaces, diagram types, architecture boundaries, ordered R00–R11 batches and observable acceptance criteria. It extends the shared W00–W07 editor roadmap without replacing it. CAD Creator remains SDK-owned; specialized execution graduates into CAD Machinery only through its existing ownership and verification gates.
+
+For the first authoring milestone, the user must create/open a project, draw and modify real geometry with precise measurements, undo/redo, save, reopen and inspect the same source-backed revision on the actual application host. A render, preview or isolated API call does not satisfy this gate. Residential design graduation additionally requires coordinated model-derived drawing sheets, schedules, quantities and spatial analysis, with source revisions and review status. Permit-ready, sealed or certified engineering outputs are not claimed; qualified professional review and actual authority approvals remain external.
+
 ## Target users
 
 - makers
