@@ -52,6 +52,7 @@ function createDb() {
       password_hash TEXT NOT NULL,
       salt TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'active',
+      default_account_id TEXT,
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE TABLE auth_sessions (
@@ -78,8 +79,9 @@ function createDb() {
     CREATE UNIQUE INDEX idx_recovery_one_pending
       ON identity_recovery_attempts(lower(email), channel, purpose) WHERE status='pending';
     INSERT INTO accounts (id, status, updated_at) VALUES ('acct_1', 'active', unixepoch());
-    INSERT INTO auth_users (id, password_hash, salt, status) VALUES ('acct_1', 'oauth', 'oauth', 'active');
-    INSERT INTO auth_sessions (id, user_id) VALUES ('session_1', 'acct_1');
+    INSERT INTO auth_users (id, password_hash, salt, status, default_account_id)
+      VALUES ('user_1', 'oauth', 'oauth', 'active', 'acct_1');
+    INSERT INTO auth_sessions (id, user_id) VALUES ('session_1', 'user_1');
   `);
   return { sqlite, db: wrapD1(sqlite) };
 }
@@ -97,7 +99,7 @@ describe('D1 password recovery', () => {
     const service = createD1PasswordResetService({
       db,
       findEligibleUser: async (email) => email === 'user@example.test'
-        ? { id: 'acct_1', email, name: 'User' }
+        ? { id: 'user_1', accountId: 'acct_1', email, name: 'User' }
         : null,
       hashPassword: async () => ({ hashHex: 'new-password-hash', saltHex: 'new-password-salt' }),
       hashCode: testCodeHasher(),
@@ -122,7 +124,7 @@ describe('D1 password recovery', () => {
       password: 'new-password', confirmPassword: 'new-password',
     });
     assert.deepEqual(confirmed, { ok: true });
-    const updatedUser = sqlite.prepare('SELECT password_hash, salt FROM auth_users WHERE id=?').get('acct_1');
+    const updatedUser = sqlite.prepare('SELECT password_hash, salt FROM auth_users WHERE id=?').get('user_1');
     assert.equal(updatedUser.password_hash, 'new-password-hash');
     assert.equal(updatedUser.salt, 'new-password-salt');
     assert.equal(sqlite.prepare('SELECT status FROM identity_recovery_attempts').get().status, 'consumed');
@@ -140,7 +142,7 @@ describe('D1 password recovery', () => {
     const service = createD1PasswordResetService({
       db,
       findEligibleUser: async (email) => email === 'user@example.test'
-        ? { id: 'acct_1', email, name: 'User' }
+        ? { id: 'user_1', accountId: 'acct_1', email, name: 'User' }
         : null,
       hashPassword: async () => ({ hashHex: 'hash', saltHex: 'salt' }),
       hashCode: testCodeHasher(),

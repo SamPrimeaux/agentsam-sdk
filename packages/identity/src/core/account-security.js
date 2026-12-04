@@ -106,6 +106,9 @@ export function publicSession(row, currentSessionId) {
 const PROFILE_LIMITS = Object.freeze({
   displayName: 80,
   avatarUrl: 2048,
+  avatarSource: 16,
+  avatarCompanionId: 120,
+  profilePhotoUrl: 2048,
   timezone: 64,
   notificationEmail: 254,
 });
@@ -121,6 +124,9 @@ export function validateProfilePatch(body = {}) {
   const fields = [
     ['displayName', 'display_name'],
     ['avatarUrl', 'avatar_url'],
+    ['avatarSource', 'avatar_source'],
+    ['avatarCompanionId', 'avatar_companion_id'],
+    ['profilePhotoUrl', 'profile_photo_url'],
     ['timezone', 'timezone'],
     ['notificationEmail', 'notification_email'],
   ];
@@ -130,8 +136,17 @@ export function validateProfilePatch(body = {}) {
     const value = raw === null ? null : String(raw).trim();
     if (value && value.length > PROFILE_LIMITS[camel]) return { ok: false, error: 'field_too_long', field: camel };
     if (camel === 'displayName' && !value) return { ok: false, error: 'display_name_required', field: camel };
-    if (camel === 'avatarUrl' && value && !/^https:\/\//i.test(value)) {
-      return { ok: false, error: 'avatar_url_must_be_https', field: camel };
+    if ((camel === 'avatarUrl' || camel === 'profilePhotoUrl') && value) {
+      const localAsset = /^\/(?!\/)[a-zA-Z0-9_./-]+$/.test(value) && !value.includes('..');
+      if (!localAsset && !/^https:\/\//i.test(value)) {
+        return { ok: false, error: 'avatar_url_must_be_https', field: camel };
+      }
+    }
+    if (camel === 'avatarSource' && value && !['photo', 'companion'].includes(value)) {
+      return { ok: false, error: 'avatar_source_invalid', field: camel };
+    }
+    if (camel === 'avatarCompanionId' && value && !/^[a-z0-9][a-z0-9._:-]{0,119}$/i.test(value)) {
+      return { ok: false, error: 'avatar_companion_invalid', field: camel };
     }
     if (camel === 'notificationEmail' && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
       return { ok: false, error: 'notification_email_invalid', field: camel };

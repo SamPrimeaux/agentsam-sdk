@@ -56,7 +56,8 @@ function wrap(sqlite) {
   };
 }
 
-function iamProductionShapedSql() {
+function iamProductionShapedSql({ legacyBackupFlags = true } = {}) {
+  const backupLegacyColumns = legacyBackupFlags ? 'person_uuid TEXT, used INTEGER DEFAULT 0, expires_at INTEGER' : 'expires_at INTEGER';
   return `
 CREATE TABLE accounts (
   id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'human', email TEXT UNIQUE,
@@ -69,7 +70,7 @@ CREATE TABLE auth_users (
   id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT, password_hash TEXT NOT NULL, salt TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now')), updated_at TEXT DEFAULT (datetime('now')),
   is_superadmin INTEGER DEFAULT 0, status TEXT DEFAULT 'active', display_name TEXT, avatar_url TEXT,
-  timezone TEXT DEFAULT 'America/Chicago', role TEXT NOT NULL DEFAULT 'member', notification_email TEXT);
+  timezone TEXT DEFAULT 'America/Chicago', role TEXT NOT NULL DEFAULT 'member', notification_email TEXT, default_account_id TEXT);
 CREATE TABLE auth_sessions (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires_at TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now')), email TEXT, provider TEXT DEFAULT 'email',
@@ -77,7 +78,7 @@ CREATE TABLE auth_sessions (
   type TEXT NOT NULL DEFAULT 'browser');
 CREATE TABLE user_backup_codes (
   id TEXT PRIMARY KEY, user_id TEXT NOT NULL, code_hash TEXT NOT NULL, used_at INTEGER, created_at INTEGER,
-  person_uuid TEXT, used INTEGER DEFAULT 0, expires_at INTEGER);
+  ${backupLegacyColumns});
 CREATE TABLE auth_event_log (
   id TEXT PRIMARY KEY, user_id TEXT, account_id TEXT, event_type TEXT, status TEXT, provider TEXT,
   ip_hash TEXT, user_agent_hash TEXT, metadata_json TEXT, created_at INTEGER);
@@ -160,6 +161,29 @@ async function runAccountSuite(adapter, label) {
   assert.equal(body.profile.displayName, 'Renamed Owner');
   assert.equal(body.profile.timezone, 'Europe/Paris');
   assert.equal(body.profile.notificationEmail, 'alerts@example.test');
+  res = await call(adapter, 'PATCH', '/api/account/profile', {
+    session: owner.session, body: { avatarUrl: '/brand/inneranimal-companions/v1/geaux/avatars/geaux-avatar-128.png' },
+  });
+  assert.equal(res.status, 200, `${label}: account-owned companion avatar path`);
+  assert.equal((await res.json()).profile.avatarUrl, '/brand/inneranimal-companions/v1/geaux/avatars/geaux-avatar-128.png');
+
+  // Sign-in email changes require current-password confirmation and update the owner account.
+  res = await call(adapter, 'POST', '/api/account/email', {
+    session: owner.session, body: { email: `new-${label}@example.test`, current_password: 'wrong-password' },
+  });
+  assert.equal(res.status, 403, `${label}: email change rejects a wrong password`);
+  res = await call(adapter, 'POST', '/api/account/email', {
+    session: owner.session, body: { email: member.user.email, current_password: PASSWORD },
+  });
+  assert.equal(res.status, 409, `${label}: email change rejects an address already in use`);
+  res = await call(adapter, 'POST', '/api/account/email', {
+    session: owner.session, body: { email: `new-${label}@example.test`, current_password: PASSWORD },
+  });
+  assert.equal(res.status, 200, `${label}: email change`);
+  body = await res.json();
+  assert.equal(body.profile.email, `new-${label}@example.test`);
+  assert.equal((await adapter.findUserByEmail(`new-${label}@example.test`)).id, owner.user.id);
+  owner.user.email = `new-${label}@example.test`;
 
   // Sessions: second device, list, revoke it, cannot revoke someone else's.
   const second = await adapter.createSession({ userId: owner.user.id, email: owner.user.email, provider: 'email' });
@@ -257,6 +281,55 @@ describe('account self-service API', () => {
     const adapter = createIamCompatIdentityAdapter(wrap(sqlite));
     const { owner, member } = await runAccountSuite(adapter, 'iam');
 
+    // Backup-code login must respect account-level suspension, not just auth-user status.
+    const issued = await call(adapter, 'POST', '/api/account/backup-codes', {
+      session: owner.session, body: { current_password: PASSWORD },
+    });
+    const issuedBody = await issued.json();
+    const suspendedCode = issuedBody.codes[0];
+    sqlite.prepare("UPDATE accounts SET status = 'suspended' WHERE id = ?").run(owner.user.id);
+    const suspendedLogin = await call(adapter, 'POST', '/api/auth/backup-code', {
+      body: { email: owner.user.email, code: suspendedCode },
+    });
+    assert.equal(suspendedLogin.status, 401, 'suspended owner account cannot sign in with a backup code');
+    assert.equal(sqlite.prepare('SELECT used_at FROM user_backup_codes WHERE user_id = ? AND code_hash = ?').get(
+      owner.user.id, await sha256Hex(canonicalBackupCode(suspendedCode)),
+    ).used_at, null, 'rejected login does not consume the code');
+    sqlite.prepare("UPDATE accounts SET status = 'active' WHERE id = ?").run(owner.user.id);
+    const restoredLogin = await call(adapter, 'POST', '/api/auth/backup-code', {
+      body: { email: owner.user.email, code: suspendedCode },
+    });
+    assert.equal(restoredLogin.status, 200, 'the same code remains usable after account reactivation');
+    const consumedLegacyFlag = sqlite.prepare('SELECT used, used_at FROM user_backup_codes WHERE user_id = ? AND code_hash = ?').get(
+      owner.user.id, await sha256Hex(canonicalBackupCode(suspendedCode)),
+    );
+    assert.equal(consumedLegacyFlag.used, 1, 'legacy used flag stays aligned with used_at');
+    assert.ok(consumedLegacyFlag.used_at);
+
+    // Account profile reads the accounts SSOT, not the auth principal's mirror.
+    sqlite.prepare("UPDATE auth_users SET display_name = 'Identity-only label' WHERE id = ?").run(owner.user.id);
+    assert.equal((await adapter.getAccountProfile(owner.user.id)).displayName, 'Renamed Owner');
+
+    // Companion avatars replace the active image while preserving the uploaded profile photo.
+    const photoUrl = 'https://images.example.test/owner-photo.png';
+    await adapter.updateAccountProfile(owner.user.id, {
+      avatarUrl: photoUrl, avatarSource: 'photo', profilePhotoUrl: photoUrl,
+    });
+    await adapter.updateAccountProfile(owner.user.id, {
+      avatarUrl: '/brand/inneranimal-companions/v1/geaux/avatars/geaux-avatar-128.png',
+      avatarSource: 'companion', avatarCompanionId: 'geaux',
+    });
+    let avatarProfile = await adapter.getAccountProfile(owner.user.id);
+    assert.equal(avatarProfile.avatarSource, 'companion');
+    assert.equal(avatarProfile.avatarCompanionId, 'geaux');
+    assert.equal(avatarProfile.profilePhotoUrl, photoUrl);
+    await adapter.updateAccountProfile(owner.user.id, {
+      avatarUrl: photoUrl, avatarSource: 'photo', avatarCompanionId: null,
+    });
+    avatarProfile = await adapter.getAccountProfile(owner.user.id);
+    assert.equal(avatarProfile.avatarSource, 'photo');
+    assert.equal(avatarProfile.avatarUrl, photoUrl);
+
     // accounts row of record mirrors the profile.
     const acct = sqlite.prepare('SELECT display_name, timezone FROM accounts WHERE id = ?').get(owner.user.id);
     assert.equal(acct.display_name, 'Renamed Owner');
@@ -275,6 +348,25 @@ describe('account self-service API', () => {
     assert.equal(patch.status, 403);
     sqlite.prepare('UPDATE auth_users SET is_superadmin = 1 WHERE id = ?').run(owner.user.id);
     assert.equal(await adapter.canManageCompany(owner.user.id), true);
+  });
+
+  it('supports the canonical IAM backup-code schema without legacy used columns', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(iamProductionShapedSql({ legacyBackupFlags: false }));
+    const adapter = createIamCompatIdentityAdapter(wrap(sqlite));
+    const { user, session } = await seedUser(adapter, 'canonical-backup@example.test');
+    const generated = await call(adapter, 'POST', '/api/account/backup-codes', {
+      session, body: { current_password: PASSWORD },
+    });
+    assert.equal(generated.status, 200);
+    const { codes } = await generated.json();
+    const login = await call(adapter, 'POST', '/api/auth/backup-code', {
+      body: { email: user.email, code: codes[0] },
+    });
+    assert.equal(login.status, 200);
+    const status = await adapter.getBackupCodeStatus(user.id);
+    assert.equal(status.remaining, 9);
+    sqlite.close();
   });
 
   it('reports a missing account-security schema honestly instead of 500', async () => {
