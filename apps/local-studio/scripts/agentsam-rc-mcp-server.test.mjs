@@ -1,0 +1,539 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition, resolveStudioMcpRoutePaths } from '../backend/worker/agentsam-rc-mcp-server.js';
+import { resolveManifestRouteNamespace } from '../backend/worker/manifest-route-namespace.js';
+import { mintStudioCredential } from '../backend/worker/agentsam-credentials-mint.js';
+import { migrationEngine } from './migration-plan.mjs';
+
+const ORIGIN = 'https://studio.customer.example';
+const APP_MANIFEST = JSON.parse(readFileSync(new URL('../agentsam.app.json', import.meta.url), 'utf8'));
+const MCP_ROUTES = resolveManifestRouteNamespace(APP_MANIFEST, 'mcp');
+const ROUTES = resolveStudioMcpRoutePaths(MCP_ROUTES);
+const MCP_PLUGIN_KEY = APP_MANIFEST.integrations?.mcp?.plugin_key;
+const A = 'au_alpha';
+const B = 'au_bravo';
+const callbackUrl = ORIGIN + '/api/plugins/oauth/callback';
+const DEFAULT_READ_SCOPES = [
+  'platform.read', 'platform.audit', 'agent.read', 'workflow.read',
+  'work.project.read', 'terminal.read', 'mcp.servers.read',
+];
+const WRITE_SCOPE = 'mcp.servers.write';
+
+const handlers = {
+  'test.echo': async ({ args, context }) => ({ echo: args.message, account_id: context.accountId }),
+  'test.write': async ({ args, context }) => ({ written: args.value, account_id: context.accountId }),
+  'test.alpha': async ({ args, context }) => ({ owner: 'alpha', value: args.value, account_id: context.accountId }),
+  'test.bravo': async ({ args, context }) => ({ owner: 'bravo', value: args.value, account_id: context.accountId }),
+};
+
+function fixture() {
+  const sqlite = new DatabaseSync(':memory:');
+  for (const file of [
+    '0001_agentsam_plugin_runtime.sql',
+    '0022_agentsam_plugin_registry.sql',
+    '0023_agentsam_plugin_install_health.sql',
+    '20261202_plugin_built_in_and_categories.sql',
+  ]) {
+    sqlite.exec(readFileSync(new URL('../../../migrations/d1/' + file, import.meta.url), 'utf8'));
+  }
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1348_agentsam_public_plugin_oauth.sql', import.meta.url), 'utf8'));
+  sqlite.exec(`
+    CREATE TABLE accounts(id TEXT PRIMARY KEY,email TEXT,display_name TEXT);
+    CREATE TABLE agentsam_api_credentials(
+      id TEXT PRIMARY KEY,account_id TEXT NOT NULL,credential_hash TEXT NOT NULL UNIQUE,prefix TEXT NOT NULL,label TEXT NOT NULL,
+      authority_type TEXT NOT NULL DEFAULT 'service',client_type TEXT NOT NULL DEFAULT 'ci',subject_type TEXT NOT NULL,
+      subject_id TEXT NOT NULL,scopes_json TEXT NOT NULL DEFAULT '[]',max_files INTEGER,max_embed_chars INTEGER,
+      allowed_embedding_profiles_json TEXT,created_at_unix INTEGER NOT NULL DEFAULT (unixepoch()),expires_at_unix INTEGER,
+      revoked_at_unix INTEGER,last_used_at_unix INTEGER,minted_by TEXT,rotated_from TEXT
+    );
+    INSERT INTO accounts(id,email,display_name) VALUES
+      ('${A}','alpha@example.test','Alpha'),('${B}','bravo@example.test','Bravo');
+    CREATE TABLE agentsam_account_policy(
+      account_id TEXT PRIMARY KEY,approval_mode TEXT NOT NULL DEFAULT 'ask',mcp_enabled INTEGER NOT NULL DEFAULT 1,
+      network_enabled INTEGER NOT NULL DEFAULT 1,max_tool_risk TEXT NOT NULL DEFAULT 'medium'
+    );
+    INSERT INTO agentsam_account_policy(account_id,approval_mode,mcp_enabled,network_enabled,max_tool_risk)
+      VALUES ('${A}','auto',1,1,'medium'),('${B}','auto',1,1,'medium');
+    CREATE TABLE agentsam_mcp_allowlist(
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL,workspace_id TEXT NOT NULL DEFAULT '',tool_key TEXT NOT NULL,
+      agentsam_tools_id TEXT,notes TEXT,is_allowed INTEGER NOT NULL DEFAULT 1,requires_approval INTEGER NOT NULL DEFAULT 0,
+      preference TEXT NOT NULL DEFAULT 'allow',granted_by TEXT,max_calls_per_day INTEGER,agent_id TEXT,risk_level_override TEXT,
+      UNIQUE(user_id,workspace_id,tool_key)
+    );
+    CREATE TABLE projects(
+      id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT,client_name TEXT,project_type TEXT,status TEXT,
+      tech_stack TEXT,design_system_version TEXT,launch_date TEXT,priority INTEGER,created_at TEXT,updated_at TEXT,account_id TEXT
+    );
+    CREATE TABLE agentsam_agent_run(
+      id TEXT PRIMARY KEY,account_id TEXT NOT NULL,mode TEXT NOT NULL,status TEXT NOT NULL,source_client TEXT,surface TEXT,model_key TEXT,
+      created_at_unix INTEGER,started_at_unix INTEGER,completed_at_unix INTEGER,latency_ms INTEGER,
+      model_call_count INTEGER,tool_call_count INTEGER,input_tokens INTEGER,output_tokens INTEGER,cost_usd REAL,error_code TEXT
+    );
+    CREATE TABLE agentsam_workflows(
+      id TEXT PRIMARY KEY,workflow_key TEXT NOT NULL,revision INTEGER,scope_type TEXT,account_id TEXT,display_name TEXT,description TEXT,
+      entry_node_key TEXT,lifecycle TEXT,input_schema_json TEXT,output_schema_json TEXT,created_at INTEGER,updated_at INTEGER,project_id TEXT
+    );
+    CREATE TABLE agentsam_workflow_nodes(
+      id TEXT PRIMARY KEY,workflow_id TEXT NOT NULL,node_key TEXT NOT NULL,node_kind TEXT NOT NULL,title TEXT NOT NULL,
+      description TEXT,resolution_mode TEXT,capability_key TEXT,pinned_tool_id TEXT,timeout_ms INTEGER,config_json TEXT DEFAULT '{}',
+      input_schema_json TEXT DEFAULT '{}',output_schema_json TEXT DEFAULT '{}',retry_policy_json TEXT DEFAULT '{}',ui_json TEXT DEFAULT '{}',
+      created_at INTEGER,updated_at INTEGER
+    );
+    CREATE TABLE agentsam_workflow_edges(
+      id TEXT PRIMARY KEY,workflow_id TEXT NOT NULL,from_node_key TEXT NOT NULL,to_node_key TEXT NOT NULL,
+      condition_type TEXT,priority INTEGER,is_fallback INTEGER,created_at INTEGER,updated_at INTEGER
+    );
+    CREATE TABLE agentsam_workflow_runs(
+      id TEXT PRIMARY KEY,workflow_id TEXT NOT NULL,account_id TEXT NOT NULL,trigger_kind TEXT,status TEXT,waiting_reason TEXT,
+      input_json TEXT DEFAULT '{}',output_json TEXT DEFAULT '{}',error_json TEXT DEFAULT '{}',created_at INTEGER,
+      started_at INTEGER,completed_at INTEGER,project_id TEXT
+    );
+    CREATE TABLE terminal_instances(
+      id TEXT PRIMARY KEY,account_id TEXT NOT NULL,name TEXT,provider TEXT,substrate TEXT,provider_product TEXT,lifecycle TEXT,
+      hostname TEXT,platform TEXT,arch TEXT,hw_model TEXT,status TEXT,expires_at INTEGER,last_seen_at INTEGER,created_at INTEGER,updated_at INTEGER
+    );
+    CREATE TABLE terminal_connections(
+      id TEXT PRIMARY KEY,account_id TEXT NOT NULL,instance_id TEXT NOT NULL,name TEXT,runtime_adapter TEXT,transport TEXT,
+      auth_mode TEXT,is_default INTEGER,is_active INTEGER,priority INTEGER,health_status TEXT,health_checked_at INTEGER
+    );
+    CREATE TABLE agentsam_approval_queue(
+      id TEXT PRIMARY KEY,account_id TEXT NOT NULL,approval_type TEXT,risk_level TEXT,status TEXT,action_summary TEXT,
+      workflow_key TEXT,tool_name TEXT,tool_key TEXT,capability_key TEXT,workflow_run_id TEXT,created_at INTEGER,expires_at INTEGER
+    );
+  `);
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1409_studio_mcp_capabilities.sql', import.meta.url), 'utf8'));
+
+  const capabilityRows = [
+    ['platform.read', 'platform', 'read', 'Read account-scoped registered tools.', 0],
+    ['platform.audit', 'platform', 'audit', 'Read audit summaries.', 0],
+    ['agent.read', 'agent', 'read', 'Read agent activity.', 0],
+    ['workflow.read', 'workflow', 'read', 'Read account-owned workflows.', 0],
+    ['work.project.read', 'work.project', 'read', 'Read account-owned projects.', 0],
+    ['terminal.read', 'terminal', 'read', 'Read execution job status and retained terminal output.', 0],
+    ['terminal.execute', 'terminal', 'execute', 'Execute a command on an account-selected runtime connection.', 1],
+  ];
+  const insertCapability = sqlite.prepare(`
+    INSERT OR IGNORE INTO agentsam_capabilities(capability_key,domain,verb,description,is_mutating)
+    VALUES (?,?,?,?,?)
+  `);
+  for (const row of capabilityRows) insertCapability.run(...row);
+
+  const insertTool = sqlite.prepare(`
+    INSERT INTO agentsam_tools(
+      id,tool_name,display_name,tool_category,handler_type,description,input_schema,handler_config,intent_tags,
+      risk_level,requires_approval,requires_confirmation,is_active,is_degraded,sort_priority,is_global,tool_key,
+      capability_key,handler_key,task_type,domain,capability_tier,oauth_visible,dispatch_target,connector_visible,
+      connector_priority,connector_access_class,account_id,plugin_key,plugin_id,updated_at_unix
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  `);
+  const addTool = ({ id, name, key, handler, capability, accountId = null, oauthVisible = 1, access = 'read',
+    risk = 'low', requiresApproval = 0, active = 1, degraded = 0, schema = null }) => {
+    insertTool.run(
+      id, name, key.split('.').at(-1), 'test', 'integrations', `Test tool ${key}`,
+      JSON.stringify(schema || { type: 'object', properties: { value: { type: 'string' } }, additionalProperties: false }),
+      JSON.stringify({ mcp_annotations: { readOnlyHint: access === 'read', idempotentHint: access === 'read' } }),
+      '[]', risk, requiresApproval, 0, active, degraded, 10, 1, key, capability, handler, 'tool_use',
+      'test', 'common', oauthVisible, 'native', 0, 10, access, accountId, null, null, Math.floor(Date.now() / 1000),
+    );
+    sqlite.prepare(`INSERT INTO agentsam_tool_capabilities(tool_id,capability_key,requirement_type,is_primary)
+      VALUES (?,?,'required',1)`).run(id, capability);
+  };
+  addTool({ id: 'ast_echo', name: 'test_echo', key: 'agentsam.test.echo', handler: 'test.echo', capability: 'platform.read',
+    schema: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'], additionalProperties: false } });
+  addTool({ id: 'ast_write', name: 'test_write', key: 'agentsam.test.write', handler: 'test.write', capability: WRITE_SCOPE,
+    access: 'write', risk: 'medium', requiresApproval: 1, accountId: A,
+    schema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false } });
+  addTool({ id: 'ast_alpha', name: 'test_alpha', key: 'agentsam.test.alpha', handler: 'test.alpha', capability: 'platform.read', accountId: A });
+  addTool({ id: 'ast_bravo', name: 'test_bravo', key: 'agentsam.test.bravo', handler: 'test.bravo', capability: 'platform.read', accountId: B });
+  addTool({ id: 'ast_hidden', name: 'test_hidden', key: 'agentsam.test.hidden', handler: 'test.echo', capability: 'platform.read', accountId: A, oauthVisible: 0 });
+  addTool({ id: 'ast_degraded', name: 'test_degraded', key: 'agentsam.test.degraded', handler: 'test.echo', capability: 'platform.read', accountId: A, degraded: 1 });
+  addTool({ id: 'ast_inactive', name: 'test_inactive', key: 'agentsam.test.inactive', handler: 'test.echo', capability: 'platform.read', accountId: A, active: 0 });
+  addTool({ id: 'ast_terminal_local', name: 'agentsam_terminal_local', key: 'agentsam_terminal_local', handler: 'terminal_local', capability: 'terminal.execute', access: 'write', risk: 'high' });
+  addTool({ id: 'ast_terminal_remote', name: 'agentsam_terminal_remote', key: 'agentsam_terminal_remote', handler: 'terminal_remote', capability: 'terminal.execute', access: 'write', risk: 'high' });
+  addTool({ id: 'ast_terminal_sandbox', name: 'agentsam_terminal_sandbox', key: 'agentsam_terminal_sandbox', handler: 'terminal_sandbox', capability: 'terminal.execute', access: 'write', risk: 'high' });
+  addTool({ id: 'ast_terminal_output', name: 'agentsam_terminal_output_get', key: 'agentsam_terminal_output_get', handler: 'terminal.output.get', capability: 'terminal.read', oauthVisible: 0 });
+
+  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
+    VALUES ('allow_echo_a',?,'','agentsam.test.echo',1,0,'allow','user')`).run(A);
+  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
+    VALUES ('allow_echo_b',?,'','agentsam.test.echo',1,0,'allow','user')`).run(B);
+  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
+    VALUES ('allow_alpha',?,'','agentsam.test.alpha',1,0,'allow','user')`).run(A);
+  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
+    VALUES ('allow_bravo',?,'','agentsam.test.bravo',1,0,'allow','user')`).run(B);
+
+  sqlite.exec(`CREATE VIEW v_agentsam_tools_runtime AS
+    SELECT tools.*,
+      COALESCE((SELECT json_group_array(json_object(
+        'capability_key',mapping.capability_key,'requirement_type',mapping.requirement_type,'is_primary',mapping.is_primary
+      )) FROM agentsam_tool_capabilities mapping WHERE mapping.tool_id=tools.id),'[]') AS capabilities_json
+    FROM agentsam_tools tools;`);
+
+  const DB = {
+    prepare(sql) {
+      const statement = sqlite.prepare(sql);
+      let params = [];
+      const bound = {
+        bind(...values) { params = values; return bound; },
+        first() { return statement.get(...params) || null; },
+        all() { return { results: statement.all(...params) }; },
+        run() { const result = statement.run(...params); return { success: true, meta: { changes: result.changes } }; },
+      };
+      return bound;
+    },
+    async batch(statements) {
+      const output = [];
+      sqlite.exec('BEGIN');
+      try {
+        for (const statement of statements) output.push(statement.run());
+        sqlite.exec('COMMIT');
+      } catch (error) {
+        sqlite.exec('ROLLBACK');
+        throw error;
+      }
+      return output;
+    },
+  };
+  return { sqlite, env: { DB, VAULT_MASTER_KEY: 'v1.' + Buffer.alloc(32, 9).toString('base64') } };
+}
+
+const ctxFor = (user = A, extra = {}) => ({
+  routes: MCP_ROUTES,
+  loginPath: '/auth/login',
+  sessionUser: async () => user,
+  sessionAccount: async () => user,
+  handlers,
+  ...extra,
+});
+
+const networkTo = (env, ctx) => async (url, init = {}) => {
+  const response = await handleAgentSamRcMcpServer(new Request(url, init), env, ctx);
+  return response || new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
+};
+const rpc = (env, ctx, token, method, params, id = 1) => networkTo(env, ctx)(ORIGIN + ROUTES.endpoint, {
+  method: 'POST',
+  headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+  body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
+});
+
+function allowForm(query, selectedScopes = DEFAULT_READ_SCOPES) {
+  const form = new URLSearchParams(query);
+  const requested = form.get('scope') || DEFAULT_READ_SCOPES.join(' ');
+  form.delete('scope');
+  form.set('decision', 'allow');
+  form.set('requested_scopes', requested);
+  for (const scope of selectedScopes) if (requested.split(/\s+/).includes(scope)) form.append('scope', scope);
+  return form;
+}
+
+async function authorizeAndExchange(env, ctx, { verifierSeed = 'v'.repeat(50), scopes = DEFAULT_READ_SCOPES } = {}) {
+  const net = networkTo(env, ctx);
+  const registration = await net(ORIGIN + ROUTES.register, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_name: 'MCP test client', redirect_uris: ['https://client.example/cb'] }),
+  });
+  assert.equal(registration.status, 201);
+  const { client_id } = await registration.json();
+  const challenge = createHash('sha256').update(verifierSeed).digest('base64url');
+  const query = new URLSearchParams({
+    response_type: 'code', client_id, redirect_uri: 'https://client.example/cb',
+    code_challenge: challenge, code_challenge_method: 'S256', state: 'st1',
+    resource: ORIGIN + ROUTES.endpoint, scope: scopes.join(' '),
+  });
+  return { net, client_id, challenge, query, verifier: verifierSeed };
+}
+
+async function exchangeAuthorizationCode(net, clientId, code, verifier) {
+  return net(ORIGIN + ROUTES.token, {
+    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, client_id: clientId,
+      redirect_uri: 'https://client.example/cb', code_verifier: verifier }),
+  });
+}
+
+test('the Local Studio manifest owns the Remote Control identity and nested MCP routes', () => {
+  assert.equal(MCP_PLUGIN_KEY, 'agentsam-rc');
+  assert.equal(MCP_ROUTES.endpoint, '/mcp');
+  assert.equal(MCP_ROUTES.oauth.authorize, '/oauth/mcp/authorize');
+  assert.equal(MCP_ROUTES.oauth.legacy.register, '/mcp-oauth/register');
+  assert.equal(ROUTES.authorize, '/oauth/mcp/authorize');
+  assert.equal(ROUTES.protectedResourceMetadata, '/.well-known/oauth-protected-resource/mcp');
+});
+
+test('the studio publishes standard OAuth and protected-resource discovery metadata', async () => {
+  const { env } = fixture();
+  const net = networkTo(env, ctxFor());
+  const protectedMetadata = await (await net(ORIGIN + ROUTES.protectedResourceMetadata)).json();
+  assert.equal(protectedMetadata.resource, ORIGIN + ROUTES.endpoint);
+  assert.deepEqual(protectedMetadata.authorization_servers, [ORIGIN]);
+  assert.ok(protectedMetadata.scopes_supported.includes('platform.read'));
+  const authorizationMetadata = await (await net(ORIGIN + ROUTES.authorizationServerMetadata)).json();
+  assert.equal(authorizationMetadata.issuer, ORIGIN);
+  assert.deepEqual(authorizationMetadata.code_challenge_methods_supported, ['S256']);
+  assert.equal(authorizationMetadata.registration_endpoint, ORIGIN + ROUTES.register);
+  assert.equal(authorizationMetadata.authorization_endpoint, ORIGIN + ROUTES.authorize);
+  assert.equal(authorizationMetadata.token_endpoint, ORIGIN + ROUTES.token);
+  assert.ok(authorizationMetadata.scopes_supported.includes(WRITE_SCOPE));
+  const unauthorized = await rpc(env, ctxFor(), null, 'tools/list', {});
+  assert.equal(unauthorized.status, 401);
+  assert.match(unauthorized.headers.get('www-authenticate'), /oauth-protected-resource\/mcp/);
+});
+
+test('OAuth registration, account consent, PKCE, credential storage and revocation work end to end', async () => {
+  const { sqlite, env } = fixture();
+  const ctx = ctxFor(A);
+  const { net, client_id, query, verifier } = await authorizeAndExchange(env, ctx);
+
+  const consent = await net(ORIGIN + ROUTES.authorize + '?' + query);
+  assert.equal(consent.status, 200);
+  assert.match(await consent.text(), /Connect MCP test client to AgentSam/);
+  const loggedOut = await handleAgentSamRcMcpServer(new Request(ORIGIN + ROUTES.authorize + '?' + query), env, {
+    ...ctx, sessionUser: async () => null, sessionAccount: async () => null,
+  });
+  assert.equal(loggedOut.status, 302);
+  assert.match(loggedOut.headers.get('location'), /auth\/login/);
+
+  const evil = new URLSearchParams(query);
+  evil.set('redirect_uri', 'https://evil.example/cb');
+  assert.equal((await net(ORIGIN + ROUTES.authorize + '?' + evil)).status, 400);
+  const plain = new URLSearchParams(query);
+  plain.set('code_challenge_method', 'plain');
+  assert.match((await net(ORIGIN + ROUTES.authorize + '?' + plain)).headers.get('location'), /error=invalid_request/);
+
+  const form = allowForm(query);
+  const csrf = await net(ORIGIN + ROUTES.authorize, {
+    method: 'POST', headers: { origin: 'https://evil.example', 'content-type': 'application/x-www-form-urlencoded' }, body: form,
+  });
+  assert.equal(csrf.status, 403);
+  const denied = new URLSearchParams(query);
+  denied.set('decision', 'deny');
+  const deny = await net(ORIGIN + ROUTES.authorize, {
+    method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/x-www-form-urlencoded' }, body: denied,
+  });
+  assert.match(deny.headers.get('location'), /error=access_denied/);
+
+  const allow = await net(ORIGIN + ROUTES.authorize, {
+    method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/x-www-form-urlencoded' }, body: form,
+  });
+  const callback = new URL(allow.headers.get('location'));
+  assert.equal(callback.origin + callback.pathname, 'https://client.example/cb');
+  assert.equal(callback.searchParams.get('state'), 'st1');
+  assert.equal(callback.searchParams.get('iss'), ORIGIN);
+  const code = callback.searchParams.get('code');
+  assert.equal((await exchangeAuthorizationCode(net, client_id, code, 'w'.repeat(50))).status, 400);
+  assert.equal((await exchangeAuthorizationCode(net, client_id, code, verifier)).status, 400); // wrong verifier burns code
+
+  const fresh = await net(ORIGIN + ROUTES.authorize, {
+    method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/x-www-form-urlencoded' }, body: form,
+  });
+  const freshCode = new URL(fresh.headers.get('location')).searchParams.get('code');
+  const tokenResponse = await exchangeAuthorizationCode(net, client_id, freshCode, verifier);
+  const grant = await tokenResponse.json();
+  assert.equal(tokenResponse.status, 200);
+  assert.match(grant.access_token, /^aak_/);
+  assert.equal(grant.scope, DEFAULT_READ_SCOPES.join(' '));
+  const stored = sqlite.prepare('SELECT * FROM agentsam_api_credentials').get();
+  assert.equal(stored.account_id, A);
+  assert.notEqual(stored.credential_hash, grant.access_token);
+  assert.ok(stored.expires_at_unix > 0);
+
+  const initialized = await (await rpc(env, ctx, grant.access_token, 'initialize', { protocolVersion: '2025-11-25' })).json();
+  assert.equal(initialized.result.protocolVersion, '2025-11-25');
+  const list = await (await rpc(env, ctx, grant.access_token, 'tools/list', {})).json();
+  assert.deepEqual(list.result.tools.map((tool) => tool.name).sort(), ['agentsam.test.alpha', 'agentsam.test.echo']);
+  const called = await (await rpc(env, ctx, grant.access_token, 'tools/call', {
+    name: 'agentsam.test.echo', arguments: { message: 'hello' },
+  })).json();
+  assert.deepEqual(called.result.structuredContent, { echo: 'hello', account_id: A });
+
+  sqlite.prepare('UPDATE agentsam_api_credentials SET revoked_at_unix=unixepoch()').run();
+  assert.equal((await rpc(env, ctx, grant.access_token, 'tools/list', {})).status, 401);
+});
+
+test('tools/list and tools/call project only active, OAuth-visible, scoped and account-authorized registry tools', async () => {
+  const { env } = fixture();
+  const alphaKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: ['platform.read'] });
+  const alphaList = await (await rpc(env, ctxFor(A), alphaKey.secret_once, 'tools/list', {})).json();
+  assert.deepEqual(alphaList.result.tools.map((tool) => tool.name).sort(), ['agentsam.test.alpha', 'agentsam.test.echo']);
+  assert.deepEqual(alphaList.result.tools.find((tool) => tool.name === 'agentsam.test.echo').inputSchema.required, ['message']);
+  assert.equal(alphaList.result.tools.find((tool) => tool.name === 'agentsam.test.echo').annotations.readOnlyHint, true);
+
+  const writeWithoutScope = await (await rpc(env, ctxFor(A), alphaKey.secret_once, 'tools/call', {
+    name: 'agentsam.test.write', arguments: { value: 'blocked by scope' },
+  })).json();
+  assert.equal(writeWithoutScope.error.code, -32602);
+
+  const bravoKey = await mintStudioCredential(env, { accountId: B, kind: 'account', scopes: ['platform.read'] });
+  const bravoList = await (await rpc(env, ctxFor(B), bravoKey.secret_once, 'tools/list', {})).json();
+  assert.deepEqual(bravoList.result.tools.map((tool) => tool.name).sort(), ['agentsam.test.bravo', 'agentsam.test.echo']);
+  assert.equal(bravoList.result.tools.some((tool) => tool.name === 'agentsam.test.alpha'), false);
+});
+
+test('approval gates and execution receipts are delegated to the generic AgentSam tool runtime', async () => {
+  const { sqlite, env } = fixture();
+  const writeKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: [WRITE_SCOPE] });
+  const list = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/list', {})).json();
+  assert.deepEqual(list.result.tools.map((tool) => tool.name), ['agentsam.test.write']);
+
+  const denied = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/call', {
+    name: 'agentsam.test.write', arguments: { value: 'do not write' },
+  })).json();
+  assert.equal(denied.result.isError, true);
+  assert.match(denied.result.content[0].text, /AGENTSAM_TOOL_NOT_APPROVED|tool_not_approved/);
+  const blockedReceipt = sqlite.prepare(`SELECT status,error_code,source_client FROM agentsam_tool_call_log
+    WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY created_at_unix DESC LIMIT 1`).get(A);
+  assert.equal(blockedReceipt.status, 'blocked');
+  assert.equal(blockedReceipt.source_client, 'agentsamrc-mcp');
+
+  const approvedContext = ctxFor(A, { requireApproval: async () => true });
+  const approved = await (await rpc(env, approvedContext, writeKey.secret_once, 'tools/call', {
+    name: 'agentsam.test.write', arguments: { value: 'approved change' }, id: 2,
+  })).json();
+  assert.deepEqual(approved.result.structuredContent, { written: 'approved change', account_id: A });
+  const successReceipt = sqlite.prepare(`SELECT status,source_client FROM agentsam_tool_call_log
+    WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY rowid DESC LIMIT 1`).get(A);
+  assert.equal(successReceipt.status, 'success');
+  assert.equal(successReceipt.source_client, 'agentsamrc-mcp');
+});
+
+test('the Remote Control plugin definition is registered without seeding platform capabilities or tools', async () => {
+  const { sqlite, env } = fixture();
+  const capabilityCount = sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_capabilities').get().count;
+  const toolCount = sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_tools').get().count;
+  await ensureAgentSamRcMcpDefinition(env, A, ORIGIN, MCP_ROUTES);
+  await ensureAgentSamRcMcpDefinition(env, A, ORIGIN, MCP_ROUTES);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY).count, 1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_capabilities').get().count, capabilityCount);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_tools').get().count, toolCount);
+  const plugin = sqlite.prepare('SELECT * FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY);
+  assert.equal(plugin.endpoint_url, ORIGIN + ROUTES.endpoint);
+  assert.equal(plugin.oauth_connect_url, ORIGIN + ROUTES.connect);
+  assert.equal(JSON.parse(plugin.config_json).scope_source, 'agentsam_capabilities');
+  assert.equal(JSON.parse(plugin.config_json).tool_source, 'v_agentsam_tools_runtime');
+});
+
+test('the Remote Control registry migration registers only the MCP identity, not capabilities or executable tools', () => {
+  const { sqlite } = fixture();
+  const capabilityCount = sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_capabilities').get().count;
+  const toolCount = sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_tools').get().count;
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1430_agentsam_remote_control_registry.sql', import.meta.url), 'utf8'));
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY).count, 1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_capabilities').get().count, capabilityCount);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_tools').get().count, toolCount);
+  const plugin = sqlite.prepare('SELECT * FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY);
+  assert.equal(plugin.transport, 'remote_jsonrpc');
+  assert.equal(plugin.auth_type, 'oauth');
+});
+
+test('Remote Control migration preserves OAuth grants and installations by plugin ID when renaming the legacy identity', () => {
+  const { sqlite } = fixture();
+  const insertPlugin = (id, pluginKey, displayName) => sqlite.prepare(`
+    INSERT INTO agentsam_plugins (id,plugin_key,family_key,version,provider_key,plugin_kind,category,display_name,transport,auth_type)
+    VALUES (?,?, 'connections','1.0.0','agentsam','mcp','developer-tools',?,'remote_jsonrpc','oauth')
+  `).run(id, pluginKey, displayName);
+  insertPlugin('plg_legacy_mcp', 'agentsam-studio-mcp', 'Legacy Studio MCP');
+  insertPlugin('plg_remote_control', 'agentsam-rc', 'AgentSam Remote Control');
+  sqlite.prepare(`INSERT INTO agentsam_plugin_installations (account_id,plugin_id,instance_key,enabled,setup_status)
+    VALUES ('acct_owner','plg_legacy_mcp','catalog-v1',1,'connected')`).run();
+  sqlite.prepare(`INSERT INTO agentsam_plugin_oauth_grants
+    (account_id,plugin_id,client_id,resource_url,issuer_url,credentials_ciphertext,scopes_json,expires_at)
+    VALUES ('acct_owner','plg_legacy_mcp','client-1','https://studio.example/mcp','https://studio.example','ciphertext','[]',9999999999)`).run();
+  sqlite.prepare(`INSERT INTO agentsam_plugin_oauth_states
+    (state_hash,account_id,plugin_id,client_id,verifier_ciphertext,scopes_json,resource_url,redirect_uri,source_client,expires_at)
+    VALUES ('state-1','acct_owner','agentsam-studio-mcp','client-1','verifier','[]','https://studio.example/mcp','https://client.example/callback','as-code',9999999999)`).run();
+
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1430_agentsam_remote_control_registry.sql', import.meta.url), 'utf8'));
+
+  assert.equal(sqlite.prepare(`SELECT plugin_id FROM agentsam_plugin_installations WHERE account_id='acct_owner' AND instance_key='catalog-v1'`).get().plugin_id, 'plg_remote_control');
+  assert.equal(sqlite.prepare(`SELECT plugin_id FROM agentsam_plugin_oauth_grants WHERE account_id='acct_owner'`).get().plugin_id, 'plg_remote_control');
+  assert.equal(sqlite.prepare(`SELECT plugin_id FROM agentsam_plugin_oauth_states WHERE state_hash='state-1'`).get().plugin_id, 'agentsam-rc');
+  assert.equal(sqlite.prepare(`SELECT COUNT(*) AS count FROM agentsam_plugins WHERE plugin_key='agentsam-studio-mcp'`).get().count, 0);
+});
+
+test('terminal tools resolve account-selected runtime lanes instead of embedding providers or machine IDs', () => {
+  const { sqlite } = fixture();
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1430_agentsam_remote_control_registry.sql', import.meta.url), 'utf8'));
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1431_agentsam_terminal_runtime_registry.sql', import.meta.url), 'utf8'));
+  for (const [toolKey, lane] of [
+    ['agentsam_terminal_local', 'local'],
+    ['agentsam_terminal_remote', 'remote'],
+    ['agentsam_terminal_sandbox', 'sandbox'],
+  ]) {
+    const tool = sqlite.prepare('SELECT * FROM agentsam_tools WHERE tool_key=?').get(toolKey);
+    assert.equal(tool.handler_type, 'terminal');
+    assert.equal(tool.handler_key, 'terminal.execute');
+    assert.equal(tool.dispatch_target, 'internal');
+    assert.equal(tool.connector_access_class, 'write');
+    assert.equal(JSON.parse(tool.handler_config).execution_lane, lane);
+    const schema = JSON.parse(tool.input_schema);
+    assert.deepEqual(schema.required, ['command']);
+    assert.equal(schema.properties.connection_id.type, 'string');
+    assert.equal(schema.properties.command.type, 'string');
+    assert.equal(Object.hasOwn(schema.properties, 'provider'), false);
+    assert.equal(Object.hasOwn(schema.properties, 'machine_id'), false);
+    assert.equal(/cloudflare|google_cloud|docker|execos|gcp|container_image/i.test(tool.handler_config), false);
+  }
+  const output = sqlite.prepare('SELECT * FROM agentsam_tools WHERE tool_key=?').get('agentsam_terminal_output_get');
+  assert.equal(output.capability_key, 'terminal.read');
+  assert.equal(output.connector_access_class, 'read');
+  assert.equal(output.handler_key, 'terminal.output.get');
+  assert.equal(sqlite.prepare(`SELECT COUNT(*) AS count FROM agentsam_tool_capabilities
+    WHERE tool_id=? AND capability_key='terminal.read' AND requirement_type='required'`).get(output.id).count, 1);
+});
+
+test('OAuth consent derives selectable permissions from the active capability registry and leaves writes opt-in', async () => {
+  const { env } = fixture();
+  const ctx = ctxFor(A);
+  const scopes = [...DEFAULT_READ_SCOPES, WRITE_SCOPE];
+  const { net, client_id, query, verifier } = await authorizeAndExchange(env, ctx, { scopes });
+  const consent = await net(ORIGIN + ROUTES.authorize + '?' + query);
+  const html = await consent.text();
+  assert.match(html, /mcp\.servers\.write/);
+  assert.match(html, /Read only/);
+  const form = allowForm(query, scopes);
+  const allow = await net(ORIGIN + ROUTES.authorize, {
+    method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/x-www-form-urlencoded' }, body: form,
+  });
+  const code = new URL(allow.headers.get('location')).searchParams.get('code');
+  const token = await exchangeAuthorizationCode(net, client_id, code, verifier);
+  const grant = await token.json();
+  assert.equal(token.status, 200);
+  assert.ok(grant.scope.split(' ').includes(WRITE_SCOPE));
+  const list = await (await rpc(env, ctx, grant.access_token, 'tools/list', {})).json();
+  assert.ok(list.result.tools.some((tool) => tool.name === 'agentsam.test.write'));
+});
+
+test('manifest-defined legacy OAuth aliases continue to serve the canonical handlers', async () => {
+  const { env } = fixture();
+  const net = networkTo(env, ctxFor());
+  const metadata = await (await net(ORIGIN + ROUTES.authorizationServerMetadata)).json();
+  assert.equal(metadata.registration_endpoint, ORIGIN + ROUTES.register);
+  assert.equal(metadata.authorization_endpoint, ORIGIN + ROUTES.authorize);
+  assert.equal(metadata.token_endpoint, ORIGIN + ROUTES.token);
+  const body = JSON.stringify({ client_name: 'Legacy client', redirect_uris: ['https://client.example/cb'] });
+  const canonical = await net(ORIGIN + ROUTES.register, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body,
+  });
+  const legacy = await net(ORIGIN + ROUTES.legacyRegister, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body,
+  });
+  assert.equal(legacy.status, canonical.status);
+  assert.ok(legacy.status < 300);
+  assert.ok((await legacy.json()).client_id);
+  assert.equal((await net(ORIGIN + '/mcp-oauth/nope')).status, 404);
+});
+
+
+test('Remote Control, terminal runtime, and Google Cloud registry migrations are D1-only', () => {
+  for (const file of [
+    '1430_agentsam_remote_control_registry.sql',
+    '1431_agentsam_terminal_runtime_registry.sql',
+    '1432_google_cloud_oauth_connection.sql',
+  ]) {
+    const sql = readFileSync(new URL('../backend/migrations/' + file, import.meta.url), 'utf8');
+    assert.equal(migrationEngine(sql), 'd1', file + ' must not run against the Postgres migration target');
+  }
+});

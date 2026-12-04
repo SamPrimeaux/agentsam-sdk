@@ -69,15 +69,24 @@ function fakeDb({ existingToken = null } = {}) {
                   "https://www.googleapis.com/auth/drive.activity.readonly",
                 ];
                 const calendar = ["https://www.googleapis.com/auth/calendar.events"];
+                const cloud = [
+                  "https://www.googleapis.com/auth/cloud-platform.read-only",
+                  "https://www.googleapis.com/auth/compute.readonly",
+                  "https://www.googleapis.com/auth/cloud-platform",
+                ];
                 const defaults = provider === "google_drive"
                   ? ["openid", "email", "profile", "https://www.googleapis.com/auth/drive.file"]
                   : provider === "google_calendar"
                     ? ["openid", "email", "profile", "https://www.googleapis.com/auth/calendar.events"]
-                    : ["offline_access"];
+                    : provider === "google_cloud"
+                      ? ["openid", "email", "profile", "https://www.googleapis.com/auth/cloud-platform.read-only"]
+                      : ["offline_access"];
                 const available = provider === "google_drive" ? drive
-                  : provider === "google_calendar" ? calendar : ["offline_access"];
+                  : provider === "google_calendar" ? calendar
+                    : provider === "google_cloud" ? cloud : ["offline_access"];
                 const required = provider === "google_drive" ? ["https://www.googleapis.com/auth/drive.file"]
-                  : provider === "google_calendar" ? ["https://www.googleapis.com/auth/calendar.events"] : [];
+                  : provider === "google_calendar" ? ["https://www.googleapis.com/auth/calendar.events"]
+                    : provider === "google_cloud" ? ["https://www.googleapis.com/auth/cloud-platform.read-only"] : [];
                 return { results: [{
                   id: "plg_" + provider,
                   plugin_key: provider.replace("_", "-"),
@@ -110,9 +119,10 @@ const post = (path, body) => new Request("https://agentsam.inneranimalmedia.com"
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}),
 });
 
-test("route matcher only admits the three connector providers", () => {
+test("route matcher admits registered Google Cloud and existing connector providers", () => {
   assert.ok(isConnectorWorkRequest("/api/work/connect/github/start"));
   assert.ok(isConnectorWorkRequest("/api/work/connect/google_calendar/disconnect"));
+  assert.ok(isConnectorWorkRequest("/api/work/connect/google_cloud/start"));
   assert.ok(!isConnectorWorkRequest("/api/work/connect/google_gmail/start"));
   assert.ok(!isConnectorWorkRequest("/api/work/connect/github/start/extra"));
 });
@@ -120,6 +130,7 @@ test("route matcher only admits the three connector providers", () => {
 for (const [key, authHost, cb, prefix] of [
   ["google_drive", "accounts.google.com", "/api/oauth/google/callback", "gdrive_"],
   ["google_calendar", "accounts.google.com", "/api/oauth/google/callback", "gcal_"],
+  ["google_cloud", "accounts.google.com", "/api/oauth/google/callback", "gcp_"],
   ["github", "github.com", "/api/oauth/github/callback", "ghub_"],
 ]) {
   test(`${key}: start -> callback persists encrypted grant and installation`, async (t) => {

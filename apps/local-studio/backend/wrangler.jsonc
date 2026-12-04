@@ -45,6 +45,7 @@
     "GITHUB_APP_ID": "5151862",
     "GITHUB_CLIENT_ID": "Iv23likfrsHDFXHiiXAK",
     "CLOUDFLARE_ACCOUNT_ID": "ede6590ac0d2fb7daf155b35653457b2",
+    "TERMINAL_OUTPUTS_BUCKET": "iam-platform",
     "AGENTSAM_NODE_API_URL": "https://bhnroxezfejseflxwspb.supabase.co/functions/v1/node-api"
   },
   "d1_databases": [
@@ -76,6 +77,10 @@
     {
       "binding": "ARTIFACTS",
       "bucket_name": "artifacts"
+    },
+    {
+      "binding": "TERMINAL_OUTPUTS",
+      "bucket_name": "iam-platform"
     }
   ],
   "pipelines": [

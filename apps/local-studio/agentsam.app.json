@@ -31,6 +31,11 @@
     "preview",
     "agent.tools"
   ],
+  "integrations": {
+    "mcp": {
+      "plugin_key": "agentsam-rc"
+    }
+  },
   "surfaces": [
     "workbench",
     "work",
@@ -69,6 +74,9 @@
     "mcp.endpoint": {
       "path": "/mcp"
     },
+    "mcp.oauth.connect": {
+      "path": "/oauth/mcp/connect"
+    },
     "mcp.oauth.authorize": {
       "path": "/oauth/mcp/authorize"
     },
@@ -77,9 +85,6 @@
     },
     "mcp.oauth.register": {
       "path": "/oauth/mcp/register"
-    },
-    "mcp.oauth.legacy": {
-      "path": "/mcp-oauth"
     },
     "identity.login": {
       "path": "/auth/login"
@@ -203,7 +208,25 @@
         "auth": "optional",
         "spa": true
       }
-    ]
+    ],
+    "mcp.oauth.authorization_server_metadata": {
+      "path": "/.well-known/oauth-authorization-server"
+    },
+    "mcp.oauth.protected_resource_metadata": {
+      "path": "/.well-known/oauth-protected-resource/mcp"
+    },
+    "mcp.oauth.protected_resource_metadata_root": {
+      "path": "/.well-known/oauth-protected-resource"
+    },
+    "mcp.oauth.legacy.register": {
+      "path": "/mcp-oauth/register"
+    },
+    "mcp.oauth.legacy.authorize": {
+      "path": "/mcp-oauth/authorize"
+    },
+    "mcp.oauth.legacy.token": {
+      "path": "/mcp-oauth/token"
+    }
   },
   "runtime": {
     "local_preview": "ready",

@@ -241,6 +241,13 @@ jobs:
       - name: Verify MCP plugin transport and account OAuth connections
         run: node --test apps/local-studio/scripts/plugin-mcp-transport.test.mjs apps/local-studio/scripts/plugin-oauth-integration.test.mjs apps/local-studio/scripts/connections-registry.test.mjs apps/local-studio/backend/worker/plugin-discovery-policy.test.mjs apps/local-studio/backend/worker/plugin-oauth-external.test.mjs
 
+      - name: Verify AgentSam Remote Control MCP and terminal runtime
+        run: |
+          npm --prefix apps/local-studio/backend test
+          npm --prefix apps/local-studio/backend run typecheck
+          node --test packages/runtime-protocol/tests/*.test.mjs packages/agentsam-vault/tests/oauth-resolver.test.mjs
+          cd apps/agentsam-go-worker/runtime && go test ./...
+
       - name: Verify account-owned AgentSam avatar preference
         run: node --test apps/local-studio/backend/worker/studio-user-preferences.test.mjs
 

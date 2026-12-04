@@ -16,7 +16,9 @@ import { resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDoc
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { resolveStudioGoalsCliAccount } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
-import { handleStudioMcpServer, ensureStudioMcpDefinition } from "./studio-mcp-server.js";
+import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition } from "./agentsam-rc-mcp-server.js";
+import { createTerminalRuntimeHandlers } from "./terminal-runtime-host.js";
+import { resolveManifestRouteNamespace } from "./manifest-route-namespace.js";
 import { serveIncludedWasmAsset } from "./included-wasm-assets.js";
 import installScript from "../../../../scripts/install.sh";
 import { handleCloudflareConnectionRequest, isCloudflareConnectionPath } from "@inneranimalmedia/agentsam-connector-cloudflare/routes";
@@ -141,15 +143,12 @@ const PROVIDER_REGISTRY = createProviderRegistry();
 const LOGIN_PATH = ROUTE_REGISTRY.resolve(APP.id, IDENTITY_ROUTE_IDS.LOGIN);
 const SIGNUP_PATH = ROUTE_REGISTRY.resolve(APP.id, IDENTITY_ROUTE_IDS.SIGNUP);
 const RESET_PATH = ROUTE_REGISTRY.resolve(APP.id, IDENTITY_ROUTE_IDS.RESET);
-// The studio's own MCP server and its OAuth endpoints are declared in the app manifest.
-const MCP_SERVER_ROUTES = Object.freeze({
-  endpoint:ROUTE_REGISTRY.resolve(APP.id,'mcp.endpoint'),
-  authorize:ROUTE_REGISTRY.resolve(APP.id,'mcp.oauth.authorize'),
-  token:ROUTE_REGISTRY.resolve(APP.id,'mcp.oauth.token'),
-  register:ROUTE_REGISTRY.resolve(APP.id,'mcp.oauth.register'),
-  // Pre-/oauth/mcp prefix kept as an alias so already-registered clients keep working.
-  legacy:ROUTE_REGISTRY.resolve(APP.id,'mcp.oauth.legacy'),
-});
+// Every MCP endpoint, including connect and discovery aliases, is resolved from the app manifest.
+const resolveMcpRoutes = () => resolveManifestRouteNamespace(
+  APP,
+  'mcp',
+  (appId, routeId) => ROUTE_REGISTRY.resolve(appId, routeId),
+);
 const MERCHANT_ROUTES = Object.freeze({
   entry:ROUTE_REGISTRY.resolve(APP.id,'commerce.merchant.start'),
   identity:{
@@ -1638,8 +1637,14 @@ export default {
       return sessionAccountId;
     }
 
-    const mcpServerResponse = await handleStudioMcpServer(request, env, {
-      routes: MCP_SERVER_ROUTES, loginPath: LOGIN_PATH, sessionUser, sessionAccount,
+    const notifyHandlers = createNotifyHost(env, { origin: url.origin, cookie: request.headers.get("cookie") || "" }).handlers;
+    const mcpServerResponse = await handleAgentSamRcMcpServer(request, env, {
+      routes: resolveMcpRoutes(),
+      loginPath: LOGIN_PATH,
+      sessionUser,
+      sessionAccount,
+      handlers: notifyHandlers,
+      createHandlers: async () => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env) }),
     });
     if (mcpServerResponse) return mcpServerResponse;
 
@@ -2080,8 +2085,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
     if (pluginOAuthMatch) {
       if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
-      const accountId=await sessionUser();
-      if(!accountId)return json({ok:false,error:'unauthorized'},401);
+      const userId=await sessionUser();
+      if(!userId)return json({ok:false,error:'unauthorized'},401);
+      const accountId=await sessionAccount();
+      if(!accountId)return json({ok:false,error:'authenticated_account_required'},403);
       const origin=request.headers.get('origin');
       if(origin&&origin!==url.origin)return json({ok:false,error:'origin_not_allowed'},403);
       if(!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))
@@ -2226,10 +2233,12 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (request.method !== "GET") return json({ok:false,error:"method_not_allowed"},405,{allow:"GET"});
       const userId = await sessionUser();
       if (!userId) return json({ok:false,error:"unauthorized"},401);
+      const accountId = await sessionAccount();
+      if (!accountId) return json({ok:false,error:"authenticated_account_required"},403);
       try {
-        try { await ensureStudioMcpDefinition(env,userId,url.origin,MCP_SERVER_ROUTES); }
+        try { await ensureAgentSamRcMcpDefinition(env,accountId,url.origin,resolveMcpRoutes()); }
         catch (error) { console.error("studio_mcp_definition_error",String(error?.message||error)); }
-        const catalog = await listCatalogForAccount(env,userId);
+        const catalog = await listCatalogForAccount(env,accountId);
         return json({ok:true,...catalog});
       } catch (error) {
         console.error("plugin_catalog_error",String(error?.message||error));
@@ -2240,6 +2249,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (request.method !== "POST") return marketplaceJson({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
       const userId = await sessionUser();
       if (!userId) return marketplaceJson({ ok: false, error: "unauthorized" }, 401);
+      const accountId = await sessionAccount();
+      if (!accountId) return marketplaceJson({ ok: false, error: "authenticated_account_required" }, 403);
       if (!isAllowedMarketplaceInstallOrigin(marketplaceInstallOrigin, url.origin))
         return marketplaceJson({ ok: false, error: "origin_not_allowed" }, 403);
       if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json"))
@@ -2249,7 +2260,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           Object.keys(body).some(key => key !== "plugin_key") || typeof body.plugin_key !== "string")
         return marketplaceJson({ ok: false, error: "plugin_install_request_invalid" }, 400);
       try {
-        const result = await installFromCatalog(env, userId, body.plugin_key);
+        const result = await installFromCatalog(env, accountId, body.plugin_key);
         return marketplaceJson({ ok: true, ...result }, 201);
       } catch (error) {
         const code = String(error?.message || 'plugin_install_failed');

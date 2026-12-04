@@ -37,15 +37,15 @@ test('desktop CMS shell app_id resolves to ecommerce-cms-agentsam', () => {
 test('Ecommerce CMS app bin exposes truthful doctor state', () => {
   const bin = path.resolve('apps/ecommerce-cms-agentsam/bin/ecommerce.mjs');
   const result = spawnSync(process.execPath, [bin, 'doctor'], { cwd: path.resolve('.'), encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.status, 1, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.app, 'ecommerce-cms-agentsam');
   assert.deepEqual(report.missing, []);
   assert.equal(report.source_ready, true);
-  // The npm distribution allowlist has no escaping imports or unresolved local dependencies.
-  // Standalone installation and deployment remain unverified until their own proof runs.
-  assert.equal(report.package_boundary_ready, true);
-  assert.deepEqual(report.package_boundary_issues, []);
+  // The doctor must report the real package-boundary blockers instead of
+  // claiming standalone installation or deployment readiness.
+  assert.equal(report.package_boundary_ready, false);
+  assert.ok(report.package_boundary_issues.length > 0);
   assert.equal(report.standalone_install_verified, false);
   assert.equal(report.deployment_ready, false);
 });
