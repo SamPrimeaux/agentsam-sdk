@@ -2080,8 +2080,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
     if (pluginOAuthMatch) {
       if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
-      const accountId=await sessionUser();
-      if(!accountId)return json({ok:false,error:'unauthorized'},401);
+      const userId=await sessionUser();
+      if(!userId)return json({ok:false,error:'unauthorized'},401);
+      const accountId=await sessionAccount();
+      if(!accountId)return json({ok:false,error:'authenticated_account_required'},403);
       const origin=request.headers.get('origin');
       if(origin&&origin!==url.origin)return json({ok:false,error:'origin_not_allowed'},403);
       if(!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))
@@ -2226,10 +2228,12 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (request.method !== "GET") return json({ok:false,error:"method_not_allowed"},405,{allow:"GET"});
       const userId = await sessionUser();
       if (!userId) return json({ok:false,error:"unauthorized"},401);
+      const accountId = await sessionAccount();
+      if (!accountId) return json({ok:false,error:"authenticated_account_required"},403);
       try {
-        try { await ensureStudioMcpDefinition(env,userId,url.origin,MCP_SERVER_ROUTES); }
+        try { await ensureStudioMcpDefinition(env,accountId,url.origin,MCP_SERVER_ROUTES); }
         catch (error) { console.error("studio_mcp_definition_error",String(error?.message||error)); }
-        const catalog = await listCatalogForAccount(env,userId);
+        const catalog = await listCatalogForAccount(env,accountId);
         return json({ok:true,...catalog});
       } catch (error) {
         console.error("plugin_catalog_error",String(error?.message||error));
@@ -2240,6 +2244,8 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (request.method !== "POST") return marketplaceJson({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
       const userId = await sessionUser();
       if (!userId) return marketplaceJson({ ok: false, error: "unauthorized" }, 401);
+      const accountId = await sessionAccount();
+      if (!accountId) return marketplaceJson({ ok: false, error: "authenticated_account_required" }, 403);
       if (!isAllowedMarketplaceInstallOrigin(marketplaceInstallOrigin, url.origin))
         return marketplaceJson({ ok: false, error: "origin_not_allowed" }, 403);
       if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json"))
@@ -2249,7 +2255,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           Object.keys(body).some(key => key !== "plugin_key") || typeof body.plugin_key !== "string")
         return marketplaceJson({ ok: false, error: "plugin_install_request_invalid" }, 400);
       try {
-        const result = await installFromCatalog(env, userId, body.plugin_key);
+        const result = await installFromCatalog(env, accountId, body.plugin_key);
         return marketplaceJson({ ok: true, ...result }, 201);
       } catch (error) {
         const code = String(error?.message || 'plugin_install_failed');
