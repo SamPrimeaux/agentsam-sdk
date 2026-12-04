@@ -58,7 +58,7 @@ export async function resolveAccountOAuthCredential({
   const selectedAccount = clean(accountIdentifier)
     || connectionAccountIdentifier(connectionId, service);
   const rowsResult = await db.prepare(`
-    SELECT provider, account_identifier, access_token_encrypted,
+    SELECT provider, oauth_owner, oauth_client_id, account_identifier, access_token_encrypted,
            refresh_token_encrypted, scopes, expires_at, metadata_json
       FROM user_oauth_tokens
      WHERE account_id = ?
@@ -75,8 +75,8 @@ export async function resolveAccountOAuthCredential({
     const storedProvider = clean(row.provider).toLowerCase().replace(/^local-studio:/, '');
     if (metadataProvider && metadataProvider !== service) return false;
     if (storedProvider !== service) return false;
-    if (oauthOwner && clean(metadata.oauth_owner) !== clean(oauthOwner)) return false;
-    if (oauthClientId && clean(metadata.oauth_client_id) !== clean(oauthClientId)) return false;
+    if (oauthOwner && clean(row.oauth_owner || metadata.oauth_owner) !== clean(oauthOwner)) return false;
+    if (oauthClientId && clean(row.oauth_client_id || metadata.oauth_client_id) !== clean(oauthClientId)) return false;
     if (selectedAccount && clean(row.account_identifier) !== selectedAccount) return false;
     return Boolean(clean(row.account_identifier) && clean(row.access_token_encrypted));
   });
@@ -136,11 +136,12 @@ export async function resolveAccountOAuthCredential({
       UPDATE user_oauth_tokens
          SET access_token_encrypted = ?, refresh_token_encrypted = ?, scopes = ?,
              expires_at = ?, updated_at = ?
-       WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ?
+       WHERE account_id = ? AND oauth_owner = ? AND oauth_client_id = ?
+         AND LOWER(provider) = ? AND account_identifier = ?
          AND COALESCE(is_active, 1) = 1 AND revoked_at IS NULL
     `).bind(
       accessEncrypted, refreshEncrypted, nextScopes.join(' '), nextExpiry, updatedAt,
-      owner, clean(row.provider).toLowerCase(), row.account_identifier,
+      owner, clean(row.oauth_owner), clean(row.oauth_client_id), clean(row.provider).toLowerCase(), row.account_identifier,
     ).run();
     if (update?.meta?.changes === 0) throw oauthError('oauth_refresh_persist_failed', 'refreshed OAuth credentials could not be saved');
     accessToken = nextAccessToken;
