@@ -6,7 +6,7 @@ import type {
   WorkflowValidationResult,
 } from "./types";
 
-export const WORKFLOW_NODE_SIZE = { width: 236, height: 104 } as const;
+export const WORKFLOW_NODE_SIZE = { width: 268, height: 124 } as const;
 export const WORKFLOW_GRID_SIZE = 20;
 
 export function resolveWorkflowNodePositions(
@@ -34,8 +34,8 @@ export function autoLayoutWorkflowNodes(
 ): Record<string, { x: number; y: number }> {
   const originX = options.originX ?? 72;
   const originY = options.originY ?? 72;
-  const columnGap = options.columnGap ?? 316;
-  const rowGap = options.rowGap ?? 164;
+  const columnGap = options.columnGap ?? 352;
+  const rowGap = options.rowGap ?? 188;
   const keys = [...new Set(nodes.map((node) => node.nodeKey).filter(Boolean))];
   const known = new Set(keys);
   const indegree = new Map(keys.map((key) => [key, 0]));
@@ -91,13 +91,13 @@ export function validateWorkflowGraph(
   const nodeByKey = new Map<string, WorkflowGraphNode>();
 
   if (!nodes.length) {
-    issues.push({ severity: "error", code: "workflow_nodes_required", message: "Add at least one node." });
+    issues.push({ severity: "error", code: "workflow_nodes_required", message: "Add at least one step." });
   }
 
   for (const node of nodes) {
     const key = node.nodeKey?.trim();
     if (!key) {
-      issues.push({ severity: "error", code: "workflow_node_key_required", message: "Every node needs a stable key." });
+      issues.push({ severity: "error", code: "workflow_node_key_required", message: "Every step needs a stable key." });
       continue;
     }
     if (nodeByKey.has(key)) {
@@ -117,8 +117,14 @@ export function validateWorkflowGraph(
       } else if (!node.resolutionMode) {
         issues.push({ severity: "error", code: "workflow_action_resolution_required", nodeKey: key, message: "Choose routed capability or pinned tool resolution." });
       }
-    } else if (node.kind === "agent" && !node.agentProfileId?.trim()) {
-      issues.push({ severity: "error", code: "workflow_agent_profile_required", nodeKey: key, message: "Choose an active agent profile owned by this user or provided globally." });
+    } else if (node.kind === "agent") {
+      const prompt = String(node.config?.system_prompt ?? "").trim();
+      if (!prompt || prompt.length > 12000) {
+        issues.push({ severity: "error", code: "workflow_agent_prompt_required", nodeKey: key, message: "Add instructions describing the structured result this step should return." });
+      }
+      if (node.agentProfileId?.trim()) {
+        issues.push({ severity: "error", code: "workflow_agent_profile_unsupported", nodeKey: key, message: "This workflow runtime does not support external agent profiles. Clear the saved profile to continue." });
+      }
     } else if (node.resolutionMode || node.capabilityKey || node.pinnedToolId) {
       issues.push({ severity: "error", code: "workflow_non_action_resolution_forbidden", nodeKey: key, message: "Only action nodes can declare capability or pinned-tool resolution." });
     }
@@ -130,7 +136,7 @@ export function validateWorkflowGraph(
     issues.push({
       severity: options.forActivation || graph.lifecycle === "active" ? "error" : "warning",
       code: "workflow_entry_node_required",
-      message: "Choose an entry node before activating this workflow.",
+      message: "Choose a starting step before publishing this workflow.",
     });
   }
 
@@ -145,7 +151,7 @@ export function validateWorkflowGraph(
       issues.push({ severity: "error", code: "workflow_edge_target_missing", edgeIndex: index, message: `Connection target “${to}” does not exist.` });
     }
     if (from && from === to) {
-      issues.push({ severity: "error", code: "workflow_edge_self_reference", edgeIndex: index, message: "A node cannot connect to itself." });
+      issues.push({ severity: "error", code: "workflow_edge_self_reference", edgeIndex: index, message: "A step cannot connect to itself." });
     }
     const uniqueKey = [from, to, edge.conditionType, edge.priority ?? 0].join("\u0000");
     if (edgeKeys.has(uniqueKey)) {
