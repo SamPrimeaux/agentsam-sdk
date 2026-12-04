@@ -69,6 +69,9 @@
     "mcp.endpoint": {
       "path": "/mcp"
     },
+    "mcp.oauth.connect": {
+      "path": "/oauth/mcp/connect"
+    },
     "mcp.oauth.authorize": {
       "path": "/oauth/mcp/authorize"
     },
