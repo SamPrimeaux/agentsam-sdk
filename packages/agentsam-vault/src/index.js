@@ -36,4 +36,6 @@ export {
 
 export { classifyVaultRow, summarizeVaultReport, VAULT_ROW_STATUS } from './crypto/classify.js';
 
-export { resolveAccountCredential, storeAccountCredential } from './runtime/account-resolver.js';
+export { resolveAccountCredential, resolveAccountCredentialById, storeAccountCredential } from './runtime/account-resolver.js';
+
+export { resolveAccountOAuthCredential } from './runtime/oauth-resolver.js';

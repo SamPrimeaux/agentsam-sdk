@@ -171,3 +171,4 @@ export function capabilitiesSatisfy(required = {}, available = {}) {
 }
 
 export { dispatch, ADAPTERS } from './dispatch.js';
+export { createRuntimeClient, runtimeLane, selectRuntimeConnection } from './client.js';

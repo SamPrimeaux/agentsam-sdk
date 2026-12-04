@@ -21,6 +21,13 @@ export const ADAPTERS = Object.freeze({
 const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function attemptOnce(adapter, connection, job, fetchImpl) {
+  if (typeof adapter.execute === 'function') {
+    try {
+      return await adapter.execute({ connection, job, fetch: fetchImpl });
+    } catch (err) {
+      return { ok: false, retryable: false, error: { code: err.code || 'runtime_adapter_failed', message: String(err?.message || err) } };
+    }
+  }
   let req;
   try {
     req = adapter.buildRequest(connection, job);
@@ -37,7 +44,7 @@ async function attemptOnce(adapter, connection, job, fetchImpl) {
   return adapter.parseResponse(res, data);
 }
 
-export async function dispatch({ connections, job, fetch: fetchImpl = globalThis.fetch, maxAttempts = 1, backoffMs = 250, sleep = defaultSleep }) {
+export async function dispatch({ connections, job, fetch: fetchImpl = globalThis.fetch, maxAttempts = 1, backoffMs = 250, sleep = defaultSleep, adapters = ADAPTERS }) {
   if (!Array.isArray(connections) || connections.length === 0) {
     return { ok: false, error: { code: 'no_connection', message: 'no runtime connection available' }, attempts: [] };
   }
@@ -46,7 +53,7 @@ export async function dispatch({ connections, job, fetch: fetchImpl = globalThis
   }
   const attempts = [];
   for (const connection of connections) {
-    const adapter = ADAPTERS[connection.runtime_adapter];
+    const adapter = adapters?.[connection.runtime_adapter];
     if (!adapter) {
       attempts.push({ connection_id: connection.id, adapter: connection.runtime_adapter, ok: false, error: { code: 'adapter_unsupported', message: `no adapter for ${connection.runtime_adapter}` } });
       continue;

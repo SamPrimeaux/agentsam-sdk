@@ -155,6 +155,43 @@ export async function resolveAccountCredential({
 }
 
 /**
+ * Resolve a Vault credential by its opaque account-owned reference. This is
+ * useful for runtime connections whose credential_ref already points to a
+ * Vault row and therefore should not need to guess a provider name.
+ */
+export async function resolveAccountCredentialById({
+  env,
+  db = env?.DB,
+  accountId,
+  credentialId,
+  purpose = null,
+  scope = null,
+  actor = 'agentsam:provider',
+} = {}) {
+  const owner = String(accountId || '').trim();
+  const id = String(credentialId || '').trim();
+  if (!owner || !id || !db?.prepare) return null;
+  const row = await db.prepare(
+    `SELECT id, service_name, kind FROM user_secrets
+      WHERE id = ? AND account_id = ? AND is_active = 1
+        AND (expires_at IS NULL OR expires_at > unixepoch()) LIMIT 1`,
+  ).bind(id, owner).first();
+  if (!row?.id || !row?.service_name || !row?.kind) return null;
+  return resolveAccountCredential({
+    env,
+    db,
+    accountId: owner,
+    provider: row.service_name,
+    kind: row.kind,
+    connectionId: row.id,
+    purpose,
+    scope,
+    allowLatest: false,
+    actor,
+  });
+}
+
+/**
  * Store a runtime-generated provider secret using the exact same encrypted
  * user_secrets format and account-bound AAD as the Settings Vault.
  */
