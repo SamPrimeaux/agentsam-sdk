@@ -4,7 +4,8 @@
  * Runtime → authorized local PTY/FS HTTP (/v1/fs); browser state is never filesystem authority
  */
 
-import { trustedLoopbackRuntimeOrigin } from "./workspace-origin";
+import { trustedLoopbackRuntimeOrigin } from "./workspace-origin.ts";
+import type { WorkspaceGitDiff, WorkspaceGitStatus } from "@inneranimalmedia/agentsam-ide/workspace";
 
 export const LOCAL_WORKSPACE_RUNTIME_SERVICE = "agentsam.local.runtime";
 export const DEFAULT_LOCAL_WORKSPACE_PORT = 18766;
@@ -57,14 +58,18 @@ export interface WorkspaceAdapter {
   rename(from: string, to: string): Promise<WorkspaceAdapterResult<{ from: string; to: string }>>;
   remove(path: string, expectedVersion?: string | null): Promise<WorkspaceAdapterResult<{ path: string }>>;
   mkdir(path: string): Promise<WorkspaceAdapterResult<{ path: string }>>;
+  gitStatus?(): Promise<WorkspaceAdapterResult<WorkspaceGitStatus>>;
+  gitDiff?(path: string): Promise<WorkspaceAdapterResult<WorkspaceGitDiff>>;
 }
 
 export class RuntimeFilesystemAdapter implements WorkspaceAdapter {
   kind: WorkspaceKind = "filesystem";
-  constructor(
-    private baseUrl: string,
-    private capability?: string | null,
-  ) {}
+  private baseUrl: string;
+  private capability?: string | null;
+  constructor(baseUrl: string, capability?: string | null) {
+    this.baseUrl = baseUrl;
+    this.capability = capability;
+  }
 
   private headers(json = false): HeadersInit {
     const h: Record<string, string> = {};
@@ -94,6 +99,12 @@ export class RuntimeFilesystemAdapter implements WorkspaceAdapter {
       body: JSON.stringify(body),
     });
     return (await res.json()) as Record<string, unknown>;
+  }
+
+  private gitUrl(action: string, filePath?: string) {
+    const u = new URL(this.baseUrl.replace(/\/$/, "") + "/v1/git/" + action);
+    if (filePath != null) u.searchParams.set("path", filePath);
+    return u.toString();
   }
 
   async list(dir = ".", recursive = false) {
@@ -187,6 +198,52 @@ export class RuntimeFilesystemAdapter implements WorkspaceAdapter {
       return { ok: false as const, error: String(data.error || "mkdir_failed"), code: String(data.code || "") };
     }
     return { ok: true as const, path: String(data.path || dirPath) };
+  }
+
+  async gitStatus(): Promise<WorkspaceAdapterResult<WorkspaceGitStatus>> {
+    const res = await fetch(this.gitUrl("status"), { headers: this.headers() });
+    const data = await res.json() as Record<string, unknown>;
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: String(data.error || `git_status_http_${res.status}`), code: String(data.code || "git_status_failed") };
+    }
+    return {
+      ok: true,
+      scope: data.scope === 'branch_compare' ? 'branch_compare' : 'working_tree',
+      branch: (data.branch as string | null) ?? null,
+      base: (data.base as string | null) ?? null,
+      upstream: (data.upstream as string | null) ?? null,
+      ahead: Number(data.ahead) || 0,
+      behind: Number(data.behind) || 0,
+      stagedCount: Number(data.stagedCount) || 0,
+      unstagedCount: Number(data.unstagedCount) || 0,
+      untrackedCount: Number(data.untrackedCount) || 0,
+      additions: Number(data.additions) || 0,
+      deletions: Number(data.deletions) || 0,
+      files: Array.isArray(data.files) ? data.files as WorkspaceGitStatus["files"] : [],
+    };
+  }
+
+  async gitDiff(filePath: string): Promise<WorkspaceAdapterResult<WorkspaceGitDiff>> {
+    const res = await fetch(this.gitUrl("diff", filePath), { headers: this.headers() });
+    const data = await res.json() as Record<string, unknown>;
+    if (!res.ok || !data.ok) {
+      return { ok: false, error: String(data.error || `git_diff_http_${res.status}`), code: String(data.code || "git_diff_failed") };
+    }
+    return {
+      ok: true,
+      path: String(data.path || filePath),
+      status: data.status as WorkspaceGitDiff["status"],
+      previousPath: (data.previousPath as string | null) ?? null,
+      staged: Boolean(data.staged),
+      unstaged: Boolean(data.unstaged),
+      additions: typeof data.additions === "number" ? data.additions : null,
+      deletions: typeof data.deletions === "number" ? data.deletions : null,
+      binary: Boolean(data.binary),
+      truncated: Boolean(data.truncated),
+      patch: typeof data.patch === "string" ? data.patch : null,
+      originalText: typeof data.originalText === "string" ? data.originalText : null,
+      modifiedText: typeof data.modifiedText === "string" ? data.modifiedText : null,
+    };
   }
 }
 

@@ -17,6 +17,8 @@ export type FsChangeEntry = {
   hashShort?: string | null;
   previousPath?: string | null;
   staged?: boolean;
+  additions?: number | null;
+  deletions?: number | null;
 };
 
 export type FsChangeScope = {
@@ -46,6 +48,8 @@ export type AgentGitStatusFilesPayload = {
     previous_path?: string | null;
     /** Rejected in V1 Changes — Accept/Reject staging is not git dirty. */
     source?: string | null;
+    additions?: number | null;
+    deletions?: number | null;
   }>;
 };
 
@@ -124,6 +128,8 @@ function upsertChange(
     hashShort: extras?.hashShort ?? prev?.hashShort ?? null,
     previousPath: extras?.previousPath ?? prev?.previousPath ?? null,
     staged: extras?.staged ?? prev?.staged,
+    ...(extras?.additions !== undefined ? { additions: extras.additions } : prev?.additions !== undefined ? { additions: prev.additions } : {}),
+    ...(extras?.deletions !== undefined ? { deletions: extras.deletions } : prev?.deletions !== undefined ? { deletions: prev.deletions } : {}),
   };
   if (prev && prev.state !== next.state) {
     // Prefer deleted/renamed over modified when both present; else keep stronger dirty signal.
@@ -162,6 +168,8 @@ export function buildFsChangeMapFromStatus(payload: AgentGitStatusFilesPayload |
     upsertChange(map, path, String(item.status || 'modified'), {
       hashShort: shortHash(item.sha),
       previousPath: item.previous_path || item.previous_filename || null,
+      ...(item.additions !== undefined ? { additions: typeof item.additions === 'number' ? item.additions : null } : {}),
+      ...(item.deletions !== undefined ? { deletions: typeof item.deletions === 'number' ? item.deletions : null } : {}),
     });
   }
   return map;
@@ -286,5 +294,7 @@ export function toWorkspaceChanges(payload: AgentGitStatusFilesPayload | null | 
     path: entry.path,
     status: entry.state === 'unchanged' ? 'modified' : entry.state,
     ...(entry.previousPath ? { previousPath: entry.previousPath } : {}),
+    ...(entry.additions !== undefined ? { additions: entry.additions } : {}),
+    ...(entry.deletions !== undefined ? { deletions: entry.deletions } : {}),
   }));
 }

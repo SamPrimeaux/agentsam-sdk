@@ -3,9 +3,9 @@
  * No filesystem authority lives in the IDE package: this module binds to the
  * workspace already authorized by the Local Studio runtime.
  */
-import { hashWorkspaceEntries, diffWorkspaceSnapshots, mediaKindForPath, mimeTypeForPath, isTextPath, isLikelyTextBytes, type FileWorkspace, type WorkspaceEntry,
+import { hashWorkspaceEntries, mediaKindForPath, mimeTypeForPath, isTextPath, isLikelyTextBytes, type FileWorkspace, type WorkspaceEntry,
   type WorkspaceFile, type WorkspaceSearchHit, type WorkspaceWriteResult,
-  type WorkspaceSnapshot } from '@inneranimalmedia/agentsam-ide/workspace';
+  type WorkspaceSnapshot, type WorkspaceGitStatus, type WorkspaceGitDiff } from '@inneranimalmedia/agentsam-ide/workspace';
 import { RuntimeFilesystemAdapter } from './workspace-fs';
 import { languageFromPath } from '@/lib/utils';
 
@@ -36,7 +36,6 @@ function normalizeEntries(entries: Array<{path: string; kind: string; size?: num
 
 export function createRuntimeIDEWorkspace(baseUrl: string, capability: string | null | undefined): FileWorkspace {
   const adapter = new RuntimeFilesystemAdapter(baseUrl, capability);
-  let baseline: WorkspaceSnapshot | null = null;
   const capture = async():Promise<WorkspaceSnapshot> => {
     const listing=await adapter.list('.',true);
     if(!listing.ok)return failure(listing.error,listing.code);
@@ -124,17 +123,29 @@ export function createRuntimeIDEWorkspace(baseUrl: string, capability: string | 
       }
       return hits;
     },
+    async gitStatus(): Promise<WorkspaceGitStatus> {
+      const result = await adapter.gitStatus?.();
+      if (!result) return failure('The local runtime does not expose Git status.', 'git_unavailable');
+      if (!result.ok) return failure(result.error, result.code);
+      return result;
+    },
+    async gitDiff(path: string): Promise<WorkspaceGitDiff> {
+      const result = await adapter.gitDiff?.(path);
+      if (!result) return failure('The local runtime does not expose Git diffs.', 'git_unavailable');
+      if (!result.ok) return failure(result.error, result.code);
+      return result;
+    },
     async changes() {
-      if(!baseline)return failure('Capture a Merkle baseline in Snapshot first; no changes are inferred without one.');
-      return diffWorkspaceSnapshots(baseline,await capture());
+      const result = await adapter.gitStatus?.();
+      if (!result) return failure('The local runtime does not expose Git status.', 'git_unavailable');
+      if (!result.ok) return failure(result.error, result.code);
+      return result.files;
     },
     async snapshot() {
-      const result=await capture();
-      baseline=result;
-      return result;
+      return capture();
     },
     async history() { return failure('This filesystem runtime does not yet expose revision history.'); },
     async restore() { return failure('This filesystem runtime does not yet support restoring revisions.'); },
-    configuration: { supportedLanguages: ['typescript','javascript','html','css','json','markdown','python','sql'] },
+    configuration: { supportedLanguages: ['typescript','javascript','html','css','json','markdown','python','sql'], capabilities: { changes: true, snapshot: true, gitStatus: true, gitDiff: true } },
   };
 }

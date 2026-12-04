@@ -6,6 +6,8 @@ export type WorkspaceEntry = {
   language?: string;
   displayName?: string;
   readonly?: boolean;
+  canRename?: boolean;
+  canDelete?: boolean;
 };
 
 export type WorkspaceFile = {
@@ -55,6 +57,44 @@ export type WorkspaceChange = {
   path: string;
   status: 'added' | 'modified' | 'deleted' | 'renamed' | 'untracked' | 'conflict';
   previousPath?: string;
+  staged?: boolean;
+  unstaged?: boolean;
+  additions?: number | null;
+  deletions?: number | null;
+  statusRaw?: string;
+};
+
+/** Repository state supplied by the workspace's existing Git authority. */
+export type WorkspaceGitStatus = {
+  scope: 'working_tree' | 'branch_compare';
+  branch: string | null;
+  base: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  stagedCount: number;
+  unstagedCount: number;
+  untrackedCount: number;
+  additions: number;
+  deletions: number;
+  files: WorkspaceChange[];
+};
+
+/** Actual unified diff returned by the selected repository provider. */
+export type WorkspaceGitDiff = {
+  path: string;
+  status: WorkspaceChange['status'];
+  previousPath?: string | null;
+  staged: boolean;
+  unstaged: boolean;
+  additions: number | null;
+  deletions: number | null;
+  binary: boolean;
+  truncated: boolean;
+  patch: string | null;
+  /** Full UTF-8 sides for Monaco DiffEditor; null when binary/too large. */
+  originalText?: string | null;
+  modifiedText?: string | null;
 };
 
 export type WorkspaceSnapshot = {
@@ -95,6 +135,10 @@ export interface FileWorkspace {
   validate?(path: string, content: string): Promise<WorkspaceDiagnostic[]>;
   /** Optional, host-authorized Git/diff implementation. Never synthesize change status. */
   changes?(): Promise<WorkspaceChange[]>;
+  /** Actual repository status from the selected workspace/provider authority. */
+  gitStatus?(): Promise<WorkspaceGitStatus>;
+  /** Actual unified diff for one changed file. */
+  gitDiff?(path: string): Promise<WorkspaceGitDiff>;
   /** Optional, host-authorized Merkle manifest. Never claim a snapshot without a root hash. */
   snapshot?(): Promise<WorkspaceSnapshot>;
   /** Renderability and external language policy are host decisions. */
@@ -107,7 +151,7 @@ export interface FileWorkspace {
     references?: string[];
     dependencies?: string[];
     /** Explicit adapter support. Never present no-op controls as real tools. */
-    capabilities?: Partial<Record<'create'|'rename'|'delete'|'search'|'history'|'restore'|'changes'|'snapshot', boolean>>;
+    capabilities?: Partial<Record<'create'|'rename'|'delete'|'search'|'history'|'restore'|'changes'|'snapshot'|'gitStatus'|'gitDiff', boolean>>;
   };
 }
 

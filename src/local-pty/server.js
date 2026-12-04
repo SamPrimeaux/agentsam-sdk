@@ -16,6 +16,7 @@ import { WebSocketServer } from 'ws';
 import { createLocalFilesystem } from '../local-fs/index.js';
 import { resolveContainedPath } from '../local-fs/paths.js';
 import { getRepositoryFreshness } from '../local-fs/freshness.js';
+import { getLocalGitDiff, getLocalGitStatus } from './git-workspace.js';
 import { LspHost } from '../local-lsp/host.js';
 import {
   mintWorkspaceCapability,
@@ -354,6 +355,45 @@ export async function startLocalPtyServer(opts = {}) {
       const gate = requireCapability(req, res, capability);
       if (!gate) return;
       return sendJson(req, res, 200, getRepositoryFreshness(cwd));
+    }
+
+    if (pathname === '/v1/git' || pathname === '/v1/git/') {
+      const gate = requireCapability(req, res, capability);
+      if (!gate) return;
+      return sendJson(req, res, 200, {
+        ok: true,
+        engine: 'git-cli',
+        root: cwd,
+        endpoints: ['status', 'diff'],
+      });
+    }
+
+    if (pathname.startsWith('/v1/git/')) {
+      const gate = requireCapability(req, res, capability);
+      if (!gate) return;
+      if (origin && !isAllowedStudioOrigin(origin)) return sendJson(req, res, 403, { ok: false, error: 'origin_not_allowed' });
+      try {
+        const action = pathname.slice('/v1/git/'.length).replace(/\/$/, '');
+        if (req.method !== 'GET') return sendJson(req, res, 405, { ok: false, error: 'method_not_allowed' });
+        if (action === 'status') return sendJson(req, res, 200, await getLocalGitStatus(cwd));
+        if (action === 'diff') {
+          const requestedPath = url.searchParams.get('path') || '';
+          return sendJson(req, res, 200, await getLocalGitDiff(cwd, requestedPath));
+        }
+        return sendJson(req, res, 404, { ok: false, error: 'unknown_git_action', action });
+      } catch (error) {
+        const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : 'git_request_failed';
+        const status = code === 'not_git_repository' ? 409
+          : code === 'git_file_unchanged' ? 404
+          : code === 'git_unavailable' ? 503
+          : code === 'git_output_too_large' ? 413
+          : 400;
+        return sendJson(req, res, status, {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+          code,
+        });
+      }
     }
 
     if (pathname === '/v1/fs' || pathname === '/v1/fs/') {

@@ -708,7 +708,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
             ? <iframe ref={embeddedHomeFrame} title="AgentSam admin home" src="/ecommerce-cms-agentsam/admin/home.html?__agentsamEmbedded=1"
                 className="agentsam-embedded-home-frame h-full min-h-0 w-full flex-1 border-0" />
             : <Outlet />}</main>
-          {codeVisited ? <div className="agentsam-code-route" hidden={!isCodeApplication}><CodeWorkspace active={isCodeApplication} onSideStageToggle={toggleSharedSideStage} /></div> : null}
+          {codeVisited ? <div className="agentsam-code-route" hidden={!isCodeApplication}><CodeWorkspace active={isCodeApplication} /></div> : null}
           {state.sideOpen && !compactViewport && resolvedSideDock === 'right' ? <>
             {stageSeparator('right')}
             <aside id="agentsam-side-stage" className="platform-console-assistant" aria-label="Shared Side Stage" style={{ "--platform-assistant-width": sideStageWidth + "px" } as CSSProperties}>

@@ -1,6 +1,6 @@
 /** Remote sources use the shared IDE's FileWorkspace contract, not a new editor. */
-import { toWorkspaceChanges, mediaKindForPath, mimeTypeForPath, isTextPath, type FileWorkspace, type WorkspaceEntry, type WorkspaceFile } from '@inneranimalmedia/agentsam-ide/workspace';
-import { languageFromPath } from '@/lib/utils';
+import { toWorkspaceChanges, mediaKindForPath, mimeTypeForPath, isTextPath, type FileWorkspace, type WorkspaceEntry, type WorkspaceFile, type WorkspaceGitStatus, type WorkspaceGitDiff } from '@inneranimalmedia/agentsam-ide/workspace';
+import { languageFromPath } from '../utils.ts';
 
 export type IDESourceDiscovery = {
   ok: true;
@@ -14,7 +14,8 @@ type RemoteListing = {ok:true;entries:RemoteEntry[];nextPageToken?:string|null;c
 type RemoteFile = {ok:true;file:{id:string;name:string;content:string;version:string;readonly:boolean;mimeType?:string;note?:string}};
 type Repositories = {ok:true;repositories:Array<{fullName:string;defaultBranch:string;private:boolean;canPush:boolean}>;nextPage?:number|null;truncated?:boolean};
 type GithubBranches = {ok:true;branches:Array<{name:string;protected:boolean}>;nextPage?:number|null;truncated?:boolean};
-type GithubChanges = {ok:true;base:string;branch:string;files:Array<{path:string;status:string;previous_path?:string|null;sha?:string|null}>};
+type GithubChanges = {ok:true;base:string;branch:string;ahead?:number;behind?:number;files:Array<{path:string;status:string;previous_path?:string|null;sha?:string|null;additions?:number|null;deletions?:number|null}>};
+type GithubDiff = {ok:true;base:string;branch:string;file:{path:string;status:string;previous_path?:string|null;additions?:number|null;deletions?:number|null;patch:string|null;binary:boolean;originalText:string|null;modifiedText:string|null}};
 type Buckets = {ok:true;buckets:Array<{name:string;jurisdiction:string}>;cursor?:string|null};
 type Containers = {ok:true;applications:Array<{id:string;name:string;instances?:unknown}>;filesystemAvailable:false;note:string};
 type ErrorResponse = {ok:false;error:string};
@@ -150,11 +151,40 @@ export function createRemoteIDEWorkspace(selection:RemoteIDESelection):FileWorks
         return {ok:false,code,message:code==='version_conflict'?'GitHub file changed; compare and reload before saving.':code};}
     },
     ...(selection.source==='github' && selection.baseBranch ? {
-      async changes() {
+      async gitStatus():Promise<WorkspaceGitStatus> {
         const params=new URLSearchParams({
           account:selection.account,repo:selection.repository||'',
           branch:selection.branch||'',base:selection.baseBranch||'',
         });
+        const result=await remoteIdeRequest<GithubChanges>(base+'changes?'+params);
+        const files=toWorkspaceChanges({files:result.files});
+        return {
+          scope:'branch_compare',branch:result.branch,base:result.base,upstream:null,
+          ahead:Number(result.ahead)||0,behind:Number(result.behind)||0,
+          stagedCount:0,unstagedCount:0,untrackedCount:0,
+          additions:files.reduce((total,file)=>total+(typeof file.additions==='number'?file.additions:0),0),
+          deletions:files.reduce((total,file)=>total+(typeof file.deletions==='number'?file.deletions:0),0),
+          files,
+        };
+      },
+      async gitDiff(path:string):Promise<WorkspaceGitDiff> {
+        const params=new URLSearchParams({
+          account:selection.account,repo:selection.repository||'',
+          branch:selection.branch||'',base:selection.baseBranch||'',path,
+        });
+        const result=await remoteIdeRequest<GithubDiff>(base+'changes?'+params);
+        const normalized=toWorkspaceChanges({files:[result.file]})[0];
+        return {
+          path:result.file.path,status:normalized?.status||'modified',
+          previousPath:normalized?.previousPath||null,staged:false,unstaged:false,
+          additions:typeof result.file.additions==='number'?result.file.additions:null,
+          deletions:typeof result.file.deletions==='number'?result.file.deletions:null,
+          binary:result.file.binary,truncated:false,patch:result.file.patch,
+          originalText:result.file.originalText,modifiedText:result.file.modifiedText,
+        };
+      },
+      async changes() {
+        const params=new URLSearchParams({account:selection.account,repo:selection.repository||'',branch:selection.branch||'',base:selection.baseBranch||''});
         const result=await remoteIdeRequest<GithubChanges>(base+'changes?'+params);
         return toWorkspaceChanges({files:result.files});
       },
@@ -165,7 +195,7 @@ export function createRemoteIDEWorkspace(selection:RemoteIDESelection):FileWorks
       readonly:selection.source==='r2'||(selection.source==='github'&&!selection.canPush),
       manualSave:selection.source==='drive',
       capabilities:{create:false,rename:false,delete:false,search:false,history:false,restore:false,
-        changes:selection.source==='github'&&Boolean(selection.baseBranch),snapshot:false},
+        changes:selection.source==='github'&&Boolean(selection.baseBranch),gitStatus:selection.source==='github'&&Boolean(selection.baseBranch),gitDiff:selection.source==='github'&&Boolean(selection.baseBranch),snapshot:false},
     },
   };
 }

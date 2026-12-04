@@ -66,7 +66,13 @@ export async function resolveStudioAccountIdForUser(db, userId) {
   if (!db || typeof db.prepare !== 'function') throw new StudioIdentityUnavailableError();
   try {
     const account = await db.prepare(
-      "SELECT id FROM accounts WHERE id = ? AND status = 'active' LIMIT 1",
+      `SELECT a.id
+       FROM auth_users u
+       JOIN accounts a ON a.id = COALESCE(u.default_account_id, u.id) AND a.status = 'active'
+       LEFT JOIN account_memberships m
+         ON m.account_id = a.id AND m.user_id = u.id AND m.status = 'active'
+       WHERE u.id = ? AND (m.user_id IS NOT NULL OR a.id = u.id)
+       LIMIT 1`,
     ).bind(userId).first();
     return account?.id ? String(account.id) : null;
   } catch {

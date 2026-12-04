@@ -18,42 +18,7 @@ import { after, before, describe, it } from 'node:test';
 import { WebSocket } from 'ws';
 import { startLocalPtyServer } from '../../src/local-pty/server.js';
 import { getRepositoryFreshness } from '../../src/local-fs/freshness.js';
-
-/**
- * Minimal JS twin of RuntimeFilesystemAdapter (Studio Monaco path).
- */
-class RuntimeFilesystemAdapter {
-  constructor(baseUrl, capability) {
-    this.baseUrl = String(baseUrl).replace(/\/$/, '');
-    this.capability = capability;
-  }
-
-  headers(json = false) {
-    const h = {};
-    if (json) h['Content-Type'] = 'application/json';
-    if (this.capability) {
-      h.Authorization = `Bearer ${this.capability}`;
-      h['x-agentsam-workspace-capability'] = this.capability;
-    }
-    return h;
-  }
-
-  async read(filePath) {
-    const u = new URL(`${this.baseUrl}/v1/fs/read`);
-    u.searchParams.set('path', filePath);
-    const res = await fetch(u, { headers: this.headers() });
-    return res.json();
-  }
-
-  async write(filePath, content, expectedVersion, overwrite = false) {
-    const res = await fetch(`${this.baseUrl}/v1/fs/write`, {
-      method: 'POST',
-      headers: this.headers(true),
-      body: JSON.stringify({ path: filePath, content, expectedVersion, overwrite }),
-    });
-    return res.json();
-  }
-}
+import { RuntimeFilesystemAdapter } from '../../apps/local-studio/frontend/src/lib/work/workspace-fs.ts';
 
 function runGit(cwd, args) {
   return spawnSync('git', args, { cwd, encoding: 'utf8' });
@@ -204,6 +169,14 @@ describe('Studio filesystem ↔ real PTY product proof', () => {
     assert.equal(body.code, 'WORKSPACE_ROOT_MISMATCH');
   });
 
+  it('rejects Git status and diff without the same workspace capability', async () => {
+    for (const endpoint of ['/v1/git/status', '/v1/git/diff?path=README.md']) {
+      const response = await fetch(`http://${server.host}:${server.port}${endpoint}`);
+      assert.equal(response.status, 401);
+      assert.equal((await response.json()).code, 'WORKSPACE_CAPABILITY_REQUIRED');
+    }
+  });
+
   it('Monaco adapter write → real PTY git diff sees the edit', async () => {
     const before = await adapter.read('README.md');
     assert.equal(before.ok, true);
@@ -230,6 +203,20 @@ describe('Studio filesystem ↔ real PTY product proof', () => {
       pty.output.includes(monacoMarker) || pty.output.includes('+##'),
       `git diff missing Monaco edit.\nOUTPUT:\n${pty.output}`,
     );
+
+    const status = await adapter.gitStatus();
+    assert.equal(status.ok, true, JSON.stringify(status));
+    assert.ok(status.branch);
+    assert.ok(status.files.some(file => file.path === 'README.md' && file.status === 'modified'));
+    assert.ok(status.additions >= 1);
+
+    const diff = await adapter.gitDiff('README.md');
+    assert.equal(diff.ok, true, JSON.stringify(diff));
+    assert.ok(diff.patch.includes(monacoMarker));
+    assert.ok(diff.additions >= 1);
+    assert.equal(diff.path, 'README.md');
+    assert.equal(diff.originalText, '# disposable\n');
+    assert.ok(diff.modifiedText.includes(monacoMarker));
 
     // Persist receipt fields on the test for the final report
     globalThis.__AGENTSAM_FS_E2E__ = {

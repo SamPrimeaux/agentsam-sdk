@@ -4,15 +4,17 @@ import { File } from 'node:buffer';
 import {createBrowserFsaWorkspace} from '../dist/workspace/browser-fsa.js';
 import {createWorkspaceTextFile} from '../dist/workspace/file-creation.js';
 
-function fixture(){
+function fixture({supportsMove=true}={}){
+  const notFound=()=>Object.assign(new Error('missing'),{name:'NotFoundError'});
   const disk=new Map([['README.md','First'],['main.ts','export const one=1;']]);
   const file=name=>({kind:'file',name,
     async getFile(){if(!disk.has(name))throw Error('missing');return new Blob([disk.get(name)],{type:'text/plain'});},
     async createWritable(){let next='';return {async write(text){next=String(text);},async close(){disk.set(name,next);},async abort(){}};},
+    ...(supportsMove?{async move(_destination,newName){if(disk.has(newName))throw Error('already exists');if(!disk.has(name))throw Error('missing');const value=disk.get(name);disk.delete(name);disk.set(newName,value);}}:{}),
   });
   const root={kind:'directory',name:'chosen',
     async *entries(){for(const name of disk.keys())yield [name,file(name)];},
-    async getFileHandle(name,options={}){if(!disk.has(name)){if(options.create)disk.set(name,'');else throw Error('missing');}return file(name);},
+    async getFileHandle(name,options={}){if(!disk.has(name)){if(options.create)disk.set(name,'');else throw notFound();}return file(name);},
     async getDirectoryHandle(){throw Error('missing folder');},
     async removeEntry(name){disk.delete(name);},
   };
@@ -24,6 +26,7 @@ test('authorized browser folder reads, lists, writes and verifies a real version
   assert.deepEqual((await fs.list('.')).map(f=>f.path),['main.ts','README.md']);
   const initial=await fs.read('main.ts');
   assert.equal(initial.language,'typescript');
+  assert.equal(initial.canRename,true);
   assert.match(initial.version,/^[0-9a-f]{64}$/);
   const saved=await fs.write('main.ts','const changed=true;',initial.version);
   assert.equal(saved.ok,true);
@@ -35,13 +38,19 @@ test('authorized browser folder reads, lists, writes and verifies a real version
   assert.equal(disk.get('main.ts'),'const changed=true;');
   await assert.rejects(fs.read('../secret'),/Invalid|relative/i);
   await assert.rejects(fs.delete('main.ts',initial.version),/changed on disk/);
+  await assert.rejects(fs.rename('README.md','main.ts'),/already exists/);
   await fs.delete('main.ts',saved.file.version);
   assert.equal(disk.has('main.ts'),false);
+  const moved=await fs.rename('README.md','docs.md');
+  assert.equal(moved.path,'docs.md');
+  assert.equal(moved.displayName,'docs.md');
+  assert.equal(disk.has('README.md'),false);
+  assert.equal(disk.get('docs.md'),'First');
 });
 
 test('unsupported operations fail explicitly without simulated success',async()=>{
-  const fs=createBrowserFsaWorkspace(fixture().root);
-  await assert.rejects(fs.rename('README.md','changed.md'),/atomic rename/);
+  const fs=createBrowserFsaWorkspace(fixture({supportsMove:false}).root);
+  await assert.rejects(fs.rename('README.md','changed.md'),/safe file renaming/);
   await assert.rejects(fs.history('README.md'),/history/);
   await assert.rejects(fs.restore('README.md','revision','version'),/restoration/);
 });
@@ -96,6 +105,7 @@ test('Browser FSA previews images, video and unknown binary files instead of dec
       if (!file) throw new Error('File not found: ' + name);
       return { kind: 'file', name, async getFile() { return file; } };
     },
+    async removeEntry(name) { delete files[name]; },
   };
   const workspace = createBrowserFsaWorkspace(root);
 
@@ -116,6 +126,8 @@ test('Browser FSA previews images, video and unknown binary files instead of dec
   assert.equal(binary.contentType, 'application/octet-stream');
   binary.release?.();
   await assert.rejects(() => workspace.read('unknown.bin'), /binary file/i);
+  await workspace.delete('photo.png', image.version);
+  assert.equal(files['photo.png'], undefined, 'binary previews can be deleted using their provider version');
 
   assert.equal(await workspace.preview?.('README.md'), null);
   const text = await workspace.read('README.md');

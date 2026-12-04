@@ -15,6 +15,9 @@ type BrowserDir = FileSystemDirectoryHandle & {
   queryPermission?(options:{mode:'readwrite'}):Promise<PermissionState>;
   requestPermission?(options:{mode:'readwrite'}):Promise<PermissionState>;
 };
+type MovableBrowserFile = FileSystemFileHandle & {
+  move?: (destination:FileSystemDirectoryHandle|string,newName?:string)=>Promise<void>;
+};
 const MAX_TEXT_BYTES=3*1024*1024;
 const MAX_SEARCH_FILES=180;
 const ALLOWED_SEARCH=/\.(tsx?|jsx?|mjs|cjs|html?|css|json|mdx?|txt|py|sql|ya?ml|toml|rs|go)$/i;
@@ -100,6 +103,30 @@ async function sha256(bytes:ArrayBuffer):Promise<string> {
   const digest=await crypto.subtle.digest('SHA-256',bytes);
   return [...new Uint8Array(digest)].map(byte=>byte.toString(16).padStart(2,'0')).join('');
 }
+function isNotFound(error:unknown):boolean {
+  return Boolean(error&&typeof error==='object'&&'name' in error&&(error as {name?:string}).name==='NotFoundError');
+}
+async function assertFileNameAvailable(parent:BrowserDir,name:string):Promise<void> {
+  try {
+    await parent.getFileHandle(name);
+  } catch(error) {
+    if(isNotFound(error))return;
+    throw error;
+  }
+  unavailable('A file named "'+name+'" already exists. Choose a different name.');
+}
+async function versionForFile(path:string,file:File):Promise<string> {
+  if(!mediaKindForPath(path,file.type)&&file.size<=MAX_TEXT_BYTES) {
+    const bytes=await file.arrayBuffer();
+    if(isLikelyTextBytes(new Uint8Array(bytes))) {
+      try {
+        new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+        return sha256(bytes);
+      } catch { /* Binary or invalid UTF-8 files use their provider preview version. */ }
+    }
+  }
+  return `${file.lastModified}:${file.size}`;
+}
 function unavailable(message:string):never { throw new Error(message); }
 
 export function browserFsaAvailable():boolean {
@@ -136,7 +163,8 @@ export function createBrowserFsaWorkspace(root:BrowserDir):FileWorkspace {
     let content:string;
     try{content=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
     catch{return unavailable('This file is not valid UTF-8 text. Open it in the file preview instead.');}
-    return {path:name,content,version:await sha256(bytes),language:languageIdFromPath(name),canRename:false,canDelete:true};
+    return {path:name,content,version:await sha256(bytes),language:languageIdFromPath(name),
+      canRename:typeof (handle as MovableBrowserFile).move==='function',canDelete:true};
   }
   const api:FileWorkspace={
     async list(path='.') {
@@ -146,7 +174,11 @@ export function createBrowserFsaWorkspace(root:BrowserDir):FileWorkspace {
         if(!name||name==='.'||name==='..'||name.includes('/'))continue;
         const rel=(path==='.'||!path?'':path+'/')+name;
         entries.push({path:rel,kind:isFolder(handle)?'folder':'file',displayName:name,
-          ...(isFolder(handle)?{}:{language:languageIdFromPath(rel)})});
+          ...(isFolder(handle)?{}:{
+            language:languageIdFromPath(rel),
+            canRename:typeof (handle as MovableBrowserFile).move==='function',
+            canDelete:true,
+          })});
         if(entries.length>5000)return unavailable('Folder contains more than 5,000 entries. Open a smaller directory.');
       }
       return entries.sort((a,b)=>a.kind===b.kind?a.path.localeCompare(b.path):a.kind==='folder'?-1:1);
@@ -192,15 +224,27 @@ export function createBrowserFsaWorkspace(root:BrowserDir):FileWorkspace {
       else await parent.getFileHandle(parts.at(-1)!,{create:true});
       return {path,kind};
     },
-    async rename(){
-      return unavailable('Browser FSA does not offer a verified atomic rename here. Use the authorized native workspace or repository provider.');
+    async rename(path,destination){
+      const sourcePath=normalizeWorkspacePath(path),targetPath=normalizeWorkspacePath(destination);
+      if(sourcePath===targetPath)return {path:targetPath,kind:'file',displayName:targetPath.split('/').at(-1)!,language:languageIdFromPath(targetPath)};
+      const sourceParts=checkedParts(sourcePath),targetParts=checkedParts(targetPath);
+      const sourceParent=await directory(root,sourceParts.slice(0,-1).join('/'));
+      const targetParent=await directory(root,targetParts.slice(0,-1).join('/'));
+      const sourceName=sourceParts.at(-1)!,targetName=targetParts.at(-1)!;
+      const source=await sourceParent.getFileHandle(sourceName);
+      const move=(source as MovableBrowserFile).move;
+      if(typeof move!=='function')return unavailable('This browser does not support safe file renaming in the selected folder.');
+      await assertFileNameAvailable(targetParent,targetName);
+      await move.call(source,targetParent,targetName);
+      return {path:targetPath,kind:'file',displayName:targetName,language:languageIdFromPath(targetPath)};
     },
     async delete(path,expectedVersion){
       if(!expectedVersion)return unavailable('A saved file version is required before delete.');
-      const current=await read(path);
-      if(current.version!==expectedVersion)return unavailable('Delete refused: the file changed on disk.');
-      const parts=checkedParts(path);
+      const name=normalizeWorkspacePath(path),parts=checkedParts(name);
       const parent=await directory(root,parts.slice(0,-1).join('/'));
+      const handle=await parent.getFileHandle(parts.at(-1)!);
+      const current=await handle.getFile();
+      if(await versionForFile(name,current)!==expectedVersion)return unavailable('Delete refused: the file changed on disk.');
       await parent.removeEntry(parts.at(-1)!,{recursive:false});
     },
     async search(query) {
