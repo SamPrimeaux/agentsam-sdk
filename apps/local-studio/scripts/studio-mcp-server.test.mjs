@@ -99,6 +99,7 @@ const rpc=(env,ctx,token,method,params,id=1)=>networkTo(env,ctx)(ORIGIN+ROUTES.e
 function allowForm(query, selectedScopes=REMOTE_CONTROL_DEFAULT_SCOPES) {
   const form=new URLSearchParams(query);
   const requested=form.get('scope')||REMOTE_CONTROL_DEFAULT_SCOPES.join(' ');
+  form.delete('scope');
   form.set('decision','allow');
   form.set('requested_scopes',requested);
   for(const scope of selectedScopes)if(requested.split(/\\s+/).includes(scope))form.append('scope',scope);
