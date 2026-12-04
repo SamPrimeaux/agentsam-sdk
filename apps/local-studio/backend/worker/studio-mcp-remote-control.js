@@ -193,13 +193,15 @@ export const REMOTE_CONTROL_TOOLS = Object.freeze([
 
 export async function ensureRemoteControlCapabilities(db) {
   if (!db?.prepare) throw new Error('remote_control_capability_registry_unavailable');
-  await db.prepare(`INSERT INTO agentsam_capabilities
-    (capability_key,domain,verb,description,is_mutating,is_active)
-    VALUES ('terminal.read','terminal','read','Read registered machine and terminal connection status.',0,1)
-    ON CONFLICT(capability_key) DO UPDATE SET
-      domain='terminal',verb='read',
-      description='Read registered machine and terminal connection status.',
-      is_mutating=0,is_active=1,updated_at=unixepoch()`).run();
+  for (const scope of REMOTE_CONTROL_SCOPE_CATALOG) {
+    const parts = scope.key.split('.');
+    const verb = parts.pop();
+    const domain = parts.join('.');
+    await db.prepare(`INSERT OR IGNORE INTO agentsam_capabilities
+      (capability_key,domain,verb,description,is_mutating,is_active)
+      VALUES (?,?,?,?,?,1)`)
+      .bind(scope.key, domain, verb, scope.description, scope.readOnly ? 0 : 1).run();
+  }
 }
 
 function boundedLimit(value, fallback = 20) {
