@@ -49,9 +49,9 @@ test("Customize plugin gallery is a public, categorized directory with a persona
   assert.doesNotMatch(source, /Installed · authorization required/);
   assert.doesNotMatch(source, /runnable models/);
   const pageHeader = source.slice(source.indexOf("function PageHeader("), source.indexOf("function SegmentNav("));
-  assert.match(pageHeader, /if \(unit\.id === "customize"\) return null;/);
+  assert.match(pageHeader, /unit\.id === "customize" \|\| unit\.id === "general"/);
   assert.match(source, /breadcrumbs\?: SettingsBreadcrumb\[\]/);
-  assert.match(source, /trail\.map/);
+  assert.doesNotMatch(source, /trail\.map/);
 });
 
 test("registry failures cannot masquerade as no installed plugins or disconnected Brand", async () => {

@@ -7,7 +7,7 @@ import { Nav, NavShareIcon, useCompactNavigation, type NavMode, type NavValue, t
 import { openAppsInstaller, setAppsInstallerAdapter } from '@inneranimalmedia/agentsam-nav/browser';
 import { loadAccountApps, installAccountApp, removeAccountApp, setAccountAppEnabled, openAccountApp } from '@/lib/apps-account';
 
-import { BookOpen, Folder, Globe, Settings, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Store, Plus, Check } from "lucide-react";
+import { BookOpen, Folder, Globe, Settings, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Store, Plus, Check, UserRound } from "lucide-react";
 import { Toaster, toast } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CommandPalette } from '@/components/workbench/command-palette';
@@ -24,7 +24,6 @@ import { listAccountChats, patchAccountChat, trashAccountChat, type AccountChat 
 import { useCurrentUser } from '@/lib/auth/use-current-user';
 import { registerOfflineShell } from '@/lib/offline/register-sw';
 import { brand } from './brand';
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import './shell.css';
 import './platform-console.css';
 import { AnnotationHelper } from './AnnotationHelper';
@@ -44,7 +43,7 @@ import { ChatShareDialog } from './ChatShareDialog';
 import { shareAttachmentMetadata } from '@/lib/content/share-attachment-metadata';
 import { signOut } from '@/lib/auth/client';
 import { hasGateSessionMarker } from '@/lib/auth/gate-session-marker';
-import { useShellAccount, accountAvatarRequest, resolveAccountAvatar, type AvatarMode, type AvatarPreference } from './use-shell-account';
+import { useShellAccount } from './use-shell-account';
 import { PRIME_TECH_PATH, getStudioNavigationIcon, isPrimeTechDestination, toNavDestination, useStudioNavigation } from './use-studio-navigation';
 import { useEmbeddedHomeAppearance, useShellAppearance } from './use-shell-appearance';
 import { useShellSideStageLayout } from './use-shell-side-stage-layout';
@@ -80,7 +79,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   const searchStr = useRouterState({ select: (state) => state.location.searchStr });
   const state = useWorkStore();
   const user = useCurrentUser();
-  const { hostedAccountId, hostedAccountProfile, avatarPreference, setAvatarPreference } = useShellAccount(user);
+  const { hostedAccountId, hostedAccountProfile } = useShellAccount(user);
   const [mode, setMode] = useState<NavMode>('work');
   useEffect(() => {
     const onModeRequest = (event: Event) => {
@@ -107,11 +106,6 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   }, []);
   const [sharing, setSharing] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
-  const accountAvatarUrl = avatarPreference?.avatar_url;
-  const [avatarMode, setAvatarMode] = useState<AvatarMode>('auto');
-  const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
-  const [avatarDraft, setAvatarDraft] = useState('');
-  const [avatarSaving, setAvatarSaving] = useState(false);
   const [merchantStores, setMerchantStores] = useState<MerchantStore[]>([]);
   const [selectedMerchantStoreId, setSelectedMerchantStoreId] = useState<string | null>(null);
   useEffect(() => {
@@ -465,7 +459,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
         && !accountChats.some(chat => chat.id === item.id))
         .map(item => ({id:item.id,title:item.title,projectId:item.workProjectId,pinned:item.pinned,updatedAt:item.updatedAt})),
     ],
-    account: hostedAccountId ? { id: hostedAccountId, name: hostedAccountProfile?.displayName?.trim() || hostedAccountProfile?.email?.split('@')[0] || (user && !user.isDevFallback ? user.displayName ?? 'Account' : 'AgentSam'), avatar: resolveAccountAvatar(avatarPreference, hostedAccountProfile?.avatarUrl ?? user?.profileImageUrl) } : user && !user.isDevFallback ? { id: user.id, name: user.displayName ?? 'Account', avatar: resolveAccountAvatar(avatarPreference, user.profileImageUrl) } : undefined,
+    account: hostedAccountId ? { id: hostedAccountId, name: hostedAccountProfile?.displayName?.trim() || hostedAccountProfile?.email?.split('@')[0] || (user && !user.isDevFallback ? user.displayName ?? 'Account' : 'AgentSam'), avatar: hostedAccountProfile?.avatarUrl ?? user?.profileImageUrl ?? undefined } : user && !user.isDevFallback ? { id: user.id, name: user.displayName ?? 'Account', avatar: user.profileImageUrl ?? undefined } : undefined,
     showSidebarHeader: true,
     // New conversation is the first entry; product destinations follow below.
     showHistory: true,
@@ -585,7 +579,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
         {id:'store-create',label:'Create store',icon:<Plus />,separatorBefore:merchantStores.length > 0,
           onSelect:() => window.location.assign('/start')},
       ]},
-      {id:'profile-image',label:'Profile appearance',icon:<PawPrint />,onSelect:() => { setAvatarDraft(accountAvatarUrl || ''); setAvatarMode(avatarPreference?.mode || 'auto'); setAvatarDialogOpen(true); }},
+      {id:'account',label:'Account',icon:<UserRound />,onSelect:() => go('/admin/settings/general?view=account')},
       {id:'settings',label:'Settings',icon:<Settings />,onSelect:() => go('/admin/settings/general')},
       ...(isPackagedDesktop() ? [{id:'desktop-pet',label:'Desktop pet',icon:<PawPrint />,onSelect:() => { void toggleAgentSamPet().then((visible) => toast.success(visible ? 'AgentSam pet is on your desktop' : 'AgentSam pet hidden')).catch(() => toast.error('Desktop pet could not be opened')); }}] : []),
       ...(!hostedAccountId ? [{id:'sign-in',label:'Sign in',icon:<LogIn />,onSelect:() => isPackagedDesktop() ? setIdentityOpen(true) : go('/auth/login')}] : hasGateSessionMarker() ? [] : [{id:'sign-out',label:'Sign out',icon:<LogOut />,onSelect:() => { const shell = window as Window & {__agentsamSignOut?:() => Promise<void>}; void (shell.__agentsamSignOut?.() ?? signOut()).catch(() => toast.error('Sign out could not be completed. Please try again.')); }}]),
@@ -726,36 +720,6 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
         {!(compactViewport && isConversation) && !isCodeApplication ? <AgentSamLaunchDock /> : null}
       </div><CliDrawer /><CommandPalette />
       <ChatShareDialog open={sharing} onOpenChange={setSharing} chat={chat ?? null} />
-      <Dialog open={avatarDialogOpen} onOpenChange={setAvatarDialogOpen}><DialogContent>
-        <DialogTitle>Profile appearance</DialogTitle>
-        <DialogDescription>Choose how your account appears. Your selected companion continues to animate in the header independently.</DialogDescription>
-        <label className="flex flex-col gap-1 text-sm">Avatar source
-          <select value={avatarMode} onChange={event => setAvatarMode(event.target.value as AvatarMode)} className="rounded border border-border bg-background px-3 py-2">
-            <option value="auto">Profile image or active companion</option>
-            <option value="photo">My profile image</option>
-            <option value="companion">Active companion</option>
-            <option value="initials">My initials</option>
-          </select>
-        </label>
-        {(avatarMode === 'auto' || avatarMode === 'photo') && <label className="flex flex-col gap-1 text-sm">Image URL
-          <input type="text" value={avatarDraft} onChange={event => setAvatarDraft(event.target.value)}
-            className="rounded border border-border bg-background px-3 py-2" placeholder="/brand/... or https://..." />
-        </label>}
-        <button type="button" className="as-nav-button" disabled={avatarSaving} onClick={() => {
-          setAvatarSaving(true);
-          void accountAvatarRequest({
-            method: 'PUT', credentials: 'same-origin',
-            headers: { 'content-type': 'application/json' }, body: JSON.stringify({ avatar_url: avatarDraft.trim() || null, mode: avatarMode }),
-          }).then(async response => {
-            if (!response.ok) throw Error('Could not save profile image');
-            const data = await response.json() as AvatarPreference;
-            setAvatarPreference(data);
-            window.dispatchEvent(new Event('agentsam:account-avatar-changed'));
-            setAvatarDialogOpen(false);
-            toast.success('Profile appearance saved');
-          }).catch(() => toast.error('Profile image could not be saved')).finally(() => setAvatarSaving(false));
-        }}>{avatarSaving ? 'Saving…' : 'Save profile appearance'}</button>
-      </DialogContent></Dialog>
       <DesktopIdentityPortal open={identityOpen} onOpenChange={setIdentityOpen} />
       <DesktopStartupOverlay />
       {isAgentSamHome ? <AgentSamStatusBuddy /> : null}
