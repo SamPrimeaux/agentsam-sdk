@@ -1094,7 +1094,8 @@ export default {
     const isStudioNewTabPreferences=url.pathname==="/api/settings/new-tab";
     const isStudioStorage=url.pathname==="/api/settings/storage";
     const isMovieModeStorage=url.pathname==="/api/admin/moviemode/storage"||url.pathname.startsWith("/api/admin/moviemode/storage/");
-    const isStudioAccountAvatar=url.pathname==="/api/settings/account-avatar";
+    const isStudioAccountAvatar=url.pathname==="/api/settings/account-avatar"
+      || /^\/api\/settings\/account-avatar\/assets\/[a-f0-9-]{36}\.(?:png|jpg|webp|avif)$/i.test(url.pathname);
     const isStudioCompanions=url.pathname==="/api/settings/companions";
     const isStudioNotifications=url.pathname==="/api/settings/notifications";
     const isStudioAgentSettings=url.pathname==="/api/settings/agents"
@@ -1677,14 +1678,14 @@ export default {
       }
     }
     if(isStudioAccountAvatar) {
-      try{return await handleStudioAccountAvatar(request,env,await sessionUser());}
+      try{return await handleStudioAccountAvatar(request,env,await sessionAccount(),await sessionUser());}
       catch(error){
         console.warn("studio_account_avatar_error",String(error?.message||error).slice(0,120));
         return json({ok:false,error:"account_avatar_unavailable"},503);
       }
     }
     if(isStudioCompanions) {
-      try{return await handleStudioCompanionSettings(request,env,await sessionUser());}
+      try{return await handleStudioCompanionSettings(request,env,await sessionAccount());}
       catch(error){
         console.warn("studio_companion_settings_error",String(error?.message||error).slice(0,120));
         return json({ok:false,error:"companion_settings_unavailable"},503);
@@ -1718,7 +1719,7 @@ export default {
       }
     }
     if(isStudioPreferences) {
-      try{return await handleStudioUserPreferences(request,env,await sessionUser());}
+      try{return await handleStudioUserPreferences(request,env,await sessionAccount());}
       catch(error){
         console.warn("studio_user_preferences_error",String(error?.message||error).slice(0,120));
         return json({ok:false,error:"preferences_unavailable"},503);

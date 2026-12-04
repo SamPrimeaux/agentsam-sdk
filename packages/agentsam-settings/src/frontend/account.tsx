@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { Plus } from "lucide-react";
 import type {
   SettingsAccountHost,
+  SettingsAccountAvatarOption,
   SettingsAccountOverview,
   SettingsAccountProfilePatch,
   SettingsAccountSession,
@@ -19,7 +21,16 @@ const ERROR_COPY: Record<string, string> = {
   passwords_do_not_match: "The new passwords don't match.",
   password_too_short: "Use at least 8 characters for your password.",
   display_name_required: "Display name can't be empty.",
-  avatar_url_must_be_https: "Avatar URL must start with https://",
+  avatar_url_must_be_https: "Choose a supported profile image.",
+  avatar_too_large: "Choose an image smaller than 5 MB.",
+  avatar_format_unsupported: "Use a PNG, JPEG, WebP or AVIF image.",
+  avatar_file_required: "Choose an image first.",
+  avatar_storage_unavailable: "Profile image storage is unavailable right now.",
+  email_invalid: "Enter a valid email address.",
+  email_unchanged: "That is already your sign-in email.",
+  email_already_in_use: "That email is already connected to another account.",
+  email_change_failed: "Your sign-in email could not be updated.",
+  password_required: "Add a password before changing your sign-in email.",
   notification_email_invalid: "Enter a valid notification email.",
   timezone_invalid: "Choose a valid time zone.",
   field_too_long: "One of the fields is too long.",
@@ -107,24 +118,47 @@ function ProfileForm({ host, overview, onSaved }: {
   const { profile } = overview;
   const [draft, setDraft] = useState({
     displayName: profile.displayName || "",
-    avatarUrl: profile.avatarUrl || "",
     timezone: profile.timezone || "",
     notificationEmail: profile.notificationEmail || "",
   });
   const [busy, setBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [showCompanions, setShowCompanions] = useState(false);
+  const [avatarOptions, setAvatarOptions] = useState<SettingsAccountAvatarOption[]>([]);
+  const [loadingCompanions, setLoadingCompanions] = useState(false);
   const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
+  const [avatarMessage, setAvatarMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
   const zones = useMemo(() => timeZones(profile.timezone), [profile.timezone]);
+
+  useEffect(() => {
+    setDraft({
+      displayName: profile.displayName || "",
+      timezone: profile.timezone || "",
+      notificationEmail: profile.notificationEmail || "",
+    });
+  }, [profile.displayName, profile.timezone, profile.notificationEmail]);
 
   const patch = useMemo(() => {
     const out: SettingsAccountProfilePatch = {};
     const norm = (v: string) => v.trim() || null;
     if (draft.displayName.trim() !== (profile.displayName || "")) out.displayName = draft.displayName.trim();
-    if (norm(draft.avatarUrl) !== profile.avatarUrl) out.avatarUrl = norm(draft.avatarUrl);
     if (norm(draft.timezone) !== profile.timezone) out.timezone = norm(draft.timezone);
     if (norm(draft.notificationEmail) !== profile.notificationEmail) out.notificationEmail = norm(draft.notificationEmail);
     return out;
   }, [draft, profile]);
   const dirty = Object.keys(patch).length > 0;
+  const initials = (draft.displayName || profile.email).trim().slice(0, 1).toUpperCase();
+
+  useEffect(() => {
+    if (!showCompanions || avatarOptions.length) return;
+    let active = true;
+    setLoadingCompanions(true);
+    void host.listAvatarCompanions()
+      .then(options => { if (active) setAvatarOptions(options); })
+      .catch(error => { if (active) setAvatarMessage({ tone: "error", text: describeError(error) }); })
+      .finally(() => { if (active) setLoadingCompanions(false); });
+    return () => { active = false; };
+  }, [showCompanions, avatarOptions.length, host]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -139,52 +173,185 @@ function ProfileForm({ host, overview, onSaved }: {
     } finally { setBusy(false); }
   }
 
-  const initials = (draft.displayName || profile.email).trim().slice(0, 1).toUpperCase();
+  async function uploadPhoto(file?: File) {
+    if (!file) return;
+    setAvatarBusy(true); setAvatarMessage(null);
+    try {
+      await host.uploadAccountAvatar(file);
+      await onSaved();
+      setAvatarMessage({ tone: "success", text: "Profile photo updated." });
+    } catch (error) {
+      setAvatarMessage({ tone: "error", text: describeError(error) });
+    } finally { setAvatarBusy(false); }
+  }
+
+  async function chooseCompanion(option: SettingsAccountAvatarOption) {
+    setAvatarBusy(true); setAvatarMessage(null);
+    try {
+      await host.updateAccountProfile({ avatarUrl: option.avatarUrl, avatarSource: "companion", avatarCompanionId: option.id });
+      await onSaved();
+      setShowCompanions(false);
+      setAvatarMessage({ tone: "success", text: `${option.name} is now your account avatar.` });
+    } catch (error) {
+      setAvatarMessage({ tone: "error", text: describeError(error) });
+    } finally { setAvatarBusy(false); }
+  }
+
+  async function useProfilePhoto() {
+    if (!profile.profilePhotoUrl) return;
+    setAvatarBusy(true); setAvatarMessage(null);
+    try {
+      await host.updateAccountProfile({ avatarUrl: profile.profilePhotoUrl, avatarSource: "photo", avatarCompanionId: null });
+      await onSaved();
+      setAvatarMessage({ tone: "success", text: "Your profile photo is now the account avatar." });
+    } catch (error) {
+      setAvatarMessage({ tone: "error", text: describeError(error) });
+    } finally { setAvatarBusy(false); }
+  }
+
+  async function removeAvatar() {
+    setAvatarBusy(true); setAvatarMessage(null);
+    try {
+      await host.updateAccountProfile({ avatarUrl: null, avatarSource: null, avatarCompanionId: null, profilePhotoUrl: null });
+      await onSaved();
+      setAvatarMessage({ tone: "success", text: "Profile image removed." });
+    } catch (error) {
+      setAvatarMessage({ tone: "error", text: describeError(error) });
+    } finally { setAvatarBusy(false); }
+  }
+
   return (
-    <Panel title="Profile" description="How you appear across every app that signs in with this account.">
+    <Panel title="Profile" description="Your account name and the image shown across AgentSam.">
       <form onSubmit={submit} className="space-y-4 rounded-xl border border-border/70 p-4">
-        <div className="flex items-center gap-3">
-          {draft.avatarUrl.startsWith("https://")
-            ? <img src={draft.avatarUrl} alt="" className="size-12 rounded-full border border-border object-cover"/>
-            : <span aria-hidden className="grid size-12 place-items-center rounded-full bg-muted text-[16px] font-semibold">{initials}</span>}
-          <div className="min-w-0">
-            <p className="truncate text-[13px] font-medium">{draft.displayName || profile.email}</p>
-            <p className="truncate text-[11px] text-muted-foreground">{profile.email}</p>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="relative size-[68px] shrink-0">
+            {profile.avatarUrl
+              ? <img src={profile.avatarUrl} alt="" className="size-[68px] rounded-full border border-border object-cover" />
+              : <span aria-hidden className="grid size-[68px] place-items-center rounded-full bg-muted text-[21px] font-semibold">{initials}</span>}
+            <label htmlFor="account-avatar-upload" title="Upload a profile photo"
+              className="absolute -bottom-1 -right-1 grid size-7 cursor-pointer place-items-center rounded-full border-2 border-background bg-primary text-primary-foreground shadow-sm transition hover:opacity-90">
+              <Plus className="size-4" />
+              <span className="sr-only">Upload profile photo</span>
+            </label>
+            <input id="account-avatar-upload" className="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/avif"
+              disabled={avatarBusy} onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void uploadPhoto(file); }} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14px] font-semibold">{draft.displayName || profile.displayName || "Your account"}</p>
+            <p className="truncate text-[12px] text-muted-foreground">{profile.email}</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" className={secondaryButton} disabled={avatarBusy}
+                onClick={() => { setAvatarMessage(null); setShowCompanions(value => !value); }}>
+                {showCompanions ? "Close companion picker" : "Choose a companion"}
+              </button>
+              {profile.avatarSource === "companion" && profile.profilePhotoUrl && <button type="button" className={secondaryButton} disabled={avatarBusy} onClick={() => void useProfilePhoto()}>
+                Use my profile photo
+              </button>}
+              {profile.avatarUrl && <button type="button" className={secondaryButton} disabled={avatarBusy} onClick={() => void removeAvatar()}>
+                Remove avatar
+              </button>}
+            </div>
           </div>
         </div>
+        {avatarBusy && <p className="text-[11px] text-muted-foreground">Updating avatar…</p>}
+        {avatarMessage && <Notice tone={avatarMessage.tone}>{avatarMessage.text}</Notice>}
+        {showCompanions && (
+          <div className="rounded-lg border border-border/70 p-3">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <p className="text-[12px] font-medium">Choose an account avatar</p>
+              <span className="text-[10px] text-muted-foreground">Your active companion setting stays unchanged</span>
+            </div>
+            {loadingCompanions ? <p className="text-[11px] text-muted-foreground">Loading companions…</p> : avatarOptions.length ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                {avatarOptions.map(option => (
+                  <button key={option.id} type="button" disabled={avatarBusy}
+                    onClick={() => void chooseCompanion(option)}
+                    className={`flex min-w-0 items-center gap-2 rounded-lg border p-2 text-left transition hover:bg-muted disabled:opacity-50 ${profile.avatarUrl === option.avatarUrl ? "border-primary bg-primary/5" : "border-border/70"}`}>
+                    <img src={option.avatarUrl} alt="" className="size-9 shrink-0 rounded-full object-cover" />
+                    <span className="min-w-0">
+                      <span className="block truncate text-[11px] font-medium">{option.name}</span>
+                      <span className="block truncate text-[10px] text-muted-foreground">{option.animal}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : <p className="text-[11px] text-muted-foreground">No companion portraits are available yet.</p>}
+          </div>
+        )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Display name">
+          <Field label="Name">
             <input className={inputClass} value={draft.displayName} maxLength={80} required autoComplete="name"
               onChange={(e) => setDraft((d) => ({ ...d, displayName: e.target.value }))}/>
           </Field>
-          <Field label="Sign-in email" hint="Your login identity. Contact support to change it.">
-            <input className={inputClass} value={profile.email} disabled readOnly/>
-          </Field>
-          <Field label="Avatar URL" hint="An https:// image link.">
-            <input className={inputClass} value={draft.avatarUrl} inputMode="url" placeholder="https://"
-              onChange={(e) => setDraft((d) => ({ ...d, avatarUrl: e.target.value }))}/>
-          </Field>
-          <Field label="Notification email" hint="Where alerts go, if different from your sign-in email.">
+          <Field label="Notification email" hint="Optional; leave blank to use your sign-in email.">
             <input className={inputClass} type="email" value={draft.notificationEmail} autoComplete="email"
               onChange={(e) => setDraft((d) => ({ ...d, notificationEmail: e.target.value }))}/>
           </Field>
           <Field label="Time zone">
             <select className={inputClass} value={draft.timezone}
               onChange={(e) => setDraft((d) => ({ ...d, timezone: e.target.value }))}>
-              <option value="">Not set</option>
+              <option value="">Use device time zone</option>
               {zones.map((zone) => <option key={zone} value={zone}>{zone.replace(/_/g, " ")}</option>)}
             </select>
           </Field>
-          <Field label="Member since">
-            <input className={inputClass} value={formatWhen(profile.createdAt)} disabled readOnly/>
-          </Field>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <button type="submit" className={primaryButton} disabled={!dirty || busy}>{busy ? "Saving…" : "Save profile"}</button>
+          <button type="submit" className={primaryButton} disabled={!dirty || busy}>{busy ? "Saving…" : "Save changes"}</button>
           {dirty && !busy && <button type="button" className={secondaryButton} onClick={() => setDraft({
-            displayName: profile.displayName || "", avatarUrl: profile.avatarUrl || "",
-            timezone: profile.timezone || "", notificationEmail: profile.notificationEmail || "",
+            displayName: profile.displayName || "", timezone: profile.timezone || "",
+            notificationEmail: profile.notificationEmail || "",
           })}>Discard</button>}
+          {message && <Notice tone={message.tone}>{message.text}</Notice>}
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+function EmailForm({ host, profile, hasPassword, onSaved }: {
+  host: SettingsAccountHost; profile: SettingsAccountOverview["profile"]; hasPassword: boolean; onSaved: () => Promise<void>;
+}) {
+  const [email, setEmail] = useState(profile.email);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(null);
+  const dirty = email.trim().toLowerCase() !== profile.email.toLowerCase();
+  useEffect(() => { setEmail(profile.email); }, [profile.email]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!dirty || !hasPassword) return;
+    setBusy(true); setMessage(null);
+    try {
+      await host.changeAccountEmail(email.trim(), currentPassword);
+      setCurrentPassword("");
+      await onSaved();
+      setMessage({ tone: "success", text: "Sign-in email updated." });
+    } catch (error) {
+      setMessage({ tone: "error", text: describeError(error) });
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <Panel title="Sign-in email" description="This address is used to sign in and identify the owner account.">
+      <form onSubmit={submit} className="grid gap-3 rounded-xl border border-border/70 p-4 sm:grid-cols-2">
+        <Field label="Current email">
+          <input className={inputClass} value={profile.email} readOnly disabled />
+        </Field>
+        <Field label="New email">
+          <input className={inputClass} type="email" value={email} required autoComplete="email" disabled={!hasPassword}
+            onChange={event => setEmail(event.target.value)} />
+        </Field>
+        {hasPassword ? <Field label="Current password" hint="Confirm this change with your password.">
+          <input className={inputClass} type="password" value={currentPassword} required autoComplete="current-password"
+            onChange={event => setCurrentPassword(event.target.value)} />
+        </Field> : <div className="flex items-center text-[11px] text-muted-foreground sm:col-span-2">
+          Add a password in the Password section before changing your sign-in email.
+        </div>}
+        <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+          <button type="submit" className={primaryButton} disabled={!hasPassword || !dirty || !currentPassword || busy}>
+            {busy ? "Updating…" : "Update sign-in email"}
+          </button>
           {message && <Notice tone={message.tone}>{message.text}</Notice>}
         </div>
       </form>
@@ -404,7 +571,8 @@ export function SettingsAccountPanel({ host, footer }: { host: SettingsAccountHo
   if (!overview) return <p className="py-5 text-[11px] text-muted-foreground">Loading your account…</p>;
   return (
     <>
-      <ProfileForm key={JSON.stringify(overview.profile)} host={host} overview={overview} onSaved={load}/>
+      <ProfileForm host={host} overview={overview} onSaved={load}/>
+      <EmailForm host={host} profile={overview.profile} hasPassword={overview.security.hasPassword} onSaved={load}/>
       <PasswordForm host={host} hasPassword={overview.security.hasPassword} onSaved={load}/>
       <BackupCodes host={host} overview={overview} onSaved={load}/>
       <Sessions host={host} onChanged={load}/>

@@ -8,14 +8,24 @@ export type SettingsAccountProfile = {
   email: string;
   displayName: string | null;
   avatarUrl: string | null;
+  avatarSource?: "photo" | "companion" | null;
+  avatarCompanionId?: string | null;
+  profilePhotoUrl?: string | null;
   timezone: string | null;
   notificationEmail: string | null;
   createdAt: number | null;
 };
 
 export type SettingsAccountProfilePatch = Partial<
-  Pick<SettingsAccountProfile, "displayName" | "avatarUrl" | "timezone" | "notificationEmail">
+  Pick<SettingsAccountProfile, "displayName" | "avatarUrl" | "avatarSource" | "avatarCompanionId" | "profilePhotoUrl" | "timezone" | "notificationEmail">
 >;
+
+export type SettingsAccountAvatarOption = {
+  id: string;
+  name: string;
+  animal: string;
+  avatarUrl: string;
+};
 
 export type SettingsBackupCodeStatus = {
   total: number;
@@ -55,6 +65,9 @@ export type SettingsPasswordChange = {
 export interface SettingsAccountHost {
   readAccount(): Promise<SettingsAccountOverview>;
   updateAccountProfile(patch: SettingsAccountProfilePatch): Promise<SettingsAccountProfile>;
+  changeAccountEmail(email: string, currentPassword: string): Promise<SettingsAccountProfile>;
+  uploadAccountAvatar(file: File): Promise<string>;
+  listAvatarCompanions(): Promise<SettingsAccountAvatarOption[]>;
   changePassword(input: SettingsPasswordChange): Promise<void>;
   listAccountSessions(): Promise<SettingsAccountSession[]>;
   revokeAccountSession(id: string): Promise<void>;

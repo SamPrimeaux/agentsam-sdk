@@ -12,27 +12,10 @@ import { signOut } from '@/lib/auth/client';
 import { forgetHostedAccountId, knownHostedAccountId, resolveHostedAccountId } from '@/lib/themes/hosted-account';
 import { studioAccountHost } from '@/lib/account/account-host';
 
-export type AvatarMode = 'auto' | 'photo' | 'companion' | 'initials';
-export type AvatarPreference = {
-  avatar_url: string | null;
-  mode: AvatarMode;
-  companion_url: string | null;
-};
-
 type ShellUser = {
   id?: string;
   isDevFallback?: boolean;
 } | null | undefined;
-
-export function resolveAccountAvatar(pref: AvatarPreference | null, authImage?: string | null) {
-  if (pref?.mode === 'initials') return undefined;
-  if (pref?.mode === 'companion') return pref.companion_url || undefined;
-  return pref?.avatar_url || authImage || (pref?.mode !== 'photo' ? pref?.companion_url : null) || undefined;
-}
-
-export async function accountAvatarRequest(options: RequestInit = {}) {
-  return fetch('/api/settings/account-avatar', { credentials: 'same-origin', ...options });
-}
 
 /**
  * Owns the account identity boundary used by navigation, theme selection,
@@ -44,7 +27,6 @@ export function useShellAccount(user: ShellUser) {
 
   const [hostedAccountId, setHostedAccountId] = useState<string | null>(() => knownHostedAccountId());
   const [hostedAccountProfile, setHostedAccountProfile] = useState<SettingsAccountProfile | null>(null);
-  const [avatarPreference, setAvatarPreference] = useState<AvatarPreference | null>(null);
 
   useEffect(() => {
     if (isPackagedDesktop()) {
@@ -88,7 +70,6 @@ export function useShellAccount(user: ShellUser) {
 
   useEffect(() => {
     setHostedAccountProfile(null);
-    setAvatarPreference(null);
     if (!hostedAccountId || isPackagedDesktop()) return;
 
     let active = true;
@@ -97,27 +78,19 @@ export function useShellAccount(user: ShellUser) {
     const refresh = () => {
       controller?.abort();
       const request = controller = new AbortController();
-      void Promise.all([
-        studioAccountHost.readAccount().catch(() => null),
-        accountAvatarRequest({ signal: request.signal })
-          .then(async response => response.ok ? response.json() as Promise<AvatarPreference> : null)
-          .catch(() => null),
-      ]).then(([overview, preference]) => {
+      void studioAccountHost.readAccount().catch(() => null).then(overview => {
         if (!active || request.signal.aborted) return;
         if (overview?.profile?.id === hostedAccountId) setHostedAccountProfile(overview.profile);
-        if (preference) setAvatarPreference(preference);
       });
     };
 
     refresh();
-    window.addEventListener('agentsam:companions-changed', refresh);
     window.addEventListener('agentsam:account-avatar-changed', refresh);
     window.addEventListener('agentsam:account-profile-changed', refresh);
 
     return () => {
       active = false;
       controller?.abort();
-      window.removeEventListener('agentsam:companions-changed', refresh);
       window.removeEventListener('agentsam:account-avatar-changed', refresh);
       window.removeEventListener('agentsam:account-profile-changed', refresh);
     };
@@ -126,7 +99,5 @@ export function useShellAccount(user: ShellUser) {
   return {
     hostedAccountId,
     hostedAccountProfile,
-    avatarPreference,
-    setAvatarPreference,
   };
 }

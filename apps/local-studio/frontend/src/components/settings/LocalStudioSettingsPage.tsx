@@ -7,7 +7,6 @@ import { SettingsProductPage, type SettingsUnitId } from "@inneranimalmedia/agen
 import { localStudioSettingsManifest } from "./localStudioSettingsManifest";
 import { localStudioSettingsHost } from "./localStudioSettingsHost";
 import { LiveKeysSettingsPage } from "./LiveKeysSettingsPage";
-import { InnerAnimalCompanionsPage } from "../../../agentsam/InnerAnimalCompanionsPage";
 import { AppsManagementPage } from "./AppsManagementPage";
 import { BrowserSettings } from "./BrowserSettings";
 import { RuntimeManagerPage } from "@/components/runtime/RuntimeManagerPage";
@@ -29,16 +28,7 @@ export function LocalStudioSettingsPage({
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const requestedView = unitId === "customize" && requestedViewProp === "panels" ? "apps" : requestedViewProp;
-  const settingsHost = embedded ? localStudioSettingsHost : {
-    ...localStudioSettingsHost,
-    openCompanionStudio: (agentId: string) => {
-      void navigate({ to: pathname as never, search: (previous: Record<string, unknown>) => ({ ...previous, view: "companions", agent_id: agentId }) as never, replace: true } as never);
-    },
-  };
-  const backToSubagents = () => {
-    if (embedded) return;
-    void navigate({ to: pathname as never, search: (previous: Record<string, unknown>) => ({ ...previous, view: "subagents", agent_id: undefined }) as never, replace: true } as never);
-  };
+  const settingsHost = localStudioSettingsHost;
 
   useEffect(() => {
     if (unitId !== "customize" || !connectedPluginKey) return;
@@ -65,10 +55,6 @@ export function LocalStudioSettingsPage({
     });
     return () => { cancelled = true; };
   }, [unitId, connectedPluginKey, embedded, navigate, pathname]);
-
-  if (unitId === "customize" && requestedView === "companions") {
-    return <InnerAnimalCompanionsPage onBack={backToSubagents}/>;
-  }
 
   return (
     <SettingsProductPage

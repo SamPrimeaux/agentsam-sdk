@@ -25,7 +25,6 @@ import {
   Bot,
   Boxes,
   Check,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   CircleDot,
@@ -75,6 +74,7 @@ import {
   type FormEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
+import type { SettingsAccountProfile } from "../contracts/account";
 import type {
   HealthState,
   SettingsCatalogItem,
@@ -352,154 +352,146 @@ export function SettingsShell({
   activeUnit,
   onNavigate,
   children,
-  railStatus,
-  rootLabel = manifest.productName,
   onExit,
-  breadcrumbs,
 }: {
   manifest: SettingsManifest;
   activeUnit: SettingsUnitId;
   onNavigate: (unit: SettingsUnitId) => void;
   children: ReactNode;
-  /** Optional status supplied by the host product. */
+  /** Retained for host compatibility; connection health does not belong in navigation. */
   railStatus?: { title: string; detail: string };
-  /** Compact breadcrumb root supplied by the host product. */
+  /** Retained for host compatibility with earlier settings shells. */
   rootLabel?: string;
-  /** Returns to the host product without coupling Settings to a router. */
   onExit?: () => void;
+  /** Retained for host compatibility; the shell intentionally renders no breadcrumb trail. */
   breadcrumbs?: SettingsBreadcrumb[];
 }) {
-  const {theme:settingsTheme} = useShellAppearance();
+  const { theme: settingsTheme } = useShellAppearance();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const activeLabel = manifest.units.find((unit) => unit.id === activeUnit)?.label ?? "Settings";
-  const trail = breadcrumbs?.length ? breadcrumbs : [{ label: "Settings" }, { label: activeLabel }];
-  const status = railStatus ?? {
-    title: activeUnit === "keys" ? "Account vault" : manifest.productName,
-    detail:
-      activeUnit === "keys"
-        ? "Manage your saved credentials."
-        : "Manage your account and preferences.",
-  };
+  const railCollapsed = collapsed && !mobileOpen;
+  const groups = manifest.units.reduce<Array<{ label: string; units: SettingsUnitDefinition[] }>>(
+    (result, unit) => {
+      const label = unit.group || "";
+      const existing = result.find((group) => group.label === label);
+      if (existing) existing.units.push(unit);
+      else result.push({ label, units: [unit] });
+      return result;
+    },
+    [],
+  );
 
   const rail = (
     <div className="flex h-full min-h-0 flex-col">
-      <div className={cx("flex h-12 shrink-0 items-center border-b border-border/70", collapsed ? "justify-center px-2" : "gap-2 px-3")}>
+      <div className={cx(
+        "flex h-14 shrink-0 items-center border-b border-border/70",
+        railCollapsed ? "justify-center px-2" : "gap-2 px-4",
+      )}>
         <button
           type="button"
           onClick={() => setCollapsed((value) => !value)}
-          className="hidden size-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:flex"
+          className="hidden size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:flex"
           aria-label={collapsed ? "Expand settings navigation" : "Collapse settings navigation"}
         >
           <Menu className="size-4" />
         </button>
-        {!collapsed && (
-          <div className="min-w-0">
-            <div className="truncate text-[12px] font-semibold text-foreground">Settings</div>
-            <div className="truncate text-[10px] text-muted-foreground">{manifest.productName}</div>
-          </div>
-        )}
+        {(!collapsed || mobileOpen) ? <span className="text-sm font-semibold tracking-tight text-foreground">Settings</span> : null}
+        <button
+          type="button"
+          onClick={() => setMobileOpen(false)}
+          className="ml-auto flex size-10 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground md:hidden"
+          aria-label="Close settings navigation"
+        >
+          <X className="size-5" />
+        </button>
       </div>
 
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-2" aria-label="Settings">
-        <div className="space-y-0.5">
-          {manifest.units.map((unit) => {
-            const Icon = ICONS[unit.icon] ?? CircleDot;
-            const active = unit.id === activeUnit;
-            return (
-              <button
-                key={unit.id}
-                type="button"
-                title={collapsed ? unit.label : undefined}
-                onClick={() => {
-                  onNavigate(unit.id);
-                  setMobileOpen(false);
-                }}
-                className={cx(
-                  "flex min-h-9 w-full items-center rounded-md text-left transition-colors",
-                  collapsed ? "justify-center px-2" : "gap-2.5 px-2.5",
-                  active
-                    ? "bg-muted text-foreground"
-                    : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                )}
-              >
-                <Icon className="size-[15px] shrink-0" strokeWidth={1.7} />
-                {!collapsed && <span className="truncate text-[12px] font-medium">{unit.label}</span>}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
-      {!collapsed && (
-        <div className="shrink-0 border-t border-border/70 p-3">
-          <div className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5">
-            <div className="flex items-center gap-2 text-[11px] font-medium text-foreground">
-              <CheckCircle2 className="size-3.5 text-emerald-400" />
-              {status.title}
+      <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-5 pt-2" aria-label="Settings sections">
+        {groups.map((group) => (
+          <section key={group.label || "default"} className="mb-3">
+            {group.label && !railCollapsed ? (
+              <h2 className="px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/70">
+                {group.label}
+              </h2>
+            ) : null}
+            <div className="space-y-0.5">
+              {group.units.map((unit) => {
+                const Icon = ICONS[unit.icon] ?? CircleDot;
+                const active = unit.id === activeUnit;
+                return (
+                  <button
+                    key={unit.id}
+                    type="button"
+                    title={railCollapsed ? unit.label : undefined}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => {
+                      onNavigate(unit.id);
+                      setMobileOpen(false);
+                    }}
+                    className={cx(
+                      "flex min-h-10 w-full items-center rounded-lg text-left transition-colors",
+                      railCollapsed ? "justify-center px-2" : "gap-3 px-3",
+                      active
+                        ? "bg-muted text-foreground"
+                        : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                    )}
+                  >
+                    <Icon className="size-[17px] shrink-0" strokeWidth={1.8} />
+                    {!railCollapsed ? <span className="truncate text-[13px] font-medium">{unit.label}</span> : null}
+                  </button>
+                );
+              })}
             </div>
-            <p className="mt-1 text-[10px] leading-4 text-muted-foreground">{status.detail}</p>
-          </div>
-        </div>
-      )}
+          </section>
+        ))}
+      </nav>
     </div>
   );
 
   return (
-    <div style={{'--settings-warning-ink':settingsTheme === 'light' ? '#8a5a00' : '#fcd34d','--settings-success-ink':settingsTheme === 'light' ? '#11643f' : '#6ee7b7','--settings-danger-ink':settingsTheme === 'light' ? '#b42323' : '#fca5a5'} as React.CSSProperties} className="agentsam-settings-root flex h-full min-h-0 w-full bg-background text-foreground max-md:[&_button]:min-h-11">
+    <div
+      style={{
+        "--settings-warning-ink": settingsTheme === "light" ? "#8a5a00" : "#fcd34d",
+        "--settings-success-ink": settingsTheme === "light" ? "#11643f" : "#6ee7b7",
+        "--settings-danger-ink": settingsTheme === "light" ? "#b42323" : "#fca5a5",
+      } as React.CSSProperties}
+      className="agentsam-settings-root flex h-full min-h-0 w-full bg-background text-foreground"
+    >
       <aside
         className={cx(
           "hidden shrink-0 border-r border-border/70 bg-background md:block",
-          collapsed ? "w-14" : "w-[222px]",
+          collapsed ? "w-16" : "w-[232px]",
         )}
       >
         {rail}
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-10 shrink-0 items-center gap-1.5 border-b border-border/70 px-3 text-[11px]">
-          <Tooltip text="Open settings navigation">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border/70 px-4 md:hidden">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
-            className="mr-1 flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-violet-400 md:hidden"
+            className="flex size-10 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
             aria-label="Open settings navigation"
           >
-            <Menu className="size-3.5" />
+            <Menu className="size-5" />
           </button>
-          </Tooltip>
+          <span className="text-sm font-semibold tracking-tight text-foreground">Settings</span>
           {onExit ? (
             <button
               type="button"
               onClick={onExit}
-              className="rounded px-1.5 py-1 font-medium text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="ml-auto flex size-10 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label="Close settings"
             >
-              {rootLabel}
+              <X className="size-5" />
             </button>
-          ) : (
-            <span className="px-1.5 py-1 font-medium text-muted-foreground">{rootLabel}</span>
-          )}
-          {trail.map((item, index) => (
-            <Fragment key={item.label + ":" + index}>
-              <ChevronRight className="size-3 shrink-0 text-muted-foreground/70" />
-              {item.onClick ? (
-                <button type="button" onClick={item.onClick}
-                  className="max-w-[140px] shrink-0 truncate rounded px-1.5 py-1 font-medium text-muted-foreground hover:bg-muted hover:text-foreground">
-                  {item.label}
-                </button>
-              ) : (
-                <span aria-current={index === trail.length - 1 ? "page" : undefined}
-                  className={cx("min-w-0 truncate px-1 py-1", index === trail.length - 1 ? "font-medium text-foreground" : "text-muted-foreground")}>
-                  {item.label}
-                </span>
-              )}
-            </Fragment>
-          ))}
-        </div>
+          ) : null}
+        </header>
         <div className="min-h-0 flex-1">{children}</div>
       </div>
 
-      {mobileOpen && (
+      {mobileOpen ? (
         <div className="fixed inset-0 z-[200] md:hidden">
           <button
             type="button"
@@ -507,23 +499,11 @@ export function SettingsShell({
             onClick={() => setMobileOpen(false)}
             aria-label="Close settings navigation"
           />
-          <aside className="absolute inset-y-0 left-0 w-[86vw] max-w-[320px] border-r border-border bg-background shadow-2xl">
-            <div className="absolute right-2 top-2 z-10">
-              <Tooltip text="Close settings navigation">
-              <button
-                type="button"
-                onClick={() => setMobileOpen(false)}
-                className="flex size-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-violet-400"
-                aria-label="Close settings navigation"
-              >
-                <X className="size-4" />
-              </button>
-              </Tooltip>
-            </div>
+          <aside className="absolute inset-0 border-r border-border bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] shadow-2xl">
             {rail}
           </aside>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -665,29 +645,13 @@ export function SensitiveInput({
 
 function PageHeader({
   unit,
-  snapshot,
 }: {
   unit: SettingsUnitDefinition;
-  snapshot: SettingsSnapshot;
 }) {
-  // Customize owns its own gallery hierarchy; the generic fixture/status banner is redundant here.
-  if (unit.id === "customize") return null;
-  const Icon = ICONS[unit.icon] ?? CircleDot;
+  if (unit.id === "customize" || unit.id === "general") return null;
   return (
-    <header className="flex flex-col gap-5 border-b border-border/70 pb-6 sm:flex-row sm:items-start sm:justify-between">
-      <div className="flex items-start gap-3">
-        <div className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/25">
-          <Icon className="size-4" strokeWidth={1.7} />
-        </div>
-        <div>
-          <h1 className="text-[21px] font-semibold tracking-[-0.025em]">{unit.label}</h1>
-          <p className="mt-1.5 max-w-2xl text-[13px] leading-6 text-muted-foreground">{unit.description}</p>
-        </div>
-      </div>
-      <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-        <StatusPill status={snapshot.health} />
-        <span className="hidden sm:inline">{snapshot.repositoryLabel}</span>
-      </div>
+    <header className="mb-3 border-b border-border/60 pb-3">
+      <h1 className="text-[18px] font-semibold tracking-tight text-foreground">{unit.label}</h1>
     </header>
   );
 }
@@ -701,7 +665,7 @@ function SegmentNav({
   activeView?: string;
   onViewChange?: (view: string) => void;
 }) {
-  if (!unit.views?.length) return null;
+  if (!unit.views?.length || unit.id === "general") return null;
   const selected = activeView && unit.views.some((view) => view.id === activeView)
     ? activeView
     : unit.views[0]?.id;
@@ -1089,7 +1053,6 @@ function PluginCustomizeView({
       if (wantPage) url.searchParams.set("page", wantPage); else url.searchParams.delete("page");
       window.history.pushState(window.history.state, "", url.pathname + url.search + url.hash);
     }
-    window.dispatchEvent(new Event("agentsam:settings-breadcrumb-change"));
   }, [selectedKey, settingsPage]);
   useEffect(() => {
     const onPop = () => {
@@ -2844,71 +2807,246 @@ function CustomizeView({
   );
 }
 
-function GeneralView({snapshot,host,onChanged}:{
- snapshot:SettingsSnapshot;host:SettingsHost;onChanged:()=>Promise<void>;
-}){
- const [preferences,setPreferences]=useState<SettingsGeneralPreferences>(snapshot.general.preferences||{
-  openLastProject:false,showRuntimeReceipts:false,
- });
- const [busy,setBusy]=useState(false);
- const [error,setError]=useState("");
- useEffect(()=>{
-  if(snapshot.general.preferences)setPreferences(snapshot.general.preferences);
- },[snapshot.general.preferences]);
- async function save(){
-  if(!host.updateGeneralPreferences)return;
-  setBusy(true);setError("");
-  try{await host.updateGeneralPreferences(preferences);await onChanged();}
-  catch(e){setError(e instanceof Error?e.message:"Unable to save preferences");}
-  finally{setBusy(false);}
- }
- const context=(
-   <>
-     <Section title="Product context" description="Current authenticated account and runtime, resolved by the host.">
-       <div className="rounded-lg border border-border/70 px-3">
-         <PreferenceRow label="Account" description="Account authority for saved preferences." value={snapshot.general.account}/>
-         <PreferenceRow label="Organization" description="Membership context, when available." value={snapshot.general.organization}/>
-         <PreferenceRow label="Project" description="Current repository/project context." value={snapshot.general.project}/>
-         <PreferenceRow label="Runtime" description="Current execution host." value={snapshot.general.runtime}/>
-       </div>
-     </Section>
-     <Section title="Appearance" description="Shell appearance is controlled by your active registered theme. Storefront and CMS themes stay under Online Store.">
-       <div className="rounded-lg border border-border/70 px-3 py-3">
-         <p className="text-[11px] text-muted-foreground">
-           Dark/light accents no longer override the AgentSam shell. Open Themes to activate or customize the registered shell theme.
-         </p>
-         {host.openSettingsUnit ? <button type="button" onClick={() => host.openSettingsUnit?.("themes")}
-           className="mt-3 rounded-lg border border-border px-3 py-2 text-[12px] hover:bg-muted">Open Themes →</button> : null}
-       </div>
-     </Section>
-     <Section title="Application preferences" description="Saved under your account using the existing user UI preferences registry.">
-       {snapshot.general.preferencesError?<p role="alert" className="rounded-xl border border-amber-500/25 p-3 text-[11px] text-[var(--settings-warning-ink)]">
-         {snapshot.general.preferencesError}. Changes cannot be saved until the service is available.
-       </p>:null}
-       <div className="space-y-4 rounded-xl border border-border/70 p-4">
-         {([
-           ["openLastProject","Open last project","Restore the previously selected project on launch."],
-           ["showRuntimeReceipts","Show runtime receipts","Display execution and verification receipts when available."],
-         ] as const).map(([key,label,description])=>(
-           <label key={key} className="flex items-center justify-between gap-3">
-             <span><span className="block text-[12px] font-medium">{label}</span>
-             <span className="text-[10px] text-muted-foreground">{description}</span></span>
-             <input type="checkbox" checked={preferences[key]}
-               onChange={event=>setPreferences(current=>({...current,[key]:event.target.checked}))}
-               className="size-4 accent-violet-500"/>
-           </label>
-         ))}
-         {error?<p role="alert" className="text-[11px] text-[var(--settings-danger-ink)]">{error}</p>:null}
-         <button type="button" disabled={busy||!!snapshot.general.preferencesError||!host.updateGeneralPreferences}
-           onClick={()=>void save()} className="rounded-lg bg-primary px-4 py-2 text-[11px] font-medium text-primary-foreground disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100">
-           Save preferences
-         </button>
-       </div>
-     </Section>
-   </>
- );
- // Hosts with an account authority get full self-service; others keep the read-only context.
- return host.account ? <SettingsAccountPanel host={host.account} footer={context}/> : context;
+function SettingsHomeRow({
+  icon: Icon,
+  label,
+  description,
+  onClick,
+}: {
+  icon: LucideIcon;
+  label: string;
+  description: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[68px] w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
+        <Icon className="size-[18px]" strokeWidth={1.8} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] font-medium text-foreground">{label}</span>
+        <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">{description}</span>
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
+    </button>
+  );
+}
+
+function GeneralView({
+  snapshot,
+  host,
+  onChanged,
+  view,
+  onViewChange,
+}: {
+  snapshot: SettingsSnapshot;
+  host: SettingsHost;
+  onChanged: () => Promise<void>;
+  view: string;
+  onViewChange: (view: string) => void;
+}) {
+  const [preferences, setPreferences] = useState<SettingsGeneralPreferences>(
+    snapshot.general.preferences || { openLastProject: false, showRuntimeReceipts: false },
+  );
+  const [accountProfile, setAccountProfile] = useState<SettingsAccountProfile | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (snapshot.general.preferences) setPreferences(snapshot.general.preferences);
+  }, [snapshot.general.preferences]);
+
+  useEffect(() => {
+    let active = true;
+    if (!host.account) {
+      setAccountProfile(null);
+      return () => { active = false; };
+    }
+    void host.account.readAccount()
+      .then((overview) => { if (active) setAccountProfile(overview.profile); })
+      .catch(() => { if (active) setAccountProfile(null); });
+    return () => { active = false; };
+  }, [host.account]);
+
+  async function save() {
+    if (!host.updateGeneralPreferences) return;
+    setBusy(true);
+    setError("");
+    try {
+      await host.updateGeneralPreferences(preferences);
+      await onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to save preferences");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const openUnit = (unit: SettingsUnitId) => host.openSettingsUnit?.(unit);
+  const backToOverview = () => onViewChange("overview");
+
+  if (view === "account") {
+    return (
+      <div className="mx-auto w-full max-w-[760px]">
+        <button
+          type="button"
+          onClick={backToOverview}
+          className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <ChevronLeft className="size-4" />
+          <span className="hidden sm:inline">Settings</span>
+        </button>
+        {host.account ? <SettingsAccountPanel host={host.account} /> : (
+          <p className="rounded-xl border border-border/70 p-4 text-sm text-muted-foreground">
+            Account management isn't available on this host.
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  if (view === "preferences") {
+    return (
+      <div className="mx-auto w-full max-w-[760px]">
+        <button
+          type="button"
+          onClick={backToOverview}
+          className="mb-4 inline-flex min-h-10 items-center gap-2 rounded-full px-3 text-[12px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <ChevronLeft className="size-4" />
+          <span className="hidden sm:inline">Settings</span>
+        </button>
+        <h1 className="mb-4 text-[18px] font-semibold tracking-tight">Preferences</h1>
+        <section className="overflow-hidden rounded-2xl border border-border/70 bg-card">
+          {([
+            ["openLastProject", "Open last project", "Restore the project you were using when AgentSam opens."],
+            ["showRuntimeReceipts", "Show runtime receipts", "Show execution and verification receipts when available."],
+          ] as const).map(([key, label, description], index) => (
+            <label
+              key={key}
+              className={cx(
+                "flex min-h-[72px] items-center justify-between gap-4 px-4 py-3",
+                index ? "border-t border-border/60" : "",
+              )}
+            >
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium text-foreground">{label}</span>
+                <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">{description}</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={preferences[key]}
+                onChange={(event) => setPreferences((current) => ({ ...current, [key]: event.target.checked }))}
+                className="size-5 shrink-0 accent-primary"
+              />
+            </label>
+          ))}
+        </section>
+        {snapshot.general.preferencesError ? (
+          <p role="alert" className="mt-3 rounded-xl border border-amber-500/25 p-3 text-[12px] text-[var(--settings-warning-ink)]">
+            {snapshot.general.preferencesError}. Changes cannot be saved until the service is available.
+          </p>
+        ) : null}
+        {error ? <p role="alert" className="mt-3 text-[12px] text-[var(--settings-danger-ink)]">{error}</p> : null}
+        <div className="mt-4 flex justify-end">
+          <button
+            type="button"
+            disabled={busy || !!snapshot.general.preferencesError || !host.updateGeneralPreferences}
+            onClick={() => void save()}
+            className="min-h-10 rounded-full bg-primary px-5 text-[12px] font-semibold text-primary-foreground disabled:opacity-50"
+          >
+            {busy ? "Saving…" : "Save changes"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const initials = (accountProfile?.displayName || accountProfile?.email || "A").trim().slice(0, 1).toUpperCase();
+  const groups = [
+    {
+      title: "General",
+      rows: [
+        { icon: Settings, label: "Preferences", description: "Startup and everyday application behavior", onClick: () => onViewChange("preferences") },
+        { icon: Bell, label: "Notifications", description: "Choose what AgentSam should notify you about", onClick: () => openUnit("notifications") },
+        { icon: BarChart3, label: "Plan & Usage", description: "Usage, activity and account limits", onClick: () => openUnit("usage") },
+      ],
+    },
+    {
+      title: "AgentSam",
+      rows: [
+        { icon: SlidersHorizontal, label: "Customize", description: "Plugins, apps, widgets, tools and skills", onClick: () => openUnit("customize") },
+        { icon: Bot, label: "Agents", description: "Agents, models, cloud execution and policies", onClick: () => openUnit("agents") },
+      ],
+    },
+    {
+      title: "Workspace",
+      rows: [
+        { icon: Palette, label: "Brand & Design", description: "Brand identity and design systems", onClick: () => openUnit("design") },
+        { icon: Paintbrush, label: "Themes", description: "Product themes and navigation", onClick: () => openUnit("themes") },
+        { icon: Database, label: "Storage", description: "Connected storage and project destinations", onClick: () => openUnit("storage") },
+      ],
+    },
+    {
+      title: "Connections",
+      rows: [
+        { icon: Globe2, label: "Browser & Network", description: "Browser, device tunnel and provider connections", onClick: () => openUnit("network") },
+        { icon: KeyRound, label: "Keys & Secrets", description: "Account credentials and provider secrets", onClick: () => openUnit("keys") },
+      ],
+    },
+    {
+      title: "Developer",
+      rows: [
+        { icon: GitPullRequest, label: "Git & PRs", description: "Repositories, branches and pull requests", onClick: () => openUnit("git-prs") },
+        { icon: Code2, label: "Codebase", description: "Repository indexing and code intelligence", onClick: () => openUnit("codebase") },
+        { icon: Cpu, label: "Machines & Runtimes", description: "Local and cloud execution environments", onClick: () => openUnit("runtime") },
+        { icon: BookOpen, label: "Docs", description: "AgentSam capability and product documentation", onClick: () => openUnit("docs") },
+      ],
+    },
+  ];
+
+  return (
+    <div className="mx-auto w-full max-w-[760px] space-y-5">
+      <h1 className="hidden text-[20px] font-semibold tracking-tight text-foreground md:block">Settings</h1>
+
+      <button
+        type="button"
+        onClick={() => onViewChange("account")}
+        className="flex min-h-[88px] w-full items-center gap-3 rounded-2xl border border-border/70 bg-card px-4 py-4 text-left transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
+      >
+        {accountProfile?.avatarUrl ? (
+          <img src={accountProfile.avatarUrl} alt="" className="size-12 shrink-0 rounded-full border border-border object-cover" />
+        ) : (
+          <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full bg-muted text-[17px] font-semibold text-foreground">
+            {initials}
+          </span>
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] font-semibold text-foreground">Account</span>
+          <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">
+            {accountProfile?.displayName || accountProfile?.email || "Manage your account"}
+          </span>
+          <span className="mt-0.5 block text-[11px] text-muted-foreground/80">
+            {accountProfile?.email ? "Profile, sign-in and security" : "Profile and sign-in settings"}
+          </span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground/70" />
+      </button>
+
+      {groups.map((group) => (
+        <section key={group.title}>
+          <h2 className="mb-2 px-1 text-[13px] font-semibold text-foreground">{group.title}</h2>
+          <div className="overflow-hidden rounded-2xl border border-border/70 bg-card divide-y divide-border/60">
+            {group.rows.map((row) => <SettingsHomeRow key={row.label} {...row} />)}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
 }
 
 export { readShellAppearancePreference, type ShellAppearancePreference } from "../appearance";
@@ -3494,16 +3632,17 @@ function renderUnit(
   view: string,
   host: SettingsHost,
   onChanged: () => Promise<void>,
+  onViewChange: (view: string) => void,
 ) {
   switch (unit) {
     case "general":
-      return <GeneralView snapshot={snapshot} host={host} onChanged={onChanged}/>;
+      return <GeneralView snapshot={snapshot} host={host} onChanged={onChanged} view={view} onViewChange={onViewChange} />;
     case "agents":
-      return <AgentsView snapshot={snapshot} view={view} host={host} onChanged={onChanged}/>;
+      return <AgentsView snapshot={snapshot} view={view} host={host} onChanged={onChanged} />;
     case "customize":
       return <CustomizeView snapshot={snapshot} view={view} host={host} onChanged={onChanged} />;
     case "design":
-      return <DesignView snapshot={snapshot} host={host} onChanged={onChanged}/>;
+      return <DesignView snapshot={snapshot} host={host} onChanged={onChanged} />;
     case "git-prs":
       return <GitView snapshot={snapshot} host={host} />;
     case "codebase":
@@ -3583,6 +3722,10 @@ export function SettingsProductPage({
 
   if (!unit) return null;
 
+  const changeView = (view: string) => {
+    setActiveView(view);
+    onViewChange?.(view);
+  };
   const customView = renderCustomView?.(unit.id, validView) ?? null;
   if (!snapshot && customView !== null) {
     // Host-owned first-party views can render independently of the settings
@@ -3593,10 +3736,7 @@ export function SettingsProductPage({
           <SegmentNav
             unit={unit}
             activeView={validView}
-            onViewChange={(view) => {
-              setActiveView(view);
-              onViewChange?.(view);
-            }}
+            onViewChange={changeView}
           />
           {customView}
         </div>
@@ -3618,20 +3758,13 @@ export function SettingsProductPage({
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto w-full max-w-[1180px] px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
-        <PageHeader unit={unit} snapshot={snapshot} />
-        <SegmentNav
-          unit={unit}
-          activeView={validView}
-          onViewChange={(view) => {
-            setActiveView(view);
-            onViewChange?.(view);
-          }}
-        />
-        <div className={unit.views?.length ? "" : "pt-5"}>
+      <div className="mx-auto w-full max-w-[1180px] px-4 py-4 pb-[max(24px,env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:py-5">
+        <PageHeader unit={unit} />
+        <SegmentNav unit={unit} activeView={validView} onViewChange={changeView} />
+        <div className={unit.views?.length && unit.id !== "general" ? "" : "pt-0"}>
           {customView ?? renderUnit(unit.id, snapshot, validView, host, async () => {
             setSnapshot(await host.snapshot());
-          })}
+          }, changeView)}
         </div>
       </div>
     </div>

@@ -145,34 +145,104 @@ function accountAvatarPreference(existing) {
  return { avatar_url: normalizeAccountAvatar(existing.account_avatar_url) ?? null, mode, companion_url: companionUrl };
 }
 
-export async function handleStudioAccountAvatar(request, env, userId) {
- if(!userId) return answer({ok:false,error:"unauthorized"},401);
- if(!env.DB) return answer({ok:false,error:"database_unavailable"},503);
- if(request.method !== "GET" && request.method !== "PUT") return answer({ok:false,error:"method_not_allowed"},405);
- if(request.method === "PUT") {
-  const origin=request.headers.get("origin");
-  if(origin && origin!==new URL(request.url).origin) return answer({ok:false,error:"origin_not_allowed"},403);
-  if(!request.headers.get("content-type")?.startsWith("application/json")) return answer({ok:false,error:"json_content_type_required"},415);
+export async function handleStudioAccountAvatar(request, env, accountId, userId = accountId) {
+ if (!accountId) return answer({ ok: false, error: "unauthorized" }, 401);
+ if (!env.DB) return answer({ ok: false, error: "database_unavailable" }, 503);
+ const url = new URL(request.url);
+ const assetMatch = /^\/api\/settings\/account-avatar\/assets\/([a-f0-9-]{36}\.(?:png|jpg|webp|avif))$/i.exec(url.pathname);
+
+ // Uploaded profile images are private account assets served through the authenticated Worker.
+ if (assetMatch && request.method === "GET") {
+  if (!env.ARTIFACTS?.get) return answer({ ok: false, error: "avatar_storage_unavailable" }, 503);
+  const object = await env.ARTIFACTS.get(`account-avatars/${assetMatch[1]}`);
+  if (!object || object.customMetadata?.accountId !== accountId) return answer({ ok: false, error: "avatar_not_found" }, 404);
+  const headers = new Headers();
+  if (typeof object.writeHttpMetadata === "function") object.writeHttpMetadata(headers);
+  headers.set("content-type", object.httpMetadata?.contentType || "application/octet-stream");
+  headers.set("cache-control", "private, max-age=3600");
+  headers.set("x-content-type-options", "nosniff");
+  if (object.httpEtag) headers.set("etag", object.httpEtag);
+  return new Response(object.body, { status: 200, headers });
  }
- const row=await env.DB.prepare(`SELECT ui_preferences_json FROM agentsam_user_ui_preferences
-  WHERE account_id=? LIMIT 1`).bind(userId).first();
- const existing=decode(row?.ui_preferences_json);
- if(request.method==="GET") return answer({ok:true,...accountAvatarPreference(existing)});
- const input=await request.json().catch(()=>null);
- if(!input || typeof input!=="object" || Array.isArray(input) || !("avatar_url" in input || "mode" in input))
-  return answer({ok:false,error:"avatar_invalid"},400);
- const avatar="avatar_url" in input ? normalizeAccountAvatar(input.avatar_url) : normalizeAccountAvatar(existing.account_avatar_url) ?? null;
- if(avatar===undefined) return answer({ok:false,error:"avatar_invalid"},400);
- const mode="mode" in input ? input.mode : "auto";
- if(!["auto","photo","companion","initials"].includes(mode)) return answer({ok:false,error:"avatar_mode_invalid"},400);
- const next={...existing,account_avatar_url:avatar,account_avatar_mode:mode};
- await env.DB.prepare(`INSERT INTO agentsam_user_ui_preferences
-  (account_id,ui_preferences_json,updated_at)
-  VALUES (?,?,unixepoch())
-  ON CONFLICT(account_id) DO UPDATE SET
-  ui_preferences_json=excluded.ui_preferences_json,updated_at=unixepoch()`)
-  .bind(userId,JSON.stringify(next)).run();
- return answer({ok:true,...accountAvatarPreference(next)});
+
+ if (request.method === "POST") {
+  const origin = request.headers.get("origin");
+  if (origin && origin !== url.origin) return answer({ ok: false, error: "origin_not_allowed" }, 403);
+  if (!request.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")) {
+   return answer({ ok: false, error: "multipart_content_type_required" }, 415);
+  }
+  if (!env.ARTIFACTS?.put) return answer({ ok: false, error: "avatar_storage_unavailable" }, 503);
+  let form;
+  try { form = await request.formData(); } catch { return answer({ ok: false, error: "avatar_invalid" }, 400); }
+  const file = form.get("avatar");
+  if (!file || typeof file.arrayBuffer !== "function" || !file.size) return answer({ ok: false, error: "avatar_file_required" }, 400);
+  if (file.size > 5 * 1024 * 1024) return answer({ ok: false, error: "avatar_too_large" }, 413);
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let extension = "";
+  let contentType = "";
+  if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) {
+   extension = "png"; contentType = "image/png";
+  } else if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+   extension = "jpg"; contentType = "image/jpeg";
+  } else if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") {
+   extension = "webp"; contentType = "image/webp";
+  } else if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(4, 12)).startsWith("ftypavif")) {
+   extension = "avif"; contentType = "image/avif";
+  } else {
+   return answer({ ok: false, error: "avatar_format_unsupported" }, 415);
+  }
+  const filename = `${crypto.randomUUID()}.${extension}`;
+  const key = `account-avatars/${filename}`;
+  const previous = await env.DB.prepare(`SELECT avatar_url, meta_json FROM accounts WHERE id = ? LIMIT 1`).bind(accountId).first();
+  if (!previous) return answer({ ok: false, error: "account_not_found" }, 404);
+  const accountMeta = decode(previous.meta_json);
+  accountMeta.avatar_source = "photo";
+  accountMeta.avatar_companion_id = null;
+  accountMeta.profile_photo_url = `/api/settings/account-avatar/assets/${filename}`;
+  await env.ARTIFACTS.put(key, bytes, {
+   httpMetadata: { contentType, cacheControl: "private, max-age=31536000, immutable" },
+   customMetadata: { accountId, userId: String(userId || "") },
+  });
+  const avatarUrl = `/api/settings/account-avatar/assets/${filename}`;
+  const statements = [
+   env.DB.prepare(`UPDATE accounts SET avatar_url = ?, meta_json = ?, updated_at = unixepoch() WHERE id = ?`).bind(avatarUrl, JSON.stringify(accountMeta), accountId),
+  ];
+  if (userId) statements.push(env.DB.prepare(`UPDATE auth_users SET avatar_url = ?, updated_at = ? WHERE id = ?`).bind(avatarUrl, Math.floor(Date.now() / 1000), userId));
+  try {
+   if (typeof env.DB.batch === "function") await env.DB.batch(statements);
+   else for (const statement of statements) await statement.run();
+  } catch (error) {
+   await env.ARTIFACTS.delete?.(key).catch?.(() => {});
+   throw error;
+  }
+  const previousMatch = /^\/api\/settings\/account-avatar\/assets\/([a-f0-9-]{36}\.(?:png|jpg|webp|avif))$/i.exec(String(previous.avatar_url || ""));
+  if (previousMatch) await env.ARTIFACTS.delete?.(`account-avatars/${previousMatch[1]}`).catch?.(() => {});
+  return answer({ ok: true, avatar_url: avatarUrl });
+ }
+
+ if (request.method !== "GET" && request.method !== "PUT") return answer({ ok: false, error: "method_not_allowed" }, 405);
+ if (request.method === "PUT") {
+  const origin = request.headers.get("origin");
+  if (origin && origin !== url.origin) return answer({ ok: false, error: "origin_not_allowed" }, 403);
+  if (!request.headers.get("content-type")?.startsWith("application/json")) return answer({ ok: false, error: "json_content_type_required" }, 415);
+ }
+ const row = await env.DB.prepare(`SELECT ui_preferences_json FROM agentsam_user_ui_preferences WHERE account_id = ? LIMIT 1`).bind(accountId).first();
+ const existing = decode(row?.ui_preferences_json);
+ if (request.method === "GET") return answer({ ok: true, ...accountAvatarPreference(existing) });
+ const input = await request.json().catch(() => null);
+ if (!input || typeof input !== "object" || Array.isArray(input) || !("avatar_url" in input || "mode" in input)) {
+  return answer({ ok: false, error: "avatar_invalid" }, 400);
+ }
+ const avatar = "avatar_url" in input ? normalizeAccountAvatar(input.avatar_url) : normalizeAccountAvatar(existing.account_avatar_url) ?? null;
+ if (avatar === undefined) return answer({ ok: false, error: "avatar_invalid" }, 400);
+ const mode = "mode" in input ? input.mode : "auto";
+ if (!["auto", "photo", "companion", "initials"].includes(mode)) return answer({ ok: false, error: "avatar_mode_invalid" }, 400);
+ const next = { ...existing, account_avatar_url: avatar, account_avatar_mode: mode };
+ await env.DB.prepare(`INSERT INTO agentsam_user_ui_preferences (account_id, ui_preferences_json, updated_at)
+  VALUES (?, ?, unixepoch()) ON CONFLICT(account_id) DO UPDATE SET
+  ui_preferences_json = excluded.ui_preferences_json, updated_at = unixepoch()`)
+  .bind(accountId, JSON.stringify(next)).run();
+ return answer({ ok: true, ...accountAvatarPreference(next) });
 }
 
 
