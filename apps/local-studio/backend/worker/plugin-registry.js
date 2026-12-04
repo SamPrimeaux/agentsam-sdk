@@ -335,8 +335,16 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
   // Scope the account policy check to the authenticated Studio execution path.
   const policy = options.enforceAccountPolicy ? await accountPolicyFor(env.DB,accountId) : null;
   const evaluate = async tool => evaluateAccountToolPolicy(policy,tool,await getAccountToolGrants(env.DB,accountId,tool.tool_key));
+  // First-party surfaces may contribute DB-registered tools that are not an
+  // account-installed remote plugin. They still run through this same runtime,
+  // authorization, approval, dispatch and audit path.
+  const runtimeTools = new Map();
+  for (const tool of [...registry.tools, ...(Array.isArray(options.additionalTools) ? options.additionalTools : [])]) {
+    const key = tool?.tool_key || tool?.tool_name;
+    if (key) runtimeTools.set(key, tool);
+  }
   return createPluginRuntime({
-    tools: registry.tools,
+    tools: [...runtimeTools.values()],
     accountId,
     db: env.DB,
     dispatchers: { plugin: dispatch, codemode: dispatch, mcp: mcpDispatch, native: nativeDispatch, internal: nativeDispatch },

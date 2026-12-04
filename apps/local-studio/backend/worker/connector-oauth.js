@@ -45,6 +45,12 @@ export const CONNECTOR_PROVIDERS = Object.freeze({
     kind: "google",
     statePrefix: "gcal_",
   },
+  google_cloud: {
+    provider: "google_cloud",
+    label: "Google Cloud",
+    kind: "google",
+    statePrefix: "gcp_",
+  },
   github: {
     provider: "github",
     label: "GitHub",
@@ -878,7 +884,7 @@ export async function listGitHubConnectionRepositories(request, env, userId, fet
 
 export function isConnectorWorkRequest(pathname) {
   return pathname === "/api/work/github/repos" ||
-    /^\/api\/work\/connect\/(google_drive|google_calendar|github)\/(start|status|disconnect)$/.test(pathname) ||
+    /^\/api\/work\/connect\/(google_drive|google_calendar|google_cloud|github)\/(start|status|disconnect)$/.test(pathname) ||
     /^\/api\/work\/connect\/plugins\/plg_[a-f0-9]{8,}\/(start|status|disconnect)$/i.test(pathname);
 }
 

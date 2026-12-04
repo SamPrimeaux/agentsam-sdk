@@ -6,6 +6,7 @@ import {
   mintVaultMasterKeyV1,
   openVaultRow,
   resolveAccountCredential,
+  resolveAccountCredentialById,
   storeAccountCredential,
 } from '../src/index.js';
 
@@ -30,6 +31,9 @@ function makeDb(rows = []) {
               return { results: found.slice(0, 10) };
             },
             async first() {
+              if (sql.includes('SELECT id, service_name, kind FROM user_secrets')) {
+                return rows.find((row) => row.id === args[0] && row.account_id === args[1] && row.is_active === 1) || null;
+              }
               if (sql.includes('SELECT id, kind, metadata_json FROM user_secrets')) {
                 return rows.find((row) => row.account_id === args[0]
                   && String(row.service_name).toLowerCase() === String(args[1]).toLowerCase()
@@ -86,6 +90,20 @@ test('resolveAccountCredential decrypts only the authenticated account record an
   assert.equal(result.accountId, 'acct_a');
   assert.equal(db.writes.some((write) => write.sql.includes('usage_count')), true);
   assert.equal(db.audits.length, 1);
+});
+
+test('resolveAccountCredentialById resolves the provider from an account-owned opaque reference', async () => {
+  const masterKey = mintVaultMasterKeyV1();
+  const rows = [await rowFor({ accountId: 'acct_a', id: 'usec_runtime', name: 'runtime-token', value: 'runtime-secret', masterKey })];
+  const db = makeDb(rows);
+  const result = await resolveAccountCredentialById({ env: { VAULT_MASTER_KEY: masterKey }, db,
+    accountId: 'acct_a', credentialId: 'usec_runtime', actor: 'agentsamd:runtime' });
+  assert.equal(result.value, 'runtime-secret');
+  assert.equal(result.provider, 'completeful');
+  assert.equal(result.credentialId, 'usec_runtime');
+  assert.equal(db.audits.length, 1);
+  assert.equal(await resolveAccountCredentialById({ env: { VAULT_MASTER_KEY: masterKey }, db,
+    accountId: 'acct_b', credentialId: 'usec_runtime' }), null);
 });
 
 test('resolveAccountCredential refuses cross-account references and ambiguous connections', async () => {

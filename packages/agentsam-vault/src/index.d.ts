@@ -38,6 +38,16 @@ export function resolveAccountCredential(input: {
   actor?: string;
 }): Promise<ResolvedAccountCredential | null>;
 
+export function resolveAccountCredentialById(input: {
+  env: Record<string, unknown>;
+  db?: { prepare(sql: string): { bind(...values: unknown[]): { first(): Promise<any>, all(): Promise<{results?: unknown[]}>, run(): Promise<unknown> } } };
+  accountId: string;
+  credentialId: string;
+  purpose?: string | null;
+  scope?: string | null;
+  actor?: string;
+}): Promise<ResolvedAccountCredential | null>;
+
 export function storeAccountCredential(input: {
   env: Record<string, unknown> & { VAULT_MASTER_KEY?: unknown };
   db?: { prepare(sql: string): { bind(...values: unknown[]): { first(): Promise<any>, run(): Promise<unknown> } } };
@@ -53,3 +63,31 @@ export function storeAccountCredential(input: {
   scopes?: string[];
   actor?: string;
 }): Promise<{credentialId: string; ref: string; reused: boolean}>;
+
+export interface ResolvedAccountOAuthCredential {
+  source: 'oauth';
+  value: string;
+  provider: string;
+  accountId: string;
+  accountIdentifier: string;
+  connectionId: string;
+  scopes: string[];
+  expiresAt: number | null;
+  actor: string;
+}
+
+export function resolveAccountOAuthCredential(input: {
+  env: Record<string, unknown>;
+  db?: { prepare(sql: string): { bind(...values: unknown[]): { all(): Promise<{results?: unknown[]}>, first(): Promise<any>, run(): Promise<any> } } };
+  accountId: string;
+  provider: string;
+  accountIdentifier?: string | null;
+  connectionId?: string | null;
+  scope?: string | null;
+  oauthOwner?: string | null;
+  oauthClientId?: string | null;
+  refresh?: (input: { provider: string; accountId: string; accountIdentifier: string; refreshToken: string; grantedScopes: string[]; metadata: Record<string, unknown> }) => Promise<{ access_token: string; refresh_token?: string; expires_in: number; scope?: string | string[] }>;
+  refreshSkewSeconds?: number;
+  now?: number;
+  actor?: string;
+}): Promise<ResolvedAccountOAuthCredential | null>;
