@@ -74,6 +74,7 @@ export function WorkProduct({
   onClearArtifactFocus,
   navigationToggle,
   mediaLibraryHref,
+  composerControls,
 }: {
   host: WorkHost;
   surface: WorkSurfaceId;
@@ -97,6 +98,8 @@ export function WorkProduct({
   navigationToggle?: ReactNode;
   /** Host-owned route for uploading/selecting project images. */
   mediaLibraryHref?: string;
+  /** Host-native model and execution controls for the project session composer. */
+  composerControls?: ReactNode;
 }) {
   const [range, setRange] = useState<{ from?: string; to?: string }>({});
   const calendarRange = surface === "calendar" && range.from ? range : {};
@@ -292,7 +295,7 @@ export function WorkProduct({
           <strong style={{ display: "block", fontSize: 13 }}>{authHint}</strong>
         </div>
       ) : null}
-      {snapshot.source === "local" ? (
+      {snapshot.source === "local" && presentation !== "embedded" ? (
         <div className="aw-pill" style={{ margin: "10px 16px 0" }} data-tone="accent">Local workspace on this device</div>
       ) : null}
       <div className="aw-work-content-layout" data-ticket-open={openTicket ? "true" : "false"}>
@@ -434,6 +437,7 @@ export function WorkProduct({
       {surface === "projects" ? (
         <ProjectsSurface
           projects={snapshot.projects}
+          loading={snapshotLoading && !loadError}
           tickets={snapshot.tickets}
           artifacts={snapshot.artifacts}
           onOpenTicket={setOpenTicket}
@@ -464,6 +468,7 @@ export function WorkProduct({
           knowledgeAction={knowledgeAction}
           navigationToggle={navigationToggle}
           mediaLibraryHref={mediaLibraryHref}
+          composerControls={composerControls}
         />
       ) : null}
         </div>

@@ -46,6 +46,33 @@ test('Projects surface keeps the established Work grammar and now supports full 
   assert.doesNotMatch(source, /not available on hosted yet/);
 });
 
+test('mobile Projects uses clear filters and touch-sized search while project creation stays type-neutral', () => {
+  const read = (name) => readFileSync(new URL('../src/frontend/' + name, import.meta.url), 'utf8');
+  const projects = read('surfaces/ProjectsSurface.tsx');
+  const editor = read('ProjectEditor.tsx');
+  const detail = read('surfaces/ProjectDetailSurface.tsx');
+  const preview = readFileSync(new URL('../scripts/preview-entry.tsx', import.meta.url), 'utf8');
+  const theme = read('theme.css');
+  assert.match(projects, /aw-projects__scopes/);
+  assert.match(projects, /aw-projects__mobile-search/);
+  assert.match(detail, /aw-project-mobile-tabs/);
+  const topbar = detail.slice(detail.indexOf('<header className="aw-project-topbar"'), detail.indexOf('</header>'));
+  assert.match(topbar, /className="aw-project-topbar__projects"[\s\S]*?>Projects<\/button>/);
+  assert.match(topbar, /className="aw-project-topbar__slash"[^>]*>\//);
+  assert.match(topbar, /className="aw-project-topbar__project-trigger"/);
+  assert.doesNotMatch(topbar, /FolderOpen|ChevronLeft/);
+  assert.match(detail, /More project options/);
+  assert.doesNotMatch(detail, /Muse Spark|Muse Wonder/);
+  assert.doesNotMatch(detail, /Isolated preview|this preview|Add to preview/);
+  const createDialog = editor.slice(editor.indexOf('export function ProjectCreateDialog'));
+  assert.doesNotMatch(createDialog, /projectType:\s*"internal-tool"/);
+  assert.match(createDialog, /Add details/);
+  assert.match(preview, /aw-preview-session__project/);
+  assert.doesNotMatch(preview, /Muse Spark|Muse Wonder|Live responses are disabled|Preview only/);
+  assert.match(theme, /aw-project-detail\[data-active-tab="home"\] \.aw-project-start-section/);
+  assert.match(theme, /aw-project-mobile-tabs/);
+});
+
 test('every Work surface hides controls the host cannot perform (capability gated)', () => {
   const read = (name) => readFileSync(new URL(`../src/frontend/${name}`, import.meta.url), 'utf8');
   assert.match(read('surfaces/TicketsSurface.tsx'), /caps\.create/);
@@ -152,7 +179,7 @@ test('Work project conversations are assigned Local Studio chats, not IAM record
   assert.match(contracts, /createProjectChat/);
 });
 
-test('project detail uses a full-width data-backed overview with real breadcrumb and project resources', () => {
+test('project detail keeps project-aware context, host-backed composition and contextual resources', () => {
   const detail = readFileSync(new URL('../src/frontend/surfaces/ProjectDetailSurface.tsx', import.meta.url), 'utf8');
   const projects = readFileSync(new URL('../src/frontend/surfaces/ProjectsSurface.tsx', import.meta.url), 'utf8');
   const css = readFileSync(new URL('../src/frontend/theme.css', import.meta.url), 'utf8');
@@ -160,15 +187,28 @@ test('project detail uses a full-width data-backed overview with real breadcrumb
   const appShell = readFileSync(new URL('../../../apps/local-studio/frontend/src/components/shell/AppShellFrame.tsx', import.meta.url), 'utf8');
   const adapter = readFileSync(new URL('../../../apps/local-studio/frontend/src/lib/project-chat-links.ts', import.meta.url), 'utf8');
   const workspace = readFileSync(new URL('../../../apps/local-studio/frontend/src/components/shell/chat-workspace.tsx', import.meta.url), 'utf8');
+  const composerControls = readFileSync(new URL('../../../apps/local-studio/frontend/src/components/work/ProjectComposerControls.tsx', import.meta.url), 'utf8');
+  const workProduct = readFileSync(new URL('../src/frontend/WorkProduct.tsx', import.meta.url), 'utf8');
   assert.match(detail, /className="aw-project-composer"/);
   assert.match(detail, /createProjectChat\(project\.id, message \|\| undefined\)/);
   assert.match(detail, /aw-project-sidebar/);
   assert.match(detail, /aw-project-metrics/);
   assert.match(detail, /aw-project-work-item/);
-  assert.match(detail, /Pinned/);
-  assert.match(detail, /Recent sessions/);
+  assert.match(detail, /chat\.starred/);
+  assert.match(detail, /Recents/);
+  assert.match(detail, /aria-label="Recent sessions"/);
   assert.match(detail, /aw-project-topbar/);
+  assert.match(detail, /aw-project-mobile-tabs/);
   assert.match(detail, /aria-haspopup="menu"/);
+  assert.match(detail, /aw-project-topbar__projects/);
+  assert.match(detail, /aw-project-topbar__slash/);
+  const topbar = detail.slice(detail.indexOf('<header className="aw-project-topbar"'), detail.indexOf('</header>'));
+  assert.doesNotMatch(topbar, /FolderOpen|ChevronLeft/);
+  assert.match(detail, /composerControls/);
+  assert.doesNotMatch(detail, /modelMenuOpen|effortMenuOpen|runModeMenuOpen|selectedModel|selectedEffort/);
+  assert.match(workProduct, /composerControls=\{composerControls\}/);
+  assert.match(composerControls, /ModelSelect gauge workStyle/);
+  assert.match(composerControls, /RunModeSelect/);
   assert.match(detail, /navigationToggle/);
   assert.match(projects, /aw-projects-page/);
   assert.match(css, /\.agentsam-work \.aw-projects-page \{ width: 100%; max-width: 1040px;/);
@@ -178,9 +218,12 @@ test('project detail uses a full-width data-backed overview with real breadcrumb
   assert.match(css, /\.aw-project-sidebar/);
   assert.match(css, /\.aw-project-topbar/);
   assert.match(localStudio, /navigationToggle=\{surface === "project-detail" \? <Nav\.Trigger \/>/);
+  assert.match(localStudio, /composerControls=\{surface === "project-detail" \? <ProjectComposerControls \/>/);
   assert.match(appShell, /isProjectDetailRoute/);
   assert.match(css, /\.aw-work-content-layout\[data-ticket-open="true"\] \.aw-work-content-primary \{ display: none; \}/);
-  assert.match(adapter, /if \(message\) void store\.send\(id, "chat", message, \{ projectId \}\)/);
+  assert.match(adapter, /modelSelection = \{ \.\.\.store\.modelSelection \}/);
+  assert.match(adapter, /store\.setRunMode\(id, runMode\)/);
+  assert.match(adapter, /store\.send\(id, "chat", message, \{ projectId, modelSelection, runMode \}\)/);
   assert.match(workspace, /Math\.min\(560, window\.innerWidth \* 0\.36\)/);
 });
 
@@ -219,7 +262,7 @@ test("Project context uses explicit project-linked media and project covers can 
   assert.match(editor,/mediaLibraryHref/);
   assert.match(editor,/Upload in Media Library/);
   assert.match(editor,/onRefreshAssets/);
-  assert.match(projects,/p\.coverImageUrl/);
+  assert.ok(projects.includes("coverImages={artifacts}"));
   assert.match(artifacts,/initialSource/);
   assert.match(artifacts,/view === "trash"/);
   assert.match(artifacts,/onOpenArtifact/);

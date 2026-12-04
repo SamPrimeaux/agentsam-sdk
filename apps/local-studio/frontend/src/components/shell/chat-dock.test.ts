@@ -31,6 +31,17 @@ test("ChatWorkspace moves the existing conversation pane instead of mounting a s
 });
 
 
+test("project chats use the project folder header and compact mobile action menu", async () => {
+  const source = await readFile(new URL("./chat-workspace.tsx", import.meta.url), "utf8");
+  assert.match(source, /projects\.find\(\(project\) => project\.id === chat\.workProjectId/);
+  assert.match(source, /Folder className=/);
+  assert.match(source, /Open project \$\{workProject\.name\}/);
+  assert.match(source, /to="\/admin\/projects\/\$projectId"/);
+  assert.match(source, /More chat options/);
+  assert.match(source, /DropdownMenuContent/);
+  assert.match(source, /hidden items-center gap-1 md:flex/);
+});
+
 test("fullscreen expands the Side Stage, keeps the conversation composer mounted, and exposes an exit control", async () => {
   const workspace = await readFile(new URL("./chat-workspace.tsx", import.meta.url), "utf8");
   const stage = await readFile(new URL("../workbench/side-stage.tsx", import.meta.url), "utf8");

@@ -1,5 +1,5 @@
 import type { WorkHost, WorkProjectChat } from "@inneranimalmedia/agentsam-work/contracts";
-import { useWorkStore } from "@/lib/work/store";
+import { defaultRunModeForTarget, useWorkStore } from "@/lib/work/store";
 
 /**
  * Local Studio's existing chats remain the only message authority. Linking
@@ -33,10 +33,14 @@ export const localStudioProjectChats: Pick<
   },
   async createProjectChat(projectId, initialMessage) {
     const store = useWorkStore.getState();
+    const runModeSource = "__project_composer__";
+    const runMode = store.runModes[runModeSource] ?? defaultRunModeForTarget("chat");
+    const modelSelection = { ...store.modelSelection };
     const id = store.startChat();
     store.assignChatToWorkProject(id, projectId);
+    store.setRunMode(id, runMode);
     const message = initialMessage?.trim();
-    if (message) void store.send(id, "chat", message, { projectId });
+    if (message) void store.send(id, "chat", message, { projectId, modelSelection, runMode });
     return id;
   },
 };
