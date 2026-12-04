@@ -13,10 +13,12 @@ const SCOPE = 'https://www.googleapis.com/auth/cloud-platform.read-only';
 function database() {
   const db = new DatabaseSync(':memory:');
   db.exec(`CREATE TABLE user_oauth_tokens (
-    account_id TEXT NOT NULL, provider TEXT NOT NULL, account_identifier TEXT NOT NULL,
+    account_id TEXT NOT NULL, oauth_owner TEXT NOT NULL, oauth_client_id TEXT NOT NULL,
+    provider TEXT NOT NULL, account_identifier TEXT NOT NULL,
     access_token_encrypted TEXT NOT NULL, refresh_token_encrypted TEXT, scopes TEXT,
     expires_at INTEGER, metadata_json TEXT, is_active INTEGER DEFAULT 1,
-    revoked_at INTEGER, updated_at INTEGER, PRIMARY KEY(account_id,provider,account_identifier)
+    revoked_at INTEGER, updated_at INTEGER,
+    PRIMARY KEY(account_id,oauth_owner,provider,account_identifier)
   );`);
   return db;
 }
@@ -28,10 +30,10 @@ async function insertGrant(db, { accountId = OWNER, provider = `local-studio:${P
   const access = await sealOauthToken(MASTER, accessToken, aad);
   const refresh = refreshToken ? await sealOauthToken(MASTER, refreshToken, aad) : null;
   db.prepare(`INSERT INTO user_oauth_tokens (
-    account_id,provider,account_identifier,access_token_encrypted,refresh_token_encrypted,
+    account_id,oauth_owner,oauth_client_id,provider,account_identifier,access_token_encrypted,refresh_token_encrypted,
     scopes,expires_at,metadata_json,is_active,revoked_at,updated_at
-  ) VALUES (?,?,?,?,?,?,?,?,1,NULL,unixepoch())`).run(
-    accountId, provider, accountIdentifier, access, refresh, scopes.join(' '), expiresAt,
+  ) VALUES (?,?,?,?,?,?,?,?,?,?,1,NULL,unixepoch())`).run(
+    accountId, owner, clientId, provider, accountIdentifier, access, refresh, scopes.join(' '), expiresAt,
     JSON.stringify({ oauth_owner: owner, oauth_provider: oauthProvider, oauth_client_id: clientId }),
   );
 }

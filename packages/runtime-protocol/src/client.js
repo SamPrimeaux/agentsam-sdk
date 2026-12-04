@@ -117,29 +117,6 @@ export function selectRuntimeConnection(connections = [], {
 async function resolveCredential(resolver, connection, accountId) {
   const reference = clean(connection.credential_ref || connection.access_credential_ref);
   const authMode = clean(connection.auth_mode).toLowerCase();
-  if (authMode === 'oauth2') {
-    if (typeof resolver?.resolveOAuth !== 'function') {
-      throw runtimeError('runtime_oauth_resolver_unavailable', 'this connection requires an account OAuth resolver');
-    }
-    const metadata = objectValue(connection.metadata_json || connection.metadata);
-    const provider = clean(connection.provider || connection.instance_provider).toLowerCase();
-    const connectionId = clean(connection.provider_connection_id || metadata.provider_connection_id);
-    if (!provider || !connectionId) {
-      throw runtimeError('runtime_oauth_connection_required', 'select an account-owned provider OAuth connection for this runtime');
-    }
-    const result = await resolver.resolveOAuth({
-      accountId,
-      provider,
-      connectionId,
-      accountIdentifier: clean(connection.provider_account_identifier || metadata.provider_account_identifier) || null,
-      scope: clean(connection.oauth_scope || metadata.oauth_scope || metadata.required_oauth_scope) || null,
-      oauthOwner: clean(connection.oauth_owner || metadata.oauth_owner) || null,
-      oauthClientId: clean(connection.oauth_client_id || metadata.oauth_client_id) || null,
-      purpose: 'terminal.runtime',
-    }, connection);
-    if (!result?.value) throw runtimeError('runtime_oauth_connection_missing', 'the selected provider OAuth connection is unavailable');
-    return result;
-  }
   const credentialRequired = ['connection_token', 'bridge_key', 'platform_bridge', 'api_key', 'service_token'].includes(authMode);
   if (!reference && !credentialRequired) return null;
   if (!resolver) {

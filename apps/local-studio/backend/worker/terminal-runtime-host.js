@@ -54,57 +54,11 @@ function connectionStore(env, accountId) {
           ...row,
           execution_lane: clean(metadata.execution_lane || metadata.lane) || null,
           credential_provider: clean(metadata.credential_provider || metadata.credential_service) || null,
-          oauth_scope: clean(metadata.oauth_scope || metadata.required_oauth_scope) || null,
           capabilities: parseObject(row.capabilities_json),
         };
       });
     },
   };
-}
-
-async function refreshGoogleCloudOAuth(env, input) {
-  const clientId = clean(env.GOOGLE_CLIENT_ID);
-  const clientSecret = clean(env.GOOGLE_CLIENT_SECRET);
-  if (!clientId || !clientSecret || !clean(input?.refreshToken)) throw fail('google_cloud_oauth_refresh_not_configured');
-  const body = new URLSearchParams({
-    client_id: clientId,
-    client_secret: clientSecret,
-    refresh_token: input.refreshToken,
-    grant_type: 'refresh_token',
-  });
-  const response = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-    body,
-  });
-  const tokens = await response.json().catch(() => ({}));
-  if (!response.ok || !clean(tokens.access_token) || !Number(tokens.expires_in)) throw fail('google_cloud_oauth_refresh_failed');
-  return tokens;
-}
-
-async function refreshCloudflareOAuth(env, input) {
-  const row = await env.DB.prepare(`
-    SELECT config_json FROM agentsam_plugins
-     WHERE plugin_key = 'cloudflare' AND provider_key = 'cloudflare' AND plugin_kind = 'oauth'
-     LIMIT 1
-  `).first();
-  const config = parseObject(row?.config_json);
-  const tokenEndpoint = clean(config.token_endpoint || config.token_url);
-  const clientId = clean(input?.metadata?.oauth_client_id || config.oauth_client_id);
-  if (!tokenEndpoint || !clientId || !clean(input?.refreshToken)) throw fail('cloudflare_oauth_refresh_not_configured');
-  const body = new URLSearchParams({
-    grant_type: 'refresh_token',
-    refresh_token: input.refreshToken,
-    client_id: clientId,
-  });
-  const response = await fetch(tokenEndpoint, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-    body,
-  });
-  const tokens = await response.json().catch(() => ({}));
-  if (!response.ok || !clean(tokens.access_token) || !Number(tokens.expires_in)) throw fail('cloudflare_oauth_refresh_failed');
-  return tokens;
 }
 
 function runtimeClient(env, accountId) {
@@ -113,11 +67,6 @@ function runtimeClient(env, accountId) {
     connectionStore: connectionStore(env, accountId),
     credentialResolver: createAccountProviderCredentialResolver(env, accountId, {
       actor: 'agentsamrc:terminal-runtime',
-      oauthOwner: 'local-studio',
-      oauthRefreshers: {
-        google_cloud: (input) => refreshGoogleCloudOAuth(env, input),
-        cloudflare: (input) => refreshCloudflareOAuth(env, input),
-      },
     }),
     adapters: ADAPTERS,
     fetch: env.RUNTIME_FETCH || fetch,
