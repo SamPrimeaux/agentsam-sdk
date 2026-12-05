@@ -249,8 +249,7 @@ async function identityFor(payload,pending,entry,fetcher){
   const requested=JSON.parse(pending.scopes_json||'[]');
   if(entry.standard){
     // Standard servers may legitimately grant fewer scopes than requested (RFC 6749 3.3).
-    const tokenScopes=typeof payload?.scope==='string'&&payload.scope.trim()
-      ? [...new Set(payload.scope.trim().split(/\s+/))] : requested;
+    const tokenScopes=validateStateBoundOAuthScopes(payload,requested);
     if(entry.firstParty){
       const server=await oauthServer(entry.oauthResource,fetcher,{
         allowMissingUserinfo:true,standard:true,
