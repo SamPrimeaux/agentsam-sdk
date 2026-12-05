@@ -34,7 +34,10 @@ export interface NavValue {
   /** Commerce or other non-conversation hosts may omit the history region. */
   showHistory?: boolean;
   /** Host-selected mobile navigation treatment; defaults to the existing drawer. */
-  mobileNavigationPresentation?: 'drawer' | 'immersive';
+  mobileNavigationPresentation?: 'drawer' | 'immersive' | 'glass';
+  /** Controlled phone navigation section shared with the bottom dock. */
+  mobileNavigationSection?: 'history' | 'more';
+  onMobileNavigationSectionChange?: (section: 'history' | 'more') => void;
   /** Insert the built-in New chat action after this destination id. */
   newConversationAfter?: string;
   historyStatus?: "loading" | "error" | "ready";
