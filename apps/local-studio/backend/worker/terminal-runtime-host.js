@@ -37,43 +37,108 @@ function accountFrom(entry) {
   return accountId;
 }
 
+const IDE_RUNTIME_OPERATIONS = new Set([
+  'runtime.exec',
+  'terminal.exec',
+  'container.exec',
+  'container.create',
+  'container.connect',
+  'container.delete',
+  'filesystem.list',
+  'filesystem.search',
+  'filesystem.read',
+  'filesystem.stat',
+  'filesystem.hash',
+  'filesystem.preview',
+  'filesystem.write',
+  'filesystem.create',
+  'filesystem.patch',
+  'filesystem.rename',
+  'filesystem.remove',
+  'filesystem.mkdir',
+  'git.status',
+  'git.diff',
+  'terminal.sessions.list',
+  'terminal.sessions.create',
+  'terminal.sessions.close',
+]);
+
+// Legacy capability aliases remain supported. New provider plugins should put
+// their exact runtime operation names in agentsam_tool_capabilities.operations_json.
 const RUNTIME_TOOL_CAPABILITIES = Object.freeze({
-  "runtime.exec": "runtime.exec",
-  "terminal.exec": "runtime.exec",
-  "container.exec": "runtime.exec",
-  "container.create": "container.create",
-  "container.connect": "container.connect",
-  "container.delete": "container.delete",
-  "terminal.sessions.list": "terminal.sessions.list",
-  "terminal.sessions.create": "terminal.sessions.create",
-  "terminal.sessions.close": "terminal.sessions.close",
-  "filesystem.list": "filesystem.list",
-  "container.filesystem.list": "filesystem.list",
-  "filesystem.search": "filesystem.search",
-  "container.filesystem.search": "filesystem.search",
-  "filesystem.read": "filesystem.read",
-  "container.filesystem.read": "filesystem.read",
-  "filesystem.stat": "filesystem.stat",
-  "container.filesystem.stat": "filesystem.stat",
-  "filesystem.hash": "filesystem.hash",
-  "container.filesystem.hash": "filesystem.hash",
-  "filesystem.write": "filesystem.write",
-  "container.filesystem.write": "filesystem.write",
-  "filesystem.create": "filesystem.create",
-  "container.filesystem.create": "filesystem.create",
-  "filesystem.patch": "filesystem.patch",
-  "container.filesystem.patch": "filesystem.patch",
-  "filesystem.rename": "filesystem.rename",
-  "container.filesystem.rename": "filesystem.rename",
-  "filesystem.remove": "filesystem.remove",
-  "container.filesystem.remove": "filesystem.remove",
-  "filesystem.mkdir": "filesystem.mkdir",
-  "container.filesystem.mkdir": "filesystem.mkdir",
-  "git.status": "git.status",
-  "container.git.status": "git.status",
-  "git.diff": "git.diff",
-  "container.git.diff": "git.diff",
+  'runtime.exec': ['runtime.exec'],
+  'terminal.exec': ['runtime.exec'],
+  'terminal.execute': ['runtime.exec'],
+  'container.exec': ['runtime.exec'],
+  'container.execute': ['runtime.exec'],
+  'container.create': ['container.create'],
+  'container.connect': ['container.connect'],
+  'container.delete': ['container.delete'],
+  'terminal.sessions.list': ['terminal.sessions.list'],
+  'terminal.sessions.create': ['terminal.sessions.create'],
+  'terminal.sessions.close': ['terminal.sessions.close'],
+  'terminal.read': ['terminal.sessions.list'],
+  'terminal.manage': ['terminal.sessions.create', 'terminal.sessions.close'],
+  'filesystem.list': ['filesystem.list'],
+  'container.filesystem.list': ['filesystem.list'],
+  'filesystem.search': ['filesystem.search'],
+  'container.filesystem.search': ['filesystem.search'],
+  'filesystem.read': ['filesystem.read'],
+  'container.filesystem.read': ['filesystem.read'],
+  'filesystem.stat': ['filesystem.stat'],
+  'container.filesystem.stat': ['filesystem.stat'],
+  'filesystem.hash': ['filesystem.hash'],
+  'container.filesystem.hash': ['filesystem.hash'],
+  'filesystem.preview': ['filesystem.preview'],
+  'filesystem.write': ['filesystem.write'],
+  'container.filesystem.write': ['filesystem.write'],
+  'filesystem.create': ['filesystem.create'],
+  'container.filesystem.create': ['filesystem.create'],
+  'filesystem.patch': ['filesystem.patch'],
+  'container.filesystem.patch': ['filesystem.patch'],
+  'filesystem.rename': ['filesystem.rename'],
+  'container.filesystem.rename': ['filesystem.rename'],
+  'filesystem.remove': ['filesystem.remove'],
+  'container.filesystem.remove': ['filesystem.remove'],
+  'filesystem.mkdir': ['filesystem.mkdir'],
+  'container.filesystem.mkdir': ['filesystem.mkdir'],
+  'git.status': ['git.status'],
+  'container.git.status': ['git.status'],
+  'git.diff': ['git.diff'],
+  'container.git.diff': ['git.diff'],
 });
+
+function parseStringArray(value) {
+  if (Array.isArray(value)) return value.map(clean).filter(Boolean);
+  if (typeof value !== 'string' || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.map(clean).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function runtimeToolsFromPluginMappings(rows, pluginRuntime) {
+  const tools = {};
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const toolKey = clean(row?.tool_key);
+    if (!toolKey || !pluginRuntime?.resolveTool?.(toolKey)) continue;
+    const declared = parseStringArray(row.operations_json).filter(operation => IDE_RUNTIME_OPERATIONS.has(operation));
+    const operations = declared.length ? declared : (RUNTIME_TOOL_CAPABILITIES[clean(row.capability_key)] || []);
+    for (const operation of operations) {
+      if (IDE_RUNTIME_OPERATIONS.has(operation) && !tools[operation]) tools[operation] = toolKey;
+    }
+  }
+  return tools;
+}
+
+export function resolveRuntimeAdapterForConnection(row = {}, pluginInstallationId = '') {
+  const declared = clean(row.runtime_adapter || (clean(row.transport) === 'container' ? 'provider_native' : 'agentsamd')).toLowerCase();
+  // Any account-owned plugin installation can supply the runtime adapter.
+  // Provider names are metadata, never adapter-selection logic.
+  return clean(pluginInstallationId) && declared !== 'agentsamd' ? 'provider_native' : declared;
+}
 
 async function runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, installationId) {
   if (!pluginId || !installationId) return {};
@@ -87,7 +152,7 @@ async function runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, in
   if (!installation || Number(installation.enabled) !== 1 || !["connected", "configured"].includes(installation.setup_status)) return {};
 
   const result = await env.DB.prepare(`
-    SELECT t.tool_key, t.plugin_id, tc.capability_key, tc.is_primary
+    SELECT t.tool_key, t.plugin_id, tc.capability_key, tc.is_primary, tc.operations_json
       FROM agentsam_tools t
       JOIN agentsam_tool_capabilities tc ON tc.tool_id = t.id
       JOIN agentsam_capabilities c ON c.capability_key = tc.capability_key AND c.is_active = 1
@@ -95,15 +160,7 @@ async function runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, in
        AND (t.account_id IS NULL OR t.account_id = ?)
      ORDER BY tc.is_primary DESC, t.updated_at DESC, t.tool_key ASC
   `).bind(pluginId, accountId).all();
-  const tools = {};
-  for (const row of result?.results || []) {
-    const operation = RUNTIME_TOOL_CAPABILITIES[clean(row.capability_key)];
-    const toolKey = clean(row.tool_key);
-    if (operation && toolKey && pluginRuntime?.resolveTool?.(toolKey) && !tools[operation]) {
-      tools[operation] = toolKey;
-    }
-  }
-  return tools;
+  return runtimeToolsFromPluginMappings(result?.results || [], pluginRuntime);
 }
 
 function connectionStore(env, accountId, pluginRuntime) {
@@ -131,10 +188,7 @@ function connectionStore(env, accountId, pluginRuntime) {
         const pluginId = clean(metadata.plugin_id || metadata.plugin?.id || metadata.pluginId);
         const pluginInstallationId = clean(metadata.plugin_installation_id || metadata.plugin?.installation_id || metadata.installation_id);
         const runtimeTools = await runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, pluginInstallationId);
-        const declaredAdapter = clean(row.runtime_adapter || (clean(row.transport) === "container" ? "provider_native" : "agentsamd"));
-        const runtimeAdapter = pluginInstallationId && ["docker_engine", "cloudflare_sandbox"].includes(declaredAdapter)
-          ? "provider_native"
-          : declaredAdapter;
+        const runtimeAdapter = resolveRuntimeAdapterForConnection(row, pluginInstallationId);
         return {
           ...row,
           runtime_adapter: runtimeAdapter,
@@ -472,29 +526,6 @@ async function getTerminalOutput(env, entry) {
   };
 }
 
-
-const IDE_RUNTIME_OPERATIONS = new Set([
-  'container.create',
-  'container.connect',
-  'container.delete',
-  'filesystem.list',
-  'filesystem.search',
-  'filesystem.read',
-  'filesystem.stat',
-  'filesystem.hash',
-  'filesystem.preview',
-  'filesystem.write',
-  'filesystem.create',
-  'filesystem.patch',
-  'filesystem.rename',
-  'filesystem.remove',
-  'filesystem.mkdir',
-  'git.status',
-  'git.diff',
-  'terminal.sessions.list',
-  'terminal.sessions.create',
-  'terminal.sessions.close',
-]);
 
 export async function listRuntimeConnections(env, accountId, lane = null) {
   const owner = clean(accountId);
