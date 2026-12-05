@@ -110,6 +110,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     return () => window.removeEventListener('agentsam:navigation-ready', connect);
   }, []);
   const [sharing, setSharing] = useState(false);
+  const [mobileNavigationSection, setMobileNavigationSection] = useState<'history' | 'more'>('history');
   const [identityOpen, setIdentityOpen] = useState(false);
   const [merchantStores, setMerchantStores] = useState<MerchantStore[]>([]);
   const [selectedMerchantStoreId, setSelectedMerchantStoreId] = useState<string | null>(null);
@@ -472,7 +473,8 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     showSidebarHeader: true,
     // New conversation is the first entry; product destinations follow below.
     showHistory: true,
-    mobileNavigationPresentation: 'drawer',
+    mobileNavigationPresentation: 'glass',
+    mobileNavigationSection, onMobileNavigationSectionChange: setMobileNavigationSection,
     destinations: [
       {id:'code',label:'Code',icon:'code'},
       {id:'primetech',label:'PrimeTech',icon:'canvas',href:PRIME_TECH_PATH},
@@ -726,7 +728,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
             </aside>
           </> : null}
         </div>
-        {!(compactViewport && isConversation) && !isCodeApplication ? <AgentSamLaunchDock /> : null}
+        {!isCodeApplication ? <AgentSamLaunchDock /> : null}
       </div><CliDrawer /><CommandPalette />
       <Dialog open={Boolean(compactPreview)} onOpenChange={open => { if (!open) state.setSideOpen(false); }}>
         {compactPreview && <DialogContent className="agentsam-compact-preview" aria-describedby={undefined}
