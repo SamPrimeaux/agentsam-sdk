@@ -73,6 +73,13 @@ function validatedConfiguration(key, value) {
     if (keys.length !== 1 || !['cover','preview','list'].includes(value.previewMode)) throw Error('widget_configuration_invalid');
     return {previewMode:value.previewMode};
   }
+  if (['cloudflare-resources', 'github-activity', 'google-drive-recent'].includes(key)) {
+    if (keys.some(k => k !== 'connectionId') || keys.length > 1) throw Error('widget_configuration_invalid');
+    const connectionId = typeof value.connectionId === 'string' ? value.connectionId.trim() : '';
+    if (connectionId.length > 256 || (connectionId && !/^[A-Za-z0-9_.:@+\-]{1,256}$/.test(connectionId)))
+      throw Error('widget_configuration_invalid');
+    return connectionId ? { connectionId } : {};
+  }
   if (key === 'pull-request-summary' || key === 'release-readiness') {
     if (!validReleaseWidgetConfiguration(key,value)) throw Error('widget_configuration_invalid');
     const normalized = {};
@@ -135,6 +142,7 @@ export async function listAccountWidgets(db, accountId, surface = 'agentsam_stag
       ownerPackage: row.package_name ?? null,
       category: row.category, icon: row.icon_key ?? null,
       componentKey: def?.componentKey ?? null,
+      ...(def?.requiredProvider ? { requiredProvider: def.requiredProvider } : {}),
       available: Boolean(def), availability: def ? 'ready' : 'concept',
       sizes: def ? [...def.sizes] : parseJson(row.supported_sizes_json, ['small']),
       installed: Boolean(row.installation_id), installationId: row.installation_id ?? null,

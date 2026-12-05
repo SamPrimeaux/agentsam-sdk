@@ -33,17 +33,17 @@ test('countdown formatter supports minute and hour ranges', () => {
   assert.equal(formatCountdown(0), '00:00');
 });
 
-test('gallery preserves the 22 distinct donor designs without making concepts runnable', () => {
-  assert.equal(WIDGET_GALLERY_DEFINITIONS.length, 31);
-  assert.equal(new Set(WIDGET_GALLERY_DEFINITIONS.map((widget) => widget.id)).size, 31);
-  assert.equal(BUILTIN_WIDGET_DEFINITIONS.length, 15);
-  assert.deepEqual(BUILTIN_WIDGET_DEFINITIONS.map(widget => widget.id), ['queues', 'countdown', 'clock', 'ask-agentsam', 'calculator', 'pull-request-summary', 'release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','media']);
+test('gallery keeps every catalog entry unique and only exposes compiled renderers as ready', () => {
+  assert.equal(WIDGET_GALLERY_DEFINITIONS.length, 33);
+  assert.equal(new Set(WIDGET_GALLERY_DEFINITIONS.map((widget) => widget.id)).size, 33);
+  assert.equal(BUILTIN_WIDGET_DEFINITIONS.length, 18);
+  assert.deepEqual(BUILTIN_WIDGET_DEFINITIONS.map(widget => widget.id), ['queues','cloudflare-resources','github-activity','google-drive-recent','countdown','clock','ask-agentsam','calculator','pull-request-summary','release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','media']);
   assert.ok(BUILTIN_WIDGET_DEFINITIONS.every(widget => widget.availability === 'ready'));
 
   const readyIds = WIDGET_GALLERY_DEFINITIONS
     .filter((widget) => widget.availability === 'ready')
     .map((widget) => widget.id);
-  assert.deepEqual(readyIds, ['queues', 'countdown', 'clock', 'ask-agentsam', 'calculator', 'pull-request-summary', 'release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','media']);
+  assert.deepEqual(readyIds, ['queues','cloudflare-resources','github-activity','google-drive-recent','countdown','clock','ask-agentsam','calculator','pull-request-summary','release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','media']);
 
   for (const widget of WIDGET_GALLERY_DEFINITIONS) {
     assert.ok(widget.title && widget.description && widget.category && widget.ownerPackage);

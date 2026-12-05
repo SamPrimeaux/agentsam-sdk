@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BuiltinWidget, WidgetFrame, creativeWidgetEntry, ASK_AGENTSAM_LAUNCH_EVENT, type AskAgentSamHost, type CreativeWidgetHost } from '@inneranimalmedia/agentsam-workbench/widgets';
-import type { AgentSamWidgetDataHost } from '@inneranimalmedia/agentsam-contracts/widgets';
+import type { AgentSamWidgetDataHost, AgentSamWidgetProviderData } from '@inneranimalmedia/agentsam-contracts/widgets';
 import '@inneranimalmedia/agentsam-workbench/widgets/widgets.css';
 import { Minus, ArrowDown, ArrowUp, GripVertical, LayoutGrid, Pin, PinOff, Plus, SlidersHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -15,6 +15,7 @@ import {
   type AccountWidget,
 } from '@/lib/widgets/account-widgets';
 import { cn } from '@/lib/utils';
+import { loadProviderWidgetData, loadProviderWidgetConnections, type ProviderConnectionResult, type ProviderConnectionOption } from '@/lib/widgets/provider-widget-data';
 import './new-tab-widgets.css';
 import {WorkspaceMediaPicker} from './workspace-media-picker';
 import type {WorkArtifact} from '@inneranimalmedia/agentsam-work/contracts';
@@ -40,6 +41,8 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
     },
   }),[]);
   const [catalog, setCatalog] = useState<AccountWidget[]>([]);
+  const [providerData, setProviderData] = useState<Record<string, AgentSamWidgetProviderData>>({});
+  const [providerConnections, setProviderConnections] = useState<Record<string, ProviderConnectionResult | {status:'loading'; connections:ProviderConnectionOption[]}>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -109,6 +112,51 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
   };
   const installed = useMemo(() => catalog.filter(widget => widget.installed && !widget.hidden)
     .sort((a,b) => Number(b.pinned) - Number(a.pinned) || a.orderIndex - b.orderIndex || a.title.localeCompare(b.title)), [catalog]);
+  useEffect(() => {
+    const targets = installed.filter(widget => widget.componentKey === 'ProviderWidget' && Boolean(widget.requiredProvider));
+    const initial = Object.fromEntries(targets.map(widget => [widget.key, {
+      provider: widget.requiredProvider!, status: 'loading' as const,
+    }]));
+    setProviderData(initial);
+    let cancelled = false;
+    const controller = new AbortController();
+    const inFlight = new Set<string>();
+    const loadOne = async (widget: AccountWidget) => {
+      if (inFlight.has(widget.key)) return;
+      inFlight.add(widget.key);
+      try {
+        const result = await loadProviderWidgetData(widget.key, widget.configuration,
+          (input, init) => fetch(input, { ...init, signal: controller.signal }));
+        if (!cancelled) setProviderData(current => ({ ...current, [widget.key]: result }));
+      } finally {
+        inFlight.delete(widget.key);
+      }
+    };
+    targets.forEach(widget => { void loadOne(widget); });
+    const refreshers = targets.map(widget => window.setInterval(
+      () => { void loadOne(widget); }, 5 * 60_000,
+    ));
+    return () => {
+      cancelled = true;
+      controller.abort();
+      refreshers.forEach(window.clearInterval);
+    };
+  }, [installed, user?.id]);
+  const providerDataFor = (widget: AccountWidget) => widget.componentKey === 'ProviderWidget' && widget.requiredProvider
+    ? providerData[widget.key] ?? { provider: widget.requiredProvider, status: 'loading' as const }
+    : undefined;
+  const configuredProviderWidget = installed.find(widget => widget.key === detailsKey);
+  useEffect(() => {
+    const target = arranging && configuredProviderWidget?.componentKey === 'ProviderWidget' && configuredProviderWidget.requiredProvider
+      ? configuredProviderWidget : null;
+    if (!target?.requiredProvider) return;
+    let cancelled = false;
+    setProviderConnections(current => ({ ...current, [target.key]: { status: 'loading', connections: [] } }));
+    void loadProviderWidgetConnections(target.requiredProvider).then(result => {
+      if (!cancelled) setProviderConnections(current => ({ ...current, [target.key]: result }));
+    });
+    return () => { cancelled = true; };
+  }, [arranging, detailsKey, installed, user?.id]);
   const ready = catalog.filter(widget => widget.available && !widget.installed);
   const hidden = catalog.filter(widget => widget.installed && widget.hidden);
   const showArtifacts = installed.some(widget=>widget.key==='artifact-preview');
@@ -246,9 +294,9 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
                 {arranging&&<button type="button" className="as-widget-remove" disabled={Boolean(busyKey)} aria-label={'Remove '+widget.title} onClick={()=>void act(widget.key,()=>uninstallAccountWidget(widget.key))}><Minus size={16}/></button>}
                 <div className="as-widget-content" aria-hidden={arranging||undefined} ref={node=>{if(node)node.inert=arranging}}>
                 {widget.key==='media'||creativeWidgetEntry(widget.key)&&widget.key!=='artifact-preview'||widget.key==='pull-request-summary'||widget.key==='release-readiness'?
-                  <BuiltinWidget widgetId={widget.key} compact configuration={widget.configuration} creativeHost={creativeHost} askHost={askHost} dataHost={widgetDataHost}/>:
+                  <BuiltinWidget widgetId={widget.key} compact configuration={widget.configuration} creativeHost={creativeHost} askHost={askHost} dataHost={widgetDataHost} data={providerDataFor(widget)}/>:
                   <WidgetFrame title={widget.key==='artifact-preview'?'':widget.title} size={widget.sizeClass as 'small' | 'medium' | 'large'}>
-                    <BuiltinWidget widgetId={widget.key} compact configuration={widget.configuration} creativeHost={creativeHost} askHost={askHost} dataHost={widgetDataHost}/>
+                    <BuiltinWidget widgetId={widget.key} compact configuration={widget.configuration} creativeHost={creativeHost} askHost={askHost} dataHost={widgetDataHost} data={providerDataFor(widget)}/>
                   </WidgetFrame>}
                 </div>
                 {arranging?<div className="flex w-full flex-wrap items-center justify-between gap-2">
@@ -314,6 +362,21 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
                           {widget.sizes.map(size => <option key={size} value={size}>{size}</option>)}
                         </select>
                       </label>
+                      {widget.componentKey === 'ProviderWidget' && widget.requiredProvider && <div className="space-y-1">
+                        <label className="flex items-center justify-between gap-3">
+                          <span>Connected account</span>
+                          <select className="min-w-0 max-w-[65%] rounded-md border border-border bg-background px-2 py-1.5 text-foreground"
+                            aria-label={'Connected account for ' + widget.title} disabled={Boolean(busyKey)}
+                            value={String(widget.configuration.connectionId ?? '')}
+                            onChange={event => void act(widget.key, () => updateAccountWidget(widget.key, {configuration:{connectionId:event.target.value}}))}>
+                            <option value="">Use default account</option>
+                            {(providerConnections[widget.key]?.connections ?? []).map(connection => <option key={connection.id} value={connection.id}>{connection.label}{connection.preferred ? ' · preferred' : ''}</option>)}
+                          </select>
+                        </label>
+                        {providerConnections[widget.key]?.status === 'loading' && <p className="text-[11px] text-muted-foreground">Loading connected accounts…</p>}
+                        {providerConnections[widget.key]?.status === 'not_connected' && <p className="text-[11px] text-muted-foreground">No connected accounts were found. Connect this provider in Settings.</p>}
+                        {providerConnections[widget.key]?.status === 'error' && <p className="text-[11px] text-muted-foreground">Connected accounts could not be loaded. Close and reopen Configure to retry.</p>}
+                      </div>}
                       {widget.key === 'media' && <Button type="button" size="sm" onClick={()=>setMediaKey(widget.key)}>Choose media</Button>}
                       {widget.key === 'artifact-preview' && <label className="flex items-center justify-between gap-3"><span>Preview</span><select aria-label="Artifact preview mode" value={String(widget.configuration.previewMode??'preview')} onChange={event=>void act(widget.key,()=>updateAccountWidget(widget.key,{configuration:{previewMode:event.target.value}}))}><option value="preview">Preview</option><option value="list">List</option><option value="cover">Cover only</option></select></label>}
                       {widget.key === 'countdown' && <label className="flex items-center justify-between gap-3">

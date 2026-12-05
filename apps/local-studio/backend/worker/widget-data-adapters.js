@@ -3,4 +3,7 @@ export const SUPPORTED_WIDGET_DATA_ADAPTERS = new Set([
   'queues.observability',
   'github.pull-request',
   'github.commit-readiness',
+  'provider.google_drive.recent',
+  'provider.github.repositories',
+  'provider.cloudflare.resources',
 ]);

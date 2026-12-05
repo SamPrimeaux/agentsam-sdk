@@ -40,11 +40,13 @@ test('calculator supports safe arithmetic and rejects code, invalid expressions 
   assert.throws(() => evaluateCalculatorExpression('9'.repeat(130)), /calculation_invalid/);
 });
 
-test('both graduated donor utilities are built-in and package render real, safe controls', () => {
-  assert.deepEqual(BUILTIN_WIDGET_DEFINITIONS.map(item=>item.id),['queues','countdown','clock','ask-agentsam','calculator','pull-request-summary','release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','media']);
-  assert.equal(WIDGET_GALLERY_DEFINITIONS.length,31);
+test('provider-backed widgets and graduated utilities are built-in and package render real, safe controls', () => {
+  assert.deepEqual(BUILTIN_WIDGET_DEFINITIONS.map(item=>item.id),['queues','cloudflare-resources','github-activity','google-drive-recent','countdown','clock','ask-agentsam','calculator','pull-request-summary','release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','media']);
+  assert.equal(WIDGET_GALLERY_DEFINITIONS.length,33);
   assert.deepEqual(WIDGET_GALLERY_DEFINITIONS.filter(item=>item.availability==='ready').map(item=>item.id),
-    ['queues','countdown','clock','ask-agentsam','calculator','pull-request-summary','release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','media']);
+    ['queues','cloudflare-resources','github-activity','google-drive-recent','countdown','clock','ask-agentsam','calculator','pull-request-summary','release-readiness','artifact-preview','design-entry','design-system-entry','slides-entry','whiteboard-entry','brand-guidelines-entry','code-entry','media']);
+  const providerWidgets = BUILTIN_WIDGET_DEFINITIONS.filter(item => item.componentKey === 'ProviderWidget');
+  assert.deepEqual(providerWidgets.map(item => [item.id, item.requiredProvider]), [['cloudflare-resources','cloudflare'],['github-activity','github'],['google-drive-recent','google_drive']]);
   const clock = renderToStaticMarkup(createElement(ClockWidget));
   assert.match(clock,/Clock timezone/);
   assert.match(clock,/Reading device clock/);
@@ -56,4 +58,36 @@ test('both graduated donor utilities are built-in and package render real, safe 
   const builtin = renderToStaticMarkup(createElement(BuiltinWidget,{widgetId:'calculator'}));
   assert.match(builtin,/Calculation/);
   assert.equal(renderToStaticMarkup(createElement(BuiltinWidget,{widgetId:'unavailable-concept'})), '');
+});
+
+
+test('provider widgets render live data with provider-host allowlists and explicit partial counts', () => {
+  const github = renderToStaticMarkup(createElement(BuiltinWidget, {
+    widgetId: 'github-activity', compact: true,
+    data: { provider: 'github', status: 'ready', source: 'live', accountLabel: 'Sam GitHub', data: {
+      repositories: [{ id: '1', fullName: 'sam/platform', htmlUrl: 'https://github.com/sam/platform', updatedAt: '2026-11-25T12:00:00Z' }], totalCount: 1,
+    } },
+  }));
+  assert.match(github, /Sam GitHub/);
+  assert.match(github, /href="https:\/\/github.com\/sam\/platform"/);
+
+  const unsafe = renderToStaticMarkup(createElement(BuiltinWidget, {
+    widgetId: 'github-activity', compact: true,
+    data: { provider: 'github', status: 'ready', source: 'live', data: {
+      repositories: [{ id: '2', fullName: 'attacker/repo', htmlUrl: 'https://github.com.evil.example/attacker/repo' }],
+    } },
+  }));
+  assert.doesNotMatch(unsafe, /href="https:\/\/github\.com\.evil\.example/);
+  assert.match(unsafe, /attacker\/repo/);
+
+  const cloudflare = renderToStaticMarkup(createElement(BuiltinWidget, {
+    widgetId: 'cloudflare-resources', compact: true,
+    data: { provider: 'cloudflare', status: 'ready', source: 'live', data: {
+      r2: { status: 'connected', count: 1, buckets: [{ name: 'artifacts', location: 'WNAM' }] },
+      images: { status: 'needs_scope' }, stream: { status: 'empty', count: 0 },
+    } },
+  }));
+  assert.match(cloudflare, /artifacts/);
+  assert.match(cloudflare, /Images/);
+  assert.match(cloudflare, /—/);
 });

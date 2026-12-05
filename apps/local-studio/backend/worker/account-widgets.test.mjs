@@ -21,6 +21,9 @@ function fixture() {
   insert.run('calculator','Calculator','utility','CalculatorWidget','small','["small","medium"]',null);
   insert.run('pull-request-summary','Pull Request Summary','glance','PullRequestSummaryWidget','medium','["medium","large"]','widget.configuration.snapshot');
   insert.run('release-readiness','Verification','glance','ReleaseReadinessWidget','medium','["medium","large"]','github.commit-readiness');
+  insert.run('cloudflare-resources','Cloudflare Resources','glance','ProviderWidget','medium','["medium","large"]','provider.cloudflare.resources');
+  insert.run('github-activity','GitHub Activity','glance','ProviderWidget','medium','["medium","large"]','provider.github.repositories');
+  insert.run('google-drive-recent','Google Drive Recent Files','content','ProviderWidget','medium','["medium","large"]','provider.google_drive.recent');
   insert.run('quick-controls','Quick Controls','utility','quick-controls','small','["small"]',null);
   insert.run('store-chat','Store chat','inbox','agentsam-store-chat','small','["small"]',null);
   const db={prepare(query){const stmt=sqlite.prepare(query); return {
@@ -38,11 +41,14 @@ const body=key=>({key,surface:'agentsam_stage'});
 test('catalog is D1-projected but only compiled Workbench widgets are installable',async()=>{
   const {db}=fixture();
   const widgets=await listAccountWidgets(db,'alice','agentsam_stage');
-  assert.equal(widgets.length,7);
-  assert.equal(widgets.filter(w=>w.available).length,5);
+  assert.equal(widgets.length,10);
+  assert.equal(widgets.filter(w=>w.available).length,8);
   assert.equal(widgets.find(w=>w.key==='quick-controls').availability,'concept');
   assert.equal(widgets.find(w=>w.key==='pull-request-summary').available,false);
   assert.equal(widgets.find(w=>w.key==='release-readiness').available,true);
+  assert.equal(widgets.find(w=>w.key==='cloudflare-resources').requiredProvider,'cloudflare');
+  assert.equal(widgets.find(w=>w.key==='github-activity').requiredProvider,'github');
+  assert.equal(widgets.find(w=>w.key==='google-drive-recent').requiredProvider,'google_drive');
   assert.equal(widgets.some(w=>w.key==='store-chat'),false);
   await assert.rejects(()=>installAccountWidget(db,'alice',body('quick-controls')),/widget_not_ready/);
   await assert.rejects(()=>installAccountWidget(db,'alice',body('pull-request-summary')),/widget_not_ready/);
@@ -99,7 +105,7 @@ test('HTTP widget endpoints enforce authorization, origin, request schema, and r
   assert.equal((await handleAccountWidgetsRequest(req('GET'),db,null)).status,401);
   const get=await handleAccountWidgetsRequest(req('GET'),db,'alice');
   assert.equal(get.status,200);
-  assert.equal((await get.json()).widgets.filter(w=>w.available).length,5);
+  assert.equal((await get.json()).widgets.filter(w=>w.available).length,8);
   assert.equal((await handleAccountWidgetsRequest(req('POST',body('countdown')),db,'alice')).status,201);
   assert.equal((await handleAccountWidgetsRequest(req('POST',body('quick-controls')),db,'alice')).status,409);
   assert.equal((await handleAccountWidgetsRequest(req('POST',{...body('clock'),extra:true}),db,'alice')).status,400);
@@ -133,4 +139,20 @@ test('reorder endpoint enforces authorization, origin and JSON',async()=>{
   assert.equal((await handleAccountWidgetsRequest(req('https://host.example'),db,null)).status,401);
   assert.equal((await handleAccountWidgetsRequest(req('https://evil.example'),db,'alice')).status,403);
   assert.equal((await handleAccountWidgetsRequest(req('https://host.example'),db,'alice')).status,200);
+});
+
+
+test('provider widgets persist only a bounded connection reference in account-owned preferences',async()=>{
+  const {db}=fixture();
+  await installAccountWidget(db,'alice',body('github-activity'));
+  await installAccountWidget(db,'bob',body('github-activity'));
+  await changeAccountWidget(db,'alice',{...body('github-activity'),configuration:{connectionId:'github:SamPrimeaux'}});
+  const alice=(await listAccountWidgets(db,'alice','agentsam_stage')).find(w=>w.key==='github-activity');
+  const bob=(await listAccountWidgets(db,'bob','agentsam_stage')).find(w=>w.key==='github-activity');
+  assert.deepEqual(alice.configuration,{connectionId:'github:SamPrimeaux'});
+  assert.deepEqual(bob.configuration,{});
+  await changeAccountWidget(db,'alice',{...body('github-activity'),configuration:{connectionId:''}});
+  assert.deepEqual((await listAccountWidgets(db,'alice','agentsam_stage')).find(w=>w.key==='github-activity').configuration,{});
+  await assert.rejects(()=>changeAccountWidget(db,'alice',{...body('github-activity'),configuration:{connectionId:'https://evil.example'}}),/widget_configuration_invalid/);
+  await assert.rejects(()=>changeAccountWidget(db,'alice',{...body('github-activity'),configuration:{accessToken:'secret'}}),/widget_configuration_invalid/);
 });
