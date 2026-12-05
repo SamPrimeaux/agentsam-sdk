@@ -301,6 +301,7 @@ describe('cloudflare connector', () => {
           CLOUDFLARE_OAUTH_CLIENT_SECRET: 'obsolete-secret-must-not-be-sent',
           VAULT_MASTER_KEY: '01234567890123456789012345678901',
         },
+        { permissionRegistry },
       );
       assert.equal(response.status, 302);
       assert.equal(
@@ -428,7 +429,12 @@ describe('cloudflare connector', () => {
     assert.equal(result.error, 'cloudflare_refresh_scope_downgrade');
     assert.equal(writes.length, 1);
     assert.match(writes[0].sql, /last_refresh_error_code='scope_downgrade'/);
-    assert.ok(writes[0].sql.includes("END IS NULL"));
+    assert.ok(writes[0].sql.includes("account_id=?"));
+    assert.ok(writes[0].sql.includes("LOWER(provider)='cloudflare'"));
+    assert.ok(writes[0].sql.includes("account_identifier=?"));
+    assert.ok(writes[0].sql.includes("$.oauth_owner"));
+    assert.ok(writes[0].sql.includes("$.oauth_client_id"));
+    assert.ok(writes[0].sql.includes("$.connected_via_client_id"));
     assert.equal(writes.some(write => write.sql.includes('INSERT INTO user_oauth_tokens')), false);
   });
 });
