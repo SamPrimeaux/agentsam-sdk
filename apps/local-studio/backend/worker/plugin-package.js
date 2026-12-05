@@ -7,6 +7,7 @@
  * stored or deflate-raw on read).
  */
 import { ownedDefinition } from './custom-mcp.js';
+import { invalidatePendingPluginOAuthStatesStatement } from './plugin-oauth-state-lifecycle.js';
 
 export const PLUGIN_PACKAGE_SCHEMA = 'agentsam.plugin-package/v1';
 export const PLUGIN_PACKAGE_FILE = 'agentsam-plugin.json';
@@ -186,6 +187,7 @@ export async function uninstallCustomMcp(env, accountId, pluginId) {
   const row = await ownedDefinition(env.DB, accountId, pluginId);
   await env.DB.batch([
     env.DB.prepare('DELETE FROM agentsam_tools WHERE plugin_key=? AND account_id=?').bind(row.plugin_key, accountId),
+    invalidatePendingPluginOAuthStatesStatement(env.DB, accountId, row.id),
     env.DB.prepare('DELETE FROM agentsam_plugin_oauth_grants WHERE plugin_id=? AND account_id=?').bind(row.id, accountId),
     env.DB.prepare(`UPDATE agentsam_plugin_installations SET enabled=0, setup_status='unconfigured', health_status='unknown',
       last_error_code=NULL, last_error_message=NULL, updated_at=unixepoch() WHERE plugin_id=? AND account_id=?`).bind(row.id, accountId),

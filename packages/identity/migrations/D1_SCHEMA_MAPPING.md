@@ -15,7 +15,7 @@ The IAM-compat adapter maps existing hosted table names without requiring a big-
 | `identity_provider_connections` | `identity_provider_connections` | Added to the existing hosted business DB by Local Studio migration 1397; `credential_ref` only — never raw secrets. Provider token material remains in `user_oauth_tokens` / vault.
 | `identity_app_registry` | cache of `agentsam.app.json` | Disk manifests remain SSOT |
 | `identity_route_registry` | projection cache | Disk manifests remain SSOT |
-| `identity_oauth_clients` … | optional `identity.oauth-server` pack | Only if product is an AS |
+| `identity_oauth_clients` … | optional `identity.oauth-server` pack | Portable SQLite pack only. It is not a direct mapping to the hosted MCP authorization server tables (`oauth_clients`, `oauth_authorizations`, `oauth_access_tokens`, `oauth_refresh_tokens`). Hosted OAuth is owned by the authorization-server service; use its service contract/adapter rather than creating a second OAuth server schema in hosted D1. |
 
 Password recovery is **not** a portable core table. Local Studio's IAM-compatible deployment uses the existing hosted `identity_recovery_attempts` table in the same business D1 database, with HMAC-only code hashes, attempt limits, one-time consumption, and session revocation. Portable deployments may continue to inject a `{get,put,delete}` store into `createPasswordResetService`.
 
