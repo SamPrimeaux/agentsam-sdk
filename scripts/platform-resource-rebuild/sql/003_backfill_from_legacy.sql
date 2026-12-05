@@ -245,20 +245,31 @@ ON CONFLICT(id) DO UPDATE SET
 -- 6. Rebuild the reusable catalog without workspace/tenant scope.
 INSERT INTO studio_templates (
   id, sku, app_id, resource_kind, pack_slug, pack_title, category, title, description, use_case,
-  tags_json, specs_json, payload_bucket_id, payload_r2_key, payload_sha256,
-  preview_bucket_id, preview_r2_key, compatible_apps_json, source_refs_json,
-  version, status, sort_order, created_at, updated_at
+  tags_json, specs_json,
+  payload_storage_provider, payload_storage_account_id, payload_storage_bucket, payload_storage_access_mode, payload_storage_binding_name, payload_storage_installation_id,
+  payload_r2_key, payload_sha256,
+  preview_storage_provider, preview_storage_account_id, preview_storage_bucket, preview_storage_access_mode, preview_storage_binding_name, preview_storage_installation_id, preview_r2_key,
+  compatible_apps_json, source_refs_json, version, status, sort_order, created_at, updated_at
 )
 SELECT
   s.id, s.sku, s.app_id,
   CASE WHEN s.app_id='cad-creator' THEN 'cad_project_template' ELSE 'creative_template' END,
   s.pack_slug, s.pack_title, s.category, s.title, s.description, s.use_case,
   COALESCE(s.tags_json,'[]'), COALESCE(s.specs_json,'{}'),
-  b.id, s.payload_r2_key, s.payload_sha256,
-  CASE WHEN s.preview_r2_key IS NOT NULL THEN b.id ELSE NULL END,
+  CASE WHEN b.bucket_name IS NOT NULL THEN 'cloudflare_r2' END,
+  b.connection_account_identifier, b.bucket_name,
+  CASE b.access_mode WHEN 'oauth_api' THEN 'plugin_oauth' WHEN 'binding' THEN 'worker_binding' END,
+  b.binding_name,
+  (SELECT i.id FROM agentsam_plugin_installations i JOIN agentsam_plugins p ON p.id=i.plugin_id JOIN agentsam_plugin_oauth_grants g ON g.installation_id=i.id WHERE i.account_id=b.connection_user_id AND p.plugin_key='cloudflare' AND p.provider_key='cloudflare' AND i.enabled=1 AND i.setup_status='connected' AND g.provider_key='cloudflare' AND g.provider_account_id=b.connection_account_identifier AND g.revoked_at IS NULL ORDER BY g.updated_at DESC LIMIT 1),
+  s.payload_r2_key, s.payload_sha256,
+  CASE WHEN s.preview_r2_key IS NOT NULL AND b.bucket_name IS NOT NULL THEN 'cloudflare_r2' END,
+  CASE WHEN s.preview_r2_key IS NOT NULL THEN b.connection_account_identifier END,
+  CASE WHEN s.preview_r2_key IS NOT NULL THEN b.bucket_name END,
+  CASE WHEN s.preview_r2_key IS NOT NULL THEN CASE b.access_mode WHEN 'oauth_api' THEN 'plugin_oauth' WHEN 'binding' THEN 'worker_binding' END END,
+  CASE WHEN s.preview_r2_key IS NOT NULL THEN b.binding_name END,
+  CASE WHEN s.preview_r2_key IS NOT NULL THEN (SELECT i.id FROM agentsam_plugin_installations i JOIN agentsam_plugins p ON p.id=i.plugin_id JOIN agentsam_plugin_oauth_grants g ON g.installation_id=i.id WHERE i.account_id=b.connection_user_id AND p.plugin_key='cloudflare' AND p.provider_key='cloudflare' AND i.enabled=1 AND i.setup_status='connected' AND g.provider_key='cloudflare' AND g.provider_account_id=b.connection_account_identifier AND g.revoked_at IS NULL ORDER BY g.updated_at DESC LIMIT 1) END,
   s.preview_r2_key,
-  json_array(s.app_id), COALESCE(s.source_refs_json,'[]'),
-  COALESCE(s.version,1),
+  json_array(s.app_id), COALESCE(s.source_refs_json,'[]'), COALESCE(s.version,1),
   CASE WHEN b.id IS NULL THEN 'draft' ELSE s.status END,
   COALESCE(s.sort_order,0), s.created_at, s.updated_at
 FROM studio_templates_legacy s
@@ -277,10 +288,20 @@ ON CONFLICT(id) DO UPDATE SET
   use_case=excluded.use_case,
   tags_json=excluded.tags_json,
   specs_json=excluded.specs_json,
-  payload_bucket_id=excluded.payload_bucket_id,
+  payload_storage_provider=excluded.payload_storage_provider,
+  payload_storage_account_id=excluded.payload_storage_account_id,
+  payload_storage_bucket=excluded.payload_storage_bucket,
+  payload_storage_access_mode=excluded.payload_storage_access_mode,
+  payload_storage_binding_name=excluded.payload_storage_binding_name,
+  payload_storage_installation_id=excluded.payload_storage_installation_id,
   payload_r2_key=excluded.payload_r2_key,
   payload_sha256=excluded.payload_sha256,
-  preview_bucket_id=excluded.preview_bucket_id,
+  preview_storage_provider=excluded.preview_storage_provider,
+  preview_storage_account_id=excluded.preview_storage_account_id,
+  preview_storage_bucket=excluded.preview_storage_bucket,
+  preview_storage_access_mode=excluded.preview_storage_access_mode,
+  preview_storage_binding_name=excluded.preview_storage_binding_name,
+  preview_storage_installation_id=excluded.preview_storage_installation_id,
   preview_r2_key=excluded.preview_r2_key,
   compatible_apps_json=excluded.compatible_apps_json,
   source_refs_json=excluded.source_refs_json,
@@ -349,7 +370,7 @@ SELECT
   'studio_template', s.id,
   'r2_object', 'obj_studio_template_' || s.id,
   'uses_payload',
-  json_object('bucket_id',s.payload_bucket_id,'object_key',s.payload_r2_key),
+  json_object('storage_provider',s.payload_storage_provider,'storage_account_id',s.payload_storage_account_id,'storage_bucket',s.payload_storage_bucket,'object_key',s.payload_r2_key),
   unixepoch()
 FROM studio_templates s
-WHERE s.payload_bucket_id IS NOT NULL AND s.payload_r2_key IS NOT NULL;
+WHERE s.payload_storage_bucket IS NOT NULL AND s.payload_r2_key IS NOT NULL;

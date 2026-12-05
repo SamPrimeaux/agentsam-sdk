@@ -3,6 +3,7 @@ import {
   beginGmailOAuth,
   disconnectGmail,
   listGmailConnections,
+  b64url,
   clean,
   safeReturnTo,
   vaultMaterial,
@@ -70,6 +71,16 @@ export const CONNECTOR_PROVIDERS = Object.freeze({
     issuerUrl: "https://github.com",
   },
 });
+
+function connectionIdParts(value) {
+  const raw = clean(value);
+  const separator = raw.indexOf(':');
+  if (separator < 1) return { provider: '', accountIdentifier: raw };
+  return {
+    provider: raw.slice(0, separator).trim().toLowerCase(),
+    accountIdentifier: raw.slice(separator + 1).trim(),
+  };
+}
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -142,6 +153,20 @@ export function registeredOAuthEntryUrl(plugin, origin, returnTo, requested = {}
 
 function callbackPath(def) {
   return def.kind === "github" ? "/api/oauth/github/callback" : "/api/oauth/google/callback";
+}
+
+export function connectorForCallback(request) {
+  const url = new URL(request.url);
+  const state = clean(url.searchParams.get("state"));
+  if (url.pathname === "/api/oauth/github/callback") return CONNECTOR_PROVIDERS.github;
+  if (url.pathname !== "/api/oauth/google/callback") return null;
+  return Object.values(CONNECTOR_PROVIDERS).find(def =>
+    def.kind === "google" && state.startsWith(def.statePrefix),
+  ) || null;
+}
+
+export function isConnectorOAuthCallbackRequest(request) {
+  return Boolean(connectorForCallback(request));
 }
 
 function clientCreds(env, def) {

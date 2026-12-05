@@ -20,9 +20,15 @@ const entries = [
   ['tpl_sfk_onboarding_playbook_v1','AS-SFSK-012','customer-onboarding-help-center','document_template','customer_success','Customer Onboarding & Help Center Playbook','A quick-start guide, 30–60–90 day customer checkpoints and a starter FAQ structure.','Help new customers reach first value and make support repeatable.',41],
 ];
 
-const quote = value => value === null || value === undefined
-  ? 'NULL'
-  : "'" + String(value).replaceAll("'", "''") + "'";
+const rawSql = value => ({ __sql: value });
+const quote = value => value && typeof value === 'object' && typeof value.__sql === 'string'
+  ? value.__sql
+  : value === null || value === undefined
+    ? 'NULL'
+    : "'" + String(value).replaceAll("'", "''") + "'";
+const platformOwnerSql = "(SELECT id FROM auth_users WHERE is_superadmin = 1 AND status = 'active' ORDER BY id LIMIT 1)";
+const platformStorageAccountSql = `(SELECT g.provider_account_id FROM agentsam_plugin_oauth_grants g JOIN agentsam_plugin_installations i ON i.id = g.installation_id JOIN agentsam_plugins p ON p.id = i.plugin_id WHERE i.account_id = ${platformOwnerSql} AND p.plugin_key = 'cloudflare' AND p.provider_key = 'cloudflare' AND i.enabled = 1 AND i.setup_status = 'connected' AND g.provider_key = 'cloudflare' AND g.revoked_at IS NULL ORDER BY g.updated_at DESC LIMIT 1)`;
+const platformStorageInstallationSql = `(SELECT i.id FROM agentsam_plugin_installations i JOIN agentsam_plugins p ON p.id = i.plugin_id JOIN agentsam_plugin_oauth_grants g ON g.installation_id = i.id WHERE i.account_id = ${platformOwnerSql} AND p.plugin_key = 'cloudflare' AND p.provider_key = 'cloudflare' AND i.enabled = 1 AND i.setup_status = 'connected' AND g.provider_key = 'cloudflare' AND g.provider_account_id = ${platformStorageAccountSql} AND g.revoked_at IS NULL ORDER BY g.updated_at DESC LIMIT 1)`;
 const valueRows = [];
 let columnsForInsert;
 let updatesForInsert;
@@ -59,14 +65,19 @@ for (const [id,sku,slug,kind,category,title,description,useCase,sortOrder] of en
   };
   const columns = [
     'id','sku','app_id','resource_kind','pack_slug','pack_title','category','title','description','use_case',
-    'tags_json','specs_json','payload_bucket_id','payload_r2_key','payload_sha256','payload_schema_uri',
-    'preview_bucket_id','preview_r2_key','renderer_key','compatible_apps_json','source_refs_json',
-    'version','status','sort_order',
+    'tags_json','specs_json','payload_storage_provider','payload_storage_account_id','payload_storage_bucket',
+    'payload_storage_access_mode','payload_storage_binding_name','payload_storage_installation_id',
+    'payload_r2_key','payload_sha256','payload_schema_uri',
+    'preview_storage_provider','preview_storage_account_id','preview_storage_bucket','preview_storage_access_mode',
+    'preview_storage_binding_name','preview_storage_installation_id','preview_r2_key',
+    'renderer_key','compatible_apps_json','source_refs_json','version','status','sort_order',
   ];
   const values = [
     id,sku,'design-canvas',kind,packSlug,packTitle,category,title,description,useCase,
-    JSON.stringify(tags),JSON.stringify(specs),'r2_platform_theme_store',payloadKey,sha,schema,
-    null,null,renderer,'["design-canvas"]','[]',1,'active',sortOrder,
+    JSON.stringify(tags),JSON.stringify(specs),'cloudflare_r2',rawSql(platformStorageAccountSql),'theme-store',
+    'plugin_oauth',null,rawSql(platformStorageInstallationSql),payloadKey,sha,schema,
+    'cloudflare_r2',rawSql(platformStorageAccountSql),'theme-store','plugin_oauth',null,
+    rawSql(platformStorageInstallationSql),null,renderer,'["design-canvas"]','[]',1,'active',sortOrder,
   ];
   const updates = columns.slice(1).map(column => `${column}=excluded.${column}`).join(',\n    ');
   columnsForInsert = columns;
@@ -84,11 +95,11 @@ ON CONFLICT(id) DO UPDATE SET
 const migration = [
   '-- agentsam-engine: d1',
   '-- Seed the SaaS Founder Starter Kit into the canonical studio_templates catalog.',
-  '-- Payloads live in the platform theme-store R2 bucket; created documents persist as user-owned agentsam_artifacts.',
+  '-- Payload locations/access live in studio_templates; Cloudflare credentials resolve through the referenced plugin installation.',
   '',
   insert,
   '',
 ].join('\n');
-const migrationPath = path.resolve('apps/local-studio/backend/migrations/1415_saas_founder_starter_kit_templates.sql');
+const migrationPath = path.resolve('apps/local-studio/backend/migrations/1447_saas_founder_starter_kit_storage_alignment.sql');
 fs.writeFileSync(migrationPath, migration);
 console.log(JSON.stringify({ migrationPath, count: report.length, templates: report }, null, 2));

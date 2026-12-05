@@ -140,12 +140,25 @@ CREATE TABLE IF NOT EXISTS studio_templates (
     CHECK (json_valid(tags_json) AND json_type(tags_json) = 'array'),
   specs_json TEXT NOT NULL DEFAULT '{}'
     CHECK (json_valid(specs_json) AND json_type(specs_json) = 'object'),
-  payload_bucket_id TEXT REFERENCES r2_buckets(id) ON DELETE SET NULL,
+  payload_storage_provider TEXT CHECK (payload_storage_provider IS NULL OR payload_storage_provider IN ('cloudflare_r2')),
+  payload_storage_account_id TEXT,
+  payload_storage_bucket TEXT,
+  payload_storage_access_mode TEXT CHECK (payload_storage_access_mode IS NULL OR payload_storage_access_mode IN ('plugin_oauth','worker_binding')),
+  payload_storage_binding_name TEXT,
+  payload_storage_installation_id TEXT,
   payload_r2_key TEXT,
   payload_sha256 TEXT,
   payload_schema_uri TEXT,
-  preview_bucket_id TEXT REFERENCES r2_buckets(id) ON DELETE SET NULL,
+  preview_storage_provider TEXT CHECK (preview_storage_provider IS NULL OR preview_storage_provider IN ('cloudflare_r2')),
+  preview_storage_account_id TEXT,
+  preview_storage_bucket TEXT,
+  preview_storage_access_mode TEXT CHECK (preview_storage_access_mode IS NULL OR preview_storage_access_mode IN ('plugin_oauth','worker_binding')),
+  preview_storage_binding_name TEXT,
+  preview_storage_installation_id TEXT,
   preview_r2_key TEXT,
+  owner_account_id TEXT,
+  created_by_user_id TEXT,
+  source_template_id TEXT,
   renderer_key TEXT,
   compatible_apps_json TEXT NOT NULL DEFAULT '[]'
     CHECK (json_valid(compatible_apps_json) AND json_type(compatible_apps_json) = 'array'),
@@ -162,6 +175,8 @@ CREATE INDEX IF NOT EXISTS idx_studio_templates_app
   ON studio_templates(app_id, status, resource_kind, pack_slug, sort_order);
 CREATE INDEX IF NOT EXISTS idx_studio_templates_kind
   ON studio_templates(resource_kind, status, category);
+CREATE INDEX IF NOT EXISTS idx_studio_templates_owner_app_status
+  ON studio_templates(owner_account_id, app_id, status, sort_order);
 
 CREATE TABLE IF NOT EXISTS r2_storage_routes (
   id TEXT PRIMARY KEY,

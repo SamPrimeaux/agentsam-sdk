@@ -116,6 +116,18 @@ def main() -> int:
 
     db.executescript(PARK)
     db.executescript(DDL)
+    db.executescript("""
+    CREATE TABLE agentsam_plugins (id TEXT PRIMARY KEY, plugin_key TEXT, provider_key TEXT);
+    CREATE TABLE agentsam_plugin_installations (
+      id TEXT PRIMARY KEY, account_id TEXT, plugin_id TEXT, enabled INTEGER, setup_status TEXT, updated_at INTEGER
+    );
+    CREATE TABLE agentsam_plugin_oauth_grants (
+      id TEXT PRIMARY KEY, installation_id TEXT, provider_key TEXT, provider_account_id TEXT, revoked_at INTEGER, updated_at INTEGER
+    );
+    INSERT INTO agentsam_plugins VALUES ('plg_cloudflare','cloudflare','cloudflare');
+    INSERT INTO agentsam_plugin_installations VALUES ('pinst_cloudflare','user_sam','plg_cloudflare',1,'connected',100);
+    """)
+    db.execute("INSERT INTO agentsam_plugin_oauth_grants VALUES (?,?,?,?,?,?)", ("grant_cloudflare", "pinst_cloudflare", "cloudflare", ACCOUNT, None, 100))
     db.executescript(DML)
 
     registrar_path = HERE / "06_register_stock_library.py"
@@ -160,7 +172,7 @@ def main() -> int:
         "all three media rows copied": db.execute("SELECT COUNT(*) FROM media_assets").fetchone()[0] == 3,
         "Stream UID is not a bucket/key": db.execute("SELECT COUNT(*) FROM media_assets WHERE id='asset_stream' AND provider='cloudflare_stream' AND bucket_id IS NULL AND object_key IS NULL AND provider_resource_id=?", ('a'*32,)).fetchone()[0] == 1,
         "R2 copy of Stream source stays R2": db.execute("SELECT COUNT(*) FROM media_assets WHERE id='asset_stream_r2_copy' AND provider='r2' AND bucket_id='r2_inneranimalmedia' AND object_key LIKE 'moviemode/%'",).fetchone()[0] == 1,
-        "CAD template copied": db.execute("SELECT COUNT(*) FROM studio_templates WHERE id='tpl_test' AND payload_bucket_id='r2_cad'").fetchone()[0] == 1,
+        "CAD template copied": db.execute("SELECT COUNT(*) FROM studio_templates WHERE id='tpl_test' AND payload_storage_provider='cloudflare_r2' AND payload_storage_bucket='cad' AND payload_storage_access_mode='worker_binding' AND payload_storage_binding_name='CAD_PROJECT_ASSETS'").fetchone()[0] == 1,
         "first-party buckets seeded": db.execute("SELECT COUNT(*) FROM r2_buckets WHERE bucket_name IN ('cms','theme-store','inneranimalmedia-schemas')").fetchone()[0] == 3,
         "MovieMode relationship created": db.execute("SELECT COUNT(*) FROM asset_relationships WHERE source_type='moviemode_template' AND source_id='mmtmpl_test' AND relationship_type='uses_media'").fetchone()[0] == 1,
         "CAD payload relationship created": db.execute("SELECT COUNT(*) FROM asset_relationships WHERE source_type='studio_template' AND source_id='tpl_test' AND relationship_type='uses_payload'").fetchone()[0] == 1,

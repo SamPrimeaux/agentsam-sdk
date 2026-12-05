@@ -197,7 +197,9 @@ test('Design Canvas template browser reads studio_templates and applies real sto
   assert.ok(!browser.includes('dcx-template-start-card'));
   assert.ok(app.includes('Prompt: '));
   assert.ok(app.includes('activeIdAtInsert'));
-  assert.ok(app.includes("create(makeArtifact('slides', template.title, { slides: cleanSlides }))"));
+  assert.ok(app.includes("return makeTemplateArtifact('slides', slidesData, false)"));
+  assert.ok(app.includes('sourceTemplateId: template.id'));
+  assert.ok(app.includes('template.canMakeCopy'));
   assert.ok(!app.includes('brandGuidelinesSlides'), 'Brand Guidelines must not be generated from the old hardcoded runtime deck');
 });
 
@@ -264,7 +266,7 @@ test('Code & UI gallery is editable-template-first and full-screen on desktop', 
   const sourceLibrary = await readFile(new URL('../src/SourceLibraryApp.tsx', import.meta.url), 'utf8');
   assert.ok(app.includes("template.kind === 'code_template'"));
   assert.ok(app.includes("setRoute('references')"));
-  assert.ok(dialog.includes("code: ['code_template']"));
+  assert.ok(dialog.includes("code: ['code_template', 'source_html_template']"));
   assert.ok(dialog.includes('Editable code project'));
   assert.ok(css.includes('@media (min-width: 1024px)'));
   assert.ok(sourceLibrary.includes('uploaded-artboards'));
@@ -356,7 +358,8 @@ test('document menu only exposes host actions with real adapters and reports the
   for (const action of ['onShare', 'onHandoff', 'onMoveTo', 'onRefresh', 'onStorage', 'onPermissions', 'onFeedback']) {
     assert.ok(menus.includes('{' + action + ' ? <MenuAction'), action + ' should only render when its host adapter exists');
   }
-  assert.ok(menus.includes('{onSaveToLibrary ? <><MenuDivider/><MenuAction'), 'Save to Library should only render when its host adapter exists');
+  assert.ok(menus.includes('{onSaveToLibrary || onSaveAsTemplate ? <MenuDivider/>'), 'the library divider should only render when a save adapter exists');
+  assert.ok(menus.includes('{onSaveToLibrary ? <MenuAction'), 'Save to Library should only render when its host adapter exists');
   assert.ok(app.includes('onRefresh={onArtifactsChange ? (onRefreshArtifact ? refreshActive : undefined) : refreshActive}'), 'host-managed documents must not use the browser-local refresh path');
   assert.ok(app.includes('This document is stored in your AgentSam Creative Workspace and synchronized through the host artifact service.'), 'host storage details must describe the canonical artifact service');
   assert.ok(app.includes('This document is stored in this browser’s local Design Canvas workspace.'), 'standalone storage details must describe browser-local drafts');
@@ -499,7 +502,7 @@ test('Open artboard focuses the selected board and exits preview mode', async ()
 test('Docs and Sheets quick-create open native editable workspaces, not chat prompts', async () => {
   const launcher = await readFile(new URL('../../local-studio/frontend/src/lib/work/artifact-launcher.ts', import.meta.url), 'utf8');
   assert.match(launcher, /kind === "docs" \? "document" : kind === "sheets" \? "spreadsheet"/);
-  assert.match(launcher, /navigateApp\("\/admin\/canvas\?host=" \+ encodeURIComponent\(workspace\)\)/);
+  assert.match(launcher, /openCreativeWorkspaceSideStage\("\/admin\/canvas\?host=" \+ encodeURIComponent\(workspace\), title\)/);
   assert.doesNotMatch(launcher, /CREATION_PROMPTS/);
 });
 

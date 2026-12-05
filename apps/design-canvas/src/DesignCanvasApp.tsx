@@ -1695,10 +1695,6 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
       return true;
     }
     if (!template.payloadUrl) { setTemplateActionError('This template has no registered R2 payload.'); return false; }
-    if (intent === 'edit' && !template.canEdit) {
-      setTemplateActionError('This template is not editable with the current account permissions.');
-      return false;
-    }
     setTemplateBusyId(template.id);
     try {
       const response = await fetch(template.payloadUrl, { credentials: 'same-origin' });
@@ -1709,6 +1705,24 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
         throw new Error(`The saved template could not be loaded (${reason}).`);
       }
       const payload = await response.json() as StudioTemplatePayload;
+      if (intent === 'edit' && !template.canEdit) {
+        if (!template.canMakeCopy) throw new Error('This template cannot be copied into an editable account-owned version.');
+        const copyResponse = await fetch('/api/work/cad/catalog', {
+          method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            sourceTemplateId: template.id, app: template.app || 'design-canvas', kind: template.kind,
+            title: template.title, packTitle: template.pack || 'My templates', category: template.category || 'custom',
+            description: template.description, useCase: template.useCase, payload,
+            specs: template.specs || {}, tags: template.tags || [], compatibleApps: template.compatibleApps || ['design-canvas'],
+          }),
+        });
+        const copyBody = await copyResponse.json().catch(() => ({})) as { ok?: boolean; error?: string; item?: StudioTemplate };
+        if (!copyResponse.ok || copyBody.ok === false || !copyBody.item?.payloadHash) {
+          throw new Error(copyBody.error || 'The editable template copy could not be created (' + copyResponse.status + ').');
+        }
+        template = copyBody.item;
+        setStudioTemplates(items => [template, ...items.filter(item => item.id !== template.id)]);
+      }
       if (template.kind === 'source_html_template') {
         const data = payload.data as { html?: unknown; notes?: unknown; annotations?: unknown; sourceBoardId?: unknown } | undefined;
         if (!data || typeof data.html !== 'string' || !data.html.trim()) throw new Error('The saved source template does not contain editable HTML.');
@@ -1839,12 +1853,11 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
         return makeTemplateArtifact('system', data, intent === 'use');
       }
       if (template.kind === 'code_template') {
-        if (intent === 'edit') throw new Error('Code templates are edited in AgentSam Code. Open the template there to edit its files.');
         if (payload.type !== 'code' || !isCodeDocument(payload.data)) throw new Error('The saved Code & UI template does not contain a valid editable CodeDocument.');
         const codeDocument = reidentifyCreativeData(payload.data) as CodeDocument;
         const artifact = makeArtifact('code', template.title, codeDocument);
         if (onOpenCode) {
-          onOpenCode({ artifactId: artifact.id, artifactType: 'code', title: artifact.name, codeFiles: codeDocument.files });
+          onOpenCode({ artifactId: intent === 'edit' ? template.id : artifact.id, artifactType: 'code', title: artifact.name, codeFiles: codeDocument.files });
           setTemplateBrowserOpen(false);
           setGalleryTemplates(false);
           return true;
