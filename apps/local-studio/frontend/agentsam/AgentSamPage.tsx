@@ -14,7 +14,6 @@ import { NotificationsMenu } from './NotificationsMenu';
 
 import { useActiveCompanion } from './CompanionContext';
 import { CompanionPortrait } from './CompanionStage';
-import { companionStateAsset } from './companions';
 import { emitCompanionHandoff } from './companion-events';
 import { AgentConversationSurface } from '@inneranimalmedia/agentsam-workbench/agent';
 import '@/components/workbench/work-layout.css';
@@ -241,7 +240,6 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const hasConversation = chat.messages.some(message => message.role === 'user' && message.id !== 'welcome-msg') && data.conversation?.id === chat.id;
   const empty = !chat.messages.some(message => message.role === 'user' && message.id !== 'welcome-msg');
   const streaming = state.streamingIds.includes(chat.id);
-  const companionArt = companionStateAsset(companion, streaming ? 'working' : 'idle');
   const workSurface = state.workSurface;
   const creativeSplit = state.sideOpen && !workFocused && activeStage?.kind === 'design' && !isMobile;
   const mobileWorkOpen = false;
@@ -262,7 +260,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
         state.openSideTab('companion');
       }
     }}>
-    <CompanionPortrait key={companion.id} companion={companion} state={streaming ? 'working' : 'idle'} compact />
+    <CompanionPortrait key={companion.id} companion={companion} state={streaming ? 'working' : 'idle'} animate />
     <span className="agentsam-active-companion-name">{companion.name}</span>
   </button> : null;
   const leadComposerDetached = workFocused || mobileWorkOpen ;
@@ -398,8 +396,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
           emptyState={<div className="agentsam-welcome-heading">
             {data.mode === 'work' ? <div className="agentsam-work-welcome" data-companion-id={companion.id}>
               <div className="agentsam-work-welcome-art" aria-hidden="true">
-                {companionArt ? <img src={companionArt} alt="" draggable={false} /> :
-                  <span>{companion.name.slice(0, 1).toUpperCase()}</span>}
+                <CompanionPortrait key={companion.id} companion={companion} animate />
               </div>
               <div className="agentsam-work-welcome-copy">
                 <h1>What should we work on?</h1>

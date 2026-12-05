@@ -5,20 +5,20 @@ import '@inneranimalmedia/agentsam-settings/frontend/styles.css';
 import { useCompanionSettings } from './CompanionContext';
 import { companionStateAsset, INNERANIMAL_COMPANIONS, type CompanionProfile } from './companions';
 
-export function CompanionPortrait({ companion, state = 'idle', compact }: {
+export function CompanionPortrait({ companion, state = 'idle', animate = false }: {
   companion: CompanionProfile;
   state?: 'idle' | 'working';
-  compact?: boolean;
+  animate?: boolean;
 }) {
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
   const still = companion.portraitUrl || companion.avatarUrl;
-  const animated = compact ? companionStateAsset(companion, state) : null;
+  const animated = animate ? companionStateAsset(companion, state) : null;
   const candidates = [animated, still, companion.avatarUrl];
   const src = candidates.find((url): url is string => !!url && !failed.has(url));
   return <span className="agentsam-companion-portrait" aria-hidden="true">
     {src ? <picture>
       {still && !failed.has(still) && <source media="(prefers-reduced-motion: reduce)" srcSet={still} />}
-      <img src={src} alt="" draggable={false} onError={event => {
+      <img src={src} data-companion-motion={src === animated ? "true" : undefined} alt="" draggable={false} onError={event => {
         let failedSource = src;
         try {
           if (still && event.currentTarget.currentSrc === new URL(still, document.baseURI).href) failedSource = still;
@@ -39,7 +39,7 @@ export function CompanionStage() {
   return <div className="agentsam-companion-stage">
     <AgentProfileHero className="agentsam-companion-hero" name={activeCompanion.name}
       subtitle={activeCompanion.role}
-      portrait={<CompanionPortrait key={activeCompanion.id} companion={activeCompanion} />} />
+      portrait={<CompanionPortrait key={activeCompanion.id} companion={activeCompanion} animate />} />
     <section className="agentsam-companion-details" aria-label="Companion profile">
       <h3>About</h3>
       <p>{activeCompanion.description}</p>

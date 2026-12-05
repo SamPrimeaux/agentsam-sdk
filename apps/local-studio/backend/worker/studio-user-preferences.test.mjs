@@ -135,3 +135,32 @@ test('command palette visibility is account-scoped and preserves existing UI pre
   });
   assert.equal(invalid.status, 400);
 });
+
+test('account profile follows the active companion without replacing the saved photo or legacy preference', async () => {
+  const photoUrl = '/api/settings/account-avatar/assets/12345678-1234-1234-1234-123456789abc.webp';
+  const accountRows = new Map([
+    ['owner', { meta_json: JSON.stringify({ avatar_source: 'active-companion', profile_photo_url: photoUrl }) }],
+    ['other', { meta_json: JSON.stringify({ avatar_source: 'photo' }) }],
+  ]);
+  const uiRows = new Map([
+    ['owner', { account_avatar_mode: 'initials', inneranimal_companions: { activeId: 'bella', customCompanions: [] } }],
+    ['other', { account_avatar_mode: 'photo', account_avatar_url: '/media/other-profile.webp' }],
+  ]);
+  const env = { DB: { prepare(sql) { return { bind(account) { return {
+    async first() {
+      return sql.includes('FROM accounts') ? accountRows.get(account) : { ui_preferences_json: JSON.stringify(uiRows.get(account)) };
+    },
+  }; } }; } } };
+  const url = 'https://agentsam.inneranimalmedia.com/api/settings/account-avatar';
+  const read = (account) => handleStudioAccountAvatar(new Request(url), env, account).then(response => response.json());
+  const bella = await read('owner');
+  assert.equal(bella.follows_active, true);
+  assert.equal(bella.avatar_url, photoUrl);
+  assert.match(bella.companion_url, /\/bella\/avatars\/bella-portrait-256\.png$/);
+  uiRows.get('owner').inneranimal_companions.activeId = 'geaux';
+  assert.match((await read('owner')).companion_url, /\/geaux\/avatars\/geaux-portrait-256\.png$/);
+  assert.equal((await read('owner')).avatar_url, photoUrl);
+  assert.equal(uiRows.get('owner').account_avatar_mode, 'initials');
+  assert.equal((await read('other')).follows_active, undefined);
+  assert.equal((await read('other')).avatar_url, '/media/other-profile.webp');
+});

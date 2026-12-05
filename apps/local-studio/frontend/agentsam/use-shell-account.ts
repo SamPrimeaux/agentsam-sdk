@@ -87,12 +87,16 @@ export function useShellAccount(user: ShellUser) {
     refresh();
     window.addEventListener('agentsam:account-avatar-changed', refresh);
     window.addEventListener('agentsam:account-profile-changed', refresh);
+    window.addEventListener('agentsam:companions-changed', refresh);
+    window.addEventListener('focus', refresh);
 
     return () => {
       active = false;
       controller?.abort();
       window.removeEventListener('agentsam:account-avatar-changed', refresh);
       window.removeEventListener('agentsam:account-profile-changed', refresh);
+      window.removeEventListener('agentsam:companions-changed', refresh);
+      window.removeEventListener('focus', refresh);
     };
   }, [hostedAccountId]);
 
