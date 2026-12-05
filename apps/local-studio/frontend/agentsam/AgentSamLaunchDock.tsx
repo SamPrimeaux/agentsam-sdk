@@ -1,5 +1,5 @@
-import { Bot, Grid2X2, Menu, Package, Search, ShoppingBag, BookOpen, Clock3, Files, House, Images, Lightbulb, MessageCircle, SquareCheckBig, UserRound, Users } from 'lucide-react';
-import { Nav, useNav } from '@inneranimalmedia/agentsam-nav';
+import { Bot, Menu, Package, Search, ShoppingBag, BookOpen, Clock3, Files, House, Images, Lightbulb, MessageCircle, SquareCheckBig, UserRound, Users } from 'lucide-react';
+import { Nav, NavMoreGlyph, useNav } from '@inneranimalmedia/agentsam-nav';
 import { useNavigate } from '@tanstack/react-router';
 import { useWorkStore } from '@/lib/work/store';
 
@@ -38,7 +38,7 @@ export function AgentSamLaunchDock() {
     return <Nav.LaunchDock label="Primary mobile navigation" items={[
       {id:'home',label:'Home',icon:<House/>,active:path==='/admin/home',onSelect:()=>select('/admin/home')},
       {id:'agentsam',label:'AgentSam',icon:logo ? <img src={logo} alt=""/> : <MessageCircle/>,active:conversationRoute,onSelect:()=>select('/admin/agentsam')},
-      {id:'more',label:'More',icon:<Grid2X2/>,active:path!=='/admin/home'&&!conversationRoute,onSelect:()=>{data.onMobileNavigationSectionChange?.('more');setOpen(true);}},
+      {id:'more',label:'More',icon:<NavMoreGlyph/>,active:path!=='/admin/home'&&!conversationRoute,onSelect:()=>{data.onMobileNavigationSectionChange?.('more');setOpen(true);}},
     ]}/>;
   }
   // Conversation controls already live in the AgentSam header; do not create
