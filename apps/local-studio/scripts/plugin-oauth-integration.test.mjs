@@ -38,8 +38,10 @@ const metadata={
 function setDefinition(sqlite,m,id=pluginId){
   sqlite.prepare('UPDATE agentsam_plugins SET plugin_key=?,provider_key=?,endpoint_url=?,config_json=?,metadata_json=? WHERE id=?').run(
     m.plugin_key,m.plugin_key,m.endpoint_url,
-    JSON.stringify({oauth_resource:m.oauth_resource,oauth_scopes:m.oauth_scopes,read_only_scopes:m.read_only_scopes,tool_permissions:m.tool_permissions}),
-    JSON.stringify({identity_mode:m.identity_mode,publisher_icon_url:m.publisher_icon_url}),id);
+    JSON.stringify({oauth_resource:m.oauth_resource,oauth_scopes:m.oauth_scopes,read_only_scopes:m.read_only_scopes,
+      tool_permissions:m.tool_permissions,scope_source:m.scope_source,default_scope_policy:m.default_scope_policy}),
+    JSON.stringify({identity_mode:m.identity_mode,standard_mcp:m.standard_mcp,first_party:m.first_party,
+      publisher_icon_url:m.publisher_icon_url}),id);
 }
 function dbFixture({installationEnabled=1}={}) {
   const sqlite=new DatabaseSync(':memory:');
@@ -114,7 +116,10 @@ function mockFetcher(options={}) {
   const fetcher=async (url,init={})=>{
     const href=String(url);calls.push({href,init});
     let body,status=200;
-    if(href===origin+'/.well-known/oauth-protected-resource')body={resource,authorization_servers:[origin],scopes_supported:options.scopesSupported||[scope]};
+    if(href===origin+'/.well-known/oauth-protected-resource')body={
+      resource,authorization_servers:[origin],scopes_supported:options.scopesSupported||[scope],
+      default_scopes:options.defaultScopes||[],
+    };
     else if(href===origin+'/.well-known/oauth-authorization-server')body={
       issuer:origin,authorization_endpoint:origin+'/oauth/authorize',token_endpoint:origin+'/oauth/token',
       registration_endpoint:origin+'/oauth/register',userinfo_endpoint:origin+'/oauth/userinfo',
@@ -122,7 +127,10 @@ function mockFetcher(options={}) {
     };
     else if(href.endsWith('/oauth/register'))body={client_id:'ags_dcr_fixture1234567890'};
     else if(href.endsWith('/oauth/studio/handoff'))body={login_hint:'A'.repeat(43),expires_in:300};
-    else if(href.endsWith('/oauth/token'))body={access_token:token,refresh_token:'test-refresh-not-real',expires_in:3600};
+    else if(href.endsWith('/oauth/token'))body={
+      access_token:token,refresh_token:'test-refresh-not-real',expires_in:3600,
+      ...(options.tokenScope?{scope:options.tokenScope}:{}),
+    };
     else if(href.endsWith('/oauth/userinfo'))body={
       sub:options.wrongOwner?'au_wrong_account':accountId,
       audience:options.wrongAudience?'https://unknown.example/mcp':resource,scopes:options.scopes||[scope],
