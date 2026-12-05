@@ -116,7 +116,7 @@ function mockFetcher(options={}) {
   const fetcher=async (url,init={})=>{
     const href=String(url);calls.push({href,init});
     let body,status=200;
-    if(href===origin+'/.well-known/oauth-protected-resource')body={
+    if(href===origin+'/.well-known/oauth-protected-resource'||href===origin+'/.well-known/oauth-protected-resource/mcp')body={
       resource,authorization_servers:[origin],scopes_supported:options.scopesSupported||[scope],
       default_scopes:options.defaultScopes||[],
     };
