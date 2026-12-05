@@ -45,10 +45,12 @@ export function wellKnownUrl(target, suffix) {
  * path-inserted location first, then the origin root, and requires the metadata's
  * `resource` to be the endpoint itself or an origin-level/ancestor resource of it.
  */
-export async function discoverProtectedResource(endpointUrl, fetcher = fetch) {
+export async function discoverProtectedResource(endpointUrl, fetcher = fetch, { metadataUrl } = {}) {
   const endpoint = publicHttpsUrl(endpointUrl);
-  const candidates = [wellKnownUrl(endpoint.href, 'oauth-protected-resource'),
-    `${endpoint.origin}/.well-known/oauth-protected-resource`];
+  const explicit = metadataUrl ? publicHttpsUrl(metadataUrl).href : null;
+  if (explicit && new URL(explicit).origin !== endpoint.origin) fail('mcp_resource_metadata_url_untrusted');
+  const candidates = [explicit, wellKnownUrl(endpoint.href, 'oauth-protected-resource'),
+    `${endpoint.origin}/.well-known/oauth-protected-resource`].filter(Boolean);
   for (const candidate of [...new Set(candidates)]) {
     const meta = await getJson(candidate, fetcher);
     if (!meta || typeof meta.resource !== 'string') continue;
@@ -71,13 +73,14 @@ export async function discoverProtectedResource(endpointUrl, fetcher = fetch) {
 }
 
 /** RFC 8414 (with OpenID Connect discovery fallback) authorization-server metadata. */
-export async function discoverAuthorizationServer(issuer, fetcher = fetch) {
+export async function discoverAuthorizationServer(issuer, fetcher = fetch, { metadataUrl } = {}) {
   const base = publicHttpsUrl(issuer);
-  const candidates = [
+  const explicit = metadataUrl ? publicHttpsUrl(metadataUrl).href : null;
+  const candidates = [explicit,
     wellKnownUrl(base.href, 'oauth-authorization-server'),
     wellKnownUrl(base.href, 'openid-configuration'),
     `${base.href.replace(/\/$/, '')}/.well-known/openid-configuration`,
-  ];
+  ].filter(Boolean);
   for (const candidate of [...new Set(candidates)]) {
     const meta = await getJson(candidate, fetcher);
     if (!meta) continue;
@@ -95,10 +98,12 @@ export async function discoverAuthorizationServer(issuer, fetcher = fetch) {
     const authorization = endpoint('authorization_endpoint');
     const token = endpoint('token_endpoint');
     const registration = endpoint('registration_endpoint');
+    const userinfo = meta.userinfo_endpoint ? endpoint('userinfo_endpoint') : null;
+    if (meta.userinfo_endpoint && !userinfo) fail('plugin_oauth_metadata_invalid');
     if (!authorization || !token) fail('plugin_oauth_metadata_invalid');
     if (!registration) fail('plugin_oauth_registration_unsupported');
     return {
-      issuer, authorization, token, registration, userinfo: null,
+      issuer, authorization, token, registration, userinfo,
       tokenEndpointAuthMethodsSupported: Array.isArray(meta.token_endpoint_auth_methods_supported)
         ? meta.token_endpoint_auth_methods_supported.map(String) : ['client_secret_basic'],
       scopes: Array.isArray(meta.scopes_supported) ? meta.scopes_supported.filter(s => typeof s === 'string').slice(0, 50) : [],
@@ -108,9 +113,17 @@ export async function discoverAuthorizationServer(issuer, fetcher = fetch) {
 }
 
 /** Full standard discovery for a resource: protected resource, then its first usable AS. */
-export async function discoverMcpAuth(endpointUrl, fetcher = fetch) {
-  const resource = await discoverProtectedResource(endpointUrl, fetcher);
+export async function discoverMcpAuth(endpointUrl, fetcher = fetch, {
+  resourceMetadataUrl,
+  authorizationServerMetadataUrl,
+  expectedIssuer,
+} = {}) {
+  const resource = await discoverProtectedResource(endpointUrl, fetcher, { metadataUrl: resourceMetadataUrl });
   if (!resource) fail('mcp_auth_discovery_failed');
-  const server = await discoverAuthorizationServer(resource.authorizationServers[0], fetcher);
-  return { resource: resource.resource, scopes: resource.scopes, server };
+  const issuer = expectedIssuer
+    ? resource.authorizationServers.find(value => value === expectedIssuer)
+    : resource.authorizationServers[0];
+  if (!issuer) fail('plugin_oauth_issuer_untrusted');
+  const server = await discoverAuthorizationServer(issuer, fetcher, { metadataUrl: authorizationServerMetadataUrl });
+  return { resource: resource.resource, scopes: resource.scopes.length ? resource.scopes : server.scopes, server };
 }

@@ -38,3 +38,21 @@ test('explicitly standard OAuth MCPs require state-bound identity',()=>{
   assert.throws(()=>entryFromDefinition({...base,auth_type:'oauth',metadata_json:JSON.stringify({standard_mcp:true,identity_mode:'studio_handoff'})}),
     error=>error.code==='plugin_catalog_permissions_unavailable');
 });
+
+test('first-party split-origin metadata selects standard account-bound OAuth',()=>{
+  const resourceMetadataUrl='https://mcp.example.com/.well-known/oauth-protected-resource';
+  const authorizationServerMetadataUrl='https://iam.example.com/.well-known/oauth-authorization-server';
+  const entry=entryFromDefinition({
+    ...base,
+    auth_type:'oauth',
+    config_json:JSON.stringify({oauth_resource:endpoint,resource_metadata_url:resourceMetadataUrl,
+      authorization_server_metadata_url:authorizationServerMetadataUrl}),
+    metadata_json:JSON.stringify({provider_home:'https://iam.example.com'}),
+  });
+  assert.equal(entry.standard,true);
+  assert.equal(entry.identityMode,'oauth_state_bound');
+  assert.equal(entry.firstParty,true);
+  assert.equal(entry.oauthIssuer,'https://iam.example.com');
+  assert.equal(entry.resourceMetadataUrl,resourceMetadataUrl);
+  assert.equal(entry.authorizationServerMetadataUrl,authorizationServerMetadataUrl);
+});

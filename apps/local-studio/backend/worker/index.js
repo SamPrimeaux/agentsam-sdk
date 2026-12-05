@@ -16,7 +16,7 @@ import { resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDoc
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { resolveStudioGoalsCliAccount } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
-import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition } from "./agentsam-rc-mcp-server.js";
+import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition, createStudioMcpFetch } from "./agentsam-rc-mcp-server.js";
 import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections } from "./terminal-runtime-host.js";
 import { resolveManifestRouteNamespace } from "./manifest-route-namespace.js";
 import { serveIncludedWasmAsset } from "./included-wasm-assets.js";
@@ -1649,14 +1649,18 @@ export default {
     }
 
     const notifyHandlers = createNotifyHost(env, { origin: url.origin, cookie: request.headers.get("cookie") || "" }).handlers;
-    const mcpServerResponse = await handleAgentSamRcMcpServer(request, env, {
-      routes: resolveMcpRoutes(),
+    const mcpRoutes = resolveMcpRoutes();
+    const mcpContext = {
+      routes: mcpRoutes,
       loginPath: LOGIN_PATH,
       sessionUser,
       sessionAccount,
       handlers: notifyHandlers,
       createHandlers: async () => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env) }),
-    });
+    };
+    const mcpFetch = createStudioMcpFetch({ origin: url.origin, env, routes: mcpRoutes, context: mcpContext });
+    mcpContext.mcpFetch = mcpFetch;
+    const mcpServerResponse = await handleAgentSamRcMcpServer(request, env, mcpContext);
     if (mcpServerResponse) return mcpServerResponse;
 
     if (isBrandRegistry) {
@@ -2012,7 +2016,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       if (request.method !== 'GET') return json({ok:false,error:'method_not_allowed'},405);
       const nav='/admin/settings/customize?view=plugins';
       try {
-        const result=await completePluginOAuth(env,request);
+        const result=await completePluginOAuth(env,request,mcpFetch);
         const desktop=result.source_client==='desktop';
         // OAuth callback has already verified credentials, registered the tools,
         // and committed the grant in the existing Studio plugin D1 registry.
@@ -2109,7 +2113,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           ? await beginPluginOAuth(env,accountId,pluginOAuthMatch[1],{
               allowWrites:body.allow_writes===true,desktop:body.desktop===true,
               callbackUrl:new URL("/api/plugins/oauth/callback",request.url).toString(),
-            })
+            },mcpFetch)
           : await disconnectPublicPlugin(env,accountId,pluginOAuthMatch[1]);
         return json({ok:true,...result});
       } catch(error) {
@@ -2408,6 +2412,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const runtime = await createLocalStudioPluginRuntime(env, accountId, {
           toolKey,
           enforceAccountPolicy:true,
+          mcpFetch,
           handlers: createNotifyHost(env, { origin: url.origin }).handlers,
           authorizeTool: ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,

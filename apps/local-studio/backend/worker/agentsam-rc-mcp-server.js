@@ -83,6 +83,32 @@ export function resolveStudioMcpRoutePaths(routes = {}) {
   });
 }
 
+/**
+ * Route same-worker MCP requests directly to the local handler instead of
+ * making the Worker perform an HTTP fetch back to its own public hostname.
+ * External MCP providers still use the normal fetch implementation.
+ */
+export function createStudioMcpFetch({ origin, env, routes = {}, context = {}, fetcher = fetch, dispatch = handleAgentSamRcMcpServer }) {
+  const localOrigin = new URL(origin).origin;
+  const paths = resolveStudioMcpRoutePaths(routes);
+  const localPathnames = new Set(Object.values(paths)
+    .filter(value => typeof value === 'string' && value.length > 0)
+    .map(value => new URL(value, localOrigin).pathname));
+  let mcpFetch;
+  mcpFetch = async (input, init) => {
+    const request = input instanceof Request
+      ? (init ? new Request(input, init) : new Request(input))
+      : new Request(input, init);
+    const target = new URL(request.url);
+    if (target.origin === localOrigin && localPathnames.has(target.pathname)) {
+      const response = await dispatch(request, env, { ...context, routes, mcpFetch });
+      if (response) return response;
+    }
+    return fetcher(request);
+  };
+  return mcpFetch;
+}
+
 /** Absolute URLs are derived from the app manifest's route registry. */
 export function studioMcpUrls(origin, routes) {
   const paths = resolveStudioMcpRoutePaths(routes);

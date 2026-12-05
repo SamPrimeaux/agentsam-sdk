@@ -38,11 +38,16 @@ async function httpJson(url,options={},fetcher=fetch){
   return parsed;
 }
 /** Trust the first-party plugin resource's own advertised OAuth issuer. */
-async function oauthServer(resource,fetcher=fetch,{allowMissingUserinfo=false,standard=false}={}){
+async function oauthServer(resource,fetcher=fetch,{
+  allowMissingUserinfo=false,standard=false,resourceMetadataUrl,authorizationServerMetadataUrl,expectedIssuer,
+}={}){
   if(standard){
-    const found=await discoverMcpAuth(resource,fetcher);
+    const found=await discoverMcpAuth(resource,fetcher,{
+      resourceMetadataUrl,authorizationServerMetadataUrl,expectedIssuer,
+    });
     if(found.resource!==resource)fail('plugin_oauth_issuer_untrusted');
-    return found.server;
+    if(!found.server.userinfo&&!allowMissingUserinfo)fail('plugin_oauth_userinfo_missing');
+    return {...found.server,resourceScopes:found.scopes};
   }
   let origin;
   try{
@@ -77,7 +82,7 @@ async function oauthServer(resource,fetcher=fetch,{allowMissingUserinfo=false,st
     ? metadata.token_endpoint_auth_methods_supported.map(String) : ['none'];
   return {issuer:origin,authorization:metadata.authorization_endpoint,
     token:metadata.token_endpoint,registration:metadata.registration_endpoint,userinfo,
-    tokenEndpointAuthMethodsSupported};
+    tokenEndpointAuthMethodsSupported,resourceScopes:Array.isArray(resourceMeta.scopes_supported)?resourceMeta.scopes_supported:[]};
 }
 /** The entry is derived from the installed plugin's own definition row. */
 function catalogEntry(installed){return entryFromDefinition(installed)}
@@ -101,8 +106,14 @@ export async function getOwnedCatalogPluginByKey(db,accountId,pluginKey){
   if(!row)fail('plugin_installation_not_found');
   return row;
 }
-function scopesFor(entry,allowWrites){
-  if(entry.generic)return entry.oauthScopes;
+function scopesFor(entry,allowWrites,advertisedScopes=[]){
+  if(entry.generic){
+    if(entry.oauthScopes.length)return entry.oauthScopes;
+    // First-party MCP servers without a dynamic capability scope source must
+    // request the scopes they explicitly advertise for their protected resource.
+    if(entry.firstParty&&!entry.scopeSource&&Array.isArray(advertisedScopes))return [...new Set(advertisedScopes)];
+    return [];
+  }
   return allowWrites ? entry.oauthScopes : entry.readOnlyScopes;
 }
 function codeVerifier(){return base64url(bytes())}
@@ -136,10 +147,15 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
   const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
   const entry=catalogEntry(installed);
   if(entry.authType==='none')fail('plugin_oauth_not_required');
-  const scopes=scopesFor(entry,options.allowWrites===true);
   const pluginFetch=boundFetch(env,fetcher);
   const stateBound=entry.identityMode==='oauth_state_bound';
-  const server=await oauthServer(entry.oauthResource,pluginFetch,{allowMissingUserinfo:stateBound,standard:entry.standard});
+  const server=await oauthServer(entry.oauthResource,pluginFetch,{
+    allowMissingUserinfo:stateBound,standard:entry.standard,
+    resourceMetadataUrl:entry.resourceMetadataUrl,
+    authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
+    expectedIssuer:entry.oauthIssuer,
+  });
+  const scopes=scopesFor(entry,options.allowWrites===true,server.resourceScopes);
   const redirectUri=options.callbackUrl;
   if(typeof redirectUri!=='string'||!redirectUri.startsWith('https://')
     ||new URL(redirectUri).pathname!=='/api/plugins/oauth/callback')fail('plugin_oauth_callback_untrusted');
@@ -156,6 +172,9 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
       tokenEndpointAuthMethod:client.tokenEndpointAuthMethod,
       identityMode:entry.identityMode,
       standard:entry.standard,
+      resourceMetadataUrl:entry.resourceMetadataUrl,
+      authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
+      oauthIssuer:entry.oauthIssuer,
     },
     scopes,resourceUrl:entry.oauthResource,redirectUri,
     sourceClient:options.desktop===true?'desktop':'web',
@@ -203,6 +222,9 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
 async function exchangeCode(pending,oauthState,code,fetcher){
   const server=await oauthServer(pending.resource_url,fetcher,{
     allowMissingUserinfo:oauthState.identityMode==='oauth_state_bound',standard:oauthState.standard===true,
+    resourceMetadataUrl:oauthState.resourceMetadataUrl,
+    authorizationServerMetadataUrl:oauthState.authorizationServerMetadataUrl,
+    expectedIssuer:oauthState.oauthIssuer,
   });
   const body=new URLSearchParams({
     grant_type:'authorization_code',client_id:pending.client_id,code,
@@ -220,8 +242,24 @@ async function identityFor(payload,pending,entry,fetcher){
   const requested=JSON.parse(pending.scopes_json||'[]');
   if(entry.standard){
     // Standard servers may legitimately grant fewer scopes than requested (RFC 6749 3.3).
-    return typeof payload?.scope==='string'&&payload.scope.trim()
+    const tokenScopes=typeof payload?.scope==='string'&&payload.scope.trim()
       ? [...new Set(payload.scope.trim().split(/\s+/))] : requested;
+    if(entry.firstParty){
+      const server=await oauthServer(entry.oauthResource,fetcher,{
+        allowMissingUserinfo:true,standard:true,
+        resourceMetadataUrl:entry.resourceMetadataUrl,
+        authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
+        expectedIssuer:entry.oauthIssuer,
+      });
+      if(server.userinfo){
+        const info=await httpJson(server.userinfo,{headers:{authorization:`Bearer ${payload.access_token}`,accept:'application/json'}},fetcher);
+        if(info.sub!==pending.account_id||info.audience!==pending.resource_url)fail('plugin_oauth_identity_mismatch');
+        const userScopes=Array.isArray(info.scopes)?[...new Set(info.scopes.filter(scope=>typeof scope==='string'))]:tokenScopes;
+        if(tokenScopes.length&&userScopes.some(scope=>!tokenScopes.includes(scope)))fail('plugin_oauth_scope_mismatch');
+        return userScopes.length?userScopes:tokenScopes;
+      }
+    }
+    return tokenScopes;
   }
   if(entry.identityMode==='oauth_state_bound'){
     // The OAuth callback state and PKCE verifier are bound to the authenticated
@@ -310,6 +348,9 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
   const until=now()+Math.min(86400,Math.max(60,Number(payload.expires_in||3600)));
   const oauth=await oauthServer(pending.resource_url,boundFetch(env,fetcher),{
     allowMissingUserinfo:entry.identityMode==='oauth_state_bound',standard:entry.standard,
+    resourceMetadataUrl:entry.resourceMetadataUrl,
+    authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
+    expectedIssuer:entry.oauthIssuer,
   });
   const stateGuard=`EXISTS (
     SELECT 1 FROM agentsam_plugin_oauth_states
@@ -434,6 +475,9 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch)
   const pluginFetch=boundFetch(env,fetcher);
   const server=await oauthServer(grant.resource_url,pluginFetch,{
     allowMissingUserinfo:entry.identityMode==='oauth_state_bound',standard:entry.standard,
+    resourceMetadataUrl:entry.resourceMetadataUrl,
+    authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
+    expectedIssuer:entry.oauthIssuer,
   });
   if(grant.issuer_url!==server.issuer)fail('plugin_oauth_issuer_mismatch');
   const tokens=await getPluginOAuthCredentials(env,grant);
