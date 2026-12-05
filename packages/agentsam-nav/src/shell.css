@@ -741,3 +741,67 @@
   .as-nav-product-switcher-trigger { min-height:44px; font-size:var(--text-xl,21px); letter-spacing:-.025em; padding-inline:8px; }
   .as-nav-sidenav-head .as-nav-search-launch { flex:none; }
 }
+
+
+/* AgentSam phone chrome: a full-viewport, theme-aware glass surface and a
+   three-icon dock in the normal flex layout, including the iOS safe area. */
+@media(max-width:900px) {
+  .as-nav-mobile-immersive-drawer.as-nav-glass-drawer {
+    background:color-mix(in srgb,var(--nav-surface) 86%,transparent);
+    backdrop-filter:blur(38px) saturate(1.25);
+    -webkit-backdrop-filter:blur(38px) saturate(1.25);
+    padding:env(safe-area-inset-top,0px) 0 0;
+  }
+  .as-nav-glass-drawer ~ .as-nav-mobile-immersive-overlay { background:transparent; }
+  .as-nav-glass-mobile { display:flex;flex-direction:column;min-height:0;flex:1;overflow:hidden; }
+  .as-nav-glass-header { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px 8px;min-height:60px;flex:none; }
+  .as-nav-glass-header strong { flex:1;text-align:center;font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+  .as-nav-glass-icon,.as-nav-glass-tools,.as-nav-glass-search {
+    border:1px solid color-mix(in srgb,var(--nav-text) 13%,transparent);
+    background:color-mix(in srgb,var(--nav-surface) 55%,transparent);
+    box-shadow:inset 0 1px 1px #ffffff24,0 4px 16px #0000000c;
+    backdrop-filter:blur(24px) saturate(1.2);-webkit-backdrop-filter:blur(24px) saturate(1.2);
+    color:var(--nav-text);border-radius:999px;
+  }
+  .as-nav-glass-icon { width:46px;height:46px;display:grid;place-items:center;flex:none; }
+  .as-nav-glass-icon svg,.as-nav-glass-tools svg,.as-nav-glass-new svg { width:23px;height:23px; }
+  .as-nav-glass-back { transform:rotate(180deg); }
+  .as-nav-glass-scroll { flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:4px 24px 24px;scrollbar-width:none; }
+  .as-nav-glass-primary { display:flex;flex-direction:column;gap:6px;margin:8px 0 32px; }
+  .as-nav-glass-primary button { border:0;background:transparent;color:var(--nav-text);display:flex;align-items:center;gap:20px;text-align:left;min-height:54px;padding:8px 0;font-size:25px;font-weight:600; }
+  .as-nav-glass-primary :is(svg,img) { width:26px;height:26px;object-fit:contain; }
+  .as-nav-glass-history { margin-bottom:30px; }
+  .as-nav-glass-history h2 { font-size:18px;font-weight:600;margin:12px 0 14px;color:var(--nav-text); }
+  .as-nav-glass-history :is(.as-nav-conversation,.as-nav-project,.as-nav-destination,.as-nav-history-row) { min-height:44px; }
+  .as-nav-glass-history :is(button,a) { font-size:16px; }
+  .as-nav-glass-see-all { display:flex;align-items:center;gap:12px;min-height:44px;border:0;background:transparent;color:var(--nav-muted);padding:6px 0;font-size:16px; }
+  .as-nav-glass-see-all svg { width:18px;height:18px; }
+  .as-nav-glass-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px; }
+  .as-nav-glass-grid > button { display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:24px;min-height:126px;min-width:0;padding:18px;border:1px solid color-mix(in srgb,var(--nav-text) 12%,transparent);border-radius:24px;background:color-mix(in srgb,var(--nav-surface) 58%,transparent);color:var(--nav-text);box-shadow:inset 0 1px 1px #ffffff18,0 5px 18px #00000008;text-align:left; }
+  .as-nav-glass-grid strong { font-size:18px;font-weight:600;overflow-wrap:anywhere; }
+  .as-nav-glass-grid > button > span { display:grid;place-items:center;width:36px;height:36px;color:var(--nav-accent); }
+  .as-nav-glass-grid :is(svg,img) { width:32px;height:32px;object-fit:contain; }
+  .as-nav-glass-bottom { flex:none;display:flex;flex-direction:column;gap:10px;padding:10px 16px 0;background:linear-gradient(transparent,color-mix(in srgb,var(--nav-surface) 62%,transparent)); }
+  .as-nav-glass-search { display:flex;align-items:center;gap:12px;min-height:48px;padding:0 18px; }
+  .as-nav-glass-search input { min-width:0;width:100%;outline:none;border:0;background:transparent;color:var(--nav-text);font-size:16px; }
+  .as-nav-glass-search svg { width:22px;height:22px;flex:none; }
+  .as-nav-glass-actions { display:flex;justify-content:space-between;align-items:center;padding-bottom:max(12px,env(safe-area-inset-bottom,0px)); }
+  .as-nav-glass-new { display:flex;gap:8px;align-items:center;justify-content:center;min-height:48px;border:0;border-radius:999px;padding:0 22px;background:var(--nav-accent);color:white;font-size:17px;font-weight:600; }
+  .as-nav-glass-tools { display:flex;padding:3px; }
+  .as-nav-glass-tools button { display:grid;place-items:center;width:46px;height:44px;border:0;background:transparent;color:inherit; }
+  .as-nav-scope .as-nav-launch-dock[aria-label="Primary mobile navigation"],.as-nav-launch-dock[aria-label="Primary mobile navigation"] {
+    display:grid;position:relative;z-index:10;flex:none;grid-template-columns:repeat(3,minmax(0,1fr));align-items:center;justify-items:center;gap:0;
+    inset:auto;width:100%;max-width:none;transform:none;margin:0;
+    padding:6px max(16px,env(safe-area-inset-right,0px)) max(6px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+    min-height:calc(56px + env(safe-area-inset-bottom,0px));
+    background:color-mix(in srgb,var(--nav-surface) 76%,transparent);
+    border:0;border-top:1px solid color-mix(in srgb,var(--nav-text) 8%,transparent);border-radius:0;box-shadow:none;
+    backdrop-filter:blur(28px) saturate(1.2);-webkit-backdrop-filter:blur(28px) saturate(1.2);
+  }
+  .as-nav-launch-dock[aria-label="Primary mobile navigation"] button { display:flex;align-items:center;justify-content:center;width:min(72px,100%);min-height:44px;border:0;border-radius:999px;background:transparent;color:var(--nav-muted); }
+  .as-nav-launch-dock[aria-label="Primary mobile navigation"] button[aria-pressed="true"] { background:var(--nav-selected);color:var(--nav-text); }
+  .as-nav-launch-dock[aria-label="Primary mobile navigation"] .as-nav-launch-dock-icon svg { width:25px;height:25px;stroke-width:2; }
+  .as-nav-launch-dock[aria-label="Primary mobile navigation"] .as-nav-launch-dock-label { display:none; }
+  .as-nav-glass-bottom .as-nav-launch-dock[aria-label="Primary mobile navigation"] { margin-inline:-16px;width:calc(100% + 32px); }
+  .as-nav-glass-mobile button:focus-visible { outline:2px solid var(--nav-accent);outline-offset:2px; }
+}
