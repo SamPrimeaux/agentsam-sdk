@@ -12,6 +12,8 @@ AgentSamRC is an AgentSam plugin/runtime capability integrated with the existing
 - Account-owned machines and runtime connections: existing terminal machine/connection registry.
 - Machine heartbeat credentials and runtime tokens: separate machine credentials and account Vault references; neither is an MCP user OAuth token.
 
+Authenticated machine-management HTTP routes must resolve the verified session principal through Local Studio's canonical `sessionAccount()` resolver before reading or mutating terminal rows. The session user ID is not a machine owner key; `terminal_instances`, `terminal_connections`, enrollment tokens and machine credentials are always scoped by `accounts.id`. Pair redemption and daemon heartbeat/report routes remain independently authenticated by their one-time enrollment code or machine credential.
+
 Use the existing shared plugin authorization flow. Do not create an AgentSamRC OAuth issuer, another MCP server token store, or RC-specific substitutes in `user_oauth_tokens`, `mcp_workspace_tokens` or `agentsam_api_credentials`.
 
 ## Machine credentials are separate from user OAuth

@@ -83,7 +83,8 @@ import { savePluginIcon, readPluginIcon, clearPluginIcon, PLUGIN_ICON_MAX_BYTES 
 import { exportPluginPackage, applyPluginVersion, uninstallCustomMcp } from "./plugin-package.js";
 import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } from "./plugin-discovery.js";
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
-import { mintMachineEnrollment, redeemMachineEnrollment, listMachines, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel, reportMachine } from "./machine-pairing.js";
+import { redeemMachineEnrollment, reportMachine } from "./machine-pairing.js";
+import { handleMachineAccountRoute } from "./machine-pairing-routes.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
@@ -2015,7 +2016,6 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
     const machinePairRoute = url.pathname === "/api/machines/pair";
     const machineReportRoute = url.pathname === "/api/machines/report";
-    const machineRoute = /^\/api\/machines(?:\/(conn_[a-z0-9]+)(?:\/(rotate|revoke|tunnel))?)?$/i.exec(url.pathname);
     if (machineReportRoute) {
       // Daemon heartbeat; authenticated by the machine credential, not a browser session.
       if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
@@ -2024,43 +2024,18 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       try{return json({ok:true,...await reportMachine(env,credential,body)});}
       catch(error){const code=String(error?.code||'machine_request_failed');return json({ok:false,error:code},code==='machine_credential_invalid'?401:400);}
     }
-    if (machinePairRoute || machineRoute) {
-      const machineError=(error)=>{
+    if (machinePairRoute) {
+      // The one-time code is the credential; the daemon has no browser session.
+      if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
+      const body=await request.json().catch(()=>({}));
+      try{return json({ok:true,...await redeemMachineEnrollment(env,body)},201);}catch(error){
         const code=String(error?.code||error?.message||'machine_request_failed').slice(0,120);
         console.warn('machine_request_failed',code);
         return json({ok:false,error:code},code.endsWith('_not_found')?404:code==='machine_code_invalid_or_used'?403:400);
-      };
-      if (machinePairRoute) {
-        // The one-time code is the credential; the daemon has no browser session.
-        if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
-        const body=await request.json().catch(()=>({}));
-        try{return json({ok:true,...await redeemMachineEnrollment(env,body)},201);}catch(error){return machineError(error);}
       }
-      const accountId=await sessionUser();
-      if(!accountId)return json({ok:false,error:'unauthorized'},401);
-      if(request.method!=='GET'){
-        const origin=request.headers.get('origin');
-        if(origin&&origin!==url.origin)return json({ok:false,error:'origin_not_allowed'},403);
-      }
-      const [,connectionId,action]=machineRoute;
-      const body=request.method==='GET'||request.method==='DELETE'?{}:await request.json().catch(()=>({}));
-      try{
-        if(!connectionId){
-          if(request.method==='GET')return json({ok:true,machines:await listMachines(env,accountId)});
-          if(request.method==='POST')return json({ok:true,...await mintMachineEnrollment(env,accountId,body)},201);
-        } else if(!action){
-          if(request.method==='PATCH')return json({ok:true,...await updateMachine(env,accountId,connectionId,body)});
-          if(request.method==='DELETE')return json({ok:true,...await removeMachine(env,accountId,connectionId)});
-        } else if(action==='rotate'&&request.method==='POST'){
-          return json({ok:true,...await rotateMachineCredential(env,accountId,connectionId)});
-        } else if(action==='revoke'&&request.method==='POST'){
-          return json({ok:true,...await revokeMachineCredentials(env,accountId,connectionId)});
-        } else if(action==='tunnel'&&(request.method==='PUT'||request.method==='DELETE')){
-          return json({ok:true,...await setMachineTunnel(env,accountId,connectionId,request.method==='DELETE'?null:body)});
-        }
-        return json({ok:false,error:'method_not_allowed'},405);
-      }catch(error){return machineError(error);}
     }
+    const machineAccountResponse = await handleMachineAccountRoute(request, env, { sessionAccount });
+    if (machineAccountResponse) return machineAccountResponse;
     if (isCustomMcpRegister || pluginHealthMatch) {
       if(request.method!=='POST')return json({ok:false,error:'method_not_allowed'},405,{allow:'POST'});
       const accountId=await sessionUser();
