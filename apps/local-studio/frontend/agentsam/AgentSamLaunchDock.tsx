@@ -8,7 +8,7 @@ import { useWorkStore } from '@/lib/work/store';
  * single floating dock. Work surfaces and global destinations never stack.
  */
 export function AgentSamLaunchDock() {
-  const { data, isMobile, open, setOpen } = useNav();
+  const { data, isMobile, open, setOpen, theme } = useNav();
   const navigate = useNavigate();
   const setSideOpen = useWorkStore((state) => state.setSideOpen);
   const sideOpen = useWorkStore(state => state.sideOpen);
@@ -33,9 +33,11 @@ export function AgentSamLaunchDock() {
       if (href === '/admin/agentsam') useWorkStore.getState().setActiveApplication('agentsam');
       data.onNavigate?.(href);
     };
+    const product = data.productSwitcher?.options.find(item=>item.id==='agentsam');
+    const logo = theme==='light' ? product?.lightLogo ?? product?.logo : product?.logo;
     return <Nav.LaunchDock label="Primary mobile navigation" items={[
       {id:'home',label:'Home',icon:<House/>,active:path==='/admin/home',onSelect:()=>select('/admin/home')},
-      {id:'agentsam',label:'AgentSam',icon:<MessageCircle/>,active:conversationRoute,onSelect:()=>select('/admin/agentsam')},
+      {id:'agentsam',label:'AgentSam',icon:logo ? <img src={logo} alt=""/> : <MessageCircle/>,active:conversationRoute,onSelect:()=>select('/admin/agentsam')},
       {id:'more',label:'More',icon:<Grid2X2/>,active:path!=='/admin/home'&&!conversationRoute,onSelect:()=>{data.onMobileNavigationSectionChange?.('more');setOpen(true);}},
     ]}/>;
   }
