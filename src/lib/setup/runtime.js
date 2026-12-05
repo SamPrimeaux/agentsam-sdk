@@ -83,12 +83,17 @@ function clean(value) {
   return value == null ? '' : String(value).trim();
 }
 
-export function runtimeStateDir(home = os.homedir()) {
-  return path.join(home, '.agentsam', 'runtime');
+export function agentsamHomeDir(home = os.homedir(), env = process.env) {
+  const override = String(env?.AGENTSAM_HOME || '').trim();
+  return override ? path.resolve(override) : path.join(home, '.agentsam');
 }
 
-export function ensureRuntimeStateDir(home = os.homedir()) {
-  const dir = runtimeStateDir(home);
+export function runtimeStateDir(home = os.homedir(), env = process.env) {
+  return path.join(agentsamHomeDir(home, env), 'runtime');
+}
+
+export function ensureRuntimeStateDir(home = os.homedir(), env = process.env) {
+  const dir = runtimeStateDir(home, env);
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }

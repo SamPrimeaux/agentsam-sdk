@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import {
   discoverRuntimeFacts,
+  agentsamHomeDir,
   ensureRuntimeStateDir,
   runtimeStateDir,
   writeRuntimeInstallReceipt,
@@ -63,7 +64,7 @@ function printHelp(write) {
 }
 
 function binDir(home = os.homedir()) {
-  return path.join(home, '.agentsam', 'bin');
+  return path.join(agentsamHomeDir(home), 'bin');
 }
 
 function agentsamdPath(home = os.homedir()) {

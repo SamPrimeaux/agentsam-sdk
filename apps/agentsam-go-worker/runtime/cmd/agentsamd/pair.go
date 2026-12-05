@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/inneranimalmedia/agentsam-go-worker/internal/localauth"
 )
 
 // machineConfig is what `agentsamd pair` saves. It is the daemon's own record
@@ -25,14 +27,15 @@ type machineConfig struct {
 	InstanceID   string `json:"instanceId"`
 	Credential   string `json:"credential"`
 	EndpointURL  string `json:"endpointUrl,omitempty"`
+	RuntimeToken string `json:"-"`
 }
 
 func machineConfigPath() (string, error) {
-	home, err := os.UserHomeDir()
+	stateDir, err := localauth.Dir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".agentsam", "machine.json"), nil
+	return filepath.Join(stateDir, "machine.json"), nil
 }
 
 // detectCapabilities reports which optional tools exist on this machine so the
@@ -103,7 +106,8 @@ func pairMachine(client *http.Client, server, code, endpoint string) (*machineCo
 	cfg.InstanceID, _ = out["instanceId"].(string)
 	cfg.Credential, _ = out["credential"].(string)
 	cfg.EndpointURL, _ = out["endpointUrl"].(string)
-	if cfg.Credential == "" || cfg.ConnectionID == "" {
+	cfg.RuntimeToken, _ = out["runtimeToken"].(string)
+	if cfg.Credential == "" || cfg.ConnectionID == "" || len(cfg.RuntimeToken) != 64 {
 		return nil, errors.New("pairing response was incomplete")
 	}
 	return cfg, nil
@@ -144,6 +148,11 @@ func runPair(args []string) int {
 		fmt.Fprintln(os.Stderr, "agentsamd pair: paired, but could not save credentials:", err)
 		return 1
 	}
-	fmt.Printf("Paired. Credentials saved to %s\nStart the daemon with: agentsamd\n", path)
+	if err := localauth.StoreToken(cfg.RuntimeToken); err != nil {
+		_ = os.Remove(path)
+		fmt.Fprintln(os.Stderr, "agentsamd pair: could not install the runtime token:", err)
+		return 1
+	}
+	fmt.Printf("Paired. Machine credentials saved to %s\nThe running daemon will use the new token on its next request; restart `agentsamd expose` if it is already running.\n", path)
 	return 0
 }

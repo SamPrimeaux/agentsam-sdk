@@ -23,7 +23,7 @@ test('buildWindowsScheduledTaskXml includes binary, listen, logon trigger', () =
   assert.match(xml, /RestartOnFailure/);
 });
 
-test('buildLaunchAgentPlist includes KeepAlive and listen', () => {
+test('buildLaunchAgentPlist includes KeepAlive, listen and the selected AgentSam home', () => {
   const plist = buildLaunchAgentPlist({
     binary: '/Users/sam/.agentsam/bin/agentsamd',
     listen: '127.0.0.1:18765',

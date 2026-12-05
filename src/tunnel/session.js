@@ -33,7 +33,7 @@ export async function runTunnelSession({
     }
   }
 
-  const cfg = readMachineConfig(home);
+  const cfg = readMachineConfig(home, env);
   let session;
   let address = null;
   const reportable = (url) => cfg && /^https:\/\//i.test(url || '');

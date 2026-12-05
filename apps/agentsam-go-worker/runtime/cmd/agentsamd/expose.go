@@ -17,6 +17,8 @@ import (
 	"time"
 )
 
+var errMachineCredentialRejected = errors.New("machine credential rejected")
+
 var quickTunnelURL = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`)
 
 // parseTunnelURL finds the public address cloudflared prints for a quick tunnel.
@@ -53,6 +55,9 @@ func reportToServer(client *http.Client, cfg *machineConfig, tunnelURL string, c
 	}
 	if status != http.StatusOK {
 		reason, _ := out["error"].(string)
+		if status == http.StatusUnauthorized || status == http.StatusForbidden {
+			return fmt.Errorf("%w: server rejected report (%d): %s", errMachineCredentialRejected, status, reason)
+		}
 		return fmt.Errorf("server rejected report (%d): %s", status, reason)
 	}
 	return nil
@@ -114,10 +119,20 @@ func runExpose(args []string) int {
 			fmt.Println("tunnel up:", u)
 			if err := reportToServer(client, cfg, current, false); err != nil {
 				fmt.Fprintln(os.Stderr, "agentsamd expose: report failed:", err)
+				if errors.Is(err, errMachineCredentialRejected) {
+					stop()
+					<-done
+					return 1
+				}
 			}
 		case <-ticker.C:
 			if err := reportToServer(client, cfg, current, false); err != nil {
 				fmt.Fprintln(os.Stderr, "agentsamd expose: heartbeat failed:", err)
+				if errors.Is(err, errMachineCredentialRejected) {
+					stop()
+					<-done
+					return 1
+				}
 			}
 		case <-ctx.Done():
 			<-done

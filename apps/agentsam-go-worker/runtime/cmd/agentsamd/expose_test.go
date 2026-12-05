@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -41,5 +42,18 @@ func TestReportToServerSendsCredentialAndTunnelStates(t *testing.T) {
 	}
 	if v, present := bodies[2]["tunnel"]; !present || v != nil {
 		t.Fatalf("stop must send null: %v", bodies[2])
+	}
+}
+
+func TestReportToServerIdentifiesRevokedMachineCredential(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"ok":false,"error":"machine_credential_invalid"}`))
+	}))
+	defer srv.Close()
+	cfg := &machineConfig{Server: srv.URL, Credential: "agsc_old"}
+	err := reportToServer(srv.Client(), cfg, "https://a.trycloudflare.com", false)
+	if !errors.Is(err, errMachineCredentialRejected) {
+		t.Fatalf("expected revoked-credential sentinel, got %v", err)
 	}
 }

@@ -266,7 +266,11 @@
     "skills/agentsam-arch-documents",
     "skills/agentsam-arch-verify",
     "skills/agentsam-arch-orchestrate",
-    "packages/agentsam-architectural-intelligence"
+    "packages/agentsam-architectural-intelligence",
+    "apps/agentsam-go-worker/runtime",
+    "apps/agentsam-go-worker/runtime/**",
+    "docs/agentsam-remote-control",
+    "docs/agentsam-remote-control/**"
   ],
   "workspaces": [
     "packages/primetech-procedures",
@@ -431,7 +435,7 @@
     "build:contracts": "npm --prefix packages/agentsam-contracts run build",
     "test:run": "npm run test:standard && npm run verify:shard:packages",
     "test:standard:run": "npm run verify:shard:unit && npm run verify:shard:cli && npm run verify:shard:integration",
-    "test:unit:run": "node --test test/*.test.mjs test/unit/*.test.mjs",
+    "test:unit:run": "node --test test/*.test.mjs test/unit/*.test.mjs src/lib/machine-connection.test.js",
     "test:cli:run": "node --test test/cli/*.test.mjs",
     "test:integration:mock:run": "npm run build -w @inneranimalmedia/agentsam-provider-completeful && npm --prefix packages/agentsam-ide run build && node scripts/run-sdk-integration-tests.mjs && npm run verify:cms:canonical",
     "test:terminal:mock:run": "node --test test/terminal/*.test.mjs",

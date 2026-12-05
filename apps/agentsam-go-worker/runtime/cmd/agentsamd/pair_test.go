@@ -4,8 +4,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/inneranimalmedia/agentsam-go-worker/internal/localauth"
 )
 
 func TestPairMachineExchangesCodeForCredential(t *testing.T) {
@@ -16,14 +20,14 @@ func TestPairMachineExchangesCodeForCredential(t *testing.T) {
 		}
 		_ = json.NewDecoder(r.Body).Decode(&got)
 		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte(`{"ok":true,"connectionId":"conn_1","instanceId":"tinst_1","credential":"agsc_secret","endpointUrl":"http://127.0.0.1:18765"}`))
+		_, _ = w.Write([]byte(`{"ok":true,"connectionId":"conn_1","instanceId":"tinst_1","credential":"agsc_secret","runtimeToken":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointUrl":"http://127.0.0.1:18765"}`))
 	}))
 	defer srv.Close()
 	cfg, err := pairMachine(srv.Client(), srv.URL, " agsm-AAAA-BBBB-CCCC ", "http://127.0.0.1:18765")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Credential != "agsc_secret" || cfg.ConnectionID != "conn_1" || cfg.Server != srv.URL {
+	if cfg.Credential != "agsc_secret" || cfg.RuntimeToken != "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" || cfg.ConnectionID != "conn_1" || cfg.Server != srv.URL {
 		t.Fatalf("unexpected config %+v", cfg)
 	}
 	if got["code"] != "agsm-AAAA-BBBB-CCCC" || got["endpointUrl"] != "http://127.0.0.1:18765" || got["platform"] == "" {
@@ -42,5 +46,52 @@ func TestPairMachineExplainsUsedCodeAndBadServer(t *testing.T) {
 	}
 	if _, err := pairMachine(srv.Client(), "ftp://nope", "x", ""); err == nil {
 		t.Fatal("expected server validation error")
+	}
+}
+
+func TestRunPairInstallsRuntimeTokenAndKeepsItOutOfMachineConfig(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("AGENTSAM_HOME", home)
+	runtimeToken := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/machines/pair" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"ok":true,"connectionId":"conn_1","instanceId":"tinst_1","credential":"agsc_secret","runtimeToken":"` + runtimeToken + `","endpointUrl":null}`))
+	}))
+	defer srv.Close()
+
+	if code := runPair([]string{"--server", srv.URL, "--code", "agsm-AAAA-BBBB-CCCC"}); code != 0 {
+		t.Fatalf("runPair returned %d", code)
+	}
+	store, err := localauth.LoadOrCreate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if store.Token() != runtimeToken {
+		t.Fatal("server runtime token was not installed")
+	}
+	path := filepath.Join(home, "machine.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), runtimeToken) {
+		t.Fatal("runtime token leaked into machine.json")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("machine config permissions = %o, want 600", info.Mode().Perm())
+	}
+	var cfg machineConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Credential != "agsc_secret" || cfg.ConnectionID != "conn_1" {
+		t.Fatalf("unexpected machine config %+v", cfg)
 	}
 }

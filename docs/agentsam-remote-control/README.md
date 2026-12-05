@@ -1,0 +1,101 @@
+# AgentSam Remote Control
+
+AgentSam Remote Control (AgentSamRC) is an installable AgentSam plugin and runtime capability. It connects the existing AgentSam plugin/MCP authorization system to machines running `agentsamd`, and to the machine/runtime connection surfaces in AgentSam Web and Desktop.
+
+AgentSamRC is additive. It does not replace InnerAnimalMedia MCP, and it is not a second independently deployed MCP Worker. It uses the existing AgentSam plugin registry, existing Local Studio Worker host, shared identity and credential contracts, and account-owned machine registry.
+
+## Product boundary
+
+- **Plugin catalog and installation:** `agentsam_plugins`, `agentsam_plugin_installations`, `agentsam_tools`.
+- **Plugin authorization:** `agentsam_plugin_oauth_states` and `agentsam_plugin_oauth_grants`, using the shared plugin authorization flow.
+- **AgentSam Web/Desktop:** machine enrollment, pairing, connection health, runtime controls and user-facing consent.
+- **`agentsamd`:** customer-installed local daemon. It listens on loopback and exposes the authenticated runtime API.
+- **Existing Local Studio Worker:** authenticates the caller, enforces account and capability policy, dispatches registered tools and records terminal job metadata. No dedicated AgentSamRC Worker is required.
+- **AgentSam SDK:** runtime protocol, Vault credential resolution, capability policy and execution receipts.
+
+The runtime is not a generic public shell. Tool availability is derived from active registered tools, capabilities, account policy and the user's granted plugin permissions.
+
+## Install the local runtime
+
+Install the SDK CLI:
+
+```bash
+npm install --global @inneranimalmedia/agentsam-sdk
+```
+
+The npm package includes the `agentsamd` Go runtime source used by the installer. `agentsam runtime install` builds and installs the daemon for the current machine. A compatible Go toolchain is required for this source-build installation path.
+
+```bash
+agentsam runtime doctor
+agentsam runtime install
+agentsam runtime status
+```
+
+The daemon's local state is stored under `~/.agentsam` by default. `AGENTSAM_HOME` can select a different state directory; the CLI and daemon use the same override.
+
+## Pair and expose a machine
+
+1. In AgentSam Web/Desktop, create a machine enrollment code in the Machines & Runtimes surface.
+2. On the machine to enroll, run:
+
+   ```bash
+   agentsam runtime connect --server https://agentsam.inneranimalmedia.com --code <one-time-code> --via cloudflare
+   ```
+
+3. Keep the tunnel session running while the machine is available for remote execution.
+4. Confirm the machine appears as active in Machines & Runtimes.
+
+The lower-level daemon commands are also available:
+
+```bash
+~/.agentsam/bin/agentsamd pair --server https://agentsam.inneranimalmedia.com --code <one-time-code>
+~/.agentsam/bin/agentsamd expose
+```
+
+The expose command requires `cloudflared` to be installed and available on `PATH`. A customer-managed tunnel can instead report its public HTTPS endpoint through the machine connection settings.
+
+Pairing codes are one-time and expire after ten minutes. Loopback addresses are not marked as remotely reachable; a machine becomes active for remote execution only after a public HTTPS endpoint is registered.
+
+## Terminal output storage
+
+Terminal output is retained so a caller can retrieve output that was too long for the initial MCP response. It uses the existing `ARTIFACTS` Worker binding, which is already mapped to the `artifacts` bucket. It does not query the `r2_buckets` table, add another bucket binding, or create a separate terminal-output bucket.
+
+Because the `artifacts` bucket is publicly served through its custom domain, terminal output is encrypted before upload:
+
+- AES-256-GCM with a purpose-specific HKDF-derived key based on the existing `VAULT_MASTER_KEY`.
+- Authenticated additional data binds each object to its account ID and terminal job ID.
+- The configured object prefix is `terminal-outputs/`; objects use the account-scoped key prefix `terminal-outputs/v1/<account_id>/<job_id>/`.
+- The existing `agentsam-terminal-outputs-3d` R2 lifecycle rule expires that prefix after three days.
+- D1 stores the internal R2 object key in `terminal_jobs.output_artifact_ref`.
+- The public artifact URL is never returned. Retrieval checks the authenticated account and job, reads through the Worker binding and decrypts before returning text.
+- Keep the Vault master key stable for the three-day output retention window. A master-key rotation before expiry would make older terminal output unreadable until a versioned output-key ring is implemented.
+- `agentsam_terminal_output_get` returns bounded pages of stdout or stderr. Use `next_offset` as the next call's `offset`.
+
+### Required bucket lifecycle rule
+
+Configure this rule on the existing `artifacts` bucket:
+
+| Setting | Value |
+|---|---|
+| Rule name | `agentsam-terminal-outputs-3d` |
+| Object prefix | `terminal-outputs/` |
+| Action | Delete objects |
+| Age | 3 days |
+
+R2 lifecycle deletion is asynchronous; objects are typically removed within 24 hours after their expiration time. The rule applies only to terminal output objects under this prefix, not canvas, presentation, image, CAD or other artifacts.
+
+### CORS
+
+No CORS rule is required for terminal output. The Worker uses the R2 binding server-side, and the MCP tool returns decrypted, account-authorized output through the existing application host. Do not expose terminal output through direct browser requests to the public bucket domain and do not add wildcard CORS for this feature.
+
+## Re-pair, revoke and remove
+
+- **Re-pair machine** disables the existing connection and issues a new one-time pairing code. The daemon installs a fresh local runtime token and heartbeat credential when the code is redeemed.
+- **Revoke access** revokes the server-side heartbeat credential, disables the connection, deactivates its Vault runtime secret and attempts to invalidate the local daemon token. If the machine is offline, server-side access is still disabled; a managed expose session stops when its next heartbeat is rejected.
+- **Remove machine** revokes its credentials and removes its account-owned machine and connection records.
+
+## Scale and operating model
+
+R2 is the object store for terminal output; D1 stores small job metadata and the object reference. Every job writes to a unique object key, so concurrent jobs do not contend on a shared object name. Output is bounded to 1 MiB per job in this implementation and retrieved in 12,000-character pages (maximum 16,000).
+
+This is a sensible first production architecture for 100+ accounts, but concurrency is not certified by unit tests. Before a broad customer rollout, run a 100-concurrent-job test covering Worker memory, D1 write latency/queueing, machine tunnel behavior, R2 upload/retrieval, retries and output expiry. D1 is single-threaded per database, so its query latency—not R2 object storage—is the part to watch most closely under burst load.

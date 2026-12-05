@@ -20,7 +20,7 @@ function MachineRow({ machine, onChanged, onError }: { machine: Machine; onChang
   const [name, setName] = useState(machine.name);
   const [priority, setPriority] = useState(String(machine.priority));
   const [tunnelUrl, setTunnelUrl] = useState(machine.tunnel?.publicUrl ?? "");
-  const [secret, setSecret] = useState<string | null>(null);
+  const [pairing, setPairing] = useState<{ code: string; expiresAt: number } | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [busy, setBusy] = useState(false);
   const run = async (action: () => Promise<unknown>) => {
@@ -39,7 +39,7 @@ function MachineRow({ machine, onChanged, onError }: { machine: Machine; onChang
         </span>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">
-        {[machine.hostname, [machine.platform, machine.arch].filter(Boolean).join("/"), machine.runtimeAdapter].filter(Boolean).join(" · ")}
+        {[machine.executionLane || "unassigned lane", machine.substrate, machine.hostname, [machine.platform, machine.arch].filter(Boolean).join("/"), machine.runtimeAdapter].filter(Boolean).join(" · ")}
         {machine.endpointUrl ? ` · ${machine.endpointUrl}` : ""} · last seen {when(machine.lastSeenAt)}
       </p>
       {machine.capabilities.tools?.length ? <p className="mt-1 text-xs text-muted-foreground">Detected tools: {machine.capabilities.tools.join(", ")}</p> : null}
@@ -64,7 +64,7 @@ function MachineRow({ machine, onChanged, onError }: { machine: Machine; onChang
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {!machine.isDefault && !pending ? <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(() => updateMachine(machine.connectionId, { isDefault: true }))}>Make default</Button> : null}
         {!pending ? <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(() => updateMachine(machine.connectionId, { isActive: !machine.isActive }))}>{machine.isActive ? "Disable" : "Enable"}</Button> : null}
-        {!pending ? <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { const result = await rotateMachineCredential(machine.connectionId); setSecret(result.credential); })}>Rotate credential</Button> : null}
+        {!pending ? <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => { const result = await rotateMachineCredential(machine.connectionId); setPairing({ code: result.code, expiresAt: result.expiresAt }); })}>Re-pair machine</Button> : null}
         {machine.activeCredentials > 0 ? <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(() => revokeMachineCredentials(machine.connectionId))}>Revoke access</Button> : null}
         {confirmRemove
           ? <>
@@ -74,9 +74,13 @@ function MachineRow({ machine, onChanged, onError }: { machine: Machine; onChang
             </>
           : <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setConfirmRemove(true)}>Remove</Button>}
       </div>
-      {secret ? <div className="mt-3 rounded-lg border border-border bg-muted/40 p-3">
-        <p className="text-xs text-muted-foreground">New credential for {machine.name}. It is shown once; the paired daemon needs it to reconnect.</p>
-        <div className="mt-2 flex flex-wrap items-center gap-2"><code className="break-all text-xs">{secret}</code><CopyButton text={secret} label="Copy" /><Button type="button" size="sm" variant="ghost" onClick={() => setSecret(null)}>Done</Button></div>
+      {pairing ? <div className="mt-3 rounded-lg border border-border bg-muted/40 p-3">
+        <p className="text-xs text-muted-foreground">New one-time pairing code for {machine.name}. Existing remote access is disabled until the machine pairs again. Expires {when(pairing.expiresAt)}.</p>
+        <div className="mt-2 grid gap-2">
+          <div className="flex flex-wrap items-center gap-2"><code className="break-all text-xs">{pairing.code}</code><CopyButton text={pairing.code} label="Copy code" /></div>
+          <code className="break-all text-xs">agentsamd pair --server {window.location.origin} --code {pairing.code}</code>
+          <div className="flex flex-wrap items-center gap-2"><CopyButton text={`agentsamd pair --server ${window.location.origin} --code ${pairing.code}`} label="Copy pairing command" /><Button type="button" size="sm" variant="ghost" onClick={() => setPairing(null)}>Done</Button></div>
+        </div>
       </div> : null}
     </div>
   );
@@ -87,6 +91,8 @@ export function MachinesPanel() {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
+  const [executionLane, setExecutionLane] = useState<"local" | "remote">("local");
+  const [substrate, setSubstrate] = useState<"host" | "vm" | "container">("host");
   const [enrollment, setEnrollment] = useState<MachineEnrollment | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -109,18 +115,20 @@ export function MachinesPanel() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">Machines</h2>
-          <p className="mt-1 text-xs text-muted-foreground">Computers that run commands for AgentSam. Pairing needs only a one-time code, with no account on any cloud provider.</p>
+          <p className="mt-1 text-xs text-muted-foreground">Install the same agentsamd runtime on your Mac, another computer, a VM or a container. Choose whether it serves local or remote execution.</p>
         </div>
-        {!adding ? <Button type="button" size="sm" onClick={() => { setAdding(true); setEnrollment(null); setName(""); }}><Plus className="size-4" /> Add machine</Button> : null}
+        {!adding ? <Button type="button" size="sm" onClick={() => { setAdding(true); setEnrollment(null); setName(""); setExecutionLane("local"); setSubstrate("host"); }}><Plus className="size-4" /> Add machine</Button> : null}
       </div>
       {error ? <p role="alert" className="rounded-lg border border-border p-3 text-xs">{error}</p> : null}
       {adding ? <div className="rounded-xl border border-border bg-card p-4 text-sm">
         {!enrollment ? <form className="flex flex-wrap items-center gap-2" onSubmit={async event => {
           event.preventDefault(); setBusy(true); setError(null);
-          try { setEnrollment(await createMachineEnrollment(name.trim() || "My computer")); await refresh(); }
+          try { setEnrollment(await createMachineEnrollment({ name: name.trim() || "My computer", executionLane, substrate })); await refresh(); }
           catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); } finally { setBusy(false); }
         }}>
           <Input aria-label="New machine name" className="max-w-xs" placeholder="Name, e.g. Studio MacBook" value={name} maxLength={80} onChange={event => setName(event.target.value)} />
+          <label className="grid gap-1 text-xs text-muted-foreground">Execution role<select aria-label="Execution role" className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground" value={executionLane} onChange={event => setExecutionLane(event.target.value as "local" | "remote")}><option value="local">Local machine</option><option value="remote">Remote machine</option></select></label>
+          <label className="grid gap-1 text-xs text-muted-foreground">Machine type<select aria-label="Machine type" className="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground" value={substrate} onChange={event => setSubstrate(event.target.value as "host" | "vm" | "container")}><option value="host">Host computer</option><option value="vm">Virtual machine</option><option value="container">Container</option></select></label>
           <Button type="submit" size="sm" disabled={busy}>{busy ? <Loader2 className="size-4 animate-spin" /> : null} Create pairing code</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => setAdding(false)}>Cancel</Button>
         </form> : paired ? <div className="flex flex-wrap items-center gap-2">

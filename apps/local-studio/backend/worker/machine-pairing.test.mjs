@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
+import { resolveAccountCredentialById } from '../../../../packages/agentsam-vault/src/runtime/account-resolver.js';
 import {
   mintMachineEnrollment, redeemMachineEnrollment, authenticateMachine, listMachines,
   updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel, reportMachine,
@@ -13,7 +14,8 @@ function fixture() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec("PRAGMA foreign_keys=ON; CREATE TABLE accounts(id TEXT PRIMARY KEY); CREATE TABLE tenants(id TEXT PRIMARY KEY); CREATE TABLE workspaces(id TEXT PRIMARY KEY,tenant_id TEXT,owner_tenant_id TEXT,default_tenant_id TEXT); CREATE TABLE cloud_provider_connections (id TEXT PRIMARY KEY, owner_account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE, ownership_mode TEXT NOT NULL CHECK(ownership_mode IN ('customer_managed','platform_managed')));");
   sqlite.exec(migration);
-  sqlite.exec("INSERT INTO accounts(id) VALUES ('acct-a'),('acct-b')");
+  sqlite.exec("CREATE TABLE user_secrets (id TEXT PRIMARY KEY,account_id TEXT NOT NULL,secret_name TEXT NOT NULL,secret_value_encrypted TEXT NOT NULL,secret_type TEXT,kind TEXT,description TEXT,service_name TEXT,is_active INTEGER,scopes_json TEXT,created_at INTEGER,updated_at INTEGER,metadata_json TEXT,expires_at INTEGER,UNIQUE(account_id,secret_name,service_name)); INSERT INTO accounts(id) VALUES ('acct-a'),('acct-b')");
+  const runtimeCalls = [];
   const DB = {
     prepare(sql) {
       const stmt = sqlite.prepare(sql); let params = [];
@@ -30,7 +32,15 @@ function fixture() {
       return out;
     },
   };
-  return { sqlite, env: { DB } };
+  const env = {
+    DB,
+    VAULT_MASTER_KEY: 'v1.' + Buffer.alloc(32, 7).toString('base64'),
+    RUNTIME_FETCH: async (url, init) => {
+      runtimeCalls.push({ url: String(url), init });
+      return new Response(null, { status: 204 });
+    },
+  };
+  return { sqlite, env, runtimeCalls };
 }
 
 test('mint creates an inactive machine shell, a hashed one-time code, and the first machine becomes default', async () => {
@@ -45,11 +55,21 @@ test('mint creates an inactive machine shell, a hashed one-time code, and the fi
   assert.equal(machine.isActive, false);
   assert.equal(machine.isDefault, true);
   assert.equal(machine.status, 'provisioning');
-  const second = await mintMachineEnrollment(env, 'acct-a', {});
-  assert.equal((await listMachines(env, 'acct-a')).find(m => m.connectionId === second.connectionId).isDefault, false);
+  assert.equal(machine.provider, 'agentsam');
+  assert.equal(machine.substrate, 'host');
+  assert.equal(machine.providerProduct, 'agentsamd');
+  assert.equal(machine.executionLane, 'local');
+  const second = await mintMachineEnrollment(env, 'acct-a', { name: 'Build VM', executionLane: 'remote', substrate: 'vm' });
+  const machines = await listMachines(env, 'acct-a');
+  const remote = machines.find(m => m.connectionId === second.connectionId);
+  assert.equal(remote.executionLane, 'remote');
+  assert.equal(remote.substrate, 'vm');
+  assert.equal(remote.isDefault, true);
+  const third = await mintMachineEnrollment(env, 'acct-a', { name: 'Build container', executionLane: 'remote', substrate: 'container' });
+  assert.equal((await listMachines(env, 'acct-a')).find(m => m.connectionId === third.connectionId).isDefault, false);
 });
 
-test('redeem works once, activates the machine, stores only a credential hash, and the credential authenticates', async () => {
+test('redeem provisions a Vault runtime token, installs a distinct heartbeat credential, and keeps loopback endpoints inactive', async () => {
   const { sqlite, env } = fixture();
   const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
   const paired = await redeemMachineEnrollment(env, {
@@ -57,30 +77,41 @@ test('redeem works once, activates the machine, stores only a credential hash, a
     capabilities: { exec: true, tunnel: ['cloudflared'] },
   });
   assert.match(paired.credential, /^agsc_/);
-  assert.equal(paired.endpointUrl, 'http://127.0.0.1:7421');
+  assert.match(paired.runtimeToken, /^[a-f0-9]{64}$/);
+  assert.equal(paired.endpointUrl, null);
   const rows = sqlite.prepare('SELECT credential_hash,prefix FROM terminal_connection_credentials').all();
   assert.equal(rows.length, 1);
   assert.notEqual(rows[0].credential_hash, paired.credential);
   const [machine] = await listMachines(env, 'acct-a');
-  assert.deepEqual([machine.isActive, machine.status, machine.transport, machine.hostname], [true, 'ready', 'direct_https', 'sams-mac']);
+  assert.deepEqual([machine.isActive, machine.status, machine.transport, machine.hostname], [false, 'ready', 'pairing', 'sams-mac']);
+  const connection = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(minted.connectionId);
+  assert.match(connection.credential_ref, /^usec_/);
+  const vaultSecret = sqlite.prepare('SELECT secret_value_encrypted,service_name,secret_name,metadata_json FROM user_secrets WHERE id=?').get(connection.credential_ref);
+  assert.notEqual(vaultSecret.secret_value_encrypted, paired.runtimeToken);
+  assert.equal(vaultSecret.service_name, 'agentsamd');
+  assert.equal(JSON.parse(vaultSecret.metadata_json).purpose, 'terminal.runtime');
+  const resolved = await resolveAccountCredentialById({ env, accountId: 'acct-a', credentialId: connection.credential_ref, purpose: 'terminal.runtime' });
+  assert.equal(resolved.value, paired.runtimeToken);
   assert.deepEqual(machine.capabilities, { exec: true, tunnel: ['cloudflared'] });
   await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_invalid_or_used' });
   assert.deepEqual(await authenticateMachine(env, paired.credential), { accountId: 'acct-a', connectionId: minted.connectionId });
   assert.equal(await authenticateMachine(env, 'agsc_wrong'), null);
 });
 
-test('expired and unknown codes are rejected and bad endpoints never pair', async () => {
+test('expired, unknown, malformed, and private endpoints are rejected', async () => {
   const { sqlite, env } = fixture();
   const minted = await mintMachineEnrollment(env, 'acct-a', {});
   await assert.rejects(redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'ftp://x' }), { code: 'machine_endpoint_invalid' });
+  await assert.rejects(redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'https://10.0.0.5' }), { code: 'machine_endpoint_not_public' });
+  await assert.rejects(redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'https://machine.local' }), { code: 'machine_endpoint_not_public' });
   sqlite.prepare('UPDATE terminal_enrollment_tokens SET expires_at=1').run();
   await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_invalid_or_used' });
   await assert.rejects(redeemMachineEnrollment(env, { code: 'agsm-NOPE-NOPE-NOPE' }), { code: 'machine_code_invalid_or_used' });
   await assert.rejects(redeemMachineEnrollment(env, {}), { code: 'machine_code_required' });
 });
 
-test('control operations are account-scoped: update, default, rotate, revoke, tunnel, remove', async () => {
-  const { sqlite, env } = fixture();
+test('machine controls are account-scoped and rotation requires a fresh pairing', async () => {
+  const { sqlite, env, runtimeCalls } = fixture();
   const a = await mintMachineEnrollment(env, 'acct-a', { name: 'A1' });
   const b = await mintMachineEnrollment(env, 'acct-a', { name: 'A2' });
   const paired = await redeemMachineEnrollment(env, { code: a.code, endpointUrl: 'http://127.0.0.1:7421' });
@@ -91,36 +122,78 @@ test('control operations are account-scoped: update, default, rotate, revoke, tu
   assert.deepEqual([renamed.name, renamed.priority, renamed.isDefault], ['Renamed', 5, true]);
   assert.equal(machines.filter(m => m.isDefault).length, 1);
   await assert.rejects(updateMachine(env, 'acct-a', a.connectionId, { priority: -1 }), { code: 'machine_priority_invalid' });
+  await assert.rejects(updateMachine(env, 'acct-a', a.connectionId, { isActive: true }), { code: 'machine_runtime_not_configured' });
 
+  await setMachineTunnel(env, 'acct-a', a.connectionId, { provider: 'cloudflared', publicUrl: 'https://a.trycloudflare.com' });
+  const oldRef = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref;
   const rotated = await rotateMachineCredential(env, 'acct-a', a.connectionId);
+  assert.match(rotated.code, /^agsm-/);
   assert.equal(await authenticateMachine(env, paired.credential), null);
-  assert.ok(await authenticateMachine(env, rotated.credential));
-  await revokeMachineCredentials(env, 'acct-a', a.connectionId);
-  assert.equal(await authenticateMachine(env, rotated.credential), null);
-  assert.equal((await listMachines(env, 'acct-a')).find(m => m.connectionId === a.connectionId).activeCredentials, 0);
+  assert.equal(sqlite.prepare('SELECT is_active FROM user_secrets WHERE id=?').get(oldRef).is_active, 0);
+  assert.equal(sqlite.prepare('SELECT credential_ref,is_active,endpoint_url FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref, null);
+  assert.equal(sqlite.prepare('SELECT status FROM terminal_instances WHERE id=?').get(a.instanceId).status, 'provisioning');
+  assert.equal(runtimeCalls.at(-1).url, 'https://a.trycloudflare.com/v1/auth/revoke');
+  assert.equal(runtimeCalls.at(-1).init.headers['X-Agentsamd-Token'] !== undefined, true);
 
-  await assert.rejects(setMachineTunnel(env, 'acct-a', a.connectionId, { publicUrl: 'http://insecure.example' }), { code: 'machine_tunnel_url_invalid' });
-  const set = await setMachineTunnel(env, 'acct-a', a.connectionId, { provider: 'cloudflared', publicUrl: 'https://abc.trycloudflare.com' });
-  assert.equal(set.tunnel.publicUrl, 'https://abc.trycloudflare.com');
-  assert.equal((await listMachines(env, 'acct-a')).find(m => m.connectionId === a.connectionId).tunnel.provider, 'cloudflared');
-  assert.equal((await setMachineTunnel(env, 'acct-a', a.connectionId, null)).tunnel, null);
+  const rePaired = await redeemMachineEnrollment(env, { code: rotated.code, endpointUrl: 'http://127.0.0.1:7421' });
+  assert.notEqual(rePaired.runtimeToken, paired.runtimeToken);
+  assert.ok(await authenticateMachine(env, rePaired.credential));
+  await setMachineTunnel(env, 'acct-a', a.connectionId, { provider: 'cloudflared', publicUrl: 'https://a.trycloudflare.com' });
 
+  const nextRef = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref;
+  await setMachineTunnel(env, 'acct-a', a.connectionId, { provider: 'cloudflared', publicUrl: 'https://a.trycloudflare.com' });
+  const revoked = await revokeMachineCredentials(env, 'acct-a', a.connectionId);
+  assert.equal(revoked.remoteRevoked, true);
+  assert.equal(await authenticateMachine(env, rePaired.credential), null);
+  assert.equal(sqlite.prepare('SELECT is_active FROM user_secrets WHERE id=?').get(nextRef).is_active, 0);
+  assert.equal(sqlite.prepare('SELECT status FROM terminal_instances WHERE id=?').get(a.instanceId).status, 'offline');
+  await assert.rejects(reportMachine(env, rePaired.credential, {}), { code: 'machine_credential_invalid' });
+
+  await redeemMachineEnrollment(env, { code: (await rotateMachineCredential(env, 'acct-a', a.connectionId)).code });
+  const finalRef = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref;
   await removeMachine(env, 'acct-a', a.connectionId);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_connection_credentials').get().n, 0);
+  assert.equal(sqlite.prepare('SELECT is_active FROM user_secrets WHERE id=?').get(finalRef).is_active, 0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_instances').get().n, 1);
 });
 
-test('a paired daemon reports a heartbeat and the tunnel it started; a revoked credential cannot report', async () => {
+test('daemon heartbeat updates tunnel state and disconnect disables remote execution', async () => {
   const { env } = fixture();
   const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
   const paired = await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'http://127.0.0.1:18765' });
   await reportMachine(env, paired.credential, { tunnel: { provider: 'cloudflared', publicUrl: 'https://quiet-river.trycloudflare.com' } });
   let [machine] = await listMachines(env, 'acct-a');
-  assert.equal(machine.health, 'healthy');
+  assert.equal(machine.health, 'unknown');
   assert.equal(machine.tunnel.publicUrl, 'https://quiet-river.trycloudflare.com');
+  assert.equal(machine.endpointUrl, 'https://quiet-river.trycloudflare.com');
+  assert.equal(machine.isActive, true);
   await reportMachine(env, paired.credential, { tunnel: null });
   [machine] = await listMachines(env, 'acct-a');
   assert.equal(machine.tunnel, null);
+  assert.equal(machine.endpointUrl, null);
+  assert.equal(machine.isActive, false);
+  assert.equal(machine.health, 'unreachable');
   await revokeMachineCredentials(env, 'acct-a', minted.connectionId);
   await assert.rejects(reportMachine(env, paired.credential, {}), { code: 'machine_credential_invalid' });
+});
+
+
+test('server revocation still disables a machine when its endpoint is offline', async () => {
+  const { sqlite, env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', {});
+  const paired = await redeemMachineEnrollment(env, { code: minted.code });
+  await setMachineTunnel(env, 'acct-a', minted.connectionId, { provider: 'cloudflared', publicUrl: 'https://offline.trycloudflare.com' });
+  env.RUNTIME_FETCH = async () => { throw new Error('tunnel unavailable'); };
+  const result = await revokeMachineCredentials(env, 'acct-a', minted.connectionId);
+  assert.equal(result.remoteRevoked, false);
+  assert.equal(await authenticateMachine(env, paired.credential), null);
+  const [machine] = await listMachines(env, 'acct-a');
+  assert.equal(machine.isActive, false);
+  assert.equal(machine.endpointUrl, null);
+});
+
+test('machine enrollment rejects unsupported execution lanes and substrates', async () => {
+  const { env } = fixture();
+  await assert.rejects(mintMachineEnrollment(env, 'acct-a', { executionLane: 'sandbox' }), { code: 'machine_execution_lane_invalid' });
+  await assert.rejects(mintMachineEnrollment(env, 'acct-a', { substrate: 'bare-metal-cloud' }), { code: 'machine_substrate_invalid' });
 });

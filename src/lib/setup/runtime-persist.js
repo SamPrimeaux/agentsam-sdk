@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { runtimeStateDir, ensureRuntimeStateDir } from './runtime.js';
+import { agentsamHomeDir, runtimeStateDir, ensureRuntimeStateDir } from './runtime.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -14,11 +14,14 @@ export const DARWIN_LAUNCH_LABEL = 'com.inneranimalmedia.agentsamd';
 export const WINDOWS_TASK_NAME = 'InnerAnimalMedia\\agentsamd';
 export const WINDOWS_TASK_FOLDER = 'InnerAnimalMedia';
 
+const xmlEscape = (value) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;').replace(/'/g, '&apos;');
+
 /**
- * @param {{ binary: string, listen: string, stdoutLog: string, stderrLog: string, label?: string }} opts
+ * @param {{ binary: string, listen: string, stdoutLog: string, stderrLog: string, agentsamHome?: string, label?: string }} opts
  */
 export function buildLaunchAgentPlist(opts) {
-  const label = opts.label || DARWIN_LAUNCH_LABEL;
+  const label = xmlEscape(opts.label || DARWIN_LAUNCH_LABEL);
+  const agentsamHome = opts.agentsamHome ? `    <key>AGENTSAM_HOME</key><string>${xmlEscape(opts.agentsamHome)}</string>\n` : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -26,18 +29,18 @@ export function buildLaunchAgentPlist(opts) {
   <key>Label</key><string>${label}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>${opts.binary}</string>
+    <string>${xmlEscape(opts.binary)}</string>
     <string>--listen</string>
-    <string>${opts.listen}</string>
+    <string>${xmlEscape(opts.listen)}</string>
   </array>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>${opts.stdoutLog}</string>
-  <key>StandardErrorPath</key><string>${opts.stderrLog}</string>
+  <key>StandardOutPath</key><string>${xmlEscape(opts.stdoutLog)}</string>
+  <key>StandardErrorPath</key><string>${xmlEscape(opts.stderrLog)}</string>
   <key>EnvironmentVariables</key>
   <dict>
     <key>AGENTSAMD_ROLE</key><string>machine</string>
-  </dict>
+${agentsamHome}  </dict>
 </dict>
 </plist>
 `;
@@ -115,6 +118,7 @@ export function writeLaunchAgent(home, binary, listen) {
     binary,
     listen,
     label,
+    agentsamHome: agentsamHomeDir(home),
     stdoutLog: path.join(logDir, 'agentsamd.stdout.log'),
     stderrLog: path.join(logDir, 'agentsamd.stderr.log'),
   });

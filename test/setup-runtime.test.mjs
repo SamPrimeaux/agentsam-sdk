@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   RUNTIME_PROFILES,
+  agentsamHomeDir,
+  runtimeStateDir,
   planRuntimeSetup,
   writeRuntimePlanReceipt,
   renderRuntimePlan,
@@ -89,4 +91,15 @@ it('keeps the native local host as the default when Docker is absent', async () 
   assert.match(RUNTIME_PROFILES.find((profile) => profile.id === 'isolated_local').description, /optional/i);
   assert.match(RUNTIME_PROFILES.find((profile) => profile.id === 'on_demand').description, /separate Google Cloud product/);
   assert.doesNotMatch(RUNTIME_PROFILES.find((profile) => profile.id === 'on_demand').description, /CF Containers \/ Cloud Run/);
+});
+
+
+describe('agentsamd state directory overrides', () => {
+  it('keeps runtime receipts, binary installs and local credentials under AGENTSAM_HOME', () => {
+    const home = path.join(os.tmpdir(), 'default-home');
+    const override = path.join(os.tmpdir(), 'agentsam-customer-state');
+    const env = { AGENTSAM_HOME: override };
+    assert.equal(agentsamHomeDir(home, env), override);
+    assert.equal(runtimeStateDir(home, env), path.join(override, 'runtime'));
+  });
 });

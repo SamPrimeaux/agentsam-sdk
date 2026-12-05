@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTerminalRuntimeHandlers } from './terminal-runtime-host.js';
+import { mintVaultMasterKeyV1 } from '@inneranimalmedia/agentsam-vault';
 
 const ACCOUNT = 'acct_owner';
 const connection = {
@@ -13,10 +14,18 @@ const connection = {
   hostname: 'machine', platform: 'darwin', arch: 'arm64', capabilities_json: '{"exec":true}', last_seen_at: 1,
 };
 
-function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null } = {}) {
+function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null, storagePrefix = 'terminal-outputs/', retentionDays = '3' } = {}) {
   const jobs = new Map();
   const objects = new Map();
   const calls = [];
+  const masterKey = mintVaultMasterKeyV1();
+  const storageBucket = {
+    async put(key, value) { objects.set(key, new Uint8Array(value)); },
+    async get(key) {
+      const value = objects.get(key);
+      return value == null ? null : { size: value.byteLength, async arrayBuffer() { return value.slice().buffer; } };
+    },
+  };
   const DB = {
     prepare(sql) {
       return {
@@ -64,15 +73,11 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
   };
   const env = {
     DB,
+    VAULT_MASTER_KEY: masterKey,
+    TERMINAL_OUTPUT_STORAGE_PREFIX: storagePrefix,
+    TERMINAL_OUTPUT_RETENTION_DAYS: retentionDays,
     ...(bridgeKey ? { AGENTSAM_BRIDGE_KEY: bridgeKey } : {}),
-    TERMINAL_OUTPUTS_BUCKET: 'iam-platform',
-    TERMINAL_OUTPUTS: {
-      async put(key, value) { objects.set(key, String(value)); },
-      async get(key) {
-        const value = objects.get(key);
-        return value == null ? null : { size: Buffer.byteLength(value), async text() { return value; } };
-      },
-    },
+    ARTIFACTS: storageBucket,
     RUNTIME_FETCH: fetchImpl || (async (url, init) => {
       calls.push({ kind: 'execute', url, init });
       return new Response(JSON.stringify({ exit_code: 0, stdout: 'machine-output', stderr: '', duration_ms: 12 }), {
@@ -80,7 +85,7 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
       });
     }),
   };
-  return { env, jobs, objects, calls };
+  return { env, jobs, objects, calls, storageBucket };
 }
 
 const entry = (tool, args = {}, accountId = ACCOUNT) => ({
@@ -88,6 +93,33 @@ const entry = (tool, args = {}, accountId = ACCOUNT) => ({
   args,
   context: { accountId },
   ...tool,
+});
+
+test('terminal output writes through the existing ARTIFACTS binding without a bucket-registry lookup', async () => {
+  const state = makeEnv();
+  const handlers = createTerminalRuntimeHandlers(state.env);
+  const result = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { command: 'pwd' },
+    context: { accountId: ACCOUNT },
+  });
+  const key = `terminal-outputs/v1/${ACCOUNT}/${result.job_id}/output.bin.enc`;
+  assert.equal(state.objects.has(key), true);
+  assert.equal(typeof state.env.ARTIFACTS.put, 'function');
+  assert.equal(state.calls.some((call) => call.kind === 'storage_resource'), false);
+});
+
+test('terminal execution fails before running when the existing ARTIFACTS binding is unavailable', async () => {
+  const state = makeEnv();
+  delete state.env.ARTIFACTS;
+  const handlers = createTerminalRuntimeHandlers(state.env);
+  await assert.rejects(() => handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { command: 'pwd' },
+    context: { accountId: ACCOUNT },
+  }), { code: 'terminal_artifact_storage_unavailable' });
+  assert.equal(state.calls.some((call) => call.kind === 'execute'), false);
+  assert.equal(state.jobs.size, 0);
 });
 
 test('terminal execution uses the account-selected connection and persists a scoped output artifact', async () => {
@@ -101,13 +133,19 @@ test('terminal execution uses the account-selected connection and persists a sco
   assert.equal(result.connection_id, 'conn_local');
   assert.equal(result.exit_code, 0);
   assert.equal(result.stdout, 'machine-output');
+  assert.equal(result.stdout_truncated, false);
+  assert.equal(result.output_available, true);
+  assert.equal('output_ref' in result, false);
   assert.match(result.job_id, /^tjob_/);
-  assert.equal(result.output_ref, `r2://iam-platform/terminal-jobs/v1/${ACCOUNT}/${result.job_id}/output.json`);
+  const expectedRef = `terminal-outputs/v1/${ACCOUNT}/${result.job_id}/output.bin.enc`;
   const job = state.jobs.get(result.job_id);
   assert.equal(job.status, 'completed');
   assert.equal(job.connection_id, 'conn_local');
   assert.equal(job.instance_id, 'instance_local');
-  assert.equal(job.output_artifact_ref, result.output_ref);
+  assert.equal(job.output_artifact_ref, expectedRef);
+  const objectKey = `terminal-outputs/v1/${ACCOUNT}/${result.job_id}/output.bin.enc`;
+  assert.equal(state.objects.has(objectKey), true);
+  assert.equal(Buffer.from(state.objects.get(objectKey)).includes(Buffer.from('machine-output')), false);
   const request = state.calls.find((call) => call.kind === 'execute');
   assert.equal(request.url, 'https://machine.example/v1/exec');
   assert.deepEqual(JSON.parse(request.init.body).args, ['-c', 'pwd']);
@@ -171,10 +209,67 @@ test('terminal output retrieval is account-scoped and reads only the job-specifi
     args: { job_id: executed.job_id }, context: { accountId: ACCOUNT },
   });
   assert.equal(output.output_available, true);
-  assert.equal(output.output.stdout, 'machine-output');
+  assert.equal(output.stream, 'stdout');
+  assert.equal(output.text, 'machine-output');
+  assert.equal(output.has_more, false);
   await assert.rejects(() => handlers['terminal.output.get']({
     args: { job_id: executed.job_id }, context: { accountId: 'acct_other' },
   }), { code: 'terminal_job_not_found' });
+});
+
+test('terminal output is encrypted in the existing ARTIFACTS bucket and can be retrieved in bounded pages', async () => {
+  const longOutput = 'x'.repeat(22000);
+  const state = makeEnv({ fetchImpl: async () => new Response(JSON.stringify({
+    exit_code: 0, stdout: longOutput, stderr: 'warning-output', duration_ms: 12,
+  }), { status: 200, headers: { 'content-type': 'application/json' } }) });
+  const handlers = createTerminalRuntimeHandlers(state.env);
+  const executed = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { command: 'generate-test-output' }, context: { accountId: ACCOUNT },
+  });
+  assert.equal(executed.stdout.length, 4000);
+  assert.equal(executed.stdout_truncated, true);
+  assert.equal(executed.output_available, true);
+
+  const first = await handlers['terminal.output.get']({
+    args: { job_id: executed.job_id, stream: 'stdout', offset: 0, limit: 8000 },
+    context: { accountId: ACCOUNT },
+  });
+  assert.equal(first.text.length, 8000);
+  assert.equal(first.next_offset, 8000);
+  assert.equal(first.has_more, true);
+
+  const second = await handlers['terminal.output.get']({
+    args: { job_id: executed.job_id, stream: 'stdout', offset: first.next_offset, limit: 8000 },
+    context: { accountId: ACCOUNT },
+  });
+  assert.equal(second.text.length, 8000);
+  assert.equal(second.next_offset, 16000);
+  assert.equal(second.has_more, true);
+
+  const final = await handlers['terminal.output.get']({
+    args: { job_id: executed.job_id, stream: 'stdout', offset: second.next_offset, limit: 16000 },
+    context: { accountId: ACCOUNT },
+  });
+  assert.equal(final.text.length, 6000);
+  assert.equal(final.has_more, false);
+});
+
+test('legacy terminal output references remain unavailable without the removed bucket binding', async () => {
+  const state = makeEnv();
+  const handlers = createTerminalRuntimeHandlers(state.env);
+  const executed = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { command: 'pwd' }, context: { accountId: ACCOUNT },
+  });
+  state.jobs.get(executed.job_id).output_artifact_ref =
+    'r2://legacy-bucket/terminal-jobs/v1/' + ACCOUNT + '/' + executed.job_id + '/output.json';
+  const result = await handlers['terminal.output.get']({
+    args: { job_id: executed.job_id }, context: { accountId: ACCOUNT },
+  });
+  assert.equal(result.output_available, false);
+  assert.equal(result.output_legacy, true);
+  assert.equal('account_id' in result, false);
 });
 
 test('terminal execution requires a real selected connection and never silently substitutes a machine', async () => {

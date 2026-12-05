@@ -10,24 +10,49 @@ import { findOnPath } from '../tunnel/providers.js';
 
 export const DEFAULT_DAEMON_ADDRESS = 'http://127.0.0.1:18765';
 
-export const machineConfigPath = (home = os.homedir()) => path.join(home, '.agentsam', 'machine.json');
+function stateDir(home = os.homedir(), env = process.env) {
+  const override = String(env?.AGENTSAM_HOME || '').trim();
+  return override ? path.resolve(override) : path.join(home, '.agentsam');
+}
 
-export function readMachineConfig(home = os.homedir()) {
+export const machineConfigPath = (home = os.homedir(), env = process.env) => path.join(stateDir(home, env), 'machine.json');
+export const runtimeTokenPath = (home = os.homedir(), env = process.env) => path.join(stateDir(home, env), 'agentsamd.token');
+
+export function writeRuntimeToken(token, home = os.homedir(), env = process.env) {
+  const value = String(token || '').trim();
+  if (!/^[a-f0-9]{64}$/i.test(value)) throw new Error('The pairing response did not include a valid agentsamd runtime token.');
+  const file = runtimeTokenPath(home, env);
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const temporary = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(temporary, value + '\n', { mode: 0o600 });
+  fs.renameSync(temporary, file);
+  try { fs.chmodSync(file, 0o600); } catch { /* platform may not support chmod */ }
+  return file;
+}
+
+export function readMachineConfig(home = os.homedir(), env = process.env) {
   try {
-    const cfg = JSON.parse(fs.readFileSync(machineConfigPath(home), 'utf8'));
+    const cfg = JSON.parse(fs.readFileSync(machineConfigPath(home, env), 'utf8'));
     return cfg && cfg.server && cfg.credential && cfg.connectionId ? cfg : null;
   } catch { return null; }
 }
 
-export function writeMachineConfig(cfg, home = os.homedir()) {
-  const file = machineConfigPath(home);
+export function writeMachineConfig(cfg, home = os.homedir(), env = process.env) {
+  const file = machineConfigPath(home, env);
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
+  const temporary = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(temporary, JSON.stringify(cfg, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(temporary, file);
+  try { fs.chmodSync(file, 0o600); } catch { /* platform may not support chmod */ }
   return file;
 }
 
-export function removeMachineConfig(home = os.homedir()) {
-  try { fs.unlinkSync(machineConfigPath(home)); return true; } catch { return false; }
+export function removeMachineConfig(home = os.homedir(), env = process.env) {
+  let removed = false;
+  for (const file of [machineConfigPath(home, env), runtimeTokenPath(home, env)]) {
+    try { fs.unlinkSync(file); removed = true; } catch { /* already absent */ }
+  }
+  return removed;
 }
 
 export function normalizeServer(value) {
@@ -72,8 +97,18 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
     }
     throw new Error(`Pairing was refused (${result.status}${result.payload.error ? ': ' + result.payload.error : ''}).`);
   }
+  if (!result.payload.connectionId || !result.payload.instanceId || !result.payload.credential) {
+    throw new Error('The pairing response was incomplete. Create a new pairing code and try again.');
+  }
   const cfg = { server: origin, connectionId: result.payload.connectionId, instanceId: result.payload.instanceId, credential: result.payload.credential, endpointUrl: result.payload.endpointUrl || endpointUrl };
-  return { cfg, file: writeMachineConfig(cfg, home) };
+  const file = writeMachineConfig(cfg, home, env);
+  try {
+    const tokenFile = writeRuntimeToken(result.payload.runtimeToken, home, env);
+    return { cfg, file, tokenFile };
+  } catch (error) {
+    removeMachineConfig(home, env);
+    throw error;
+  }
 }
 
 /** Heartbeat. tunnel: { provider, publicUrl } while up, null to clear, undefined to leave alone. */

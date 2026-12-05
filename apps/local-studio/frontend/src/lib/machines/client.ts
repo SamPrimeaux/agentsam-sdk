@@ -5,6 +5,9 @@ export type Machine = {
   connectionId: string;
   name: string;
   provider: string;
+  substrate: 'host' | 'vm' | 'container' | string;
+  providerProduct: string | null;
+  executionLane: 'local' | 'remote' | null;
   status: string;
   hostname: string | null;
   platform: string | null;
@@ -45,18 +48,23 @@ const MESSAGES: Record<string, string> = {
   machine_not_found: "That machine no longer exists.",
   machine_name_required: "Enter a name.",
   machine_priority_invalid: "Priority must be a whole number from 0 to 1000.",
-  machine_endpoint_invalid: "Enter a valid http(s) address.",
-  machine_tunnel_url_invalid: "A tunnel address must start with https://.",
+  machine_endpoint_invalid: "Enter a valid public HTTPS address.",
+  machine_endpoint_https_required: "Remote machine addresses must use HTTPS.",
+  machine_endpoint_not_public: "Use a publicly reachable host, not a private network address.",
+  machine_runtime_not_configured: "Pair the machine before enabling remote execution.",
+  machine_tunnel_url_invalid: "A tunnel address must be a publicly reachable HTTPS URL.",
+  machine_execution_lane_invalid: "Choose whether this machine is local or remote.",
+  machine_substrate_invalid: "Choose a supported machine type.",
 };
 export function machineErrorMessage(code?: string): string {
   return (code && MESSAGES[code]) || "That didn't work. Try again.";
 }
 
 export const listMachines = () => machineRequest<{ machines: Machine[] }>("/api/machines").then(value => value.machines);
-export const createMachineEnrollment = (name: string) => machineRequest<MachineEnrollment>("/api/machines", "POST", { name });
+export const createMachineEnrollment = (input: { name: string; executionLane: 'local' | 'remote'; substrate: 'host' | 'vm' | 'container' }) => machineRequest<MachineEnrollment>("/api/machines", "POST", input);
 export const updateMachine = (id: string, patch: MachinePatch) => machineRequest<unknown>(`/api/machines/${id}`, "PATCH", patch);
 export const removeMachine = (id: string) => machineRequest<unknown>(`/api/machines/${id}`, "DELETE");
-export const rotateMachineCredential = (id: string) => machineRequest<{ credential: string }>(`/api/machines/${id}/rotate`, "POST", {});
+export const rotateMachineCredential = (id: string) => machineRequest<{ instanceId: string; connectionId: string; code: string; expiresAt: number }>(`/api/machines/${id}/rotate`, "POST", {});
 export const revokeMachineCredentials = (id: string) => machineRequest<unknown>(`/api/machines/${id}/revoke`, "POST", {});
 export const setMachineTunnel = (id: string, tunnel: { provider?: string; publicUrl: string } | null) =>
   tunnel ? machineRequest<unknown>(`/api/machines/${id}/tunnel`, "PUT", tunnel) : machineRequest<unknown>(`/api/machines/${id}/tunnel`, "DELETE");

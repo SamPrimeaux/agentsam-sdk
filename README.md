@@ -312,6 +312,14 @@ Workers, ingest customer repositories, schedule scans, or supply end-user author
 The fetch-only `/knowledge-service-client` export can be used by a Worker after the host
 authorizes its caller. Other local tooling uses Node APIs.
 
+## AgentSam Remote Control
+
+AgentSamRC is an installable AgentSam plugin/runtime capability that connects the existing
+plugin/MCP authorization system to enrolled AgentSam machines. It uses the existing Worker
+host and does not replace InnerAnimalMedia MCP or require a second Worker deployment.
+See the [AgentSam Remote Control install and operator guide](docs/agentsam-remote-control/README.md)
+and its [architecture boundaries](docs/agentsam-remote-control/ARCHITECTURE.md).
+
 ## Host integration and ownership
 
 Deterministic SDK capabilities remain useful without a model. The installed CLI adds a portable local

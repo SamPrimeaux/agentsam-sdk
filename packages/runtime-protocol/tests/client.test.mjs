@@ -102,3 +102,39 @@ test('runtime client refuses foreign rows from a mis-scoped store', async () => 
     code: 'runtime_connection_account_mismatch',
   });
 });
+
+test('agentsamd adapter sends the Vault-resolved machine token only to the selected runtime endpoint', async () => {
+  const { ADAPTERS } = await import('../src/dispatch.js');
+  const calls = [];
+  const machine = {
+    ...local,
+    runtime_adapter: 'agentsamd',
+    credential_ref: 'usec_machine_runtime',
+    auth_mode: 'connection_token',
+    endpoint_url: 'https://machine.example',
+  };
+  const client = createRuntimeClient({
+    connectionStore: async () => [machine],
+    credentialResolver: {
+      async resolveById(query) {
+        assert.equal(query.accountId, accountId);
+        assert.equal(query.credentialId, 'usec_machine_runtime');
+        assert.equal(query.purpose, 'terminal.runtime');
+        return { value: 'machine-runtime-secret', source: 'vault' };
+      },
+    },
+    adapters: ADAPTERS,
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ exit_code: 0, stdout: 'remote-ok', stderr: '', duration_ms: 1 }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  const result = await client.execute({ accountId, lane: 'local', job: { command: 'pwd' } });
+  assert.equal(result.stdout, 'remote-ok');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://machine.example/v1/exec');
+  assert.equal(calls[0].init.headers['X-Agentsamd-Token'], 'machine-runtime-secret');
+  assert.equal(calls[0].init.headers.authorization, undefined);
+});

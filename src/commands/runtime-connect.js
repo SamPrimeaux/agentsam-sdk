@@ -62,7 +62,7 @@ export async function runConnect(args = [], options = {}) {
   if (interactive && !flags.json) intro('Connect this computer to Local Studio');
 
   // 1. Pair (skip when already paired and no new code given).
-  let cfg = readMachineConfig(ctx.home);
+  let cfg = readMachineConfig(ctx.home, env);
   if (cfg && !flags.code) {
     line(write, `  Already connected to ${cfg.server}. (Use --code to connect to a different studio.)`);
   } else {
@@ -82,6 +82,8 @@ export async function runConnect(args = [], options = {}) {
       const paired = await pairThisMachine({ server, code, endpointUrl: flags.endpoint || DEFAULT_DAEMON_ADDRESS, ...ctx });
       cfg = paired.cfg;
       line(write, `  ✓ Paired with ${cfg.server}`);
+      line(write, `  ✓ Runtime token installed at ${paired.tokenFile}`);
+      line(write, '  If agentsamd expose is already running, restart it to load the new machine credentials.');
     } catch (error) {
       line(write, `  ✕ ${error.message}`);
       return 1;
@@ -139,7 +141,7 @@ export async function runDisconnect(args = [], options = {}) {
   const write = options.write || ((v) => process.stdout.write(v));
   const flags = parseConnectFlags(args);
   const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
-  const cfg = readMachineConfig(options.home);
+  const cfg = readMachineConfig(options.home, options.env);
   if (!cfg) { line(write, '  This computer is not connected to a Local Studio.'); return 0; }
   if (!flags.yes) {
     if (!interactive) { line(write, '  Run again with --yes to disconnect.'); return 1; }
@@ -147,7 +149,7 @@ export async function runDisconnect(args = [], options = {}) {
     if (isCancel(ok) || ok !== true) { line(write, '  Okay, nothing changed.'); return 0; }
   }
   try { await reportMachine(cfg, { tunnel: null, fetch: options.fetch }); } catch { /* the studio may be offline; still forget locally */ }
-  removeMachineConfig(options.home);
+  removeMachineConfig(options.home, options.env);
   line(write, '  ✓ Disconnected. This computer\'s secret was removed.');
   line(write, `  It stays in the list at ${cfg.server} until you remove it in Machines & Runtimes.`);
   return 0;

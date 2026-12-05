@@ -1,14 +1,17 @@
+import {
+  createAccountProviderCredentialResolver,
+  storeAccountProviderSecret,
+} from './provider-credential-runtime.js';
+
 /**
- * Machine pairing and control. A "machine" is a terminal_instances row with a
- * terminal_connections row (runtime_adapter agentsamd). Pairing never needs
- * Cloudflare: the daemon redeems a one-time code and reports where it listens
- * (a loopback address when Local Studio runs on the same computer, or any URL
- * the user exposes). Nothing here reads an environment variable or host default.
- *
- * Code and credential values are shown once and only their SHA-256 is stored.
+ * Machine pairing and control. A machine is an account-owned terminal instance
+ * plus a connection. The daemon redeems a one-time code, installs a local
+ * runtime token, and stays unavailable to remote execution until it reports a
+ * publicly reachable HTTPS endpoint.
  */
 const CODE_TTL_SECONDS = 600;
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const RUNTIME_TOKEN_PURPOSE = 'terminal.runtime';
 
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
 async function sha(value) {
@@ -20,6 +23,9 @@ function randomToken(length) {
   return [...bytes].map(byte => ALPHABET[byte % ALPHABET.length]).join('');
 }
 const nowSeconds = () => Math.floor(Date.now() / 1000);
+function randomHexToken(bytes = 32) {
+  return [...crypto.getRandomValues(new Uint8Array(bytes))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
 function cleanName(value, fallback) {
   const name = typeof value === 'string' ? value.trim().slice(0, 80) : '';
   return name || fallback;
@@ -29,65 +35,184 @@ function endpointOrNull(value) {
   let url;
   try { url = new URL(String(value)); } catch { fail('machine_endpoint_invalid'); }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') fail('machine_endpoint_invalid');
-  if (url.username || url.password) fail('machine_endpoint_invalid');
+  if (url.username || url.password || url.search || url.hash) fail('machine_endpoint_invalid');
   return url.toString().replace(/\/$/, '');
+}
+function normalizedHost(hostname) {
+  return String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+}
+function isLoopbackHost(hostname) {
+  const host = normalizedHost(hostname);
+  return host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '::' || host === '0.0.0.0' || /^127\./.test(host);
+}
+function isPrivateIpv4(host) {
+  if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return false;
+  const parts = host.split('.').map(Number);
+  if (parts.some(part => part < 0 || part > 255)) return true;
+  const [a, b] = parts;
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254)
+    || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+    || (a === 100 && b >= 64 && b <= 127) || (a === 198 && (b === 18 || b === 19))
+    || a >= 224;
+}
+function isPrivateHost(hostname) {
+  const host = normalizedHost(hostname);
+  if (isPrivateIpv4(host)) return true;
+  if (host.includes(':')) {
+    return host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe8')
+      || host.startsWith('fe9') || host.startsWith('fea') || host.startsWith('feb')
+      || host.startsWith('ff') || host.startsWith('::ffff:');
+  }
+  return host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.lan')
+    || host.endsWith('.home.arpa') || host === 'host.docker.internal' || !host.includes('.');
+}
+function remoteEndpointOrNull(value) {
+  const endpoint = endpointOrNull(value);
+  if (!endpoint) return null;
+  const url = new URL(endpoint);
+  if (isLoopbackHost(url.hostname)) return null;
+  if (url.protocol !== 'https:') fail('machine_endpoint_https_required');
+  if (isPrivateHost(url.hostname)) fail('machine_endpoint_not_public');
+  return endpoint;
 }
 function parseJson(text, fallback) {
   try { const value = JSON.parse(text); return value && typeof value === 'object' ? value : fallback; }
   catch { return fallback; }
 }
 
+async function resolveRuntimeToken(env, accountId, credentialRef) {
+  if (!credentialRef) return null;
+  try {
+    const resolver = createAccountProviderCredentialResolver(env, accountId, {
+      actor: 'agentsam:machine-lifecycle',
+    });
+    const credential = await resolver.resolveById({
+      accountId,
+      credentialId: credentialRef,
+      purpose: RUNTIME_TOKEN_PURPOSE,
+      actor: 'agentsam:machine-lifecycle',
+    });
+    return credential?.value || null;
+  } catch {
+    return null;
+  }
+}
+
+async function revokeRemoteRuntime(env, endpointUrl, runtimeToken) {
+  if (!endpointUrl || !runtimeToken) return false;
+  try {
+    const fetcher = env.RUNTIME_FETCH || fetch;
+    const response = await fetcher(new URL('/v1/auth/revoke', endpointUrl), {
+      method: 'POST',
+      headers: { 'X-Agentsamd-Token': runtimeToken },
+      signal: AbortSignal.timeout(3000),
+    });
+    return response.status === 204 || response.status === 200;
+  } catch {
+    // Server-side revocation is authoritative even when the machine is offline.
+    // Managed expose sessions also stop when the next heartbeat is rejected.
+    return false;
+  }
+}
+
+function deactivateVaultCredential(env, accountId, credentialRef, now = nowSeconds()) {
+  if (!credentialRef) return null;
+  return env.DB.prepare('UPDATE user_secrets SET is_active=0,updated_at=? WHERE id=? AND account_id=?')
+    .bind(now, credentialRef, accountId);
+}
+
 /** Create the machine shell and a one-time pairing code for it. */
 export async function mintMachineEnrollment(env, accountId, input = {}) {
   if (!accountId) fail('machine_account_required');
   const name = cleanName(input.name, 'My computer');
+  const executionLane = String(input.executionLane || input.execution_lane || 'local').trim().toLowerCase();
+  const substrate = String(input.substrate || input.machineType || 'host').trim().toLowerCase();
+  if (!['local', 'remote'].includes(executionLane)) fail('machine_execution_lane_invalid');
+  if (!['host', 'vm', 'container'].includes(substrate)) fail('machine_substrate_invalid');
   const instanceId = 'tinst_' + randomToken(16).toLowerCase();
   const connectionId = 'conn_' + randomToken(16).toLowerCase();
   const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
   const expiresAt = nowSeconds() + CODE_TTL_SECONDS;
   const existing = await env.DB.prepare(
-    'SELECT COUNT(*) AS n FROM terminal_connections WHERE account_id=? AND is_default=1').bind(accountId).first();
+    "SELECT COUNT(*) AS n FROM terminal_connections WHERE account_id=? AND is_default=1 AND json_extract(provider_metadata_json,'$.execution_lane')=?").bind(accountId, executionLane).first();
   const isDefault = Number(existing?.n || 0) === 0 ? 1 : 0;
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO terminal_instances(id,account_id,name,provider,substrate,status)
-      VALUES (?,?,?,'local','host','provisioning')`).bind(instanceId, accountId, name),
-    env.DB.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_default,is_active,priority)
-      VALUES (?,?,?,?,'agentsamd','pairing','connection_token',?,0,50)`).bind(connectionId, accountId, instanceId, name, isDefault),
+    env.DB.prepare(`INSERT INTO terminal_instances(id,account_id,name,provider,substrate,provider_product,status,metadata_json)
+      VALUES (?,?,?,'agentsam',?,'agentsamd','provisioning',?)`).bind(instanceId, accountId, name, substrate, JSON.stringify({ execution_lane: executionLane })),
+    env.DB.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_default,is_active,priority,provider_metadata_json)
+      VALUES (?,?,?,?,'agentsamd','pairing','connection_token',?,0,50,?)`).bind(connectionId, accountId, instanceId, name, isDefault, JSON.stringify({ execution_lane: executionLane, machine_runtime: 'agentsamd' })),
     env.DB.prepare(`INSERT INTO terminal_enrollment_tokens(token_hash,account_id,instance_id,connection_id,created_by_account_id,expires_at)
       VALUES (?,?,?,?,?,?)`).bind(await sha(code), accountId, instanceId, connectionId, accountId, expiresAt),
   ]);
   return { instanceId, connectionId, name, code, expiresAt };
 }
 
-/** The daemon trades the code for a credential. Succeeds at most once. */
+/** The daemon trades the code for its machine credential and local runtime token. */
 export async function redeemMachineEnrollment(env, input = {}) {
   const code = typeof input.code === 'string' ? input.code.trim() : '';
   if (!code) fail('machine_code_required');
-  const endpointUrl = endpointOrNull(input.endpointUrl);
+  const endpointUrl = remoteEndpointOrNull(input.endpointUrl);
   const hash = await sha(code);
   const now = nowSeconds();
   const claimed = await env.DB.prepare(
     `UPDATE terminal_enrollment_tokens SET consumed_at=? WHERE token_hash=? AND consumed_at IS NULL AND expires_at>?`)
     .bind(now, hash, now).run();
   if (Number(claimed?.meta?.changes || 0) !== 1) fail('machine_code_invalid_or_used');
-  const token = await env.DB.prepare(
-    'SELECT account_id,instance_id,connection_id FROM terminal_enrollment_tokens WHERE token_hash=?').bind(hash).first();
+  const token = await env.DB.prepare(`
+    SELECT t.account_id,t.instance_id,t.connection_id,c.credential_ref
+      FROM terminal_enrollment_tokens t
+      JOIN terminal_connections c ON c.account_id=t.account_id AND c.id=t.connection_id
+     WHERE t.token_hash=? LIMIT 1`).bind(hash).first();
+  if (!token?.account_id || !token?.connection_id) fail('machine_code_invalid_or_used');
+
   const credential = 'agsc_' + randomToken(40);
+  const runtimeToken = randomHexToken(32);
   const capabilities = input.capabilities && typeof input.capabilities === 'object' && !Array.isArray(input.capabilities)
     ? input.capabilities : {};
   const text = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '') || null;
-  await env.DB.batch([
-    env.DB.prepare(`INSERT INTO terminal_connection_credentials(account_id,connection_id,credential_hash,prefix)
-      VALUES (?,?,?,?)`).bind(token.account_id, token.connection_id, await sha(credential), credential.slice(0, 9)),
-    env.DB.prepare(`UPDATE terminal_instances SET hostname=?,platform=?,arch=?,default_shell=?,capabilities_json=?,
-      status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=?`)
-      .bind(text(input.hostname, 120), text(input.platform, 40), text(input.arch, 40), text(input.defaultShell, 200),
-        JSON.stringify(capabilities), now, now, token.account_id, token.instance_id),
-    env.DB.prepare(`UPDATE terminal_connections SET transport=?,endpoint_url=?,is_active=1,health_status='unknown',updated_at=?
-      WHERE account_id=? AND id=?`)
-      .bind(endpointUrl ? 'direct_https' : 'pairing', endpointUrl, now, token.account_id, token.connection_id),
-  ]);
-  return { connectionId: token.connection_id, instanceId: token.instance_id, credential, endpointUrl };
+  let runtimeCredential = null;
+  try {
+    runtimeCredential = await storeAccountProviderSecret(env, token.account_id, {
+      provider: 'agentsamd',
+      secretName: `machine-${token.connection_id}-runtime-${randomToken(8).toLowerCase()}`,
+      value: runtimeToken,
+      kind: 'app_secret',
+      secretType: 'token',
+      description: `Local runtime authentication for ${text(input.hostname, 120) || 'paired machine'}`,
+      purpose: RUNTIME_TOKEN_PURPOSE,
+      resourceScope: token.connection_id,
+      scopes: ['terminal.execute'],
+      actor: 'agentsam:machine-pairing',
+    });
+    const statements = [
+      env.DB.prepare('UPDATE terminal_connection_credentials SET revoked_at_unix=? WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL')
+        .bind(now, token.account_id, token.connection_id),
+      env.DB.prepare(`INSERT INTO terminal_connection_credentials(account_id,connection_id,credential_hash,prefix)
+        VALUES (?,?,?,?)`).bind(token.account_id, token.connection_id, await sha(credential), credential.slice(0, 9)),
+      env.DB.prepare(`UPDATE terminal_instances SET hostname=?,platform=?,arch=?,default_shell=?,capabilities_json=?,
+        status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=?`)
+        .bind(text(input.hostname, 120), text(input.platform, 40), text(input.arch, 40), text(input.defaultShell, 200),
+          JSON.stringify(capabilities), now, now, token.account_id, token.instance_id),
+      env.DB.prepare(`UPDATE terminal_connections SET transport=?,endpoint_url=?,credential_ref=?,auth_mode='connection_token',
+        is_active=?,health_status='unknown',health_checked_at=NULL,health_error=NULL,updated_at=? WHERE account_id=? AND id=?`)
+        .bind(endpointUrl ? 'direct_https' : 'pairing', endpointUrl, runtimeCredential.credentialId,
+          endpointUrl ? 1 : 0, now, token.account_id, token.connection_id),
+    ];
+    const deactivatePrevious = deactivateVaultCredential(env, token.account_id, token.credential_ref, now);
+    if (deactivatePrevious) statements.push(deactivatePrevious);
+    await env.DB.batch(statements);
+  } catch (error) {
+    if (runtimeCredential?.credentialId) {
+      try { await deactivateVaultCredential(env, token.account_id, runtimeCredential.credentialId, now)?.run(); }
+      catch { /* best-effort cleanup of an orphaned Vault secret */ }
+    }
+    try {
+      await env.DB.prepare('UPDATE terminal_enrollment_tokens SET consumed_at=NULL WHERE token_hash=? AND consumed_at=?')
+        .bind(hash, now).run();
+    } catch { /* preserve the original pairing failure */ }
+    throw error;
+  }
+  return { connectionId: token.connection_id, instanceId: token.instance_id, credential, runtimeToken, endpointUrl };
 }
 
 /** Verify the credential the daemon presents on later calls. */
@@ -98,12 +223,13 @@ export async function authenticateMachine(env, credential) {
      WHERE credential_hash=? AND revoked_at_unix IS NULL AND (expires_at_unix IS NULL OR expires_at_unix>?)`)
     .bind(await sha(credential), nowSeconds()).first();
   if (!row) return null;
-  await env.DB.prepare('UPDATE terminal_connection_credentials SET last_used_at_unix=? WHERE id=?').bind(nowSeconds(), row.id).run();
+  await env.DB.prepare('UPDATE terminal_connection_credentials SET last_used_at_unix=? WHERE id=?')
+    .bind(nowSeconds(), row.id).run();
   return { accountId: row.account_id, connectionId: row.connection_id };
 }
 
 export async function listMachines(env, accountId) {
-  const rows = await env.DB.prepare(`SELECT i.id AS instance_id,i.provider,i.status,i.hostname,i.platform,i.arch,
+  const rows = await env.DB.prepare(`SELECT i.id AS instance_id,i.provider,i.substrate,i.provider_product,i.status,i.hostname,i.platform,i.arch,
       i.capabilities_json,i.last_seen_at,c.id AS connection_id,c.name,c.runtime_adapter,c.transport,c.endpoint_url,c.is_default,c.is_active,
       c.priority,c.health_status,c.health_checked_at,c.provider_metadata_json,
       (SELECT COUNT(*) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id AND k.revoked_at_unix IS NULL) AS active_credentials,
@@ -112,6 +238,8 @@ export async function listMachines(env, accountId) {
     WHERE i.account_id=? ORDER BY c.priority,c.name,c.id`).bind(accountId).all();
   return (rows.results || []).map(row => ({
     instanceId: row.instance_id, connectionId: row.connection_id, name: row.name, provider: row.provider,
+    substrate: row.substrate, providerProduct: row.provider_product,
+    executionLane: parseJson(row.provider_metadata_json, {}).execution_lane || parseJson(row.metadata_json, {}).execution_lane || null,
     status: row.status, hostname: row.hostname, platform: row.platform, arch: row.arch,
     capabilities: parseJson(row.capabilities_json, {}), lastSeenAt: row.last_seen_at,
     runtimeAdapter: row.runtime_adapter, transport: row.transport, endpointUrl: row.endpoint_url,
@@ -123,8 +251,8 @@ export async function listMachines(env, accountId) {
 }
 
 async function ownedConnection(env, accountId, connectionId) {
-  const row = await env.DB.prepare('SELECT id,instance_id,provider_metadata_json FROM terminal_connections WHERE account_id=? AND id=?')
-    .bind(accountId, connectionId).first();
+  const row = await env.DB.prepare(`SELECT id,instance_id,runtime_adapter,credential_ref,endpoint_url,is_active,provider_metadata_json
+    FROM terminal_connections WHERE account_id=? AND id=?`).bind(accountId, connectionId).first();
   if (!row) fail('machine_not_found');
   return row;
 }
@@ -144,66 +272,111 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
     if (!Number.isInteger(priority) || priority < 0 || priority > 1000) fail('machine_priority_invalid');
     statements.push(env.DB.prepare('UPDATE terminal_connections SET priority=?,updated_at=? WHERE account_id=? AND id=?').bind(priority, now, accountId, connectionId));
   }
-  if (patch.isActive !== undefined) {
-    statements.push(env.DB.prepare('UPDATE terminal_connections SET is_active=?,updated_at=? WHERE account_id=? AND id=?').bind(patch.isActive === true ? 1 : 0, now, accountId, connectionId));
-  }
-  if (patch.endpointUrl !== undefined) {
-    const endpoint = endpointOrNull(patch.endpointUrl);
-    statements.push(env.DB.prepare('UPDATE terminal_connections SET endpoint_url=?,transport=?,updated_at=? WHERE account_id=? AND id=?')
-      .bind(endpoint, endpoint ? 'direct_https' : 'pairing', now, accountId, connectionId));
+  if (patch.endpointUrl !== undefined || patch.isActive !== undefined) {
+    const endpoint = patch.endpointUrl !== undefined ? remoteEndpointOrNull(patch.endpointUrl) : connection.endpoint_url;
+    const active = patch.isActive !== undefined ? patch.isActive === true : Boolean(endpoint);
+    if (active && (!endpoint || !connection.credential_ref)) fail('machine_runtime_not_configured');
+    statements.push(env.DB.prepare(`UPDATE terminal_connections SET endpoint_url=?,transport=?,is_active=?,
+      health_status=?,health_error=?,updated_at=? WHERE account_id=? AND id=?`)
+      .bind(endpoint, endpoint ? 'direct_https' : 'pairing', active ? 1 : 0,
+        active ? 'unknown' : 'unreachable', active ? null : 'machine_disabled', now, accountId, connectionId));
   }
   if (patch.isDefault === true) {
-    statements.push(env.DB.prepare('UPDATE terminal_connections SET is_default=0,updated_at=? WHERE account_id=? AND is_default=1').bind(now, accountId));
+    const metadata = parseJson(connection.provider_metadata_json, {});
+    const lane = String(metadata.execution_lane || 'local');
+    statements.push(env.DB.prepare("UPDATE terminal_connections SET is_default=0,updated_at=? WHERE account_id=? AND is_default=1 AND json_extract(provider_metadata_json,'$.execution_lane')=?").bind(now, accountId, lane));
     statements.push(env.DB.prepare('UPDATE terminal_connections SET is_default=1,updated_at=? WHERE account_id=? AND id=?').bind(now, accountId, connectionId));
   }
   if (statements.length) await env.DB.batch(statements);
   return { connectionId };
 }
 
-/** Revoke every live credential and issue a new one (shown once). */
+/** Rotate by issuing a new one-time pairing code; the daemon installs fresh credentials when it redeems it. */
 export async function rotateMachineCredential(env, accountId, connectionId) {
-  await ownedConnection(env, accountId, connectionId);
+  const connection = await ownedConnection(env, accountId, connectionId);
+  const runtimeToken = await resolveRuntimeToken(env, accountId, connection.credential_ref);
+  const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
+  const expiresAt = nowSeconds() + CODE_TTL_SECONDS;
   const now = nowSeconds();
-  const previous = await env.DB.prepare(
-    'SELECT id FROM terminal_connection_credentials WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL ORDER BY created_at_unix DESC LIMIT 1')
-    .bind(accountId, connectionId).first();
-  const credential = 'agsc_' + randomToken(40);
-  await env.DB.batch([
+  const statements = [
+    env.DB.prepare(`INSERT INTO terminal_enrollment_tokens(token_hash,account_id,instance_id,connection_id,created_by_account_id,expires_at)
+      VALUES (?,?,?,?,?,?)`)
+      .bind(await sha(code), accountId, connection.instance_id, connectionId, accountId, expiresAt),
     env.DB.prepare('UPDATE terminal_connection_credentials SET revoked_at_unix=? WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL')
       .bind(now, accountId, connectionId),
-    env.DB.prepare(`INSERT INTO terminal_connection_credentials(account_id,connection_id,credential_hash,prefix,rotated_from_id)
-      VALUES (?,?,?,?,?)`).bind(accountId, connectionId, await sha(credential), credential.slice(0, 9), previous?.id || null),
-  ]);
-  return { connectionId, credential };
+    env.DB.prepare(`UPDATE terminal_connections SET credential_ref=NULL,is_active=0,endpoint_url=NULL,transport='pairing',
+      health_status='unreachable',health_error='machine_repair_required',updated_at=? WHERE account_id=? AND id=?`)
+      .bind(now, accountId, connectionId),
+    env.DB.prepare(`UPDATE terminal_instances SET status='provisioning',updated_at=? WHERE account_id=? AND id=?`)
+      .bind(now, accountId, connection.instance_id),
+  ];
+  const deactivate = deactivateVaultCredential(env, accountId, connection.credential_ref, now);
+  if (deactivate) statements.push(deactivate);
+  await env.DB.batch(statements);
+  await revokeRemoteRuntime(env, connection.endpoint_url, runtimeToken);
+  return { connectionId, instanceId: connection.instance_id, code, expiresAt };
 }
 
 export async function revokeMachineCredentials(env, accountId, connectionId) {
-  await ownedConnection(env, accountId, connectionId);
-  await env.DB.prepare('UPDATE terminal_connection_credentials SET revoked_at_unix=? WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL')
-    .bind(nowSeconds(), accountId, connectionId).run();
-  return { connectionId };
+  const connection = await ownedConnection(env, accountId, connectionId);
+  const runtimeToken = await resolveRuntimeToken(env, accountId, connection.credential_ref);
+  const now = nowSeconds();
+  const statements = [
+    env.DB.prepare('UPDATE terminal_connection_credentials SET revoked_at_unix=? WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL')
+      .bind(now, accountId, connectionId),
+    env.DB.prepare(`UPDATE terminal_connections SET credential_ref=NULL,is_active=0,endpoint_url=NULL,transport='pairing',health_status='unreachable',
+      health_error='machine_credentials_revoked',updated_at=? WHERE account_id=? AND id=?`).bind(now, accountId, connectionId),
+    env.DB.prepare(`UPDATE terminal_instances SET status='offline',updated_at=? WHERE account_id=? AND id=?`)
+      .bind(now, accountId, connection.instance_id),
+  ];
+  const deactivate = deactivateVaultCredential(env, accountId, connection.credential_ref, now);
+  if (deactivate) statements.push(deactivate);
+  await env.DB.batch(statements);
+  const remoteRevoked = await revokeRemoteRuntime(env, connection.endpoint_url, runtimeToken);
+  return { connectionId, remoteRevoked };
 }
 
 /** Removing the instance cascades to its connections, credentials and codes. */
 export async function removeMachine(env, accountId, connectionId) {
   const connection = await ownedConnection(env, accountId, connectionId);
+  const runtimeToken = await resolveRuntimeToken(env, accountId, connection.credential_ref);
+  const deactivate = deactivateVaultCredential(env, accountId, connection.credential_ref);
+  if (deactivate) await deactivate.run();
   await env.DB.prepare('DELETE FROM terminal_instances WHERE account_id=? AND id=?').bind(accountId, connection.instance_id).run();
-  return { connectionId };
+  const remoteRevoked = await revokeRemoteRuntime(env, connection.endpoint_url, runtimeToken);
+  return { connectionId, remoteRevoked };
 }
 
 /** Record a tunnel the daemon reports (or the user supplies) for a machine. */
 export async function setMachineTunnel(env, accountId, connectionId, tunnel) {
   const connection = await ownedConnection(env, accountId, connectionId);
   const metadata = parseJson(connection.provider_metadata_json, {});
-  if (tunnel == null) delete metadata.tunnel;
-  else {
-    const publicUrl = endpointOrNull(tunnel.publicUrl);
-    if (!publicUrl || !publicUrl.startsWith('https://')) fail('machine_tunnel_url_invalid');
+  const now = nowSeconds();
+  if (tunnel == null || tunnel.status === 'stopped') {
+    delete metadata.tunnel;
+    if (connection.runtime_adapter === 'agentsamd') {
+      await env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=?,endpoint_url=NULL,transport='pairing',
+        is_active=0,health_status='unreachable',health_error='machine_tunnel_disconnected',updated_at=?
+        WHERE account_id=? AND id=?`).bind(JSON.stringify(metadata), now, accountId, connectionId).run();
+    } else {
+      await env.DB.prepare('UPDATE terminal_connections SET provider_metadata_json=?,updated_at=? WHERE account_id=? AND id=?')
+        .bind(JSON.stringify(metadata), now, accountId, connectionId).run();
+    }
+  } else {
+    if (connection.runtime_adapter === 'agentsamd' && !connection.credential_ref) fail('machine_runtime_not_configured');
+    const publicUrl = remoteEndpointOrNull(tunnel.publicUrl);
+    if (!publicUrl) fail('machine_tunnel_url_invalid');
     const provider = typeof tunnel.provider === 'string' && /^[a-z0-9_-]{1,40}$/.test(tunnel.provider) ? tunnel.provider : 'custom';
-    metadata.tunnel = { provider, publicUrl, status: tunnel.status === 'stopped' ? 'stopped' : 'running', updatedAt: nowSeconds() };
+    metadata.tunnel = { provider, publicUrl, status: 'running', updatedAt: now };
+    if (connection.runtime_adapter === 'agentsamd') {
+      await env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=?,endpoint_url=?,transport='direct_https',
+        is_active=1,health_status='unknown',health_checked_at=NULL,health_error=NULL,updated_at=?
+        WHERE account_id=? AND id=?`).bind(JSON.stringify(metadata), publicUrl, now, accountId, connectionId).run();
+    } else {
+      await env.DB.prepare('UPDATE terminal_connections SET provider_metadata_json=?,updated_at=? WHERE account_id=? AND id=?')
+        .bind(JSON.stringify(metadata), now, accountId, connectionId).run();
+    }
   }
-  await env.DB.prepare('UPDATE terminal_connections SET provider_metadata_json=?,updated_at=? WHERE account_id=? AND id=?')
-    .bind(JSON.stringify(metadata), nowSeconds(), accountId, connectionId).run();
   return { connectionId, tunnel: metadata.tunnel || null };
 }
 
@@ -215,14 +388,17 @@ export async function reportMachine(env, credential, report = {}) {
   const identity = await authenticateMachine(env, credential);
   if (!identity) fail('machine_credential_invalid');
   const now = nowSeconds();
-  const statements = [
-    env.DB.prepare(`UPDATE terminal_connections SET health_status='healthy',health_checked_at=?,health_error=NULL,updated_at=?
-      WHERE account_id=? AND id=?`).bind(now, now, identity.accountId, identity.connectionId),
-    env.DB.prepare(`UPDATE terminal_instances SET last_seen_at=?,status='ready',updated_at=?
-      WHERE account_id=? AND id=(SELECT instance_id FROM terminal_connections WHERE account_id=? AND id=?)`)
-      .bind(now, now, identity.accountId, identity.accountId, identity.connectionId),
-  ];
-  await env.DB.batch(statements);
-  if (report.tunnel !== undefined) await setMachineTunnel(env, identity.accountId, identity.connectionId, report.tunnel);
+  await env.DB.prepare(`UPDATE terminal_instances SET last_seen_at=?,status='ready',updated_at=?
+    WHERE account_id=? AND id=(SELECT instance_id FROM terminal_connections WHERE account_id=? AND id=?)`)
+    .bind(now, now, identity.accountId, identity.accountId, identity.connectionId).run();
+  if (report.tunnel !== undefined) {
+    await setMachineTunnel(env, identity.accountId, identity.connectionId, report.tunnel);
+  } else {
+    await env.DB.prepare(`UPDATE terminal_connections SET
+      health_status=CASE WHEN is_active=1 AND endpoint_url IS NOT NULL THEN 'healthy' ELSE 'unknown' END,
+      health_checked_at=CASE WHEN is_active=1 AND endpoint_url IS NOT NULL THEN ? ELSE health_checked_at END,
+      health_error=NULL,updated_at=? WHERE account_id=? AND id=?`)
+      .bind(now, now, identity.accountId, identity.connectionId).run();
+  }
   return { connectionId: identity.connectionId, reportedAt: now };
 }

@@ -1,8 +1,16 @@
 import { createRuntimeClient, selectRuntimeConnection } from '../../../../packages/runtime-protocol/src/client.js';
 import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js';
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
+import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
+const MAX_INLINE_OUTPUT_CHARS = 4000;
+const DEFAULT_OUTPUT_PAGE_CHARS = 12000;
+const MAX_OUTPUT_PAGE_CHARS = 16000;
+const OUTPUT_MAGIC = new Uint8Array([0x41, 0x53, 0x54, 0x4f, 0x01]);
+const OUTPUT_IV_BYTES = 12;
+const outputEncoder = new TextEncoder();
+const outputDecoder = new TextDecoder();
 const clean = (value) => String(value ?? '').trim();
 
 function parseObject(value) {
@@ -95,21 +103,104 @@ function runtimeClient(env, accountId) {
   });
 }
 
-function outputBucketName(env) {
-  const name = clean(env.TERMINAL_OUTPUTS_BUCKET);
-  if (!name) throw fail('terminal_output_bucket_not_configured');
-  return name;
+function terminalOutputPrefix(env) {
+  const prefix = clean(env?.TERMINAL_OUTPUT_STORAGE_PREFIX);
+  const segments = prefix.split('/');
+  if (!/^[a-z0-9][a-z0-9/_-]*\/$/i.test(prefix)
+    || segments.some((segment, index) => segment === '..' || (segment === '' && index !== segments.length - 1))) {
+    throw fail('terminal_output_storage_config_invalid');
+  }
+  return prefix;
 }
 
-function outputKey(accountId, jobId) {
-  return `terminal-jobs/v1/${accountId}/${jobId}/output.json`;
+function terminalOutputRetentionDays(env) {
+  const days = Number(env?.TERMINAL_OUTPUT_RETENTION_DAYS);
+  if (!Number.isSafeInteger(days) || days < 1 || days > 30) {
+    throw fail('terminal_output_storage_config_invalid');
+  }
+  return days;
 }
 
-async function writeJobOutput(env, accountId, jobId, result) {
-  if (!env.TERMINAL_OUTPUTS?.put) throw fail('terminal_output_storage_unavailable');
-  const bucket = outputBucketName(env);
-  const key = outputKey(accountId, jobId);
-  const body = JSON.stringify({
+function outputKey(prefix, accountId, jobId) {
+  return `${prefix}v1/${accountId}/${jobId}/output.bin.enc`;
+}
+
+function terminalOutputStorage(env) {
+  const bucket = env?.ARTIFACTS;
+  if (typeof bucket?.put !== 'function' || typeof bucket?.get !== 'function') {
+    throw fail('terminal_artifact_storage_unavailable');
+  }
+  return bucket;
+}
+
+function outputAad(accountId, jobId) {
+  return `agentsam:terminal-output:v1:${accountId}:${jobId}`;
+}
+
+async function terminalOutputCryptoKey(env) {
+  let rawMasterKey;
+  try {
+    rawMasterKey = parseVaultMasterKeyBytes(env?.VAULT_MASTER_KEY);
+    const material = await crypto.subtle.importKey('raw', rawMasterKey, 'HKDF', false, ['deriveKey']);
+    return await crypto.subtle.deriveKey({
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: outputEncoder.encode('agentsam:terminal-output:hkdf-salt:v1'),
+      info: outputEncoder.encode('agentsam:terminal-output:aes-256-gcm:v1'),
+    }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  } catch {
+    throw fail('terminal_output_encryption_unavailable');
+  } finally {
+    rawMasterKey?.fill(0);
+  }
+}
+
+async function sealTerminalOutput(env, accountId, jobId, payload) {
+  const plaintext = outputEncoder.encode(JSON.stringify(payload));
+  if (plaintext.byteLength > MAX_OUTPUT_BYTES) throw fail('terminal_output_too_large');
+  const key = await terminalOutputCryptoKey(env);
+  const iv = crypto.getRandomValues(new Uint8Array(OUTPUT_IV_BYTES));
+  const ciphertext = new Uint8Array(await crypto.subtle.encrypt({
+    name: 'AES-GCM',
+    iv,
+    additionalData: outputEncoder.encode(outputAad(accountId, jobId)),
+  }, key, plaintext));
+  const envelope = new Uint8Array(OUTPUT_MAGIC.byteLength + iv.byteLength + ciphertext.byteLength);
+  envelope.set(OUTPUT_MAGIC, 0);
+  envelope.set(iv, OUTPUT_MAGIC.byteLength);
+  envelope.set(ciphertext, OUTPUT_MAGIC.byteLength + iv.byteLength);
+  return envelope;
+}
+
+async function openTerminalOutput(env, accountId, jobId, envelope) {
+  const bytes = envelope instanceof Uint8Array ? envelope : new Uint8Array(envelope);
+  const minimumSize = OUTPUT_MAGIC.byteLength + OUTPUT_IV_BYTES + 16;
+  if (bytes.byteLength < minimumSize || OUTPUT_MAGIC.some((value, index) => bytes[index] !== value)) {
+    throw fail('terminal_output_envelope_invalid');
+  }
+  const ivStart = OUTPUT_MAGIC.byteLength;
+  const ciphertextStart = ivStart + OUTPUT_IV_BYTES;
+  const key = await terminalOutputCryptoKey(env);
+  let plaintext;
+  try {
+    plaintext = await crypto.subtle.decrypt({
+      name: 'AES-GCM',
+      iv: bytes.slice(ivStart, ciphertextStart),
+      additionalData: outputEncoder.encode(outputAad(accountId, jobId)),
+    }, key, bytes.slice(ciphertextStart));
+  } catch {
+    throw fail('terminal_output_decryption_failed');
+  }
+  try {
+    return JSON.parse(outputDecoder.decode(plaintext));
+  } catch {
+    throw fail('terminal_output_payload_invalid');
+  }
+}
+
+async function writeJobOutput(env, bucket, prefix, accountId, jobId, result) {
+  const key = outputKey(prefix, accountId, jobId);
+  const body = await sealTerminalOutput(env, accountId, jobId, {
     schema: 'agentsam.terminal-output.v1',
     job_id: jobId,
     account_id: accountId,
@@ -121,11 +212,14 @@ async function writeJobOutput(env, accountId, jobId, result) {
     timed_out: Boolean(result.timed_out),
     duration_ms: result.duration_ms ?? null,
   });
-  await env.TERMINAL_OUTPUTS.put(key, body, {
-    httpMetadata: { contentType: 'application/json; charset=utf-8' },
-    customMetadata: { account_id: accountId, job_id: jobId, runtime_adapter: result.runtime_adapter || '' },
+  await bucket.put(key, body, {
+    httpMetadata: {
+      contentType: 'application/octet-stream',
+      cacheControl: 'private, no-store, max-age=0',
+    },
+    customMetadata: { artifact_type: 'agentsam-terminal-output', version: '1' },
   });
-  return `r2://${bucket}/${key}`;
+  return key;
 }
 
 async function executeTerminalCommand(env, entry) {
@@ -141,6 +235,9 @@ async function executeTerminalCommand(env, entry) {
   const timeoutMs = Number.isInteger(args.timeout_ms) && args.timeout_ms > 0
     ? Math.min(args.timeout_ms, 30 * 60 * 1000)
     : null;
+  const outputPrefix = terminalOutputPrefix(env);
+  const outputRetentionDays = terminalOutputRetentionDays(env);
+  const outputStorage = terminalOutputStorage(env);
   const client = runtimeClient(env, accountId);
   const candidates = await client.list({ accountId, lane });
   const selected = selectRuntimeConnection(candidates, { accountId, lane, connectionId });
@@ -170,7 +267,7 @@ async function executeTerminalCommand(env, entry) {
     let outputRef = null;
     let outputPersistError = null;
     try {
-      outputRef = await writeJobOutput(env, accountId, jobId, result);
+      outputRef = await writeJobOutput(env, outputStorage, outputPrefix, accountId, jobId, result);
     } catch (error) {
       outputPersistError = clean(error?.code || error?.message || 'output_persist_failed').slice(0, 160);
     }
@@ -190,17 +287,22 @@ async function executeTerminalCommand(env, entry) {
       jobId,
       accountId,
     ).run();
+    const stdout = String(result.stdout ?? '');
+    const stderr = String(result.stderr ?? '');
     return {
       job_id: jobId,
       connection_id: result.connection_id,
       connection_name: result.connection_name,
       runtime_adapter: result.runtime_adapter,
       exit_code: result.exit_code,
-      stdout: result.stdout ?? '',
-      stderr: result.stderr ?? '',
+      stdout: stdout.slice(0, MAX_INLINE_OUTPUT_CHARS),
+      stderr: stderr.slice(0, MAX_INLINE_OUTPUT_CHARS),
+      stdout_truncated: stdout.length > MAX_INLINE_OUTPUT_CHARS,
+      stderr_truncated: stderr.length > MAX_INLINE_OUTPUT_CHARS,
+      output_available: Boolean(outputRef),
+      output_retention_days: outputRetentionDays,
       timed_out: Boolean(result.timed_out),
       duration_ms: result.duration_ms ?? null,
-      output_ref: outputRef,
       ...(outputPersistError ? { output_warning: outputPersistError } : {}),
     };
   } catch (error) {
@@ -216,8 +318,16 @@ async function executeTerminalCommand(env, entry) {
 
 async function getTerminalOutput(env, entry) {
   const accountId = accountFrom(entry);
-  const jobId = clean(entry?.args?.job_id || entry?.args?.jobId);
+  const args = entry?.args || {};
+  const jobId = clean(args.job_id || args.jobId);
   if (!/^tjob_[A-Za-z0-9_-]{8,80}$/.test(jobId)) throw fail('terminal_job_id_invalid');
+  const stream = clean(args.stream || 'stdout').toLowerCase();
+  if (!['stdout', 'stderr'].includes(stream)) throw fail('terminal_output_stream_invalid');
+  const offset = args.offset == null ? 0 : Number(args.offset);
+  if (!Number.isSafeInteger(offset) || offset < 0) throw fail('terminal_output_offset_invalid');
+  const requestedLimit = args.limit == null ? DEFAULT_OUTPUT_PAGE_CHARS : Number(args.limit);
+  if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 1) throw fail('terminal_output_limit_invalid');
+  const limit = Math.min(requestedLimit, MAX_OUTPUT_PAGE_CHARS);
   const row = await env.DB.prepare(`
     SELECT id, account_id, instance_id, connection_id, runtime_run_id, status,
            exit_code, failure_code, cwd, timeout_ms, output_artifact_ref,
@@ -227,21 +337,34 @@ async function getTerminalOutput(env, entry) {
      LIMIT 1
   `).bind(jobId, accountId).first();
   if (!row) throw fail('terminal_job_not_found');
-  const ref = clean(row.output_artifact_ref);
-  if (!ref) return { ...row, output_available: false };
-  const bucket = outputBucketName(env);
-  const prefix = `r2://${bucket}/`;
-  if (!ref.startsWith(prefix)) throw fail('terminal_output_storage_unsupported');
-  const key = ref.slice(prefix.length);
-  if (key !== outputKey(accountId, jobId)) throw fail('terminal_output_reference_invalid');
-  if (!env.TERMINAL_OUTPUTS?.get) throw fail('terminal_output_storage_unavailable');
-  const object = await env.TERMINAL_OUTPUTS.get(key);
-  if (!object) throw fail('terminal_output_not_found');
-  if (Number(object.size || 0) > MAX_OUTPUT_BYTES) throw fail('terminal_output_too_large');
-  const raw = await object.text();
-  let output;
-  try { output = JSON.parse(raw); } catch { output = { text: raw }; }
-  return { ...row, output_available: true, output };
+  const { output_artifact_ref: ref, account_id: _accountId, ...job } = row;
+  if (!ref) return { ...job, output_available: false };
+  if (String(ref).startsWith('r2://')) return { ...job, output_available: false, output_legacy: true };
+  const key = String(ref);
+  const prefix = terminalOutputPrefix(env);
+  if (key !== outputKey(prefix, accountId, jobId)) throw fail('terminal_output_reference_invalid');
+  const bucket = terminalOutputStorage(env);
+  const object = await bucket.get(key);
+  if (!object) return { ...job, output_available: false, output_expired: true };
+  if (Number(object.size || 0) > MAX_OUTPUT_BYTES + OUTPUT_MAGIC.byteLength + OUTPUT_IV_BYTES + 16) {
+    throw fail('terminal_output_too_large');
+  }
+  const output = await openTerminalOutput(env, accountId, jobId, await object.arrayBuffer());
+  if (output.account_id !== accountId || output.job_id !== jobId) throw fail('terminal_output_owner_mismatch');
+  const content = String(output[stream] ?? '');
+  const start = Math.min(offset, content.length);
+  const text = content.slice(start, start + limit);
+  const nextOffset = start + text.length;
+  return {
+    ...job,
+    output_available: true,
+    stream,
+    offset: start,
+    next_offset: nextOffset,
+    total_chars: content.length,
+    has_more: nextOffset < content.length,
+    text,
+  };
 }
 
 export function createTerminalRuntimeHandlers(env) {
