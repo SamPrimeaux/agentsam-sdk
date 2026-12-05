@@ -43,9 +43,13 @@ function settingsRedirect(url, result, error = '', returnTo = '') {
 }
 
 /** Build the immutable authorization facts stored with a one-time PKCE state. */
-export function buildCloudflareOAuthStateMetadata({ scopes = [], selection = {}, selectedAccountId = '' } = {}) {
+export function buildCloudflareOAuthStateMetadata({
+  scopes = [], selection = {}, selectedAccountId = '', previouslyGrantedScopes = [],
+} = {}) {
   return {
-    requested_scopes: Array.isArray(scopes) ? scopes.filter(Boolean) : [],
+    requested_scopes: Array.isArray(scopes) ? [...new Set(scopes.filter(Boolean))] : [],
+    previously_granted_scopes: Array.isArray(previouslyGrantedScopes)
+      ? [...new Set(previouslyGrantedScopes.filter(Boolean))] : [],
     requested_capabilities: Array.isArray(selection.capabilities) ? selection.capabilities : [],
     requested_packs: Array.isArray(selection.packs) ? selection.packs : [],
     requested_plugin_keys: Array.isArray(selection.pluginKeys) ? selection.pluginKeys : [],
@@ -516,7 +520,9 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       ownerId,
       verifier,
       returnTo,
-      metadata: buildCloudflareOAuthStateMetadata({ scopes, selection, selectedAccountId }),
+      metadata: buildCloudflareOAuthStateMetadata({
+        scopes, selection, selectedAccountId, previouslyGrantedScopes: alreadyGranted,
+      }),
     });
     if (!saved.ok) {
       return json({
@@ -619,6 +625,9 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     const requestedPluginKeys = Array.isArray(requestedMeta.requested_plugin_keys)
       ? requestedMeta.requested_plugin_keys.filter(Boolean)
       : [];
+    const previouslyGrantedScopes = Array.isArray(requestedMeta.previously_granted_scopes)
+      ? [...new Set(requestedMeta.previously_granted_scopes.filter(Boolean))]
+      : [];
     const accountSelection = resolveCloudflareAccountSelection(requestedMeta, tokens);
     if (!accountSelection.ok) {
       return settingsRedirect(url, 'error', accountSelection.error, stored.return_to || '');
@@ -631,6 +640,19 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       return settingsRedirect(url, 'error', 'oauth_requested_scopes_missing', stored.return_to || '');
     }
     const grantedScopeStr = providerScopeStr || requestedScopes.join(' ');
+    const grantedScopes = [...new Set(grantedScopeStr.split(/\\s+/).filter(Boolean))];
+    // A reauthorization for one plugin pack must not replace the shared provider
+    // token with a narrower grant that silently disconnects another installed pack.
+    const grantedSet = new Set(grantedScopes);
+    const droppedExistingScopes = previouslyGrantedScopes.filter(scope =>
+      scope !== 'offline_access' && !grantedSet.has(scope)
+    );
+    if (droppedExistingScopes.length) {
+      console.warn('cloudflare_reauthorization_would_drop_existing_scopes', {
+        count: droppedExistingScopes.length,
+      });
+      return settingsRedirect(url, 'error', 'cloudflare_existing_permissions_not_preserved', stored.return_to || '');
+    }
     const scopeSource = providerScopeStr ? 'token_response' : 'request_equivalence';
     const capabilitySet = requestedCapabilities.slice();
 
