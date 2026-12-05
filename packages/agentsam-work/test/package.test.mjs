@@ -69,7 +69,7 @@ test('mobile Projects uses clear filters and touch-sized search while project cr
   assert.match(createDialog, /Add context/);
   assert.match(createDialog, /type="file"/);
   assert.match(createDialog, /multiple/);
-  assert.match(createDialog, /onStageFiles/);
+  assert.match(createDialog, /onSave: \(input: WorkProjectInput & \{ name: string \}, files: File\[\]\)/);
   assert.match(createDialog, /contextFiles/);
   assert.doesNotMatch(createDialog, /Optional project context|Add background, references/);
   assert.match(createDialog, /What are you trying to achieve/);
@@ -201,6 +201,7 @@ test('project detail keeps project-aware context, host-backed composition and co
   assert.match(detail, /createProjectChat\(project\.id, message \|\| undefined, project\.contextFiles \?\? \[\]\)/);
   assert.match(detail, /stageProjectContextFiles/);
   assert.match(detail, /type="file"[\s\S]*?multiple/);
+  assert.match(workProduct, /host\.stageProjectContextFiles\(project\.id, files, project\.accountId\)/);
   assert.match(adapter, /setPendingComposerAttachments/);
   assert.match(adapter, /attachments/);
   assert.match(detail, /aw-project-sidebar/);

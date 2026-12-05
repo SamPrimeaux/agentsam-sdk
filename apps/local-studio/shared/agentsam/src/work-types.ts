@@ -57,15 +57,15 @@ export type Project = {
   description: string;
   createdAt: number;
   updatedAt: number;
-  /** scratch = browser virtual; filesystem = authorized host root via local runtime */
+  /** scratch = browser virtual; filesystem = an optional IDE view over a paired machine path */
   kind?: "scratch" | "filesystem";
-  /** Absolute host root when kind=filesystem (metadata only — contents are not authority) */
+  /** Optional initial directory for the IDE view; never a daemon or PTY permission boundary */
   workspaceRoot?: string | null;
-  /** Local PTY/FS base URL (e.g. http://127.0.0.1:18766) */
+  /** Native agentsamd machine runtime endpoint (default http://127.0.0.1:18765) */
   runtimeBaseUrl?: string | null;
-  /** Workspace id from local runtime bootstrap */
+  /** Legacy project association metadata; agentsamd does not require workspace registration */
   workspaceId?: string | null;
-  /** Short-lived FS/PTY capability — not AGENTSAM_API_KEY */
+  /** Legacy field name for the paired agentsamd machine token — not AGENTSAM_API_KEY */
   runtimeCapability?: string | null;
   files: Artifact[];
   dirs: string[];
@@ -135,7 +135,10 @@ export type SideTab = {
   srcdoc: string | null;
   fileId: string | null;
   /** Account-local chat attachment; resolved by Files via the signed-in user's storage. */
-  attachedResource?: { blobId: string; name: string; mimeType: string; size: number; kind: 'image' | 'file' } | null;
+  attachedResource?: {
+    source: { type: 'blob'; blobId: string } | { type: 'remote'; attachmentId: string; accountId: string };
+    name: string; mimeType: string; size: number; kind: 'image' | 'file';
+  } | null;
   /** In-app browser history stack (URLs only; srcdoc previews skip history). */
   history: string[];
   historyIndex: number;

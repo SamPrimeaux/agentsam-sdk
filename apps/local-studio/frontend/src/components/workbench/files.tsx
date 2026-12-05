@@ -379,7 +379,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     tab.attachedResource && browserScope
       ? createChatFileWorkspace(tab.attachedResource,browserScope)
       : null,
-    [tab.attachedResource?.blobId,tab.attachedResource?.name,tab.attachedResource?.size,
+    [tab.attachedResource?.source,tab.attachedResource?.name,tab.attachedResource?.size,
       tab.attachedResource?.mimeType,tab.attachedResource?.kind,browserScope]);
 
   async function openBrowserFolder() {
@@ -415,7 +415,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     const { workspace:chatWorkspace, path } = attachmentWorkspace;
     return <AgentSamFilesystem
       sources={[{id:'local',label:'Conversation file',state:'connected',
-        workspace:chatWorkspace,workspaceId:'chat:'+tab.attachedResource.blobId,workspaceLabel:tab.attachedResource.name}]}
+        workspace:chatWorkspace,workspaceId:'chat:'+(tab.attachedResource.source.type==='blob'?tab.attachedResource.source.blobId:tab.attachedResource.source.attachmentId),workspaceLabel:tab.attachedResource.name}]}
       sourceId="local" onSourceSelect={setSource}
       initialFilePath={path} renderMarkdown={renderIDEWorkspaceMarkdown}
       toolbarContext={<span className="work-files-context-pill">Conversation attachment · {tab.attachedResource.name}</span>}

@@ -96,7 +96,6 @@ export function ProjectDetailSurface({
   onOpenTicket,
   onCreateTicket,
   chatHost,
-  contextOwnerId = "",
   knowledgeAction,
   navigationToggle,
   mediaLibraryHref,
@@ -113,7 +112,6 @@ export function ProjectDetailSurface({
   onOpenTicket?: (ticket: WorkTicket) => void;
   onCreateTicket?: (defaults?: WorkTicketInput) => void;
   chatHost?: Pick<WorkHost, "listProjectChats" | "listAssignableChats" | "assignProjectChat" | "createProjectChat" | "projectInsights" | "projectTimer" | "projectApps" | "openArtifact" | "workflowProjects" | "stageProjectContextFiles" | "removeProjectContextFiles" | "downloadProjectContextFile">;
-  contextOwnerId?: string;
   knowledgeAction?: ReactNode;
   navigationToggle?: ReactNode;
   mediaLibraryHref?: string;
@@ -343,8 +341,8 @@ export function ProjectDetailSurface({
 
   async function addContextFiles(files: File[]) {
     if (!files.length || contextFilesBusy) return;
-    if (!actions.updateProject || !chatHost?.stageProjectContextFiles || !contextOwnerId) {
-      setContextFilesError("Project file attachments are unavailable for this project.");
+    if (!chatHost?.stageProjectContextFiles || !project.accountId) {
+      setContextFilesError("Project file storage is unavailable for this account.");
       return;
     }
     if ((project.contextFiles?.length ?? 0) + files.length > 20) {
@@ -353,17 +351,11 @@ export function ProjectDetailSurface({
     }
     setContextFilesBusy(true);
     setContextFilesError("");
-    let staged: WorkProjectContextFile[] = [];
     try {
-      staged = await chatHost.stageProjectContextFiles(files, contextOwnerId);
-      await actions.updateProject(project.id, {
-        contextFiles: [...(project.contextFiles ?? []), ...staged],
-      });
+      const staged = await chatHost.stageProjectContextFiles(project.id, files, project.accountId);
+      await actions.refresh?.();
       setToast(staged.length === 1 ? "Context file added" : `${staged.length} context files added`);
     } catch (cause) {
-      if (staged.length && chatHost.removeProjectContextFiles) {
-        await chatHost.removeProjectContextFiles(staged, contextOwnerId).catch(() => undefined);
-      }
       setContextFilesError(cause instanceof Error ? cause.message : "Could not add project context files");
     } finally {
       setContextFilesBusy(false);
@@ -371,13 +363,12 @@ export function ProjectDetailSurface({
   }
 
   async function removeContextFile(file: WorkProjectContextFile) {
-    if (!actions.updateProject || contextFilesBusy) return;
+    if (!chatHost?.removeProjectContextFiles || !project.accountId || contextFilesBusy) return;
     setContextFilesBusy(true);
     setContextFilesError("");
     try {
-      await actions.updateProject(project.id, {
-        contextFiles: (project.contextFiles ?? []).filter((item) => item.id !== file.id),
-      });
+      await chatHost.removeProjectContextFiles(project.id, [file], project.accountId);
+      await actions.refresh?.();
       // Keep the stored bytes: existing project conversations may still reference this attachment.
       setToast("Context file removed from project");
     } catch (cause) {
@@ -388,13 +379,13 @@ export function ProjectDetailSurface({
   }
 
   async function downloadContextFile(file: WorkProjectContextFile) {
-    if (!chatHost?.downloadProjectContextFile || !contextOwnerId) {
-      setContextFilesError("This project file is unavailable on this device.");
+    if (!chatHost?.downloadProjectContextFile) {
+      setContextFilesError("This project file is unavailable.");
       return;
     }
     setContextFilesError("");
     try {
-      await chatHost.downloadProjectContextFile(file, contextOwnerId);
+      await chatHost.downloadProjectContextFile(file);
     } catch (cause) {
       setContextFilesError(cause instanceof Error ? cause.message : "Could not download project context file");
     }

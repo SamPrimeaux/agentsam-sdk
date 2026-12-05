@@ -7,6 +7,31 @@ import { DatabaseSync } from 'node:sqlite';
 export function createSqliteD1(file = ':memory:') {
   const sqlite = new DatabaseSync(file);
   sqlite.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+  // Hosted D1 owns this schema through migrations; the SQLite test adapter
+  // models the post-migration attachment shape for Work project tests.
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS agentsam_attachments (
+      id TEXT PRIMARY KEY,
+      account_id TEXT NOT NULL,
+      conversation_id TEXT,
+      message_id TEXT,
+      uploaded_by TEXT,
+      project_id TEXT,
+      file_name TEXT NOT NULL,
+      mime_type TEXT,
+      file_size_bytes INTEGER NOT NULL DEFAULT 0,
+      r2_key TEXT NOT NULL UNIQUE,
+      preview_url TEXT,
+      image_width INTEGER,
+      image_height INTEGER,
+      status TEXT NOT NULL DEFAULT 'ready',
+      metadata_json TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      created_at_unix INTEGER NOT NULL DEFAULT (unixepoch())
+    );
+    CREATE INDEX IF NOT EXISTS idx_agentsam_attachments_project_account_status
+      ON agentsam_attachments(account_id, project_id, status, created_at_unix);
+  `);
   const prepare = (sql) => {
     const make = (args) => ({
       bind: (...next) => make(next),

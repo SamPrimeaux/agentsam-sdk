@@ -1,0 +1,265 @@
+/**
+ * Project context files use the existing account-owned attachment registry
+ * and the existing private ARTIFACTS R2 bucket. D1 owns metadata and project
+ * relationships; R2 owns bytes. Browser storage is never authoritative.
+ */
+const MAX_PROJECT_CONTEXT_FILES = 20;
+const MAX_PROJECT_CONTEXT_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_PROJECT_CONTEXT_TOTAL_BYTES = 40 * 1024 * 1024;
+
+const clean = (value) => value == null ? "" : String(value).trim();
+
+function json(data, status = 200, headers = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      ...headers,
+    },
+  });
+}
+
+function safeFileName(value) {
+  const name = clean(value).split(/[\\/]/).pop() || "attachment";
+  return name.replace(/[\u0000-\u001f\u007f]/g, "_").slice(0, 240) || "attachment";
+}
+
+function safeMimeType(value) {
+  const mime = clean(value).toLowerCase();
+  return /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(mime)
+    ? mime.slice(0, 160)
+    : "application/octet-stream";
+}
+
+function assetKind(fileName, mimeType) {
+  if (mimeType.startsWith("image/")) return "image";
+  if (mimeType.startsWith("video/")) return "video";
+  if (mimeType.startsWith("audio/")) return "audio";
+  if (/\.(woff2?|ttf|otf|eot)$/i.test(fileName)) return "font";
+  if (/\.(glb|gltf|obj|fbx|stl|blend|usdz)$/i.test(fileName)) return "model";
+  return "document";
+}
+
+async function sha256Hex(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+function projectContextFile(row) {
+  const mimeType = clean(row.mime_type) || "application/octet-stream";
+  return {
+    id: clean(row.id),
+    accountId: clean(row.account_id),
+    name: clean(row.file_name),
+    mimeType,
+    size: Number(row.file_size_bytes) || 0,
+    kind: mimeType.startsWith("image/") ? "image" : "file",
+    source: { type: "remote", attachmentId: clean(row.id) },
+    lifetime: "project",
+  };
+}
+
+/** Return project-owned remote attachment references in one account-scoped query. */
+export async function listProjectContextFiles(db, accountId, projectIds) {
+  const ids = [...new Set((projectIds || []).map(clean).filter(Boolean))];
+  const grouped = new Map(ids.map((id) => [id, []]));
+  if (!ids.length) return grouped;
+  const placeholders = ids.map(() => "?").join(",");
+  const result = await db.prepare(
+    `SELECT id, account_id, project_id, file_name, mime_type, file_size_bytes
+       FROM agentsam_attachments
+      WHERE account_id = ? AND project_id IN (${placeholders}) AND status = 'ready'
+      ORDER BY created_at_unix ASC, id ASC`,
+  ).bind(accountId, ...ids).all();
+  for (const row of result.results || []) {
+    const projectId = clean(row.project_id);
+    if (!grouped.has(projectId)) continue;
+    grouped.get(projectId).push(projectContextFile(row));
+  }
+  return grouped;
+}
+
+export function isProjectContextRequest(pathname) {
+  return /^\/api\/work\/projects\/[^/]+\/context-files(?:\/[^/]+)?$/.test(pathname)
+    || /^\/api\/work\/attachments\/[^/]+\/file$/.test(pathname);
+}
+
+async function requireAccountProject(db, accountId, projectId) {
+  return db.prepare("SELECT id FROM projects WHERE id = ? AND account_id = ?")
+    .bind(projectId, accountId).first();
+}
+
+async function uploadProjectContextFiles(request, env, actorId, accountId, projectId) {
+  if (!env.ARTIFACTS || typeof env.ARTIFACTS.put !== "function") {
+    return json({ ok: false, error: "project_file_storage_unavailable" }, 503);
+  }
+  let form;
+  try {
+    form = await request.formData();
+  } catch {
+    return json({ ok: false, error: "multipart_form_required" }, 400);
+  }
+  const files = form.getAll("files").filter((file) => file && typeof file.arrayBuffer === "function" && typeof file.name === "string");
+  if (!files.length) return json({ ok: false, error: "files_required" }, 400);
+  if (files.length > MAX_PROJECT_CONTEXT_FILES) {
+    return json({ ok: false, error: "project_context_file_limit_exceeded", limit: MAX_PROJECT_CONTEXT_FILES }, 413);
+  }
+  const existing = await env.DB.prepare(
+    "SELECT COUNT(*) AS count FROM agentsam_attachments WHERE account_id = ? AND project_id = ? AND status = 'ready'",
+  ).bind(accountId, projectId).first();
+  if (Number(existing?.count || 0) + files.length > MAX_PROJECT_CONTEXT_FILES) {
+    return json({ ok: false, error: "project_context_file_limit_exceeded", limit: MAX_PROJECT_CONTEXT_FILES }, 409);
+  }
+
+  const totalBytes = files.reduce((sum, file) => sum + Number(file.size || 0), 0);
+  if (files.some((file) => !Number.isSafeInteger(Number(file.size)) || Number(file.size) <= 0 || Number(file.size) > MAX_PROJECT_CONTEXT_FILE_BYTES)) {
+    return json({ ok: false, error: "project_context_file_size_exceeded", maxBytes: MAX_PROJECT_CONTEXT_FILE_BYTES }, 413);
+  }
+  if (totalBytes > MAX_PROJECT_CONTEXT_TOTAL_BYTES) {
+    return json({ ok: false, error: "project_context_total_size_exceeded", maxBytes: MAX_PROJECT_CONTEXT_TOTAL_BYTES }, 413);
+  }
+
+  const uploaded = [];
+  try {
+    for (const file of files) {
+      const fileName = safeFileName(file.name);
+      const mimeType = safeMimeType(file.type);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const id = "ast_" + crypto.randomUUID().replace(/-/g, "");
+      const key = `accounts/${accountId}/projects/${projectId}/context/${id}`;
+      const now = new Date().toISOString();
+      const sha256 = await sha256Hex(bytes);
+      const result = await env.ARTIFACTS.put(key, bytes, {
+        httpMetadata: {
+          contentType: mimeType,
+          cacheControl: "private, no-store",
+        },
+        customMetadata: {
+          asset_id: id,
+          account_id: accountId,
+          project_id: projectId,
+          uploaded_by: actorId,
+          sha256,
+        },
+      });
+      const assetRecord = {
+        id,
+        accountId,
+        kind: assetKind(fileName, mimeType),
+        originalName: fileName,
+        mime: mimeType,
+        bytes: bytes.byteLength,
+        hashes: { sha256 },
+        machineFacts: { hash: sha256, mimeSniffed: mimeType, bytes: bytes.byteLength, computedAt: now },
+        representations: [{
+          provider: "r2",
+          ref: key,
+          role: "original",
+          scope: "private",
+          bytes: bytes.byteLength,
+          mime: mimeType,
+          verified: true,
+          receipt: result?.etag ? { etag: result.etag } : {},
+        }],
+        provenance: {
+          history: [{ at: now, action: "uploaded", actorRef: actorId, detail: { projectId, purpose: "project_context" } }],
+        },
+        createdAt: now,
+        updatedAt: now,
+      };
+      uploaded.push({
+        id,
+        key,
+        fileName,
+        mimeType,
+        bytes: bytes.byteLength,
+        metadataJson: JSON.stringify({ source: "project_context", asset: assetRecord }),
+      });
+    }
+
+    const statements = uploaded.map((file) => env.DB.prepare(
+      `INSERT INTO agentsam_attachments
+        (id, account_id, conversation_id, message_id, uploaded_by, project_id,
+         file_name, mime_type, file_size_bytes, r2_key, status, metadata_json)
+       VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, 'ready', ?)`,
+    ).bind(
+      file.id, accountId, actorId, projectId, file.fileName, file.mimeType,
+      file.bytes, file.key, file.metadataJson,
+    ));
+    await env.DB.batch(statements);
+
+    return json({
+      ok: true,
+      files: uploaded.map((file) => projectContextFile({
+        id: file.id,
+        account_id: accountId,
+        file_name: file.fileName,
+        mime_type: file.mimeType,
+        file_size_bytes: file.bytes,
+      })),
+    }, 201);
+  } catch (error) {
+    await Promise.allSettled(uploaded.map((file) => env.ARTIFACTS.delete(file.key)));
+    console.error("project_context_upload_failed", String(error));
+    return json({ ok: false, error: "project_context_upload_failed" }, 500);
+  }
+}
+
+async function detachProjectContextFile(env, accountId, projectId, attachmentId) {
+  const result = await env.DB.prepare(
+    `UPDATE agentsam_attachments
+        SET project_id = NULL,
+            metadata_json = json_set(metadata_json, '$.projectDetachedAt', ?)
+      WHERE id = ? AND account_id = ? AND project_id = ? AND status = 'ready'`,
+  ).bind(new Date().toISOString(), attachmentId, accountId, projectId).run();
+  if (!Number(result?.meta?.changes || 0)) return json({ ok: false, error: "project_context_file_not_found" }, 404);
+  // Keep R2 bytes and the attachment record: prior conversations may still reference it.
+  return json({ ok: true, detached: true });
+}
+
+async function serveProjectAttachment(env, accountId, attachmentId) {
+  if (!env.ARTIFACTS || typeof env.ARTIFACTS.get !== "function") {
+    return json({ ok: false, error: "project_file_storage_unavailable" }, 503);
+  }
+  const row = await env.DB.prepare(
+    "SELECT file_name, mime_type, file_size_bytes, r2_key FROM agentsam_attachments WHERE id = ? AND account_id = ? AND status = 'ready'",
+  ).bind(attachmentId, accountId).first();
+  if (!row) return json({ ok: false, error: "attachment_not_found" }, 404);
+  const object = await env.ARTIFACTS.get(row.r2_key);
+  if (!object?.body) return json({ ok: false, error: "attachment_bytes_not_found" }, 404);
+  const fileName = safeFileName(row.file_name);
+  const asciiName = fileName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  const mimeType = safeMimeType(row.mime_type || object.httpMetadata?.contentType);
+  return new Response(object.body, {
+    headers: {
+      "content-type": mimeType,
+      "content-length": String(Number(row.file_size_bytes) || object.size || 0),
+      "content-disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+}
+
+export async function handleProjectContextRequest(request, env, actorId, accountId, url = new URL(request.url)) {
+  const attachmentMatch = url.pathname.match(/^\/api\/work\/attachments\/([^/]+)\/file$/);
+  if (attachmentMatch && request.method === "GET") {
+    return serveProjectAttachment(env, accountId, decodeURIComponent(attachmentMatch[1]));
+  }
+
+  const projectMatch = url.pathname.match(/^\/api\/work\/projects\/([^/]+)\/context-files(?:\/([^/]+))?$/);
+  if (!projectMatch) return null;
+  const projectId = decodeURIComponent(projectMatch[1]);
+  const attachmentId = projectMatch[2] ? decodeURIComponent(projectMatch[2]) : "";
+  const project = await requireAccountProject(env.DB, accountId, projectId);
+  if (!project) return json({ ok: false, error: "project_not_found" }, 404);
+
+  if (request.method === "POST" && !attachmentId) {
+    return uploadProjectContextFiles(request, env, actorId, accountId, projectId);
+  }
+  if (request.method === "DELETE" && attachmentId) {
+    return detachProjectContextFile(env, accountId, projectId, attachmentId);
+  }
+  return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST, DELETE" });
+}

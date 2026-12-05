@@ -173,7 +173,8 @@ export type WorkProjectContextFile = {
   mimeType: string;
   size: number;
   kind: "file" | "image";
-  source: { type: "blob"; blobId: string };
+  accountId: string;
+  source: { type: "remote"; attachmentId: string };
   lifetime: "project";
 };
 
@@ -182,7 +183,7 @@ export type WorkProject = {
   name: string;
   /** Canonical account owner; null means ownership is not yet verified. */
   accountId?: string | null;
-  /** Explicitly selected local files that belong to this project. */
+  /** Explicitly selected, account-owned remote attachments that belong to this project. */
   contextFiles?: WorkProjectContextFile[];
   description?: string;
   projectType?: string;
@@ -233,7 +234,6 @@ export type WorkProjectInput = Partial<
     | "priority"
     | "tags"
     | "starred"
-    | "contextFiles"
   >
 >;
 
@@ -433,12 +433,12 @@ export interface WorkHost {
   assignProjectChat?(chatId: string, projectId: string | null): Promise<void>;
   /** Create a project-linked chat and seed its first turn with explicitly attached project files. */
   createProjectChat?(projectId: string, initialMessage?: string, contextFiles?: WorkProjectContextFile[]): Promise<string>;
-  /** Stage files selected by the user in the existing user-scoped local content store. */
-  stageProjectContextFiles?(files: File[], userId: string): Promise<WorkProjectContextFile[]>;
-  /** Remove staged project files when a selection is cancelled or removed. */
-  removeProjectContextFiles?(files: WorkProjectContextFile[], userId: string): Promise<void>;
-  /** Download an explicitly attached project file. */
-  downloadProjectContextFile?(file: WorkProjectContextFile, userId: string): Promise<void>;
+  /** Upload selected project files to account-scoped R2 and register them in D1. */
+  stageProjectContextFiles?(projectId: string, files: File[], accountId: string): Promise<WorkProjectContextFile[]>;
+  /** Detach files from a project while preserving references held by existing chats. */
+  removeProjectContextFiles?(projectId: string, files: WorkProjectContextFile[], accountId: string): Promise<void>;
+  /** Download an explicitly attached project file from account-scoped remote storage. */
+  downloadProjectContextFile?(file: WorkProjectContextFile): Promise<void>;
   refresh?(): Promise<void>;
   createTicket?(input: WorkTicketInput & { title: string }): Promise<WorkTicket>;
   updateTicket?(id: string, patch: WorkTicketInput): Promise<WorkTicket>;
