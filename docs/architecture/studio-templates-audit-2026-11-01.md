@@ -1,3 +1,5 @@
+> **Superseded on 2026-12-05:** template payload and preview location/access configuration now live directly on `studio_templates`. The old `payload_bucket_id` / `preview_bucket_id` references and runtime joins to `r2_buckets` / `r2_storage_routes` are being retired by migrations 1445–1446. This document remains as a historical snapshot of the earlier seven-row audit.
+
 # Audit — `studio_templates` vs code-owned inventories (2026-11-01)
 
 **Source:** live D1 `inneranimalmedia-business` (`cf87b717-d4e2-4cf8-bab0-a81268e32d49`) + remote R2 `cad` object fetch.  

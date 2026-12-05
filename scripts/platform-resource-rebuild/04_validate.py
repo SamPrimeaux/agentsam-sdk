@@ -48,7 +48,7 @@ def main() -> int:
 
     missing_template_bucket = count(
         "SELECT COUNT(*) AS n FROM studio_templates "
-        "WHERE status='active' AND payload_r2_key IS NOT NULL AND payload_bucket_id IS NULL"
+        "WHERE status='active' AND payload_r2_key IS NOT NULL AND (payload_storage_provider IS NULL OR payload_storage_bucket IS NULL OR payload_storage_access_mode IS NULL)"
     )
     checks.append(("active templates resolve their R2 resource", missing_template_bucket == 0, f"missing bucket refs={missing_template_bucket}"))
 

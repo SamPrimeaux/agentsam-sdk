@@ -62,16 +62,47 @@ function parseList(text) {
 /** `studio-templates/cad-creator/platform/modern_villa/v1/project.json` -> `modern_villa` */
 export const payloadSlug = key => (String(key || '').match(/\/platform\/([^/]+)\/v\d+\//) || [])[1] || null;
 
-function canEditRow(row, owner, canManage) {
-  return Boolean(canManage && owner && row?.payload_access_mode === 'oauth_api' &&
-    row?.payload_ownership === 'platform' && row?.payload_owner === 'platform' &&
-    row?.payload_bucket_name === 'theme-store');
+function storageFromRow(row, prefix = 'payload') {
+  return {
+    provider: row?.[prefix + '_storage_provider'] || '',
+    accountId: row?.[prefix + '_storage_account_id'] || '',
+    bucket: row?.[prefix + '_storage_bucket'] || '',
+    accessMode: row?.[prefix + '_storage_access_mode'] || '',
+    bindingName: row?.[prefix + '_storage_binding_name'] || '',
+    installationId: row?.[prefix + '_storage_installation_id'] || '',
+  };
 }
 
-export function toCatalogItem(row, owner = '', canManage = false) {
+function storageIsConfigured(storage) {
+  if (storage?.provider !== 'cloudflare_r2' || !clean(storage.bucket)) return false;
+  if (storage.accessMode === 'worker_binding') return Boolean(bindingNameIsValid(storage.bindingName));
+  return storage.accessMode === 'plugin_oauth' && /^[a-f0-9]{32}$/i.test(String(storage.accountId || ''))
+    && Boolean(clean(storage.installationId));
+}
+
+function bindingNameIsValid(value) {
+  return /^[A-Z][A-Z0-9_]{1,63}$/.test(value || '');
+}
+
+function canEditRow(row, accountId, canManage, accountRole = '') {
+  if (row?.owner_account_id) {
+    return row.owner_account_id === accountId && ['owner', 'admin', 'editor'].includes(accountRole);
+  }
+  return Boolean(canManage && accountId);
+}
+
+export function toCatalogItem(row, accountId = '', canManage = false, accountRole = '') {
   const specs = parseJson(row.specs_json);
-  const hasPayload = Boolean(row.payload_r2_key && row.payload_bucket_id);
+  const hasPayload = Boolean(row.payload_r2_key && storageIsConfigured(storageFromRow(row, 'payload')));
+  const hasPreview = Boolean(row.preview_r2_key && storageIsConfigured(storageFromRow(row, 'preview')));
   const isModel = row.resource_kind === 'model_3d';
+  const editableKind = CANVAS_EDITABLE_TEMPLATE_KINDS.has(row.resource_kind);
+  const ownedByAccount = Boolean(row.owner_account_id && row.owner_account_id === accountId);
+  const canEdit = editableKind && (ownedByAccount
+    ? ['owner', 'admin', 'editor'].includes(accountRole)
+    : row.resource_kind === 'source_html_template' && Boolean(canManage));
+  const canMakeCopy = Boolean(hasPayload && row.status === 'active' && !ownedByAccount && editableKind &&
+    !(row.resource_kind === 'source_html_template' && canManage));
   return {
     id: row.id,
     tab: tabFor(row.resource_kind, specs),
@@ -92,8 +123,12 @@ export function toCatalogItem(row, owner = '', canManage = false) {
     sortOrder: Number(row.sort_order || 0),
     ref: payloadSlug(row.payload_r2_key),
     payloadHash: row.payload_sha256 || null,
-    canEdit: CANVAS_EDITABLE_TEMPLATE_KINDS.has(row.resource_kind) && canEditRow(row, owner, canManage),
-    previewUrl: row.preview_r2_key && row.preview_bucket_id ? `/api/work/cad/catalog/${row.id}/preview` : null,
+    ownerAccountId: row.owner_account_id || null,
+    sourceTemplateId: row.source_template_id || null,
+    ownedByAccount,
+    canEdit,
+    canMakeCopy,
+    previewUrl: hasPreview ? `/api/work/cad/catalog/${row.id}/preview` : null,
     payloadUrl: hasPayload ? `/api/work/cad/catalog/${row.id}/payload` : null,
     assetUrl: isModel && hasPayload ? `/api/work/cad/catalog/${row.id}/asset` : null,
   };
@@ -175,36 +210,23 @@ async function isPlatformTemplateAdmin(DB, owner) {
 }
 
 async function getTemplateRow(DB, id) {
-  return DB.prepare(
-    `SELECT s.*, pb.bucket_name AS payload_bucket_name, pb.access_mode AS payload_access_mode,
-            pb.connection_user_id AS payload_connection_user_id,
-            pb.connection_account_identifier AS payload_account,
-            pb.ownership_type AS payload_ownership, pb.owner_id AS payload_owner,
-            pb.binding_name AS payload_binding_name,
-            vb.bucket_name AS preview_bucket_name, vb.access_mode AS preview_access_mode,
-            vb.connection_user_id AS preview_connection_user_id,
-            vb.connection_account_identifier AS preview_account,
-            vb.ownership_type AS preview_ownership, vb.owner_id AS preview_owner,
-            vb.binding_name AS preview_binding_name
-       FROM studio_templates s
-       LEFT JOIN r2_buckets pb ON pb.id = s.payload_bucket_id
-       LEFT JOIN r2_buckets vb ON vb.id = s.preview_bucket_id
-      WHERE s.id = ?`,
-  ).bind(id).first();
+  return DB.prepare('SELECT * FROM studio_templates WHERE id = ?').bind(id).first();
 }
 
-async function getCreativeTemplateBucket(DB) {
-  return DB.prepare(
-    `SELECT b.* FROM r2_storage_routes r
-       JOIN r2_buckets b ON b.id = r.bucket_id
-      WHERE r.principal_type = 'platform' AND r.principal_id = 'platform'
-        AND r.app_id = 'design-canvas' AND r.purpose = 'creative-templates'
-        AND r.status = 'active' AND b.is_active = 1
-      ORDER BY r.is_default DESC, r.id LIMIT 1`,
-  ).first();
-}
-
-async function resolvePluginCloudflareAccess(env, accountId, cloudflareAccountId, options = {}) {
+async function resolvePluginCloudflareAccess(env, storage, options = {}) {
+  if (!storageIsConfigured(storage) || storage.accessMode !== 'plugin_oauth') {
+    return { error: 'template_storage_not_configured', status: 503 };
+  }
+  const installation = await env.DB.prepare(
+    `SELECT i.account_id, i.enabled, i.setup_status, p.plugin_key, p.provider_key
+       FROM agentsam_plugin_installations i
+       JOIN agentsam_plugins p ON p.id = i.plugin_id
+      WHERE i.id = ? LIMIT 1`,
+  ).bind(storage.installationId).first();
+  if (!installation || installation.plugin_key !== 'cloudflare' || installation.provider_key !== 'cloudflare' ||
+      Number(installation.enabled) !== 1 || installation.setup_status !== 'connected') {
+    return { error: 'cloudflare_plugin_connection_required', status: 401 };
+  }
   const store = options.pluginOAuthStore || env.pluginOAuthStore || createCloudflarePluginOAuthStore(env);
   if (!store?.resolveAccessToken && !options.resolveAccessToken) {
     return { error: 'cloudflare_plugin_connection_unavailable', status: 503 };
@@ -212,8 +234,8 @@ async function resolvePluginCloudflareAccess(env, accountId, cloudflareAccountId
   let credential;
   try {
     const resolve = options.resolveAccessToken || store.resolveAccessToken.bind(store);
-    credential = await resolve(accountId, {
-      connectionId: cloudflareAccountId,
+    credential = await resolve(installation.account_id, {
+      connectionId: storage.accountId,
       fetchImpl: options.fetchImpl || fetch,
     });
   } catch (error) {
@@ -222,23 +244,22 @@ async function resolvePluginCloudflareAccess(env, accountId, cloudflareAccountId
     return { error: code, status };
   }
   if (!credential?.bearerToken) return { error: 'cloudflare_plugin_connection_required', status: 401 };
-  if (credential.accountId !== cloudflareAccountId) return { error: 'cloudflare_account_mismatch', status: 403 };
+  if (credential.accountId !== storage.accountId) return { error: 'cloudflare_account_mismatch', status: 403 };
   return { credential };
 }
 
-async function readPluginR2Artifact(env, accountId, bucketName, cloudflareAccountId, key, options = {}) {
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,62}$/.test(String(bucketName || '')) ||
-      !/^[a-f0-9]{32}$/i.test(String(cloudflareAccountId || '')) || !clean(key)) {
-    return json({ ok: false, error: 'r2_location_invalid' }, 400);
+async function readPluginR2Artifact(env, storage, key, options = {}) {
+  if (!storageIsConfigured(storage) || storage.accessMode !== 'plugin_oauth' || !clean(key)) {
+    return json({ ok: false, error: 'template_storage_not_configured' }, 503);
   }
-  const access = await resolvePluginCloudflareAccess(env, accountId, cloudflareAccountId, options);
+  const access = await resolvePluginCloudflareAccess(env, storage, options);
   if (access.error) return json({ ok: false, error: access.error }, access.status);
   if (!access.credential.grantedScopes?.includes('workers-r2-bucket-item.read')) {
     return json({ ok: false, error: 'cloudflare_r2_read_permission_missing' }, 403);
   }
   const objectPath = key.split('/').map(encodeURIComponent).join('/');
-  const url = 'https://api.cloudflare.com/client/v4/accounts/' + cloudflareAccountId +
-    '/r2/buckets/' + encodeURIComponent(bucketName) + '/objects/' + objectPath;
+  const url = 'https://api.cloudflare.com/client/v4/accounts/' + storage.accountId +
+    '/r2/buckets/' + encodeURIComponent(storage.bucket) + '/objects/' + objectPath;
   const response = await (options.fetchImpl || fetch)(url, {
     headers: { authorization: 'Bearer ' + access.credential.bearerToken },
   });
@@ -249,13 +270,22 @@ async function readPluginR2Artifact(env, accountId, bucketName, cloudflareAccoun
   return { body: response.body, httpMetadata: { contentType: response.headers.get('content-type') || '' } };
 }
 
-async function templateWriteClient(env, accountId, actorId, bucket, options = {}) {
-  if (!bucket || bucket.access_mode !== 'oauth_api' || bucket.bucket_name !== 'theme-store' ||
-      bucket.ownership_type !== 'platform' || bucket.owner_id !== 'platform' ||
-      !actorId || !/^[a-f0-9]{32}$/i.test(String(bucket.connection_account_identifier || ''))) {
-    return { error: 'template_storage_not_authorized', status: 403 };
+async function readTemplateStorageObject(env, storage, key, options = {}) {
+  if (!storageIsConfigured(storage)) return json({ ok: false, error: 'template_storage_not_configured' }, 503);
+  if (storage.accessMode === 'worker_binding') {
+    const bucket = bindingFor(env, storage.bindingName);
+    if (typeof bucket?.get !== 'function') return json({ ok: false, error: 'template_storage_binding_unavailable' }, 503);
+    const object = await bucket.get(key);
+    return object || null;
   }
-  const access = await resolvePluginCloudflareAccess(env, accountId, bucket.connection_account_identifier, options);
+  return readPluginR2Artifact(env, storage, key, options);
+}
+
+async function templateWriteClient(env, storage, options = {}) {
+  if (!storageIsConfigured(storage) || storage.accessMode !== 'plugin_oauth') {
+    return { error: 'template_storage_not_configured', status: 503 };
+  }
+  const access = await resolvePluginCloudflareAccess(env, storage, options);
   if (access.error) return access;
   const credential = access.credential;
   if (!credential.grantedScopes?.includes('workers-r2-bucket-item.write')) {
@@ -275,30 +305,44 @@ async function templateWriteClient(env, accountId, actorId, bucket, options = {}
   };
 }
 
-async function writeVerifiedTemplatePayload(env, accountId, actorId, bucket, key, payload, options = {}) {
+async function writeVerifiedTemplatePayload(env, storage, key, payload, options = {}) {
   const serialized = JSON.stringify(payload);
   const bytes = new TextEncoder().encode(serialized);
   if (!bytes.byteLength || bytes.byteLength > MAX_TEMPLATE_BYTES) {
     return { error: 'template_payload_size_invalid', status: 413 };
   }
-  const access = await templateWriteClient(env, accountId, actorId, bucket, options);
-  if (access.error) return access;
   try {
-    await (options.uploadObject || uploadCloudflareR2Object)(access.client, bucket.bucket_name, key, bytes, {
+    if (storage?.accessMode === 'worker_binding') {
+      if (!storageIsConfigured(storage)) return { error: 'template_storage_not_configured', status: 503 };
+      const bucket = bindingFor(env, storage.bindingName);
+      if (typeof bucket?.put !== 'function' || typeof bucket?.get !== 'function') {
+        return { error: 'template_storage_binding_unavailable', status: 503 };
+      }
+      await bucket.put(key, bytes, { httpMetadata: { contentType: 'application/json', cacheControl: 'private, no-store' } });
+      const readback = await bucket.get(key);
+      if (!readback) return { error: 'template_payload_readback_failed', status: 502 };
+      const readBytes = readback.arrayBuffer ? await readback.arrayBuffer() : await new Response(readback.body).arrayBuffer();
+      const hash = await sha256(bytes);
+      if (await sha256(readBytes) !== hash) return { error: 'template_payload_verification_failed', status: 502 };
+      return { key, hash, size: bytes.byteLength };
+    }
+
+    const access = await templateWriteClient(env, storage, options);
+    if (access.error) return access;
+    await (options.uploadObject || uploadCloudflareR2Object)(access.client, storage.bucket, key, bytes, {
       contentType: 'application/json',
       cacheControl: 'private, no-store',
       size: bytes.byteLength,
     });
-    const readback = await readPluginR2Artifact(env, accountId, bucket.bucket_name, bucket.connection_account_identifier, key, options);
+    const readback = await readPluginR2Artifact(env, storage, key, options);
     if (readback instanceof Response) {
       const failure = await readback.json().catch(() => ({}));
       return { error: failure.error || 'template_payload_readback_failed', status: readback.status };
     }
     const readBytes = await new Response(readback.body).arrayBuffer();
-    if (await sha256(readBytes) !== await sha256(bytes)) {
-      return { error: 'template_payload_verification_failed', status: 502 };
-    }
-    return { key, hash: await sha256(bytes), size: bytes.byteLength };
+    const hash = await sha256(bytes);
+    if (await sha256(readBytes) !== hash) return { error: 'template_payload_verification_failed', status: 502 };
+    return { key, hash, size: bytes.byteLength };
   } catch (error) {
     const code = String(error?.code || error?.message || 'template_payload_write_failed');
     const status = /permission|forbidden|scope/i.test(code) ? 403 : /reconnect|authorization|credential/i.test(code) ? 401 : 502;
@@ -306,38 +350,52 @@ async function writeVerifiedTemplatePayload(env, accountId, actorId, bucket, key
   }
 }
 
+async function defaultTemplateStorage(DB, appId, kind = '') {
+  const row = await DB.prepare(
+    `SELECT * FROM studio_templates
+      WHERE app_id = ? AND owner_account_id IS NULL AND status = 'active'
+        AND payload_r2_key IS NOT NULL AND payload_storage_provider IS NOT NULL
+        AND (payload_storage_access_mode = 'worker_binding' OR payload_storage_installation_id IS NOT NULL)
+      ORDER BY CASE WHEN resource_kind = ? THEN 0 ELSE 1 END, sort_order, id
+      LIMIT 1`,
+  ).bind(appId, kind).first();
+  return row ? { payload: storageFromRow(row, 'payload'), preview: storageFromRow(row, 'preview'), source: row } : null;
+}
+
+function canCreateAccountTemplate(accountRole, canManage) {
+  return canManage || ['owner', 'admin', 'editor'].includes(accountRole);
+}
+
 function ifMatchValue(request) {
   return String(request.headers.get('if-match') || '').trim().replace(/^"|"$/g, '');
 }
 
-async function listCatalog(request, env, owner) {
+async function listCatalog(request, env, owner, accountId, accountRole = '') {
   const params = new URL(request.url).searchParams;
   const app = params.get('app'), kind = params.get('kind');
   if ((app && !SLUG.test(app)) || (kind && !SLUG.test(kind))) return json({ ok: false, error: 'bad_filter' }, 400);
-  const where = ["s.status = 'active'"], binds = [];
+  const where = ["s.status = 'active'", '(s.owner_account_id IS NULL OR s.owner_account_id = ?)'];
+  const binds = [accountId];
   if (kind) { where.push('s.resource_kind = ?'); binds.push(kind); }
   if (app) {
     where.push(`(s.app_id = ? OR (json_valid(s.compatible_apps_json) AND EXISTS (SELECT 1 FROM json_each(s.compatible_apps_json) WHERE value IN (?, '*'))))`);
     binds.push(app, app);
   }
   const rows = await env.DB.prepare(
-    `SELECT s.*, pb.bucket_name AS payload_bucket_name, pb.access_mode AS payload_access_mode,
-            pb.connection_user_id AS payload_connection_user_id,
-            pb.ownership_type AS payload_ownership, pb.owner_id AS payload_owner,
-            pb.binding_name AS payload_binding_name
-       FROM studio_templates s LEFT JOIN r2_buckets pb ON pb.id = s.payload_bucket_id
+    `SELECT s.* FROM studio_templates s
       WHERE ${where.join(' AND ')} ORDER BY s.sort_order, s.title`,
   ).bind(...binds).all();
   const canManage = await isPlatformTemplateAdmin(env.DB, owner);
   return json({
     ok: true,
     schema: 'agentsam.cad.quick-add-catalog.v2',
-    items: (rows.results || []).map(row => toCatalogItem(row, owner, canManage)),
+    items: (rows.results || []).map(row => toCatalogItem(row, accountId, canManage, accountRole)),
   });
 }
 
-async function createTemplate(request, env, owner, accountId, options = {}) {
-  if (!await isPlatformTemplateAdmin(env.DB, owner)) return json({ ok: false, error: 'template_edit_forbidden' }, 403);
+async function createTemplate(request, env, owner, accountId, accountRole = '', options = {}) {
+  const canManage = await isPlatformTemplateAdmin(env.DB, owner);
+  if (!canCreateAccountTemplate(accountRole, canManage)) return json({ ok: false, error: 'template_edit_forbidden' }, 403);
   const parsed = await readBody(request);
   if (parsed.error) return json({ ok: false, error: parsed.error }, parsed.status);
   const body = parsed.value;
@@ -346,40 +404,80 @@ async function createTemplate(request, env, owner, accountId, options = {}) {
   if (!TEMPLATE_KINDS.has(kind) || !title || title.length > 160 || !isObject(body.payload)) {
     return json({ ok: false, error: 'template_definition_invalid' }, 400);
   }
-  const bucket = await getCreativeTemplateBucket(env.DB);
-  if (!bucket) return json({ ok: false, error: 'template_storage_route_unavailable' }, 503);
-  const packSlug = slugify(body.packSlug || body.packTitle || 'custom');
+
+  const sourceTemplateId = clean(body.sourceTemplateId);
+  let sourceRow = null;
+  if (sourceTemplateId) {
+    sourceRow = await getTemplateRow(env.DB, sourceTemplateId);
+    if (!sourceRow || (sourceRow.owner_account_id && sourceRow.owner_account_id !== accountId) || sourceRow.status !== 'active') {
+      return json({ ok: false, error: 'source_template_not_found' }, 404);
+    }
+    if (sourceRow.resource_kind !== kind) return json({ ok: false, error: 'source_template_kind_mismatch' }, 400);
+  }
+
+  const appId = clean(body.app || body.appId || sourceRow?.app_id || 'design-canvas');
+  if (!SLUG.test(appId)) return json({ ok: false, error: 'template_app_invalid' }, 400);
+  const defaults = sourceRow
+    ? { payload: storageFromRow(sourceRow, 'payload'), preview: storageFromRow(sourceRow, 'preview'), source: sourceRow }
+    : await defaultTemplateStorage(env.DB, appId, kind);
+  if (!defaults || !storageIsConfigured(defaults.payload)) {
+    return json({ ok: false, error: 'template_storage_not_configured' }, 503);
+  }
+
+  const payloadStorage = defaults.payload;
+  const previewStorage = storageIsConfigured(defaults.preview) ? defaults.preview : payloadStorage;
+  const packSlug = slugify(body.packSlug || body.packTitle || sourceRow?.pack_slug || 'custom');
   const slug = slugify(body.slug || title);
-  const family = familyForKind(kind);
-  const key = 'templates/creative/design-canvas/' + family + '/' + packSlug + '/' + slug + '/v1/' + filenameForKind(kind);
-  const id = 'tpl_dc_' + crypto.randomUUID().replaceAll('-', '').slice(0, 20);
-  const uploaded = await writeVerifiedTemplatePayload(env, accountId, owner, bucket, key, body.payload, options);
+  const family = familyForKind(kind) || 'templates';
+  const id = 'tpl_' + appId.replace(/[^a-z0-9]/gi, '_') + '_' + crypto.randomUUID().replaceAll('-', '').slice(0, 20);
+  const key = 'templates/accounts/' + accountId + '/' + appId + '/' + family + '/' + packSlug + '/' + slug + '/' + id + '/v1/' + filenameForKind(kind);
+  const uploaded = await writeVerifiedTemplatePayload(env, payloadStorage, key, body.payload, options);
   if (uploaded.error) return json({ ok: false, error: uploaded.error }, uploaded.status);
-  const tags = Array.isArray(body.tags) ? body.tags.filter(item => typeof item === 'string').slice(0, 40) : [];
-  const specs = isObject(body.specs) ? body.specs : {};
-  const compatibleApps = Array.isArray(body.compatibleApps) ? body.compatibleApps.filter(item => typeof item === 'string') : ['design-canvas'];
+
+  const tags = Array.isArray(body.tags) ? body.tags.filter(item => typeof item === 'string').slice(0, 40)
+    : parseList(sourceRow?.tags_json);
+  const specs = isObject(body.specs) ? body.specs : parseJson(sourceRow?.specs_json);
+  const compatibleApps = Array.isArray(body.compatibleApps) ? body.compatibleApps.filter(item => typeof item === 'string')
+    : parseList(sourceRow?.compatible_apps_json).length ? parseList(sourceRow.compatible_apps_json) : [appId];
+  const previewKey = sourceRow?.preview_r2_key || null;
+  const values = [
+    id, appId, kind, packSlug, clean(body.packTitle || sourceRow?.pack_title || packSlug).slice(0, 120),
+    clean(body.category || sourceRow?.category || 'custom').slice(0, 80), title,
+    clean(body.description || sourceRow?.description).slice(0, 1000),
+    clean(body.useCase || sourceRow?.use_case).slice(0, 2000),
+    JSON.stringify(tags), JSON.stringify(specs),
+    payloadStorage.provider, payloadStorage.accountId || null, payloadStorage.bucket, payloadStorage.accessMode,
+    payloadStorage.bindingName || null, payloadStorage.installationId || null,
+    key, uploaded.hash, clean(body.payloadSchemaUri || sourceRow?.payload_schema_uri).slice(0, 500) || null,
+    previewStorage.provider || null, previewStorage.accountId || null, previewStorage.bucket || null,
+    previewStorage.accessMode || null, previewStorage.bindingName || null, previewStorage.installationId || null,
+    previewKey,
+    clean(body.renderer || sourceRow?.renderer_key).slice(0, 120) || 'design-canvas',
+    JSON.stringify(compatibleApps), JSON.stringify(sourceRow ? [sourceRow.id] : []),
+    1, 'active', Number.isInteger(body.sortOrder) ? body.sortOrder : 0,
+    accountId, owner, sourceRow?.id || null,
+  ];
+  const columns = [
+    'id','app_id','resource_kind','pack_slug','pack_title','category','title','description','use_case',
+    'tags_json','specs_json',
+    'payload_storage_provider','payload_storage_account_id','payload_storage_bucket','payload_storage_access_mode','payload_storage_binding_name','payload_storage_installation_id',
+    'payload_r2_key','payload_sha256','payload_schema_uri',
+    'preview_storage_provider','preview_storage_account_id','preview_storage_bucket','preview_storage_access_mode','preview_storage_binding_name','preview_storage_installation_id','preview_r2_key',
+    'renderer_key','compatible_apps_json','source_refs_json','version','status','sort_order',
+    'owner_account_id','created_by_user_id','source_template_id',
+  ];
   const result = await env.DB.prepare(
-    `INSERT INTO studio_templates (
-       id, app_id, resource_kind, pack_slug, pack_title, category, title, description, use_case,
-       tags_json, specs_json, payload_bucket_id, payload_r2_key, payload_sha256, payload_schema_uri,
-       renderer_key, compatible_apps_json, source_refs_json, version, status, sort_order
-     ) VALUES (?, 'design-canvas', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 1, 'active', ?)`,
-  ).bind(
-    id, kind, packSlug, clean(body.packTitle || packSlug).slice(0, 120), clean(body.category || 'custom').slice(0, 80),
-    title, clean(body.description).slice(0, 1000), clean(body.useCase).slice(0, 2000),
-    JSON.stringify(tags), JSON.stringify(specs), bucket.id, key, uploaded.hash,
-    clean(body.payloadSchemaUri).slice(0, 500) || null, clean(body.renderer).slice(0, 120) || 'design-canvas',
-    JSON.stringify(compatibleApps), Number.isInteger(body.sortOrder) ? body.sortOrder : 0,
-  ).run();
+    `INSERT INTO studio_templates (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+  ).bind(...values).run();
   if (result.meta?.changes !== 1) return json({ ok: false, error: 'template_catalog_insert_failed' }, 500);
   const row = await getTemplateRow(env.DB, id);
-  return json({ ok: true, item: toCatalogItem(row, owner, true) }, 201);
+  return json({ ok: true, item: toCatalogItem(row, accountId, canManage, accountRole) }, 201);
 }
 
-async function updateTemplateMetadata(request, env, owner, id) {
+async function updateTemplateMetadata(request, env, owner, accountId, accountRole, id) {
   const row = await getTemplateRow(env.DB, id);
   if (!row) return json({ ok: false, error: 'catalog_item_not_found' }, 404);
-  if (!canEditRow(row, owner, await isPlatformTemplateAdmin(env.DB, owner))) {
+  if (!canEditRow(row, accountId, await isPlatformTemplateAdmin(env.DB, owner), accountRole)) {
     return json({ ok: false, error: 'template_edit_forbidden' }, 403);
   }
   const match = ifMatchValue(request);
@@ -412,13 +510,13 @@ async function updateTemplateMetadata(request, env, owner, id) {
     `UPDATE studio_templates SET ${fields.join(', ')} WHERE id = ? AND payload_sha256 = ? AND version = ?`,
   ).bind(...values).run();
   if (result.meta?.changes !== 1) return json({ ok: false, error: 'template_revision_conflict' }, 409);
-  return json({ ok: true, item: toCatalogItem(await getTemplateRow(env.DB, id), owner, true) });
+  return json({ ok: true, item: toCatalogItem(await getTemplateRow(env.DB, id), accountId, await isPlatformTemplateAdmin(env.DB, owner), accountRole) });
 }
 
-async function saveTemplatePayload(request, env, owner, accountId, id, options = {}) {
+async function saveTemplatePayload(request, env, owner, accountId, accountRole, id, options = {}) {
   const row = await getTemplateRow(env.DB, id);
   if (!row) return json({ ok: false, error: 'catalog_item_not_found' }, 404);
-  if (!canEditRow(row, owner, await isPlatformTemplateAdmin(env.DB, owner))) {
+  if (!canEditRow(row, accountId, await isPlatformTemplateAdmin(env.DB, owner), accountRole)) {
     return json({ ok: false, error: 'template_edit_forbidden' }, 403);
   }
   const match = ifMatchValue(request);
@@ -430,12 +528,8 @@ async function saveTemplatePayload(request, env, owner, accountId, id, options =
   if (!isObject(body.payload)) return json({ ok: false, error: 'template_payload_invalid' }, 400);
   const nextVersion = Number(row.version || 1) + 1;
   const nextKey = versionedPayloadKey(row.payload_r2_key, nextVersion);
-  const bucket = {
-    id: row.payload_bucket_id, bucket_name: row.payload_bucket_name, access_mode: row.payload_access_mode,
-    connection_user_id: row.payload_connection_user_id, connection_account_identifier: row.payload_account,
-    ownership_type: row.payload_ownership, owner_id: row.payload_owner,
-  };
-  const uploaded = await writeVerifiedTemplatePayload(env, accountId, owner, bucket, nextKey, body.payload, options);
+  const storage = storageFromRow(row, 'payload');
+  const uploaded = await writeVerifiedTemplatePayload(env, storage, nextKey, body.payload, options);
   if (uploaded.error) return json({ ok: false, error: uploaded.error }, uploaded.status);
   const fields = ['payload_r2_key = ?', 'payload_sha256 = ?', 'version = ?', 'updated_at = unixepoch()'];
   const values = [nextKey, uploaded.hash, nextVersion];
@@ -453,13 +547,13 @@ async function saveTemplatePayload(request, env, owner, accountId, id, options =
   ).bind(...values).run();
   if (result.meta?.changes !== 1) return json({ ok: false, error: 'template_revision_conflict' }, 409);
   const updated = await getTemplateRow(env.DB, id);
-  return json({ ok: true, item: toCatalogItem(updated, owner, true), version: nextVersion });
+  return json({ ok: true, item: toCatalogItem(updated, accountId, await isPlatformTemplateAdmin(env.DB, owner), accountRole), version: nextVersion });
 }
 
-async function archiveTemplate(request, env, owner, id) {
+async function archiveTemplate(request, env, owner, accountId, accountRole, id) {
   const row = await getTemplateRow(env.DB, id);
   if (!row) return json({ ok: false, error: 'catalog_item_not_found' }, 404);
-  if (!canEditRow(row, owner, await isPlatformTemplateAdmin(env.DB, owner))) {
+  if (!canEditRow(row, accountId, await isPlatformTemplateAdmin(env.DB, owner), accountRole)) {
     return json({ ok: false, error: 'template_edit_forbidden' }, 403);
   }
   const match = ifMatchValue(request);
@@ -488,26 +582,14 @@ async function readCatalogObject(request, env, owner, accountId, row, action, op
       if (requestedVersion !== Number(row.version || 1)) key = versionedPayloadKey(key, requestedVersion);
     }
   }
-  const prefix = preview ? 'preview_' : 'payload_';
-  let object;
-  if (row[prefix + 'access_mode'] === 'oauth_api') {
-    if (!owner) return json({ ok: false, error: 'unauthorized' }, 401);
-    const platform = row[prefix + 'ownership'] === 'platform' && row[prefix + 'owner'] === 'platform';
-    if (!platform && row[prefix + 'owner'] !== owner) return json({ ok: false, error: 'payload_not_found' }, 404);
-    const connectionOwner = row[prefix + 'connection_user_id'];
-    if (!connectionOwner || (!platform && connectionOwner !== owner)) return json({ ok: false, error: 'payload_not_found' }, 404);
-    object = await readPluginR2Artifact(env, accountId, row[prefix + 'bucket_name'], row[prefix + 'account'], key, options);
-    if (object instanceof Response) return object;
-  } else {
-    const bucket = bindingFor(env, row[prefix + 'binding_name']);
-    if (typeof bucket?.get !== 'function') return json({ ok: false, error: 'payload_not_found' }, 404);
-    object = await bucket.get(key);
-  }
+  const storage = storageFromRow(row, preview ? 'preview' : 'payload');
+  const object = await readTemplateStorageObject(env, storage, key, options);
+  if (object instanceof Response) return object;
   if (!object) return json({ ok: false, error: preview ? 'preview_not_found' : 'payload_not_found' }, 404);
 
   const type = contentTypeFor(key, object.httpMetadata?.contentType);
   if (action === 'payload' && (!requestedVersion || requestedVersion === Number(row.version || 1)) && row.payload_sha256) {
-    const bytes = await new Response(object.body).arrayBuffer();
+    const bytes = object.arrayBuffer ? await object.arrayBuffer() : await new Response(object.body).arrayBuffer();
     if (bytes.byteLength > MAX_TEMPLATE_BYTES || await sha256(bytes) !== row.payload_sha256) {
       return json({ ok: false, error: 'template_payload_invalid' }, 502);
     }
@@ -520,7 +602,7 @@ async function readCatalogObject(request, env, owner, accountId, row, action, op
       },
     });
   }
-  return new Response(object.body, {
+  return new Response(object.body || object, {
     headers: {
       ...PRIVATE_HEADERS,
       'content-type': type,
@@ -532,26 +614,31 @@ async function readCatalogObject(request, env, owner, accountId, row, action, op
 
 export async function handleWorkCadCatalogRequest(request, env, owner, context = {}, options = {}) {
   const accountId = clean(context.accountId) || owner;
+  const accountRole = clean(context.accountRole);
   if (!env.DB?.prepare) return json({ ok: false, error: 'catalog_unavailable' }, 503);
   const match = BASE.exec(new URL(request.url).pathname);
   if (!match) return json({ ok: false, error: 'route_not_found' }, 404);
   const id = match[1];
   const action = match[2];
 
-  if (request.method === 'GET' && !id) return listCatalog(request, env, owner);
-  if (request.method === 'POST' && !id) return createTemplate(request, env, owner, accountId, options);
+  if (request.method === 'GET' && !id) return listCatalog(request, env, owner, accountId, accountRole);
+  if (request.method === 'POST' && !id) return createTemplate(request, env, owner, accountId, accountRole, options);
   if (!id) return json({ ok: false, error: 'method_not_allowed' }, 405, { allow: 'GET, POST' });
 
   if (request.method === 'GET') {
     const row = await getTemplateRow(env.DB, id);
     const canManage = await isPlatformTemplateAdmin(env.DB, owner);
-    if (!row || (row.status && row.status !== 'active' && !canManage)) return json({ ok: false, error: 'catalog_item_not_found' }, 404);
-    if (!action) return json({ ok: true, item: toCatalogItem(row, owner, canManage) });
+    if (!row || (row.owner_account_id && row.owner_account_id !== accountId)) {
+      return json({ ok: false, error: 'catalog_item_not_found' }, 404);
+    }
+    const canEdit = canEditRow(row, accountId, canManage, accountRole);
+    if (row.status && row.status !== 'active' && !canEdit) return json({ ok: false, error: 'catalog_item_not_found' }, 404);
+    if (!action) return json({ ok: true, item: toCatalogItem(row, accountId, canManage, accountRole) });
     return readCatalogObject(request, env, owner, accountId, row, action, options);
   }
-  if (request.method === 'PATCH' && !action) return updateTemplateMetadata(request, env, owner, id);
-  if (request.method === 'PUT' && action === 'payload') return saveTemplatePayload(request, env, owner, accountId, id, options);
-  if (request.method === 'DELETE' && !action) return archiveTemplate(request, env, owner, id);
+  if (request.method === 'PATCH' && !action) return updateTemplateMetadata(request, env, owner, accountId, accountRole, id);
+  if (request.method === 'PUT' && action === 'payload') return saveTemplatePayload(request, env, owner, accountId, accountRole, id, options);
+  if (request.method === 'DELETE' && !action) return archiveTemplate(request, env, owner, accountId, accountRole, id);
   return json({ ok: false, error: 'method_not_allowed' }, 405, {
     allow: action === 'payload' ? 'GET, PUT' : action ? 'GET' : 'GET, PATCH, DELETE',
   });

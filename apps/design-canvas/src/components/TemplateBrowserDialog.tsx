@@ -5,6 +5,7 @@ import sourceDocuments from '../source-documents.generated.json';
 
 export type TemplateBrowserItem = {
   id: string;
+  app?: string;
   kind: string;
   title: string;
   description: string;
@@ -21,6 +22,9 @@ export type TemplateBrowserItem = {
   sortOrder?: number;
   payloadHash?: string | null;
   canEdit?: boolean;
+  canMakeCopy?: boolean;
+  ownedByAccount?: boolean;
+  compatibleApps?: string[];
   useCase?: string;
   tags?: string[];
 };
@@ -131,6 +135,7 @@ function SourcePreview({template}:{template:TemplateBrowserItem}){
  return <div ref={frame} className="dcx-template-card-art dcx-source-preview">{content&&inView?<iframe title={template.title+" preview"} sandbox="allow-scripts" referrerPolicy="no-referrer" tabIndex={-1} loading="lazy" srcDoc={content} style={{width,height,transform:"translate(-50%,-50%) scale("+scale+")"}}/>:<span className="dcx-template-document-preview"><Code2 size={24}/>{template.title}</span>}</div>;
 }
 function TemplateVisual({ template }: { template: TemplateBrowserItem }) {
+  const [previewFailed, setPreviewFailed] = useState(false);
   const specs = template.specs || {};
   const visual = readObject(specs.visual_system);
   const accent = readColor(visual.accent, 'var(--dcx-blue)');
@@ -142,7 +147,7 @@ function TemplateVisual({ template }: { template: TemplateBrowserItem }) {
     <div><ShieldCheck size={15}/><i/></div><ArrowDown size={13}/>
     <div><CircleDot size={15}/><i/></div>
   </div>;
-  if (template.previewUrl) return <div className="dcx-template-card-art"><img src={template.previewUrl} alt="" loading="lazy"/></div>;
+  if (template.previewUrl && !previewFailed) return <div className="dcx-template-card-art"><img src={template.previewUrl} alt="" loading="lazy" onError={() => setPreviewFailed(true)}/></div>;
   if (template.kind === 'source_reference') return <SourcePreview template={template}/>;
   if (template.kind === 'code_template') return <div className="dcx-template-card-art dcx-template-art-document" style={style}>
     <div className="dcx-template-document-preview"><small>EDITABLE ARTBOARD</small><Code2 size={24} aria-hidden="true"/><strong>{template.title}</strong><small>HTML · linked source files</small><small>Creates a saved code project</small></div>
@@ -293,8 +298,8 @@ export function TemplateBrowserDialog({ open, inline = false, initialCategory = 
                     <span className="dcx-template-card-copy"><strong>{template.title}</strong><small>{template.kind === 'code_template' ? 'Editable code project' : template.kind === 'source_html_template' ? 'Editable HTML source template' : template.kind === 'source_reference' ? 'HTML source reference' : template.localWorkflowTemplateId ? `${Number(template.specs?.stage_count)} editable steps · Local draft` : template.kind === 'automation_template' ? `${Number(template.specs?.device_profile_count) || 0} device profiles · ${Number(template.specs?.stage_count) || 0} stages` : template.kind === 'presentation_template' ? (Number(template.specs?.slide_count) > 0 ? `${Number(template.specs?.slide_count)} editable slides` : 'Presentation') : template.kind === 'slide_template' ? 'Reusable slide layout' : template.kind === 'page_template' || template.kind === 'page' ? 'Page' : template.kind === 'document_template' ? 'Document' : template.kind === 'spreadsheet_template' || template.kind === 'sheet_template' ? 'Spreadsheet' : 'Image preset'}</small>{template.description ? <span>{template.description}</span> : null}</span>
 
                   </button>
-                  {template.canEdit && onEditTemplate ? <button type="button" className="dcx-template-card-action" onClick={() => void onEditTemplate(template)} disabled={busyId === template.id}>
-                    <span>Edit template</span><Pencil size={13}/>
+                  {(template.canEdit || template.canMakeCopy) && onEditTemplate ? <button type="button" className="dcx-template-card-action" onClick={() => void onEditTemplate(template)} disabled={busyId === template.id}>
+                    <span>{template.canEdit ? 'Edit template' : 'Make a copy'}</span><Pencil size={13}/>
                   </button> : null}
                   {!template.payloadUrl && !template.localWorkflowTemplateId && template.kind !== 'source_reference' ? <span className="dcx-template-card-unavailable">Template payload not registered</span> : null}
                 </article>)}</div></section>)}</div>

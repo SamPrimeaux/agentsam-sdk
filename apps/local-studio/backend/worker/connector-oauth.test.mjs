@@ -10,6 +10,7 @@ import {
   completeConnectorOAuth,
   connectorStatus,
   connectorForCallback,
+  isConnectorOAuthCallbackRequest,
   connectorProvider,
   isLocalStudioProviderGrant,
   disconnectConnector,
@@ -125,6 +126,19 @@ test("route matcher admits registered Google Cloud and existing connector provid
   assert.ok(isConnectorWorkRequest("/api/work/connect/google_cloud/start"));
   assert.ok(!isConnectorWorkRequest("/api/work/connect/google_gmail/start"));
   assert.ok(!isConnectorWorkRequest("/api/work/connect/github/start/extra"));
+  for (const [path, state] of [
+    ["/api/oauth/google/callback", "gdrive_state"],
+    ["/api/oauth/google/callback", "gcal_state"],
+    ["/api/oauth/google/callback", "gcp_state"],
+    ["/api/oauth/github/callback", "ghub_state"],
+  ]) {
+    const request = new Request("https://agentsam.inneranimalmedia.com" + path + "?state=" + state);
+    assert.ok(isConnectorOAuthCallbackRequest(request));
+    assert.ok(connectorForCallback(request));
+  }
+  assert.ok(!isConnectorOAuthCallbackRequest(new Request("https://agentsam.inneranimalmedia.com/api/oauth/google/callback?state=unknown")));
+  assert.ok(isConnectorOAuthCallbackRequest(new Request("https://agentsam.inneranimalmedia.com/api/oauth/github/callback")));
+  assert.ok(!isConnectorOAuthCallbackRequest(new Request("https://agentsam.inneranimalmedia.com/api/oauth/other/callback?state=gdrive_state")));
 });
 
 for (const [key, authHost, cb, prefix] of [

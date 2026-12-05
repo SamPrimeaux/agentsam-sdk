@@ -21,6 +21,9 @@ const packSlug = 'agentsam-artboards';
 const packTitle = 'AgentSam Artboards';
 const bucketName = 'theme-store';
 const bucketId = 'r2_platform_theme_store';
+const platformOwnerSql = "(SELECT id FROM auth_users WHERE is_superadmin = 1 AND status = 'active' ORDER BY id LIMIT 1)";
+const platformStorageAccountSql = `(SELECT g.provider_account_id FROM agentsam_plugin_oauth_grants g JOIN agentsam_plugin_installations i ON i.id = g.installation_id JOIN agentsam_plugins p ON p.id = i.plugin_id WHERE i.account_id = ${platformOwnerSql} AND p.plugin_key = 'cloudflare' AND p.provider_key = 'cloudflare' AND i.enabled = 1 AND i.setup_status = 'connected' AND g.provider_key = 'cloudflare' AND g.revoked_at IS NULL ORDER BY g.updated_at DESC LIMIT 1)`;
+const platformStorageInstallationSql = `(SELECT i.id FROM agentsam_plugin_installations i JOIN agentsam_plugins p ON p.id = i.plugin_id JOIN agentsam_plugin_oauth_grants g ON g.installation_id = i.id WHERE i.account_id = ${platformOwnerSql} AND p.plugin_key = 'cloudflare' AND p.provider_key = 'cloudflare' AND i.enabled = 1 AND i.setup_status = 'connected' AND g.provider_key = 'cloudflare' AND g.provider_account_id = ${platformStorageAccountSql} AND g.revoked_at IS NULL ORDER BY g.updated_at DESC LIMIT 1)`;
 const payloadSchemaUri = 'urn:agentsam:design-canvas:code-document:v1';
 const rendererKey = 'design-canvas.code-document';
 
@@ -301,13 +304,15 @@ function makeTemplateSql(board, payloadKey, payloadHash, previewKey, previewHash
     archive: board.sourceArchive,
     sha256: board.sourceSha256,
   }];
-  const columns = 'id, sku, app_id, resource_kind, pack_slug, pack_title, category, title, description, use_case, tags_json, specs_json, payload_bucket_id, payload_r2_key, payload_sha256, payload_schema_uri, preview_bucket_id, preview_r2_key, renderer_key, compatible_apps_json, source_refs_json, version, status, sort_order, created_at, updated_at';
+  const columns = 'id, sku, app_id, resource_kind, pack_slug, pack_title, category, title, description, use_case, tags_json, specs_json, payload_storage_provider, payload_storage_account_id, payload_storage_bucket, payload_storage_access_mode, payload_storage_binding_name, payload_storage_installation_id, payload_r2_key, payload_sha256, payload_schema_uri, preview_storage_provider, preview_storage_account_id, preview_storage_bucket, preview_storage_access_mode, preview_storage_binding_name, preview_storage_installation_id, preview_r2_key, renderer_key, compatible_apps_json, source_refs_json, version, status, sort_order, created_at, updated_at';
   const values = [
     sql(templateId), sql(sku), sql('design-canvas'), sql('code_template'), sql(packSlug), sql(packTitle),
     sql(board.category), sql(board.title), sql(board.description),
     sql('Start from this editable artboard project and customize its HTML and linked source files in AgentSam Work.'),
-    jsonSql(tags), jsonSql(specs), sql(bucketId), sql(payloadKey), sql(payloadHash), sql(payloadSchemaUri),
-    sql(bucketId), sql(previewKey), sql(rendererKey), jsonSql(['design-canvas']), jsonSql(sourceRefs),
+    jsonSql(tags), jsonSql(specs), sql('cloudflare_r2'), platformStorageAccountSql, sql(bucketName), sql('plugin_oauth'),
+    sql(null), platformStorageInstallationSql, sql(payloadKey), sql(payloadHash), sql(payloadSchemaUri),
+    sql('cloudflare_r2'), platformStorageAccountSql, sql(bucketName), sql('plugin_oauth'), sql(null),
+    platformStorageInstallationSql, sql(previewKey), sql(rendererKey), jsonSql(['design-canvas']), jsonSql(sourceRefs),
     '1', sql('active'), String(20000 + Number(board.sortOrder || 0)), 'unixepoch()', 'unixepoch()',
   ];
   const updates = [
@@ -315,9 +320,14 @@ function makeTemplateSql(board, payloadKey, payloadHash, previewKey, previewHash
     'pack_slug=excluded.pack_slug', 'pack_title=excluded.pack_title', 'category=excluded.category',
     'title=excluded.title', 'description=excluded.description', 'use_case=excluded.use_case',
     'tags_json=excluded.tags_json', 'specs_json=excluded.specs_json',
-    'payload_bucket_id=excluded.payload_bucket_id', 'payload_r2_key=excluded.payload_r2_key',
-    'payload_sha256=excluded.payload_sha256', 'payload_schema_uri=excluded.payload_schema_uri',
-    'preview_bucket_id=excluded.preview_bucket_id', 'preview_r2_key=excluded.preview_r2_key',
+    'payload_storage_provider=excluded.payload_storage_provider', 'payload_storage_account_id=excluded.payload_storage_account_id',
+    'payload_storage_bucket=excluded.payload_storage_bucket', 'payload_storage_access_mode=excluded.payload_storage_access_mode',
+    'payload_storage_binding_name=excluded.payload_storage_binding_name', 'payload_storage_installation_id=excluded.payload_storage_installation_id',
+    'payload_r2_key=excluded.payload_r2_key', 'payload_sha256=excluded.payload_sha256', 'payload_schema_uri=excluded.payload_schema_uri',
+    'preview_storage_provider=excluded.preview_storage_provider', 'preview_storage_account_id=excluded.preview_storage_account_id',
+    'preview_storage_bucket=excluded.preview_storage_bucket', 'preview_storage_access_mode=excluded.preview_storage_access_mode',
+    'preview_storage_binding_name=excluded.preview_storage_binding_name', 'preview_storage_installation_id=excluded.preview_storage_installation_id',
+    'preview_r2_key=excluded.preview_r2_key',
     'renderer_key=excluded.renderer_key', 'compatible_apps_json=excluded.compatible_apps_json',
     'source_refs_json=excluded.source_refs_json', 'version=excluded.version', 'status=excluded.status',
     'sort_order=excluded.sort_order', 'updated_at=unixepoch()',

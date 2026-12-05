@@ -78,24 +78,37 @@ def build_registration_sql(manifest: dict[str, Any], bucket_id: str, manifest_pa
             sql_quote(entry["id"]), sql_quote(entry.get("sku")), sql_quote(app_id), sql_quote(resource_kind),
             sql_quote(entry.get("pack_slug")), sql_quote(entry.get("pack_title")), sql_quote(entry.get("category") or "stock"),
             sql_quote(entry.get("title") or entry["id"]), "NULL", "NULL", json_sql(tags), json_sql(specs),
-            sql_quote(bucket_id), sql_quote(payload_key), sql_quote(entry.get("payload_sha256")),
-            sql_quote(bucket_id if preview_key else None), sql_quote(preview_key), json_sql([app_id]), json_sql(source_refs),
+            sql_quote("cloudflare_r2"), "NULL", sql_quote(manifest["bucket"]), sql_quote("worker_binding"),
+            sql_quote("CAD_PROJECT_ASSETS"), "NULL", sql_quote(payload_key), sql_quote(entry.get("payload_sha256")),
+            sql_quote(entry.get("payload_schema_uri")),
+            sql_quote("cloudflare_r2" if preview_key else None), "NULL", sql_quote(manifest["bucket"] if preview_key else None),
+            sql_quote("worker_binding" if preview_key else None), sql_quote("CAD_PROJECT_ASSETS" if preview_key else None),
+            "NULL", sql_quote(preview_key), json_sql([app_id]), json_sql(source_refs),
             str(version), sql_quote(entry.get("status") or "active"), str(int(entry.get("sort_order") or 0)),
             "unixepoch()", "unixepoch()",
         ]
         statements.append(
             "INSERT INTO studio_templates (id,sku,app_id,resource_kind,pack_slug,pack_title,category,title,description,use_case,"
-            "tags_json,specs_json,payload_bucket_id,payload_r2_key,payload_sha256,preview_bucket_id,preview_r2_key,"
-            "compatible_apps_json,source_refs_json,version,status,sort_order,created_at,updated_at) VALUES ("
+            "tags_json,specs_json,payload_storage_provider,payload_storage_account_id,payload_storage_bucket,payload_storage_access_mode,"
+            "payload_storage_binding_name,payload_storage_installation_id,payload_r2_key,payload_sha256,payload_schema_uri,"
+            "preview_storage_provider,preview_storage_account_id,preview_storage_bucket,preview_storage_access_mode,"
+            "preview_storage_binding_name,preview_storage_installation_id,preview_r2_key,compatible_apps_json,source_refs_json,"
+            "version,status,sort_order,created_at,updated_at) VALUES ("
             + ",".join(values)
             + ") ON CONFLICT(id) DO UPDATE SET sku=excluded.sku,app_id=excluded.app_id,resource_kind=excluded.resource_kind,"
             "pack_slug=excluded.pack_slug,pack_title=excluded.pack_title,category=excluded.category,title=excluded.title,"
-            "tags_json=excluded.tags_json,specs_json=excluded.specs_json,payload_bucket_id=excluded.payload_bucket_id,"
+            "tags_json=excluded.tags_json,specs_json=excluded.specs_json,"
+            "payload_storage_provider=excluded.payload_storage_provider,payload_storage_account_id=excluded.payload_storage_account_id,"
+            "payload_storage_bucket=excluded.payload_storage_bucket,payload_storage_access_mode=excluded.payload_storage_access_mode,"
+            "payload_storage_binding_name=excluded.payload_storage_binding_name,payload_storage_installation_id=excluded.payload_storage_installation_id,"
             "payload_r2_key=excluded.payload_r2_key,"
             "version=CASE WHEN studio_templates.payload_sha256 IS excluded.payload_sha256 THEN studio_templates.version ELSE studio_templates.version+1 END,"
-            "payload_sha256=excluded.payload_sha256,preview_bucket_id=excluded.preview_bucket_id,preview_r2_key=excluded.preview_r2_key,"
-            "compatible_apps_json=excluded.compatible_apps_json,source_refs_json=excluded.source_refs_json,"
-            "status=excluded.status,sort_order=excluded.sort_order,updated_at=unixepoch();"
+            "payload_sha256=excluded.payload_sha256,payload_schema_uri=excluded.payload_schema_uri,"
+            "preview_storage_provider=excluded.preview_storage_provider,preview_storage_account_id=excluded.preview_storage_account_id,"
+            "preview_storage_bucket=excluded.preview_storage_bucket,preview_storage_access_mode=excluded.preview_storage_access_mode,"
+            "preview_storage_binding_name=excluded.preview_storage_binding_name,preview_storage_installation_id=excluded.preview_storage_installation_id,"
+            "preview_r2_key=excluded.preview_r2_key,compatible_apps_json=excluded.compatible_apps_json,"
+            "source_refs_json=excluded.source_refs_json,status=excluded.status,sort_order=excluded.sort_order,updated_at=unixepoch();"
         )
 
         relation_targets = [(payload_key, "uses_payload"), (preview_key, "uses_preview")]

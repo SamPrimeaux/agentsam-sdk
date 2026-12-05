@@ -76,7 +76,7 @@ python3 scripts/platform-resource-rebuild/06_register_stock_library.py --apply -
 
 To publish a new immutable version, use `--version v2` and pass that version's local manifest to the registrar. Do not overwrite a released version. `publish` uploads payload objects first and publishes `manifest.json` last, so consumers never see a complete manifest pointer before its objects exist.
 
-`06_register_stock_library.py` requires a verification receipt matching the exact manifest SHA-256. It upserts `r2_objects`, `studio_templates`, and `asset_relationships`.
+`06_register_stock_library.py` requires a verification receipt matching the exact manifest SHA-256. It upserts `r2_objects`, `studio_templates`, and `asset_relationships`. Template storage location/access fields are written directly to `studio_templates`; `r2_buckets` remains only for the separate object inventory and asset relationships, not template reads.
 
 ## Cloudflare authentication note
 
