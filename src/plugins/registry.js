@@ -210,9 +210,14 @@ export async function updatePluginPreferences(db, options = {}) {
 
   const fields = [];
   const values = [];
+  const profileAssignments = [];
   if (typeof options.enabled === 'boolean') {
     fields.push('enabled=?');
     values.push(options.enabled ? 1 : 0);
+    if (options.userInitiated === true) {
+      profileAssignments.push("'$.user_disabled'", '?');
+      values.push(options.enabled ? 0 : 1);
+    }
   }
   if (typeof options.composerVisible === 'boolean') {
     fields.push('composer_visible=?');
@@ -222,7 +227,6 @@ export async function updatePluginPreferences(db, options = {}) {
     fields.push('settings_visible=?');
     values.push(options.settingsVisible ? 1 : 0);
   }
-  const profileAssignments = [];
   if (typeof options.displayName === 'string') {
     profileAssignments.push("'$.profile.display_name'", '?');
     values.push(options.displayName.trim().slice(0, 80));
