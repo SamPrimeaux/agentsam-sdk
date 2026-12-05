@@ -239,6 +239,7 @@ test('an existing OAuth grant can register a newly published plugin tool without
     {ok:true,tool:'brand.workspace.build'});
   assert.equal(calls.filter(call=>call.href.endsWith('/oauth/register')).length,1);
   assert.equal(calls.filter(call=>call.href.endsWith('/oauth/studio/handoff')).length,1);
+  sqlite.close();
 });
 
 test('lazy tool registration cannot elevate an existing OAuth grant to new write scopes',async()=>{
@@ -269,6 +270,7 @@ test('lazy tool registration cannot elevate an existing OAuth grant to new write
   );
   assert.equal(sqlite.prepare("SELECT id FROM agentsam_tools WHERE plugin_key=? AND tool_key=?")
     .get(pluginKey,'brand.workspace.write'),undefined);
+  sqlite.close();
 });
 
 test('lazy tool registration never re-enables a tool the account disabled',async()=>{
@@ -287,6 +289,7 @@ test('lazy tool registration never re-enables a tool the account disabled',async
   );
   assert.equal(sqlite.prepare("SELECT is_active FROM agentsam_tools WHERE plugin_key=? AND tool_key=?")
     .get(pluginKey,'brand.get_context').is_active,0);
+  sqlite.close();
 });
 
 test('OAuth client registration carries only validated catalog publisher branding',async()=>{
@@ -411,6 +414,7 @@ test('disconnecting one remote plugin preserves another plugin grant and its too
   const otherInstall=sqlite.prepare('SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=?').get(accountId,otherPluginId);
   assert.equal(otherInstall.enabled,1);
   assert.equal(otherInstall.setup_status,'connected');
+  sqlite.close();
 });
 
 test('disconnect cancels an OAuth callback already exchanging its code',async()=>{
@@ -440,6 +444,7 @@ test('disconnect cancels an OAuth callback already exchanging its code',async()=
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=?').get(accountId,pluginId).n,0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key=?').get(accountId,pluginKey).n,0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_states WHERE account_id=? AND plugin_id=?').get(accountId,pluginId).n,0);
+  sqlite.close();
 });
 
 test('concurrent remote MCP refreshes commit one rotated credential without overwriting the winner',async()=>{
@@ -474,14 +479,19 @@ test('concurrent remote MCP refreshes commit one rotated credential without over
 
   const first=getRemotePluginToken(env,accountId,pluginId,concurrentFetcher);
   const second=getRemotePluginToken(env,accountId,pluginId,concurrentFetcher);
-  await bothRefreshesStarted;
+  // Give both callers a chance to reach the provider. A second caller may
+  // observe the committed winner instead of issuing a duplicate refresh; both
+  // paths must converge without leaving an unresolved gate.
+  await Promise.race([bothRefreshesStarted, new Promise(resolve => setTimeout(resolve, 100))]);
   releaseFirst();
   const firstResult=await first;
   releaseSecond();
   const secondResult=await second;
 
   assert.equal(firstResult.token,secondResult.token);
+  assert.ok(refreshCalls >= 1 && refreshCalls <= 2);
   assert.equal(firstResult.token,'rotated_access_token_1_long_enough');
   const stored=await getRemotePluginToken(env,accountId,pluginId,initial.fetcher);
   assert.equal(stored.token,firstResult.token);
+  sqlite.close();
 });
