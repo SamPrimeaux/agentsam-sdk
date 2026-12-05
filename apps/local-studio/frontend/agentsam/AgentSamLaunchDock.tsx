@@ -1,4 +1,4 @@
-import { Bot, Menu, Package, Search, ShoppingBag, BookOpen, Clock3, Files, House, Images, Lightbulb, MessageCircle, SquareCheckBig, UserRound, Users } from 'lucide-react';
+import { Bot, Grid2X2, Menu, Package, Search, ShoppingBag, BookOpen, Clock3, Files, House, Images, Lightbulb, MessageCircle, SquareCheckBig, UserRound, Users } from 'lucide-react';
 import { Nav, useNav } from '@inneranimalmedia/agentsam-nav';
 import { useNavigate } from '@tanstack/react-router';
 import { useWorkStore } from '@/lib/work/store';
@@ -24,6 +24,21 @@ export function AgentSamLaunchDock() {
   const libraryView = new URLSearchParams(routeSearch).get('view') || 'all';
   const storePath = installedAdminPage?.split('?')[0] || path;
   const storeRoute = ['/admin/store','/admin/pages','/admin/preferences','/admin/products','/admin/orders'].includes(storePath);
+  // Phones use the global three-icon bar. Keep merchant-specific navigation
+  // and desktop/tablet contextual docks intact.
+  if (isMobile && !storeRoute) {
+    if (sideOpen || open) return null;
+    const select = (href: string) => {
+      setOpen(false); setSideOpen(false);
+      if (href === '/admin/agentsam') useWorkStore.getState().setActiveApplication('agentsam');
+      data.onNavigate?.(href);
+    };
+    return <Nav.LaunchDock label="Primary mobile navigation" items={[
+      {id:'home',label:'Home',icon:<House/>,active:path==='/admin/home',onSelect:()=>select('/admin/home')},
+      {id:'agentsam',label:'AgentSam',icon:<MessageCircle/>,active:conversationRoute,onSelect:()=>select('/admin/agentsam')},
+      {id:'more',label:'More',icon:<Grid2X2/>,active:path!=='/admin/home'&&!conversationRoute,onSelect:()=>{data.onMobileNavigationSectionChange?.('more');setOpen(true);}},
+    ]}/>;
+  }
   // Conversation controls already live in the AgentSam header; do not create
   // a second Chat/Code switcher in the launch dock.
   if (conversationRoute) return null;
