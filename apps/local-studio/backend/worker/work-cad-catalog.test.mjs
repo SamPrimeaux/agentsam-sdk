@@ -263,6 +263,32 @@ test('template copy creates an account-owned version in the same catalog and rev
   assert.equal(conflict.status, 409);
 });
 
+test('Save as Template inherits the storage target from a canonical studio_templates row', async () => {
+  const defaultRow = templateRow({
+    id: 'tpl_storage_source', payload_storage_access_mode: 'worker_binding',
+    payload_storage_account_id: null, payload_storage_bucket: 'theme-store',
+    payload_storage_binding_name: 'TEMPLATE_BINDING', payload_storage_installation_id: null,
+    preview_storage_access_mode: 'worker_binding', preview_storage_account_id: null,
+    preview_storage_bucket: 'theme-store', preview_storage_binding_name: 'TEMPLATE_BINDING',
+    preview_storage_installation_id: null, preview_r2_key: null,
+  });
+  const DB = makeDb({ defaultRow });
+  const bucket = makeBucket();
+  const response = await handleWorkCadCatalogRequest(new Request('https://studio.test/api/work/cad/catalog', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ app: 'design-canvas', kind: 'document_template', title: 'New saved template', payload: { type: 'document', data: { blocks: [] } } }),
+  }), { DB, TEMPLATE_BINDING: bucket }, 'actor_a', { accountId: 'account_a', accountRole: 'owner' });
+  assert.equal(response.status, 201);
+  const item = (await response.json()).item;
+  const row = DB.records.get(item.id);
+  assert.equal(row.owner_account_id, 'account_a');
+  assert.equal(row.source_template_id, null);
+  assert.equal(row.payload_storage_bucket, 'theme-store');
+  assert.equal(row.payload_storage_binding_name, 'TEMPLATE_BINDING');
+  assert.ok(bucket.objects.has(row.payload_r2_key));
+  assert.ok(DB.statements.every(statement => !/r2_buckets|r2_storage_routes/.test(statement.sql)));
+});
+
 test('account-owned templates cannot be read or changed from another account', async () => {
   const row = templateRow({ owner_account_id: 'account_a', created_by_user_id: 'actor_a' });
   const DB = makeDb({ rows: [row] });
