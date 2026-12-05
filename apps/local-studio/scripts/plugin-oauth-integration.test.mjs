@@ -377,3 +377,111 @@ test('Campaign keeps writes unavailable without scopes and requires approval aft
   assert.deepEqual(result,{ok:true,tool:'campaign.brief.save'});
   sqlite.close();
 });
+
+test('disconnecting one remote plugin preserves another plugin grant and its tools',async()=>{
+  const {DB,sqlite}=dbFixture();const env=envFor(DB);
+  const otherPluginId='plg_campaign';
+  const otherPluginKey='agentsam-campaign';
+  sqlite.prepare(`INSERT INTO agentsam_plugins(
+    id,plugin_key,family_key,provider_key,plugin_kind,display_name,transport,auth_type,endpoint_url,category,composer_visible
+  ) VALUES (?,?,'connections',?,'mcp','AgentSam Campaign','remote_jsonrpc','oauth',?,'Productivity',0)`).run(
+    otherPluginId,otherPluginKey,otherPluginKey,endpoint
+  );
+  setDefinition(sqlite,{...metadata,plugin_key:otherPluginKey},otherPluginId);
+  sqlite.prepare("INSERT INTO agentsam_plugin_installations(account_id,plugin_id,instance_key,enabled,composer_visible) VALUES(?,?,'catalog-v1',0,0)")
+    .run(accountId,otherPluginId);
+  const {fetcher}=mockFetcher();
+
+  for(const id of [pluginId,otherPluginId]){
+    const started=await beginPluginOAuth(env,accountId,id,{callbackUrl},fetcher);
+    const state=new URL(started.authorize_url).searchParams.get('state');
+    await completePluginOAuth(env,new Request(callbackUrl+'?code=code-'+id+'&state='+state),fetcher);
+  }
+
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE account_id=?').get(accountId).n,2);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key=?').get(accountId,pluginKey).n,1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key=?').get(accountId,otherPluginKey).n,1);
+
+  await disconnectPublicPlugin(env,accountId,pluginId);
+
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=?').get(accountId,pluginId).n,0);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key=?').get(accountId,pluginKey).n,0);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=?').get(accountId,otherPluginId).n,1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key=?').get(accountId,otherPluginKey).n,1);
+  const otherInstall=sqlite.prepare('SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=?').get(accountId,otherPluginId);
+  assert.equal(otherInstall.enabled,1);
+  assert.equal(otherInstall.setup_status,'connected');
+});
+
+test('disconnect cancels an OAuth callback already exchanging its code',async()=>{
+  const {DB,sqlite}=dbFixture();const env=envFor(DB);
+  const {fetcher}=mockFetcher();
+  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const state=new URL(started.authorize_url).searchParams.get('state');
+  let signalTokenRequest;
+  let releaseTokenRequest;
+  const tokenRequestStarted=new Promise(resolve=>{signalTokenRequest=resolve;});
+  const tokenRequestGate=new Promise(resolve=>{releaseTokenRequest=resolve;});
+  const delayedFetcher=async(url,init={})=>{
+    if(String(url)===origin+'/oauth/token'){
+      signalTokenRequest();
+      await tokenRequestGate;
+    }
+    return fetcher(url,init);
+  };
+  const callback=completePluginOAuth(
+    env,new Request(callbackUrl+'?code=late-code&state='+state),delayedFetcher
+  );
+  await tokenRequestStarted;
+  await disconnectPublicPlugin(env,accountId,pluginId);
+  releaseTokenRequest();
+
+  await assert.rejects(callback,/plugin_oauth_state_cancelled/);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=?').get(accountId,pluginId).n,0);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key=?').get(accountId,pluginKey).n,0);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_states WHERE account_id=? AND plugin_id=?').get(accountId,pluginId).n,0);
+});
+
+test('concurrent remote MCP refreshes commit one rotated credential without overwriting the winner',async()=>{
+  const {DB,sqlite}=dbFixture();const env=envFor(DB);
+  const initial=mockFetcher();
+  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},initial.fetcher);
+  const state=new URL(started.authorize_url).searchParams.get('state');
+  await completePluginOAuth(env,new Request(callbackUrl+'?code=initial&state='+state),initial.fetcher);
+  sqlite.prepare('UPDATE agentsam_plugin_oauth_grants SET expires_at=0 WHERE account_id=? AND plugin_id=?')
+    .run(accountId,pluginId);
+
+  let refreshCalls=0;
+  let signalBoth;
+  const bothRefreshesStarted=new Promise(resolve=>{signalBoth=resolve;});
+  let releaseFirst;
+  let releaseSecond;
+  const firstGate=new Promise(resolve=>{releaseFirst=resolve;});
+  const secondGate=new Promise(resolve=>{releaseSecond=resolve;});
+  const concurrentFetcher=async(url,init={})=>{
+    if(String(url)===origin+'/oauth/token' && new URLSearchParams(init.body||'').get('grant_type')==='refresh_token'){
+      const call=++refreshCalls;
+      if(call===2)signalBoth();
+      await (call===1?firstGate:secondGate);
+      return new Response(JSON.stringify({
+        access_token:'rotated_access_token_'+call+'_long_enough',
+        refresh_token:'rotated_refresh_token_'+call+'_long_enough',
+        scope,expires_in:3600,
+      }),{status:200,headers:{'content-type':'application/json'}});
+    }
+    return initial.fetcher(url,init);
+  };
+
+  const first=getRemotePluginToken(env,accountId,pluginId,concurrentFetcher);
+  const second=getRemotePluginToken(env,accountId,pluginId,concurrentFetcher);
+  await bothRefreshesStarted;
+  releaseFirst();
+  const firstResult=await first;
+  releaseSecond();
+  const secondResult=await second;
+
+  assert.equal(firstResult.token,secondResult.token);
+  assert.equal(firstResult.token,'rotated_access_token_1_long_enough');
+  const stored=await getRemotePluginToken(env,accountId,pluginId,initial.fetcher);
+  assert.equal(stored.token,firstResult.token);
+});
