@@ -153,6 +153,7 @@ type CreativeWorkspaceStageProps = {
   tab: SideTab;
   chatVisible?: boolean;
   onToggleChat?: () => void;
+  showStageChatToggle?: boolean;
   onShowChat?: () => void;
 };
 
@@ -207,7 +208,7 @@ function CreativeCodeHandoffStage({ tab }: { tab: SideTab }) {
   return <WorkspaceOpeningField label="Opening Code workspace"/>;
 }
 
-function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: CreativeWorkspaceStageProps) {
+function CreativeDocumentStage({ tab, chatVisible, onToggleChat, showStageChatToggle = false, onShowChat }: CreativeWorkspaceStageProps) {
   const { data: navData } = useNav();
   const setTabUrl = useWorkStore((state) => state.setTabUrl);
   const outputsOpen = useWorkStore((state) => state.sideTabs.find((item) => item.id === state.activeSideTabId)?.kind === "files");
@@ -224,6 +225,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
   const [initialWorkspace, setInitialWorkspace] = useState<CreativeType | undefined>();
   const [initialName, setInitialName] = useState<string | undefined>();
   const [initialTemplateId, setInitialTemplateId] = useState<string | undefined>();
+  const [initialTemplateEditId, setInitialTemplateEditId] = useState<string | undefined>();
   const [initialActiveId, setInitialActiveId] = useState<string | undefined>();
   const [initialRoute, setInitialRoute] = useState<"gallery" | "references" | "workflows" | "automations" | "templates">("gallery");
   const [workflowPreview, setWorkflowPreview] = useState(false);
@@ -310,10 +312,12 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
         const hostParam = params.get("host") || "";
         const view = workflowPreviewParam ? "workflows" : params.get("view");
         const requestedTemplate = params.get("template") || "";
+        const requestedTemplateEdit = params.get("editTemplate") || "";
         const host = isCreativeType(hostParam) && getCreativeKind(hostParam).launch === "creative-workspace"
           ? hostParam : undefined;
 
         setInitialTemplateId(requestedTemplate && requestedTemplate !== "brand-guidelines" ? requestedTemplate : undefined);
+        setInitialTemplateEditId(requestedTemplateEdit || undefined);
         setInitialRoute(view === "workflows" || view === "automations" || view === "templates" ? view : params.get("library") === "sources" ? "references" : "gallery");
         setWorkflowPreview(Boolean(import.meta.env.DEV && workflowPreviewParam));
         setWorkflowPreviewEmpty(workflowPreviewParam === "empty");
@@ -366,7 +370,9 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
           setLocalFallback(true);
           setInitialWorkspace(!params.get("canvas") ? host : undefined);
           const requestedTemplate = params.get("template") || "";
+        const requestedTemplateEdit = params.get("editTemplate") || "";
           setInitialTemplateId(requestedTemplate && requestedTemplate !== "brand-guidelines" ? requestedTemplate : undefined);
+        setInitialTemplateEditId(requestedTemplateEdit || undefined);
           setInitialName(host === "slides" && requestedTemplate === "brand-guidelines" ? "Brand Guidelines" : undefined);
           setInitialActiveId(params.get("canvas") || undefined);
           setReady(true);
@@ -378,7 +384,7 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
 
     void load();
     return () => { live = false; };
-  }, [tab.id, loadAttempt]);
+  }, [tab.id, tab.launchKey, loadAttempt]);
 
   const persistArtifacts = useCallback(async (items: CreativeArtifact[]) => {
     const ids = new Set(items.map((item) => item.id));
@@ -645,17 +651,18 @@ function CreativeDocumentStage({ tab, chatVisible, onToggleChat, onShowChat }: C
     <div className="min-h-0 min-w-0 flex-1 overflow-hidden"><DesignCanvasApp
       key={loadAttempt}
       embedded
-      canvasTools={onToggleChat ? <div className="studio-canvas-tools" role="group" aria-label="Canvas presentation">
+      canvasTools={<div className="studio-canvas-tools" role="group" aria-label="Canvas tools">
         <AnnotationToggle className="studio-canvas-tool" label="MiniAgentSam" />
-        <button type="button" data-annotation-control="" className="studio-canvas-tool" aria-label={chatVisible ? "Fullscreen canvas" : "Show AgentSam chat"}
+        {showStageChatToggle && onToggleChat ? <button type="button" data-annotation-control="" className="studio-canvas-tool" aria-label={chatVisible ? "Fullscreen canvas" : "Show AgentSam chat"}
           title={chatVisible ? "Fullscreen canvas" : "Show AgentSam chat"} onClick={onToggleChat}>
           {chatVisible ? <Maximize2 size={17}/> : <MessageSquare size={17}/>}
-        </button>
-      </div> : null}
+        </button> : null}
+      </div>}
       {...(localFallback ? {} : { initialArtifacts, onArtifactsChange })}
       initialWorkspace={initialWorkspace}
       initialName={initialName}
       initialTemplateId={initialTemplateId}
+      initialTemplateEditId={initialTemplateEditId}
       initialActiveId={initialActiveId}
       initialRoute={initialRoute}
       workflowPreview={workflowPreview}

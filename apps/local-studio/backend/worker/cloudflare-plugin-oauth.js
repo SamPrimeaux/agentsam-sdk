@@ -12,6 +12,7 @@ import {
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
 } from "./plugin-oauth-store.js";
+import { materializeCloudflarePlugin } from "./plugin-registry.js";
 
 const PROVIDER = "cloudflare";
 const PLUGIN_KEY = "cloudflare";
@@ -340,22 +341,29 @@ export function createCloudflarePluginOAuthStore(env) {
     saveState:(input)=>saveState(env,input),
     consumeState:(state)=>consumeState(env,state),
     saveGrant:async(input)=>{
-      const listed=await listAuthorizedCloudflareAccounts(input.accessToken,input.fetchImpl||fetch);
-      if (!listed.ok) return {ok:false,error:listed.error};
       const selected=accountId(input.accountId);
-      const authorized=selected?listed.accounts.filter(row=>row.id===selected):listed.accounts;
-      if (selected&&!authorized.length) return {ok:false,error:"cloudflare_account_not_authorized"};
+      let authorized=[];
+      if (selected && input.accountIdVerified === true) {
+        authorized=[{id:selected,name:clean(input.accountDisplay||input.metadata?.display)||selected}];
+      } else {
+        const listed=await listAuthorizedCloudflareAccounts(input.accessToken,input.fetchImpl||fetch);
+        if (!listed.ok) return {ok:false,error:listed.error};
+        authorized=selected?listed.accounts.filter(row=>row.id===selected):listed.accounts;
+        if (selected&&!authorized.length) return {ok:false,error:"cloudflare_account_not_authorized"};
+      }
       if (!authorized.length) return {ok:false,error:"cloudflare_account_identifier_required"};
       const grants=[];
       for (const account of authorized) {
         const grant=await saveGrant(env,input,account);
         grants.push(grant);
       }
-      if (!selected&&grants.length>1) return {
-        ok:true,account_selection_required:true,accounts:grants.map(row=>accountRecord(row)),
-      };
+      if (!selected&&grants.length>1) {
+        await materializeCloudflarePlugin(env,input.ownerId).catch(()=>null);
+        return {ok:true,account_selection_required:true,accounts:grants.map(row=>accountRecord(row))};
+      }
       const selectedGrant=grants[0];
       await setPreferred(env,input.ownerId,selectedGrant.provider_account_id);
+      await materializeCloudflarePlugin(env,input.ownerId).catch(()=>null);
       return {
         ok:true,accountId:selectedGrant.provider_account_id,
         connectionId:selectedGrant.provider_account_id,

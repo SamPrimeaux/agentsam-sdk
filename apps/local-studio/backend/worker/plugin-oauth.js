@@ -347,7 +347,7 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
       env.DB.prepare(`UPDATE agentsam_plugin_installations SET
         setup_status=CASE WHEN COALESCE(
           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-          CASE WHEN setup_status='disabled' THEN 1 ELSE 0 END
+          0
         )=1 THEN 'disabled' ELSE 'connected' END,
         health_status='healthy',last_health_at=unixepoch(),last_healthy_at=unixepoch(),
         consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()

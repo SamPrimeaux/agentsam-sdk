@@ -10,7 +10,9 @@ import { CanvasAnnotations, type Annotation, type AnnotationTool } from './compo
 
 type Board = { id:string;filename:string;family:string;title:string;category:string;page:string;width:number;height:number;x:number;y:number;interactive:boolean;stock_asset_id?:string;flex?:boolean };
 type Viewport = { id:string;label:string;width:number;height:number };
-type Props = { assetsBase?:string; onNativeCanvas?:()=>void; onExit?:()=>void; initialBoardId?:string; onAsk?: (context:DesignCanvasAgentContext)=>void };
+export type SourceTemplateDraft = { title:string; html:string; notes:Record<string,string>; annotations:Record<string,Annotation[]>; sourceBoardId?:string };
+export type SourceTemplateRecord = SourceTemplateDraft & { id:string; version:number; payloadHash:string };
+type Props = { assetsBase?:string; onNativeCanvas?:()=>void; onExit?:()=>void; initialBoardId?:string; initialTemplate?:SourceTemplateRecord; onSaveTemplate?:(draft:SourceTemplateDraft & {id:string})=>Promise<SourceTemplateRecord>; onCreateTemplate?:(draft:SourceTemplateDraft)=>Promise<SourceTemplateRecord>; onAsk?: (context:DesignCanvasAgentContext)=>void };
 type Draft = { content:string; updatedAt:string; width?:number; height?:number };
 type Adjustment = { name:string; value:string; start:number; end:number };
 function sourceAdjustments(html:string):Adjustment[]{
@@ -61,10 +63,13 @@ function changeStyle(html:string,layer:SourceLayer,property:string,value:string)
  const tag=re.test(raw)?raw.replace(re,()=>attr):raw.replace(/(\/?>)$/,()=>attr+(raw.endsWith('/>')?'/>':'>'));
  return html.slice(0,layer.start)+tag+html.slice(layer.end);
 }
-export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,initialBoardId,onAsk}:Props){
+export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,initialBoardId,initialTemplate,onSaveTemplate,onCreateTemplate,onAsk}:Props){
+ const [templateRecord,setTemplateRecord]=useState<SourceTemplateRecord|null>(initialTemplate||null);
+ const templateBoardId=templateRecord?(templateRecord.sourceBoardId||'studio-template:'+templateRecord.id):null;
+ const templateBoard:Board|null=templateRecord?{id:templateBoardId!,filename:'index.html',family:'studio-templates',title:templateRecord.title,category:'Design canvas',page:'',width:1440,height:900,x:0,y:0,interactive:true}:null;
  const [localBoards,setLocalBoards]=useState<Board[]>(()=>readLocal('boards',[]));
- const catalog=useMemo(()=>[...boards,...localBoards],[localBoards]);
- const [annotations,setAnnotations]=useState<Record<string,Annotation[]>>(()=>readLocal('annotations',{}));
+ const catalog=useMemo(()=>[...boards.filter(board=>!templateBoard||board.id!==templateBoard.id),...localBoards,...(templateBoard?[templateBoard]:[])],[localBoards,templateRecord?.id,templateRecord?.title,templateRecord?.sourceBoardId]);
+ const [annotations,setAnnotations]=useState<Record<string,Annotation[]>>(()=>initialTemplate?.annotations||readLocal('annotations',{}));
  const [annotationTool,setAnnotationTool]=useState<AnnotationTool>('select');
  const [annotationIds,setAnnotationIds]=useState<string[]>([]);
  const annotationId=annotationIds.at(-1)||null;
@@ -75,14 +80,14 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  function updateAnnotations(key:string,next:Annotation[]){setAnnotations(old=>{history.current=[...history.current.slice(-39),old];return {...old,[key]:next}})}
  function undoAnnotations(){const previous=history.current.pop();if(previous){setAnnotations(previous);setAnnotationId(null)}}
  const initialBoard=catalog.find(board=>board.id===initialBoardId);
- const [group,setGroup]=useState(initialBoard?.category||groups[0]);
- const [family,setFamily]=useState<string>(initialBoard?.family || 'all');
+ const [group,setGroup]=useState(initialTemplate?'Design canvas':initialBoard?.category||groups[0]);
+ const [family,setFamily]=useState<string>(initialTemplate?'studio-templates':initialBoard?.family || 'all');
  const [query,setQuery]=useState('');
  const previousFilter=useRef(JSON.stringify([group,family]));
- const [selected,setSelected]=useState(initialBoard?.id||'agentsam:Shell.dc.html');
+ const [selected,setSelected]=useState(initialTemplate?(initialTemplate.sourceBoardId||'studio-template:'+initialTemplate.id):initialBoard?.id||'agentsam:Shell.dc.html');
  const [zoom,setZoom]=useState(()=>typeof window!=='undefined'&&window.innerWidth<=480?.24:.48);
  const [viewport,setViewport]=useState<string>('all');
- const [focus,setFocus]=useState(Boolean(initialBoard));
+ const [focus,setFocus]=useState(Boolean(initialBoard||initialTemplate));
  const [interact,setInteract]=useState(false);
  const [left,setLeft]=useState(false);
  const [right,setRight]=useState(false);
@@ -90,7 +95,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  const [menu,setMenu]=useState<'actions'|'zoom'|null>(null);
  const [tokenQuery,setTokenQuery]=useState('');
  const [tokenScope,setTokenScope]=useState<'theme'|'all'>('theme');
- const [autoFit,setAutoFit]=useState(Boolean(initialBoard));
+ const [autoFit,setAutoFit]=useState(Boolean(initialBoard||initialTemplate));
  const pickerRef=useRef<HTMLButtonElement>(null);
  const searchRef=useRef<HTMLInputElement>(null);
  const [compact,setCompact]=useState(true);
@@ -100,7 +105,7 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  const [split,setSplit]=useState(false);
  const [layerQuery,setLayerQuery]=useState('');
  const codeRef=useRef<HTMLTextAreaElement>(null);
- const [drafts,setDrafts]=useState<Record<string,Draft>>(readDrafts);
+ const [drafts,setDrafts]=useState<Record<string,Draft>>(()=>{const saved=readDrafts();if(initialTemplate)saved[initialTemplate.sourceBoardId||'studio-template:'+initialTemplate.id]={content:initialTemplate.html,updatedAt:new Date().toISOString()};return saved;});
  const [persistent] = useState(()=>{try{const k=persistKey+'.probe';localStorage.setItem(k,'1');localStorage.removeItem(k);return true;}catch{return false;}});
  const [source,setSource]=useState('');
  const [editing,setEditing]=useState('');
@@ -120,7 +125,10 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  },[sourcePosition,inspector,split]);
 
  const [message,setMessage]=useState('');
- const [notes,setNotes]=useState<Record<string,string>>(()=>{try{return JSON.parse(localStorage.getItem(persistKey+'.notes')||'{}')||{};}catch{return {};}});
+ const [notes,setNotes]=useState<Record<string,string>>(()=>initialTemplate?.notes||readLocal('notes',{}));
+ const [createTemplateOpen,setCreateTemplateOpen]=useState(false);
+ const [createTemplateTitle,setCreateTemplateTitle]=useState('');
+ const [templateBusy,setTemplateBusy]=useState(false);
  const [panning,setPanning]=useState(false);
  const scrollRef=useRef<HTMLDivElement>(null);
  const fileInput=useRef<HTMLInputElement>(null);
@@ -172,9 +180,9 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  useEffect(()=>{const key=JSON.stringify([group,family]);if(previousFilter.current===key)return;previousFilter.current=key;setFocus(false);setInteract(false);setSelected(visible[0]?.id||'');if(scrollRef.current)scrollRef.current.scrollTo({left:0,top:0});},[group,family]);
  useEffect(()=>{
   if(!active){setSource('');setEditing('');return;}
-  const content=documents[active.family+'/'+active.filename]||blankSource;
+  const content=templateRecord&&active.id===templateBoardId?templateRecord.html:documents[active.family+'/'+active.filename]||blankSource;
   setSource(content);setEditing(pendingEdits.current.get(active.id)??drafts[active.id]?.content??content);setLayerIndex(-1);setLayerQuery('');setTokenQuery('');
- },[active?.id]);
+ },[active?.id,templateRecord?.id,templateRecord?.html]);
  // Sandboxed frames can request only packaged design documents, never host APIs.
  useEffect(()=>{
   const handler=(event:MessageEvent)=>{
@@ -240,8 +248,33 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
   root?.addEventListener('keydown',onKey);
   return()=>root?.removeEventListener('keydown',onKey);
  },[left,menu,interact,commentsOpen,right]);
- function saveSource(){if(!active||!editing.trim())return;pendingEdits.current.delete(active.id);setDrafts(d=>({...d,[active.id]:{...d[active.id],content:editing,updatedAt:new Date().toISOString()}}));setMessage(persistent?'Changes saved in this browser. Export HTML to keep a copy.':'Changes saved for this session. Export HTML to keep a copy.');}
- function revertSource(){if(!active)return;pendingEdits.current.delete(active.id);const next={...drafts};delete next[active.id];setDrafts(next);setEditing(source);setMessage('Restored the bundled original.');}
+ async function saveSource(){
+  if(!active||!editing.trim())return;
+  pendingEdits.current.delete(active.id);
+  if(templateRecord&&active.id===templateBoardId&&onSaveTemplate){
+   setTemplateBusy(true);
+   try{const saved=await onSaveTemplate({id:templateRecord.id,title:active.title,html:editing,notes,annotations,sourceBoardId:templateRecord.sourceBoardId});setTemplateRecord(saved);setDrafts(d=>({...d,[active.id]:{...d[active.id],content:editing,updatedAt:new Date().toISOString()}}));setMessage('Template revision saved to Studio Templates.');}
+   catch(error){setMessage(error instanceof Error?error.message:'The template revision could not be saved.');}
+   finally{setTemplateBusy(false);}
+   return;
+  }
+  setDrafts(d=>({...d,[active.id]:{...d[active.id],content:editing,updatedAt:new Date().toISOString()}}));
+  setMessage(persistent?'Changes saved in this browser. Save as template to share it across AgentSam.':'Changes saved for this session. Save as template to store it in Studio Templates.');
+ }
+ function revertSource(){if(!active)return;pendingEdits.current.delete(active.id);if(templateRecord&&active.id===templateBoardId){setDrafts(d=>({...d,[active.id]:{...d[active.id],content:templateRecord.html,updatedAt:new Date().toISOString()}}));setEditing(templateRecord.html);setMessage('Restored the last saved template revision.');return;}const next={...drafts};delete next[active.id];setDrafts(next);setEditing(source);setMessage('Restored the bundled original.');}
+ async function createTemplateFromSource(){
+  if(!active||!onCreateTemplate)return;
+  setTemplateBusy(true);
+  try{
+   const saved=await onCreateTemplate({title:createTemplateTitle.trim()||active.title,html:editing,notes,annotations,sourceBoardId:active.id});
+   setTemplateRecord(saved);
+   const id=saved.sourceBoardId||'studio-template:'+saved.id;
+   setDrafts(d=>({...d,[id]:{content:saved.html,updatedAt:new Date().toISOString()}}));
+   setSelected(id);setGroup('Design canvas');setFamily('studio-templates');setFocus(true);setSource(saved.html);setEditing(saved.html);
+   setCreateTemplateOpen(false);setMessage('Template saved to the shared Studio Templates catalog.');
+  }catch(error){setMessage(error instanceof Error?error.message:'The template could not be created.');}
+  finally{setTemplateBusy(false);}
+ }
  function exportAll(){const payload={schema:'agentsam.design-canvas.drafts.v1',title:'Design Canvas edits',exportedAt:new Date().toISOString(),drafts:{...drafts,...Object.fromEntries([...pendingEdits.current].map(([id,content])=>[id,{...drafts[id],content,updatedAt:new Date().toISOString()}]))},notes,annotations,localBoards};download('agentsam-design-canvas-edits.json',JSON.stringify(payload,null,2),'application/json');}
  async function importAll(file?:File){if(!file)return;try{
   if(file.size>20*1024*1024)throw Error('Export exceeds 20 MB.');
@@ -309,6 +342,13 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
  function editAnnotation(patch:Partial<Annotation>){if(selectedFrame&&selectedAnnotation)updateAnnotations(selectedFrame.key,(annotations[selectedFrame.key]||[]).map(a=>a.id===selectedAnnotation.id?{...a,...patch}:a))}
  function askSelection(){if(!active||!onAsk||!askText.trim())return;onAsk({artifactType:'design',title:active.title,selection:selectedAnnotation?{id:selectedAnnotation.id,kind:annotationIds.length>1?"annotation-group":selectedAnnotation.kind,label:annotationIds.length>1?annotationIds.length+" selected objects":selectedAnnotation.text||selectedAnnotation.kind,source:JSON.stringify((annotations[selectedFrame!.key]||[]).filter(a=>annotationIds.includes(a.id)))}:layer?{id:String(layerIndex),kind:'html',label:layer.label,source:editing.slice(layer.start,layer.end)}:{id:active.id,kind:'artboard',label:active.title},comment:askText.trim()});setAskOpen(false);setAskText('')}
  const noteKey=active ? active.id+(layer?':layer:'+layerIndex:'') : '';
+ async function saveTemplateReview(){
+  if(!templateRecord||!active||!onSaveTemplate)return;
+  setTemplateBusy(true);
+  try{const saved=await onSaveTemplate({id:templateRecord.id,title:active.title,html:editing||templateRecord.html,notes,annotations,sourceBoardId:templateRecord.sourceBoardId});setTemplateRecord(saved);setDrafts(d=>({...d,[active.id]:{...d[active.id],content:editing||templateRecord.html,updatedAt:new Date().toISOString()}}));setMessage('Template review and annotations saved.');}
+  catch(error){setMessage(error instanceof Error?error.message:'The template review could not be saved.');}
+  finally{setTemplateBusy(false);}
+ }
  const exportHTML=()=>{if(active)download(safeFile(active.filename),editing,'text/html');};
  const projectName=familyLabels[family]||'PrimeTech';
  const fullScreen=()=>{
@@ -340,6 +380,8 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
    <button onClick={()=>{setMenu(null);fullScreen();}}><Maximize2 size={16}/> Toggle full screen</button>
    <button onClick={()=>{setMenu(null);toggleComments();}}><MessageSquare size={16}/> Comments</button>
    <button disabled={!active} onClick={()=>{setMenu(null);exportHTML();}}><Download size={16}/> Export artboard HTML</button>
+   {templateRecord&&onSaveTemplate?<button disabled={templateBusy} onClick={()=>{setMenu(null);void saveTemplateReview();}}><Save size={16}/> Save template revision</button>:null}
+   {!templateRecord&&onCreateTemplate?<button disabled={!editing.trim()||templateBusy} onClick={()=>{setMenu(null);setCreateTemplateTitle(active?.title||'');setCreateTemplateOpen(true);}}><Save size={16}/> Save as template</button>:null}
    <button onClick={()=>{setMenu(null);exportAll();}}><Download size={16}/> Export changes</button>
    <button onClick={()=>{setMenu(null);fileInput.current?.click();}}><Upload size={16}/> Import changes</button>
    {onNativeCanvas&&<button onClick={onNativeCanvas}><Grid2X2 size={16}/> Native Canvas</button>}
@@ -443,16 +485,17 @@ export function SourceLibraryApp({assetsBase='./sources',onNativeCanvas,onExit,i
         </>:<p className="dca-muted">This artboard has no exported theme tokens. Select an element to change its styling in Properties, or open its HTML in Code.</p>}
        </div>}
        <footer className="dca-inspector-footer">
-        <button className="dca-save" disabled={!editing||editing===(currentDraft?.content||source)} onClick={saveSource}><Save size={14}/> Save and preview</button>
+        <button className="dca-save" disabled={!editing||templateBusy||editing===(currentDraft?.content||source)} onClick={()=>{void saveSource();}}><Save size={14}/> {templateRecord?'Save template and preview':'Save and preview'}</button>{!templateRecord&&onCreateTemplate?<button className="dca-save" type="button" disabled={templateBusy||!editing.trim()} onClick={()=>{setCreateTemplateTitle(active?.title||'');setCreateTemplateOpen(true);}}><Save size={14}/> Save as template</button>:null}
         <button className="dca-icon" aria-label="Restore original artboard" title="Restore original artboard" disabled={!currentDraft&&editing===source} onClick={revertSource}><RotateCcw size={15}/></button>
        </footer>
       </>}
     </aside>}
     {commentsOpen&&<aside className="dca-comments dca-side-panel" aria-label="Artboard comments">
      <div className="dca-panel-heading"><strong>Comments</strong><button className="dca-icon" aria-label="Close comments" onClick={()=>setCommentsOpen(false)}><X size={16}/></button></div>
-     {active&&<div className="dca-inspector-body"><h3>{layer?.label||active.title}</h3><textarea aria-label="Review comment" placeholder="Add a local comment" value={notes[noteKey]||''} onChange={e=>setNotes(n=>({...n,[noteKey]:e.target.value}))}/><p className="dca-muted">Saved in this browser. Shared account access is not enabled.</p><h3>Anchored threads</h3>{activeFrames.flatMap(frame=>(annotations[frame.key]||[]).filter(a=>a.kind==='comment').map(comment=><article className="dca-thread-summary" key={comment.id}><button onClick={()=>{setFocus(true);setAnnotationTool('select');setAnnotationIds([comment.id]);setLayerIndex(-1);setInteract(false);setPanning(false)}}><MessageSquare size={14}/><span>{comment.text||'Untitled comment'}</span></button>{comment.replies?.map(reply=><p key={reply.id}>{reply.text}</p>)}<small>{comment.resolved?'Resolved':'Open'} · {comment.replies?.length||0} replies</small><button onClick={()=>updateAnnotations(frame.key,(annotations[frame.key]||[]).map(a=>a.id===comment.id?{...a,resolved:!a.resolved}:a))}>{comment.resolved?'Reopen':'Resolve'}</button></article>))}{!activeFrames.some(f=>(annotations[f.key]||[]).some(a=>a.kind==='comment'))&&<p className="dca-muted">No anchored comments. Use the comment tool on the canvas.</p>}</div>}
+     {active&&<div className="dca-inspector-body"><h3>{layer?.label||active.title}</h3><textarea aria-label="Review comment" placeholder="Add a local comment" value={notes[noteKey]||''} onChange={e=>setNotes(n=>({...n,[noteKey]:e.target.value}))}/><p className="dca-muted">{templateRecord?'Review notes and anchored threads are shared when you save a template revision.':'These are local review drafts. Save this source as a template to share and revise it across AgentSam.'}</p>{templateRecord&&onSaveTemplate?<button className="dca-save" type="button" disabled={templateBusy} onClick={()=>{void saveTemplateReview();}}><Save size={14}/> Save review</button>:null}<h3>Anchored threads</h3>{activeFrames.flatMap(frame=>(annotations[frame.key]||[]).filter(a=>a.kind==='comment').map(comment=><article className="dca-thread-summary" key={comment.id}><button onClick={()=>{setFocus(true);setAnnotationTool('select');setAnnotationIds([comment.id]);setLayerIndex(-1);setInteract(false);setPanning(false)}}><MessageSquare size={14}/><span>{comment.text||'Untitled comment'}</span></button>{comment.replies?.map(reply=><p key={reply.id}>{reply.text}</p>)}<small>{comment.resolved?'Resolved':'Open'} · {comment.replies?.length||0} replies</small><button onClick={()=>updateAnnotations(frame.key,(annotations[frame.key]||[]).map(a=>a.id===comment.id?{...a,resolved:!a.resolved}:a))}>{comment.resolved?'Reopen':'Resolve'}</button></article>))}{!activeFrames.some(f=>(annotations[f.key]||[]).some(a=>a.kind==='comment'))&&<p className="dca-muted">No anchored comments. Use the comment tool on the canvas.</p>}</div>}
     </aside>}
   </div>
+  {createTemplateOpen&&active?<div className="dcx-modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setCreateTemplateOpen(false);}}><form className="dcx-modal" onSubmit={event=>{event.preventDefault();void createTemplateFromSource();}}><div className="dcx-modal-heading"><strong>Save source as template</strong><button type="button" className="dca-icon" aria-label="Close" onClick={()=>setCreateTemplateOpen(false)}><X size={16}/></button></div><label>Template name<input required maxLength={160} value={createTemplateTitle} onChange={event=>setCreateTemplateTitle(event.target.value)}/></label><p className="dca-muted">The edited HTML, review notes and anchored comments will be stored in Studio Templates using the connected Cloudflare R2 account.</p><div className="dcx-modal-actions"><button type="button" className="dcx-secondary-button" onClick={()=>setCreateTemplateOpen(false)}>Cancel</button><button className="dcx-primary-button" type="submit" disabled={templateBusy||!createTemplateTitle.trim()}>{templateBusy?'Saving…':'Save template'}</button></div></form></div>:null}
   {message?<div className="dca-message" role="status">{message}<Tooltip label="Dismiss notification"><button aria-label="Dismiss notification" onClick={()=>setMessage('')}><X size={14}/></button></Tooltip></div>:null}
  </div>;
 }

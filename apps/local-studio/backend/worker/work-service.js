@@ -1,4 +1,4 @@
-import { listPluginOAuthGrants } from "./plugin-oauth-store.js";
+import { listPluginOAuthGrants, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
 /**
  * Hosted WorkHost API — real account-owned snapshot for Artifacts / Projects / Tickets.
  */
@@ -82,8 +82,9 @@ function parseScopeSet(...values) {
       }
     }
     for (const item of items) {
-      const normalized = clean(item).toLowerCase();
-      if (normalized) out.add(normalized);
+      for (const normalized of clean(item).toLowerCase().split(/[\s,]+/).filter(Boolean)) {
+        out.add(normalized);
+      }
     }
   }
   return out;
@@ -98,9 +99,7 @@ async function loadCloudflareMailConnection(env, userId) {
       try { return JSON.parse(item.resource_scope_json || "{}").preferred === true; } catch { return false; }
     });
     if (!row) return null;
-    let granted = [];
-    try { granted = JSON.parse(row.scopes_json || "[]"); } catch { granted = String(row.scopes_json || "").split(/[\s,]+/).filter(Boolean); }
-    const scopeSet = parseScopeSet(granted);
+    const scopeSet = parseScopeSet(normalizePluginOAuthScopes(row.scopes_json || []));
     const capabilities = [];
     if (CLOUDFLARE_MAIL_SCOPES.sending.some(scope=>scopeSet.has(scope))) capabilities.push("email.sending");
     if (CLOUDFLARE_MAIL_SCOPES.routing.some(scope=>scopeSet.has(scope))) capabilities.push("email.routing");
@@ -278,10 +277,11 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
   const canvasCmsRoute = /^\/api\/work\/canvases\/([A-Za-z0-9_-]+)\/cms\/(validate|convert)$/.test(url.pathname);
   const canvasRoute = isCanvasRequest(url.pathname) || canvasCmsRoute;
   const cadRoute = isWorkCadRequest(url.pathname);
+  const catalogRoute = isWorkCadCatalogRequest(url.pathname);
   const libraryRoute = url.pathname.startsWith('/api/work/library/');
   let workAccountId = actorId;
   let workAccountRole = '';
-  if (accountScopedData || projectRoute || projectContextRoute || workSnapshotRoute || canvasRoute || cadRoute || libraryRoute) {
+  if (accountScopedData || projectRoute || projectContextRoute || workSnapshotRoute || canvasRoute || cadRoute || catalogRoute || libraryRoute) {
     const scope = await workflowScope(env.DB, actorId, request.headers.get(WORKFLOW_ACCOUNT_HEADER));
     if (scope.error) return json({ ok: false, error: scope.error }, scope.status || 403);
     if (!scope.account) return json({ ok: false, error: 'account_required', accounts: scope.accounts || [] }, 409);
@@ -295,7 +295,7 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
     if (canvasRoute) return handleCanvasRequest(request, env, actorId, { ...context, accountId: workAccountId, accountRole: workAccountRole });
     if (isWorkflowCanvasRequest(url.pathname)) return handleWorkflowCanvasRequest(request, env, actorId);
     if (cadRoute) return handleWorkCadRequest(request, env, actorId, workAccountId);
-    if (isWorkCadCatalogRequest(url.pathname)) return handleWorkCadCatalogRequest(request, env, actorId);
+    if (catalogRoute) return handleWorkCadCatalogRequest(request, env, actorId, { accountId: workAccountId, accountRole: workAccountRole });
     if (isSamSketchSceneRequest(url.pathname)) return handleSamSketchSceneRequest(request, env, actorId);
     if (projectContextRoute) return handleProjectContextRequest(request, env, actorId, workAccountId, url);
     const privateAsset = /^\/api\/work\/library\/artifacts\/([A-Za-z0-9_-]+)\/file$/.exec(url.pathname);

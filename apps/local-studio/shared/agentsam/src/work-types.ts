@@ -132,6 +132,8 @@ export type SideTab = {
   parentChatId: string | null;
   keptChatId: string | null;
   url: string;
+  /** Changes only when an external launcher requests a fresh load in a reused singleton stage tab. */
+  launchKey?: string;
   srcdoc: string | null;
   fileId: string | null;
   /** Account-local chat attachment; resolved by Files via the signed-in user's storage. */

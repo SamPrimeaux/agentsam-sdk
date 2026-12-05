@@ -1,4 +1,4 @@
-import { getPluginOAuthGrantByProviderAccount } from "./plugin-oauth-store.js";
+import { getPluginOAuthGrantByProviderAccount, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
 /**
  * Local Studio adapter for OAuth permission metadata owned by provider plugins.
  *
@@ -196,9 +196,7 @@ export function createPluginOAuthPermissionRegistry(env, options = {}) {
         );
         if (!row) return [];
         if (clientId && clean(row.client_id) !== clientId) return [];
-        let scopes = [];
-        try { scopes = JSON.parse(row.scopes_json || "[]"); } catch { scopes = String(row.scopes_json || "").split(/[\s,]+/).filter(Boolean); }
-        return unique(Array.isArray(scopes) ? scopes : []);
+        return normalizePluginOAuthScopes(row.scopes_json || []);
       } catch {
         return null;
       }
