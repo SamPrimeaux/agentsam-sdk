@@ -223,7 +223,7 @@ export function isCloudflareConnectionPath(pathname) {
 
 async function ensureTables(env) {
   if (!env?.DB?.prepare) return;
-  // PKCE state + resource inventory only. Connection credentials live in user_oauth_tokens (SSOT).
+  // Legacy standalone-host PKCE state + resource inventory. AgentSam uses plugin OAuth state.
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS oauth_state_nonces (
     id TEXT PRIMARY KEY,
     tenant_id TEXT,
@@ -251,7 +251,7 @@ async function ensureTables(env) {
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`).run();
-  // Best-effort one-shot: copy legacy agentsam_cloudflare_connections → user_oauth_tokens.
+  // Legacy standalone-host compatibility only. AgentSam injects the plugin OAuth store.
   await migrateLegacyCloudflareConnections(env);
 }
 
@@ -364,6 +364,7 @@ async function seedKnownCloudflareResources(env, ownerId, connectionId, cloudfla
  */
 export async function handleCloudflareConnectionRequest(request, env, options = {}) {
   const url = new URL(request.url);
+  const pluginOAuthStore = options.pluginOAuthStore || env.pluginOAuthStore || null;
   const client = resolveCloudflareOAuthClient(env);
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204 });
@@ -429,7 +430,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     }
   }
 
-  await ensureTables(env);
+  if (!pluginOAuthStore) await ensureTables(env);
 
   if (url.pathname === '/api/connections/cloudflare/permissions' && request.method === 'GET') {
     const [catalog, preferred] = await Promise.all([
@@ -522,15 +523,15 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       return json({ ok: false, error: 'cloudflare_granted_scope_registry_unavailable' }, 503);
     }
     const scopes = unionCloudflareScopes(alreadyGranted, selection.scopes);
-    const saved = await saveOAuthState(env, {
-      state,
-      ownerId,
-      verifier,
-      returnTo,
-      metadata: buildCloudflareOAuthStateMetadata({
-        scopes, selection, selectedAccountId, previouslyGrantedScopes: alreadyGranted,
-      }),
+    const stateMetadata = buildCloudflareOAuthStateMetadata({
+      scopes, selection, selectedAccountId, previouslyGrantedScopes: alreadyGranted,
     });
+    const saved = pluginOAuthStore
+      ? await pluginOAuthStore.saveState({
+          state,ownerId,verifier,returnTo,metadata:stateMetadata,
+          redirectUri,clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID,
+        }).then(()=>({ok:true}),error=>({ok:false,error:error?.message||"oauth_state_unavailable"}))
+      : await saveOAuthState(env, { state,ownerId,verifier,returnTo,metadata:stateMetadata });
     if (!saved.ok) {
       return json({
         ok: false,
@@ -574,7 +575,9 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     const providerError = url.searchParams.get('error') || '';
     let stored = null;
     try {
-      stored = await consumeOAuthState(env, state);
+      stored = pluginOAuthStore
+        ? await pluginOAuthStore.consumeState(state)
+        : await consumeOAuthState(env, state);
     } catch (err) {
       console.error('cloudflare_oauth_state_consume_failed', String(err?.message || err));
       return settingsRedirect(url, 'error', 'oauth_state_unavailable', '');
@@ -678,9 +681,11 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     const scopeSource = providerScopeStr ? 'token_response' : 'request_equivalence';
     const capabilitySet = requestedCapabilities.slice();
 
-    // SSOT: user_oauth_tokens only (granted scopes from this token + client_id provenance + vault seal).
+    // Provider authorization is persisted by the owning AgentSam Cloudflare
+    // plugin. The legacy writer remains only for standalone connector hosts.
     const grantInput = {
       userId: ownerId,
+      ownerId,
       accessToken: tokens.access_token,
       refreshToken: tokens.refresh_token || null,
       scopes: grantedScopeStr,
@@ -694,33 +699,38 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       capabilitySet,
       requestedPacks,
       requestedPluginKeys,
+      metadata:{
+        display:tokens.account_name || null,
+        selected_account_id:accountSelection.accountId || null,
+      },
+      fetchImpl:fetch,
     };
     let spine = null;
     try {
-      spine = await upsertCloudflareUserOauthToken(env, grantInput);
-      if (!spine?.ok && spine?.error === 'cloudflare_account_selection_required') {
-        // Persist the grant under every authorized account, then require an
-        // explicit preferred-account selection in Settings. Never drop the token.
-        const multi = await upsertCloudflareOauthForDiscoveredAccounts(
-          env,
-          { ...grantInput, accountId: undefined },
-          spine.accounts || [],
-        );
-        if (!multi?.ok) {
-          console.error('cloudflare_multi_account_persist_failed', multi?.error || 'unknown');
-          return settingsRedirect(url, 'error', multi?.error || 'connection_persist_failed', stored.return_to || '');
+      if (pluginOAuthStore) {
+        spine = await pluginOAuthStore.saveGrant(grantInput);
+      } else {
+        spine = await upsertCloudflareUserOauthToken(env,grantInput);
+        if (!spine?.ok && spine?.error === 'cloudflare_account_selection_required') {
+          const multi = await upsertCloudflareOauthForDiscoveredAccounts(env,{...grantInput,accountId:undefined},spine.accounts||[]);
+          if (!multi?.ok) return settingsRedirect(url,'error',multi?.error||'connection_persist_failed',stored.return_to||'');
+          return settingsRedirect(url,'account_selection_required','',stored.return_to||'');
         }
-        return settingsRedirect(url, 'account_selection_required', '', stored.return_to || '');
+        if (spine?.ok) await setPreferredCloudflareAccount(env,ownerId,spine.accountId);
+      }
+      if (spine?.account_selection_required) {
+        return settingsRedirect(url,'account_selection_required','',stored.return_to||'');
       }
       if (!spine?.ok) {
-        console.error('cloudflare_user_oauth_tokens_upsert_failed', spine?.error || 'unknown');
-        return settingsRedirect(url, 'error', spine?.error || 'connection_persist_failed', stored.return_to || '');
+        console.error('cloudflare_plugin_oauth_grant_write_failed',spine?.error||'unknown');
+        return settingsRedirect(url,'error',spine?.error||'connection_persist_failed',stored.return_to||'');
       }
-      // Single-account connect: make that account the preferred operating context.
-      await setPreferredCloudflareAccount(env, ownerId, spine.accountId);
+      if (pluginOAuthStore && spine.accountId) {
+        await pluginOAuthStore.setPreferred(ownerId,spine.accountId);
+      }
     } catch (err) {
-      console.error('cloudflare_user_oauth_tokens_upsert_threw', String(err?.message || err));
-      return settingsRedirect(url, 'error', 'connection_persist_failed', stored.return_to || '');
+      console.error('cloudflare_plugin_oauth_grant_write_failed',String(err?.message||err));
+      return settingsRedirect(url,'error','connection_persist_failed',stored.return_to||'');
     }
 
     const connectionId = spine.connectionId || spine.accountId || `uot_${ownerId}`;
@@ -761,7 +771,9 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     const accountId = String(
       body.account_id || body.accountId || body.connection_id || body.connectionId || '',
     ).trim();
-    const selected = await setPreferredCloudflareAccount(env, ownerId, accountId);
+    const selected = pluginOAuthStore
+      ? await pluginOAuthStore.setPreferred(ownerId,accountId)
+      : await setPreferredCloudflareAccount(env,ownerId,accountId);
     if (!selected?.ok) {
       return json({
         ok: false,
@@ -835,7 +847,12 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
           console.error('cloudflare_token_revoke_failed', String(error?.message || error));
         }
       }
-      await revokeCloudflareUserOauthTokens(env, ownerId, { accountId });
+      if (pluginOAuthStore) {
+        const revoked = await pluginOAuthStore.revoke(ownerId,accountId);
+        if (!revoked?.ok) return json({ok:false,error:revoked?.error||"cloudflare_disconnect_failed"},409);
+      } else {
+        await revokeCloudflareUserOauthTokens(env,ownerId,{accountId});
+      }
     }
     const remaining = env.DB ? await listCloudflareConnectionRecords(env, ownerId) : [];
     return json({

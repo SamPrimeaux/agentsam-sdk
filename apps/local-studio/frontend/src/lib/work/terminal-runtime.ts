@@ -20,46 +20,8 @@ import type { Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 
 import { canAttachAuthorizedTerminal } from "@inneranimalmedia/agentsam-ide/terminal";
-import { AGENTSAMD_TOKEN_KEY } from "./agentsamd-client.ts";
-import { discoverLocalRuntime } from "@/lib/work/workspace-fs";
-
-function getStoredAgentsamdToken(): string | null {
-  try {
-    return localStorage.getItem(AGENTSAMD_TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-async function ensureDesktopAgentsamdToken(): Promise<string | null> {
-  const invoke = getTauriInvoke();
-  if (!invoke) return null;
-  try {
-    const handshake = (await invoke("ensure_agentsamd", {})) as { ok?: boolean };
-    if (!handshake?.ok) return null;
-    const token = String(await invoke("agentsamd_pairing_token", {})).trim();
-    if (!/^[a-f0-9]{64}$/i.test(token)) return null;
-    return token;
-  } catch {
-    return null;
-  }
-}
-
-function promptForAgentsamdToken(): string | null {
-  try {
-    const token = window.prompt(
-      "agentsamd detected on this machine. Paste its pairing token (printed when it started, or in ~/.agentsam/agentsamd.token) to attach a real shell:",
-    );
-    const trimmed = token?.trim();
-    if (trimmed) {
-      localStorage.setItem(AGENTSAMD_TOKEN_KEY, trimmed);
-      return trimmed;
-    }
-  } catch {
-    /* prompt unavailable or user declined */
-  }
-  return null;
-}
+import { discoverLocalRuntime, DEFAULT_LOCAL_WORKSPACE_URL } from "@/lib/work/workspace-fs";
+import { agentsamdFetch } from "@/lib/work/agentsamd-client";
 
 async function postJson(url: string, body: unknown) {
   const res = await fetch(url, {
@@ -454,51 +416,31 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
     }
   }
 
-  // Direct loopback probing is only valid for desktop/local-browser hosts.
-  let runtimeBase = project0?.runtimeBaseUrl;
-  let runtimeCap = project0?.runtimeCapability;
+  // A paired machine daemon is the one local runtime for terminals and files.
+  // A project only supplies an optional starting directory; it never gates PTY access.
+  let runtimeBase: string | null = null;
+  let runtimeCap: string | null = null;
+  let usingAgentsamd = false;
+  let agentsamdToken: string | null = null;
   if (!isHostedWeb) {
-    const probe = await discoverLocalRuntime(runtimeBase, project0?.workspaceRoot);
-    runtimeBase = null;
-    runtimeCap = null;
+    const probe = await discoverLocalRuntime(project0?.runtimeBaseUrl, project0?.workspaceRoot);
     if (probe.ok && probe.capability) {
       runtimeBase = probe.baseUrl;
       runtimeCap = probe.capability;
+      agentsamdToken = probe.capability;
+      usingAgentsamd = true;
       if (project0?.kind === "filesystem") {
         useWorkStore.getState().patchProject(project0.id, {
           runtimeBaseUrl: probe.baseUrl,
           runtimeCapability: probe.capability,
-          workspaceId: probe.workspace_id,
+          workspaceId: undefined,
         });
       }
-      term.writeln(`Connected to AgentSam local workspace on :${new URL(probe.baseUrl).port || "80"} — authorized filesystem and PTY.`);
-    }
-  }
-  let usingAgentsamd = false;
-  const desktopAgentsamdToken = !runtimeBase && !isHostedWeb ? await ensureDesktopAgentsamdToken() : null;
-  let agentsamdToken: string | null = desktopAgentsamdToken;
-  if (desktopAgentsamdToken && !runtimeBase) {
-    runtimeBase = "http://127.0.0.1:18765";
-    runtimeCap = runtimeCap || "local";
-    usingAgentsamd = true;
-  }
-  if (!runtimeBase && !isHostedWeb) {
-    try {
-      const amd = await fetch("http://127.0.0.1:18765/health", { signal: AbortSignal.timeout(600) });
-      if (amd.ok) {
-        const token = desktopAgentsamdToken ?? getStoredAgentsamdToken() ?? promptForAgentsamdToken();
-        if (token) {
-          agentsamdToken = token;
-          runtimeBase = "http://127.0.0.1:18765";
-          runtimeCap = runtimeCap || "local";
-          usingAgentsamd = true;
-          term.writeln("Detected agentsamd on :18765 — using real PTY (not Scratch).");
-        } else {
-          term.writeln("agentsamd detected but not paired — pairing token needed for a real shell.");
-        }
-      }
-    } catch {
-      /* daemon optional for virtual */
+      term.writeln(`Connected to agentsamd machine runtime on :${new URL(probe.baseUrl).port || "80"}.`);
+    } else if (probe.error === "agentsamd_pairing_required") {
+      term.writeln("Pair this computer with AgentSam to open a real terminal.");
+    } else if (probe.error !== "agentsamd_unavailable") {
+      term.writeln(`AgentSam machine runtime unavailable: ${probe.error}.`);
     }
   }
 
@@ -556,8 +498,8 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
   }
 
   if (project0?.kind === "filesystem" && !useRealPty) {
-    term.writeln("Filesystem workspace requires a live local runtime + capability.");
-    term.writeln("Run `agentsam start-local` from the workspace root, then reopen this project.");
+    term.writeln("A local filesystem project requires a paired agentsamd machine runtime.");
+    term.writeln("Pair this computer with AgentSam, then reopen the project.");
     term.writeln("Virtual shell is disabled for filesystem projects (no silent fallback).");
     return {
       sessionId,
@@ -591,7 +533,8 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         socket = new WebSocket(hostedConnect.ws_url);
       } else if (usingAgentsamd) {
         const token = encodeURIComponent(agentsamdToken || "");
-        socket = new WebSocket(`${wsUrl}/v1/pty?token=${token}&cwd=${cwdParam}`);
+        const sessionParam = terminalSession.runtimeSessionId ? `&session_id=${encodeURIComponent(terminalSession.runtimeSessionId)}` : "";
+        socket = new WebSocket(`${wsUrl}/v1/pty?token=${token}&cwd=${cwdParam}&cols=${term.cols}&rows=${term.rows}${sessionParam}`);
       } else {
         socket = new WebSocket(`${wsUrl}/?cwd=${cwdParam}&cols=80&rows=24&capability=${cap}`);
       }
@@ -649,14 +592,23 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
               const msg = JSON.parse(ev.data) as {
                 type?: string;
                 session_id?: string;
+                cwd?: string;
+                shell?: string;
                 root?: string;
                 workspace_id?: string;
                 code?: string;
                 message?: string;
                 exit_code?: number;
               };
-              if (msg.type === "session_id" || msg.type === "workspace_identity") {
-                if (msg.session_id) ptySessionId = msg.session_id;
+              if (msg.type === "session_id" || msg.type === "workspace_identity" || msg.type === "session_attached") {
+                if (msg.session_id) {
+                  ptySessionId = msg.session_id;
+                  useTerminalSessionStore.getState().patchSession(sessionId, {
+                    runtimeSessionId: msg.session_id,
+                    cwd: msg.cwd || resolvedCwd || undefined,
+                    shell: msg.shell || terminalSession.shell || undefined,
+                  });
+                }
                 return;
               }
               if (msg.type === "error") {
@@ -686,7 +638,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         term.writeln(
           isHostedWeb
             ? "PTY socket error — connected runtime is unreachable."
-            : "PTY socket error — is `agentsam start-local` running?",
+            : "PTY socket error — agentsamd is not reachable. Reconnect this computer and retry.",
         );
       };
       socket.onclose = () => {
@@ -732,7 +684,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
 
   // Never fall back to a simulated shell with fabricated command output.
   term.writeln("No real PTY connected.");
-  term.writeln("Run `agentsam start-local` from your Git worktree, open Files → Host, then reconnect Terminal.");
+  term.writeln("Pair this computer with AgentSam, then reconnect Terminal.");
   useTerminalSessionStore.getState().patchSession(sessionId, {
     state: "disconnected",
     runtimeLabel: "PTY required",
@@ -847,6 +799,31 @@ export function detachSharedTerminal(host: HTMLElement, sessionId = activeTermin
   const root = runtime.term.element;
   if (root) runtime.park.appendChild(root);
   runtime.host = null;
+}
+
+/** Close the daemon-owned process when the user closes a terminal tab. */
+export async function closeSharedTerminalSession(sessionId: string) {
+  const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
+  const runtime = runtimes.get(sessionId) as (TerminalRuntime & { _ptyCleanup?: () => void }) | undefined;
+  try {
+    if (session?.lane === "local" && session.runtimeSessionId) {
+      const response = await agentsamdFetch(`/v1/pty/sessions/${encodeURIComponent(session.runtimeSessionId)}`, {
+        method: "DELETE",
+      }, { baseUrl: DEFAULT_LOCAL_WORKSPACE_URL });
+      if (!response.ok && response.status !== 404) {
+        throw new Error(`Could not close terminal session (${response.status}).`);
+      }
+    }
+  } catch (error) {
+    toast.error(error instanceof Error ? error.message : "Could not close terminal session.");
+  } finally {
+    runtime?._ptyCleanup?.();
+    runtime?.observer?.disconnect();
+    runtime?.stopAppearance?.();
+    runtime?.term.dispose();
+    runtimes.delete(sessionId);
+    bootstraps.delete(sessionId);
+  }
 }
 
 export function getSharedTerminalRun(sessionId = activeTerminalSession().id) {

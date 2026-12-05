@@ -142,7 +142,7 @@ export function cloudflareConnectionSafeStatus(env = {}, connection = null, owne
   const record = oauthValid ? connection : null;
   return {
     provider: 'cloudflare',
-    // Valid user_oauth_tokens row ⇒ connected for Settings/MCP — never "Need connection".
+    // A valid account-owned plugin OAuth grant ⇒ connected for Settings/MCP.
     status: record ? 'connected' : client.status === 'ready' ? 'ready' : client.status,
     configured: client.configured && client.productionReady,
     fixture: client.fixture,
@@ -184,7 +184,7 @@ export function assertConnectionOwner(connection, ownerId) {
 }
 
 /**
- * LEGACY dual-read wrapper — now SSOT-only via user_oauth_tokens.
+ * Compatibility wrapper: AgentSam injects the plugin OAuth store; standalone hosts retain the legacy fallback.
  * Prefer resolveCloudflareCredential / createCloudflareApiClient.
  */
 export async function loadCloudflareAccessToken(env, ownerId, options = {}) {

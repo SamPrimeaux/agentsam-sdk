@@ -1,24 +1,23 @@
 /**
- * Workspace filesystem adapters for Local Studio.
+ * Local Studio adapter for the native agentsamd machine filesystem.
  *
- * Runtime → authorized local PTY/FS HTTP (/v1/fs); browser state is never filesystem authority
+ * agentsamd owns ordinary OS filesystem access. This adapter optionally scopes
+ * one IDE view to a user-selected root; that scope is a consumer convenience,
+ * never a daemon or PTY restriction. Authentication reuses the same machine
+ * pairing token as terminal, Code and other native runtime consumers.
  */
-
-import { trustedLoopbackRuntimeOrigin } from "./workspace-origin.ts";
+import { AGENTSAMD_BASE, agentsamdFetch, ensureAgentsamdToken } from "./agentsamd-client";
+import { trustedLoopbackRuntimeOrigin } from "./workspace-origin";
 import type { WorkspaceGitDiff, WorkspaceGitStatus } from "@inneranimalmedia/agentsam-ide/workspace";
 
-export const LOCAL_WORKSPACE_RUNTIME_SERVICE = "agentsam.local.runtime";
-export const DEFAULT_LOCAL_WORKSPACE_PORT = 18766;
-export const DEFAULT_LOCAL_WORKSPACE_URL = `http://127.0.0.1:${DEFAULT_LOCAL_WORKSPACE_PORT}`;
-export const LEGACY_LOCAL_WORKSPACE_URL = "http://127.0.0.1:3099";
+export const LOCAL_WORKSPACE_RUNTIME_SERVICE = "agentsamd";
+export const DEFAULT_LOCAL_WORKSPACE_PORT = 18765;
+export const DEFAULT_LOCAL_WORKSPACE_URL = AGENTSAMD_BASE;
 
 export function isLocalWorkspaceRuntimeHealth(value: unknown): boolean {
   if (!value || typeof value !== "object") return false;
-  const health = value as { service?: unknown; service_legacy?: unknown; ok?: unknown; filesystem?: unknown; capability_required?: unknown };
-  return health.ok === true
-    && (health.service === LOCAL_WORKSPACE_RUNTIME_SERVICE || health.service_legacy === "agentsam-local-pty")
-    && health.filesystem === true
-    && health.capability_required === true;
+  const health = value as { ok?: unknown; implementation?: unknown; service?: unknown };
+  return health.ok === true && (health.implementation === "agentsamd" || health.service === "agentsamd");
 }
 
 export type WorkspaceKind = "filesystem";
@@ -46,14 +45,9 @@ export type WorkspaceAdapterResult<T> =
 
 export interface WorkspaceAdapter {
   kind: WorkspaceKind;
-  list(path?: string): Promise<WorkspaceAdapterResult<{ entries: WorkspaceFileEntry[] }>>;
+  list(path?: string, recursive?: boolean): Promise<WorkspaceAdapterResult<{ entries: WorkspaceFileEntry[] }>>;
   read(path: string): Promise<WorkspaceAdapterResult<WorkspaceFileDocument>>;
-  write(
-    path: string,
-    content: string,
-    expectedVersion?: string | null,
-    overwrite?: boolean,
-  ): Promise<WorkspaceAdapterResult<{ version: string; mtime: number }>>;
+  write(path: string, content: string, expectedVersion?: string | null, overwrite?: boolean): Promise<WorkspaceAdapterResult<{ version: string; mtime: number }>>;
   create(path: string, content?: string): Promise<WorkspaceAdapterResult<{ version: string }>>;
   rename(from: string, to: string): Promise<WorkspaceAdapterResult<{ from: string; to: string }>>;
   remove(path: string, expectedVersion?: string | null): Promise<WorkspaceAdapterResult<{ path: string }>>;
@@ -62,270 +56,287 @@ export interface WorkspaceAdapter {
   gitDiff?(path: string): Promise<WorkspaceAdapterResult<WorkspaceGitDiff>>;
 }
 
+type RuntimeJSON = Record<string, any>;
+
+function errorResult<T>(data: RuntimeJSON, fallback: string, status?: number): WorkspaceAdapterResult<T> {
+  const detail = data?.error && typeof data.error === "object" ? data.error as RuntimeJSON : {};
+  return {
+    ok: false,
+    error: String(detail.message || data?.message || (typeof data?.error === "string" ? data.error : "") || fallback),
+    code: String(detail.code || data?.code || `http_${status || 500}`),
+  };
+}
+
+function safeRelativePath(value: string): string | null {
+  const path = String(value || ".").replace(/\\/g, "/").trim();
+  if (!path || path === ".") return ".";
+  if (path.startsWith("/") || path.includes("\0") || path.split("/").some(part => part === "..")) return null;
+  return path.replace(/^\.\//, "").replace(/\/+$/, "") || ".";
+}
+
+function relativeToRoot(root: string, absolute: string): string | null {
+  const normalize = (value: string) => value.replace(/\\/g, "/").replace(/\/+$/, "");
+  const base = normalize(root);
+  const full = normalize(absolute);
+  if (full === base) return ".";
+  const prefix = base.endsWith("/") ? base : base + "/";
+  if (!full.startsWith(prefix)) return null;
+  const relative = full.slice(prefix.length);
+  if (!relative || relative.split("/").some(part => part === "..")) return null;
+  return relative;
+}
+
+function parseMtime(value: unknown): number {
+  if (typeof value === "number") return value;
+  if (typeof value === "string") return Date.parse(value) || 0;
+  return 0;
+}
+
 export class RuntimeFilesystemAdapter implements WorkspaceAdapter {
   kind: WorkspaceKind = "filesystem";
   private baseUrl: string;
-  private capability?: string | null;
-  constructor(baseUrl: string, capability?: string | null) {
+  private token: string | null;
+  private root: string;
+
+  constructor(baseUrl: string, token?: string | null, root = "") {
     this.baseUrl = baseUrl;
-    this.capability = capability;
+    this.token = token || null;
+    this.root = root;
   }
 
-  private headers(json = false): HeadersInit {
-    const h: Record<string, string> = {};
-    if (json) h["Content-Type"] = "application/json";
-    if (this.capability) {
-      h["Authorization"] = `Bearer ${this.capability}`;
-      h["x-agentsam-workspace-capability"] = this.capability;
+  private scopedPath(value = "."): string {
+    const path = safeRelativePath(value);
+    if (!path) throw new Error("filesystem_path_outside_selected_root");
+    return path;
+  }
+
+  private url(action: string, filePath = ".", extra: Record<string, string> = {}) {
+    const u = new URL(this.baseUrl.replace(/\/+$/, "") + "/v1/fs/" + action);
+    u.searchParams.set("path", this.scopedPath(filePath));
+    if (this.root) u.searchParams.set("base", this.root);
+    for (const [key, value] of Object.entries(extra)) u.searchParams.set(key, value);
+    return u.toString();
+  }
+
+  private async requestJson(action: string, method: string, body?: Record<string, unknown>, filePath = ".", extra: Record<string, string> = {}) {
+    const response = await agentsamdFetch(this.url(action, filePath, extra).replace(this.baseUrl.replace(/\/+$/, ""), ""), {
+      method,
+      ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+    }, { baseUrl: this.baseUrl, token: this.token });
+    const data = await response.json().catch(() => ({})) as RuntimeJSON;
+    return { response, data };
+  }
+
+  async list(dir = ".", recursive = false): Promise<WorkspaceAdapterResult<{ entries: WorkspaceFileEntry[] }>> {
+    try {
+      const depth = recursive ? "10" : "1";
+      const { response, data } = await this.requestJson("list", "GET", undefined, dir, {
+        depth, limit: recursive ? "5000" : "500",
+        ...(recursive ? { hash: "1" } : {}),
+      });
+      if (!response.ok || data.ok !== true) return errorResult(data, "list_failed", response.status);
+      if (recursive && data.truncated === true) return { ok: false as const, error: "Filesystem listing reached its result limit. Narrow the folder before searching or snapshotting.", code: "filesystem_listing_truncated" };
+      const entries = Array.isArray(data.entries) ? data.entries : [];
+      const mapped: WorkspaceFileEntry[] = [];
+      for (const item of entries) {
+        const path = relativeToRoot(this.root || String(data.root || ""), String(item.path || ""));
+        if (path === null || path === ".") continue;
+        mapped.push({
+          path,
+          kind: item.kind === "directory" ? "directory" : item.kind === "symlink" ? "symlink" : "file",
+          size: Number(item.bytes) || 0,
+          mtime: parseMtime(item.modified_at),
+          content_hash: typeof item.content_hash === "string" ? item.content_hash : null,
+        });
+      }
+      return { ok: true, entries: mapped };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error), code: "agentsamd_filesystem_unavailable" };
     }
-    return h;
-  }
-
-  private url(action: string, filePath?: string) {
-    const u = new URL(this.baseUrl.replace(/\/$/, "") + "/v1/fs/" + action);
-    if (filePath != null) u.searchParams.set("path", filePath);
-    return u.toString();
-  }
-
-  private async getJson(action: string, filePath?: string) {
-    const res = await fetch(this.url(action, filePath), { headers: this.headers() });
-    return (await res.json()) as Record<string, unknown>;
-  }
-
-  private async postJson(action: string, body: Record<string, unknown>) {
-    const res = await fetch(this.url(action), {
-      method: "POST",
-      headers: this.headers(true),
-      body: JSON.stringify(body),
-    });
-    return (await res.json()) as Record<string, unknown>;
-  }
-
-  private gitUrl(action: string, filePath?: string) {
-    const u = new URL(this.baseUrl.replace(/\/$/, "") + "/v1/git/" + action);
-    if (filePath != null) u.searchParams.set("path", filePath);
-    return u.toString();
-  }
-
-  async list(dir = ".", recursive = false) {
-    const u = new URL(this.url("list", dir));
-    if (recursive) u.searchParams.set("recursive", "1");
-    const res = await fetch(u.toString(), { headers: this.headers() });
-    const data = (await res.json()) as Record<string, unknown>;
-    if (!data.ok) return { ok: false as const, error: String(data.error || "list_failed"), code: String(data.code || "") };
-    return { ok: true as const, entries: (data.entries as WorkspaceFileEntry[]) || [] };
   }
 
   async preview(filePath: string) {
-    const res = await fetch(this.url("preview", filePath), { headers: this.headers() });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({})) as Record<string, unknown>;
-      return { ok: false as const, error: String(data.error || `preview_http_${res.status}`), code: String(data.code || "") };
+    try {
+      const previewUrl = new URL(this.url("preview", filePath));
+      const response = await agentsamdFetch(previewUrl.pathname + previewUrl.search, {}, { baseUrl: this.baseUrl, token: this.token });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({})) as RuntimeJSON;
+        return errorResult<{ blob: Blob; contentType: string; version: string }>(data, `preview_http_${response.status}`, response.status);
+      }
+      return {
+        ok: true as const,
+        blob: await response.blob(),
+        contentType: response.headers.get("content-type") || "application/octet-stream",
+        version: response.headers.get("x-file-version") || "",
+      };
+    } catch (error) {
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error), code: "agentsamd_filesystem_unavailable" };
     }
-    return { ok: true as const, blob: await res.blob(), contentType: res.headers.get("content-type") || "application/octet-stream",
-      version: res.headers.get("x-file-version") || "" };
   }
 
-  async read(filePath: string) {
-    const data = await this.getJson("read", filePath);
-    if (!data.ok) {
+  async read(filePath: string): Promise<WorkspaceAdapterResult<WorkspaceFileDocument>> {
+    try {
+      const { response, data } = await this.requestJson("read", "GET", undefined, filePath);
+      if (!response.ok || data.ok !== true) return errorResult(data, "read_failed", response.status);
+      const version = String(data.sha256 || data.version || "");
       return {
-        ok: false as const,
-        error: String(data.error || "read_failed"),
-        code: String(data.code || ""),
+        ok: true,
+        path: this.scopedPath(filePath),
+        content: String(data.content ?? ""),
+        version,
+        mtime: Number(data.mtime) || 0,
+        content_hash: version,
       };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error), code: "agentsamd_filesystem_unavailable" };
     }
-    return {
-      ok: true as const,
-      path: String(data.path),
-      content: String(data.content ?? ""),
-      version: String(data.version),
-      mtime: Number(data.mtime) || 0,
-      content_hash: String(data.content_hash || data.version),
-    };
   }
 
   async write(filePath: string, content: string, expectedVersion?: string | null, overwrite = false) {
-    const data = await this.postJson("write", {
-      path: filePath,
-      content,
-      expectedVersion: expectedVersion ?? undefined,
-      overwrite,
-    });
-    if (!data.ok) {
-      return {
-        ok: false as const,
-        error: String(data.error || "write_failed"),
-        code: String(data.code || ""),
-        expected: (data.expected as string) ?? null,
-        actual: (data.actual as string) ?? null,
-      };
+    try {
+      const response = await agentsamdFetch("/v1/fs/write", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: this.scopedPath(filePath), base: this.root || undefined, content,
+          expected_sha256: expectedVersion || undefined, overwrite,
+        }),
+      }, { baseUrl: this.baseUrl, token: this.token });
+      const data = await response.json().catch(() => ({})) as RuntimeJSON;
+      if (!response.ok || data.ok !== true) return errorResult<{ version: string; mtime: number }>(data, "write_failed", response.status);
+      return { ok: true as const, version: String(data.sha256 || ""), mtime: Date.now() };
+    } catch (error) {
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error), code: "agentsamd_filesystem_unavailable" };
     }
-    return {
-      ok: true as const,
-      version: String(data.version),
-      mtime: Number(data.mtime) || Date.now(),
-    };
   }
 
   async create(filePath: string, content = "") {
-    const data = await this.postJson("create", { path: filePath, content });
-    if (!data.ok) {
-      return { ok: false as const, error: String(data.error || "create_failed"), code: String(data.code || "") };
+    try {
+      const { response, data } = await this.requestJson("create", "POST", {
+        path: this.scopedPath(filePath), base: this.root || undefined, content,
+      });
+      if (!response.ok || data.ok !== true) return errorResult<{ version: string }>(data, "create_failed", response.status);
+      return { ok: true as const, version: String(data.sha256 || "") };
+    } catch (error) {
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error), code: "agentsamd_filesystem_unavailable" };
     }
-    return { ok: true as const, version: String(data.version || "") };
   }
 
   async rename(from: string, to: string) {
-    const data = await this.postJson("rename", { from, to });
-    if (!data.ok) {
-      return { ok: false as const, error: String(data.error || "rename_failed"), code: String(data.code || "") };
+    try {
+      const { response, data } = await this.requestJson("rename", "POST", {
+        path: this.scopedPath(from), new_path: this.scopedPath(to), base: this.root || undefined,
+      });
+      if (!response.ok || data.ok !== true) return errorResult<{ from: string; to: string }>(data, "rename_failed", response.status);
+      return { ok: true as const, from: this.scopedPath(from), to: this.scopedPath(to) };
+    } catch (error) {
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error), code: "agentsamd_filesystem_unavailable" };
     }
-    return { ok: true as const, from: String(data.from), to: String(data.to) };
   }
 
   async remove(filePath: string, expectedVersion?: string | null) {
-    const data = await this.postJson("remove", { path: filePath, expectedVersion: expectedVersion ?? undefined });
-    if (!data.ok) {
-      return { ok: false as const, error: String(data.error || "remove_failed"), code: String(data.code || "") };
+    try {
+      const response = await agentsamdFetch("/v1/fs/remove", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: this.scopedPath(filePath), base: this.root || undefined,
+          expected_sha256: expectedVersion || undefined,
+        }),
+      }, { baseUrl: this.baseUrl, token: this.token });
+      const data = await response.json().catch(() => ({})) as RuntimeJSON;
+      if (!response.ok || data.ok !== true) return errorResult<{ path: string }>(data, "remove_failed", response.status);
+      return { ok: true as const, path: this.scopedPath(filePath) };
+    } catch (error) {
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error), code: "agentsamd_filesystem_unavailable" };
     }
-    return { ok: true as const, path: String(data.path || filePath) };
   }
 
   async mkdir(dirPath: string) {
-    const data = await this.postJson("mkdir", { path: dirPath });
-    if (!data.ok) {
-      return { ok: false as const, error: String(data.error || "mkdir_failed"), code: String(data.code || "") };
+    try {
+      const { response, data } = await this.requestJson("mkdir", "POST", {
+        path: this.scopedPath(dirPath), base: this.root || undefined, recursive: false,
+      });
+      if (!response.ok || data.ok !== true) return errorResult<{ path: string }>(data, "mkdir_failed", response.status);
+      return { ok: true as const, path: this.scopedPath(dirPath) };
+    } catch (error) {
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error), code: "agentsamd_filesystem_unavailable" };
     }
-    return { ok: true as const, path: String(data.path || dirPath) };
   }
 
   async gitStatus(): Promise<WorkspaceAdapterResult<WorkspaceGitStatus>> {
-    const res = await fetch(this.gitUrl("status"), { headers: this.headers() });
-    const data = await res.json() as Record<string, unknown>;
-    if (!res.ok || !data.ok) {
-      return { ok: false, error: String(data.error || `git_status_http_${res.status}`), code: String(data.code || "git_status_failed") };
+    try {
+      const response = await agentsamdFetch("/v1/git/status" + (this.root ? "?cwd=" + encodeURIComponent(this.root) : ""), {}, {
+        baseUrl: this.baseUrl, token: this.token,
+      });
+      const data = await response.json().catch(() => ({})) as RuntimeJSON;
+      if (!response.ok || data.ok !== true) return errorResult<WorkspaceGitStatus>(data, "git_status_failed", response.status);
+      return { ok: true, ...data.status as WorkspaceGitStatus };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error), code: "git_status_failed" };
     }
-    return {
-      ok: true,
-      scope: data.scope === 'branch_compare' ? 'branch_compare' : 'working_tree',
-      branch: (data.branch as string | null) ?? null,
-      base: (data.base as string | null) ?? null,
-      upstream: (data.upstream as string | null) ?? null,
-      ahead: Number(data.ahead) || 0,
-      behind: Number(data.behind) || 0,
-      stagedCount: Number(data.stagedCount) || 0,
-      unstagedCount: Number(data.unstagedCount) || 0,
-      untrackedCount: Number(data.untrackedCount) || 0,
-      additions: Number(data.additions) || 0,
-      deletions: Number(data.deletions) || 0,
-      files: Array.isArray(data.files) ? data.files as WorkspaceGitStatus["files"] : [],
-    };
   }
 
   async gitDiff(filePath: string): Promise<WorkspaceAdapterResult<WorkspaceGitDiff>> {
-    const res = await fetch(this.gitUrl("diff", filePath), { headers: this.headers() });
-    const data = await res.json() as Record<string, unknown>;
-    if (!res.ok || !data.ok) {
-      return { ok: false, error: String(data.error || `git_diff_http_${res.status}`), code: String(data.code || "git_diff_failed") };
+    try {
+      const query = new URLSearchParams({ path: this.scopedPath(filePath), ...(this.root ? { cwd: this.root } : {}) });
+      const response = await agentsamdFetch("/v1/git/diff?" + query.toString(), {}, { baseUrl: this.baseUrl, token: this.token });
+      const data = await response.json().catch(() => ({})) as RuntimeJSON;
+      if (!response.ok || data.ok !== true) return errorResult<WorkspaceGitDiff>(data, "git_diff_failed", response.status);
+      return { ok: true, ...data.diff as WorkspaceGitDiff };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error), code: "git_diff_failed" };
     }
-    return {
-      ok: true,
-      path: String(data.path || filePath),
-      status: data.status as WorkspaceGitDiff["status"],
-      previousPath: (data.previousPath as string | null) ?? null,
-      staged: Boolean(data.staged),
-      unstaged: Boolean(data.unstaged),
-      additions: typeof data.additions === "number" ? data.additions : null,
-      deletions: typeof data.deletions === "number" ? data.deletions : null,
-      binary: Boolean(data.binary),
-      truncated: Boolean(data.truncated),
-      patch: typeof data.patch === "string" ? data.patch : null,
-      originalText: typeof data.originalText === "string" ? data.originalText : null,
-      modifiedText: typeof data.modifiedText === "string" ? data.modifiedText : null,
-    };
   }
 }
 
-export async function probeLocalRuntime(baseUrl = DEFAULT_LOCAL_WORKSPACE_URL) {
+export async function probeLocalRuntime(baseUrl = DEFAULT_LOCAL_WORKSPACE_URL, expectedRoot?: string | null) {
   try {
     const root = trustedLoopbackRuntimeOrigin(baseUrl);
     if (!root) return { ok: false as const, error: "runtime_must_be_loopback_http" };
-    const res = await fetch(`${root}/health`, { signal: AbortSignal.timeout(1500) });
-    if (!res.ok) return { ok: false as const, error: `http_${res.status}` };
-    const data = (await res.json()) as {
-      ok?: boolean;
-      filesystem?: boolean;
-      cwd?: string;
-      root?: string;
-      workspace_id?: string;
-      capability_required?: boolean;
-      service?: string;
-      service_legacy?: string;
-      pty?: boolean;
-      lsp?: boolean;
-    };
-    if (data.service !== LOCAL_WORKSPACE_RUNTIME_SERVICE && data.service_legacy !== "agentsam-local-pty") {
-      return { ok: false as const, error: `wrong_runtime_service:${data.service || "unknown"}` };
-    }
-    if (!data.ok) return { ok: false as const, error: "unhealthy" };
-    if (!data.filesystem) return { ok: false as const, error: "filesystem_unavailable" };
-    if (data.capability_required !== true) return { ok: false as const, error: "workspace_capability_unavailable" };
+    const healthResponse = await fetch(`${root}/health`, { signal: AbortSignal.timeout(1500) });
+    if (!healthResponse.ok) return { ok: false as const, error: `http_${healthResponse.status}` };
+    const health = await healthResponse.json() as Record<string, unknown>;
+    if (!isLocalWorkspaceRuntimeHealth(health)) return { ok: false as const, error: "wrong_runtime_service" };
 
-    let capability: string | null = null;
-    let workspace_id: string | null = data.workspace_id || null;
-    if (data.capability_required) {
-      const boot = await fetch(`${root}/v1/workspace/bootstrap`, { signal: AbortSignal.timeout(2000) });
-      const claim = (await boot.json()) as {
-        ok?: boolean;
-        capability?: string;
-        workspace_id?: string;
-        root?: string;
-        error?: string;
-        code?: string;
-      };
-      if (!boot.ok || !claim.ok || !claim.capability) {
-        return {
-          ok: false as const,
-          error: claim.code || claim.error || "bootstrap_failed",
-        };
-      }
-      capability = claim.capability;
-      workspace_id = claim.workspace_id || workspace_id;
-    }
+    const token = await ensureAgentsamdToken();
+    if (!token) return { ok: false as const, error: "agentsamd_pairing_required" };
+    const capsResponse = await agentsamdFetch("/v1/capabilities", {}, { baseUrl: root, token });
+    const capsBody = await capsResponse.json().catch(() => ({})) as RuntimeJSON;
+    if (!capsResponse.ok) return errorResult<{ capabilities: RuntimeJSON }>(capsBody, "runtime_capabilities_unavailable", capsResponse.status) as any;
+    const capabilities = (capsBody.capabilities || {}) as RuntimeJSON;
+    if (capabilities.filesystem !== true) return { ok: false as const, error: "filesystem_unavailable" };
 
+    const params = new URLSearchParams({ path: expectedRoot || "", depth: "0", limit: "1" });
+    const rootResponse = await agentsamdFetch("/v1/fs/list?" + params.toString(), {}, { baseUrl: root, token });
+    const rootBody = await rootResponse.json().catch(() => ({})) as RuntimeJSON;
+    if (!rootResponse.ok || rootBody.ok !== true) {
+      const detail = rootBody.error && typeof rootBody.error === "object" ? rootBody.error as RuntimeJSON : {};
+      return { ok: false as const, error: String(detail.code || detail.message || "filesystem_root_unavailable") };
+    }
     return {
       ok: true as const,
-      cwd: data.root || data.cwd || null,
+      cwd: String(rootBody.root || ""),
       baseUrl: root,
-      workspace_id,
-      capability,
-      service: data.service || LOCAL_WORKSPACE_RUNTIME_SERVICE,
-      pty: data.pty === true,
-      lsp: data.lsp === true,
+      workspace_id: null,
+      capability: token,
+      service: "agentsamd",
+      pty: capabilities.pty === true,
+      lsp: false,
     };
-  } catch (err) {
-    return {
-      ok: false as const,
-      error: err instanceof Error ? err.message : String(err),
-    };
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
-
 export async function discoverLocalRuntime(preferredBaseUrl?: string | null, expectedRoot?: string | null) {
-  const candidates = [...new Set([preferredBaseUrl, DEFAULT_LOCAL_WORKSPACE_URL, LEGACY_LOCAL_WORKSPACE_URL]
+  const candidates = [...new Set([preferredBaseUrl, DEFAULT_LOCAL_WORKSPACE_URL]
     .filter((value): value is string => Boolean(value)))];
-  let lastError = "local_workspace_unavailable";
-  const normalizeRoot = (value?: string | null) => (value || "").replace(/\\/g, "/").replace(/\/$/, "");
+  let lastError = "agentsamd_unavailable";
   for (const candidate of candidates) {
-    const result = await probeLocalRuntime(candidate);
-    if (!result.ok) { lastError = result.error; continue; }
-    if (expectedRoot && normalizeRoot(result.cwd) !== normalizeRoot(expectedRoot)) {
-      lastError = "workspace_root_mismatch";
-      continue;
-    }
-    return result;
+    const result = await probeLocalRuntime(candidate, expectedRoot);
+    if (result.ok) return result;
+    lastError = result.error;
   }
   return { ok: false as const, error: lastError };
 }

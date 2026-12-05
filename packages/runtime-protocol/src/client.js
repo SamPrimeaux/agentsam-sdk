@@ -1,4 +1,5 @@
 import { dispatch, ADAPTERS } from './dispatch.js';
+import { createProviderNativeAdapter } from './adapters/provider-native.js';
 
 function clean(value) {
   return value == null ? '' : String(value).trim();
@@ -157,6 +158,7 @@ async function resolveCredential(resolver, connection, accountId) {
 export function createRuntimeClient({
   connectionStore,
   credentialResolver,
+  pluginToolExecutor,
   adapters = ADAPTERS,
   fetch: fetchImpl = globalThis.fetch,
   maxAttempts = 1,
@@ -169,6 +171,9 @@ export function createRuntimeClient({
   if (typeof listConnections !== 'function') {
     throw runtimeError('runtime_connection_store_required', 'provide connectionStore.list({ accountId })');
   }
+  const runtimeAdapters = pluginToolExecutor
+    ? { ...adapters, provider_native: createProviderNativeAdapter(pluginToolExecutor) }
+    : adapters;
 
   return Object.freeze({
     async list({ accountId, lane } = {}) {
@@ -193,6 +198,10 @@ export function createRuntimeClient({
         is_active: isActive(row),
         is_default: row.is_default === true || Number(row.is_default) === 1,
         capabilities: objectValue(row.capabilities_json || row.capabilities),
+        plugin_id: clean(row.plugin_id || objectValue(row.metadata_json || row.metadata).plugin_id) || null,
+        plugin_installation_id: clean(row.plugin_installation_id || objectValue(row.metadata_json || row.metadata).plugin_installation_id) || null,
+        default_root: clean(row.default_root || objectValue(row.metadata_json || row.metadata).default_root || objectValue(row.metadata_json || row.metadata).root) || null,
+        runtime_tools: objectValue(row.runtime_tools_json || row.runtime_tools || objectValue(row.metadata_json || row.metadata).runtime_tools),
         last_seen_at: row.last_seen_at || null,
       }));
     },
@@ -203,14 +212,14 @@ export function createRuntimeClient({
       const rows = await listConnections({ accountId: owner, lane: lane || null });
       const selected = selectRuntimeConnection(rows, { accountId: owner, lane, connectionId });
       const adapterId = clean(selected.runtime_adapter).toLowerCase();
-      if (!adapterId || !adapters?.[adapterId]) {
+      if (!adapterId || !runtimeAdapters?.[adapterId]) {
         throw runtimeError('runtime_adapter_unsupported', `no runtime adapter is registered for ${adapterId || 'the selected connection'}`);
       }
       const endpoint = clean(selected.endpoint_url || selected.base_url);
-      if (!endpoint && typeof adapters[adapterId].execute !== 'function') {
+      if (!endpoint && typeof runtimeAdapters[adapterId].execute !== 'function') {
         throw runtimeError('runtime_endpoint_missing', 'the selected runtime connection has no endpoint');
       }
-      const credential = await resolveCredential(credentialResolver, selected, owner);
+      const credential = adapterId === 'provider_native' ? null : await resolveCredential(credentialResolver, selected, owner);
       const hydrated = {
         ...selected,
         id: clean(selected.id || selected.connection_id),
@@ -225,7 +234,7 @@ export function createRuntimeClient({
         maxAttempts,
         backoffMs,
         ...(sleep ? { sleep } : {}),
-        adapters,
+        adapters: runtimeAdapters,
       });
       if (!result.ok) throw runtimeError(result.error?.code || 'runtime_dispatch_failed', result.error?.message || 'runtime execution failed', {
         connectionId: hydrated.id,
@@ -233,6 +242,52 @@ export function createRuntimeClient({
       });
       return Object.freeze({
         ...result,
+        account_id: owner,
+        connection_id: hydrated.id,
+        connection_name: clean(selected.name) || null,
+        runtime_adapter: adapterId,
+        transport: clean(selected.transport) || null,
+      });
+    },
+
+    /** Invoke a filesystem, Git, terminal-session or provider-native runtime operation. */
+    async invoke({ accountId, lane, connectionId = null, operation, input = {} } = {}) {
+      const owner = clean(accountId);
+      if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
+      const operationName = clean(operation);
+      if (!operationName) throw runtimeError('runtime_operation_required', 'operation is required');
+      const rows = await listConnections({ accountId: owner, lane: lane || null });
+      const selected = selectRuntimeConnection(rows, { accountId: owner, lane, connectionId });
+      const adapterId = clean(selected.runtime_adapter).toLowerCase();
+      const adapter = runtimeAdapters?.[adapterId];
+      if (!adapter || typeof adapter.invoke !== 'function') {
+        throw runtimeError('runtime_operation_unsupported', `runtime adapter ${adapterId || 'unknown'} does not support operations`);
+      }
+      const endpoint = clean(selected.endpoint_url || selected.base_url);
+      const credential = adapterId === 'provider_native' ? null : await resolveCredential(credentialResolver, selected, owner);
+      const hydrated = {
+        ...selected,
+        id: clean(selected.id || selected.connection_id),
+        base_url: endpoint,
+        token: credential?.value || null,
+        credential_source: credential?.source || null,
+      };
+      const result = await dispatch({
+        connections: [hydrated],
+        job: { operation: operationName, input },
+        fetch: fetchImpl,
+        maxAttempts,
+        backoffMs,
+        ...(sleep ? { sleep } : {}),
+        adapters: runtimeAdapters,
+      });
+      if (!result.ok) throw runtimeError(result.error?.code || 'runtime_dispatch_failed', result.error?.message || 'runtime operation failed', {
+        connectionId: hydrated.id,
+        attempts: result.attempts || [],
+      });
+      const payload = result.result && typeof result.result === 'object' ? result.result : { value: result.result };
+      return Object.freeze({
+        ...payload,
         account_id: owner,
         connection_id: hydrated.id,
         connection_name: clean(selected.name) || null,

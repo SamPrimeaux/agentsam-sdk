@@ -50,7 +50,7 @@ export function newEmptyProject(name = "Untitled", projectId: string = uid()): P
 
 /**
  * Filesystem workspace — no seed file injection. Contents live on the host
- * behind the local PTY/FS runtime (agentsam start-local).
+ * through the paired agentsamd machine runtime.
  */
 export function newFilesystemProject(opts: {
   name?: string;

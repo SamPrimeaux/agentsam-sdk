@@ -73,7 +73,6 @@ export const CLI_COMMAND_CATALOG = Object.freeze([
   { id: 'exec', summary: 'Run the existing AgentSam coding agent noninteractively with scoped permissions', topic: 'work', skill: 'agentsam-app-fundamentals', usage: ['agentsam exec --prompt-file <file> --cwd <directory> --model <provider:model> --approval-mode <pending|prompt> --json', 'agentsam exec --prompt <text> --cwd <directory> --json'] },
   { id: 'open', aliases: ['desktop', 'studio'], summary: 'Open AgentSam Local Studio (desktop app) here or at a directory', topic: 'start', skill: 'agentsam-app-fundamentals', common: true, usage: ['agentsam open [directory]', 'agentsam desktop [directory]'] },
   { id: 'shell', summary: 'Interactive slash-command shell', topic: 'inside', skill: 'agentsam-app-fundamentals' },
-  { id: 'start-local', summary: 'Local PTY WebSocket service', topic: 'runtime', skill: 'agentsam-app-fundamentals' },
   { id: 'ollama', summary: 'Local Ollama setup/status/models', topic: 'runtime', skill: 'agentsam-app-fundamentals' },
   { id: 'tunnel', summary: 'Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address', topic: 'runtime', skill: 'agentsam-cloudflare-workers', usage: ['agentsam tunnel', 'agentsam tunnel providers', 'agentsam tunnel start --via <cloudflare|tailscale|ngrok|ssh>'] },
   { id: 'connections', aliases: ['connection'], summary: 'Inspect execution connections', topic: 'runtime', skill: 'agentsam-cloudflare-workers' },

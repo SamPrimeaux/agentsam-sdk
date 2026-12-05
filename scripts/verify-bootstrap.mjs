@@ -36,7 +36,7 @@ try {
 
   assert.equal(generatedPackage.scripts?.smoke, 'node --env-file=.env ./scripts/smoke.mjs');
   assert.equal(generatedPackage.scripts?.status, 'agentsam status');
-  assert.equal(generatedPackage.scripts?.pty, 'agentsam start-local');
+  assert.equal(generatedPackage.scripts?.pty, undefined, 'scaffolds must not create a second local runtime service');
   assert.equal(generatedPackage.scripts?.['db:status'], 'agentsam db status');
   assert.equal(generatedPackage.scripts?.tui, undefined);
   assert.equal(generatedPackage.scripts?.['tui:rich'], undefined);

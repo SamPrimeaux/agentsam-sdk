@@ -213,7 +213,7 @@ Agent Sam lifecycle/state
         +--> ANSI / picocolors       semantic color + cursor control
         +--> Clack prompts           arrow-key selects / confirms / text input
         +--> runtime activity        thinking/tool/context lifecycle
-        +--> node-pty / host runtime real process/filesystem boundary
+        +--> agentsamd Go daemon real process/filesystem boundary
 ```
 
 SDK developers can preview rendering experiments from this repository, but those are design-lab commands rather than installed product vocabulary.

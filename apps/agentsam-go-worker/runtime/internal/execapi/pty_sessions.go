@@ -1,0 +1,543 @@
+package execapi
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/creack/pty"
+	"github.com/gorilla/websocket"
+)
+
+const (
+	ptyOutputBufferBytes = 512 << 10
+	ptySessionIdleTTL    = 24 * time.Hour
+	ptyExitedSessionTTL  = 30 * time.Minute
+)
+
+type RequestAuthChecker func(*http.Request) bool
+
+type PTYSessionSnapshot struct {
+	ID        string     `json:"id"`
+	State     string     `json:"state"`
+	CWD       string     `json:"cwd"`
+	Shell     string     `json:"shell"`
+	CreatedAt time.Time  `json:"created_at"`
+	Attached  bool       `json:"attached"`
+	ExitCode  *int       `json:"exit_code,omitempty"`
+	ExitedAt  *time.Time `json:"exited_at,omitempty"`
+}
+
+type ptyOutputChunk struct {
+	data []byte
+}
+
+type ptyClient struct {
+	conn *websocket.Conn
+	mu   sync.Mutex
+}
+
+func (c *ptyClient) write(kind int, data []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	_ = c.conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	return c.conn.WriteMessage(kind, data)
+}
+
+type managedPTYSession struct {
+	id        string
+	cwd       string
+	shell     string
+	cmd       *exec.Cmd
+	master    *os.File
+	createdAt time.Time
+
+	mu         sync.Mutex
+	state      string
+	exitCode   *int
+	exitedAt   *time.Time
+	lastActive time.Time
+	clients    map[*ptyClient]struct{}
+	output     []ptyOutputChunk
+	outputSize int
+	finishOnce sync.Once
+}
+
+type PTYSessionManager struct {
+	mu       sync.RWMutex
+	sessions map[string]*managedPTYSession
+	stop     chan struct{}
+	stopOnce sync.Once
+}
+
+func NewPTYSessionManager() *PTYSessionManager {
+	manager := &PTYSessionManager{
+		sessions: make(map[string]*managedPTYSession),
+		stop:     make(chan struct{}),
+	}
+	go manager.pruneLoop()
+	return manager
+}
+
+func newPTYSessionID() (string, error) {
+	var bytes [16]byte
+	if _, err := rand.Read(bytes[:]); err != nil {
+		return "", err
+	}
+	return "pty_" + hex.EncodeToString(bytes[:]), nil
+}
+
+func (m *PTYSessionManager) Create(cwd string, cols, rows int) (*managedPTYSession, error) {
+	if runtime.GOOS == "windows" {
+		return nil, errors.New("native_conpty_unavailable")
+	}
+	cwd = resolvePTYCwd(strings.TrimSpace(cwd))
+	if cwd == "" {
+		return nil, errors.New("terminal_cwd_unavailable")
+	}
+	absolute, err := filepath.Abs(cwd)
+	if err != nil {
+		return nil, err
+	}
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("terminal_cwd_not_directory")
+	}
+
+	shell := strings.TrimSpace(os.Getenv("SHELL"))
+	if shell == "" {
+		shell = "/bin/zsh"
+	}
+	if _, err := os.Stat(shell); err != nil {
+		if resolved, lookErr := exec.LookPath(shell); lookErr == nil {
+			shell = resolved
+		} else if bash, bashErr := exec.LookPath("bash"); bashErr == nil {
+			shell = bash
+		} else {
+			return nil, errors.New("terminal_shell_unavailable")
+		}
+	}
+	id, err := newPTYSessionID()
+	if err != nil {
+		return nil, err
+	}
+	if cols < 1 || cols > 500 {
+		cols = 80
+	}
+	if rows < 1 || rows > 300 {
+		rows = 24
+	}
+
+	cmd := exec.Command(shell)
+	cmd.Dir = absolute
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color", "AGENTSAM_PTY_SESSION_ID="+id)
+	master, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	session := &managedPTYSession{
+		id: id, cwd: absolute, shell: shell, cmd: cmd, master: master, createdAt: now,
+		state: "running", lastActive: now, clients: make(map[*ptyClient]struct{}),
+	}
+	m.mu.Lock()
+	m.sessions[id] = session
+	m.mu.Unlock()
+
+	go session.readOutput()
+	go func() {
+		err := cmd.Wait()
+		exitCode := 0
+		if err != nil {
+			if exit, ok := err.(*exec.ExitError); ok {
+				exitCode = exit.ExitCode()
+			} else {
+				exitCode = -1
+			}
+		}
+		session.finish(exitCode)
+	}()
+	return session, nil
+}
+
+func (s *managedPTYSession) snapshot() PTYSessionSnapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return PTYSessionSnapshot{
+		ID: s.id, State: s.state, CWD: s.cwd, Shell: s.shell, CreatedAt: s.createdAt,
+		Attached: len(s.clients) > 0, ExitCode: s.exitCode, ExitedAt: s.exitedAt,
+	}
+}
+
+func (s *managedPTYSession) readOutput() {
+	buffer := make([]byte, 8192)
+	for {
+		n, err := s.master.Read(buffer)
+		if n > 0 {
+			s.publish(buffer[:n])
+		}
+		if err != nil {
+			if err != io.EOF { /* PTY commonly reports EIO after child exit. */
+			}
+			return
+		}
+	}
+}
+
+func (s *managedPTYSession) publish(data []byte) {
+	chunk := append([]byte(nil), data...)
+	s.mu.Lock()
+	s.lastActive = time.Now().UTC()
+	s.output = append(s.output, ptyOutputChunk{data: chunk})
+	s.outputSize += len(chunk)
+	for s.outputSize > ptyOutputBufferBytes && len(s.output) > 1 {
+		s.outputSize -= len(s.output[0].data)
+		s.output = s.output[1:]
+	}
+	clients := make([]*ptyClient, 0, len(s.clients))
+	for client := range s.clients {
+		clients = append(clients, client)
+	}
+	s.mu.Unlock()
+	for _, client := range clients {
+		if err := client.write(websocket.BinaryMessage, chunk); err != nil {
+			s.detach(client)
+		}
+	}
+}
+
+func (s *managedPTYSession) finish(exitCode int) {
+	s.finishOnce.Do(func() {
+		now := time.Now().UTC()
+		s.mu.Lock()
+		if s.state == "closed" {
+			s.mu.Unlock()
+			return
+		}
+		s.state = "exited"
+		s.exitCode = &exitCode
+		s.exitedAt = &now
+		s.lastActive = now
+		clients := make([]*ptyClient, 0, len(s.clients))
+		for client := range s.clients {
+			clients = append(clients, client)
+		}
+		s.mu.Unlock()
+		message := mustJSON(map[string]any{"type": "exit", "session_id": s.id, "exit_code": exitCode})
+		for _, client := range clients {
+			if err := client.write(websocket.TextMessage, message); err != nil {
+				s.detach(client)
+			}
+		}
+	})
+}
+
+func (s *managedPTYSession) attach(conn *websocket.Conn, replay bool) {
+	client := &ptyClient{conn: conn}
+	s.mu.Lock()
+	if s.state == "closed" {
+		s.mu.Unlock()
+		_ = client.write(websocket.TextMessage, mustJSON(map[string]any{"type": "error", "code": "pty_session_closed", "message": "Terminal session is closed."}))
+		_ = conn.Close()
+		return
+	}
+	s.clients[client] = struct{}{}
+	s.lastActive = time.Now().UTC()
+	chunks := append([]ptyOutputChunk(nil), s.output...)
+	snapshot := PTYSessionSnapshot{ID: s.id, State: s.state, CWD: s.cwd, Shell: s.shell, CreatedAt: s.createdAt, Attached: true, ExitCode: s.exitCode, ExitedAt: s.exitedAt}
+	s.mu.Unlock()
+
+	// Serialize initial state and replay against live output broadcasts.
+	client.mu.Lock()
+	_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	_ = conn.WriteMessage(websocket.TextMessage, mustJSON(map[string]any{
+		"type": "session_attached", "session_id": snapshot.ID, "state": snapshot.State,
+		"cwd": snapshot.CWD, "shell": snapshot.Shell, "created_at": snapshot.CreatedAt,
+		"exit_code": snapshot.ExitCode,
+	}))
+	if replay {
+		for _, chunk := range chunks {
+			if err := conn.WriteMessage(websocket.BinaryMessage, chunk.data); err != nil {
+				break
+			}
+		}
+	}
+	client.mu.Unlock()
+
+	defer func() { s.detach(client); _ = conn.Close() }()
+	for {
+		kind, data, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		switch kind {
+		case websocket.BinaryMessage:
+			s.writeInput(data)
+		case websocket.TextMessage:
+			var control struct {
+				Type string `json:"type"`
+				Cols int    `json:"cols"`
+				Rows int    `json:"rows"`
+			}
+			if json.Unmarshal(data, &control) == nil {
+				switch control.Type {
+				case "resize":
+					if control.Cols > 0 && control.Rows > 0 {
+						_ = pty.Setsize(s.master, &pty.Winsize{Cols: uint16(control.Cols), Rows: uint16(control.Rows)})
+					}
+					continue
+				case "close":
+					s.stop()
+					return
+				}
+			}
+			s.writeInput(data)
+		}
+	}
+}
+
+func (s *managedPTYSession) writeInput(data []byte) {
+	s.mu.Lock()
+	running := s.state == "running"
+	s.lastActive = time.Now().UTC()
+	s.mu.Unlock()
+	if running {
+		_, _ = s.master.Write(data)
+	}
+}
+
+func (s *managedPTYSession) detach(client *ptyClient) {
+	s.mu.Lock()
+	delete(s.clients, client)
+	s.lastActive = time.Now().UTC()
+	s.mu.Unlock()
+}
+
+func (s *managedPTYSession) stop() {
+	s.mu.Lock()
+	if s.state == "closed" {
+		s.mu.Unlock()
+		return
+	}
+	s.state = "closed"
+	cmd := s.cmd
+	master := s.master
+	clients := make([]*ptyClient, 0, len(s.clients))
+	for client := range s.clients {
+		clients = append(clients, client)
+	}
+	s.mu.Unlock()
+	for _, client := range clients {
+		_ = client.write(websocket.TextMessage, mustJSON(map[string]any{"type": "closed", "session_id": s.id}))
+		_ = client.conn.Close()
+	}
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+	}
+	if master != nil {
+		_ = master.Close()
+	}
+}
+
+func (m *PTYSessionManager) Get(id string) (*managedPTYSession, bool) {
+	m.mu.RLock()
+	session, ok := m.sessions[id]
+	m.mu.RUnlock()
+	return session, ok
+}
+
+func (m *PTYSessionManager) List() []PTYSessionSnapshot {
+	m.mu.RLock()
+	sessions := make([]*managedPTYSession, 0, len(m.sessions))
+	for _, session := range m.sessions {
+		sessions = append(sessions, session)
+	}
+	m.mu.RUnlock()
+	result := make([]PTYSessionSnapshot, 0, len(sessions))
+	for _, session := range sessions {
+		result = append(result, session.snapshot())
+	}
+	return result
+}
+
+func (m *PTYSessionManager) Close(id string) bool {
+	m.mu.Lock()
+	session, ok := m.sessions[id]
+	if ok {
+		delete(m.sessions, id)
+	}
+	m.mu.Unlock()
+	if ok {
+		session.stop()
+	}
+	return ok
+}
+
+func (m *PTYSessionManager) CloseAll() {
+	m.stopOnce.Do(func() { close(m.stop) })
+	m.mu.Lock()
+	sessions := make([]*managedPTYSession, 0, len(m.sessions))
+	for _, session := range m.sessions {
+		sessions = append(sessions, session)
+	}
+	m.sessions = make(map[string]*managedPTYSession)
+	m.mu.Unlock()
+	for _, session := range sessions {
+		session.stop()
+	}
+}
+
+func (m *PTYSessionManager) pruneLoop() {
+	ticker := time.NewTicker(5 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-m.stop:
+			return
+		case now := <-ticker.C:
+			m.mu.Lock()
+			var expired []*managedPTYSession
+			for id, session := range m.sessions {
+				session.mu.Lock()
+				state, attached, lastActive, exitedAt := session.state, len(session.clients) > 0, session.lastActive, session.exitedAt
+				session.mu.Unlock()
+				expiredSession := state == "exited" && exitedAt != nil && now.Sub(*exitedAt) > ptyExitedSessionTTL
+				idleSession := !attached && state == "running" && now.Sub(lastActive) > ptySessionIdleTTL
+				if expiredSession || idleSession {
+					delete(m.sessions, id)
+					expired = append(expired, session)
+				}
+			}
+			m.mu.Unlock()
+			for _, session := range expired {
+				session.stop()
+			}
+		}
+	}
+}
+
+// PersistentPTYHandler attaches to an existing machine-owned PTY session or
+// creates one when session_id is omitted. WebSocket disconnect only detaches.
+func PersistentPTYHandler(checkAuth PTYAuthChecker, manager *PTYSessionManager) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if checkAuth == nil || !checkAuth(r.URL.Query().Get("token")) {
+			http.Error(w, "missing or invalid pairing token", http.StatusUnauthorized)
+			return
+		}
+		sessionID := strings.TrimSpace(r.URL.Query().Get("session_id"))
+		var session *managedPTYSession
+		if sessionID == "" {
+			created, err := manager.Create(r.URL.Query().Get("cwd"), intQuery(r, "cols", 80), intQuery(r, "rows", 24))
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			session = created
+		} else {
+			found, ok := manager.Get(sessionID)
+			if !ok {
+				// A daemon restart may invalidate a persisted session ID. Recreate
+				// a fresh shell at the requested cwd rather than reviving a dead ID.
+				created, createErr := manager.Create(r.URL.Query().Get("cwd"), intQuery(r, "cols", 80), intQuery(r, "rows", 24))
+				if createErr != nil {
+					http.Error(w, createErr.Error(), http.StatusBadRequest)
+					return
+				}
+				session = created
+			} else {
+				session = found
+			}
+		}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		session.attach(conn, r.URL.Query().Get("replay") != "0")
+	}
+}
+
+func PTYSessionsHandler(checkAuth RequestAuthChecker, manager *PTYSessionManager) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if checkAuth == nil || !checkAuth(r) {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "auth_required"})
+			return
+		}
+		path := strings.Trim(strings.TrimPrefix(r.URL.Path, "/v1/pty/sessions"), "/")
+		if path == "" {
+			switch r.Method {
+			case http.MethodGet:
+				writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sessions": manager.List()})
+			case http.MethodPost:
+				var input struct {
+					CWD  string `json:"cwd"`
+					Cols int    `json:"cols"`
+					Rows int    `json:"rows"`
+				}
+				if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&input); err != nil {
+					writeJSON(w, 400, map[string]any{"ok": false, "error": "input_invalid"})
+					return
+				}
+				session, err := manager.Create(input.CWD, input.Cols, input.Rows)
+				if err != nil {
+					writeJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+					return
+				}
+				writeJSON(w, 201, map[string]any{"ok": true, "session": session.snapshot()})
+			default:
+				w.Header().Set("Allow", "GET, POST")
+				writeJSON(w, 405, map[string]any{"ok": false, "error": "method_not_allowed"})
+			}
+			return
+		}
+		id := strings.Split(path, "/")[0]
+		if id == "" {
+			writeJSON(w, 400, map[string]any{"ok": false, "error": "session_id_required"})
+			return
+		}
+		switch r.Method {
+		case http.MethodGet:
+			session, ok := manager.Get(id)
+			if !ok {
+				writeJSON(w, 404, map[string]any{"ok": false, "error": "pty_session_not_found"})
+				return
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "session": session.snapshot()})
+		case http.MethodDelete:
+			if !manager.Close(id) {
+				writeJSON(w, 404, map[string]any{"ok": false, "error": "pty_session_not_found"})
+				return
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "closed": true, "session_id": id})
+		default:
+			w.Header().Set("Allow", "GET, DELETE")
+			writeJSON(w, 405, map[string]any{"ok": false, "error": "method_not_allowed"})
+		}
+	})
+}
+
+func intQuery(r *http.Request, key string, fallback int) int {
+	value, err := strconv.Atoi(r.URL.Query().Get(key))
+	if err != nil || value < 1 {
+		return fallback
+	}
+	return value
+}

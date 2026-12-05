@@ -1,3 +1,5 @@
+> Historical design record. The per-worktree `agentsam start-local` model is superseded. Terminals are machine-level agentsamd sessions; an IDE project may supply an initial directory but does not own or restrict the daemon.
+
 # AgentSam Work / IDE / storage lanes — 2026-10-28
 
 ## One existing product, not competing IDEs

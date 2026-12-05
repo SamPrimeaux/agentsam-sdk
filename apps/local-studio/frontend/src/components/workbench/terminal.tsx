@@ -6,7 +6,7 @@ import { useActiveProject, useWorkStore } from "@/lib/work/store";
 import { navigateApp } from "@/lib/work/navigate";
 import { queueChatImages } from "@/lib/content/chat-drop-queue";
 import { toast } from "sonner";
-import { attachSharedTerminal, detachSharedTerminal, getSharedTerminalRun } from "@/lib/work/terminal-runtime";
+import { attachSharedTerminal, closeSharedTerminalSession, detachSharedTerminal, getSharedTerminalRun } from "@/lib/work/terminal-runtime";
 import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 import { useSessionAppearance } from "@/lib/work/terminal-appearance";
 import { TerminalAppearancePopover } from "./terminal-dialogs";
@@ -109,7 +109,7 @@ export function TerminalPane({
               <span className="truncate">{session.title}</span>
               <SessionIdentity sessionId={session.id} cwd={session.cwd} />
             </button>
-            <button type="button" className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" aria-label={'Close ' + session.title} onClick={() => closeSession(session.id)}>
+            <button type="button" className="opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" aria-label={'Close ' + session.title} onClick={() => { void closeSharedTerminalSession(session.id); closeSession(session.id); }}>
               <X className="size-3" />
             </button>
           </div>

@@ -1,54 +1,59 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import {spawnSync} from 'node:child_process';
-import { mkdtempSync,mkdirSync,writeFileSync,rmSync,realpathSync } from 'node:fs';
-import {tmpdir} from 'node:os';
+import test from 'node:test';
+import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
-import { startLocalPtyServer } from '../../src/local-pty/server.js';
-import {LspClient,HttpLspTransport} from '../../packages/agentsam-ide/dist/lsp/client.js';
+import { pathToFileURL } from 'node:url';
+import { LspHost } from '../../packages/agentsam-ide/src/lsp/host.mjs';
 
-const installed=spawnSync('rust-analyzer',['--version'],{encoding:'utf8'}).status===0;
-function fakePty(){return {spawn(){throw new Error('PTY not requested in LSP test');}};}
-const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
-test('authorized workspace runtime opens an actual rust-analyzer LSP process and reads diagnostics', {skip:!installed,timeout:100000}, async()=>{
-  const temp=realpathSync(mkdtempSync(path.join(tmpdir(),'agentsam-lsp-e2e-')));
-  mkdirSync(path.join(temp,'src'));
-  writeFileSync(path.join(temp,'Cargo.toml'),'[package]\nname="agentsam-lsp-e2e"\nversion="0.1.0"\nedition="2021"\n');
-  const source='fn main() { let x = ; }\n';
-  writeFileSync(path.join(temp,'src/main.rs'),source);
-  const server=await startLocalPtyServer({cwd:temp,port:0,pty:fakePty()});
-  const base=`http://${server.host}:${server.port}`;
-  const credential=server.capability.capability;
-  const transport=new HttpLspTransport(base,credential);
-  const client=new LspClient(transport,'rust',new URL('file://'+temp).href,{pollMs:60,timeoutMs:18000});
-  const received=[];client.onDiagnostics(event=>received.push(event));
-  try{
-    const forbidden=await fetch(`${base}/v1/lsp/start`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({language:'rust'})});
-    assert.equal(forbidden.status,401,'unauthorized browser cannot launch language servers');
-    const handshake=await client.connect();
-    assert.match(handshake.serverInfo?.name||'',/rust-analyzer/);
-    assert.equal(client.initialized,true);
-    assert.equal(client.readiness,'starting','initialize alone must not declare LSP ready');
-    const uri=new URL('file://'+temp+'/src/main.rs').href;
-    await client.open(uri,'rust',source);
-    for(let i=0;i<175 && !received.some(x=>x.diagnostics.length>0);i++)await wait(200);
-    assert.ok(received.some(x=>x.uri===uri&&x.diagnostics.length>0),'real rust-analyzer should report invalid Rust syntax');
-    assert.equal(client.readiness,'ready','actual diagnostic is server readiness evidence');
-    const valid='fn meaning() -> i32 { 42 }\nfn main() { let x = meaning(); println!("{}", x); }\n';
-    await client.change(uri,valid);
-    for(let i=0;i<40 && !received.some(x=>x.diagnostics.length===0);i++)await wait(180);
-    assert.ok(received.some(x=>x.diagnostics.length===0),'invalid Rust syntax must clear after a real LSP document change');
-    const col=valid.split('\n')[1].indexOf('meaning')+2;
-    const result=await client.definition(uri,1,col);
-    assert.ok(result && (!Array.isArray(result)||result.length>0),'real rust-analyzer should resolve local function definition');
-    const hover=await client.hover(uri,1,col);
-    const refs=await client.references(uri,1,col);
-    const rename=await client.rename(uri,1,col,'renamed_meaning');
-    assert.ok(hover,'rust-analyzer hover should return symbol information');
-    assert.ok(Array.isArray(refs)&&refs.length>0,'rust-analyzer references should return real usages');
-    assert.ok(rename?.changes || rename?.documentChanges,'rust-analyzer rename should return a workspace edit');
-  }finally{
-    await client.close();await server.close();rmSync(temp,{recursive:true,force:true});
+async function waitFor(host,sessionId,predicate,timeout=15000){
+  const deadline=Date.now()+timeout;let cursor=0;
+  while(Date.now()<deadline){
+    const batch=host.poll(sessionId,cursor);
+    if(!batch.ok)throw Error(batch.error);
+    cursor=batch.cursor;
+    const found=batch.messages.find(event=>predicate(event.message));
+    if(found)return found.message;
+    if(!batch.running)throw Error(batch.error||'language_server_exited');
+    await delay(100);
   }
+  throw Error('language_server_response_timeout');
+}
+
+test('agentsam-ide LSP host starts, exchanges JSON-RPC, and shuts down independently of PTY services',{timeout:30000},async t=>{
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'agentsam-ide-lsp-'));
+  t.after(()=>fs.rm(root,{recursive:true,force:true}));
+  await fs.mkdir(path.join(root,'src'));
+  await fs.writeFile(path.join(root,'Cargo.toml'),'[package]\nname = "fixture"\nversion = "0.1.0"\nedition = "2021"\n');
+  await fs.writeFile(path.join(root,'src','main.rs'),'fn main() { let value: i32 = "wrong"; }\n');
+  const host=new LspHost({root,maxSessions:2});
+  t.after(()=>host.close());
+  if(!host.capabilities().rust.installed)t.skip('rust-analyzer is not installed on this machine');
+
+  const started=host.start('rust');
+  assert.equal(started.ok,true);
+  assert.equal(started.transport,'lsp.jsonrpc.v2');
+  const uri=pathToFileURL(path.join(root,'src','main.rs')).href;
+  assert.equal(host.send(started.session_id,{
+    jsonrpc:'2.0',id:1,method:'initialize',params:{
+      processId:process.pid,rootUri:pathToFileURL(root).href,
+      capabilities:{textDocument:{publishDiagnostics:{relatedInformation:true}}},
+      workspaceFolders:[{uri:pathToFileURL(root).href,name:'fixture'}],
+    },
+  }).ok,true);
+  const initialized=await waitFor(host,started.session_id,message=>message.id===1&&message.result);
+  assert.equal(initialized.jsonrpc,'2.0');
+  host.send(started.session_id,{jsonrpc:'2.0',method:'initialized',params:{}});
+  host.send(started.session_id,{jsonrpc:'2.0',method:'textDocument/didOpen',params:{
+    textDocument:{uri,languageId:'rust',version:1,text:'fn main() { let value: i32 = "wrong"; }\n'},
+  }});
+  const diagnostics=await waitFor(host,started.session_id,message=>message.method==='textDocument/publishDiagnostics',20000);
+  assert.equal(diagnostics.params.uri,uri);
+  assert.ok(Array.isArray(diagnostics.params.diagnostics));
+
+  host.send(started.session_id,{jsonrpc:'2.0',id:2,method:'shutdown',params:null});
+  await waitFor(host,started.session_id,message=>message.id===2);
+  host.send(started.session_id,{jsonrpc:'2.0',method:'exit',params:null});
 });

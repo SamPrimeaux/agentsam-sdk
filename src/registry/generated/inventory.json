@@ -6,7 +6,7 @@
     "packages/catalog/generated/packages.json"
   ],
   "counts": {
-    "commands": 84,
+    "commands": 83,
     "capabilities": 93,
     "packages": 55
   },
@@ -501,16 +501,6 @@
       "topic": "inside",
       "usage": [
         "agentsam shell"
-      ],
-      "operation": null
-    },
-    {
-      "id": "start-local",
-      "aliases": [],
-      "summary": "Local PTY WebSocket service",
-      "topic": "runtime",
-      "usage": [
-        "agentsam start-local"
       ],
       "operation": null
     },

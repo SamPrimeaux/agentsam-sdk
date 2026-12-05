@@ -36,7 +36,7 @@ import { MediaFilesHome } from "./MediaFilesHome";
 const PAGE_SIZE = 100;
 
 // Remember only display preferences, NEVER OAuth access or refresh credentials.
-// The encrypted OAuth grant remains on the server in user_oauth_tokens.
+// The encrypted OAuth grant remains on the server in the account-owned AgentSam plugin grant store.
 function mediaPreference(owner: string, key: "account" | "bucket" | "drive", cfAccount = "") {
   try { return localStorage.getItem(`agentsam.media.v1.${owner}.${key}${key === "bucket" ? `.${cfAccount || "default"}` : ""}`) || ""; }
   catch { return ""; }

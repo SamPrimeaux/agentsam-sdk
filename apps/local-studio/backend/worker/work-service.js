@@ -1,3 +1,4 @@
+import { listPluginOAuthGrants } from "./plugin-oauth-store.js";
 /**
  * Hosted WorkHost API — real account-owned snapshot for Artifacts / Projects / Tickets.
  */
@@ -90,49 +91,34 @@ function parseScopeSet(...values) {
 
 async function loadCloudflareMailConnection(env, userId) {
   if (!env.DB?.prepare) return null;
-  let row = null;
   try {
-    row = await env.DB.prepare(
-      "SELECT account_identifier, json_extract(metadata_json, '$.display') AS account_display, scopes, updated_at " +
-        "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) = 'cloudflare' " +
-        "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) " +
-        "ORDER BY updated_at DESC LIMIT 1"
-    ).bind(userId).first();
-  } catch {
-    row = null;
-  }
-
-  const granted = parseScopeSet(row?.scope, row?.scopes);
-  const capabilities = [];
-  if (CLOUDFLARE_MAIL_SCOPES.sending.some((scope) => granted.has(scope))) capabilities.push('email.sending');
-  if (CLOUDFLARE_MAIL_SCOPES.routing.some((scope) => granted.has(scope))) capabilities.push('email.routing');
-  if (CLOUDFLARE_MAIL_SCOPES.security.some((scope) => granted.has(scope))) capabilities.push('email.security');
-
-  if (!row) {
+    const grants = await listPluginOAuthGrants(env,userId,{providerKey:"cloudflare",pluginKey:"cloudflare",clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID});
+    const rows = grants.filter(row=>row.plugin_key==="cloudflare" && row.grant_kind==="provider");
+    const row = rows.length===1 ? rows[0] : rows.find(item=>{
+      try { return JSON.parse(item.resource_scope_json || "{}").preferred === true; } catch { return false; }
+    });
+    if (!row) return null;
+    let granted = [];
+    try { granted = JSON.parse(row.scopes_json || "[]"); } catch { granted = String(row.scopes_json || "").split(/[\s,]+/).filter(Boolean); }
+    const scopeSet = parseScopeSet(granted);
+    const capabilities = [];
+    if (CLOUDFLARE_MAIL_SCOPES.sending.some(scope=>scopeSet.has(scope))) capabilities.push("email.sending");
+    if (CLOUDFLARE_MAIL_SCOPES.routing.some(scope=>scopeSet.has(scope))) capabilities.push("email.routing");
+    if (CLOUDFLARE_MAIL_SCOPES.security.some(scope=>scopeSet.has(scope))) capabilities.push("email.security");
     return {
-      id: 'cloudflare:email',
-      provider: 'cloudflare',
-      label: 'Cloudflare Email',
-      kind: 'infrastructure',
-      status: env.CLOUDFLARE_OAUTH_CLIENT_ID ? 'ready' : 'disconnected',
-      accountLabel: null,
-      capabilities: [],
-      description: 'Email Sending, Email Routing, and Email Security capabilities.',
+      id:"cloudflare:"+String(row.provider_account_id || ""),
+      provider:"cloudflare",
+      label:"Cloudflare Email",
+      kind:"infrastructure",
+      status:row.health_status==="auth_error"?"reconnect_required":"connected",
+      accountIdentifier:String(row.provider_account_id || ""),
+      scopes:[...scopeSet],
+      capabilities,
+      connection_id:row.installation_id,
     };
+  } catch {
+    return null;
   }
-
-  return {
-    id: 'cloudflare:email',
-    provider: 'cloudflare',
-    label: 'Cloudflare Email',
-    kind: 'infrastructure',
-    status: capabilities.length ? 'connected' : 'needs_scope',
-    accountLabel: clean(row.account_display || row.account_identifier || 'Cloudflare'),
-    capabilities,
-    description: capabilities.length
-      ? 'Connected Cloudflare email infrastructure.'
-      : 'Cloudflare is connected, but email capabilities need authorization.',
-  };
 }
 
 function gmailAccountFromConnectionId(connectionId) {

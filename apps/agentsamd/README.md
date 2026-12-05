@@ -1,8 +1,10 @@
 # agentsamd
 
-Local **machine/runtime daemon** for AgentSam (`runtime_adapter=agentsamd`, protocol `agentsam.runtime.v1`).
+Portable **machine/runtime daemon** for AgentSam (`runtime_adapter=agentsamd`, protocol `agentsam.runtime.v1`).
 
-This is **not** `agentsam-go-worker` (hosted SERVICE). The binary reuses the go-worker runtime core under `apps/agentsam-go-worker/runtime`.
+This is the native runtime for local machine execution. It is not a workspace server and does not require a project, Git worktree, Local Studio, Cloudflare account, Docker engine, or registered folder to start a process or terminal.
+
+The binary reuses the Go runtime core under `apps/agentsam-go-worker/runtime`; the hosted Worker is a separate product and is not required at runtime.
 
 ## Install
 
@@ -12,13 +14,13 @@ agentsam setup runtime --profile my_computer --yes
 agentsam runtime install --yes
 ```
 
-Binary: `~/.agentsam/bin/agentsamd` (`.exe` on Windows).
+Binary: `~/.agentsam/bin/agentsamd`.
 
 | Platform | Persistence |
 |---|---|
 | macOS | LaunchAgent `com.inneranimalmedia.agentsamd` |
-| Windows | Scheduled Task `InnerAnimalMedia\agentsamd` (user logon) |
-| Linux | spawn + pid file (no systemd unit in this cut) |
+| Windows | Scheduled Task `InnerAnimalMedia\agentsamd` |
+| Linux | spawn + pid file |
 
 ## Run
 
@@ -31,45 +33,71 @@ curl -s http://127.0.0.1:18765/v1/runtime
 
 Default listen: `127.0.0.1:18765` (override with `--listen` or `AGENTSAMD_LISTEN`).
 
-## Auth (Studio + CLI)
+## Machine capabilities
 
-Product OAuth client: **`IAM_CLIENT_ID=iam_agentsam_sdk_web`** (same as Local Studio Production Worker). See `docs/plans/LOCAL-STUDIO-GRADUATION-2026-09-26.md`.
+All local operations use the operating-system permissions of the user running agentsamd. The daemon does not require a selected workspace or project.
 
-## Cloudflare + MCP
+- **Processes:** execute normal OS processes, signal them, and inspect results.
+- **PTY sessions:** create independent shells, detach/re-attach, replay bounded output, resize, and explicitly close sessions. A socket disconnect does not terminate the shell.
+- **Filesystem:** list, stat, read, preview, hash, create, write, patch, rename, remove, and create directories using ordinary OS paths.
+- **Git:** inspect working-tree status and per-file diffs in any requested Git directory.
+- **Containers:** Docker is one native machine adapter. Other container and sandbox providers are supplied by installed AgentSam plugins; Docker is not a prerequisite for container execution.
+- **Machine integrations:** pairing, relay, SSH, language packs, application packages, iMessage and Docker APIs.
 
-`agentsam.package.json` declares offerable CF OAuth packs (including pack `all` for the full ~315 Local Studio scopes) and MCP portal connections (`mcp-portals.read` / `mcp-portals.write` via the `agentsam` pack).
+The filesystem API is authenticated with the machine pairing token:
 
 ```bash
-agentsam mcp list --bundles
-agentsam cloudflare permissions authorize --packs agentsam
-# explicit full catalog (user opt-in):
-agentsam cloudflare permissions authorize --packs all
+TOKEN="$(cat ~/.agentsam/agentsamd.token)"
+curl -H "X-Agentsamd-Token: $TOKEN" \
+  "http://127.0.0.1:18765/v1/fs/list?path=$HOME&depth=2"
+
+curl -H "X-Agentsamd-Token: $TOKEN" \
+  "http://127.0.0.1:18765/v1/git/status?cwd=$HOME"
 ```
 
-## Remote reach
+Relative paths default to the user's home directory. Absolute paths work normally. The IDE may choose to present a project-scoped view, but that scope is a consumer convenience and is not imposed on PTY or machine execution.
 
-agentsamd stays on loopback. Two transports carry `agentsam.runtime.v1` to it when you are away from the machine.
+## Provider and plugin ownership
+
+`agentsamd` owns machine execution and local OS access. It does not own OAuth, provider identities, plugin installations, or account settings.
+
+Provider integrations use the existing AgentSam plugin system:
+
+- `agentsam_plugins` defines providers and capabilities.
+- `agentsam_plugin_installations` owns account-specific installations and connections.
+- `agentsam_plugin_oauth_states` and `agentsam_plugin_oauth_grants` own OAuth lifecycle and encrypted credentials.
+- `agentsam_tools` defines provider operations and execution contracts.
+
+The runtime protocol's `provider_native` adapter delegates operations to tools registered by an enabled, connected/configured plugin installation. It contains no vendor-specific Docker/Cloudflare/AWS/GCP credential implementation. Local Studio, IDE, agents and other consumers reuse the same plugin connection; they do not create a second OAuth flow.
+
+## Remote and sandbox execution
+
+The same runtime protocol supports local, remote and sandbox execution lanes. Remote transports carry calls to a running agentsamd; sandbox/container providers are selected through plugin-backed runtime connections.
 
 **Outbound relay (`direct_wss`)** — for machines behind NAT or a firewall. agentsamd dials out; nothing listens publicly.
 
 ```bash
-agentsamd --relay-url wss://<relay>/connect   # credential is re-read from ~/.agentsam/relay.token on every dial
-curl -H "X-Agentsamd-Token: $(cat ~/.agentsam/agentsamd.token)" http://127.0.0.1:18765/v1/relay/status
+agentsamd --relay-url wss://<relay>/connect
+curl -H "X-Agentsamd-Token: $(cat ~/.agentsam/agentsamd.token)" \
+  http://127.0.0.1:18765/v1/relay/status
 ```
 
-Reconnects with jittered backoff, replaces half-open sockets via ping/pong, and stops in state `auth_failed` (instead of retrying) when the relay rejects the credential. `exec` and PTY streams are proxied into the same local handlers as a local call. `/v1/pair/*` is never relayed: approving a new client always happens on the machine itself.
+Reconnects with jittered backoff, replaces half-open sockets via ping/pong, and stops in state `auth_failed` when the relay rejects the credential. Execution and PTY streams use the same local daemon handlers. Pairing approval remains on the machine.
 
-**SSH (`ssh`)** — for servers you can already `ssh` into that run agentsamd.
+**SSH (`ssh`)** — for servers you can already reach with SSH.
 
 ```bash
-agentsamd tunnel --target user@server [--local 127.0.0.1:28765] [--remote 127.0.0.1:18765] [-- <ssh args, e.g. -p 2222 -i key>]
+agentsamd tunnel --target user@server [--local 127.0.0.1:28765] [--remote 127.0.0.1:18765]
 ```
 
-Uses your system `ssh` (so `~/.ssh/config`, agents and ProxyJump work), reports `up` only after the far agentsamd answers `/health` through the tunnel, and restarts the forward when the link dies. `BatchMode` is on: use keys or an agent, never a password prompt.
+Uses the system SSH client, including `~/.ssh/config`, agents and ProxyJump.
 
-## Enroll (next)
+## Verification
 
-Studio/IAM mint via `agentsam terminal enroll`; daemon consume of enrollment tokens is the next cut after health/runtime MVP.
+```bash
+cd apps/agentsam-go-worker/runtime
+go test ./internal/fsapi ./internal/gitapi ./internal/execapi ./cmd/agentsamd
+```
 
 <!-- agentsam:trademark-notice -->
 > Independent project. Not affiliated with, endorsed by, or sponsored by Cloudflare, Inc. or by any other company whose products are named here. Cloudflare is a registered trademark of Cloudflare, Inc. Other names are trademarks of their respective owners. See [TRADEMARKS](https://github.com/SamPrimeaux/agentsam-sdk/blob/main/TRADEMARKS.md).

@@ -1,4 +1,3 @@
-import { OAUTH_GRANT_PROVIDER_SQL } from "./oauth-grant-provider.js";
 /**
  * Portable Settings storage authority: account preferences only.
  * No provider keys, client OAuth secrets, object reads, or write capability are exposed here.
@@ -71,7 +70,7 @@ export async function handleStudioStorageSettings(request,env,accountId) {
     ).bind(accountId).all().then(value=>({available:true,rows:value.results||[]}),
       ()=>({available:false,rows:[]}));
     const oauthResult=await env.DB.prepare(
-      `SELECT ${OAUTH_GRANT_PROVIDER_SQL} AS provider,COUNT(*) AS grants FROM user_oauth_tokens WHERE account_id=? AND is_active=1 AND revoked_at IS NULL GROUP BY 1`
+      `SELECT p.provider_key AS provider,COUNT(DISTINCT g.provider_account_id) AS grants FROM agentsam_plugin_oauth_grants g JOIN agentsam_plugins p ON p.id=g.plugin_id WHERE g.account_id=? AND g.revoked_at IS NULL GROUP BY 1`
     ).bind(accountId).all().then(value=>({available:true,rows:value.results||[]}),
       ()=>({available:false,rows:[]}));
     return respond({ok:true,preferences,connectionHints:{

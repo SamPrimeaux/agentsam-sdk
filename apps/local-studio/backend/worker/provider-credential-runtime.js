@@ -3,7 +3,14 @@ import {
   storeAccountCredential,
 } from '@inneranimalmedia/agentsam-vault';
 import { resolveAccountCredentialById } from '../../../../packages/agentsam-vault/src/runtime/account-resolver.js';
-import { resolveAccountOAuthCredential } from '../../../../packages/agentsam-vault/src/runtime/oauth-resolver.js';
+import {
+  getPluginOAuthCredentials,
+  markPluginOAuthGrantRefreshFailure,
+  markPluginOAuthGrantRefreshSuccess,
+  normalizePluginOAuthScopes,
+  resolvePluginOAuthGrant,
+  updatePluginOAuthGrantCredentials,
+} from "./plugin-oauth-store.js";
 
 /**
  * Bind the portable Vault resolver to the authenticated Worker principal.
@@ -51,18 +58,80 @@ export function createAccountProviderCredentialResolver(env, accountId, options 
         throw new Error('credential_account_scope_mismatch');
       }
       const provider = String(query.provider || '').trim().toLowerCase();
-      const refresh = options.oauthRefreshers?.[provider];
-      return resolveAccountOAuthCredential({
-        env,
-        accountId: authenticatedAccountId,
+      if (!provider) return null;
+      const rawConnectionId = String(query.connectionId || query.accountIdentifier || '').trim();
+      const selected = !rawConnectionId ? ''
+        : rawConnectionId.startsWith('pinst_') || rawConnectionId.startsWith('pgrant_')
+          || rawConnectionId.toLowerCase().startsWith(provider+':')
+          ? rawConnectionId : provider+':'+rawConnectionId;
+      const grant = await resolvePluginOAuthGrant(env,authenticatedAccountId,provider,selected,{
+        pluginKey:query.pluginKey || query.plugin_key,
+        clientId:query.oauthClientId,
+      });
+      if (!grant) return null;
+      if (query.oauthClientId && String(grant.client_id || '') !== String(query.oauthClientId)) {
+        throw new Error('plugin_oauth_client_mismatch');
+      }
+      let scopes = normalizePluginOAuthScopes(grant.scopes_json || []);
+      if (query.scope && !scopes.includes(String(query.scope).trim())) {
+        throw new Error('plugin_oauth_scope_not_granted');
+      }
+      let credentials = await getPluginOAuthCredentials(env,grant);
+      const now = Math.floor(Date.now()/1000);
+      const expiresAt = Number(credentials.expires_at || grant.expires_at || 0);
+      if (expiresAt && expiresAt <= now + 90) {
+        const refresh = options.oauthRefreshers?.[provider];
+        if (typeof refresh !== 'function' || !credentials.refresh_token) {
+          await markPluginOAuthGrantRefreshFailure(env,grant,'OAUTH_RECONNECT_REQUIRED',{authError:true});
+          throw new Error('plugin_oauth_reconnect_required');
+        }
+        let next;
+        try {
+          next = await refresh({
+            provider,accountId:authenticatedAccountId,
+            accountIdentifier:grant.provider_account_id,
+            refreshToken:credentials.refresh_token,
+            grantedScopes:scopes,
+            metadata:credentials.metadata || {},
+          });
+        } catch {
+          await markPluginOAuthGrantRefreshFailure(env,grant,'OAUTH_REFRESH_UNAVAILABLE',{authError:false});
+          throw new Error('plugin_oauth_refresh_unavailable');
+        }
+        const accessToken = String(next?.access_token || '').trim();
+        const lifetime = Number(next?.expires_in || 0);
+        if (!accessToken || !Number.isFinite(lifetime) || lifetime <= 0) {
+          await markPluginOAuthGrantRefreshFailure(env,grant,'OAUTH_REFRESH_INVALID',{authError:false});
+          throw new Error('plugin_oauth_refresh_invalid');
+        }
+        const nextScopes = normalizePluginOAuthScopes(next.scope || scopes);
+        if (query.scope && !nextScopes.includes(String(query.scope).trim())) {
+          throw new Error('plugin_oauth_scope_not_granted');
+        }
+        const nextExpiry = now + Math.floor(lifetime);
+        credentials = {
+          ...credentials,
+          access_token:accessToken,
+          refresh_token:String(next.refresh_token || credentials.refresh_token),
+          expires_at:nextExpiry,
+          scopes:nextScopes,
+        };
+        const updated = await updatePluginOAuthGrantCredentials(env,grant,credentials,{
+          scopes:nextScopes,expiresAt:nextExpiry,
+        });
+        await markPluginOAuthGrantRefreshSuccess(env,updated || grant);
+        scopes = nextScopes;
+      }
+      return Object.freeze({
+        source:'oauth',
+        value:String(credentials.access_token || ''),
         provider,
-        accountIdentifier: query.accountIdentifier || null,
-        connectionId: query.connectionId || null,
-        scope: query.scope || null,
-        oauthOwner: query.oauthOwner || options.oauthOwner || null,
-        oauthClientId: query.oauthClientId || options.oauthClientIds?.[provider] || null,
-        refresh: typeof refresh === 'function' ? refresh : null,
-        actor: options.actor || query.actor || 'agentsam:provider-runtime',
+        accountId:authenticatedAccountId,
+        accountIdentifier:String(grant.provider_account_id || ''),
+        connectionId:grant.installation_id,
+        scopes,
+        expiresAt:credentials.expires_at == null ? null : Number(credentials.expires_at),
+        actor:options.actor || query.actor || 'agentsam:provider-runtime',
       });
     },
   });

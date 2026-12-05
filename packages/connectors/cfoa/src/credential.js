@@ -2,7 +2,7 @@
  * Cloudflare credential resolution — OAuth connection OR API token.
  *
  * Authority law:
- * - OAuth (user_oauth_tokens, provider=cloudflare) is the Local Studio product path — SSOT
+ * - AgentSam OAuth is resolved through the injected plugin OAuth store — SSOT
  * - CLOUDFLARE_API_TOKEN remains valid for CLI / CI / headless
  * - CLOUDFLARE_IMAGES_API_TOKEN is Images-family only — never a generic CF API fallback
  *
@@ -71,8 +71,7 @@ function oauthVaultMaterial(env) {
 }
 
 /**
- * Map a user_oauth_tokens Cloudflare row → connection status record
- * (replaces agentsam_cloudflare_connections shape for APIs / registry).
+ * Map a legacy Cloudflare OAuth row → connection status record for standalone-host compatibility.
  */
 export function mapCloudflareOauthRowToConnection(row, ownerId) {
   if (!row) return null;
@@ -120,6 +119,9 @@ export function mapCloudflareOauthRowToConnection(row, ownerId) {
  */
 export async function listCloudflareConnectionRecords(env, ownerId, options = {}) {
   if (!env?.DB || !ownerId) return [];
+  if (env.pluginOAuthStore?.listConnections) {
+    return env.pluginOAuthStore.listConnections(ownerId,options);
+  }
   const includeInactive = options?.includeInactive === true;
   try {
     const out = await env.DB.prepare(`
@@ -151,11 +153,14 @@ export async function listCloudflareConnectionRecords(env, ownerId, options = {}
 }
 
 /**
- * Load active Cloudflare connection metadata from user_oauth_tokens (no token decrypt).
+ * Load active Cloudflare connection metadata (legacy fallback only; AgentSam injects pluginOAuthStore).
  * Pass connectionId / accountId to select explicitly when multiple accounts exist.
  */
 export async function loadCloudflareConnectionRecord(env, ownerId, options = {}) {
   if (!env?.DB || !ownerId) return null;
+  if (env.pluginOAuthStore?.loadConnection) {
+    return env.pluginOAuthStore.loadConnection(ownerId,options);
+  }
   const preferred = clean(options.connectionId || options.accountId || options.cloudflareAccountId);
   let row;
   try {
@@ -243,9 +248,12 @@ async function decryptRefreshToken(env, row, ownerId, accountId, options = {}) {
 
 /**
  * Refresh Cloudflare OAuth access token (public PKCE client — no client_secret).
- * Persists rotated tokens back to user_oauth_tokens; never returns refresh token.
+ * Legacy standalone-host refresh path; AgentSam refreshes plugin grants through pluginOAuthStore.
  */
 export async function refreshCloudflareUserOauthToken(env, ownerId, row, options = {}) {
+  if (env.pluginOAuthStore?.refreshGrant) {
+    return env.pluginOAuthStore.refreshGrant(ownerId,row,options);
+  }
   const accountId = accountIdFromRow(row);
   if (!accountId) return { ok: false, error: 'cloudflare_account_identifier_required' };
   const refreshToken = await decryptRefreshToken(env, row, ownerId, accountId, options);
@@ -426,12 +434,15 @@ async function recoverCrossHostRefreshFailure(env, ownerId, preferred, options =
 }
 
 /**
- * Load Cloudflare credential from user_oauth_tokens (SSOT).
+ * Load Cloudflare credential from AgentSam plugin grants, with standalone legacy fallback.
  * Decrypt order: plaintext → host decryptUserOauthToken → connector vault AAD.
  * Pass connectionId / accountId for explicit multi-account selection.
  */
 export async function loadCloudflareFromUserOauthTokens(env, ownerId, options = {}) {
   if (!env?.DB || !ownerId) return null;
+  if (env.pluginOAuthStore?.resolveAccessToken) {
+    return env.pluginOAuthStore.resolveAccessToken(ownerId,options);
+  }
   const preferred = clean(options.connectionId || options.accountId || options.cloudflareAccountId);
   let row;
   try {
@@ -659,7 +670,7 @@ export async function resolveCloudflareCredential(opts = {}) {
   const wantOauth = authMode === 'auto' || authMode === 'oauth';
   const wantToken = authMode === 'auto' || authMode === 'token';
 
-  // 2. Connected OAuth — user_oauth_tokens only
+  // 2. Connected OAuth — AgentSam plugin grant store (legacy fallback for standalone hosts)
   if (wantOauth && ownerId) {
     try {
       const canonical = await loadCloudflareFromUserOauthTokens(env, ownerId, {
@@ -667,7 +678,7 @@ export async function resolveCloudflareCredential(opts = {}) {
         connectionId: explicitAccount || undefined,
         accountId: explicitAccount || undefined,
         // Product OAuth must pick when multi-account; auto/CLI may use latest once.
-        allowLatestFallback: authMode !== 'oauth',
+        allowLatestFallback: opts.allowLatestFallback === true,
         fetchImpl: opts.fetchImpl,
       });
       if (canonical?.bearerToken) {

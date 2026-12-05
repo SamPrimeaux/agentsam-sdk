@@ -44,7 +44,7 @@ export async function collectLocalStatus(cwd = process.cwd()) {
 
   const devPort = config?.dev_port ?? 8787;
   const configuredPtyPort = Number(config?.pty_port);
-  const ptyPort = configuredPtyPort > 1024 && configuredPtyPort !== 3099 ? configuredPtyPort : 18766;
+  const ptyPort = configuredPtyPort > 1024 && ![3099, 18766].includes(configuredPtyPort) ? configuredPtyPort : 18765;
   const liveUrl = resolveLiveHealthUrl(config);
   const probes = [
     probe(`http://127.0.0.1:${devPort}/api/health`),

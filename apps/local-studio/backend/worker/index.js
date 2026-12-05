@@ -17,11 +17,12 @@ import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { resolveStudioGoalsCliAccount } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
 import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition } from "./agentsam-rc-mcp-server.js";
-import { createTerminalRuntimeHandlers } from "./terminal-runtime-host.js";
+import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections } from "./terminal-runtime-host.js";
 import { resolveManifestRouteNamespace } from "./manifest-route-namespace.js";
 import { serveIncludedWasmAsset } from "./included-wasm-assets.js";
 import installScript from "../../../../scripts/install.sh";
 import { handleCloudflareConnectionRequest, isCloudflareConnectionPath } from "@inneranimalmedia/agentsam-connector-cloudflare/routes";
+import { withCloudflarePluginOAuthStore } from "./cloudflare-plugin-oauth.js";
 import { resolveCloudflareOAuthClient } from "@inneranimalmedia/agentsam-connector-cloudflare";
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
 import { handleIdentityWorkerRequest } from "@inneranimalmedia/agentsam-identity/server/worker-router";
@@ -967,6 +968,7 @@ async function handleLlmInventory(env, userId, request) {
 export default {
   ...nitroWorker,
   async fetch(request, env, context) {
+    env = withCloudflarePluginOAuthStore(env);
     const url = new URL(request.url);
 
     // Public composer-action icons are served from the private WEBSITE_ASSETS R2
@@ -1141,6 +1143,8 @@ export default {
     const isAnalyticsSmoke = url.pathname === "/api/analytics/smoke";
     const isAnalyticsApi = url.pathname.startsWith("/api/analytics/");
     const isTerminalConnect = url.pathname === "/api/agent/terminal/connect";
+    const isIdeRuntimeConnections = url.pathname === "/api/work/ide/runtime/connections";
+    const isIdeRuntimeOperation = url.pathname === "/api/work/ide/runtime/operation";
 
     // Flat Local Studio URLs remain compatible document-entry redirects only.
     // Keep query strings and project IDs; do not redirect API or Ecommerce paths.
@@ -1780,6 +1784,30 @@ export default {
         return json({ok:false,error:'hooks_unavailable'},503);
       }
     }
+    if (isIdeRuntimeConnections || isIdeRuntimeOperation) {
+      const method = isIdeRuntimeConnections ? "GET" : "POST";
+      if (request.method !== method) return json({ ok: false, error: "method_not_allowed" }, 405, { allow: method });
+      const accountId = await sessionAccount();
+      if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 401);
+      try {
+        if (isIdeRuntimeConnections) {
+          const lane = url.searchParams.get("lane") || null;
+          const connections = await listRuntimeConnections(env, accountId, lane);
+          return json({ ok: true, connections });
+        }
+        const declaredLength = Number(request.headers.get("content-length") || 0);
+        if (declaredLength > 1024 * 1024) return json({ ok: false, error: "request_too_large" }, 413);
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, error: "input_invalid" }, 400);
+        const result = await invokeRuntimeOperation(env, accountId, body);
+        return json({ ok: true, result });
+      } catch (error) {
+        const code = String(error?.code || error?.message || "runtime_operation_failed").slice(0, 160);
+        const status = /not_found/.test(code) ? 404 : /required|invalid|not_allowed/.test(code) ? 400 : 403;
+        return json({ ok: false, error: code }, status);
+      }
+    }
+
     if (isTerminalConnect) {
       if (request.method !== "POST") {
         return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });

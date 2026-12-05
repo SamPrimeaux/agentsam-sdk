@@ -436,7 +436,6 @@ cli:
     - exec
     - open
     - shell
-    - start-local
     - ollama
     - tunnel
     - connections

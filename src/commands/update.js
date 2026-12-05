@@ -50,9 +50,9 @@ export async function runUpdate(argv = [], options = {}) {
     breaking_changes: [],
     migration: [],
     native_notes: [
-      'If npm warns about allow-scripts for node-pty/protobufjs:',
-      '  npm config set allow-scripts=node-pty,protobufjs --location=user',
-      '  npm rebuild node-pty protobufjs',
+      'If npm warns about allow-scripts for protobufjs:',
+      '  npm config set allow-scripts=protobufjs --location=user',
+      '  npm rebuild protobufjs',
     ],
     installer_note:
       '/install/studio currently installs the SDK CLI globally; signed Local Studio .app install is a separate graduation ticket.',
@@ -127,8 +127,8 @@ export async function runUpdate(argv = [], options = {}) {
     writeLine(write, '    ✓ package install attempted');
     writeLine(write, '    → run: agentsam --version && agentsam status');
     writeLine(write, '    → if PTY scripts were blocked:');
-    writeLine(write, '         npm config set allow-scripts=node-pty,protobufjs --location=user');
-    writeLine(write, '         npm rebuild node-pty protobufjs');
+    writeLine(write, '         npm config set allow-scripts=protobufjs --location=user');
+    writeLine(write, '         npm rebuild protobufjs');
     writeLine(write, '');
     return 0;
   } catch (error) {

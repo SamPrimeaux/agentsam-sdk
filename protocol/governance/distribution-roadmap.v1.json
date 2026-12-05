@@ -116,7 +116,7 @@
         "size: M",
         "status: needs-triage"
       ],
-      "outcome": "Audit lazy TypeScript usage, node-pty/native modules and dynamic imports; preserve supported npm CLI workflows.",
+      "outcome": "Audit lazy TypeScript usage, native modules and dynamic imports; preserve supported npm CLI workflows. The retired start-local/node-pty service is replaced by the native agentsamd Go daemon.",
       "acceptance": [
         "Real executable or interaction evidence attached to the GitHub issue and linked AgentSam Ticket.",
         "Negative/failure path verified; existing owner contracts preserved.",
@@ -137,7 +137,7 @@
         "size: L",
         "status: needs-triage"
       ],
-      "outcome": "Verify Go PTY stream, cancellation, recovery and authorization; remove binary hot-path node-pty dependence without replacing ExecOS lanes.",
+      "outcome": "Verify agentsamd Go PTY sessions, cancellation, reconnection and authorization; keep the Node CLI independent of native PTY addons without replacing ExecOS lanes.",
       "acceptance": [
         "Real executable or interaction evidence attached to the GitHub issue and linked AgentSam Ticket.",
         "Negative/failure path verified; existing owner contracts preserved.",

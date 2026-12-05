@@ -18,9 +18,10 @@ type GithubChanges = {ok:true;base:string;branch:string;ahead?:number;behind?:nu
 type GithubDiff = {ok:true;base:string;branch:string;file:{path:string;status:string;previous_path?:string|null;additions?:number|null;deletions?:number|null;patch:string|null;binary:boolean;originalText:string|null;modifiedText:string|null}};
 type Buckets = {ok:true;buckets:Array<{name:string;jurisdiction:string}>;cursor?:string|null};
 type Containers = {ok:true;applications:Array<{id:string;name:string;instances?:unknown}>;filesystemAvailable:false;note:string};
+export type IDEPluginRuntimeConnection = {id:string;name:string;execution_lane:'local'|'remote'|'sandbox';provider:string|null;provider_product:string|null;substrate:string|null;runtime_adapter:string;transport:string;status:string;health_status:string;default_root:string|null;operations:string[]};
 type ErrorResponse = {ok:false;error:string};
 
-export async function remoteIdeRequest<T>(url:string,method:'GET'|'PUT'='GET',payload?:unknown):Promise<T> {
+export async function remoteIdeRequest<T>(url:string,method:'GET'|'POST'|'PUT'='GET',payload?:unknown):Promise<T> {
   if(!url.startsWith('/api/work/ide/'))throw Error('remote_ide_path_invalid');
   const response=await fetch(url,{method,credentials:'same-origin',headers:{accept:'application/json',...(payload?{'content-type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{})});
   const body=await response.json().catch(()=>({ok:false,error:'ide_remote_invalid_response'})) as T & ErrorResponse;
@@ -41,6 +42,131 @@ export function listIDER2Buckets(account:string,cursor='') {
 }
 export function listIDEContainers(account:string) {
   return remoteIdeRequest<Containers>('/api/work/ide/containers/applications?account='+encodeURIComponent(account));
+}
+
+export async function listIDERuntimeConnections(lane?:string) {
+  const params=new URLSearchParams();if(lane)params.set('lane',lane);
+  const query=params.toString();
+  const result=await remoteIdeRequest<{ok:true;connections:IDEPluginRuntimeConnection[]}>('/api/work/ide/runtime/connections'+(query?'?'+query:''));
+  return result.connections;
+}
+
+async function invokeIDERuntime(connection:IDEPluginRuntimeConnection,operation:string,input:Record<string,unknown>={}) {
+  const response=await remoteIdeRequest<{ok:true;result:Record<string,any>}>('/api/work/ide/runtime/operation','POST',{
+    lane:connection.execution_lane,connection_id:connection.id,operation,input,
+  });
+  const result=response.result;
+  if(!result||result.ok===false)throw Error(String(result?.error?.code||result?.error||'runtime_operation_failed'));
+  return result;
+}
+
+function runtimeRelativePath(value:string,root:string|null) {
+  let normalized=String(value||'').replace(/\\/g,'/');
+  const base=String(root||'').replace(/\\/g,'/').replace(/\/+$/,'');
+  if(base&&normalized.startsWith(base+'/'))normalized=normalized.slice(base.length+1);
+  normalized=normalized.replace(/^\/+|\/+$/g,'');
+  if(!normalized||normalized.split('/').some(part=>!part||part==='.'||part==='..'))throw Error('runtime_filesystem_path_invalid');
+  return normalized;
+}
+
+export function createProviderRuntimeIDEWorkspace(connection:IDEPluginRuntimeConnection):FileWorkspace {
+  const operations=new Set(connection.operations||[]);
+  const base=connection.default_root||undefined;
+  const knownKinds=new Map<string,'file'|'folder'>();
+  const writable=operations.has('filesystem.write');
+  const canCreate=operations.has('filesystem.create');
+  const canRename=operations.has('filesystem.rename');
+  const canDelete=operations.has('filesystem.remove');
+  const canSearch=operations.has('filesystem.search');
+  const canGitStatus=operations.has('git.status');
+  const canGitDiff=operations.has('git.diff');
+  const unavailable=()=>{throw Error('runtime_operation_unsupported');};
+  const list=async(directory?:string):Promise<WorkspaceEntry[]>=>{
+    const result=await invokeIDERuntime(connection,'filesystem.list',{path:directory||'.',base,depth:5,limit:500});
+    const entries=Array.isArray(result.entries)?result.entries:[];
+    return entries.flatMap((item:any)=>{
+      const kind=item.kind==='directory'||item.kind==='folder'?'folder':item.kind==='file'?'file':null;
+      if(!kind||!item.path)return [];
+      let filePath:string;
+      try{filePath=runtimeRelativePath(item.path,base||null);}catch{return [];}
+      knownKinds.set(filePath,kind);
+      return [{path:filePath,kind,size:Number(item.bytes??item.size)||0,readonly:kind==='file'?!writable:!canCreate,canRename,canDelete,language:kind==='file'?languageFromPath(filePath):undefined}];
+    });
+  };
+  const read=async(filePath:string):Promise<WorkspaceFile>=>{
+    const safe=runtimeRelativePath(filePath,null);
+    const result=await invokeIDERuntime(connection,'filesystem.read',{path:safe,base,encoding:'text',max_bytes:16*1024*1024});
+    const content=typeof result.content==='string'?result.content:typeof result.text==='string'?result.text:null;
+    const version=String(result.sha256||result.version||'');
+    if(content===null||!version)throw Error('runtime_file_version_or_content_missing');
+    return {path:safe,content,version,language:languageFromPath(safe),readonly:!writable,canRename,canDelete};
+  };
+  return {
+    list,read,
+    async preview(filePath) {
+      if(!operations.has('filesystem.preview'))return null;
+      const result=await invokeIDERuntime(connection,'filesystem.preview',{path:runtimeRelativePath(filePath,null),base});
+      const encoded=String(result.content_base64||result.base64||'');
+      if(!encoded)return null;
+      const bytes=Uint8Array.from(atob(encoded),char=>char.charCodeAt(0));
+      const contentType=String(result.content_type||result.mime_type||'application/octet-stream');
+      const kind=mediaKindForPath(filePath,contentType)||'binary';
+      const url=URL.createObjectURL(new Blob([bytes],{type:contentType}));
+      return {kind,url,contentType,size:Number(result.bytes)||bytes.byteLength,version:String(result.sha256||''),release:()=>URL.revokeObjectURL(url)};
+    },
+    async write(filePath,content,expectedVersion) {
+      if(!writable)return {ok:false,code:'readonly',message:'This provider connection is read-only.'};
+      try{
+        const result=await invokeIDERuntime(connection,'filesystem.write',{path:runtimeRelativePath(filePath,null),base,content,expected_sha256:expectedVersion});
+        const version=String(result.sha256||result.version||'');
+        if(!version)throw Error('runtime_file_version_missing');
+        return {ok:true,file:{path:filePath,content,version,language:languageFromPath(filePath)}};
+      }catch(error){const code=error instanceof Error?error.message:'runtime_write_failed';return {ok:false,code,message:code==='version_conflict'?'The remote file changed since it was opened. Reload before saving.':code};}
+    },
+    async create(filePath,kind) {
+      if(!canCreate)return unavailable();
+      const safe=runtimeRelativePath(filePath,null);
+      await invokeIDERuntime(connection,'filesystem.create',{path:safe,base,kind:kind==='folder'?'directory':'file'});
+      knownKinds.set(safe,kind);
+      return {path:safe,kind,readonly:!writable,canRename,canDelete,size:0};
+    },
+    async rename(filePath,destination) {
+      if(!canRename)return unavailable();
+      const source=runtimeRelativePath(filePath,null),target=runtimeRelativePath(destination,null);
+      const kind=knownKinds.get(source)||'file';
+      await invokeIDERuntime(connection,'filesystem.rename',{path:source,new_path:target,base});
+      knownKinds.delete(source);knownKinds.set(target,kind);
+      return {path:target,kind,readonly:!writable,canRename,canDelete};
+    },
+    async delete(filePath,expectedVersion) {
+      if(!canDelete)return unavailable();
+      const safe=runtimeRelativePath(filePath,null);
+      await invokeIDERuntime(connection,'filesystem.remove',{path:safe,base,expected_sha256:expectedVersion});
+      knownKinds.delete(safe);
+    },
+    async search(query) {
+      if(!canSearch)return unavailable();
+      const result=await invokeIDERuntime(connection,'filesystem.search',{query,base,limit:200});
+      return Array.isArray(result.hits)?result.hits:[];
+    },
+    async history(){return unavailable();},
+    async restore(){return unavailable();},
+    ...(canGitStatus?{async gitStatus():Promise<WorkspaceGitStatus>{
+      const result=await invokeIDERuntime(connection,'git.status',{cwd:base});
+      return (result.status||result) as WorkspaceGitStatus;
+    }}:{}),
+    ...(canGitDiff?{async gitDiff(filePath:string):Promise<WorkspaceGitDiff>{
+      const result=await invokeIDERuntime(connection,'git.diff',{cwd:base,path:runtimeRelativePath(filePath,null)});
+      return (result.diff||result) as WorkspaceGitDiff;
+    }}:{}),
+    ...(canGitStatus?{async changes(){const result=await invokeIDERuntime(connection,'git.status',{cwd:base});return result.status?.files||result.files||[];}}:{}),
+    configuration:{
+      readonly:!writable,
+      manualSave:true,
+      capabilities:{create:canCreate,rename:canRename,delete:canDelete,search:canSearch,history:false,restore:false,
+        changes:canGitStatus,gitStatus:canGitStatus,gitDiff:canGitDiff,snapshot:false},
+    },
+  };
 }
 
 export type RemoteIDESelection = {source:'drive'|'r2'|'github';account:string;bucket?:string;jurisdiction?:string;repository?:string;branch?:string;baseBranch?:string;canPush?:boolean};

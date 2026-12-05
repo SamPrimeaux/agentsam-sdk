@@ -1,28 +1,27 @@
 /**
- * agentsamd adapter: POST {base_url}/v1/exec with the pairing token header.
- * agentsamd execs a binary directly (no shell), so the command line is wrapped as
- * `<shell> <shell_flag> <command>`. The shell comes from the connection (`shell`, `shell_args`),
- * falling back to POSIX `/bin/sh -c`, which exists on every supported host.
+ * agentsamd adapter: process execution and native machine operations over the
+ * same authenticated daemon protocol. A base_url can be loopback, relay or
+ * remote HTTPS; paths retain ordinary OS semantics on the selected machine.
  */
-export const ADAPTER_ID = 'agentsamd';
-export const TOKEN_HEADER = 'X-Agentsamd-Token';
+export const ADAPTER_ID = "agentsamd";
+export const TOKEN_HEADER = "X-Agentsamd-Token";
 
 export function buildRequest(connection, job) {
-  const base = String(connection.base_url || '').replace(/\/+$/, '');
-  if (!base) throw dispatchError('connection_incomplete', 'agentsamd connection has no base_url');
-  const shell = connection.shell || '/bin/sh';
-  const shellArgs = Array.isArray(connection.shell_args) && connection.shell_args.length ? connection.shell_args : ['-c'];
-  const headers = { 'Content-Type': 'application/json' };
+  const base = String(connection.base_url || "").replace(/\/+$/, "");
+  if (!base) throw dispatchError("connection_incomplete", "agentsamd connection has no base_url");
+  const shell = connection.shell || "/bin/sh";
+  const shellArgs = Array.isArray(connection.shell_args) && connection.shell_args.length ? connection.shell_args : ["-c"];
+  const headers = { "Content-Type": "application/json" };
   if (connection.token) headers[connection.token_header || TOKEN_HEADER] = connection.token;
   return {
     url: `${base}/v1/exec`,
     init: {
-      method: 'POST',
+      method: "POST",
       headers,
       body: JSON.stringify({
         command: shell,
         args: [...shellArgs, job.command],
-        cwd: job.cwd || '',
+        cwd: job.cwd || "",
         timeout_ms: job.timeout_ms || 0,
         env: job.env || {},
       }),
@@ -30,25 +29,113 @@ export function buildRequest(connection, job) {
   };
 }
 
+function operationRequest(connection, operation, input = {}) {
+  const base = String(connection.base_url || "").replace(/\/+$/, "");
+  if (!base) throw dispatchError("connection_incomplete", "agentsamd connection has no base_url");
+  const headers = { "Content-Type": "application/json" };
+  if (connection.token) headers[connection.token_header || TOKEN_HEADER] = connection.token;
+  const query = new URLSearchParams();
+  const route = (path, method = "GET", body = undefined) => {
+    const url = new URL(base + path);
+    for (const [key, value] of query.entries()) url.searchParams.set(key, value);
+    return {
+      url: url.toString(),
+      init: { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) },
+    };
+  };
+  const path = input.path || ".";
+  const basePath = input.base || "";
+  const withPath = () => {
+    query.set("path", String(path));
+    if (basePath) query.set("base", String(basePath));
+  };
+  switch (operation) {
+    case "filesystem.list":
+      withPath();
+      for (const key of ["depth", "limit", "hash"]) if (input[key] !== undefined) query.set(key, String(input[key]));
+      return route("/v1/fs/list");
+    case "filesystem.read":
+    case "filesystem.stat":
+    case "filesystem.hash":
+      withPath();
+      for (const key of ["encoding", "max_bytes"]) if (input[key] !== undefined) query.set(key, String(input[key]));
+      return route(`/v1/fs/${operation.split(".")[1]}`);
+    case "filesystem.preview":
+      withPath();
+      query.set("encoding", "base64");
+      return route("/v1/fs/read");
+    case "filesystem.write":
+      return route("/v1/fs/write", "PUT", { ...input, path, base: basePath || undefined });
+    case "filesystem.create":
+      return route("/v1/fs/create", "POST", { ...input, path, base: basePath || undefined });
+    case "filesystem.patch":
+      return route("/v1/fs/patch", "PATCH", { ...input, path, base: basePath || undefined });
+    case "filesystem.rename":
+      return route("/v1/fs/rename", "POST", { ...input, path, new_path: input.new_path || input.to, base: basePath || undefined });
+    case "filesystem.remove":
+      return route("/v1/fs/remove", "DELETE", { ...input, path, base: basePath || undefined });
+    case "filesystem.mkdir":
+      return route("/v1/fs/mkdir", "POST", { ...input, path, base: basePath || undefined });
+    case "git.status":
+      if (input.cwd) query.set("cwd", String(input.cwd));
+      return route("/v1/git/status");
+    case "git.diff":
+      if (input.cwd) query.set("cwd", String(input.cwd));
+      if (input.path) query.set("path", String(input.path));
+      return route("/v1/git/diff");
+    case "terminal.sessions.list":
+      return route("/v1/pty/sessions");
+    case "terminal.sessions.create":
+      return route("/v1/pty/sessions", "POST", input);
+    case "terminal.sessions.close":
+      if (!input.session_id) throw dispatchError("session_id_required", "session_id is required");
+      return route(`/v1/pty/sessions/${encodeURIComponent(String(input.session_id))}`, "DELETE");
+    default:
+      throw dispatchError("runtime_operation_unsupported", `agentsamd does not implement ${operation}`);
+  }
+}
+
+export async function invoke({ connection, operation, input, fetch: fetchImpl = globalThis.fetch }) {
+  const request = operationRequest(connection, operation, input);
+  let response;
+  try {
+    response = await fetchImpl(request.url, request.init);
+  } catch (error) {
+    return { ok: false, retryable: true, error: { code: "transport_error", message: String(error?.message || error) } };
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || data?.ok === false) {
+    const detail = data?.error && typeof data.error === "object" ? data.error : {};
+    return {
+      ok: false,
+      retryable: response.status >= 500,
+      error: {
+        code: detail.code || data?.code || `http_${response.status}`,
+        message: detail.message || data?.message || `agentsamd responded ${response.status}`,
+      },
+    };
+  }
+  return { ok: true, result: data };
+}
+
 export function parseResponse(res, data) {
   if (!res.ok) {
     const code = data?.error?.code || data?.code || `http_${res.status}`;
     const message = data?.error?.message || data?.message || `agentsamd responded ${res.status}`;
-    // 401/403 and 4xx input errors are not worth retrying; 5xx and gateway errors are.
     return { ok: false, retryable: res.status >= 500, error: { code, message } };
   }
   return {
     ok: true,
     exit_code: Number.isInteger(data.exit_code) ? data.exit_code : null,
-    stdout: data.stdout ?? '',
-    stderr: data.stderr ?? '',
+    stdout: data.stdout ?? "",
+    stderr: data.stderr ?? "",
     timed_out: Boolean(data.timed_out),
     duration_ms: data.duration_ms ?? null,
   };
 }
 
 function dispatchError(code, message) {
-  const e = new Error(message);
-  e.code = code;
-  return e;
+  const error = new Error(message);
+  error.code = code;
+  return error;
 }

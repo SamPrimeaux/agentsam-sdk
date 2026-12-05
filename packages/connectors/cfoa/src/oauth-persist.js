@@ -137,6 +137,9 @@ export async function resolveCloudflareAccountId(accessToken, opts = {}) {
  * @param {string[]} [input.capabilitySet]
  */
 export async function upsertCloudflareUserOauthToken(env, input = {}) {
+  if (env?.pluginOAuthStore?.saveGrant) {
+    return env.pluginOAuthStore.saveGrant({...input,ownerId:input.userId});
+  }
   if (!env?.DB?.prepare) {
     return { ok: false, error: 'db_unavailable' };
   }
@@ -371,6 +374,9 @@ export async function upsertCloudflareUserOauthToken(env, input = {}) {
  * @param {Array<{ id: string, name?: string|null }>} accounts
  */
 export async function upsertCloudflareOauthForDiscoveredAccounts(env, input = {}, accounts = []) {
+  if (env?.pluginOAuthStore?.saveGrant) {
+    return env.pluginOAuthStore.saveGrant({...input,ownerId:input.userId,accountId:undefined});
+  }
   const list = (Array.isArray(accounts) ? accounts : [])
     .map((account) => ({
       id: clean(account?.id || account?.cloudflareAccountId || account?.cloudflare_account_id),
@@ -432,6 +438,7 @@ export async function upsertCloudflareOauthForDiscoveredAccounts(env, input = {}
  * @param {string} accountId
  */
 export async function setPreferredCloudflareAccount(env, ownerId, accountId) {
+  if (env?.pluginOAuthStore?.setPreferred) return env.pluginOAuthStore.setPreferred(ownerId,accountId);
   const userId = clean(ownerId);
   const preferred = clean(accountId);
   if (!env?.DB?.prepare || !userId) return { ok: false, error: 'db_unavailable' };
@@ -507,6 +514,9 @@ export async function setPreferredCloudflareAccount(env, ownerId, accountId) {
  * @returns {{ ok: boolean, row?: object, error?: string }}
  */
 export async function revokeCloudflareUserOauthTokens(env, ownerId, options = {}) {
+  if (env?.pluginOAuthStore?.revoke) {
+    return env.pluginOAuthStore.revoke(ownerId,options.accountId || options.connectionId || options.cloudflareAccountId || "");
+  }
   const userId = clean(ownerId);
   if (!env?.DB?.prepare || !userId) return { ok: false, error: 'db_unavailable' };
   const accountId = clean(options.accountId || options.connectionId || options.cloudflareAccountId);

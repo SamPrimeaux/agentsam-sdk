@@ -19,7 +19,7 @@ export const CLOUDFLARE_PLUGIN_MANIFEST = normalizePluginManifest({
     { capability_key: 'cloudflare.api.execute', domain: 'cloudflare', verb: 'execute', description: 'Execute a bounded Cloudflare API Code Mode program.', is_mutating: true },
   ],
   tool_lanes: ['typed', 'mcp', 'api', 'codemode'],
-  resource_scope: { owner: 'account', oauth_connection_table: 'user_oauth_tokens' },
+  resource_scope: { owner: 'account', credential_authority: 'agentsam_plugin_oauth_grants' },
   config: {
     oauth_authority: 'cloudflare',
     oauth_client_id: 'c0704bd7a7aab7216b362603e1985499',
@@ -85,8 +85,8 @@ export const CLOUDFLARE_API_RUNTIME_PLUGIN_MANIFEST = normalizePluginManifest({
   // only references those keys from its tool definitions.
   capabilities: [],
   tool_lanes: ['typed', 'mcp', 'api', 'codemode'],
-  resource_scope: { owner: 'account', oauth_connection_table: 'user_oauth_tokens' },
-  config: { token_source: 'user_oauth_tokens', permission_owner: 'cloudflare-domain-plugins' },
+  resource_scope: { owner: 'account', credential_authority: 'agentsam_plugin_oauth_grants' },
+  config: { token_source: 'agentsam_plugin_oauth_grants', permission_owner: 'cloudflare-domain-plugins' },
   composer_visible: false,
   settings_visible: false,
 

@@ -363,7 +363,6 @@
     "verify:boundaries": "node scripts/verify-source-boundaries.mjs",
     "verify:bootstrap": "node scripts/verify-bootstrap.mjs",
     "verify:ide-package": "node scripts/verify-ide-package.mjs",
-    "verify:ide-browser-lsp": "node scripts/verify-ide-browser-lsp.mjs",
     "verify:knowledge-package": "node scripts/verify-knowledge-package.mjs && npm run test:autorag",
     "test:python": "bash scripts/test-python-suites.sh",
     "verify:widgets:portable": "node scripts/verify-widget-platform.mjs",
@@ -475,7 +474,6 @@
     "fast-xml-parser": "^5.12.0",
     "google-protobuf": "^3.21.4",
     "jsonc-parser": "^3.3.1",
-    "node-pty": "^1.1.0",
     "parse5": "^8.0.0",
     "pg": "8.16.3",
     "picocolors": "^1.1.1",
@@ -506,7 +504,6 @@
   },
   "homepage": "https://github.com/SamPrimeaux/agentsam-sdk#readme",
   "allowScripts": {
-    "node-pty@1.1.0": true,
     "grpc-tools@1.13.1": true,
     "protobufjs@7.6.6": true,
     "esbuild@0.28.1": true,

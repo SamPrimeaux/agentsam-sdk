@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { useWorkStore, type StudioApplication } from "@/lib/work/store";
 import { isAuthorizedHostProject, projectNeedsConnection } from "@/lib/work/workspace-restore";
 import { DEFAULT_LOCAL_WORKSPACE_URL } from "@/lib/work/workspace-fs";
+import { requestAgentsamdPairing } from "@/lib/work/agentsamd-client";
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
 
 type Props = {
@@ -21,7 +22,7 @@ export function WorkspaceGate({ project, force = false, onOpenBrowserFolder, app
   const connectHost = useWorkStore((s) => s.createFilesystemProject);
   const projects = useWorkStore((s) => s.projects);
   const setActiveProject = useWorkStore((s) => s.setActiveProject);
-  const [runtimeUrl, setRuntimeUrl] = useState(DEFAULT_LOCAL_WORKSPACE_URL);
+  const [pairing, setPairing] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +41,7 @@ export function WorkspaceGate({ project, force = false, onOpenBrowserFolder, app
       const projectId = await connectHost({
         root: "",
         name: name.trim() || undefined,
-        runtimeBaseUrl: runtimeUrl.trim(),
+        runtimeBaseUrl: DEFAULT_LOCAL_WORKSPACE_URL,
         application,
       });
       onProjectSelect?.(projectId);
@@ -48,6 +49,22 @@ export function WorkspaceGate({ project, force = false, onOpenBrowserFolder, app
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function pairComputer() {
+    if (pairing || busy) return;
+    setPairing(true);
+    setError(null);
+    try {
+      const result = await requestAgentsamdPairing();
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      await connect();
+    } finally {
+      setPairing(false);
     }
   }
 
@@ -85,15 +102,15 @@ export function WorkspaceGate({ project, force = false, onOpenBrowserFolder, app
           Display name
           <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="agentsam-sdk" maxLength={80} />
         </label>
-        <label className="work-workspace-gate__field">
-          Local runtime
-          <Input type="url" required value={runtimeUrl} onChange={(event) => setRuntimeUrl(event.target.value)} aria-label="Local runtime endpoint" />
-        </label>
         {error ? <p role="alert" className="work-workspace-gate__error">{error}</p> : null}
         <div className="work-workspace-gate__actions">
-          <Button type="button" onClick={() => void connect()} disabled={busy}>
+          <Button type="button" onClick={() => void connect()} disabled={busy || pairing}>
             <RefreshCw className={"size-3.5" + (busy ? " animate-spin" : "")} />
-            {busy ? "Checking runtime…" : hostNeedsReconnect ? "Reconnect host" : "Connect host"}
+            {busy ? "Connecting…" : hostNeedsReconnect ? "Reconnect computer" : "Open local files"}
+          </Button>
+          <Button type="button" variant="outline" onClick={() => void pairComputer()} disabled={busy || pairing}>
+            <FolderGit2 className={"size-3.5" + (pairing ? " animate-pulse" : "")} />
+            {pairing ? "Waiting for approval…" : "Pair this computer"}
           </Button>
           {onOpenBrowserFolder ? (
             <Button type="button" variant="outline" onClick={() => void onOpenBrowserFolder()}>
@@ -102,7 +119,7 @@ export function WorkspaceGate({ project, force = false, onOpenBrowserFolder, app
           ) : null}
         </div>
         <p className="work-workspace-gate__hint">
-          Run <code>agentsam start-local</code> from the repository you want to work in. Local Studio attaches to that authorized root. Browser folder access uses the system folder picker and saves directly to the selected folder.
+          Local files and terminals use the installed AgentSam machine runtime. It can access ordinary paths allowed to your computer user; opening a project does not register or restrict the daemon. Browser folder access remains available when using the web app.
         </p>
       </div>
     </div>

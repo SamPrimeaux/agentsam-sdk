@@ -34,8 +34,8 @@ function normalizeEntries(entries: Array<{path: string; kind: string; size?: num
   return [...result.values()];
 }
 
-export function createRuntimeIDEWorkspace(baseUrl: string, capability: string | null | undefined): FileWorkspace {
-  const adapter = new RuntimeFilesystemAdapter(baseUrl, capability);
+export function createRuntimeIDEWorkspace(baseUrl: string, capability: string | null | undefined, root = ""): FileWorkspace {
+  const adapter = new RuntimeFilesystemAdapter(baseUrl, capability, root);
   const capture = async():Promise<WorkspaceSnapshot> => {
     const listing=await adapter.list('.',true);
     if(!listing.ok)return failure(listing.error,listing.code);
@@ -146,6 +146,6 @@ export function createRuntimeIDEWorkspace(baseUrl: string, capability: string | 
     },
     async history() { return failure('This filesystem runtime does not yet expose revision history.'); },
     async restore() { return failure('This filesystem runtime does not yet support restoring revisions.'); },
-    configuration: { supportedLanguages: ['typescript','javascript','html','css','json','markdown','python','sql'], capabilities: { changes: true, snapshot: true, gitStatus: true, gitDiff: true } },
+    configuration: { supportedLanguages: ['typescript','javascript','html','css','json','markdown','python','sql'], capabilities: { create: true, rename: true, delete: true, search: true, history: false, restore: false, changes: true, snapshot: true, gitStatus: true, gitDiff: true } },
   };
 }

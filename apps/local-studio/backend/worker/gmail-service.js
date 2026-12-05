@@ -1,21 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  googleGrantOwnerPredicate,
-  googleOauthTokenColumns,
-  googleProviderStorageKeys,
-  isLocalStudioGoogleGrant,
-  localStudioGoogleGrantKey,
-} from "./oauth-grant-provider.js";
-import {
-  oauthAad,
-  sealOauthToken,
-  unsealOauthToken,
-} from "@inneranimalmedia/agentsam-vault/oauth";
-import {
-  decryptSecret,
-  encryptSecret,
-  vaultConfigured,
-} from "@inneranimalmedia/agentsam-connector-cloudflare/vault";
+  consumePluginOAuthState,
+  ensurePluginOAuthInstallation,
+  getPluginOAuthCredentials,
+  getPluginOAuthGrantByProviderAccount,
+  listPluginOAuthGrants,
+  markPluginOAuthGrantRefreshFailure,
+  markPluginOAuthGrantRefreshSuccess,
+  revokePluginOAuthGrant,
+  savePluginOAuthGrant,
+  savePluginOAuthState,
+  updatePluginOAuthGrantCredentials,
+} from "./plugin-oauth-store.js";
 
 export const PROVIDER = "google_gmail";
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -50,8 +46,9 @@ function gmailScopeSet(...values) {
       }
     }
     for (const item of items) {
-      const scope = clean(item).toLowerCase();
-      if (scope) scopes.add(scope);
+      for (const scope of clean(item).split(/[\s,]+/).map(value=>value.toLowerCase()).filter(Boolean)) {
+        scopes.add(scope);
+      }
     }
   }
   return scopes;
@@ -86,84 +83,11 @@ export function vaultMaterial(env) {
   return clean(env?.VAULT_MASTER_KEY || env?.VAULT_KEY);
 }
 
-const OAUTH_STATE_PROVIDER = "google_gmail";
 const OAUTH_STATE_TTL_SECONDS = 10 * 60;
-
-function bytesToHex(bytes) {
-  return [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
-}
 
 async function hashState(state) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clean(state)));
   return bytesToHex(new Uint8Array(digest));
-}
-
-function stateAad(userId, provider = OAUTH_STATE_PROVIDER) {
-  return "oauth_state_nonces:" + provider + ":" + clean(userId);
-}
-
-async function ensureOauthStateTable(db) {
-  await db.prepare(
-    "CREATE TABLE IF NOT EXISTS oauth_state_nonces (" +
-      "id TEXT PRIMARY KEY, tenant_id TEXT, user_id TEXT, provider TEXT NOT NULL, " +
-      "state_hash TEXT NOT NULL, code_verifier_encrypted TEXT, redirect_after TEXT, " +
-      "metadata_json TEXT DEFAULT '{}', expires_at INTEGER NOT NULL, consumed_at INTEGER, " +
-      "created_at INTEGER DEFAULT (unixepoch()))"
-  ).run();
-}
-
-export async function saveOauthState(env, { state, userId, verifier, returnTo, provider = OAUTH_STATE_PROVIDER, resource = "gmail", metadata = {} }) {
-  if (!vaultConfigured(env)) throw new Error("vault_required");
-  await ensureOauthStateTable(env.DB);
-  const now = Math.floor(Date.now() / 1000);
-  const stateHash = await hashState(state);
-  const encrypted = await encryptSecret(env, verifier, stateAad(userId, provider));
-  const id = "osn_" + crypto.randomUUID().replace(/-/g, "").slice(0, 20);
-  await env.DB.prepare(
-    "DELETE FROM oauth_state_nonces WHERE provider = ? AND (expires_at < ? OR consumed_at IS NOT NULL)"
-  ).bind(provider, now).run();
-  await env.DB.prepare(
-    "INSERT INTO oauth_state_nonces (" +
-      "id, tenant_id, user_id, provider, state_hash, code_verifier_encrypted, redirect_after, " +
-      "metadata_json, expires_at, consumed_at, created_at" +
-    ") VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, NULL, ?)"
-  ).bind(
-    id,
-    userId,
-    provider,
-    stateHash,
-    encrypted,
-    returnTo || null,
-    JSON.stringify({ product: "local-studio", resource, ...(metadata && typeof metadata === "object" ? metadata : {}) }),
-    now + OAUTH_STATE_TTL_SECONDS,
-    now,
-  ).run();
-}
-
-export async function consumeOauthState(env, state, provider = OAUTH_STATE_PROVIDER) {
-  await ensureOauthStateTable(env.DB);
-  const stateHash = await hashState(state);
-  const row = await env.DB.prepare(
-    "SELECT id, user_id, code_verifier_encrypted, redirect_after, metadata_json, expires_at, consumed_at " +
-      "FROM oauth_state_nonces WHERE state_hash = ? AND provider = ? LIMIT 1"
-  ).bind(stateHash, provider).first();
-  if (!row || row.consumed_at) return null;
-  const now = Math.floor(Date.now() / 1000);
-  if (Number(row.expires_at || 0) <= now) return null;
-  const consumed = await env.DB.prepare(
-    "UPDATE oauth_state_nonces SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL"
-  ).bind(now, row.id).run();
-  if (Number(consumed?.meta?.changes || 0) !== 1) return null;
-  if (!row.code_verifier_encrypted) return null;
-  return {
-    user_id: clean(row.user_id),
-    code_verifier: await decryptSecret(env, row.code_verifier_encrypted, stateAad(row.user_id, provider)),
-    return_to: clean(row.redirect_after),
-    metadata:(()=>{
-      try { const parsed=JSON.parse(row.metadata_json||'{}'); return parsed && typeof parsed==='object'?parsed:{}; }
-      catch { return {}; }
-    })(),
-  };
 }
 
 export function safeReturnTo(value) {
@@ -184,7 +108,7 @@ export function safeReturnTo(value) {
   return "/mail";
 }
 
-function gmailMetadata(row) {
+export function grantMetadata(row) {
   try {
     const value = JSON.parse(row?.metadata_json || "{}");
     return value && typeof value === "object" ? value : {};
@@ -193,39 +117,37 @@ function gmailMetadata(row) {
   }
 }
 
-export function isLocalStudioGmailGrant(row, env) {
-  return isLocalStudioGoogleGrant(row, clean(env?.GOOGLE_CLIENT_ID));
+async function anyGmailGrant(env,userId,accountIdentifier="") {
+  if (clean(accountIdentifier)) {
+    return getPluginOAuthGrantByProviderAccount(
+      env,userId,PROVIDER,accountIdentifier,{pluginKey:"google-gmail"},
+    );
+  }
+  const rows = await listPluginOAuthGrants(env,userId,{providerKey:PROVIDER,pluginKey:"google-gmail"});
+  return rows.length === 1 ? rows[0] : null;
 }
 
-async function oauthTokenColumns(env) {
-  return googleOauthTokenColumns(env);
+function isLocalStudioGmailGrant(row, env) {
+  return Boolean(row)
+    && row.grant_kind === "provider"
+    && row.plugin_key === "google-gmail"
+    && row.provider_key === PROVIDER
+    && Boolean(clean(env?.GOOGLE_CLIENT_ID))
+    && clean(row.client_id) === clean(env?.GOOGLE_CLIENT_ID);
 }
 
 async function activeRow(env, userId, accountIdentifier = "") {
   try {
-    const columns = await oauthTokenColumns(env);
-    const hasOwnerColumns = columns.has("oauth_owner") && columns.has("oauth_client_id");
-    const ownerFilter = googleGrantOwnerPredicate(hasOwnerColumns);
-    const [storageProvider, legacyProvider] = googleProviderStorageKeys(PROVIDER);
-    const ownerSelect = hasOwnerColumns ? ", oauth_owner, oauth_client_id " : "";
     if (clean(accountIdentifier)) {
-      const row = await env.DB.prepare(
-        "SELECT account_id, provider, account_identifier, access_token_encrypted, refresh_token_encrypted, " +
-          "scopes, expires_at, json_extract(metadata_json, '$.display') AS account_display, metadata_json, created_at, updated_at " + ownerSelect +
-          "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) IN (?,?) AND account_identifier = ? " +
-          "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) AND " + ownerFilter +
-          " ORDER BY LOWER(provider)=? DESC LIMIT 1"
-      ).bind(userId, storageProvider, legacyProvider, clean(accountIdentifier), clean(env.GOOGLE_CLIENT_ID), storageProvider).first();
-      return isLocalStudioGmailGrant(row, env) ? row : null;
+      const row = await getPluginOAuthGrantByProviderAccount(env,userId,PROVIDER,accountIdentifier,{pluginKey:"google-gmail",clientId:env.GOOGLE_CLIENT_ID});
+      return isLocalStudioGmailGrant(row,env)
+        && Number(row.installation_enabled ?? 1)===1
+        && row.setup_status!=="disabled" ? row : null;
     }
-    const result = await env.DB.prepare(
-      "SELECT account_id, provider, account_identifier, access_token_encrypted, refresh_token_encrypted, " +
-        "scopes, expires_at, json_extract(metadata_json, '$.display') AS account_display, metadata_json, created_at, updated_at " + ownerSelect +
-        "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) IN (?,?) " +
-        "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) AND " + ownerFilter +
-        " ORDER BY account_identifier COLLATE NOCASE ASC, LOWER(provider)=? DESC"
-    ).bind(userId, storageProvider, legacyProvider, clean(env.GOOGLE_CLIENT_ID), storageProvider).all();
-    return (result?.results || []).find((row) => isLocalStudioGmailGrant(row, env)) || null;
+    const rows = await listPluginOAuthGrants(env,userId,{providerKey:PROVIDER,pluginKey:"google-gmail",clientId:env.GOOGLE_CLIENT_ID});
+    const owned = rows.filter((row) => isLocalStudioGmailGrant(row,env)
+      && Number(row.installation_enabled ?? 1)===1 && row.setup_status!=="disabled");
+    return owned.length === 1 ? owned[0] : null;
   } catch {
     return null;
   }
@@ -233,158 +155,148 @@ async function activeRow(env, userId, accountIdentifier = "") {
 
 export async function listGmailConnections(env, userId) {
   try {
-    const columns = await oauthTokenColumns(env);
-    const hasOwnerColumns = columns.has("oauth_owner") && columns.has("oauth_client_id");
-    const ownerFilter = googleGrantOwnerPredicate(hasOwnerColumns);
-    const [storageProvider, legacyProvider] = googleProviderStorageKeys(PROVIDER);
-    const ownerSelect = hasOwnerColumns ? ", oauth_owner, oauth_client_id " : "";
-    const result = await env.DB.prepare(
-      "SELECT account_identifier, json_extract(metadata_json, '$.display') AS account_display, scopes, " +
-        "refresh_token_encrypted, updated_at, metadata_json " + ownerSelect +
-        "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) IN (?,?) " +
-        "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) AND " + ownerFilter +
-        " ORDER BY account_identifier COLLATE NOCASE ASC, LOWER(provider)=? DESC"
-    ).bind(userId, storageProvider, legacyProvider, clean(env.GOOGLE_CLIENT_ID), storageProvider).all();
-    const seen = new Set();
-    return (result?.results || []).filter((row) => isLocalStudioGmailGrant(row, env)).filter((row) => {
-      const account = clean(row.account_identifier).toLowerCase();
-      if (!account || seen.has(account)) return false;
-      seen.add(account);
-      return true;
-    }).map((row) => {
-      const capabilities = gmailCapabilities(null, row.scopes);
-      return {
-        id: PROVIDER + ":" + clean(row.account_identifier),
-        provider: PROVIDER,
-        label: "Gmail",
-        kind: "mailbox",
-        status: !row.refresh_token_encrypted ? "reconnect_required"
+    const rows = await listPluginOAuthGrants(env,userId,{providerKey:PROVIDER,pluginKey:"google-gmail"});
+    const connections = [];
+    for (const row of rows) {
+      if (row.grant_kind !== "provider" || row.plugin_key !== "google-gmail" || row.provider_key !== PROVIDER) continue;
+      const account = clean(row.provider_account_id);
+      if (!account) continue;
+      const meta = grantMetadata(row);
+      const scopes = [...gmailScopeSet(row.scopes_json)];
+      const installationDisabled = Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled";
+      const clientMatches = isLocalStudioGmailGrant(row,env);
+      if (installationDisabled || !clientMatches) {
+        connections.push({
+          id:PROVIDER+":"+account,
+          connection_id:row.installation_id,
+          installation_id:row.installation_id,
+          grant_id:row.id,
+          provider:PROVIDER,
+          label:"Gmail",
+          kind:"mailbox",
+          status:installationDisabled?"disabled":"reconnect_required",
+          accountLabel:clean(meta.display || meta.email || account),
+          accountIdentifier:account,
+          capabilities:[],
+          scopes,
+        });
+        continue;
+      }
+      const credentials = await getPluginOAuthCredentials(env,row);
+      const capabilities = gmailCapabilities(null,scopes);
+      connections.push({
+        id:PROVIDER+":"+account,
+        connection_id:row.installation_id,
+        installation_id:row.installation_id,
+        grant_id:row.id,
+        provider:PROVIDER,
+        label:"Gmail",
+        kind:"mailbox",
+        status:row.health_status==="auth_error" || !credentials.refresh_token ? "reconnect_required"
           : capabilities.includes("mail.read") ? "connected" : "needs_scope",
-        accountLabel: clean(row.account_display || row.account_identifier),
-        accountIdentifier: clean(row.account_identifier),
+        accountLabel:clean(credentials.metadata?.display || credentials.metadata?.email || account),
+        accountIdentifier:account,
         capabilities,
-      };
-    });
+        scopes,
+      });
+    }
+    return connections;
   } catch {
     return [];
   }
 }
 
-export async function readStoredOauthToken(material, row, kind, aad) {
-  const encryptedField = kind === "refresh" ? "refresh_token_encrypted" : "access_token_encrypted";
-  const encrypted = clean(row?.[encryptedField]);
-  if (encrypted) {
-    try {
-      return await unsealOauthToken(material, encrypted, aad);
-    } catch {
-      // Legacy rows may predate the current OAuth envelope/AAD convention.
-    }
-  }
-  return "";
-}
 
-async function persistGrant(env, userId, tokens, email) {
-  const material = vaultMaterial(env);
-  if (!material) throw new Error("vault_required");
-  const account = clean(email).toLowerCase();
+async function persistGrant(env, userId, tokens, profile) {
+  const account = clean(profile?.email || profile?.identifier).toLowerCase();
   if (!account) throw new Error("gmail_email_required");
   const clientId = clean(env.GOOGLE_CLIENT_ID);
-  const aad = oauthAad(PROVIDER, userId, account);
-  const existing = await activeRow(env, userId, account);
-  const tokenColumns = await oauthTokenColumns(env);
-  const hasOwnerColumns = tokenColumns.has("oauth_owner") && tokenColumns.has("oauth_client_id");
-  // Local Studio Google resource grants use their own namespaced provider key.
-  // Existing InnerAnimalMedia/unprefixed records remain untouched and independent.
-  const storageProvider = clean(existing?.provider) || localStudioGoogleGrantKey(PROVIDER);
-  const anyExistingSql =
-    "SELECT metadata_json,refresh_token_encrypted" +
-    (hasOwnerColumns ? ",oauth_owner,oauth_client_id" : "") +
-    " FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? LIMIT 1";
-  const anyExisting = await env.DB.prepare(anyExistingSql).bind(userId, storageProvider, account).first();
-  if (anyExisting && !isLocalStudioGmailGrant(anyExisting, env)) {
-    throw new Error("oauth_token_owner_conflict");
+  const { plugin, installation } = await ensurePluginOAuthInstallation(env,{
+    accountId:userId,
+    pluginKey:"google-gmail",
+    providerKey:PROVIDER,
+    instanceKey:account,
+    providerAccountId:account,
+  });
+  const existing = await getPluginOAuthGrantByProviderAccount(env,userId,PROVIDER,account,{pluginKey:"google-gmail",clientId:env.GOOGLE_CLIENT_ID});
+  const existingCredentials = existing ? await getPluginOAuthCredentials(env,existing) : {};
+  if (existing && existing.client_id && existing.client_id !== clientId && !clean(tokens.refresh_token)) {
+    throw new Error("gmail_oauth_client_changed");
   }
-
-  // Reuse only the refresh token already owned by this exact Local Studio client.
-  // A legacy row with a matching product label is not an authorization grant.
-  const refreshToken = clean(tokens.refresh_token) || (isLocalStudioGmailGrant(existing, env)
-    ? await readStoredOauthToken(material, existing, "refresh", aad)
-    : "");
+  const refreshToken = clean(tokens.refresh_token) || clean(existingCredentials.refresh_token);
   if (!refreshToken) throw new Error("gmail_oauth_refresh_token_missing");
-
   const accessToken = clean(tokens.access_token);
   if (!accessToken) throw new Error("gmail_oauth_access_token_missing");
-  const accessEnc = await sealOauthToken(material, accessToken, aad);
-  const refreshEnc = await sealOauthToken(material, refreshToken, aad);
   const scopes = clean(tokens.scope) || GMAIL_SCOPES.join(" ");
-  const now = Math.floor(Date.now() / 1000);
-  const expiresAt = now + Math.max(60, Number(tokens.expires_in || 3600));
-  const metadata = JSON.stringify({
-    status: "connected", product: "local-studio", provider: PROVIDER,
-    oauth_owner: "local-studio", oauth_client_id: clientId,
-    email: account, display: account,
+  const now = Math.floor(Date.now()/1000);
+  const expiresAt = now + Math.max(60,Number(tokens.expires_in || 3600));
+  return savePluginOAuthGrant(env,{
+    accountId:userId,
+    pluginId:plugin.id,
+    installationId:installation.id,
+    grantKind:"provider",
+    providerKey:PROVIDER,
+    providerAccountId:account,
+    clientId,
+    resourceUrl:"https://www.googleapis.com/",
+    issuerUrl:"https://accounts.google.com",
+    credentials:{
+      access_token:accessToken,
+      refresh_token:refreshToken,
+      token_type:clean(tokens.token_type) || "Bearer",
+      expires_at:expiresAt,
+      scopes,
+      metadata:{email:account,display:clean(profile?.name || profile?.display || account)},
+    },
+    scopes,
+    expiresAt,
+    metadata:{
+      oauth_owner:"agentsam-plugin",
+      oauth_client_id:clientId,
+      email:account,
+      display:clean(profile?.name || profile?.display || account),
+    },
+    resourceScope:{email:account,provider_account_id:account},
   });
-
-  const insertColumns = [
-    "account_id",
-    ...(hasOwnerColumns ? ["oauth_owner", "oauth_client_id"] : []),
-    "provider", "account_identifier", "access_token_encrypted", "refresh_token_encrypted",
-    "scopes", "expires_at", "metadata_json", "is_active", "created_at", "updated_at",
-    "revoked_at", "refresh_failure_count",
-  ];
-  const insertValues = [
-    userId,
-    ...(hasOwnerColumns ? ["local-studio", clientId] : []),
-    storageProvider, account, accessEnc, refreshEnc, scopes, expiresAt, metadata, 1, now, now, null, 0,
-  ];
-  const conflictTarget = hasOwnerColumns
-    ? "account_id, oauth_owner, provider, account_identifier"
-    : "account_id, provider, account_identifier";
-  const stored = await env.DB.prepare(
-    "INSERT INTO user_oauth_tokens (" + insertColumns.join(", ") + ") " +
-    "VALUES (" + insertColumns.map(() => "?").join(", ") + ") " +
-    "ON CONFLICT(" + conflictTarget + ") DO UPDATE SET " +
-      (hasOwnerColumns ? "oauth_client_id = excluded.oauth_client_id, " : "") +
-      "access_token_encrypted = excluded.access_token_encrypted, " +
-      "refresh_token_encrypted = excluded.refresh_token_encrypted, " +
-      "scopes = excluded.scopes, expires_at = excluded.expires_at, " +
-      "metadata_json = excluded.metadata_json, is_active = 1, " +
-      "revoked_at = NULL, refresh_failure_count = 0, last_refresh_error_code = NULL, updated_at = excluded.updated_at"
-  ).bind(...insertValues).run();
-  if (stored?.meta?.changes === 0) throw new Error("oauth_token_owner_conflict");
 }
 
 export async function beginGmailOAuth(request, env, userId) {
   const clientId = clean(env.GOOGLE_CLIENT_ID);
   const clientSecret = clean(env.GOOGLE_CLIENT_SECRET);
-  if (!clientId || !clientSecret) return json({ ok: false, error: "google_web_client_not_configured" }, 503);
-  if (!vaultMaterial(env)) return json({ ok: false, error: "vault_required" }, 503);
-
+  if (!clientId || !clientSecret) return json({ ok:false,error:"google_web_client_not_configured" },503);
+  if (!vaultMaterial(env)) return json({ ok:false,error:"vault_required" },503);
+  const plugin = await env.DB.prepare(
+    "SELECT id FROM agentsam_plugins WHERE plugin_key='google-gmail' AND provider_key=? AND plugin_kind='oauth' AND auth_type='oauth' LIMIT 1",
+  ).bind(PROVIDER).first();
+  if (!plugin?.id) return json({ ok:false,error:"gmail_plugin_not_registered" },503);
   const verifier = b64url(randomBytes(32));
   const challenge = b64url(createHash("sha256").update(verifier).digest());
   const state = "gmail_" + b64url(randomBytes(18));
   const body = request.method === "POST" ? await request.json().catch(() => ({})) : {};
   const returnTo = safeReturnTo(body.return_to || "/admin/mail");
-  await saveOauthState(env, {
-    state, userId, verifier, returnTo,
-    resource: PROVIDER,
-    metadata: { oauth_owner: "local-studio", oauth_client_id: clientId, provider: PROVIDER },
+  const redirectUri = new URL(request.url).origin + "/api/oauth/google/callback";
+  const stateHash = await hashState(state);
+  await savePluginOAuthState(env,{
+    stateHash,accountId:userId,pluginId:plugin.id,providerKey:PROVIDER,
+    clientId,verifier,scopes:GMAIL_SCOPES,
+    resourceUrl:"https://www.googleapis.com/",redirectUri,
+    sourceClient:"web",expiresAt:Math.floor(Date.now()/1000)+OAUTH_STATE_TTL_SECONDS,
+    flowKind:"provider",
+    payload:{return_to:returnTo,oauth_owner:"agentsam-plugin",oauth_client_id:clientId,provider:PROVIDER},
+    metadata:{plugin_key:"google-gmail"},
   });
-
-  const url = new URL(request.url);
-  const redirectUri = url.origin + "/api/oauth/google/callback";
   const auth = new URL(GOOGLE_AUTH_URL);
-  auth.searchParams.set("client_id", clientId);
-  auth.searchParams.set("redirect_uri", redirectUri);
-  auth.searchParams.set("response_type", "code");
-  auth.searchParams.set("scope", GMAIL_SCOPES.join(" "));
-  auth.searchParams.set("state", state);
-  auth.searchParams.set("code_challenge", challenge);
-  auth.searchParams.set("code_challenge_method", "S256");
-  auth.searchParams.set("access_type", "offline");
-  auth.searchParams.set("prompt", "consent");
-  auth.searchParams.set("include_granted_scopes", "true");
-  return json({ ok: true, authorize_url: auth.toString() });
+  auth.searchParams.set("client_id",clientId);
+  auth.searchParams.set("redirect_uri",redirectUri);
+  auth.searchParams.set("response_type","code");
+  auth.searchParams.set("scope",GMAIL_SCOPES.join(" "));
+  auth.searchParams.set("state",state);
+  auth.searchParams.set("code_challenge",challenge);
+  auth.searchParams.set("code_challenge_method","S256");
+  auth.searchParams.set("access_type","offline");
+  auth.searchParams.set("prompt","consent");
+  auth.searchParams.set("include_granted_scopes","true");
+  return json({ok:true,authorize_url:auth.toString()});
 }
 
 export function isGmailOAuthCallbackRequest(request) {
@@ -396,149 +308,121 @@ export async function completeGmailOAuth(request, env) {
   const url = new URL(request.url);
   const state = clean(url.searchParams.get("state"));
   const code = clean(url.searchParams.get("code"));
-  const error = clean(url.searchParams.get("error"));
-  if (!state || !code || error) return new Response("Gmail authorization failed.", { status: 400 });
-
-  const pending = await consumeOauthState(env, state);
-  if (!pending) {
-    return new Response("Gmail authorization expired. Return to AgentSam and retry.", { status: 400 });
+  if (!state || !code || clean(url.searchParams.get("error"))) return new Response("Gmail authorization failed.",{status:400});
+  const stateHash = await hashState(state);
+  const consumed = await consumePluginOAuthState(env,stateHash);
+  if (!consumed || consumed.row.flow_kind !== "provider" || consumed.row.provider_key !== PROVIDER) {
+    return new Response("Gmail authorization expired. Return to AgentSam and retry.",{status:400});
   }
-
-  if (pending.metadata?.oauth_owner !== "local-studio" ||
-      pending.metadata?.oauth_client_id !== clean(env.GOOGLE_CLIENT_ID) ||
-      pending.metadata?.provider !== PROVIDER) {
-    return new Response("Google provider authorization belongs to a different OAuth client. Reconnect from AgentSam.", { status: 409 });
+  const pending = consumed.row;
+  const payload = consumed.payload || {};
+  if (payload.oauth_owner !== "agentsam-plugin" || payload.oauth_client_id !== clean(env.GOOGLE_CLIENT_ID)) {
+    return new Response("Google provider authorization belongs to a different OAuth client. Reconnect from AgentSam.",{status:409});
   }
-
   const redirectUri = url.origin + "/api/oauth/google/callback";
-  const tokenResponse = await fetch(GOOGLE_TOKEN_URL, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      code_verifier: pending.code_verifier,
-      client_id: clean(env.GOOGLE_CLIENT_ID),
-      client_secret: clean(env.GOOGLE_CLIENT_SECRET),
-      redirect_uri: redirectUri,
-    }),
+  const tokenResponse = await fetch(GOOGLE_TOKEN_URL,{
+    method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({grant_type:"authorization_code",code,code_verifier:payload.verifier,
+      client_id:clean(env.GOOGLE_CLIENT_ID),client_secret:clean(env.GOOGLE_CLIENT_SECRET),redirect_uri:redirectUri}),
   });
   const tokens = await tokenResponse.json().catch(() => ({}));
-  if (!tokenResponse.ok || !tokens.access_token) {
-    return new Response("Google token exchange failed.", { status: 502 });
-  }
-
-  const profileResponse = await fetch(GOOGLE_USERINFO_URL, {
-    headers: { authorization: "Bearer " + tokens.access_token },
-  });
+  if (!tokenResponse.ok || !tokens.access_token) return new Response("Google token exchange failed.",{status:502});
+  const profileResponse = await fetch(GOOGLE_USERINFO_URL,{headers:{authorization:"Bearer "+tokens.access_token}});
   const profile = await profileResponse.json().catch(() => ({}));
-  const email = clean(profile.email);
-  if (!profileResponse.ok || !email) return new Response("Google account email unavailable.", { status: 502 });
-
+  const email = clean(profile.email).toLowerCase();
+  if (!profileResponse.ok || !email) return new Response("Google account email unavailable.",{status:502});
   try {
-    await persistGrant(env, clean(pending.user_id), tokens, email);
-  } catch (persistError) {
-    if (persistError?.message === "oauth_token_owner_conflict") {
-      return new Response("This Google account is already owned by a different OAuth application. The existing connection was not overwritten.", { status: 409 });
+    await persistGrant(env,clean(pending.account_id),tokens,{...profile,email,identifier:email});
+  } catch (error) {
+    if (error?.message === "gmail_oauth_refresh_token_missing" || error?.message === "gmail_oauth_client_changed") {
+      return new Response("Google did not return a refresh token for this connection. Reconnect and approve offline access; existing credentials were not overwritten.",{status:409});
     }
-    if (persistError?.message === "gmail_oauth_refresh_token_missing") {
-      return new Response("Google did not return a refresh token for Local Studio. Retry the connection and approve offline access; existing credentials were not reused.", { status: 409 });
-    }
-    throw persistError;
+    throw error;
   }
-  const target = new URL(safeReturnTo(pending.return_to), url.origin);
-  target.searchParams.set("gmail", "connected");
-  return Response.redirect(target.toString(), 302);
-}
-
-async function markGmailGrantReconnectRequired(env, userId, row, code) {
-  const columns = await oauthTokenColumns(env);
-  const hasOwnerColumns = columns.has("oauth_owner") && columns.has("oauth_client_id");
-  const ownerFilter = googleGrantOwnerPredicate(hasOwnerColumns);
-  const now = Math.floor(Date.now() / 1000);
-  await env.DB.prepare(
-    "UPDATE user_oauth_tokens SET is_active=0, last_refresh_error_code=?, " +
-      "refresh_failure_count=COALESCE(refresh_failure_count,0)+1, updated_at=? " +
-      "WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? AND " + ownerFilter
-  ).bind(code, now, userId, clean(row?.provider || localStudioGoogleGrantKey(PROVIDER)),
-    clean(row?.account_identifier), clean(env.GOOGLE_CLIENT_ID)).run();
+  const target = new URL(safeReturnTo(payload.return_to),url.origin);
+  target.searchParams.set("gmail","connected");
+  return Response.redirect(target.toString(),302);
 }
 
 async function accessToken(env, userId, accountIdentifier = "") {
-  const row = await activeRow(env, userId, accountIdentifier);
-  if (!row) return { row: null, token: "" };
-  const material = vaultMaterial(env);
-  if (!material) return { row, token: "" };
-  const account = clean(row.account_identifier);
-  const aad = oauthAad(PROVIDER, userId, account);
-  const now = Math.floor(Date.now() / 1000);
-  const expiresAt = Number(row.expires_at || 0);
-  if ((!expiresAt || expiresAt > now + 90) && row.access_token_encrypted) {
-    const token = await readStoredOauthToken(material, row, "access", aad);
-    if (token) return { row, token };
+  const row = await activeRow(env,userId,accountIdentifier);
+  if (!row) {
+    const legacy = await anyGmailGrant(env,userId,accountIdentifier).catch(()=>null);
+    return {row:legacy,token:"",code:!legacy?"gmail_connection_required"
+      : Number(legacy.installation_enabled ?? 1)!==1 || legacy.setup_status==="disabled"
+        ? "gmail_connection_disabled" : "gmail_reconnect_required"};
   }
-
-  const refresh = await readStoredOauthToken(material, row, "refresh", aad);
+  let credentials;
+  try { credentials = await getPluginOAuthCredentials(env,row); }
+  catch { return {row,token:"",code:"gmail_credential_unavailable"}; }
+  const now = Math.floor(Date.now()/1000);
+  const expiresAt = Number(credentials.expires_at || row.expires_at || 0);
+  if ((!expiresAt || expiresAt > now+90) && clean(credentials.access_token)) {
+    return {row,token:clean(credentials.access_token)};
+  }
+  const refresh = clean(credentials.refresh_token);
   if (!refresh) {
-    await markGmailGrantReconnectRequired(env, userId, row, "GOOGLE_REFRESH_TOKEN_MISSING");
-    return { row, token: "", code: "gmail_reconnect_required" };
+    await markPluginOAuthGrantRefreshFailure(env,row,"GOOGLE_REFRESH_TOKEN_MISSING",{authError:true});
+    return {row,token:"",code:"gmail_reconnect_required"};
   }
-  const response = await fetch(GOOGLE_TOKEN_URL, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "refresh_token",
-      refresh_token: refresh,
-      client_id: clean(env.GOOGLE_CLIENT_ID),
-      client_secret: clean(env.GOOGLE_CLIENT_SECRET),
-    }),
+  const response = await fetch(GOOGLE_TOKEN_URL,{
+    method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},
+    body:new URLSearchParams({grant_type:"refresh_token",refresh_token:refresh,
+      client_id:clean(env.GOOGLE_CLIENT_ID),client_secret:clean(env.GOOGLE_CLIENT_SECRET)}),
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || !payload.access_token) {
-    if (payload.error === "invalid_grant" || payload.error === "unauthorized_client") {
-      await markGmailGrantReconnectRequired(env, userId, row, "GOOGLE_REFRESH_TOKEN_REVOKED");
-      return { row, token: "", code: "gmail_reconnect_required" };
-    }
-    return { row, token: "", code: "gmail_refresh_unavailable" };
+    const revoked = payload.error === "invalid_grant" || payload.error === "unauthorized_client";
+    await markPluginOAuthGrantRefreshFailure(env,row,revoked?"GOOGLE_REFRESH_TOKEN_REVOKED":"GOOGLE_REFRESH_UNAVAILABLE",{authError:revoked,message:payload.error_description||payload.error});
+    return {row,token:"",code:revoked?"gmail_reconnect_required":"gmail_refresh_unavailable"};
   }
-  const encrypted = await sealOauthToken(material, payload.access_token, aad);
-  const columns = await oauthTokenColumns(env);
-  const ownerFilter = googleGrantOwnerPredicate(columns.has("oauth_owner") && columns.has("oauth_client_id"));
-  let refreshEncrypted = null;
-  if (clean(payload.refresh_token)) refreshEncrypted = await sealOauthToken(material, payload.refresh_token, aad);
-  await env.DB.prepare(
-    "UPDATE user_oauth_tokens SET access_token_encrypted = ?, " +
-      "refresh_token_encrypted = COALESCE(?, refresh_token_encrypted), expires_at = ?, updated_at = ?, " +
-      "last_refresh_at = ?, last_refresh_error_code = NULL, refresh_failure_count=0 " +
-      "WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ? AND " + ownerFilter
-  ).bind(
-    encrypted,
-    refreshEncrypted,
-    now + Math.max(60, Number(payload.expires_in || 3600)),
-    now,
-    now,
-    userId,
-    clean(row.provider),
-    account,
-    clean(env.GOOGLE_CLIENT_ID)
-  ).run();
-  return { row, token: payload.access_token };
+  const nextExpiry = now + Math.max(60,Number(payload.expires_in || 3600));
+  const nextCredentials = {
+    ...credentials,
+    access_token:clean(payload.access_token),
+    refresh_token:clean(payload.refresh_token) || refresh,
+    expires_at:nextExpiry,
+  };
+  const updated = await updatePluginOAuthGrantCredentials(env,row,nextCredentials,{scopes:row.scopes_json,expiresAt:nextExpiry});
+  await markPluginOAuthGrantRefreshSuccess(env,updated || row);
+  return {row:updated || row,token:clean(payload.access_token)};
 }
 
 export async function gmailConnectionStatus(env, userId, accountIdentifier = "") {
-  const row = await activeRow(env, userId, accountIdentifier);
+  const row = await anyGmailGrant(env,userId,accountIdentifier).catch(()=>null);
   if (!row) return null;
-  const capabilities = gmailCapabilities(null, row.scopes);
+  const account = clean(row.provider_account_id);
+  const meta = grantMetadata(row);
+  if (!isLocalStudioGmailGrant(row,env) || Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled") {
+    return {
+      id:PROVIDER+":"+account,
+      connection_id:row.installation_id,
+      installation_id:row.installation_id,
+      provider:PROVIDER,
+      label:"Gmail",
+      kind:"mailbox",
+      status:Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled" ? "disabled" : "reconnect_required",
+      accountLabel:clean(meta.display || meta.email || account),
+      accountIdentifier:account,
+      capabilities:[],
+      scopes:[...gmailScopeSet(row.scopes_json)],
+    };
+  }
+  let credentials = {};
+  try { credentials = await getPluginOAuthCredentials(env,row); } catch {}
+  const capabilities = gmailCapabilities(null,row.scopes_json || credentials.scopes || []);
   return {
-    id: PROVIDER + ":" + clean(row.account_identifier),
-    provider: PROVIDER,
-    label: "Gmail",
-    kind: "mailbox",
-    status: !row.refresh_token_encrypted ? "reconnect_required"
-      : capabilities.includes("mail.read") ? "connected" : "needs_scope",
-    accountLabel: clean(row.account_display || row.account_identifier),
-    accountIdentifier: clean(row.account_identifier),
+    id:PROVIDER+":"+account,
+    connection_id:row.installation_id,
+    installation_id:row.installation_id,
+    provider:PROVIDER,
+    label:"Gmail",
+    kind:"mailbox",
+    status:row.health_status==="auth_error" || !credentials.refresh_token?"reconnect_required":capabilities.includes("mail.read")?"connected":"needs_scope",
+    accountLabel:clean(credentials.metadata?.display || credentials.metadata?.email || account),
+    accountIdentifier:account,
     capabilities,
+    scopes:[...gmailScopeSet(row.scopes_json || credentials.scopes || [])],
   };
 }
 
@@ -592,7 +476,7 @@ export async function loadGmailMessages(env, userId, accountIdentifier = "") {
 
 export async function mutateGmailMessage(env, userId, messageId, patch = {}, accountIdentifier = "") {
   const auth = await accessToken(env, userId, accountIdentifier);
-  if (!auth.token) throw new Error("gmail_not_connected");
+  if (!auth.token) throw new Error(auth.code || "gmail_not_connected");
   const addLabelIds = [];
   const removeLabelIds = [];
   if (patch.is_archived === 1 || patch.is_archived === true) removeLabelIds.push("INBOX");
@@ -617,7 +501,7 @@ export async function mutateGmailMessage(env, userId, messageId, patch = {}, acc
 
 export async function sendGmailMessage(env, userId, input = {}, accountIdentifier = "") {
   const auth = await accessToken(env, userId, accountIdentifier);
-  if (!auth.token) throw new Error("gmail_not_connected");
+  if (!auth.token) throw new Error(auth.code || "gmail_not_connected");
   const to = clean(input.to);
   const subject = clean(input.subject);
   const body = String(input.body || "");
@@ -647,22 +531,9 @@ export async function sendGmailMessage(env, userId, input = {}, accountIdentifie
 export async function disconnectGmail(env, userId, accountIdentifier = "") {
   const account = clean(accountIdentifier);
   if (!account) throw new Error("mail_connection_required");
-  const columns = await oauthTokenColumns(env);
-  const hasOwnerColumns = columns.has("oauth_owner") && columns.has("oauth_client_id");
-  const ownerFilter = googleGrantOwnerPredicate(hasOwnerColumns);
-  const [storageProvider, legacyProvider] = googleProviderStorageKeys(PROVIDER);
-  const ownerSelect = hasOwnerColumns ? ", oauth_owner, oauth_client_id " : "";
-  const existing = await env.DB.prepare(
-    "SELECT provider, metadata_json " + ownerSelect +
-      "FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider) IN (?,?) AND account_identifier=? AND " +
-      ownerFilter + " ORDER BY LOWER(provider)=? DESC LIMIT 1"
-  ).bind(userId, storageProvider, legacyProvider, account, clean(env.GOOGLE_CLIENT_ID), storageProvider).first();
-  if (!isLocalStudioGmailGrant(existing, env)) throw new Error("oauth_connection_owner_mismatch");
-  const now = Math.floor(Date.now() / 1000);
-  await env.DB.prepare(
-    "UPDATE user_oauth_tokens SET is_active = 0, revoked_at = ?, " +
-      "access_token_encrypted = NULL, refresh_token_encrypted = NULL, updated_at = ? " +
-      "WHERE account_id = ? AND LOWER(provider) = ? AND account_identifier = ? AND " + ownerFilter
-  ).bind(now, now, userId, clean(existing.provider), account, clean(env.GOOGLE_CLIENT_ID)).run();
-  return { ok: true };
+  const grant = await getPluginOAuthGrantByProviderAccount(env,userId,PROVIDER,account,{pluginKey:"google-gmail"});
+  if (!grant || grant.grant_kind!=="provider" || grant.provider_key!==PROVIDER || grant.plugin_key!=="google-gmail") {
+    throw new Error("oauth_connection_owner_mismatch");
+  }
+  return revokePluginOAuthGrant(env,userId,grant.installation_id);
 }

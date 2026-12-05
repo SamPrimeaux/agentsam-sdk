@@ -357,8 +357,7 @@ export function ProjectsPanel() {
         <DialogContent>
           <DialogTitle>Open filesystem workspace</DialogTitle>
           <DialogDescription>
-            Requires <code className="text-xs">agentsam start-local</code> from the repo root. Studio will
-            bind to that authorized root only — arbitrary paths are rejected.
+            Uses the installed agentsamd machine runtime and the computer user’s normal filesystem permissions. No separate local server or project registration is required.
           </DialogDescription>
           <form
             className="mt-4 flex flex-col gap-3"
@@ -390,7 +389,7 @@ export function ProjectsPanel() {
               <Button type="button" variant="ghost" onClick={() => setFsOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit">Connect runtime</Button>
+              <Button type="submit">Open local files</Button>
             </div>
           </form>
         </DialogContent>

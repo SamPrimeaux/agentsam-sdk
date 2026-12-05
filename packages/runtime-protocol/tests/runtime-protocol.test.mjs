@@ -32,18 +32,18 @@ describe('agentsam.runtime.v1', () => {
     assert.equal(n.protocol, 'agentsam.runtime.v1');
   });
 
-  it('maps legacy container adapters only when provider and product identify them', () => {
+  it('maps legacy container connections to provider-native plugin execution regardless of vendor', () => {
     const docker = normalizeLegacyConnection({ transport: 'container', provider: 'local', provider_product: 'docker' });
-    assert.equal(docker.runtime_adapter, 'docker_engine');
-    assert.equal(docker.transport, 'local_socket');
+    assert.equal(docker.runtime_adapter, 'provider_native');
+    assert.equal(docker.transport, 'provider_api');
 
     const sandbox = normalizeLegacyConnection({ transport: 'container', provider: 'cloudflare', provider_product: 'sandbox' });
-    assert.equal(sandbox.runtime_adapter, 'cloudflare_sandbox');
-    assert.equal(sandbox.transport, 'service_binding');
+    assert.equal(sandbox.runtime_adapter, 'provider_native');
+    assert.equal(sandbox.transport, 'provider_api');
 
-    const unknown = normalizeLegacyConnection({ transport: 'container' });
-    assert.equal(unknown.runtime_adapter, 'provider_native');
-    assert.equal(unknown.transport, 'provider_api');
+    const custom = normalizeLegacyConnection({ transport: 'container', provider: 'custom', provider_product: 'machine' });
+    assert.equal(custom.runtime_adapter, 'provider_native');
+    assert.equal(custom.transport, 'provider_api');
   });
 
   it('normalizes arch vocabulary', () => {

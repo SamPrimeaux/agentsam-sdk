@@ -16,6 +16,8 @@ import (
 
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/dockerapi"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/execapi"
+	"github.com/inneranimalmedia/agentsam-go-worker/internal/fsapi"
+	"github.com/inneranimalmedia/agentsam-go-worker/internal/gitapi"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/health"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/imessage"
 	"github.com/inneranimalmedia/agentsam-go-worker/internal/localauth"
@@ -109,11 +111,12 @@ func main() {
 			"capabilities": map[string]any{
 				"exec":                true,
 				"pty":                 runtime.GOOS != "windows",
-				"filesystem":          false, // no dedicated native host filesystem routes are registered
+				"pty.sessions":        runtime.GOOS != "windows",
+				"filesystem":          true,  // native machine filesystem API; ordinary OS paths and OS-user permissions
 				"process":             true,  // authenticated /v1/exec
-				"git":                 false, // Git is available through the shell, not a daemon API
+				"git":                 true,  // authenticated /v1/git status and diff over ordinary machine paths
 				"ports":               false, // port forwarding belongs to the terminal control plane
-				"hash":                false, // no dedicated hash endpoint
+				"hash":                true,  // /v1/fs/hash and content hashes from /v1/fs/read
 				"inspect":             true,
 				"docker":              true,
 				"docker.filesystem":   true,
@@ -139,9 +142,11 @@ func main() {
 		caps := map[string]any{
 			"exec":              true,
 			"pty":               runtime.GOOS != "windows",
-			"filesystem":        false, // host filesystem API is not registered
+			"pty.sessions":      runtime.GOOS != "windows",
+			"filesystem":        true, // native machine filesystem API; no workspace registration required
+			"git":               true, // native Git status and diff API
 			"process":           true,
-			"hash":              false,
+			"hash":              true,
 			"inspect":           true,
 			"docker":            true,
 			"docker.filesystem": true,
@@ -162,7 +167,14 @@ func main() {
 
 	// Real exec/pty surfaces. Both require the local pairing token.
 	mux.HandleFunc("/v1/exec", execapi.ExecHandler(checkHeaderAuth))
-	mux.HandleFunc("/v1/pty", execapi.PTYHandler(checkQueryAuth))
+	ptySessions := execapi.NewPTYSessionManager()
+	mux.HandleFunc("/v1/pty", execapi.PersistentPTYHandler(checkQueryAuth, ptySessions))
+	mux.Handle("/v1/pty/sessions", execapi.PTYSessionsHandler(checkHeaderAuth, ptySessions))
+	mux.Handle("/v1/pty/sessions/", execapi.PTYSessionsHandler(checkHeaderAuth, ptySessions))
+	// Native machine filesystem. Paths use ordinary OS semantics; no workspace or project is required.
+	mux.Handle("/v1/fs/", fsapi.Handler(checkHeaderAuth))
+	// Git inspection runs the installed Git CLI in the explicitly requested OS directory.
+	mux.Handle("/v1/git/", gitapi.Handler(checkHeaderAuth))
 	// One-click pairing: the token is released only after an Allow on this computer.
 	pairSvc := pairing.New(pairing.NativeApprover(), tokenStore.Token)
 	mux.Handle("/v1/pair/request", pairSvc.Handler())
@@ -200,6 +212,7 @@ func main() {
 	<-stop
 	cancel()
 	_ = server.Close()
+	ptySessions.CloseAll()
 	fmt.Fprintln(os.Stderr, "agentsamd stopped")
 }
 
@@ -215,7 +228,7 @@ func corsMiddleware(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Vary", "Origin")
 			w.Header().Set("Access-Control-Allow-Headers", strings.Join([]string{tokenHeader, "Content-Type"}, ", "))
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Max-Age", "600")
 		}
 		if r.Method == http.MethodOptions {
