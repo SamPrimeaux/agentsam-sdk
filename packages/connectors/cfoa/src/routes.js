@@ -43,6 +43,13 @@ function settingsRedirect(url, result, error = '', returnTo = '') {
 }
 
 /** Build the immutable authorization facts stored with a one-time PKCE state. */
+export function unionCloudflareScopes(previouslyGranted = [], newlyRequested = []) {
+  return [...new Set([
+    ...(Array.isArray(previouslyGranted) ? previouslyGranted : []),
+    ...(Array.isArray(newlyRequested) ? newlyRequested : []),
+  ].map(value => String(value || '').trim()).filter(Boolean))];
+}
+
 export function buildCloudflareOAuthStateMetadata({
   scopes = [], selection = {}, selectedAccountId = '', previouslyGrantedScopes = [],
 } = {}) {
@@ -514,7 +521,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     if (alreadyGranted === null) {
       return json({ ok: false, error: 'cloudflare_granted_scope_registry_unavailable' }, 503);
     }
-    const scopes = [...new Set([...alreadyGranted, ...selection.scopes])];
+    const scopes = unionCloudflareScopes(alreadyGranted, selection.scopes);
     const saved = await saveOAuthState(env, {
       state,
       ownerId,
@@ -640,7 +647,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       return settingsRedirect(url, 'error', 'oauth_requested_scopes_missing', stored.return_to || '');
     }
     const grantedScopeStr = providerScopeStr || requestedScopes.join(' ');
-    const grantedScopes = [...new Set(grantedScopeStr.split(/\\s+/).filter(Boolean))];
+    const grantedScopes = [...new Set(grantedScopeStr.split(/\s+/).filter(Boolean))];
     // A reauthorization for one plugin pack must not replace the shared provider
     // token with a narrower grant that silently disconnects another installed pack.
     const grantedSet = new Set(grantedScopes);
