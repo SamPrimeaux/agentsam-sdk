@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Archive, Box, Check, ChevronDown, ChevronRight, LoaderCircle, FileCode2, FileImage, FileText, Files, Film, Folder, FolderOpen, MessageSquare, MoreHorizontal, Palette, PanelLeft, Pin, Pencil, Plus, Search, Trash2, User, Users, X } from 'lucide-react';
+import { Archive, Box, Check, ChevronDown, ChevronRight, LoaderCircle, FileCode2, FileImage, FileText, Files, Film, Folder, FolderOpen, House, Grid2X2, Settings, MessageSquare, MoreHorizontal, Palette, PanelLeft, Pin, Pencil, Plus, Search, Trash2, User, Users, X } from 'lucide-react';
 import { useNav } from './NavProvider.js';
 import { NavTrigger } from './NavTrigger.js';
 import type { NavAccount, NavAction, NavConversation, NavDestination, NavProject, NavPinnedResource } from './contracts.js';
@@ -76,7 +76,7 @@ export function NavTopbarLogo({ variant = 'mark', onClick, toggle = false }: { v
   const [logoFailed, setLogoFailed] = useState(false);
   const label = toggle ? (open ? 'Close sidebar' : 'Open sidebar') : (data.brand?.name ?? 'Home');
   if (toggle) return <button type="button" className="as-nav-work-brand-toggle" data-mobile={isMobile || undefined} aria-label={label}
-    title={label + ' (⌘⇧S)'} aria-keyshortcuts="Meta+Shift+S" aria-expanded={open} onClick={toggleNavigation}>
+    title={label + ' (⌘⇧S)'} aria-keyshortcuts="Meta+Shift+S" aria-expanded={open} onClick={() => { if (isMobile && !open) data.onMobileNavigationSectionChange?.('history'); toggleNavigation(); }}>
       <span className="as-nav-work-brand-toggle__mark as-nav-brand-mark" aria-hidden="true">
         {data.brand?.icon ? data.brand.icon : data.brand?.logo && !logoFailed ? <>
           <img className="as-nav-logo-dark" src={data.brand.logo} alt="" onError={() => setLogoFailed(true)} />
@@ -569,6 +569,72 @@ function SidenavContents() {
   </>;
 }
 
+function GlassMobileContents() {
+  const { data, close } = useNav();
+  const section = data.mobileNavigationSection ?? 'history';
+  const setSection = (next: 'history' | 'more') => data.onMobileNavigationSectionChange?.(next);
+  const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [group, setGroup] = useState<NavDestination | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  useEffect(() => { if (searchOpen) searchRef.current?.focus(); }, [searchOpen]);
+  const go = (href: string) => { close(); data.onNavigate?.(href); };
+  const agent = () => { close(); if (data.productSwitcher) data.productSwitcher.onSelect('agentsam'); else data.onNavigate?.('/admin/agentsam'); };
+  const settings = () => { close(); data.accountActions?.find(action => action.id === 'settings')?.onSelect?.(); };
+  const show = (next: 'history' | 'more') => { setGroup(null); setQuery(''); setSearchOpen(false); setSection(next); };
+  const matches = (label: string) => label.toLowerCase().includes(query.trim().toLowerCase());
+  const projects = (data.projects ?? []).filter(item => matches(item.name));
+  const chats = (data.conversations ?? []).filter(item => matches(item.title)).sort((a,b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+  const pinned = [...projects.filter(item => item.pinned).map(item => <ProjectRow key={item.id} item={item} threads={chats.filter(chat => chat.projectId === item.id && !chat.pinned)} />), ...chats.filter(item => item.pinned).map(item => <ConversationRow key={item.id} item={item} />), ...(data.pinnedResources ?? []).map(item => <PinnedResourceRow key={item.id} item={item} />)];
+  const allDestinations = data.destinations ?? [];
+  const tileMatches = (item: NavDestination): boolean => matches(item.label) || Boolean(item.children?.some(tileMatches));
+  const tiles = (group?.children ?? allDestinations).filter(item => !['home','agentsam','navigation-retry'].includes(item.id) && tileMatches(item));
+  const selectTile = (item: NavDestination) => {
+    if (item.children?.length) { setGroup(item); setQuery(''); return; }
+    if (item.onSelect) { close(); item.onSelect(); } else if (item.href) go(item.href);
+  };
+  return <div className="as-nav-glass-mobile">
+    <header className="as-nav-glass-header">
+      <button className="as-nav-glass-icon" type="button" aria-label={group ? 'Back to More' : 'Close navigation'} onClick={() => group ? setGroup(null) : close()}>{group ? <ChevronRight className="as-nav-glass-back" /> : <X />}</button>
+      <strong>{section === 'more' ? group?.label ?? 'More' : ''}</strong>
+      <button className="as-nav-glass-icon" type="button" aria-label="Settings" onClick={settings}><Settings /></button>
+    </header>
+    <div className="as-nav-glass-scroll">
+      {section === 'history' ? <>
+        <div className="as-nav-glass-primary">
+          <button type="button" onClick={() => go('/admin/home')}><House />Home</button>
+          <button type="button" onClick={agent}>{data.brand?.logo ? <img src={data.brand.lightLogo ?? data.brand.logo} alt="" /> : <MessageSquare />}AgentSam</button>
+          <button type="button" onClick={() => show('more')}><Grid2X2 />More</button>
+        </div>
+        {data.historyStatus === 'error' && data.onRetryHistory ? <button className="as-nav-collection-more" onClick={data.onRetryHistory}>Retry history</button> : null}
+        <section className="as-nav-glass-history"><h2>Pinned</h2>{pinned.length ? pinned : <p className="as-nav-empty">Pin projects and chats to keep them here.</p>}
+          {showAll ? projects.filter(item => !item.pinned).map(item => <ProjectRow key={item.id} item={item} threads={chats.filter(chat => chat.projectId === item.id)} />) : null}
+          <button type="button" className="as-nav-glass-see-all" onClick={() => setShowAll(v => !v)} aria-expanded={showAll}><ChevronDown />{showAll ? 'See less' : 'See all'}</button>
+        </section>
+        <section className="as-nav-glass-history"><h2>Chats</h2>{chats.filter(item => !item.pinned).slice(0,query ? undefined : 30).map(item => <ConversationRow key={item.id} item={item} />)}
+          {data.onNavigate ? <button className="as-nav-glass-see-all" type="button" onClick={() => go('/chats')}>All chats</button> : null}
+        </section>
+      </> : <>
+        {group?.href || group?.onSelect ? <button className="as-nav-glass-see-all" type="button" onClick={() => { if (group.onSelect) { close(); group.onSelect(); } else if (group.href) go(group.href); }}>Open {group.label}</button> : null}
+        {group?.action ? <button className="as-nav-glass-see-all" type="button" disabled={group.action.disabled} onClick={() => { close(); group.action?.onSelect(); }}>{group.action.label}</button> : null}
+        <div className="as-nav-glass-grid">{tiles.map(item => <button type="button" key={item.id} onClick={() => selectTile(item)}><strong>{item.label}</strong><span>{item.icon ?? <Folder />}</span></button>)}</div>
+      </>}
+    </div>
+    <div className="as-nav-glass-bottom">
+      {searchOpen || section === 'more' ? <label className="as-nav-glass-search"><Search /><input ref={searchRef} aria-label="Search navigation" placeholder={section === 'more' ? 'Search apps' : 'Search chats and projects'} value={query} onChange={e => setQuery(e.target.value)} /></label> : null}
+      {section === 'history' ? <div className="as-nav-glass-actions">
+        <button type="button" className="as-nav-glass-new" onClick={() => { close(); data.onCreateConversation?.(); }}><Pencil />New</button>
+        <div className="as-nav-glass-tools"><button type="button" aria-label="Search" onClick={() => { setSearchOpen(v => !v); setQuery(''); }}><Search /></button><button type="button" aria-label="Settings" onClick={settings}><Settings /></button></div>
+      </div> : <NavLaunchDock label="Primary mobile navigation" items={[
+        {id:'home',label:'Home',icon:<House />,onSelect:()=>go('/admin/home')},
+        {id:'agentsam',label:'AgentSam',icon:<MessageSquare />,onSelect:agent},
+        {id:'more',label:'More',icon:<Grid2X2 />,active:true,onSelect:()=>show('history')},
+      ]}/>}
+    </div>
+  </div>;
+}
+
 export function NavSidenav() {
   const { data, open, isMobile, isPeeking, peekable, setPeeking, setOpen, toggle, menu, resizable, width, setWidth } = useNav();
   const mobileDrawerRef = useRef<HTMLElement | null>(null);
@@ -637,13 +703,13 @@ export function NavSidenav() {
   }, [isMobile, open]);
   // Merchant destinations may opt into the immersive mobile menu. Chat and
   // other consumers retain the package's existing push-drawer presentation.
-  if (isMobile && data.mobileNavigationPresentation === 'immersive') return <Dialog.Root open={open} onOpenChange={setOpen}>
+  if (isMobile && (data.mobileNavigationPresentation === 'immersive' || data.mobileNavigationPresentation === 'glass')) return <Dialog.Root open={open} onOpenChange={setOpen}>
     <Dialog.Portal>
       <NavScope className="as-nav-mobile-immersive-portal">
         <Dialog.Overlay className="as-nav-mobile-immersive-overlay" />
-        <Dialog.Content ref={(element) => { mobileDrawerRef.current = element; }} className="as-nav-mobile-immersive-drawer">
+        <Dialog.Content ref={(element) => { mobileDrawerRef.current = element; }} className={cx("as-nav-mobile-immersive-drawer", data.mobileNavigationPresentation === 'glass' && "as-nav-glass-drawer")}>
           <Dialog.Title className="as-nav-sr-only">Application navigation</Dialog.Title>
-          <SidenavContents />
+          {data.mobileNavigationPresentation === 'glass' ? <GlassMobileContents /> : <SidenavContents />}
         </Dialog.Content>
       </NavScope>
     </Dialog.Portal>
