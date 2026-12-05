@@ -349,7 +349,6 @@ describe('cloudflare connector', () => {
         createdAt: Math.floor(Date.now() / 1000),
         metadata: {
           requested_scopes: ['d1.read', 'images.read'],
-          previously_granted_scopes: ['d1.read'],
           selected_account_id: 'abc123abc123abc123abc123abc123ab',
         },
       },
@@ -373,6 +372,12 @@ describe('cloudflare connector', () => {
         {
           oauthState,
           CLOUDFLARE_OAUTH_CLIENT_ID: 'real-client-id',
+        },
+        {
+          permissionRegistry: {
+            ...permissionRegistry,
+            async getActiveGrantedScopes() { return ['d1.read']; },
+          },
         },
       );
       assert.equal(response.status, 302);
