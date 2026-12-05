@@ -46,9 +46,11 @@ function parseJsonObject(value) {
 function userDisabledInstallation(row) {
   if (!row) return false;
   const config = parseJsonObject(row.config_json);
-  return typeof config.user_disabled === 'boolean'
-    ? config.user_disabled
-    : row.setup_status === 'disabled';
+  return config.user_disabled === true || config.user_disabled === 1
+    ? true
+    : config.user_disabled === false || config.user_disabled === 0
+      ? false
+      : row.setup_status === 'disabled';
 }
 
 export async function materializeCloudflarePlugin(env, accountId, options = {}) {
