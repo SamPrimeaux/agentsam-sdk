@@ -1511,6 +1511,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   const templateReferenceInput = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [railOpen, setRailOpen] = useState(true);
   const [internalAssistantOpen, setInternalAssistantOpen] = useState(true);
   const [storageInfoOpen, setStorageInfoOpen] = useState(false);
   const effectiveAssistantOpen = controlledAssistantOpen ?? internalAssistantOpen;
@@ -2257,6 +2258,14 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   }} onAsk={onOpenWorkflowChat ?? (onAskAgentSam ? (title,comment) => onAskAgentSam({title,comment,artifactType:'automation'}) : undefined)}/>;
   if (route === 'references') return <SourceLibraryApp onAsk={onAskAgentSam} key={pendingSourceTemplate?.id || referenceBoardId || 'source-library'} initialBoardId={referenceBoardId} initialTemplate={pendingSourceTemplate || undefined} onSaveTemplate={pendingSourceTemplate ? saveSourceTemplateRevision : undefined} onCreateTemplate={createSourceTemplate} assetsBase={embedded ? '/design-canvas/sources' : './sources'} onExit={() => { setPendingSourceTemplate(null); setRoute(active ? 'editor' : 'gallery'); if (!active) { setTemplateInitialCategory('code'); setGalleryTemplates(true); } }}/>;
   return <div ref={rootRef} data-focused-creative={route === 'editor' ? 'true' : undefined} className={'dcx-root' + (embedded ? ' is-embedded' : '') + (route === 'gallery' ? ' is-gallery' : '') + (fullscreen ? ' is-fullscreen' : '')}>
+    {route === 'editor' && active && !embedded ? <aside className={'dcx-work-rail' + (railOpen ? '' : ' is-collapsed')} aria-label="Your work">
+      <div className="dcx-work-rail-head">
+        {railOpen ? <strong>Your work</strong> : null}
+        {railOpen ? <button type="button" className="dcx-work-rail-new" title="New or browse all work" aria-label="Browse all work" onClick={closeActiveEditor}><Plus size={15}/></button> : null}
+        <button type="button" className="dcx-work-rail-toggle" title={railOpen ? 'Collapse list' : 'Show your work'} aria-label={railOpen ? 'Collapse list' : 'Show your work'} aria-expanded={railOpen} onClick={() => setRailOpen(!railOpen)}>{railOpen ? <PanelRightClose size={15} style={{ transform: 'scaleX(-1)' }}/> : <PanelRight size={15} style={{ transform: 'scaleX(-1)' }}/>}</button>
+      </div>
+      {railOpen ? <nav className="dcx-work-rail-list">{[...artifacts].sort((x, y) => String(y.updatedAt).localeCompare(String(x.updatedAt))).map((item) => <button key={item.id} type="button" className={'dcx-work-rail-item' + (item.id === activeId ? ' active' : '')} aria-current={item.id === activeId ? 'page' : undefined} onClick={() => { setActiveId(item.id); setRoute('editor'); }}><span>{item.name}</span><small>{getCreativeKind(item.type).cardLabel} · {formatDate(item.updatedAt)}</small></button>)}</nav> : null}
+    </aside> : null}
     <main className="dcx-main">
       {route === 'gallery' ? (
         <header className="dcx-appbar">

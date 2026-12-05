@@ -1873,3 +1873,19 @@ button{cursor:pointer}
 .dcx-cw-row>button,.dcx-cw-x{display:grid;place-items:center;width:26px;height:26px;border:0;border-radius:6px;background:transparent;color:var(--dcx-muted)}
 .dcx-cw-x{width:20px;height:20px}
 .dcx-cw-row>button:hover,.dcx-cw-x:hover{background:var(--dcx-hover,rgba(255,255,255,.07));color:var(--dcx-text)}
+
+/* work rail: keep your work beside the open document instead of taking over the screen */
+.dcx-work-rail{flex:0 0 232px;width:232px;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--dcx-line);background:var(--dcx-panel)}
+.dcx-work-rail.is-collapsed{flex-basis:44px;width:44px;align-items:center}
+.dcx-work-rail-head{display:flex;align-items:center;gap:4px;height:48px;padding:0 8px 0 14px;flex:none}
+.dcx-work-rail.is-collapsed .dcx-work-rail-head{padding:0;justify-content:center}
+.dcx-work-rail-head strong{flex:1;font-size:12px;font-weight:600;color:var(--dcx-text)}
+.dcx-work-rail-head button{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:7px;background:transparent;color:var(--dcx-muted)}
+.dcx-work-rail-head button:hover{background:var(--dcx-hover,rgba(255,255,255,.07));color:var(--dcx-text)}
+.dcx-work-rail-list{display:flex;flex-direction:column;gap:2px;overflow:auto;padding:4px 8px 12px}
+.dcx-work-rail-item{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:var(--dcx-muted);text-align:left}
+.dcx-work-rail-item span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--dcx-text)}
+.dcx-work-rail-item small{font-size:11px;color:var(--dcx-muted)}
+.dcx-work-rail-item:hover,.dcx-work-rail-item.active{background:var(--dcx-hover,rgba(255,255,255,.07))}
+.dcx-work-rail-item:focus-visible,.dcx-work-rail-head button:focus-visible{outline:2px solid var(--dcx-blue,#3c78dc);outline-offset:1px}
+@media(max-width:1000px){.dcx-work-rail{display:none}}
