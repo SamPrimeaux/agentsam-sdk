@@ -43,9 +43,20 @@ function settingsRedirect(url, result, error = '', returnTo = '') {
 }
 
 /** Build the immutable authorization facts stored with a one-time PKCE state. */
-export function buildCloudflareOAuthStateMetadata({ scopes = [], selection = {}, selectedAccountId = '' } = {}) {
+export function unionCloudflareScopes(previouslyGranted = [], newlyRequested = []) {
+  return [...new Set([
+    ...(Array.isArray(previouslyGranted) ? previouslyGranted : []),
+    ...(Array.isArray(newlyRequested) ? newlyRequested : []),
+  ].map(value => String(value || '').trim()).filter(Boolean))];
+}
+
+export function buildCloudflareOAuthStateMetadata({
+  scopes = [], selection = {}, selectedAccountId = '', previouslyGrantedScopes = [],
+} = {}) {
   return {
-    requested_scopes: Array.isArray(scopes) ? scopes.filter(Boolean) : [],
+    requested_scopes: Array.isArray(scopes) ? [...new Set(scopes.filter(Boolean))] : [],
+    previously_granted_scopes: Array.isArray(previouslyGrantedScopes)
+      ? [...new Set(previouslyGrantedScopes.filter(Boolean))] : [],
     requested_capabilities: Array.isArray(selection.capabilities) ? selection.capabilities : [],
     requested_packs: Array.isArray(selection.packs) ? selection.packs : [],
     requested_plugin_keys: Array.isArray(selection.pluginKeys) ? selection.pluginKeys : [],
@@ -510,13 +521,15 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     if (alreadyGranted === null) {
       return json({ ok: false, error: 'cloudflare_granted_scope_registry_unavailable' }, 503);
     }
-    const scopes = [...new Set([...alreadyGranted, ...selection.scopes])];
+    const scopes = unionCloudflareScopes(alreadyGranted, selection.scopes);
     const saved = await saveOAuthState(env, {
       state,
       ownerId,
       verifier,
       returnTo,
-      metadata: buildCloudflareOAuthStateMetadata({ scopes, selection, selectedAccountId }),
+      metadata: buildCloudflareOAuthStateMetadata({
+        scopes, selection, selectedAccountId, previouslyGrantedScopes: alreadyGranted,
+      }),
     });
     if (!saved.ok) {
       return json({
@@ -623,6 +636,24 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     if (!accountSelection.ok) {
       return settingsRedirect(url, 'error', accountSelection.error, stored.return_to || '');
     }
+    let previouslyGrantedScopes;
+    if (Array.isArray(requestedMeta.previously_granted_scopes)) {
+      previouslyGrantedScopes = [...new Set(requestedMeta.previously_granted_scopes.filter(Boolean))];
+    } else if (accountSelection.accountId) {
+      // A callback created before the additive-scope metadata change may still
+      // be in flight during deployment. Re-read the selected account's grant
+      // rather than letting that older state replace a wider token.
+      previouslyGrantedScopes = await activeGrantedScopes(options.permissionRegistry, {
+        ownerId,
+        providerKey: 'cloudflare',
+        accountIdentifier: accountSelection.accountId,
+      });
+      if (previouslyGrantedScopes === null) {
+        return settingsRedirect(url, 'error', 'cloudflare_granted_scope_registry_unavailable', stored.return_to || '');
+      }
+    } else {
+      previouslyGrantedScopes = [];
+    }
     // OAuth may omit 'scope' when the issued grant is identical to the
     // request. The only valid fallback is THIS saved PKCE state's scope set,
     // never current host defaults or a previous token's permissions.
@@ -631,6 +662,19 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
       return settingsRedirect(url, 'error', 'oauth_requested_scopes_missing', stored.return_to || '');
     }
     const grantedScopeStr = providerScopeStr || requestedScopes.join(' ');
+    const grantedScopes = [...new Set(grantedScopeStr.split(/\s+/).filter(Boolean))];
+    // A reauthorization for one plugin pack must not replace the shared provider
+    // token with a narrower grant that silently disconnects another installed pack.
+    const grantedSet = new Set(grantedScopes);
+    const droppedExistingScopes = previouslyGrantedScopes.filter(scope =>
+      scope !== 'offline_access' && !grantedSet.has(scope)
+    );
+    if (droppedExistingScopes.length) {
+      console.warn('cloudflare_reauthorization_would_drop_existing_scopes', {
+        count: droppedExistingScopes.length,
+      });
+      return settingsRedirect(url, 'error', 'cloudflare_existing_permissions_not_preserved', stored.return_to || '');
+    }
     const scopeSource = providerScopeStr ? 'token_response' : 'request_equivalence';
     const capabilitySet = requestedCapabilities.slice();
 

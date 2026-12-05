@@ -43,6 +43,16 @@ function parseJsonObject(value) {
   }
 }
 
+function userDisabledInstallation(row) {
+  if (!row) return false;
+  const config = parseJsonObject(row.config_json);
+  return config.user_disabled === true || config.user_disabled === 1
+    ? true
+    : config.user_disabled === false || config.user_disabled === 0
+      ? false
+      : row.setup_status === 'disabled';
+}
+
 export async function materializeCloudflarePlugin(env, accountId, options = {}) {
   const install = options.installPlugin || installPlugin;
   const installed = await install(env.DB, {
@@ -90,19 +100,19 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
       ...(pack.write_scopes || []),
     ]);
     const defaultInstallation = await env.DB.prepare(
-      "SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key='default' LIMIT 1",
+      "SELECT enabled,setup_status,config_json FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key='default' LIMIT 1",
     ).bind(accountId, plugin.id).first();
-    const globallyDisabled = defaultInstallation?.setup_status === 'disabled';
+    const globallyDisabled = userDisabledInstallation(defaultInstallation);
 
     for (const token of tokens) {
       const accountIdentifier = String(token.account_identifier || '').trim();
       const instanceKey = accountIdentifier ? 'cloudflare:' + accountIdentifier : 'default';
       const existingInstallation = accountIdentifier
         ? await env.DB.prepare(
-            "SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key=? LIMIT 1",
+            "SELECT enabled,setup_status,config_json FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=? AND instance_key=? LIMIT 1",
           ).bind(accountId, plugin.id, instanceKey).first()
         : defaultInstallation;
-      const userDisabled = globallyDisabled || existingInstallation?.setup_status === 'disabled';
+      const userDisabled = globallyDisabled || userDisabledInstallation(existingInstallation);
       const grantedScopes = uniqueStrings(String(token.scopes || '').split(/\s+/));
       const granted = new Set(grantedScopes);
       const missingScopes = requiredScopes.filter(scope => !granted.has(scope));
@@ -131,6 +141,7 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
         refresh_token_available: hasRefreshToken,
         last_refresh_error_code: token.last_refresh_error_code || null,
         account_identifier: accountIdentifier || null,
+        user_disabled: userDisabled,
       });
       const result = await env.DB.prepare(
         "INSERT INTO agentsam_plugin_installations (" +
@@ -138,9 +149,10 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
         "health_status,last_error_code,composer_visible,settings_visible" +
         ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?) " +
         "ON CONFLICT(account_id,plugin_id,instance_key) DO UPDATE SET " +
-        "enabled=CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 0 ELSE excluded.enabled END, " +
-        "secret_ref=excluded.secret_ref,resource_scope_json=excluded.resource_scope_json,config_json=excluded.config_json, " +
-        "setup_status=CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 'disabled' ELSE excluded.setup_status END, " +
+        "enabled=CASE WHEN COALESCE(CASE WHEN json_valid(agentsam_plugin_installations.config_json) THEN json_extract(agentsam_plugin_installations.config_json,'$.user_disabled') END,CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 1 ELSE 0 END)=1 THEN 0 ELSE excluded.enabled END, " +
+        "secret_ref=excluded.secret_ref,resource_scope_json=excluded.resource_scope_json, " +
+        "config_json=json_set(excluded.config_json,'$.user_disabled',COALESCE(CASE WHEN json_valid(agentsam_plugin_installations.config_json) THEN json_extract(agentsam_plugin_installations.config_json,'$.user_disabled') END,json_extract(excluded.config_json,'$.user_disabled'),CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 1 ELSE 0 END)), " +
+        "setup_status=CASE WHEN COALESCE(CASE WHEN json_valid(agentsam_plugin_installations.config_json) THEN json_extract(agentsam_plugin_installations.config_json,'$.user_disabled') END,CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 1 ELSE 0 END)=1 THEN 'disabled' ELSE excluded.setup_status END, " +
         "health_status=excluded.health_status,last_error_code=excluded.last_error_code, " +
         "composer_visible=excluded.composer_visible,settings_visible=excluded.settings_visible,updated_at=unixepoch()",
       ).bind(
@@ -206,6 +218,7 @@ export async function updateLocalStudioPluginPreferences(env, accountId, pluginI
     enabled: value.enabled,
     composerVisible: value.composer_visible,
     settingsVisible: value.settings_visible,
+    userInitiated: true,
   });
 }
 

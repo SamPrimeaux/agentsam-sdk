@@ -149,6 +149,9 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
   const oauthState={verifier,clientSecret:client.clientSecret,
     tokenEndpointAuthMethod:client.tokenEndpointAuthMethod,identityMode:entry.identityMode,standard:entry.standard};
   const sealed=await seal(env,oauthState,aadState(accountId,hash));
+  // Expired attempts are disposable; never clear another live authorization flow.
+  await env.DB.prepare(`DELETE FROM agentsam_plugin_oauth_states
+    WHERE account_id=? AND plugin_id=? AND expires_at<=?`).bind(accountId,pluginId,now()).run();
   await env.DB.prepare(`INSERT INTO agentsam_plugin_oauth_states (
     state_hash,account_id,plugin_id,client_id,verifier_ciphertext,scopes_json,resource_url,
     redirect_uri,source_client,expires_at
@@ -256,30 +259,41 @@ function checkedTools(tools,entry,granted){
   if(result.length===0)fail('plugin_oauth_no_authorized_tools');
   return result;
 }
-function toolStatements(db,entry,installed,accountId,tools){
+function toolStatements(db,entry,installed,accountId,tools,authorizationStateHash=null){
   const statements=[];
   for(const tool of tools){
     const name='remote_'+installed.id+'_'+tool.name.replace(/[^a-z0-9_]/gi,'_');
     const id='ast_'+crypto.randomUUID().replaceAll('-','').slice(0,16);
     const isWrite=!tool.permission.readOnly;
-    statements.push(db.prepare(`INSERT INTO agentsam_tools (
-      id,account_id,plugin_key,tool_key,tool_name,display_name,tool_category,
+    const columns=`id,account_id,plugin_key,tool_key,tool_name,display_name,tool_category,
       description,input_schema,output_schema,handler_config,intent_tags,
       risk_level,requires_approval,requires_confirmation,is_active,connector_visible,
-      connector_access_class,dispatch_target,handler_key,created_at,updated_at
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, ?,unixepoch(),unixepoch())`).bind(
+      connector_access_class,dispatch_target,handler_key,created_at,updated_at`;
+    const values=[
       id,accountId,installed.plugin_key,tool.name,name,
       String(tool.title||tool.permission.title||tool.name).slice(0,140),'integrations',
       String(tool.description||'').slice(0,700),JSON.stringify(tool.inputSchema),
       tool.outputSchema?JSON.stringify(tool.outputSchema):null,
       JSON.stringify({remote_tool:tool.name,server_url:entry.endpointUrl,required_scopes:tool.permission.requiredScopes||tool.permission.scopes,...(entry.generic?{generic:true}:{})}),
       JSON.stringify([installed.plugin_key]),isWrite?'high':'low',
-      isWrite?1:0,isWrite?1:0,1,1,isWrite?'write':'read','mcp',tool.name
-    ));
+      isWrite?1:0,isWrite?1:0,1,1,isWrite?'write':'read','mcp',tool.name,
+    ];
+    if(authorizationStateHash){
+      statements.push(db.prepare(`INSERT INTO agentsam_tools (${columns})
+        SELECT ${values.map(()=>'?').join(',')},unixepoch(),unixepoch()
+        WHERE EXISTS (
+          SELECT 1 FROM agentsam_plugin_oauth_states
+          WHERE state_hash=? AND account_id=? AND plugin_id=?
+            AND consumed_at IS NOT NULL AND expires_at>unixepoch()
+        )`).bind(...values,authorizationStateHash,accountId,installed.id));
+    }else{
+      statements.push(db.prepare(`INSERT INTO agentsam_tools (${columns})
+        VALUES (${values.map(()=>'?').join(',')},unixepoch(),unixepoch())`).bind(...values));
+    }
   }
   return statements;
 }
-async function finishAuthorizedConnection(env,pending,payload,oauthState,fetcher=fetch){
+async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHash,fetcher=fetch){
   if(typeof payload.access_token!=='string'||payload.access_token.length<20)fail('plugin_oauth_access_missing');
   const installed=await getOwnedCatalogPlugin(env.DB,pending.account_id,pending.plugin_id);
   const entry=catalogEntry(installed);
@@ -299,25 +313,37 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,fetcher
   const oauth=await oauthServer(pending.resource_url,boundFetch(env,fetcher),{
     allowMissingUserinfo:entry.identityMode==='oauth_state_bound',standard:entry.standard,
   });
+  const stateGuard=`EXISTS (
+    SELECT 1 FROM agentsam_plugin_oauth_states
+    WHERE state_hash=? AND account_id=? AND plugin_id=?
+      AND consumed_at IS NOT NULL AND expires_at>unixepoch()
+  )`;
   const statements=[
-    env.DB.prepare('DELETE FROM agentsam_tools WHERE account_id = ? AND plugin_key = ?').bind(pending.account_id,installed.plugin_key),
-    ...toolStatements(env.DB,entry,installed,pending.account_id,tools),
+    env.DB.prepare(`DELETE FROM agentsam_tools
+      WHERE account_id=? AND plugin_key=? AND ${stateGuard}`).bind(
+      pending.account_id,installed.plugin_key,stateHash,pending.account_id,pending.plugin_id
+    ),
+    ...toolStatements(env.DB,entry,installed,pending.account_id,tools,stateHash),
     env.DB.prepare(`INSERT INTO agentsam_plugin_oauth_grants (
       account_id,plugin_id,client_id,resource_url,issuer_url,credentials_ciphertext,scopes_json,expires_at
-    ) VALUES (?,?,?,?,?,?,?,?)
+    ) SELECT ?,?,?,?,?,?,?,? WHERE ${stateGuard}
     ON CONFLICT(account_id,plugin_id) DO UPDATE SET
       client_id=excluded.client_id,resource_url=excluded.resource_url,issuer_url=excluded.issuer_url,
       credentials_ciphertext=excluded.credentials_ciphertext,scopes_json=excluded.scopes_json,
       expires_at=excluded.expires_at,updated_at=unixepoch()`).bind(
       pending.account_id,pending.plugin_id,pending.client_id,pending.resource_url,oauth.issuer,
-      ciphertext,JSON.stringify(scopes),until
+      ciphertext,JSON.stringify(scopes),until,stateHash,pending.account_id,pending.plugin_id
     ),
     env.DB.prepare(`UPDATE agentsam_plugin_installations SET setup_status='connected',
       health_status='healthy',last_health_at=unixepoch(),last_healthy_at=unixepoch(),
       last_error_code=NULL,last_error_message=NULL,enabled=1,composer_visible=1,updated_at=unixepoch()
-      WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1'`).bind(pending.plugin_id,pending.account_id),
+      WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1' AND ${stateGuard}`).bind(
+      pending.plugin_id,pending.account_id,stateHash,pending.account_id,pending.plugin_id
+    ),
   ];
-  await env.DB.batch(statements);
+  const results=await env.DB.batch(statements);
+  const finalChanges=Number(results?.[results.length-1]?.meta?.changes??results?.[results.length-1]?.changes??0);
+  if(finalChanges!==1)fail('plugin_oauth_state_cancelled');
   return {plugin_key:installed.plugin_key,registered_tools:tools.length};
 }
 
@@ -364,8 +390,20 @@ export async function completePluginOAuth(env,request,fetcher=fetch){
   if(Number(consumed?.meta?.changes||0)!==1)fail('plugin_oauth_state_consumed');
   const oauthState=await unseal(env,pending.verifier_ciphertext,aadState(pending.account_id,hash));
   const token=await exchangeCode(pending,oauthState,code,boundFetch(env,fetcher));
-  const connected=await finishAuthorizedConnection(env,pending,token,oauthState,fetcher);
+  const connected=await finishAuthorizedConnection(env,pending,token,oauthState,hash,fetcher);
   return {...connected,source_client:pending.source_client};
+}
+async function readFreshPluginGrant(env,accountId,pluginId,previousCiphertext,resourceUrl){
+  const latest=await env.DB.prepare(
+    'SELECT resource_url,credentials_ciphertext,scopes_json,expires_at FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=? LIMIT 1'
+  ).bind(accountId,pluginId).first();
+  if(!latest||latest.resource_url!==resourceUrl||latest.credentials_ciphertext===previousCiphertext
+    ||Number(latest.expires_at||0)<=now()+90)return null;
+  const tokens=await unseal(env,latest.credentials_ciphertext,aadGrant(accountId,pluginId));
+  if(typeof tokens?.access_token!=='string'||!tokens.access_token)return null;
+  let scopes=[];
+  try{scopes=JSON.parse(latest.scopes_json||'[]')}catch{scopes=[]}
+  return {token:tokens.access_token,resource:latest.resource_url,scopes:Array.isArray(scopes)?scopes:[]};
 }
 export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch){
   const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
@@ -393,9 +431,18 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch)
     if(!tokens.client_secret)fail('plugin_oauth_client_secret_missing');
     body.set('client_secret',tokens.client_secret);
   }
-  const refreshed=await httpJson(server.token,{
-    method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:body.toString(),
-  },pluginFetch);
+  let refreshed;
+  try{
+    refreshed=await httpJson(server.token,{
+      method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:body.toString(),
+    },pluginFetch);
+  }catch(error){
+    // Another request may have rotated the refresh token while this request was
+    // in flight. Prefer its committed credential over reporting a false auth failure.
+    const winner=await readFreshPluginGrant(env,accountId,pluginId,grant.credentials_ciphertext,grant.resource_url).catch(()=>null);
+    if(winner)return winner;
+    throw error;
+  }
   if(typeof refreshed.access_token!=='string')fail('plugin_oauth_refresh_invalid');
   const owner={account_id:accountId,resource_url:grant.resource_url,scopes_json:grant.scopes_json};
   const scopes=await identityFor(refreshed,owner,entry,pluginFetch);
@@ -406,12 +453,17 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch)
     token_endpoint_auth_method:tokens.token_endpoint_auth_method||'none',
     identity_mode:entry.identityMode,
   },aadGrant(accountId,pluginId));
-  await env.DB.prepare(`UPDATE agentsam_plugin_oauth_grants
+  const expiresAt=now()+Math.min(86400,Math.max(60,Number(refreshed.expires_in||3600)));
+  const updated=await env.DB.prepare(`UPDATE agentsam_plugin_oauth_grants
     SET credentials_ciphertext=?,scopes_json=?,expires_at=?,updated_at=unixepoch()
-    WHERE account_id=? AND plugin_id=?`).bind(
-    sealed,JSON.stringify(scopes),
-    now()+Math.min(86400,Math.max(60,Number(refreshed.expires_in||3600))),accountId,pluginId
+    WHERE account_id=? AND plugin_id=? AND credentials_ciphertext=?`).bind(
+    sealed,JSON.stringify(scopes),expiresAt,accountId,pluginId,grant.credentials_ciphertext
   ).run();
+  if(Number(updated?.meta?.changes??updated?.changes??1)!==1){
+    const winner=await readFreshPluginGrant(env,accountId,pluginId,grant.credentials_ciphertext,grant.resource_url).catch(()=>null);
+    if(winner)return winner;
+    fail('plugin_oauth_refresh_race_lost');
+  }
   return {token:refreshed.access_token,resource:grant.resource_url,scopes};
 }
 /** Register one newly published remote tool for an already-connected installation. */
@@ -476,6 +528,9 @@ export async function runRemotePluginTool(env,accountId,tool,args,fetcher=fetch)
 export async function disconnectPublicPlugin(env,accountId,pluginId){
   const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
   await env.DB.batch([
+    // Cancel pending and in-flight callbacks before deleting this plugin's grant.
+    // finishAuthorizedConnection checks this state row inside its write batch.
+    env.DB.prepare('DELETE FROM agentsam_plugin_oauth_states WHERE plugin_id=? AND account_id=?').bind(pluginId,accountId),
     env.DB.prepare('DELETE FROM agentsam_tools WHERE plugin_key=? AND account_id=?').bind(installed.plugin_key,accountId),
     invalidatePendingPluginOAuthStatesStatement(env.DB, accountId, pluginId),
     env.DB.prepare('DELETE FROM agentsam_plugin_oauth_grants WHERE plugin_id=? AND account_id=?').bind(pluginId,accountId),

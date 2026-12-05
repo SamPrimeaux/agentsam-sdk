@@ -5,7 +5,12 @@ import {
   cloudflareConnectionSafeStatus,
   resolveCloudflareOAuthClient,
 } from '../src/index.js';
-import { handleCloudflareConnectionRequest } from '../src/routes.js';
+import {
+  buildCloudflareOAuthStateMetadata,
+  handleCloudflareConnectionRequest,
+  unionCloudflareScopes,
+} from '../src/routes.js';
+import { refreshCloudflareUserOauthToken } from '../src/credential.js';
 
 const permissionRegistry = {
   async getOAuthPermissionCatalog(providerKey) {
@@ -314,5 +319,116 @@ describe('cloudflare connector', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+
+  it('unions newly selected permission packs with previously granted scopes', () => {
+    const scopes = unionCloudflareScopes(
+      ['d1.read', 'offline_access', 'workers-scripts.read'],
+      ['images.write', 'd1.read'],
+    );
+    assert.deepEqual(scopes, [
+      'd1.read', 'offline_access', 'workers-scripts.read', 'images.write',
+    ]);
+    const metadata = buildCloudflareOAuthStateMetadata({
+      scopes,
+      selection: { packs: ['create'], capabilities: [], pluginKeys: ['cloudflare-images'] },
+      previouslyGrantedScopes: ['d1.read', 'workers-scripts.read'],
+    });
+    assert.deepEqual(metadata.previously_granted_scopes, ['d1.read', 'workers-scripts.read']);
+    assert.ok(metadata.requested_scopes.includes('images.write'));
+  });
+
+  it('refuses a reauthorization response that would remove another plugin pack grant', async () => {
+    const oauthState = new Map([[
+      'state_123',
+      {
+        ownerId: 'user_123',
+        verifier: 'verifier',
+        returnTo: '',
+        createdAt: Math.floor(Date.now() / 1000),
+        metadata: {
+          requested_scopes: ['d1.read', 'images.read'],
+          selected_account_id: 'abc123abc123abc123abc123abc123ab',
+        },
+      },
+    ]]);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (_input, init) => {
+      const body = new URLSearchParams(init.body);
+      assert.equal(body.get('client_secret'), null);
+      return new Response(JSON.stringify({
+        access_token: 'new-access-token-long-enough',
+        refresh_token: 'new-refresh-token-long-enough',
+        account_id: 'abc123abc123abc123abc123abc123ab',
+        scope: 'images.read',
+        expires_in: 3600,
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+
+    try {
+      const response = await handleCloudflareConnectionRequest(
+        new Request('https://agentsam.example/api/connections/cloudflare/callback?code=code_123&state=state_123'),
+        {
+          oauthState,
+          CLOUDFLARE_OAUTH_CLIENT_ID: 'real-client-id',
+        },
+        {
+          permissionRegistry: {
+            ...permissionRegistry,
+            async getActiveGrantedScopes() { return ['d1.read']; },
+          },
+        },
+      );
+      assert.equal(response.status, 302);
+      const location = new URL(response.headers.get('location'));
+      assert.equal(location.searchParams.get('result'), 'error');
+      assert.equal(location.searchParams.get('error'), 'cloudflare_existing_permissions_not_preserved');
+      assert.equal(oauthState.has('state_123'), false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+
+  it('does not persist a refresh response that drops scopes granted to other plugin packs', async () => {
+    const writes = [];
+    const env = {
+      CLOUDFLARE_OAUTH_CLIENT_ID: 'real-client-id',
+      DB: {
+        prepare(sql) {
+          return {
+            bind(...args) {
+              return {
+                async run() {
+                  writes.push({ sql, args });
+                  return { success: true, meta: { changes: 1 } };
+                },
+              };
+            },
+          };
+        },
+      },
+    };
+    const result = await refreshCloudflareUserOauthToken(env, 'user_123', {
+      account_identifier: 'abc123abc123abc123abc123abc123ab',
+      refresh_token_encrypted: 'encrypted-refresh-token',
+      scopes: 'offline_access d1.read workers-scripts.read',
+    }, {
+      decryptUserOauthToken: async () => 'refresh-token',
+      fetchImpl: async () => new Response(JSON.stringify({
+        access_token: 'new-access-token',
+        refresh_token: 'new-refresh-token',
+        scope: 'images.read',
+        expires_in: 3600,
+      }), { status: 200, headers: { 'content-type': 'application/json' } }),
+    });
+
+    assert.equal(result.ok, false);
+    assert.equal(result.error, 'cloudflare_refresh_scope_downgrade');
+    assert.equal(writes.length, 1);
+    assert.match(writes[0].sql, /last_refresh_error_code='scope_downgrade'/);
+    assert.ok(writes[0].sql.includes("END IS NULL"));
+    assert.equal(writes.some(write => write.sql.includes('INSERT INTO user_oauth_tokens')), false);
   });
 });

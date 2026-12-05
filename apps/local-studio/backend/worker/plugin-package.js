@@ -186,6 +186,7 @@ export async function applyPluginVersion(env, accountId, pluginId, bytes) {
 export async function uninstallCustomMcp(env, accountId, pluginId) {
   const row = await ownedDefinition(env.DB, accountId, pluginId);
   await env.DB.batch([
+    env.DB.prepare('DELETE FROM agentsam_plugin_oauth_states WHERE plugin_id=? AND account_id=?').bind(row.id,accountId),
     env.DB.prepare('DELETE FROM agentsam_tools WHERE plugin_key=? AND account_id=?').bind(row.plugin_key, accountId),
     invalidatePendingPluginOAuthStatesStatement(env.DB, accountId, row.id),
     env.DB.prepare('DELETE FROM agentsam_plugin_oauth_grants WHERE plugin_id=? AND account_id=?').bind(row.id, accountId),

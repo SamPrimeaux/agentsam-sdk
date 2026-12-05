@@ -38,10 +38,10 @@ Shape (migration 0024): `account_id` (accounts.id, `au_*`), `provider`, `account
 
 | Path | Behavior |
 |---|---|
-| `credential.js` | Reads `user_oauth_tokens` only |
-| `oauth-persist.js` | Canonical writer — scope union, supersede siblings, vault seal when available |
-| `routes.js` | Callback / disconnect / status → spine only; optional legacy migrate |
-| Host app | Passes `defaultCapabilities` into `handleCloudflareConnectionRequest` |
+| `credential.js` | Reads `user_oauth_tokens`; refresh refuses a scope downgrade |
+| `oauth-persist.js` | Canonical writer — persists the exact granted scope set and vault-sealed tokens; it does not invent a historical union |
+| `routes.js` | Builds the requested union from existing grants + newly selected packs, stores it with PKCE state, and rejects callbacks that drop existing scopes |
+| Host app | Passes the account-owned permission registry into `handleCloudflareConnectionRequest` |
 
 ## Provenance (`metadata_json`)
 
@@ -56,3 +56,16 @@ Shape (migration 0024): `account_id` (accounts.id, `au_*`), `provider`, `account
 |---|---|
 | `/api/connections/cloudflare/callback` | Resource connect → `user_oauth_tokens` |
 | `/api/oauth/cloudflare/callback` | Identity login (Sign in with Cloudflare) |
+
+## Plugin-pack isolation
+
+Cloudflare domain plugins are independent installations, not independent provider token rows.
+
+- `agentsam_plugins` owns the eight domain-plugin permission definitions and their scope packs.
+- `agentsam_plugin_installations` owns each account's enabled/disabled state and readiness for each pack and Cloudflare account.
+- `user_oauth_tokens` owns the shared Local Studio Cloudflare provider credential for that Cloudflare account.
+- `agentsam_plugin_oauth_grants` is for OAuth credentials issued by remote MCP/plugin servers; it is not the Cloudflare provider-token store.
+
+When a user authorizes another Cloudflare pack, the route requests the union of already-granted scopes and the newly selected pack. The callback must preserve all prior resource scopes before the shared token row can be replaced. A refresh response is not a consent operation and may not narrow the stored grant.
+
+Disabling one Cloudflare pack changes only that installation's `user_disabled` preference. It must not revoke the shared Cloudflare token or alter another pack's installation.

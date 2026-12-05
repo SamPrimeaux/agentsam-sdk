@@ -176,7 +176,10 @@ export async function loadCloudflareConnectionRecord(env, ownerId, options = {})
                 CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,
                 CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END
               ) = ?)
-            OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+            OR (
+              CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END IS NULL
+              AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+            )
           )
         LIMIT 1
       `).bind(ownerId, preferred, clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).first();
@@ -291,6 +294,38 @@ export async function refreshCloudflareUserOauthToken(env, ownerId, row, options
   const tokens = await tokenRes.json().catch(() => null);
   if (!tokens?.access_token) {
     return { ok: false, error: 'cloudflare_token_refresh_invalid' };
+  }
+  const refreshedScopeText = typeof tokens.scope === 'string' && tokens.scope.trim()
+    ? tokens.scope
+    : String(row.scopes || '');
+  const refreshedScopeSet = new Set(refreshedScopeText.split(/[\s,]+/).filter(Boolean));
+  const droppedExistingScopes = scopesFromRow(row).filter(scope =>
+    scope !== 'offline_access' && !refreshedScopeSet.has(scope)
+  );
+  if (droppedExistingScopes.length) {
+    // Refresh is not a consent operation. Never replace the stored provider
+    // credential with a narrower grant that disconnects another permission pack.
+    try {
+      await env.DB.prepare(`
+        UPDATE user_oauth_tokens
+        SET last_refresh_error_code='scope_downgrade',
+            refresh_failure_count=COALESCE(refresh_failure_count, 0) + 1,
+            updated_at=unixepoch()
+        WHERE account_id=? AND LOWER(provider)='cloudflare' AND account_identifier=?
+          AND (
+            (CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio'
+              AND COALESCE(
+                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,
+                CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END
+              ) = ?)
+            OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+          )
+      `).bind(ownerId, accountId, clientId, clientId).run();
+    } catch {
+      /* best effort */
+    }
+    console.warn('cloudflare_refresh_would_drop_existing_scopes', { count: droppedExistingScopes.length });
+    return { ok: false, error: 'cloudflare_refresh_scope_downgrade' };
   }
 
   const { upsertCloudflareUserOauthToken } = await import('./oauth-persist.js');
