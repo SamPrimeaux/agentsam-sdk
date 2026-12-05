@@ -152,6 +152,34 @@ const envFor=DB=>({
  STUDIO_HANDOFF_SECRET:'fixture-shared-studio-plugin-handoff-secret-long-enough-12345',
 });
 
+test('AgentSam RC requests dynamic read/write capability scopes and persists only the granted subset',async()=>{
+  const {DB,sqlite}=dbFixture();const env=envFor(DB);
+  const rc={
+    ...metadata,plugin_key:'agentsam-rc',scope_source:'agentsam_capabilities',
+    default_scope_policy:'active_non_mutating_capabilities',standard_mcp:true,first_party:true,
+    identity_mode:'oauth_state_bound',oauth_scopes:[],read_only_scopes:[],tool_permissions:[],
+  };
+  setDefinition(sqlite,rc);
+  const supported=['platform.read','terminal.read','terminal.execute','file.read','file.write'];
+  const defaults=['platform.read','terminal.read','file.read'];
+  const readOnly=mockFetcher({metadata:rc,scopesSupported:supported,defaultScopes:defaults});
+  const readStarted=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},readOnly.fetcher);
+  assert.deepEqual(new URL(readStarted.authorize_url).searchParams.get('scope').split(' '),defaults);
+
+  const elevated=mockFetcher({
+    metadata:rc,scopesSupported:supported,defaultScopes:defaults,
+    tokenScope:'platform.read',scopes:['platform.read'],tools:[],
+  });
+  const started=await beginPluginOAuth(env,accountId,pluginId,{allowWrites:true,callbackUrl},elevated.fetcher);
+  const state=new URL(started.authorize_url).searchParams.get('state');
+  assert.deepEqual(new URL(started.authorize_url).searchParams.get('scope').split(' '),supported);
+  await completePluginOAuth(env,new Request(callbackUrl+'?code=selected&state='+state),elevated.fetcher);
+  const grant=sqlite.prepare('SELECT scopes_json FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=?')
+    .get(accountId,pluginId);
+  assert.deepEqual(JSON.parse(grant.scopes_json),['platform.read']);
+  sqlite.close();
+});
+
 test('OAuth preserves an explicitly disabled plugin installation',async()=>{
   const {DB,sqlite}=dbFixture({installationEnabled:0});const env=envFor(DB);const {fetcher}=mockFetcher();
   const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
