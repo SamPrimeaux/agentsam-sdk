@@ -1,5 +1,5 @@
 import { Bot, Menu, Package, Search, ShoppingBag, BookOpen, Clock3, Files, House, Images, Lightbulb, MessageCircle, SquareCheckBig, UserRound, Users } from 'lucide-react';
-import { Nav, useNav } from '@inneranimalmedia/agentsam-nav';
+import { Nav, NavMoreGlyph, useNav } from '@inneranimalmedia/agentsam-nav';
 import { useNavigate } from '@tanstack/react-router';
 import { useWorkStore } from '@/lib/work/store';
 
@@ -8,7 +8,7 @@ import { useWorkStore } from '@/lib/work/store';
  * single floating dock. Work surfaces and global destinations never stack.
  */
 export function AgentSamLaunchDock() {
-  const { data, isMobile, open, setOpen } = useNav();
+  const { data, isMobile, open, setOpen, theme } = useNav();
   const navigate = useNavigate();
   const setSideOpen = useWorkStore((state) => state.setSideOpen);
   const sideOpen = useWorkStore(state => state.sideOpen);
@@ -24,6 +24,23 @@ export function AgentSamLaunchDock() {
   const libraryView = new URLSearchParams(routeSearch).get('view') || 'all';
   const storePath = installedAdminPage?.split('?')[0] || path;
   const storeRoute = ['/admin/store','/admin/pages','/admin/preferences','/admin/products','/admin/orders'].includes(storePath);
+  // Phones use the global three-icon bar. Keep merchant-specific navigation
+  // and desktop/tablet contextual docks intact.
+  if (isMobile && !storeRoute) {
+    if (sideOpen || open) return null;
+    const select = (href: string) => {
+      setOpen(false); setSideOpen(false);
+      if (href === '/admin/agentsam') useWorkStore.getState().setActiveApplication('agentsam');
+      data.onNavigate?.(href);
+    };
+    const product = data.productSwitcher?.options.find(item=>item.id==='agentsam');
+    const logo = theme==='light' ? product?.lightLogo ?? product?.logo : product?.logo;
+    return <Nav.LaunchDock label="Primary mobile navigation" items={[
+      {id:'home',label:'Home',icon:<House/>,active:path==='/admin/home',onSelect:()=>select('/admin/home')},
+      {id:'agentsam',label:'AgentSam',icon:logo ? <img src={logo} alt=""/> : <MessageCircle/>,active:conversationRoute,onSelect:()=>select('/admin/agentsam')},
+      {id:'more',label:'More',icon:<NavMoreGlyph/>,active:path!=='/admin/home'&&!conversationRoute,onSelect:()=>{data.onMobileNavigationSectionChange?.('more');setOpen(true);}},
+    ]}/>;
+  }
   // Conversation controls already live in the AgentSam header; do not create
   // a second Chat/Code switcher in the launch dock.
   if (conversationRoute) return null;

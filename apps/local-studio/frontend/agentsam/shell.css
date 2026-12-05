@@ -1408,7 +1408,7 @@
    foreground, with no second menu layout. */
 @media (max-width: 900px) {
   .agentsam-shell:not([data-embedded]) > .as-nav-sidenav-reserve { display:none; }
-  .agentsam-shell[data-conversation="true"] :is(.as-nav-launch-dock,.as-work-shortcuts) { display:none; }
+  .agentsam-shell[data-conversation="true"] :is(.as-nav-launch-dock:not([aria-label="Primary mobile navigation"]),.as-work-shortcuts) { display:none; }
   .agentsam-shell:not([data-embedded]) {
     --agentsam-mobile-push-width: min(80dvw,20rem);
   }
@@ -1765,4 +1765,11 @@
 .agentsam-companion-portrait img[data-companion-motion="true"] { transform:scale(1.16); }
 @media (prefers-reduced-motion:reduce) {
   .agentsam-companion-portrait img[data-companion-motion="true"] { transform:none; }
+}
+
+/* The phone's primary dock is a flex sibling, not a fixed floating overlay. */
+@media (max-width:900px) {
+  .agentsam-shell .agentsam-main:has(> .as-nav-launch-dock[aria-label="Primary mobile navigation"]) { padding-bottom:0; }
+  .agentsam-shell .agentsam-main:has(> .as-nav-launch-dock[aria-label="Primary mobile navigation"]) .agentsam-mobile-detached-composer { padding-bottom:10px; }
+  .agentsam-shell:has(input:focus,textarea:focus,[contenteditable="true"]:focus) .agentsam-main:has(> .as-nav-launch-dock[aria-label="Primary mobile navigation"]) { padding-bottom:env(safe-area-inset-bottom,0px); }
 }
