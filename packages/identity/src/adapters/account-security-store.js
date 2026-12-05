@@ -101,13 +101,13 @@ export function createAccountSecurityStore(db, config) {
           ).bind(userId).first();
         if (!row) return null;
         const meta = iam ? decodeMeta(row.meta_json) : {};
-        const avatarSource = meta.avatar_source === 'companion' ? 'companion'
-          : row.avatar_url ? 'photo' : null;
+        const avatarSource = meta.avatar_source === 'active-companion' || meta.avatar_source === 'companion'
+          ? meta.avatar_source : row.avatar_url ? 'photo' : null;
         return {
           id: String(row.id),
           email: String(row.email),
           displayName: row.display_name ?? null,
-          avatarUrl: row.avatar_url ?? null,
+          avatarUrl: avatarSource === "active-companion" ? meta.profile_photo_url ?? null : row.avatar_url ?? null,
           avatarSource,
           avatarCompanionId: avatarSource === 'companion' ? meta.avatar_companion_id ?? null : null,
           profilePhotoUrl: meta.profile_photo_url ?? (avatarSource === 'photo' ? row.avatar_url ?? null : null),
@@ -143,12 +143,12 @@ export function createAccountSecurityStore(db, config) {
           if (Object.keys(metaPatch).length) {
             const current = await db.prepare(`SELECT avatar_url, meta_json FROM accounts WHERE id = ? LIMIT 1`).bind(accountId).first();
             const meta = decodeMeta(current?.meta_json);
-            if (metaPatch.avatarSource === 'companion') {
-              if (!meta.profile_photo_url && meta.avatar_source !== 'companion' && current?.avatar_url) {
+            if (metaPatch.avatarSource === 'companion' || metaPatch.avatarSource === 'active-companion') {
+              if (!meta.profile_photo_url && !['companion', 'active-companion'].includes(meta.avatar_source) && current?.avatar_url) {
                 meta.profile_photo_url = current.avatar_url;
               }
-              meta.avatar_source = 'companion';
-              meta.avatar_companion_id = metaPatch.avatarCompanionId ?? null;
+              meta.avatar_source = metaPatch.avatarSource;
+              meta.avatar_companion_id = metaPatch.avatarSource === 'companion' ? metaPatch.avatarCompanionId ?? null : null;
             } else if (metaPatch.avatarSource === 'photo') {
               if ('profilePhotoUrl' in metaPatch) meta.profile_photo_url = metaPatch.profilePhotoUrl;
               else if ('avatarUrl' in patch) meta.profile_photo_url = patch.avatarUrl;

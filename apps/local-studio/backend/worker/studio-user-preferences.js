@@ -228,7 +228,23 @@ export async function handleStudioAccountAvatar(request, env, accountId, userId 
  }
  const row = await env.DB.prepare(`SELECT ui_preferences_json FROM agentsam_user_ui_preferences WHERE account_id = ? LIMIT 1`).bind(accountId).first();
  const existing = decode(row?.ui_preferences_json);
- if (request.method === "GET") return answer({ ok: true, ...accountAvatarPreference(existing) });
+ if (request.method === "GET") {
+  const preference = accountAvatarPreference(existing);
+  const row = await env.DB.prepare("SELECT meta_json FROM accounts WHERE id = ? LIMIT 1").bind(accountId).first();
+  const meta = decode(row?.meta_json);
+  // The current profile selection is account-owned; leave legacy preferences readable.
+  if (meta.avatar_source === "active-companion") {
+   const active = normalizeCompanionSettings(existing.inneranimal_companions).activeId;
+   return answer({
+    ok: true, mode: "companion", follows_active: true,
+    avatar_url: normalizeAccountAvatar(meta.profile_photo_url) ?? null,
+    companion_url: BUILT_IN_COMPANION_IDS.has(active)
+     ? '/brand/inneranimal-companions/v1/' + active + '/avatars/' + active + '-portrait-256.png'
+     : preference.companion_url,
+   });
+  }
+  return answer({ ok: true, ...preference });
+ }
  const input = await request.json().catch(() => null);
  if (!input || typeof input !== "object" || Array.isArray(input) || !("avatar_url" in input || "mode" in input)) {
   return answer({ ok: false, error: "avatar_invalid" }, 400);

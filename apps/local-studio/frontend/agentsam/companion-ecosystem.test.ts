@@ -98,7 +98,8 @@ test('Chat/Work stays in AgentSam while Code uses the shared shell and corner co
   assert.match(shell, /id="agentsam-chat-header-mode-slot"/);
   assert.doesNotMatch(shell, /HostedGlobalModeHeader/);
   assert.match(page, /const globalModeControl = isAgentSamConversationRoute && empty \?/);
-  assert.match(page, /const activeCompanionControl = isAgentSamConversationRoute && !empty && !isMobile/);
+  assert.match(page, /const activeCompanionControl = isAgentSamConversationRoute && !empty \? <button/);
+  assert.match(page, /state\.openSideTab\('companion'\)/);
   assert.match(page, /const headerActions = isMobile && empty \? <IconAction label="New chat"/);
   assert.match(page, /createPortal\(globalModeControl \|\| activeCompanionControl, globalHeaderTargets\.mode\)/);
   assert.match(page, /createPortal\(chatHeaderActions, globalHeaderTargets\.actions\)/);
@@ -130,7 +131,8 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   assert.match(shell, /window\.matchMedia\('\(max-width: 767px\)'\)/);
   assert.match(shell, /data-side-stage=\{state\.sideOpen/);
   assert.match(shell, /useShellSideStageLayout\(compactViewport\)/);
-  assert.match(sideLayout, /if \(compactViewport && sideOpen\) setSideOpen\(false\);/);
+  assert.match(sideLayout, /if \(compactViewport && sideOpen && !isCompactPreviewKind\(activeSideTab\?\.kind\)\) setSideOpen\(false\);/);
+  assert.match(shell, /<Dialog open=\{Boolean\(compactPreview\)\}/);
   assert.match(sideLayout, /agentsam\.studio\.filesPanelWidth/);
   assert.match(sideLayout, /filesWorkspaceActive/);
   assert.match(shell, /state\.sideOpen && !compactViewport && resolvedSideDock === 'left'/);

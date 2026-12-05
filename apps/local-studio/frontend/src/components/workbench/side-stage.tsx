@@ -17,6 +17,8 @@ import { Composer } from "@/components/workbench/composer";
 import { GoalGuruHost } from "@/components/goals/GoalGuruHost";
 import { MessageList } from "@/components/workbench/thread";
 import { BrowserStage } from "@/components/workbench/browser";
+import { CompanionStage } from "../../../agentsam/CompanionStage";
+import { ConversationDocumentStage } from "@/components/workbench/conversation-document-stage";
 import { FilesStage } from "@/components/workbench/files";
 import { ArtifactsStage } from "@/components/workbench/artifacts";
 import { AppLibraryStage } from "@/components/workbench/app-library-stage";
@@ -442,6 +444,8 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
             </div>
           </div>;
         })}
+        {tab?.kind === "companion" ? <CompanionStage /> : null}
+        {tab?.kind === "document-preview" ? <ConversationDocumentStage tab={tab} /> : null}
         {tab?.kind === "artifacts" ? <ArtifactsStage tab={tab} /> : null}
         {tab?.kind === "app" ? <AppPreviewStage tab={tab} /> : null}
         {tab?.kind === "design" ? (

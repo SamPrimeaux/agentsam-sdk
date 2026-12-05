@@ -120,11 +120,13 @@ const SIDE_TITLES: Record<SideKind, string> = {
   design: "Canvas",
   data: "Data",
   plugin: "Plugin",
+  companion: "Companion",
+  "document-preview": "Document preview",
 };
 
 /** Tools that keep one tab; opening them again focuses the existing tab. */
 const SINGLETON_SIDE_KINDS = new Set<SideKind>([
-  "files", "artifacts", "deploy", "goal", "terminal", "database", "apps", "design", "plugin",
+  "files", "artifacts", "deploy", "goal", "terminal", "database", "apps", "design", "plugin", "companion", "document-preview",
 ]);
 
 function newSideTab(kind: SideKind, extra?: Partial<SideTab>): SideTab {

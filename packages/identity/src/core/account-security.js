@@ -142,7 +142,7 @@ export function validateProfilePatch(body = {}) {
         return { ok: false, error: 'avatar_url_must_be_https', field: camel };
       }
     }
-    if (camel === 'avatarSource' && value && !['photo', 'companion'].includes(value)) {
+    if (camel === 'avatarSource' && value && !['photo', 'companion', 'active-companion'].includes(value)) {
       return { ok: false, error: 'avatar_source_invalid', field: camel };
     }
     if (camel === 'avatarCompanionId' && value && !/^[a-z0-9][a-z0-9._:-]{0,119}$/i.test(value)) {
@@ -159,6 +159,12 @@ export function validateProfilePatch(body = {}) {
       }
     }
     patch[camel] = value || null;
+  }
+  // Following the active companion changes presentation, not the stored photo.
+  if (patch.avatarSource === 'active-companion') {
+    delete patch.avatarUrl;
+    delete patch.profilePhotoUrl;
+    patch.avatarCompanionId = null;
   }
   return { ok: true, patch };
 }

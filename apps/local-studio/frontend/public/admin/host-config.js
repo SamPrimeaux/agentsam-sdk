@@ -294,7 +294,7 @@
   function resolvedProfileAvatar(profile) {
     const pref = avatarAccountId === profile?.id ? accountAvatarPreference : null;
     if (pref?.mode === 'initials') return null;
-    if (pref?.mode === 'companion') return safeAvatarUrl(pref.companion_url) || null;
+    if (pref?.mode === 'companion') return safeAvatarUrl(pref.companion_url) || (pref.follows_active ? safeAvatarUrl(pref.avatar_url) : null);
     return safeAvatarUrl(pref?.avatar_url || profile?.avatar_url) ||
       (pref?.mode !== 'photo' ? safeAvatarUrl(pref?.companion_url) : null) || null;
   }
@@ -329,7 +329,7 @@
     updateSharedNavigation();
     window.dispatchEvent(new Event('agentsam:account-avatar-changed'));
   }
-  for (const eventName of ['agentsam:companions-changed','agentsam:account-avatar-changed']) {
+  for (const eventName of ['agentsam:companions-changed','agentsam:account-avatar-changed','agentsam:account-profile-changed']) {
     window.addEventListener(eventName, () => void refreshProfileAvatar(window.__shellUser, true));
   }
   window.addEventListener('focus', () => void refreshProfileAvatar(window.__shellUser, true));
@@ -378,7 +378,7 @@
       destinations: [...(workspaceNavigation().codeDestination ? [workspaceNavigation().codeDestination] : []), ...[...nav.main.filter(entry => entry.id !== 'projects'), { id: 'sales-channels', label: 'Sales channels', icon: 'store', children: nav.channels },
         { id: 'installed-apps', label: 'Apps', icon: 'apps', children: nav.apps }, ...(nav.utilities || [])].map(toDestination)],
       account: { id: profile.id || 'local', name: profile.id ? profile.display_name || profile.email || 'Account' : 'Local account',
-        avatar: resolvedProfileAvatar(profile) || undefined, plan: profile.id ? profile.email || 'Personal workspace' : 'Sign in required' },
+        avatar: resolvedProfileAvatar(profile) || undefined, avatarKind: accountAvatarPreference?.mode === "companion" ? "companion" : undefined, plan: profile.id ? profile.email || 'Personal workspace' : 'Sign in required' },
       accountActions: [
         { id:'stores',label:'Stores',icon:window.AgentSamNav?.navIcon?.('store'),children:[
           ...sitesForMenu.map(site => ({id:'store-' + site.id,
@@ -387,7 +387,8 @@
           {id:'store-create',label:'Create store',separatorBefore:sitesForMenu.length > 0,onSelect:() => openCreateMerchantStore()}
         ]},
         { id:'account',label:'Account',icon:window.AgentSamNav?.navIcon?.('user'),onSelect:() => navigateHost('/admin/settings/general') },
-        ...(profile.id ? [{id:'profile-appearance',label:'Profile appearance',children:[
+        ...(profile.id && accountAvatarPreference?.follows_active ? [{id:'profile-appearance',label:'Profile appearance',onSelect:() => navigateHost('/admin/settings/general?view=account')}] :
+          profile.id ? [{id:'profile-appearance',label:'Profile appearance',children:[
           ['auto','Profile image or active companion'],['photo','My profile image'],['companion','Active companion'],['initials','My initials']
         ].map(([mode,label])=>({id:'avatar-'+mode,label,icon:(accountAvatarPreference?.mode || 'auto')===mode ? window.AgentSamNav?.navIcon?.('check') : undefined,onSelect:()=>void selectProfileAvatarMode(mode).catch(()=>window.alert('Profile appearance could not be saved. Please try again.'))}))}] : []),
         { id:'settings',label:'Settings',onSelect:() => navigateHost('/admin/settings/general') },

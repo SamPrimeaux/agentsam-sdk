@@ -323,6 +323,19 @@ describe('account self-service API', () => {
     assert.equal(avatarProfile.avatarSource, 'companion');
     assert.equal(avatarProfile.avatarCompanionId, 'geaux');
     assert.equal(avatarProfile.profilePhotoUrl, photoUrl);
+    const follow = validateProfilePatch({
+      avatarSource: 'active-companion', avatarUrl: '/brand/should-not-replace.png',
+      profilePhotoUrl: null, avatarCompanionId: 'geaux',
+    });
+    assert.deepEqual(follow, { ok: true, patch: { avatarSource: 'active-companion', avatarCompanionId: null } });
+    await adapter.updateAccountProfile(owner.user.id, follow.patch);
+    avatarProfile = await adapter.getAccountProfile(owner.user.id);
+    assert.equal(avatarProfile.avatarSource, 'active-companion');
+    assert.equal(avatarProfile.avatarCompanionId, null);
+    assert.equal(avatarProfile.profilePhotoUrl, photoUrl);
+    assert.equal(avatarProfile.avatarUrl, photoUrl, 'non-Studio clients receive the saved photo fallback');
+    assert.match(sqlite.prepare("SELECT avatar_url FROM accounts WHERE id = ?").get(owner.user.id).avatar_url, /geaux-avatar-128\.png$/);
+
     await adapter.updateAccountProfile(owner.user.id, {
       avatarUrl: photoUrl, avatarSource: 'photo', avatarCompanionId: null,
     });
