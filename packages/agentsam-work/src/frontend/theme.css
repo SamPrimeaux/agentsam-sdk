@@ -2780,6 +2780,15 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
 .aw-project-context-files button strong { overflow: hidden; font-size: 10px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
 .aw-project-context-files button > svg,
 .aw-project-scheduled-item > svg { color: var(--agentsam-work-muted); }
+.aw-project-context-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.aw-project-context-attachments { display: grid; gap: 8px; }
+.aw-project-context-attachments > strong { font-size: 11px; font-weight: 600; }
+.aw-project-context-attachment-list { display: grid; gap: 5px; }
+.aw-project-context-attachment { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 8px; border: 1px solid var(--agentsam-work-border); border-radius: 8px; background: var(--agentsam-work-panel-subtle); }
+.aw-project-context-attachment > svg { flex: none; color: var(--agentsam-work-muted); }
+.aw-project-context-attachment__name { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.aw-project-context-attachment__name strong { overflow: hidden; font-size: 10px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.aw-project-context-attachment__name small { color: var(--agentsam-work-muted); font-size: 9px; }
 .aw-project-scheduled-item { grid-template-columns: minmax(0, 1fr) auto; width: 100%; }
 .aw-project-scheduled-item span { display: grid; gap: 3px; min-width: 0; }
 .aw-project-scheduled-item strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
@@ -3591,6 +3600,12 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
   background: var(--agentsam-work-panel);
   box-shadow: 0 24px 80px color-mix(in srgb, var(--agentsam-work-text) 42%, transparent);
 }
+
+.aw-create-project-dialog {
+  width: min(440px, 100%);
+  max-height: min(88dvh, 620px);
+  border-radius: 14px;
+}
 .aw-create-project-dialog__head,
 .aw-schedule-dialog__head {
   display: flex;
@@ -3601,10 +3616,11 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
   padding: 0 17px;
   border-bottom: 1px solid var(--agentsam-work-border);
 }
-.aw-create-project-dialog__head h2,
+.aw-create-project-dialog__head { min-height: 53px; padding: 0 18px; border-bottom: 0; }
+.aw-create-project-dialog__head h2 { margin: 0; font-size: 15px; font-weight: 620; }
 .aw-schedule-dialog__head h2 { margin: 0; font-size: 13px; font-weight: 620; letter-spacing: -.01em; }
-.aw-create-project-dialog__form { display: grid; gap: 17px; padding: 18px 17px 15px; overflow-y: auto; }
-.aw-create-project-field { display: grid; gap: 7px; color: var(--agentsam-work-text); font-size: 11px; font-weight: 560; }
+.aw-create-project-dialog__form { display: grid; gap: 16px; padding: 0 18px 17px; overflow-y: auto; }
+.aw-create-project-field { display: grid; gap: 8px; color: var(--agentsam-work-text); font-size: 12px; font-weight: 560; }
 .aw-create-project-field input,
 .aw-create-project-field textarea {
   width: 100%;
@@ -3620,21 +3636,19 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
   resize: vertical;
 }
 .aw-create-project-field input { height: 36px; }
+.aw-create-project-field textarea { min-height: 66px; line-height: 1.45; }
 .aw-create-project-field input:focus,
 .aw-create-project-field textarea:focus { border-color: color-mix(in srgb, var(--agentsam-work-accent) 70%, var(--agentsam-work-border)); box-shadow: 0 0 0 2px var(--agentsam-work-accent-soft); }
 .aw-create-project-field input::placeholder,
 .aw-create-project-field textarea::placeholder { color: var(--agentsam-work-muted); opacity: .8; }
 .aw-create-project-context {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding-top: 1px;
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding-top: 0;
 }
-.aw-create-project-context > div { display: grid; gap: 4px; min-width: 0; }
-.aw-create-project-context strong { font-size: 11px; font-weight: 560; }
+.aw-create-project-context strong { font-size: 12px; font-weight: 560; }
 .aw-create-project-context strong span { margin-left: 4px; color: var(--agentsam-work-muted); font-weight: 400; }
-.aw-create-project-context small { color: var(--agentsam-work-muted); font-size: 10px; line-height: 1.4; }
 .aw-create-project-context__toggle {
   display: inline-flex;
   flex: none;
@@ -3645,11 +3659,18 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
   border: 1px solid var(--agentsam-work-border);
   border-radius: 8px;
   color: var(--agentsam-work-text);
-  background: transparent;
-  font-size: 10px;
+  background: var(--agentsam-work-panel-subtle);
+  font-size: 11px;
   cursor: pointer;
 }
 .aw-create-project-context__toggle:hover { background: var(--agentsam-work-panel-subtle); }
+.aw-create-project-context__toggle:disabled { opacity: .5; cursor: not-allowed; }
+.aw-create-project-context-list { display: grid; gap: 5px; margin-top: -6px; }
+.aw-create-project-context-file { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 8px; border: 1px solid var(--agentsam-work-border); border-radius: 8px; background: var(--agentsam-work-panel-subtle); }
+.aw-create-project-context-file > svg { flex: none; color: var(--agentsam-work-muted); }
+.aw-create-project-context-file__name { display: grid; flex: 1; min-width: 0; gap: 2px; }
+.aw-create-project-context-file__name strong { overflow: hidden; font-size: 11px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.aw-create-project-context-file__name small { color: var(--agentsam-work-muted); font-size: 9px; }
 .aw-create-project-dialog__foot,
 .aw-schedule-dialog__foot {
   display: flex;
@@ -3659,13 +3680,14 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
   padding-top: 12px;
   border-top: 1px solid var(--agentsam-work-border);
 }
+.aw-create-project-dialog__foot { padding-top: 2px; border-top: 0; }
 .aw-create-project-cancel {
   min-height: 32px;
   padding: 0 11px;
   border: 1px solid transparent;
   border-radius: 8px;
-  color: var(--agentsam-work-muted);
-  background: transparent;
+  color: var(--agentsam-work-text);
+  background: var(--agentsam-work-panel-subtle);
   font-size: 11px;
   cursor: pointer;
 }
@@ -4102,7 +4124,7 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
 
 .aw-project-detail[data-active-tab="home"] .aw-project-workspace {
   width: 100%;
-  max-width: 780px;
+  max-width: 920px;
   margin: 22px auto 0;
   padding: 0;
 }
@@ -4124,7 +4146,7 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
 .aw-project-detail[data-active-tab="home"] .aw-project-identity__copy h1 {
   margin: 0 0 5px;
   color: var(--agentsam-work-text);
-  font-family: Georgia, "Times New Roman", serif;
+  font-family: var(--nav-font-display, var(--nav-font, var(--font-sans, ui-sans-serif, system-ui, sans-serif)));
   font-size: 21px;
   font-weight: 400;
   letter-spacing: -.015em;
@@ -4143,10 +4165,10 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
 }
 .aw-project-detail[data-active-tab="home"] .aw-project-home-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 210px;
+  grid-template-columns: minmax(0, 1fr) 260px;
   align-items: start;
   gap: 34px;
-  max-width: 780px;
+  max-width: 920px;
   margin: 0 auto;
 }
 .aw-project-detail[data-active-tab="home"] .aw-project-home-main {
@@ -4386,11 +4408,11 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
   .aw-project-detail[data-active-tab="home"] .aw-project-model-control > button { padding: 0 3px; font-size: 8px; }
 }
 
-.aw-project-detail[data-active-tab="home"] .aw-project-workspace { max-width: 720px; }
+.aw-project-detail[data-active-tab="home"] .aw-project-workspace { max-width: 920px; }
 .aw-project-detail[data-active-tab="home"] .aw-project-home-layout {
   width: 100%;
-  max-width: 720px;
-  grid-template-columns: minmax(0, 1fr) 210px;
+  max-width: 920px;
+  grid-template-columns: minmax(0, 1fr) 260px;
   gap: 34px;
 }
 .aw-project-detail[data-active-tab="home"] .aw-project-session-composer {

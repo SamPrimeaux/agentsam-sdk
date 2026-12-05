@@ -3,12 +3,14 @@ import {
   ArrowRight,
   ArrowUpRight,
   CalendarClock,
+  Brain,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   Clock3,
   Copy,
+  Download,
   ExternalLink,
   FileText,
   FolderOpen,
@@ -20,6 +22,7 @@ import {
   Pin,
   Plus,
   Star,
+  Trash2,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -30,6 +33,7 @@ import type {
   WorkNavigate,
   WorkProject,
   WorkProjectChat,
+  WorkProjectContextFile,
   WorkProjectInsights,
   WorkTicket,
   WorkTicketInput,
@@ -61,6 +65,12 @@ type PreviewScheduledTask = {
   autonomy: string;
 };
 
+function formatContextFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function projectSessionDate(timestamp: number): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return "";
@@ -86,6 +96,7 @@ export function ProjectDetailSurface({
   onOpenTicket,
   onCreateTicket,
   chatHost,
+  contextOwnerId = "",
   knowledgeAction,
   navigationToggle,
   mediaLibraryHref,
@@ -101,7 +112,8 @@ export function ProjectDetailSurface({
   onNavigate: WorkNavigate;
   onOpenTicket?: (ticket: WorkTicket) => void;
   onCreateTicket?: (defaults?: WorkTicketInput) => void;
-  chatHost?: Pick<WorkHost, "listProjectChats" | "listAssignableChats" | "assignProjectChat" | "createProjectChat" | "projectInsights" | "projectTimer" | "projectApps" | "openArtifact" | "workflowProjects">;
+  chatHost?: Pick<WorkHost, "listProjectChats" | "listAssignableChats" | "assignProjectChat" | "createProjectChat" | "projectInsights" | "projectTimer" | "projectApps" | "openArtifact" | "workflowProjects" | "stageProjectContextFiles" | "removeProjectContextFiles" | "downloadProjectContextFile">;
+  contextOwnerId?: string;
   knowledgeAction?: ReactNode;
   navigationToggle?: ReactNode;
   mediaLibraryHref?: string;
@@ -137,7 +149,11 @@ export function ProjectDetailSurface({
   const [instructionsError, setInstructionsError] = useState("");
   const [contextComposerOpen, setContextComposerOpen] = useState(false);
   const [contextDraft, setContextDraft] = useState("");
-  const [localContextEntries, setLocalContextEntries] = useState<string[]>([]);
+  const [contextSaving, setContextSaving] = useState(false);
+  const [contextError, setContextError] = useState("");
+  const [contextFilesBusy, setContextFilesBusy] = useState(false);
+  const [contextFilesError, setContextFilesError] = useState("");
+  const contextFilesInputRef = useRef<HTMLInputElement>(null);
 
   const projectApps = chatHost?.projectApps?.(project) ?? [];
   const projectArtifacts = useMemo(
@@ -190,7 +206,10 @@ export function ProjectDetailSurface({
   useEffect(() => {
     setInstructionsDraft(project.objective ?? "");
     setInstructionsError("");
-    setLocalContextEntries([]);
+    setContextDraft(project.description ?? "");
+    setContextError("");
+    setContextFilesError("");
+    setContextFilesBusy(false);
     setContextComposerOpen(false);
     setScheduledTasks([]);
   }, [project.id]);
@@ -250,7 +269,7 @@ export function ProjectDetailSurface({
     setChatError("");
     try {
       const message = initialMessage.trim();
-      const chatId = await chatHost.createProjectChat(project.id, message || undefined);
+      const chatId = await chatHost.createProjectChat(project.id, message || undefined, project.contextFiles ?? []);
       setChatDraft("");
       onNavigate("/chats/" + encodeURIComponent(chatId) + "?project=" + encodeURIComponent(project.id));
     } catch (cause) {
@@ -303,6 +322,81 @@ export function ProjectDetailSurface({
       setInstructionsError(cause instanceof Error ? cause.message : "Could not save project instructions");
     } finally {
       setInstructionsSaving(false);
+    }
+  }
+
+  async function saveContext() {
+    if (!actions.updateProject || contextSaving) return;
+    setContextSaving(true);
+    setContextError("");
+    try {
+      await actions.updateProject(project.id, { description: contextDraft.trim() });
+      setContextComposerOpen(false);
+      setPanel(null);
+      setToast("Project notes saved");
+    } catch (cause) {
+      setContextError(cause instanceof Error ? cause.message : "Could not save project notes");
+    } finally {
+      setContextSaving(false);
+    }
+  }
+
+  async function addContextFiles(files: File[]) {
+    if (!files.length || contextFilesBusy) return;
+    if (!actions.updateProject || !chatHost?.stageProjectContextFiles || !contextOwnerId) {
+      setContextFilesError("Project file attachments are unavailable for this project.");
+      return;
+    }
+    if ((project.contextFiles?.length ?? 0) + files.length > 20) {
+      setContextFilesError("A project can include up to 20 context files.");
+      return;
+    }
+    setContextFilesBusy(true);
+    setContextFilesError("");
+    let staged: WorkProjectContextFile[] = [];
+    try {
+      staged = await chatHost.stageProjectContextFiles(files, contextOwnerId);
+      await actions.updateProject(project.id, {
+        contextFiles: [...(project.contextFiles ?? []), ...staged],
+      });
+      setToast(staged.length === 1 ? "Context file added" : `${staged.length} context files added`);
+    } catch (cause) {
+      if (staged.length && chatHost.removeProjectContextFiles) {
+        await chatHost.removeProjectContextFiles(staged, contextOwnerId).catch(() => undefined);
+      }
+      setContextFilesError(cause instanceof Error ? cause.message : "Could not add project context files");
+    } finally {
+      setContextFilesBusy(false);
+    }
+  }
+
+  async function removeContextFile(file: WorkProjectContextFile) {
+    if (!actions.updateProject || contextFilesBusy) return;
+    setContextFilesBusy(true);
+    setContextFilesError("");
+    try {
+      await actions.updateProject(project.id, {
+        contextFiles: (project.contextFiles ?? []).filter((item) => item.id !== file.id),
+      });
+      // Keep the stored bytes: existing project conversations may still reference this attachment.
+      setToast("Context file removed from project");
+    } catch (cause) {
+      setContextFilesError(cause instanceof Error ? cause.message : "Could not remove project context file");
+    } finally {
+      setContextFilesBusy(false);
+    }
+  }
+
+  async function downloadContextFile(file: WorkProjectContextFile) {
+    if (!chatHost?.downloadProjectContextFile || !contextOwnerId) {
+      setContextFilesError("This project file is unavailable on this device.");
+      return;
+    }
+    setContextFilesError("");
+    try {
+      await chatHost.downloadProjectContextFile(file, contextOwnerId);
+    } catch (cause) {
+      setContextFilesError(cause instanceof Error ? cause.message : "Could not download project context file");
     }
   }
 
@@ -557,24 +651,23 @@ export function ProjectDetailSurface({
 
               <aside className="aw-project-sidebar" aria-label="Project details and resources">
                 <section className="aw-project-sidebar-card aw-project-resources">
-                  <header><h2>Workspace</h2></header>
                   <button type="button" className="aw-project-resource-row" onClick={() => setPanel("instructions")}>
                     <span className="aw-project-resource-row__icon"><FileText size={16}/></span>
-                    <span><strong>Instructions</strong><small>{project.description || project.objective ? "Guidance and objectives" : "Add project guidance"}</small></span>
-                    <small>{project.description || project.objective ? "View" : "Add"}</small>
+                    <span><strong>Instructions</strong><small>{project.objective ? "Project guidance" : "Add project guidance"}</small></span>
+                    <small>{project.objective ? "View" : "Add"}</small>
                   </button>
                   <button type="button" className="aw-project-resource-row" onClick={() => setPanel("context")}>
                     <span className="aw-project-resource-row__icon"><FolderOpen size={16}/></span>
-                    <span><strong>Context</strong><small>{projectArtifacts.length ? `${projectArtifacts.length} linked files` : "Files and project links"}</small></span>
-                    <small>{projectArtifacts.length ? "View" : "Add"}</small>
+                    <span><strong>Context</strong><small>{projectArtifacts.length ? `${projectArtifacts.length} linked files` : project.description ? "Project notes and references" : "Files, links and notes"}</small></span>
+                    <small>{projectArtifacts.length || project.description ? "View" : "Add"}</small>
                   </button>
                   <button type="button" className="aw-project-resource-row" onClick={() => setPanel("memory")}>
-                    <span className="aw-project-resource-row__icon"><GitBranch size={16}/></span>
+                    <span className="aw-project-resource-row__icon"><Brain size={16}/></span>
                     <span><strong>Memory</strong><small>{insights?.rules?.title || "Project-specific knowledge"}</small></span>
                     <small>View</small>
                   </button>
                   <button type="button" className="aw-project-resource-row" onClick={() => setPanel("scheduled")}>
-                    <span className="aw-project-resource-row__icon"><CalendarClock size={16}/></span>
+                    <span className="aw-project-resource-row__icon"><Clock3 size={16}/></span>
                     <span><strong>Scheduled</strong><small>{upcoming.length ? `${upcoming.length} upcoming item${upcoming.length === 1 ? "" : "s"}` : "Scheduled tasks and reminders"}</small></span>
                     <small>{actions.createEvent ? "Add" : "View"}</small>
                   </button>
@@ -706,30 +799,64 @@ export function ProjectDetailSurface({
       {panel === "context" ? (
         <Drawer
           title="Context"
-          onClose={() => { setPanel(null); setContextComposerOpen(false); setContextDraft(""); }}
-          footer={<button type="button" className="aw-btn aw-btn--primary" onClick={() => setContextComposerOpen((open) => !open)}><Plus size={14}/> Add context</button>}
+          onClose={() => { setPanel(null); setContextComposerOpen(false); setContextDraft(""); setContextError(""); setContextFilesError(""); }}
+          footer={contextComposerOpen ? (
+            <>
+              <button type="button" className="aw-btn" disabled={contextSaving} onClick={() => { setContextComposerOpen(false); setContextError(""); }}>Cancel</button>
+              <button type="button" className="aw-btn aw-btn--primary" disabled={contextSaving || !canEdit} onClick={() => void saveContext()}>{contextSaving ? "Saving…" : "Save notes"}</button>
+            </>
+          ) : canEdit ? (
+            <div className="aw-project-context-actions">
+              <button type="button" className="aw-btn aw-btn--primary" disabled={contextFilesBusy} onClick={() => contextFilesInputRef.current?.click()}><Plus size={14}/> Add context</button>
+              <button type="button" className="aw-btn" onClick={() => { setContextDraft(project.description ?? ""); setContextError(""); setContextComposerOpen(true); }}>Add notes</button>
+            </div>
+          ) : undefined}
         >
           <div className="aw-project-panel-content">
             <p>Keep the files, links and notes that AgentSam should be able to refer to while working on this project.</p>
+            <input
+              ref={contextFilesInputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={(event) => {
+                const files = Array.from(event.currentTarget.files ?? []);
+                event.currentTarget.value = "";
+                void addContextFiles(files);
+              }}
+              aria-label="Choose project context files"
+            />
             {contextComposerOpen ? (
-              <form className="aw-project-context-composer" onSubmit={(event) => {
-                event.preventDefault();
-                if (!contextDraft.trim()) return;
-                setLocalContextEntries((items) => [contextDraft.trim(), ...items]);
-                setContextDraft("");
-                setContextComposerOpen(false);
-              }}>
+              <div className="aw-project-context-composer">
                 <label className="aw-project-panel-field">
-                  <span>Link or note</span>
-                  <textarea rows={3} value={contextDraft} onChange={(event) => setContextDraft(event.target.value)} placeholder="Paste a reference URL or add a short note…"/>
+                  <span>Project notes and references</span>
+                  <textarea rows={5} value={contextDraft} onChange={(event) => setContextDraft(event.target.value)} placeholder="Add background, reference links, or other useful project context…"/>
                 </label>
-                <div><button type="button" className="aw-btn" onClick={() => setContextComposerOpen(false)}>Cancel</button><button type="submit" className="aw-btn aw-btn--primary" disabled={!contextDraft.trim()}>Add context</button></div>
-              </form>
-            ) : null}
-            {localContextEntries.length ? (
+                {contextError ? <p role="alert" className="aw-error">{contextError}</p> : null}
+              </div>
+            ) : project.description ? (
               <section className="aw-project-local-context">
-                <strong>Project context</strong>
-                {localContextEntries.map((entry, index) => <p key={index}>{entry}</p>)}
+                <strong>Project notes</strong>
+                <p>{project.description}</p>
+              </section>
+            ) : null}
+            {contextFilesError ? <p role="alert" className="aw-error">{contextFilesError}</p> : null}
+            {project.contextFiles?.length ? (
+              <section className="aw-project-context-attachments">
+                <strong>Attached files</strong>
+                <div className="aw-project-context-attachment-list">
+                  {project.contextFiles.map((file) => (
+                    <div className="aw-project-context-attachment" key={file.id}>
+                      <FileText size={16} aria-hidden="true"/>
+                      <span className="aw-project-context-attachment__name" title={file.name}>
+                        <strong>{file.name}</strong>
+                        <small>{formatContextFileSize(file.size)}</small>
+                      </span>
+                      <button type="button" className="aw-icon-btn" aria-label={`Download ${file.name}`} title="Download" onClick={() => void downloadContextFile(file)}><Download size={14}/></button>
+                      {canEdit ? <button type="button" className="aw-icon-btn" aria-label={`Remove ${file.name}`} title="Remove from project" disabled={contextFilesBusy} onClick={() => void removeContextFile(file)}><Trash2 size={14}/></button> : null}
+                    </div>
+                  ))}
+                </div>
               </section>
             ) : null}
             {projectArtifacts.length ? (
@@ -742,7 +869,10 @@ export function ProjectDetailSurface({
                   </button>
                 ))}
               </div>
-            ) : <p className="aw-project-panel-content__empty">No files are explicitly linked to this project yet.</p>}
+            ) : null}
+            {!projectArtifacts.length && !project.contextFiles?.length ? (
+              <p className="aw-project-panel-content__empty">No files are explicitly linked to this project yet.</p>
+            ) : null}
             {project.githubRepo ? <section><strong>Repository</strong><p>{project.githubRepo}{project.branch ? " · " + project.branch : ""}</p></section> : null}
             {project.domain ? <section><strong>Domain</strong><p>{project.domain}</p></section> : null}
             {projectApps.length ? (

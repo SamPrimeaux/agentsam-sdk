@@ -1,4 +1,5 @@
-import type { WorkHost, WorkProjectChat } from "@inneranimalmedia/agentsam-work/contracts";
+import type { WorkHost, WorkProjectChat, WorkProjectContextFile } from "@inneranimalmedia/agentsam-work/contracts";
+import type { ChatAttachmentReference } from "@/lib/content/chat-images";
 import { listAccountChats, patchAccountChatIfPresent } from "@/lib/work/account-chats";
 import { defaultRunModeForTarget, useWorkStore } from "@/lib/work/store";
 
@@ -67,17 +68,25 @@ export const localStudioProjectChats: Pick<
     if (!persisted && !local) throw new Error("studio_chat_not_found");
     if (local) store.assignChatToWorkProject(chatId, projectId);
   },
-  async createProjectChat(projectId, initialMessage) {
+  async createProjectChat(projectId, initialMessage, contextFiles: WorkProjectContextFile[] = []) {
     const store = useWorkStore.getState();
     const runModeSource = "__project_composer__";
     const runMode = store.runModes[runModeSource] ?? defaultRunModeForTarget("chat");
     const modelSelection = { ...store.modelSelection };
+    const attachments: ChatAttachmentReference[] = contextFiles.map((file) => ({
+      ...file,
+      lifetime: "conversation",
+    }));
     const id = store.startChat();
     await patchAccountChatIfPresent(id, { projectId });
     store.assignChatToWorkProject(id, projectId);
     store.setRunMode(id, runMode);
     const message = initialMessage?.trim();
-    if (message) void store.send(id, "chat", message, { projectId, modelSelection, runMode });
+    if (message) {
+      void store.send(id, "chat", message, { projectId, modelSelection, runMode, attachments });
+    } else if (attachments.length) {
+      store.setPendingComposerAttachments(id, attachments);
+    }
     return id;
   },
 };

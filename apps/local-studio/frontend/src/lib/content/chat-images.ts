@@ -1,4 +1,5 @@
 import { createIndexedDbContentStorage } from "@inneranimalmedia/agentsam-content";
+import type { WorkProjectContextFile } from "@inneranimalmedia/agentsam-work/contracts";
 
 export type ChatImageReference = {
   id: string;
@@ -185,6 +186,51 @@ export async function stageChatFile(file: File, accountId: string): Promise<Chat
   if (!uploaded.ref) throw new Error('File could not be stored on this device.');
   return { id: crypto.randomUUID(), name: file.name, mimeType, size: file.size,
     kind: 'file', source: { type: 'blob', blobId: uploaded.ref }, lifetime: 'conversation' };
+}
+
+export const MAX_PROJECT_CONTEXT_FILES = 20;
+
+/** Store files explicitly selected for a project using the existing account-local content provider. */
+export async function stageProjectContextFiles(files: File[], userId: string): Promise<WorkProjectContextFile[]> {
+  if (files.length > MAX_PROJECT_CONTEXT_FILES) {
+    throw new Error(`A project can include up to ${MAX_PROJECT_CONTEXT_FILES} context files.`);
+  }
+  const staged: WorkProjectContextFile[] = [];
+  try {
+    for (const file of files) {
+      const reference = isVisionChatImage(file)
+        ? await stageChatImage(file, userId)
+        : await stageChatFile(file, userId);
+      staged.push({ ...reference, lifetime: 'project' });
+    }
+    return staged;
+  } catch (error) {
+    await removeProjectContextFiles(staged, userId).catch(() => undefined);
+    throw error;
+  }
+}
+
+export async function removeProjectContextFiles(files: WorkProjectContextFile[], userId: string): Promise<void> {
+  if (!userId) throw new Error('Sign in to remove project context files.');
+  const { provider } = createIndexedDbContentStorage(userId);
+  const results = await Promise.allSettled(files.map(file => provider.delete(file.source.blobId)));
+  if (results.some(result => result.status === 'rejected')) {
+    throw new Error('Some project context files could not be removed from this device.');
+  }
+}
+
+export async function downloadProjectContextFile(file: WorkProjectContextFile, userId: string): Promise<void> {
+  const attachment: ChatAttachmentReference = { ...file, lifetime: 'conversation' };
+  const blob = await readChatAttachment(attachment, userId);
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = file.name;
+  anchor.style.display = 'none';
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Verify the persisted reference before reading; never accept arbitrary model-provided URLs. */

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
-import { Plus, X } from "lucide-react";
-import { WORK_PROJECT_STATUSES, WORK_PROJECT_TYPES, type WorkProject, type WorkProjectInput, type WorkProjectStatus, type WorkArtifact } from "../contracts/index";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
+import { FileText, Plus, X } from "lucide-react";
+import { WORK_PROJECT_STATUSES, WORK_PROJECT_TYPES, type WorkProject, type WorkProjectContextFile, type WorkProjectInput, type WorkProjectStatus, type WorkArtifact } from "../contracts/index";
 import { Drawer, ErrorLine, Field, useAction } from "./shared";
 
 const LABEL: Record<string, string> = {
@@ -191,33 +191,81 @@ export function ProjectDeleteDialog({
 }
 
 
+const MAX_PROJECT_CONTEXT_FILES = 20;
+
+function formatProjectContextFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function ProjectCreateDialog({
   onSave,
   onClose,
+  onStageFiles,
+  onDiscardFiles,
 }: {
   onSave: (input: WorkProjectInput & { name: string }) => Promise<void>;
   onClose: () => void;
+  onStageFiles?: (files: File[]) => Promise<WorkProjectContextFile[]>;
+  onDiscardFiles?: (files: WorkProjectContextFile[]) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
-  const [context, setContext] = useState("");
-  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [contextFiles, setContextFiles] = useState<WorkProjectContextFile[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const { busy, error, run } = useAction();
+
+  const closeDialog = useCallback(async () => {
+    if (busy) return;
+    if (contextFiles.length) {
+      const discarded = await run(async () => {
+        if (!onDiscardFiles) throw new Error("Project context cleanup is unavailable in this workspace.");
+        await onDiscardFiles(contextFiles);
+        return true;
+      });
+      if (!discarded) return;
+    }
+    setContextFiles([]);
+    onClose();
+  }, [busy, contextFiles, onClose, onDiscardFiles, run]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") void closeDialog();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
+  }, [closeDialog]);
+
+  async function addSelectedFiles(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
+    if (!files.length) return;
+    await run(async () => {
+      if (!onStageFiles) throw new Error("Local file attachments are unavailable in this workspace.");
+      if (contextFiles.length + files.length > MAX_PROJECT_CONTEXT_FILES) {
+        throw new Error(`A project can include up to ${MAX_PROJECT_CONTEXT_FILES} context files.`);
+      }
+      const staged = await onStageFiles(files);
+      setContextFiles((current) => [...current, ...staged]);
+    });
+  }
+
+  function removeSelectedFile(file: WorkProjectContextFile) {
+    void run(async () => {
+      if (!onDiscardFiles) throw new Error("Project context cleanup is unavailable in this workspace.");
+      await onDiscardFiles([file]);
+      setContextFiles((current) => current.filter((item) => item.id !== file.id));
+    });
+  }
 
   return (
-    <div className="aw-create-project-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+    <div className="aw-create-project-backdrop" onMouseDown={(event) => event.target === event.currentTarget && void closeDialog()}>
       <section className="aw-create-project-dialog" role="dialog" aria-modal="true" aria-labelledby="aw-create-project-title">
         <header className="aw-create-project-dialog__head">
           <h2 id="aw-create-project-title">Create a project</h2>
-          <button type="button" className="aw-icon-btn" aria-label="Close" onClick={onClose}><X size={17}/></button>
+          <button type="button" className="aw-icon-btn" aria-label="Close" disabled={busy} onClick={() => void closeDialog()}><X size={17}/></button>
         </header>
         <form
           className="aw-create-project-dialog__form"
@@ -228,9 +276,10 @@ export function ProjectCreateDialog({
               await onSave({
                 name: name.trim(),
                 objective: goal.trim() || null,
-                description: context.trim(),
                 status: "discovery",
+                contextFiles,
               });
+              setContextFiles([]);
               onClose();
             });
           }}
@@ -245,43 +294,58 @@ export function ProjectCreateDialog({
               aria-label="Project name"
             />
           </label>
+          <label className="aw-create-project-field">
+            <span>What are you trying to achieve?</span>
+            <textarea
+              rows={3}
+              value={goal}
+              onChange={(event) => setGoal(event.target.value)}
+              placeholder="Describe your project, goals, subject, etc..."
+              aria-label="Project objective"
+            />
+          </label>
           <div className="aw-create-project-context">
-            <div>
-              <strong>Project details <span>optional</span></strong>
-              <small>Add an objective or useful background when you need it.</small>
-            </div>
-            <button type="button" className="aw-create-project-context__toggle" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((open) => !open)}>
-              {detailsOpen ? <X size={14}/> : <Plus size={14}/>}
-              {detailsOpen ? "Hide details" : "Add details"}
+            <strong>Context <span>optional</span></strong>
+            <button
+              type="button"
+              className="aw-create-project-context__toggle"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={busy || contextFiles.length >= MAX_PROJECT_CONTEXT_FILES}
+            >
+              <Plus size={14}/> Add context
             </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              onChange={(event) => void addSelectedFiles(event)}
+              aria-label="Choose project context files"
+            />
           </div>
-          {detailsOpen ? (
-            <>
-              <label className="aw-create-project-field">
-                <span>Objective</span>
-                <textarea
-                  rows={2}
-                  value={goal}
-                  onChange={(event) => setGoal(event.target.value)}
-                  placeholder="What would you like to accomplish?"
-                  aria-label="Project objective"
-                />
-              </label>
-              <label className="aw-create-project-field aw-create-project-field--context">
-                <span>Context</span>
-                <textarea
-                  rows={3}
-                  value={context}
-                  onChange={(event) => setContext(event.target.value)}
-                  placeholder="Add background, references or useful details…"
-                  aria-label="Optional project context"
-                />
-              </label>
-            </>
+          {contextFiles.length ? (
+            <div className="aw-create-project-context-list" aria-label="Selected project context files">
+              {contextFiles.map((file) => (
+                <div className="aw-create-project-context-file" key={file.id}>
+                  <FileText size={15} aria-hidden="true"/>
+                  <span className="aw-create-project-context-file__name" title={file.name}>
+                    <strong>{file.name}</strong>
+                    <small>{formatProjectContextFileSize(file.size)}</small>
+                  </span>
+                  <button
+                    type="button"
+                    className="aw-icon-btn"
+                    aria-label={`Remove ${file.name}`}
+                    disabled={busy}
+                    onClick={() => removeSelectedFile(file)}
+                  ><X size={14}/></button>
+                </div>
+              ))}
+            </div>
           ) : null}
           {error ? <p className="aw-create-project-error" role="alert">{error}</p> : null}
           <footer className="aw-create-project-dialog__foot">
-            <button type="button" className="aw-create-project-cancel" onClick={onClose}>Cancel</button>
+            <button type="button" className="aw-create-project-cancel" disabled={busy} onClick={() => void closeDialog()}>Cancel</button>
             <button type="submit" className="aw-create-project-submit" disabled={busy || !name.trim()}>
               {busy ? "Creating…" : "Create project"}
             </button>

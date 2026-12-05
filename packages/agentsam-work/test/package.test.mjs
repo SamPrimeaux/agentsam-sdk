@@ -66,7 +66,15 @@ test('mobile Projects uses clear filters and touch-sized search while project cr
   assert.doesNotMatch(detail, /Isolated preview|this preview|Add to preview/);
   const createDialog = editor.slice(editor.indexOf('export function ProjectCreateDialog'));
   assert.doesNotMatch(createDialog, /projectType:\s*"internal-tool"/);
-  assert.match(createDialog, /Add details/);
+  assert.match(createDialog, /Add context/);
+  assert.match(createDialog, /type="file"/);
+  assert.match(createDialog, /multiple/);
+  assert.match(createDialog, /onStageFiles/);
+  assert.match(createDialog, /contextFiles/);
+  assert.doesNotMatch(createDialog, /Optional project context|Add background, references/);
+  assert.match(createDialog, /What are you trying to achieve/);
+  assert.match(createDialog, /Describe your project, goals, subject/);
+  assert.doesNotMatch(createDialog, /Add details/);
   assert.match(preview, /aw-preview-session__project/);
   assert.doesNotMatch(preview, /Muse Spark|Muse Wonder|Live responses are disabled|Preview only/);
   assert.match(theme, /aw-project-detail\[data-active-tab="home"\] \.aw-project-start-section/);
@@ -190,7 +198,11 @@ test('project detail keeps project-aware context, host-backed composition and co
   const composerControls = readFileSync(new URL('../../../apps/local-studio/frontend/src/components/work/ProjectComposerControls.tsx', import.meta.url), 'utf8');
   const workProduct = readFileSync(new URL('../src/frontend/WorkProduct.tsx', import.meta.url), 'utf8');
   assert.match(detail, /className="aw-project-composer"/);
-  assert.match(detail, /createProjectChat\(project\.id, message \|\| undefined\)/);
+  assert.match(detail, /createProjectChat\(project\.id, message \|\| undefined, project\.contextFiles \?\? \[\]\)/);
+  assert.match(detail, /stageProjectContextFiles/);
+  assert.match(detail, /type="file"[\s\S]*?multiple/);
+  assert.match(adapter, /setPendingComposerAttachments/);
+  assert.match(adapter, /attachments/);
   assert.match(detail, /aw-project-sidebar/);
   assert.match(detail, /aw-project-metrics/);
   assert.match(detail, /aw-project-work-item/);
@@ -223,7 +235,7 @@ test('project detail keeps project-aware context, host-backed composition and co
   assert.match(css, /\.aw-work-content-layout\[data-ticket-open="true"\] \.aw-work-content-primary \{ display: none; \}/);
   assert.match(adapter, /modelSelection = \{ \.\.\.store\.modelSelection \}/);
   assert.match(adapter, /store\.setRunMode\(id, runMode\)/);
-  assert.match(adapter, /store\.send\(id, "chat", message, \{ projectId, modelSelection, runMode \}\)/);
+  assert.match(adapter, /store\.send\(id, "chat", message, \{ projectId, modelSelection, runMode, attachments \}\)/);
   assert.match(workspace, /Math\.min\(560, window\.innerWidth \* 0\.36\)/);
 });
 
@@ -256,6 +268,8 @@ test("Project context uses explicit project-linked media and project covers can 
   const artifacts=readFileSync(new URL('../src/frontend/surfaces/ArtifactsSurface.tsx',import.meta.url),'utf8');
   assert.match(detail,/artifact\.projectId === project\.id/);
   assert.match(detail,/panel === "context"/);
+  assert.match(detail,/await actions\.updateProject\(project\.id, \{ description: contextDraft\.trim\(\) \}\)/);
+  assert.doesNotMatch(detail,/localContextEntries/);
   assert.doesNotMatch(detail,/tab === "gallery"/);
   assert.match(detail,/openArtifact/);
   assert.match(editor,/coverImageUrl/);

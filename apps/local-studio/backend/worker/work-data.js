@@ -251,6 +251,25 @@ export function ticketAnalytics(tickets) {
 const initialsFrom = (name) =>
   clean(name).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'P';
 
+function normalizeProjectContextFiles(value) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 20).flatMap((item) => {
+    const source = item && typeof item === 'object' ? item : {};
+    const id = clean(source.id);
+    const name = clean(source.name).replaceAll('/', '_').replaceAll(String.fromCharCode(92), '_').replaceAll(String.fromCharCode(10), '_').replaceAll(String.fromCharCode(13), '_').slice(0, 240);
+    const mimeType = clean(source.mimeType) || 'application/octet-stream';
+    const blobId = clean(source.source?.blobId);
+    const size = Number(source.size);
+    if (!id || !name || !['file', 'image'].includes(source.kind) || source.source?.type !== 'blob'
+      || !blobId || !Number.isSafeInteger(size) || size <= 0) return [];
+    return [{
+      id, name, mimeType: mimeType.slice(0, 160), size, kind: source.kind,
+      source: { type: 'blob', blobId: blobId.slice(0, 240) },
+      lifetime: 'project',
+    }];
+  });
+}
+
 export function mapProject(row, tickets = [], index = 0) {
   const meta = parseJson(row.metadata_json, {});
   const id = clean(row.id);
@@ -264,6 +283,7 @@ export function mapProject(row, tickets = [], index = 0) {
     id,
     accountId: clean(row.account_id) || null,
     name,
+    contextFiles: normalizeProjectContextFiles(meta.contextFiles),
     description: clean(row.description) || undefined,
     projectType: clean(row.project_type) || 'project',
     status: pick(row.status, PROJECT_STATUSES, 'discovery'),
@@ -317,6 +337,7 @@ export async function createProject(db, accountId, actorId, body = {}) {
   const id = `proj_${slug}_${crypto.randomUUID().slice(0, 6)}`;
   const meta = {};
   for (const [key, store] of Object.entries(META_KEYS)) if (body[key] !== undefined && body[key] !== '') meta[store] = body[key];
+  if (Array.isArray(body.contextFiles)) meta.contextFiles = normalizeProjectContextFiles(body.contextFiles);
   const type = clean(body.projectType);
   await db
     .prepare(
@@ -365,7 +386,7 @@ export async function updateProject(db, accountId, id, patch = {}) {
   if (has('status')) set('status', pick(patch.status, PROJECT_STATUSES, existing.status));
   if (has('projectType')) set('project_type', PROJECT_TYPES.includes(clean(patch.projectType)) ? clean(patch.projectType) : null);
   if (has('tags')) set('tags_json', JSON.stringify(list(patch.tags)));
-  const touchesMeta = Object.keys(META_KEYS).some(has);
+  const touchesMeta = Object.keys(META_KEYS).some(has) || has('contextFiles');
   if (touchesMeta) {
     const meta = parseJson(existing.metadata_json, {});
     for (const [key, store] of Object.entries(META_KEYS)) {
@@ -373,6 +394,7 @@ export async function updateProject(db, accountId, id, patch = {}) {
       if (patch[key] === null || patch[key] === '') delete meta[store];
       else meta[store] = patch[key];
     }
+    if (has('contextFiles')) meta.contextFiles = normalizeProjectContextFiles(patch.contextFiles);
     set('metadata_json', JSON.stringify(meta));
   }
   if (sets.length) {

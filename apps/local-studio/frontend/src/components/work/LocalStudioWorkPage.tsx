@@ -3,9 +3,11 @@ import { useEffect, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { createHttpWorkHost, createWorkCrud } from "@inneranimalmedia/agentsam-work/client";
 import { useWorkStore } from "@/lib/work/store";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { listLocalWorkspaceArtifacts } from "@/lib/work/local-artifacts";
 import { startArtifactCreation, openLibraryArtifact } from "@/lib/work/artifact-launcher";
 import { localStudioProjectChats } from "@/lib/project-chat-links";
+import { downloadProjectContextFile, removeProjectContextFiles, stageProjectContextFiles } from "@/lib/content/chat-images";
 import { isPackagedDesktop, listenDeepLinks, openExternalUrl } from "@/lib/desktop/tauri";
 import { WorkProduct } from "@inneranimalmedia/agentsam-work/frontend";
 import { ProjectComposerControls } from "./ProjectComposerControls";
@@ -137,6 +139,9 @@ function createDesktopWorkHost(): WorkHost {
     ...createWorkCrud(request),
     ...localStudioProjectChats,
     projectApps: studioProjectApps,
+    stageProjectContextFiles,
+    removeProjectContextFiles,
+    downloadProjectContextFile,
     async sendMail(input, connectionId) {
       await json(await request("/api/mail/send", "POST", {
         ...input,
@@ -336,6 +341,9 @@ export function sharedLiveWorkHost(): WorkHost {
       ...localStudioProjectChats,
       projectApps: studioProjectApps,
       openArtifact: openLibraryArtifact,
+      stageProjectContextFiles,
+      removeProjectContextFiles,
+      downloadProjectContextFile,
       workflowProjects: createWorkflowProjectHost(),
       async snapshot(request = {}) {
         const selected = request.mailConnectionId || readStoredMailConnectionId();
@@ -437,6 +445,7 @@ export function LocalStudioWorkPage({
   artifactView?: 'all' | 'yours' | 'shared' | 'recent' | 'starred' | 'trash';
 }) {
   const navigate = useNavigate();
+  const { user } = useCurrentUserState();
   const artifactId = useRouterState({ select: state => new URLSearchParams(state.location.searchStr).get("artifact") });
   const host = sharedLiveWorkHost();
   const [navCollapsed, setNavCollapsed] = useState(() => readStoredNavCollapsed());
@@ -495,6 +504,7 @@ export function LocalStudioWorkPage({
       <WorkProduct
         presentation="embedded"
         host={host}
+        contextOwnerId={user?.id ?? ""}
         surface={surface}
         artifactView={artifactView}
         artifactId={artifactId}

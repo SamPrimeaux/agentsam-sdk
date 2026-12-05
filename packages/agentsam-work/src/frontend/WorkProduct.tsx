@@ -19,7 +19,7 @@ import { ProjectDetailSurface } from "./surfaces/ProjectDetailSurface";
 import { TicketDetailSurface } from "./surfaces/TicketDetailSurface";
 import type { WorkActions } from "./actions";
 import { TicketEditor } from "./TicketEditor";
-import { ProjectEditor } from "./ProjectEditor";
+import { ProjectCreateDialog } from "./ProjectEditor";
 import { EventEditor } from "./EventEditor";
 import type { WorkTicket } from "../contracts/index";
 
@@ -75,6 +75,7 @@ export function WorkProduct({
   navigationToggle,
   mediaLibraryHref,
   composerControls,
+  contextOwnerId = "",
 }: {
   host: WorkHost;
   surface: WorkSurfaceId;
@@ -100,6 +101,8 @@ export function WorkProduct({
   mediaLibraryHref?: string;
   /** Host-native model and execution controls for the project session composer. */
   composerControls?: ReactNode;
+  /** Authenticated user ID used by the existing local content store for file blobs. */
+  contextOwnerId?: string;
 }) {
   const [range, setRange] = useState<{ from?: string; to?: string }>({});
   const calendarRange = surface === "calendar" && range.from ? range : {};
@@ -465,6 +468,7 @@ export function WorkProduct({
             setOpenTicket("new");
           }}
           chatHost={host}
+          contextOwnerId={contextOwnerId}
           knowledgeAction={knowledgeAction}
           navigationToggle={navigationToggle}
           mediaLibraryHref={mediaLibraryHref}
@@ -513,9 +517,20 @@ export function WorkProduct({
         </div>
       ) : null}
       {quickCreate === "project" && actions.createProject ? (
-        <ProjectEditor
-          project={null}
+        <ProjectCreateDialog
           onClose={() => setQuickCreate(null)}
+          onStageFiles={async (files) => {
+            if (!contextOwnerId || !host.stageProjectContextFiles) {
+              throw new Error("Project file attachments are unavailable in this workspace.");
+            }
+            return host.stageProjectContextFiles(files, contextOwnerId);
+          }}
+          onDiscardFiles={async (files) => {
+            if (!contextOwnerId || !host.removeProjectContextFiles) {
+              throw new Error("Project context cleanup is unavailable in this workspace.");
+            }
+            await host.removeProjectContextFiles(files, contextOwnerId);
+          }}
           onSave={async (input) => { await actions.createProject?.(input); }}
         />
       ) : null}
