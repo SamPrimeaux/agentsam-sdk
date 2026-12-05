@@ -114,7 +114,11 @@ function scopesFor(entry,allowWrites,advertisedScopes=[],defaultScopes=[]){
       const defaults=[...new Set(defaultScopes)];
       if(!supported.length)fail('plugin_oauth_capabilities_unavailable');
       if(!defaults.length||defaults.some(scope=>!supported.includes(scope)))fail('plugin_oauth_default_scopes_unavailable');
-      return allowWrites?supported:defaults;
+      // AgentSam RC's consent screen owns the actual permission decision:
+      // read-only scopes are preselected there and mutating scopes stay unchecked.
+      // Request the complete account-authorized catalog so users can explicitly
+      // opt into writes without a second, client-side permission toggle.
+      return supported;
     }
     // First-party MCP servers without a dynamic capability scope source must
     // request the scopes they explicitly advertise for their protected resource.
