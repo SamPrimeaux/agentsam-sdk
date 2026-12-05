@@ -11,7 +11,7 @@ const PRIVATE_HOST = /^(?:localhost|.*\.localhost|.*\.local|.*\.internal|0\.0\.0
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
 
 const MAX_SCOPES = 256;
-const SCOPE_PATTERN = /^[\\x21\\x23-\\x5b\\x5d-\\x7e]{1,64}$/;
+const SCOPE_PATTERN = /^[\x21\x23-\x5b\x5d-\x7e]{1,64}$/;
 function parseScopes(value) {
   return Array.isArray(value)
     ? [...new Set(value.filter(scope => typeof scope === 'string' && SCOPE_PATTERN.test(scope)))].slice(0, MAX_SCOPES)
