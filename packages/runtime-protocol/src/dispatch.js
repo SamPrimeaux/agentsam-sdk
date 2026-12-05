@@ -21,6 +21,16 @@ export const ADAPTERS = Object.freeze({
 const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function attemptOnce(adapter, connection, job, fetchImpl) {
+  if (job?.operation && typeof adapter.invoke === 'function') {
+    try {
+      return await adapter.invoke({ connection, operation: job.operation, input: job.input || {}, fetch: fetchImpl });
+    } catch (err) {
+      return { ok: false, retryable: false, error: { code: err.code || 'runtime_adapter_failed', message: String(err?.message || err) } };
+    }
+  }
+  if (job?.operation && typeof adapter.invoke !== 'function') {
+    return { ok: false, retryable: false, error: { code: 'runtime_operation_unsupported', message: 'the selected runtime adapter does not support this operation' } };
+  }
   if (typeof adapter.execute === 'function') {
     try {
       return await adapter.execute({ connection, job, fetch: fetchImpl });
@@ -48,8 +58,8 @@ export async function dispatch({ connections, job, fetch: fetchImpl = globalThis
   if (!Array.isArray(connections) || connections.length === 0) {
     return { ok: false, error: { code: 'no_connection', message: 'no runtime connection available' }, attempts: [] };
   }
-  if (!job || !String(job.command || '').trim()) {
-    return { ok: false, error: { code: 'input_invalid', message: 'command is required' }, attempts: [] };
+  if (!job || (!String(job.command || '').trim() && !String(job.operation || '').trim())) {
+    return { ok: false, error: { code: 'input_invalid', message: 'command or runtime operation is required' }, attempts: [] };
   }
   const attempts = [];
   for (const connection of connections) {

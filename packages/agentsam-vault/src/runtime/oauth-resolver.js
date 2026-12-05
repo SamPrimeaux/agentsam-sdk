@@ -29,7 +29,7 @@ function oauthError(code, message = code) {
 }
 
 /**
- * Resolve a provider OAuth grant from the account-owned user_oauth_tokens
+ * Legacy compatibility resolver for provider OAuth grants in user_oauth_tokens.
  * store. OAuth client ownership is supplied by the host; this package does
  * not assume Local Studio or any other product owns the grant.
  *

@@ -1,3 +1,5 @@
+> Historical acceptance receipt for the retired Node `start-local` sidecar. Current filesystem and PTY authority is agentsamd; see `LOCAL_FS_AUTHORITY.md`.
+
 # Filesystem E2E closure receipt
 
 **Status:** COMPLETE (product adapter + real PTY + identity + conflict)  

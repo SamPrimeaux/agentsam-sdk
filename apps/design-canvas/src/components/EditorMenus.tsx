@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, u
 import { createPortal } from 'react-dom';
 import {
   BarChart3, Check, ChevronDown, Circle, Code2, Copy, Diamond, Download, FileJson,
-  Grid3X3, Image, Library, Maximize2, MoreHorizontal, Pin, Play, Plus,
+  Grid3X3, Image, Library, Layers3, Maximize2, MoreHorizontal, Pin, Play, Plus,
   Pencil, Presentation, Share2, Shapes, Square, Star, StickyNote, Table2, Trash2, Triangle, Type, ArrowRight, ChevronRight, MessageSquare, Folder, RefreshCw, HardDrive, Shield, X, FileText, ZoomIn, ZoomOut, Eye, Magnet, Ruler, Hand, MousePointer2, Columns2, List,
 } from 'lucide-react';
 import { makeSlidePreset, type ChartType, type CreativeObject, type CreativeType } from '../creative-model';
@@ -238,9 +238,9 @@ export function MenuDivider() {
   return <div className="dcx-menu-divider" role="separator"/>;
 }
 
-export function DocumentActionsMenu({ name, pinned, currentType, onRename, onDuplicate, onTogglePin, onExport, onDelete, onSaveToLibrary, onShare, onHandoff, onTurnInto, onMoveTo, onRefresh, onStorage, onPermissions, onFeedback, onClose }: {
+export function DocumentActionsMenu({ name, pinned, currentType, onRename, onDuplicate, onTogglePin, onExport, onDelete, onSaveToLibrary, onSaveAsTemplate, onShare, onHandoff, onTurnInto, onMoveTo, onRefresh, onStorage, onPermissions, onFeedback, onClose }: {
   name: string; pinned?: boolean; currentType?: CreativeType; onRename: () => void; onDuplicate: () => void; onTogglePin: () => void; onExport: () => void; onDelete: () => void;
-  onSaveToLibrary?: () => void; onShare?: () => void; onHandoff?: () => void; onTurnInto?: (type: CreativeType) => void; onMoveTo?: () => void;
+  onSaveToLibrary?: () => void; onSaveAsTemplate?: () => void; onShare?: () => void; onHandoff?: () => void; onTurnInto?: (type: CreativeType) => void; onMoveTo?: () => void;
   onRefresh?: () => void; onStorage?: () => void; onPermissions?: () => void; onFeedback?: () => void; onClose?: () => void;
 }) {
   return <MenuPopover label="Document menu" trigger={<><span className="dcx-document-title-label">{name}</span><ChevronDown size={13}/></>} triggerClassName="dcx-document-title-trigger">
@@ -265,7 +265,9 @@ export function DocumentActionsMenu({ name, pinned, currentType, onRename, onDup
       {onStorage ? <MenuAction label="Storage" icon={<HardDrive size={15}/>} detail="View where this document is stored" onClick={onStorage} close={close}/> : null}
       {onPermissions ? <MenuAction label="Permissions" icon={<Shield size={15}/>} detail="Review document access" onClick={onPermissions} close={close}/> : null}
       {onFeedback ? <MenuAction label="Give feedback" icon={<MessageSquare size={15}/>} detail="Send product feedback" onClick={onFeedback} close={close}/> : null}
-      {onSaveToLibrary ? <><MenuDivider/><MenuAction label="Save to Library" icon={<Library size={15}/>} onClick={onSaveToLibrary} close={close}/></> : null}
+      {onSaveToLibrary || onSaveAsTemplate ? <MenuDivider/> : null}
+      {onSaveAsTemplate ? <MenuAction label="Save as template" icon={<Layers3 size={15}/>} detail="Add this editable work to Studio Templates" onClick={onSaveAsTemplate} close={close}/> : null}
+      {onSaveToLibrary ? <MenuAction label="Save to Library" icon={<Library size={15}/>} onClick={onSaveToLibrary} close={close}/> : null}
       <MenuDivider/>
       <MenuAction label="Close tab" icon={<X size={15}/>} onClick={() => onClose?.()} close={close}/>
       <MenuAction label="Delete" icon={<Trash2 size={15}/>} onClick={onDelete} close={close} destructive/>

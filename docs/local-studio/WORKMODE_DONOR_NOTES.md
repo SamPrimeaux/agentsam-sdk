@@ -1,3 +1,5 @@
+> Historical donor notes. Any references below to `agentsam start-local` describe a retired Node sidecar; the current machine runtime is `agentsamd`. See `docs/architecture/LOCAL_FS_AUTHORITY.md`.
+
 AgentSam Workmode ( agent reading this-- we will clone/repackage the build mentioned, RULES==== 1- this becomes a shell, but not a shallow placeholder. baseline- agentsam/cli packages come prebuilt in this app so user installing could get a local prebuilt agentsam editor. RULES- no hardcoded credentials ( remove my account info/urls etc ) 
 ├─ src/
 │  ├─ commands/

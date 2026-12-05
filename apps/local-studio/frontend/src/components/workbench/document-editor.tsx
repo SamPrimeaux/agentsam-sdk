@@ -87,7 +87,7 @@ export function ArtifactDocumentEditor({
     if (editor.current) editor.current.innerHTML = asMarkup(file);
     if (project.kind !== 'filesystem' || !project.runtimeBaseUrl || !project.runtimeCapability) return;
     let disposed = false;
-    const adapter = new RuntimeFilesystemAdapter(project.runtimeBaseUrl, project.runtimeCapability);
+    const adapter = new RuntimeFilesystemAdapter(project.runtimeBaseUrl, project.runtimeCapability, project.workspaceRoot || "");
     void adapter.read(file.path).then(result => {
       if (disposed) return;
       if (!result.ok) {
@@ -212,7 +212,7 @@ export function ArtifactDocumentEditor({
         if (!project.runtimeBaseUrl || !project.runtimeCapability || !version) {
           throw new Error('The saved version could not be verified. Reopen this document before saving.');
         }
-        const adapter = new RuntimeFilesystemAdapter(project.runtimeBaseUrl,project.runtimeCapability);
+        const adapter = new RuntimeFilesystemAdapter(project.runtimeBaseUrl,project.runtimeCapability,project.workspaceRoot || "");
         const result = await adapter.write(file.path, content, version);
         if (!result.ok) {
           throw new Error(result.code === 'conflict'

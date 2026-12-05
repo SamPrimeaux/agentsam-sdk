@@ -106,7 +106,7 @@ This remains separate from account-scoped remote providers.
 Local Studio's existing Work authentication routes now host read-only provider-backed
 FileWorkspace views inside the same packaged WorkspaceEditor:
 
-- Google Drive: Existing google_drive OAuth grant in user_oauth_tokens, encrypted
+- Google Drive: Existing Google Drive AgentSam plugin OAuth grant, encrypted
   token and refresh support from connector-oauth.js; explicit Google account
   selection; Google Drive v3 folder listing and bounded text reads. The OAuth
   application's drive.file permission only sees files the app is authorized

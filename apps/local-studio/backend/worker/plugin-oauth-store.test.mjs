@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { sealLegacyIamOauthToken } from '@inneranimalmedia/agentsam-vault/oauth';
+import {
+  ensurePluginOAuthInstallation,
+  getPluginOAuthCredentials,
+  getPluginOAuthGrant,
+  listPluginOAuthGrants,
+  markPluginOAuthGrantRefreshFailure,
+  markPluginOAuthGrantRefreshSuccess,
+  revokePluginOAuthGrant,
+  savePluginOAuthGrant,
+  savePluginOAuthState,
+  consumePluginOAuthState,
+} from './plugin-oauth-store.js';
+
+class D1Statement {
+  constructor(db, sql) {
+    this.db = db;
+    this.sql = sql;
+    this.values = [];
+  }
+  bind(...values) {
+    this.values = values;
+    return this;
+  }
+  first() {
+    return this.db.prepare(this.sql).get(...this.values) || null;
+  }
+  all() {
+    return { results: this.db.prepare(this.sql).all(...this.values) };
+  }
+  run() {
+    const result = this.db.prepare(this.sql).run(...this.values);
+    return { meta: { changes: Number(result.changes || 0), last_row_id: Number(result.lastInsertRowid || 0) } };
+  }
+}
+
+function fixture() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(`
+    CREATE TABLE agentsam_plugins(
+      id TEXT PRIMARY KEY,plugin_key TEXT UNIQUE,provider_key TEXT,plugin_kind TEXT,
+      composer_visible INTEGER DEFAULT 1,settings_visible INTEGER DEFAULT 1,display_name TEXT
+    );
+    INSERT INTO agentsam_plugins VALUES('plg_gmail','google-gmail','google_gmail','oauth',1,1,'Gmail');
+    CREATE TABLE agentsam_plugin_installations(
+      id TEXT PRIMARY KEY DEFAULT ('pinst_' || lower(hex(randomblob(8)))),
+      account_id TEXT NOT NULL,plugin_id TEXT NOT NULL,instance_key TEXT NOT NULL DEFAULT 'default',
+      enabled INTEGER NOT NULL DEFAULT 1,setup_status TEXT NOT NULL DEFAULT 'unconfigured',
+      secret_ref TEXT,resource_scope_json TEXT NOT NULL DEFAULT '{}',config_json TEXT NOT NULL DEFAULT '{}',
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      health_status TEXT NOT NULL DEFAULT 'unknown',last_health_at INTEGER,last_healthy_at INTEGER,
+      consecutive_failures INTEGER NOT NULL DEFAULT 0,last_error_code TEXT,last_error_message TEXT,
+      composer_visible INTEGER NOT NULL DEFAULT 1,settings_visible INTEGER NOT NULL DEFAULT 1,
+      UNIQUE(account_id,plugin_id,instance_key)
+    );
+    CREATE TABLE agentsam_plugin_oauth_grants(
+      id TEXT PRIMARY KEY,account_id TEXT NOT NULL,plugin_id TEXT NOT NULL,installation_id TEXT NOT NULL UNIQUE,
+      grant_kind TEXT NOT NULL,provider_key TEXT NOT NULL,provider_account_id TEXT,client_id TEXT,
+      resource_url TEXT,issuer_url TEXT,credentials_ciphertext TEXT,credential_format TEXT NOT NULL,
+      scopes_json TEXT NOT NULL,expires_at INTEGER,connected_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,
+      revoked_at INTEGER,last_refresh_at INTEGER,last_refresh_error_code TEXT,
+      refresh_failure_count INTEGER NOT NULL DEFAULT 0,metadata_json TEXT NOT NULL DEFAULT '{}'
+    );
+    CREATE TABLE agentsam_plugin_oauth_states(
+      state_hash TEXT PRIMARY KEY,account_id TEXT NOT NULL,plugin_id TEXT NOT NULL,client_id TEXT NOT NULL,
+      verifier_ciphertext TEXT NOT NULL,scopes_json TEXT NOT NULL,resource_url TEXT NOT NULL,
+      redirect_uri TEXT NOT NULL,source_client TEXT NOT NULL DEFAULT 'web',expires_at INTEGER NOT NULL,
+      consumed_at INTEGER,created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      flow_kind TEXT NOT NULL DEFAULT 'remote_plugin',provider_key TEXT,installation_id TEXT,
+      state_format TEXT NOT NULL DEFAULT 'legacy_plugin_v1',metadata_json TEXT NOT NULL DEFAULT '{}'
+    );
+  `);
+  const DB = { prepare: (sql) => new D1Statement(sqlite, sql) };
+  return { sqlite, env: { DB, VAULT_MASTER_KEY: 'agentsam-plugin-oauth-store-test-key' } };
+}
+
+test('plugin OAuth store owns provider connections, encrypted credentials and one-time state', async () => {
+  const { sqlite, env } = fixture();
+  const { plugin, installation } = await ensurePluginOAuthInstallation(env, {
+    accountId: 'au_owner',
+    pluginKey: 'google-gmail',
+    providerKey: 'google_gmail',
+    instanceKey: 'sam@example.com',
+    providerAccountId: 'sam@example.com',
+  });
+  assert.equal(plugin.id, 'plg_gmail');
+
+  const grant = await savePluginOAuthGrant(env, {
+    accountId: 'au_owner',
+    pluginId: plugin.id,
+    installationId: installation.id,
+    providerKey: 'google_gmail',
+    providerAccountId: 'sam@example.com',
+    clientId: 'google-client',
+    resourceUrl: 'https://www.googleapis.com/',
+    issuerUrl: 'https://accounts.google.com',
+    credentials: {
+      access_token: 'access-secret',
+      refresh_token: 'refresh-secret',
+      token_type: 'Bearer',
+      expires_at: 2000000000,
+      scopes: ['openid','email'],
+    },
+    scopes: ['openid','email'],
+    expiresAt: 2000000000,
+    metadata: { email: 'sam@example.com' },
+  });
+
+  assert.equal(grant.grant_kind, 'provider');
+  assert.equal(grant.credential_format, 'oauth-envelope-v1');
+  assert.equal(grant.installation_id, installation.id);
+  assert.match(grant.secret_ref, /^plugin-oauth-grant:pgrant_/);
+  assert.doesNotMatch(grant.credentials_ciphertext, /access-secret|refresh-secret/);
+
+  const credentials = await getPluginOAuthCredentials(env, grant);
+  assert.equal(credentials.access_token, 'access-secret');
+  assert.equal(credentials.refresh_token, 'refresh-secret');
+  assert.deepEqual(credentials.scopes, ['openid','email']);
+
+  const listed = await listPluginOAuthGrants(env, 'au_owner', { pluginKey: 'google-gmail' });
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0].installation_id, installation.id);
+
+  await markPluginOAuthGrantRefreshFailure(env, grant, 'token_expired');
+  const failed = await getPluginOAuthGrant(env, 'au_owner', installation.id);
+  assert.equal(failed.last_refresh_error_code, 'token_expired');
+  assert.equal(failed.refresh_failure_count, 1);
+  assert.equal(failed.health_status, 'auth_error');
+
+  await markPluginOAuthGrantRefreshSuccess(env, failed);
+  const healthy = await getPluginOAuthGrant(env, 'au_owner', installation.id);
+  assert.equal(healthy.last_refresh_error_code, null);
+  assert.equal(healthy.refresh_failure_count, 0);
+
+  await savePluginOAuthState(env, {
+    stateHash: 'state_hash_1',
+    accountId: 'au_owner',
+    pluginId: plugin.id,
+    providerKey: 'google_gmail',
+    installationId: installation.id,
+    clientId: 'google-client',
+    verifier: 'pkce-verifier',
+    payload: { return_to: '/admin/mail' },
+    scopes: ['openid','email'],
+    resourceUrl: 'https://accounts.google.com',
+    redirectUri: 'https://agentsam.example.test/api/oauth/google/callback',
+    flowKind: 'provider',
+    sourceClient: 'web',
+    expiresAt: Math.floor(Date.now() / 1000) + 600,
+  });
+  const consumed = await consumePluginOAuthState(env, 'state_hash_1');
+  assert.equal(consumed.row.flow_kind, 'provider');
+  assert.equal(consumed.row.provider_key, 'google_gmail');
+  assert.equal(consumed.payload.verifier, 'pkce-verifier');
+  assert.equal(consumed.payload.return_to, '/admin/mail');
+  assert.equal(await consumePluginOAuthState(env, 'state_hash_1'), null);
+
+  const disconnected = await revokePluginOAuthGrant(env, 'au_owner', installation.id);
+  assert.equal(disconnected.ok, true);
+  assert.equal(await getPluginOAuthGrant(env, 'au_owner', installation.id), null);
+  const installAfterDisconnect = sqlite.prepare(
+    'SELECT setup_status,secret_ref FROM agentsam_plugin_installations WHERE id=?',
+  ).get(installation.id);
+  assert.deepEqual([installAfterDisconnect.setup_status,installAfterDisconnect.secret_ref],['unconfigured',null]);
+  sqlite.close();
+});
+
+test('plugin OAuth store rewraps legacy user-token ciphertext into the plugin grant envelope', async () => {
+  const { sqlite, env } = fixture();
+  const { plugin, installation } = await ensurePluginOAuthInstallation(env, {
+    accountId: 'au_owner',
+    pluginKey: 'google-gmail',
+    providerKey: 'google_gmail',
+    instanceKey: 'legacy@example.com',
+    providerAccountId: 'legacy@example.com',
+  });
+  const access = await sealLegacyIamOauthToken(env.VAULT_MASTER_KEY, 'legacy-access');
+  const refresh = await sealLegacyIamOauthToken(env.VAULT_MASTER_KEY, 'legacy-refresh');
+  const legacyEnvelope = JSON.stringify({
+    legacy_access_token_encrypted: access,
+    legacy_refresh_token_encrypted: refresh,
+    legacy_aad_provider: 'google_gmail',
+    legacy_account_id: 'au_owner',
+    legacy_account_identifier: 'legacy@example.com',
+    legacy_oauth_owner: 'inneranimalmedia',
+    legacy_oauth_client_id: 'legacy-inneranimalmedia',
+    legacy_scopes: 'openid email',
+    legacy_metadata_json: '{"email":"legacy@example.com"}',
+  });
+  sqlite.prepare(`
+    INSERT INTO agentsam_plugin_oauth_grants(
+      id,account_id,plugin_id,installation_id,grant_kind,provider_key,provider_account_id,
+      credentials_ciphertext,credential_format,scopes_json,connected_at,updated_at,metadata_json
+    ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+  `).run(
+    'pgrant_legacy','au_owner',plugin.id,installation.id,'provider','google_gmail',
+    'legacy@example.com',legacyEnvelope,'legacy_user_oauth_v1','["openid email"]',1,1,'{}',
+  );
+  const grant = await getPluginOAuthGrant(env,'au_owner',installation.id);
+  const credentials = await getPluginOAuthCredentials(env,grant);
+  assert.equal(credentials.access_token,'legacy-access');
+  assert.equal(credentials.refresh_token,'legacy-refresh');
+  assert.equal(credentials.oauth_owner,'inneranimalmedia');
+  const migrated = sqlite.prepare(
+    'SELECT credential_format,credentials_ciphertext FROM agentsam_plugin_oauth_grants WHERE id=?',
+  ).get('pgrant_legacy');
+  assert.equal(migrated.credential_format,'oauth-envelope-v1');
+  assert.doesNotMatch(migrated.credentials_ciphertext,/legacy-access|legacy-refresh/);
+  sqlite.close();
+});

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, ArrowDown, Code2, CircleDot, ShieldCheck, Image as ImageIcon, Layers3, Search, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowDown, Code2, CircleDot, ShieldCheck, Image as ImageIcon, Layers3, Search, Sparkles, Pencil } from 'lucide-react';
 import sourceDocuments from '../source-documents.generated.json';
 
 export type TemplateBrowserItem = {
@@ -19,6 +19,10 @@ export type TemplateBrowserItem = {
   renderer?: string | null;
   version?: number;
   sortOrder?: number;
+  payloadHash?: string | null;
+  canEdit?: boolean;
+  useCase?: string;
+  tags?: string[];
 };
 
 export type TemplateCategory = 'for-you' | 'design' | 'pages' | 'documents' | 'slides' | 'sheets' | 'images' | 'code' | 'automations';
@@ -33,6 +37,7 @@ type Props = {
   busyId?: string;
   onClose: () => void;
   onSelectTemplate: (template: TemplateBrowserItem) => Promise<boolean>;
+  onEditTemplate?: (template: TemplateBrowserItem) => Promise<boolean>;
 };
 
 const categories: Array<{ id: TemplateCategory; label: string }> = [
@@ -53,7 +58,7 @@ const kinds: Record<Exclude<TemplateCategory, 'for-you'>, string[]> = {
   slides: ['presentation_template', 'slide_template'],
   sheets: ['sheet_template', 'spreadsheet_template'],
   images: ['image_generation_template', 'image_template'],
-  code: ['code_template'],
+  code: ['code_template', 'source_html_template'],
   automations: ['automation_template'],
 };
 
@@ -168,7 +173,7 @@ function TemplateVisual({ template }: { template: TemplateBrowserItem }) {
   return <TemplateEditorialArtwork template={template} style={style} slideCount={slideCount}/>;
 }
 
-export function TemplateBrowserDialog({ open, inline = false, initialCategory = 'for-you', templates, loading = false, error = '', actionError = '', busyId = '', onClose, onSelectTemplate }: Props) {
+export function TemplateBrowserDialog({ open, inline = false, initialCategory = 'for-you', templates, loading = false, error = '', actionError = '', busyId = '', onClose, onSelectTemplate, onEditTemplate }: Props) {
   const [category, setCategory] = useState<TemplateCategory>('for-you');
   const [query, setQuery] = useState('');
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -285,9 +290,12 @@ export function TemplateBrowserDialog({ open, inline = false, initialCategory = 
                 : visible.length ? <div className="dcx-template-groups">{groups.map(group => <section key={group.title} className="dcx-template-group" aria-label={group.title}><div className="dcx-template-group-heading" hidden={group.title === 'Editable templates'}><h3>{group.title}</h3><span>{group.items.length}</span></div><div className="dcx-template-card-grid">{group.items.map((template) => <article className="dcx-template-card" key={template.id}>
                   <button type="button" className="dcx-template-card-select" onClick={() => void onSelectTemplate(template)} disabled={busyId === template.id || (!template.payloadUrl && !template.localWorkflowTemplateId && template.kind !== 'source_reference')} aria-label={`${template.kind === 'code_template' ? 'Create editable project' : template.kind === 'source_reference' ? 'Open reference' : template.kind === 'automation_template' ? 'Use automation' : 'Use'} ${template.title}`} aria-busy={busyId === template.id}>
                     <TemplateVisual template={template}/>
-                    <span className="dcx-template-card-copy"><strong>{template.title}</strong><small>{template.kind === 'code_template' ? 'Editable code project' : template.kind === 'source_reference' ? 'HTML source reference' : template.localWorkflowTemplateId ? `${Number(template.specs?.stage_count)} editable steps · Local draft` : template.kind === 'automation_template' ? `${Number(template.specs?.device_profile_count) || 0} device profiles · ${Number(template.specs?.stage_count) || 0} stages` : template.kind === 'presentation_template' ? (Number(template.specs?.slide_count) > 0 ? `${Number(template.specs?.slide_count)} editable slides` : 'Presentation') : template.kind === 'slide_template' ? 'Reusable slide layout' : template.kind === 'page_template' || template.kind === 'page' ? 'Page' : template.kind === 'document_template' ? 'Document' : template.kind === 'spreadsheet_template' || template.kind === 'sheet_template' ? 'Spreadsheet' : 'Image preset'}</small>{template.description ? <span>{template.description}</span> : null}</span>
+                    <span className="dcx-template-card-copy"><strong>{template.title}</strong><small>{template.kind === 'code_template' ? 'Editable code project' : template.kind === 'source_html_template' ? 'Editable HTML source template' : template.kind === 'source_reference' ? 'HTML source reference' : template.localWorkflowTemplateId ? `${Number(template.specs?.stage_count)} editable steps · Local draft` : template.kind === 'automation_template' ? `${Number(template.specs?.device_profile_count) || 0} device profiles · ${Number(template.specs?.stage_count) || 0} stages` : template.kind === 'presentation_template' ? (Number(template.specs?.slide_count) > 0 ? `${Number(template.specs?.slide_count)} editable slides` : 'Presentation') : template.kind === 'slide_template' ? 'Reusable slide layout' : template.kind === 'page_template' || template.kind === 'page' ? 'Page' : template.kind === 'document_template' ? 'Document' : template.kind === 'spreadsheet_template' || template.kind === 'sheet_template' ? 'Spreadsheet' : 'Image preset'}</small>{template.description ? <span>{template.description}</span> : null}</span>
 
                   </button>
+                  {template.canEdit && onEditTemplate ? <button type="button" className="dcx-template-card-action" onClick={() => void onEditTemplate(template)} disabled={busyId === template.id}>
+                    <span>Edit template</span><Pencil size={13}/>
+                  </button> : null}
                   {!template.payloadUrl && !template.localWorkflowTemplateId && template.kind !== 'source_reference' ? <span className="dcx-template-card-unavailable">Template payload not registered</span> : null}
                 </article>)}</div></section>)}</div>
                   : <div className="dcx-template-empty"><Sparkles size={24}/><strong>{emptyCopy}</strong><p>{category === 'pages' || category === 'documents' || category === 'sheets' ? 'Clear your search to see available templates.' : 'Try another search or choose a different category.'}</p></div>}

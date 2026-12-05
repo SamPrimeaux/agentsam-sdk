@@ -269,7 +269,7 @@ export function createBrowserFsaWorkspace(root:BrowserDir):FileWorkspace {
     },
     async history(){return unavailable('Browser folder permissions do not include version history. Connect a Git-backed runtime for history.');},
     async restore(){return unavailable('Browser folder permissions do not include revision restoration.');},
-    configuration:{manualSave:true,supportedLanguages:['typescript','javascript','html','css','json','markdown','python','sql']},
+    configuration:{manualSave:true,supportedLanguages:['typescript','javascript','html','css','json','markdown','python','sql'],capabilities:{create:true,rename:true,delete:true,search:true,history:false,restore:false,changes:false,snapshot:false}},
   };
   return api;
 }

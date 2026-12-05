@@ -333,7 +333,7 @@ export async function collectWhoami(options = {}) {
       cf_browser_oauth: {
         kind: 'agentsam_cf_browser_oauth',
         configured: cfConnected,
-        source: cfConnected ? 'user_oauth_tokens' : null,
+        source: cfConnected ? 'agentsam_plugin_oauth_grants' : null,
         next: cfConnected
           ? 'agentsam cloudflare permissions --json'
           : 'agentsam cloudflare login --pack agentsam',

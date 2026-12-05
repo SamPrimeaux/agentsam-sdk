@@ -87,12 +87,12 @@ export async function bindingHealth(env: AgentSamCloudflareEnv) {
   }
 
   if (env.PTY_SERVICE?.fetch) {
-    for (const target of ["http://localhost:18766/health", "http://localhost:3099/health", "http://localhost/health"]) {
+    for (const target of ["http://localhost:18765/health", "http://localhost/health"]) {
       try {
         const response = await env.PTY_SERVICE.fetch(new Request(target));
         if (!response.ok) continue;
-        const health = await response.json().catch(() => null) as { service?: string; service_legacy?: string } | null;
-        if (health?.service === "agentsam.local.runtime" || health?.service_legacy === "agentsam-local-pty") {
+        const health = await response.json().catch(() => null) as { implementation?: string } | null;
+        if (health?.implementation === "agentsamd") {
           ptyService.reachable = true;
           break;
         }

@@ -20,7 +20,7 @@ import './new-tab-widgets.css';
 import {WorkspaceMediaPicker} from './workspace-media-picker';
 import type {WorkArtifact} from '@inneranimalmedia/agentsam-work/contracts';
 import { useWorkStore } from '@/lib/work/store';
-import { startArtifactCreation, openLibraryArtifact } from '@/lib/work/artifact-launcher';
+import { startArtifactCreation, openLibraryArtifact, openCreativeWorkspaceSideStage } from '@/lib/work/artifact-launcher';
 import { navigateApp } from '@/lib/work/navigate';
 
 /**
@@ -175,10 +175,11 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
   const creativeHost:CreativeWidgetHost={artifactStatus:artifactState.owner===user?.id?artifactState.status:'loading',artifacts:artifactItems.map(a=>({id:a.id,title:a.name,kind:a.kind,thumbnail:safeThumbnail(a.preview||(a.kind==='image'?a.open:undefined))})),openEntry(key){
     const work=useWorkStore.getState();
     if(key==='artifact-preview'){work.setSideOpen(false);navigateApp('/admin/library');return;}
-    if(key==='design-entry'){work.setSideOpen(false);navigateApp('/admin/canvas?workspace=creative');return;}
+    if(key==='design-entry'){openCreativeWorkspaceSideStage('/admin/canvas?workspace=creative','Creative Workspace');return;}
     if(key==='slides-entry'||key==='whiteboard-entry'){startArtifactCreation(key==='slides-entry'?'slides':'whiteboard');return;}
     if(key==='code-entry'){work.setActiveApplication('code');work.openSideTab('files',{title:'Files',ephemeral:false});window.dispatchEvent(new CustomEvent('agentsam:navigate',{detail:{to:'/admin/agentsam'}}));return;}
-    if(key==='design-system-entry'||key==='brand-guidelines-entry'){work.setSideOpen(false);navigateApp(key==='design-system-entry'?'/admin/canvas?host=system':'/admin/canvas?host=slides&template=brand-guidelines');}
+    if(key==='design-system-entry'){openCreativeWorkspaceSideStage('/admin/canvas?host=system','Design System');return};
+    if(key==='brand-guidelines-entry'){openCreativeWorkspaceSideStage('/admin/canvas?host=slides&template=brand-guidelines','Brand Guidelines');return;}
   },openArtifact(id){const a=artifactItems.find(item=>item.id===id);if(a)openLibraryArtifact(a);}};
   const askHost: AskAgentSamHost = {
     markSrc: '/brand/agentsam-mark.svg',

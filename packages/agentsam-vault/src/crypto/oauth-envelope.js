@@ -1,5 +1,5 @@
 /**
- * Portable OAuth-token envelope for user_oauth_tokens.
+ * Portable OAuth-token envelope for account-owned plugin OAuth grants and legacy migration compatibility.
  *
  * Compatibility contract:
  * - Key derivation exactly matches IAM backend/credentials/crypto-vault.js:

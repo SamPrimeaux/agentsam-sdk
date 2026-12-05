@@ -1,3 +1,4 @@
+import { getPluginOAuthGrantByProviderAccount, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
 /**
  * Local Studio adapter for OAuth permission metadata owned by provider plugins.
  *
@@ -188,15 +189,14 @@ export function createPluginOAuthPermissionRegistry(env, options = {}) {
     async getActiveGrantedScopes({ ownerId, providerKey, accountIdentifier, oauthClientId } = {}) {
       const clientId = String(oauthClientId || env?.CLOUDFLARE_OAUTH_CLIENT_ID || '').trim();
       if (!env?.DB?.prepare || !ownerId || !providerKey || !accountIdentifier) return null;
-      if (!clientId) return [];
       try {
-        const row = await env.DB.prepare(
-          "SELECT scopes FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=LOWER(?) " +
-          "AND account_identifier=? AND is_active=1 AND (revoked_at IS NULL OR revoked_at=0) " +
-          "AND oauth_owner='local-studio' AND oauth_client_id IN (?, 'legacy-local-studio') LIMIT 1",
-        ).bind(String(ownerId), String(providerKey), String(accountIdentifier), clientId).first();
+        const row = await getPluginOAuthGrantByProviderAccount(
+          env,String(ownerId),String(providerKey),String(accountIdentifier),
+          {pluginKey:"cloudflare",clientId},
+        );
         if (!row) return [];
-        return unique(String(row.scopes || '').split(/\s+/));
+        if (clientId && clean(row.client_id) !== clientId) return [];
+        return normalizePluginOAuthScopes(row.scopes_json || []);
       } catch {
         return null;
       }

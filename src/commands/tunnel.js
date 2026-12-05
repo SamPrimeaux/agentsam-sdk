@@ -12,7 +12,7 @@ import { DEFAULT_LOCAL_PORT, detectProviders } from '../tunnel/providers.js';
 import { usageError } from '../../packages/agentsam-errors/src/cli.js';
 import { runTunnelSession } from '../tunnel/session.js';
 
-const DEFAULT_QUICK_URL = 'http://127.0.0.1:18766';
+const DEFAULT_QUICK_URL = 'http://127.0.0.1:18765';
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 function stripAnsi(value = '') {

@@ -161,7 +161,7 @@ export function buildLocalScaffoldFiles({
       content: defaultProjectRules(projectName),
     },
     {
-      path: '.agentsam/start-local.md',
+      path: '.agentsam/runtime.md',
       content: `# Agent Sam local project
 
 Local is the default authority. No Worker, Cloudflare account, tunnel, or hosted database is required.
@@ -178,7 +178,7 @@ Useful local surfaces:
 \`\`\`bash
 npm run db:status
 npx agentsam                    # enter Agent Sam
-npx agentsam start-local        # PTY on ws://127.0.0.1:18766
+npx agentsam runtime status     # inspect the installed agentsamd machine runtime
 npm run ollama:setup            # optional local/free model config
 npm run ollama:status           # probe local Ollama + models
 \`\`\`
@@ -229,7 +229,6 @@ dist/
             status: 'agentsam status',
             'db:init': 'agentsam db init',
             'db:status': 'agentsam db status',
-            pty: 'agentsam start-local',
             'ollama:setup': 'agentsam ollama setup',
             'ollama:status': 'agentsam ollama status',
             deploy: 'agentsam deploy',
@@ -404,7 +403,7 @@ Local state:
 
 \`\`\`bash
 npx agentsam                  # enter the interactive Agent Sam experience
-npm run pty                  # local PTY on ws://127.0.0.1:18766
+agentsam runtime status      # native machine runtime status
 npm run db:status
 npm run ollama:setup         # optional local/free model config
 npm run ollama:status        # local Ollama + model readiness

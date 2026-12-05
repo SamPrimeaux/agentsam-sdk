@@ -138,3 +138,81 @@ test('agentsamd adapter sends the Vault-resolved machine token only to the selec
   assert.equal(calls[0].init.headers['X-Agentsamd-Token'], 'machine-runtime-secret');
   assert.equal(calls[0].init.headers.authorization, undefined);
 });
+
+test('provider-native container runtimes delegate execution to the selected installed plugin tool', async () => {
+  const calls = [];
+  const container = {
+    id: 'conn_fly_container', account_id: accountId, name: 'Fly app container',
+    execution_lane: 'sandbox', substrate: 'container', provider: 'fly',
+    runtime_adapter: 'provider_native', transport: 'provider_api', auth_mode: 'none',
+    plugin_id: 'plg_fly', plugin_installation_id: 'pinst_fly',
+    runtime_tools: { 'runtime.exec': 'fly-container.exec', 'filesystem.read': 'fly-container.files.read' },
+    is_active: 1, status: 'ready', health_status: 'healthy',
+  };
+  const client = createRuntimeClient({
+    connectionStore: async () => [container],
+    pluginToolExecutor: async input => {
+      calls.push(input);
+      return { ok: true, result: { exit_code: 0, stdout: 'container-runtime-ok', stderr: '' } };
+    },
+  });
+  const result = await client.execute({ accountId, lane: 'sandbox', job: { command: 'pwd', cwd: '/workspace' } });
+  assert.equal(result.stdout, 'container-runtime-ok');
+  assert.equal(calls[0].accountId, accountId);
+  assert.equal(calls[0].pluginId, 'plg_fly');
+  assert.equal(calls[0].installationId, 'pinst_fly');
+  assert.equal(calls[0].toolKey, 'fly-container.exec');
+  assert.equal(calls[0].args.cwd, '/workspace');
+});
+
+test('provider-native filesystem operations use the same plugin installation and tool registry', async () => {
+  const calls = [];
+  const container = {
+    id: 'conn_custom_container', account_id: accountId, execution_lane: 'remote', substrate: 'container',
+    provider: 'custom', runtime_adapter: 'provider_native', transport: 'provider_api', auth_mode: 'none',
+    plugin_id: 'plg_custom', plugin_installation_id: 'pinst_custom',
+    runtime_tools: { 'filesystem.read': 'custom-container.files.read' },
+    is_active: 1, status: 'ready', health_status: 'healthy',
+  };
+  const client = createRuntimeClient({
+    connectionStore: async () => [container],
+    pluginToolExecutor: async input => {
+      calls.push(input);
+      return { ok: true, result: { path: '/app/readme.md', content: 'from plugin filesystem' } };
+    },
+  });
+  const result = await client.invoke({ accountId, lane: 'remote', operation: 'filesystem.read', input: { path: '/app/readme.md' } });
+  assert.equal(result.content, 'from plugin filesystem');
+  assert.equal(calls[0].toolKey, 'custom-container.files.read');
+  assert.equal(calls[0].operation, 'filesystem.read');
+});
+
+test('agentsamd adapter exposes authenticated filesystem operations over its existing runtime endpoint', async () => {
+  const { ADAPTERS } = await import('../src/dispatch.js');
+  const calls = [];
+  const machine = {
+    ...local,
+    runtime_adapter: 'agentsamd',
+    credential_ref: 'usec_machine_runtime',
+    auth_mode: 'connection_token',
+    endpoint_url: 'https://machine.example',
+  };
+  const client = createRuntimeClient({
+    connectionStore: async () => [machine],
+    credentialResolver: {
+      async resolveById() { return { value: 'machine-runtime-secret', source: 'vault' }; },
+    },
+    adapters: ADAPTERS,
+    fetch: async (url, init) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ ok: true, path: '/tmp/project/readme.md', content: 'native fs', sha256: 'abc', bytes: 9 }), {
+        status: 200, headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  const result = await client.invoke({ accountId, lane: 'local', operation: 'filesystem.read', input: { path: 'readme.md', base: '/tmp/project' } });
+  assert.equal(result.content, 'native fs');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://machine.example/v1/fs/read?path=readme.md&base=%2Ftmp%2Fproject');
+  assert.equal(calls[0].init.headers['X-Agentsamd-Token'], 'machine-runtime-secret');
+});

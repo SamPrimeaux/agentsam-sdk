@@ -85,7 +85,7 @@ AgentSam control-plane authentication:
 
 Cloudflare provider authorization:
   Local Studio opens Cloudflare consent using its own Cloudflare OAuth client.
-  The resulting provider grant is stored in user_oauth_tokens with oauth_owner=local-studio.
+  The resulting provider grant is stored in the account's Cloudflare AgentSam plugin installation and encrypted plugin OAuth grant.
   No InnerAnimalMedia Cloudflare OAuth client or IAM/platform Cloudflare grant is used.
 
 Plugin identities:

@@ -241,7 +241,7 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   const runtimeProbeCapability = runtimeProbe && runtimeProbe.ok ? runtimeProbe.capability : undefined;
   const runtimeWorkspace = useMemo(() => {
     if (!project || !ready || !runtimeProbeBaseUrl || !runtimeProbeCapability) return null;
-    return createRuntimeIDEWorkspace(runtimeProbeBaseUrl, runtimeProbeCapability);
+    return createRuntimeIDEWorkspace(runtimeProbeBaseUrl, runtimeProbeCapability, project.workspaceRoot || "");
   }, [project?.id, runtimeProbeBaseUrl, runtimeProbeCapability, ready]);
   const workspace = useMemo(() => runtimeWorkspace && project
     ? createProjectArtifactWorkspace(runtimeWorkspace, project.files)
@@ -251,10 +251,10 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     if(!project || project.kind!=='filesystem' || !ready || !project.workspaceRoot)return undefined;
     const workspaceRootUri=workspaceRootFileUri(project.workspaceRoot);
     if(isPackagedDesktop())return {transport:new NativeLspTransport(project.workspaceRoot),workspaceRootUri};
-    if(runtimeProbeBaseUrl && runtimeProbeCapability)
+    if(runtimeProbeBaseUrl && runtimeProbeCapability && runtimeProbe?.lsp === true)
       return {transport:new HttpLspTransport(runtimeProbeBaseUrl,runtimeProbeCapability),workspaceRootUri};
     return undefined;
-  },[project?.id,project?.kind,project?.workspaceRoot,runtimeProbeBaseUrl,runtimeProbeCapability,ready]);
+  },[project?.id,project?.kind,project?.workspaceRoot,runtimeProbeBaseUrl,runtimeProbeCapability,runtimeProbe?.lsp,ready]);
   const sources = useMemo<IDEFileSource[]>(() => ([
     { id:'local', label:'Local machine', state: ready ? 'connected' : 'disconnected', detail:descriptions.local },
     { id:'browser-folder', label:'Browser folder', state: browserWorkspace ? 'connected' : 'disconnected', detail:descriptions['browser-folder'] },

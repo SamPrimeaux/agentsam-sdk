@@ -8,7 +8,7 @@
 
 | Source authority | Count | Meaning |
 | --- | ---: | --- |
-| `src/cli/command-catalog.js` | 84 | Registered top-level CLI command entries |
+| `src/cli/command-catalog.js` | 83 | Registered top-level CLI command entries |
 | `protocol/capabilities/manifest.json` | 93 | Capability and agent-primitive declarations |
 | `src/lib/setup/recipes.js` | 4 | Native prerequisite install recipes |
 | `apps/*/agentsam.app.json and packages/*/agentsam.app.json` | 7 | APP manifests discoverable from this checkout |
@@ -97,7 +97,6 @@ Manifest status: 56 stable, 37 experimental, 17 explicitly non-deterministic. Ho
 | `agentsam site` | work | Project-scoped site.scrape crawl and evidence |
 | `agentsam skill` | start | Create, inspect, and install a specific skill |
 | `agentsam skills` | create | List or load portable skill instructions |
-| `agentsam start-local` | runtime | Local PTY WebSocket service |
 | `agentsam status` | runtime | Account, models, terminal, and deploy status |
 | `agentsam terminal` | runtime | Manage terminal identity and enrollment, distinct from PTY sessions |
 | `agentsam tunnel` | runtime | Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address |

@@ -37,18 +37,18 @@
     "sync:theme-embed-catalog": "node scripts/sync-theme-embed-catalog.mjs"
   },
   "dependencies": {
+    "@inneranimalmedia/agentsam-3d-viewer": "2.6.15",
     "@inneranimalmedia/agentsam-cms": "2.6.18",
+    "@inneranimalmedia/agentsam-embeds": "2.6.18",
     "@inneranimalmedia/agentsam-merch": "2.6.18",
+    "@inneranimalmedia/agentsam-sdk": "2.6.18",
+    "@inneranimalmedia/agentsam-vault": "file:../../packages/agentsam-vault",
     "@jsquash/jpeg": "1.6.0",
     "@jsquash/png": "3.1.1",
     "@jsquash/resize": "2.1.1",
     "@jsquash/webp": "1.5.0",
-    "@inneranimalmedia/agentsam-3d-viewer": "2.6.15",
     "ajv": "8.20.0",
-    "three": "0.187.0",
-    "@inneranimalmedia/agentsam-sdk": "2.6.18",
-    "@inneranimalmedia/agentsam-vault": "file:../../packages/agentsam-vault",
-    "@inneranimalmedia/agentsam-embeds": "2.6.18"
+    "three": "0.187.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

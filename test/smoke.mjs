@@ -98,7 +98,7 @@ assert.equal(
 
 const localMeta = buildLocalScaffoldMeta({ projectName: 'demo', lane: 'cms', runTarget: 'local' });
 assert.equal(localMeta.laneKey, 'cms');
-assert.ok(localMeta.files.some((f) => f.path === '.agentsam/start-local.md'));
+assert.ok(localMeta.files.some((f) => f.path === '.agentsam/runtime.md'));
 assert.ok(localMeta.files.some((f) => f.path === 'db/schema.sql'));
 assert.ok(localMeta.files.some((f) => f.path === '.env'));
 assert.ok(localMeta.files.some((f) => f.path === '.env.example'));

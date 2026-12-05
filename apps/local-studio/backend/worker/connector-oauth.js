@@ -1,24 +1,25 @@
-import {
-  googleGrantOwnerPredicate,
-  isLocalStudioGoogleGrant,
-  localStudioGoogleGrantKey,
-} from "./oauth-grant-provider.js";
 import { createHash, randomBytes } from "node:crypto";
 import {
-  oauthAad,
-  sealOauthToken,
-} from "@inneranimalmedia/agentsam-vault/oauth";
-import {
-  b64url,
   beginGmailOAuth,
   disconnectGmail,
+  listGmailConnections,
   clean,
-  consumeOauthState,
-  readStoredOauthToken,
   safeReturnTo,
-  saveOauthState,
   vaultMaterial,
 } from "./gmail-service.js";
+import {
+  consumePluginOAuthState,
+  ensurePluginOAuthInstallation,
+  getPluginOAuthCredentials,
+  getPluginOAuthGrantByProviderAccount,
+  listPluginOAuthGrants,
+  markPluginOAuthGrantRefreshFailure,
+  markPluginOAuthGrantRefreshSuccess,
+  revokePluginOAuthGrant,
+  savePluginOAuthGrant,
+  savePluginOAuthState,
+  updatePluginOAuthGrantCredentials,
+} from "./plugin-oauth-store.js";
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -28,9 +29,8 @@ const GITHUB_TOKEN_URL = "https://github.com/login/oauth/access_token";
 const GITHUB_USER_URL = "https://api.github.com/user";
 
 /**
- * Provider table for the non-mail OAuth plugins. Gmail keeps its own service because it also
- * owns the mailbox API; everything here only needs connect / status / disconnect.
- * `provider` is the user_oauth_tokens.provider and the agentsam_plugins.provider_key.
+ * Provider table for non-mail OAuth plugins. Gmail has a mail API adapter but
+ * shares this same AgentSam plugin installation and grant lifecycle.
  */
 export const CONNECTOR_PROVIDERS = Object.freeze({
   google_drive: {
@@ -38,24 +38,36 @@ export const CONNECTOR_PROVIDERS = Object.freeze({
     label: "Google Drive",
     kind: "google",
     statePrefix: "gdrive_",
+    pluginKey: "google-drive",
+    resourceUrl: "https://www.googleapis.com/",
+    issuerUrl: "https://accounts.google.com",
   },
   google_calendar: {
     provider: "google_calendar",
     label: "Google Calendar",
     kind: "google",
     statePrefix: "gcal_",
+    pluginKey: "google-calendar",
+    resourceUrl: "https://www.googleapis.com/",
+    issuerUrl: "https://accounts.google.com",
   },
   google_cloud: {
     provider: "google_cloud",
     label: "Google Cloud",
     kind: "google",
     statePrefix: "gcp_",
+    pluginKey: "google-cloud",
+    resourceUrl: "https://www.googleapis.com/",
+    issuerUrl: "https://accounts.google.com",
   },
   github: {
     provider: "github",
     label: "GitHub",
     kind: "github",
     statePrefix: "ghub_",
+    pluginKey: "github",
+    resourceUrl: "https://api.github.com/",
+    issuerUrl: "https://github.com",
   },
 });
 
@@ -72,8 +84,7 @@ export function connectorProvider(key) {
 
 /**
  * Resolve a provider from the account-wide plugin catalog, not from a Files
- * icon or a hardcoded plugin ID. Connection grants are still stored in
- * user_oauth_tokens; this lookup grants no permissions by itself.
+ * icon or a hardcoded installation ID. The plugin owns the connection grant.
  */
 export async function resolveRegisteredOAuthPlugin(env, pluginId) {
   const id = clean(pluginId);
@@ -128,9 +139,6 @@ export function registeredOAuthEntryUrl(plugin, origin, returnTo, requested = {}
 }
 
 
-function stateProvider(def) {
-  return "connector_" + def.provider;
-}
 
 function callbackPath(def) {
   return def.kind === "github" ? "/api/oauth/github/callback" : "/api/oauth/google/callback";
@@ -151,74 +159,25 @@ function grantMetadata(row) {
   }
 }
 
-async function oauthTokenColumns(env) {
-  const statement = env.DB.prepare("PRAGMA table_info(user_oauth_tokens)");
-  let result = null;
-  if (typeof statement?.all === "function") {
-    result = await statement.all();
-  } else if (typeof statement?.bind === "function") {
-    const bound = statement.bind();
-    if (typeof bound?.all === "function") result = await bound.all();
-  }
-  return new Set((result?.results || []).map((row) => clean(row?.name)).filter(Boolean));
-}
-
-// Google resource services share one Local Studio web OAuth identity while
-// retaining independent provider keys, scopes and encrypted token rows.
-function grantStorageProvider(def) {
-  return def.kind === "google" ? localStudioGoogleGrantKey(def.provider) : def.provider;
-}
-
-const GRANT_OWNER_SQL = "CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END";
-const GRANT_CLIENT_SQL = "CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END";
-
 async function findGoogleGrant(env, userId, def, account, options = {}) {
-  const clientId = clientCreds(env, def).id;
-  if (!clientId) return null;
-  const storageProvider = grantStorageProvider(def);
-  const columns = await oauthTokenColumns(env);
-  const hasOwnerColumns = columns.has("oauth_owner") && columns.has("oauth_client_id");
-  const ownerSelect = hasOwnerColumns ? ", oauth_owner, oauth_client_id " : "";
-  const ownerFilter = googleGrantOwnerPredicate(hasOwnerColumns);
-  const activeFilter = options.includeInactive ? "" : "AND COALESCE(is_active,1)=1 ";
-  return env.DB.prepare(
-    "SELECT provider, account_identifier, access_token_encrypted, refresh_token_encrypted, " +
-      "scopes, expires_at, metadata_json " + ownerSelect +
-      "FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider) IN (?,?) AND account_identifier=? " +
-      activeFilter + "AND (revoked_at IS NULL OR revoked_at=0) " +
-      "AND " + ownerFilter + " " +
-      "ORDER BY LOWER(provider)=? DESC LIMIT 1"
-  ).bind(userId, def.provider, storageProvider, account, clientId, storageProvider).first();
+  const row = await getPluginOAuthGrantByProviderAccount(
+    env,userId,def.provider,account,{
+      includeRevoked:options.includeInactive===true,
+      pluginKey:def.pluginKey,
+      clientId:clientCreds(env,def).id,
+    },
+  );
+  return isLocalStudioProviderGrant(row,env,def) ? row : null;
 }
 
 export function isLocalStudioProviderGrant(row, env, def) {
-  const clientId = clientCreds(env, def).id;
-  if (def.kind === "google") return isLocalStudioGoogleGrant(row, clientId);
   const metadata = grantMetadata(row);
-  const owner = clean(row?.oauth_owner || metadata.oauth_owner);
-  const grantClientId = clean(row?.oauth_client_id || metadata.oauth_client_id);
-  return Boolean(clientId) && owner === "local-studio" && grantClientId === clientId;
-}
-
-/** Resolve which provider a callback belongs to from its one-time state prefix. */
-export function connectorForCallback(request) {
-  const url = new URL(request.url);
-  const state = clean(url.searchParams.get("state"));
-  for (const def of Object.values(CONNECTOR_PROVIDERS)) {
-    if (url.pathname === callbackPath(def) && state.startsWith(def.statePrefix)) return def;
-  }
-  return null;
-}
-
-export function isConnectorOAuthCallbackRequest(request) {
-  return connectorForCallback(request) !== null;
-}
-
-export function connectionIdParts(connectionId) {
-  const raw = clean(connectionId);
-  const index = raw.indexOf(":");
-  if (index <= 0) return { provider: "", accountIdentifier: "" };
-  return { provider: raw.slice(0, index).toLowerCase(), accountIdentifier: raw.slice(index + 1) };
+  return Boolean(row)
+    && row.grant_kind === "provider"
+    && row.plugin_key === def.pluginKey
+    && row.provider_key === def.provider
+    && Boolean(clean(clientCreds(env,def).id))
+    && clean(row.client_id) === clean(clientCreds(env,def).id);
 }
 
 async function loadRegisteredOAuthPermissions(env, providerKey) {
@@ -276,8 +235,8 @@ async function scopesForSelectedConnector(env,userId,def,connectionId,requestedS
     // Only the exact Local Studio owner/client grant may influence a reconnect.
     // Legacy product labels are not proof of credential ownership.
     const row = await findGoogleGrant(env, userId, def, selected.accountIdentifier);
-    if (row?.scopes && isLocalStudioProviderGrant(row, env, def)) {
-      prior = clean(row.scopes).split(/[\s,]+/).filter(Boolean);
+    if (row?.scopes_json && isLocalStudioProviderGrant(row, env, def)) {
+      prior = grantScopes(row);
     }
   }
   if (!requested.length && !prior.length) return catalog.defaults;
@@ -308,19 +267,28 @@ export async function beginConnectorOAuth(request, env, userId, key) {
   } catch(error) {
     return json({ok:false,error:error?.message||'oauth_scope_resolution_failed'},503);
   }
-  await saveOauthState(env, {
-    state, userId, verifier, returnTo,
-    provider: stateProvider(def), resource: def.provider,
-    metadata:{
-      oauth_owner: "local-studio",
-      oauth_client_id: creds.id,
-      provider: def.provider,
-      requested_scopes: requestedScopes,
+  const plugin = await env.DB.prepare(
+    "SELECT id FROM agentsam_plugins WHERE plugin_key=? AND provider_key=? AND plugin_kind='oauth' AND auth_type='oauth' LIMIT 1",
+  ).bind(def.pluginKey,def.provider).first();
+  if (!plugin?.id) return json({ok:false,error:"oauth_plugin_not_registered"},503);
+  const redirectUri = new URL(request.url).origin + callbackPath(def);
+  const stateHash = createHash("sha256").update(state).digest("hex");
+  await savePluginOAuthState(env,{
+    stateHash,accountId:userId,pluginId:plugin.id,providerKey:def.provider,
+    clientId:creds.id,verifier,scopes:requestedScopes,
+    resourceUrl:def.resourceUrl,redirectUri,sourceClient:"web",
+    expiresAt:Math.floor(Date.now()/1000)+600,flowKind:"provider",
+    payload:{
+      return_to:returnTo,
+      oauth_owner:"agentsam-plugin",
+      oauth_client_id:creds.id,
+      provider:def.provider,
+      requested_scopes:requestedScopes,
       ...(def.kind === "github" ? {selected_account:connectionIdParts(body.connection_id||body.connectionId).accountIdentifier} : {}),
     },
+    metadata:{plugin_key:def.pluginKey},
   });
 
-  const redirectUri = new URL(request.url).origin + callbackPath(def);
   const auth = new URL(def.kind === "github" ? GITHUB_AUTH_URL : GOOGLE_AUTH_URL);
   auth.searchParams.set("client_id", creds.id);
   auth.searchParams.set("redirect_uri", redirectUri);
@@ -379,135 +347,59 @@ async function fetchProfile(def, accessToken) {
 }
 
 async function persistConnectorGrant(env, userId, def, tokens, profile, requestedScopes = []) {
-  const material = vaultMaterial(env);
-  if (!material) throw new Error("vault_required");
   const account = clean(profile?.identifier);
   if (!account) throw new Error("oauth_account_identifier_missing");
-  const clientId = clientCreds(env, def).id;
-  const aad = oauthAad(def.provider, userId, account);
-  const tokenColumns = await oauthTokenColumns(env);
-  const hasOwnerColumns = tokenColumns.has("oauth_owner") && tokenColumns.has("oauth_client_id");
-  const existing = def.kind === "google"
-    ? await findGoogleGrant(env, userId, def, account)
-    : await env.DB.prepare(
-      "SELECT refresh_token_encrypted,access_token_encrypted,metadata_json" +
-        (hasOwnerColumns ? ",oauth_owner,oauth_client_id" : "") +
-        " FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? " +
-        (hasOwnerColumns ? "AND oauth_owner='local-studio' " : "") + "LIMIT 1"
-    ).bind(userId, def.provider, account).first();
-  const existingIsLocalStudio = isLocalStudioProviderGrant(existing, env, def);
-  if (existing && !existingIsLocalStudio) throw new Error("oauth_token_owner_conflict");
-  // Preserve the key of an already verified grant on reconnect. A fresh
-  // connection always writes into the Local Studio namespace.
-  const storageProvider = clean(existing?.provider) || grantStorageProvider(def);
-
-  // Never adopt an unowned legacy refresh token. A fresh Google consent must
-  // return one; only an existing grant for this exact Local Studio client can
-  // supply a missing refresh token during a normal reconnect.
-  const refreshToken = clean(tokens.refresh_token) ||
-    (def.kind !== "github" && existingIsLocalStudio
-      ? await readStoredOauthToken(material, existing, "refresh", aad)
-      : "");
-  if (def.kind !== "github" && !refreshToken) {
-    throw new Error("oauth_refresh_token_missing");
+  const clientId = clientCreds(env,def).id;
+  const instanceKey = account.toLowerCase();
+  const {plugin,installation} = await ensurePluginOAuthInstallation(env,{
+    accountId:userId,pluginKey:def.pluginKey,providerKey:def.provider,
+    instanceKey,providerAccountId:account,
+  });
+  const existing = await getPluginOAuthGrantByProviderAccount(env,userId,def.provider,account,{pluginKey:def.pluginKey,clientId});
+  const existingCredentials = existing ? await getPluginOAuthCredentials(env,existing) : {};
+  if (existing && existing.client_id && existing.client_id !== clientId && !clean(tokens.refresh_token)) {
+    throw new Error("oauth_client_changed");
   }
-
+  const refreshToken = clean(tokens.refresh_token) || clean(existingCredentials.refresh_token);
+  if (def.kind !== "github" && !refreshToken) throw new Error("oauth_refresh_token_missing");
   const accessToken = clean(tokens.access_token);
   if (!accessToken) throw new Error("oauth_access_token_missing");
-  const accessEnc = await sealOauthToken(material, accessToken, aad);
-  const refreshEnc = refreshToken ? await sealOauthToken(material, refreshToken, aad) : null;
-  const tokenScopes = clean(tokens.scope).replace(/,/g, " ");
-  const catalogDefaults = requestedScopes.length
-    ? requestedScopes
-    : (await loadRegisteredOAuthPermissions(env, def.provider)).defaults;
-  const scopes = def.kind === "github" ? "" : (tokenScopes || catalogDefaults.join(" "));
-  const now = Math.floor(Date.now() / 1000);
-  const expiresAt = tokens.expires_in ? now + Math.max(60, Number(tokens.expires_in)) : null;
-  const metadata = JSON.stringify({
-    status: "connected", product: "local-studio", provider: def.provider,
-    oauth_owner: "local-studio", oauth_client_id: clientId,
-    email: profile.email || null, display: profile.display,
-    ...(def.kind === "github" ? { github_account_id: profile.githubAccountId || null } : {}),
-    scope_provenance: def.kind === "github" ? "github_installation_permissions"
-      : (tokenScopes ? "token_response" : "request_equivalence"),
+  const now = Math.floor(Date.now()/1000);
+  const expiresAt = tokens.expires_in ? now + Math.max(60,Number(tokens.expires_in)) : null;
+  const tokenScopes = clean(tokens.scope).replace(/,/g," ");
+  const scopes = def.kind === "github"
+    ? (requestedScopes.length ? requestedScopes : ["offline_access"])
+    : (tokenScopes || requestedScopes.join(" "));
+  const metadata = {
+    oauth_owner:"agentsam-plugin",
+    oauth_client_id:clientId,
+    provider:def.provider,
+    email:profile.email || null,
+    display:profile.display || account,
+    ...(def.kind === "github" ? {
+      github_account_id:profile.githubAccountId || null,
+      scope_provenance:"github_installation_permissions",
+    } : {
+      scope_provenance:tokenScopes ? "token_response" : "request_equivalence",
+    }),
+  };
+  return savePluginOAuthGrant(env,{
+    accountId:userId,pluginId:plugin.id,installationId:installation.id,
+    grantKind:"provider",providerKey:def.provider,providerAccountId:account,
+    clientId,resourceUrl:def.resourceUrl,issuerUrl:def.issuerUrl,
+    credentials:{
+      access_token:accessToken,
+      refresh_token:refreshToken || null,
+      token_type:clean(tokens.token_type) || "Bearer",
+      expires_at:expiresAt,
+      scopes,
+      metadata,
+    },
+    scopes,expiresAt,metadata,
+    resourceScope:{provider_account_id:account},
   });
-
-  const insertColumns = [
-    "account_id",
-    ...(hasOwnerColumns ? ["oauth_owner", "oauth_client_id"] : []),
-    "provider", "account_identifier", "access_token_encrypted", "refresh_token_encrypted",
-    "scopes", "expires_at", "metadata_json", "is_active", "created_at", "updated_at",
-    "revoked_at", "refresh_failure_count",
-  ];
-  const insertValues = [
-    userId,
-    ...(hasOwnerColumns ? ["local-studio", clientId] : []),
-    storageProvider, account, accessEnc, refreshEnc, scopes, expiresAt, metadata, 1, now, now, null, 0,
-  ];
-  const conflictTarget = hasOwnerColumns
-    ? "account_id, oauth_owner, provider, account_identifier"
-    : "account_id, provider, account_identifier";
-  const stored = await env.DB.prepare(
-    "INSERT INTO user_oauth_tokens (" + insertColumns.join(", ") + ") " +
-    "VALUES (" + insertColumns.map(() => "?").join(", ") + ") " +
-    "ON CONFLICT(" + conflictTarget + ") DO UPDATE SET " +
-      (hasOwnerColumns ? "oauth_client_id = excluded.oauth_client_id, " : "") +
-      "access_token_encrypted = excluded.access_token_encrypted, " +
-      "refresh_token_encrypted = excluded.refresh_token_encrypted, " +
-      "scopes = excluded.scopes, expires_at = excluded.expires_at, " +
-      "metadata_json = excluded.metadata_json, is_active = 1, " +
-      "revoked_at = NULL, refresh_failure_count = 0, last_refresh_error_code = NULL, updated_at = excluded.updated_at " +
-      "WHERE " + GRANT_OWNER_SQL + "='local-studio' AND " + GRANT_CLIENT_SQL + " = ?"
-  ).bind(...insertValues, clientId).run();
-  if (stored?.meta?.changes === 0) throw new Error("oauth_token_owner_conflict");
-
-  // Installation row is a non-fatal projection: connection state is also derived from the token row.
-  try {
-    const plugin = await env.DB.prepare(
-      "SELECT id FROM agentsam_plugins WHERE provider_key = ? AND plugin_kind = 'oauth' LIMIT 1"
-    ).bind(def.provider).first();
-    if (plugin?.id) {
-      await env.DB.prepare(
-        "INSERT INTO agentsam_plugin_installations (account_id, plugin_id, instance_key, enabled, setup_status, secret_ref, " +
-          "health_status, last_health_at, last_healthy_at, consecutive_failures, last_error_code, created_at, updated_at) " +
-        "VALUES (?, ?, ?, 1, 'connected', ?, 'unknown', NULL, NULL, 0, NULL, ?, ?) " +
-        "ON CONFLICT(account_id, plugin_id, instance_key) DO UPDATE SET " +
-          (def.kind === "github" ? "enabled = 1, " : "") +
-          "setup_status = 'connected', secret_ref = excluded.secret_ref, health_status = 'unknown', " +
-          "last_health_at = NULL, last_healthy_at = NULL, " +
-          "consecutive_failures = 0, last_error_code = NULL, updated_at = excluded.updated_at"
-      ).bind(
-        userId, plugin.id, account, "oauth:" + def.provider + ":" + account, now, now
-      ).run();
-    }
-  } catch {
-    // Non-fatal: the plugin list falls back to token-row state.
-  }
 }
 
-async function completedConnectorReturn(env, state, def, origin) {
-  const hash = createHash("sha256").update(state).digest("hex");
-  const row = await env.DB.prepare(
-    "SELECT user_id, redirect_after, consumed_at, expires_at FROM oauth_state_nonces " +
-    "WHERE state_hash = ? AND provider = ? LIMIT 1"
-  ).bind(hash, stateProvider(def)).first();
-  const now = Math.floor(Date.now() / 1000);
-  if (!row?.user_id || !row.consumed_at || Number(row.expires_at) <= now ||
-      now - Number(row.consumed_at) > 600) return null;
-  const grant = await env.DB.prepare(
-    "SELECT 1 AS granted FROM user_oauth_tokens " +
-    "WHERE account_id = ? AND LOWER(provider) IN (?,?) AND is_active = 1 " +
-    "AND (revoked_at IS NULL OR revoked_at = 0) AND updated_at >= ? " +
-    "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END = 'local-studio' " +
-    "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ? LIMIT 1"
-  ).bind(row.user_id, def.provider, grantStorageProvider(def), row.consumed_at, clientCreds(env, def).id).first();
-  if (!grant?.granted) return null;
-  const target = new URL(safeReturnTo(row.redirect_after), origin);
-  if (target.origin !== origin) return null;
-  target.searchParams.set("provider", def.provider);
-  target.searchParams.set("result", "connected");
-  return Response.redirect(target.toString(), 302);
-}
 
 export async function completeConnectorOAuth(request, env) {
   const def = connectorForCallback(request);
@@ -518,249 +410,180 @@ export async function completeConnectorOAuth(request, env) {
   if (!state || !code || clean(url.searchParams.get("error"))) {
     return new Response(def.label + " authorization failed.", { status: 400 });
   }
-  const pending = await consumeOauthState(env, state, stateProvider(def));
-  if (!pending) {
-    const completed = await completedConnectorReturn(env, state, def, url.origin).catch(() => null);
-    if (completed) return completed;
+  const stateHash = createHash("sha256").update(state).digest("hex");
+  const consumed = await consumePluginOAuthState(env,stateHash);
+  if (!consumed || consumed.row.flow_kind !== "provider" || consumed.row.provider_key !== def.provider) {
     return new Response(def.label + " authorization expired. Return to AgentSam and retry.", { status: 400 });
   }
-  if (pending.metadata?.oauth_owner !== "local-studio" ||
-      pending.metadata?.oauth_client_id !== clientCreds(env, def).id) {
+  const pending = consumed.row;
+  const statePayload = consumed.payload || {};
+  if (statePayload.oauth_owner !== "agentsam-plugin" ||
+      statePayload.oauth_client_id !== clientCreds(env, def).id) {
     return new Response(def.label + " OAuth client configuration changed. Reconnect from AgentSam.", { status: 409 });
   }
-  const tokens = await exchangeCode(env, def, code, pending.code_verifier, url.origin + callbackPath(def));
+  const tokens = await exchangeCode(env, def, code, statePayload.verifier, url.origin + callbackPath(def));
   if (!tokens) return new Response(def.label + " token exchange failed.", { status: 502 });
   const profile = await fetchProfile(def, tokens.access_token);
   if (!profile) return new Response(def.label + " account unavailable.", { status: 502 });
-  if (def.kind === "github" && pending.metadata?.selected_account && pending.metadata.selected_account.toLowerCase() !== profile.identifier.toLowerCase()) return new Response("GitHub account does not match the selected connection. Reconnect using the correct account.", {status:409});
+  if (def.kind === "github" && statePayload.selected_account && statePayload.selected_account.toLowerCase() !== profile.identifier.toLowerCase()) return new Response("GitHub account does not match the selected connection. Reconnect using the correct account.", {status:409});
 
-  const requestedScopes = Array.isArray(pending.metadata?.requested_scopes)
-    ? pending.metadata.requested_scopes
+  const requestedScopes = Array.isArray(statePayload.requested_scopes)
+    ? statePayload.requested_scopes
     : (await loadRegisteredOAuthPermissions(env, def.provider)).defaults;
   try {
-    await persistConnectorGrant(env, clean(pending.user_id), def, tokens, profile, requestedScopes);
+    await persistConnectorGrant(env, clean(pending.account_id), def, tokens, profile, requestedScopes);
   } catch (error) {
-    if (error?.message === "oauth_token_owner_conflict") {
-      return new Response("This provider account is already owned by a different OAuth application. The existing connection was not overwritten.", { status: 409 });
+    if (error?.message === "oauth_client_changed") {
+      return new Response("This provider account uses a different OAuth client. Reconnect with the configured AgentSam client; existing credentials were not overwritten.", { status: 409 });
     }
     if (error?.message === "oauth_refresh_token_missing") {
       return new Response("Google did not return a refresh token for Local Studio. Retry the connection and approve offline access; existing credentials were not reused.", { status: 409 });
     }
     throw error;
   }
-  const target = new URL(safeReturnTo(pending.return_to), url.origin);
+  const target = new URL(safeReturnTo(statePayload.return_to), url.origin);
   target.searchParams.set("provider", def.provider);
   target.searchParams.set("result", "connected");
   return Response.redirect(target.toString(), 302);
 }
 
 export async function disconnectConnector(env, userId, connectionId) {
-  const { provider, accountIdentifier } = connectionIdParts(connectionId);
+  const {provider,accountIdentifier} = connectionIdParts(connectionId);
   const def = connectorProvider(provider);
   if (!def || !accountIdentifier) throw new Error("connection_required");
-  const clientId = clientCreds(env, def).id;
-  if (!clientId) throw new Error("oauth_connection_owner_mismatch");
-  const tokenColumns = await oauthTokenColumns(env);
-  const hasOwnerColumns = tokenColumns.has("oauth_owner") && tokenColumns.has("oauth_client_id");
-  const now = Math.floor(Date.now() / 1000);
-  const result = await env.DB.prepare(
-    "UPDATE user_oauth_tokens SET is_active = 0, revoked_at = ?, " +
-      "access_token_encrypted = NULL, refresh_token_encrypted = NULL, updated_at = ? " +
-      "WHERE account_id=? AND LOWER(provider) IN (?,?) AND account_identifier=? " +
-      "AND " + GRANT_OWNER_SQL + "='local-studio' AND " + GRANT_CLIENT_SQL + " = ?"
-  ).bind(now, now, userId, def.provider, grantStorageProvider(def), accountIdentifier, clientId).run();
-  if (result?.meta?.changes === 0) throw new Error("oauth_connection_owner_mismatch");
-  try {
-    await env.DB.prepare(
-      "UPDATE agentsam_plugin_installations SET setup_status = 'unconfigured', health_status = 'unknown', updated_at = ? " +
-        "WHERE account_id = ? AND secret_ref = ?"
-    ).bind(now, userId, "oauth:" + def.provider + ":" + accountIdentifier).run();
-  } catch {
-    // Non-fatal projection.
+  const grant = await getPluginOAuthGrantByProviderAccount(
+    env,userId,def.provider,accountIdentifier,{pluginKey:def.pluginKey},
+  );
+  if (!grant || grant.grant_kind!=="provider" || grant.provider_key!==def.provider || grant.plugin_key!==def.pluginKey) {
+    throw new Error("oauth_connection_owner_mismatch");
   }
-  return { ok: true, provider: def.provider };
+  return revokePluginOAuthGrant(env,userId,grant.installation_id);
 }
 
-async function markGoogleGrantReconnectRequired(env, userId, def, accountIdentifier, row, code) {
-  const columns = await oauthTokenColumns(env);
-  const hasOwnerColumns = columns.has("oauth_owner") && columns.has("oauth_client_id");
-  const ownerFilter = googleGrantOwnerPredicate(hasOwnerColumns);
-  const now = Math.floor(Date.now() / 1000);
-  await env.DB.prepare(
-    "UPDATE user_oauth_tokens SET is_active=0, last_refresh_error_code=?, " +
-      "refresh_failure_count=COALESCE(refresh_failure_count,0)+1, updated_at=? " +
-      "WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? AND " + ownerFilter
-  ).bind(code, now, userId, clean(row?.provider || grantStorageProvider(def)), accountIdentifier,
-    clientCreds(env, def).id).run();
+function grantScopes(row) {
+  let values = [];
+  try {
+    const parsed = JSON.parse(row?.scopes_json || "[]");
+    values = Array.isArray(parsed) ? parsed : [row?.scopes_json];
+  } catch {
+    values = [row?.scopes_json];
+  }
+  return [...new Set(values.flatMap(value=>clean(value).split(/[\s,]+/)).filter(Boolean))];
 }
 
-/**
- * Server-only, account-scoped Google OAuth access for IDE providers.
- * Consumes the existing encrypted user_oauth_tokens SSOT. Never sends a token
- * to the browser, falls back to another Google grant, or guesses an account.
- */
-export async function resolveConnectorAccess(env, userId, provider, accountIdentifier, options = {}) {
-  const def = connectorProvider(provider);
-  if (!def || def.kind !== "google" || !clean(userId) || !clean(accountIdentifier)) {
-    return { ok: false, code: "oauth_account_selection_required" };
+async function refreshProviderGrant(env,userId,def,row,options={}) {
+  const credentials = await getPluginOAuthCredentials(env,row);
+  const now = Math.floor(Date.now()/1000);
+  const expires = Number(credentials.expires_at || row.expires_at || 0);
+  if ((!expires || expires > now+90) && clean(credentials.access_token)) {
+    return {ok:true,accessToken:clean(credentials.access_token),grantedScopes:grantScopes(row)};
   }
-  let row;
+  const refresh = clean(credentials.refresh_token);
+  if (!refresh) {
+    await markPluginOAuthGrantRefreshFailure(env,row,def.kind==="github"?"GITHUB_REFRESH_TOKEN_MISSING":"GOOGLE_REFRESH_TOKEN_MISSING",{authError:true});
+    return {ok:false,code:def.kind==="github"?"github_oauth_reconnect_required":"oauth_reconnect_required"};
+  }
+  const creds = clientCreds(env,def);
+  if (!creds.id || !creds.secret) return {ok:false,code:"oauth_client_not_configured"};
+  let payload;
   try {
-    row = await findGoogleGrant(env, userId, def, accountIdentifier);
-  } catch {
-    return { ok: false, code: "oauth_storage_unavailable" };
-  }
-  if (!row) {
-    const inactive = await findGoogleGrant(env, userId, def, accountIdentifier, { includeInactive: true }).catch(() => null);
-    return { ok: false, code: inactive ? "oauth_reconnect_required" : "oauth_not_connected" };
-  }
-  if (!isLocalStudioProviderGrant(row, env, def)) return { ok: false, code: "oauth_reconnect_required" };
-  const granted = clean(row.scopes).split(/[,\s]+/).filter(Boolean);
-  const catalog = await loadRegisteredOAuthPermissions(env, def.provider);
-  const allowed = Array.isArray(options.requiredScopes) && options.requiredScopes.length
-    ? options.requiredScopes
-    : catalog.required;
-  if (!allowed.some(scope => granted.includes(scope))) {
-    return { ok: false, code: "oauth_insufficient_scope", grantedScopes: granted };
-  }
-  const vault = vaultMaterial(env);
-  if (!vault) return { ok: false, code: "oauth_vault_unavailable" };
-  const aad = oauthAad(def.provider, userId, accountIdentifier);
-  const expires = Number(row.expires_at || 0);
-  const now = Math.floor(Date.now() / 1000);
-  if (!expires || expires > now + 90) {
-    const access = await readStoredOauthToken(vault, row, "access", aad);
-    if (access) return { ok: true, accessToken: access, grantedScopes: granted };
-  }
-  const refreshToken = await readStoredOauthToken(vault, row, "refresh", aad);
-  if (!refreshToken) {
-    await markGoogleGrantReconnectRequired(env, userId, def, accountIdentifier, row, "GOOGLE_REFRESH_TOKEN_MISSING");
-    return { ok: false, code: "oauth_reconnect_required" };
-  }
-  if (!clean(env.GOOGLE_CLIENT_ID) || !clean(env.GOOGLE_CLIENT_SECRET)) {
-    return { ok: false, code: "oauth_client_not_configured" };
-  }
-  let result;
-  try {
-    const res = await (options.fetchImpl || fetch)(GOOGLE_TOKEN_URL, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: refreshToken,
-        client_id: clean(env.GOOGLE_CLIENT_ID),
-        client_secret: clean(env.GOOGLE_CLIENT_SECRET),
+    const response = await (options.fetchImpl || fetch)(def.kind==="github"?GITHUB_TOKEN_URL:GOOGLE_TOKEN_URL,{
+      method:"POST",
+      headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
+      redirect:"error",
+      body:new URLSearchParams({
+        grant_type:"refresh_token",refresh_token:refresh,client_id:creds.id,client_secret:creds.secret,
       }),
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.access_token) {
-      if (data.error === "invalid_grant" || data.error === "unauthorized_client") {
-        await markGoogleGrantReconnectRequired(env, userId, def, accountIdentifier, row, "GOOGLE_REFRESH_TOKEN_REVOKED");
-        return { ok: false, code: "oauth_reconnect_required" };
-      }
-      return { ok: false, code: "oauth_refresh_unavailable" };
+    payload = await response.json().catch(() => ({}));
+    if (!response.ok || !clean(payload.access_token)) {
+      const invalid = ["invalid_grant","unauthorized_client","bad_refresh_token","expired_token"].includes(payload.error);
+      await markPluginOAuthGrantRefreshFailure(env,row,invalid?"OAUTH_REFRESH_REVOKED":"OAUTH_REFRESH_UNAVAILABLE",{
+        authError:invalid,message:payload.error_description||payload.error,
+      });
+      return {ok:false,code:invalid?(def.kind==="github"?"github_oauth_reconnect_required":"oauth_reconnect_required"):"oauth_refresh_unavailable"};
     }
-    result = data;
-  } catch {
-    return { ok: false, code: "oauth_refresh_unavailable" };
+  } catch(error) {
+    await markPluginOAuthGrantRefreshFailure(env,row,"OAUTH_REFRESH_UNAVAILABLE",{authError:false,message:error?.message});
+    return {ok:false,code:"oauth_refresh_unavailable"};
   }
-  const accessEncrypted = await sealOauthToken(vault, clean(result.access_token), aad);
-  const nextExpiry = now + Math.max(60, Number(result.expires_in || 3600));
-  const tokenColumns = await oauthTokenColumns(env);
-  const ownerFilter = googleGrantOwnerPredicate(tokenColumns.has("oauth_owner") && tokenColumns.has("oauth_client_id"));
-  await env.DB.prepare(
-    "UPDATE user_oauth_tokens SET access_token_encrypted=?, expires_at=?, updated_at=?, " +
-    "last_refresh_at=?, last_refresh_error_code=NULL, refresh_failure_count=0 " +
-    "WHERE account_id=? AND LOWER(provider)=? AND account_identifier=? AND COALESCE(is_active,1)=1 AND " + ownerFilter
-  ).bind(accessEncrypted, nextExpiry, now, now, userId, row.provider || def.provider, accountIdentifier, clientCreds(env, def).id).run();
-  return { ok: true, accessToken: clean(result.access_token), grantedScopes: granted };
+  const expiresAt = now + Math.max(60,Number(payload.expires_in || 3600));
+  const nextCredentials = {
+    ...credentials,
+    access_token:clean(payload.access_token),
+    refresh_token:clean(payload.refresh_token) || refresh,
+    expires_at:expiresAt,
+  };
+  const updated = await updatePluginOAuthGrantCredentials(env,row,nextCredentials,{
+    scopes:grantScopes(row),expiresAt,
+  });
+  await markPluginOAuthGrantRefreshSuccess(env,updated || row);
+  return {ok:true,accessToken:clean(payload.access_token),grantedScopes:grantScopes(updated || row)};
 }
 
 /**
- * GitHub App user access tokens are permission-scoped by installation/account,
- * not OAuth repo scopes. Refresh encrypted expiring grants on demand.
+ * Server-only, account-scoped Google OAuth access. Credentials are resolved
+ * exclusively from the selected AgentSam plugin installation and grant.
  */
-export function isStudioGithubGrant(row, clientId) {
-  let meta;
-  try { meta=JSON.parse(row?.metadata_json||"{}"); } catch { return false; }
-  return meta.scope_provenance==="github_installation_permissions" &&
-    meta.oauth_owner==="local-studio" &&
-    Boolean(clientId) && (meta.oauth_client_id===clientId || meta.oauth_client_id==="legacy-local-studio");
+export async function resolveConnectorAccess(env,userId,provider,accountIdentifier,options={}) {
+  const def = connectorProvider(provider);
+  if (!def || def.kind!=="google" || !clean(userId) || !clean(accountIdentifier)) {
+    return {ok:false,code:"oauth_account_selection_required"};
+  }
+  let row;
+  try { row = await findGoogleGrant(env,userId,def,accountIdentifier); }
+  catch { return {ok:false,code:"oauth_storage_unavailable"}; }
+  if (!row) {
+    const legacy = await getPluginOAuthGrantByProviderAccount(
+      env,userId,def.provider,accountIdentifier,{pluginKey:def.pluginKey},
+    ).catch(()=>null);
+    return {ok:false,code:!legacy?"oauth_not_connected"
+      : Number(legacy.installation_enabled ?? 1)!==1 || legacy.setup_status==="disabled"
+        ? "oauth_connection_disabled" : "oauth_reconnect_required"};
+  }
+  if (Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled") {
+    return {ok:false,code:"oauth_connection_disabled"};
+  }
+  const granted = grantScopes(row);
+  const catalog = await loadRegisteredOAuthPermissions(env,def.provider);
+  const allowed = Array.isArray(options.requiredScopes) && options.requiredScopes.length
+    ? options.requiredScopes : catalog.required;
+  if (!allowed.some(scope=>granted.includes(scope))) return {ok:false,code:"oauth_insufficient_scope",grantedScopes:granted};
+  try {
+    const result = await refreshProviderGrant(env,userId,def,row,options);
+    return result.ok ? {...result,grantedScopes:result.grantedScopes || granted} : result;
+  } catch {
+    return {ok:false,code:"oauth_credential_unavailable"};
+  }
 }
 
-export async function resolveGithubConnectorAccess(env, userId, account, options={}) {
-  if(!clean(userId)||!clean(account))return {ok:false,code:"github_account_selection_required"};
-  const creds=clientCreds(env,connectorProvider("github"));
-  const read=()=>env.DB.prepare(
-    "SELECT access_token_encrypted, refresh_token_encrypted, expires_at, scopes, metadata_json, last_refresh_at " +
-    "FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider)='github' AND account_identifier=? " +
-    "AND COALESCE(is_active,1)=1 AND (revoked_at IS NULL OR revoked_at=0) " +
-    "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' " +
-    "AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ? LIMIT 1"
-  ).bind(userId,account,creds.id).first();
+export function isStudioGithubGrant(row, clientId) {
+  const metadata = grantMetadata(row);
+  return row?.grant_kind === "provider"
+    && row?.plugin_key === "github"
+    && row?.provider_key === "github"
+    && clean(row?.client_id) === clean(clientId);
+}
+
+export async function resolveGithubConnectorAccess(env,userId,account,options={}) {
+  if (!clean(userId) || !clean(account)) return {ok:false,code:"github_account_selection_required"};
+  const def = connectorProvider("github");
   let row;
-  try { row=await read(); } catch {return {ok:false,code:"github_oauth_storage_unavailable"};}
-  if(!row)return {ok:false,code:"github_oauth_required"};
-  if(!isStudioGithubGrant(row,creds.id))return {ok:false,code:"github_oauth_reconnect_required"};
-  const material=vaultMaterial(env);
-  if(!material)return {ok:false,code:"github_oauth_vault_unavailable"};
-  const aad=oauthAad("github",userId,account);
-  const now=Math.floor(Date.now()/1000);
-  const expires=Number(row.expires_at||0);
-  const current=async value=>{
-    if(!value||!isStudioGithubGrant(value,creds.id))return null;
-    const exp=Number(value.expires_at||0);
-    if(exp&&exp<=Math.floor(Date.now()/1000)+90)return null;
-    return await readStoredOauthToken(material,value,"access",aad);
-  };
-  if(!expires||expires>now+90){
-    const token=await current(row);
-    return token?{ok:true,accessToken:token}:{ok:false,code:"github_oauth_reconnect_required"};
+  try { row = await getPluginOAuthGrantByProviderAccount(env,userId,"github",account,{pluginKey:"github"}); }
+  catch { return {ok:false,code:"github_oauth_storage_unavailable"}; }
+  if (!row) return {ok:false,code:"github_oauth_required"};
+  if (Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled") {
+    return {ok:false,code:"github_oauth_connection_disabled"};
   }
-  const refresh=await readStoredOauthToken(material,row,"refresh",aad);
-  if(!refresh||!creds.id||!creds.secret)return {ok:false,code:"github_oauth_reconnect_required"};
-  // GitHub rotates refresh tokens. Acquire an atomic short lease in the existing
-  // refresh timestamp column before any provider request; competing readers must
-  // not submit the same refresh token. Compare the old sealed value on every write.
-  const where=" WHERE account_id=? AND LOWER(provider)='github' AND account_identifier=? AND refresh_token_encrypted=? AND expires_at=? AND COALESCE(is_active,1)=1 AND (revoked_at IS NULL OR revoked_at=0) AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END='local-studio' AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END = ?";
-  const key=[userId,account,row.refresh_token_encrypted,row.expires_at,creds.id];
+  if (!isStudioGithubGrant(row,clientCreds(env,def).id)) {
+    return {ok:false,code:"github_oauth_reconnect_required"};
+  }
   try {
-    const lock=await env.DB.prepare("UPDATE user_oauth_tokens SET last_refresh_at=?"+where+" AND (last_refresh_at IS NULL OR last_refresh_at<=?)").bind(now,...key,now-45).run();
-    if(lock?.meta?.changes!==1){
-      const token=await current(await read());
-      return token?{ok:true,accessToken:token}:{ok:false,code:"github_oauth_refresh_concurrent_retry"};
-    }
-  } catch {return {ok:false,code:"github_oauth_refresh_storage_failed"};}
-  const fail=async(code,inactive=false)=>{
-    try {
-      const updated=await env.DB.prepare("UPDATE user_oauth_tokens SET last_refresh_error_code=?,refresh_failure_count=COALESCE(refresh_failure_count,0)+1,updated_at=?"+(inactive?",is_active=0":"")+where+" AND last_refresh_at=?").bind(code,now,...key,now).run();
-      if(updated?.meta?.changes===0){const token=await current(await read());if(token)return {ok:true,accessToken:token};}
-    }catch{}
-    return {ok:false,code};
-  };
-  let data;
-  try {
-    const response=await (options.fetchImpl||fetch)(GITHUB_TOKEN_URL,{
-      method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",accept:"application/json"},
-      redirect:"error",signal:AbortSignal.timeout(12000),
-      body:new URLSearchParams({client_id:creds.id,client_secret:creds.secret,grant_type:"refresh_token",refresh_token:refresh}),
-    });
-    data=await response.json().catch(()=>({}));
-    if(["bad_refresh_token","expired_token","invalid_grant"].includes(data.error))return fail("github_oauth_reconnect_required",true);
-    if(!response.ok||!clean(data.access_token)||!clean(data.refresh_token)||data.error)return fail("github_oauth_refresh_unavailable");
-  }catch{return fail("github_oauth_refresh_unavailable");}
-  try {
-    const accessEnc=await sealOauthToken(material,clean(data.access_token),aad);
-    const refreshEnc=await sealOauthToken(material,clean(data.refresh_token),aad);
-    const lifetime=Number(data.expires_in);
-    if(!Number.isFinite(lifetime)||lifetime<=90)return fail("github_oauth_refresh_unavailable");
-    const newExpiry=now+Math.floor(lifetime);
-    const updated=await env.DB.prepare(
-      "UPDATE user_oauth_tokens SET access_token_encrypted=?,refresh_token_encrypted=?,expires_at=?,updated_at=?,last_refresh_error_code=NULL,refresh_failure_count=0"+where+" AND last_refresh_at=?"
-    ).bind(accessEnc,refreshEnc,newExpiry,now,...key,now).run();
-    if(updated?.meta?.changes!==1){const token=await current(await read());return token?{ok:true,accessToken:token}:{ok:false,code:"github_oauth_refresh_concurrent_retry"};}
-  }catch{return {ok:false,code:"github_oauth_refresh_storage_failed"};}
-  return {ok:true,accessToken:clean(data.access_token)};
+    const result = await refreshProviderGrant(env,userId,def,row,options);
+    return result.ok ? {...result,grantedScopes:result.grantedScopes || grantScopes(row)} : result;
+  } catch {
+    return {ok:false,code:"github_oauth_credential_unavailable"};
+  }
 }
 
 /** Only the Studio OAuth owner performs a provider refresh. This internal
@@ -774,34 +597,29 @@ export async function refreshStudioGithubGrant(request,env) {
   return result.ok?json({ok:true}):json({ok:false,error:result.code},result.code==="github_oauth_refresh_concurrent_retry"?409:503);
 }
 
-export async function connectorStatus(env, userId, key) {
+export async function connectorStatus(env,userId,key) {
   const def = connectorProvider(key);
   if (!def) return [];
   try {
-    const storageProvider = grantStorageProvider(def);
-    const result = await env.DB.prepare(
-      "SELECT account_identifier, json_extract(metadata_json, '$.display') AS account_display, scopes, metadata_json " +
-        "FROM user_oauth_tokens WHERE account_id=? AND LOWER(provider) IN (?,?) " +
-        "AND COALESCE(is_active,1)=1 AND (revoked_at IS NULL OR revoked_at=0) " +
-        "AND " + GRANT_OWNER_SQL + "='local-studio' AND " + GRANT_CLIENT_SQL + " = ? " +
-        "ORDER BY account_identifier COLLATE NOCASE, LOWER(provider)=? DESC"
-    ).bind(userId, def.provider, storageProvider, clientCreds(env, def).id, storageProvider).all();
-    const connections = new Map();
-    for (const row of result?.results || []) {
-      if (!isLocalStudioProviderGrant(row, env, def)) continue;
-      if (def.kind === "github" && !isStudioGithubGrant(row, clientCreds(env, def).id)) continue;
-      const account = clean(row.account_identifier);
-      if (!account || connections.has(account)) continue;
-      connections.set(account, {
-        id: def.provider + ":" + account,
-        provider: def.provider,
-        label: def.label,
-        status: "connected",
-        accountLabel: clean(row.account_display || account),
-        accountIdentifier: account,
+    const rows = await listPluginOAuthGrants(env,userId,{providerKey:def.provider,pluginKey:def.pluginKey});
+    return rows.filter(row=>row.grant_kind==="provider" && row.plugin_key===def.pluginKey && row.provider_key===def.provider)
+      .map(row=>{
+        const clientMatches=isLocalStudioProviderGrant(row,env,def);
+        const metadata=grantMetadata(row);
+        return {
+          id:def.provider+":"+clean(row.provider_account_id),
+          connection_id:row.installation_id,
+          installation_id:row.installation_id,
+          grant_id:row.id,
+          provider:def.provider,
+          label:def.label,
+          status:Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled" ? "disabled"
+            : !clientMatches || row.health_status==="auth_error"?"reconnect_required":"connected",
+          accountLabel:clean(metadata.display || metadata.email || row.provider_account_id),
+          accountIdentifier:clean(row.provider_account_id),
+          scopes:grantScopes(row),
+        };
       });
-    }
-    return [...connections.values()];
   } catch {
     return [];
   }
@@ -912,13 +730,20 @@ export async function handleConnectorWorkRequest(request, env, userId) {
       if (connectorProvider(plugin.provider)) {
         return json({ok:true,plugin_id:plugin.id,provider:plugin.provider,connections:await connectorStatus(env,userId,plugin.provider)});
       }
-      const {results}=await env.DB.prepare(
-        "SELECT account_identifier,scopes FROM user_oauth_tokens WHERE account_id=? AND provider=? " +
-        "AND is_active=1 AND revoked_at IS NULL ORDER BY updated_at DESC"
-      ).bind(userId,plugin.provider).all();
+      if (plugin.provider === "google_gmail" && plugin.pluginKey === "google-gmail") {
+        return json({ok:true,plugin_id:plugin.id,provider:plugin.provider,connections:await listGmailConnections(env,userId)});
+      }
+      const grants = await listPluginOAuthGrants(env,userId,{providerKey:plugin.provider,pluginKey:plugin.pluginKey});
       return json({ok:true,plugin_id:plugin.id,provider:plugin.provider,
-        connections:(results||[]).map(row=>({accountIdentifier:row.account_identifier,
-          grantedScopes:clean(row.scopes).split(/\s+/).filter(Boolean)}))});
+        connections:grants.map(row=>({
+          id:plugin.provider+":"+clean(row.provider_account_id),
+          connection_id:row.installation_id,
+          installation_id:row.installation_id,
+          accountIdentifier:clean(row.provider_account_id),
+          grantedScopes:grantScopes(row),
+          status:Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled" ? "disabled"
+            : row.health_status==="auth_error"?"reconnect_required":"connected",
+        }))});
     }
     if (action==='disconnect' && request.method==='POST') {
       const body=await request.json().catch(()=>({}));
@@ -930,10 +755,14 @@ export async function handleConnectorWorkRequest(request, env, userId) {
       if (plugin.provider==='google_gmail') {
         return json(await disconnectGmail(env,userId,requested.accountIdentifier));
       }
-      if (!connectorProvider(plugin.provider)) {
-        return json({ok:false,error:'use_provider_owned_disconnect',provider:plugin.provider},409);
+      if (connectorProvider(plugin.provider)) {
+        return json(await disconnectConnector(env,userId,body.connection_id || body.connectionId));
       }
-      return json(await disconnectConnector(env,userId,body.connection_id || body.connectionId));
+      const grant = await getPluginOAuthGrantByProviderAccount(
+        env,userId,plugin.provider,requested.accountIdentifier,{pluginKey:plugin.pluginKey},
+      );
+      if (!grant) return json({ok:false,error:'oauth_connection_not_found'},404);
+      return json(await revokePluginOAuthGrant(env,userId,grant.installation_id));
     }
     return json({ok:false,error:'method_not_allowed'},405);
   }

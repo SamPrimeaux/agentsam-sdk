@@ -6,21 +6,21 @@ import { AgentSamFilesystem, type AgentSamFilesystemSource, type IDEFileSource, 
 import type { AgentSamEditorPalette } from '@inneranimalmedia/agentsam-ide/monaco';
 import { openExternalUrl, isPackagedDesktop } from '@/lib/desktop/tauri';
 import {
-  createRemoteIDEWorkspace, discoverIDESources, listIDEGithubRepos, listIDEGithubBranches, listIDER2Buckets, listIDEContainers,
-  type IDESourceDiscovery,
+  createRemoteIDEWorkspace, createProviderRuntimeIDEWorkspace, discoverIDESources, listIDEGithubRepos, listIDEGithubBranches, listIDER2Buckets, listIDERuntimeConnections,
+  type IDESourceDiscovery, type IDEPluginRuntimeConnection,
 } from '@/lib/work/remote-ide-workspace';
 import { beginLocalStudioRegisteredPluginOAuth } from '@/lib/connections/client';
 import { DockerConnectionPanel } from '@/components/runtime/DockerConnectionPanel';
 import { createDockerIDEWorkspace, type DockerSelection } from '@/lib/work/docker-ide-workspace';
 const empty:IDESourceDiscovery={ok:true,googleDrive:[],github:[],cloudflare:[],connectionPlugins:{googleDrive:null,github:null,cloudflare:null}};
 const info:Record<IDEFileSourceId,string>={
-  local:'Native machine filesystem via the AgentSam local workspace service',
+  local:'Native machine filesystem and PTY via agentsamd',
   'browser-folder':'Browser File System Access folder; independent from the native machine runtime',
   github:'GitHub repositories from your existing Local Studio OAuth connection',
   r2:'Choose a bucket to open in Files.',
   drive:'Google Drive files authorized to this OAuth app',
-  container:'Cloudflare container applications; filesystem requires a separate scoped runtime',
-  docker:'Docker Engine; requires an authorized host runtime',
+  container:'Remote machines, containers and sandboxes through agentsamd or connected AgentSam provider plugins',
+  docker:'Docker Engine; one local container option, not a requirement for other providers',
 };
 function r2BucketId(bucket: {name:string; jurisdiction:string}) {
   return bucket.jurisdiction + ':' + bucket.name;
@@ -57,14 +57,21 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
   const [repository,setRepository]=useState('');
   const [branch,setBranch]=useState('');
   const [branches,setBranches]=useState<Array<{name:string;protected:boolean}>>([]);
-  const [apps,setApps]=useState<Array<{id:string;name:string;instances?:unknown}>>([]);
+  const [runtimeConnections,setRuntimeConnections]=useState<IDEPluginRuntimeConnection[]>([]);
+  const [runtimeConnectionId,setRuntimeConnectionId]=useState('');
+  const containerConnections=useMemo(()=>runtimeConnections.filter(connection=>(connection.execution_lane!=='local'||['container','sandbox','microvm','kubernetes'].includes(String(connection.substrate||'')))&&connection.operations.includes('filesystem.list')&&connection.operations.includes('filesystem.read')),[runtimeConnections]);
+  const selectedRuntimeConnection=containerConnections.find(connection=>connection.id===runtimeConnectionId)||null;
+  useEffect(()=>{if(source==='container'&&containerConnections.length===1&&!runtimeConnectionId)setRuntimeConnectionId(containerConnections[0]!.id);},[source,containerConnections,runtimeConnectionId]);
   const [dockerSelection,setDockerSelection]=useState<DockerSelection|null>(null);
   const refresh=useCallback(async()=>{
     setLoading(true);setError('');
-    try{setCatalog(await discoverIDESources());}
-    catch(e){setError(e instanceof Error?e.message:String(e));}
+    try{
+      const [sources,runtimes]=await Promise.all([discoverIDESources(),listIDERuntimeConnections().catch(()=>[])]);
+      setCatalog(sources);setRuntimeConnections(runtimes);
+      if(runtimeConnectionId&&!runtimes.some(connection=>connection.id===runtimeConnectionId))setRuntimeConnectionId('');
+    }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setLoading(false);}
-  },[]);
+  },[runtimeConnectionId]);
   useEffect(()=>{void refresh();},[refresh]);
   // Return from an OAuth popup/redirect without forcing users through Settings.
   useEffect(()=>{
@@ -72,14 +79,15 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
     window.addEventListener('focus',onFocus);
     return ()=>window.removeEventListener('focus',onFocus);
   },[refresh]);
-  useEffect(()=>{setAccount('');setBucket('');setBuckets([]);setRepos([]);setRepository('');setBranch('');setBranches([]);setApps([]);setDockerSelection(null);setError('');},[source]);
-  const accounts=source==='drive'?catalog.googleDrive:source==='github'?catalog.github:source==='r2'?r2Accounts:catalog.cloudflare;
+  useEffect(()=>{setAccount('');setBucket('');setBuckets([]);setRepos([]);setRepository('');setBranch('');setBranches([]);setRuntimeConnectionId('');setDockerSelection(null);setError('');},[source]);
+  const accounts=source==='drive'?catalog.googleDrive:source==='github'?catalog.github:source==='r2'?r2Accounts:[];
   const selected=accounts.some(a=>a.account===account);
   useEffect(()=>{
     if(accounts.length===1 && !selected) setAccount(accounts[0]!.account);
   },[accounts,selected]);
   const remote=useMemo(()=>{
     if(source==='docker')return dockerSelection?createDockerIDEWorkspace(dockerSelection):null;
+    if(source==='container')return selectedRuntimeConnection?createProviderRuntimeIDEWorkspace(selectedRuntimeConnection):null;
     if(!selected)return null;
     if(source==='drive')return createRemoteIDEWorkspace({source:'drive',account});
     if(source==='github'){
@@ -94,15 +102,15 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
         bucket:selectedBucket.name,jurisdiction:selectedBucket.jurisdiction});
     }
     return null;
-  },[source,account,bucket,buckets,repos,repository,branch,branches,selected,dockerSelection]);
+  },[source,account,bucket,buckets,repos,repository,branch,branches,selected,dockerSelection,selectedRuntimeConnection]);
   const sources=useMemo<IDEFileSource[]>(()=>[
     {id:'local',label:'Local',state:hostConnected?'connected':'disconnected',detail:info.local},
     {id:'github',label:'GitHub',state:catalog.github?.length?'connected':'disconnected',detail:info.github},
     {id:'r2',label:'Cloudflare R2',state:r2Accounts.length?'connected':'disconnected',detail:info.r2},
     {id:'drive',label:'Drive',state:catalog.googleDrive.length?'connected':'disconnected',detail:info.drive},
-    {id:'container',label:'Cloudflare containers',state:catalog.cloudflare.some(c=>c.scopes.includes('containers.read'))?'connected':'disconnected',detail:info.container},
+    {id:'container',label:'Remote / Sandbox Runtimes',state:containerConnections.length?'connected':'disconnected',detail:info.container},
     {id:'docker',label:'Docker',state:dockerSelection?'connected':'disconnected',detail:info.docker},
-  ],[hostConnected,catalog,dockerSelection,r2Accounts]);
+  ],[hostConnected,catalog,dockerSelection,r2Accounts,containerConnections]);
   const connect=async()=>{
     setError('');
     try{
@@ -111,14 +119,13 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
       const plugins=catalog.connectionPlugins;
       const pluginId=source==='github'?plugins?.github
         :source==='drive'?plugins?.googleDrive
-        :source==='r2'||source==='container'?plugins?.cloudflare:null;
+        :source==='r2'?plugins?.cloudflare:null;
       if(!pluginId)throw Error('No registered OAuth connection plugin was found for this source. Check installed connections.');
       const returnTo=window.location.pathname+window.location.search;
       // These are provider adapter requirements, not hardcoded OAuth scopes.
       // The connection service resolves them against the live D1 catalog and
       // Cloudflare asks the user to approve the resulting permission set.
-      const requested=source==='r2'?{capabilities:['cloudflare.r2']}
-        :source==='container'?{capabilities:['cloudflare.containers']}:{};
+      const requested=source==='r2'?{capabilities:['cloudflare.r2']}:{};
       const chosenAccount=selected && account
         ? (source==='drive'?'google_drive':source==='github'?'github':'cloudflare')+':'+account
         : undefined;
@@ -200,17 +207,14 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
     })();
     return ()=>{live=false;};
   },[source,selected,account,bucketRefresh]);
-  const loadContainers=async()=>{
-    setError('');
-    try{const r=await listIDEContainers(account);setApps(r.applications);}
-    catch(e){setError(e instanceof Error?e.message:String(e));}
-  };
   // Account OAuth and remote I/O stay in the host's connection/backend adapters.
   // The canonical AgentSamFilesystem only receives an authorized FileWorkspace.
   const workspaceId = source === 'docker' && dockerSelection
     ? ['docker',dockerSelection.context,dockerSelection.container,dockerSelection.root].join(':')
+    : source === 'container' && selectedRuntimeConnection ? ['runtime',selectedRuntimeConnection.id].join(':')
     : [source,account,repository,branch,bucket].join(':');
   const workspaceLabel = source === 'docker' ? 'Docker · '+dockerSelection?.container
+    : source === 'container' ? [selectedRuntimeConnection?.provider,selectedRuntimeConnection?.name].filter(Boolean).join(' · ')
     : source === 'drive' ? 'Google Drive · '+account
     : source === 'github' ? 'GitHub · '+repository
     : 'R2 · '+(buckets.find(item=>r2BucketId(item)===bucket)?.name || '');
@@ -224,10 +228,12 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
       repository: source === 'github' ? repository : undefined,
       branch: source === 'github' ? branch || repos.find(item=>item.fullName===repository)?.defaultBranch : undefined,
       bucket: source === 'r2' ? buckets.find(item=>r2BucketId(item)===bucket)?.name : undefined,
-      root: source === 'docker' ? dockerSelection?.root : undefined,
+      root: source === 'docker' ? dockerSelection?.root : source === 'container' ? selectedRuntimeConnection?.default_root ?? undefined : undefined,
+      runtimeConnectionId: source === 'container' ? selectedRuntimeConnection?.id : undefined,
+      runtimeProvider: source === 'container' ? selectedRuntimeConnection?.provider : undefined,
     },
     reconnect: source === 'docker'
-      ? () => setDockerSelection(null) : source==='r2'&&selected ? undefined : () => void connect(),
+      ? () => setDockerSelection(null) : source==='container' ? () => void refresh() : source==='r2'&&selected ? undefined : () => void connect(),
   } : item);
   return <div className="work-files-stage flex h-full min-h-0 flex-col">
     <AgentSamFilesystem
@@ -242,10 +248,17 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
       <div className="mx-auto flex max-w-lg flex-col gap-4">
         <div><h2 className="text-base font-semibold">{sources.find(s=>s.id===source)?.label}</h2>
           <p className="mt-1 text-muted-foreground">{info[source]}</p></div>
-        {source==='docker'?<DockerConnectionPanel onOpenWorkspace={setDockerSelection}/>:(source==='drive'||source==='r2'||source==='container'||source==='github')?<>
+        {source==='docker'?<DockerConnectionPanel onOpenWorkspace={setDockerSelection}/>:source==='container'?<div className="space-y-3">
+          <div className="flex gap-2"><select aria-label="Container runtime connection" className="min-w-0 flex-1 rounded border border-border bg-background p-2" value={runtimeConnectionId} onChange={e=>setRuntimeConnectionId(e.target.value)}>
+            <option value="">Choose a connected remote or sandbox runtime</option>
+            {containerConnections.map(connection=><option key={connection.id} value={connection.id}>{connection.name} · {connection.provider||'Provider'} · {connection.execution_lane}</option>)}
+          </select><button className="rounded border border-border px-3" disabled={loading} onClick={()=>void refresh()}>Refresh</button></div>
+          {!containerConnections.length?<div className="space-y-2 text-muted-foreground"><p>No connected remote or sandbox runtime with filesystem access was found.</p><p>Connect a remote machine through agentsamd, or create/connect a container through an installed AgentSam provider plugin. Files will use that plugin's existing connection and permissions; no second OAuth setup is needed.</p><a className="underline" href="/admin/settings/plugins">Open AgentSam Plugins</a></div>:null}
+          {selectedRuntimeConnection?<p className="text-muted-foreground">Using {selectedRuntimeConnection.provider||'provider'} through its existing AgentSam plugin installation. Supported operations: {selectedRuntimeConnection.operations.join(', ')}.</p>:null}
+        </div>:(source==='drive'||source==='r2'||source==='github')?<>
           <div className="flex gap-2">
             <select aria-label="Connected provider account" className="min-w-0 flex-1 rounded border border-border bg-background p-2"
-              value={selected?account:''} onChange={e=>{setAccount(e.target.value);setBucket('');setBuckets([]);setRepos([]);setRepository('');setApps([]);}}>
+              value={selected?account:''} onChange={e=>{setAccount(e.target.value);setBucket('');setBuckets([]);setRepos([]);setRepository('');}}>
               <option value="">Choose connected account</option>
               {accounts.map(a=><option key={a.account} value={a.account}>{a.label||a.account}</option>)}
             </select>
@@ -256,7 +269,6 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
             {!(source==='r2'&&selected)&&<button className="rounded border border-border px-3 py-2" onClick={()=>void connect()}>
               {source==='drive'?'Connect Google Drive':source==='github'?'Connect GitHub':'Connect Cloudflare'}</button>}
             {source==='github'&&selected?<button className="rounded border border-border px-3 py-2" disabled={reposLoading} onClick={()=>setRepoRefresh(n=>n+1)}>{reposLoading?'Loading repositories…':'Refresh repositories'}</button>:null}
-            {source==='container'&&selected?<button className="rounded border border-border px-3 py-2" onClick={()=>void loadContainers()}>Browse applications</button>:null}
           </div>
           {!loading&&!accounts.length?<p className="text-muted-foreground">No authorized account found.</p>:null}
           {source==='drive'?<p className="text-muted-foreground">Drive's drive.file scope only exposes files this app is authorized to access. Files open as read-only text while conditional writes are being verified.</p>:null}
@@ -283,11 +295,6 @@ export function RemoteFilesSource({source,onSelect,palette,hostConnected,active=
               onChange={e=>setBucket(e.target.value)}><option value="">Choose bucket</option>
               {buckets.map(b=><option key={r2BucketId(b)} value={r2BucketId(b)}>{b.name}{b.jurisdiction==='default'?'':' ('+b.jurisdiction+')'}</option>)}
             </select></label>:null}
-          {source==='container'&&apps.length?<div className="space-y-2">
-            {apps.map(app=><div className="rounded border border-border p-3" key={app.id}><strong>{app.name}</strong>
-              <p className="mt-1 text-muted-foreground">{app.id}</p></div>)}
-            <p className="text-muted-foreground">Application discovery is live; file mounting requires an authorized container bridge.</p>
-          </div>:null}
         </>:<p className="text-muted-foreground">Dockerize CLI creates and packages images; direct filesystem browsing requires a selected Docker host/container and an authorized root.</p>}
       </div>
           </div>

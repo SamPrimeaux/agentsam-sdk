@@ -15,7 +15,7 @@ import { CREATIVE_KIND_REGISTRY, getCreativeKind } from './creative-registry';
 import { sanitizeInlineSvg } from './svg';
 export type { DesignCanvasAgentContext } from './creative-model';
 import { WorkflowWorkspace, createWorkflowFromTemplate, workflowTemplates } from './WorkflowWorkspace';
-import { SourceLibraryApp } from './SourceLibraryApp';
+import { SourceLibraryApp, type SourceTemplateDraft, type SourceTemplateRecord } from './SourceLibraryApp';
 import sourceManifest from '../public/sources/manifest.json';
 import { BrandCanvasApp } from './BrandCanvasApp';
 import { PortfolioCatalog } from './components/PortfolioCatalog';
@@ -72,6 +72,7 @@ export type DesignCanvasAppProps = {
   initialWorkspace?: CreativeType;
   initialName?: string;
   initialTemplateId?: string;
+  initialTemplateEditId?: string;
   initialActiveId?: string;
   initialReferenceBoardId?: string;
   initialRoute?: 'gallery' | 'references' | 'brands' | 'workflows' | 'automations' | 'templates';
@@ -116,7 +117,9 @@ const localWorkflowTemplates: TemplateBrowserItem[] = workflowTemplates.map((tem
   specs: { stage_count: template.steps.length },
   sortOrder: index,
 }));
-type StudioTemplatePayload = { type?: string; prompt?: string; data?: unknown; workflows?: Array<Record<string, unknown>>; collection?: Record<string, unknown> };
+type StudioTemplatePayload = { type?: string; prompt?: string; data?: unknown; workflows?: Array<Record<string, unknown>>; collection?: Record<string, unknown>; [key: string]: unknown };
+type TemplateEditSession = { template: StudioTemplate; payload: StudioTemplatePayload; payloadHash: string; artifactId: string; preserveArtifactOnExit?: boolean };
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 
 
 function snapshotFor(artifact: CreativeArtifact, selection?: { id: string; kind: string }): DesignWorkspaceSnapshot {
@@ -1367,7 +1370,7 @@ function ArtifactCard({ artifact, onOpen, onRename, onDuplicate, onDelete, onTog
   </article>;
 }
 
-export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools, assistant, assistantOpen: controlledAssistantOpen, onAssistantOpenChange, assistantDock, onAssistantDockChange, initialArtifacts, initialWorkspace, initialName, initialTemplateId, initialActiveId, initialReferenceBoardId, initialRoute, workflowPreview = false, workflowPreviewEmpty = false, onArtifactsChange, onActiveArtifactChange, onOpenCode, onMoveArtifact, onRefreshArtifact, onManagePermissions, onGiveFeedback, onToggleOutputs, outputsOpen = false, onSaveStatusChange, onShareArtifact, onSaveToLibrary, embedded = false }: DesignCanvasAppProps) {
+export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools, assistant, assistantOpen: controlledAssistantOpen, onAssistantOpenChange, assistantDock, onAssistantDockChange, initialArtifacts, initialWorkspace, initialName, initialTemplateId, initialTemplateEditId, initialActiveId, initialReferenceBoardId, initialRoute, workflowPreview = false, workflowPreviewEmpty = false, onArtifactsChange, onActiveArtifactChange, onOpenCode, onMoveArtifact, onRefreshArtifact, onManagePermissions, onGiveFeedback, onToggleOutputs, outputsOpen = false, onSaveStatusChange, onShareArtifact, onSaveToLibrary, embedded = false }: DesignCanvasAppProps) {
   const [initialState] = useState(() => {
     const loaded = normalizeArtifacts(initialArtifacts ?? (embedded && !onArtifactsChange ? [] : readArtifacts()));
     if (initialReferenceBoardId) return { artifacts: loaded, activeId: '', route: 'references' as const };
@@ -1417,6 +1420,18 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   const [returnToAutomationTemplates, setReturnToAutomationTemplates] = useState(false);
   const openingLocalTemplate = useRef(false);
   const initialTemplateHandled = useRef<string | null>(null);
+  const initialTemplateEditHandled = useRef<string | null>(null);
+  const [templateEditSession, setTemplateEditSession] = useState<TemplateEditSession | null>(null);
+  const [templateSaveState, setTemplateSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [templateSaveError, setTemplateSaveError] = useState('');
+  const [saveAsTemplateOpen, setSaveAsTemplateOpen] = useState(false);
+  const [saveAsTemplateTitle, setSaveAsTemplateTitle] = useState('');
+  const [saveAsTemplatePack, setSaveAsTemplatePack] = useState('Custom templates');
+  const [saveAsTemplateDescription, setSaveAsTemplateDescription] = useState('');
+  const [saveAsTemplateCategory, setSaveAsTemplateCategory] = useState('custom');
+  const [templatePromptEditorOpen, setTemplatePromptEditorOpen] = useState(false);
+  const [templatePromptPayload, setTemplatePromptPayload] = useState<StudioTemplatePayload | null>(null);
+  const [templatePromptSaving, setTemplatePromptSaving] = useState(false);
   const bundledWorkflowTemplates = typeof location !== 'undefined' && ['localhost','127.0.0.1','[::1]'].includes(location.hostname) && location.port !== '4178'
     ? localWorkflowTemplates : [];
   const openWorkflowLibrary = () => {
@@ -1427,6 +1442,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   };
   const [templateBrowserOpen, setTemplateBrowserOpen] = useState(initialState.route === 'gallery' && (initialRoute === 'references' || (initialWorkspace === 'slides' && initialName === 'Brand Guidelines')));
   const [referenceBoardId, setReferenceBoardId] = useState<string | undefined>(initialReferenceBoardId);
+  const [pendingSourceTemplate, setPendingSourceTemplate] = useState<SourceTemplateRecord | null>(null);
   const [pendingImageTemplate, setPendingImageTemplate] = useState<StudioTemplate | null>(null);
   const [pendingImagePrompt, setPendingImagePrompt] = useState('');
   const [integrationNotice, setIntegrationNotice] = useState('');
@@ -1452,7 +1468,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
       .then(async (response) => {
         if (!response.ok) throw new Error('Template catalog could not be loaded (' + response.status + ').');
         const body = await response.json() as { items?: StudioTemplate[] };
-        const supported = (body.items || []).filter((item) => ['page_template', 'document_template', 'spreadsheet_template', 'sheet_template', 'presentation_template', 'slide_template', 'image_generation_template','code_template','design_template','design_system_template','whiteboard_template','automation_template'].includes(item.kind));
+        const supported = (body.items || []).filter((item) => ['page_template', 'document_template', 'spreadsheet_template', 'sheet_template', 'presentation_template', 'slide_template', 'image_generation_template','image_template','code_template','source_html_template','design_template','design_system_template','whiteboard_template','automation_template'].includes(item.kind));
         setStudioTemplates(supported);
       })
       .catch((error) => { if (error?.name !== 'AbortError') setTemplatesError(error instanceof Error ? error.message : 'Template catalog could not be loaded.'); })
@@ -1502,8 +1518,15 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
       setFullscreen(true);
     }
   };
-  useEffect(() => { onActiveArtifactChange?.(active?.id || null, active || null); }, [active?.id, active?.name, active?.type, onActiveArtifactChange]);
   useEffect(() => {
+    if (templateEditSession) return;
+    onActiveArtifactChange?.(active?.id || null, active || null);
+  }, [active?.id, active?.name, active?.type, onActiveArtifactChange, templateEditSession?.template.id]);
+  useEffect(() => {
+    if (templateEditSession) {
+      onSaveStatusChange?.(templateSaveState === 'error' ? 'error' : 'saved');
+      return;
+    }
     if (onArtifactsChange) {
       onArtifactsChange(artifacts);
       return;
@@ -1540,7 +1563,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
     const saved = writeArtifacts(artifacts);
     setStorageError(!saved);
     onSaveStatusChange?.(saved ? 'saved' : 'error');
-  }, [artifacts, onArtifactsChange, onSaveStatusChange, remoteStore, remoteReady]);
+  }, [artifacts, onArtifactsChange, onSaveStatusChange, remoteStore, remoteReady, templateEditSession?.template.id, templateSaveState]);
   const visible = useMemo(() => artifacts.filter((item) => {
     const matchesTab = tab === 'pinned' ? Boolean(item.pinned) : tab === 'shared' ? Boolean(item.shared) : tab === 'yours' ? !item.shared : true;
     const matchesType = filterType === 'all' || item.type === filterType;
@@ -1633,9 +1656,13 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
     }
   };
 
-  const applyStudioTemplate = async (template: StudioTemplate): Promise<boolean> => {
+  const applyStudioTemplate = async (template: StudioTemplate, intent: 'use' | 'edit' = 'use'): Promise<boolean> => {
     setTemplateActionError('');
     if (template.localWorkflowTemplateId) {
+      if (intent === 'edit') {
+        setTemplateActionError('This workflow starter is edited in the Workflow Builder after it is created.');
+        return false;
+      }
       if (openingLocalTemplate.current) return false;
       openingLocalTemplate.current = true;
       setTemplateBusyId(template.id);
@@ -1644,7 +1671,6 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
         setInitialWorkflowDraft(draft);
         setReturnToAutomationTemplates(true);
         setTemplateBrowserOpen(false);
-
         setRoute('workflows');
         return true;
       } catch (error) {
@@ -1656,29 +1682,87 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
       }
     }
     if (template.kind === 'source_reference') {
+      if (intent === 'edit') {
+        setTemplateActionError('This source reference is opened in the Source Library. Save an editable copy to Studio Templates to manage it as a reusable template.');
+        return false;
+      }
       const boardId = sourceTemplates.find(item => item.id === template.id)?.specs?.sourceBoardId;
       if (typeof boardId !== 'string') { setTemplateActionError('This source reference is unavailable.'); return false; }
+      setPendingSourceTemplate(null);
       setReferenceBoardId(boardId);
       setTemplateBrowserOpen(false);
-
       setRoute('references');
       return true;
     }
     if (!template.payloadUrl) { setTemplateActionError('This template has no registered R2 payload.'); return false; }
+    if (intent === 'edit' && !template.canEdit) {
+      setTemplateActionError('This template is not editable with the current account permissions.');
+      return false;
+    }
     setTemplateBusyId(template.id);
     try {
       const response = await fetch(template.payloadUrl, { credentials: 'same-origin' });
       if (!response.ok) {
         const detail = await response.json().catch(() => ({})) as { error?: string; message?: string };
         const reason = detail.message || detail.error || `HTTP ${response.status}`;
-        if (response.status === 403) throw new Error(`The catalog entry is visible, but its saved R2 payload is not authorized (${reason}). The template storage reference must be corrected before this can be opened.`);
+        if (response.status === 403) throw new Error(`The saved template payload is not authorized (${reason}). Check its registered Cloudflare R2 connection.`);
         throw new Error(`The saved template could not be loaded (${reason}).`);
       }
       const payload = await response.json() as StudioTemplatePayload;
+      if (template.kind === 'source_html_template') {
+        const data = payload.data as { html?: unknown; notes?: unknown; annotations?: unknown; sourceBoardId?: unknown } | undefined;
+        if (!data || typeof data.html !== 'string' || !data.html.trim()) throw new Error('The saved source template does not contain editable HTML.');
+        if (intent === 'edit') {
+          const payloadHash = template.payloadHash || response.headers.get('etag')?.replace(/^"|"$/g, '') || '';
+          if (!payloadHash) throw new Error('The source template has no catalog revision hash. Reload it before editing.');
+          setPendingSourceTemplate({
+            id: template.id, title: template.title, version: Number(template.version) || 1, payloadHash,
+            html: data.html,
+            notes: isRecord(data.notes) ? data.notes as Record<string, string> : {},
+            annotations: isRecord(data.annotations) ? data.annotations as SourceTemplateRecord['annotations'] : {},
+            sourceBoardId: typeof data.sourceBoardId === 'string' ? data.sourceBoardId : undefined,
+          });
+          setReferenceBoardId(undefined);
+          setTemplateBrowserOpen(false);
+          setRoute('references');
+          return true;
+        }
+        const file = { id: makeId('file'), name: 'index.html', language: 'html' as const, content: data.html };
+        if (onOpenCode) {
+          onOpenCode({ artifactId: template.id, artifactType: 'code', title: template.title, codeFiles: [file] });
+          setTemplateBrowserOpen(false);
+          setGalleryTemplates(false);
+          return true;
+        }
+        throw new Error('AgentSam Code is not available in this workspace.');
+      }
+      const makeTemplateArtifact = (type: CreativeType, data: unknown, reidentify: boolean) => {
+        const value = reidentify ? reidentifyCreativeData(data) : JSON.parse(JSON.stringify(data));
+        const artifact = makeArtifact(type, template.title, value);
+        artifact.templateRef = {
+          id: template.id,
+          version: Number(template.version) || 1,
+          resourceKind: template.kind,
+          packSlug: template.packSlug || null,
+          packTitle: template.pack || null,
+        };
+        if (intent === 'edit') {
+          const payloadHash = template.payloadHash || response.headers.get('etag')?.replace(/^"|"$/g, '') || '';
+          if (!payloadHash) throw new Error('The template catalog did not return a revision hash. Reload the template before editing it.');
+          setTemplateEditSession({ template, payload, payloadHash, artifactId: artifact.id, preserveArtifactOnExit: false });
+          setTemplateSaveState('saved');
+          setTemplateSaveError('');
+        }
+        create(artifact);
+        setTemplateBrowserOpen(false);
+        return true;
+      };
+
       if (template.kind === 'automation_template') {
         const workflowId = String(template.specs?.workflow_id || '');
         const workflow = (payload.workflows || []).find(item => item && String(item.id || '') === workflowId);
         if (!workflowId || !workflow) throw new Error('The automation workflow is missing from its registered workflow collection.');
+        if (intent === 'edit') throw new Error('Automation templates are edited in the Workflow Builder. Open a working copy there to change its steps and connections.');
         if (!onAskAgentSam) throw new Error('The shared AgentSam composer is unavailable in this surface.');
         const workflowJson = JSON.stringify(workflow, null, 2);
         const comment = [
@@ -1689,17 +1773,23 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
           `Runner: ${String(template.specs?.runner_package || '@inneranimalmedia/primetech-procedures')}@${String(template.specs?.runner_version || '2.6.21')} · ${String(template.specs?.runner_procedure || 'primetech.visual-qa.responsive')}.`,
           'This is deterministic Playwright browser automation; do not invoke an image model. Use targetPreset "agentsam" unless the user chooses another target. Ask for a base URL or approved storage-state file only if the selected preset does not supply the required context.',
           'Never execute OAuth, publish, payment, destructive or external sync actions without explicit operator approval. Steps marked requiresOperator are intentionally not auto-clicked.',
-          'Workflow definition:',
-          workflowJson,
+          'Workflow definition:', workflowJson,
         ].join('\n\n');
         onAskAgentSam({ artifactType: 'automation', title: template.title, comment });
         setTemplateBrowserOpen(false);
-
         return true;
       }
-      if (template.kind === 'image_generation_template') {
+      if (template.kind === 'image_generation_template' || template.kind === 'image_template') {
         const prompt = typeof payload.prompt === 'string' ? payload.prompt : '';
         if (!prompt.trim()) throw new Error('The saved prompt is empty.');
+        if (intent === 'edit') {
+          setPendingImageTemplate(template);
+          setPendingImagePrompt(prompt);
+          setTemplatePromptPayload(payload);
+          setTemplateBrowserOpen(false);
+          setTemplatePromptEditorOpen(true);
+          return true;
+        }
         if (!onAskAgentSam) throw new Error('The shared AgentSam composer is unavailable in this surface.');
         if (String(template.specs?.reference_input || '') === 'required-upload') {
           setPendingImageTemplate(template);
@@ -1711,34 +1801,48 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
         setTemplateBrowserOpen(false);
         return true;
       }
-      if (template.kind === 'page_template') {
+      if (template.kind === 'page_template' || template.kind === 'page') {
         if (payload.type !== 'page' || !isPageDocument(payload.data)) throw new Error('The saved Page template does not contain valid editable Page blocks.');
-        create(makeArtifact('page', template.title, reidentifyCreativeData(payload.data)));
-        setTemplateBrowserOpen(false);
-
-        return true;
+        return makeTemplateArtifact('page', payload.data, intent === 'use');
       }
       if (template.kind === 'document_template') {
         if (payload.type !== 'document' || !isTextDocument(payload.data)) throw new Error('The saved Document template does not contain valid editable document blocks.');
-        const artifact = makeArtifact('document', template.title, reidentifyCreativeData(payload.data));
+        const artifactData = intent === 'use' ? reidentifyCreativeData(payload.data) : JSON.parse(JSON.stringify(payload.data));
+        const artifact = makeArtifact('document', template.title, artifactData);
         const documentProfile = template.specs?.document_profile;
         artifact.templateRef = {
-          id: template.id,
-          version: Number(template.version) || 1,
-          resourceKind: template.kind,
-          packSlug: template.packSlug || null,
-          packTitle: template.pack || null,
+          id: template.id, version: Number(template.version) || 1, resourceKind: template.kind,
+          packSlug: template.packSlug || null, packTitle: template.pack || null,
           ...(isCreativeDocumentProfile(documentProfile) ? { documentProfile } : {}),
         };
+        if (intent === 'edit') {
+          const payloadHash = template.payloadHash || response.headers.get('etag')?.replace(/^"|"$/g, '') || '';
+          if (!payloadHash) throw new Error('The template catalog did not return a revision hash. Reload the template before editing it.');
+          setTemplateEditSession({ template, payload, payloadHash, artifactId: artifact.id, preserveArtifactOnExit: false });
+          setTemplateSaveState('saved');
+          setTemplateSaveError('');
+        }
         create(artifact);
         setTemplateBrowserOpen(false);
-
         return true;
       }
+      if (template.kind === 'design_template' || template.kind === 'whiteboard_template') {
+        const data = payload.data as DesignDocument | undefined;
+        if (!data || !Array.isArray(data.artboards)) throw new Error('The saved Design template does not contain editable artboards.');
+        return makeTemplateArtifact(template.kind === 'whiteboard_template' ? 'whiteboard' : 'design', data, intent === 'use');
+      }
+      if (template.kind === 'design_system_template') {
+        const data = payload.data as DesignSystemDocument | undefined;
+        if (!data || !Array.isArray(data.colors) || !Array.isArray(data.typography) || !Array.isArray(data.components)) {
+          throw new Error('The saved Design System template does not contain editable tokens and components.');
+        }
+        return makeTemplateArtifact('system', data, intent === 'use');
+      }
       if (template.kind === 'code_template') {
+        if (intent === 'edit') throw new Error('Code templates are edited in AgentSam Code. Open the template there to edit its files.');
         if (payload.type !== 'code' || !isCodeDocument(payload.data)) throw new Error('The saved Code & UI template does not contain a valid editable CodeDocument.');
         const codeDocument = reidentifyCreativeData(payload.data) as CodeDocument;
-        const artifact=makeArtifact('code', template.title, codeDocument);
+        const artifact = makeArtifact('code', template.title, codeDocument);
         if (onOpenCode) {
           onOpenCode({ artifactId: artifact.id, artifactType: 'code', title: artifact.name, codeFiles: codeDocument.files });
           setTemplateBrowserOpen(false);
@@ -1752,39 +1856,180 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
       }
       if (template.kind === 'spreadsheet_template' || template.kind === 'sheet_template') {
         if (payload.type !== 'spreadsheet' || !isSpreadsheetDocument(payload.data)) throw new Error('The saved Spreadsheet template does not contain valid editable sheets.');
-        create(makeArtifact('spreadsheet', template.title, reidentifyCreativeData(payload.data)));
-        setTemplateBrowserOpen(false);
-
-        return true;
+        return makeTemplateArtifact('spreadsheet', payload.data, intent === 'use');
       }
-      const data = payload.data as { slides?: Slide[] } | undefined;
-      const sourceSlides = Array.isArray(data?.slides) ? data.slides : [];
-      if (!sourceSlides.length || sourceSlides.some((slide) => !slide || typeof slide.name !== 'string' || !Array.isArray(slide.objects))) {
-        throw new Error('The saved template does not contain editable slide data.');
+      if (template.kind === 'presentation_template' || template.kind === 'slide_template') {
+        const data = payload.data as { slides?: Slide[] } | undefined;
+        const sourceSlides = Array.isArray(data?.slides) ? data.slides : [];
+        if (!sourceSlides.length || sourceSlides.some(slide => !slide || typeof slide.name !== 'string' || !Array.isArray(slide.objects))) {
+          throw new Error('The saved template does not contain editable slide data.');
+        }
+        const slidesData = { slides: JSON.parse(JSON.stringify(sourceSlides)) as Slide[] };
+        if (intent === 'use') {
+          for (const slide of slidesData.slides) {
+            slide.id = makeId('slide');
+            slide.comments = Array.isArray(slide.comments) ? slide.comments : [];
+            for (const object of slide.objects) object.id = makeId('object');
+          }
+        }
+        if (intent === 'use' && template.kind === 'slide_template' && active?.type === 'slides') {
+          const activeIdAtInsert = active.id;
+          setArtifacts(items => items.map(item => item.id === activeIdAtInsert && item.type === 'slides'
+            ? { ...item, updatedAt: new Date().toISOString(), data: { slides: [...(item.data as SlidesDocument).slides, ...slidesData.slides] } }
+            : item));
+          setRoute('editor');
+          setTemplateBrowserOpen(false);
+          return true;
+        }
+        return makeTemplateArtifact('slides', slidesData, false);
       }
-      const cleanSlides = JSON.parse(JSON.stringify(sourceSlides)) as Slide[];
-      for (const slide of cleanSlides) {
-        slide.id = makeId('slide');
-        slide.comments = Array.isArray(slide.comments) ? slide.comments : [];
-        for (const object of slide.objects) object.id = makeId('object');
-      }
-      if (template.kind === 'slide_template' && active?.type === 'slides') {
-        const activeIdAtInsert = active.id;
-        setArtifacts((items) => items.map((item) => item.id === activeIdAtInsert && item.type === 'slides'
-          ? { ...item, updatedAt: new Date().toISOString(), data: { slides: [...(item.data as SlidesDocument).slides, ...cleanSlides] } }
-          : item));
-        setRoute('editor');
-      } else {
-        create(makeArtifact('slides', template.title, { slides: cleanSlides }));
-      }
-      setTemplateBrowserOpen(false);
-
-      return true;
+      throw new Error('This template type does not have a compatible editor in Design Canvas.');
     } catch (error) {
       setTemplateActionError(error instanceof Error ? error.message : 'The saved template could not be opened.');
       return false;
     } finally { setTemplateBusyId(''); }
   };
+  const saveTemplateRevision = async () => {
+    if (!templateEditSession || !active || active.id !== templateEditSession.artifactId) return;
+    setTemplateSaveState('saving');
+    setTemplateSaveError('');
+    const payload: StudioTemplatePayload = {
+      ...templateEditSession.payload,
+      type: templateEditSession.payload.type || active.type,
+      data: JSON.parse(JSON.stringify(active.data)),
+    };
+    try {
+      const response = await fetch('/api/work/cad/catalog/' + encodeURIComponent(templateEditSession.template.id) + '/payload', {
+        method: 'PUT', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'if-match': '"' + templateEditSession.payloadHash + '"' },
+        body: JSON.stringify({ payload, title: active.name }),
+      });
+      const body = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; item?: StudioTemplate };
+      if (!response.ok || body.ok === false || !body.item?.payloadHash) {
+        throw new Error(body.error || 'The template revision could not be saved (' + response.status + ').');
+      }
+      setStudioTemplates(items => items.map(item => item.id === body.item!.id ? body.item! : item));
+      setTemplateEditSession({ template: body.item, payload, payloadHash: body.item.payloadHash || '', artifactId: active.id, preserveArtifactOnExit: templateEditSession.preserveArtifactOnExit });
+      setTemplateSaveState('saved');
+    } catch (error) {
+      setTemplateSaveState('error');
+      setTemplateSaveError(error instanceof Error ? error.message : 'The template revision could not be saved.');
+    }
+  };
+
+  const saveActiveAsTemplate = async () => {
+    if (!active) return;
+    const kinds: Partial<Record<CreativeType, string>> = {
+      page: 'page_template', document: 'document_template', spreadsheet: 'spreadsheet_template',
+      slides: 'presentation_template', design: 'design_template', system: 'design_system_template',
+      whiteboard: 'whiteboard_template',
+    };
+    const kind = kinds[active.type];
+    if (!kind) {
+      setTemplateSaveError('This work type is saved through its own editor and cannot be registered from Design Canvas.');
+      setTemplateSaveState('error');
+      return;
+    }
+    setTemplateSaveState('saving');
+    setTemplateSaveError('');
+    const payload: StudioTemplatePayload = { type: active.type, data: JSON.parse(JSON.stringify(active.data)) };
+    try {
+      const response = await fetch('/api/work/cad/catalog', {
+        method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          kind, title: saveAsTemplateTitle.trim() || active.name,
+          packTitle: saveAsTemplatePack.trim() || 'Custom templates',
+          category: saveAsTemplateCategory.trim() || active.type,
+          description: saveAsTemplateDescription.trim(),
+          useCase: 'Reusable ' + active.type + ' template',
+          payload, specs: { source: 'design-canvas', creativeType: active.type },
+          tags: [active.type, 'custom'], compatibleApps: ['design-canvas'],
+        }),
+      });
+      const body = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; item?: StudioTemplate };
+      if (!response.ok || body.ok === false || !body.item?.payloadHash) {
+        throw new Error(body.error || 'The template could not be created (' + response.status + ').');
+      }
+      setStudioTemplates(items => [body.item!, ...items.filter(item => item.id !== body.item!.id)]);
+      setTemplateEditSession({ template: body.item, payload, payloadHash: body.item.payloadHash || '', artifactId: active.id, preserveArtifactOnExit: true });
+      setTemplateSaveState('saved');
+      setSaveAsTemplateOpen(false);
+    } catch (error) {
+      setTemplateSaveState('error');
+      setTemplateSaveError(error instanceof Error ? error.message : 'The template could not be created.');
+    }
+  };
+
+  const saveImagePromptTemplate = async () => {
+    if (!pendingImageTemplate || !templatePromptPayload || !pendingImageTemplate.payloadHash) return;
+    setTemplatePromptSaving(true);
+    setTemplateSaveError('');
+    const payload = { ...templatePromptPayload, prompt: pendingImagePrompt };
+    try {
+      const response = await fetch('/api/work/cad/catalog/' + encodeURIComponent(pendingImageTemplate.id) + '/payload', {
+        method: 'PUT', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'if-match': '"' + pendingImageTemplate.payloadHash + '"' },
+        body: JSON.stringify({ payload }),
+      });
+      const body = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; item?: StudioTemplate };
+      if (!response.ok || body.ok === false || !body.item?.payloadHash) throw new Error(body.error || 'The prompt template could not be saved.');
+      setStudioTemplates(items => items.map(item => item.id === body.item!.id ? body.item! : item));
+      setPendingImageTemplate(body.item);
+      setTemplatePromptPayload(payload);
+      setTemplatePromptEditorOpen(false);
+    } catch (error) {
+      setTemplateSaveError(error instanceof Error ? error.message : 'The prompt template could not be saved.');
+    } finally { setTemplatePromptSaving(false); }
+  };
+
+  const saveSourceTemplateRevision = async (draft: SourceTemplateDraft & { id: string }): Promise<SourceTemplateRecord> => {
+    const current = pendingSourceTemplate;
+    if (!current || current.id !== draft.id) throw new Error('The source template is no longer the active catalog item. Reload it before saving.');
+    const payload: StudioTemplatePayload = { type: 'source-html', data: { html: draft.html, notes: draft.notes, annotations: draft.annotations, sourceBoardId: draft.sourceBoardId } };
+    const response = await fetch('/api/work/cad/catalog/' + encodeURIComponent(current.id) + '/payload', {
+      method: 'PUT', credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'if-match': '"' + current.payloadHash + '"' },
+      body: JSON.stringify({ payload, title: draft.title }),
+    });
+    const body = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; item?: StudioTemplate };
+    if (!response.ok || body.ok === false || !body.item?.payloadHash) throw new Error(body.error || 'The source template revision could not be saved (' + response.status + ').');
+    const saved: SourceTemplateRecord = { ...draft, id: body.item.id, version: Number(body.item.version) || current.version + 1, payloadHash: body.item.payloadHash };
+    setPendingSourceTemplate(saved);
+    setStudioTemplates(items => items.map(item => item.id === body.item!.id ? body.item! : item));
+    return saved;
+  };
+
+  const createSourceTemplate = async (draft: SourceTemplateDraft): Promise<SourceTemplateRecord> => {
+    const payload: StudioTemplatePayload = { type: 'source-html', data: { html: draft.html, notes: draft.notes, annotations: draft.annotations, sourceBoardId: draft.sourceBoardId } };
+    const response = await fetch('/api/work/cad/catalog', {
+      method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'source_html_template', title: draft.title, packTitle: 'Source Templates', category: 'source',
+        description: 'Editable HTML source and design reference', useCase: 'Reusable HTML and visual source template',
+        payload, specs: { source: 'design-canvas', renderer: 'source-library', sourceBoardId: draft.sourceBoardId || null },
+        tags: ['source', 'html', 'design-canvas'], compatibleApps: ['design-canvas', 'agentsam-code'],
+      }),
+    });
+    const body = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; item?: StudioTemplate };
+    if (!response.ok || body.ok === false || !body.item?.payloadHash) throw new Error(body.error || 'The source template could not be created (' + response.status + ').');
+    const saved: SourceTemplateRecord = { ...draft, id: body.item.id, version: Number(body.item.version) || 1, payloadHash: body.item.payloadHash };
+    setPendingSourceTemplate(saved);
+    setStudioTemplates(items => [body.item!, ...items.filter(item => item.id !== body.item!.id)]);
+    return saved;
+  };
+
+  useEffect(() => {
+    if (!initialTemplateEditId || !templatesLoaded || !remoteReady || initialTemplateEditHandled.current === initialTemplateEditId) return;
+    initialTemplateEditHandled.current = initialTemplateEditId;
+    const template = studioTemplates.find(item => item.id === initialTemplateEditId);
+    if (!template) {
+      setTemplateActionError('The selected template is not available in the current catalog. Choose another template or refresh the library.');
+      setTemplateBrowserOpen(true);
+      return;
+    }
+    void applyStudioTemplate(template, 'edit');
+  }, [initialTemplateEditId, templatesLoaded, remoteReady, studioTemplates]);
+
   useEffect(() => {
     if (!initialTemplateId || !templatesLoaded || !remoteReady || initialTemplateHandled.current === initialTemplateId) return;
     initialTemplateHandled.current = initialTemplateId;
@@ -1872,21 +2117,34 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
       ? (active.data as DesignDocument).artboards.reduce((total, item) => total + (item.comments?.length || 0), 0)
       : 0;
   const supportsCanvasComments = active ? getCreativeKind(active.type).supportsCanvasComments : false;
+  const canSaveActiveAsTemplate = Boolean(active && ['page','document','spreadsheet','slides','design','system','whiteboard'].includes(active.type) && !templateEditSession);
+  const closeActiveEditor = () => {
+    if (templateEditSession && !templateEditSession.preserveArtifactOnExit) {
+      setArtifacts(items => items.filter(item => item.id !== templateEditSession.artifactId));
+    }
+    setTemplateEditSession(null);
+    setRoute('gallery');
+    setActiveId('');
+  };
   const leading = active ? (
     <div className="dcx-leading-actions">
-      <button className="dcx-back-button dcx-editor-back" type="button" aria-label="Back to all work" onClick={() => { setRoute('gallery'); setActiveId(''); }}>
-        <ArrowLeft size={15}/><span>All work</span><span className="dcx-breadcrumb-separator">/</span><span>{workspaceLabel}</span>
+      <button className="dcx-back-button dcx-editor-back" type="button" aria-label="Back to all work" onClick={closeActiveEditor}>
+        <ArrowLeft size={15}/><span>All work</span><span className="dcx-breadcrumb-separator">/</span><span>{templateEditSession ? 'Template' : workspaceLabel}</span>
       </button>
-      <DocumentActionsMenu name={active.name} pinned={active.pinned} currentType={active.type} onRename={() => renameArtifact(active.id)} onDuplicate={() => duplicate(active)} onTogglePin={() => togglePin(active.id)} onExport={() => download(active.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.json', active)} onDelete={() => requestDelete(active.id)} onSaveToLibrary={onSaveToLibrary ? () => onSaveToLibrary(active) : undefined} onShare={onShareArtifact ? () => onShareArtifact(active) : undefined} onHandoff={onOpenCode ? handoffToAgentSam : undefined} onTurnInto={active.type === 'slides' || active.type === 'design' || active.type === 'whiteboard' ? turnInto : undefined} onMoveTo={onMoveArtifact ? () => onMoveArtifact(active) : undefined} onRefresh={onArtifactsChange ? (onRefreshArtifact ? refreshActive : undefined) : refreshActive} onStorage={() => setStorageInfoOpen(true)} onPermissions={onManagePermissions ? () => onManagePermissions(active) : undefined} onFeedback={onGiveFeedback ? () => onGiveFeedback(active) : undefined} onClose={() => { setRoute('gallery'); setActiveId(''); }}/>
+      <DocumentActionsMenu name={active.name} pinned={active.pinned} currentType={active.type} onRename={() => renameArtifact(active.id)} onDuplicate={() => duplicate(active)} onTogglePin={() => togglePin(active.id)} onExport={() => download(active.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.json', active)} onDelete={() => requestDelete(active.id)} onSaveToLibrary={onSaveToLibrary ? () => onSaveToLibrary(active) : undefined} onSaveAsTemplate={canSaveActiveAsTemplate ? () => { setSaveAsTemplateTitle(active.name); setSaveAsTemplatePack(active.templateRef?.packTitle || 'Custom templates'); setSaveAsTemplateCategory(active.type === 'document' ? 'documents' : active.type === 'page' ? 'pages' : active.type === 'slides' ? 'slides' : active.type === 'spreadsheet' ? 'spreadsheets' : 'design'); setSaveAsTemplateDescription(''); setTemplateSaveError(''); setSaveAsTemplateOpen(true); } : undefined} onShare={onShareArtifact ? () => onShareArtifact(active) : undefined} onHandoff={onOpenCode ? handoffToAgentSam : undefined} onTurnInto={active.type === 'slides' || active.type === 'design' || active.type === 'whiteboard' ? turnInto : undefined} onMoveTo={onMoveArtifact ? () => onMoveArtifact(active) : undefined} onRefresh={onArtifactsChange ? (onRefreshArtifact ? refreshActive : undefined) : refreshActive} onStorage={() => setStorageInfoOpen(true)} onPermissions={onManagePermissions ? () => onManagePermissions(active) : undefined} onFeedback={onGiveFeedback ? () => onGiveFeedback(active) : undefined} onClose={closeActiveEditor}/>
     </div>
   ) : undefined;
   const [shareDocumentOpen,setShareDocumentOpen]=useState(false);
   const documentActions = active ? (
     <div className="dcx-topbar-actions">
       {supportsCanvasComments ? <button className="dcx-topbar-icon dcx-topbar-comments" type="button" title={'Comments (' + activeCommentCount + ')'} aria-label={'Comments (' + activeCommentCount + ')'} onClick={() => window.dispatchEvent(new Event('agentsam:design-open-comments'))}><MessageSquare size={16}/><span className="dcx-topbar-comment-count">{activeCommentCount}</span></button> : null}
-      <button className="dcx-topbar-icon" type="button" title={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} onClick={() => void toggleFullscreen()}>
+      {!embedded ? <button className="dcx-topbar-icon" type="button" title={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} aria-label={fullscreen ? 'Exit fullscreen' : 'Enter fullscreen'} onClick={() => void toggleFullscreen()}>
         {fullscreen ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
-      </button>
+      </button> : null}
+      {templateEditSession && templateSaveError ? <span className="dcx-template-save-error" role="alert">{templateSaveError}</span> : null}
+      {templateEditSession ? <button className="dcx-topbar-icon dcx-template-save" type="button" title={templateSaveError || 'Save a new template revision'} aria-label="Save template" disabled={templateSaveState === 'saving'} onClick={() => void saveTemplateRevision()}>
+        <Check size={16}/><span>{templateSaveState === 'saving' ? 'Saving…' : templateSaveState === 'saved' ? 'Save template' : 'Save template'}</span>
+      </button> : null}
       {onShareArtifact ? <button className="dcx-topbar-icon" type="button" title="Share document" aria-label="Share document" onClick={() => setShareDocumentOpen(true)}>
         <Share2 size={16}/><span>Share</span>
       </button> : null}
@@ -1924,7 +2182,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
     }
     setRoute('gallery');
   }} onAsk={onOpenWorkflowChat ?? (onAskAgentSam ? (title,comment) => onAskAgentSam({title,comment,artifactType:'automation'}) : undefined)}/>;
-  if (route === 'references') return <SourceLibraryApp onAsk={onAskAgentSam} key={referenceBoardId} initialBoardId={referenceBoardId} assetsBase={embedded ? '/design-canvas/sources' : './sources'} onExit={() => { setRoute(active ? 'editor' : 'gallery'); if (!active) { setTemplateInitialCategory('code'); setGalleryTemplates(true); } }}/>;
+  if (route === 'references') return <SourceLibraryApp onAsk={onAskAgentSam} key={pendingSourceTemplate?.id || referenceBoardId || 'source-library'} initialBoardId={referenceBoardId} initialTemplate={pendingSourceTemplate || undefined} onSaveTemplate={pendingSourceTemplate ? saveSourceTemplateRevision : undefined} onCreateTemplate={createSourceTemplate} assetsBase={embedded ? '/design-canvas/sources' : './sources'} onExit={() => { setPendingSourceTemplate(null); setRoute(active ? 'editor' : 'gallery'); if (!active) { setTemplateInitialCategory('code'); setGalleryTemplates(true); } }}/>;
   return <div ref={rootRef} data-focused-creative={route === 'editor' ? 'true' : undefined} className={'dcx-root' + (embedded ? ' is-embedded' : '') + (route === 'gallery' ? ' is-gallery' : '') + (fullscreen ? ' is-fullscreen' : '')}>
     <main className="dcx-main">
       {route === 'gallery' ? (
@@ -1977,6 +2235,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
         busyId={templateBusyId}
         onClose={() => { setTemplateBrowserOpen(false); setPendingImageTemplate(null); setPendingImagePrompt(''); }}
         onSelectTemplate={applyStudioTemplate}
+        onEditTemplate={template => applyStudioTemplate(template, 'edit')}
       /> : null}
         <section className="dcx-create-section" hidden={galleryTemplates}>
           <div className="dcx-section-label">Make something new</div>
@@ -2015,7 +2274,28 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
         busyId={templateBusyId}
         onClose={() => { setTemplateBrowserOpen(false); setPendingImageTemplate(null); setPendingImagePrompt(''); }}
         onSelectTemplate={applyStudioTemplate}
+        onEditTemplate={template => applyStudioTemplate(template, 'edit')}
       />
+      {saveAsTemplateOpen && active ? <div className="dcx-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setSaveAsTemplateOpen(false); }}>
+        <form className="dcx-modal" role="dialog" aria-modal="true" aria-labelledby="dcx-save-template-title" onSubmit={event => { event.preventDefault(); void saveActiveAsTemplate(); }}>
+          <div className="dcx-modal-heading"><strong id="dcx-save-template-title">Save as reusable template</strong><button type="button" aria-label="Close" onClick={() => setSaveAsTemplateOpen(false)}><X size={16}/></button></div>
+          <p>Save this editable {getCreativeKind(active.type).label.toLowerCase()} to the shared Studio Templates catalog. It will be available to use and revise from the template gallery.</p>
+          <Field label="Template name"><input required maxLength={160} value={saveAsTemplateTitle} onChange={event => setSaveAsTemplateTitle(event.target.value)}/></Field>
+          <Field label="Collection"><input maxLength={120} value={saveAsTemplatePack} onChange={event => setSaveAsTemplatePack(event.target.value)}/></Field>
+          <Field label="Category"><input maxLength={80} value={saveAsTemplateCategory} onChange={event => setSaveAsTemplateCategory(event.target.value)}/></Field>
+          <Field label="Description"><textarea rows={3} maxLength={1000} value={saveAsTemplateDescription} onChange={event => setSaveAsTemplateDescription(event.target.value)} placeholder="What is this template for?"/></Field>
+          {templateSaveError ? <p role="alert">{templateSaveError}</p> : null}
+          <div className="dcx-modal-actions"><button type="button" className="dcx-secondary-button" onClick={() => setSaveAsTemplateOpen(false)}>Cancel</button><button type="submit" className="dcx-primary-button" disabled={templateSaveState === 'saving' || !saveAsTemplateTitle.trim()}>{templateSaveState === 'saving' ? 'Saving…' : 'Save template'}</button></div>
+        </form>
+      </div> : null}
+      {templatePromptEditorOpen && pendingImageTemplate ? <div className="dcx-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setTemplatePromptEditorOpen(false); }}>
+        <form className="dcx-modal" role="dialog" aria-modal="true" aria-labelledby="dcx-prompt-template-title" onSubmit={event => { event.preventDefault(); void saveImagePromptTemplate(); }}>
+          <div className="dcx-modal-heading"><strong id="dcx-prompt-template-title">Edit prompt template</strong><button type="button" aria-label="Close" onClick={() => setTemplatePromptEditorOpen(false)}><X size={16}/></button></div>
+          <Field label="Prompt"><textarea rows={12} value={pendingImagePrompt} onChange={event => setPendingImagePrompt(event.target.value)}/></Field>
+          {templateSaveError ? <p role="alert">{templateSaveError}</p> : null}
+          <div className="dcx-modal-actions"><button type="button" className="dcx-secondary-button" onClick={() => setTemplatePromptEditorOpen(false)}>Cancel</button><button type="submit" className="dcx-primary-button" disabled={templatePromptSaving || !pendingImagePrompt.trim()}>{templatePromptSaving ? 'Saving…' : 'Save prompt'}</button></div>
+        </form>
+      </div> : null}
       {deleteId ? (
         <div className="dcx-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setDeleteId(''); }}>
           <div className="dcx-modal" role="alertdialog" aria-modal="true" aria-labelledby="dcx-delete-title" aria-describedby="dcx-delete-description">

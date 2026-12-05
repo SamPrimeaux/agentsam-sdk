@@ -16,6 +16,8 @@ export type StudioTerminalSession = {
   ptySlot: number;
   state: "connecting" | "connected" | "exited" | "disconnected" | "error" | "degraded";
   shell?: string;
+  /** Stable daemon-owned PTY identity; survives UI reloads and socket detach. */
+  runtimeSessionId?: string;
   runtimeLabel?: string;
   /** Presentation-only selection. Never written into the PTY stream. */
   companionId?: string;

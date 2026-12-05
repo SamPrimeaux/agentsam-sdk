@@ -134,7 +134,7 @@ function CanvasPage() {
     <div className="studio-canvas-editor" data-design-workspace="canvas">
       {tab ? (otherCanvas
         ? <CanvasEntryStage tab={tab} openSources={search.library === "sources"} />
-        : <CreativeWorkspaceStage key={targetTab?.target} tab={tab} chatVisible={stageChatVisible} onShowChat={openChat} onToggleChat={toggleChat} />)
+        : <CreativeWorkspaceStage key={targetTab?.target} tab={tab} chatVisible={stageChatVisible} onShowChat={openChat} onToggleChat={toggleChat} showStageChatToggle />)
         : <div role="status" className="grid h-full place-items-center text-sm text-muted-foreground">Opening Canvas…</div>}
     </div>
   </div>;

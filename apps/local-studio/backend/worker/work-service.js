@@ -1,3 +1,4 @@
+import { listPluginOAuthGrants, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
 /**
  * Hosted WorkHost API — real account-owned snapshot for Artifacts / Projects / Tickets.
  */
@@ -81,8 +82,9 @@ function parseScopeSet(...values) {
       }
     }
     for (const item of items) {
-      const normalized = clean(item).toLowerCase();
-      if (normalized) out.add(normalized);
+      for (const normalized of clean(item).toLowerCase().split(/[\s,]+/).filter(Boolean)) {
+        out.add(normalized);
+      }
     }
   }
   return out;
@@ -90,49 +92,32 @@ function parseScopeSet(...values) {
 
 async function loadCloudflareMailConnection(env, userId) {
   if (!env.DB?.prepare) return null;
-  let row = null;
   try {
-    row = await env.DB.prepare(
-      "SELECT account_identifier, json_extract(metadata_json, '$.display') AS account_display, scopes, updated_at " +
-        "FROM user_oauth_tokens WHERE account_id = ? AND LOWER(provider) = 'cloudflare' " +
-        "AND COALESCE(is_active, 1) = 1 AND (revoked_at IS NULL OR revoked_at = 0) " +
-        "ORDER BY updated_at DESC LIMIT 1"
-    ).bind(userId).first();
-  } catch {
-    row = null;
-  }
-
-  const granted = parseScopeSet(row?.scope, row?.scopes);
-  const capabilities = [];
-  if (CLOUDFLARE_MAIL_SCOPES.sending.some((scope) => granted.has(scope))) capabilities.push('email.sending');
-  if (CLOUDFLARE_MAIL_SCOPES.routing.some((scope) => granted.has(scope))) capabilities.push('email.routing');
-  if (CLOUDFLARE_MAIL_SCOPES.security.some((scope) => granted.has(scope))) capabilities.push('email.security');
-
-  if (!row) {
+    const grants = await listPluginOAuthGrants(env,userId,{providerKey:"cloudflare",pluginKey:"cloudflare",clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID});
+    const rows = grants.filter(row=>row.plugin_key==="cloudflare" && row.grant_kind==="provider");
+    const row = rows.length===1 ? rows[0] : rows.find(item=>{
+      try { return JSON.parse(item.resource_scope_json || "{}").preferred === true; } catch { return false; }
+    });
+    if (!row) return null;
+    const scopeSet = parseScopeSet(normalizePluginOAuthScopes(row.scopes_json || []));
+    const capabilities = [];
+    if (CLOUDFLARE_MAIL_SCOPES.sending.some(scope=>scopeSet.has(scope))) capabilities.push("email.sending");
+    if (CLOUDFLARE_MAIL_SCOPES.routing.some(scope=>scopeSet.has(scope))) capabilities.push("email.routing");
+    if (CLOUDFLARE_MAIL_SCOPES.security.some(scope=>scopeSet.has(scope))) capabilities.push("email.security");
     return {
-      id: 'cloudflare:email',
-      provider: 'cloudflare',
-      label: 'Cloudflare Email',
-      kind: 'infrastructure',
-      status: env.CLOUDFLARE_OAUTH_CLIENT_ID ? 'ready' : 'disconnected',
-      accountLabel: null,
-      capabilities: [],
-      description: 'Email Sending, Email Routing, and Email Security capabilities.',
+      id:"cloudflare:"+String(row.provider_account_id || ""),
+      provider:"cloudflare",
+      label:"Cloudflare Email",
+      kind:"infrastructure",
+      status:row.health_status==="auth_error"?"reconnect_required":"connected",
+      accountIdentifier:String(row.provider_account_id || ""),
+      scopes:[...scopeSet],
+      capabilities,
+      connection_id:row.installation_id,
     };
+  } catch {
+    return null;
   }
-
-  return {
-    id: 'cloudflare:email',
-    provider: 'cloudflare',
-    label: 'Cloudflare Email',
-    kind: 'infrastructure',
-    status: capabilities.length ? 'connected' : 'needs_scope',
-    accountLabel: clean(row.account_display || row.account_identifier || 'Cloudflare'),
-    capabilities,
-    description: capabilities.length
-      ? 'Connected Cloudflare email infrastructure.'
-      : 'Cloudflare is connected, but email capabilities need authorization.',
-  };
 }
 
 function gmailAccountFromConnectionId(connectionId) {
@@ -292,10 +277,11 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
   const canvasCmsRoute = /^\/api\/work\/canvases\/([A-Za-z0-9_-]+)\/cms\/(validate|convert)$/.test(url.pathname);
   const canvasRoute = isCanvasRequest(url.pathname) || canvasCmsRoute;
   const cadRoute = isWorkCadRequest(url.pathname);
+  const catalogRoute = isWorkCadCatalogRequest(url.pathname);
   const libraryRoute = url.pathname.startsWith('/api/work/library/');
   let workAccountId = actorId;
   let workAccountRole = '';
-  if (accountScopedData || projectRoute || projectContextRoute || workSnapshotRoute || canvasRoute || cadRoute || libraryRoute) {
+  if (accountScopedData || projectRoute || projectContextRoute || workSnapshotRoute || canvasRoute || cadRoute || catalogRoute || libraryRoute) {
     const scope = await workflowScope(env.DB, actorId, request.headers.get(WORKFLOW_ACCOUNT_HEADER));
     if (scope.error) return json({ ok: false, error: scope.error }, scope.status || 403);
     if (!scope.account) return json({ ok: false, error: 'account_required', accounts: scope.accounts || [] }, 409);
@@ -309,7 +295,7 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
     if (canvasRoute) return handleCanvasRequest(request, env, actorId, { ...context, accountId: workAccountId, accountRole: workAccountRole });
     if (isWorkflowCanvasRequest(url.pathname)) return handleWorkflowCanvasRequest(request, env, actorId);
     if (cadRoute) return handleWorkCadRequest(request, env, actorId, workAccountId);
-    if (isWorkCadCatalogRequest(url.pathname)) return handleWorkCadCatalogRequest(request, env, actorId);
+    if (catalogRoute) return handleWorkCadCatalogRequest(request, env, actorId, { accountId: workAccountId, accountRole: workAccountRole });
     if (isSamSketchSceneRequest(url.pathname)) return handleSamSketchSceneRequest(request, env, actorId);
     if (projectContextRoute) return handleProjectContextRequest(request, env, actorId, workAccountId, url);
     const privateAsset = /^\/api\/work\/library\/artifacts\/([A-Za-z0-9_-]+)\/file$/.exec(url.pathname);

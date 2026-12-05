@@ -162,15 +162,16 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
     return tree.filter(entry=>keep.has(entry.path));
   },[tree,visibleTree,treeFilter]);
   const loadedFolders=useRef<Set<string>>(new Set());
+  const expandedRef=useRef(expanded);expandedRef.current=expanded;
   const readonly=workspace.configuration?.readonly===true;
   const operations=workspace.configuration?.capabilities;
   const canCreate=!readonly&&operations?.create!==false;
   const canRename=!readonly&&operations?.rename!==false;
   const canDelete=!readonly&&operations?.delete!==false;
   const canSearch=operations?.search!==false;
-  const canHistory=operations?.history!==false;
+  const canHistory=operations?.history===true;
   const canChanges=Boolean(workspace.changes)&&operations?.changes!==false;
-  const canSnapshot=Boolean(workspace.snapshot)&&operations?.snapshot!==false;
+  const canSnapshot=Boolean(workspace.snapshot)&&operations?.snapshot===true;
   const mobileModifiedEntries=useMemo(()=>{
     const byPath=new Map(changeEntries.map(entry=>[entry.path,entry] as const));
     for(const tab of tabs){
@@ -248,12 +249,36 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
 
   const refresh=useCallback(async()=>{
     setTreeLoading(true);
-    try{setTree(await workspace.list());setTreeError('');setMessage('');}
-    catch(e){const reason=e instanceof Error?e.message:String(e);setTree([]);setTreeError(reason);setMessage(reason);}
+    loadedFolders.current.clear();
+    try{
+      const merged=new Map((await workspace.list()).map(entry=>[entry.path,entry]));
+      for(const folder of [...expandedRef.current].slice(-120)){
+        if(!folder)continue;
+        try{
+          const children=await workspace.list(folder);
+          for(const entry of children)merged.set(entry.path,entry);
+          loadedFolders.current.add(folder);
+        }catch{/* A folder may have been removed since it was expanded. */}
+      }
+      setTree([...merged.values()]);
+      setTreeError('');setMessage('');
+    }catch(e){const reason=e instanceof Error?e.message:String(e);setTree([]);setTreeError(reason);setMessage(reason);}
     finally{setTreeLoading(false);}
   },[workspace]);
   const open=useCallback(async(path:string)=>{
-    setExpanded(prev=>new Set([...prev,...workspaceParents(path)]));
+    const parents=workspaceParents(path);
+    try{
+      for(const parent of parents){
+        if(loadedFolders.current.has(parent))continue;
+        const children=await workspace.list(parent);
+        setTree(prev=>[...new Map([...prev,...children].map(entry=>[entry.path,entry])).values()]);
+        loadedFolders.current.add(parent);
+      }
+      setExpanded(prev=>new Set([...prev,...parents]));
+    }catch(error){
+      setMessage(error instanceof Error?error.message:String(error));
+      return;
+    }
     if(latestTabs.current.some(tab=>tab.path===path)){setActive(path);setCompactPane('editor');return;}
     try{
       if (workspace.preview) {

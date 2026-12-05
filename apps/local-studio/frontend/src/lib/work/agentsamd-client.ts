@@ -1,3 +1,5 @@
+import { getTauriInvoke } from "@/lib/desktop/tauri";
+
 /**
  * Browser client for the local agentsamd daemon. One home for the pairing token key,
  * discovery and authenticated exec, shared by the terminal and the Docker transport.
@@ -6,7 +8,6 @@
 export const AGENTSAMD_TOKEN_KEY = "agentsamd_pairing_token";
 export const AGENTSAMD_BASE = "http://127.0.0.1:18765";
 const TOKEN_HEADER = "X-Agentsamd-Token";
-
 type TokenStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -36,6 +37,61 @@ export function setAgentsamdToken(token: string, store: TokenStore | null = defa
 
 export function clearAgentsamdToken(store: TokenStore | null = defaultStore()): void {
   try { store?.removeItem(AGENTSAMD_TOKEN_KEY); } catch { /* storage is optional */ }
+}
+
+/** Reuse the machine pairing already shared by Files, Code, terminal and Docker. */
+export async function ensureAgentsamdToken(options: {
+  pairIfNeeded?: boolean;
+  store?: TokenStore | null;
+} = {}): Promise<string | null> {
+  const store = options.store === undefined ? defaultStore() : options.store;
+  const current = getAgentsamdToken(store);
+  if (current && /^[a-f0-9]{64}$/i.test(current)) return current;
+
+  const invoke = getTauriInvoke();
+  if (invoke) {
+    try {
+      const handshake = await invoke("ensure_agentsamd", {}) as { ok?: boolean };
+      if (handshake?.ok) {
+        const token = String(await invoke("agentsamd_pairing_token", {})).trim();
+        if (/^[a-f0-9]{64}$/i.test(token) && setAgentsamdToken(token, store)) return token;
+      }
+    } catch {
+      // The caller receives the normal pairing-required state below.
+    }
+  }
+
+  if (options.pairIfNeeded) {
+    const paired = await requestAgentsamdPairing({ store });
+    if (paired.ok) return getAgentsamdToken(store);
+  }
+  return null;
+}
+
+/** Authenticated transport shared by native filesystem, exec and preview adapters. */
+export async function agentsamdFetch(
+  route: string,
+  init: RequestInit = {},
+  options: { baseUrl?: string; token?: string | null; fetchImpl?: FetchLike; store?: TokenStore | null } = {},
+): Promise<Response> {
+  const store = options.store === undefined ? defaultStore() : options.store;
+  const token = options.token === undefined ? getAgentsamdToken(store) : options.token;
+  if (!token) throw new AgentsamdError("agentsamd_pairing_required", "Connect this computer to AgentSam first.");
+  const base = String(options.baseUrl || AGENTSAMD_BASE).replace(/\/+$/, "");
+  const headers = new Headers(init.headers);
+  headers.set(TOKEN_HEADER, token);
+  const fetchImpl = options.fetchImpl || fetch;
+  let response: Response;
+  try {
+    response = await fetchImpl(base + route, { ...init, headers });
+  } catch {
+    throw new AgentsamdError("agentsamd_unreachable", "AgentSam cannot reach this computer.");
+  }
+  if (response.status === 401) {
+    clearAgentsamdToken(store);
+    throw new AgentsamdError("agentsamd_pairing_required", "That machine pairing is no longer valid.");
+  }
+  return response;
 }
 
 export async function probeAgentsamd(fetchImpl: FetchLike = fetch): Promise<boolean> {

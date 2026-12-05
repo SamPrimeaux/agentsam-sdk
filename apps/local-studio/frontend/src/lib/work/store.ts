@@ -35,7 +35,7 @@ const WELCOME_MESSAGE: ChatMessage = {
   id: "welcome-msg",
   role: "assistant",
   content:
-    "You are in AgentSam Work.\n\nConnect an authorized host workspace (agentsam start-local) to edit real project files and use its terminal.\n\nWhat are you working on?",
+    "You are in AgentSam Work.\n\nPair this computer with AgentSam to browse real files and open native terminals.\n\nWhat are you working on?",
   createdAt: 1_746_000_000_000,
 };
 
@@ -887,40 +887,23 @@ export const useWorkStore = create<WorkState>()(
       createFilesystemProject: async ({ root, name, runtimeBaseUrl, application = "agentsam" }) => {
         const { discoverLocalRuntime } = await import("@/lib/work/workspace-fs");
         const base = (runtimeBaseUrl || DEFAULT_LOCAL_WORKSPACE_URL).replace(/\/$/, "");
-        const probe = await discoverLocalRuntime(base);
+        const probe = await discoverLocalRuntime(base, root.trim() || null);
         if (!probe.ok) {
           throw new Error(
-            `Local filesystem runtime unavailable (${probe.error}). Run: agentsam start-local`,
+            `AgentSam machine filesystem unavailable (${probe.error}).`,
           );
         }
         const authorizedRoot = probe.cwd;
         if (!authorizedRoot) {
-          throw new Error("filesystem runtime did not report an authorized root");
-        }
-        const requested = root.trim();
-        if (requested) {
-          const norm = (p: string) => p.replace(/\\/g, "/").replace(/\/$/, "");
-          if (norm(requested) !== norm(authorizedRoot)) {
-            throw new Error(
-              `Workspace root mismatch. Runtime is bound to ${authorizedRoot}. ` +
-                `Start \`agentsam start-local\` from that directory (cannot claim arbitrary path ${requested}).`,
-            );
-          }
+          throw new Error("agentsamd did not return the selected filesystem path.");
         }
         if (!probe.capability) {
-          throw new Error("filesystem runtime did not mint a workspace capability");
+          throw new Error("AgentSam machine pairing is required.");
         }
-        // Two tabs attached to one physical root cannot be independent work lanes.
-        // Reuse its existing project instead; distinct agents need distinct worktrees.
+        // Projects are optional views over paths; multiple sessions may use the same root.
         const attached = get().projects.find(p =>
           p.kind === "filesystem" && p.workspaceRoot === authorizedRoot);
         if (attached) {
-          if (attached.runtimeBaseUrl !== probe.baseUrl) {
-            throw new Error(
-              "This filesystem root is attached to another lane. " +
-              "Start the new runtime from a separate Git worktree to avoid overlapping writes."
-            );
-          }
           if (application === "code") set({ activeCodeProjectId: attached.id, activeApplication: "code" });
           else set({ activeProjectId: attached.id });
           return attached.id;
@@ -929,7 +912,7 @@ export const useWorkStore = create<WorkState>()(
           name,
           root: authorizedRoot,
           runtimeBaseUrl: probe.baseUrl,
-          workspaceId: probe.workspace_id,
+          workspaceId: undefined,
           runtimeCapability: probe.capability,
         });
         if (!project.workspaceRoot) {

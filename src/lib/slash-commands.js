@@ -98,7 +98,7 @@ export function skillSlashCommands(skills, builtins = SLASH_COMMANDS) {
 
 export const SHELL_PHASES = [
   { id: '0-prototype', label: 'Visual prototype + demo scenarios', status: 'complete' },
-  { id: 'pty-connection', label: 'Local PTY via agentsam start-local', status: 'complete' },
+  { id: 'pty-connection', label: 'Native agentsamd terminal and filesystem', status: 'complete' },
   { id: 'model-context-controls', label: 'Model, reasoning, processing, and context economics', status: 'complete' },
   { id: 'run-telemetry', label: 'Provider usage, cost, resumable sessions, and permission receipts', status: 'current' },
   { id: 'dashboard-embed', label: 'Embeddable shell for IAM dashboard', status: 'planned' },

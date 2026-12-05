@@ -30,7 +30,7 @@ test('CLI usage errors do not impersonate HTTP failures',()=>{
  assert.match(json.stderr,/"reason": "input_invalid"/);
 });
 test('all catalog commands document help without running the handler',()=>{
- for (const cmd of ['deploy','start-local','machine','runtime','security','recon','rust']) {
+ for (const cmd of ['deploy','machine','runtime','security','recon','rust']) {
   const r=run([cmd,'--help']);
   assert.equal(r.status,0,cmd+' should print help');
   assert.match(r.stdout,new RegExp(cmd));

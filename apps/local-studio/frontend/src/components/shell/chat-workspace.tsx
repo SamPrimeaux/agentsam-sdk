@@ -61,6 +61,11 @@ export function ChatWorkspace({ chat }: { chat: Chat }) {
     setActiveChat(chat.id);
   }, [chat.id, setActiveChat]);
   useEffect(() => {
+    const exitFullscreenForEditor = () => setStageFull(false);
+    window.addEventListener("agentsam:side-stage-exit-fullscreen", exitFullscreenForEditor);
+    return () => window.removeEventListener("agentsam:side-stage-exit-fullscreen", exitFullscreenForEditor);
+  }, []);
+  useEffect(() => {
     try {
       window.localStorage.setItem("agentsam.studio.railWidth", String(railW));
       window.localStorage.setItem("agentsam.studio.sideWidth", String(sideW));

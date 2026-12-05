@@ -2,6 +2,7 @@ import { createRuntimeClient, selectRuntimeConnection } from '../../../../packag
 import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js';
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
+import { createLocalStudioPluginRuntime } from './plugin-registry.js';
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_INLINE_OUTPUT_CHARS = 4000;
@@ -36,7 +37,89 @@ function accountFrom(entry) {
   return accountId;
 }
 
-function connectionStore(env, accountId) {
+const IDE_RUNTIME_OPERATIONS = new Set([
+  'runtime.exec',
+  'terminal.exec',
+  'container.exec',
+  'container.create',
+  'container.connect',
+  'container.delete',
+  'filesystem.list',
+  'filesystem.search',
+  'filesystem.read',
+  'filesystem.stat',
+  'filesystem.hash',
+  'filesystem.preview',
+  'filesystem.write',
+  'filesystem.create',
+  'filesystem.patch',
+  'filesystem.rename',
+  'filesystem.remove',
+  'filesystem.mkdir',
+  'git.status',
+  'git.diff',
+  'terminal.sessions.list',
+  'terminal.sessions.create',
+  'terminal.sessions.close',
+]);
+
+// Runtime operations come from the registered tool mapping. A capability grants
+// permission; it does not imply which operations a tool implements.
+function parseStringArray(value) {
+  if (Array.isArray(value)) return value.map(clean).filter(Boolean);
+  if (typeof value !== 'string' || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.map(clean).filter(Boolean) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function runtimeToolsFromPluginMappings(rows, pluginRuntime) {
+  const tools = {};
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const toolKey = clean(row?.tool_key);
+    if (!toolKey || !pluginRuntime?.resolveTool?.(toolKey)) continue;
+    const operations = parseStringArray(row.operations_json);
+    for (const operation of operations) {
+      if (IDE_RUNTIME_OPERATIONS.has(operation) && !tools[operation]) tools[operation] = toolKey;
+    }
+  }
+  return tools;
+}
+
+export function resolveRuntimeAdapterForConnection(row = {}, pluginInstallationId = '') {
+  const declared = clean(row.runtime_adapter || (clean(row.transport) === 'container' ? 'provider_native' : 'agentsamd')).toLowerCase();
+  // Any account-owned plugin installation can supply the runtime adapter.
+  // Provider names are metadata, never adapter-selection logic.
+  return clean(pluginInstallationId) && declared !== 'agentsamd' ? 'provider_native' : declared;
+}
+
+async function runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, installationId) {
+  if (!pluginId || !installationId) return {};
+  const installation = await env.DB.prepare(`
+    SELECT i.id, i.plugin_id, i.enabled, i.setup_status
+      FROM agentsam_plugin_installations i
+      JOIN agentsam_plugins p ON p.id = i.plugin_id
+     WHERE i.id = ? AND i.account_id = ? AND i.plugin_id = ?
+     LIMIT 1
+  `).bind(installationId, accountId, pluginId).first();
+  if (!installation || Number(installation.enabled) !== 1 || !["connected", "configured"].includes(installation.setup_status)) return {};
+
+  const result = await env.DB.prepare(`
+    SELECT t.tool_key, t.plugin_id, tc.capability_key, tc.is_primary, tc.operations_json
+      FROM agentsam_tools t
+      JOIN agentsam_tool_capabilities tc ON tc.tool_id = t.id
+      JOIN agentsam_capabilities c ON c.capability_key = tc.capability_key AND c.is_active = 1
+     WHERE t.plugin_id = ? AND t.is_active = 1
+       AND (t.account_id IS NULL OR t.account_id = ?)
+     ORDER BY tc.is_primary DESC, t.updated_at DESC, t.tool_key ASC
+  `).bind(pluginId, accountId).all();
+  return runtimeToolsFromPluginMappings(result?.results || [], pluginRuntime);
+}
+
+function connectionStore(env, accountId, pluginRuntime) {
   return {
     async list(query = {}) {
       if (clean(query.accountId) !== accountId) throw fail('runtime_connection_account_mismatch');
@@ -49,22 +132,32 @@ function connectionStore(env, accountId) {
           i.id AS instance_id, i.provider AS provider, i.substrate AS substrate,
           i.provider_product, i.provider_connection_id, i.provider_resource_id, i.provider_location,
           i.lifecycle, i.status AS status, i.hostname,
-          i.platform, i.arch, i.capabilities_json, i.last_seen_at
+          i.platform, i.arch, i.capabilities_json, i.metadata_json AS instance_metadata_json, i.last_seen_at
         FROM terminal_connections c
         JOIN terminal_instances i
           ON i.id = c.instance_id AND i.account_id = c.account_id
         WHERE c.account_id = ? AND c.is_active = 1
         ORDER BY c.priority ASC, c.is_default DESC, c.name ASC, c.id ASC
       `).bind(accountId).all();
-      return (result?.results || []).map((row) => {
-        const metadata = parseObject(row.metadata_json);
+      return await Promise.all((result?.results || []).map(async (row) => {
+        const metadata = { ...parseObject(row.instance_metadata_json), ...parseObject(row.metadata_json) };
+        const pluginId = clean(metadata.plugin_id || metadata.plugin?.id || metadata.pluginId);
+        const pluginInstallationId = clean(metadata.plugin_installation_id || metadata.plugin?.installation_id || metadata.installation_id);
+        const runtimeTools = await runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, pluginInstallationId);
+        const runtimeAdapter = resolveRuntimeAdapterForConnection(row, pluginInstallationId);
         return {
           ...row,
+          runtime_adapter: runtimeAdapter,
+          metadata_json: metadata,
           execution_lane: clean(metadata.execution_lane || metadata.lane) || null,
           credential_provider: clean(metadata.credential_provider || metadata.credential_service) || null,
+          plugin_id: pluginId || null,
+          plugin_installation_id: pluginInstallationId || null,
+          default_root: clean(metadata.default_root || metadata.root || metadata.working_directory) || null,
+          runtime_tools: runtimeTools,
           capabilities: parseObject(row.capabilities_json),
         };
-      });
+      }));
     },
   };
 }
@@ -92,11 +185,33 @@ function runtimeCredentialResolver(env, accountId) {
   });
 }
 
-function runtimeClient(env, accountId) {
+async function runtimeClient(env, accountId) {
   if (!env?.DB) throw fail('terminal_registry_unavailable');
+  const pluginRuntime = await createLocalStudioPluginRuntime(env, accountId, { enforceAccountPolicy: true });
+  const pluginToolExecutor = async ({ accountId: owner, pluginId, installationId, toolKey, args }) => {
+    const installation = await env.DB.prepare(`
+      SELECT i.id, i.plugin_id, i.enabled, i.setup_status
+        FROM agentsam_plugin_installations i
+       WHERE i.id = ? AND i.account_id = ? AND i.plugin_id = ?
+       LIMIT 1
+    `).bind(installationId, owner, pluginId).first();
+    if (!installation || Number(installation.enabled) !== 1 || !["connected", "configured"].includes(installation.setup_status)) {
+      return { ok: false, error: { code: "plugin_installation_not_connected", message: "The selected provider plugin is not connected." } };
+    }
+    const tool = pluginRuntime.resolveTool(toolKey);
+    if (!tool || clean(tool.plugin_id) !== pluginId || !tool.is_active) {
+      return { ok: false, error: { code: "plugin_runtime_tool_unavailable", message: "The selected provider plugin does not expose this runtime tool." } };
+    }
+    return pluginRuntime.execute(toolKey, args, {
+      accountId: owner,
+      sourceClient: "agentsamd-runtime",
+      pluginInstallationId: installationId,
+    });
+  };
   return createRuntimeClient({
-    connectionStore: connectionStore(env, accountId),
+    connectionStore: connectionStore(env, accountId, pluginRuntime),
     credentialResolver: runtimeCredentialResolver(env, accountId),
+    pluginToolExecutor,
     adapters: ADAPTERS,
     fetch: env.RUNTIME_FETCH || fetch,
     maxAttempts: 1,
@@ -238,7 +353,7 @@ async function executeTerminalCommand(env, entry) {
   const outputPrefix = terminalOutputPrefix(env);
   const outputRetentionDays = terminalOutputRetentionDays(env);
   const outputStorage = terminalOutputStorage(env);
-  const client = runtimeClient(env, accountId);
+  const client = await runtimeClient(env, accountId);
   const candidates = await client.list({ accountId, lane });
   const selected = selectRuntimeConnection(candidates, { accountId, lane, connectionId });
   const instanceId = selected?.instance_id || null;
@@ -365,6 +480,70 @@ async function getTerminalOutput(env, entry) {
     has_more: nextOffset < content.length,
     text,
   };
+}
+
+
+export async function listRuntimeConnections(env, accountId, lane = null) {
+  const owner = clean(accountId);
+  if (!owner) throw fail('authenticated_account_required');
+  const client = await runtimeClient(env, owner);
+  const rows = await client.list({ accountId: owner, lane: clean(lane) || null });
+  return rows.map(row => {
+    const lane = clean(row.execution_lane || row.lane).toLowerCase();
+    if (!["local", "remote", "sandbox"].includes(lane)) return null;
+    const capabilities = row.capabilities || {};
+    const operations = new Set(Object.keys(row.runtime_tools || {}));
+    if (row.runtime_adapter === "agentsamd") {
+      if (capabilities.filesystem === true) {
+        for (const operation of ["filesystem.list","filesystem.read","filesystem.stat","filesystem.hash","filesystem.preview","filesystem.write","filesystem.create","filesystem.patch","filesystem.rename","filesystem.remove","filesystem.mkdir"]) operations.add(operation);
+      }
+      if (capabilities.git === true) {
+        operations.add("git.status");
+        operations.add("git.diff");
+      }
+      if (capabilities["pty.sessions"] === true) {
+        operations.add("terminal.sessions.list");
+        operations.add("terminal.sessions.create");
+        operations.add("terminal.sessions.close");
+      }
+    }
+    return {
+      id: row.id,
+      name: row.name,
+      execution_lane: lane,
+      provider: row.provider || null,
+      provider_product: row.provider_product || row.product || null,
+      substrate: row.substrate || null,
+      runtime_adapter: row.runtime_adapter,
+      transport: row.transport,
+      status: row.status,
+      health_status: row.health_status,
+      capabilities,
+      plugin_id: row.plugin_id || null,
+      plugin_installation_id: row.plugin_installation_id || null,
+      default_root: row.default_root || null,
+      operations: [...operations],
+    };
+  }).filter(Boolean);
+}
+
+export async function invokeRuntimeOperation(env, accountId, input = {}) {
+  const owner = clean(accountId);
+  if (!owner) throw fail('authenticated_account_required');
+  const operation = clean(input.operation);
+  if (!IDE_RUNTIME_OPERATIONS.has(operation)) throw fail('runtime_operation_not_allowed');
+  const lane = clean(input.lane).toLowerCase();
+  if (!['local', 'remote', 'sandbox'].includes(lane)) throw fail('runtime_execution_lane_invalid');
+  const connectionId = clean(input.connection_id || input.connectionId) || null;
+  const payload = input.input && typeof input.input === 'object' && !Array.isArray(input.input) ? input.input : {};
+  const client = await runtimeClient(env, owner);
+  return client.invoke({
+    accountId: owner,
+    lane,
+    connectionId,
+    operation,
+    input: payload,
+  });
 }
 
 export function createTerminalRuntimeHandlers(env) {

@@ -41,13 +41,19 @@ function setDefinition(sqlite,m,id=pluginId){
     JSON.stringify({oauth_resource:m.oauth_resource,oauth_scopes:m.oauth_scopes,read_only_scopes:m.read_only_scopes,tool_permissions:m.tool_permissions}),
     JSON.stringify({identity_mode:m.identity_mode,publisher_icon_url:m.publisher_icon_url}),id);
 }
-function dbFixture() {
+function dbFixture({installationEnabled=1}={}) {
   const sqlite=new DatabaseSync(':memory:');
   for(const file of ['0001_agentsam_plugin_runtime.sql','0022_agentsam_plugin_registry.sql','0023_agentsam_plugin_install_health.sql','20261202_plugin_built_in_and_categories.sql'])
     sqlite.exec(readFileSync(new URL('../../../migrations/d1/'+file,import.meta.url),'utf8'));
   sqlite.exec(readFileSync(new URL('../backend/migrations/1348_agentsam_public_plugin_oauth.sql',import.meta.url),'utf8'));
   // Minimal owner-scoped provider token store for the Cloudflare runtime materializer.
-  sqlite.exec('CREATE TABLE user_oauth_tokens (account_id TEXT,provider TEXT,account_identifier TEXT,scopes TEXT,is_active INTEGER,revoked_at INTEGER,oauth_owner TEXT,oauth_client_id TEXT,metadata_json TEXT,access_token_encrypted TEXT,refresh_token_encrypted TEXT,expires_at INTEGER,last_refresh_error_code TEXT,updated_at INTEGER)');
+  sqlite.exec(`CREATE TABLE user_oauth_tokens (
+    account_id TEXT,provider TEXT,account_identifier TEXT,scopes TEXT,is_active INTEGER,revoked_at INTEGER,
+    oauth_owner TEXT,oauth_client_id TEXT,metadata_json TEXT,access_token_encrypted TEXT,refresh_token_encrypted TEXT,
+    expires_at INTEGER,created_at INTEGER DEFAULT (unixepoch()),updated_at INTEGER DEFAULT (unixepoch()),
+    last_refresh_at INTEGER,last_refresh_error_code TEXT,refresh_failure_count INTEGER DEFAULT 0,
+    PRIMARY KEY(account_id,oauth_owner,provider,account_identifier)
+  )`);
   sqlite.exec('CREATE TABLE accounts(id TEXT PRIMARY KEY,email TEXT,display_name TEXT)');
   sqlite.prepare('INSERT INTO accounts(id,email,display_name) VALUES(?,?,?)').run(
     accountId,'studio-user@example.test','Studio User'
@@ -69,7 +75,8 @@ function dbFixture() {
     .run('cloudflare.api.execute','cloudflare','execute','Execute Cloudflare API operations',1,1);
   setDefinition(sqlite,metadata);
   sqlite.prepare(`INSERT INTO agentsam_plugin_installations(account_id,plugin_id,instance_key,enabled,composer_visible)
-    VALUES (?,?,'catalog-v1',0,0)`).run(accountId,pluginId);
+    VALUES (?,?,'catalog-v1',?,0)`).run(accountId,pluginId,installationEnabled);
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1438_agentsam_plugin_oauth_unification.sql',import.meta.url),'utf8'));
   const DB={
     prepare(sql){
       const stmt=sqlite.prepare(sql);
@@ -137,6 +144,22 @@ const envFor=DB=>({
  STUDIO_HANDOFF_SECRET:'fixture-shared-studio-plugin-handoff-secret-long-enough-12345',
 });
 
+test('OAuth preserves an explicitly disabled plugin installation',async()=>{
+  const {DB,sqlite}=dbFixture({installationEnabled:0});const env=envFor(DB);const {fetcher}=mockFetcher();
+  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const state=new URL(started.authorize_url).searchParams.get('state');
+  await completePluginOAuth(env,new Request('https://agentsam.inneranimalmedia.com/api/plugins/oauth/callback?code=disabled&state='+state),fetcher);
+  const installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
+  assert.equal(installed.setup_status,'disabled');
+  assert.equal(installed.enabled,0);
+  assert.ok(sqlite.prepare('SELECT id FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installed.id));
+  await assert.rejects(
+    ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.get_context',fetcher),
+    /plugin_oauth_not_connected/
+  );
+  sqlite.close();
+});
+
 test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint checks',async()=>{
   const {DB,sqlite}=dbFixture();const env=envFor(DB);const {fetcher,calls}=mockFetcher();
   const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
@@ -202,7 +225,7 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
   const disconnected=await disconnectPublicPlugin(env,accountId,pluginId);
   assert.equal(disconnected.disconnected,true);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_tools WHERE plugin_key=?').get(pluginKey).count,0);
-  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_plugin_oauth_grants').get().count,0);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_plugin_oauth_grants WHERE revoked_at IS NULL').get().count,0);
   assert.equal(sqlite.prepare('SELECT setup_status FROM agentsam_plugin_installations').get().setup_status,'unconfigured');
   sqlite.close();
 });
@@ -323,7 +346,7 @@ test('OAuth refuses a different plugin identity for the already authenticated St
   const state=new URL(started.authorize_url).searchParams.get('state');
   await assert.rejects(completePluginOAuth(env,
     new Request(callbackUrl+'?code=testcode&state='+state),fetcher),/plugin_oauth_identity_mismatch/);
-  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_plugin_oauth_grants').get().count,0);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_plugin_oauth_grants WHERE revoked_at IS NULL').get().count,0);
   sqlite.close();
 });
 
@@ -407,9 +430,9 @@ test('disconnecting one remote plugin preserves another plugin grant and its too
 
   await disconnectPublicPlugin(env,accountId,pluginId);
 
-  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=?').get(accountId,pluginId).n,0);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=? AND revoked_at IS NULL').get(accountId,pluginId).n,0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key=?').get(accountId,pluginKey).n,0);
-  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=?').get(accountId,otherPluginId).n,1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=? AND revoked_at IS NULL').get(accountId,otherPluginId).n,1);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key=?').get(accountId,otherPluginKey).n,1);
   const otherInstall=sqlite.prepare('SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=?').get(accountId,otherPluginId);
   assert.equal(otherInstall.enabled,1);
@@ -441,7 +464,7 @@ test('disconnect cancels an OAuth callback already exchanging its code',async()=
   releaseTokenRequest();
 
   await assert.rejects(callback,/plugin_oauth_state_cancelled/);
-  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=?').get(accountId,pluginId).n,0);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=? AND revoked_at IS NULL').get(accountId,pluginId).n,0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key=?').get(accountId,pluginKey).n,0);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_states WHERE account_id=? AND plugin_id=?').get(accountId,pluginId).n,0);
   sqlite.close();

@@ -3,10 +3,11 @@ import test from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
+import { createServer } from 'node:http';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { startLocalPtyServer } from '../../src/local-pty/server.js';
-import { createNativeWorkspaceGrant, serveNativeWorkspace } from '../../src/mcp/server/studio-host.js';
+import { serveNativeWorkspace } from '../../src/mcp/server/studio-host.js';
 import { createAccountWorkspacePolicy } from '../../src/mcp/server/account-workspace-policy.js';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -41,7 +42,56 @@ function fixture(root) {
   return {sqlite,db};
 }
 
-test('native workspace MCP crosses real local runtime capability and SQL account policy, then denies revocation', {timeout:15000}, async t=>{
+async function startAgentsamdFixture(root, token) {
+  const server=createServer(async(req,res)=>{
+    const url=new URL(req.url,'http://127.0.0.1');
+    const send=(status,value)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(value));};
+    if(url.pathname==='/health'){send(200,{ok:true,implementation:'agentsamd'});return;}
+    if(req.headers['x-agentsamd-token']!==token){send(401,{ok:false,error:{code:'auth_required'}});return;}
+    const action=url.pathname.split('/').pop();
+    const requested=url.searchParams.get('path')||'.';
+    const base=url.searchParams.get('base')||root;
+    const target=path.resolve(path.isAbsolute(requested)?requested:path.join(base,requested));
+    try {
+      if(action==='stat'){
+        const stat=await fs.lstat(target);
+        const kind=stat.isSymbolicLink()?'symlink':stat.isDirectory()?'directory':'file';
+        const bytes=stat.isFile()?stat.size:0;
+        const content_hash=stat.isFile()?crypto.createHash('sha256').update(await fs.readFile(target)).digest('hex'):null;
+        send(200,{ok:true,entry:{path:target,kind,bytes,content_hash,modified_at:stat.mtime.toISOString()}});return;
+      }
+      if(action==='read'){
+        const data=await fs.readFile(target);
+        if(data.includes(0)){send(415,{ok:false,error:{code:'filesystem_binary_file'}});return;}
+        send(200,{ok:true,path:target,content:data.toString('utf8'),bytes:data.length,sha256:crypto.createHash('sha256').update(data).digest('hex'),mtime:Date.now()});return;
+      }
+      if(action==='list'){
+        const depth=Math.max(0,Number(url.searchParams.get('depth')||1));
+        const limit=Math.max(1,Number(url.searchParams.get('limit')||100));
+        const entries=[];let truncated=false;
+        async function walk(dir,level){
+          const children=await fs.readdir(dir,{withFileTypes:true});
+          for(const child of children){
+            if(entries.length>=limit){truncated=true;return;}
+            const absolute=path.join(dir,child.name);
+            const stat=await fs.lstat(absolute);
+            const kind=stat.isSymbolicLink()?'symlink':stat.isDirectory()?'directory':'file';
+            entries.push({path:absolute,kind,bytes:stat.isFile()?stat.size:0,modified_at:stat.mtime.toISOString()});
+            if(kind==='directory'&&level<depth)await walk(absolute,level+1);
+            if(truncated)return;
+          }
+        }
+        await walk(target,1);
+        send(200,{ok:true,root:base,entries,truncated});return;
+      }
+      send(404,{ok:false,error:{code:'not_found'}});
+    } catch(error){send(error?.code==='ENOENT'?404:400,{ok:false,error:{code:error?.code||'filesystem_error',message:String(error?.message||error)}});}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  return {origin:`http://127.0.0.1:${server.address().port}`,close:()=>new Promise(resolve=>server.close(resolve))};
+}
+
+test('native workspace MCP delegates reads to paired agentsamd and rechecks account policy on every call', {timeout:15000}, async t=>{
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'agentsam-mcp-native-'));
   t.after(()=>fs.rm(root,{recursive:true,force:true}));
   await fs.writeFile(path.join(root,'sample.txt'),'verified file');
@@ -49,8 +99,9 @@ test('native workspace MCP crosses real local runtime capability and SQL account
   await fs.mkdir(path.join(root,'.agentsam'));
   await fs.writeFile(path.join(root,'.agentsam','private.txt'),'fixture secret');
   await fs.symlink(path.join(root,'.agentsam'),path.join(root,'alias'));
-  const runtime=await startLocalPtyServer({cwd:root,port:0,pty:{spawn(){throw Error('PTY not required')}}});
-  t.after(()=>runtime.close());
+  const token='a'.repeat(64);
+  const daemon=await startAgentsamdFixture(root,token);
+  t.after(()=>daemon.close());
   const {sqlite,db}=fixture(root);
   t.after(()=>sqlite.close());
   const policy=createAccountWorkspacePolicy({db,accountId:'a',workspaceId:'w',connectionId:'c'});
@@ -62,12 +113,15 @@ test('native workspace MCP crosses real local runtime capability and SQL account
   let paired=true;
   const collectDeviceContext=async()=>({instances:paired?[{instance_id:'i',connection_id:'c',account_id:'a',status:'paired'}]:[]});
   const [clientTransport,serverTransport]=InMemoryTransport.createLinkedPair();
-  const options={root,workspaceId:'w',connectionId:'c',resolveAuthorityImpl:async()=>({value:'aak_fixture'}),fetchImpl,collectDeviceContext};
+  const options={
+    root,workspaceId:'w',connectionId:'c',resolveAuthorityImpl:async()=>({value:'aak_fixture'}),
+    fetchImpl,collectDeviceContext,agentsamdOrigin:daemon.origin,readToken:()=>token,
+  };
   const server=await serveNativeWorkspace({...options,transport:serverTransport});
   const client=new Client({name:'acceptance',version:'1'});
   await client.connect(clientTransport);
   t.after(async()=>{await client.close();await server.close()});
-  const call=(name,path='sample.txt')=>client.callTool({name,arguments:{path}});
+  const call=(name,filePath='sample.txt')=>client.callTool({name,arguments:{path:filePath}});
   assert.equal((await call('workspace.read')).structuredContent.content,'verified file');
   assert.equal((await call('workspace.stat')).structuredContent.type,'file');
   assert.equal((await call('workspace.list','.')).structuredContent.entries.some(e=>e.path==='sample.txt'),true);

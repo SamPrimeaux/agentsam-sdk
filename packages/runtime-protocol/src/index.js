@@ -75,9 +75,20 @@ export const RUNTIME_CAPABILITY_KEYS = Object.freeze([
   'exec',
   'pty',
   'filesystem',
+  'filesystem.list',
+  'filesystem.read',
+  'filesystem.write',
+  'filesystem.preview',
   'persistent_filesystem',
   'process',
+  'pty.sessions',
   'git',
+  'container',
+  'container.create',
+  'container.connect',
+  'container.delete',
+  'container.exec',
+  'container.filesystem',
   'docker',
   'gpu',
   'browser',
@@ -111,15 +122,11 @@ export function substrateFromLegacyKind(kind) {
 export function normalizeLegacyConnection(row = {}) {
   const legacyTransport = String(row.transport || '').trim().toLowerCase();
   const legacyProvider = String(row.transport_provider || '').trim().toLowerCase();
-  const provider = String(row.provider || row.compute_provider || '').trim().toLowerCase();
-  const product = String(row.provider_product || '').trim().toLowerCase();
 
   // Adapter identity comes from an explicit product/legacy adapter signal,
   // never from substrate or provider alone.
   let runtime_adapter = 'agentsamd';
   if (legacyTransport === 'execos') runtime_adapter = 'execos_legacy';
-  else if (provider === 'cloudflare' && product === 'sandbox') runtime_adapter = 'cloudflare_sandbox';
-  else if (provider === 'local' && product === 'docker') runtime_adapter = 'docker_engine';
   else if (legacyTransport === 'container') runtime_adapter = 'provider_native';
 
   const declaredTransport = legacyProvider || legacyTransport;
@@ -129,11 +136,7 @@ export function normalizeLegacyConnection(row = {}) {
       ? declaredTransport
       : null;
 
-  if (!transport && legacyTransport === 'container') {
-    if (provider === 'cloudflare' && product === 'sandbox') transport = 'service_binding';
-    else if (provider === 'local' && product === 'docker') transport = 'local_socket';
-    else transport = 'provider_api';
-  }
+  if (!transport && legacyTransport === 'container') transport = 'provider_api';
   if (!transport) transport = 'direct_https';
 
   return {
