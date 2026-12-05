@@ -31,6 +31,51 @@ export function systemFromTokens(parsed: any): Partial<DesignSystemDocument> {
   return { colorways: themes, colors, radii: scale(parsed?.radius?.tokens), spacing: scale(parsed?.spacing?.tokens), shadows, typography };
 }
 
+
+/** Every surface already drawn as a canvas, catalogued as a system component: [name, surface, what it is, source canvases]. */
+const CANVAS_COMPONENTS: [string, string, string, string][] = [
+  ['App shell', 'Shell', 'Top bar, sidenav, thread column and details panel. Panels collapse independently.', 'Agent Sam shell, App shell light, Shell with panels collapsed'],
+  ['Thread menu', 'Shell', 'Schedule, turn into skill, copy session ID, pin, rename, add to project, archive, delete.', 'Shell with thread menu'],
+  ['Model picker', 'Shell', 'Deep, Balanced, Fast and Instant tiers with an effort row and a more-models row.', 'Shell with model picker'],
+  ['Details panel', 'Shell', 'Progress, Outputs and Context sections with suggested connectors.', 'Agent Sam shell'],
+  ['Composer', 'Shell', 'Message field with attachment tiles, add menu, run mode, model label, voice and send. Lit edge while active.', 'Agent Sam shell, Side Assistant'],
+  ['Side assistant', 'Assistant', 'Docked assistant beside a document. Collapses to a handle and opens as a sheet on mobile.', 'Side Assistant, collapsed, mobile sheet, light'],
+  ['Agent workspace', 'Assistant', 'Co-worker threads running beside the lead agent, each with its own quiet accent.', 'Agent workspace'],
+  ['Mini AgentSam', 'Assistant', 'Ask-for-changes pill and slide drawer on any canvas, with settings and publish confirm.', 'Mini AgentSam on canvas, settings open, light, Publish confirm'],
+  ['Canvas editor', 'Canvas', 'Artboards, structure list, insert menu, zoom and a floating tool bar.', 'Canvas editor, Design canvas editor, light'],
+  ['Jump to', 'Canvas', 'Search across artboards and layers.', 'Design canvas, Jump to'],
+  ['Screen sizes', 'Canvas', 'Preset device sizes for an artboard.', 'Design canvas, screen sizes'],
+  ['Theme settings', 'Canvas', 'Per-document colorway and token overrides.', 'Design canvas, theme settings'],
+  ['Publish popover', 'Canvas', 'Publish target, visibility and confirm.', 'Design canvas, publish, Publish confirm'],
+  ['Play-through', 'Canvas', 'Present artboards in order.', 'Design canvas, play-through'],
+  ['Editor embeds', 'Canvas', 'Installed apps embedded inside an editor.', 'Editor with app embeds'],
+  ['Canvas library', 'Library', 'Browse, search and open saved canvases.', 'Canvas library'],
+  ['Save to library', 'Library', 'Name, tag and save a canvas as a reusable template.', 'Save to library'],
+  ['App listing', 'Apps', 'Store page for an installable app.', 'App listing'],
+  ['Install app', 'Apps', 'Permissions review and install confirm.', 'Install app'],
+  ['Installed app', 'Apps', 'Post-install state with next steps.', 'Installed app'],
+  ['Plan picker', 'Onboarding', 'Choose a plan with a comparison and trial call to action.', 'Choose a plan'],
+  ['Trial checkout', 'Onboarding', 'Payment form for starting a trial.', 'Start your trial'],
+  ['Setup goals', 'Onboarding', 'Pick what you want to do first.', 'What can we help you do'],
+  ['Workspace setup', 'Onboarding', 'Name the workspace and invite people.', 'Workspace setup'],
+  ['Welcome home', 'Onboarding', 'First-run home with suggested starts.', 'Welcome home'],
+  ['Button variants', 'Controls', 'Primary, secondary, ghost, danger and icon buttons across sizes and states.', 'Button variants, light'],
+  ['Loading states', 'Controls', 'Skeletons, spinners and progress for every surface.', 'Loading states, light'],
+  ['Style spec', 'Controls', 'Type, color and spacing reference sheet.', 'Style spec'],
+  ['Mobile navigation', 'Mobile', 'Chats, spaces, files, workflows, menu and more menu.', 'Mobile Chats, Spaces, Files, Workflows, Menu, More menu'],
+  ['Mobile thread', 'Mobile', 'Chat thread with composer and the AgentSam mobile layout.', 'Mobile Chat thread, AgentSam mobile'],
+  ['Mobile drawers', 'Mobile', 'Insert, pages, comments and share drawers.', 'Mobile Insert drawer, Pages drawer, Comments drawer, Share'],
+  ['Mobile canvas', 'Mobile', 'Open an artboard, play, properties and tap-to-comment.', 'Mobile Canvas, Open an artboard, Play, Properties and AgentSam, Add a comment'],
+  ['Workbench decks', 'Workbench', 'Decks view at desktop, tablet and tablet landscape.', 'Workbench Decks'],
+  ['Workbench fonts', 'Workbench', 'Fonts view at three sizes.', 'Workbench Fonts'],
+  ['Workbench icons', 'Workbench', 'Icons view at three sizes.', 'Workbench Icons'],
+  ['Workbench themes', 'Workbench', 'Themes view from tablet to wide.', 'Workbench Themes'],
+  ['Workbench workflows', 'Workbench', 'Workflows view at three sizes.', 'Workbench Workflows'],
+  ['CMS editor workspace', 'Workbench', 'Theme and content editor with the assistant docked.', 'CMS editor workspace'],
+  ['Browser control', 'Reference', 'How the assistant drives a browser, shown as a reference.', 'Browser control reference'],
+];
+const canvasComponents = () => CANVAS_COMPONENTS.map(([name, variant, about, from]) => ({ id: makeId('component'), name, variant, description: about + ' Source canvas: ' + from + '.' }));
+
 /** The AgentSam UI design system as a ready-to-edit starter (guidance plus every token). */
 export function agentsamUiSystem(): Partial<DesignSystemDocument> {
   return {
@@ -46,6 +91,7 @@ export function agentsamUiSystem(): Partial<DesignSystemDocument> {
       components: 'Build menus, selects, dialogs and the composer from the shared primitives so colorways apply everywhere. Hover and selected rows use bg-hover.',
       accessibility: 'Body text clears 4.5:1 and control outlines 3:1 in every colorway. Focus is a solid 2px border-focus ring.',
     },
+    components: canvasComponents(),
     ...systemFromTokens(agentsamUiTokens),
   };
 }
