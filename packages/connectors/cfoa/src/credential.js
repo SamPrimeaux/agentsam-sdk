@@ -176,7 +176,10 @@ export async function loadCloudflareConnectionRecord(env, ownerId, options = {})
                 CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_client_id') END,
                 CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END
               ) = ?)
-            OR CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+            OR (
+              CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.oauth_owner') END IS NULL
+              AND CASE WHEN json_valid(metadata_json) THEN json_extract(metadata_json, '$.connected_via_client_id') END = ?
+            )
           )
         LIMIT 1
       `).bind(ownerId, preferred, clean(env.CLOUDFLARE_OAUTH_CLIENT_ID), clean(env.CLOUDFLARE_OAUTH_CLIENT_ID)).first();
