@@ -244,6 +244,7 @@ export async function removeCatalogInstallation(env,accountId,pluginId) {
   await env.DB.batch([
     env.DB.prepare('DELETE FROM agentsam_plugin_oauth_states WHERE plugin_id=? AND account_id=?').bind(pluginId,accountId),
     env.DB.prepare('DELETE FROM agentsam_tools WHERE account_id=? AND plugin_key=?').bind(accountId,definition.plugin_key),
+    env.DB.prepare('DELETE FROM agentsam_plugin_oauth_grants WHERE plugin_id=? AND account_id=?').bind(pluginId,accountId),
     env.DB.prepare('DELETE FROM agentsam_plugin_installations WHERE id=? AND account_id=?').bind(row.id,accountId),
   ]);
   return {pluginId,removed:true};
