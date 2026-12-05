@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { materializeCloudflarePlugin } from './plugin-registry.js';
+import { updatePluginPreferences } from '../../../../src/plugins/registry.js';
 
 test('Cloudflare runtime materializes domain installs only from Local Studio-owned grants and preserves disabled state', async () => {
   const pluginRows = [
@@ -59,7 +60,9 @@ test('Cloudflare runtime materializes domain installs only from Local Studio-own
           async first() {
             if (sql.includes("instance_key='default'")) return null;
             if (sql.includes('instance_key=?')) {
-              return record.args[1] === 'plg_security' ? { enabled: 0, setup_status: 'disabled' } : null;
+              return record.args[1] === 'plg_security'
+                ? { enabled: 0, setup_status: 'connected', config_json: JSON.stringify({ user_disabled: true }) }
+                : null;
             }
             return null;
           },
@@ -103,7 +106,51 @@ test('Cloudflare runtime materializes domain installs only from Local Studio-own
   assert.equal(workersInsert.args[4], 'connected');
   assert.equal(securityInsert.args[3], 0);
   assert.equal(securityInsert.args[4], 'disabled');
-  assert.ok(inserts.every(row => row.sql.includes("setup_status='disabled' THEN 0 ELSE excluded.enabled")));
+  assert.ok(inserts.every(row => row.sql.includes("$.user_disabled")));
+  assert.ok(inserts.every(row => row.sql.includes("json_extract(agentsam_plugin_installations.config_json")));
+  assert.ok(inserts.every(row => row.sql.includes("setup_status='disabled' THEN 1 ELSE 0")));
   assert.equal(statements.some(row => row.sql.includes('agentsam_plugin_health_checks')), false,
     'materializing a connected Cloudflare installation must not create health evidence');
+});
+
+
+test('user-initiated plugin enable changes persist an explicit per-install disable preference', async () => {
+  async function update(enabled) {
+    const writes = [];
+    const row = {
+      id: 'plg_test', plugin_key: 'example-plugin', account_id: 'acct-1',
+      mention_aliases_json: '[]', capabilities_json: '[]', tool_lanes_json: '[]',
+      config_json: '{}', metadata_json: '{}', install_config_json: '{}',
+    };
+    const db = {
+      prepare(sql) {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                writes.push({ sql, args });
+                return { success: true, meta: { changes: 1 } };
+              },
+              async first() { return row; },
+            };
+          },
+        };
+      },
+    };
+    await updatePluginPreferences(db, {
+      accountId: 'acct-1',
+      pluginId: 'plg_test',
+      enabled,
+      userInitiated: true,
+    });
+    return writes[0];
+  }
+
+  const disabled = await update(false);
+  assert.match(disabled.sql, /config_json=json_set/);
+  assert.deepEqual(disabled.args.slice(0, 2), [0, 1]);
+
+  const enabled = await update(true);
+  assert.match(enabled.sql, /config_json=json_set/);
+  assert.deepEqual(enabled.args.slice(0, 2), [1, 0]);
 });
