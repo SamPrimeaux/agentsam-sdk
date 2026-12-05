@@ -246,3 +246,108 @@
   .work-files-context select:first-child { max-width:110px; }
   .work-files-context-pill { max-width:130px; min-height:30px; padding-inline:6px; }
 }
+
+/* Workspace and branch connection dialogs use the same compact dialog anatomy. */
+.work-workspace-gate-dialog {
+  display: flex;
+  width: min(40rem, calc(100vw - 2rem));
+  flex-direction: column;
+  padding: 24px;
+  gap: 0;
+}
+
+.work-workspace-gate__dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 22px;
+}
+
+.work-workspace-gate__dialog-header > div {
+  min-width: 0;
+}
+
+.work-workspace-gate__dialog-close {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  margin: -5px -5px 0 0;
+  border-radius: 8px;
+  color: var(--muted-foreground, var(--nav-muted));
+  transition: color 100ms ease, background-color 100ms ease;
+}
+
+.work-workspace-gate__dialog-close:hover {
+  color: var(--foreground, var(--nav-text));
+  background: var(--muted, var(--nav-selected));
+}
+
+.work-workspace-gate__dialog-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.work-workspace-gate__host-option {
+  display: flex;
+  width: 100%;
+  min-height: 42px;
+  justify-content: flex-start;
+  gap: 10px;
+  border-radius: 9px;
+  padding-inline: 11px;
+  text-align: left;
+}
+
+.work-workspace-gate__host-option[data-selected="true"] {
+  border-color: color-mix(in srgb, var(--accent, var(--nav-accent)) 45%, var(--border, var(--nav-border)));
+  background: var(--muted, var(--nav-selected));
+  color: var(--foreground, var(--nav-text));
+}
+
+.work-workspace-gate__host-path {
+  max-width: 42%;
+  overflow: hidden;
+  color: var(--muted-foreground, var(--nav-muted));
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-workspace-gate-dialog .work-workspace-gate__field {
+  gap: 7px;
+  color: var(--foreground, var(--nav-text));
+  font-size: 12px;
+}
+
+.work-workspace-gate-dialog .work-workspace-gate__actions {
+  align-items: center;
+  gap: 8px;
+}
+
+.work-workspace-gate-dialog .work-workspace-gate__hint {
+  font-size: 11px;
+}
+
+@media (max-width: 560px) {
+  .work-workspace-gate-dialog {
+    padding: 20px;
+  }
+
+  .work-workspace-gate__host-path {
+    display: none;
+  }
+
+  .work-workspace-gate-dialog .work-workspace-gate__actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .work-workspace-gate-dialog .work-workspace-gate__actions > button {
+    width: 100%;
+  }
+}

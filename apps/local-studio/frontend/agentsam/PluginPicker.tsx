@@ -1,3 +1,4 @@
+import "@/components/ui/popup.css";
 import { IconAction } from "@/components/ui/icon-action";
 import { AddKeyModal } from "@/components/settings/AddKeyModal";
 import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
@@ -371,7 +372,7 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
         setOpen(typingMention||typingCommand);
       },
     })}
-    {open&&<div className="agentsam-plugin-menu" id={id} role="dialog" aria-label="Add to your message" data-placement={placement} data-section={section} data-code-menu={codeMode ? "true" : undefined} data-typed-mention={Boolean(match)} data-typed-command={Boolean(commandMatch)} style={{
+    {open&&<div className="agentsam-popup-surface agentsam-plugin-menu" data-state="open" id={id} role="dialog" aria-label="Add to your message" data-placement={placement} data-section={section} data-code-menu={codeMode ? "true" : undefined} data-typed-mention={Boolean(match)} data-typed-command={Boolean(commandMatch)} style={{
       '--agentsam-plugin-menu-max-height':`${menuMaxHeight}px`,
       ...(menuPosition ? {
         left:`${menuPosition.left}px`,

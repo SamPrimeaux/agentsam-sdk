@@ -1,5 +1,5 @@
-import { Hand, Settings2, ShieldAlert, ShieldCheck, Check, Settings, RefreshCw } from "lucide-react";
-import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Hand, Settings2, ShieldAlert, ShieldCheck, Check, Settings, RefreshCw, X } from "lucide-react";
+import { Dialog, DialogClose, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useEffect, useState } from "react";
 
 type Approval={id:string;conversationId?:string;sessionId?:string;actionSummary?:string;toolName?:string;toolKey?:string;riskLevel?:string;sanitizedInput?:Record<string,unknown>};
@@ -75,8 +75,17 @@ export function CodeApprovalMenu({sessionId}:{sessionId:string}){
     <button type="button" className="code-approval-trigger" onClick={()=>setOpen(true)} data-mode={shown} aria-label={"Action approval policy: "+MODE_LABEL[shown]}>{shown==="full"?<ShieldAlert size={15} aria-hidden="true"/>:<ShieldCheck size={15} aria-hidden="true"/>}<span className="code-approval-trigger__label">{MODE_LABEL[shown]}</span></button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="code-approval-sheet">
-        <DialogTitle>How should AgentSam actions be approved?</DialogTitle>
-        <DialogDescription>Existing tool authorization and confirmation requirements remain enforced.</DialogDescription>
+        <header className="code-approval-header">
+          <div>
+            <DialogTitle>How should AgentSam actions be approved?</DialogTitle>
+            <DialogDescription>Existing tool authorization and confirmation requirements remain enforced.</DialogDescription>
+          </div>
+          <DialogClose asChild>
+            <button type="button" className="code-approval-close" aria-label="Close approval settings">
+              <X size={17} aria-hidden="true" />
+            </button>
+          </DialogClose>
+        </header>
         <div className="code-approval-options">
           <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("ask")}><Hand size={21}/><span><strong>Ask for approval</strong><small>Confirm actions that require permission.</small></span>{mode==="ask"&&<Check size={19}/>}</button>
           <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("auto")}><ShieldCheck size={21}/><span><strong>Approve for me</strong><small>Save the account default for allowlisted actions. Required confirmations remain enforced.</small></span>{mode==="auto"&&<Check size={19}/>}</button>
