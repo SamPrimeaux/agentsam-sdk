@@ -1888,4 +1888,5 @@ button{cursor:pointer}
 .dcx-work-rail-item small{font-size:11px;color:var(--dcx-muted)}
 .dcx-work-rail-item:hover,.dcx-work-rail-item.active{background:var(--dcx-hover,rgba(255,255,255,.07))}
 .dcx-work-rail-item:focus-visible,.dcx-work-rail-head button:focus-visible{outline:2px solid var(--dcx-blue,#3c78dc);outline-offset:1px}
-@media(max-width:1000px){.dcx-work-rail{display:none}}
+.dcx-root{container:dcx-root/inline-size}
+@container dcx-root (max-width:1000px){.dcx-work-rail{display:none}}
