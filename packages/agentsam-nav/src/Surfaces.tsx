@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom';
 import * as Menu from '@radix-ui/react-dropdown-menu';
 import * as Dialog from '@radix-ui/react-dialog';
-import { Archive, Box, Check, ChevronDown, ChevronRight, LoaderCircle, FileCode2, FileImage, FileText, Files, Film, Folder, FolderOpen, House, Grid2X2, Settings, MessageSquare, MoreHorizontal, Palette, PanelLeft, Pin, Pencil, Plus, Search, Trash2, User, Users, X } from 'lucide-react';
+import { Archive, Box, Check, ChevronDown, ChevronRight, LoaderCircle, FileCode2, FileImage, FileText, Files, Film, Folder, FolderOpen, House, Settings, MessageSquare, MoreHorizontal, Palette, PanelLeft, Pin, Pencil, Plus, Search, Trash2, User, Users, X } from 'lucide-react';
 import { useNav } from './NavProvider.js';
 import { NavTrigger } from './NavTrigger.js';
 import type { NavAccount, NavAction, NavConversation, NavDestination, NavProject, NavPinnedResource } from './contracts.js';
@@ -11,6 +11,12 @@ import { cx, navDestinationActive } from './utils.js';
 export function useNavStyle(): CSSProperties {
   const { accentColor, tokens, width, resizable } = useNav();
   return { ...(resizable ? { '--nav-width': width + 'px' } : {}), ...Object.fromEntries(Object.entries(tokens).map(([key, value]) => [`--nav-${key}`, value])), '--nav-accent': accentColor } as CSSProperties;
+}
+
+export function NavMoreGlyph() {
+  return <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+    <circle cx="7" cy="7" r="3.1" /><circle cx="17" cy="7" r="3.1" /><circle cx="7" cy="17" r="3.1" /><circle cx="17" cy="17" r="3.1" />
+  </svg>;
 }
 
 export type NavLaunchItem = {
@@ -600,7 +606,8 @@ function GlassMobileContents() {
     }
   };
   const featured = ['projects','images','files','code','primetech'].map(id => findDestination(allDestinations,id)).filter((item): item is NavDestination => Boolean(item));
-  const rootTiles = [...featured, ...allDestinations.filter(item => !featured.some(feature => feature.id === item.id))];
+  const shortcuts = [...featured, ...(data.mobileMoreDestinations ?? [])];
+  const rootTiles = [...shortcuts, ...allDestinations.filter(item => !shortcuts.some(feature => feature.id === item.id))];
   const tiles = (group?.children ?? rootTiles).filter(item => !['home','agentsam','navigation-retry'].includes(item.id) && tileMatches(item));
   const selectTile = (item: NavDestination) => {
     if (item.children?.length) { setGroup(item); setQuery(''); return; }
@@ -610,14 +617,14 @@ function GlassMobileContents() {
     <header className="as-nav-glass-header">
       <button className="as-nav-glass-icon" type="button" aria-label={group ? 'Back to More' : 'Close navigation'} onClick={() => group ? setGroup(null) : close()}>{group ? <ChevronRight className="as-nav-glass-back" /> : <X />}</button>
       <strong>{section === 'more' ? group?.label ?? 'More' : ''}</strong>
-      <button className="as-nav-glass-icon" type="button" aria-label="Settings" onClick={settings}><Settings /></button>
+      {section === 'more' ? <button className="as-nav-glass-icon" type="button" aria-label="Settings" onClick={settings}><Settings /></button> : <span className="as-nav-glass-header-spacer" />}
     </header>
     <div className="as-nav-glass-scroll">
       {section === 'history' ? <>
         <div className="as-nav-glass-primary">
           <button type="button" onClick={() => go('/admin/home')}><House />Home</button>
           <button type="button" onClick={agent}>{agentIcon}AgentSam</button>
-          <button type="button" onClick={() => show('more')}><Grid2X2 />More</button>
+          <button type="button" onClick={() => show('more')}><NavMoreGlyph />More</button>
         </div>
         {data.historyStatus === 'error' && data.onRetryHistory ? <button className="as-nav-collection-more" onClick={data.onRetryHistory}>Retry history</button> : null}
         <section className="as-nav-glass-history"><h2>Pinned</h2>{pinned.length ? pinned : <p className="as-nav-empty">Pin projects and chats to keep them here.</p>}
@@ -642,7 +649,7 @@ function GlassMobileContents() {
       </div> : <NavLaunchDock label="Primary mobile navigation" items={[
         {id:'home',label:'Home',icon:<House />,onSelect:()=>go('/admin/home')},
         {id:'agentsam',label:'AgentSam',icon:agentIcon,onSelect:agent},
-        {id:'more',label:'More',icon:<Grid2X2 />,active:true,onSelect:()=>show('history')},
+        {id:'more',label:'More',icon:<NavMoreGlyph />,active:true,onSelect:()=>show('more')},
       ]}/>}
     </div>
   </div>;
