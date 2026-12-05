@@ -7,7 +7,7 @@ import { Nav, NavShareIcon, useCompactNavigation, type NavMode, type NavValue, t
 import { openAppsInstaller, setAppsInstallerAdapter } from '@inneranimalmedia/agentsam-nav/browser';
 import { loadAccountApps, installAccountApp, removeAccountApp, setAccountAppEnabled, openAccountApp } from '@/lib/apps-account';
 
-import { BookOpen, Folder, Globe, Settings, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Store, Plus, Check, UserRound, X as ClosePreviewIcon } from "lucide-react";
+import { BookOpen, Folder, Globe, Settings, Plug, Clock3, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Store, Plus, Check, UserRound, X as ClosePreviewIcon } from "lucide-react";
 import { Toaster, toast } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CommandPalette } from '@/components/workbench/command-palette';
@@ -475,6 +475,10 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     showHistory: true,
     mobileNavigationPresentation: 'glass',
     mobileNavigationSection, onMobileNavigationSectionChange: setMobileNavigationSection,
+    mobileMoreDestinations: [
+      {id:'mobile-plugins',label:'Plugins',icon:<Plug />,href:'/admin/settings/customize?view=plugins'},
+      {id:'mobile-automations',label:'Automations',icon:<Clock3 />,href:'/admin/canvas?view=automations'},
+    ],
     destinations: [
       {id:'code',label:'Code',icon:'code'},
       {id:'primetech',label:'PrimeTech',icon:'canvas',href:PRIME_TECH_PATH},
