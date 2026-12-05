@@ -26,9 +26,8 @@ const quote = value => value && typeof value === 'object' && typeof value.__sql 
   : value === null || value === undefined
     ? 'NULL'
     : "'" + String(value).replaceAll("'", "''") + "'";
-const platformOwnerSql = "(SELECT id FROM auth_users WHERE is_superadmin = 1 AND status = 'active' ORDER BY id LIMIT 1)";
-const platformStorageAccountSql = `(SELECT g.provider_account_id FROM agentsam_plugin_oauth_grants g JOIN agentsam_plugin_installations i ON i.id = g.installation_id JOIN agentsam_plugins p ON p.id = i.plugin_id WHERE i.account_id = ${platformOwnerSql} AND p.plugin_key = 'cloudflare' AND p.provider_key = 'cloudflare' AND i.enabled = 1 AND i.setup_status = 'connected' AND g.provider_key = 'cloudflare' AND g.revoked_at IS NULL ORDER BY g.updated_at DESC LIMIT 1)`;
-const platformStorageInstallationSql = `(SELECT i.id FROM agentsam_plugin_installations i JOIN agentsam_plugins p ON p.id = i.plugin_id JOIN agentsam_plugin_oauth_grants g ON g.installation_id = i.id WHERE i.account_id = ${platformOwnerSql} AND p.plugin_key = 'cloudflare' AND p.provider_key = 'cloudflare' AND i.enabled = 1 AND i.setup_status = 'connected' AND g.provider_key = 'cloudflare' AND g.provider_account_id = ${platformStorageAccountSql} AND g.revoked_at IS NULL ORDER BY g.updated_at DESC LIMIT 1)`;
+const platformStorageAccountSql = "(SELECT payload_storage_account_id FROM studio_templates WHERE owner_account_id IS NULL AND payload_storage_provider = 'cloudflare_r2' AND payload_storage_bucket = 'theme-store' AND payload_storage_access_mode = 'plugin_oauth' AND payload_storage_account_id IS NOT NULL AND payload_storage_installation_id IS NOT NULL ORDER BY sort_order, id LIMIT 1)";
+const platformStorageInstallationSql = "(SELECT payload_storage_installation_id FROM studio_templates WHERE owner_account_id IS NULL AND payload_storage_provider = 'cloudflare_r2' AND payload_storage_bucket = 'theme-store' AND payload_storage_access_mode = 'plugin_oauth' AND payload_storage_account_id IS NOT NULL AND payload_storage_installation_id IS NOT NULL ORDER BY sort_order, id LIMIT 1)";
 const valueRows = [];
 let columnsForInsert;
 let updatesForInsert;
@@ -100,6 +99,6 @@ const migration = [
   insert,
   '',
 ].join('\n');
-const migrationPath = path.resolve('apps/local-studio/backend/migrations/1447_saas_founder_starter_kit_storage_alignment.sql');
+const migrationPath = path.resolve('apps/local-studio/backend/migrations/1449_saas_founder_starter_kit_storage_alignment.sql');
 fs.writeFileSync(migrationPath, migration);
 console.log(JSON.stringify({ migrationPath, count: report.length, templates: report }, null, 2));
