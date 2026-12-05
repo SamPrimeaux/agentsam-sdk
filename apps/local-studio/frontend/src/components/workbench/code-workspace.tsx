@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronDown, FolderOpen, Laptop, SquarePen } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, FolderOpen, Laptop, Plus, Search, SquarePen } from "lucide-react";
 import { IconAction } from "@/components/ui/icon-action";
 import { Composer } from "@/components/workbench/composer";
 import { CodeBranchPicker } from "./code-branch-picker";
 import { MessageList } from "@/components/workbench/thread";
 import { WorkspaceGate } from "@/components/workbench/workspace-gate";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useWorkStore } from "@/lib/work/store";
 import "./code-workspace.css";
 
@@ -45,8 +45,14 @@ export function CodeWorkspace({ active = true }: Props) {
   const showThread = Boolean(codeChat?.messages.some(message => message.role === "user") || streaming);
 
   const [connectOpen, setConnectOpen] = useState(false);
-  const [connectNew, setConnectNew] = useState(false);
-  const [pendingProject, setPendingProject] = useState<string | null>(activeCodeProjectId);
+  const [connectDialogOpen, setConnectDialogOpen] = useState(false);
+  const [workspaceSearch, setWorkspaceSearch] = useState("");
+  const workspaceSearchRef = useRef<HTMLInputElement>(null);
+  const normalizedWorkspaceSearch = workspaceSearch.trim().toLowerCase();
+  const matchesWorkspace = (project: typeof projectOptions[number]) => !normalizedWorkspaceSearch
+    || [project.name, project.workspaceRoot, project.cwd].some(value => value?.toLowerCase().includes(normalizedWorkspaceSearch));
+  const visibleFilesystemProjects = filesystemProjects.filter(matchesWorkspace);
+  const visibleScratchProjects = scratchProjects.filter(matchesWorkspace);
 
   useEffect(() => {
     if (!active || !hydrated || activeCodeSessionId) return;
@@ -56,7 +62,7 @@ export function CodeWorkspace({ active = true }: Props) {
   function chooseProject(id: string | null) {
     setActiveCodeProject(id);
     setConnectOpen(false);
-    setConnectNew(false);
+    setConnectDialogOpen(false);
     if (id) {
       const filesTab = sideTabs.find(tab => tab.kind === "files" && !tab.url?.startsWith("/template-draft?"));
       if (filesTab) setActiveSideTab(filesTab.id);
@@ -113,15 +119,14 @@ export function CodeWorkspace({ active = true }: Props) {
 
           <div className="code-workspace__start-composer">
             <div className="code-workspace__context-row">
-              <DropdownMenu
+              <Popover
                 open={connectOpen}
                 onOpenChange={open => {
                   setConnectOpen(open);
-                  if (open) setPendingProject(activeCodeProjectId);
-                  else setConnectNew(false);
+                  if (open) setWorkspaceSearch("");
                 }}
               >
-                <DropdownMenuTrigger asChild>
+                <PopoverTrigger asChild>
                   <button
                     type="button"
                     className="code-workspace__context-chip"
@@ -130,34 +135,41 @@ export function CodeWorkspace({ active = true }: Props) {
                     data-has-project={codeProject ? "true" : "false"}
                   >
                     <FolderOpen aria-hidden="true" />
-                    {codeProject ? (
-                      <>
-                        <span className="code-workspace__workspace-name">{codeProject.name}</span>
-                        <ChevronDown aria-hidden="true" />
-                      </>
-                    ) : null}
+                    <span className="code-workspace__workspace-name">{codeProject?.name ?? "Choose workspace"}</span>
+                    <ChevronDown aria-hidden="true" />
                   </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
+                </PopoverTrigger>
+                <PopoverContent
                   side="top"
                   align="start"
                   className="code-workspace__connect-menu"
-                  onCloseAutoFocus={event => event.preventDefault()}
+                  onOpenAutoFocus={event => {
+                    event.preventDefault();
+                    workspaceSearchRef.current?.focus();
+                  }}
                 >
-                  <div className="code-workspace__connect-menu-heading">
-                    <strong>Workspace</strong>
-                    <span>Select the files and terminal workspace for this Code session.</span>
-                  </div>
+                  <label className="agentsam-picker-search code-workspace__picker-search">
+                    <Search size={15} aria-hidden="true" />
+                    <input
+                      ref={workspaceSearchRef}
+                      aria-label="Search workspaces"
+                      value={workspaceSearch}
+                      onChange={event => setWorkspaceSearch(event.target.value)}
+                      placeholder="Search workspaces"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                  </label>
 
                   <div className="code-workspace__environment-list">
-                    <div className="code-workspace__environment-section">Local workspaces · AgentSam host</div>
-                    {filesystemProjects.length ? filesystemProjects.map(project => (
+                    <div className="code-workspace__environment-section">This computer</div>
+                    {visibleFilesystemProjects.length ? visibleFilesystemProjects.map(project => (
                       <button
                         type="button"
                         key={project.id}
                         className="code-workspace__environment-row"
-                        data-selected={pendingProject === project.id ? "true" : "false"}
-                        onClick={() => setPendingProject(project.id)}
+                        aria-pressed={activeCodeProjectId === project.id}
+                        onClick={() => chooseProject(project.id)}
                         title={project.workspaceRoot || project.cwd}
                       >
                         <FolderOpen aria-hidden="true" />
@@ -165,82 +177,65 @@ export function CodeWorkspace({ active = true }: Props) {
                           <span>{project.name}</span>
                           <small>{project.workspaceRoot || project.cwd || "Local workspace"}</small>
                         </span>
-                        {pendingProject === project.id ? <Check className="code-workspace__selected-mark" aria-hidden="true" /> : null}
+                        {activeCodeProjectId === project.id ? <Check className="code-workspace__selected-mark" aria-hidden="true" /> : null}
                       </button>
                     )) : (
-                      <p className="code-workspace__environment-empty">No local workspace has been connected yet.</p>
+                      <p className="code-workspace__environment-empty">
+                        {normalizedWorkspaceSearch ? "No matching local workspaces." : "No local workspace has been connected yet."}
+                      </p>
                     )}
 
-                    {scratchProjects.length ? (
+                    {visibleScratchProjects.length ? (
                       <>
-                        <div className="code-workspace__environment-section">Scratch projects</div>
-                        {scratchProjects.map(project => (
+                        <div className="code-workspace__menu-separator" />
+                        <div className="code-workspace__environment-section">Projects</div>
+                        {visibleScratchProjects.map(project => (
                           <button
                             type="button"
                             key={project.id}
                             className="code-workspace__environment-row"
-                            data-selected={pendingProject === project.id ? "true" : "false"}
-                            onClick={() => setPendingProject(project.id)}
+                            aria-pressed={activeCodeProjectId === project.id}
+                            onClick={() => chooseProject(project.id)}
                           >
                             <FolderOpen aria-hidden="true" />
                             <span className="code-workspace__environment-copy">
                               <span>{project.name}</span>
                               <small>Browser-based project</small>
                             </span>
-                            {pendingProject === project.id ? <Check className="code-workspace__selected-mark" aria-hidden="true" /> : null}
+                            {activeCodeProjectId === project.id ? <Check className="code-workspace__selected-mark" aria-hidden="true" /> : null}
                           </button>
                         ))}
                       </>
                     ) : null}
 
-                    <button
-                      type="button"
-                      className="code-workspace__environment-row"
-                      data-selected={pendingProject === null ? "true" : "false"}
-                      onClick={() => setPendingProject(null)}
-                    >
-                      <FolderOpen aria-hidden="true" />
-                      <span className="code-workspace__environment-copy">
-                        <span>Work without a folder</span>
-                        <small>Start with a new task and choose a workspace later</small>
-                      </span>
-                      {pendingProject === null ? <Check className="code-workspace__selected-mark" aria-hidden="true" /> : null}
-                    </button>
+                    {!normalizedWorkspaceSearch || "work without a folder".includes(normalizedWorkspaceSearch) ? (
+                      <>
+                        <div className="code-workspace__menu-separator" />
+                        <button type="button" className="code-workspace__environment-row" aria-pressed={!activeCodeProjectId} onClick={() => chooseProject(null)}>
+                          <FolderOpen aria-hidden="true" />
+                          <span className="code-workspace__environment-copy">
+                            <span>Work without a folder</span>
+                            <small>Start with a new task and choose a workspace later</small>
+                          </span>
+                          {!activeCodeProjectId ? <Check className="code-workspace__selected-mark" aria-hidden="true" /> : null}
+                        </button>
+                      </>
+                    ) : null}
                   </div>
 
-                  <button
-                    type="button"
-                    className="code-workspace__connect-workspace"
-                    onClick={() => setConnectNew(value => !value)}
-                  >
-                    {connectNew ? "Cancel workspace connection" : "Connect a local workspace"}
+                  <div className="code-workspace__menu-separator" />
+                  <button type="button" className="code-workspace__connect-workspace" onClick={() => { setConnectOpen(false); setConnectDialogOpen(true); }}>
+                    <Plus size={15} aria-hidden="true" />
+                    Connect a local workspace
                   </button>
-                  {connectNew ? (
-                    <WorkspaceGate
-                      project={null}
-                      force
-                      application="code"
-                      onProjectSelect={id => {
-                        setPendingProject(id);
-                        setConnectNew(false);
-                      }}
-                    />
-                  ) : null}
-                  <button
-                    type="button"
-                    className="code-workspace__confirm"
-                    onClick={() => chooseProject(pendingProject)}
-                  >
-                    Use workspace
-                  </button>
-                </DropdownMenuContent>
-              </DropdownMenu>
+                </PopoverContent>
+              </Popover>
 
               {codeProject?.kind === "filesystem" ? (
                 <>
                   <span className="code-workspace__runtime-chip" title="Uses the authorized AgentSam local filesystem and terminal host">
                     <Laptop aria-hidden="true" />
-                    AgentSam local host
+                    This computer
                   </span>
                   <CodeBranchPicker key={codeProject.id} project={codeProject} />
                 </>
@@ -248,6 +243,16 @@ export function CodeWorkspace({ active = true }: Props) {
                 <span className="code-workspace__runtime-chip">Scratch project</span>
               ) : null}
             </div>
+
+            <WorkspaceGate
+              project={null}
+              force
+              application="code"
+              presentation="dialog"
+              open={connectDialogOpen}
+              onOpenChange={setConnectDialogOpen}
+              onProjectSelect={id => chooseProject(id)}
+            />
 
             {codeChat ? (
               <Composer

@@ -1,6 +1,12 @@
 import * as React from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
+import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
+import "./popup.css";
+
+function popupContainer() {
+  return typeof document === "undefined" ? undefined : document.querySelector<HTMLElement>(".agentsam-shell") || undefined;
+}
 
 function DropdownMenu(props: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
   return <DropdownMenuPrimitive.Root {...props} />;
@@ -12,15 +18,19 @@ function DropdownMenuTrigger(props: React.ComponentProps<typeof DropdownMenuPrim
 
 function DropdownMenuContent({
   className,
-  sideOffset = 6,
+  sideOffset = 8,
+  collisionPadding = 12,
+  avoidCollisions = true,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
   return (
-    <DropdownMenuPrimitive.Portal container={typeof document === 'undefined' ? undefined : document.querySelector<HTMLElement>('.agentsam-shell')}>
+    <DropdownMenuPrimitive.Portal container={popupContainer()}>
       <DropdownMenuPrimitive.Content
         sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
+        avoidCollisions={avoidCollisions}
         className={cn(
-          "agentsam-glass-menu z-50 min-w-44 overflow-hidden rounded-xl bg-popover p-1 text-sm text-popover-foreground shadow-hairline",
+          "agentsam-popup-surface z-[120] min-w-48 overflow-hidden p-1.5 text-sm text-popover-foreground",
           className,
         )}
         {...props}
@@ -29,41 +39,80 @@ function DropdownMenuContent({
   );
 }
 
-function DropdownMenuItem({
+function DropdownMenuItem({ className, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Item>) {
+  return <DropdownMenuPrimitive.Item className={cn("agentsam-menu-item", className)} {...props} />;
+}
+
+function DropdownMenuCheckboxItem({
   className,
+  children,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Item>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>) {
   return (
-    <DropdownMenuPrimitive.Item
-      className={cn(
-        "flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 outline-none select-none",
-        "focus:bg-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
-        className,
-      )}
-      {...props}
-    />
+    <DropdownMenuPrimitive.CheckboxItem className={cn("agentsam-menu-item", className)} {...props}>
+      <span className="agentsam-menu-indicator">
+        <DropdownMenuPrimitive.ItemIndicator><Check size={14} aria-hidden="true" /></DropdownMenuPrimitive.ItemIndicator>
+      </span>
+      {children}
+    </DropdownMenuPrimitive.CheckboxItem>
   );
 }
 
-function DropdownMenuSeparator({
+function DropdownMenuRadioGroup(props: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>) {
+  return <DropdownMenuPrimitive.RadioGroup {...props} />;
+}
+
+function DropdownMenuRadioItem({
   className,
+  children,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Separator>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.RadioItem>) {
   return (
-    <DropdownMenuPrimitive.Separator className={cn("my-1 h-px bg-border", className)} {...props} />
+    <DropdownMenuPrimitive.RadioItem className={cn("agentsam-menu-item", className)} {...props}>
+      <span className="agentsam-menu-indicator">
+        <DropdownMenuPrimitive.ItemIndicator><Check size={14} aria-hidden="true" /></DropdownMenuPrimitive.ItemIndicator>
+      </span>
+      {children}
+    </DropdownMenuPrimitive.RadioItem>
   );
 }
 
-function DropdownMenuLabel({
+function DropdownMenuSub(props: React.ComponentProps<typeof DropdownMenuPrimitive.Sub>) {
+  return <DropdownMenuPrimitive.Sub {...props} />;
+}
+
+function DropdownMenuSubTrigger({ className, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.SubTrigger>) {
+  return <DropdownMenuPrimitive.SubTrigger className={cn("agentsam-menu-item", className)} {...props} />;
+}
+
+function DropdownMenuSubContent({
   className,
+  sideOffset = 6,
+  collisionPadding = 12,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Label>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
   return (
-    <DropdownMenuPrimitive.Label
-      className={cn("px-2.5 py-1.5 text-xs text-muted-foreground", className)}
-      {...props}
-    />
+    <DropdownMenuPrimitive.Portal container={popupContainer()}>
+      <DropdownMenuPrimitive.SubContent
+        sideOffset={sideOffset}
+        collisionPadding={collisionPadding}
+        className={cn("agentsam-popup-surface z-[121] min-w-48 overflow-hidden p-1.5 text-sm text-popover-foreground", className)}
+        {...props}
+      />
+    </DropdownMenuPrimitive.Portal>
   );
+}
+
+function DropdownMenuSeparator({ className, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Separator>) {
+  return <DropdownMenuPrimitive.Separator className={cn("agentsam-menu-separator", className)} {...props} />;
+}
+
+function DropdownMenuLabel({ className, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Label>) {
+  return <DropdownMenuPrimitive.Label className={cn("agentsam-menu-label", className)} {...props} />;
+}
+
+function DropdownMenuShortcut({ className, ...props }: React.ComponentProps<"span">) {
+  return <span className={cn("agentsam-menu-shortcut", className)} {...props} />;
 }
 
 export {
@@ -71,6 +120,13 @@ export {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuCheckboxItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSub,
+  DropdownMenuSubTrigger,
+  DropdownMenuSubContent,
   DropdownMenuSeparator,
   DropdownMenuLabel,
+  DropdownMenuShortcut,
 };

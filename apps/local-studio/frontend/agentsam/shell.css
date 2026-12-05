@@ -87,9 +87,7 @@
 .agentsam-plugin-menu {
   position: absolute; z-index: 120; inset-inline-start: 0; inline-size: min(100%, 36rem); bottom: calc(100% + .5rem);
   max-block-size: var(--agentsam-plugin-menu-max-height, 0px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
-  padding: 6px; border: 1px solid var(--nav-border, var(--border)); border-radius: 18px;
-  background: var(--nav-popover); color: var(--nav-text);
-  box-shadow: 0 24px 64px #00000066; backdrop-filter: blur(22px);
+  padding: 7px; color: var(--nav-text);
 }
 .agentsam-plugin-menu[data-placement="below"] { top: calc(100% + .5rem); bottom: auto; }
 .agentsam-conversation-dock .agentsam-plugin-menu { top: auto; bottom: calc(100% + .5rem); }
@@ -112,19 +110,19 @@
 .agentsam-plugin-heading span { flex: 1; color: var(--nav-muted); font-size: 12px; }
 .agentsam-plugin-notice { padding: 10px 12px; color: var(--nav-muted); font-size: 12px; }
 .agentsam-plugin-row {
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px;
-  padding: 8px 10px; text-align: left; border-radius: 6px; transition: background 120ms ease;
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px;
+  padding: 7px 10px; text-align: left; border-radius: 8px; transition: background 100ms ease, color 100ms ease;
 }
 .agentsam-plugin-row:disabled { opacity: .5; cursor: default; }
-.agentsam-plugin-search { width: 100%; min-height: 36px; margin-bottom: 6px; padding: 6px 9px; border: 1px solid var(--nav-border, var(--border)); border-radius: 5px; background: transparent; color: inherit; font-size: 12px; }
+.agentsam-plugin-search { width: 100%; min-height: 38px; margin-bottom: 6px; padding: 7px 11px; border: 1px solid var(--nav-border, var(--border)); border-radius: 9px; background: var(--nav-canvas); color: inherit; font-size: 13px; }
 .agentsam-plugin-heading > strong { flex: 1; }
 .agentsam-plugin-row:hover, .agentsam-plugin-row[data-active="true"] { background: var(--nav-selected); }
 .agentsam-plugin-row:focus-visible { outline: 2px solid var(--nav-accent); outline-offset: -2px; }
 .agentsam-plugin-row > span { flex: 1; min-width: 0; }
-.agentsam-plugin-row strong, .agentsam-plugin-row small { display: block; font-size: 14px; line-height: 1.35; }
-.agentsam-plugin-row small { color: var(--nav-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.agentsam-plugin-row strong, .agentsam-plugin-row small { display: block; font-size: 13px; line-height: 1.35; }
+.agentsam-plugin-row small { color: var(--nav-muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
 .agentsam-plugin-row > small:last-child { flex: 0 0 auto; max-width: 180px; padding: 5px 8px; border-radius: 8px; background: var(--nav-selected); font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.agentsam-plugin-row--compact { min-height: 34px; gap: 10px; padding: 5px 9px; border-radius: 8px; }
+.agentsam-plugin-row--compact { min-height: 40px; gap: 10px; padding: 7px 10px; border-radius: 8px; }
 .agentsam-plugin-row--compact > svg { width: 18px; height: 18px; flex: 0 0 18px; color: var(--nav-muted); }
 .agentsam-plugin-row--compact > .agentsam-plugin-icon { width: 24px; height: 24px; flex: 0 0 24px; border-radius: 7px; }
 .agentsam-plugin-row--compact .agentsam-plugin-icon img { width: 18px; height: 18px; }
@@ -368,29 +366,133 @@
 }
 
 .agentsam-project-menu {
-  position: fixed; z-index: 95; bottom: var(--project-menu-bottom, 60px); left: var(--project-menu-left, 16px);
-  width: min(310px, calc(100vw - 32px)); max-height: min(380px, 55dvh);
-  display: flex; flex-direction: column; gap: 7px; padding: 10px;
-  color: var(--nav-text); border-radius: 16px; background: var(--nav-popover);
-  border: 1px solid var(--nav-border); box-shadow: 0 16px 42px #0005;
+  display: flex;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(460px, 70dvh);
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  overflow: hidden;
+  color: var(--nav-text);
 }
-.agentsam-project-heading { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px; font-size: 13px; }
-.agentsam-project-heading button { display: grid; place-items: center; padding: 5px; border-radius: 8px; }
-.agentsam-project-search { display: flex; align-items: center; gap: 7px; padding: 8px; border: 1px solid var(--nav-border); border-radius: 10px; }
-.agentsam-project-search input,
-.agentsam-project-new input { min-width: 0; flex: 1; color: var(--nav-text); background: transparent; outline: none; font-size: 13px; }
-.agentsam-project-options { min-height: 0; overflow-y: auto; }
-.agentsam-project-options p { padding: 12px; color: var(--nav-muted); font-size: 12px; }
+.agentsam-project-search { flex: 0 0 auto; margin: 1px; }
+.agentsam-project-options {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--nav-border) transparent;
+}
+.agentsam-project-options p {
+  margin: 0;
+  padding: 10px;
+  color: var(--nav-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.agentsam-project-section-label {
+  padding: 7px 10px 4px !important;
+  font-size: 10px !important;
+  font-weight: 650;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+}
 .agentsam-project-option,
-.agentsam-project-new-trigger { display: flex; align-items: center; gap: 8px; min-height: 35px; width: 100%; padding: 7px 9px; text-align: left; border-radius: 9px; font-size: 13px; }
-.agentsam-project-option span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agentsam-project-new-trigger {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--nav-text);
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+  transition: background-color 100ms ease;
+}
 .agentsam-project-option:hover,
-.agentsam-project-new-trigger:hover { background: var(--nav-selected); }
-.agentsam-project-new { display: flex; gap: 8px; align-items: center; border-top: 1px solid var(--nav-border); padding-top: 8px; }
-.agentsam-project-new input { border: 1px solid var(--nav-border); border-radius: 8px; padding: 8px; }
-.agentsam-project-new button { border-radius: 8px; padding: 8px; color: var(--nav-text); background: var(--nav-selected); font-size: 12px; }
-.agentsam-project-new button:disabled { opacity: .5; }
+.agentsam-project-option[aria-selected="true"],
+.agentsam-project-new-trigger:hover {
+  background: var(--nav-selected);
+}
+.agentsam-project-option:disabled,
+.agentsam-project-new-trigger:disabled { opacity: .45; cursor: not-allowed; }
+.agentsam-project-option > span {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agentsam-project-option small {
+  overflow: hidden;
+  color: var(--nav-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agentsam-project-menu-footer {
+  flex: 0 0 auto;
+  padding-top: 5px;
+  border-top: 1px solid var(--nav-border);
+}
+.agentsam-project-new-trigger { min-height: 38px; }
+
+.agentsam-project-create-dialog {
+  width: min(40rem, calc(100vw - 2rem));
+  padding: 24px;
+}
+.agentsam-project-create-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+}
+.agentsam-project-create-close {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  place-items: center;
+  margin: -5px -5px 0 0;
+  border-radius: 8px;
+  color: var(--nav-muted);
+}
+.agentsam-project-create-close:hover { color: var(--nav-text); background: var(--nav-selected); }
+.agentsam-project-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin-top: 24px;
+}
+.agentsam-project-create-form > label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--nav-text);
+  font-size: 12px;
+}
+.agentsam-project-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+.agentsam-project-create-error { margin: 0; color: #df6670; font-size: 12px; }
 @media (max-width: 650px) {
+  .agentsam-project-menu { width: min(340px, calc(100vw - 20px)); max-height: min(420px, 64dvh); }
+  .agentsam-project-create-dialog { padding: 20px; }
+  .agentsam-project-create-actions { flex-direction: column-reverse; }
+  .agentsam-project-create-actions > button { width: 100%; }
   .agentsam-page-layout[data-composer-mode="chat"] .agentsam-composer-surface { border-radius: 18px; }
   .agentsam-page-layout .agentsam-conversation [data-agent-conversation-empty="true"] .agentsam-welcome-heading h1 { font-size: 22px; }
 }
@@ -430,7 +532,7 @@
 .agentsam-project-option small{display:block;margin-top:2px;color:var(--nav-muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .agentsam-project-menu button:disabled{opacity:.5;cursor:default;}
 .agentsam-project-menu button:focus-visible,.agentsam-project-menu input:focus-visible{outline:2px solid var(--nav-accent);outline-offset:2px;}
-@media(max-width:767px){.agentsam-project-option,.agentsam-project-new-trigger{min-height:44px}.agentsam-project-heading button{min-width:44px;min-height:44px}}
+@media(max-width:767px){.agentsam-project-option,.agentsam-project-new-trigger{min-height:44px}}
 
 .agentsam-shell .agentsam-composer-actions button[data-agent-mode-trigger]{color:color-mix(in srgb,var(--composer-mode-accent) 60%,var(--nav-text));}
 .agentsam-shell .agentsam-composer-actions .as-model-pill{color:var(--nav-muted);}
@@ -1023,10 +1125,10 @@
 .agentsam-chat-find-results button { text-align: left; padding: 8px; color: var(--nav-text); border-radius: 8px; overflow-wrap: anywhere; }
 .agentsam-chat-find-results button:hover { background: var(--nav-selected); }
 @media (max-width: 767px) {
-  .agentsam-conversation-dock .agentsam-plugin-menu[data-section="mention"] { max-height: min(268px, var(--agentsam-plugin-menu-max-height, 268px)); border-radius: 24px; }
-  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row--compact { min-height: 52px; font-size: 16px; }
+  .agentsam-conversation-dock .agentsam-plugin-menu[data-section="mention"] { max-height: min(268px, var(--agentsam-plugin-menu-max-height, 268px)); border-radius: 14px; }
+  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row--compact { min-height: 44px; font-size: 14px; }
   .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy small { display: none; }
-  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy strong { font-weight: 500; font-size: 17px; }
+  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy strong { font-weight: 500; font-size: 14px; }
 }
 
 .as-composer-mobile-voice { display:none; }
@@ -1092,25 +1194,38 @@
   .agentsam-page-layout .as-artifact-composer .as-composer-send-wrap[data-mobile-voice-idle="true"] [data-composer-send]{display:inline-flex}
 }
 
-/* MiniAgentSam / shared picker glass presentation */
-.agentsam-plugin-menu {
-  background: color-mix(in srgb, var(--nav-popover) 92%, transparent);
-  -webkit-backdrop-filter: blur(24px) saturate(125%);
-  backdrop-filter: blur(24px) saturate(125%);
-  border-radius: 22px;
-  padding: 8px;
+/* Composer capability menu follows the same solid, restrained popup surface. */
+.agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row--compact {
+  min-height: 42px;
+  padding: 7px 10px;
+  gap: 10px;
+  border-radius: 8px;
+}
+.agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row--compact > svg {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  padding: 0;
+  color: var(--nav-muted);
+  background: transparent;
+  border-radius: 0;
+}
+.agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row > small:last-child {
+  background: transparent;
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--nav-muted);
 }
 @media(max-width:767px){
-  .agentsam-plugin-menu[data-section="root"] { inline-size:min(280px,100%); }
-  .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row--compact {min-height:48px;padding:8px 12px;gap:12px;border-radius:14px;}
-  .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row--compact > svg {width:20px;height:20px;flex-basis:20px;color:var(--nav-text);}
-  .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy strong {font-size:16px;font-weight:500;}
+  .agentsam-plugin-menu[data-section="root"] { inline-size:min(320px,100%); }
+  .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row--compact {min-height:46px;padding:8px 11px;border-radius:9px;}
+  .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy strong {font-size:14px;font-weight:500;}
   .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy small {display:none;}
-  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row {min-height:48px;border-radius:14px;}
-  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy strong {font-size:15px;}
-  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-search {min-height:44px;border-radius:12px;font-size:16px;}
-  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-icon {width:30px;height:30px;flex-basis:30px;background:transparent;}
-  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-icon img {width:28px;height:28px;}
+  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row {min-height:44px;border-radius:9px;}
+  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy strong {font-size:14px;}
+  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-search {min-height:42px;border-radius:9px;font-size:14px;}
+  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-icon {width:28px;height:28px;flex-basis:28px;background:transparent;}
+  .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-icon img {width:26px;height:26px;}
 }
 
 /* Approved streaming capsule: one primary action, same theme accent. */
@@ -1123,8 +1238,7 @@
 }
 
 /* Approved plus and mention popovers — shared picker, existing capability rows. */
-.agentsam-plugin-menu{background:linear-gradient(165deg,color-mix(in srgb,var(--nav-text) 9%,transparent),transparent 55%),color-mix(in srgb,var(--nav-popover) 76%,transparent);border-color:color-mix(in srgb,var(--nav-text) 18%,transparent);box-shadow:0 16px 48px #0004,inset 0 1px 1px #ffffff14;backdrop-filter:blur(28px) saturate(140%);-webkit-backdrop-filter:blur(28px) saturate(140%);border-radius:24px;animation:agentsam-picker-in 180ms ease-out}
-@keyframes agentsam-picker-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+.agentsam-plugin-menu{background:var(--nav-popover);border-color:var(--nav-border);box-shadow:0 18px 52px rgb(0 0 0 / 34%),0 2px 8px rgb(0 0 0 / 18%);backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:14px;}
 .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row--compact>svg{box-sizing:content-box;padding:8px;background:color-mix(in srgb,var(--nav-text) 9%,transparent);border-radius:50%}
 .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row>small:last-child{background:transparent;font-family:inherit;font-size:12px;color:var(--nav-muted)}
 @media(prefers-reduced-motion:reduce){.agentsam-plugin-menu{animation:none}}
@@ -1181,8 +1295,8 @@
 }
 .agentsam-shell .agentsam-composer-surface:focus-within{border-color:color-mix(in srgb,var(--nav-text) 32%,transparent);box-shadow:var(--as-glass-shadow)}
 .agentsam-shell .agentsam-glass-menu{border-radius:24px;padding:6px;max-width:calc(100vw - 24px);max-height:min(70dvh,var(--radix-dropdown-menu-content-available-height,70dvh));overflow:auto;overscroll-behavior:contain}
-.agentsam-shell .agentsam-plugin-menu{background:var(--as-glass-fill);border-color:var(--as-glass-edge);box-shadow:var(--as-glass-shadow)}
-.agentsam-shell .agentsam-plugin-menu[data-section="root"]{inline-size:min(280px,100%)}
+.agentsam-shell .agentsam-plugin-menu{background:var(--nav-popover);border-color:var(--nav-border);box-shadow:0 18px 52px rgb(0 0 0 / 34%),0 2px 8px rgb(0 0 0 / 18%);backdrop-filter:none;-webkit-backdrop-filter:none}
+.agentsam-shell .agentsam-plugin-menu[data-section="root"]{inline-size:min(36rem,100%)}
 .agentsam-shell .agentsam-plugin-menu[data-section="mention"]{inline-size:100%}
 .agentsam-shell .agentsam-composer-surface :is([data-composer-send],[data-composer-stop],.as-composer-mobile-voice){background:var(--nav-accent);color:var(--nav-accent-ink,#fff);border-radius:50%}
 .agentsam-shell .as-sketch-mini-composer{display:flex;align-items:center;gap:4px;border-radius:999px;padding:5px 7px;min-height:54px}
@@ -1213,12 +1327,12 @@
  .agentsam-shell :is(.agentsam-composer-surface,.agentsam-plugin-menu,.agentsam-glass-menu,.as-sketch-mini-composer){background:var(--nav-popover);backdrop-filter:none;-webkit-backdrop-filter:none}
 }
 /* Compact plus and typed mention picker refinement. */
-.agentsam-shell .agentsam-plugin-menu{border-radius:24px;padding:7px;scrollbar-gutter:auto}
+.agentsam-shell .agentsam-plugin-menu{border-radius:14px;padding:7px;scrollbar-gutter:auto}
 .agentsam-shell .agentsam-plugin-menu[data-typed-mention="true"] .agentsam-plugin-heading{display:none}
 .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy small{display:none}
 .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-meta{font-size:13px}
-.agentsam-shell .agentsam-plus-action-icon{display:grid;place-items:center;flex:0 0 34px;width:34px;height:34px;border-radius:50%;background:color-mix(in srgb,var(--nav-text) 10%,transparent);color:var(--nav-text)}
+.agentsam-shell .agentsam-plus-action-icon{display:grid;place-items:center;flex:0 0 28px;width:28px;height:28px;border-radius:8px;background:var(--nav-selected);color:var(--nav-text)}
 .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy strong{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:900px){
  .agentsam-shell .agentsam-plugin-menu [data-desktop-only="true"]{display:none!important}
@@ -1516,7 +1630,7 @@
 @media (min-width:768px){
   .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy{display:flex;align-items:baseline;gap:10px;min-width:0}
   .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy strong{flex:none}
-  .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy small{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nav-muted);font-size:14px}
+  .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy small{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--nav-muted);font-size:12px}
 }
 @media (min-width:768px){
   .agentsam-shell .agentsam-plugin-menu[data-section="root"]{width:min(440px,calc(100vw - 24px));max-width:none}
@@ -1525,7 +1639,7 @@
 /* + menu geometry: attached to the composer, same width, tight rows, one icon colour. */
 @media (min-width:768px){
   .agentsam-shell .agentsam-plugin-menu[data-section="root"]{width:100%;min-width:min(440px,calc(100vw - 24px))}
-  .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row--compact{min-height:42px;padding:6px 12px;gap:12px;border-radius:12px}
+  .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row--compact{min-height:42px;padding:6px 12px;gap:12px;border-radius:8px}
   .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy strong{font-size:15px}
 }
 .agentsam-shell .agentsam-plugin-menu .agentsam-plus-action-icon{color:var(--nav-muted)}
@@ -1638,16 +1752,16 @@
  .agentsam-shell .as-model-pill > span { max-width:80px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
  .agentsam-shell .agentsam-composer-surface :is([data-composer-send],[data-composer-stop],.as-composer-mobile-voice) { width:38px; height:38px; border-radius:50%; background:var(--nav-accent); color:var(--nav-accent-ink,white); }
  .agentsam-shell .agentsam-page-layout[data-composer-mode="chat"] .agentsam-composer-surface:not(.has-draft):not(:focus-within) { width:calc(100% - 44px); min-height:54px; border-radius:27px; padding:4px 7px; }
- .agentsam-shell .agentsam-plugin-menu { background:color-mix(in srgb,var(--nav-popover) 76%,transparent); backdrop-filter:blur(28px) saturate(150%); -webkit-backdrop-filter:blur(28px) saturate(150%); }
- .agentsam-shell .agentsam-plugin-menu[data-section="root"] { width:min(276px,100%); min-width:0; max-width:276px; border-radius:44px; padding:10px 12px; max-height:min(450px,var(--agentsam-plugin-menu-max-height,450px)); }
- .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row { min-height:72px; padding:8px 10px; gap:16px; }
- .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plus-action-icon { width:48px; height:48px; flex:0 0 48px; border-radius:50%; background:var(--nav-hover); display:grid; place-items:center; }
- .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plus-action-icon svg { width:24px; height:24px; }
- .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy strong { font-size:24px; font-weight:400; white-space:normal; }
- .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy small { display:none; }
- .agentsam-shell .agentsam-plugin-menu[data-section="mention"] { width:100%; border-radius:28px; padding:8px; }
- .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row { min-height:52px; border-radius:17px; gap:16px; }
- .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy strong { font-size:20px; }
+ .agentsam-shell .agentsam-plugin-menu { background:var(--nav-popover); backdrop-filter:none; -webkit-backdrop-filter:none; }
+ .agentsam-shell .agentsam-plugin-menu[data-section="root"] { width:min(340px,calc(100vw - 24px)); min-width:0; max-width:340px; border-radius:14px; padding:8px; max-height:min(450px,var(--agentsam-plugin-menu-max-height,450px)); }
+ .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row { min-height:44px; padding:8px 10px; gap:10px; border-radius:8px; }
+ .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plus-action-icon { width:30px; height:30px; flex:0 0 30px; border-radius:8px; background:var(--nav-selected); display:grid; place-items:center; }
+ .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plus-action-icon svg { width:17px; height:17px; }
+ .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy strong { font-size:14px; font-weight:500; white-space:normal; }
+ .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy small { display:block; font-size:11px; }
+ .agentsam-shell .agentsam-plugin-menu[data-section="mention"] { width:min(420px,calc(100vw - 24px)); border-radius:14px; padding:8px; }
+ .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row { min-height:44px; border-radius:8px; gap:10px; }
+ .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy strong { font-size:14px; }
 }
 
 .agentsam-mobile-workspace-pill{display:none}

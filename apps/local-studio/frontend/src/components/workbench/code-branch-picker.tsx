@@ -1,20 +1,27 @@
-import { useEffect, useState } from "react";
-import { Check, ChevronDown, GitBranch, Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, ChevronDown, GitBranch, Plus, Search, X } from "lucide-react";
 import type { Project } from "@inneranimalmedia/agentsam-local-shared";
 import { agentsamdExec } from "@/lib/work/agentsamd-client";
 import { trustedLoopbackRuntimeOrigin } from "@/lib/work/workspace-origin";
 import { useWorkStore } from "@/lib/work/store";
-import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export function CodeBranchPicker({ project }: { project: Project }) {
   const [branches, setBranches] = useState<string[]>([]);
   const [current, setCurrent] = useState(project.git.branch || "");
   const [newBranch, setNewBranch] = useState("");
+  const [search, setSearch] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
   const canQuery = project.kind === "filesystem"
     && Boolean(project.workspaceRoot && project.runtimeBaseUrl && trustedLoopbackRuntimeOrigin(project.runtimeBaseUrl));
+  const visibleBranches = branches.filter(branch => branch.toLowerCase().includes(search.trim().toLowerCase()));
 
   useEffect(() => setCurrent(project.git.branch || ""), [project.id, project.git.branch]);
 
@@ -101,6 +108,7 @@ export function CodeBranchPicker({ project }: { project: Project }) {
       setCurrent(actual);
       setBranches(items => [actual, ...items.filter(item => item !== actual)]);
       setNewBranch("");
+      setCreateOpen(false);
       setOpen(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -109,35 +117,120 @@ export function CodeBranchPicker({ project }: { project: Project }) {
     }
   }
 
-  return <DropdownMenu open={open} onOpenChange={next => { setOpen(next); if (next) void load(); }}>
-    <DropdownMenuTrigger asChild>
-      <button type="button" className="code-workspace__context-chip code-workspace__branch" aria-label="Git branch">
-        <GitBranch aria-hidden="true" />
-        <span>{current || (canQuery ? "Choose branch" : "No local repository")}</span>
-        <ChevronDown aria-hidden="true" />
-      </button>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" side="bottom" className="code-workspace__branch-menu">
-      <DropdownMenuLabel>Branches</DropdownMenuLabel>
-      {busy && <p role="status" className="px-2 py-2 text-xs text-muted-foreground">Checking repository…</p>}
-      {error && <p role="alert" className="px-2 py-2 text-xs text-destructive">{error}</p>}
-      {branches.map(branch => <DropdownMenuItem key={branch} disabled={busy} onSelect={event => { event.preventDefault(); void choose(branch); }}>
-        <span className="w-4 shrink-0">{branch === current ? <Check size={15} /> : null}</span>
-        <GitBranch size={14} />
-        <span className="min-w-0 break-all">{branch}</span>
-      </DropdownMenuItem>)}
-      {!busy && !branches.length && !error ? <p className="px-2 py-2 text-xs text-muted-foreground">No local branches found.</p> : null}
-      {canQuery ? <div className="code-workspace__branch-create">
-        <label htmlFor="code-new-branch">Create branch</label>
-        <div>
-          <input id="code-new-branch" value={newBranch} onChange={event => setNewBranch(event.target.value)}
-            placeholder="feature/short-name" autoComplete="off" spellCheck={false}
-            onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void createBranch(); } }} />
-          <button type="button" disabled={busy || !newBranch.trim()} aria-label="Create branch" onClick={() => void createBranch()}>
-            <Plus size={15} />
+  return (
+    <>
+      <Popover
+        open={open}
+        onOpenChange={next => {
+          setOpen(next);
+          if (next) {
+            setSearch("");
+            void load();
+          }
+        }}
+      >
+        <PopoverTrigger asChild>
+          <button type="button" className="code-workspace__context-chip code-workspace__branch" aria-label="Git branch">
+            <GitBranch aria-hidden="true" />
+            <span>{current || (canQuery ? "Choose branch" : "No local repository")}</span>
+            <ChevronDown aria-hidden="true" />
           </button>
-        </div>
-      </div> : null}
-    </DropdownMenuContent>
-  </DropdownMenu>;
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          side="bottom"
+          className="code-workspace__branch-menu"
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            searchRef.current?.focus();
+          }}
+        >
+          <label className="agentsam-picker-search code-workspace__branch-search">
+            <Search size={15} aria-hidden="true" />
+            <input
+              ref={searchRef}
+              aria-label="Search branches"
+              value={search}
+              onChange={event => setSearch(event.target.value)}
+              placeholder="Search branches"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <div className="code-workspace__branch-list" aria-busy={busy} role="group" aria-label="Branches">
+            {busy ? <p role="status" className="code-workspace__branch-empty">Checking repository…</p> : null}
+            {error ? <p role="alert" className="code-workspace__branch-empty text-destructive">{error}</p> : null}
+            {!busy && !error && visibleBranches.map(branch => (
+              <button
+                type="button"
+                key={branch}
+                disabled={busy}
+                className="agentsam-menu-item code-workspace__branch-row"
+                aria-pressed={branch === current}
+                onClick={() => void choose(branch)}
+              >
+                <span className="agentsam-menu-indicator">{branch === current ? <Check size={14} /> : null}</span>
+                <GitBranch size={14} aria-hidden="true" />
+                <span>{branch}</span>
+              </button>
+            ))}
+            {!busy && !error && !visibleBranches.length ? (
+              <p className="code-workspace__branch-empty">{branches.length ? "No matching branches." : "No local branches found."}</p>
+            ) : null}
+          </div>
+          {canQuery ? (
+            <>
+              <div className="code-workspace__menu-separator" />
+              <button type="button" className="agentsam-menu-item" onClick={() => { setOpen(false); setError(""); setCreateOpen(true); }}>
+                <Plus size={15} aria-hidden="true" />
+                Create and checkout new branch…
+              </button>
+            </>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="code-branch-create-dialog">
+          <header className="flex items-start justify-between gap-4">
+            <div>
+              <DialogTitle>Create and checkout new branch</DialogTitle>
+              <DialogDescription>Create a branch in this repository and switch the workspace to it.</DialogDescription>
+            </div>
+            <DialogClose asChild>
+              <button type="button" className="work-workspace-gate__dialog-close" aria-label="Close branch dialog">
+                <X size={17} aria-hidden="true" />
+              </button>
+            </DialogClose>
+          </header>
+          <form
+            className="code-branch-create-form"
+            onSubmit={event => {
+              event.preventDefault();
+              void createBranch();
+            }}
+          >
+            <label className="work-workspace-gate__field">
+              Branch name
+              <Input
+                autoFocus
+                value={newBranch}
+                onChange={event => setNewBranch(event.target.value)}
+                placeholder="feature/short-name"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+            {error ? <p role="alert" className="work-workspace-gate__error">{error}</p> : null}
+            <div className="code-branch-create-form__footer">
+              <Button type="button" variant="ghost" onClick={() => setCreateOpen(false)} disabled={busy}>Cancel</Button>
+              <Button type="submit" disabled={busy || !newBranch.trim()}>
+                {busy ? "Creating…" : "Create branch"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
