@@ -61,7 +61,7 @@ test('Cloudflare runtime materializes domain installs only from Local Studio-own
             if (sql.includes("instance_key='default'")) return null;
             if (sql.includes('instance_key=?')) {
               return record.args[1] === 'plg_security'
-                ? { enabled: 0, setup_status: 'connected', config_json: JSON.stringify({ user_disabled: true }) }
+                ? { enabled: 0, setup_status: 'connected', config_json: JSON.stringify({ user_disabled: 1 }) }
                 : null;
             }
             return null;
