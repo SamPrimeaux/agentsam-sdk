@@ -123,6 +123,7 @@ function mockFetcher(options={}) {
     else if(href===origin+'/.well-known/oauth-authorization-server')body={
       issuer:origin,authorization_endpoint:origin+'/oauth/authorize',token_endpoint:origin+'/oauth/token',
       registration_endpoint:origin+'/oauth/register',userinfo_endpoint:origin+'/oauth/userinfo',
+      token_endpoint_auth_methods_supported:['none','client_secret_post'],
       code_challenge_methods_supported:['S256'],grant_types_supported:['authorization_code','refresh_token']
     };
     else if(href.endsWith('/oauth/register'))body={client_id:'ags_dcr_fixture1234567890'};
