@@ -47,7 +47,7 @@ async function oauthServer(resource,fetcher=fetch,{
     });
     if(found.resource!==resource)fail('plugin_oauth_issuer_untrusted');
     if(!found.server.userinfo&&!allowMissingUserinfo)fail('plugin_oauth_userinfo_missing');
-    return {...found.server,resourceScopes:found.scopes};
+    return {...found.server,resourceScopes:found.scopes,resourceDefaultScopes:found.defaultScopes};
   }
   let origin;
   try{
@@ -106,9 +106,16 @@ export async function getOwnedCatalogPluginByKey(db,accountId,pluginKey){
   if(!row)fail('plugin_installation_not_found');
   return row;
 }
-function scopesFor(entry,allowWrites,advertisedScopes=[]){
+function scopesFor(entry,allowWrites,advertisedScopes=[],defaultScopes=[]){
   if(entry.generic){
     if(entry.oauthScopes.length)return entry.oauthScopes;
+    if(entry.scopeSource==='agentsam_capabilities'){
+      const supported=[...new Set(advertisedScopes)];
+      const defaults=[...new Set(defaultScopes)];
+      if(!supported.length)fail('plugin_oauth_capabilities_unavailable');
+      if(!defaults.length||defaults.some(scope=>!supported.includes(scope)))fail('plugin_oauth_default_scopes_unavailable');
+      return allowWrites?supported:defaults;
+    }
     // First-party MCP servers without a dynamic capability scope source must
     // request the scopes they explicitly advertise for their protected resource.
     if(entry.firstParty&&!entry.scopeSource&&Array.isArray(advertisedScopes))return [...new Set(advertisedScopes)];
@@ -155,7 +162,7 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
     authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
     expectedIssuer:entry.oauthIssuer,
   });
-  const scopes=scopesFor(entry,options.allowWrites===true,server.resourceScopes);
+  const scopes=scopesFor(entry,options.allowWrites===true,server.resourceScopes,server.resourceDefaultScopes);
   const redirectUri=options.callbackUrl;
   if(typeof redirectUri!=='string'||!redirectUri.startsWith('https://')
     ||new URL(redirectUri).pathname!=='/api/plugins/oauth/callback')fail('plugin_oauth_callback_untrusted');
