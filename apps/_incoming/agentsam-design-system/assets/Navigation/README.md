@@ -1,0 +1,3 @@
+Custom AgentSam navigation glyphs for the Local Studio routes: Chats, CMS, Sites, Library, Growth, Database, Work, Projects, Analytics, Terminal, Apps, Settings and Themes. Drawn for this system on a 24px grid with a 1.75 stroke (2.2 for Terminal, whose geometry is the official terminal glyph), round caps and joins, no fill.
+
+Each file is single ink, stroke #acb2be (the dark theme's `text-muted`), because `<img>` cannot inherit `currentColor`. In an app, draw the same glyphs with `AgentSamUI.Icon name="chats"` so they follow the theme: `text-muted` at rest, `text-primary` when active. The set is original work made because the repo had no route icon family; replace a glyph here and in the bundle together if an official one is drawn later.

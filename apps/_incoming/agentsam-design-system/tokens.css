@@ -1,0 +1,198 @@
+/* AgentSam — generated from tokens.json */
+:root, [data-theme="dark"] {
+  --bg-canvas: #292c33; /* Page and app background; text on it is `text-primary`, `text-secondary` or `text-muted`. */
+  --bg-surface: #2f3239; /* Docked route menu, sidebars and side panels; text on it is `text-primary` or `text-muted`. */
+  --bg-elevated: #353840; /* Cards, composer, menus, popovers and dialogs (one step above `bg-surface`); text on it is `text-primary` or `text-muted`. */
+  --bg-nav: #22242a; /* The icon rail, the darkest step of the shell; inactive icons are `text-muted`. */
+  --bg-hover: rgba(255,255,255,0.07); /* Hovered and selected row on `bg-surface` and `bg-elevated`; one translucent step so it works on both. */
+  --text-primary: #f2f4f7; /* Primary text and icons on every non-glass surface. */
+  --text-secondary: #c9ced8; /* Row labels at rest and body copy that sits one step below primary. */
+  --text-muted: #adb3bf; /* Hints, group labels, inactive nav icons, values on the right of a setting row. Always dimmer than `text-secondary`. */
+  --text-disabled: #6c717c; /* Disabled controls only. Not for any text a person needs to read. */
+  --border: rgba(255,255,255,0.10); /* Hairlines between panels and rows. Decorative only: never the sole cue for a control. */
+  --border-strong: #7c818b; /* Input and control outlines (3:1 on `bg-canvas` and `bg-surface`). */
+  --color-primary: #506aab; /* Primary button fill, toggle on-state, avatar fill, active nav marker. Text on it is `on-primary`. */
+  --primary-hover: #5772b3; /* Hovered primary fill. */
+  --primary-dim: rgba(80,106,171,0.24); /* Selected nav item background behind `text-primary` text. */
+  --on-primary: #ffffff; /* Text and icons placed on a `color-primary` fill. */
+  --accent: #add5f5; /* Blue accent for links, the mark on the rail and active-state text; light blue on dark, a deep clear blue on light. On `bg-canvas` it clears 4.5:1. */
+  --border-focus: #add5f5; /* Focus ring: 2px solid, offset 2px, on every surface (3:1 or more). */
+  --accent-danger: #e58a93; /* Destructive text and icons on `bg-canvas` and `bg-surface`; always paired with a word or icon. */
+  --on-danger: #292c33; /* Text on an `accent-danger` fill. */
+  --accent-success: #a3be8c; /* Success text and icons; always paired with a word or icon. */
+  --accent-warning: #ebcb8b; /* Warning text and icons; always paired with a word or icon. */
+  --accent-info: #8eb0d4; /* Info text and icons; always paired with a word or icon. */
+  --scrim: rgba(10,12,16,0.60); /* Backdrop behind dialogs and the mobile slideover. */
+  --glass-fill: rgba(53,56,64,0.55); /* Glass bubble, hover preview and glass menu fill: slate glass on dark, dark glass on light. Text on it is `glass-ink`. Always with `blur-md`. */
+  --glass-fill-strong: rgba(36,39,45,0.72); /* Full slideover and glass dialog, denser than `glass-fill`. Text on it is `glass-ink`. Always with `blur-lg`. */
+  --glass-stroke: rgba(255,255,255,0.14); /* 1px edge of any glass surface; the lit rim. */
+  --glass-hover: rgba(255,255,255,0.08); /* Hovered row on glass. */
+  --glass-active: rgba(255,255,255,0.14); /* Selected row on glass. */
+  --glass-ink: #eceff4; /* Primary text and icons on glass fills. */
+  --glass-ink-inverse: #24272d; /* Text and icons on a `glass-ink` fill (the primary button on glass). */
+  --glass-ink-muted: #c3c8d2; /* Secondary text on glass fills. */
+  --shadow-hairline: 0 0 0 1px rgba(172,178,190,0.12); /* Edge on cards and rows instead of a border. */
+  --shadow-popover: 0 12px 40px rgba(0,0,0,0.5); /* Menus, hover preview and dialogs. */
+  --shadow-bubble: 0 6px 24px rgba(0,0,0,0.45); /* The floating mobile glass bubble. */
+}
+[data-theme="light"] {
+  --bg-canvas: #fcfcfd;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-nav: #e8ebf1;
+  --bg-hover: rgba(18,28,48,0.06);
+  --text-primary: #0d1118;
+  --text-secondary: #3d4657;
+  --text-muted: #566074;
+  --text-disabled: #a3a9b6;
+  --border: rgba(18,28,48,0.11);
+  --border-strong: #6f788b;
+  --color-primary: #1f6fd6;
+  --primary-hover: #1860bd;
+  --primary-dim: rgba(31,111,214,0.12);
+  --on-primary: #ffffff;
+  --accent: #1a63c7;
+  --border-focus: #1f6fd6;
+  --accent-danger: #b3303c;
+  --on-danger: #ffffff;
+  --accent-success: #2d6a44;
+  --accent-warning: #7d5200;
+  --accent-info: #1d5fa8;
+  --scrim: rgba(20,24,32,0.40);
+  --glass-fill: rgba(29,33,41,0.78);
+  --glass-fill-strong: rgba(24,27,34,0.86);
+  --glass-stroke: rgba(255,255,255,0.18);
+  --glass-hover: rgba(255,255,255,0.10);
+  --glass-active: rgba(255,255,255,0.16);
+  --glass-ink: #f1f3f7;
+  --glass-ink-inverse: #1d2129;
+  --glass-ink-muted: #d3d8e0;
+  --shadow-hairline: 0 0 0 1px rgba(29,33,41,0.08);
+  --shadow-popover: 0 12px 40px rgba(29,33,41,0.18);
+  --shadow-bubble: 0 6px 24px rgba(29,33,41,0.25);
+}
+[data-theme="graphite"] {
+  --bg-canvas: #181818;
+  --bg-surface: #1e1e1e;
+  --bg-elevated: #2a2a2a;
+  --bg-nav: #131313;
+  --bg-hover: rgba(255,255,255,0.07);
+  --text-primary: #f4f4f4;
+  --text-secondary: #d4d4d4;
+  --text-muted: #aeaeae;
+  --text-disabled: #6b6b6b;
+  --border: rgba(255,255,255,0.10);
+  --border-strong: #7a7a7a;
+  --color-primary: #2a73cb;
+  --primary-hover: #2468bb;
+  --primary-dim: rgba(93,160,237,0.20);
+  --on-primary: #ffffff;
+  --accent: #7ab6f5;
+  --border-focus: #7ab6f5;
+  --accent-danger: #f08c92;
+  --on-danger: #181818;
+  --accent-success: #9ccf9a;
+  --accent-warning: #e8c26a;
+  --accent-info: #8bb8e8;
+  --scrim: rgba(0,0,0,0.62);
+  --glass-fill: rgba(42,42,42,0.80);
+  --glass-fill-strong: rgba(24,24,24,0.88);
+  --glass-stroke: rgba(255,255,255,0.12);
+  --glass-hover: rgba(255,255,255,0.08);
+  --glass-active: rgba(255,255,255,0.14);
+  --glass-ink: #f2f2f2;
+  --glass-ink-inverse: #181818;
+  --glass-ink-muted: #cfcfcf;
+  --shadow-hairline: 0 0 0 1px rgba(255,255,255,0.10);
+  --shadow-popover: 0 12px 40px rgba(0,0,0,0.6);
+  --shadow-bubble: 0 6px 24px rgba(0,0,0,0.55);
+}
+:root {
+  --space-1: 4px; /* Icon-to-label gap inside a row. */
+  --space-2: 8px; /* Gap between rows; padding inside compact controls. */
+  --space-3: 12px; /* Row padding; gap between a header and its list. */
+  --space-4: 16px; /* Panel padding; dialog gutter on mobile. */
+  --space-5: 24px; /* Dialog padding on desktop; gap between nav groups. */
+  --space-6: 32px; /* Section gaps. */
+  --space-7: 48px; /* Large section gaps. */
+  --rail-w: 56px; /* Width of the desktop icon rail. */
+  --panel-w: 264px; /* Width of the docked route menu and the hover preview. */
+  --hit: 44px; /* Minimum touch target; the mobile bubble and every mobile row. */
+  --menu-row-h: 36px; /* Height of one dropdown row (44px on touch). */
+  --radius-sm: 8px; /* Rows, menu items, inputs. */
+  --radius-md: 12px; /* Buttons, rail items, menus. */
+  --radius-lg: 16px; /* Panels, popovers, hover preview. */
+  --radius-xl: 24px; /* Dialogs, mobile slideover corners. */
+  --radius-2xl: 28px; /* Composer-style pills and sheets. */
+  --radius-pill: 999px; /* The mobile glass bubble and chips. */
+  --blur-sm: 12px; /* Glass bubble and tooltips. */
+  --blur-md: 24px; /* Menus and the desktop hover preview. */
+  --blur-lg: 40px; /* Mobile full slideover and modal glass. */
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-display: 400 56px/58px var(--font-display); /* Cover and empty-state headline only. One per screen. */
+  --text-heading: 600 20px/28px var(--font-sans); /* Dialog titles and panel headers. */
+  --text-title: 600 16px/24px var(--font-sans); /* Menu group headers, card titles. */
+  --text-body: 400 15px/22px var(--font-sans); /* Default text, menu rows, dialog copy. */
+  --text-body-sm: 400 13px/18px var(--font-sans); /* Descriptions, secondary rows, shortcuts. */
+  --text-label: 500 12px/16px var(--font-sans); /* Group labels in the nav (set uppercase in CSS). */
+  --text-caption: 400 12px/16px var(--font-sans); /* Timestamps, hints. */
+  --text-code: 400 13px/20px var(--font-mono); /* Terminal, keys, paths, IDs. */
+}
+.display {
+  font-family: var(--font-display);
+  font-size: 56px;
+  line-height: 58px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+}
+.heading {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.title {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.body {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.body-sm {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.label {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.caption {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: 0;
+}

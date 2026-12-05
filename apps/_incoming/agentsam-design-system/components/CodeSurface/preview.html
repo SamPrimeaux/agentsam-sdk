@@ -1,0 +1,55 @@
+<!-- @dsCard group="Mobile" height=930 subtitle="Code: add menu, approvals sheet (real options), workspace picker" -->
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;background:var(--bg-surface);color:var(--text-primary);font:400 15px/22px var(--font-sans)}
+body{padding:16px 20px 24px;box-sizing:border-box}
+*{box-sizing:border-box}
+.pv-bar{display:flex;justify-content:flex-end;margin-bottom:12px}
+.pv-seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:var(--radius-md);overflow:hidden}
+.pv-seg button{border:0;background:var(--bg-surface);color:var(--text-muted);font:500 13px/18px var(--font-sans);padding:6px 12px;cursor:pointer}
+.pv-seg button[aria-pressed="true"]{background:var(--primary-dim);color:var(--text-primary)}
+.pv-seg button:focus-visible{outline:2px solid var(--border-focus);outline-offset:-2px}
+.pv-row{display:flex;gap:28px;align-items:flex-start;flex-wrap:nowrap}
+.pv-cap{margin:0 0 8px;color:var(--text-muted);font:500 13px/18px var(--font-sans)}
+.hello{flex:1;display:grid;place-content:center;justify-items:center;gap:6px;text-align:center;padding-bottom:210px}.hello-mark{color:var(--text-primary);margin-bottom:10px}.ws-btn{position:absolute;z-index:24;left:16px;bottom:262px}
+.hello b{font:500 20px/28px var(--font-sans)} .hello span{color:var(--text-secondary);font-size:17px}
+</style></head><body>
+<div id="root"></div>
+<script>
+(function(){
+var h=React.createElement,U=window.AgentSamUI,S=React.useState;
+var PROJECTS=['Work without a folder','spring-launch-site','studio-notes','brand-kit','client-portal','media-library','agent-sdk','docs-site','release-tools','design-tokens'];
+function CodeScreen(p){
+  var _s=S(p.sheet||null),sheet=_s[0],setSheet=_s[1],_a=S('auto'),appr=_a[0],setAppr=_a[1],_w=S('agent-sdk'),ws=_w[0],setWs=_w[1],_e=S('machine'),env=_e[0],setEnv=_e[1];
+  function pick(id,list){return list.map(function(n,i){return{id:n,title:n,icon:i===0?'file':'folder'}})}
+  var cur=U.APPROVAL_OPTIONS.filter(function(o){return o.id===appr})[0];
+  return h(U.PhoneFrame,{time:p.time||'12:43'},
+    h(U.TopBar,{leading:h(U.GlassButton,{icon:'menu',label:'Open menu',dot:true}),trailing:h(U.GlassButton,{icon:'users',label:'Co-worker'})}),
+    h('div',{className:'hello'},h('span',{className:'hello-mark'},h(U.Icon,{name:'cloud',size:52})),h('b',null,'What should we build?'),h('span',null,'Code · Build · Integrate · Automate · Deploy')),
+    h('div',{className:'ws-btn'},h(U.GlassButton,{icon:'folder',label:'Choose workspace: '+ws,onClick:function(){setSheet('workspace')}})),
+    h(U.Composer,{placeholder:'Build, repair, or review something...',addMenu:U.ADD_OPTIONS,approval:{label:cur.title,icon:cur.id==='full'?'shield-alert':cur.id==='ask'?'hand':cur.id==='custom'?'sliders':'shield-code',onClick:function(){setSheet('approval')}}}),
+    h(U.Dock,{value:'code'}),
+    h(U.Sheet,{open:sheet==='approval',onClose:function(){setSheet(null)},title:'How should AgentSam actions be approved?',description:U.APPROVAL_NOTE,full:true},
+      h(U.ChoiceList,{label:'Approval mode',options:U.APPROVAL_OPTIONS,value:appr,onChange:function(id){setAppr(id);setTimeout(function(){setSheet(null)},180)}}),
+      h(U.ApprovalExtras,{})),
+    h(U.Sheet,{open:sheet==='workspace',full:true,onClose:function(){setSheet(null)},title:'Choose workspace',
+      leading:h(U.GlassButton,{icon:'close',label:'Cancel',onClick:function(){setSheet(null)}}),
+      trailing:h(U.GlassButton,{icon:'check',label:'Done',primary:true,onClick:function(){setSheet(null)}})},
+      h(U.PillTabs,{tabs:[{id:'cloud',label:'Cloud',icon:'cloud-line'},{id:'machine',label:'This Mac',icon:'laptop',dot:true}],value:env,onChange:setEnv,className:'is-sheet'}),
+      h('p',{className:'as-choice-section'},'Projects'),
+      h(U.ChoiceList,{label:'Projects',options:pick(0,PROJECTS),value:ws,onChange:function(id){setWs(id)}})));
+}
+function Theme(){
+  var s=S(document.documentElement.getAttribute('data-theme')||'dark'),t=s[0],set=s[1];
+  function apply(v){document.documentElement.setAttribute('data-theme',v);set(v)}
+  return h('div',{className:'pv-bar'},h('div',{className:'pv-seg',role:'group','aria-label':'Theme'},['dark','light','graphite'].map(function(v){return h('button',{key:v,type:'button','aria-pressed':t===v?'true':'false',onClick:function(){apply(v)}},({dark:'Slate',light:'Light',graphite:'Graphite'})[v])})));
+}
+function App(){
+  return h('div',null,h(Theme),h('div',{className:'pv-row'},
+    h('div',null,h('p',{className:'pv-cap'},'Live: + menu, approval chip, workspace button'),h(CodeScreen,{})),
+    h('div',null,h('p',{className:'pv-cap'},'Approvals sheet'),h(CodeScreen,{sheet:'approval',time:'12:43'})),
+    h('div',null,h('p',{className:'pv-cap'},'Workspace picker'),h(CodeScreen,{sheet:'workspace',time:'12:44'}))));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+})();
+</script></body></html>

@@ -1,0 +1,32 @@
+<!-- @dsCard height=288 -->
+<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;background:var(--bg-canvas)}
+svg{display:block;width:960px;height:288px}
+.accent{fill:var(--color-primary)} .ink{fill:var(--text-primary)} .muted{fill:var(--text-muted)} .strong{fill:var(--border-strong)} .ground{fill:var(--bg-canvas)}
+.slab{rx:var(--radius-xl)} .chip{rx:var(--radius-md)}
+.nm{font:400 96px/0.95 var(--font-display);fill:var(--text-primary)}
+.tg{font:400 14px/20px var(--font-sans);fill:var(--text-muted)}
+</style></head><body>
+<svg viewBox="0 0 960 288" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="AgentSam">
+<!--
+blocks: accent 240x200 (radius-xl) at 560,-40; ink 190x168 (radius-xl) at 800,40, bleeding off the right edge; ink-muted 144x96 (radius-xl) at 504,170; border-strong 96x96 (radius-md) at 728,200.
+arrangement: a staggered stack that bleeds off the top and right edges, all right of x=480, name and tagline left on the ground.
+pattern: slanted slabs (literal motif, the slanted forms of the AS mark), three ground cut-outs in the accent block and a row of three accent slabs at a 44px pitch on the ground; chosen because the mark itself is built from slanted triangles, so no generic grid fits this brand.
+steps and radii: pitch 44px, slab height 56px, gaps 8px; radius-xl 24px and radius-md 12px from the radius scale.
+-->
+<rect class="ground" x="0" y="0" width="960" height="288"/>
+<rect class="accent slab" x="560" y="-40" width="240" height="200"/>
+<rect class="ink slab" x="800" y="40" width="190" height="168"/>
+<rect class="muted slab" x="504" y="170" width="144" height="96"/>
+<rect class="strong chip" x="728" y="200" width="96" height="96"/>
+<g class="ground">
+ <polygon points="600,40 628,40 600,112 572,112"/>
+ <polygon points="652,40 680,40 652,112 624,112"/>
+ <polygon points="704,40 732,40 704,112 676,112"/>
+</g>
+<polygon class="accent" points="868,224 896,224 868,268 840,268"/>
+<polygon class="accent" points="912,224 940,224 912,268 884,268"/>
+<polygon class="accent" points="956,224 984,224 956,268 928,268"/>
+<text class="nm" x="40" y="196">AgentSam</text>
+<text class="tg" x="42" y="232">Quiet, architectural, one accent.</text>
+</svg></body></html>

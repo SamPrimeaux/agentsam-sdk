@@ -1,0 +1,72 @@
+<!-- @dsCard group="Overlays" height=720 subtitle="Setting rows that open a scrolling list" -->
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;background:var(--bg-canvas);color:var(--text-primary);font:400 15px/22px var(--font-sans)}
+body{padding:16px;box-sizing:border-box}
+*{box-sizing:border-box}
+.pv-bar{display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px}
+.pv-seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:var(--radius-md);overflow:hidden}
+.pv-seg button{border:0;background:var(--bg-surface);color:var(--text-muted);font:500 13px/18px var(--font-sans);padding:6px 12px;cursor:pointer}
+.pv-seg button[aria-pressed="true"]{background:var(--primary-dim);color:var(--text-primary)}
+.pv-seg button:focus-visible{outline:2px solid var(--border-focus);outline-offset:-2px}
+.pv-frame{position:relative;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--bg-canvas)}
+.pv-h{margin:0 0 4px;font:600 20px/28px var(--font-sans)}
+.pv-p{margin:0 0 20px;color:var(--text-muted);font:400 13px/18px var(--font-sans)}
+.pv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.pv-card{padding:14px;border-radius:var(--radius-md);background:var(--bg-surface);box-shadow:var(--shadow-hairline)}
+.pv-line{height:8px;border-radius:4px;background:var(--border-strong);opacity:.5;margin-top:10px}
+.pv-dot{width:28px;height:28px;border-radius:var(--radius-pill);background:var(--color-primary)}
+.pv-msg{max-width:78%;padding:10px 14px;border-radius:var(--radius-lg);background:var(--bg-surface);box-shadow:var(--shadow-hairline);margin:0 0 10px;font-size:15px}
+.pv-msg.me{margin-left:auto;background:var(--primary-dim)}
+.pv-row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+</style></head><body>
+<div id="root"></div>
+<script>
+(function(){
+  var h=React.createElement, U=window.AgentSamUI;
+  function Theme(){
+    var s=React.useState(document.documentElement.getAttribute('data-theme')||'dark'),t=s[0],set=s[1];
+    function apply(v){document.documentElement.setAttribute('data-theme',v);set(v)}
+    return h('div',{className:'pv-bar'},h('div',{className:'pv-seg',role:'group','aria-label':'Theme'},
+      ['dark','light','graphite'].map(function(v){return h('button',{key:v,type:'button','aria-pressed':t===v?'true':'false',onClick:function(){apply(v)}},({dark:'Slate',light:'Light',graphite:'Graphite'})[v])})));
+  }
+  window.__Theme=Theme;
+  window.__page=function(title,sub){return h('div',null,h('h1',{className:'pv-h'},title),h('p',{className:'pv-p'},sub),
+    h('div',{className:'pv-grid'},[0,1,2,3,4,5].map(function(i){return h('div',{className:'pv-card',key:i},h('div',{className:'pv-dot'}),h('div',{className:'pv-line',style:{width:'70%'}}),h('div',{className:'pv-line',style:{width:'45%'}}))})))};
+})();
+</script>
+<script>
+(function(){
+var h=React.createElement,U=window.AgentSamUI,Theme=window.__Theme,S=React.useState;
+function times(){var o=[];for(var m=0;m<24*60;m+=15){var hr=Math.floor(m/60),mi=m%60,hh=hr%12===0?12:hr%12,l=hh+':'+(mi<10?'0':'')+mi+(hr>=12?' PM':' AM');o.push({value:l,label:l})}return o}
+var REPEAT=['Interval','Daily','Weekdays','Weekly','Monthly','Custom'].map(function(x){return{value:x,label:x}});
+var END=['Never','After 5 runs','After 10 runs','On a date'].map(function(x){return{value:x,label:x}});
+var ZONE=['Central Time','Eastern Time','Mountain Time','Pacific Time','UTC'].map(function(x){return{value:x,label:x}});
+var MODEL=['Default model','Fast','Balanced','Deep reasoning','Long context','Code','Vision','Audio','Tools only','Local','Custom A','Custom B'].map(function(x){return{value:x,label:x}});
+var EFFORT=['Low','Medium','High'].map(function(x){return{value:x,label:x}});
+function App(){
+  var _a=S(true),repeat=_a[0],setRepeat=_a[1],_b=S('Daily'),r=_b[0],setR=_b[1],_c=S('8:00 AM'),t=_c[0],setT=_c[1],_d=S('Never'),e=_d[0],setE=_d[1],
+      _e=S(true),adv=_e[0],setAdv=_e[1],_f=S('Central Time'),z=_f[0],setZ=_f[1],_g=S('Default model'),m=_g[0],setM=_g[1],_h=S('Medium'),ef=_h[0],setEf=_h[1];
+  return h('div',null,h(Theme),h('div',{className:'pv-row'},
+    h('div',{className:'pv-frame',style:{flex:'1 1 420px',padding:20,minHeight:620}},
+      h('p',{className:'pv-p',style:{margin:'0 0 8px'}},'Settings rows. The list under each opens at the same height.'),
+      h('div',{className:'as-stack'},
+        h('div',{className:'as-setting-card'},
+          h('div',{className:'as-setting-row'},h('span',{className:'as-setting-label'},'Repeat task'),h(U.Switch,{label:'Repeat task',checked:repeat,onChange:setRepeat})),
+          repeat?h(U.Select,{label:'Repeat',value:r,options:REPEAT,onChange:setR}):null,
+          repeat?h(U.Select,{label:'Time',value:t,options:times(),onChange:setT}):null,
+          repeat?h(U.Select,{label:'End repeat',value:e,options:END,onChange:setE}):null),
+        h('div',null,h('button',{type:'button',className:'as-collapse-btn','aria-expanded':adv?'true':'false',onClick:function(){setAdv(!adv)}},'Advanced',h(U.Icon,{name:adv?'chevron-down':'chevron-right',size:16}))),
+        adv?h('div',{className:'as-setting-card'},
+          h(U.Select,{label:'Time zone',value:z,options:ZONE,onChange:setZ}),
+          h(U.Select,{label:'Model',value:m,options:MODEL,onChange:setM}),
+          h(U.Select,{label:'Effort',value:ef,options:EFFORT,onChange:setEf})):null)),
+    h('div',{className:'pv-frame',style:{flex:'1 1 300px',padding:20,minHeight:260}},
+      h('p',{className:'pv-p',style:{margin:'0 0 8px'}},'Field variant, for forms.'),
+      h('label',{className:'as-field-label'},'Time zone'),
+      h(U.Select,{variant:'field',value:z,options:ZONE,onChange:setZ})))); 
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+})();
+</script>
+</body></html>

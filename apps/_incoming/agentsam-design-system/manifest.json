@@ -1,0 +1,651 @@
+{
+  "manifestVersion": 3,
+  "name": "AgentSam",
+  "namespace": "AgentSamUI",
+  "files": [
+    "assets/Companions/README.md",
+    "assets/Marks/README.md",
+    "assets/Navigation/README.md",
+    "assets/Plugins/README.md",
+    "components/CodeSurface/README.md",
+    "components/Companion/README.md",
+    "components/Controls/README.md",
+    "components/Dialog/README.md",
+    "components/HomeSurface/README.md",
+    "components/Icons/README.md",
+    "components/MentionList/README.md",
+    "components/Menu/README.md",
+    "components/MobileNav/README.md",
+    "components/MobileSurface/README.md",
+    "components/NavRail/README.md",
+    "components/Select/README.md",
+    "components/States/README.md",
+    "components/bundle.css",
+    "components/bundle.js",
+    "components/index.d.ts",
+    "theme/cms_themes.json",
+    "tokens.css"
+  ],
+  "libraries": [
+    {
+      "name": "react",
+      "version": "18",
+      "global": "React"
+    },
+    {
+      "name": "react-dom",
+      "version": "18",
+      "global": "ReactDOM"
+    }
+  ],
+  "components": [
+    {
+      "name": "NavRail",
+      "group": "Navigation",
+      "summary": "The desktop side navigation for AgentSam Local Studio: a 56px icon rail with one icon per route."
+    },
+    {
+      "name": "MobileNav",
+      "group": "Navigation",
+      "summary": "The phone navigation: one glass bubble (44px, radius-pill) floats at the top left of the screen."
+    },
+    {
+      "name": "Menu",
+      "group": "Overlays",
+      "summary": "A dropdown or context menu."
+    },
+    {
+      "name": "Dialog",
+      "group": "Overlays",
+      "summary": "A modal dialog with three variants. default is a solid bg-elevated card with radius-xl. glass uses glass-fill-strong with blur-lg and is for confirmations over…"
+    },
+    {
+      "name": "Select",
+      "group": "Overlays",
+      "summary": "A setting row (or boxed field) that opens the same scrolling list as every menu: seven rows, then it scrolls, opening on the current choice with a check at the…"
+    },
+    {
+      "name": "Companion",
+      "group": "Chat",
+      "summary": "The companion: the AgentSam character that floats at the top centre of the chat thread, with its name in a small glass pill underneath."
+    },
+    {
+      "name": "Controls",
+      "group": "Controls",
+      "summary": "The control set for the new surface: Button (variant: primary, danger, ghost or default; size: sm, md, lg; icon; block), GlassButton and GlassPill for controls…"
+    },
+    {
+      "name": "MobileSurface",
+      "group": "Mobile",
+      "summary": "The phone surface: the pieces that make AgentSam's phone layout flat and quiet."
+    },
+    {
+      "name": "CodeSurface",
+      "group": "Mobile",
+      "summary": "The agent-work surface on the phone: the + menu, the approvals sheet and the workspace picker."
+    },
+    {
+      "name": "HomeSurface",
+      "group": "Home",
+      "summary": "Desktop Home with the co-worker (pet / agent) panel open, built from SiteStatus, HomeComposer, ResumeList, QuickAccess, TemplateRail, CategoryRow and CoworkerP…"
+    },
+    {
+      "name": "Icons",
+      "group": "Iconography",
+      "summary": "The AgentSam UI glyph set and the official AS mark."
+    },
+    {
+      "name": "MentionList",
+      "group": "Overlays",
+      "summary": "MentionList is the list that opens above the composer when you type @."
+    },
+    {
+      "name": "States",
+      "group": "Controls",
+      "summary": "Interaction states for the shared controls, in all three colorways (Slate, Light, Graphite)."
+    }
+  ],
+  "assetGroups": [
+    {
+      "name": "Marks",
+      "order": [
+        "AgentSam-Mark.svg",
+        "AgentSam-Mark-White.svg",
+        "agentsam-mark-on-light.svg",
+        "agentsam-terminal.svg",
+        "agentsam-code.svg",
+        "custom-cloud-code-si-mono-white.svg",
+        "custom-cloud-code-si-mono-black.svg"
+      ],
+      "files": [
+        {
+          "path": "assets/Marks/AgentSam-Mark.svg",
+          "id": "045240cd6e032876c8b46167feda5947"
+        },
+        {
+          "path": "assets/Marks/AgentSam-Mark-White.svg",
+          "id": "3b7a5690d2b0014d5e2d60f5f43bb42e"
+        },
+        {
+          "path": "assets/Marks/agentsam-mark-on-light.svg",
+          "id": "d0bbdef8906995cfa11036467c7c22f7"
+        },
+        {
+          "path": "assets/Marks/agentsam-terminal.svg",
+          "id": "b36fb755b40083935b7dd7ba3770f618"
+        },
+        {
+          "path": "assets/Marks/agentsam-code.svg",
+          "id": "6b98ff51e3c9525007a2efb874c44da1"
+        },
+        {
+          "path": "assets/Marks/custom-cloud-code-si-mono-white.svg",
+          "id": "2193e30b541a6afc734cc881f50482ad"
+        },
+        {
+          "path": "assets/Marks/custom-cloud-code-si-mono-black.svg",
+          "id": "e2113831a236193c2aeda926a281be3c"
+        }
+      ]
+    },
+    {
+      "name": "Navigation",
+      "tile": "s",
+      "order": [
+        "chats-icon.svg",
+        "cms-icon.svg",
+        "sites-icon.svg",
+        "library-icon.svg",
+        "growth-icon.svg",
+        "database-icon.svg",
+        "work-icon.svg",
+        "projects-icon.svg",
+        "analytics-icon.svg",
+        "terminal-icon.svg",
+        "apps-icon.svg",
+        "settings-icon.svg",
+        "themes-icon.svg"
+      ],
+      "files": [
+        {
+          "path": "assets/Navigation/chats-icon.svg",
+          "id": "b005ac641335ee0f569b48cfcfcfb2bc"
+        },
+        {
+          "path": "assets/Navigation/cms-icon.svg",
+          "id": "998531c436dd4e6d6bec38a5e44e5bf0"
+        },
+        {
+          "path": "assets/Navigation/sites-icon.svg",
+          "id": "9995804d4a75668137691e9c58902685"
+        },
+        {
+          "path": "assets/Navigation/library-icon.svg",
+          "id": "ef30f04cc74b2cec967cbbb34edc11d3"
+        },
+        {
+          "path": "assets/Navigation/growth-icon.svg",
+          "id": "7c3c2043905d917b58842c9bdf9ff039"
+        },
+        {
+          "path": "assets/Navigation/database-icon.svg",
+          "id": "99fff0a601f647b4dd532548e3ec8b08"
+        },
+        {
+          "path": "assets/Navigation/work-icon.svg",
+          "id": "271c100377cfe09fc5f1752e97cb2488"
+        },
+        {
+          "path": "assets/Navigation/projects-icon.svg",
+          "id": "d144bccf35ba90088116fb239d3cc90f"
+        },
+        {
+          "path": "assets/Navigation/analytics-icon.svg",
+          "id": "f54b222437f5edcc2e00e4912808ce07"
+        },
+        {
+          "path": "assets/Navigation/terminal-icon.svg",
+          "id": "cd5784a80d595ddf3d5071e75096d295"
+        },
+        {
+          "path": "assets/Navigation/apps-icon.svg",
+          "id": "57063db70b65261b14827ffb91293cbe"
+        },
+        {
+          "path": "assets/Navigation/settings-icon.svg",
+          "id": "8e372dd21bef26d5457b3212c99e4f3c"
+        },
+        {
+          "path": "assets/Navigation/themes-icon.svg",
+          "id": "2f508aa69830e81ae5371efbc1ddd3b9"
+        }
+      ]
+    },
+    {
+      "name": "Plugins",
+      "tile": "s",
+      "order": [
+        "design-system.svg",
+        "design-in-code.svg",
+        "agentsam-browser-tabs-512.png",
+        "agentsam-sketch-512.png",
+        "agentsam-create-image-512.png",
+        "agentsam-deep-research-512.png"
+      ],
+      "files": [
+        {
+          "path": "assets/Plugins/design-system.svg",
+          "id": "456ff85e2841e7bf861d422909a3bfec"
+        },
+        {
+          "path": "assets/Plugins/design-in-code.svg",
+          "id": "b14f038abfe89e700d94fc4860ff2ac4"
+        },
+        {
+          "path": "assets/Plugins/agentsam-browser-tabs-512.png",
+          "id": "985df996bd15c31eb7aa4ef76c499ca2"
+        },
+        {
+          "path": "assets/Plugins/agentsam-sketch-512.png",
+          "id": "50d54dc09be160b1a7f2180b662a3c7f"
+        },
+        {
+          "path": "assets/Plugins/agentsam-create-image-512.png",
+          "id": "0e85f1e3983480ca371b5d1183933b8c"
+        },
+        {
+          "path": "assets/Plugins/agentsam-deep-research-512.png",
+          "id": "35381b65303f2c26083ef47a63116606"
+        }
+      ]
+    },
+    {
+      "name": "Companions",
+      "order": [
+        "geaux-attention.png",
+        "geaux-avatar-128.png",
+        "geaux-error.png",
+        "geaux-icon-64.png",
+        "geaux-idle.png",
+        "geaux-resting.png",
+        "geaux-success.png",
+        "geaux-thinking.png",
+        "geaux-waiting.png",
+        "geaux-working.png",
+        "meaux-attention.png",
+        "meaux-avatar-128.png",
+        "meaux-error.png",
+        "meaux-icon-64.png",
+        "meaux-idle.png",
+        "meaux-resting.png",
+        "meaux-success.png",
+        "meaux-thinking.png",
+        "meaux-waiting.png",
+        "meaux-working.png"
+      ],
+      "files": [
+        {
+          "path": "assets/Companions/geaux-attention.png",
+          "id": "0e16acb288fbf2f1c98d18137644e441"
+        },
+        {
+          "path": "assets/Companions/geaux-avatar-128.png",
+          "id": "725ccbd9dff9f4372ff9ab08c32a716a"
+        },
+        {
+          "path": "assets/Companions/geaux-error.png",
+          "id": "5779a0817f840bc2cd47ecaa8980b1ef"
+        },
+        {
+          "path": "assets/Companions/geaux-icon-64.png",
+          "id": "6d6da291b3f87e647817a7f68f2f1321"
+        },
+        {
+          "path": "assets/Companions/geaux-idle.png",
+          "id": "6f8f41d3663be4be76431cd7133c45b8"
+        },
+        {
+          "path": "assets/Companions/geaux-resting.png",
+          "id": "f67fe411e0264e8080616d2122d87fef"
+        },
+        {
+          "path": "assets/Companions/geaux-success.png",
+          "id": "7145f4886b524e387522459da3a81112"
+        },
+        {
+          "path": "assets/Companions/geaux-thinking.png",
+          "id": "a3f55a63044a2c383d93e4af8c176051"
+        },
+        {
+          "path": "assets/Companions/geaux-waiting.png",
+          "id": "c5c7a9efa2b41473c8a837b09fe838fa"
+        },
+        {
+          "path": "assets/Companions/geaux-working.png",
+          "id": "93f7c2e446f0e07a0381bf475ccaf624"
+        },
+        {
+          "path": "assets/Companions/meaux-attention.png",
+          "id": "d9aeee2080d650cc0940796cb789837b"
+        },
+        {
+          "path": "assets/Companions/meaux-avatar-128.png",
+          "id": "44242bccdc767e3211d09da6ecf9fccf"
+        },
+        {
+          "path": "assets/Companions/meaux-error.png",
+          "id": "5e4c51ddc95128a75ffe3346517326f9"
+        },
+        {
+          "path": "assets/Companions/meaux-icon-64.png",
+          "id": "7cb13aa66bd708156e3fbce612a0739c"
+        },
+        {
+          "path": "assets/Companions/meaux-idle.png",
+          "id": "15309988bfbcfe4af9ec943d3f7f112a"
+        },
+        {
+          "path": "assets/Companions/meaux-resting.png",
+          "id": "85138c24316cb4cbf4bf9acc84147750"
+        },
+        {
+          "path": "assets/Companions/meaux-success.png",
+          "id": "40468822d53e7bdb3c84427e76eb2dab"
+        },
+        {
+          "path": "assets/Companions/meaux-thinking.png",
+          "id": "e442ea072abf015237821313025d06d9"
+        },
+        {
+          "path": "assets/Companions/meaux-waiting.png",
+          "id": "adbc87b876fad3470777c4407b165720"
+        },
+        {
+          "path": "assets/Companions/meaux-working.png",
+          "id": "aa8c422945fa91703080268eaa5ea4c9"
+        }
+      ]
+    }
+  ],
+  "storage": {
+    "files": {
+      "assets/Companions/geaux-attention.png": {
+        "store": "blob",
+        "id": "0e16acb288fbf2f1c98d18137644e441",
+        "bytes": 138443,
+        "type": "image/png"
+      },
+      "assets/Companions/geaux-avatar-128.png": {
+        "store": "blob",
+        "id": "725ccbd9dff9f4372ff9ab08c32a716a",
+        "bytes": 21874,
+        "type": "image/png"
+      },
+      "assets/Companions/geaux-error.png": {
+        "store": "blob",
+        "id": "5779a0817f840bc2cd47ecaa8980b1ef",
+        "bytes": 235214,
+        "type": "image/png"
+      },
+      "assets/Companions/geaux-icon-64.png": {
+        "store": "blob",
+        "id": "6d6da291b3f87e647817a7f68f2f1321",
+        "bytes": 6473,
+        "type": "image/png"
+      },
+      "assets/Companions/geaux-idle.png": {
+        "store": "blob",
+        "id": "6f8f41d3663be4be76431cd7133c45b8",
+        "bytes": 188657,
+        "type": "image/png"
+      },
+      "assets/Companions/geaux-resting.png": {
+        "store": "blob",
+        "id": "f67fe411e0264e8080616d2122d87fef",
+        "bytes": 71968,
+        "type": "image/png"
+      },
+      "assets/Companions/geaux-success.png": {
+        "store": "blob",
+        "id": "7145f4886b524e387522459da3a81112",
+        "bytes": 184623,
+        "type": "image/png"
+      },
+      "assets/Companions/geaux-thinking.png": {
+        "store": "blob",
+        "id": "a3f55a63044a2c383d93e4af8c176051",
+        "bytes": 182633,
+        "type": "image/png"
+      },
+      "assets/Companions/geaux-waiting.png": {
+        "store": "blob",
+        "id": "c5c7a9efa2b41473c8a837b09fe838fa",
+        "bytes": 183900,
+        "type": "image/png"
+      },
+      "assets/Companions/geaux-working.png": {
+        "store": "blob",
+        "id": "93f7c2e446f0e07a0381bf475ccaf624",
+        "bytes": 188652,
+        "type": "image/png"
+      },
+      "assets/Companions/meaux-attention.png": {
+        "store": "blob",
+        "id": "d9aeee2080d650cc0940796cb789837b",
+        "bytes": 170551,
+        "type": "image/png"
+      },
+      "assets/Companions/meaux-avatar-128.png": {
+        "store": "blob",
+        "id": "44242bccdc767e3211d09da6ecf9fccf",
+        "bytes": 19277,
+        "type": "image/png"
+      },
+      "assets/Companions/meaux-error.png": {
+        "store": "blob",
+        "id": "5e4c51ddc95128a75ffe3346517326f9",
+        "bytes": 171321,
+        "type": "image/png"
+      },
+      "assets/Companions/meaux-icon-64.png": {
+        "store": "blob",
+        "id": "7cb13aa66bd708156e3fbce612a0739c",
+        "bytes": 5075,
+        "type": "image/png"
+      },
+      "assets/Companions/meaux-idle.png": {
+        "store": "blob",
+        "id": "15309988bfbcfe4af9ec943d3f7f112a",
+        "bytes": 151330,
+        "type": "image/png"
+      },
+      "assets/Companions/meaux-resting.png": {
+        "store": "blob",
+        "id": "85138c24316cb4cbf4bf9acc84147750",
+        "bytes": 172548,
+        "type": "image/png"
+      },
+      "assets/Companions/meaux-success.png": {
+        "store": "blob",
+        "id": "40468822d53e7bdb3c84427e76eb2dab",
+        "bytes": 187363,
+        "type": "image/png"
+      },
+      "assets/Companions/meaux-thinking.png": {
+        "store": "blob",
+        "id": "e442ea072abf015237821313025d06d9",
+        "bytes": 162187,
+        "type": "image/png"
+      },
+      "assets/Companions/meaux-waiting.png": {
+        "store": "blob",
+        "id": "adbc87b876fad3470777c4407b165720",
+        "bytes": 157393,
+        "type": "image/png"
+      },
+      "assets/Companions/meaux-working.png": {
+        "store": "blob",
+        "id": "aa8c422945fa91703080268eaa5ea4c9",
+        "bytes": 170657,
+        "type": "image/png"
+      },
+      "assets/Marks/AgentSam-Mark-White.svg": {
+        "store": "blob",
+        "id": "3b7a5690d2b0014d5e2d60f5f43bb42e",
+        "bytes": 1250,
+        "type": "image/svg+xml"
+      },
+      "assets/Marks/AgentSam-Mark.svg": {
+        "store": "blob",
+        "id": "045240cd6e032876c8b46167feda5947",
+        "bytes": 1506,
+        "type": "image/svg+xml"
+      },
+      "assets/Marks/agentsam-code.svg": {
+        "store": "blob",
+        "id": "6b98ff51e3c9525007a2efb874c44da1",
+        "bytes": 461,
+        "type": "image/svg+xml"
+      },
+      "assets/Marks/agentsam-mark-on-light.svg": {
+        "store": "blob",
+        "id": "d0bbdef8906995cfa11036467c7c22f7",
+        "bytes": 1250,
+        "type": "image/svg+xml"
+      },
+      "assets/Marks/agentsam-terminal.svg": {
+        "store": "blob",
+        "id": "b36fb755b40083935b7dd7ba3770f618",
+        "bytes": 204,
+        "type": "image/svg+xml"
+      },
+      "assets/Marks/custom-cloud-code-si-mono-black.svg": {
+        "store": "blob",
+        "id": "e2113831a236193c2aeda926a281be3c",
+        "bytes": 1068,
+        "type": "image/svg+xml"
+      },
+      "assets/Marks/custom-cloud-code-si-mono-white.svg": {
+        "store": "blob",
+        "id": "2193e30b541a6afc734cc881f50482ad",
+        "bytes": 1068,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/analytics-icon.svg": {
+        "store": "blob",
+        "id": "f54b222437f5edcc2e00e4912808ce07",
+        "bytes": 230,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/apps-icon.svg": {
+        "store": "blob",
+        "id": "57063db70b65261b14827ffb91293cbe",
+        "bytes": 536,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/chats-icon.svg": {
+        "store": "blob",
+        "id": "b005ac641335ee0f569b48cfcfcfb2bc",
+        "bytes": 311,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/cms-icon.svg": {
+        "store": "blob",
+        "id": "998531c436dd4e6d6bec38a5e44e5bf0",
+        "bytes": 326,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/database-icon.svg": {
+        "store": "blob",
+        "id": "99fff0a601f647b4dd532548e3ec8b08",
+        "bytes": 326,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/growth-icon.svg": {
+        "store": "blob",
+        "id": "7c3c2043905d917b58842c9bdf9ff039",
+        "bytes": 235,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/library-icon.svg": {
+        "store": "blob",
+        "id": "ef30f04cc74b2cec967cbbb34edc11d3",
+        "bytes": 370,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/projects-icon.svg": {
+        "store": "blob",
+        "id": "d144bccf35ba90088116fb239d3cc90f",
+        "bytes": 309,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/settings-icon.svg": {
+        "store": "blob",
+        "id": "8e372dd21bef26d5457b3212c99e4f3c",
+        "bytes": 254,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/sites-icon.svg": {
+        "store": "blob",
+        "id": "9995804d4a75668137691e9c58902685",
+        "bytes": 328,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/terminal-icon.svg": {
+        "store": "blob",
+        "id": "cd5784a80d595ddf3d5071e75096d295",
+        "bytes": 223,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/themes-icon.svg": {
+        "store": "blob",
+        "id": "2f508aa69830e81ae5371efbc1ddd3b9",
+        "bytes": 257,
+        "type": "image/svg+xml"
+      },
+      "assets/Navigation/work-icon.svg": {
+        "store": "blob",
+        "id": "271c100377cfe09fc5f1752e97cb2488",
+        "bytes": 346,
+        "type": "image/svg+xml"
+      },
+      "assets/Plugins/agentsam-browser-tabs-512.png": {
+        "store": "blob",
+        "id": "985df996bd15c31eb7aa4ef76c499ca2",
+        "bytes": 148151,
+        "type": "image/png"
+      },
+      "assets/Plugins/agentsam-create-image-512.png": {
+        "store": "blob",
+        "id": "0e85f1e3983480ca371b5d1183933b8c",
+        "bytes": 185552,
+        "type": "image/png"
+      },
+      "assets/Plugins/agentsam-deep-research-512.png": {
+        "store": "blob",
+        "id": "35381b65303f2c26083ef47a63116606",
+        "bytes": 175260,
+        "type": "image/png"
+      },
+      "assets/Plugins/agentsam-sketch-512.png": {
+        "store": "blob",
+        "id": "50d54dc09be160b1a7f2180b662a3c7f",
+        "bytes": 170026,
+        "type": "image/png"
+      },
+      "assets/Plugins/design-in-code.svg": {
+        "store": "blob",
+        "id": "b14f038abfe89e700d94fc4860ff2ac4",
+        "bytes": 1365,
+        "type": "image/svg+xml"
+      },
+      "assets/Plugins/design-system.svg": {
+        "store": "blob",
+        "id": "456ff85e2841e7bf861d422909a3bfec",
+        "bytes": 1179,
+        "type": "image/svg+xml"
+      }
+    },
+    "blobBytesUsed": 3462530
+  }
+}

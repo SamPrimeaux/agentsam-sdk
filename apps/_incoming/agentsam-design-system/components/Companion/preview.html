@@ -1,0 +1,64 @@
+<!-- @dsCard group="Chat" height=720 subtitle="The companion sits top centre of the thread" -->
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;background:var(--bg-canvas);color:var(--text-primary);font:400 15px/22px var(--font-sans)}
+body{padding:16px;box-sizing:border-box}
+*{box-sizing:border-box}
+.pv-bar{display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px}
+.pv-seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:var(--radius-md);overflow:hidden}
+.pv-seg button{border:0;background:var(--bg-surface);color:var(--text-muted);font:500 13px/18px var(--font-sans);padding:6px 12px;cursor:pointer}
+.pv-seg button[aria-pressed="true"]{background:var(--primary-dim);color:var(--text-primary)}
+.pv-seg button:focus-visible{outline:2px solid var(--border-focus);outline-offset:-2px}
+.pv-frame{position:relative;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--bg-canvas)}
+.pv-h{margin:0 0 4px;font:600 20px/28px var(--font-sans)}
+.pv-p{margin:0 0 20px;color:var(--text-muted);font:400 13px/18px var(--font-sans)}
+.pv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.pv-card{padding:14px;border-radius:var(--radius-md);background:var(--bg-surface);box-shadow:var(--shadow-hairline)}
+.pv-line{height:8px;border-radius:4px;background:var(--border-strong);opacity:.5;margin-top:10px}
+.pv-dot{width:28px;height:28px;border-radius:var(--radius-pill);background:var(--color-primary)}
+.pv-msg{max-width:78%;padding:10px 14px;border-radius:var(--radius-lg);background:var(--bg-surface);box-shadow:var(--shadow-hairline);margin:0 0 10px;font-size:15px}
+.pv-msg.me{margin-left:auto;background:var(--primary-dim)}
+.pv-row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+</style></head><body>
+<div id="root"></div>
+<script>
+(function(){
+  var h=React.createElement, U=window.AgentSamUI;
+  function Theme(){
+    var s=React.useState(document.documentElement.getAttribute('data-theme')||'dark'),t=s[0],set=s[1];
+    function apply(v){document.documentElement.setAttribute('data-theme',v);set(v)}
+    return h('div',{className:'pv-bar'},h('div',{className:'pv-seg',role:'group','aria-label':'Theme'},
+      ['dark','light','graphite'].map(function(v){return h('button',{key:v,type:'button','aria-pressed':t===v?'true':'false',onClick:function(){apply(v)}},({dark:'Slate',light:'Light',graphite:'Graphite'})[v])})));
+  }
+  window.__Theme=Theme;
+  window.__page=function(title,sub){return h('div',null,h('h1',{className:'pv-h'},title),h('p',{className:'pv-p'},sub),
+    h('div',{className:'pv-grid'},[0,1,2,3,4,5].map(function(i){return h('div',{className:'pv-card',key:i},h('div',{className:'pv-dot'}),h('div',{className:'pv-line',style:{width:'70%'}}),h('div',{className:'pv-line',style:{width:'45%'}}))})))};
+})();
+</script>
+<script>
+(function(){
+var h=React.createElement,U=window.AgentSamUI,Theme=window.__Theme,S=React.useState,R=React.useRef,E=React.useEffect;
+function Chat(props){
+  var _s=S('idle'),state=_s[0],setState=_s[1],_c=S('geaux'),cid=_c[0],setCid=_c[1],_m=S([{me:false,t:'Pick up where we left off: the template payloads and the library picker.'},{me:true,t:'Open the library and show me what is saved.'},{me:false,t:'Your saved work is in the Artifacts catalog. I can point the picker at the same list.'}]),msgs=_m[0],setMsgs=_m[1],_v=S(''),val=_v[0],setVal=_v[1];
+  var timers=R([]); E(function(){return function(){timers.current.forEach(clearTimeout)}},[]);
+  function later(fn,ms){timers.current.push(setTimeout(fn,ms))}
+  function send(e){e.preventDefault(); if(!val.trim()) return; setMsgs(msgs.concat([{me:true,t:val}])); setVal(''); setState('thinking'); later(function(){setState('working')},1300); later(function(){setState('success'); setMsgs(function(m){return m.concat([{me:false,t:'Done. The picker now reads the same catalog.'}])})},3200); later(function(){setState('idle')},5200)}
+  return h('div',{className:'as-chat',style:props.style},
+    h(U.CompanionSlot,{id:cid,state:state,size:props.size}),
+    h('div',{className:'as-chat-thread'},h('div',{className:'as-chat-col'},msgs.map(function(m,i){return h('div',{key:i,className:'as-msg '+(m.me?'is-user':'is-ai')},m.t)}))),
+    h('form',{className:'as-composer',onSubmit:send},h('button',{type:'button',className:'as-icon-btn','aria-label':'Add'},h(U.Icon,{name:'plus',size:20})),
+      h('input',{value:val,onChange:function(e){setVal(e.target.value)},placeholder:'Send a message','aria-label':'Message'}),
+      h('button',{type:'submit',className:'as-send','aria-label':'Send'},h(U.Icon,{name:'chevron-right',size:18}))),
+    props.controls?h('div',{style:{padding:'0 16px 16px',display:'flex',flexDirection:'column',gap:8,alignItems:'center'}},
+      h('div',{className:'as-chips',role:'group','aria-label':'Companion state'},U.COMPANION_STATES.map(function(s){return h('button',{key:s,type:'button',className:'as-chip','aria-pressed':state===s?'true':'false',onClick:function(){setState(s)}},s)})),
+      h('div',{className:'as-chips',role:'group','aria-label':'Companion'},['geaux','meaux'].map(function(c){return h('button',{key:c,type:'button',className:'as-chip','aria-pressed':cid===c?'true':'false',onClick:function(){setCid(c)}},U.COMPANIONS[c].name)}))):null);
+}
+function App(){
+  return h('div',null,h(Theme),h('div',{className:'pv-row'},
+    h('div',{className:'pv-frame',style:{flex:'1 1 560px',height:600,display:'flex'}},h(Chat,{controls:true})),
+    h('div',{className:'pv-frame',style:{flex:'0 0 300px',height:600,display:'flex'}},h(Chat,{size:40}))));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+})();
+</script>
+</body></html>

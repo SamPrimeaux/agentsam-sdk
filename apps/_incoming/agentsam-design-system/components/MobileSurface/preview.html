@@ -1,0 +1,130 @@
+<!-- @dsCard group="Mobile" height=930 subtitle="iPhone 13 Pro, 390 x 844: Home, Code, More (real routes), drawer, Library, co-worker" -->
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;background:var(--bg-surface);color:var(--text-primary);font:400 15px/22px var(--font-sans)}
+body{padding:16px 20px 24px;box-sizing:border-box}
+*{box-sizing:border-box}
+.pv-bar{display:flex;justify-content:flex-end;margin-bottom:12px}
+.pv-seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:var(--radius-md);overflow:hidden}
+.pv-seg button{border:0;background:var(--bg-surface);color:var(--text-muted);font:500 13px/18px var(--font-sans);padding:6px 12px;cursor:pointer}
+.pv-seg button[aria-pressed="true"]{background:var(--primary-dim);color:var(--text-primary)}
+.pv-seg button:focus-visible{outline:2px solid var(--border-focus);outline-offset:-2px}
+.pv-row{display:flex;gap:28px;align-items:flex-start;flex-wrap:nowrap}
+.pv-cap{margin:0 0 8px;color:var(--text-muted);font:500 13px/18px var(--font-sans)}
+.hello{flex:1;display:grid;place-content:center;gap:2px;text-align:center;padding-bottom:150px}
+.hello b{font:500 20px/28px var(--font-sans)} .hello span{color:var(--text-secondary);font-size:20px;line-height:28px}
+</style></head><body>
+<div id="root"></div>
+<script>
+(function(){
+var h=React.createElement,U=window.AgentSamUI,S=React.useState,I=U.Icon;
+var THUMB='data:image/svg+xml;utf8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200"><rect width="320" height="200" fill="#1c1f26"/><rect x="14" y="14" width="292" height="20" rx="6" fill="#2e3139"/><rect x="14" y="46" width="90" height="140" rx="8" fill="#2e3139"/><rect x="114" y="46" width="192" height="64" rx="8" fill="#353840"/><rect x="114" y="120" width="92" height="66" rx="8" fill="#506aab"/><rect x="214" y="120" width="92" height="66" rx="8" fill="#2e3139"/></svg>');
+var FILES=[
+ {id:'a',icon:'image',height:210},
+ {id:'b',thumb:THUMB,height:130},
+ {id:'c',name:'Brand notes',kind:'Markdown',icon:'file',tone:'info',height:150},
+ {id:'d',name:'Platform kit',kind:'Zip archive',icon:'file',height:140},
+ {id:'e',name:'Companion pack',kind:'Zip archive',icon:'file',height:150},
+ {id:'f',name:'Launch plan',kind:'Page',icon:'page',tone:'success',height:120}
+];
+var TABS=[{id:'images',label:'Images',icon:'image'},{id:'videos',label:'Videos',icon:'video'},{id:'models',label:'Models',icon:'cube'},{id:'files',label:'All files'}];
+var CREATE=[{type:'label',label:'Create'},{label:'Upload files',icon:'upload'},{label:'New folder',icon:'folder'}];
+var ADD=[{label:'Add photos or files',icon:'upload'},{label:'Take a photo',icon:'camera'},{label:'From Library',icon:'library'}];
+var RESUME=[{id:'r1',title:'Theme editor polish',meta:'Chat, 2 hours ago',icon:'chats',tone:'primary'},{id:'r2',title:'Online Store header',meta:'Edited yesterday',icon:'store',tone:'warning'},{id:'r3',title:'Unisex Heavy Cotton T-Shirt',meta:'Product draft',icon:'cube',tone:'info'}];
+var QUICK=[{id:'q1',title:'Customize theme',description:'Edit pages, sections and brand settings',icon:'themes',tone:'primary'},{id:'q2',title:'Products & inventory',description:'Manage catalog, versions and inventory',icon:'cube',tone:'info'},{id:'q3',title:'Content & media',description:'Browse assets, collections and content',icon:'image',tone:'accent'},{id:'q4',title:'CAD Creator',description:'Drafting, modeling and BIM workspace',icon:'layout',tone:'success'}];
+var TPL=[{id:'t1',category:'Digital Products',title:'Prototype',description:'Clickable & interactive',icon:'goal',tone:'primary'},{id:'t2',category:'Digital Products',title:'Product wireframe',description:'Lo-fi screens & flows',icon:'page',tone:'info'},{id:'t3',category:'Digital Products',title:'Component set',description:'Reusable UI pieces',icon:'cube',tone:'accent'}];
+function Hdr(p){return h(U.TopBar,{leading:p.leading,title:p.title,trailing:p.trailing})}
+function Menus(onMenu,onSettings){return [h(U.GlassButton,{key:'m',icon:'menu',label:'Open menu',dot:true,onClick:onMenu}),h(U.GlassButton,{key:'s',icon:'settings',label:'Settings',onClick:onSettings})]}
+function LibraryScreen(p){
+  var _t=S('images'),t=_t[0],setT=_t[1];
+  return h(React.Fragment,null,
+   h(Hdr,{leading:h(U.GlassButton,{icon:'chevron-left',label:'Back',onClick:p.onBack}),title:'Library',trailing:h(U.GlassPill,{label:'Library actions',actions:[{icon:'plus',label:'Create',menu:CREATE,width:262,defaultOpen:p.menuOpen},{icon:'more',label:'More'}]})}),
+   h(U.PillTabs,{tabs:TABS,value:t,onChange:setT}),
+   h('div',{className:'as-screen-body'},h(U.FileGrid,{items:FILES})),
+   h(U.FloatingSearch,{placeholder:'Search'}));
+}
+function GroupScreen(p){
+  var r=U.ROUTES.filter(function(x){return x.id===p.id})[0],items=[];
+  r.menu.forEach(function(g){g.items.forEach(function(i){items.push(i)})});
+  return h(React.Fragment,null,
+   h(Hdr,{leading:h(U.GlassButton,{icon:'chevron-left',label:'Back',onClick:p.onBack}),title:r.label}),
+   h('div',{className:'as-screen-body'},items.map(function(i){return h(U.ListRow,{key:i.id,title:i.label,icon:i.icon,tone:'primary'})})),
+   h(U.FloatingSearch,{placeholder:'Search'}));
+}
+function HomeScreen(p){
+  return h(React.Fragment,null,
+   h(Hdr,{leading:h(U.GlassButton,{icon:'menu',label:'Open menu',dot:true,onClick:p.onMenu}),trailing:h(U.GlassButton,{icon:'settings',label:'Settings',onClick:p.onSettings})}),
+   h('div',{className:'as-screen-body as-home-body'},
+     h('h1',{className:'as-home-title'},'Your store is taking shape.',h('span',null,'What would you like to work on next?')),
+     h(U.SiteStatus,{name:'Your website',url:'inneranimalmedia.com',actions:[{label:'Edit theme',variant:'primary'}]}),
+     h(U.ResumeList,{items:RESUME}),
+     h(U.QuickAccess,{title:'Quick access',items:QUICK}),
+     h(U.TemplateRail,{title:'Templates',items:TPL})),
+   h(U.Composer,{placeholder:'Ask AgentSam',addMenu:ADD}));
+}
+function CodeScreen(p){
+  return h(React.Fragment,null,
+   h(Hdr,{leading:h(U.GlassButton,{icon:'menu',label:'Open menu',dot:true,onClick:p.onMenu}),trailing:h(U.GlassButton,{icon:'users',label:'Co-worker',onClick:p.onCowork})}),
+   h('div',{className:'hello'},h('b',null,'What should we build?'),h('span',null,'Code · Build · Integrate · Automate · Deploy')),
+   h(U.Composer,{placeholder:'Build, repair, or review something...',addMenu:U.ADD_OPTIONS,approval:{label:'Approve for me'}}));
+}
+function CoworkScreen(p){
+  return h(React.Fragment,null,
+   h(Hdr,{leading:h(U.GlassButton,{icon:'chevron-left',label:'Back',onClick:p.onBack}),title:'Co-worker'}),
+   h(U.CoworkerPanel,{id:'meaux',state:p.state||'idle',suggestions:['Update the homepage','Add a product','Check inventory'],placeholder:'Ask AgentSam',addMenu:ADD,model:{label:'muse-ember-1.0',effort:'Low'}}));
+}
+function MoreScreen(p){
+  return h(React.Fragment,null,
+   h(Hdr,{leading:h(U.GlassButton,{icon:'menu',label:'Open menu',dot:true,onClick:p.onMenu}),trailing:h(U.GlassButton,{icon:'settings',label:'Settings',onClick:p.onSettings})}),
+   h('div',{className:'as-screen-body'},h(U.DestinationGrid,{onOpen:p.onOpen})),
+   h(U.FloatingSearch,{placeholder:'Search'}));
+}
+function SettingsScreen(p){
+  var a=S(true),b=S(false),c=S(true),d=S('meaux'),e=S('daily');
+  return h(React.Fragment,null,
+   h(Hdr,{leading:h(U.GlassButton,{icon:'chevron-left',label:'Back',onClick:p.onBack}),title:'Settings'}),
+   h('div',{className:'as-screen-body'},
+    h('p',{className:'as-phone-section'},'Co-worker'),
+    h('div',{style:{padding:'0 20px'}},h(U.SettingsCard,null,
+      h(U.SettingRow,{label:'Show co-worker'},h(U.Switch,{checked:a[0],onChange:a[1],label:'Show co-worker'})),
+      h(U.SettingRow,{label:'Animate co-worker'},h(U.Switch,{checked:b[0],onChange:b[1],label:'Animate co-worker'})),
+      h(U.Select,{label:'Companion',value:d[0],onChange:d[1],options:[{value:'geaux',label:'Geaux'},{value:'meaux',label:'Meaux'}]}))),
+    h('p',{className:'as-phone-section'},'Notifications'),
+    h('div',{style:{padding:'0 20px'}},h(U.SettingsCard,null,
+      h(U.SettingRow,{label:'Task finished'},h(U.Switch,{checked:c[0],onChange:c[1],label:'Task finished'})),
+      h(U.Select,{label:'Daily summary',value:e[0],onChange:e[1],options:[{value:'off',label:'Off'},{value:'daily',label:'Daily'},{value:'weekly',label:'Weekly'}]})))));
+}
+function Live(){
+  var _t=S('home'),tab=_t[0],setTab=_t[1],_s=S(null),screen=_s[0],setScreen=_s[1],_d=S(false),dr=_d[0],setDr=_d[1];
+  function go(id){setScreen(null);setTab(id);setDr(false)}
+  var body,m=function(){setDr(true)},set=function(){setScreen('settings')};
+  if(screen==='library')body=h(LibraryScreen,{onBack:function(){setScreen(null)}});
+  else if(screen&&screen.indexOf('group:')===0)body=h(GroupScreen,{id:screen.slice(6),onBack:function(){setScreen(null)}});
+  else if(screen==='cowork')body=h(CoworkScreen,{onBack:function(){setScreen(null)}});
+  else if(screen==='settings')body=h(SettingsScreen,{onBack:function(){setScreen(null)}});
+  else if(tab==='home')body=h(HomeScreen,{onMenu:m,onSettings:set});
+  else if(tab==='code')body=h(CodeScreen,{onMenu:m,onCowork:function(){setScreen('cowork')}});
+  else body=h(MoreScreen,{onMenu:m,onSettings:set,onOpen:function(d){setScreen(d.id==='library'?'library':'group:'+d.id)}});
+  return h(U.PhoneFrame,{time:'12:25'},
+    body,
+    screen==='settings'||screen==='cowork'?null:h(U.Dock,{value:tab,onChange:go}),
+    h(U.SideDrawer,{open:dr,onClose:function(){setDr(false)},value:tab,
+      primary:[{id:'code',label:'Code',icon:'cloud'},{id:'primetech',label:'PrimeTech',icon:'cube'},{id:'home',label:'Home',icon:'home'}],
+      sections:[{label:'Pinned',items:[{id:'p1',label:'Theme editor polish',icon:'pin'},{id:'p2',label:'Local Studio terminal',icon:'pin'}]},{label:'Recents',items:[{id:'c1',label:'Brand pipeline',dot:true},{id:'c2',label:'Keys and secrets'},{id:'c3',label:'Template review',dot:true}]}],
+      onPick:function(it){if(it.id==='home'||it.id==='code')go(it.id);else if(it.id==='primetech'){setDr(false);setScreen('group:primetech')}else setDr(false)},
+      newLabel:'New chat',onNew:function(){go('code')},onSettings:function(){setDr(false);setScreen('settings')},onSearch:function(){setDr(false);go('more')}}));
+}
+function Theme(){
+  var s=S(document.documentElement.getAttribute('data-theme')||'dark'),t=s[0],set=s[1];
+  function apply(v){document.documentElement.setAttribute('data-theme',v);set(v)}
+  return h('div',{className:'pv-bar'},h('div',{className:'pv-seg',role:'group','aria-label':'Theme'},['dark','light','graphite'].map(function(v){return h('button',{key:v,type:'button','aria-pressed':t===v?'true':'false',onClick:function(){apply(v)}},({dark:'Slate',light:'Light',graphite:'Graphite'})[v])})));
+}
+function App(){
+  return h('div',null,h(Theme),h('div',{className:'pv-row'},
+    h('div',null,h('p',{className:'pv-cap'},'Live: Home, Code, More, drawer, Library'),h(Live)),
+    h('div',null,h('p',{className:'pv-cap'},'Library, Create menu open'),h(U.PhoneFrame,{time:'12:27'},h(LibraryScreen,{menuOpen:true}),h(U.Dock,{value:'more'}))),
+    h('div',null,h('p',{className:'pv-cap'},'Co-worker: the pet / agent, working'),h(U.PhoneFrame,{time:'12:28'},h(CoworkScreen,{state:'working'})))));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+})();
+</script></body></html>

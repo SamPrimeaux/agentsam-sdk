@@ -1,0 +1,55 @@
+<!-- @dsCard group="Overlays" height=520 subtitle="Seven rows, then it scrolls" -->
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;background:var(--bg-canvas);color:var(--text-primary);font:400 15px/22px var(--font-sans)}
+body{padding:16px;box-sizing:border-box}
+*{box-sizing:border-box}
+.pv-bar{display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px}
+.pv-seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:var(--radius-md);overflow:hidden}
+.pv-seg button{border:0;background:var(--bg-surface);color:var(--text-muted);font:500 13px/18px var(--font-sans);padding:6px 12px;cursor:pointer}
+.pv-seg button[aria-pressed="true"]{background:var(--primary-dim);color:var(--text-primary)}
+.pv-seg button:focus-visible{outline:2px solid var(--border-focus);outline-offset:-2px}
+.pv-frame{position:relative;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--bg-canvas)}
+.pv-h{margin:0 0 4px;font:600 20px/28px var(--font-sans)}
+.pv-p{margin:0 0 20px;color:var(--text-muted);font:400 13px/18px var(--font-sans)}
+.pv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.pv-card{padding:14px;border-radius:var(--radius-md);background:var(--bg-surface);box-shadow:var(--shadow-hairline)}
+.pv-line{height:8px;border-radius:4px;background:var(--border-strong);opacity:.5;margin-top:10px}
+.pv-dot{width:28px;height:28px;border-radius:var(--radius-pill);background:var(--color-primary)}
+.pv-msg{max-width:78%;padding:10px 14px;border-radius:var(--radius-lg);background:var(--bg-surface);box-shadow:var(--shadow-hairline);margin:0 0 10px;font-size:15px}
+.pv-msg.me{margin-left:auto;background:var(--primary-dim)}
+.pv-row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+</style></head><body>
+<div id="root"></div>
+<script>
+(function(){
+  var h=React.createElement, U=window.AgentSamUI;
+  function Theme(){
+    var s=React.useState(document.documentElement.getAttribute('data-theme')||'dark'),t=s[0],set=s[1];
+    function apply(v){document.documentElement.setAttribute('data-theme',v);set(v)}
+    return h('div',{className:'pv-bar'},h('div',{className:'pv-seg',role:'group','aria-label':'Theme'},
+      ['dark','light','graphite'].map(function(v){return h('button',{key:v,type:'button','aria-pressed':t===v?'true':'false',onClick:function(){apply(v)}},({dark:'Slate',light:'Light',graphite:'Graphite'})[v])})));
+  }
+  window.__Theme=Theme;
+  window.__page=function(title,sub){return h('div',null,h('h1',{className:'pv-h'},title),h('p',{className:'pv-p'},sub),
+    h('div',{className:'pv-grid'},[0,1,2,3,4,5].map(function(i){return h('div',{className:'pv-card',key:i},h('div',{className:'pv-dot'}),h('div',{className:'pv-line',style:{width:'70%'}}),h('div',{className:'pv-line',style:{width:'45%'}}))})))};
+})();
+</script>
+<script>
+(function(){
+var h=React.createElement,U=window.AgentSamUI,Theme=window.__Theme;
+var account=[{type:'label',label:'Signed in as sam'},{label:'Account',icon:'user',shortcut:','},{label:'Keys and secrets',icon:'key'},{label:'Themes',icon:'themes'},{type:'separator'},{label:'Delete project',icon:'trash',danger:true},{label:'Log out',icon:'logout'}];
+function times(sel){var o=[];for(var m=6*60;m<=11*60;m+=15){var hr=Math.floor(m/60),mi=m%60,l=(hr>12?hr-12:hr)+':'+(mi<10?'0':'')+mi+(hr>=12?' PM':' AM');o.push({label:l,checked:l===sel})}return o}
+function Stage(props){return h('div',{className:'pv-frame',style:{flex:'1 1 250px',minHeight:380,padding:20,position:'relative'}},
+  h('div',{style:{position:'absolute',right:24,top:24,bottom:24,left:24}},[0,1,2,3].map(function(i){return h('div',{className:'pv-card',key:i,style:{marginBottom:10}},h('div',{className:'pv-line',style:{width:(80-i*12)+'%',marginTop:0}}))})),
+  h('div',{style:{position:'relative'}},h('div',{className:'pv-p',style:{margin:'0 0 8px',position:'relative'}},props.caption),props.children))}
+function App(){
+  return h('div',null,h(Theme),h('div',{className:'pv-row'},
+    h(Stage,{caption:'Seven items: no scroll'},h(U.Menu,{label:'Account',items:account,defaultOpen:true})),
+    h(Stage,{caption:'Longer list: same height, scrolls'},h(U.Menu,{label:'8:00 AM',items:times('8:00 AM'),defaultOpen:true,noIconGap:true})),
+    h(Stage,{caption:'Glass over imagery'},h('div',{style:{position:'absolute',top:24,left:64,width:120,height:120,borderRadius:'var(--radius-pill)',background:'var(--color-primary)'}}),h(U.Menu,{label:'8:00 AM',items:times('8:00 AM'),glass:true,defaultOpen:true,noIconGap:true}))));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+})();
+</script>
+</body></html>

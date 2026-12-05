@@ -1,0 +1,54 @@
+<!-- @dsCard group="Home" height=880 subtitle="Desktop Home with the co-worker (pet / agent) open: site status, resume, quick access, templates, categories" -->
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;background:var(--bg-surface);color:var(--text-primary);font:400 15px/22px var(--font-sans)}
+body{padding:12px 20px 24px;box-sizing:border-box}
+*{box-sizing:border-box}
+.pv-bar{display:flex;justify-content:flex-end;margin-bottom:10px}
+.pv-seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:var(--radius-md);overflow:hidden}
+.pv-seg button{border:0;background:var(--bg-surface);color:var(--text-muted);font:500 13px/18px var(--font-sans);padding:6px 12px;cursor:pointer}
+.pv-seg button[aria-pressed="true"]{background:var(--primary-dim);color:var(--text-primary)}
+.pv-seg button:focus-visible{outline:2px solid var(--border-focus);outline-offset:-2px}
+#stage{width:1360px;height:810px;transform-origin:0 0;border:1px solid var(--border);border-radius:var(--radius-lg);overflow:hidden}
+.hm{display:grid;grid-template-columns:minmax(0,1fr) 360px;height:100%}
+.hm-main{overflow:auto;padding:24px 32px 32px;display:flex;flex-direction:column;gap:24px}
+.hm-top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end}.hm-title{white-space:nowrap}
+.hm-title{margin:0;font:600 28px/36px var(--font-sans);letter-spacing:-0.01em}
+.hm-title span{display:block;color:var(--text-secondary);font:500 18px/26px var(--font-sans);margin-top:2px}
+.hm-two{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:28px}
+</style></head><body>
+<div id="root"></div>
+<script>
+(function(){
+var h=React.createElement,U=window.AgentSamUI,S=React.useState;
+var RESUME=[{id:'r1',title:'Theme editor polish',meta:'Chat, 2 hours ago',icon:'chats',tone:'primary'},{id:'r2',title:'Online Store header',meta:'Edited yesterday',icon:'store',tone:'warning'},{id:'r3',title:'Unisex Heavy Cotton T-Shirt',meta:'Product draft',icon:'cube',tone:'info'}];
+var QUICK=[{id:'q1',title:'Customize theme',description:'Edit pages, sections and brand settings',icon:'themes',tone:'primary'},{id:'q2',title:'Products & inventory',description:'Manage catalog, versions and inventory',icon:'cube',tone:'info'},{id:'q3',title:'Content & media',description:'Browse assets, collections and content',icon:'image',tone:'accent'},{id:'q4',title:'CAD Creator',description:'Open the dedicated drafting, modeling and BIM workspace',icon:'layout',tone:'success'}];
+var TPL=[{id:'t1',category:'Digital Products',title:'Prototype',description:'Clickable & interactive',icon:'goal',tone:'primary'},{id:'t2',category:'Digital Products',title:'Product wireframe',description:'Lo-fi screens & flows',icon:'page',tone:'info'},{id:'t3',category:'Digital Products',title:'Component set',description:'Reusable UI pieces',icon:'cube',tone:'accent'},{id:'t4',category:'Website',title:'Start anywhere',description:'Add a file and design',icon:'plus',tone:'success'}];
+var CATS=[{id:'c1',title:'My products',description:'Your store catalog'},{id:'c2',title:'Applications',description:'Apps and software'},{id:'c3',title:'Apparel',description:'Clothing and garments'},{id:'c4',title:'Accessories',description:'Goods and objects'},{id:'c5',title:'Automations',description:'Agents and workflows'},{id:'c6',title:'Templates',description:'Reusable starting points'}];
+function Home(){
+  var _o=S(true),open=_o[0],setOpen=_o[1];
+  return h(U.NavRail,{defaultRoute:'home',defaultDocked:false,footer:h('div',{className:'as-avatar','aria-label':'Account'},'S')},function(){
+    return h('div',{className:'hm',style:{gridTemplateColumns:open?'minmax(0,1fr) 360px':'minmax(0,1fr)'}},
+      h('div',{className:'hm-main'},
+        h('div',{className:'hm-top'},
+          h('h1',{className:'hm-title'},'Your store is taking shape.',h('span',null,'What would you like to work on next?')),
+          h(U.SiteStatus,{name:'Your website',url:'inneranimalmedia.com',status:'Live',actions:[{label:'Edit theme',variant:'primary',icon:'themes'},{label:'View store'}]})),
+        open?null:h(U.HomeComposer,{label:'Work with AgentSam',placeholder:'Ask about your store or describe what you want to build',agent:'AgentSam',addMenu:U.ADD_OPTIONS,model:{label:'muse-ember-1.0',effort:'Low'}}),
+        h(U.ResumeList,{items:RESUME}),
+        h(U.QuickAccess,{title:'Quick access',items:QUICK}),
+        h(U.TemplateRail,{title:'Templates',subtitle:'Choose a starting point for your next build.',items:TPL}),
+        h(U.CategoryRow,{title:'Explore products',subtitle:'Start creating or find something to build on.',link:{label:'Explore catalog'},items:CATS})),
+      open?h(U.CoworkerPanel,{id:'meaux',state:'idle',suggestions:['Update the homepage','Add a product','Check inventory'],placeholder:'Ask AgentSam',addMenu:U.ADD_OPTIONS,model:{label:'muse-ember-1.0',effort:'Low'},onClose:function(){setOpen(false)}}):null);
+  });
+}
+function Theme(){
+  var s=S(document.documentElement.getAttribute('data-theme')||'dark'),t=s[0],set=s[1];
+  function apply(v){document.documentElement.setAttribute('data-theme',v);set(v)}
+  return h('div',{className:'pv-bar'},h('div',{className:'pv-seg',role:'group','aria-label':'Theme'},['dark','light','graphite'].map(function(v){return h('button',{key:v,type:'button','aria-pressed':t===v?'true':'false',onClick:function(){apply(v)}},({dark:'Slate',light:'Light',graphite:'Graphite'})[v])})));
+}
+function fit(){var st=document.getElementById('stage');if(!st)return;var k=Math.min(1,(window.innerWidth-40)/1360);st.style.transform='scale('+k+')';st.parentNode.style.height=(810*k+2)+'px'}
+function App(){React.useEffect(function(){fit();window.addEventListener('resize',fit);return function(){window.removeEventListener('resize',fit)}},[]);
+  return h('div',null,h(Theme),h('div',{style:{width:'100%',overflow:'hidden'}},h('div',{id:'stage'},h(Home))));}
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+})();
+</script></body></html>

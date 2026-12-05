@@ -1,0 +1,80 @@
+<!-- @dsCard group="Overlays" height=1320 subtitle="Default, confirm, mobile glass sheet and a settings form" -->
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+html,body{margin:0;background:var(--bg-canvas);color:var(--text-primary);font:400 15px/22px var(--font-sans)}
+body{padding:16px;box-sizing:border-box}
+*{box-sizing:border-box}
+.pv-bar{display:flex;justify-content:flex-end;gap:8px;margin-bottom:12px}
+.pv-seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:var(--radius-md);overflow:hidden}
+.pv-seg button{border:0;background:var(--bg-surface);color:var(--text-muted);font:500 13px/18px var(--font-sans);padding:6px 12px;cursor:pointer}
+.pv-seg button[aria-pressed="true"]{background:var(--primary-dim);color:var(--text-primary)}
+.pv-seg button:focus-visible{outline:2px solid var(--border-focus);outline-offset:-2px}
+.pv-frame{position:relative;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--bg-canvas)}
+.pv-h{margin:0 0 4px;font:600 20px/28px var(--font-sans)}
+.pv-p{margin:0 0 20px;color:var(--text-muted);font:400 13px/18px var(--font-sans)}
+.pv-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
+.pv-card{padding:14px;border-radius:var(--radius-md);background:var(--bg-surface);box-shadow:var(--shadow-hairline)}
+.pv-line{height:8px;border-radius:4px;background:var(--border-strong);opacity:.5;margin-top:10px}
+.pv-dot{width:28px;height:28px;border-radius:var(--radius-pill);background:var(--color-primary)}
+.pv-msg{max-width:78%;padding:10px 14px;border-radius:var(--radius-lg);background:var(--bg-surface);box-shadow:var(--shadow-hairline);margin:0 0 10px;font-size:15px}
+.pv-msg.me{margin-left:auto;background:var(--primary-dim)}
+.pv-row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start}
+</style></head><body>
+<div id="root"></div>
+<script>
+(function(){
+  var h=React.createElement, U=window.AgentSamUI;
+  function Theme(){
+    var s=React.useState(document.documentElement.getAttribute('data-theme')||'dark'),t=s[0],set=s[1];
+    function apply(v){document.documentElement.setAttribute('data-theme',v);set(v)}
+    return h('div',{className:'pv-bar'},h('div',{className:'pv-seg',role:'group','aria-label':'Theme'},
+      ['dark','light','graphite'].map(function(v){return h('button',{key:v,type:'button','aria-pressed':t===v?'true':'false',onClick:function(){apply(v)}},({dark:'Slate',light:'Light',graphite:'Graphite'})[v])})));
+  }
+  window.__Theme=Theme;
+  window.__page=function(title,sub){return h('div',null,h('h1',{className:'pv-h'},title),h('p',{className:'pv-p'},sub),
+    h('div',{className:'pv-grid'},[0,1,2,3,4,5].map(function(i){return h('div',{className:'pv-card',key:i},h('div',{className:'pv-dot'}),h('div',{className:'pv-line',style:{width:'70%'}}),h('div',{className:'pv-line',style:{width:'45%'}}))})))};
+})();
+</script>
+<script>
+(function(){
+var h=React.createElement,U=window.AgentSamUI,Theme=window.__Theme,page=window.__page;
+
+
+var S=React.useState;
+function times(){var o=[];for(var m=0;m<24*60;m+=15){var hr=Math.floor(m/60),mi=m%60,hh=hr%12===0?12:hr%12,l=hh+':'+(mi<10?'0':'')+mi+(hr>=12?' PM':' AM');o.push({value:l,label:l})}return o}
+function opts(a){return a.map(function(x){return{value:x,label:x}})}
+function TaskForm(){
+  var _r=S(true),rep=_r[0],setRep=_r[1],_a=S('Daily'),a=_a[0],setA=_a[1],_t=S('8:00 AM'),t=_t[0],setT=_t[1],_e=S('Never'),e=_e[0],setE=_e[1];
+  return h(U.Dialog,{open:true,contained:true,id:'d',width:560,onClose:function(){},title:'Edit task',
+    actions:[{label:'Pause',onClick:function(){}},{label:'Save',variant:'primary',onClick:function(){}}]},
+    h('div',{className:'as-stack'},
+      h('input',{className:'as-input','aria-label':'Task name',defaultValue:'Daily focus'}),
+      h('textarea',{className:'as-textarea','aria-label':'Instructions',defaultValue:'Plan my day around one mission and read the calendar first.'}),
+      h('div',{className:'as-setting-card'},
+        h('div',{className:'as-setting-row'},h('span',{className:'as-setting-label'},'Repeat task'),h(U.Switch,{label:'Repeat task',checked:rep,onChange:setRep})),
+        rep?h(U.Select,{label:'Repeat',value:a,options:opts(['Interval','Daily','Weekdays','Weekly','Monthly','Custom']),onChange:setA}):null,
+        rep?h(U.Select,{label:'Time',value:t,options:times(),onChange:setT}):null,
+        rep?h(U.Select,{label:'End repeat',value:e,options:opts(['Never','After 5 runs','After 10 runs','On a date']),onChange:setE}):null)));
+}
+
+function Box(props){return h('div',{className:'pv-frame',style:{flex:props.wide?'1 1 100%':'1 1 360px',height:props.height||380,minWidth:300}},
+  h('div',{style:{padding:20}},[0,1,2].map(function(i){return h('div',{className:'pv-card',key:i,style:{marginBottom:10}},h('div',{className:'pv-line',style:{width:(70-i*10)+'%',marginTop:0}}),h('div',{className:'pv-line',style:{width:'40%'}}))}),
+    h('div',{className:'pv-dot',style:{position:'absolute',right:48,top:40,width:64,height:64}})),props.children)}
+function App(){
+  var noop=function(){};
+  return h('div',null,h(Theme),h('div',{className:'pv-row'},
+    h(Box,null,h(U.Dialog,{open:true,contained:true,id:'a',onClose:noop,title:'Rename project',description:'Names show in the nav and in shared links.',
+      actions:[{label:'Cancel',onClick:noop},{label:'Save',variant:'primary',onClick:noop}]},
+      h('label',{className:'as-field-label',htmlFor:'pn'},'Project name'),h('input',{id:'pn',className:'as-input',defaultValue:'Local Studio'}))),
+    h(Box,null,h(U.Dialog,{open:true,contained:true,id:'b',variant:'glass',title:'Delete 3 pages?',description:'This removes the pages from the CMS. You can restore them from Trash for 30 days.',
+      actions:[{label:'Keep pages',onClick:noop},{label:'Delete pages',variant:'danger',onClick:noop}]})),
+    h(Box,{height:700,wide:true},h(TaskForm)),
+    h(Box,{height:460},h(U.Dialog,{open:true,contained:true,id:'c',variant:'sheet',onClose:noop,title:'Add to project',description:'Choose where this chat should live.',
+      actions:[{label:'Cancel',onClick:noop},{label:'Add',variant:'primary',onClick:noop}]},
+      h('input',{className:'as-input',placeholder:'Search projects',style:{minHeight:48}})))));
+}
+ReactDOM.createRoot(document.getElementById('root')).render(h(App));
+
+})();
+</script>
+</body></html>
