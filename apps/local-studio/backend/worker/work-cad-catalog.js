@@ -143,30 +143,17 @@ export async function handleWorkCadCatalogRequest(request, env, owner, options =
   const prefix = preview ? 'preview_' : 'payload_';
   const missing = () => json({ ok: false, error: preview ? 'preview_not_found' : 'payload_not_found' }, 404);
   if (!key) return missing();
-  let object;
-  if (action === 'payload' && row.resource_kind === 'document_template' && row.pack_slug === 'brand-development') {
+  const verifyBrandDocument = action === 'payload' && row.resource_kind === 'document_template' && row.pack_slug === 'brand-development';
+  if (verifyBrandDocument) {
     if (!owner) return json({ ok: false, error: 'unauthorized' }, 401);
-    // Only this platform pack uses the dedicated catalog binding. Keep all other
-    // theme-store operations, including the font catalog, on their current authorization.
+    // Keep first-party document integrity checks, not a separate storage path.
     if (row.payload_bucket_id !== 'r2_platform_theme_store' ||
         row.payload_bucket_name !== 'theme-store' || row.payload_ownership !== 'platform' ||
-        row.payload_owner !== 'platform' || !BRAND_DOCUMENT_KEY.test(key)) return missing();
-    if (typeof env.PLATFORM_TEMPLATE_PAYLOADS?.get !== 'function')
-      return json({ ok: false, error: 'template_storage_unavailable' }, 503);
-    let bytes;
-    try {
-      const template = await env.PLATFORM_TEMPLATE_PAYLOADS.get(key);
-      if (!template) return missing();
-      if (!Number.isInteger(template.size) || template.size < 1 || template.size > MAX_BRAND_DOCUMENT_BYTES)
-        return json({ ok: false, error: 'template_payload_invalid' }, 502);
-      bytes = await template.arrayBuffer();
-    } catch {
-      return json({ ok: false, error: 'template_storage_unavailable' }, 503);
-    }
-    const actual = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), b => b.toString(16).padStart(2, '0')).join('');
-    if (actual !== row.payload_sha256) return json({ ok: false, error: 'template_payload_invalid' }, 502);
-    object = { body: bytes, httpMetadata: { contentType: 'application/json' } };
-  } else if (row[prefix + 'access_mode'] === 'oauth_api') {
+        row.payload_owner !== 'platform' || row.payload_access_mode !== 'oauth_api' ||
+        !BRAND_DOCUMENT_KEY.test(key)) return missing();
+  }
+  let object;
+  if (row[prefix + 'access_mode'] === 'oauth_api') {
     if (!owner) return json({ ok: false, error: 'unauthorized' }, 401);
     const platform = row[prefix + 'ownership'] === 'platform' && row[prefix + 'owner'] === 'platform';
     if (!platform && row[prefix + 'owner'] !== owner) return missing();
@@ -183,6 +170,33 @@ export async function handleWorkCadCatalogRequest(request, env, owner, options =
     object = await bucket.get(key);
   }
   if (!object) return json({ ok: false, error: preview ? 'preview_not_found' : 'payload_not_found' }, 404);
+
+  if (verifyBrandDocument) {
+    const reader = object.body?.getReader();
+    if (!reader) return json({ ok: false, error: 'template_payload_invalid' }, 502);
+    const bytes = new Uint8Array(MAX_BRAND_DOCUMENT_BYTES);
+    let size = 0;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (size + value.byteLength > bytes.length) {
+          await reader.cancel().catch(() => {});
+          return json({ ok: false, error: 'template_payload_invalid' }, 502);
+        }
+        bytes.set(value, size);
+        size += value.byteLength;
+      }
+    } catch {
+      return json({ ok: false, error: 'template_storage_unavailable' }, 503);
+    } finally {
+      reader.releaseLock();
+    }
+    const payload = bytes.subarray(0, size);
+    const actual = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', payload)), b => b.toString(16).padStart(2, '0')).join('');
+    if (!size || actual !== row.payload_sha256) return json({ ok: false, error: 'template_payload_invalid' }, 502);
+    object = { body: payload, httpMetadata: { contentType: 'application/json' } };
+  }
 
   const type = contentTypeFor(key, object.httpMetadata?.contentType);
   return new Response(object.body, {

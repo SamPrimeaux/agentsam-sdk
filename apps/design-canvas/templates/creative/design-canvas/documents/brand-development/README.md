@@ -25,7 +25,7 @@ For this release, each template is a standalone prebuilt document. Sequence rela
 1. Upload the nine `document.json` files to the `theme-store` R2 bucket using the keys recorded in migration `1429_brand_development_document_templates.sql`.
 2. Verify each object hash against `payload_sha256`.
 3. Apply migration `1429_brand_development_document_templates.sql` after earlier pending migrations have been reconciled.
-4. Deploy the Local Studio Worker with the `PLATFORM_TEMPLATE_PAYLOADS` R2 binding. The catalog reads only these Brand Development payloads through this binding and checks each object's digest. No global bucket ownership or OAuth setting changes.
+4. Use the existing `theme-store` catalog bucket with `oauth_api` access and the authorized Cloudflare connection recorded on it. The Worker resolves that connection through the standard template reader and verifies each document's catalog digest before handing it to Canvas. No dedicated Worker binding or additional bucket is needed.
 5. Open Design Canvas → Templates → Docs → Brand Development and create a copy of each document.
 
 Created documents continue through the existing `/api/work/canvases` persistence path. This pack does not create a second document table or workflow engine.

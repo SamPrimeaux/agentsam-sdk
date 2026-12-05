@@ -207,36 +207,58 @@ test('creative template payloads in theme-store use the connected Cloudflare OAu
   assert.equal(requestedUrl, 'https://api.cloudflare.com/client/v4/accounts/' + accountId + '/r2/buckets/theme-store/objects/templates/creative/design-canvas/pages/to-do-list/v1/page.json');
 });
 
-test('Brand Development payloads use only the dedicated platform binding and verified catalog hash', async () => {
+test('Brand Development uses the registered OAuth connection and verifies catalog integrity', async () => {
   const key = 'templates/creative/design-canvas/documents/brand-development/vision-statement/v1/document.json';
   const bytes = new TextEncoder().encode(JSON.stringify({ blocks: [] }));
-  let row = {
+  const accountId = 'b'.repeat(32);
+  const connectionOwner = 'owner_platform_templates';
+  let body = bytes;
+  const valid = {
     resource_kind: 'document_template', pack_slug: 'brand-development', payload_r2_key: key,
     payload_bucket_id: 'r2_platform_theme_store', payload_bucket_name: 'theme-store',
     payload_ownership: 'platform', payload_owner: 'platform', payload_access_mode: 'oauth_api',
+    payload_connection_user_id: connectionOwner, payload_account: accountId,
     payload_sha256: createHash('sha256').update(bytes).digest('hex'),
   };
+  let row = valid;
   let storageReads = 0;
-  const env = {
-    DB: { prepare: () => ({ bind: () => ({ first: async () => row }) }) },
-    PLATFORM_TEMPLATE_PAYLOADS: { get: async requested => {
-      assert.equal(requested, key); storageReads++;
-      return { size: bytes.byteLength, arrayBuffer: async () => bytes.buffer };
-    } },
+  const env = { DB: { prepare: () => ({ bind: () => ({ first: async () => row }) }) } };
+  const options = {
+    listConnections: async (_env, owner) => {
+      assert.equal(owner, connectionOwner);
+      return [{ status: 'connected', cloudflareAccountId: accountId }];
+    },
+    resolveCredential: async ({ ownerId, explicitAccountId }) => {
+      assert.equal(ownerId, connectionOwner);
+      assert.equal(explicitAccountId, accountId);
+      return { status: 'ready', bearerToken: 'oauth-test-token', accountId, grantedScopes: ['workers-r2-bucket-item.read'] };
+    },
+    fetchImpl: async (url, init) => {
+      assert.equal(String(url), 'https://api.cloudflare.com/client/v4/accounts/' + accountId + '/r2/buckets/theme-store/objects/' + key);
+      assert.equal(init.headers.authorization, 'Bearer oauth-test-token');
+      storageReads++;
+      return new Response(body);
+    },
   };
   const request = () => new Request('https://studio.example/api/work/cad/catalog/tpl_bd_vision_statement_v1/payload');
-  const correctlyServed = await handleWorkCadCatalogRequest(request(), env, 'actor_a');
+  const run = (opts = options, owner = 'actor_a') => handleWorkCadCatalogRequest(request(), env, owner, opts);
+  const correctlyServed = await run();
   assert.equal(correctlyServed.status, 200);
   assert.deepEqual(await correctlyServed.json(), { blocks: [] });
-  assert.equal((await handleWorkCadCatalogRequest(request(), env)).status, 401);
-  assert.equal((await handleWorkCadCatalogRequest(request(), { DB: env.DB }, 'actor_a')).status, 503);
-  row = { ...row, payload_ownership: 'account' };
-  assert.equal((await handleWorkCadCatalogRequest(request(), env, 'actor_a')).status, 404);
-  row = { ...row, payload_ownership: 'platform', payload_r2_key: 'fonts/private.json' };
-  assert.equal((await handleWorkCadCatalogRequest(request(), env, 'actor_a')).status, 404);
+  assert.equal((await run(options, '')).status, 401);
+  const denied = await run({ ...options, listConnections: async () => [] });
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).error, 'cloudflare_connection_not_authorized');
+  for (const patch of [{ payload_ownership: 'account' }, { payload_r2_key: 'fonts/private.json' }, { payload_access_mode: 'binding' }]) {
+    row = { ...valid, ...patch };
+    assert.equal((await run()).status, 404);
+  }
   assert.equal(storageReads, 1);
-  row = { ...row, payload_r2_key: key, payload_sha256: '0'.repeat(64) };
-  const bad = await handleWorkCadCatalogRequest(request(), env, 'actor_a');
+  row = { ...valid, payload_sha256: '0'.repeat(64) };
+  const bad = await run();
   assert.equal(bad.status, 502);
   assert.equal((await bad.json()).error, 'template_payload_invalid');
+  row = valid;
+  body = new Uint8Array(512 * 1024 + 1);
+  assert.equal((await run()).status, 502);
 });
