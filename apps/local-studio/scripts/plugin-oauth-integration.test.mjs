@@ -41,7 +41,7 @@ function setDefinition(sqlite,m,id=pluginId){
     JSON.stringify({oauth_resource:m.oauth_resource,oauth_scopes:m.oauth_scopes,read_only_scopes:m.read_only_scopes,tool_permissions:m.tool_permissions}),
     JSON.stringify({identity_mode:m.identity_mode,publisher_icon_url:m.publisher_icon_url}),id);
 }
-function dbFixture() {
+function dbFixture({installationEnabled=1}={}) {
   const sqlite=new DatabaseSync(':memory:');
   for(const file of ['0001_agentsam_plugin_runtime.sql','0022_agentsam_plugin_registry.sql','0023_agentsam_plugin_install_health.sql','20261202_plugin_built_in_and_categories.sql'])
     sqlite.exec(readFileSync(new URL('../../../migrations/d1/'+file,import.meta.url),'utf8'));
@@ -75,7 +75,7 @@ function dbFixture() {
     .run('cloudflare.api.execute','cloudflare','execute','Execute Cloudflare API operations',1,1);
   setDefinition(sqlite,metadata);
   sqlite.prepare(`INSERT INTO agentsam_plugin_installations(account_id,plugin_id,instance_key,enabled,composer_visible)
-    VALUES (?,?,'catalog-v1',0,0)`).run(accountId,pluginId);
+    VALUES (?,?,'catalog-v1',?,0)`).run(accountId,pluginId,installationEnabled);
   sqlite.exec(readFileSync(new URL('../backend/migrations/1438_agentsam_plugin_oauth_unification.sql',import.meta.url),'utf8'));
   const DB={
     prepare(sql){
@@ -142,6 +142,22 @@ function mockFetcher(options={}) {
 const envFor=DB=>({
  DB,VAULT_MASTER_KEY:'v1.'+Buffer.alloc(32,7).toString('base64'),
  STUDIO_HANDOFF_SECRET:'fixture-shared-studio-plugin-handoff-secret-long-enough-12345',
+});
+
+test('OAuth preserves an explicitly disabled plugin installation',async()=>{
+  const {DB,sqlite}=dbFixture({installationEnabled:0});const env=envFor(DB);const {fetcher}=mockFetcher();
+  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const state=new URL(started.authorize_url).searchParams.get('state');
+  await completePluginOAuth(env,new Request('https://agentsam.inneranimalmedia.com/api/plugins/oauth/callback?code=disabled&state='+state),fetcher);
+  const installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
+  assert.equal(installed.setup_status,'disabled');
+  assert.equal(installed.enabled,0);
+  assert.ok(sqlite.prepare('SELECT id FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installed.id));
+  await assert.rejects(
+    ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.get_context',fetcher),
+    /plugin_oauth_not_connected/
+  );
+  sqlite.close();
 });
 
 test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint checks',async()=>{
