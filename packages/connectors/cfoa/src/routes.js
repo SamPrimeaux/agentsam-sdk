@@ -632,12 +632,27 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
     const requestedPluginKeys = Array.isArray(requestedMeta.requested_plugin_keys)
       ? requestedMeta.requested_plugin_keys.filter(Boolean)
       : [];
-    const previouslyGrantedScopes = Array.isArray(requestedMeta.previously_granted_scopes)
-      ? [...new Set(requestedMeta.previously_granted_scopes.filter(Boolean))]
-      : [];
     const accountSelection = resolveCloudflareAccountSelection(requestedMeta, tokens);
     if (!accountSelection.ok) {
       return settingsRedirect(url, 'error', accountSelection.error, stored.return_to || '');
+    }
+    let previouslyGrantedScopes;
+    if (Array.isArray(requestedMeta.previously_granted_scopes)) {
+      previouslyGrantedScopes = [...new Set(requestedMeta.previously_granted_scopes.filter(Boolean))];
+    } else if (accountSelection.accountId) {
+      // A callback created before the additive-scope metadata change may still
+      // be in flight during deployment. Re-read the selected account's grant
+      // rather than letting that older state replace a wider token.
+      previouslyGrantedScopes = await activeGrantedScopes(options.permissionRegistry, {
+        ownerId,
+        providerKey: 'cloudflare',
+        accountIdentifier: accountSelection.accountId,
+      });
+      if (previouslyGrantedScopes === null) {
+        return settingsRedirect(url, 'error', 'cloudflare_granted_scope_registry_unavailable', stored.return_to || '');
+      }
+    } else {
+      previouslyGrantedScopes = [];
     }
     // OAuth may omit 'scope' when the issued grant is identical to the
     // request. The only valid fallback is THIS saved PKCE state's scope set,
