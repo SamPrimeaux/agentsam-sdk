@@ -63,51 +63,8 @@ const IDE_RUNTIME_OPERATIONS = new Set([
   'terminal.sessions.close',
 ]);
 
-// Legacy capability aliases remain supported. New provider plugins should put
-// their exact runtime operation names in agentsam_tool_capabilities.operations_json.
-const RUNTIME_TOOL_CAPABILITIES = Object.freeze({
-  'runtime.exec': ['runtime.exec'],
-  'terminal.exec': ['runtime.exec'],
-  'terminal.execute': ['runtime.exec'],
-  'container.exec': ['runtime.exec'],
-  'container.execute': ['runtime.exec'],
-  'container.create': ['container.create'],
-  'container.connect': ['container.connect'],
-  'container.delete': ['container.delete'],
-  'terminal.sessions.list': ['terminal.sessions.list'],
-  'terminal.sessions.create': ['terminal.sessions.create'],
-  'terminal.sessions.close': ['terminal.sessions.close'],
-  'terminal.read': ['terminal.sessions.list'],
-  'terminal.manage': ['terminal.sessions.create', 'terminal.sessions.close'],
-  'filesystem.list': ['filesystem.list'],
-  'container.filesystem.list': ['filesystem.list'],
-  'filesystem.search': ['filesystem.search'],
-  'container.filesystem.search': ['filesystem.search'],
-  'filesystem.read': ['filesystem.read'],
-  'container.filesystem.read': ['filesystem.read'],
-  'filesystem.stat': ['filesystem.stat'],
-  'container.filesystem.stat': ['filesystem.stat'],
-  'filesystem.hash': ['filesystem.hash'],
-  'container.filesystem.hash': ['filesystem.hash'],
-  'filesystem.preview': ['filesystem.preview'],
-  'filesystem.write': ['filesystem.write'],
-  'container.filesystem.write': ['filesystem.write'],
-  'filesystem.create': ['filesystem.create'],
-  'container.filesystem.create': ['filesystem.create'],
-  'filesystem.patch': ['filesystem.patch'],
-  'container.filesystem.patch': ['filesystem.patch'],
-  'filesystem.rename': ['filesystem.rename'],
-  'container.filesystem.rename': ['filesystem.rename'],
-  'filesystem.remove': ['filesystem.remove'],
-  'container.filesystem.remove': ['filesystem.remove'],
-  'filesystem.mkdir': ['filesystem.mkdir'],
-  'container.filesystem.mkdir': ['filesystem.mkdir'],
-  'git.status': ['git.status'],
-  'container.git.status': ['git.status'],
-  'git.diff': ['git.diff'],
-  'container.git.diff': ['git.diff'],
-});
-
+// Runtime operations come from the registered tool mapping. A capability grants
+// permission; it does not imply which operations a tool implements.
 function parseStringArray(value) {
   if (Array.isArray(value)) return value.map(clean).filter(Boolean);
   if (typeof value !== 'string' || !value.trim()) return [];
@@ -124,8 +81,7 @@ export function runtimeToolsFromPluginMappings(rows, pluginRuntime) {
   for (const row of Array.isArray(rows) ? rows : []) {
     const toolKey = clean(row?.tool_key);
     if (!toolKey || !pluginRuntime?.resolveTool?.(toolKey)) continue;
-    const declared = parseStringArray(row.operations_json).filter(operation => IDE_RUNTIME_OPERATIONS.has(operation));
-    const operations = declared.length ? declared : (RUNTIME_TOOL_CAPABILITIES[clean(row.capability_key)] || []);
+    const operations = parseStringArray(row.operations_json);
     for (const operation of operations) {
       if (IDE_RUNTIME_OPERATIONS.has(operation) && !tools[operation]) tools[operation] = toolKey;
     }

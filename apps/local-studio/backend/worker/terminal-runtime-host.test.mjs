@@ -13,18 +13,20 @@ test('provider runtime adapter selection is independent of provider names', () =
   assert.equal(resolveRuntimeAdapterForConnection({ runtime_adapter: 'docker_engine' }, ''), 'docker_engine');
 });
 
-test('provider runtime tool mappings honor operations_json and legacy capability aliases', () => {
-  const available = new Set(['provider.run', 'provider.terminal', 'provider.files', 'provider.unavailable']);
+test('provider runtime operations come only from the registered tool operation mappings', () => {
+  const available = new Set(['provider.run', 'provider.create', 'provider.terminal', 'provider.files', 'provider.unavailable']);
   const pluginRuntime = { resolveTool: (toolKey) => available.has(toolKey) ? { tool_key: toolKey } : null };
   const tools = runtimeToolsFromPluginMappings([
     { tool_key: 'provider.run', capability_key: 'container.execute', operations_json: '["runtime.exec","container.exec","not-an-operation"]' },
-    { tool_key: 'provider.terminal', capability_key: 'terminal.manage', operations_json: null },
+    { tool_key: 'provider.create', capability_key: 'container.create', operations_json: '["container.create"]' },
+    { tool_key: 'provider.terminal', capability_key: 'terminal.manage', operations_json: '["terminal.sessions.create","terminal.sessions.close"]' },
     { tool_key: 'provider.files', capability_key: 'filesystem.read', operations_json: '["filesystem.read","not-an-operation"]' },
-    { tool_key: 'provider.unavailable', capability_key: 'terminal.execute', operations_json: '["runtime.exec"]' },
+    { tool_key: 'provider.unavailable', capability_key: 'terminal.execute', operations_json: null },
   ], pluginRuntime);
   assert.deepEqual(tools, {
     'runtime.exec': 'provider.run',
     'container.exec': 'provider.run',
+    'container.create': 'provider.create',
     'terminal.sessions.create': 'provider.terminal',
     'terminal.sessions.close': 'provider.terminal',
     'filesystem.read': 'provider.files',

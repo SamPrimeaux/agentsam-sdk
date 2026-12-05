@@ -113,7 +113,7 @@ export async function installPlugin(db, options = {}) {
         'handler_config=?', 'intent_tags=?', 'risk_level=?', 'requires_approval=?',
         'requires_confirmation=?', 'is_active=?', 'tool_key=?', 'capability_key=?',
         'handler_key=?', 'domain=?', 'oauth_visible=1', 'connector_visible=?',
-        'connector_priority=?', 'connector_access_class=?', 'account_id=?', 'plugin_key=?',
+        'connector_priority=?', 'connector_access_class=?', 'account_id=?', 'plugin_key=?', 'plugin_id=?',
       ];
       const values = [
         tool.display_name, tool.tool_category, tool.description, JSON.stringify(tool.input_schema),
@@ -122,7 +122,7 @@ export async function installPlugin(db, options = {}) {
         tool.requires_confirmation ? 1 : 0, tool.is_active ? 1 : 0, tool.tool_key,
         tool.capability_key, tool.handler_key, manifest.provider_key,
         tool.connector_visible ? 1 : 0, manifest.sort_priority, tool.connector_access_class,
-        accountId, manifest.plugin_key,
+        accountId, manifest.plugin_key, pluginId,
       ];
       if (tool.dispatch_target) {
         assignments.push('dispatch_target=?');
@@ -136,7 +136,7 @@ export async function installPlugin(db, options = {}) {
         'id', 'tool_name', 'display_name', 'tool_category', 'description', 'input_schema', 'output_schema',
         'handler_config', 'intent_tags', 'risk_level', 'requires_approval', 'requires_confirmation', 'is_active',
         'tool_key', 'capability_key', 'handler_key', 'domain', 'oauth_visible', 'connector_visible',
-        'connector_priority', 'connector_access_class', 'account_id', 'plugin_key',
+        'connector_priority', 'connector_access_class', 'account_id', 'plugin_key', 'plugin_id',
       ];
       const values = [
         toolId, installedToolName, tool.display_name, tool.tool_category, tool.description,
@@ -145,7 +145,7 @@ export async function installPlugin(db, options = {}) {
         tool.requires_approval ? 1 : 0, tool.requires_confirmation ? 1 : 0, tool.is_active ? 1 : 0,
         tool.tool_key, tool.capability_key, tool.handler_key, manifest.provider_key, 1,
         tool.connector_visible ? 1 : 0, manifest.sort_priority, tool.connector_access_class,
-        accountId, manifest.plugin_key,
+        accountId, manifest.plugin_key, pluginId,
       ];
       if (tool.dispatch_target) {
         const at = columns.indexOf('connector_visible');
@@ -157,11 +157,17 @@ export async function installPlugin(db, options = {}) {
         VALUES (${columns.map(() => '?').join(', ')}, unixepoch(), unixepoch())
       `, values);
     }
-    await runMutation(db, `
-      INSERT OR REPLACE INTO agentsam_tool_capabilities
-        (tool_id, capability_key, requirement_type, is_primary, operations_json, created_at)
-      VALUES (?, ?, 'required', 1, ?, unixepoch())
-    `, [toolId, tool.capability_key, JSON.stringify([tool.handler_key])]);
+    for (const [index, capabilityKey] of tool.capability_keys.entries()) {
+      await runMutation(db, `
+        INSERT INTO agentsam_tool_capabilities
+          (tool_id, capability_key, requirement_type, is_primary, operations_json, created_at)
+        VALUES (?, ?, ?, ?, ?, unixepoch())
+        ON CONFLICT(tool_id, capability_key) DO UPDATE SET
+          requirement_type=excluded.requirement_type,
+          is_primary=excluded.is_primary,
+          operations_json=excluded.operations_json
+      `, [toolId, capabilityKey, tool.requirement_type, index === 0 ? 1 : 0, JSON.stringify(tool.operations)]);
+    }
   }
   return { plugin_id: pluginId, account_id: accountId, plugin_key: manifest.plugin_key, tools: manifest.tools.length };
 }
