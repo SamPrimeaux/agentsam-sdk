@@ -147,10 +147,10 @@ export async function materializeCloudflarePlugin(env, accountId, options = {}) 
         "health_status,last_error_code,composer_visible,settings_visible" +
         ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?) " +
         "ON CONFLICT(account_id,plugin_id,instance_key) DO UPDATE SET " +
-        "enabled=CASE WHEN COALESCE(json_extract(agentsam_plugin_installations.config_json,'$.user_disabled'),CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 1 ELSE 0 END)=1 THEN 0 ELSE excluded.enabled END, " +
+        "enabled=CASE WHEN COALESCE(CASE WHEN json_valid(agentsam_plugin_installations.config_json) THEN json_extract(agentsam_plugin_installations.config_json,'$.user_disabled') END,CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 1 ELSE 0 END)=1 THEN 0 ELSE excluded.enabled END, " +
         "secret_ref=excluded.secret_ref,resource_scope_json=excluded.resource_scope_json, " +
-        "config_json=json_set(excluded.config_json,'$.user_disabled',COALESCE(json_extract(agentsam_plugin_installations.config_json,'$.user_disabled'),json_extract(excluded.config_json,'$.user_disabled'),CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 1 ELSE 0 END)), " +
-        "setup_status=CASE WHEN COALESCE(json_extract(agentsam_plugin_installations.config_json,'$.user_disabled'),CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 1 ELSE 0 END)=1 THEN 'disabled' ELSE excluded.setup_status END, " +
+        "config_json=json_set(excluded.config_json,'$.user_disabled',COALESCE(CASE WHEN json_valid(agentsam_plugin_installations.config_json) THEN json_extract(agentsam_plugin_installations.config_json,'$.user_disabled') END,json_extract(excluded.config_json,'$.user_disabled'),CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 1 ELSE 0 END)), " +
+        "setup_status=CASE WHEN COALESCE(CASE WHEN json_valid(agentsam_plugin_installations.config_json) THEN json_extract(agentsam_plugin_installations.config_json,'$.user_disabled') END,CASE WHEN agentsam_plugin_installations.setup_status='disabled' THEN 1 ELSE 0 END)=1 THEN 'disabled' ELSE excluded.setup_status END, " +
         "health_status=excluded.health_status,last_error_code=excluded.last_error_code, " +
         "composer_visible=excluded.composer_visible,settings_visible=excluded.settings_visible,updated_at=unixepoch()",
       ).bind(
