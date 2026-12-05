@@ -429,7 +429,7 @@ test('the Remote Control plugin definition is registered without seeding platfor
   assert.equal(plugin.oauth_connect_url, ORIGIN + ROUTES.connect);
   assert.equal(JSON.parse(plugin.config_json).scope_source, 'agentsam_capabilities');
   assert.equal(JSON.parse(plugin.config_json).tool_source, 'v_agentsam_tools_runtime');
-  const registeredCapabilities = JSON.parse(plugin.capabilities_json).map((row) => row.capability_key);
+  const registeredCapabilities = JSON.parse(plugin.capabilities_json);
   assert.deepEqual(registeredCapabilities.sort(), ['mcp.servers.write', 'platform.read', 'terminal.execute'].sort());
 });
 
