@@ -13,6 +13,7 @@ import { Composer } from '@/components/workbench/composer';
 import { NotificationsMenu } from './NotificationsMenu';
 
 import { useActiveCompanion } from './CompanionContext';
+import { CompanionPortrait } from './CompanionStage';
 import { companionStateAsset } from './companions';
 import { emitCompanionHandoff } from './companion-events';
 import { AgentConversationSurface } from '@inneranimalmedia/agentsam-workbench/agent';
@@ -250,10 +251,20 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const globalModeControl = isAgentSamConversationRoute && empty ? <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state="start">
     <Nav.ModeSwitcher />
   </div> : null;
-  const activeCompanionControl = isAgentSamConversationRoute && !empty && !isMobile ? <div className="agentsam-active-companion-control" data-mobile-header-state={mobileHeaderState} aria-label={'Active companion: ' + companion.name}>
-    {companionArt ? <img src={companionArt} alt="" /> : <span className="agentsam-active-companion-fallback" aria-hidden="true">{companion.name.slice(0, 1)}</span>}
-    <span>{isMobile ? (data.mode === 'work' ? 'Work' : 'Chat') : companion.name}</span>
-  </div> : null;
+  const companionOpen = state.sideOpen && activeStage?.kind === 'companion';
+  const activeCompanionControl = isAgentSamConversationRoute && !empty ? <button
+    type="button" className="agentsam-active-companion-control" data-mobile-header-state={mobileHeaderState}
+    aria-label={`${companionOpen ? "Close" : "Open"} ${companion.name} profile`} aria-expanded={companionOpen}
+    onClick={() => {
+      if (companionOpen) state.setSideOpen(false);
+      else {
+        state.setSideFocused(false);
+        state.openSideTab('companion');
+      }
+    }}>
+    <CompanionPortrait key={companion.id} companion={companion} state={streaming ? 'working' : 'idle'} compact />
+    <span className="agentsam-active-companion-name">{companion.name}</span>
+  </button> : null;
   const leadComposerDetached = workFocused || mobileWorkOpen ;
   const floatingChatStyle = {
     '--agentsam-chat-left': floatingPosition ? floatingPosition.x + 'px' : 'auto',

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { SplitHandle } from '@/components/shell/split-handle';
+import { isCompactPreviewKind } from '@/lib/work/document-preview';
 import { useWorkStore } from '@/lib/work/store';
 
 type SideDock = 'left' | 'right';
@@ -34,9 +35,9 @@ export function useShellSideStageLayout(compactViewport: boolean) {
   const requestedStageWidth = useRef<number | undefined>(undefined);
 
   useEffect(() => {
-    if (compactViewport && sideOpen) setSideOpen(false);
+    if (compactViewport && sideOpen && !isCompactPreviewKind(activeSideTab?.kind)) setSideOpen(false);
     if (compactViewport && sideFocused) setSideFocused(false);
-  }, [compactViewport, sideOpen, sideFocused, setSideOpen, setSideFocused]);
+  }, [activeSideTab?.kind, compactViewport, sideOpen, sideFocused, setSideOpen, setSideFocused]);
 
   useEffect(() => {
     if (compactViewport && workSurface !== 'chat') setWorkSurface('chat');

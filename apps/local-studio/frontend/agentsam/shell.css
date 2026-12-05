@@ -970,27 +970,9 @@
 .agentsam-global-chat-actions {
   display:flex; align-items:center; justify-content:flex-end; gap:8px; min-width:0;
 }
-.platform-console-topbar .agentsam-active-companion-control {
-  position:absolute; inset-block-start:50%; inset-inline-start:50%; transform:translate(-50%,-50%);
-  display:flex; align-items:center; justify-content:center; gap:8px; min-width:0;
-  max-width:min(44vw,320px); padding:4px 10px; border:1px solid var(--nav-border);
-  border-radius:999px; background:color-mix(in srgb,var(--nav-surface) 88%,transparent);
-  color:var(--nav-text); font-size:13px; font-weight:600; white-space:nowrap;
-  box-shadow:0 2px 10px color-mix(in srgb,#000 12%,transparent);
-}
-.agentsam-active-companion-control img,
-.agentsam-active-companion-fallback {
-  display:block; flex:0 0 28px; width:28px; height:28px; border-radius:50%;
-  object-fit:cover; background:var(--nav-selected);
-}
-.agentsam-active-companion-fallback { display:grid; place-items:center; font-size:12px; }
-.agentsam-active-companion-control > span:last-child { overflow:hidden; text-overflow:ellipsis; }
 @media(max-width:640px) {
   .agentsam-global-chat-context { gap:5px; max-width:48vw; }
   .agentsam-global-chat-title { max-width:26vw; font-size:13px; }
-  .platform-console-topbar .agentsam-active-companion-control { max-width:36vw; gap:5px; padding:3px 7px; font-size:12px; }
-  .agentsam-active-companion-control img,
-  .agentsam-active-companion-fallback { flex-basis:24px; width:24px; height:24px; }
 }
 
 /* The Work project control belongs in the header, not in a competing bottom dock. */
@@ -1706,3 +1688,82 @@
  .agentsam-shell .agentsam-composer-shell[data-composer-variant="code"] .as-code-composer-surface:not(.has-draft):not(:focus-within):not(:has(.agentsam-composer-attachments)):not(:has(.as-work-mode-indicator)):not([aria-busy="true"]) .as-composer-send-wrap{grid-column:4;grid-row:1;}
  .agentsam-shell .as-code-composer-surface :is([data-composer-send],[data-composer-stop],.as-composer-mobile-voice){width:36px;height:36px;}
 }
+
+/* The companion is an action in the conversation chrome, not a status badge. */
+.agentsam-active-companion-control {
+  display:inline-flex; min-width:0; min-height:44px; align-items:center;
+  justify-content:center; gap:7px; padding:0 10px 0 5px; max-width:min(30vw,185px);
+  border:0; border-radius:999px; color:var(--nav-text); background:transparent;
+  font-size:13px; font-weight:600; white-space:nowrap; cursor:pointer; -webkit-app-region:no-drag;
+}
+.platform-console-topbar .agentsam-active-companion-control {
+  position:absolute; top:50%; left:50%; z-index:1; transform:translate(-50%,-50%);
+}
+.agentsam-active-companion-control:hover,
+.agentsam-active-companion-control[aria-expanded="true"] { background:var(--nav-hover); }
+.agentsam-active-companion-control:focus-visible,
+.agentsam-companion-change:focus-visible { outline:2px solid var(--nav-accent); outline-offset:2px; }
+.agentsam-active-companion-name { overflow:hidden; text-overflow:ellipsis; }
+.agentsam-companion-portrait { display:grid; place-items:center; flex:0 0 auto; width:36px; height:36px; overflow:hidden; }
+.agentsam-companion-portrait picture, .agentsam-companion-portrait img { display:block; width:100%; height:100%; object-fit:contain; }
+.agentsam-companion-portrait > span { font-weight:650; }
+@media (max-width:420px) {
+  .agentsam-active-companion-control { max-width:39vw; font-size:12px; gap:4px; }
+  .agentsam-active-companion-control .agentsam-companion-portrait { width:32px; height:32px; }
+}
+.agentsam-companion-stage {
+  flex:1; min-height:0; height:100%; overflow:auto; overscroll-behavior:contain;
+  padding:clamp(22px,5vw,42px) clamp(16px,4vw,34px) 32px;
+}
+.agentsam-companion-hero { margin: 0 auto 32px; }
+.agentsam-companion-hero .agent-identity-avatar {
+  width:144px; height:144px; border:0;
+  background:radial-gradient(circle at 50% 66%, var(--nav-hover), transparent 71%);
+}
+.agentsam-companion-hero .agentsam-companion-portrait { width:100%; height:100%; }
+.agentsam-companion-hero h2 { margin:0; }
+.agentsam-companion-details { max-width:38rem; margin-inline:auto; padding:16px 0; border-top:1px solid var(--nav-border); }
+.agentsam-companion-details h3 { margin:0 0 6px; font-size:14px; font-weight:650; }
+.agentsam-companion-details p { margin:0; color:var(--nav-muted); font-size:14px; line-height:1.55; }
+.agentsam-companion-details ul { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 0; padding:0; list-style:none; }
+.agentsam-companion-details li { padding:4px 8px; background:var(--nav-hover); border-radius:999px; font-size:12px; }
+.agentsam-companion-change { width:100%; display:flex; align-items:center; justify-content:space-between; min-height:40px; font-size:14px; cursor:pointer; text-align:left; }
+.agentsam-companion-picker { margin-top:12px; }
+.agentsam-compact-preview[role="dialog"] {
+  inset:0; width:100%; max-width:none; height:100dvh; display:flex; flex-direction:column;
+  transform:none; translate:none; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);
+  border-radius:0; overflow:hidden; background:var(--nav-canvas);
+}
+.agentsam-compact-preview-top {
+  flex:0 0 auto; display:flex; align-items:center; justify-content:space-between;
+  min-height:52px; padding:0 14px; border-bottom:1px solid var(--nav-border);
+}
+.agentsam-compact-preview-top button { min-width:44px; min-height:44px; }
+.agentsam-document-stage { display:flex; flex:1; min-height:0; height:100%; min-width:0; flex-direction:column; }
+.agentsam-document-toolbar {
+  display:flex; align-items:center; justify-content:space-between; flex:0 0 auto;
+  gap:12px; min-height:46px; padding:0 12px; border-bottom:1px solid var(--nav-border);
+}
+.agentsam-document-title {
+  min-width:0; display:flex; align-items:center; gap:8px; padding:6px 10px;
+  background:var(--nav-hover); border-radius:999px; font-size:13px; font-weight:550;
+}
+.agentsam-document-title svg { flex:none; }
+.agentsam-document-title span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.agentsam-document-scroll { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:clamp(20px,4vw,40px); }
+.agentsam-document-prose, .agentsam-document-text { max-width:68ch; margin:0 auto; color:var(--nav-text); line-height:1.65; font-size:15px; overflow-wrap:anywhere; }
+.agentsam-document-prose > * + * { margin-top:1em; }
+.agentsam-document-prose h1, .agentsam-document-prose h2, .agentsam-document-prose h3, .agentsam-document-prose h4 { font-weight:650; line-height:1.25; }
+.agentsam-document-prose h1 { font-size:clamp(23px,5vw,31px); letter-spacing:-.026em; }
+.agentsam-document-prose h2 { font-size:21px; }
+.agentsam-document-prose h3 { font-size:17px; }
+.agentsam-document-prose a { text-decoration:underline; text-underline-offset:.16em; }
+.agentsam-document-prose ul, .agentsam-document-prose ol { padding-inline-start:1.35em; }
+.agentsam-document-prose ul { list-style:disc; }
+.agentsam-document-prose ol { list-style:decimal; }
+.agentsam-document-prose pre, .agentsam-document-prose :not(pre)>code { padding:.12em .35em; border-radius:5px; background:var(--nav-hover); }
+.agentsam-document-prose pre { overflow:auto; padding:12px; font-size:.87em; }
+.agentsam-document-prose blockquote { padding-inline-start:12px; border-inline-start:3px solid var(--nav-border); color:var(--nav-muted); }
+.agentsam-document-prose table { display:block; max-width:100%; overflow:auto; border-collapse:collapse; }
+.agentsam-document-prose :is(td,th) { padding:6px 9px; border:1px solid var(--nav-border); text-align:start; }
+.agentsam-document-text { white-space:pre-wrap; }

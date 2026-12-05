@@ -1,4 +1,5 @@
 import "./agent-profiles.css";
+export { AgentProfileHero } from "./agent-profile-hero";
 import { AgentIdentitySurface, type AgentProfileTab } from "./agent-identity-surface";
 import { PluginMobileFlow } from "./plugin-mobile-flow";
 import { PluginSettingsPage, PluginToolsModal, IconDropzone } from "./plugin-settings-page";

@@ -7,10 +7,15 @@ import { Nav, NavShareIcon, useCompactNavigation, type NavMode, type NavValue, t
 import { openAppsInstaller, setAppsInstallerAdapter } from '@inneranimalmedia/agentsam-nav/browser';
 import { loadAccountApps, installAccountApp, removeAccountApp, setAccountAppEnabled, openAccountApp } from '@/lib/apps-account';
 
-import { BookOpen, Folder, Globe, Settings, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Store, Plus, Check, UserRound } from "lucide-react";
+import { BookOpen, Folder, Globe, Settings, Files, Copy, PanelRight, LogIn, LogOut, PawPrint, Store, Plus, Check, UserRound, X as ClosePreviewIcon } from "lucide-react";
 import { Toaster, toast } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { CommandPalette } from '@/components/workbench/command-palette';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { IconAction } from '@/components/ui/icon-action';
+import { isCompactPreviewKind } from '@/lib/work/document-preview';
+import { CompanionStage } from './CompanionStage';
+import { ConversationDocumentStage } from '@/components/workbench/conversation-document-stage';
 import { SideStage, MobileStageActions } from '@/components/workbench/side-stage';
 import { CanvasConversation } from '@/components/workbench/canvas-conversation';
 import { CodeWorkspace } from '@/components/workbench/code-workspace';
@@ -136,6 +141,9 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     go('/admin/store?site_id=' + encodeURIComponent(id));
   };
   const compactViewport = useCompactNavigation(901);
+  const previewOpener = useRef<HTMLElement | null>(null);
+  const compactTab = state.sideTabs.find(tab => tab.id === state.activeSideTabId);
+  const compactPreview = compactViewport && state.sideOpen && compactTab && isCompactPreviewKind(compactTab.kind) ? compactTab : null;
   const { stageRef, sideStageWidth, globalAssistantFocused, stageSeparator, toggleSideStageFocus } =
     useShellSideStageLayout(compactViewport);
   const hydratedRef = useRef(state.hydrated);
@@ -719,6 +727,21 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
         </div>
         {!(compactViewport && isConversation) && !isCodeApplication ? <AgentSamLaunchDock /> : null}
       </div><CliDrawer /><CommandPalette />
+      <Dialog open={Boolean(compactPreview)} onOpenChange={open => { if (!open) state.setSideOpen(false); }}>
+        {compactPreview && <DialogContent className="agentsam-compact-preview" aria-describedby={undefined}
+          onOpenAutoFocus={() => { previewOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+          onCloseAutoFocus={event => {
+            const opener = previewOpener.current;
+            if (opener?.isConnected) { event.preventDefault(); opener.focus(); }
+            previewOpener.current = null;
+          }}>
+          <header className="agentsam-compact-preview-top">
+            <DialogTitle>{compactPreview.kind === 'companion' ? 'Companion' : 'Document preview'}</DialogTitle>
+            <IconAction type="button" label="Close preview" onClick={() => state.setSideOpen(false)}><ClosePreviewIcon size={20} /></IconAction>
+          </header>
+          {compactPreview.kind === 'companion' ? <CompanionStage /> : <ConversationDocumentStage tab={compactPreview} />}
+        </DialogContent>}
+      </Dialog>
       <ChatShareDialog open={sharing} onOpenChange={setSharing} chat={chat ?? null} />
       <DesktopIdentityPortal open={identityOpen} onOpenChange={setIdentityOpen} />
       <DesktopStartupOverlay />
