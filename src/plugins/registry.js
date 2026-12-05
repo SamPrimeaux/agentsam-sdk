@@ -211,12 +211,13 @@ export async function updatePluginPreferences(db, options = {}) {
   const fields = [];
   const values = [];
   const profileAssignments = [];
+  const profileValues = [];
   if (typeof options.enabled === 'boolean') {
     fields.push('enabled=?');
     values.push(options.enabled ? 1 : 0);
     if (options.userInitiated === true) {
       profileAssignments.push("'$.user_disabled'", '?');
-      values.push(options.enabled ? 0 : 1);
+      profileValues.push(options.enabled ? 0 : 1);
     }
   }
   if (typeof options.composerVisible === 'boolean') {
@@ -229,14 +230,15 @@ export async function updatePluginPreferences(db, options = {}) {
   }
   if (typeof options.displayName === 'string') {
     profileAssignments.push("'$.profile.display_name'", '?');
-    values.push(options.displayName.trim().slice(0, 80));
+    profileValues.push(options.displayName.trim().slice(0, 80));
   }
   if (typeof options.description === 'string') {
     profileAssignments.push("'$.profile.description'", '?');
-    values.push(options.description.trim().slice(0, 500));
+    profileValues.push(options.description.trim().slice(0, 500));
   }
   if (profileAssignments.length) {
     fields.push(`config_json=json_set(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END, ${profileAssignments.join(', ')})`);
+    values.push(...profileValues);
   }
   if (!fields.length) throw new Error('plugin_preferences_empty');
 
