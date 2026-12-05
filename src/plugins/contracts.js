@@ -77,7 +77,7 @@ export function normalizePluginManifest(value) {
     const primaryCapability = clean(tool.capability_key) || capabilityKeys[0] || toolKey;
     if (!capabilityKeys.includes(primaryCapability)) capabilityKeys.unshift(primaryCapability);
     const declaredOperations = stringList(tool.operations ?? tool.operations_json);
-    const operations = [...new Set(declaredOperations.length ? declaredOperations : [handlerKey])];
+    const operations = [...new Set(declaredOperations.length ? declaredOperations : [toolKey, handlerKey])];
     return Object.freeze({
       tool_key: toolKey,
       tool_name: clean(tool.tool_name || toolKey.replaceAll('.', '_')),

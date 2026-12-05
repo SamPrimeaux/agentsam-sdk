@@ -26,6 +26,12 @@ test('plugin manifest normalizes capability keys and explicit operations', () =>
   assert.equal(manifest.capabilities.find((item) => item.capability_key === 'filesystem.read').is_mutating, false);
   assert.deepEqual(manifest.tools[0].capability_keys, ['runtime.execute', 'filesystem.read']);
   assert.deepEqual(manifest.tools[0].operations, ['runtime.exec', 'filesystem.read']);
+
+  const legacyTool = normalizePluginManifest({
+    plugin_key: 'demo',
+    tools: [{ tool_key: 'demo.read', handler_key: 'demo.read_handler', capability_key: 'demo.read' }],
+  }).tools[0];
+  assert.deepEqual(legacyTool.operations, ['demo.read', 'demo.read_handler']);
 });
 
 test('plugin installation links each tool to its plugin and persists all capability operations', async () => {
