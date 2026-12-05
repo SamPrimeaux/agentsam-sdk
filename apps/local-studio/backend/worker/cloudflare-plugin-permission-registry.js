@@ -1,4 +1,4 @@
-import { getPluginOAuthGrantByProviderAccount, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
+import { clean, getPluginOAuthGrantByProviderAccount, normalizePluginOAuthScopes } from "./plugin-oauth-store.js";
 /**
  * Local Studio adapter for OAuth permission metadata owned by provider plugins.
  *

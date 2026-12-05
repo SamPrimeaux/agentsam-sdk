@@ -119,7 +119,7 @@ test('host adapter can map another provider to a different registered plugin key
   assert.deepEqual(catalog.baselineScopes, ['profile']);
 });
 
-test('host adapter reads previously granted scopes for the exact active Cloudflare account', async () => {
+test('host adapter reads previously granted scopes from the exact active plugin OAuth grant', async () => {
   let sql = '';
   let args = [];
   const env = {
@@ -130,7 +130,10 @@ test('host adapter reads previously granted scopes for the exact active Cloudfla
         return {
           bind(...values) {
             args = values;
-            return { first: async () => ({ scopes: 'd1.read images.read' }) };
+            return { first: async () => ({
+              client_id: 'cloudflare-client',
+              scopes_json: JSON.stringify(['d1.read', 'images.read']),
+            }) };
           },
         };
       },
@@ -139,16 +142,18 @@ test('host adapter reads previously granted scopes for the exact active Cloudfla
   const scopes = await createPluginOAuthPermissionRegistry(env).getActiveGrantedScopes({
     ownerId: 'user-1', providerKey: 'cloudflare', accountIdentifier: 'account-1',
   });
-  assert.deepEqual(args, ['user-1', 'cloudflare', 'account-1', 'cloudflare-client']);
-  assert.match(sql, /FROM user_oauth_tokens/);
-  assert.match(sql, /account_id=\?/);
-  assert.match(sql, /account_identifier=\?/);
-  assert.match(sql, /oauth_owner='local-studio'/);
-  assert.match(sql, /oauth_client_id IN/);
+  assert.deepEqual(args, ['user-1', 'cloudflare', 'account-1', 'cloudflare', 'cloudflare-client']);
+  assert.match(sql, /FROM agentsam_plugin_oauth_grants/);
+  assert.match(sql, /JOIN agentsam_plugin_installations/);
+  assert.match(sql, /JOIN agentsam_plugins/);
+  assert.match(sql, /g\.account_id=\?/);
+  assert.match(sql, /provider_account_id/);
+  assert.match(sql, /p\.plugin_key=\?/);
+  assert.match(sql, /g\.client_id=\?/);
   assert.deepEqual(scopes, ['d1.read', 'images.read']);
 });
 
-test('host adapter returns an empty grant for no active token and null when the host store is unavailable', async () => {
+test('host adapter returns an empty grant for no active plugin grant and null when the host store is unavailable', async () => {
   const emptyEnv = { CLOUDFLARE_OAUTH_CLIENT_ID: 'cloudflare-client', DB: { prepare: () => ({ bind: () => ({ first: async () => null }) }) } };
   assert.deepEqual(await createPluginOAuthPermissionRegistry(emptyEnv).getActiveGrantedScopes({
     ownerId: 'user-1', providerKey: 'cloudflare', accountIdentifier: 'account-1',
