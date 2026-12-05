@@ -162,7 +162,7 @@ export function ImageLightbox({
 
   useEffect(() => {
     setActiveAttachment(attachment);
-  }, [attachment?.source.blobId]);
+  }, [attachment?.id, attachment?.source.type]);
 
   function resetTransientEdits() {
     setMode("view");
@@ -380,7 +380,7 @@ export function ImageLightbox({
 
   async function sourceBlob(): Promise<Blob> {
     if (resultBlob && !showOriginal) return resultBlob;
-    if (activeAttachment && user?.id) return readChatAttachment(activeAttachment, user.id);
+    if (activeAttachment) return readChatAttachment(activeAttachment, user?.id ?? "");
     const response = await fetch(src, { credentials: "same-origin" });
     if (!response.ok) throw new Error("The original image could not be reopened.");
     return response.blob();
@@ -732,7 +732,7 @@ export function ImageLightbox({
       title: ref.name,
       fileId: null,
       ephemeral: false,
-      attachedResource: { blobId: ref.source.blobId, name: ref.name, mimeType: ref.mimeType, size: ref.size, kind: "image" },
+      attachedResource: { source: ref.source, name: ref.name, mimeType: ref.mimeType, size: ref.size, kind: "image" },
     });
     store.setSideOpen(true);
   }

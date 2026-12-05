@@ -5,7 +5,7 @@ import remarkGfm from 'remark-gfm';
 import type { SideTab } from '@inneranimalmedia/agentsam-local-shared';
 import { IconAction } from '@/components/ui/icon-action';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
-import { readChatAttachment } from '@/lib/content/chat-images';
+import { readChatAttachment, type ChatAttachmentReference } from '@/lib/content/chat-images';
 import { documentPreviewFormat } from '@/lib/work/document-preview';
 
 type DocumentResource = NonNullable<SideTab['attachedResource']>;
@@ -15,26 +15,44 @@ export function ConversationDocumentStage({ tab }: { tab: SideTab }) {
   const resource = tab.attachedResource;
   if (isPending) return <p role="status" className="p-4 text-sm">Opening document…</p>;
   if (!resource) return <p role="status" className="p-4 text-sm">Reopen this document from the conversation.</p>;
-  if (!user?.id) return <p role="status" className="p-4 text-sm">Sign in to open this document.</p>;
-  return <DocumentReader key={JSON.stringify([user.id, resource.blobId, resource.size, resource.mimeType])}
-    resource={resource} accountId={user.id} title={tab.title} />;
+  if (resource.source.type === 'blob' && !user?.id) {
+    return <p role="status" className="p-4 text-sm">Sign in to open this document.</p>;
+  }
+  const ownerId = resource.source.type === 'remote' ? resource.source.accountId : user?.id ?? '';
+  const resourceId = resource.source.type === 'remote' ? resource.source.attachmentId : resource.source.blobId;
+  return <DocumentReader
+    key={JSON.stringify([ownerId, resourceId, resource.size, resource.mimeType])}
+    resource={resource}
+    accountId={ownerId}
+    title={tab.title}
+  />;
 }
 
 function DocumentReader({ resource, accountId, title }: { resource: DocumentResource; accountId: string; title: string }) {
   const [status, setStatus] = useState<{ blob: Blob; text: string | null } | { error: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const { blobId, name, mimeType, size, kind } = resource;
+  const { source, name, mimeType, size, kind } = resource;
+  const resourceId = source.type === 'remote' ? source.attachmentId : source.blobId;
   const format = documentPreviewFormat(name, mimeType);
   useEffect(() => {
     let active = true;
-    void readChatAttachment({ id: blobId, name, mimeType, size, kind, source: { type: 'blob', blobId }, lifetime: 'conversation' }, accountId)
+    const attachment: ChatAttachmentReference = {
+      id: resourceId,
+      name,
+      mimeType,
+      size,
+      kind,
+      source,
+      lifetime: 'conversation',
+    };
+    void readChatAttachment(attachment, accountId)
       .then(async blob => {
         const text = format && blob.size <= 1_000_000 ? await blob.text() : null;
         if (active) setStatus({ blob, text });
       })
-      .catch(() => { if (active) setStatus({ error: 'This document couldn’t be opened on this device.' }); });
+      .catch(() => { if (active) setStatus({ error: 'This document couldn’t be opened.' }); });
     return () => { active = false; };
-  }, [accountId, attempt, blobId, format, kind, mimeType, name, size]);
+  }, [accountId, attempt, format, kind, mimeType, name, resourceId, size, source]);
 
   function download() {
     if (!status || !('blob' in status)) return;

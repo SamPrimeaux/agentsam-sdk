@@ -3,9 +3,9 @@ import { toast } from "sonner";
 import { useEffect, useState } from "react";
 import { Download, FileText, FileCode2, ArrowUpRight, ImageIcon } from "lucide-react";
 import type { Artifact } from "@inneranimalmedia/agentsam-local-shared";
-import { createIndexedDbContentStorage } from "@inneranimalmedia/agentsam-content";
+
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
-import { stageChatFile, type ChatAttachmentReference, type ChatImageReference } from "@/lib/content/chat-images";
+import { readChatAttachment, stageChatFile, type ChatAttachmentReference, type ChatImageReference } from "@/lib/content/chat-images";
 import { AgentActivityLine, AgentConversationSurface, AgentThread } from "@inneranimalmedia/agentsam-workbench/agent";
 import { MessageMarkdown } from "@/components/workbench/markdown";
 import { Composer } from "@/components/workbench/composer";
@@ -49,7 +49,7 @@ function openChatAttachment(ref: ChatAttachmentReference, title = ref.name) {
   const reader = ref.kind === 'file' && documentPreviewFormat(ref.name, ref.mimeType);
   if (reader) store.setSideFocused(false);
   store.openSideTab(reader ? 'document-preview' : 'files', {title, fileId: null, ephemeral: false,
-    attachedResource: {blobId: ref.source.blobId, name: ref.name,
+    attachedResource: {source: ref.source, name: ref.name,
       mimeType: ref.mimeType, size: ref.size, kind: ref.kind}});
   store.setSideOpen(true);
 }
@@ -74,23 +74,18 @@ function ConversationImage({ refInfo, chatId }: { refInfo: ChatImageReference; c
   const { user } = useCurrentUserState();
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (!user?.id || refInfo.source?.type !== "blob") return;
     let mounted = true;
     let temporaryUrl: string | null = null;
-    const { provider } = createIndexedDbContentStorage(user.id);
-    void provider.head(refInfo.source.blobId).then((head) => {
-      if (!head || !mounted) return;
-      const preview = provider.deliveryUrl(refInfo.source.blobId);
-      if (preview) {
-        temporaryUrl = preview;
-        setUrl(preview);
-      }
+    void readChatAttachment(refInfo, user?.id ?? "").then((blob) => {
+      if (!mounted) return;
+      temporaryUrl = URL.createObjectURL(blob);
+      setUrl(temporaryUrl);
     }).catch(() => undefined);
     return () => {
       mounted = false;
-      if (temporaryUrl?.startsWith("blob:")) URL.revokeObjectURL(temporaryUrl);
+      if (temporaryUrl) URL.revokeObjectURL(temporaryUrl);
     };
-  }, [user?.id, refInfo.source]);
+  }, [user?.id, refInfo.id, refInfo.source]);
   return url ? (
     <ImageLightbox
       src={url}

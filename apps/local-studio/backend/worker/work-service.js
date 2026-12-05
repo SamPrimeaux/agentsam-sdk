@@ -12,6 +12,7 @@ import { handleCanvasCms } from './work-canvas-cms.js';
 import { handleSamSketchSceneRequest, isSamSketchSceneRequest } from './work-samsketch-scenes.js';
 import { readProjectInsights } from './work-project-insights.js';
 import { handleProjectTimer } from './work-project-metrics.js';
+import { handleProjectContextRequest, isProjectContextRequest } from './work-project-context.js';
 import { handleWorkData, isWorkDataRequest, listEvents, listProjects, listTickets, ticketAnalytics } from './work-data.js';
 import { handleConnectorWorkRequest, isConnectorWorkRequest } from './connector-oauth.js';
 import { handleIdeSourceRequest, isIdeSourceRequest } from './ide-source-service.js';
@@ -268,6 +269,7 @@ export function isWorkRequest(pathname) {
     /^\/api\/work\/projects\/[^/]+\/insights$/.test(pathname) ||
     /^\/api\/work\/projects\/[^/]+\/timer\/(start|stop)$/.test(pathname) ||
     /^\/api\/work\/projects\/[^/]+\/draws\/\d+\/file$/.test(pathname) ||
+    isProjectContextRequest(pathname) ||
     pathname === '/api/work/gmail/oauth/start' ||
     pathname === '/api/work/gmail/status' ||
     pathname === '/api/work/gmail/disconnect' ||
@@ -285,6 +287,7 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
   const method = request.method.toUpperCase();
   const accountScopedData = isWorkDataRequest(url.pathname) && /^\/api\/(tickets|projects)(?:\/|$)/.test(url.pathname);
   const projectRoute = /^\/api\/work\/projects\/[^/]+\/(?:insights|draws\/\d+\/file|timer\/(?:start|stop))$/.test(url.pathname);
+  const projectContextRoute = isProjectContextRequest(url.pathname);
   const workSnapshotRoute = url.pathname === '/api/work/snapshot';
   const canvasCmsRoute = /^\/api\/work\/canvases\/([A-Za-z0-9_-]+)\/cms\/(validate|convert)$/.test(url.pathname);
   const canvasRoute = isCanvasRequest(url.pathname) || canvasCmsRoute;
@@ -292,7 +295,7 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
   const libraryRoute = url.pathname.startsWith('/api/work/library/');
   let workAccountId = actorId;
   let workAccountRole = '';
-  if (accountScopedData || projectRoute || workSnapshotRoute || canvasRoute || cadRoute || libraryRoute) {
+  if (accountScopedData || projectRoute || projectContextRoute || workSnapshotRoute || canvasRoute || cadRoute || libraryRoute) {
     const scope = await workflowScope(env.DB, actorId, request.headers.get(WORKFLOW_ACCOUNT_HEADER));
     if (scope.error) return json({ ok: false, error: scope.error }, scope.status || 403);
     if (!scope.account) return json({ ok: false, error: 'account_required', accounts: scope.accounts || [] }, 409);
@@ -308,6 +311,7 @@ export async function handleWorkRequest(request, env, actorId, context = {}) {
     if (cadRoute) return handleWorkCadRequest(request, env, actorId, workAccountId);
     if (isWorkCadCatalogRequest(url.pathname)) return handleWorkCadCatalogRequest(request, env, actorId);
     if (isSamSketchSceneRequest(url.pathname)) return handleSamSketchSceneRequest(request, env, actorId);
+    if (projectContextRoute) return handleProjectContextRequest(request, env, actorId, workAccountId, url);
     const privateAsset = /^\/api\/work\/library\/artifacts\/([A-Za-z0-9_-]+)\/file$/.exec(url.pathname);
     if (privateAsset && method === 'GET') return serveAccountLibraryFile(env, workAccountId, privateAsset[1], url.searchParams.get('preview') === '1', { accountId: url.searchParams.get('account') || '' });
     const artifactPatch = /^\/api\/work\/library\/artifacts\/([A-Za-z0-9_-]+)$/.exec(url.pathname);

@@ -56,34 +56,39 @@ test('tickets: insert directly as shipped works (closed_at populated)', async ()
 test('projects: create, derive counts from tickets, update meta, archive, hard delete, owner isolation', async () => {
   const db = createSqliteD1();
   const coverA = 'https://media.example.test/acme-cover.webp';
-  const contextFiles = [
-    { id: 'ctx_brief', name: 'project-brief.pdf', mimeType: 'application/pdf', size: 2048, kind: 'file', source: { type: 'blob', blobId: 'blob:brief' }, lifetime: 'project' },
-    { id: 'ctx_reference', name: 'reference.png', mimeType: 'image/png', size: 1024, kind: 'image', source: { type: 'blob', blobId: 'blob:reference' }, lifetime: 'project' },
-  ];
-  const p = await call(db, ME, 'POST', '/api/projects', { name: 'Acme Site', projectType: 'landing-page', status: 'development', objective: 'Launch', githubRepo: 'acme/site', coverImageUrl: coverA, contextFiles });
+  const p = await call(db, ME, 'POST', '/api/projects', { name: 'Acme Site', projectType: 'landing-page', status: 'development', objective: 'Launch', githubRepo: 'acme/site', coverImageUrl: coverA });
   assert.equal(p.status, 201);
   const pid = p.json.project.id;
   assert.equal(p.json.project.status, 'development');
   assert.equal(p.json.project.objective, 'Launch');
   assert.equal(p.json.project.coverImageUrl, coverA, 'project cover persists through the existing metadata_json record');
-  assert.deepEqual(p.json.project.contextFiles, contextFiles, 'explicitly selected context files persist with the project metadata');
+  assert.deepEqual(p.json.project.contextFiles, [], 'new project context starts empty; file relationships live in the attachment registry');
+  await db.prepare(`INSERT INTO agentsam_attachments
+    (id, account_id, project_id, file_name, mime_type, file_size_bytes, r2_key, status, metadata_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', ?)`)
+    .bind('ast_project_brief', ME, pid, 'project-brief.pdf', 'application/pdf', 2048, 'accounts/test/projects/brief', JSON.stringify({ source: 'project_context' }))
+    .run();
+  const listedProject = (await call(db, ME, 'GET', '/api/projects')).json.projects.find((project) => project.id === pid);
+  assert.deepEqual(listedProject.contextFiles, [{
+    id: 'ast_project_brief', accountId: ME, name: 'project-brief.pdf', mimeType: 'application/pdf',
+    size: 2048, kind: 'file', source: { type: 'remote', attachmentId: 'ast_project_brief' }, lifetime: 'project',
+  }], 'project context is hydrated from account-owned remote attachment rows');
   await createTicket(db, ME, { title: 'a', project: pid, status: 'shipped' });
   await createTicket(db, ME, { title: 'b', project: 'Acme Site', status: 'active' });
   const list = (await call(db, ME, 'GET', '/api/projects')).json.projects;
   assert.equal(list[0].openTasks, 1);
   assert.equal(list[0].progress, 50);
-  assert.deepEqual(list[0].contextFiles, contextFiles, 'project context references survive a fresh project list');
+  assert.deepEqual(list[0].contextFiles, listedProject.contextFiles, 'project context references survive a fresh project list');
 
   const coverB = 'https://media.example.test/acme-cover-v2.webp';
-  const upd = await call(db, ME, 'PATCH', `/api/projects/${pid}`, { name: 'Acme Web', progress: 80, starred: true, objective: '', coverImageUrl: coverB, contextFiles: [contextFiles[1]] });
+  const upd = await call(db, ME, 'PATCH', `/api/projects/${pid}`, { name: 'Acme Web', progress: 80, starred: true, objective: '', coverImageUrl: coverB });
   assert.equal(upd.json.project.name, 'Acme Web');
   assert.equal(upd.json.project.progress, 80);
   assert.equal(upd.json.project.starred, true);
   assert.equal(upd.json.project.objective, null);
   assert.equal(upd.json.project.coverImageUrl, coverB, 'editing a project can replace its cover image');
-  assert.deepEqual(upd.json.project.contextFiles, [contextFiles[1]], 'project context can be edited without creating another table');
-  const clearedContext = await call(db, ME, 'PATCH', `/api/projects/${pid}`, { contextFiles: [] });
-  assert.deepEqual(clearedContext.json.project.contextFiles, [], 'removing the final context file persists an empty collection');
+  assert.deepEqual((await call(db, ME, 'GET', '/api/projects')).json.projects.find((project) => project.id === pid).contextFiles, listedProject.contextFiles,
+    'project metadata updates do not overwrite independently stored remote attachments');
 
   assert.equal((await call(db, OTHER, 'PATCH', `/api/projects/${pid}`, { name: 'x' })).status, 404);
   assert.equal((await call(db, OTHER, 'GET', '/api/projects')).json.projects.length, 0);

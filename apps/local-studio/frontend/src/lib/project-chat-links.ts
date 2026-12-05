@@ -74,7 +74,12 @@ export const localStudioProjectChats: Pick<
     const runMode = store.runModes[runModeSource] ?? defaultRunModeForTarget("chat");
     const modelSelection = { ...store.modelSelection };
     const attachments: ChatAttachmentReference[] = contextFiles.map((file) => ({
-      ...file,
+      id: file.id,
+      name: file.name,
+      mimeType: file.mimeType,
+      size: file.size,
+      kind: file.kind,
+      source: { type: "remote", attachmentId: file.source.attachmentId, accountId: file.accountId },
       lifetime: "conversation",
     }));
     const id = store.startChat();

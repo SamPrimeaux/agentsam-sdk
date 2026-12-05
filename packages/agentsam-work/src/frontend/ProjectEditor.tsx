@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { FileText, Plus, X } from "lucide-react";
-import { WORK_PROJECT_STATUSES, WORK_PROJECT_TYPES, type WorkProject, type WorkProjectContextFile, type WorkProjectInput, type WorkProjectStatus, type WorkArtifact } from "../contracts/index";
+import { WORK_PROJECT_STATUSES, WORK_PROJECT_TYPES, type WorkProject, type WorkProjectInput, type WorkProjectStatus, type WorkArtifact } from "../contracts/index";
 import { Drawer, ErrorLine, Field, useAction } from "./shared";
 
 const LABEL: Record<string, string> = {
@@ -202,33 +202,21 @@ function formatProjectContextFileSize(bytes: number): string {
 export function ProjectCreateDialog({
   onSave,
   onClose,
-  onStageFiles,
-  onDiscardFiles,
 }: {
-  onSave: (input: WorkProjectInput & { name: string }) => Promise<void>;
+  onSave: (input: WorkProjectInput & { name: string }, files: File[]) => Promise<void>;
   onClose: () => void;
-  onStageFiles?: (files: File[]) => Promise<WorkProjectContextFile[]>;
-  onDiscardFiles?: (files: WorkProjectContextFile[]) => Promise<void>;
 }) {
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
-  const [contextFiles, setContextFiles] = useState<WorkProjectContextFile[]>([]);
+  const [contextFiles, setContextFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { busy, error, run } = useAction();
 
-  const closeDialog = useCallback(async () => {
+  const closeDialog = useCallback(() => {
     if (busy) return;
-    if (contextFiles.length) {
-      const discarded = await run(async () => {
-        if (!onDiscardFiles) throw new Error("Project context cleanup is unavailable in this workspace.");
-        await onDiscardFiles(contextFiles);
-        return true;
-      });
-      if (!discarded) return;
-    }
     setContextFiles([]);
     onClose();
-  }, [busy, contextFiles, onClose, onDiscardFiles, run]);
+  }, [busy, onClose]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -243,21 +231,21 @@ export function ProjectCreateDialog({
     event.currentTarget.value = "";
     if (!files.length) return;
     await run(async () => {
-      if (!onStageFiles) throw new Error("Local file attachments are unavailable in this workspace.");
       if (contextFiles.length + files.length > MAX_PROJECT_CONTEXT_FILES) {
         throw new Error(`A project can include up to ${MAX_PROJECT_CONTEXT_FILES} context files.`);
       }
-      const staged = await onStageFiles(files);
-      setContextFiles((current) => [...current, ...staged]);
+      if (files.some((file) => !file.size || file.size > 20 * 1024 * 1024)) {
+        throw new Error("Each project context file must be 20 MB or smaller.");
+      }
+      if ([...contextFiles, ...files].reduce((sum, file) => sum + file.size, 0) > 40 * 1024 * 1024) {
+        throw new Error("Project context uploads must total 40 MB or less.");
+      }
+      setContextFiles((current) => [...current, ...files]);
     });
   }
 
-  function removeSelectedFile(file: WorkProjectContextFile) {
-    void run(async () => {
-      if (!onDiscardFiles) throw new Error("Project context cleanup is unavailable in this workspace.");
-      await onDiscardFiles([file]);
-      setContextFiles((current) => current.filter((item) => item.id !== file.id));
-    });
+  function removeSelectedFile(file: File) {
+    setContextFiles((current) => current.filter((item) => item !== file));
   }
 
   return (
@@ -277,8 +265,7 @@ export function ProjectCreateDialog({
                 name: name.trim(),
                 objective: goal.trim() || null,
                 status: "discovery",
-                contextFiles,
-              });
+              }, contextFiles);
               setContextFiles([]);
               onClose();
             });
@@ -325,8 +312,8 @@ export function ProjectCreateDialog({
           </div>
           {contextFiles.length ? (
             <div className="aw-create-project-context-list" aria-label="Selected project context files">
-              {contextFiles.map((file) => (
-                <div className="aw-create-project-context-file" key={file.id}>
+              {contextFiles.map((file, index) => (
+                <div className="aw-create-project-context-file" key={file.name + ":" + file.size + ":" + file.lastModified + ":" + index}>
                   <FileText size={15} aria-hidden="true"/>
                   <span className="aw-create-project-context-file__name" title={file.name}>
                     <strong>{file.name}</strong>

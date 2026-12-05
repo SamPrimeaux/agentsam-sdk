@@ -75,7 +75,6 @@ export function WorkProduct({
   navigationToggle,
   mediaLibraryHref,
   composerControls,
-  contextOwnerId = "",
 }: {
   host: WorkHost;
   surface: WorkSurfaceId;
@@ -101,8 +100,6 @@ export function WorkProduct({
   mediaLibraryHref?: string;
   /** Host-native model and execution controls for the project session composer. */
   composerControls?: ReactNode;
-  /** Authenticated user ID used by the existing local content store for file blobs. */
-  contextOwnerId?: string;
 }) {
   const [range, setRange] = useState<{ from?: string; to?: string }>({});
   const calendarRange = surface === "calendar" && range.from ? range : {};
@@ -468,7 +465,6 @@ export function WorkProduct({
             setOpenTicket("new");
           }}
           chatHost={host}
-          contextOwnerId={contextOwnerId}
           knowledgeAction={knowledgeAction}
           navigationToggle={navigationToggle}
           mediaLibraryHref={mediaLibraryHref}
@@ -519,19 +515,22 @@ export function WorkProduct({
       {quickCreate === "project" && actions.createProject ? (
         <ProjectCreateDialog
           onClose={() => setQuickCreate(null)}
-          onStageFiles={async (files) => {
-            if (!contextOwnerId || !host.stageProjectContextFiles) {
-              throw new Error("Project file attachments are unavailable in this workspace.");
+          onSave={async (input, files) => {
+            const project = await actions.createProject?.(input);
+            if (!project) throw new Error("The project could not be created.");
+            if (!files.length) return;
+            if (!project.accountId || !host.stageProjectContextFiles) {
+              await actions.deleteProject?.(project.id, { hard: true }).catch(() => undefined);
+              throw new Error("Project file storage is unavailable for this account.");
             }
-            return host.stageProjectContextFiles(files, contextOwnerId);
-          }}
-          onDiscardFiles={async (files) => {
-            if (!contextOwnerId || !host.removeProjectContextFiles) {
-              throw new Error("Project context cleanup is unavailable in this workspace.");
+            try {
+              await host.stageProjectContextFiles(project.id, files, project.accountId);
+              await actions.refresh?.();
+            } catch (error) {
+              await actions.deleteProject?.(project.id, { hard: true }).catch(() => undefined);
+              throw error;
             }
-            await host.removeProjectContextFiles(files, contextOwnerId);
           }}
-          onSave={async (input) => { await actions.createProject?.(input); }}
         />
       ) : null}
       {quickCreate === "event" && actions.createEvent ? (

@@ -7,7 +7,7 @@ export type ChatImageReference = {
   mimeType: string;
   size: number;
   kind: "image";
-  source: { type: "blob"; blobId: string };
+  source: { type: "blob"; blobId: string } | { type: "remote"; attachmentId: string; accountId: string };
   lifetime: "conversation";
 };
 /** Chat files are account-local references, never content in the message or an unscoped URL. */
@@ -17,7 +17,7 @@ export type ChatFileReference = {
   mimeType: string;
   size: number;
   kind: 'file';
-  source: { type: 'blob'; blobId: string };
+  source: { type: 'blob'; blobId: string } | { type: 'remote'; attachmentId: string; accountId: string };
   lifetime: 'conversation';
 };
 export type ChatAttachmentReference = ChatImageReference | ChatFileReference;
@@ -189,44 +189,81 @@ export async function stageChatFile(file: File, accountId: string): Promise<Chat
 }
 
 export const MAX_PROJECT_CONTEXT_FILES = 20;
+export const MAX_PROJECT_CONTEXT_FILE_BYTES = 20 * 1024 * 1024;
+export const MAX_PROJECT_CONTEXT_TOTAL_BYTES = 40 * 1024 * 1024;
 
-/** Store files explicitly selected for a project using the existing account-local content provider. */
-export async function stageProjectContextFiles(files: File[], userId: string): Promise<WorkProjectContextFile[]> {
+function projectAccountHeaders(accountId: string): HeadersInit {
+  if (!accountId) throw new Error("Select an account before working with project files.");
+  return { "x-agentsam-account": accountId };
+}
+
+async function projectFileJson<T>(response: Response): Promise<T> {
+  const body = await response.json().catch(() => ({})) as { error?: string } & T;
+  if (!response.ok) throw new Error(body.error || `Project file request failed (${response.status}).`);
+  return body;
+}
+
+/** Upload project context directly to the authenticated Work API: D1 metadata + private R2 bytes. */
+export async function stageProjectContextFiles(projectId: string, files: File[], accountId: string): Promise<WorkProjectContextFile[]> {
+  if (!projectId || !accountId) throw new Error("Select a project account before uploading files.");
+  if (!files.length) return [];
   if (files.length > MAX_PROJECT_CONTEXT_FILES) {
     throw new Error(`A project can include up to ${MAX_PROJECT_CONTEXT_FILES} context files.`);
   }
-  const staged: WorkProjectContextFile[] = [];
-  try {
-    for (const file of files) {
-      const reference = isVisionChatImage(file)
-        ? await stageChatImage(file, userId)
-        : await stageChatFile(file, userId);
-      staged.push({ ...reference, lifetime: 'project' });
-    }
-    return staged;
-  } catch (error) {
-    await removeProjectContextFiles(staged, userId).catch(() => undefined);
-    throw error;
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  if (files.some((file) => !acceptsChatFile(file.name, file.type) || !file.size || file.size > MAX_PROJECT_CONTEXT_FILE_BYTES)) {
+    throw new Error("Each project context file must be 20 MB or smaller.");
+  }
+  if (totalBytes > MAX_PROJECT_CONTEXT_TOTAL_BYTES) {
+    throw new Error("Project context uploads must total 40 MB or less.");
+  }
+  const form = new FormData();
+  for (const file of files) form.append("files", file, file.name);
+  const response = await fetch(`/api/work/projects/${encodeURIComponent(projectId)}/context-files`, {
+    method: "POST",
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: projectAccountHeaders(accountId),
+    body: form,
+  });
+  const body = await projectFileJson<{ files: WorkProjectContextFile[] }>(response);
+  return body.files || [];
+}
+
+/** Detach a project reference in D1; the remote object remains available to prior chats. */
+export async function removeProjectContextFiles(projectId: string, files: WorkProjectContextFile[], accountId: string): Promise<void> {
+  if (!projectId || !accountId) throw new Error("Select an account before removing project files.");
+  for (const file of files) {
+    const response = await fetch(
+      `/api/work/projects/${encodeURIComponent(projectId)}/context-files/${encodeURIComponent(file.id)}`,
+      { method: "DELETE", credentials: "same-origin", cache: "no-store", headers: projectAccountHeaders(accountId) },
+    );
+    await projectFileJson(response);
   }
 }
 
-export async function removeProjectContextFiles(files: WorkProjectContextFile[], userId: string): Promise<void> {
-  if (!userId) throw new Error('Sign in to remove project context files.');
-  const { provider } = createIndexedDbContentStorage(userId);
-  const results = await Promise.allSettled(files.map(file => provider.delete(file.source.blobId)));
-  if (results.some(result => result.status === 'rejected')) {
-    throw new Error('Some project context files could not be removed from this device.');
+async function downloadRemoteProjectFile(file: WorkProjectContextFile): Promise<Blob> {
+  const response = await fetch(`/api/work/attachments/${encodeURIComponent(file.id)}/file`, {
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: projectAccountHeaders(file.accountId),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({})) as { error?: string };
+    throw new Error(body.error || "Could not download the project file.");
   }
+  const blob = await response.blob();
+  if (blob.size !== file.size) throw new Error("The remote project file size did not match its D1 record.");
+  return blob;
 }
 
-export async function downloadProjectContextFile(file: WorkProjectContextFile, userId: string): Promise<void> {
-  const attachment: ChatAttachmentReference = { ...file, lifetime: 'conversation' };
-  const blob = await readChatAttachment(attachment, userId);
+export async function downloadProjectContextFile(file: WorkProjectContextFile): Promise<void> {
+  const blob = await downloadRemoteProjectFile(file);
   const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
+  const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = file.name;
-  anchor.style.display = 'none';
+  anchor.style.display = "none";
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
@@ -235,16 +272,27 @@ export async function downloadProjectContextFile(file: WorkProjectContextFile, u
 
 /** Verify the persisted reference before reading; never accept arbitrary model-provided URLs. */
 export async function readChatAttachment(ref: ChatAttachmentReference, accountId: string): Promise<Blob> {
-  if (!accountId || ref.source?.type !== 'blob' || !ref.source.blobId)
-    throw new Error('Sign in to reopen this attached file.');
+  if (ref.source?.type === "remote") {
+    const response = await fetch(`/api/work/attachments/${encodeURIComponent(ref.source.attachmentId)}/file`, {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: projectAccountHeaders(ref.source.accountId),
+    });
+    if (!response.ok) throw new Error("Could not reopen the remote project attachment.");
+    const blob = await response.blob();
+    if (!blob.size || blob.size !== ref.size) throw new Error("The remote attachment size did not match its project record.");
+    return blob;
+  }
+  if (!accountId || ref.source?.type !== "blob" || !ref.source.blobId)
+    throw new Error("Sign in to reopen this attached file.");
   const { provider } = createIndexedDbContentStorage(accountId);
   const head = await provider.head(ref.source.blobId);
   if (!head || !head.bytes || head.bytes !== ref.size || head.mime !== ref.mimeType)
-    throw new Error('File bytes are unavailable or changed. Reattach the original file.');
+    throw new Error("File bytes are unavailable or changed. Reattach the original file.");
   const url = provider.deliveryUrl(ref.source.blobId);
-  if (!url) throw new Error('The original attachment is unavailable on this device.');
+  if (!url) throw new Error("The original attachment is unavailable on this device.");
   const response = await fetch(url);
-  if (!response.ok) throw new Error('Could not read the stored attachment.');
+  if (!response.ok) throw new Error("Could not read the stored attachment.");
   return response.blob();
 }
 
@@ -292,11 +340,13 @@ export async function resolveChatImages(
 ): Promise<ChatImagePayload[]> {
   const imageRefs = refs.filter((item): item is ChatImageReference => item.kind === "image");
   if (!imageRefs.length) return [];
-  if (!accountId) throw new Error("Sign in to reopen this image attachment.");
+  if (!accountId && imageRefs.every((ref) => ref.source?.type !== "remote")) {
+    throw new Error("Sign in to reopen this image attachment.");
+  }
   if (imageRefs.length > MAX_CHAT_IMAGES_PER_MESSAGE) throw new Error("Send up to 10 images per message.");
   const resolved: ChatImagePayload[] = [];
   for (const ref of imageRefs) {
-    if (ref.source?.type !== "blob" || !CONVERTIBLE_VISION_IMAGES.has(ref.mimeType)
+    if (!["blob", "remote"].includes(ref.source?.type || "") || !CONVERTIBLE_VISION_IMAGES.has(ref.mimeType)
       || !isVisionChatImage({ name: ref.name, type: ref.mimeType, size: ref.size })) {
       throw new Error("Unsupported image attachment. Use PNG, JPEG, WebP, AVIF or SVG up to 5 MB.");
     }

@@ -10,6 +10,9 @@ import {
   MAX_CHAT_ATTACHMENTS_PER_MESSAGE,
   MAX_CHAT_IMAGES_PER_MESSAGE,
   MAX_CHAT_IMAGE_BYTES,
+  stageProjectContextFiles,
+  removeProjectContextFiles,
+  readChatAttachment,
 } from "./chat-images.ts";
 
 test("composer accepts source code, office documents, slides, media and unknown project files", () => {
@@ -66,4 +69,85 @@ test("video and audio receive larger but bounded file sizes than documents", () 
   assert.equal(maxChatFileBytes({ name: "clip.mp4", type: "video/mp4" }), 50 * 1024 * 1024);
   assert.equal(maxChatFileBytes({ name: "voice.m4a", type: "audio/mp4" }), 25 * 1024 * 1024);
   assert.equal(maxChatFileBytes({ name: "deck.pptx", type: "application/zip" }), 20 * 1024 * 1024);
+});
+
+
+test("project context files are uploaded and detached through the account-scoped remote API", async () => {
+  const originalFetch = globalThis.fetch;
+  const remoteFile = {
+    id: "ast_remote_brief",
+    accountId: "acct_remote",
+    name: "brief.md",
+    mimeType: "text/markdown",
+    size: 5,
+    kind: "file",
+    source: { type: "remote", attachmentId: "ast_remote_brief" },
+    lifetime: "project",
+  };
+  let capturedUrl = "";
+  let capturedMethod = "";
+  let capturedAccount = "";
+  let capturedForm = new FormData();
+  try {
+    globalThis.fetch = async (input, init) => {
+      capturedUrl = String(input);
+      capturedMethod = String(init?.method || "");
+      capturedAccount = (init?.headers as Record<string, string>)["x-agentsam-account"];
+      capturedForm = init?.body as FormData;
+      return new Response(JSON.stringify({ ok: true, files: [remoteFile] }), {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    const selected = new File(["hello"], "brief.md", { type: "text/markdown" });
+    const uploaded = await stageProjectContextFiles("proj_remote", [selected], "acct_remote");
+    assert.deepEqual(uploaded, [remoteFile]);
+    assert.equal(capturedUrl, "/api/work/projects/proj_remote/context-files");
+    assert.equal(capturedMethod, "POST");
+    assert.equal(capturedAccount, "acct_remote");
+    assert.equal((capturedForm.get("files") as File).name, "brief.md");
+
+    globalThis.fetch = async (input, init) => {
+      capturedUrl = String(input);
+      capturedMethod = String(init?.method || "");
+      capturedAccount = (init?.headers as Record<string, string>)["x-agentsam-account"];
+      return new Response(JSON.stringify({ ok: true, detached: true }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    };
+    await removeProjectContextFiles("proj_remote", uploaded, "acct_remote");
+    assert.equal(capturedUrl, "/api/work/projects/proj_remote/context-files/ast_remote_brief");
+    assert.equal(capturedMethod, "DELETE");
+    assert.equal(capturedAccount, "acct_remote");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("remote project attachments are read from the authenticated D1/R2 file endpoint", async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = "";
+  let capturedAccount = "";
+  try {
+    globalThis.fetch = async (input, init) => {
+      capturedUrl = String(input);
+      capturedAccount = (init?.headers as Record<string, string>)["x-agentsam-account"];
+      return new Response(new Blob(["remote"], { type: "text/markdown" }), { status: 200 });
+    };
+    const blob = await readChatAttachment({
+      id: "ast_remote_brief",
+      name: "brief.md",
+      mimeType: "text/markdown",
+      size: 6,
+      kind: "file",
+      source: { type: "remote", attachmentId: "ast_remote_brief", accountId: "acct_remote" },
+      lifetime: "conversation",
+    }, "");
+    assert.equal(await blob.text(), "remote");
+    assert.equal(capturedUrl, "/api/work/attachments/ast_remote_brief/file");
+    assert.equal(capturedAccount, "acct_remote");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

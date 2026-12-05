@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { createHttpWorkHost, createWorkCrud } from "@inneranimalmedia/agentsam-work/client";
 import { useWorkStore } from "@/lib/work/store";
-import { useCurrentUserState } from "@/lib/auth/use-current-user";
+
 import { listLocalWorkspaceArtifacts } from "@/lib/work/local-artifacts";
 import { startArtifactCreation, openLibraryArtifact } from "@/lib/work/artifact-launcher";
 import { localStudioProjectChats } from "@/lib/project-chat-links";
@@ -445,7 +445,6 @@ export function LocalStudioWorkPage({
   artifactView?: 'all' | 'yours' | 'shared' | 'recent' | 'starred' | 'trash';
 }) {
   const navigate = useNavigate();
-  const { user } = useCurrentUserState();
   const artifactId = useRouterState({ select: state => new URLSearchParams(state.location.searchStr).get("artifact") });
   const host = sharedLiveWorkHost();
   const [navCollapsed, setNavCollapsed] = useState(() => readStoredNavCollapsed());
@@ -504,7 +503,6 @@ export function LocalStudioWorkPage({
       <WorkProduct
         presentation="embedded"
         host={host}
-        contextOwnerId={user?.id ?? ""}
         surface={surface}
         artifactView={artifactView}
         artifactId={artifactId}
