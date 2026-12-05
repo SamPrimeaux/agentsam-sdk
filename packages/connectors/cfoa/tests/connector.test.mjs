@@ -428,6 +428,7 @@ describe('cloudflare connector', () => {
     assert.equal(result.error, 'cloudflare_refresh_scope_downgrade');
     assert.equal(writes.length, 1);
     assert.match(writes[0].sql, /last_refresh_error_code='scope_downgrade'/);
+    assert.ok(writes[0].sql.includes("END IS NULL"));
     assert.equal(writes.some(write => write.sql.includes('INSERT INTO user_oauth_tokens')), false);
   });
 });
