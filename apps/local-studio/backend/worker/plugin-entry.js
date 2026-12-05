@@ -19,10 +19,21 @@ export function entryFromDefinition(row) {
   // catalog entries and first-party MCPs continue through the OAuth broker.
   const noAuth = row.auth_type === 'none' && metadata.custom_mcp === true && metadata.identity_mode === 'none';
   if (row.auth_type === 'none' && !noAuth) fail('plugin_catalog_permissions_unavailable');
-  // Standards-based servers (RFC 9728/8414 discovery, DCR) are account-added MCPs.
-  const standard = metadata.custom_mcp === true || metadata.standard_mcp === true;
-  const identityMode = noAuth ? 'none' : metadata.identity_mode === 'oauth_state_bound' ? 'oauth_state_bound' : 'studio_handoff';
+  // Explicit protected-resource + authorization-server metadata URLs are also
+  // a standards-based registration contract. This covers first-party servers
+  // hosted separately from their IAM issuer without relying on same-origin SSO.
+  const resourceMetadataUrl = config.resource_metadata_url || metadata.oauth_protected_resource_metadata_url || metadata.resource_metadata_url;
+  const authorizationServerMetadataUrl = config.authorization_server_metadata_url
+    || metadata.oauth_authorization_server_metadata_url || metadata.authorization_server_metadata_url;
+  const standard = metadata.custom_mcp === true || metadata.standard_mcp === true
+    || Boolean(resourceMetadataUrl && authorizationServerMetadataUrl);
+  const identityMode = noAuth ? 'none'
+    : metadata.identity_mode === 'oauth_state_bound' || Boolean(resourceMetadataUrl && authorizationServerMetadataUrl)
+      ? 'oauth_state_bound' : 'studio_handoff';
   if (standard && identityMode !== 'oauth_state_bound' && !noAuth) fail('plugin_catalog_permissions_unavailable');
+  const firstParty = metadata.first_party === true || typeof metadata.provider_home === 'string';
+  const oauthIssuer = config.oauth_issuer || metadata.oauth_issuer || metadata.provider_home;
+  const scopeSource = config.scope_source || metadata.scope_source || null;
   const toolPermissions = (Array.isArray(config.tool_permissions) ? config.tool_permissions : []).map(item => ({
     id: String(item?.id || ''), title: String(item?.title || ''), scopes: strings(item?.scopes, 12),
     readOnly: item?.read_only === true, requiresApproval: item?.requires_approval === true,
@@ -34,7 +45,10 @@ export function entryFromDefinition(row) {
     endpointUrl: row.endpoint_url,
     authType: row.auth_type,
     oauthResource: typeof config.oauth_resource === 'string' && config.oauth_resource ? config.oauth_resource : row.endpoint_url,
-    identityMode, standard,
+    resourceMetadataUrl: typeof resourceMetadataUrl === 'string' ? resourceMetadataUrl : undefined,
+    authorizationServerMetadataUrl: typeof authorizationServerMetadataUrl === 'string' ? authorizationServerMetadataUrl : undefined,
+    oauthIssuer: typeof oauthIssuer === 'string' ? oauthIssuer : undefined,
+    identityMode, standard, firstParty, scopeSource,
     generic: toolPermissions.length === 0,
     oauthScopes, readOnlyScopes, toolPermissions,
     publisherIconUrl: /^https:\/\//.test(String(metadata.publisher_icon_url || '')) ? metadata.publisher_icon_url : undefined,
