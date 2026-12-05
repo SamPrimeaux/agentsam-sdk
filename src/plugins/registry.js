@@ -236,7 +236,7 @@ export async function updatePluginPreferences(db, options = {}) {
     values.push(options.description.trim().slice(0, 500));
   }
   if (profileAssignments.length) {
-    fields.push(`config_json=json_set(COALESCE(config_json,'{}'), ${profileAssignments.join(', ')})`);
+    fields.push(`config_json=json_set(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END, ${profileAssignments.join(', ')})`);
   }
   if (!fields.length) throw new Error('plugin_preferences_empty');
 
