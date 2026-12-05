@@ -5,6 +5,7 @@ import { entryFromDefinition, genericToolPermission } from './plugin-entry.js';
 import { discoverMcpAuth } from './mcp-discovery.js';
 import { listRemoteMcpTools, callRemoteMcpTool } from './plugin-mcp-client.js';
 import { validateStateBoundOAuthScopes } from './plugin-oauth-state-bound.js';
+import { invalidatePendingPluginOAuthStatesStatement } from './plugin-oauth-state-lifecycle.js';
 
 const MAX_JSON=48_000;
 const now=()=>Math.floor(Date.now()/1000);
@@ -476,6 +477,7 @@ export async function disconnectPublicPlugin(env,accountId,pluginId){
   const installed=await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
   await env.DB.batch([
     env.DB.prepare('DELETE FROM agentsam_tools WHERE plugin_key=? AND account_id=?').bind(installed.plugin_key,accountId),
+    invalidatePendingPluginOAuthStatesStatement(env.DB, accountId, pluginId),
     env.DB.prepare('DELETE FROM agentsam_plugin_oauth_grants WHERE plugin_id=? AND account_id=?').bind(pluginId,accountId),
     env.DB.prepare(`UPDATE agentsam_plugin_installations SET setup_status='unconfigured',health_status='unknown',
       enabled=0,composer_visible=0,updated_at=unixepoch()

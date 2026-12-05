@@ -9,6 +9,7 @@ import { discoverMcpAuth, publicHttpsUrl } from './mcp-discovery.js';
 import { getOwnedCatalogPlugin, getRemotePluginToken, connectUnauthenticatedMcp } from './plugin-oauth.js';
 import { listRemoteMcpTools } from './plugin-mcp-client.js';
 import { fetchPluginResource } from './plugin-discovery.js';
+import { invalidatePendingPluginOAuthStatesStatement } from './plugin-oauth-state-lifecycle.js';
 
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
 async function sha(value) {
@@ -107,6 +108,7 @@ export async function removeCustomMcp(env, accountId, pluginId) {
   const row = await ownedDefinition(env.DB, accountId, pluginId);
   await env.DB.batch([
     env.DB.prepare('DELETE FROM agentsam_tools WHERE plugin_key=? AND account_id=?').bind(row.plugin_key, accountId),
+    invalidatePendingPluginOAuthStatesStatement(env.DB, accountId, row.id),
     env.DB.prepare('DELETE FROM agentsam_plugin_oauth_grants WHERE plugin_id=? AND account_id=?').bind(row.id, accountId),
     env.DB.prepare('DELETE FROM agentsam_plugin_installations WHERE plugin_id=? AND account_id=?').bind(row.id, accountId),
     // The key is derived from the account, so no other account can hold an installation of it.
