@@ -570,7 +570,10 @@ function SidenavContents() {
 }
 
 function GlassMobileContents() {
-  const { data, close } = useNav();
+  const { data, close, theme } = useNav();
+  const agentProduct = data.productSwitcher?.options.find(item => item.id === 'agentsam');
+  const agentLogo = theme === 'light' ? agentProduct?.lightLogo ?? agentProduct?.logo : agentProduct?.logo;
+  const agentIcon = agentLogo ? <img src={agentLogo} alt="" /> : <MessageSquare />;
   const section = data.mobileNavigationSection ?? 'history';
   const setSection = (next: 'history' | 'more') => data.onMobileNavigationSectionChange?.(next);
   const [query, setQuery] = useState('');
@@ -589,7 +592,16 @@ function GlassMobileContents() {
   const pinned = [...projects.filter(item => item.pinned).map(item => <ProjectRow key={item.id} item={item} threads={chats.filter(chat => chat.projectId === item.id && !chat.pinned)} />), ...chats.filter(item => item.pinned).map(item => <ConversationRow key={item.id} item={item} />), ...(data.pinnedResources ?? []).map(item => <PinnedResourceRow key={item.id} item={item} />)];
   const allDestinations = data.destinations ?? [];
   const tileMatches = (item: NavDestination): boolean => matches(item.label) || Boolean(item.children?.some(tileMatches));
-  const tiles = (group?.children ?? allDestinations).filter(item => !['home','agentsam','navigation-retry'].includes(item.id) && tileMatches(item));
+  const findDestination = (items: NavDestination[], id: string): NavDestination | undefined => {
+    for (const item of items) {
+      if (item.id === id) return item;
+      const child = item.children && findDestination(item.children,id);
+      if (child) return child;
+    }
+  };
+  const featured = ['projects','images','files','code','primetech'].map(id => findDestination(allDestinations,id)).filter((item): item is NavDestination => Boolean(item));
+  const rootTiles = [...featured, ...allDestinations.filter(item => !featured.some(feature => feature.id === item.id))];
+  const tiles = (group?.children ?? rootTiles).filter(item => !['home','agentsam','navigation-retry'].includes(item.id) && tileMatches(item));
   const selectTile = (item: NavDestination) => {
     if (item.children?.length) { setGroup(item); setQuery(''); return; }
     if (item.onSelect) { close(); item.onSelect(); } else if (item.href) go(item.href);
@@ -604,7 +616,7 @@ function GlassMobileContents() {
       {section === 'history' ? <>
         <div className="as-nav-glass-primary">
           <button type="button" onClick={() => go('/admin/home')}><House />Home</button>
-          <button type="button" onClick={agent}>{data.brand?.logo ? <img src={data.brand.lightLogo ?? data.brand.logo} alt="" /> : <MessageSquare />}AgentSam</button>
+          <button type="button" onClick={agent}>{agentIcon}AgentSam</button>
           <button type="button" onClick={() => show('more')}><Grid2X2 />More</button>
         </div>
         {data.historyStatus === 'error' && data.onRetryHistory ? <button className="as-nav-collection-more" onClick={data.onRetryHistory}>Retry history</button> : null}
@@ -619,6 +631,7 @@ function GlassMobileContents() {
         {group?.href || group?.onSelect ? <button className="as-nav-glass-see-all" type="button" onClick={() => { if (group.onSelect) { close(); group.onSelect(); } else if (group.href) go(group.href); }}>Open {group.label}</button> : null}
         {group?.action ? <button className="as-nav-glass-see-all" type="button" disabled={group.action.disabled} onClick={() => { close(); group.action?.onSelect(); }}>{group.action.label}</button> : null}
         <div className="as-nav-glass-grid">{tiles.map(item => <button type="button" key={item.id} onClick={() => selectTile(item)}><strong>{item.label}</strong><span>{item.icon ?? <Folder />}</span></button>)}</div>
+        {!group ? <div className="as-nav-glass-account"><NavAccountSwitcher expanded /></div> : null}
       </>}
     </div>
     <div className="as-nav-glass-bottom">
@@ -628,7 +641,7 @@ function GlassMobileContents() {
         <div className="as-nav-glass-tools"><button type="button" aria-label="Search" onClick={() => { setSearchOpen(v => !v); setQuery(''); }}><Search /></button><button type="button" aria-label="Settings" onClick={settings}><Settings /></button></div>
       </div> : <NavLaunchDock label="Primary mobile navigation" items={[
         {id:'home',label:'Home',icon:<House />,onSelect:()=>go('/admin/home')},
-        {id:'agentsam',label:'AgentSam',icon:<MessageSquare />,onSelect:agent},
+        {id:'agentsam',label:'AgentSam',icon:agentIcon,onSelect:agent},
         {id:'more',label:'More',icon:<Grid2X2 />,active:true,onSelect:()=>show('history')},
       ]}/>}
     </div>
@@ -707,7 +720,7 @@ export function NavSidenav() {
     <Dialog.Portal>
       <NavScope className="as-nav-mobile-immersive-portal">
         <Dialog.Overlay className="as-nav-mobile-immersive-overlay" />
-        <Dialog.Content ref={(element) => { mobileDrawerRef.current = element; }} className={cx("as-nav-mobile-immersive-drawer", data.mobileNavigationPresentation === 'glass' && "as-nav-glass-drawer")}>
+        <Dialog.Content ref={(element) => { mobileDrawerRef.current = element; }} aria-describedby={undefined} className={cx("as-nav-mobile-immersive-drawer", data.mobileNavigationPresentation === 'glass' && "as-nav-glass-drawer")}>
           <Dialog.Title className="as-nav-sr-only">Application navigation</Dialog.Title>
           {data.mobileNavigationPresentation === 'glass' ? <GlassMobileContents /> : <SidenavContents />}
         </Dialog.Content>
