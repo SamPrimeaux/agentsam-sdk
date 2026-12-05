@@ -5,7 +5,11 @@ import {
   cloudflareConnectionSafeStatus,
   resolveCloudflareOAuthClient,
 } from '../src/index.js';
-import { handleCloudflareConnectionRequest } from '../src/routes.js';
+import {
+  buildCloudflareOAuthStateMetadata,
+  handleCloudflareConnectionRequest,
+  unionCloudflareScopes,
+} from '../src/routes.js';
 
 const permissionRegistry = {
   async getOAuthPermissionCatalog(providerKey) {
@@ -311,6 +315,70 @@ describe('cloudflare connector', () => {
       assert.notEqual(insert.args[4], 'refresh-plaintext'); // refresh_token_encrypted
       assert.ok(insert.args[3] && insert.args[4]);
       assert.equal(calls.some((call) => call.sql.includes('agentsam_cloudflare_connections')), false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+
+  it('unions newly selected permission packs with previously granted scopes', () => {
+    const scopes = unionCloudflareScopes(
+      ['d1.read', 'offline_access', 'workers-scripts.read'],
+      ['images.write', 'd1.read'],
+    );
+    assert.deepEqual(scopes, [
+      'd1.read', 'offline_access', 'workers-scripts.read', 'images.write',
+    ]);
+    const metadata = buildCloudflareOAuthStateMetadata({
+      scopes,
+      selection: { packs: ['create'], capabilities: [], pluginKeys: ['cloudflare-images'] },
+      previouslyGrantedScopes: ['d1.read', 'workers-scripts.read'],
+    });
+    assert.deepEqual(metadata.previously_granted_scopes, ['d1.read', 'workers-scripts.read']);
+    assert.ok(metadata.requested_scopes.includes('images.write'));
+  });
+
+  it('refuses a reauthorization response that would remove another plugin pack grant', async () => {
+    const oauthState = new Map([[
+      'state_123',
+      {
+        ownerId: 'user_123',
+        verifier: 'verifier',
+        returnTo: '',
+        createdAt: Math.floor(Date.now() / 1000),
+        metadata: {
+          requested_scopes: ['d1.read', 'images.read'],
+          previously_granted_scopes: ['d1.read'],
+          selected_account_id: 'abc123abc123abc123abc123abc123ab',
+        },
+      },
+    ]]);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (_input, init) => {
+      const body = new URLSearchParams(init.body);
+      assert.equal(body.get('client_secret'), null);
+      return new Response(JSON.stringify({
+        access_token: 'new-access-token-long-enough',
+        refresh_token: 'new-refresh-token-long-enough',
+        account_id: 'abc123abc123abc123abc123abc123ab',
+        scope: 'images.read',
+        expires_in: 3600,
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+
+    try {
+      const response = await handleCloudflareConnectionRequest(
+        new Request('https://agentsam.example/api/connections/cloudflare/callback?code=code_123&state=state_123'),
+        {
+          oauthState,
+          CLOUDFLARE_OAUTH_CLIENT_ID: 'real-client-id',
+        },
+      );
+      assert.equal(response.status, 302);
+      const location = new URL(response.headers.get('location'));
+      assert.equal(location.searchParams.get('result'), 'error');
+      assert.equal(location.searchParams.get('error'), 'cloudflare_existing_permissions_not_preserved');
+      assert.equal(oauthState.has('state_123'), false);
     } finally {
       globalThis.fetch = originalFetch;
     }
