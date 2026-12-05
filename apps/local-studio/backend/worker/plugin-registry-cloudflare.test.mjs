@@ -154,3 +154,38 @@ test('user-initiated plugin enable changes persist an explicit per-install disab
   assert.match(enabled.sql, /config_json=json_set/);
   assert.deepEqual(enabled.args.slice(0, 2), [1, 0]);
 });
+
+test('plugin preference values stay aligned when enabled and visibility fields are updated together', async () => {
+  const writes = [];
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...args) {
+          return {
+            async run() {
+              writes.push({ sql, args });
+              return { success: true, meta: { changes: 1 } };
+            },
+            async first() {
+              return {
+                id: 'plg_test', plugin_key: 'example-plugin', account_id: 'acct-1',
+                mention_aliases_json: '[]', capabilities_json: '[]', tool_lanes_json: '[]',
+                config_json: '{}', metadata_json: '{}', install_config_json: '{}',
+              };
+            },
+          };
+        },
+      };
+    },
+  };
+  await updatePluginPreferences(db, {
+    accountId: 'acct-1',
+    pluginId: 'plg_test',
+    enabled: false,
+    composerVisible: true,
+    settingsVisible: false,
+    displayName: 'Example',
+    userInitiated: true,
+  });
+  assert.deepEqual(writes[0].args.slice(0, 5), [0, 1, 0, 1, 'Example']);
+});
