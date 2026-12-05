@@ -37,6 +37,8 @@ export interface NavValue {
   mobileNavigationPresentation?: 'drawer' | 'immersive' | 'glass';
   /** Controlled phone navigation section shared with the bottom dock. */
   mobileNavigationSection?: 'history' | 'more';
+  /** Additional real host destinations surfaced directly in More. */
+  mobileMoreDestinations?: NavDestination[];
   onMobileNavigationSectionChange?: (section: 'history' | 'more') => void;
   /** Insert the built-in New chat action after this destination id. */
   newConversationAfter?: string;
