@@ -1410,6 +1410,9 @@ export const useWorkStore = create<WorkState>()(
             void saveAccountChatTranscript(targetId, title, chat.messages.filter((message) => message.id !== "welcome-msg"), {
               sessionKind: "chat",
               lastModelKey: context?.modelSelection?.model_id ? `${context.modelSelection.provider}:${context.modelSelection.model_id}` : null,
+              // workProjectId is the canonical Projects SSOT ID. chat.projectId
+              // remains the separate local filesystem workspace association.
+              projectId: chat.workProjectId ?? null,
             }).then((ok) => {
               if (!ok) console.warn("agentsam_account_chat_persist_failed", targetId);
             }).catch(() => console.warn("agentsam_account_chat_persist_failed", targetId));
@@ -1417,10 +1420,12 @@ export const useWorkStore = create<WorkState>()(
           }
           const tab = get().sideTabs.find((item) => item.id === targetId);
           if (!tab || tab.kind !== "chat" || tab.ephemeral) return;
+          const parentChat = get().chats.find((item) => item.id === tab.parentChatId);
           void saveAccountChatTranscript(targetId, tab.title, tab.messages, {
             sessionKind: "side_chat",
             parentConversationId: tab.parentChatId,
             lastModelKey: context?.modelSelection?.model_id ? `${context.modelSelection.provider}:${context.modelSelection.model_id}` : null,
+            projectId: parentChat?.workProjectId ?? null,
           }).then((ok) => {
             if (!ok) console.warn("agentsam_account_chat_persist_failed", targetId);
           }).catch(() => console.warn("agentsam_account_chat_persist_failed", targetId));

@@ -88,6 +88,10 @@ export async function handleStudioChatHistory(request, env, accountId) {
           "SELECT conversation_id FROM agentsam_chat_sessions WHERE conversation_id = ? LIMIT 1"
         ).bind(id).first();
         if (collision) return json({ error: "chat_not_found" }, 404);
+        const projectId = body.projectId == null ? null : clean(body.projectId, 128) || null;
+        if (projectId && !await authorizedProject(env.DB, accountId, projectId)) {
+          return json({ error: "project_not_found" }, 404);
+        }
         let parentConversationId = clean(body.parentConversationId, 128) || null;
         if (parentConversationId && !await getChatSession(env.DB, accountId, parentConversationId)) {
           parentConversationId = null;
@@ -98,6 +102,7 @@ export async function handleStudioChatHistory(request, env, accountId) {
           title,
           sessionKind,
           parentConversationId,
+          projectId,
         });
       }
       if (!row || row.state === "trashed" || row.expires_at != null) {

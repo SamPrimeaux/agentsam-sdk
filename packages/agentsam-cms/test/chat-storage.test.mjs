@@ -20,6 +20,10 @@ import {
 const schema = `
 PRAGMA foreign_keys = ON;
 CREATE TABLE accounts (id TEXT PRIMARY KEY);
+CREATE TABLE projects (
+  id TEXT PRIMARY KEY,
+  account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE
+);
 CREATE TABLE agentsam_chat_sessions (
   conversation_id TEXT PRIMARY KEY,
   account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
@@ -105,14 +109,17 @@ test("CMS assistant sessions use the canonical account-owned session row", async
   const db = createD1();
   try {
     db.exec("INSERT INTO accounts(id) VALUES ('acct-a'),('acct-b')");
+    db.exec("INSERT INTO projects(id,account_id) VALUES ('project-a','acct-a'),('project-b','acct-b'),('project-c','acct-a')");
     const session = await createChatSession(db, {
       conversationId: "conv_a1",
       accountId: "acct-a",
       title: "A canonical title",
       sessionKind: "chat",
+      projectId: "project-a",
       now: 100,
     });
     assert.equal(session.conversation_id, "conv_a1");
+    assert.equal(session.project_id, "project-a");
     assert.equal(session.account_id, "acct-a");
     assert.equal(session.title, "A canonical title");
     assert.equal(session.message_count, 0);
@@ -123,6 +130,7 @@ test("CMS assistant sessions use the canonical account-owned session row", async
     const active = await listChatSessions(db, "acct-a", { state: "active", sessionKind: "chat" });
     assert.equal(active.length, 1);
     assert.equal(active[0].id, "conv_a1");
+    assert.equal(active[0].projectId, "project-a");
 
     assert.equal(await touchChatSession(db, "acct-a", "conv_a1", {
       title: "Updated title", lastModelKey: "model-key", messageDelta: 2, now: 200,
@@ -141,6 +149,12 @@ test("CMS assistant sessions use the canonical account-owned session row", async
     assert.ok(updated.last_compacted_at);
 
     assert.equal(await updateChatSession(db, "acct-a", "conv_a1", { pinned: true, state: "archived" }), true);
+    assert.equal(await updateChatSession(db, "acct-a", "conv_a1", { projectId: "project-c" }), true);
+    assert.equal((await getChatSession(db, "acct-a", "conv_a1")).project_id, "project-c");
+    await assert.rejects(
+      updateChatSession(db, "acct-a", "conv_a1", { projectId: "project-b" }),
+      /chat_project_not_found/,
+    );
     updated = await getChatSession(db, "acct-a", "conv_a1");
     assert.equal(updated.is_starred, 1);
     assert.equal(updated.state, "archived");
@@ -149,6 +163,29 @@ test("CMS assistant sessions use the canonical account-owned session row", async
 
     assert.equal(await trashChatSession(db, "acct-a", "conv_a1"), true);
     assert.equal((await getChatSession(db, "acct-a", "conv_a1")).state, "trashed");
+  } finally {
+    db.close();
+  }
+});
+
+test("new chat sessions accept only projects owned by the same account", async () => {
+  const db = createD1();
+  try {
+    db.exec("INSERT INTO accounts(id) VALUES ('acct-a'),('acct-b')");
+    db.exec("INSERT INTO projects(id,account_id) VALUES ('project-a','acct-a'),('project-b','acct-b')");
+    await assert.rejects(
+      createChatSession(db, {
+        conversationId: "conv_wrong_project",
+        accountId: "acct-a",
+        title: "Wrong project",
+        projectId: "project-b",
+      }),
+      /chat_project_not_found/,
+    );
+    assert.equal(
+      (await db.prepare("SELECT COUNT(*) AS count FROM agentsam_chat_sessions").first()).count,
+      0,
+    );
   } finally {
     db.close();
   }

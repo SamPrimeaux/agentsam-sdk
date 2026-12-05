@@ -365,7 +365,7 @@ export type WorkSnapshotRequest = {
   to?: string;
 };
 
-/** Local Studio conversation metadata, derived from its existing persisted chat store. */
+/** Account-owned conversation metadata exposed to Work project surfaces. */
 export type WorkProjectChat = {
   id: string;
   title: string;

@@ -55,6 +55,7 @@ export async function createChatSession(db, {
   title,
   sessionKind = "chat",
   parentConversationId = null,
+  projectId = null,
   expiresAt = null,
   now = Math.floor(Date.now() / 1000),
 } = {}) {
@@ -62,16 +63,24 @@ export async function createChatSession(db, {
   const account = required(accountId, "account_id");
   const safeTitle = required(title, "title").slice(0, 160);
   const kind = validateKind(sessionKind);
+  const normalizedProjectId = projectId == null
+    ? null
+    : String(projectId).trim().slice(0, 128) || null;
   const keys = chatSessionR2Keys(id);
-  await db.prepare(`INSERT INTO agentsam_chat_sessions
-    (conversation_id, account_id, title, created_at, updated_at,
+  const inserted = await db.prepare(`INSERT INTO agentsam_chat_sessions
+    (conversation_id, account_id, title, project_id, created_at, updated_at,
      latest_digest_r2_key, message_count, r2_messages_key, session_kind,
      parent_conversation_id, expires_at, state, state_changed_at)
-    VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'active', ?)`)
-    .bind(id, account, safeTitle, Math.trunc(now), Math.trunc(now), keys.digest,
+    SELECT ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'active', ?
+    WHERE ? IS NULL OR EXISTS (
+      SELECT 1 FROM projects WHERE id = ? AND account_id = ?
+    )`)
+    .bind(id, account, safeTitle, normalizedProjectId, Math.trunc(now), Math.trunc(now), keys.digest,
       keys.messages, kind, parentConversationId || null,
-      expiresAt == null ? null : Math.trunc(Number(expiresAt)), Math.trunc(now))
+      expiresAt == null ? null : Math.trunc(Number(expiresAt)), Math.trunc(now),
+      normalizedProjectId, normalizedProjectId, account)
     .run();
+  if (!changed(inserted)) throw new TypeError("chat_project_not_found");
   return getChatSession(db, account, id);
 }
 
@@ -143,6 +152,8 @@ export async function updateChatSession(db, accountId, conversationId, patch = {
   const id = required(conversationId, "conversation_id");
   const fields = [];
   const values = [];
+  let projectAssociation = null;
+  let hasProjectAssociation = false;
   if (Object.hasOwn(patch, "title")) {
     const title = String(patch.title ?? "").trim().slice(0, 160);
     if (!title) throw new TypeError("title_required");
@@ -156,16 +167,29 @@ export async function updateChatSession(db, accountId, conversationId, patch = {
     values.push(validateState(patch.state));
   }
   if (Object.hasOwn(patch, "projectId")) {
-    const projectId = patch.projectId == null ? null : String(patch.projectId).trim().slice(0, 128);
-    fields.push("project_id = ?"); values.push(projectId || null);
+    projectAssociation = patch.projectId == null
+      ? null
+      : String(patch.projectId).trim().slice(0, 128) || null;
+    hasProjectAssociation = true;
+    fields.push("project_id = ?"); values.push(projectAssociation);
   }
   if (!fields.length) return false;
   fields.push("updated_at = unixepoch()");
+  const projectGuard = hasProjectAssociation && projectAssociation
+    ? " AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND account_id = ?)"
+    : "";
+  const guardValues = projectGuard ? [projectAssociation, account] : [];
   const result = await db.prepare(`UPDATE agentsam_chat_sessions
     SET ${fields.join(", ")}
-    WHERE conversation_id = ? AND account_id = ?`)
-    .bind(...values, id, account)
+    WHERE conversation_id = ? AND account_id = ?${projectGuard}`)
+    .bind(...values, id, account, ...guardValues)
     .run();
+  if (!changed(result) && projectAssociation) {
+    const project = await db.prepare(
+      "SELECT id FROM projects WHERE id = ? AND account_id = ? LIMIT 1"
+    ).bind(projectAssociation, account).first();
+    if (!project) throw new TypeError("chat_project_not_found");
+  }
   return changed(result);
 }
 

@@ -34,6 +34,26 @@ export function patchAccountChat(id: string, changes: Partial<Pick<AccountChat, 
     body: JSON.stringify(changes),
   }).then(parse<{ok:boolean}>);
 }
+/** Update a persisted chat when present; an unsaved local draft is linked on its first transcript write. */
+export async function patchAccountChatIfPresent(
+  id: string,
+  changes: Partial<Pick<AccountChat, "title" | "pinned" | "state" | "projectId">>,
+): Promise<boolean> {
+  const response = await fetch("/api/studio/chats/" + encodeURIComponent(id), {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(changes),
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { error?: string } | null;
+    if (response.status === 404 && payload?.error === "chat_not_found") return false;
+    throw new Error(response.status === 401
+      ? "Sign in to update this conversation."
+      : "We couldn't finish that. Please try again.");
+  }
+  return true;
+}
 export function trashAccountChat(id: string) {
   return fetch("/api/studio/chats/" + encodeURIComponent(id), {
     method: "DELETE", credentials: "same-origin",
@@ -64,7 +84,7 @@ export function saveAccountChatTranscript(
   id: string,
   title: string,
   messages: AccountChatTranscriptMessage[],
-  options: { sessionKind?: "chat" | "side_chat" | "subagent"; parentConversationId?: string | null; lastModelKey?: string | null } = {},
+  options: { sessionKind?: "chat" | "side_chat" | "subagent"; parentConversationId?: string | null; lastModelKey?: string | null; projectId?: string | null } = {},
 ): Promise<boolean> {
   if (!id || !Array.isArray(messages) || !messages.length) return Promise.resolve(false);
   const previous = transcriptWrites.get(id) || Promise.resolve(true);
@@ -79,6 +99,7 @@ export function saveAccountChatTranscript(
         sessionKind: options.sessionKind || "chat",
         parentConversationId: options.parentConversationId || null,
         lastModelKey: options.lastModelKey || null,
+        projectId: options.projectId ?? null,
       }),
     });
     return response.ok && response.status !== 401;

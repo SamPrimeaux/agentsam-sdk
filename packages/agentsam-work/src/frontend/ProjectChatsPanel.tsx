@@ -4,9 +4,9 @@ import type { WorkHost, WorkNavigate, WorkProjectChat } from "../contracts/index
 import { formatDate } from "./shared";
 
 /**
- * Project-linked conversations from the Local Studio host.
- * No IAM or HTTP assumptions; a conversation retains its original local
- * workspace and stable ID when assigned to a Work project.
+ * Project-linked account conversations supplied by the Work host.
+ * The panel keeps stable conversation IDs and delegates loading and persistence
+ * to the host adapter.
  */
 export function ProjectChatsPanel({
   projectId,
@@ -77,7 +77,7 @@ export function ProjectChatsPanel({
   const selected = selectable.find((chat) => chat.id === selectedId);
 
   return (
-    <section className="aw-project-chats" aria-label="Local Studio project chats">
+    <section className="aw-project-chats" aria-label="Project conversations">
       <header className="aw-project-chats__header">
         <div>
           <span className="aw-project-eyebrow">LOCAL STUDIO</span>

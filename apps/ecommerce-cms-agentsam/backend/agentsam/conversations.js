@@ -163,7 +163,7 @@ export function conversationSummaryKey(conversationId) {
   return chatSessionR2Keys(conversationId).digest;
 }
 
-export async function createConversation(env, { title } = {}) {
+export async function createConversation(env, { title, projectId = null } = {}) {
   const accountId = requireApplicationAccountId();
   const id = `conv_${crypto.randomUUID().replace(/-/g, "").slice(0, 24)}`;
   return createChatSession(env.DB, {
@@ -171,15 +171,16 @@ export async function createConversation(env, { title } = {}) {
     accountId,
     title: titleFromMessage(title || "New conversation"),
     sessionKind: "chat",
+    projectId,
   }).then(sessionProjection);
 }
 
-export async function ensureConversation(env, conversationId, { title } = {}) {
+export async function ensureConversation(env, conversationId, { title, projectId = null } = {}) {
   if (conversationId) {
     const existing = await getConversation(env, conversationId);
     if (existing) return existing;
   }
-  return createConversation(env, { title });
+  return createConversation(env, { title, projectId });
 }
 
 export async function touchConversation(
@@ -247,7 +248,15 @@ export async function agentsamConversationCreate(request, env, sessionUser = nul
   await (sessionUser || getSessionUser(request, env));
   let body = null;
   try { body = await request.json(); } catch { body = {}; }
-  const row = await createConversation(env, { title: body?.title });
+  const rawProjectId = body?.projectId ?? body?.project_id ?? null;
+  const projectId = rawProjectId == null ? null : String(rawProjectId).trim().slice(0, 128) || null;
+  if (projectId) {
+    const project = await env.DB.prepare(
+      "SELECT id FROM projects WHERE id = ? AND account_id = ? LIMIT 1"
+    ).bind(projectId, requireApplicationAccountId()).first();
+    if (!project) return json({ error: "project_not_found" }, 404);
+  }
+  const row = await createConversation(env, { title: body?.title, projectId });
   await refreshRecentCache(env);
   return json({ ok: true, conversation: row });
 }

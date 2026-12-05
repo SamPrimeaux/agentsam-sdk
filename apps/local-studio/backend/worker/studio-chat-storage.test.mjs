@@ -61,6 +61,8 @@ async function setupDb() {
   db.exec(schema);
   await db.prepare("INSERT INTO accounts(id) VALUES (?), (?)").bind("acct-a", "acct-b").run();
   await db.prepare("INSERT INTO projects(id,owner_user_id,account_id) VALUES (?,?,?)").bind("project-a", "creator-a", "acct-a").run();
+  await db.prepare("INSERT INTO projects(id,owner_user_id,account_id) VALUES (?,?,?)").bind("project-b", "creator-b", "acct-b").run();
+  await db.prepare("INSERT INTO projects(id,owner_user_id,account_id) VALUES (?,?,?)").bind("project-c", "creator-c", "acct-a").run();
   await db.prepare(`INSERT INTO agentsam_chat_sessions
     (conversation_id,account_id,title,message_count,r2_messages_key)
     VALUES ('conv-a','acct-a','Account A chat',2,'agentsam/thread-payloads/conv-a/messages.jsonl'),
@@ -284,18 +286,49 @@ test("Studio Work creates owner-scoped sessions and persists transcripts to Agen
     const write = await handleStudioChatHistory(new Request(
       "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-new/messages",
       { method: "PUT", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: "Local transcript", messages, sessionKind: "chat" }) },
+        body: JSON.stringify({ title: "Local transcript", messages, sessionKind: "chat", projectId: "project-a" }) },
     ), env, "acct-a");
     assert.equal(write.status, 200);
     assert.deepEqual(await write.json(), { ok: true, source: "agentsam_r2", messageCount: 2 });
     assert.deepEqual(writes, ["agentsam/thread-payloads/conv-new/messages.jsonl"]);
 
-    const row = await db.prepare("SELECT account_id,title,message_count,storage_bytes,r2_messages_key FROM agentsam_chat_sessions WHERE conversation_id=?")
+    const row = await db.prepare("SELECT account_id,title,project_id,message_count,storage_bytes,r2_messages_key FROM agentsam_chat_sessions WHERE conversation_id=?")
       .bind("conv-new").first();
     assert.equal(row.account_id, "acct-a");
     assert.equal(row.title, "Local transcript");
+    assert.equal(row.project_id, "project-a");
     assert.equal(row.message_count, 2);
     assert.ok(row.storage_bytes > 0);
+
+    const move = await handleStudioChatHistory(new Request(
+      "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-new",
+      { method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId: "project-c" }) },
+    ), env, "acct-a");
+    assert.equal(move.status, 200);
+    assert.equal(
+      (await db.prepare("SELECT project_id FROM agentsam_chat_sessions WHERE conversation_id=?").bind("conv-new").first()).project_id,
+      "project-c",
+    );
+
+    const unlink = await handleStudioChatHistory(new Request(
+      "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-new",
+      { method: "PATCH", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectId: null }) },
+    ), env, "acct-a");
+    assert.equal(unlink.status, 200);
+
+    const laterWrite = await handleStudioChatHistory(new Request(
+      "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-new/messages",
+      { method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Local transcript", messages, sessionKind: "chat", projectId: "project-a" }) },
+    ), env, "acct-a");
+    assert.equal(laterWrite.status, 200);
+    assert.equal(
+      (await db.prepare("SELECT project_id FROM agentsam_chat_sessions WHERE conversation_id=?").bind("conv-new").first()).project_id,
+      null,
+    );
+    assert.equal(writes.length, 2);
 
     const read = await handleStudioChatHistory(new Request(
       "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-new/messages",
@@ -310,7 +343,35 @@ test("Studio Work creates owner-scoped sessions and persists transcripts to Agen
         body: JSON.stringify({ title: "Attempted takeover", messages }) },
     ), env, "acct-b");
     assert.equal(otherAccount.status, 404);
-    assert.equal(writes.length, 1);
+    assert.equal(writes.length, 2);
+  } finally {
+    db.close();
+  }
+});
+
+test("Studio Work rejects a project conversation when the project belongs to another account", async () => {
+  const db = await setupDb();
+  try {
+    const writes = [];
+    const response = await handleStudioChatHistory(new Request(
+      "https://agentsam.inneranimalmedia.com/api/studio/chats/conv-cross-project/messages",
+      { method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          title: "Cross-account project",
+          messages: [{ id: "message-1", role: "user", content: "Hello" }],
+          projectId: "project-b",
+        }) },
+    ), {
+      DB: db,
+      ARTIFACTS: { put: async (...args) => writes.push(args) },
+    }, "acct-a");
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: "project_not_found" });
+    assert.equal(
+      (await db.prepare("SELECT COUNT(*) AS count FROM agentsam_chat_sessions WHERE conversation_id='conv-cross-project'").first()).count,
+      0,
+    );
+    assert.equal(writes.length, 0);
   } finally {
     db.close();
   }

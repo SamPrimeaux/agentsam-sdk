@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Archive, Check, CheckSquare, ChevronRight, Copy, FolderKanban, ListFilter, MoreHorizontal, Pencil, Pin, RotateCcw, Search, Trash2, X } from "lucide-react";
 import { useWorkStore } from "@/lib/work/store";
-import { listAccountChats, patchAccountChat, trashAccountChat, type AccountChat } from "@/lib/work/account-chats";
+import { listAccountChats, patchAccountChat, patchAccountChatIfPresent, trashAccountChat, type AccountChat } from "@/lib/work/account-chats";
 
 type ChatRow = AccountChat & { local?: boolean };
 const activityLabel = (seconds: number) => {
@@ -115,10 +115,16 @@ export function ChatsIndex() {
       if(row.local){
         if(patch.title!==undefined)useWorkStore.getState().renameChat(row.id,patch.title);
         if(patch.pinned!==undefined)useWorkStore.getState().pinChat(row.id);
-        if(patch.projectId!==undefined)useWorkStore.getState().assignChatToWorkProject(row.id,patch.projectId);
+        if(patch.projectId!==undefined){
+          await patchAccountChatIfPresent(row.id,{projectId:patch.projectId});
+          useWorkStore.getState().assignChatToWorkProject(row.id,patch.projectId);
+        }
         if(patch.state==="trashed")useWorkStore.getState().deleteChat(row.id);
         if(patch.state==="archived")throw Error("Save this conversation to your account before archiving.");
-      }else await patchAccountChat(row.id,patch);
+      }else {
+        await patchAccountChat(row.id,patch);
+        if(patch.projectId!==undefined)useWorkStore.getState().assignChatToWorkProject(row.id,patch.projectId);
+      }
       refresh();
     }catch(error){setFailure(error instanceof Error?error.message:"We couldn't finish that. Please try again.");}
   };
