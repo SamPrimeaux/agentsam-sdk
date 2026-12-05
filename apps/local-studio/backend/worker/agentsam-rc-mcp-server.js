@@ -126,12 +126,34 @@ export function studioMcpUrls(origin, routes) {
   };
 }
 
-async function listActiveCapabilities(db) {
+async function listOAuthCapabilities(db) {
   const result = await db.prepare(`
-    SELECT capability_key,domain,verb,description,is_mutating
-    FROM agentsam_capabilities
-    WHERE is_active=1
-    ORDER BY domain,verb,capability_key
+    SELECT c.capability_key,c.domain,c.verb,c.description,c.is_mutating
+    FROM agentsam_capabilities c
+    WHERE c.is_active=1
+      AND EXISTS (
+        SELECT 1
+        FROM v_agentsam_tools_runtime t
+        WHERE t.is_active=1
+          AND COALESCE(t.is_degraded,0)=0
+          AND COALESCE(t.oauth_visible,0)=1
+          AND t.tool_key IS NOT NULL AND TRIM(t.tool_key)<>''
+          AND (
+            EXISTS (
+              SELECT 1 FROM agentsam_tool_capabilities tc
+              WHERE tc.tool_id=t.id AND tc.capability_key=c.capability_key
+                AND tc.requirement_type='required'
+            )
+            OR (
+              t.capability_key=c.capability_key
+              AND NOT EXISTS (
+                SELECT 1 FROM agentsam_tool_capabilities tc
+                WHERE tc.tool_id=t.id AND tc.requirement_type='required'
+              )
+            )
+          )
+      )
+    ORDER BY c.domain,c.verb,c.capability_key
   `).all();
   return (result?.results || []).filter((row) => row?.capability_key).map((row) => ({
     capability_key: String(row.capability_key),
@@ -147,7 +169,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
   const db = env?.DB;
   if (!db || !accountId) return;
   const urls = studioMcpUrls(origin, routes);
-  const capabilities = await listActiveCapabilities(db);
+  const capabilities = await listOAuthCapabilities(db);
   let toolLanes = [];
   try {
     const laneRows = await db.prepare(`
@@ -219,6 +241,7 @@ function metadataResponse(urls, capabilities) {
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
     scopes_supported: capabilities.map((row) => row.capability_key),
+    default_scopes: capabilities.filter((row) => !row.is_mutating).map((row) => row.capability_key),
     authorization_response_iss_parameter_supported: true,
   };
 }
@@ -303,7 +326,7 @@ function backTo(redirectUri, params) {
 async function handleAuthorize(request, env, urls, ctx) {
   const url = new URL(request.url);
   const params = authorizeParams(url);
-  const capabilities = await listActiveCapabilities(env.DB);
+  const capabilities = await listOAuthCapabilities(env.DB);
   const defaultScopes = capabilities.filter((row) => !row.is_mutating).map((row) => row.capability_key);
   let form = null;
   if (request.method === 'POST') {
@@ -332,6 +355,13 @@ async function handleAuthorize(request, env, urls, ctx) {
   const accountId = await ctx.sessionAccount();
   if (!accountId) return page('No account', '<h1>No account</h1><p>This sign-in is not linked to a studio account.</p>', 403);
 
+  const accountTools = await listMcpToolRows(env.DB, accountId, capabilities.map((row) => row.capability_key), capabilities);
+  const accountCapabilities = new Set(accountTools.flatMap((tool) => tool.required_capability_keys || []));
+  checked.requestedScopes = checked.requestedScopes.filter((scope) => accountCapabilities.has(scope));
+  if (!checked.requestedScopes.length) {
+    return page('No account-authorized tools', '<h1>No account-authorized tools</h1><p>Enable the required AgentSam tools in account tool permissions, then start the connection again. Mutating capabilities also require write access to be requested by the connecting app.</p>', 403);
+  }
+
   if (request.method === 'GET') {
     const fields = Object.entries({ client_id: params.clientId, redirect_uri: params.redirectUri, code_challenge: params.challenge,
       code_challenge_method: params.method, state: params.state, response_type: 'code', resource: params.resource })
@@ -345,7 +375,7 @@ async function handleAuthorize(request, env, urls, ctx) {
         <span><strong>${esc(label)}</strong><small>${esc(capability.description)} · ${kind}</small></span></label>`;
     }).join('') || '<p>No active AgentSam capabilities are currently available.</p>';
     return page('Connect to AgentSam', `<h1>Connect ${esc(checked.client.name)} to AgentSam?</h1>
-<p>Choose the account permissions this MCP client may use. Available tools are determined by your account’s registered tools and execution policy.</p>
+<p>Choose the account permissions this MCP client may use. Only capabilities required by tools already allowed for this account are shown.</p>
 <form method="post" action="${esc(new URL(urls.authorize).pathname)}">${fields}
 <input type="hidden" name="requested_scopes" value="${esc(checked.requestedScopes.join(' '))}">
 <fieldset><legend>Permissions for this account</legend>${scopeFields}</fieldset>
@@ -510,12 +540,12 @@ async function handleMcp(request, env, urls, ctx) {
     case 'ping':
       return reply({});
     case 'tools/list': {
-      const capabilities = await listActiveCapabilities(env.DB);
+      const capabilities = await listOAuthCapabilities(env.DB);
       const tools = await listMcpToolRows(env.DB, key.accountId, key.scopes, capabilities);
       return reply({ tools: tools.map((tool) => toMcpTool(tool, capabilities)) });
     }
     case 'tools/call': {
-      const capabilities = await listActiveCapabilities(env.DB);
+      const capabilities = await listOAuthCapabilities(env.DB);
       const tools = await listMcpToolRows(env.DB, key.accountId, key.scopes, capabilities);
       const toolName = String(message.params?.name || '');
       const tool = tools.find((entry) => entry.tool_key === toolName);
@@ -581,17 +611,19 @@ export async function handleAgentSamRcMcpServer(request, env, ctx) {
   path = aliases.get(path) || path;
 
   if (path === paths.protectedResourceMetadata || path === paths.protectedResourceMetadataRoot) {
-    const capabilities = await listActiveCapabilities(env.DB);
+    const capabilities = await listOAuthCapabilities(env.DB);
     return json({ resource: urls.resource, authorization_servers: [urls.issuer],
-      bearer_methods_supported: ['header'], scopes_supported: capabilities.map((row) => row.capability_key) });
+      bearer_methods_supported: ['header'],
+      scopes_supported: capabilities.map((row) => row.capability_key),
+      default_scopes: capabilities.filter((row) => !row.is_mutating).map((row) => row.capability_key) });
   }
   if (path === paths.authorizationServerMetadata) {
-    const capabilities = await listActiveCapabilities(env.DB);
+    const capabilities = await listOAuthCapabilities(env.DB);
     return json(metadataResponse(urls, capabilities));
   }
   if (path === paths.connect) return handleConnect(request, urls);
   if (path === paths.register) {
-    const capabilities = await listActiveCapabilities(env.DB);
+    const capabilities = await listOAuthCapabilities(env.DB);
     return handleRegister(request, env, urls, capabilities);
   }
   if (path === paths.authorize) return handleAuthorize(request, env, urls, ctx);

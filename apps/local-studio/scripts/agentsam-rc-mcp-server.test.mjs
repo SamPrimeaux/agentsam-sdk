@@ -16,10 +16,7 @@ const MCP_PLUGIN_KEY = APP_MANIFEST.integrations?.mcp?.plugin_key;
 const A = 'au_alpha';
 const B = 'au_bravo';
 const callbackUrl = ORIGIN + '/api/plugins/oauth/callback';
-const DEFAULT_READ_SCOPES = [
-  'platform.read', 'platform.audit', 'agent.read', 'workflow.read',
-  'work.project.read', 'terminal.read', 'mcp.servers.read',
-];
+const DEFAULT_READ_SCOPES = ['platform.read'];
 const WRITE_SCOPE = 'mcp.servers.write';
 
 const handlers = {
@@ -53,10 +50,11 @@ function fixture() {
       ('${A}','alpha@example.test','Alpha'),('${B}','bravo@example.test','Bravo');
     CREATE TABLE agentsam_account_policy(
       account_id TEXT PRIMARY KEY,approval_mode TEXT NOT NULL DEFAULT 'ask',mcp_enabled INTEGER NOT NULL DEFAULT 1,
-      network_enabled INTEGER NOT NULL DEFAULT 1,max_tool_risk TEXT NOT NULL DEFAULT 'medium'
+      network_enabled INTEGER NOT NULL DEFAULT 1,max_tool_risk TEXT NOT NULL DEFAULT 'medium',
+      require_tool_allowlist INTEGER NOT NULL DEFAULT 0
     );
-    INSERT INTO agentsam_account_policy(account_id,approval_mode,mcp_enabled,network_enabled,max_tool_risk)
-      VALUES ('${A}','auto',1,1,'medium'),('${B}','auto',1,1,'medium');
+    INSERT INTO agentsam_account_policy(account_id,approval_mode,mcp_enabled,network_enabled,max_tool_risk,require_tool_allowlist)
+      VALUES ('${A}','auto',1,1,'medium',1),('${B}','auto',1,1,'medium',1);
     CREATE TABLE agentsam_mcp_allowlist(
       id TEXT PRIMARY KEY,user_id TEXT NOT NULL,workspace_id TEXT NOT NULL DEFAULT '',tool_key TEXT NOT NULL,
       agentsam_tools_id TEXT,notes TEXT,is_allowed INTEGER NOT NULL DEFAULT 1,requires_approval INTEGER NOT NULL DEFAULT 0,
@@ -160,6 +158,8 @@ function fixture() {
     VALUES ('allow_echo_a',?,'','agentsam.test.echo',1,0,'allow','user')`).run(A);
   sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
     VALUES ('allow_echo_b',?,'','agentsam.test.echo',1,0,'allow','user')`).run(B);
+  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
+    VALUES ('allow_write_a',?,'','agentsam.test.write',1,1,'allow','user')`).run(A);
   sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
     VALUES ('allow_alpha',?,'','agentsam.test.alpha',1,0,'allow','user')`).run(A);
   sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
@@ -270,6 +270,9 @@ test('the studio publishes standard OAuth and protected-resource discovery metad
   assert.equal(protectedMetadata.resource, ORIGIN + ROUTES.endpoint);
   assert.deepEqual(protectedMetadata.authorization_servers, [ORIGIN]);
   assert.ok(protectedMetadata.scopes_supported.includes('platform.read'));
+  assert.ok(protectedMetadata.scopes_supported.includes(WRITE_SCOPE));
+  assert.ok(protectedMetadata.default_scopes.includes('platform.read'));
+  assert.equal(protectedMetadata.default_scopes.includes(WRITE_SCOPE), false);
   const authorizationMetadata = await (await net(ORIGIN + ROUTES.authorizationServerMetadata)).json();
   assert.equal(authorizationMetadata.issuer, ORIGIN);
   assert.deepEqual(authorizationMetadata.code_challenge_methods_supported, ['S256']);
@@ -280,6 +283,19 @@ test('the studio publishes standard OAuth and protected-resource discovery metad
   const unauthorized = await rpc(env, ctxFor(), null, 'tools/list', {});
   assert.equal(unauthorized.status, 401);
   assert.match(unauthorized.headers.get('www-authenticate'), /oauth-protected-resource\/mcp/);
+});
+
+test('OAuth consent exposes only capabilities required by tools authorized for the account', async () => {
+  const { env } = fixture();
+  const { net, query } = await authorizeAndExchange(env, ctxFor(A), {
+    scopes: ['platform.read', WRITE_SCOPE, 'terminal.execute'],
+  });
+  const response = await net(ORIGIN + ROUTES.authorize + '?' + query);
+  const html = await response.text();
+  assert.equal(response.status, 200);
+  assert.match(html, /platform.read/);
+  assert.match(html, /mcp.servers.write/);
+  assert.doesNotMatch(html, /terminal.execute/);
 });
 
 test('OAuth registration, account consent, PKCE, credential storage and revocation work end to end', async () => {
@@ -413,6 +429,8 @@ test('the Remote Control plugin definition is registered without seeding platfor
   assert.equal(plugin.oauth_connect_url, ORIGIN + ROUTES.connect);
   assert.equal(JSON.parse(plugin.config_json).scope_source, 'agentsam_capabilities');
   assert.equal(JSON.parse(plugin.config_json).tool_source, 'v_agentsam_tools_runtime');
+  const registeredCapabilities = JSON.parse(plugin.capabilities_json);
+  assert.deepEqual(registeredCapabilities.sort(), ['mcp.servers.write', 'platform.read', 'terminal.execute'].sort());
 });
 
 test('the Remote Control registry migration registers only the MCP identity, not capabilities or executable tools', () => {

@@ -10,6 +10,7 @@ const resourceMetadata={
   resource,
   authorization_servers:[issuer],
   scopes_supported:['iam:profile','mcp:tools','mcp:userinfo'],
+  default_scopes:['iam:profile','mcp:userinfo'],
 };
 const authorizationMetadata={
   issuer,
@@ -40,7 +41,22 @@ test('discovers a split-origin authorization server advertised by protected-reso
   assert.equal(found.server.issuer,issuer);
   assert.equal(found.server.userinfo,issuer+'/oauth/userinfo');
   assert.deepEqual(found.scopes,['iam:profile','mcp:tools','mcp:userinfo']);
+  assert.deepEqual(found.defaultScopes,['iam:profile','mcp:userinfo']);
   assert.deepEqual(requested,[resourceMetadataUrl,authorizationServerMetadataUrl]);
+});
+
+test('preserves large dynamic capability catalogs and filters default scopes to supported scopes',async()=>{
+  const scopes=Array.from({length:176},(_,index)=>'capability.'+index);
+  const defaults=scopes.filter((_,index)=>index%2===0);
+  const found=await discoverMcpAuth(resource,async url=>{
+    if(String(url)===resourceMetadataUrl)return jsonResponse({
+      ...resourceMetadata,scopes_supported:scopes,default_scopes:[...defaults,'not.supported'],
+    });
+    if(String(url)===authorizationServerMetadataUrl)return jsonResponse(authorizationMetadata);
+    return new Response('not found',{status:404});
+  },{resourceMetadataUrl,authorizationServerMetadataUrl,expectedIssuer:issuer});
+  assert.equal(found.scopes.length,176);
+  assert.deepEqual(found.defaultScopes,defaults);
 });
 
 test('rejects an authorization server that does not match the advertised issuer',async()=>{

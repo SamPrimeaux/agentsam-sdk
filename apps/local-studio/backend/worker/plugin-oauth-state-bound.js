@@ -5,7 +5,7 @@ export function validateStateBoundOAuthScopes(payload,requested){
     fail('plugin_oauth_scope_request_invalid');
   const granted=typeof payload?.scope==='string'&&payload.scope.trim()
     ? [...new Set(payload.scope.trim().split(/\s+/))] : requested;
-  if(!requested.every(scope=>granted.includes(scope))||granted.some(scope=>!requested.includes(scope)))
+  if(!granted.length||granted.some(scope=>!requested.includes(scope)))
     fail('plugin_oauth_scope_mismatch');
   return granted;
 }

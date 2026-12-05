@@ -10,6 +10,14 @@ const PRIVATE_HOST = /^(?:localhost|.*\.localhost|.*\.local|.*\.internal|0\.0\.0
 
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
 
+const MAX_SCOPES = 256;
+const SCOPE_PATTERN = /^[\x21\x23-\x5b\x5d-\x7e]{1,64}$/;
+function parseScopes(value) {
+  return Array.isArray(value)
+    ? [...new Set(value.filter(scope => typeof scope === 'string' && SCOPE_PATTERN.test(scope)))].slice(0, MAX_SCOPES)
+    : [];
+}
+
 /** Parse an https URL on a public hostname. Returns a URL or throws mcp_url_invalid. */
 export function publicHttpsUrl(value, { allowSearch = false } = {}) {
   let url;
@@ -62,11 +70,12 @@ export async function discoverProtectedResource(endpointUrl, fetcher = fetch, { 
     const servers = Array.isArray(meta.authorization_servers)
       ? meta.authorization_servers.filter(value => typeof value === 'string') : [];
     if (servers.length === 0) continue;
+    const scopes = parseScopes(meta.scopes_supported);
     return {
       resource: meta.resource,
       authorizationServers: servers,
-      scopes: Array.isArray(meta.scopes_supported)
-        ? meta.scopes_supported.filter(scope => typeof scope === 'string' && /^[\x21\x23-\x5b\x5d-\x7e]{1,64}$/.test(scope)).slice(0, 50) : [],
+      scopes,
+      defaultScopes: parseScopes(meta.default_scopes).filter(scope => scopes.includes(scope)),
     };
   }
   return null;
@@ -106,7 +115,8 @@ export async function discoverAuthorizationServer(issuer, fetcher = fetch, { met
       issuer, authorization, token, registration, userinfo,
       tokenEndpointAuthMethodsSupported: Array.isArray(meta.token_endpoint_auth_methods_supported)
         ? meta.token_endpoint_auth_methods_supported.map(String) : ['client_secret_basic'],
-      scopes: Array.isArray(meta.scopes_supported) ? meta.scopes_supported.filter(s => typeof s === 'string').slice(0, 50) : [],
+      scopes: parseScopes(meta.scopes_supported),
+      defaultScopes: parseScopes(meta.default_scopes),
     };
   }
   fail('plugin_oauth_metadata_unavailable');
@@ -125,5 +135,9 @@ export async function discoverMcpAuth(endpointUrl, fetcher = fetch, {
     : resource.authorizationServers[0];
   if (!issuer) fail('plugin_oauth_issuer_untrusted');
   const server = await discoverAuthorizationServer(issuer, fetcher, { metadataUrl: authorizationServerMetadataUrl });
-  return { resource: resource.resource, scopes: resource.scopes.length ? resource.scopes : server.scopes, server };
+  const scopes = resource.scopes.length ? resource.scopes : server.scopes;
+  const defaultScopes = resource.defaultScopes.length
+    ? resource.defaultScopes
+    : server.defaultScopes.filter(scope => scopes.includes(scope));
+  return { resource: resource.resource, scopes, defaultScopes, server };
 }

@@ -12,9 +12,9 @@ test('state-bound OAuth accepts the exact provider-granted scope set', () => {
     ['desktop:auth', 'mcp:tools']);
 });
 
-test('state-bound OAuth rejects missing requested scopes', () => {
-  assert.throws(() => validateStateBoundOAuthScopes({ scope: 'mcp:tools' }, ['mcp:tools', 'desktop:auth']),
-    /plugin_oauth_scope_mismatch/);
+test('state-bound OAuth accepts a provider-granted subset of requested scopes', () => {
+  assert.deepEqual(validateStateBoundOAuthScopes({ scope: 'mcp:tools' }, ['mcp:tools', 'desktop:auth']),
+    ['mcp:tools']);
 });
 
 test('state-bound OAuth rejects unrequested extra scopes', () => {
