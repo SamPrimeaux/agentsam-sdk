@@ -14,6 +14,7 @@ import { localStudioRuntimeVisuals } from "@/lib/runtime-visuals/local-studio-ru
 import { useLoadingScene } from "@inneranimalmedia/agentsam-loading-scene/react";
 import "@inneranimalmedia/agentsam-workbench/agent/thread.css";
 import { useWorkStore, useActiveChat } from "@/lib/work/store";
+import { documentPreviewFormat } from "@/lib/work/document-preview";
 import { selectProjectFiles } from "@/lib/work/thread-selectors";
 import type { ChatMessage } from "@inneranimalmedia/agentsam-local-shared";
 import { Button } from "@/components/ui/button";
@@ -43,9 +44,11 @@ const STARTERS = [
 ];
 
 /** A chat resource retains its original provider identity when opened in Files. */
-function openChatAttachment(ref: ChatAttachmentReference) {
+function openChatAttachment(ref: ChatAttachmentReference, title = ref.name) {
   const store = useWorkStore.getState();
-  store.openSideTab('files', {title: ref.name, fileId: null, ephemeral: false,
+  const reader = ref.kind === 'file' && documentPreviewFormat(ref.name, ref.mimeType);
+  if (reader) store.setSideFocused(false);
+  store.openSideTab(reader ? 'document-preview' : 'files', {title, fileId: null, ephemeral: false,
     attachedResource: {blobId: ref.source.blobId, name: ref.name,
       mimeType: ref.mimeType, size: ref.size, kind: ref.kind}});
   store.setSideOpen(true);
@@ -59,10 +62,10 @@ export function ConversationAttachmentCard({ refInfo, chatId }: {refInfo: ChatAt
       <ImageIcon className="size-3.5 shrink-0"/><span className="min-w-0 flex-1 truncate">{refInfo.name}</span><ArrowUpRight className="size-3 shrink-0"/>
     </button>
   </div>;
-  return <button type="button" onClick={()=>openChatAttachment(refInfo)} title={'Open '+refInfo.name+' in Files'}
+  return <button type="button" onClick={()=>openChatAttachment(refInfo)} title={'Open '+refInfo.name+' in Side Stage'}
     className="flex max-w-[260px] items-center gap-2 rounded-xl border border-border bg-card p-2.5 text-left text-foreground shadow-sm transition-colors hover:bg-muted/60">
     <FileText className="size-7 shrink-0 text-muted-foreground"/><span className="min-w-0 flex-1"><strong className="block truncate text-xs font-medium">{refInfo.name}</strong>
-      <small className="text-[10px] text-muted-foreground">File · {Math.ceil(refInfo.size/1024)} KB · Open in Files</small></span>
+      <small className="text-[10px] text-muted-foreground">File · {Math.ceil(refInfo.size/1024)} KB</small></span>
     <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground"/>
   </button>;
 }
@@ -109,14 +112,14 @@ function WorkOutputCards({ files, projectId }: {files: Artifact[]; projectId?: s
   if (!files.length) return null;
   async function open(file: Artifact) {
     const inProject = projectFiles.find(item=>item.path===file.path);
-    if (inProject) {
+    if (inProject && !documentPreviewFormat(file.path, artifactMimeType(file.path))) {
       openSideTab('files', {fileId:inProject.id, attachedResource:null,ephemeral:false,title:file.title||file.path});
     } else {
       if (!user?.id) throw new Error('Sign in to open this output in Files.');
       // A generated message output is a resource, not necessarily a saved project
       // file. View the original bytes without silently assigning it to a project.
       const ref = await stageChatFile(new File([file.content],file.path.split('/').pop()||'output.txt',{type:artifactMimeType(file.path)}), user.id);
-      openChatAttachment(ref);
+      openChatAttachment(ref, file.title || ref.name);
     }
     useWorkStore.getState().setSideOpen(true);
   }
@@ -135,7 +138,7 @@ function WorkOutputCards({ files, projectId }: {files: Artifact[]; projectId?: s
       return <div key={file.id} className="agentsam-work-output-card">
         <button type="button" className="agentsam-work-output-card__main"
           onClick={()=>{void open(file).catch(error=>toast.error(error instanceof Error?error.message:'Could not open output'));}}
-          title={'Open '+(file.title||file.path)+' in Files'}>
+          title={'Open '+(file.title||file.path)+' in Side Stage'}>
           {document ? <FileText size={19} aria-hidden="true"/>:<FileCode2 size={19} aria-hidden="true"/>}
           <span><strong>{file.title || file.path.split('/').pop()}</strong>
             <small>{document?'Document':'File'}</small></span>

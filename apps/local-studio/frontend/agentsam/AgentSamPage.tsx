@@ -13,7 +13,7 @@ import { Composer } from '@/components/workbench/composer';
 import { NotificationsMenu } from './NotificationsMenu';
 
 import { useActiveCompanion } from './CompanionContext';
-import { companionStateAsset } from './companions';
+import { CompanionPortrait } from './CompanionStage';
 import { emitCompanionHandoff } from './companion-events';
 import { AgentConversationSurface } from '@inneranimalmedia/agentsam-workbench/agent';
 import '@/components/workbench/work-layout.css';
@@ -240,7 +240,6 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const hasConversation = chat.messages.some(message => message.role === 'user' && message.id !== 'welcome-msg') && data.conversation?.id === chat.id;
   const empty = !chat.messages.some(message => message.role === 'user' && message.id !== 'welcome-msg');
   const streaming = state.streamingIds.includes(chat.id);
-  const companionArt = companionStateAsset(companion, streaming ? 'working' : 'idle');
   const workSurface = state.workSurface;
   const creativeSplit = state.sideOpen && !workFocused && activeStage?.kind === 'design' && !isMobile;
   const mobileWorkOpen = false;
@@ -250,10 +249,20 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const globalModeControl = isAgentSamConversationRoute && empty ? <div className="agentsam-mode-host agentsam-global-mode-control" data-mobile-header-state="start">
     <Nav.ModeSwitcher />
   </div> : null;
-  const activeCompanionControl = isAgentSamConversationRoute && !empty && !isMobile ? <div className="agentsam-active-companion-control" data-mobile-header-state={mobileHeaderState} aria-label={'Active companion: ' + companion.name}>
-    {companionArt ? <img src={companionArt} alt="" /> : <span className="agentsam-active-companion-fallback" aria-hidden="true">{companion.name.slice(0, 1)}</span>}
-    <span>{isMobile ? (data.mode === 'work' ? 'Work' : 'Chat') : companion.name}</span>
-  </div> : null;
+  const companionOpen = state.sideOpen && activeStage?.kind === 'companion';
+  const activeCompanionControl = isAgentSamConversationRoute && !empty ? <button
+    type="button" className="agentsam-active-companion-control" data-mobile-header-state={mobileHeaderState}
+    aria-label={`${companionOpen ? "Close" : "Open"} ${companion.name} profile`} aria-expanded={companionOpen}
+    onClick={() => {
+      if (companionOpen) state.setSideOpen(false);
+      else {
+        state.setSideFocused(false);
+        state.openSideTab('companion');
+      }
+    }}>
+    <CompanionPortrait key={companion.id} companion={companion} state={streaming ? 'working' : 'idle'} animate />
+    <span className="agentsam-active-companion-name">{companion.name}</span>
+  </button> : null;
   const leadComposerDetached = workFocused || mobileWorkOpen ;
   const floatingChatStyle = {
     '--agentsam-chat-left': floatingPosition ? floatingPosition.x + 'px' : 'auto',
@@ -387,8 +396,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
           emptyState={<div className="agentsam-welcome-heading">
             {data.mode === 'work' ? <div className="agentsam-work-welcome" data-companion-id={companion.id}>
               <div className="agentsam-work-welcome-art" aria-hidden="true">
-                {companionArt ? <img src={companionArt} alt="" draggable={false} /> :
-                  <span>{companion.name.slice(0, 1).toUpperCase()}</span>}
+                <CompanionPortrait key={companion.id} companion={companion} animate />
               </div>
               <div className="agentsam-work-welcome-copy">
                 <h1>What should we work on?</h1>

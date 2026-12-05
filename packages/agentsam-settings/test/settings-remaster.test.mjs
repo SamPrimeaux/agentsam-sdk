@@ -39,7 +39,9 @@ test("agent identity keeps companion preview and simple selection inside the pro
   const profile = await read("../src/frontend/agent-identity-surface.tsx");
   const settingsHost = await read("../../../apps/local-studio/frontend/src/components/settings/LocalStudioSettingsPage.tsx");
   const contract = await read("../src/contracts/index.ts");
-  assert.match(profile, /agent-identity-avatar/);
+  const hero = await read("../src/frontend/agent-profile-hero.tsx");
+  assert.match(profile, /<AgentProfileHero/);
+  assert.match(hero, /agent-identity-avatar/);
   assert.match(profile, /agent-companion-picker/);
   assert.match(profile, /companions\.map/);
   assert.match(profile, /saveAgentAppearance/);

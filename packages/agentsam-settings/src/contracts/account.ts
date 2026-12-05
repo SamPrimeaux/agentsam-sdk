@@ -8,7 +8,7 @@ export type SettingsAccountProfile = {
   email: string;
   displayName: string | null;
   avatarUrl: string | null;
-  avatarSource?: "photo" | "companion" | null;
+  avatarSource?: "photo" | "companion" | "active-companion" | null;
   avatarCompanionId?: string | null;
   profilePhotoUrl?: string | null;
   timezone: string | null;
@@ -43,6 +43,7 @@ export type SettingsAccountOverview = {
   capabilities: {
     canManageCompany: boolean;
     passwordReset: boolean;
+    activeCompanionAvatar?: boolean;
   };
 };
 

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Bot, List, ShieldCheck, Monitor, Fingerprint, Mail, Pencil, ImagePlus, Send, Inbox, ChevronLeft, Settings, X } from "lucide-react";
 import type { SettingsAgent, SettingsAgentDraft, SettingsAgentIdentity, SettingsHost } from "../contracts/index";
 
+import { AgentProfileHero } from "./agent-profile-hero";
+
 export type AgentProfileTab="Activity"|"Permissions"|"Computer"|"Identity"|"Mail";
 const tabs=[["Activity",List],["Permissions",ShieldCheck],["Computer",Monitor],["Identity",Fingerprint],["Mail",Mail]] as const;
 const field="agent-profile-field w-full min-h-11 rounded-xl border border-border bg-background px-3 py-2 text-sm";
@@ -74,17 +76,14 @@ export function AgentIdentitySurface({agent,draft,host,tab,onTab}:{agent:Setting
     finally{setBusy(false);}
   }
   return <div className="space-y-5">
-    <header className="agent-identity-centered">
-      <div className="agent-identity-avatar">
-        {src&&!imageFailed?<img src={src} alt={companion?.name||"Agent avatar"} onError={()=>setImageFailed(true)}/>:<Bot size={48} aria-hidden="true"/>}
-        <button aria-label="Customize agent appearance" type="button" disabled={!editable||loading} onClick={()=>setEditAppearance(v=>!v)} className="agent-identity-edit"><Pencil size={16}/></button>
-      </div>
-      <h2>{draft.name||"New agent"}</h2>
-      <p className="text-sm text-muted-foreground">{agent?draft.active?"Enabled":"Disabled":"Not yet saved"}{companion?" · "+companion.name:""}</p>
+    <AgentProfileHero name={draft.name || "New agent"}
+      subtitle={<>{agent ? draft.active ? "Enabled" : "Disabled" : "Not yet saved"}{companion ? " · " + companion.name : ""}</>}
+      portrait={src && !imageFailed ? <img src={src} alt={companion?.name || "Agent avatar"} onError={() => setImageFailed(true)} /> : <Bot size={48} aria-hidden="true" />}
+      actions={<button aria-label="Customize agent appearance" type="button" disabled={!editable || loading} onClick={() => setEditAppearance(v => !v)} className="agent-identity-edit"><Pencil size={16} /></button>}>
       <div className="agent-identity-tabs" role="tablist" aria-label="Agent profile">
         {tabs.map(([name,Icon])=><button key={name} type="button" role="tab" aria-selected={tab===name} title={name} onClick={()=>onTab(name)}><Icon size={21}/><span>{name}</span></button>)}
       </div>
-    </header>
+    </AgentProfileHero>
     {editAppearance&&<section className="agent-identity-panel space-y-3" aria-label="Customize appearance">
       <div className="flex items-center justify-between"><h3 className="font-semibold">Customize appearance</h3><button type="button" aria-label="Close appearance" onClick={()=>setEditAppearance(false)}><X size={20}/></button></div>
       <input ref={upload} type="file" accept="image/png,image/jpeg,image/webp,image/avif" hidden onChange={async e=>{const f=e.target.files?.[0];if(!f)return;try{await changeAppearance({...appearance,avatarDataUrl:await thumbnail(f)});}catch(err){setError(err instanceof Error?err.message:"Image processing failed.");}e.target.value="";}}/>

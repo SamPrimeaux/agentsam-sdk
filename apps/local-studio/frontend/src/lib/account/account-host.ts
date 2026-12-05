@@ -32,14 +32,27 @@ async function accountRequest<T extends { ok?: boolean; error?: string }>(
   return payload;
 }
 
+async function resolveAccountAvatar(profile: SettingsAccountProfile): Promise<SettingsAccountProfile> {
+  if (profile.avatarSource !== "active-companion") return profile;
+  const appearance = await accountRequest<{ ok?: boolean; follows_active?: boolean; companion_url?: string | null }>(
+    "/api/settings/account-avatar",
+  ).catch(() => null);
+  return { ...profile, avatarUrl: (appearance?.follows_active ? appearance.companion_url : null) || profile.profilePhotoUrl || null };
+}
+
 export const studioAccountHost: SettingsAccountHost = {
   async readAccount() {
-    return (await accountRequest<{ ok: boolean; account: SettingsAccountOverview }>("/api/account")).account;
+    const { account } = await accountRequest<{ ok: boolean; account: SettingsAccountOverview }>("/api/account");
+    return {
+      ...account,
+      capabilities: { ...account.capabilities, activeCompanionAvatar: true },
+      profile: await resolveAccountAvatar(account.profile),
+    };
   },
   async updateAccountProfile(patch) {
     const profile = (await accountRequest<{ ok: boolean; profile: SettingsAccountProfile }>("/api/account/profile", "PATCH", patch)).profile;
     notifyAccountProfileChanged();
-    return profile;
+    return resolveAccountAvatar(profile);
   },
   async changeAccountEmail(email, currentPassword) {
     const profile = (await accountRequest<{ ok: boolean; profile: SettingsAccountProfile }>("/api/account/email", "POST", {
@@ -47,7 +60,7 @@ export const studioAccountHost: SettingsAccountHost = {
       current_password: currentPassword,
     })).profile;
     notifyAccountProfileChanged();
-    return profile;
+    return resolveAccountAvatar(profile);
   },
   async uploadAccountAvatar(file) {
     const form = new FormData();

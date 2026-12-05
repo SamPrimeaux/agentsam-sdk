@@ -1377,8 +1377,14 @@ export default {
       }
       if (url.pathname === "/api/admin/me") {
         try {
-          const preference = await handleStudioAccountAvatar(new Request(request.url), env, principal.id);
-          if (preference.ok) studioUser.avatar_url = (await preference.json()).avatar_url || principal.avatar_url || null;
+          const accountId = await resolveStudioAccountIdForUser(env.DB, principal.id);
+          const preference = await handleStudioAccountAvatar(new Request(request.url), env, accountId);
+          if (preference.ok) {
+            const art = await preference.json();
+            studioUser.avatar_url = art.follows_active
+              ? art.companion_url || art.avatar_url || null
+              : art.avatar_url || principal.avatar_url || null;
+          }
         } catch { /* Identity remains usable when optional profile preferences are unavailable. */ }
       }
       if (["/api/admin/store/online", "/api/admin/overview"].includes(url.pathname) && request.method === "GET")

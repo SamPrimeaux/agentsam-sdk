@@ -1,10 +1,11 @@
 import "./agent-profiles.css";
+export { AgentProfileHero } from "./agent-profile-hero";
 import { AgentIdentitySurface, type AgentProfileTab } from "./agent-identity-surface";
 import { PluginMobileFlow } from "./plugin-mobile-flow";
 import { PluginSettingsPage, PluginToolsModal, IconDropzone } from "./plugin-settings-page";
 import { useShellAppearance } from "../appearance";
 import { SettingsBillingPanel } from "./billing";
-import { SettingsAccountPanel } from "./account";
+import { AccountAvatar, SettingsAccountPanel } from "./account";
 import { SettingsDesignSpecSheet } from "./design-spec";
 import { BrandPluginWorkspace } from "./brand-workspace";
 import { AgentInstructionsEditor } from "./agent-instructions-editor";
@@ -3019,13 +3020,8 @@ function GeneralView({
         onClick={() => onViewChange("account")}
         className="flex min-h-[88px] w-full items-center gap-3 rounded-2xl border border-border/70 bg-card px-4 py-4 text-left transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
       >
-        {accountProfile?.avatarUrl ? (
-          <img src={accountProfile.avatarUrl} alt="" className="size-12 shrink-0 rounded-full border border-border object-cover" />
-        ) : (
-          <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-full bg-muted text-[17px] font-semibold text-foreground">
-            {initials}
-          </span>
-        )}
+        <AccountAvatar key={accountProfile?.id} profile={accountProfile} initials={initials}
+          className="size-14 border border-border text-[18px]" />
         <span className="min-w-0 flex-1">
           <span className="block text-[13px] font-semibold text-foreground">Account</span>
           <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">

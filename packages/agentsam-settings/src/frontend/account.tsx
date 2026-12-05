@@ -4,6 +4,7 @@ import type {
   SettingsAccountHost,
   SettingsAccountAvatarOption,
   SettingsAccountOverview,
+  SettingsAccountProfile,
   SettingsAccountProfilePatch,
   SettingsAccountSession,
 } from "../contracts/account";
@@ -112,6 +113,21 @@ function Notice({ tone, children }: { tone: "error" | "success"; children: React
   );
 }
 
+export function AccountAvatar({ profile, initials, className }: {
+  profile?: SettingsAccountProfile | null; initials: string; className: string;
+}) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const following = profile?.avatarSource === "active-companion";
+  const src = [profile?.avatarUrl, following ? profile?.profilePhotoUrl : null]
+    .find((url): url is string => Boolean(url && !failed.includes(url)));
+  return <span className={`relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-muted font-semibold text-foreground ${className}`} aria-hidden="true">
+    {!src && <span>{initials}</span>}
+    {src && <img key={src} src={src} alt="" referrerPolicy="no-referrer" draggable={false}
+      className="absolute inset-0 size-full object-cover"
+      onError={() => setFailed(previous => [...previous, src])} />}
+  </span>;
+}
+
 function ProfileForm({ host, overview, onSaved }: {
   host: SettingsAccountHost; overview: SettingsAccountOverview; onSaved: () => Promise<void>;
 }) {
@@ -185,6 +201,20 @@ function ProfileForm({ host, overview, onSaved }: {
     } finally { setAvatarBusy(false); }
   }
 
+  const followsActive = profile.avatarSource === "active-companion";
+
+  async function followActiveCompanion() {
+    setAvatarBusy(true); setAvatarMessage(null);
+    try {
+      await host.updateAccountProfile({ avatarSource: "active-companion" });
+      await onSaved();
+      setShowCompanions(false);
+      setAvatarMessage({ tone: "success", text: "Your account avatar now follows your active companion." });
+    } catch (error) {
+      setAvatarMessage({ tone: "error", text: describeError(error) });
+    } finally { setAvatarBusy(false); }
+  }
+
   async function chooseCompanion(option: SettingsAccountAvatarOption) {
     setAvatarBusy(true); setAvatarMessage(null);
     try {
@@ -224,10 +254,8 @@ function ProfileForm({ host, overview, onSaved }: {
     <Panel title="Profile" description="Your account name and the image shown across AgentSam.">
       <form onSubmit={submit} className="space-y-4 rounded-xl border border-border/70 p-4">
         <div className="flex flex-wrap items-center gap-4">
-          <div className="relative size-[68px] shrink-0">
-            {profile.avatarUrl
-              ? <img src={profile.avatarUrl} alt="" className="size-[68px] rounded-full border border-border object-cover" />
-              : <span aria-hidden className="grid size-[68px] place-items-center rounded-full bg-muted text-[21px] font-semibold">{initials}</span>}
+          <div className="relative size-24 shrink-0">
+            <AccountAvatar key={profile.id} profile={profile} initials={initials} className="size-24 border border-border text-[26px]" />
             <label htmlFor="account-avatar-upload" title="Upload a profile photo"
               className="absolute -bottom-1 -right-1 grid size-7 cursor-pointer place-items-center rounded-full border-2 border-background bg-primary text-primary-foreground shadow-sm transition hover:opacity-90">
               <Plus className="size-4" />
@@ -239,16 +267,19 @@ function ProfileForm({ host, overview, onSaved }: {
           <div className="min-w-0 flex-1">
             <p className="truncate text-[14px] font-semibold">{draft.displayName || profile.displayName || "Your account"}</p>
             <p className="truncate text-[12px] text-muted-foreground">{profile.email}</p>
+            {followsActive && <p className="mt-1 text-xs text-muted-foreground">Follows your active companion</p>}
             <div className="mt-2 flex flex-wrap gap-2">
+              {overview.capabilities.activeCompanionAvatar && !followsActive && <button type="button" className={secondaryButton} disabled={avatarBusy}
+                onClick={() => void followActiveCompanion()}>Use active companion</button>}
               <button type="button" className={secondaryButton} disabled={avatarBusy}
                 onClick={() => { setAvatarMessage(null); setShowCompanions(value => !value); }}>
-                {showCompanions ? "Close companion picker" : "Choose a companion"}
+                {showCompanions ? "Close companion picker" : "Choose a fixed companion"}
               </button>
-              {profile.avatarSource === "companion" && profile.profilePhotoUrl && <button type="button" className={secondaryButton} disabled={avatarBusy} onClick={() => void useProfilePhoto()}>
+              {(followsActive || profile.avatarSource === "companion") && profile.profilePhotoUrl && <button type="button" className={secondaryButton} disabled={avatarBusy} onClick={() => void useProfilePhoto()}>
                 Use my profile photo
               </button>}
-              {profile.avatarUrl && <button type="button" className={secondaryButton} disabled={avatarBusy} onClick={() => void removeAvatar()}>
-                Remove avatar
+              {((!followsActive && profile.avatarUrl) || (followsActive && !profile.profilePhotoUrl)) && <button type="button" className={secondaryButton} disabled={avatarBusy} onClick={() => void removeAvatar()}>
+                {followsActive ? "Use initials" : "Remove avatar"}
               </button>}
             </div>
           </div>
@@ -266,8 +297,8 @@ function ProfileForm({ host, overview, onSaved }: {
                 {avatarOptions.map(option => (
                   <button key={option.id} type="button" disabled={avatarBusy}
                     onClick={() => void chooseCompanion(option)}
-                    className={`flex min-w-0 items-center gap-2 rounded-lg border p-2 text-left transition hover:bg-muted disabled:opacity-50 ${profile.avatarUrl === option.avatarUrl ? "border-primary bg-primary/5" : "border-border/70"}`}>
-                    <img src={option.avatarUrl} alt="" className="size-9 shrink-0 rounded-full object-cover" />
+                    className={`flex min-w-0 items-center gap-2 rounded-lg border p-2 text-left transition hover:bg-muted disabled:opacity-50 ${profile.avatarSource === "companion" && profile.avatarCompanionId === option.id ? "border-primary bg-primary/5" : "border-border/70"}`}>
+                    <img src={option.avatarUrl} alt="" className="size-11 shrink-0 rounded-full object-cover" />
                     <span className="min-w-0">
                       <span className="block truncate text-[11px] font-medium">{option.name}</span>
                       <span className="block truncate text-[10px] text-muted-foreground">{option.animal}</span>
