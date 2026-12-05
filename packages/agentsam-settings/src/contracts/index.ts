@@ -298,6 +298,16 @@ export type SettingsPlugin = SettingsCatalogItem & {
   capabilities: string[];
   toolLanes: string[];
   toolCount: number;
+  permissionPack?: {
+    id: string;
+    label: string;
+    description: string;
+    grantedScopeCount: number;
+    requiredScopeCount: number;
+    missingScopes: string[];
+    refreshTokenAvailable: boolean;
+    capabilities: string[];
+  } | null;
   lastHealthAt?: number | null;
   lastHealthyAt?: number | null;
   lastErrorCode?: string | null;

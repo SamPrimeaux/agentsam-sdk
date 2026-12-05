@@ -137,10 +137,26 @@ function settingsModel(
 function pluginHealthState(plugin: LocalStudioPluginRecord): HealthState {
   if (!plugin.is_enabled || plugin.health_status === "disabled") return "unknown";
   if (plugin.health_status === "healthy") return "healthy";
-  if (["auth_error", "degraded", "unhealthy", "unreachable"].includes(plugin.health_status)) {
-    return "attention";
-  }
-  return plugin.setup_status === "connected" ? "unknown" : "attention";
+  if (["auth_error", "unhealthy", "unreachable"].includes(plugin.health_status)) return "attention";
+  // A provider pack that has not been authorized yet is not a failed connection.
+  // Its setup status and permission-pack details explain the next action.
+  if (plugin.setup_status !== "connected") return "unknown";
+  return plugin.health_status === "degraded" ? "attention" : "unknown";
+}
+
+function cloudflarePermissionPack(plugin: LocalStudioPluginRecord) {
+  const pack = plugin.permission_pack;
+  if (plugin.provider_key !== "cloudflare" || !pack) return null;
+  return {
+    id: pack.id,
+    label: pack.label,
+    description: pack.description,
+    grantedScopeCount: pack.granted_scope_count,
+    requiredScopeCount: pack.required_scope_count,
+    missingScopes: pack.missing_scopes,
+    refreshTokenAvailable: pack.refresh_token_available,
+    capabilities: pack.capabilities,
+  };
 }
 
 function announcePluginsChanged() {
@@ -184,6 +200,7 @@ function settingsPlugin(plugin: LocalStudioPluginRecord): SettingsPlugin {
     capabilities: plugin.capabilities || [],
     toolLanes: plugin.tool_lanes || [],
     toolCount: plugin.tool_count || 0,
+    permissionPack: cloudflarePermissionPack(plugin),
     lastHealthAt: plugin.last_health_at || null,
     lastHealthyAt: plugin.last_healthy_at || null,
     lastErrorCode: plugin.last_error_code || null,

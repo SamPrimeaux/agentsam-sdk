@@ -30,3 +30,11 @@ test('generic MCP writes still require approval without OAuth',()=>{
   assert.equal(genericToolPermission({name:'read',annotations:{readOnlyHint:true}}).requiresApproval,false);
   assert.equal(genericToolPermission({name:'write',annotations:{readOnlyHint:false}}).requiresApproval,true);
 });
+
+test('explicitly standard OAuth MCPs require state-bound identity',()=>{
+  const entry=entryFromDefinition({...base,auth_type:'oauth',metadata_json:JSON.stringify({standard_mcp:true,identity_mode:'oauth_state_bound'})});
+  assert.equal(entry.standard,true);
+  assert.equal(entry.identityMode,'oauth_state_bound');
+  assert.throws(()=>entryFromDefinition({...base,auth_type:'oauth',metadata_json:JSON.stringify({standard_mcp:true,identity_mode:'studio_handoff'})}),
+    error=>error.code==='plugin_catalog_permissions_unavailable');
+});

@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { safePluginSettingsRecord } from './connections-registry.js';
+
+test('Cloudflare settings expose the account permission pack without exposing OAuth credentials', () => {
+  const record = safePluginSettingsRecord({
+    id: 'plg_cloudflare',
+    plugin_key: 'cloudflare-developer-platform',
+    provider_key: 'cloudflare',
+    plugin_kind: 'oauth',
+    display_name: 'Cloudflare Developer Platform',
+    config: { oauth_permissions: { packs: [{
+      id: 'cloudflare-developer-platform',
+      label: 'Cloudflare Developer Platform',
+      description: 'Workers, Pages, D1, R2 and developer tooling',
+      capabilities: ['cloudflare.workers.read', 'cloudflare.d1.write'],
+    }] } },
+    install_config: {
+      required_scopes: ['workers.read', 'd1.write'],
+      granted_scope_count: 69,
+      missing_scopes: ['d1.write'],
+      refresh_token_available: true,
+      access_token: 'must-not-escape',
+      refresh_token: 'must-not-escape',
+    },
+  });
+  assert.deepEqual(record.permission_pack, {
+    id: 'cloudflare-developer-platform',
+    label: 'Cloudflare Developer Platform',
+    description: 'Workers, Pages, D1, R2 and developer tooling',
+    granted_scope_count: 69,
+    required_scope_count: 2,
+    missing_scopes: ['d1.write'],
+    refresh_token_available: true,
+    capabilities: ['cloudflare.workers.read', 'cloudflare.d1.write'],
+  });
+  assert.equal(JSON.stringify(record).includes('must-not-escape'), false);
+});
+
+test('non-Cloudflare plugin settings do not expose a Cloudflare permission pack', () => {
+  const record = safePluginSettingsRecord({
+    id: 'plg_google', plugin_key: 'google-drive', provider_key: 'google_drive',
+    plugin_kind: 'oauth', display_name: 'Google Drive',
+    config: { oauth_permissions: { packs: [{ id: 'google-drive' }] } },
+    install_config: { required_scopes: ['drive.readonly'] },
+  });
+  assert.equal(record.permission_pack, null);
+});

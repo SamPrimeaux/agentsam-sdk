@@ -179,7 +179,7 @@ export async function installFromCatalog(env,accountId,pluginKey) {
   const definition = await env.DB.prepare(`
     SELECT * FROM agentsam_plugins
     WHERE plugin_key=? AND COALESCE(json_extract(metadata_json,'$.custom_mcp'),0)=0
-      AND composer_visible=1 AND settings_visible=1
+      AND settings_visible=1
     LIMIT 1
   `).bind(pluginKey).first();
   if (!definition) throw new Error('plugin_catalog_entry_not_found');
@@ -206,14 +206,18 @@ export async function installFromCatalog(env,accountId,pluginKey) {
     tool_lanes:jsonValue(definition.tool_lanes_json,[]),
     config:jsonValue(definition.config_json,{}), metadata:jsonValue(definition.metadata_json,{}),
     icon_url:definition.icon_url, icon_dark_url:definition.icon_dark_url, icon_alt:definition.icon_alt,
-    icon_fit:definition.icon_fit, composer_visible:true, settings_visible:true,
+    icon_fit:definition.icon_fit,
+    composer_visible:Number(definition.composer_visible)===1,
+    settings_visible:Number(definition.settings_visible)===1,
     sort_priority:Number(definition.sort_priority||50), health_strategy:definition.health_strategy,
     tools:[],
   };
   const installed = await installPlugin(env.DB,{
     accountId, environment:'production', manifest, preserveEnabled:true, preserveRegistry:true,
   });
-  await updatePluginPreferences(env.DB,{accountId,pluginId:installed.plugin_id,enabled:false,composerVisible:true});
+  await updatePluginPreferences(env.DB,{accountId,pluginId:installed.plugin_id,enabled:false,
+    composerVisible:Number(definition.composer_visible)===1,
+    settingsVisible:Number(definition.settings_visible)===1});
   return {pluginId:installed.plugin_id,pluginKey,status:'requires_connection'};
 }
 

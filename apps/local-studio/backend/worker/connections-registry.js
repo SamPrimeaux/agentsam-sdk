@@ -81,6 +81,26 @@ export function applyOauthPluginState(plugin, tokenRows = [], env = {}) {
   };
 }
 
+function safeCloudflarePermissionPack(plugin) {
+  if (plugin?.provider_key !== "cloudflare") return null;
+  const packs = Array.isArray(plugin.config?.oauth_permissions?.packs)
+    ? plugin.config.oauth_permissions.packs : [];
+  const pack = packs.find((item) => item && item.id === plugin.plugin_key);
+  if (!pack) return null;
+  const install = plugin.install_config && typeof plugin.install_config === "object"
+    ? plugin.install_config : {};
+  return {
+    id: String(pack.id || plugin.plugin_key),
+    label: typeof pack.label === "string" ? pack.label : plugin.display_name,
+    description: typeof pack.description === "string" ? pack.description : "",
+    granted_scope_count: Math.max(0, Number(install.granted_scope_count || 0)),
+    required_scope_count: Array.isArray(install.required_scopes) ? install.required_scopes.length : 0,
+    missing_scopes: safeStringArray(install.missing_scopes),
+    refresh_token_available: install.refresh_token_available === true,
+    capabilities: safeStringArray(pack.capabilities),
+  };
+}
+
 export function safePluginSettingsRecord(plugin, tools = []) {
   const pluginTools = tools.filter((tool) => tool.plugin_key === plugin.plugin_key);
   const disconnectUrl =
@@ -136,6 +156,7 @@ export function safePluginSettingsRecord(plugin, tools = []) {
     capabilities: safeStringArray(plugin.capabilities),
     tool_lanes: safeStringArray(plugin.tool_lanes),
     tool_count: pluginTools.length,
+    permission_pack: safeCloudflarePermissionPack(plugin),
     mention_aliases: safeStringArray(plugin.mention_aliases),
   };
 }

@@ -1156,7 +1156,8 @@ function PluginCustomizeView({
   }, [plugins, searchTerm]);
 
   const isConnected = (row: SettingsPlugin | null | undefined) => Boolean(
-    row?.setupStatus === "connected" && row.enabled && row.healthStatus === "healthy" &&
+    row?.setupStatus === "connected" && row.enabled &&
+    !["auth_error", "unhealthy", "unreachable"].includes(row.healthStatus) &&
     (row.installationKey !== "catalog-v1" || row.toolCount > 0)
   );
 
@@ -1793,6 +1794,15 @@ function PluginCustomizeView({
                   <PreferenceRow label="MCP tools registered" description="Executable MCP tools registered for this installation." value={String(installed.toolCount)}/>
                   : <PreferenceRow label="Integration" description="Native/provider OAuth connections do not require MCP tool rows. Test an actual provider operation to verify functionality." value="Provider adapter"/>}
                 <PreferenceRow label="Authentication" description="Required credential type." value={installed.authType}/>
+                {installed.permissionPack ? <>
+                  <PreferenceRow label="Permission pack" description={installed.permissionPack.description || "Scopes assigned to this Cloudflare integration."} value={installed.permissionPack.label}/>
+                  <PreferenceRow label="Account authorization" description="Scopes returned by Cloudflare and saved to this account connection." value={`${installed.permissionPack.grantedScopeCount} scopes granted`}/>
+                  <PreferenceRow label="Pack requirements" description="Only this integration's required scopes determine its connection state." value={`${installed.permissionPack.requiredScopeCount} required · ${installed.permissionPack.missingScopes.length} missing`}/>
+                  <PreferenceRow label="Refresh token" description="Used to renew the account connection without another consent prompt." value={installed.permissionPack.refreshTokenAvailable ? "Available" : "Unavailable"}/>
+                  {installed.permissionPack.capabilities.length ? <div className="flex flex-wrap gap-1.5 py-2">
+                    {installed.permissionPack.capabilities.map(capability=><span key={capability} className="rounded-md border border-border/80 bg-muted/25 px-2 py-1 text-[10px] text-muted-foreground">{capability.replace(/^cloudflare\./," ").replace(/[._-]+/g," ").trim()}</span>)}
+                  </div> : null}
+                </> : null}
                 {!(installed.installationKey==="catalog-v1" && installed.setupStatus!=="connected") && host.setPluginEnabled ?
                   <PreferenceRow label="Enabled" description="Controls participation in the active runtime."
                     trailing={<Toggle enabled={installed.enabled} onChange={value=>void run(()=>host.setPluginEnabled!(installed.id,value))}/>} />
@@ -1845,15 +1855,6 @@ function PluginCustomizeView({
                     installed.setupStatus==="connected"?"Reconnect":"Connect plugin"} <ArrowUpRight className="size-3.5"/>
                 </button>
               ) : null}
-              {installed?.providerKey==="cloudflare" && host.beginPluginSetup ? (
-                <div className="rounded-xl border border-border/80 p-3">
-                  <p className="text-[12px] font-medium">Full Cloudflare authorization</p>
-                  <p className="mt-1 text-[11px] leading-5 text-muted-foreground">Request every scope in the configured Cloudflare OAuth catalog, including infrastructure write permissions. Your existing permissions are not reduced or changed unless you approve a new grant.</p>
-                  <button type="button" disabled={busy}
-                    onClick={()=>void run(()=>host.beginPluginSetup!(installed.id,{fullCloudflareAccess:true}))}
-                    className="mt-3 min-h-10 w-full rounded-lg border border-border px-4 text-[12px] font-medium transition hover:bg-muted/25 disabled:opacity-50">Authorize full Cloudflare scope catalog</button>
-                </div>
-              ):null}
               {installed?.installationKey === "catalog-v1" && selectedCatalog?.toolPermissions.some(tool=>tool.requiresApproval) && host.beginPluginSetup ? (
                 <button type="button" disabled={busy}
                   onClick={()=>void run(()=>host.beginPluginSetup!(installed.id,{allowWrites:true}))}

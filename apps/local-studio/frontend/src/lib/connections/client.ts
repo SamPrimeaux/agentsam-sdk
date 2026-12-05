@@ -82,6 +82,16 @@ export type LocalStudioPluginRecord = {
   capabilities: string[];
   tool_lanes: string[];
   tool_count: number;
+  permission_pack?: {
+    id: string;
+    label: string;
+    description: string;
+    granted_scope_count: number;
+    required_scope_count: number;
+    missing_scopes: string[];
+    refresh_token_available: boolean;
+    capabilities: string[];
+  } | null;
 };
 
 export type LocalStudioSideStageRecord = {
