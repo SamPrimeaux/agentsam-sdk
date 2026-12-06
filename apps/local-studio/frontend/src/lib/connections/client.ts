@@ -96,7 +96,7 @@ export type LocalStudioPluginRecord = {
     id: number;
     account_login: string | null;
     account_type: string | null;
-    status: "active" | "suspended" | "deleted" | "unknown";
+    status: "active" | "suspended" | "deleted" | "not_visible" | "unknown";
     repository_selection: "all" | "selected";
     repository_count: number | null;
     repositories_complete: boolean;
