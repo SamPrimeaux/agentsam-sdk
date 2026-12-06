@@ -59,6 +59,7 @@ async function listRows(env,ownerId,options={}) {
   const rows = await listPluginOAuthGrants(env,ownerId,{providerKey:PROVIDER,pluginKey:PLUGIN_KEY,clientId:env.CLOUDFLARE_OAUTH_CLIENT_ID});
   const clientId = clean(options.clientId || env.CLOUDFLARE_OAUTH_CLIENT_ID);
   const matching=rows.filter(row=>accountId(row.provider_account_id)
+    && (!options.installationId || clean(row.installation_id)===clean(options.installationId))
     && (!clientId || clean(row.client_id)===clientId));
   const byAccount=new Map();
   for (const row of matching) {

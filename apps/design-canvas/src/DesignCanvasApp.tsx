@@ -1425,6 +1425,13 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   const [templateSaveState, setTemplateSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [templateSaveError, setTemplateSaveError] = useState('');
   const [saveAsTemplateOpen, setSaveAsTemplateOpen] = useState(false);
+  const [managedTemplate, setManagedTemplate] = useState<StudioTemplate | null>(null);
+  const [managedTitle, setManagedTitle] = useState('');
+  const [managedDescription, setManagedDescription] = useState('');
+  const [manageError, setManageError] = useState('');
+  const [manageSaving, setManageSaving] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
+  const returnToManagedTemplateBrowser = useRef(false);
   const [saveAsTemplateTitle, setSaveAsTemplateTitle] = useState('');
   const [saveAsTemplatePack, setSaveAsTemplatePack] = useState('Custom templates');
   const [saveAsTemplateDescription, setSaveAsTemplateDescription] = useState('');
@@ -1902,6 +1909,44 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
       return false;
     } finally { setTemplateBusyId(''); }
   };
+  const openManageTemplate = (template: StudioTemplate) => {
+    returnToManagedTemplateBrowser.current = templateBrowserOpen;
+    setTemplateBrowserOpen(false);
+    setManagedTemplate(template);
+    setManagedTitle(template.title);
+    setManagedDescription(template.description || '');
+    setManageError('');
+    setConfirmArchive(false);
+  };
+
+  const closeManageTemplate = () => {
+    setManagedTemplate(null);
+    if (returnToManagedTemplateBrowser.current) setTemplateBrowserOpen(true);
+    returnToManagedTemplateBrowser.current = false;
+  };
+
+  const manageTemplate = async (archive = false) => {
+    if (!managedTemplate?.canManage || !managedTemplate.payloadHash || manageSaving) return;
+    setManageSaving(true);
+    setManageError('');
+    try {
+      const response = await fetch('/api/work/cad/catalog/' + encodeURIComponent(managedTemplate.id), {
+        method: archive ? 'DELETE' : 'PATCH', credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', 'if-match': '"' + managedTemplate.payloadHash + '"' },
+        ...(archive ? {} : { body: JSON.stringify({ title: managedTitle.trim(), description: managedDescription.trim() }) }),
+      });
+      const body = await response.json().catch(() => ({})) as { ok?: boolean; error?: string; item?: StudioTemplate; archived?: boolean };
+      if (!response.ok || body.ok !== true || (archive ? !body.archived : !body.item)) {
+        throw new Error(body.error || 'The template could not be updated (' + response.status + ').');
+      }
+      setStudioTemplates(items => archive ? items.filter(item => item.id !== managedTemplate.id)
+        : items.map(item => item.id === managedTemplate.id ? body.item! : item));
+      closeManageTemplate();
+    } catch (error) {
+      setManageError(error instanceof Error ? error.message : 'The template could not be updated.');
+    } finally { setManageSaving(false); }
+  };
+
   const saveTemplateRevision = async () => {
     if (!templateEditSession || !active || active.id !== templateEditSession.artifactId) return;
     setTemplateSaveState('saving');
@@ -2249,6 +2294,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
         onClose={() => { setTemplateBrowserOpen(false); setPendingImageTemplate(null); setPendingImagePrompt(''); }}
         onSelectTemplate={applyStudioTemplate}
         onEditTemplate={template => applyStudioTemplate(template, 'edit')}
+        onManageTemplate={openManageTemplate}
       /> : null}
         <section className="dcx-create-section" hidden={galleryTemplates}>
           <div className="dcx-section-label">Make something new</div>
@@ -2288,7 +2334,21 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
         onClose={() => { setTemplateBrowserOpen(false); setPendingImageTemplate(null); setPendingImagePrompt(''); }}
         onSelectTemplate={applyStudioTemplate}
         onEditTemplate={template => applyStudioTemplate(template, 'edit')}
+        onManageTemplate={openManageTemplate}
       />
+      {managedTemplate ? <div className="dcx-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget && !manageSaving) closeManageTemplate(); }}>
+        <form className="dcx-modal" role="dialog" aria-modal="true" aria-labelledby="dcx-manage-template-title" onSubmit={event => { event.preventDefault(); void manageTemplate(); }}>
+          <div className="dcx-modal-heading"><strong id="dcx-manage-template-title">Manage template</strong><button type="button" aria-label="Close" disabled={manageSaving} onClick={closeManageTemplate}><X size={16}/></button></div>
+          <Field label="Template name"><input required maxLength={160} value={managedTitle} onChange={event => setManagedTitle(event.target.value)}/></Field>
+          <Field label="Description"><textarea rows={3} maxLength={1000} value={managedDescription} onChange={event => setManagedDescription(event.target.value)}/></Field>
+          {manageError ? <p role="alert">{manageError}</p> : null}
+          {confirmArchive ? <p role="status">Archive this template from the catalog? Existing work created from it is retained.</p> : null}
+          <div className="dcx-modal-actions">
+            <button type="button" className="dcx-secondary-button" disabled={manageSaving} onClick={() => confirmArchive ? void manageTemplate(true) : setConfirmArchive(true)}>{confirmArchive ? 'Confirm archive' : 'Archive template'}</button>
+            <button type="submit" className="dcx-primary-button" disabled={manageSaving || !managedTitle.trim()}>{manageSaving ? 'Saving…' : 'Save changes'}</button>
+          </div>
+        </form>
+      </div> : null}
       {saveAsTemplateOpen && active ? <div className="dcx-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setSaveAsTemplateOpen(false); }}>
         <form className="dcx-modal" role="dialog" aria-modal="true" aria-labelledby="dcx-save-template-title" onSubmit={event => { event.preventDefault(); void saveActiveAsTemplate(); }}>
           <div className="dcx-modal-heading"><strong id="dcx-save-template-title">Save as reusable template</strong><button type="button" aria-label="Close" onClick={() => setSaveAsTemplateOpen(false)}><X size={16}/></button></div>

@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createSqliteD1 } from './work-sqlite-d1.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toCatalogItem, payloadSlug, isWorkCadCatalogRequest, handleWorkCadCatalogRequest } from './work-cad-catalog.js';
@@ -142,11 +144,12 @@ test('OAuth payload reads resolve credentials through the exact plugin installat
   const bytes = bytesFor(payload);
   const row = templateRow({ payload_sha256: hash(bytes) });
   const DB = makeDb({ rows: [row], installation });
-  let resolvedOwner = '', resolvedConnection = '', requestedUrl = '', authorization = '';
+  let resolvedOwner = '', resolvedConnection = '', resolvedInstallation = '', requestedUrl = '', authorization = '';
   const options = {
     resolveAccessToken: async (ownerId, args) => {
       resolvedOwner = ownerId;
       resolvedConnection = args.connectionId;
+      resolvedInstallation = args.installationId;
       return { bearerToken: 'oauth-test-token', accountId: row.payload_storage_account_id,
         connectionId: row.payload_storage_account_id, grantedScopes: ['workers-r2-bucket-item.read'] };
     },
@@ -164,6 +167,7 @@ test('OAuth payload reads resolve credentials through the exact plugin installat
   assert.deepEqual(await response.json(), payload);
   assert.equal(resolvedOwner, 'au_platform_owner');
   assert.equal(resolvedConnection, row.payload_storage_account_id);
+  assert.equal(resolvedInstallation, row.payload_storage_installation_id);
   assert.equal(authorization, 'Bearer oauth-test-token');
   assert.equal(requestedUrl, 'https://api.cloudflare.com/client/v4/accounts/' + row.payload_storage_account_id +
     '/r2/buckets/theme-store/objects/' + row.payload_r2_key.split('/').map(encodeURIComponent).join('/'));
@@ -305,4 +309,81 @@ test('catalog route matching remains bounded', () => {
   assert.ok(isWorkCadCatalogRequest('/api/work/cad/catalog/tpl_bim_example/payload'));
   assert.ok(isWorkCadCatalogRequest('/api/work/cad/catalog/model_x/asset'));
   assert.ok(!isWorkCadCatalogRequest('/api/work/cad/catalog/../x'));
+});
+
+
+test('two accounts can use the same registered platform template and independently create, edit, read and archive their copies', async t => {
+  const DB = createSqliteD1();
+  t.after(() => DB.close());
+  const schema = readFileSync(new URL('../../../../scripts/platform-resource-rebuild/sql/002_create_canonical_tables.sql', import.meta.url), 'utf8');
+  const table = schema.match(/CREATE TABLE IF NOT EXISTS studio_templates \([\s\S]*?\n\);/)[0];
+  DB.exec(table + `; CREATE TABLE auth_users(id TEXT PRIMARY KEY,status TEXT,is_superadmin INTEGER);
+    INSERT INTO auth_users VALUES ('sam','active',1),('user124','active',0),('viewer','active',0);
+    CREATE TABLE agentsam_plugins(id TEXT PRIMARY KEY,plugin_key TEXT,provider_key TEXT);
+    INSERT INTO agentsam_plugins VALUES ('plg_cf','cloudflare','cloudflare');
+    CREATE TABLE agentsam_plugin_installations(id TEXT PRIMARY KEY,account_id TEXT,plugin_id TEXT,enabled INTEGER,setup_status TEXT);
+    INSERT INTO agentsam_plugin_installations VALUES ('pinst_cloudflare','platform_account','plg_cf',1,'connected');`);
+  const original = { type: 'document', data: { title: 'Brand Strategy', blocks: [{ id: 'original', text: 'Original' }] } };
+  const initial = bytesFor(original);
+  const row = templateRow({ payload_sha256: hash(initial), preview_r2_key: null });
+  const columns = Object.keys(row);
+  await DB.prepare('INSERT INTO studio_templates (' + columns.join(',') + ') VALUES (' + columns.map(() => '?').join(',') + ')').bind(...Object.values(row)).run();
+  const storage = new Map([[row.payload_r2_key, initial]]);
+  const options = {
+    resolveAccessToken: async (owner, args) => {
+      assert.equal(owner, 'platform_account');
+      assert.equal(args.installationId, 'pinst_cloudflare');
+      assert.equal(args.connectionId, row.payload_storage_account_id);
+      return { bearerToken: 'fixture-only', accountId: row.payload_storage_account_id, connectionId: row.payload_storage_account_id,
+        grantedScopes: ['workers-r2-bucket-item.read', 'workers-r2-bucket-item.write'] };
+    },
+    fetchImpl: async (url) => {
+      const key = new URL(url).pathname.split('/objects/')[1].split('/').map(decodeURIComponent).join('/');
+      const bytes = storage.get(key);
+      return bytes ? new Response(bytes) : new Response(null, { status: 404 });
+    },
+    uploadObject: async (_client, bucket, key, bytes) => { assert.equal(bucket, 'theme-store'); storage.set(key, bytes.slice()); },
+  };
+  const env = { DB };
+  const call = (actor, account, method, path='', body, revision, role='owner') => handleWorkCadCatalogRequest(
+    new Request('https://studio.test/api/work/cad/catalog' + path, {
+      method, headers: { 'content-type':'application/json', ...(revision ? { 'if-match':revision } : {}) },
+      ...(body === undefined ? {} : { body:JSON.stringify(body) }),
+    }), env, actor, {accountId:account,accountRole:role}, options);
+  const read = async (actor, account, path) => {
+    const response = await call(actor,account,'GET',path);
+    assert.equal(response.status,200); return response.json();
+  };
+  const copy = async (actor, account) => {
+    const response = await call(actor,account,'POST','',{sourceTemplateId:row.id,kind:row.resource_kind,title:'My strategy',payload:original});
+    assert.equal(response.status,201); const {item}=await response.json();
+    assert.equal(item.ownerAccountId,account); assert.equal(item.canManage,true); assert.equal(item.canEdit,true); return item;
+  };
+  assert.deepEqual(await read('sam','account_a','/'+row.id+'/payload'),original);
+  assert.deepEqual(await read('user124','account_b','/'+row.id+'/payload'),original);
+  const a=await copy('sam','account_a'), b=await copy('user124','account_b');
+  assert.notEqual(a.id,b.id);
+  const listed=await read('user124','account_b','?app=design-canvas');
+  assert.deepEqual(listed.items.map(i=>i.id).sort(),[row.id,b.id].sort());
+  const viewer=await call('viewer','account_b','GET','/'+row.id,undefined,undefined,'viewer');
+  assert.equal((await viewer.json()).item.canMakeCopy,false);
+  assert.equal((await call('viewer','account_b','POST','',{kind:row.resource_kind,title:'Denied',payload:original},undefined,'viewer')).status,403);
+  assert.equal((await call('user124','account_b','GET','/'+a.id+'/payload')).status,404);
+  assert.equal((await call('user124','account_b','PATCH','/'+a.id,{title:'Denied'},a.payloadHash)).status,404);
+  assert.equal((await call('user124','account_b','DELETE','/'+row.id,undefined,row.payload_sha256)).status,403);
+  const edited={type:'document',data:{title:'Edited by user124',blocks:[{id:'b',text:'B'}]}};
+  const response=await call('user124','account_b','PUT','/'+b.id+'/payload',{payload:edited},b.payloadHash);
+  assert.equal(response.status,200); const saved=(await response.json()).item;
+  assert.equal(saved.version,2);
+  assert.deepEqual(await read('user124','account_b','/'+b.id+'/payload'),edited);
+  assert.deepEqual(await read('user124','account_b','/'+b.id+'/payload?version=1'),original);
+  assert.deepEqual(await read('sam','account_a','/'+a.id+'/payload'),original);
+  assert.deepEqual(await read('sam','account_a','/'+row.id+'/payload'),original);
+  assert.equal((await call('user124','account_b','PUT','/'+b.id+'/payload',{payload:original},b.payloadHash)).status,409);
+  const rename=await call('user124','account_b','PATCH','/'+b.id,{title:'My revised strategy',description:'Reusable'},saved.payloadHash);
+  assert.equal(rename.status,200); assert.equal((await rename.json()).item.title,'My revised strategy');
+  assert.equal((await call('user124','account_b','DELETE','/'+b.id,undefined,saved.payloadHash)).status,200);
+  assert.equal((await read('user124','account_b','?app=design-canvas')).items.some(i=>i.id===b.id),false);
+  assert.equal((await call('user124','account_b','PUT','/'+b.id+'/payload',{payload:original},saved.payloadHash)).status,404);
+  assert.deepEqual(await read('sam','account_a','/'+row.id+'/payload'),original);
 });

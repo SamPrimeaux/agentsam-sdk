@@ -101,8 +101,9 @@ export function toCatalogItem(row, accountId = '', canManage = false, accountRol
   const canEdit = editableKind && (ownedByAccount
     ? ['owner', 'admin', 'editor'].includes(accountRole)
     : row.resource_kind === 'source_html_template' && Boolean(canManage));
+  const canManageTemplate = TEMPLATE_KINDS.has(row.resource_kind) && canEditRow(row, accountId, canManage, accountRole);
   const canMakeCopy = Boolean(hasPayload && row.status === 'active' && !ownedByAccount && editableKind &&
-    !(row.resource_kind === 'source_html_template' && canManage));
+    canCreateAccountTemplate(accountRole, canManage) && !(row.resource_kind === 'source_html_template' && canManage));
   return {
     id: row.id,
     tab: tabFor(row.resource_kind, specs),
@@ -127,6 +128,7 @@ export function toCatalogItem(row, accountId = '', canManage = false, accountRol
     sourceTemplateId: row.source_template_id || null,
     ownedByAccount,
     canEdit,
+    canManage: Boolean(canManageTemplate && row.status === 'active'),
     canMakeCopy,
     previewUrl: hasPreview ? `/api/work/cad/catalog/${row.id}/preview` : null,
     payloadUrl: hasPayload ? `/api/work/cad/catalog/${row.id}/payload` : null,
@@ -236,6 +238,7 @@ async function resolvePluginCloudflareAccess(env, storage, options = {}) {
     const resolve = options.resolveAccessToken || store.resolveAccessToken.bind(store);
     credential = await resolve(installation.account_id, {
       connectionId: storage.accountId,
+      installationId: storage.installationId,
       fetchImpl: options.fetchImpl || fetch,
     });
   } catch (error) {
@@ -476,8 +479,8 @@ async function createTemplate(request, env, owner, accountId, accountRole = '', 
 
 async function updateTemplateMetadata(request, env, owner, accountId, accountRole, id) {
   const row = await getTemplateRow(env.DB, id);
-  if (!row) return json({ ok: false, error: 'catalog_item_not_found' }, 404);
-  if (!canEditRow(row, accountId, await isPlatformTemplateAdmin(env.DB, owner), accountRole)) {
+  if (!row || (row.owner_account_id && row.owner_account_id !== accountId) || row.status !== 'active') return json({ ok: false, error: 'catalog_item_not_found' }, 404);
+  if (!TEMPLATE_KINDS.has(row.resource_kind) || !canEditRow(row, accountId, await isPlatformTemplateAdmin(env.DB, owner), accountRole)) {
     return json({ ok: false, error: 'template_edit_forbidden' }, 403);
   }
   const match = ifMatchValue(request);
@@ -515,8 +518,8 @@ async function updateTemplateMetadata(request, env, owner, accountId, accountRol
 
 async function saveTemplatePayload(request, env, owner, accountId, accountRole, id, options = {}) {
   const row = await getTemplateRow(env.DB, id);
-  if (!row) return json({ ok: false, error: 'catalog_item_not_found' }, 404);
-  if (!canEditRow(row, accountId, await isPlatformTemplateAdmin(env.DB, owner), accountRole)) {
+  if (!row || (row.owner_account_id && row.owner_account_id !== accountId) || row.status !== 'active') return json({ ok: false, error: 'catalog_item_not_found' }, 404);
+  if (!TEMPLATE_KINDS.has(row.resource_kind) || !canEditRow(row, accountId, await isPlatformTemplateAdmin(env.DB, owner), accountRole)) {
     return json({ ok: false, error: 'template_edit_forbidden' }, 403);
   }
   const match = ifMatchValue(request);
@@ -552,8 +555,8 @@ async function saveTemplatePayload(request, env, owner, accountId, accountRole, 
 
 async function archiveTemplate(request, env, owner, accountId, accountRole, id) {
   const row = await getTemplateRow(env.DB, id);
-  if (!row) return json({ ok: false, error: 'catalog_item_not_found' }, 404);
-  if (!canEditRow(row, accountId, await isPlatformTemplateAdmin(env.DB, owner), accountRole)) {
+  if (!row || (row.owner_account_id && row.owner_account_id !== accountId) || row.status !== 'active') return json({ ok: false, error: 'catalog_item_not_found' }, 404);
+  if (!TEMPLATE_KINDS.has(row.resource_kind) || !canEditRow(row, accountId, await isPlatformTemplateAdmin(env.DB, owner), accountRole)) {
     return json({ ok: false, error: 'template_edit_forbidden' }, 403);
   }
   const match = ifMatchValue(request);

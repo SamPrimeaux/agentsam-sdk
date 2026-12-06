@@ -22,6 +22,7 @@ export type TemplateBrowserItem = {
   sortOrder?: number;
   payloadHash?: string | null;
   canEdit?: boolean;
+  canManage?: boolean;
   canMakeCopy?: boolean;
   ownedByAccount?: boolean;
   compatibleApps?: string[];
@@ -42,6 +43,7 @@ type Props = {
   onClose: () => void;
   onSelectTemplate: (template: TemplateBrowserItem) => Promise<boolean>;
   onEditTemplate?: (template: TemplateBrowserItem) => Promise<boolean>;
+  onManageTemplate?: (template: TemplateBrowserItem) => void;
 };
 
 const categories: Array<{ id: TemplateCategory; label: string }> = [
@@ -178,7 +180,7 @@ function TemplateVisual({ template }: { template: TemplateBrowserItem }) {
   return <TemplateEditorialArtwork template={template} style={style} slideCount={slideCount}/>;
 }
 
-export function TemplateBrowserDialog({ open, inline = false, initialCategory = 'for-you', templates, loading = false, error = '', actionError = '', busyId = '', onClose, onSelectTemplate, onEditTemplate }: Props) {
+export function TemplateBrowserDialog({ open, inline = false, initialCategory = 'for-you', templates, loading = false, error = '', actionError = '', busyId = '', onClose, onSelectTemplate, onEditTemplate, onManageTemplate }: Props) {
   const [category, setCategory] = useState<TemplateCategory>('for-you');
   const [query, setQuery] = useState('');
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -301,6 +303,7 @@ export function TemplateBrowserDialog({ open, inline = false, initialCategory = 
                   {(template.canEdit || template.canMakeCopy) && onEditTemplate ? <button type="button" className="dcx-template-card-action" onClick={() => void onEditTemplate(template)} disabled={busyId === template.id}>
                     <span>{template.canEdit ? 'Edit template' : 'Make a copy'}</span><Pencil size={13}/>
                   </button> : null}
+                  {template.canManage && onManageTemplate ? <button type="button" className="dcx-template-card-action" onClick={() => onManageTemplate(template)} disabled={busyId === template.id || !template.payloadHash}><span>Manage template</span></button> : null}
                   {!template.payloadUrl && !template.localWorkflowTemplateId && template.kind !== 'source_reference' ? <span className="dcx-template-card-unavailable">Template payload not registered</span> : null}
                 </article>)}</div></section>)}</div>
                   : <div className="dcx-template-empty"><Sparkles size={24}/><strong>{emptyCopy}</strong><p>{category === 'pages' || category === 'documents' || category === 'sheets' ? 'Clear your search to see available templates.' : 'Try another search or choose a different category.'}</p></div>}
