@@ -25,6 +25,7 @@ function fixture() {
     );
   `);
   sqlite.exec(migration);
+  sqlite.exec(readFileSync(new URL('../migrations/1457_agentsamd_vault_service.sql', import.meta.url), 'utf8'));
   sqlite.exec(`
     CREATE TABLE auth_users(id TEXT PRIMARY KEY, default_account_id TEXT);
     CREATE TABLE account_memberships(
@@ -36,7 +37,7 @@ function fixture() {
     CREATE TABLE user_secrets (
       id TEXT PRIMARY KEY, account_id TEXT NOT NULL, secret_name TEXT NOT NULL,
       secret_value_encrypted TEXT NOT NULL, secret_type TEXT, kind TEXT, description TEXT,
-      service_name TEXT, is_active INTEGER, scopes_json TEXT, created_at INTEGER,
+      service_name TEXT REFERENCES agentsam_service_registry(service_name), is_active INTEGER, scopes_json TEXT, created_at INTEGER,
       updated_at INTEGER, metadata_json TEXT, expires_at INTEGER,
       UNIQUE(account_id,secret_name,service_name)
     );
