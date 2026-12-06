@@ -16,10 +16,12 @@ import {
   saveAccountSession,
 } from './account-session.js';
 
-export const AGENTSAM_OAUTH_SCOPE = 'openid profile email offline_access';
+export const AGENTSAM_OAUTH_SCOPE = 'openid iam:profile';
 export const AGENTSAM_OAUTH_CALLBACK_PATH = '/callback';
 /** First-party public OAuth client used by the AgentSam CLI. */
 export const DEFAULT_AGENTSAM_IAM_CLIENT_ID = 'iam_cli_agentsam';
+/** Separate OAuth client retained for resource-scoped MCP grants. */
+export const DEFAULT_AGENTSAM_MCP_OAUTH_CLIENT_ID = 'iam_cli_agentsam';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function base64url(value) {
@@ -46,8 +48,9 @@ function oauthErrorMessage(body, status) {
 export function resolveIamClientId(options = {}) {
   const env = options.env || process.env;
   const clientId = clean(options.clientId)
-    || clean(env.AGENTSAM_NATIVE_OAUTH_CLIENT_ID)
-    || DEFAULT_AGENTSAM_IAM_CLIENT_ID;
+    || (options.resource
+      ? clean(env.AGENTSAM_MCP_OAUTH_CLIENT_ID) || DEFAULT_AGENTSAM_MCP_OAUTH_CLIENT_ID
+      : clean(env.AGENTSAM_NATIVE_OAUTH_CLIENT_ID) || DEFAULT_AGENTSAM_IAM_CLIENT_ID);
   if (!clientId) {
     return { error: 'iam_oauth_not_configured', clientId: '' };
   }
@@ -203,7 +206,33 @@ export async function resolveAccountAuthority(options = {}) {
   if (clean(options.explicit) && apiKey.error) return apiKey;
 
   let session = readAccountSession(options);
-  if (!session?.access_token) {
+  if (!session) {
+    return apiKey.error ? apiKey : { value: '', source: null, kind: null, session: null };
+  }
+
+  // The Local Studio native handoff is the account's interactive CLI session.
+  // It is deliberately distinct from an OAuth access token and is accepted
+  // only by the selected AgentSam app host.
+  if (session.credential_kind === 'agentsam_local_studio_session' && session.session_id) {
+    if (isBrowserSessionExpired(session, options)) {
+      return {
+        value: '',
+        source: 'agentsam_local_studio_session',
+        kind: 'agentsam_local_studio_session',
+        session,
+        error: 'local_studio_session_expired',
+      };
+    }
+    return {
+      value: session.session_id,
+      source: 'agentsam_local_studio_session',
+      kind: 'agentsam_local_studio_session',
+      session,
+      fallback_error: apiKey.error || null,
+    };
+  }
+
+  if (!session.access_token) {
     return apiKey.error ? apiKey : { value: '', source: null, kind: null, session: null };
   }
 
@@ -389,6 +418,7 @@ export async function authenticateViaLocalStudio(options = {}) {
   } else {
     hostOrigin = resolveLocalStudioHostOrigin({ root: options.root });
   }
+  if (!hostOrigin) throw new Error('local_studio_host_required: select your AgentSam installation with --host');
   const provider = LOCAL_STUDIO_LOGIN_PROVIDERS.includes(options.loginProvider) ? options.loginProvider : 'google';
   const state = randomUrlSafe(24, options.randomBytesImpl || randomBytes);
   const pkce = createPkcePair({ randomBytesImpl: options.randomBytesImpl });
@@ -427,7 +457,8 @@ export async function authenticateViaLocalStudio(options = {}) {
       throw new Error(`native_exchange_failed: ${clean(body?.error) || `HTTP ${response.status}`}`);
     }
     const session = {
-      access_token: body.session_id,
+      session_id: body.session_id,
+      credential_kind: 'agentsam_local_studio_session',
       token_type: 'Bearer',
       expires_at: toIsoExpiry(body.expires_at),
       user_id: clean(body.user?.id),
@@ -443,8 +474,7 @@ export async function authenticateViaLocalStudio(options = {}) {
 }
 
 export async function authenticateViaBrowser(options = {}) {
-  // Account sign-in belongs to the Local Studio host. The platform issuer flow
-  // below is only for an explicit `inneranimalmedia` login or an MCP resource grant.
+  // Account login belongs to the selected installation; IAM is opt-in.
   if (!options.resource && options.loginProvider !== 'inneranimalmedia') {
     return authenticateViaLocalStudio(options);
   }
@@ -460,9 +490,8 @@ export async function authenticateViaBrowser(options = {}) {
     throw err;
   }
   const clientId = resolved.clientId;
-  // Sessions are always minted by the AgentSam authorization server; the chosen
-  // provider (google/github) is passed as a sign-in hint so the user lands on
-  // that provider instead of a generic portal.
+  // Account sessions are minted by the canonical AgentSam IAM authorization
+  // server; Google/GitHub are identity-provider hints, not alternate token issuers.
   const providerHint = ['google', 'github'].includes(options.loginProvider) ? options.loginProvider : '';
   const issuer = resolveIamIssuer(env, options.issuer || '');
 

@@ -61,6 +61,7 @@ const GROUPS = Object.freeze([
       ['runtime', 'Manage an AgentSam runtime instance and its connection'],
       ['runtime doctor --json', 'Check runtime health'],
       ['terminal', 'ExecOS terminal identity/enrollment and terminal sessions (separate from AgentSam RC)'],
+      ['remote', 'Start, inspect, stop and diagnose AgentSam Remote Control on this machine'],
       ['rc', 'Create/update/pair/rotate/revoke/remove machines and configure tunnels'],
       ['shell', 'Interactive AgentSam shell'],
       ['connections', 'Provider and terminal connections'],

@@ -47,7 +47,15 @@ async function authorizedHeaders(headers, options = {}) {
 async function authorizedFetch(url, init, options = {}) {
   const baseHeaders = init.headers || {};
   let resolved = await authorizedHeaders(baseHeaders, options);
-  let response = await (options.fetchImpl || fetch)(url, { ...init, headers: resolved.headers });
+  // A native session is issued by the installation, never by the hosted IAM API.
+  // Route only to the issuing host; preserve explicit provider calls for OAuth.
+  if (resolved.authority?.kind === 'agentsam_local_studio_session') {
+    const host = resolved.authority.session?.host_origin;
+    if (!host) throw new Error('local_studio_session_host_required');
+    const original = new URL(url);
+    url = new URL(original.pathname + original.search, host).href;
+  }
+  let response = await (options.fetchImpl || fetch)(url, { ...init, headers: resolved.headers, redirect: 'error' });
   if (response.status === 401 && ['browser_oauth', 'agentsam_browser_oauth'].includes(resolved.authority?.kind) && options.forceRefresh !== true) {
     resolved = await authorizedHeaders(baseHeaders, { ...options, forceRefresh: true });
     response = await (options.fetchImpl || fetch)(url, { ...init, headers: resolved.headers });

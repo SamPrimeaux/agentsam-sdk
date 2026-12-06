@@ -50,9 +50,16 @@ export async function studioRequest(pathname, options = {}) {
     throw new StudioRequestError(message, 401, pathname);
   }
 
+  // Never forward a host-bound session (or any credential via an absolute path)
+  // to a different installation. Only a deliberate new login can change hosts.
+  const target = new URL(pathname, `${origin}/`);
+  const expectedOrigin = new URL(origin).origin;
+  if (target.origin !== expectedOrigin || (auth.session?.host_origin && new URL(auth.session.host_origin).origin !== expectedOrigin)) {
+    throw new StudioRequestError('AgentSam account session belongs to a different installation. Sign in to the selected host.', 403, pathname);
+  }
   let response;
   try {
-    response = await fetchImpl(new URL(pathname, `${origin}/`), {
+    response = await fetchImpl(target, {
       method,
       headers: {
         authorization: `Bearer ${auth.value}`,

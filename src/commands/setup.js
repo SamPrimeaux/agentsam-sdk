@@ -22,7 +22,7 @@ import {
   RUNTIME_PROFILE_ALIASES,
   agentsamHomeDir,
 } from '../lib/setup/runtime.js';
-import { readMachineConfig, pairThisMachine } from '../lib/machine-connection.js';
+import { readMachineConfig, pairThisMachine, findMachineConnection } from '../lib/machine-connection.js';
 import { readAccountSession } from '../lib/account-session.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
 import { studioRequest } from '../lib/studio-client.js';
@@ -107,6 +107,8 @@ function parseRuntimeSetupArgs(argv = []) {
     substrate: 'host',
     host: '',
     endpointUrl: '',
+    instanceId: '',
+    runtimeName: '',
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -116,6 +118,8 @@ function parseRuntimeSetupArgs(argv = []) {
     else if (arg === '--lane') parsed.lane = String(argv[++i] || '').trim().toLowerCase();
     else if (arg === '--substrate') parsed.substrate = String(argv[++i] || '').trim().toLowerCase();
     else if (arg === '--host') parsed.host = String(argv[++i] || '').trim();
+    else if (arg === '--instance-id') parsed.instanceId = String(argv[++i] || '').trim();
+    else if (arg === '--runtime-name') parsed.runtimeName = String(argv[++i] || '').trim();
     else if (arg === '--endpoint-url' || arg === '--endpoint') parsed.endpointUrl = String(argv[++i] || '').trim();
     else if (['--list', '--json', '--yes', '-y', '--dry-run'].includes(arg)) { /* already captured */ }
     else if (arg === 'help' || arg === '--help' || arg === '-h') parsed.help = true;
@@ -135,6 +139,7 @@ function sanitizeMachine(machine = {}) {
     status: machine.status || null,
     executionLane: machine.executionLane || machine.execution_lane || null,
     substrate: machine.substrate || null,
+    runtimeName: machine.runtimeName || machine.runtime_name || null,
     runtimeAdapter: machine.runtimeAdapter || machine.runtime_adapter || 'agentsamd',
     transport: machine.transport || null,
     isActive: Boolean(machine.isActive ?? machine.is_active),
@@ -210,6 +215,8 @@ export async function runSetupRuntime(argv = [], options = {}) {
   const session = readAccountSession({ env, home });
   const existingConfig = await readConfig(home, env);
   const hostOrigin = String(parsed.host || existingConfig?.server || session?.host_origin || resolveLocalStudioHostOrigin({ root: options.root }) || '').trim().replace(/\/+$/, '');
+  if (!hostOrigin) throw new Error('local_studio_host_required: use --host');
+  if (existingConfig?.server && new URL(existingConfig.server).origin !== new URL(hostOrigin).origin) throw new Error('machine_already_paired_to_different_installation');
   const request = (pathname, method = 'GET', body) => requestStudio(pathname, {
     method,
     ...(body !== undefined ? { body } : {}),
@@ -234,7 +241,9 @@ export async function runSetupRuntime(argv = [], options = {}) {
     if (machineConfig?.connectionId || machineConfig?.connection_id) {
       const connectionId = machineConfig.connectionId || machineConfig.connection_id;
       const list = await request('/api/machines');
-      machineRecord = (list?.machines || []).find((row) => (row.connectionId || row.connection_id) === connectionId) || null;
+      machineRecord = findMachineConnection(list?.machines || [], connectionId);
+      if (parsed.instanceId && parsed.instanceId !== machineConfig.instanceId) throw new Error('This runtime is already paired to another machine. Use separate runtime state for a different pairing.');
+      if (parsed.runtimeName && machineRecord && machineRecord.runtimeName !== parsed.runtimeName) throw new Error('This state directory already belongs to a different runtime. Use a separate AGENTSAM_HOME.');
       if (!machineRecord) throw new Error(`existing_machine_connection_not_owned:${connectionId}`);
       if (parsed.endpointUrl) {
         await request(`/api/machines/${encodeURIComponent(connectionId)}/tunnel`, 'PUT', {
@@ -249,10 +258,13 @@ export async function runSetupRuntime(argv = [], options = {}) {
         name: parsed.name || os.hostname(),
         executionLane: parsed.lane,
         substrate: parsed.substrate,
+        ...(parsed.instanceId ? { instanceId: parsed.instanceId } : {}),
+        ...(parsed.runtimeName ? { runtimeName: parsed.runtimeName } : {}),
       });
       if (!created?.instanceId || !created?.connectionId || !created?.code) {
         throw new Error('machine_registration_response_incomplete');
       }
+      if (parsed.runtimeName && created.runtimeName !== parsed.runtimeName) throw new Error('The selected AgentSam host does not support named runtime enrollment.');
 
       // Pairing rotates the local machine credential. Stop an already-running
       // daemon first so it cannot keep using the pre-enrollment token.
@@ -298,7 +310,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
     localProbe = await probeRuntime({ env });
     const connectionId = machineConfig?.connectionId || machineConfig?.connection_id || created?.connectionId;
     const list = await request('/api/machines');
-    machineRecord = (list?.machines || []).find((row) => (row.connectionId || row.connection_id) === connectionId) || machineRecord;
+    machineRecord = findMachineConnection(list?.machines || [], connectionId) || machineRecord;
     if (!machineRecord) throw new Error('machine_connection_not_visible_after_pairing');
 
     const machine = sanitizeMachine(machineRecord);

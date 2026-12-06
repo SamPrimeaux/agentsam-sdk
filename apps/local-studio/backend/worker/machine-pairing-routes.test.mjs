@@ -349,3 +349,15 @@ test('resource-bound BRK credentials only see and mutate their bound machine con
   assert.equal(deniedCreate.status, 403);
   assert.equal((await deniedCreate.json()).error, 'machine_subject_cannot_create');
 });
+
+test('unrecognized native bearer cannot enroll a machine or invoke external identity', async () => {
+  const { sqlite, env } = fixture();
+  let calls = 0;
+  const response = await handleMachineAccountRoute(
+    request('/api/machines', 'POST', { name: 'Denied Mac', executionLane: 'local', substrate: 'host' }, undefined, 'Bearer native-oauth-access-token'),
+    env,
+    { fetchImpl: async () => { calls += 1; throw new Error('unexpected external identity request'); } },
+  );
+  assert.equal(response.status, 401);
+  assert.equal(calls, 0);
+});

@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { pairThisMachine, readMachineConfig } from '../src/lib/machine-connection.js';
-import { readDeviceIdentity } from '../src/lib/device-identity.js';
+import { pairThisMachine, readMachineConfig } from '../../../src/lib/machine-connection.js';
+import { readDeviceIdentity } from '../../../src/lib/device-identity.js';
 
 test('pairing saves the existing iMac identity and its separate connection', async (t) => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-existing-device-'));

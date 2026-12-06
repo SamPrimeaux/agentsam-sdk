@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { authenticateViaBrowser } from '../../src/lib/auth.js';
+import { authenticateViaLocalStudio } from '../../src/lib/auth.js';
 import { readAccountSession } from '../../src/lib/account-session.js';
 import { collectWhoami } from '../../src/commands/whoami.js';
 
@@ -50,13 +50,14 @@ test('agentsam login uses the Local Studio native handoff and preserves the host
   const studio = await fakeStudio();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-login-'));
   try {
-    const session = await authenticateViaBrowser({
+    const session = await authenticateViaLocalStudio({
       home, env: {}, studioHost: studio.origin, loginProvider: 'google',
       // Stand in for the browser: follow the start URL, which redirects to the CLI loopback listener.
       promptToOpenUrlImpl: async (url) => { setTimeout(() => { fetch(url).catch(() => {}); }, 20); },
       timeoutMs: 5000,
     });
-    assert.equal(session.access_token, 'sess_fixture');
+    assert.equal(session.session_id, 'sess_fixture');
+    assert.equal(session.access_token, null);
     assert.equal(session.host_origin, studio.origin);
     assert.equal(studio.seen.startUrl.searchParams.get('client'), 'native');
     assert.match(studio.seen.startUrl.searchParams.get('native_redirect'), /^http:\/\/127\.0\.0\.1:\d+\//);
@@ -65,11 +66,11 @@ test('agentsam login uses the Local Studio native handoff and preserves the host
     // whoami resolves identity from the session's own host, not a platform issuer.
     const who = await collectWhoami({
       home, env: {}, discoverRemote: false,
-      // Identity context is read from the configured account issuer, not the app host.
+      // Identity context is read from the session host.
       contextLoader: async (token) => {
         assert.equal(token, 'sess_fixture');
         return {
-          auth_type: 'agentsam_browser_oauth',
+          auth_type: 'local_studio_session',
           user_id: 'usr_1',
           account_id: 'acct_1',
           email: 'user@example.test',
@@ -77,7 +78,7 @@ test('agentsam login uses the Local Studio native handoff and preserves the host
         };
       },
     });
-    assert.equal(who.active_auth?.kind, 'agentsam_browser_oauth');
+    assert.equal(who.active_auth?.kind, 'agentsam_local_studio_session');
     assert.equal(who.identity?.user_id, 'usr_1');
     assert.equal(who.account?.id, 'acct_1');
   } finally {
@@ -89,7 +90,7 @@ test('a rejected PKCE exchange fails login and stores no session', async () => {
   const studio = await fakeStudio();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-login-'));
   try {
-    await assert.rejects(authenticateViaBrowser({
+    await assert.rejects(authenticateViaLocalStudio({
       home, env: {}, studioHost: studio.origin, loginProvider: 'google', timeoutMs: 5000,
       promptToOpenUrlImpl: async (url) => { setTimeout(() => { fetch(url).catch(() => {}); }, 20); },
       fetchImpl: (u, init) => fetch(u, { ...init, body: JSON.stringify({ ...JSON.parse(init.body), code_verifier: 'wrong' }) }),
@@ -101,5 +102,5 @@ test('a rejected PKCE exchange fails login and stores no session', async () => {
 });
 
 test('an invalid --host is rejected before anything opens', async () => {
-  await assert.rejects(authenticateViaBrowser({ env: {}, studioHost: 'not a url', loginProvider: 'google' }), /local_studio_host_invalid/);
+  await assert.rejects(authenticateViaLocalStudio({ env: {}, studioHost: 'not a url', loginProvider: 'google' }), /local_studio_host_invalid/);
 });

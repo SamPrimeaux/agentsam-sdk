@@ -3,6 +3,8 @@
  * `agentsam tunnel start` and `agentsam runtime connect`.
  */
 import { confirm, isCancel } from '@clack/prompts';
+import fs from 'node:fs';
+import path from 'node:path';
 import { findOnPath, providerById, startTunnel } from './providers.js';
 import { readMachineConfig, reportMachine } from '../lib/machine-connection.js';
 
@@ -12,7 +14,7 @@ const line = (write, text = '') => write(`${text}\n`);
 export async function runTunnelSession({
   providerId, port, target, remotePort, yes = false, interactive = false,
   write = (v) => process.stdout.write(v), env = process.env, home, fetch: fetchImpl,
-  spawn, announceOnly = false, onSignal = true, confirmFn = confirm,
+  spawn, announceOnly = false, onSignal = true, confirmFn = confirm, managedStatePath,
 } = {}) {
   const provider = providerById(providerId);
   if (!provider) { line(write, `  I don't know a tunnel called "${providerId}". Run: agentsam tunnel providers`); return 1; }
@@ -37,8 +39,18 @@ export async function runTunnelSession({
   let session;
   let address = null;
   const reportable = (url) => cfg && /^https:\/\//i.test(url || '');
+  let managedState = null;
+  const writeManagedState = (value) => {
+    if (!managedStatePath) return;
+    fs.mkdirSync(path.dirname(managedStatePath), { recursive: true, mode: 0o700 });
+    const temporary = `${managedStatePath}.tmp-${process.pid}`;
+    fs.writeFileSync(temporary, JSON.stringify(value, null, 2) + '\n', { mode: 0o600 });
+    fs.renameSync(temporary, managedStatePath);
+    try { fs.chmodSync(managedStatePath, 0o600); } catch { /* platform may not support chmod */ }
+  };
   const up = async (url) => {
     address = url;
+    if (managedState) writeManagedState({ ...managedState, address });
     line(write, `  ✓ Reachable at ${url}`);
     if (reportable(url)) {
       try { await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl }); line(write, '  ✓ Local Studio now knows this address (Settings → Machines & Runtimes).'); }
@@ -53,18 +65,32 @@ export async function runTunnelSession({
 
   try {
     session = startTunnel(provider, { port, target, remotePort }, { spawn, env, onUp: up });
+    if (managedStatePath && session.pid) {
+      managedState = { schema: 'agentsam.remote-tunnel.v1', provider: provider.id, pid: session.pid, bin: session.command.bin, args: session.command.args, started_at: new Date().toISOString() };
+      writeManagedState(managedState);
+    }
   } catch (error) {
-    line(write, `  ${error.message}`);
+    if (session) {
+      session.stop();
+      try { await session.done; } catch { /* preserve the state-write/start error */ }
+    }
+    line(write, '  ' + error.message);
     return 1;
   }
-  line(write, `  Starting ${provider.label}…`);
+  line(write, '  Starting ' + provider.label + '…');
 
   const onSig = () => session.stop();
   if (onSignal) { process.once('SIGINT', onSig); process.once('SIGTERM', onSig); }
   let code;
   try { code = await session.done; }
   catch (error) { line(write, `  ${error.message}`); code = 2; }
-  finally { if (onSignal) { process.off('SIGINT', onSig); process.off('SIGTERM', onSig); } }
+  finally {
+    if (onSignal) { process.off('SIGINT', onSig); process.off('SIGTERM', onSig); }
+    if (managedStatePath && managedState) {
+      const current = (() => { try { return JSON.parse(fs.readFileSync(managedStatePath, 'utf8')); } catch { return null; } })();
+      if (current?.pid === managedState.pid) { try { fs.unlinkSync(managedStatePath); } catch { /* already cleared */ } }
+    }
+  }
 
   if (address && reportable(address)) {
     try { await reportMachine(cfg, { tunnel: null, fetch: fetchImpl }); } catch { /* best effort */ }

@@ -13,6 +13,7 @@ import { serveDesignCanvasAdminRoute } from "./design-canvas-admin-route.js";
 import { decideChatIdentity } from "./studio-chat-gate.js";
 import { requireStudioBridgeKey } from "./studio-bridge-auth.js";
 import { resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
+import { handleSdkContextRequest } from "./sdk-context.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { resolveStudioGoalsCliAccount } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
@@ -2645,6 +2646,16 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         console.error("studio_vault_error", String(err));
         return json({ ok: false, error: "internal_error", detail: String(err).slice(0, 200) }, 500, headers);
       }
+    }
+
+    // AgentSam SDK account context is served by Local Studio itself. The
+    // shared Identity package validates native auth_sessions and aak_* account
+    // credentials; this route does not proxy through the InnerAnimalMedia API.
+    if (url.pathname === "/api/sdk/context") {
+      return handleSdkContextRequest(request, env, {
+        resolveSessionUser: () => resolveSessionUser(request, env),
+        resolveAccountIdForUser: resolveStudioAccountIdForUser,
+      });
     }
 
     // Vault + credential provisioning is authorized by an interactive user

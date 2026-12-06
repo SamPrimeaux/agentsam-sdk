@@ -1,5 +1,6 @@
-import { authenticateViaBrowser } from '../lib/auth.js';
-import { clearAccountSession, readAccountSession, saveAccountSession } from '../lib/account-session.js';
+import { authenticateViaBrowser, authenticateViaLocalStudio } from '../lib/auth.js';
+import { resolveLocalStudioApiAudience } from '../lib/app-authority.js';
+import { clearAccountSession, saveAccountSession } from '../lib/account-session.js';
 import { collectWhoami, renderLoginResult, renderWhoami } from './whoami.js';
 import readline from 'node:readline';
 
@@ -61,7 +62,6 @@ export async function runLogin(argv = [], options = {}) {
   });
   if (unknown.length) throw new Error(`unknown login option: ${unknown[0]}`);
   const write = options.write || ((text) => process.stdout.write(text));
-  const authenticate = options.authenticateImpl || authenticateViaBrowser;
 
   let providerFlag = null;
   let hostFlag = '';
@@ -89,6 +89,12 @@ export async function runLogin(argv = [], options = {}) {
     return runCloudflareBrowserOAuthLogin([], { ...options, write });
   }
 
+  // Google/GitHub sign in through the Local Studio identity portal and its
+  // PKCE-bound identity_native_handoffs flow. The optional IAM account choice
+  // uses the shared OAuth issuer and the API resource declared by the app.
+  const authenticate = options.authenticateImpl || (
+    provider === 'inneranimalmedia' ? authenticateViaBrowser : authenticateViaLocalStudio
+  );
   const session = await authenticate({
     home: options.home,
     env: options.env || process.env,
@@ -96,18 +102,41 @@ export async function runLogin(argv = [], options = {}) {
     output: options.output,
     loginProvider: provider,
     studioHost: hostFlag || options.studioHost,
+    root: options.root,
+    ...(provider === 'inneranimalmedia'
+      ? {
+          clientPurpose: 'platform',
+          resource: resolveLocalStudioApiAudience({ root: options.root }),
+          scope: 'openid iam:profile',
+        }
+      : {}),
   });
-  if (!String(session?.access_token || '').trim()) throw new Error('Agent Sam login did not return a browser session credential');
-  // authenticateViaBrowser persists by default. Keep injected transports/test flows equivalent.
-  if (!readAccountSession({ home: options.home })) saveAccountSession(session, { home: options.home });
-  const status = await collectWhoami({ home: options.home, env: options.env || process.env, contextLoader: options.contextLoader });
+  if (!String(session?.session_id || session?.access_token || '').trim()) {
+    throw new Error('AgentSam login did not return a valid account session');
+  }
+  saveAccountSession({
+    ...session,
+    credential_kind: session.session_id
+      ? 'agentsam_local_studio_session'
+      : 'agentsam_browser_oauth',
+  }, {
+    home: options.home,
+    env: options.env || process.env,
+    preserveRefreshToken: false,
+  });
+  const status = await collectWhoami({
+    home: options.home,
+    env: options.env || process.env,
+    root: options.root,
+    contextLoader: options.contextLoader,
+  });
   if (argv.includes('--json')) {
     writeLine(write, JSON.stringify({
       ...status,
       login: {
-        browser_oauth_saved: true,
+        session_saved: true,
         provider,
-        authoritative: status.active_auth?.kind || null,
+        session_kind: status.active_auth?.kind || null,
         oauth_authoritative:
           status.active_auth?.kind === 'agentsam_browser_oauth'
           || status.active_auth?.kind === 'browser_oauth',

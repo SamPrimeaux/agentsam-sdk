@@ -129,5 +129,5 @@ export function startTunnel(provider, options = {}, { spawn = nodeSpawn, onUp = 
     child.once('error', (error) => { clearTimeout(timer); reject(error.code === 'ENOENT' ? new Error(`${provider.label} could not start because "${bin}" is not installed. Install it: ${provider.install}`) : error); });
     child.once('exit', (code) => { clearTimeout(timer); resolve(code ?? 0); });
   });
-  return { stop: () => { clearTimeout(timer); try { child.kill('SIGTERM'); } catch { /* already gone */ } }, done, command: { bin, args } };
+  return { stop: () => { clearTimeout(timer); try { child.kill('SIGTERM'); } catch { /* already gone */ } }, done, command: { bin, args }, pid: child.pid };
 }
