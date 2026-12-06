@@ -1,3 +1,4 @@
+import { EXECUTION_TIMEOUTS } from '../../../../packages/runtime-protocol/src/timeouts.js';
 import { workflowMembership, canRunWorkflow } from './workflow-account.js';
 import { dispatchStudioHookEvent } from './studio-hook-runtime.js';
 import { authorizeWorkflowProject, collectWorkflowProjectEvidence, getAccountProject, isProjectCatchUp, WorkflowProjectError } from './workflow-project-access.js';
@@ -1020,7 +1021,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
             try {
               const execution = await step.do('Execute registered tool ' + node.nodeKey, {
                 retries: { limit: 0, delay: '1 second' },
-                ...(node.timeoutMs ? { timeout: node.timeoutMs } : {}),
+                timeout: Math.min(node.timeoutMs || EXECUTION_TIMEOUTS.workflowStepMs, EXECUTION_TIMEOUTS.workflowStepMs),
               }, () => executeAction(env, {
                 accountId, actorId: row.actorId, node, args: result, runId: id, revision,
                 callIndex: index, approval, executionStepId: executionStep.id, attempt: executionStep.attempt,
@@ -1061,7 +1062,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
         }
       } else if (node.kind === 'agent') {
         try {
-          result = await step.do('Agent step ' + node.nodeKey, { retries: { limit: 0, delay: '1 second' }, ...(node.timeoutMs ? { timeout: node.timeoutMs } : {}) }, async () => {
+          result = await step.do('Agent step ' + node.nodeKey, { retries: { limit: 0, delay: '1 second' }, timeout: Math.min(node.timeoutMs || EXECUTION_TIMEOUTS.workflowStepMs, EXECUTION_TIMEOUTS.workflowStepMs) }, async () => {
             const membership = await workflowMembership(db,row.actorId,accountId);
             if (!membership || !canRunWorkflow(membership.role)) throw new WorkflowProjectError('The initiating user can no longer run workflows for this account.');
             if (catchUp) await authorizeWorkflowProject(db,row.actorId,accountId,initial.project_id);

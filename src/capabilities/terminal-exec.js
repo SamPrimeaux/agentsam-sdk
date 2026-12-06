@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { runProcess } from '../security/process.js';
 import { redactDiagnosticValue } from '../errors/index.js';
+import { EXECUTION_TIMEOUTS } from '../../packages/runtime-protocol/src/timeouts.js';
 
 const COMMAND_RE = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
-const DEFAULT_TIMEOUT_MS = 120_000;
-const MAX_TIMEOUT_MS = 900_000;
+const DEFAULT_TIMEOUT_MS = EXECUTION_TIMEOUTS.commandMs;
+const MAX_TIMEOUT_MS = EXECUTION_TIMEOUTS.maxExecutionMs;
 const DEFAULT_OUTPUT_BYTES = 512 * 1024;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
