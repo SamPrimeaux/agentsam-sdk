@@ -162,9 +162,12 @@ export async function handleMachineAccountRoute(request, env, identity = {}) {
     if (!connectionId) {
       if (request.method === 'GET') {
         const machines = await listMachines(env, principal.accountId);
-        const visible = principal.subjectType === 'account'
-          ? machines
-          : machines.filter((machine) => subjectMatchesMachine(principal, machine));
+        const visible = machines.filter((machine) => subjectMatchesMachine(principal, machine))
+          .map((machine) => {
+            if (principal.subjectType !== 'connection') return machine;
+            const connection = machine.connections.find((item) => item.connectionId === principal.subjectId);
+            return { ...machine, ...connection, name: machine.name, connections: [connection], machineIsActive: connection.isActive };
+          });
         return response({ ok: true, machines: visible });
       }
       if (request.method === 'POST') {
@@ -175,8 +178,9 @@ export async function handleMachineAccountRoute(request, env, identity = {}) {
       }
     } else {
       const machines = await listMachines(env, principal.accountId);
-      const target = machines.find((machine) => machine.connectionId === connectionId);
-      if (!target || !subjectMatchesMachine(principal, target)) {
+      const target = machines.find((machine) => machine.connections.some((item) => item.connectionId === connectionId));
+      if (!subjectMatchesMachine(principal, target)
+          || (principal.subjectType === 'connection' && principal.subjectId !== connectionId)) {
         return response({ ok: false, error: 'machine_not_found' }, 404);
       }
       if (!action) {

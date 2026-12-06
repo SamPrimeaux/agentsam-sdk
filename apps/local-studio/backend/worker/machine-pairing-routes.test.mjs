@@ -315,29 +315,32 @@ test('resource-bound BRK credentials only see and mutate their bound machine con
   );
   const first = await firstResponse.json();
   const secondResponse = await handleMachineAccountRoute(
-    request('/api/machines', 'POST', { name: 'Other machine' }), env, { sessionAccount },
+    request('/api/machines', 'POST', { instanceId: first.instanceId, runtimeName: 'container' }), env, { sessionAccount },
   );
   const second = await secondResponse.json();
   const token = 'brk_bound_connection_test';
   await insertCredential(sqlite, {
     id: 'brkcred_connection', token, accountId: 'acct-owner', authorityType: 'service',
-    clientType: 'agent', subjectType: 'connection', subjectId: first.connectionId, scopes: ['terminal.manage'],
+    clientType: 'agent', subjectType: 'connection', subjectId: second.connectionId, scopes: ['terminal.manage'],
   });
 
   const listed = await handleMachineAccountRoute(
     request('/api/machines', 'GET', undefined, undefined, `Bearer ${token}`), env, {},
   );
   assert.equal(listed.status, 200);
-  assert.deepEqual((await listed.json()).machines.map((row) => row.connectionId), [first.connectionId]);
+  const [machine] = (await listed.json()).machines;
+  assert.equal(machine.instanceId, first.instanceId);
+  assert.equal(machine.connectionId, second.connectionId);
+  assert.deepEqual(machine.connections.map((row) => row.connectionId), [second.connectionId]);
 
   const rotated = await handleMachineAccountRoute(
-    request(`/api/machines/${first.connectionId}/rotate`, 'POST', {}, undefined, `Bearer ${token}`), env, {},
+    request(`/api/machines/${second.connectionId}/rotate`, 'POST', {}, undefined, `Bearer ${token}`), env, {},
   );
   assert.equal(rotated.status, 200);
   assert.match((await rotated.json()).code, /^agsm-/);
 
   const deniedOther = await handleMachineAccountRoute(
-    request(`/api/machines/${second.connectionId}`, 'DELETE', undefined, undefined, `Bearer ${token}`), env, {},
+    request(`/api/machines/${first.connectionId}`, 'DELETE', undefined, undefined, `Bearer ${token}`), env, {},
   );
   assert.equal(deniedOther.status, 404);
   const deniedCreate = await handleMachineAccountRoute(
