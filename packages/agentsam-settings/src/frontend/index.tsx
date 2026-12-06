@@ -1743,7 +1743,7 @@ function PluginCustomizeView({
                     <p className="mt-1 text-[11px] text-muted-foreground">Actual App permissions and repository selection, separate from user OAuth authorization.</p>
                   </div>
                   <span className="shrink-0 rounded-full border border-border bg-muted/30 px-2.5 py-1 text-[10px] font-medium">
-                    {installed.githubAppInstallations?.some(item=>item.status==="active") ? "Active" : installed.githubAppInstallations?.some(item=>item.status==="suspended") ? "Suspended" : installed.githubAppInstallations?.length ? "Unavailable" : "Not synced"}
+                    {installed.githubAppInstallations?.some(item=>item.status==="active") ? "Active" : installed.githubAppInstallations?.some(item=>item.status==="suspended") ? "Suspended" : installed.githubAppInstallations?.some(item=>item.status==="not_visible") ? "Not visible" : installed.githubAppInstallations?.length ? "Unavailable" : "Not synced"}
                   </span>
                 </div>
                 {installed.githubAppInstallations?.length ? (
