@@ -47,6 +47,20 @@ export function agentsamHomeDir(home = os.homedir(), env = process.env) {
   return override ? path.resolve(override) : path.join(home, '.agentsam');
 }
 
+export function preferredAgentsamdPath(home = os.homedir(), env = process.env, platform = process.platform) {
+  const executable = platform === 'win32' ? 'agentsamd.exe' : 'agentsamd';
+  const bin = env.AGENTSAM_HOME || platform === 'win32' ? path.join(agentsamHomeDir(home, env), 'bin') : path.join(home, '.local', 'bin');
+  return path.join(bin, executable);
+}
+
+export function legacyAgentsamdPath(home = os.homedir(), env = process.env, platform = process.platform) {
+  return path.join(agentsamHomeDir(home, env), 'bin', platform === 'win32' ? 'agentsamd.exe' : 'agentsamd');
+}
+
+export function installedAgentsamdPath(home = os.homedir(), env = process.env) {
+  return [preferredAgentsamdPath(home, env), legacyAgentsamdPath(home, env)].find(file => fs.existsSync(file)) || null;
+}
+
 export function runtimeStateDir(home = os.homedir(), env = process.env) {
   return path.join(agentsamHomeDir(home, env), 'runtime');
 }
@@ -83,11 +97,7 @@ export async function discoverRuntimeFacts(options = {}) {
     prior = null;
   }
 
-  const agentsamdBin =
-    (await whichBinary('agentsamd')) ||
-    (fs.existsSync(path.join(agentsamHomeDir(home, options.env || process.env), 'bin', 'agentsamd'))
-      ? path.join(agentsamHomeDir(home, options.env || process.env), 'bin', 'agentsamd')
-      : null);
+  const agentsamdBin = installedAgentsamdPath(home, options.env || process.env) || await whichBinary('agentsamd');
 
   return {
     schema: RUNTIME_SETUP_SCHEMA,

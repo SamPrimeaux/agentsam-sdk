@@ -96,7 +96,7 @@ test('runtime connect: local-only end to end, then disconnect', async () => {
   let code = await runRuntime(['connect', '--server', 'https://studio.test', '--code', 'agsm-AAAA-BBBB-CCCC', '--local'], { write: (v) => out.push(v), home, fetch, interactive: false });
   assert.equal(code, 0);
   assert.match(out.join(''), /Paired with https:\/\/studio.test/);
-  assert.match(out.join(''), /This machine is connected through the selected AgentSam host/);
+  assert.match(out.join(''), /Device paired\. Remote access is not enabled\./);
   assert.ok(readMachineConfig(home));
 
   out.length = 0;

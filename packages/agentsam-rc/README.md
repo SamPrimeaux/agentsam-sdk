@@ -5,7 +5,7 @@ Standalone machine pairing and remote runtime for AgentSam. This package is inde
 ## Start
 
 ```sh
-npx @inneranimalmedia/agentsam-rc@latest remote start --server https://your-agentsam.example.com
+npx @inneranimalmedia/agentsam-rc@latest remote
 ```
 
 The first interactive run opens your selected AgentSam installation for account authorization, enrolls this machine, installs or starts `agentsamd`, and guides you through choosing a connection transport. The server issues the stable machine identity (`instanceId`) and connection identity (`connectionId`).
@@ -30,13 +30,15 @@ npx @inneranimalmedia/agentsam-rc@latest remote --logout
 
 Set `AGENTSAM_HOME` to relocate machine and runtime state. Account sessions use the shared SDK account session location.
 
+The executable is installed in `~/.local/bin/agentsamd` on macOS/Linux (or the explicitly selected `AGENTSAM_HOME` for isolated runtimes). Legacy installations are discovered and migrated on a managed runtime start; their original executable is retained for rollback.
+
 ## Runtime requirements
 
 Node.js 20 or newer. If an `agentsamd` binary is not already installed, the package builds its bundled Go runtime source locally and therefore requires the Go toolchain declared in the bundled `apps/agentsam-go-worker/runtime/go.mod`.
 
 ## Source and release
 
-The prepack step assembles the CLI, identity client, runtime protocol and daemon from their canonical repository sources. No duplicated source tree is maintained here and no SDK npm release is required. The first run requires the installation URL (unless a paired machine or saved session already supplies it).
+The prepack step assembles the CLI, identity client, runtime protocol and daemon from their canonical repository sources. No duplicated source tree is maintained here and no SDK npm release is required. The hosted installation is selected from the bundled canonical app manifest. To use your own deployment, add `--server https://your-agentsam.example.com`. Saved account sessions and device pairings take precedence over the packaged default.
 
 ## Runtime lanes
 

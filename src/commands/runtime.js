@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import {
   discoverRuntimeFacts,
+  preferredAgentsamdPath, installedAgentsamdPath, legacyAgentsamdPath,
   agentsamHomeDir,
   ensureRuntimeStateDir,
   runtimeStateDir,
@@ -63,14 +64,6 @@ function printHelp(write) {
   writeLine(write, '');
 }
 
-function binDir(home = os.homedir()) {
-  return path.join(agentsamHomeDir(home), 'bin');
-}
-
-function agentsamdPath(home = os.homedir()) {
-  return path.join(binDir(home), process.platform === 'win32' ? 'agentsamd.exe' : 'agentsamd');
-}
-
 function pidPath(home = os.homedir()) {
   return path.join(runtimeStateDir(home), 'agentsamd.pid');
 }
@@ -83,16 +76,16 @@ function darwinPlistPath(home) {
   return path.join(home, 'Library', 'LaunchAgents', `${DARWIN_LAUNCH_LABEL}.plist`);
 }
 
-async function buildAgentsamd(write) {
+async function buildAgentsamd(write, home, env) {
   if (!fs.existsSync(path.join(AGENTSAMD_MAIN, 'main.go'))) {
     throw new Error(`agentsamd source missing at ${AGENTSAMD_MAIN}`);
   }
-  const out = agentsamdPath();
+  const out = preferredAgentsamdPath(home, env);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   writeLine(write, `  Building agentsamd → ${out}`);
   await execFileAsync('go', ['build', '-o', out, './cmd/agentsamd'], {
     cwd: GO_RUNTIME_ROOT,
-    env: { ...process.env, CGO_ENABLED: '0' },
+    env: { ...env, CGO_ENABLED: '0' },
     timeout: 120000,
   });
   try { fs.chmodSync(out, 0o755); } catch { /* ignore */ }
@@ -121,9 +114,19 @@ async function waitForAgentsamd({ attempts = 8, delayMs = 250, env = process.env
 }
 
 async function startAgentsamd(home, write, env = process.env) {
-  const bin = agentsamdPath(home);
-  if (!fs.existsSync(bin)) throw new Error('agentsamd_not_installed');
+  let bin = installedAgentsamdPath(home, env);
+  if (!bin) throw new Error('agentsamd_not_installed');
 
+  const preferred = preferredAgentsamdPath(home, env);
+  // Move the executable location only on a requested start, not during discovery.
+  // Retain the original binary for rollback and never overwrite another install.
+  if (bin === legacyAgentsamdPath(home, env) && bin !== preferred && !fs.existsSync(preferred)) {
+    fs.mkdirSync(path.dirname(preferred), { recursive: true });
+    fs.copyFileSync(bin, preferred, fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(preferred, 0o755);
+    bin = preferred;
+    if (process.platform === 'darwin') writeLaunchAgent(home, bin, listenAddr(env));
+  }
   if (process.platform === 'win32') {
     try {
       await startWindowsScheduledTask();
@@ -307,7 +310,7 @@ export async function runRuntime(argv = [], options = {}) {
 
   if (sub === 'install') {
     if (!yes && process.stdin.isTTY) {
-      writeLine(write, '  Pass --yes to build and install agentsamd into ~/.agentsam/bin');
+      writeLine(write, '  Pass --yes to build and install agentsamd into the user executable directory');
     }
     if (!yes && !process.stdin.isTTY) {
       writeLine(write, '  Non-interactive: pass --yes');
@@ -319,7 +322,7 @@ export async function runRuntime(argv = [], options = {}) {
     }
     let binary;
     try {
-      binary = await buildAgentsamd(write);
+      binary = await buildAgentsamd(write, home, env);
     } catch (err) {
       writeLine(write, `  ✕ build failed: ${err.message || err}`);
       return 2;
