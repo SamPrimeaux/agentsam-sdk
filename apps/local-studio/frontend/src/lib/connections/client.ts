@@ -93,7 +93,7 @@ export type LocalStudioPluginRecord = {
     capabilities: string[];
   } | null;
   github_app_installations?: {
-    id: number | null;
+    id: number;
     account_login: string | null;
     account_type: string | null;
     status: "active" | "suspended" | "deleted" | "unknown";
