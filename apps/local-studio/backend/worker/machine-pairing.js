@@ -125,6 +125,10 @@ function deactivateVaultCredential(env, accountId, credentialRef, now = nowSecon
 export async function mintMachineEnrollment(env, accountId, input = {}) {
   if (!accountId) fail('machine_account_required');
   const requestedInstanceId = String(input.instanceId || input.instance_id || '').trim();
+  const runtimeName = String(input.runtimeName || input.runtime_name || '').trim();
+  if (runtimeName && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(runtimeName) || runtimeName.length > 64)) {
+    fail('machine_runtime_name_invalid');
+  }
   const executionLane = String(input.executionLane || input.execution_lane || 'local').trim().toLowerCase();
   const substrate = String(input.substrate || input.machineType || 'host').trim().toLowerCase();
   if (!['local', 'remote'].includes(executionLane)) fail('machine_execution_lane_invalid');
@@ -144,6 +148,11 @@ export async function mintMachineEnrollment(env, accountId, input = {}) {
 
   // A physical machine gets one instance identity. Its AgentSam daemon is a
   // transport connection attached to that identity, not another machine.
+  const runtimeMetadata = {
+    execution_lane: executionLane, machine_runtime: 'agentsamd', substrate,
+    ...(runtimeName ? { runtime_name: runtimeName } : {}),
+  };
+  const connectionName = runtimeName || name;
   let existingAgentConnection = null;
   if (existingInstance) {
     existingAgentConnection = await env.DB.prepare(`SELECT c.id,c.is_default,c.credential_ref,
@@ -152,11 +161,16 @@ export async function mintMachineEnrollment(env, accountId, input = {}) {
             AND k.revoked_at_unix IS NULL AND (k.expires_at_unix IS NULL OR k.expires_at_unix>?)) AS active_credentials
       FROM terminal_connections c
       WHERE c.account_id=? AND c.instance_id=? AND c.runtime_adapter='agentsamd'
-      ORDER BY c.updated_at DESC LIMIT 1`).bind(nowSeconds(), accountId, instanceId).first();
+        AND COALESCE(json_extract(c.provider_metadata_json,'$.runtime_name'),'')=?
+      ORDER BY c.updated_at DESC LIMIT 1`).bind(nowSeconds(), accountId, instanceId, runtimeName).first();
     if (Number(existingAgentConnection?.active_credentials || 0) > 0) fail('machine_runtime_already_paired');
   }
 
-  const connectionId = existingAgentConnection?.id || ('conn_' + randomToken(16).toLowerCase());
+  // A named runtime has a stable connection ID so concurrent first enrollments
+  // cannot create two connections for the same account, machine and runtime.
+  const connectionId = existingAgentConnection?.id || 'conn_' + (runtimeName
+    ? (await sha(JSON.stringify([accountId, instanceId, runtimeName]))).slice(0, 32)
+    : randomToken(16).toLowerCase());
   const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
   const expiresAt = nowSeconds() + CODE_TTL_SECONDS;
   const [instanceDefault, laneDefault] = await Promise.all([
@@ -180,16 +194,16 @@ export async function mintMachineEnrollment(env, accountId, input = {}) {
       endpoint_url=NULL,auth_mode='connection_token',is_default=?,is_active=0,priority=50,health_status='unknown',
       health_checked_at=NULL,health_error=NULL,provider_metadata_json=?,updated_at=?
       WHERE account_id=? AND id=? AND instance_id=?`)
-      .bind(name, isDefault, JSON.stringify({ execution_lane: executionLane, machine_runtime: 'agentsamd' }), nowSeconds(), accountId, connectionId, instanceId));
+      .bind(connectionName, isDefault, JSON.stringify(runtimeMetadata), nowSeconds(), accountId, connectionId, instanceId));
   } else {
     statements.push(env.DB.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_default,is_active,priority,provider_metadata_json)
       VALUES (?,?,?,?,'agentsamd','pairing','connection_token',?,0,50,?)`)
-      .bind(connectionId, accountId, instanceId, name, isDefault, JSON.stringify({ execution_lane: executionLane, machine_runtime: 'agentsamd' })));
+      .bind(connectionId, accountId, instanceId, connectionName, isDefault, JSON.stringify(runtimeMetadata)));
   }
   statements.push(env.DB.prepare(`INSERT INTO terminal_enrollment_tokens(token_hash,account_id,instance_id,connection_id,created_by_account_id,expires_at)
     VALUES (?,?,?,?,?,?)`).bind(await sha(code), accountId, instanceId, connectionId, accountId, expiresAt));
   await env.DB.batch(statements);
-  return { instanceId, connectionId, name, code, expiresAt, attachedToExistingMachine: Boolean(existingInstance) };
+  return { instanceId, connectionId, name, runtimeName: runtimeName || null, code, expiresAt, attachedToExistingMachine: Boolean(existingInstance) };
 }
 
 /** The daemon trades the code for its machine credential and local runtime token. */
@@ -204,12 +218,14 @@ export async function redeemMachineEnrollment(env, input = {}) {
     .bind(now, hash, now).run();
   if (Number(claimed?.meta?.changes || 0) !== 1) fail('machine_code_invalid_or_used');
   const token = await env.DB.prepare(`
-    SELECT t.account_id,t.instance_id,t.connection_id,c.credential_ref,c.endpoint_url,c.runtime_adapter
+    SELECT t.account_id,t.instance_id,t.connection_id,c.credential_ref,c.endpoint_url,c.runtime_adapter,c.provider_metadata_json
       FROM terminal_enrollment_tokens t
       JOIN terminal_connections c ON c.account_id=t.account_id AND c.id=t.connection_id
      WHERE t.token_hash=? LIMIT 1`).bind(hash).first();
   if (!token?.account_id || !token?.connection_id) fail('machine_code_invalid_or_used');
 
+  const metadata = parseJson(token.provider_metadata_json, {});
+  const namedRuntime = Boolean(metadata.runtime_name);
   const previousRuntimeToken = await resolveRuntimeToken(env, token.account_id, token.credential_ref);
   const credential = 'agsc_' + randomToken(40);
   const runtimeToken = randomHexToken(32);
@@ -235,16 +251,24 @@ export async function redeemMachineEnrollment(env, input = {}) {
         .bind(now, token.account_id, token.connection_id),
       env.DB.prepare(`INSERT INTO terminal_connection_credentials(account_id,connection_id,credential_hash,prefix)
         VALUES (?,?,?,?)`).bind(token.account_id, token.connection_id, await sha(credential), credential.slice(0, 9)),
-      env.DB.prepare(`UPDATE terminal_instances SET hostname=?,platform=?,arch=?,default_shell=?,capabilities_json=?,
-        status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=?`)
-        .bind(text(input.hostname, 120), text(input.platform, 40), text(input.arch, 40), text(input.defaultShell, 200),
-          JSON.stringify(capabilities), now, now, token.account_id, token.instance_id),
+      namedRuntime
+        ? env.DB.prepare(`UPDATE terminal_instances SET status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=?`)
+          .bind(now, now, token.account_id, token.instance_id)
+        : env.DB.prepare(`UPDATE terminal_instances SET hostname=?,platform=?,arch=?,default_shell=?,capabilities_json=?,
+          status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=?`)
+          .bind(text(input.hostname, 120), text(input.platform, 40), text(input.arch, 40), text(input.defaultShell, 200),
+            JSON.stringify(capabilities), now, now, token.account_id, token.instance_id),
       env.DB.prepare(`UPDATE terminal_connections SET runtime_adapter='agentsamd',transport=?,endpoint_url=?,credential_ref=?,auth_mode='connection_token',
         is_active=?,health_status=?,health_checked_at=NULL,health_error=?,updated_at=? WHERE account_id=? AND id=?`)
         .bind(endpointUrl ? 'direct_https' : 'pairing', endpointUrl, runtimeCredential.credentialId,
           endpointUrl ? 1 : 0, endpointUrl ? 'unknown' : 'unreachable',
           endpointUrl ? null : 'machine_endpoint_required', now, token.account_id, token.connection_id),
     ];
+    if (namedRuntime) {
+      statements.push(env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=?
+        WHERE account_id=? AND id=?`)
+        .bind(JSON.stringify({ ...metadata, capabilities }), token.account_id, token.connection_id));
+    }
     const deactivatePrevious = deactivateVaultCredential(env, token.account_id, token.credential_ref, now);
     if (deactivatePrevious) statements.push(deactivatePrevious);
     await env.DB.batch(statements);
@@ -315,6 +339,9 @@ export async function listMachines(env, accountId) {
     machine.connections.push({
       connectionId: row.connection_id,
       name: row.connection_name,
+      runtimeName: metadata.runtime_name || null,
+      substrate: metadata.substrate || row.substrate,
+      capabilities: metadata.capabilities || machine.capabilities,
       runtimeAdapter: row.runtime_adapter,
       transport: row.transport,
       endpointUrl: row.endpoint_url,
@@ -380,7 +407,10 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
     const name = cleanName(patch.name, '');
     if (!name) fail('machine_name_required');
     statements.push(env.DB.prepare('UPDATE terminal_connections SET name=?,updated_at=? WHERE account_id=? AND id=?').bind(name, now, accountId, connectionId));
-    statements.push(env.DB.prepare('UPDATE terminal_instances SET name=?,updated_at=? WHERE account_id=? AND id=?').bind(name, now, accountId, connection.instance_id));
+    if (!metadata.runtime_name) {
+      statements.push(env.DB.prepare('UPDATE terminal_instances SET name=?,updated_at=? WHERE account_id=? AND id=?')
+        .bind(name, now, accountId, connection.instance_id));
+    }
   }
   if (patch.priority !== undefined) {
     const priority = Number(patch.priority);

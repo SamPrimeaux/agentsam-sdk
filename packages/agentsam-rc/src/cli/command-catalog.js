@@ -1,0 +1,246 @@
+/**
+ * CLI command catalog — machine-readable authority for help, assist tips, and dispatch hints.
+ * Alias ≠ authority: skill tips and SAM operation ids live here so help is not a prose-only dump.
+ */
+
+/** @typedef {{ id: string, aliases?: string[], summary: string, topic: string, skill?: string, operation?: string, common?: boolean, usage?: string[], options?: Array<{ flag: string, description: string }> }} CliCommandEntry */
+
+/** @type {CliCommandEntry[]} */
+export const CLI_COMMAND_CATALOG = Object.freeze([
+  { id: 'help', aliases: ['-h', '--help'], summary: 'Interactive or topic help from this catalog', topic: 'start', skill: 'agentsam-app-fundamentals', common: true },
+  { id: 'doctor', summary: 'Offline toolchain diagnosis with repair commands', topic: 'start', usage: ['agentsam doctor', 'agentsam doctor --json', 'agentsam doctor --teach'] },
+  { id: 'py', summary: 'Manage and use the native Python SDK through the main AgentSam CLI', topic: 'runtime', common: true, usage: ['agentsam py install [--source] [--minimal]', 'agentsam py doctor', 'agentsam py --version', 'agentsam py repl', 'agentsam py mcp --manifest agentsam.mcp.json', 'agentsam py cad <command>'] },
+  { id: 'explain', summary: 'Explain a runtime or package from the offline catalog', topic: 'start', usage: ['agentsam explain rust', 'agentsam explain package agentsam-hooks'] },
+  { id: 'assist', summary: 'Choose software architecture using deterministic questions', topic: 'start', usage: ['agentsam assist', 'agentsam assist --answers <json> --json'] },
+  { id: 'choose', summary: 'Choose an execution runtime from explicit goals', topic: 'start', usage: ['agentsam choose runtime --goal reusable-native-logic'] },
+  { id: 'create', summary: 'Scaffold a new AgentSam project from a preset', topic: 'create', skill: 'agentsam-app-fundamentals', common: false },
+  { id: 'add', summary: 'Add an explicit feature/capability selection', topic: 'create', skill: 'agentsam-app-fundamentals' },
+  { id: 'plugins', summary: 'Install and manage AgentSam plugins', topic: 'create', skill: 'agentsam-app-fundamentals' },
+  { id: 'plugin', summary: 'Inspect and verify governed plugin products', topic: 'create', usage: ['agentsam plugin inspect <target>', 'agentsam plugin verify <target>', 'agentsam plugin receipt <target>'] },
+  { id: 'install', summary: 'Install an explicitly selected plugin', topic: 'create', usage: ['agentsam install plugins [name]'] },
+  { id: 'skill', summary: 'Create, inspect, and install a specific skill', topic: 'start', usage: ['agentsam skill list', 'agentsam skill inspect <path>'] },
+  { id: 'runtime', aliases: ['agentsamd'], summary: 'Manage an AgentSam runtime instance and connect it to an account-owned machine record', topic: 'runtime', common: true, usage: ['agentsam runtime connect                pair this machine with an AgentSam host (guided)', 'agentsam runtime disconnect', 'agentsam runtime status', 'agentsam runtime start | stop', 'agentsam runtime doctor                 check everything and say what to fix', 'agentsam runtime help                   same list, grouped by when you need it'] },
+  { id: 'terminal', summary: 'Inspect local device identity; pair through the managed agentsamd runtime', topic: 'runtime', usage: ['agentsam terminal identity', 'agentsam runtime connect'] },
+  { id: 'remote', summary: 'Start, inspect, stop and diagnose the AgentSam Remote Control runtime on this machine', topic: 'runtime', common: true, usage: ['agentsam remote start [--via cloudflare|tailscale|ngrok|ssh|url] [--local-only]', 'agentsam remote status [--json]', 'agentsam remote doctor [--json]', 'agentsam remote stop', 'agentsam remote disconnect'] },
+  { id: 'rc', aliases: ['remote-control'], summary: 'Create, inspect, update, pair, rotate, revoke, remove and tunnel account-owned AgentSam machines', topic: 'runtime', common: true, usage: ['agentsam rc machines list [--service] [--json]', 'agentsam rc machines create [--name <label>] [--lane local|remote] [--substrate host|vm|container]', 'agentsam rc machines update --connection <conn_id> [--name <label>] [--active|--inactive] [--default|--not-default] [--priority N] [--endpoint-url <https-url>]', 'agentsam rc machines rotate --connection <conn_id>', 'agentsam rc machines revoke --connection <conn_id>', 'agentsam rc machines remove --connection <conn_id>', 'agentsam rc machines tunnel --connection <conn_id> --provider <id> --url <https-url>', 'agentsam rc machines tunnel --connection <conn_id>  # clear tunnel', 'agentsam runtime connect --server <studio-origin> --code <pairing-code>'] },
+  { id: 'dev', summary: 'Run this project’s npm dev script', topic: 'work', skill: 'agentsam-app-fundamentals' },
+  { id: 'inspect', summary: 'Bounded repository inspect / authority view', topic: 'work', skill: 'agentsam-app-fundamentals', operation: 'repository.inspect', common: true },
+  { id: 'sam', aliases: ['os'], summary: 'Inspect the SAM operations runtime, installed handlers and availability', topic: 'runtime', usage: ['agentsam sam status', 'agentsam sam doctor', 'agentsam sam list', 'agentsam sam describe repository.inspect', 'agentsam sam discover background --json', 'agentsam sam media doctor --json', 'agentsam sam media setup'] },
+  { id: 'machine', summary: 'Machine inspection, evidence crawl, and read-only code reuse proposals', topic: 'work', skill: 'agentsam-app-fundamentals', operation: 'machine.inspect', common: true },
+  { id: 'engine', summary: 'Discover, audit, benchmark, and govern local AI engines', topic: 'runtime', skill: 'agentsam-app-fundamentals', operation: 'engine.audit', common: true },
+  { id: 'package', summary: 'Audit, verify, and plan publication of distributable packages', topic: 'work', skill: 'agentsam-progression-guard', operation: 'package.audit', common: true, usage: ['agentsam package audit [--public] [--offline] [--json]', 'agentsam package status <name> [--offline] [--json]', 'agentsam package verify <name> [--offline] [--json]', 'agentsam package publish-plan [--offline] [--json]'] },
+  { id: 'merch', summary: 'Preflight designs against portable manufacturing profiles', topic: 'work', skill: 'agentsam-app-fundamentals', operation: 'merch.preflight', common: true, usage: ['agentsam merch profiles', 'agentsam merch build <manifest.json> [--all-compatible]'] },
+  { id: 'receipts', summary: 'Inspect receipt proofs and prune ephemeral AgentSam workdirs', topic: 'runtime', skill: 'agentsam-progression-guard', operation: 'receipts.inspect', common: true, usage: ['agentsam receipts list [--limit 20] [--repo <id>]', 'agentsam receipts show <receipt-id>', 'agentsam receipts failures [--repo <id>]', 'agentsam receipts prune [--max-tmp-gb 1.0] [--dry-run]'] },
+  { id: 'capabilities', summary: 'Inspect capability contracts, including experimental and package-only APIs', topic: 'create', skill: 'agentsam-app-fundamentals', usage: ['agentsam capabilities', 'agentsam capabilities --all', 'agentsam capabilities --inventory --search iamscene', 'agentsam capabilities iamscene.format.import --json'] },
+  {
+    id: 'setup',
+    summary: 'Discover → plan → approve → install capabilities (Homebrew-style)',
+    topic: 'start',
+    skill: 'agentsam-app-fundamentals',
+    common: true,
+    usage: [
+      'agentsam setup [capability-id] [--dry-run|--yes]',
+      'agentsam setup runtime [--profile native_host] [--name <label>] [--lane local|remote] [--substrate host|vm|container|sandbox] [--host <origin>] [--endpoint-url <https-url>] [--dry-run|--yes]',
+      'agentsam setup --list',
+    ],
+  },
+  { id: 'skills', aliases: ['skill'], summary: 'List or load portable skill instructions', topic: 'create', skill: 'agentsam-app-fundamentals', common: true },
+  { id: 'context', summary: 'Git + bridge context from any repo', topic: 'work', skill: 'agentsam-app-fundamentals' },
+  {
+    id: 'status',
+    summary: 'Account, models, terminal, and deploy status',
+    topic: 'runtime',
+    skill: 'agentsam-progression-guard',
+    common: true,
+    usage: ['agentsam status [--offline] [--no-discover] [--json] [-i|--interactive]'],
+    options: [
+      { flag: '--offline', description: 'Skip network-dependent status probes.' },
+      { flag: '--no-discover', description: 'Skip provider model discovery.' },
+      { flag: '--json', description: 'Emit the machine-readable status + next-action plan.' },
+      { flag: '-i, --interactive', description: 'Open the interactive next-action menu.' },
+    ],
+  },
+  { id: 'db', summary: 'Discover account-connected stores; query D1 and perform explicitly authorized writes; manage project SQLite', topic: 'runtime', skill: 'agentsam-app-fundamentals', usage: ['agentsam db sources', 'agentsam db inspect <database>', 'agentsam db query <database> \"SELECT name FROM sqlite_schema\"', 'agentsam db write <database> \"CREATE TABLE ...\"', 'agentsam db delete <database> \"DELETE FROM ...\"', 'agentsam db select knowledge d1 <database>', 'agentsam db schema --remote --binding DB --config wrangler.toml --limit 100 --offset 0 --json', 'agentsam db status', 'agentsam db init', 'agentsam db migrate'] },
+  { id: 'models', summary: 'Discover machine-local provider models and signed-in account-vault model inventory', topic: 'start', skill: 'agentsam-app-fundamentals', common: true, usage: ['agentsam models', 'agentsam models --json', 'agentsam models --local-only'] },
+  { id: 'hooks', aliases: ['hook'], summary: 'Inspect lifecycle hooks, sources, and execution receipts', topic: 'runtime', skill: 'agentsam-app-fundamentals', common: true, usage: ['agentsam hooks status', 'agentsam hooks list', 'agentsam hooks executions [--limit N]', 'agentsam hooks init'] },
+  { id: 'providers', summary: 'Configure machine-local provider credentials using secure OS-backed storage; account vault credentials remain Worker-owned', topic: 'start', skill: 'agentsam-app-fundamentals', usage: ['agentsam providers'] },
+  { id: 'credentials', aliases: ['credential'], summary: 'Audit credentials, drift, and failure remediation (never prints secrets)', topic: 'start', skill: 'agentsam-app-fundamentals', common: true },
+  { id: 'cheat-sheet', aliases: ['cheatsheet'], summary: 'Organized command groups (gcloud-like)', topic: 'start', skill: 'agentsam-app-fundamentals', common: true },
+  { id: 'env', summary: 'Provider profile / shell loader helpers', topic: 'start', skill: 'agentsam-app-fundamentals' },
+  { id: 'api-key', aliases: ['apikey', 'api-keys'], summary: 'Provision and manage account-delegated and resource-scoped AgentSam credentials', topic: 'start', skill: 'agentsam-app-fundamentals', common: true, usage: ['agentsam api-key create [--name <label>] [--kind account|service] [--client-type cli|ci|agent|integration]', '  [--scope <capability>]... [--permissions all|read-only|custom] [--expires never|30d|90d|1y]', '  [--subject-type account|repo|instance|connection] [--subject-id <resource_id>]', '  [--store keychain|vault|none] [--activate] [--host <studio-origin>]', 'agentsam api-key scopes [--json]', 'agentsam api-key list [--json]', 'agentsam api-key rotate [--id <credential_id>|--active] [--store keychain|vault|none]', 'agentsam api-key revoke --id <credential_id>'] },
+  { id: 'login', summary: 'Sign in and persist machine-local session', topic: 'start', skill: 'agentsam-app-fundamentals' },
+  { id: 'logout', summary: 'Sign out locally', topic: 'start', skill: 'agentsam-app-fundamentals' },
+  { id: 'whoami', summary: 'Authenticated account + tokenPermissions', topic: 'start', skill: 'agentsam-app-fundamentals', common: true },
+  { id: 'resume', summary: 'Resume a saved AgentSam session', topic: 'start', skill: 'agentsam-app-fundamentals' },
+  { id: 'exec', summary: 'Run the existing AgentSam coding agent noninteractively with scoped permissions', topic: 'work', skill: 'agentsam-app-fundamentals', usage: ['agentsam exec --prompt-file <file> --cwd <directory> --model <provider:model> --approval-mode <pending|prompt> --json', 'agentsam exec --prompt <text> --cwd <directory> --json'] },
+  { id: 'open', aliases: ['desktop', 'studio'], summary: 'Open AgentSam Local Studio (desktop app) here or at a directory', topic: 'start', skill: 'agentsam-app-fundamentals', common: true, usage: ['agentsam open [directory]', 'agentsam desktop [directory]'] },
+  { id: 'shell', summary: 'Interactive slash-command shell', topic: 'inside', skill: 'agentsam-app-fundamentals' },
+  { id: 'ollama', summary: 'Local Ollama setup/status/models', topic: 'runtime', skill: 'agentsam-app-fundamentals' },
+  { id: 'tunnel', summary: 'Make this computer reachable through Cloudflare, Tailscale, ngrok, SSH or your own address', topic: 'runtime', skill: 'agentsam-cloudflare-workers', usage: ['agentsam tunnel', 'agentsam tunnel providers', 'agentsam tunnel start --via <cloudflare|tailscale|ngrok|ssh>'] },
+  { id: 'connections', aliases: ['connection'], summary: 'Inspect execution connections', topic: 'runtime', skill: 'agentsam-cloudflare-workers' },
+  { id: 'compute', summary: 'Provider-neutral runtime inventory, capability selection and setup planning', topic: 'runtime', skill: 'agentsam-app-fundamentals', common: true, usage: ['agentsam compute list [--provider <id>] [--substrate <kind>]', 'agentsam compute inspect <runtime-id>', 'agentsam compute select --capability exec,filesystem', 'agentsam compute plan [--profile <id>]', 'agentsam compute providers'] },
+  { id: 'google-cloud', aliases: ['gcp', 'gcloud'], summary: 'Google Cloud auth, projects, Compute Engine, IAM and billing', topic: 'runtime', skill: 'agentsam-app-fundamentals', common: true },
+  { id: 'billing', aliases: ['costs'], summary: 'Billing account relationships (not --billing-project)', topic: 'runtime', skill: 'agentsam-app-fundamentals' },
+  { id: 'update', summary: 'Component update preview (gcloud-like)', topic: 'runtime', skill: 'agentsam-app-fundamentals' },
+  { id: 'deploy', summary: 'Graduate intentionally to cloud', topic: 'runtime', skill: 'agentsam-progression-guard', common: true },
+  { id: 'deploy-receipt', summary: 'Merkle deploy/checkpoint receipts', topic: 'runtime', skill: 'agentsam-progression-guard' },
+  { id: 'cloudflare', aliases: ['cf'], summary: 'Wrangler reads + Worker CPU profiles', topic: 'runtime', skill: 'agentsam-cloudflare-workers' },
+  { id: 'go', summary: 'Go product discover/build/deploy', topic: 'runtime', skill: 'agentsam-cloudflare-workers' },
+  { id: 'rust', aliases: ['wasm', 'rapid-rust'], summary: 'Rust/Wasm scaffold, doctor, check, build, dev, explicit deploy', topic: 'runtime', skill: 'agentsam-cloudflare-workers' },
+  {
+    id: 'mcp',
+    summary: 'Create MCP servers, connect remote servers, and inspect tools',
+    topic: 'runtime',
+    skill: 'agentsam-cloudflare-workers',
+    usage: [
+      'agentsam mcp create <name> [--preset <preset>] [--runtime <runtime>] [--python-sdk-source <dir>] [--transport <transport>] [--output <dir>] [--issuer <url>] [--audience <url>] [--oauth|--public]',
+      'agentsam mcp validate|inspect|install|test|build|dev|deploy [<project-dir>]',
+      'agentsam mcp project-tools <dir> --trust-project',
+      'agentsam mcp project-call <dir> --trust-project --tool <name> [--input <json>] [--write]',
+      'agentsam mcp register <name> --url <https-url> [--write]',
+      'agentsam mcp serve-workspace <root> --workspace-id <id> --connection-id <id>',
+      'agentsam mcp add <name> [--client <client>|all] [--url <url>]',
+      'agentsam mcp connect inneranimalmedia [--write]',
+      'agentsam mcp list [--catalog|--bundles] [--json]',
+      'agentsam mcp tools <name> [--json]',
+      'agentsam mcp call <name> --tool <tool> --input <json> [--json]',
+      'agentsam mcp doctor [<name>] [--json]',
+    ],
+  },
+  { id: 'eval', summary: 'Context fixtures and live eval telemetry', topic: 'runtime', skill: 'agentsam-app-fundamentals' },
+  { id: 'ast', summary: 'Inspect live code AST and creative resource objects without an index', topic: 'work', common: true, usage: ['agentsam ast symbols NAME [--cwd PATH]', 'agentsam ast match --pattern PATTERN --lang python [--cwd PATH]', 'agentsam ast scene FILE.gltf [--cwd PATH]', 'agentsam ast cad FILE.json [--cwd PATH]'] },
+  { id: 'document', summary: 'Inspect and extract PDFs locally with page-level evidence', topic: 'work', usage: ['agentsam document doctor', 'agentsam document inspect FILE.pdf', 'agentsam document extract FILE.pdf --output NEW_DIRECTORY [--start-page N] [--end-page N] [--render] [--ocr auto|off|required]'] },
+  { id: 'index', summary: 'Plan/run incremental AST (+ optional embeddings)', topic: 'work', skill: 'agentsam-codebaseindex', operation: 'codebaseindex.ingest' },
+  { id: 'search', summary: 'Retrieve indexed code/text', topic: 'work', skill: 'agentsam-codebaseindex' },
+  { id: 'memory', summary: 'Source-backed long-horizon memory via authorized remote MCP', topic: 'work',
+    usage: ['agentsam memory remote doctor', 'agentsam memory remote search "query" [--json]',
+      'agentsam memory remote commit --key decision:area:slot --title "Decision" --file decision.md [--apply]'] },
+  {
+    id: 'repo',
+    summary: 'Repository snapshot / observations',
+    topic: 'work',
+    skill: 'agentsam-app-fundamentals',
+    operation: 'repository.inspect',
+    usage: [
+      'agentsam repo [snapshot] [--cwd <path>] [--churn-days <days>] [--save] [--json]',
+      'agentsam repo history [--cwd <path>]',
+      'agentsam repo compare [--cwd <path>]',
+    ],
+    options: [
+      { flag: '--json', description: 'Emit the full deterministic repository-intelligence receipt.' },
+      { flag: '--save', description: 'Persist the observation for history/compare.' },
+      { flag: '--churn-days <days>', description: 'Set the Git churn window (1..3650).' },
+      { flag: '--cwd <path>', description: 'Inspect another repository root.' },
+    ],
+  },
+  { id: 'init', summary: 'Knowledge setup or local scaffold', topic: 'create', skill: 'agentsam-app-fundamentals' },
+  { id: 'codebaseindex', aliases: ['ingest', 'codebase-index'], summary: 'Guided codebase ingest: materials, allowlist, embeddings, storage', topic: 'work', skill: 'agentsam-codebaseindex', operation: 'codebaseindex.ingest', common: true },
+  { id: 'site', summary: 'Project-scoped site.scrape crawl and evidence', topic: 'work', skill: 'agentsam-app-fundamentals', operation: 'site.scrape' },
+  { id: 'brand', summary: 'Deterministic brand intelligence', topic: 'work', skill: 'agentsam-app-fundamentals', operation: 'brand.scan' },
+  { id: 'design', summary: 'Find and read saved Local Studio designs and scenes', topic: 'work', common: true, usage: ['agentsam design list [--source canvas|scene|all] [--kind <kind>] [--json]', 'agentsam design get <canvas_id|sketch_id> [--revision <n>] [--expect-hash <sha256>] [--json]', 'agentsam design history <canvas_id> [--json]'] },
+  { id: 'workflows', aliases: ['workflow'], summary: 'See, create, review and edit your workflows, and watch their runs', topic: 'work', common: true, usage: ['agentsam workflows list [--all]', 'agentsam workflows review <name>', 'agentsam workflows runs [name]', 'agentsam workflows create <name>', 'agentsam workflows edit <name>'] },
+  { id: 'plan', summary: 'Durable project-local work plans + domain plans', topic: 'work', skill: 'agentsam-app-fundamentals' },
+  { id: 'security', aliases: ['sca'], summary: 'Dependency + trust-boundary scan', topic: 'work', skill: 'agentsam-progression-guard', operation: 'security.scan', common: true },
+  { id: 'merkle', summary: 'File integrity snapshots and explorer', topic: 'work', skill: 'agentsam-app-fundamentals' },
+  { id: 'cad', summary: 'CAD: project tools (design_project_*/design_model_*), Blender/OpenSCAD/FreeCAD, OCCT native via design_model_build', topic: 'work', skill: 'agentsam-app-fundamentals', operation: 'cad.blender.inspect' },
+  { id: 'robotics', summary: 'SAM Robotics: robotics.scene.inspect/object.locate/grasp.plan/motion.plan/validate/simulate/execute/verify, robot.home, execution.cancel (model: never)', topic: 'work', skill: 'agentsam-app-fundamentals', operation: 'robotics.scene.inspect' },
+  { id: 'dockerize', summary: 'Build/run supported containers', topic: 'create', skill: 'agentsam-app-fundamentals' },
+  { id: 'mini', summary: 'Create a small local gadget', topic: 'create', skill: 'agentsam-jr-dev' },
+  { id: 'recon', summary: 'Bounded-worker packets + finding reports', topic: 'work', skill: 'agentsam-app-fundamentals' },
+  { id: 'autorag', summary: 'AutoRAG configure/probe helpers', topic: 'work', skill: 'agentsam-codebaseindex' },
+  { id: 'identity', summary: 'Identity portal, providers, protocol surfaces', topic: 'create', skill: 'agentsam-app-fundamentals' },
+  { id: 'scaffold', summary: 'Generate CMS or worker-api starter', topic: 'create', skill: 'agentsam-jr-dev' },
+  { id: 'run', aliases: ['runs'], summary: 'Inspect and control AgentSam runs across local or hosted control planes', topic: 'work', skill: 'agentsam-app-fundamentals' },
+  { id: 'goals', aliases: ['goal'], summary: 'List and manage shared account goals', topic: 'inside', skill: 'agentsam-app-fundamentals',
+    usage: [
+      'agentsam goals list [--json]',
+      'agentsam goals set "<title>" [--personal] [--description "<text>"]',
+      'agentsam goals status <goal-id> <active|paused|completed>',
+      'agentsam goals step <goal-id> "<title>"',
+      'agentsam goals link <goal-id> <ticket-id>',
+    ],
+  },
+  { id: 'goap', summary: 'Inspect local GOAP and manage shared repository goals', topic: 'inside', skill: 'agentsam-app-fundamentals',
+    usage: [
+      'agentsam goap [status|goal] [--shared] [--json]',
+      'agentsam goap [why|plan] [--json]',
+      'agentsam goap list [--json]',
+      'agentsam goap new "<title>" [--priority P1] [--subsystem <name>]',
+      'agentsam goap switch <ticket-id>',
+      'agentsam goap close [ticket-id] [--status shipped|abandoned|blocked]',
+    ],
+  },
+  { id: 'app', aliases: ['apps'], summary: 'Bundled AgentSam apps launcher', topic: 'create', skill: 'agentsam-app-fundamentals' },
+]);
+
+const byId = new Map();
+for (const entry of CLI_COMMAND_CATALOG) {
+  byId.set(entry.id, entry);
+  for (const alias of entry.aliases || []) byId.set(alias, entry);
+}
+
+/**
+ * @param {string} name
+ * @returns {CliCommandEntry|null}
+ */
+export function getCliCommand(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return null;
+  return byId.get(key) || null;
+}
+
+export function listCliCommands(options = {}) {
+  let rows = [...CLI_COMMAND_CATALOG];
+  if (options.topic) rows = rows.filter((r) => r.topic === options.topic);
+  if (options.common) rows = rows.filter((r) => r.common);
+  return rows;
+}
+
+/**
+ * Machine baseline: every command surfaces how to load its skill from inside the CLI.
+ * @param {CliCommandEntry|string} entryOrId
+ * @param {{ write?: (s: string) => void, quiet?: boolean }} [options]
+ */
+export function printAssistTip(entryOrId, options = {}) {
+  if (options.quiet) return;
+  // Never contaminate machine JSON streams.
+  if (options.json || process.argv.includes('--json') || process.argv.includes('--format=json')) return;
+  const entry = typeof entryOrId === 'string' ? getCliCommand(entryOrId) : entryOrId;
+  if (!entry?.skill) return;
+  const write = options.write || ((s) => process.stderr.write(s));
+  const op = entry.operation ? ` · sam.invoke("${entry.operation}")` : '';
+  write(`  tip: use skill ${entry.skill}   (agentsam skills ${entry.skill})${op}\n`);
+}
+
+/**
+ * Suggest close command ids for unknown input.
+ * @param {string} name
+ * @param {number} [limit]
+ */
+export function suggestCliCommands(name, limit = 5) {
+  const q = String(name || '').toLowerCase();
+  if (!q) return listCliCommands({ common: true }).slice(0, limit);
+  return CLI_COMMAND_CATALOG
+    .map((entry) => {
+      const hay = [entry.id, ...(entry.aliases || []), entry.summary].join(' ').toLowerCase();
+      let score = 0;
+      if (entry.id.startsWith(q) || (entry.aliases || []).some((a) => a.startsWith(q))) score += 3;
+      if (hay.includes(q)) score += 1;
+      for (const t of q.split(/[^a-z0-9]+/).filter(Boolean)) {
+        if (hay.includes(t)) score += 1;
+      }
+      return { entry, score };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id))
+    .slice(0, limit)
+    .map((x) => x.entry);
+}
+
+export const CLI_HELP_TOPICS = Object.freeze([
+  { id: 'start', label: 'Start / resume', summary: 'Enter AgentSam, resume work, identity, models.' },
+  { id: 'work', label: 'Build / inspect', summary: 'Repository intelligence, ingest, security, brand.' },
+  { id: 'runtime', label: 'Runtime / terminal', summary: 'Local, remote, sandbox, and deployment controls.' },
+  { id: 'inside', label: 'Inside AgentSam', summary: 'Shell and GOAP surfaces.' },
+  { id: 'create', label: 'Create / extend', summary: 'Scaffold, add capabilities, identity, skills.' },
+]);
