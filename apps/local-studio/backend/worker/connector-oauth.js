@@ -628,7 +628,9 @@ export async function resolveGithubConnectorAccess(env,userId,account,options={}
   }
   try {
     const result = await refreshProviderGrant(env,userId,def,row,options);
-    return result.ok ? {...result,grantedScopes:result.grantedScopes || grantScopes(row)} : result;
+    return result.ok
+      ? {...result,installationId:row.installation_id,grantedScopes:result.grantedScopes || grantScopes(row)}
+      : result;
   } catch {
     return {ok:false,code:"github_oauth_credential_unavailable"};
   }
