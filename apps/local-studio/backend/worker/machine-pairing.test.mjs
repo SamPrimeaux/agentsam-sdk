@@ -161,7 +161,7 @@ test('machine controls are account-scoped and rotation requires a fresh pairing'
   assert.equal(machines.filter(m => m.isDefault).length, 1);
   await assert.rejects(updateMachine(env, 'acct-a', a.connectionId, { priority: -1 }), { code: 'machine_priority_invalid' });
   await assert.rejects(updateMachine(env, 'acct-a', a.connectionId, { isActive: true }), { code: 'machine_runtime_not_configured' });
-  assert.deepEqual(sqlite.prepare('SELECT transport,is_active FROM terminal_connections WHERE id=?').get(a.connectionId), { transport: 'pairing', is_active: 0 });
+  assert.deepEqual({ ...sqlite.prepare('SELECT transport,is_active FROM terminal_connections WHERE id=?').get(a.connectionId) }, { transport: 'pairing', is_active: 0 });
 
   await setMachineTunnel(env, 'acct-a', a.connectionId, { provider: 'cloudflared', publicUrl: 'https://a.trycloudflare.com' });
   const oldRef = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref;
