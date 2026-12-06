@@ -201,6 +201,46 @@ test("GitHub App user installation sync persists actual permissions and reposito
   assert.equal(owner.owner.account_id, ACCOUNT_ID);
 });
 
+test("GitHub sync retains a no-longer-visible installation until its deletion webhook arrives", async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  const fetchImpl = async (url, options = {}) => {
+    assert.equal(options.headers.authorization, "Bearer github-user-token");
+    assert.equal(new URL(String(url)).pathname, "/user/installations");
+    return Response.json({ total_count: 0, installations: [] });
+  };
+  const sync = await syncGitHubAppInstallations({
+    DB,
+    accountId: ACCOUNT_ID,
+    pluginInstallationId: "pinst_github_test",
+    accessToken: "github-user-token",
+    appId: APP_ID,
+    fetchImpl,
+    now: 1796500005,
+  });
+  assert.equal(sync.ok, true);
+  assert.equal(sync.healthStatus, "degraded");
+
+  const owner = await resolveGitHubInstallationOwner(DB, APP_INSTALLATION_ID);
+  assert.equal(owner.ok, true);
+  assert.equal(owner.owner.account_id, ACCOUNT_ID);
+
+  const deleted = await applyGitHubInstallationWebhook({
+    DB,
+    accountId: ACCOUNT_ID,
+    pluginInstallationId: "pinst_github_test",
+    eventType: "installation",
+    action: "deleted",
+    payload: { installation: { id: APP_INSTALLATION_ID } },
+    now: 1796500006,
+  });
+  assert.equal(deleted.status, "deleted");
+  const row = sqlite.prepare(
+    "SELECT resource_scope_json FROM agentsam_plugin_installations WHERE id='pinst_github_test'",
+  ).get();
+  assert.equal(JSON.parse(row.resource_scope_json).github_app_installations[0].status, "deleted");
+});
+
 test("GitHub App installation webhook updates permissions, suspension and repository selection", async t => {
   const { sqlite, DB } = fixture();
   t.after(() => sqlite.close());
