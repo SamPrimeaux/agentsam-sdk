@@ -188,8 +188,12 @@ export class AgentSamClient {
     }
     if (!request || typeof request.goal !== 'string' || !request.goal.trim())
       throw new TypeError('sam_run_goal_required');
+    const placement = request.runtime_requirements ?? request.runtimeRequirements;
+    if (placement !== undefined && (!placement || typeof placement !== 'object' || Array.isArray(placement)))
+      throw new TypeError('sam_runtime_requirements_invalid');
     const start = await this.controlPlane.start({
       objective:request.goal,source_client:'agentsam-sdk',surface:request.surface||'sdk',
+      ...(placement !== undefined ? {runtime_requirements:placement} : {}),
       metadata:{requested_operations:Array.isArray(request.operations)?request.operations:[],
         requested_deliverables:request.deliverables||null,context:request.context||{}},
     });

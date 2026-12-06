@@ -71,13 +71,17 @@ test('ACP run facade stores only declared work; no made-up completed jobs or del
     async receipt(){return {id:'actual-receipt',status:'completed'};},
   };
   const sam=makeClient({controlPlane:control});
-  const run=await sam.run({goal:'Audit CMS readiness',operations:['plan.list'],deliverables:{formats:['html','md']}});
+  const run=await sam.run({goal:'Audit CMS readiness',operations:['plan.list'],deliverables:{formats:['html','md']},
+    runtimeRequirements:{runtime_id:'runtime_explicit',provider:'custom',capabilities:['exec']}});
   assert.equal(run.id,'run_actual');
   const done=await run.wait({maxAttempts:1});
   assert.equal(done.status,'completed');
   assert.deepEqual(done.deliverables,[]);
   assert.equal((await sam.events(run.id))[0].eventType,'real.worker.completed');
   assert.deepEqual(calls[0].metadata.requested_operations,['plan.list']);
+  assert.deepEqual(calls[0].runtime_requirements,{runtime_id:'runtime_explicit',provider:'custom',capabilities:['exec']});
+  await assert.rejects(sam.run({goal:'Invalid placement',runtimeRequirements:[]}),/sam_runtime_requirements_invalid/);
+  assert.equal(calls.length,1);
   await assert.rejects(makeClient().run({goal:'fake run'}),/sam_acp_host_not_configured/);
 });
 
