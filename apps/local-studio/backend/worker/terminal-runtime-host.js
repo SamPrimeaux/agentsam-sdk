@@ -1,6 +1,6 @@
 import { createRuntimeClient, selectRuntimeConnection } from '../../../../packages/runtime-protocol/src/client.js';
 import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js';
-import { normalizeTerminalRuntime } from '../../../../src/acp/runtime-registry.js';
+import { normalizeTerminalRuntime } from '../../../../src/acp/runtime-candidates.js';
 import { runtimeLane } from '../../../../packages/runtime-protocol/src/client.js';
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
