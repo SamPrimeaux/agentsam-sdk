@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-func TestRelaySupervisorStartsAfterPairingAndRestartsAfterCredentialRotation(t *testing.T) {
+func TestExplicitRelaySupervisorStartsWithItsCredentialAndRestartsAfterRotation(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("AGENTSAM_HOME", home)
 
@@ -52,9 +53,10 @@ func TestRelaySupervisorStartsAfterPairingAndRestartsAfterCredentialRotation(t *
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	supervisor := startRelaySupervisor(ctx, "127.0.0.1:18765", func() string { return "local-runtime-token" }, "", "")
+	relayURL := strings.Replace(relayServer.URL, "http://", "ws://", 1) + "/api/machines/relay/conn_test"
+	supervisor := startRelaySupervisor(ctx, "127.0.0.1:18765", func() string { return "local-runtime-token" }, relayURL, filepath.Join(home, "relay.token"))
 	if accepted.Load() != 0 {
-		t.Fatal("relay started before the machine had been paired")
+		t.Fatal("relay started before its credential was configured")
 	}
 
 	cfg := machineConfig{Server: relayServer.URL, ConnectionID: "conn_test", Credential: "relay-credential-one"}
@@ -99,5 +101,28 @@ func waitForRelayTest(t *testing.T, condition func() bool) {
 			t.Fatal("timed out waiting for AgentSam relay supervisor")
 		}
 		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func TestPairingDoesNotConfigureAnOutboundRelay(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("AGENTSAM_HOME", home)
+	var accepted atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		accepted.Add(1)
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	cfg := machineConfig{Server: srv.URL, ConnectionID: "conn_test", Credential: "paired"}
+	raw, err := json.Marshal(cfg)
+	if err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(home, "machine.json"), raw, 0o600); err != nil { t.Fatal(err) }
+	if err := os.WriteFile(filepath.Join(home, "relay.token"), []byte("old-paired-credential\n"), 0o600); err != nil { t.Fatal(err) }
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	supervisor := startRelaySupervisor(ctx, "127.0.0.1:18765", func() string { return "local-runtime-token" }, "", "")
+	time.Sleep(100 * time.Millisecond)
+	if accepted.Load() != 0 || string(supervisor.Status().State) != "stopped" {
+		t.Fatal("pairing silently configured a relay")
 	}
 }

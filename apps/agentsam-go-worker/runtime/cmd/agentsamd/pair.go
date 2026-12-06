@@ -38,55 +38,6 @@ func machineConfigPath() (string, error) {
 	return filepath.Join(stateDir, "machine.json"), nil
 }
 
-// configuredMachineRelayURL derives the outbound relay endpoint from the
-// paired connection. No separate machine identity or manually copied URL is
-// needed; pairing writes the connection credential to relay.token.
-func configuredMachineRelayURL() string {
-	cfg, err := loadMachineConfig()
-	if err != nil || strings.TrimSpace(cfg.ConnectionID) == "" {
-		return ""
-	}
-	base, err := url.Parse(strings.TrimRight(cfg.Server, "/"))
-	if err != nil || base.Host == "" {
-		return ""
-	}
-	switch base.Scheme {
-	case "https":
-		base.Scheme = "wss"
-	case "http":
-		base.Scheme = "ws"
-	default:
-		return ""
-	}
-	base.Path = strings.TrimRight(base.Path, "/") + "/api/machines/relay/" + url.PathEscape(cfg.ConnectionID)
-	base.RawPath = ""
-	return base.String()
-}
-
-func saveRelayToken(token string) error {
-	if strings.TrimSpace(token) == "" {
-		return errors.New("relay credential is empty")
-	}
-	dir, err := localauth.Dir()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	path := strings.TrimSpace(os.Getenv("AGENTSAMD_RELAY_TOKEN_FILE"))
-	if path == "" {
-		path = filepath.Join(dir, "relay.token")
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, []byte(strings.TrimSpace(token)+"\n"), 0o600); err != nil {
-		return err
-	}
-	return os.Chmod(path, 0o600)
-}
-
 // detectCapabilities reports which optional tools exist on this machine so the
 // server can show what the machine can do. Detection only; nothing is started.
 func detectCapabilities() map[string]any {
@@ -201,10 +152,6 @@ func runPair(args []string) int {
 		fmt.Fprintln(os.Stderr, "agentsamd pair: could not install the runtime token:", err)
 		return 1
 	}
-	if err := saveRelayToken(cfg.Credential); err != nil {
-		fmt.Fprintln(os.Stderr, "agentsamd pair: paired, but could not save the relay credential:", err)
-		return 1
-	}
-	fmt.Printf("Paired. Machine credentials saved to %s\nThe running daemon will discover the paired connection and start its outbound Cloudflare relay automatically.\n", path)
+	fmt.Printf("Paired. Machine credentials saved to %s\nUse an explicitly configured reachable endpoint or transport for remote execution.\n", path)
 	return 0
 }

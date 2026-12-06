@@ -46,6 +46,20 @@ describe('agentsam.runtime.v1', () => {
     assert.equal(custom.transport, 'provider_api');
   });
 
+  it('preserves declared adapters and never invents an adapter or transport', () => {
+    assert.equal(normalizeLegacyConnection({ transport: 'direct_https' }).runtime_adapter, null);
+    assert.equal(normalizeLegacyConnection({ transport: 'unconfigured' }).transport, null);
+    assert.equal(normalizeLegacyConnection({
+      provider: 'cloudflare', provider_product: 'sandbox', transport: 'service_binding',
+    }).runtime_adapter, 'cloudflare_sandbox');
+    assert.equal(normalizeLegacyConnection({
+      provider: 'local', provider_product: 'docker', transport: 'local_socket',
+    }).runtime_adapter, 'docker_engine');
+    assert.equal(normalizeLegacyConnection({
+      runtime_adapter: 'agentsamd', provider: 'cloudflare', provider_product: 'sandbox', transport: 'direct_https',
+    }).runtime_adapter, 'agentsamd');
+  });
+
   it('normalizes arch vocabulary', () => {
     assert.equal(normalizeArch('x64'), 'x86_64');
     assert.equal(normalizeArch('arm64'), 'arm64');

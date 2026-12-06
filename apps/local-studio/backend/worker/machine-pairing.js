@@ -240,9 +240,10 @@ export async function redeemMachineEnrollment(env, input = {}) {
         .bind(text(input.hostname, 120), text(input.platform, 40), text(input.arch, 40), text(input.defaultShell, 200),
           JSON.stringify(capabilities), now, now, token.account_id, token.instance_id),
       env.DB.prepare(`UPDATE terminal_connections SET runtime_adapter='agentsamd',transport=?,endpoint_url=?,credential_ref=?,auth_mode='connection_token',
-        is_active=1,health_status='unknown',health_checked_at=NULL,health_error=NULL,updated_at=? WHERE account_id=? AND id=?`)
-        .bind(endpointUrl ? 'direct_https' : 'cloudflare_relay', endpointUrl, runtimeCredential.credentialId,
-          now, token.account_id, token.connection_id),
+        is_active=?,health_status=?,health_checked_at=NULL,health_error=?,updated_at=? WHERE account_id=? AND id=?`)
+        .bind(endpointUrl ? 'direct_https' : 'pairing', endpointUrl, runtimeCredential.credentialId,
+          endpointUrl ? 1 : 0, endpointUrl ? 'unknown' : 'unreachable',
+          endpointUrl ? null : 'machine_endpoint_required', now, token.account_id, token.connection_id),
     ];
     const deactivatePrevious = deactivateVaultCredential(env, token.account_id, token.credential_ref, now);
     if (deactivatePrevious) statements.push(deactivatePrevious);
@@ -309,6 +310,8 @@ export async function listMachines(env, accountId) {
     }
     const metadata = parseJson(row.provider_metadata_json, {});
     const instanceMetadata = parseJson(row.metadata_json, {});
+    // During migration, retired relay rows must not advertise a live transport.
+    const retiredRelay = row.transport === 'cloudflare_relay';
     machine.connections.push({
       connectionId: row.connection_id,
       name: row.connection_name,
@@ -317,9 +320,9 @@ export async function listMachines(env, accountId) {
       endpointUrl: row.endpoint_url,
       executionLane: metadata.execution_lane || instanceMetadata.execution_lane || null,
       isDefault: row.is_default === 1,
-      isActive: row.is_active === 1,
+      isActive: !retiredRelay && row.is_active === 1,
       priority: row.priority,
-      health: row.health_status,
+      health: retiredRelay ? 'unreachable' : row.health_status,
       healthCheckedAt: row.health_checked_at,
       tunnel: metadata.tunnel || null,
       activeCredentials: Number(row.active_credentials || 0),
@@ -386,11 +389,12 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
   }
   if (patch.endpointUrl !== undefined || patch.isActive !== undefined) {
     const endpoint = patch.endpointUrl !== undefined ? remoteEndpointOrNull(patch.endpointUrl) : connection.endpoint_url;
-    const relayAvailable = connection.runtime_adapter === 'agentsamd' && Boolean(connection.credential_ref)
-      && (connection.transport === 'cloudflare_relay' || patch.endpointUrl === null || patch.endpointUrl === '');
-    const active = patch.isActive !== undefined ? patch.isActive === true : Boolean(endpoint) || relayAvailable;
-    if (active && !endpoint && !relayAvailable) fail('machine_runtime_not_configured');
-    const transport = endpoint ? 'direct_https' : (relayAvailable ? 'cloudflare_relay' : 'pairing');
+    const active = patch.isActive !== undefined ? patch.isActive === true : Boolean(endpoint);
+    if (active && !endpoint) fail('machine_runtime_not_configured');
+    // An explicit endpoint changes the direct connection only. A simple
+    // activation/deactivation must preserve an already configured transport.
+    const transport = patch.endpointUrl !== undefined || connection.transport === 'cloudflare_relay'
+      ? (endpoint ? 'direct_https' : 'pairing') : connection.transport;
     statements.push(env.DB.prepare(`UPDATE terminal_connections SET endpoint_url=?,transport=?,is_active=?,
       health_status=?,health_error=?,updated_at=? WHERE account_id=? AND id=?`)
       .bind(endpoint, transport, active ? 1 : 0,
@@ -451,14 +455,6 @@ export async function revokeMachineCredentials(env, accountId, connectionId) {
   const deactivate = deactivateVaultCredential(env, accountId, connection.credential_ref, now);
   if (deactivate) statements.push(deactivate);
   await env.DB.batch(statements);
-  if (env.AGENTSAM_MACHINE_RELAY) {
-    try {
-      const stub = env.AGENTSAM_MACHINE_RELAY.get(env.AGENTSAM_MACHINE_RELAY.idFromName(connectionId));
-      await stub.fetch(new Request('https://machine-relay.internal/disconnect', {
-        method: 'POST', headers: { 'x-agentsam-account-id': accountId, 'x-agentsam-connection-id': connectionId },
-      }));
-    } catch { /* credential revocation is authoritative even if the relay is already offline */ }
-  }
   const remoteRevoked = await revokeRemoteRuntime(env, connection.endpoint_url, runtimeToken);
   return { connectionId, remoteRevoked };
 }
@@ -469,14 +465,6 @@ export async function removeMachine(env, accountId, connectionId) {
   const runtimeToken = await resolveRuntimeToken(env, accountId, connection.credential_ref);
   const deactivate = deactivateVaultCredential(env, accountId, connection.credential_ref);
   if (deactivate) await deactivate.run();
-  if (env.AGENTSAM_MACHINE_RELAY) {
-    try {
-      const stub = env.AGENTSAM_MACHINE_RELAY.get(env.AGENTSAM_MACHINE_RELAY.idFromName(connectionId));
-      await stub.fetch(new Request('https://machine-relay.internal/disconnect', {
-        method: 'POST', headers: { 'x-agentsam-account-id': accountId, 'x-agentsam-connection-id': connectionId },
-      }));
-    } catch { /* deletion remains authoritative if the relay is already offline */ }
-  }
   await env.DB.prepare('DELETE FROM terminal_connections WHERE account_id=? AND id=?').bind(accountId, connectionId).run();
   await env.DB.prepare(`DELETE FROM terminal_instances WHERE account_id=? AND id=?
     AND NOT EXISTS (SELECT 1 FROM terminal_connections WHERE account_id=? AND instance_id=?)`)
@@ -491,14 +479,16 @@ export async function setMachineTunnel(env, accountId, connectionId, tunnel) {
   const metadata = parseJson(connection.provider_metadata_json, {});
   const now = nowSeconds();
   if (tunnel == null || tunnel.status === 'stopped') {
+    const previousTunnel = metadata.tunnel?.publicUrl;
     delete metadata.tunnel;
-    if (connection.runtime_adapter === 'agentsamd') {
-      const relayFallback = Boolean(connection.credential_ref);
-      await env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=?,endpoint_url=NULL,transport=?,
-        is_active=?,health_status=?,health_error=?,updated_at=? WHERE account_id=? AND id=?`)
-        .bind(JSON.stringify(metadata), relayFallback ? 'cloudflare_relay' : 'pairing', relayFallback ? 1 : 0,
-          relayFallback ? 'unknown' : 'unreachable', relayFallback ? null : 'machine_tunnel_disconnected',
-          now, accountId, connectionId).run();
+    if (connection.runtime_adapter === 'agentsamd' &&
+        (!connection.endpoint_url || connection.endpoint_url === previousTunnel)) {
+      // A stopped tunnel is not another execution lane. Preserve the machine
+      // and its credential, but wait for a real configured connection.
+      await env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=?,endpoint_url=NULL,transport='pairing',
+        is_active=0,health_status='unreachable',health_checked_at=NULL,health_error='machine_tunnel_disconnected',
+        updated_at=? WHERE account_id=? AND id=?`)
+        .bind(JSON.stringify(metadata), now, accountId, connectionId).run();
     } else {
       await env.DB.prepare('UPDATE terminal_connections SET provider_metadata_json=?,updated_at=? WHERE account_id=? AND id=?')
         .bind(JSON.stringify(metadata), now, accountId, connectionId).run();
@@ -536,11 +526,12 @@ export async function reportMachine(env, credential, report = {}) {
     await setMachineTunnel(env, identity.accountId, identity.connectionId, report.tunnel);
   } else {
     await env.DB.prepare(`UPDATE terminal_connections SET
-      health_status=CASE WHEN transport='cloudflare_relay' THEN health_status
-                         WHEN is_active=1 AND endpoint_url IS NOT NULL THEN 'healthy' ELSE 'unknown' END,
-      health_checked_at=CASE WHEN transport='cloudflare_relay' THEN health_checked_at
-                             WHEN is_active=1 AND endpoint_url IS NOT NULL THEN ? ELSE health_checked_at END,
-      health_error=CASE WHEN transport='cloudflare_relay' THEN health_error ELSE NULL END,
+      health_status=CASE WHEN is_active=1 AND endpoint_url IS NOT NULL AND transport<>'cloudflare_relay'
+                         THEN 'healthy' ELSE health_status END,
+      health_checked_at=CASE WHEN is_active=1 AND endpoint_url IS NOT NULL AND transport<>'cloudflare_relay'
+                             THEN ? ELSE health_checked_at END,
+      health_error=CASE WHEN is_active=1 AND endpoint_url IS NOT NULL AND transport<>'cloudflare_relay'
+                        THEN NULL ELSE health_error END,
       updated_at=? WHERE account_id=? AND id=?`)
       .bind(now, now, identity.accountId, identity.connectionId).run();
   }

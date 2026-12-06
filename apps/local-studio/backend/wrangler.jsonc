@@ -87,14 +87,6 @@
     }
   ],
   "workflows": [{ "name": "agentsam-canvas-workflows", "binding": "CANVAS_WORKFLOW", "class_name": "CanvasWorkflow" }],
-  "durable_objects": {
-    "bindings": [
-      { "name": "AGENTSAM_MACHINE_RELAY", "class_name": "AgentSamMachineRelay" }
-    ]
-  },
-  "migrations": [
-    { "tag": "agentsam-machine-relay-v1", "new_sqlite_classes": ["AgentSamMachineRelay"] }
-  ],
   "ai": {
     "binding": "AGENTSAM_WAI"
   },

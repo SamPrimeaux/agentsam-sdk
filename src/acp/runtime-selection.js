@@ -27,6 +27,14 @@ export function normalizeRequiredCapabilities(value = {}) {
 export function normalizeRuntimeRequirements(value = {}) {
   const input = value && typeof value === 'object' ? value : {};
   const exact = {};
+  for (const [field, alias] of [
+    ['runtime_id', 'runtimeId'],
+    ['connection_id', 'connectionId'],
+    ['instance_id', 'instanceId'],
+  ]) {
+    const resolved = clean(input[field] ?? input[alias]);
+    if (resolved) exact[field] = resolved;
+  }
   for (const field of [
     'provider',
     'substrate',
@@ -75,11 +83,16 @@ export function matchRuntimeCandidate(candidate, requirements = {}) {
   }
 
   for (const [field, required] of Object.entries(normalized.exact)) {
-    if (clean(runtime[field]) !== required) {
-      mismatches.push({ field, required, actual: clean(runtime[field]) || null });
+    const actual = field === 'runtime_id' ? clean(runtime.runtime_id || id) : clean(runtime[field]);
+    if (actual !== required) {
+      mismatches.push({ field, required, actual: actual || null });
     }
   }
 
+  // Explicit placement never bypasses a disabled or unavailable connection.
+  if (runtime.active === false || runtime.selectable === false) {
+    mismatches.push({ field: 'selectable', required: true, actual: false });
+  }
   const capabilityMatch = capabilitiesSatisfy(normalized.capabilities, runtime.capabilities || {});
   for (const missing of capabilityMatch.missing) {
     mismatches.push({ field: 'capabilities.' + missing, required: true, actual: runtime.capabilities?.[missing] ?? false });
@@ -122,7 +135,9 @@ function readinessIndex(status) {
  * The default order is provider-neutral placement policy, not provider coupling.
  */
 export function selectRuntimeCandidate(candidates = [], requirements = {}) {
-  const normalized = normalizeRuntimeRequirements(requirements);
+  const normalized = requirements?.schema === 'agentsam.runtime-requirements.v1'
+    ? requirements
+    : normalizeRuntimeRequirements(requirements);
   const evaluations = candidates.map((candidate, index) => ({
     index,
     candidate,

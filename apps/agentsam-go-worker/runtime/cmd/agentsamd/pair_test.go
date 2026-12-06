@@ -94,20 +94,7 @@ func TestRunPairInstallsRuntimeTokenAndKeepsItOutOfMachineConfig(t *testing.T) {
 	if cfg.Credential != "agsc_secret" || cfg.ConnectionID != "conn_1" {
 		t.Fatalf("unexpected machine config %+v", cfg)
 	}
-	relayTokenPath := filepath.Join(home, "relay.token")
-	relayToken, err := os.ReadFile(relayTokenPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.TrimSpace(string(relayToken)) != "agsc_secret" {
-		t.Fatal("machine connection credential was not installed as the relay token")
-	}
-	relayInfo, err := os.Stat(relayTokenPath)
-	if err != nil || relayInfo.Mode().Perm() != 0o600 {
-		t.Fatalf("relay token permissions should be 600; info=%v err=%v", relayInfo, err)
-	}
-	wantRelayURL := strings.Replace(srv.URL, "http://", "ws://", 1) + "/api/machines/relay/conn_1"
-	if got := configuredMachineRelayURL(); got != wantRelayURL {
-		t.Fatalf("configured relay URL = %q, want %q", got, wantRelayURL)
+	if _, err := os.Stat(filepath.Join(home, "relay.token")); !os.IsNotExist(err) {
+		t.Fatalf("pairing must not create a relay credential file: %v", err)
 	}
 }
