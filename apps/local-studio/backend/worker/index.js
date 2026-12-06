@@ -100,6 +100,7 @@ import { readPluginWorkspace } from "./plugin-workspace.js";
 import { handleBrandRegistryRequest } from "./brand-registry.js";
 import { emitAnalyticsFact } from "./analytics-service.js";
 import { handleAgentControlRequest } from "./agent-control-service.js";
+import { drainHostedAcpQueue } from "./acp-execution-host.js";
 import { handleAnalyticsQueryRequest } from "./analytics-query-service.js";
 import {
   mintStudioCredential,
@@ -975,6 +976,11 @@ async function handleLlmInventory(env, userId, request) {
 
 export default {
   ...nitroWorker,
+  async scheduled(controller, env, context) {
+    // Wake the existing D1-backed queue, not a provider-specific queue or binding.
+    if (typeof nitroWorker.scheduled === 'function') await nitroWorker.scheduled(controller,env,context);
+    await drainHostedAcpQueue(withCloudflarePluginOAuthStore(env));
+  },
   async fetch(request, env, context) {
     env = withCloudflarePluginOAuthStore(env);
     const url = new URL(request.url);
@@ -1016,8 +1022,10 @@ export default {
     if (url.pathname === "/api/agent-control" || url.pathname.startsWith("/api/agent-control/")) {
       let accountId = null;
       let actorId = null;
+      let authenticatedSession = false;
       try {
         const principal = await resolveSessionUser(request, env);
+        authenticatedSession = Boolean(principal?.id);
         actorId = principal?.id || null;
         accountId = principal
           ? await resolveStudioAccountIdForUser(env.DB, principal.id)
@@ -1026,7 +1034,7 @@ export default {
       } catch {
         return json({ ok: false, error: "unauthorized" }, 401);
       }
-      return handleAgentControlRequest(request, env, accountId, actorId);
+      return handleAgentControlRequest(request, env, accountId, actorId, { authenticatedSession });
     }
 
     // Public merchant entry lives outside /admin. Guests see the existing

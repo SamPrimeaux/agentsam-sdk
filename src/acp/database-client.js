@@ -313,6 +313,7 @@ export class DatabaseAgentControlClient {
       this.tree(id),
     ]);
     const lastEvent = events.length ? events[events.length - 1] : null;
+    const execution = await this.database.prepare("SELECT id,status,result_json,error_json FROM agentsam_queue_job WHERE source_run_id=? AND account_id=? AND kind='agent.run' LIMIT 1").bind(id,run.accountId).first();
     return {
       schema: 'agentsam.run-receipt.v1',
       runId: id,
@@ -340,6 +341,7 @@ export class DatabaseAgentControlClient {
       eventCount: events.length,
       childRunCount: tree?.children?.length || 0,
       lastEvent,
+      ...(execution ? {execution:{jobId:execution.id,status:execution.status,result:parseJson(execution.result_json),error:parseJson(execution.error_json)}} : {}),
     }
   }
 }

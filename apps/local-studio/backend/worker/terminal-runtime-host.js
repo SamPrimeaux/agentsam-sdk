@@ -1,5 +1,7 @@
 import { createRuntimeClient, selectRuntimeConnection } from '../../../../packages/runtime-protocol/src/client.js';
 import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js';
+import { normalizeTerminalRuntime } from '../../../../src/acp/runtime-registry.js';
+import { runtimeLane } from '../../../../packages/runtime-protocol/src/client.js';
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
@@ -133,7 +135,7 @@ function connectionStore(env, accountId, pluginRuntime) {
           i.id AS instance_id, i.provider AS provider, i.substrate AS substrate,
           i.provider_product, i.provider_connection_id, i.provider_resource_id, i.provider_location,
           i.lifecycle, i.status AS status, i.hostname,
-          i.platform, i.arch, i.capabilities_json, i.metadata_json AS instance_metadata_json, i.last_seen_at
+          i.platform, i.arch, i.default_cwd, i.capabilities_json, i.metadata_json AS instance_metadata_json, i.last_seen_at
         FROM terminal_connections c
         JOIN terminal_instances i
           ON i.id = c.instance_id AND i.account_id = c.account_id
@@ -158,7 +160,7 @@ function connectionStore(env, accountId, pluginRuntime) {
           credential_provider: clean(metadata.credential_provider || metadata.credential_service) || null,
           plugin_id: pluginId || null,
           plugin_installation_id: pluginInstallationId || null,
-          default_root: clean(metadata.default_root || metadata.root || metadata.working_directory) || null,
+          default_root: clean(metadata.default_root || metadata.root || metadata.working_directory || row.default_cwd) || null,
           runtime_tools: runtimeTools,
           capabilities: parseObject(row.capabilities_json),
         };
@@ -192,7 +194,7 @@ function runtimeCredentialResolver(env, accountId) {
 
 async function runtimeClient(env, accountId) {
   if (!env?.DB) throw fail('terminal_registry_unavailable');
-  const pluginRuntime = await createLocalStudioPluginRuntime(env, accountId, { enforceAccountPolicy: true });
+  const pluginRuntime = await createLocalStudioPluginRuntime(env, accountId, { enforceAccountPolicy: true, materializeCloudflare: false });
   const pluginToolExecutor = async ({ accountId: owner, pluginId, installationId, toolKey, args }) => {
     const installation = await env.DB.prepare(`
       SELECT i.id, i.plugin_id, i.enabled, i.setup_status
@@ -508,6 +510,18 @@ async function getTerminalOutput(env, entry) {
   };
 }
 
+
+export async function listAcpRuntimeCandidates(env, accountId) {
+  if (!accountId) throw fail('authenticated_account_required');
+  const pluginRuntime = await createLocalStudioPluginRuntime(env, accountId, { enforceAccountPolicy: true, materializeCloudflare: false });
+  const rows = await connectionStore(env, accountId, pluginRuntime).list({ accountId });
+  return rows.map(row => {
+    const runtime = normalizeTerminalRuntime({ ...row, id: row.instance_id }, row);
+    const lane = runtimeLane(row);
+    if (!runtime || !lane || !row.default_root) return null;
+    return { ...runtime, execution_lane: lane, default_root: row.default_root };
+  }).filter(Boolean);
+}
 
 export async function listRuntimeConnections(env, accountId, lane = null) {
   const owner = clean(accountId);

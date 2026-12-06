@@ -879,9 +879,9 @@ async function runInteractiveModelTurn(prompt, state) {
   const previousProviderState = samePolicy ? (state.providerState || loadSessionContinuation(state.session)) : null;
   const previousUsageSnapshot = samePolicy ? state.session?.usage_snapshot : null;
   const accountId = readAccountSession({ home: state.home })?.account_id || null;
-  let runtimeRunId = null;
+  let runtimeRunId = state.acpRunId || null;
   try {
-    runtimeRunId = await startRuntimeRun({
+    if (!state.acpRunId) runtimeRunId = await startRuntimeRun({
       projectRoot: state.projectRoot,
       account_id: accountId,
       mode: 'agent',
@@ -957,7 +957,7 @@ async function runInteractiveModelTurn(prompt, state) {
   } catch (error) {
     activity.fail('Failed');
     state.activity = null;
-    if (runtimeRunId) {
+    if (runtimeRunId && !state.acpRunId) {
       try {
         await finishRuntimeRun({
           projectRoot: state.projectRoot,
@@ -1016,7 +1016,7 @@ async function runInteractiveModelTurn(prompt, state) {
   state.usageSnapshot = result.usage_snapshot;
   state.providerState = result.provider_state || null;
   state.lastTurnElapsedMs = Date.now() - startedAt;
-  if (runtimeRunId) {
+  if (runtimeRunId && !state.acpRunId) {
     try {
       await finishRuntimeRun({
         projectRoot: state.projectRoot,
@@ -1467,6 +1467,13 @@ export async function runShell(argv = [], options = {}) {
     const requestedCwd = value('--cwd');
     const modelKey = value('--model');
     const approvalMode = value('--approval-mode') || 'pending';
+    const expectedAccount = value('--expected-account');
+    const acpRunId = value('--acp-run-id');
+    if (expectedAccount || acpRunId) {
+      if (!expectedAccount || !acpRunId || !/^arun_[A-Za-z0-9_-]+$/.test(acpRunId) || readAccountSession({home:state.home})?.account_id !== expectedAccount) throw new Error('acp_runtime_account_mismatch');
+      if (approvalMode !== 'pending') throw new Error('acp_runtime_requires_pending_approval');
+      state.acpRunId = acpRunId;
+    }
     if (!['prompt', 'pending'].includes(approvalMode)) throw new TypeError('approval-mode must be prompt or pending');
     if (approvalMode === 'prompt' && !process.stdin.isTTY) throw new TypeError('approval-mode prompt requires a terminal');
     if (requestedCwd) {
@@ -1477,7 +1484,7 @@ export async function runShell(argv = [], options = {}) {
     const prompt = promptFile ? fs.readFileSync(path.resolve(state.cwd, promptFile), 'utf8') : directPrompt;
     if (!prompt.trim()) throw new TypeError('exec prompt is empty');
     if (prompt.length > 200000) throw new TypeError('exec prompt exceeds 200000 characters');
-    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--json']);
+    const allowedFlags = new Set(['--exec', '--prompt-file', '--prompt', '--cwd', '--model', '--reasoning-effort', '--service-tier', '--approval-mode', '--expected-account', '--acp-run-id', '--json']);
     for (let i = 1; i < argv.length; i++) {
       if (argv[i] === '--json') continue;
       if (!allowedFlags.has(argv[i]) || argv[i] === '--exec') throw new TypeError(`unknown exec argument: ${argv[i]}`);
@@ -1495,14 +1502,18 @@ export async function runShell(argv = [], options = {}) {
     // and host authorization still apply; unapproved side effects fail closed.
     if (json) state.write = () => {};
     const result = await runInteractiveModelTurn(prompt, state);
+    if (state.acpRunId && (!result || !result.model || typeof result.output_text !== 'string')) throw new Error('acp_agent_result_missing');
     const payload = {
       schema: 'agentsam.exec.v1',
+      ...(state.acpRunId ? { run_id: state.acpRunId, account_id: expectedAccount } : {}),
       ok: result?.ok !== false && result?.status !== 'failed',
       status: result?.status || 'turn_completed',
       cwd: state.cwd,
       output: result?.output_text || '',
       model: result?.model || null,
       usage: result?.usage_snapshot || null,
+      cost_usd: result?.total_cost_usd || 0,
+      model_calls: result?.usage_snapshot?.cumulative?.model_calls ?? null,
       tool_receipts: result?.tool_receipts || [],
       note: 'Turn completion is not proof that requested repository changes were accepted; inspect the receipts, changes and tests.',
     };

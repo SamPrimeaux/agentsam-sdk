@@ -1,0 +1,49 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createLocalSqliteDatabase } from '../../src/local/sqlite.js';
+import { applyRuntimeMigrations } from '../../src/local/migrations.js';
+import { DatabaseAgentControlClient } from '../../src/acp/database-client.js';
+import { appendAgentRunEvent, requestAgentApproval, decideAgentApproval } from '../../src/acp/dependencies.js';
+import { createAcpQueueExecutor } from '../../src/acp/queue-executor.js';
+
+async function fixture(t){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'acp-consumer-'));
+ const db=await createLocalSqliteDatabase(path.join(dir,'fixture.sqlite'));
+ t.after(()=>{db.close();fs.rmSync(dir,{recursive:true,force:true});});
+ await applyRuntimeMigrations(db);
+ await db.exec("CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY,status TEXT); INSERT OR IGNORE INTO accounts(id,status) VALUES ('acct_exec','active');");
+ const control=new DatabaseAgentControlClient({database:db,accountId:'acct_exec',requireAccount:true});
+ const runtime={id:'conn_exact',connection_id:'conn_exact',provider:'local',substrate:'host',lifecycle:'persistent',runtime_adapter:'agentsamd',transport:'direct_https',status:'ready',active:true,selectable:true,capabilities:{exec:true}};
+ const start=async()=>{
+  const run=await control.start({objective:'Read a fixture',runtime_requirements:{connection_id:runtime.id}});
+  const job=await db.prepare('SELECT id FROM agentsam_queue_job WHERE source_run_id=?').bind(run.run_id).first();
+  const approval=await requestAgentApproval(db,{account_id:'acct_exec',agent_run_id:run.run_id,approval_type:'terminal',risk_level:'high',action_summary:'Launch fixture',expires_at:Math.floor(Date.now()/1000)+3600});
+  await appendAgentRunEvent(db,{runId:run.run_id,eventType:'run.dispatch_requested',evidence:{approval_id:approval.id,connection_id:runtime.id},dedupeKey:`dispatch:${job.id}`});
+  return {run,job,approval};
+ };
+ const decide=(approval,decision)=>decideAgentApproval(db,{id:approval.id,accountId:'acct_exec',actorId:'acct_exec',decision});
+ return {db,control,runtime,start,decide};
+}
+
+test('approved agent.run claims once, executes exact runtime, persists same D1-shaped run receipt',async t=>{
+ const {db,control,runtime,start,decide}=await fixture(t);
+ const {run,job,approval}=await start();let calls=0;
+ const consumer=createAcpQueueExecutor({database:db,runtimeRegistry:async context=>{assert.equal(context.account_id,'acct_exec');return [runtime];},execute:async request=>{calls++;assert.equal(request.runId,run.run_id);assert.equal(request.runtimeSelection.runtime.connection_id,runtime.id);assert.equal((await control.getRun(run.run_id)).storageStatus,'running');return {ok:true,connection_id:runtime.id,terminal_job_id:'tjob_fixture',output:'actual result',usage:{cumulative:{input_tokens:12,output_tokens:3}},tool_calls:1};}});
+ assert.equal(await consumer.drainOne(),null);
+ await decide(approval,'approved');
+ assert.equal((await consumer.drainOne()).status,'completed');
+ assert.equal(await consumer.drainOne(),null);
+ assert.equal(calls,1);
+ const receipt=await control.receipt(run.run_id);assert.equal(receipt.status,'completed');assert.equal(receipt.execution.jobId,job.id);assert.equal(receipt.execution.result.output,'actual result');assert.equal(receipt.usage.inputTokens,12);assert.equal(receipt.lastEvent.eventType,'run.completed');
+});
+
+test('denied and cancelled jobs never execute; expired running lease is not replayed',async t=>{
+ const {db,control,runtime,start,decide}=await fixture(t);
+ let calls=0;const consumer=createAcpQueueExecutor({database:db,runtimeRegistry:async()=>[runtime],execute:async()=>{calls++;throw Error('must not execute');}});
+ const denied=await start();await decide(denied.approval,'denied');assert.equal((await consumer.drainOne()).status,'failed');
+ const cancelled=await start();await control.cancel(cancelled.run.run_id);assert.equal((await consumer.drainOne()).status,'cancelled');
+ const stale=await start();await decide(stale.approval,'approved');await db.prepare("UPDATE agentsam_queue_job SET status='running',lease_owner='previous',lease_generation=1,lease_expires_at=1 WHERE id=?").bind(stale.job.id).run();await db.prepare("UPDATE agentsam_agent_run SET status='running' WHERE id=?").bind(stale.run.run_id).run();assert.equal((await consumer.drainOne()).status,'failed');assert.equal(calls,0);assert.equal((await control.getRun(stale.run.run_id)).errorCode,'acp_execution_interrupted');
+});

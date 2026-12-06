@@ -752,6 +752,8 @@ async function wakeRunAfterApproval(database, row, {
   const runId = clean(row?.agent_run_id);
   const accountId = clean(row?.account_id);
   if (!runId || !accountId) return null;
+  const launch = await database.prepare("SELECT event_id FROM agentsam_agent_run_event WHERE run_id=? AND event_type='run.dispatch_requested' AND json_extract(evidence_json,'$.approval_id')=? LIMIT 1").bind(runId,row.id).first();
+  if (launch) return { woke: true, reason: 'agent_run_launch_authorized' };
   const now = Math.floor(Date.now() / 1000);
   const counts = await database.prepare(
     "SELECT (SELECT COUNT(*) FROM agentsam_approval_queue WHERE agent_run_id = ? AND account_id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > ?)) AS pending_approvals, (SELECT COUNT(*) FROM agentsam_agent_run WHERE parent_run_id = ? AND account_id = ? AND status IN ('queued','running')) AS active_children"
@@ -880,7 +882,7 @@ export async function decideAgentApproval(database, {
   const updated = await database.prepare(
     "UPDATE agentsam_approval_queue SET status = ?, approved_by = ?, decided_at = ?, response_json = ?, halted_at = CASE WHEN ? = 'denied' THEN ? ELSE halted_at END WHERE id = ? AND account_id = ? AND status = 'pending' AND (expires_at IS NULL OR expires_at > ?)"
   ).bind(choice, decidedBy, now, JSON.stringify(response), choice, now, approvalId, owner, now).run();
-  if (!Number(updated.changes || 0)) {
+  if (!Number(updated.meta?.changes ?? updated.changes ?? 0)) {
     const latest = await readApproval(database, approvalId, owner);
     if (latest?.status === choice) return { approval: mapApproval(latest), spawn: null, idempotent: true };
     const error = new Error(latest?.status === 'expired' ? 'approval_expired' : 'approval_decision_conflict');

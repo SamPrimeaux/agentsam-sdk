@@ -1,6 +1,8 @@
 import { createAgentControlHttpHandler } from "@inneranimalmedia/agentsam-sdk/acp/http";
 import { createD1QueueControl } from "@inneranimalmedia/agentsam-sdk/acp/dependencies";
 import { DatabaseAgentControlClient } from "@inneranimalmedia/agentsam-sdk/acp/database-client";
+import { prepareAcpDispatch } from "./acp-execution-host.js";
+import { assertMutationGuards } from "./studio-notification-settings.js";
 import { emitAnalyticsFact } from "./analytics-service.js";
 
 const ROUTE_PREFIX = "/api/agent-control";
@@ -17,7 +19,7 @@ function json(body, status) {
  * Local SQLite remains an explicit development/test adapter, never the
  * production default for this route.
  */
-export async function handleAgentControlRequest(request, env, accountId, actorId = accountId) {
+export async function handleAgentControlRequest(request, env, accountId, actorId = accountId, { authenticatedSession = false } = {}) {
   if (!env?.DB || typeof env.DB.prepare !== "function") {
     return json({ ok: false, error: "agent_control_database_unavailable" }, 503);
   }
@@ -70,11 +72,40 @@ export async function handleAgentControlRequest(request, env, accountId, actorId
     },
   });
 
+  const url = new URL(request.url);
+  const route = url.pathname.slice(ROUTE_PREFIX.length);
+  const dispatch = route.match(/^\/v1\/runs\/([^/]+)\/dispatch$/);
+  if (request.method === 'POST' && dispatch) {
+    const blocked=assertMutationGuards(request); if(blocked)return blocked;
+    try { return json(await prepareAcpDispatch(env,accountId,decodeURIComponent(dispatch[1])),202); }
+    catch(error){return json({ok:false,error:error?.code||'acp_dispatch_failed'},409);}
+  }
+  const prepare = async result => {
+    const runId=result?.run_id||result?.child_run_id;
+    if(!runId)return result;
+    try{return {...result,dispatch:await prepareAcpDispatch(env,accountId,runId)};}
+    catch(error){return {...result,dispatch:{status:'blocked',error:error?.code||'acp_dispatch_unavailable'}};}
+  };
+  const start=control.start.bind(control),spawn=control.spawn.bind(control),requestApproval=control.requestApproval.bind(control);
+  const decideApproval=control.decideApproval.bind(control);
+  control.decideApproval=async (id,input)=>{
+    const approvalId=String(id||'').trim();
+    const launch=approvalId.startsWith('appr_acp_')||await env.DB.prepare("SELECT e.event_id FROM agentsam_agent_run_event e JOIN agentsam_agent_run r ON r.id=e.run_id WHERE r.account_id=? AND e.event_type='run.dispatch_requested' AND json_extract(e.evidence_json,'$.approval_id')=? LIMIT 1").bind(accountId,approvalId).first();
+    if(launch&&!authenticatedSession)throw Object.assign(new Error('acp_launch_requires_account_session'),{code:'forbidden',status:403});
+    if(launch&&assertMutationGuards(request))throw Object.assign(new Error('acp_launch_request_rejected'),{code:'forbidden',status:403});
+    return decideApproval(approvalId,input);
+  };
+  control.start=async input=>prepare(await start(input));
+  control.spawn=async (id,input)=>prepare(await spawn(id,input));
+  control.requestApproval=async input=>{
+    if(String(input?.id||'').trim().startsWith('appr_acp_')||String(input?.tool_call_id||input?.toolCallId||'').trim().startsWith('acp-launch:'))throw Object.assign(new Error('reserved_acp_approval_identity'),{code:'forbidden',status:403});
+    return requestApproval(input);
+  };
+
   const handler = createAgentControlHttpHandler({
     control,
     service: "agentsam-control-plane",
   });
-  const url = new URL(request.url);
   if (!url.pathname.startsWith(ROUTE_PREFIX)) {
     return json({ ok: false, error: "route_not_found" }, 404);
   }
