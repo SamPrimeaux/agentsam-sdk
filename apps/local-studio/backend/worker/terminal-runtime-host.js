@@ -569,6 +569,7 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId }
       const args = entry?.args || {};
       return updateMachine(env, ownerFor(entry), connectionFor(args), {
         ...(args.name !== undefined ? { name: args.name } : {}),
+        ...(args.execution_lane !== undefined ? { executionLane: args.execution_lane } : {}),
         ...(args.priority !== undefined ? { priority: args.priority } : {}),
         ...(args.endpoint_url !== undefined ? { endpointUrl: args.endpoint_url } : {}),
         ...(args.is_active !== undefined ? { isActive: args.is_active } : {}),

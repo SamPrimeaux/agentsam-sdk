@@ -98,6 +98,20 @@ test('redeem provisions a Vault runtime token, installs a distinct heartbeat cre
   assert.equal(await authenticateMachine(env, 'agsc_wrong'), null);
 });
 
+test('machine updates persist execution lanes and move the default within that lane', async () => {
+  const { env, sqlite } = fixture();
+  const local = await mintMachineEnrollment(env, 'acct-a', { name: 'Sam iMac', executionLane: 'local', substrate: 'host' });
+  const remote = await mintMachineEnrollment(env, 'acct-a', { name: 'IAM Tunnel VM', executionLane: 'remote', substrate: 'vm' });
+  await updateMachine(env, 'acct-a', local.connectionId, { executionLane: 'remote', isDefault: true });
+  const machines = await listMachines(env, 'acct-a');
+  const updatedLocal = machines.find(machine => machine.connectionId === local.connectionId);
+  const existingRemote = machines.find(machine => machine.connectionId === remote.connectionId);
+  assert.equal(updatedLocal.executionLane, 'remote');
+  assert.equal(updatedLocal.isDefault, true);
+  assert.equal(existingRemote.isDefault, false);
+  sqlite.close();
+});
+
 test('expired, unknown, malformed, and private endpoints are rejected', async () => {
   const { sqlite, env } = fixture();
   const minted = await mintMachineEnrollment(env, 'acct-a', {});

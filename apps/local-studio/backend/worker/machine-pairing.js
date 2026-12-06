@@ -236,7 +236,7 @@ export async function authenticateMachine(env, credential) {
 
 export async function listMachines(env, accountId) {
   const rows = await env.DB.prepare(`SELECT i.id AS instance_id,i.provider,i.substrate,i.provider_product,i.status,i.hostname,i.platform,i.arch,
-      i.capabilities_json,i.last_seen_at,c.id AS connection_id,c.name,c.runtime_adapter,c.transport,c.endpoint_url,c.is_default,c.is_active,
+      i.capabilities_json,i.last_seen_at,i.metadata_json,c.id AS connection_id,c.name,c.runtime_adapter,c.transport,c.endpoint_url,c.is_default,c.is_active,
       c.priority,c.health_status,c.health_checked_at,c.provider_metadata_json,
       (SELECT COUNT(*) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id AND k.revoked_at_unix IS NULL) AS active_credentials,
       (SELECT MAX(last_used_at_unix) FROM terminal_connection_credentials k WHERE k.connection_id=c.id AND k.account_id=c.account_id) AS credential_last_used
@@ -257,7 +257,7 @@ export async function listMachines(env, accountId) {
 }
 
 async function ownedConnection(env, accountId, connectionId) {
-  const row = await env.DB.prepare(`SELECT id,instance_id,runtime_adapter,credential_ref,endpoint_url,is_active,provider_metadata_json
+  const row = await env.DB.prepare(`SELECT id,instance_id,runtime_adapter,credential_ref,endpoint_url,is_active,is_default,provider_metadata_json
     FROM terminal_connections WHERE account_id=? AND id=?`).bind(accountId, connectionId).first();
   if (!row) fail('machine_not_found');
   return row;
@@ -267,6 +267,14 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
   const connection = await ownedConnection(env, accountId, connectionId);
   const now = nowSeconds();
   const statements = [];
+  const metadata = parseJson(connection.provider_metadata_json, {});
+  if (patch.executionLane !== undefined) {
+    const executionLane = String(patch.executionLane || '').trim().toLowerCase();
+    if (!['local', 'remote'].includes(executionLane)) fail('machine_execution_lane_invalid');
+    metadata.execution_lane = executionLane;
+    statements.push(env.DB.prepare('UPDATE terminal_connections SET provider_metadata_json=?,updated_at=? WHERE account_id=? AND id=?')
+      .bind(JSON.stringify(metadata), now, accountId, connectionId));
+  }
   if (patch.name !== undefined) {
     const name = cleanName(patch.name, '');
     if (!name) fail('machine_name_required');
@@ -287,13 +295,14 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
       .bind(endpoint, endpoint ? 'direct_https' : 'pairing', active ? 1 : 0,
         active ? 'unknown' : 'unreachable', active ? null : 'machine_disabled', now, accountId, connectionId));
   }
-  if (patch.isDefault === true || patch.isDefault === false) {
-    const metadata = parseJson(connection.provider_metadata_json, {});
+  const shouldBecomeDefault = patch.isDefault === true || (patch.executionLane !== undefined && connection.is_default === 1);
+  if (shouldBecomeDefault || patch.isDefault === false) {
     const lane = String(metadata.execution_lane || 'local');
-    if (patch.isDefault === true) {
-      statements.push(env.DB.prepare("UPDATE terminal_connections SET is_default=0,updated_at=? WHERE account_id=? AND is_default=1 AND json_extract(provider_metadata_json,'$.execution_lane')=?").bind(now, accountId, lane));
+    if (shouldBecomeDefault) {
+      statements.push(env.DB.prepare("UPDATE terminal_connections SET is_default=0,updated_at=? WHERE account_id=? AND id<>? AND is_default=1 AND json_extract(provider_metadata_json,'$.execution_lane')=?").bind(now, accountId, connectionId, lane));
     }
-    statements.push(env.DB.prepare('UPDATE terminal_connections SET is_default=?,updated_at=? WHERE account_id=? AND id=?').bind(patch.isDefault ? 1 : 0, now, accountId, connectionId));
+    statements.push(env.DB.prepare('UPDATE terminal_connections SET is_default=?,updated_at=? WHERE account_id=? AND id=?')
+      .bind(shouldBecomeDefault ? 1 : 0, now, accountId, connectionId));
   }
   if (statements.length) await env.DB.batch(statements);
   return { connectionId };
