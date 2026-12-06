@@ -180,10 +180,10 @@ test('remote --help and remote start --help show the lifecycle rather than start
   }
 });
 
-test('first-time setup can attach a named runtime to an existing iMac', async () => {
+test('first-time setup can attach a named runtime to an existing workstation', async () => {
   const calls = [];
   const result = await runRemote([
-    'start', '--yes', '--local-only', '--instance-id', 'tinst_sams_imac',
+    'start', '--yes', '--local-only', '--instance-id', 'tinst_example_workstation',
     '--runtime-name', 'docker-build', '--substrate', 'container',
   ], {
     home: tempHome(), env: {}, interactive: false, write: () => {},
@@ -193,7 +193,7 @@ test('first-time setup can attach a named runtime to an existing iMac', async ()
   });
   assert.equal(result, 0);
   assert.deepEqual(calls[0], [
-    '--yes', '--instance-id', 'tinst_sams_imac', '--runtime-name', 'docker-build',
+    '--yes', '--instance-id', 'tinst_example_workstation', '--runtime-name', 'docker-build',
     '--lane', 'local', '--substrate', 'container',
   ]);
 });
@@ -203,11 +203,11 @@ test('status resolves a secondary runtime on the same machine', async () => {
   await runRemote(['status', '--json'], {
     home: tempHome(), env: {}, interactive: false, write: (value) => output.push(value),
     readMachineConfigImpl: () => ({
-      server: 'https://studio.example.test', connectionId: 'conn_docker', instanceId: 'tinst_sams_imac',
+      server: 'https://studio.example.test', connectionId: 'conn_docker', instanceId: 'tinst_example_workstation',
     }),
     probeAgentsamdImpl: async () => ({ ok: true }),
     studioRequestImpl: async () => ({ machines: [{
-      instanceId: 'tinst_sams_imac', connectionId: 'conn_host',
+      instanceId: 'tinst_example_workstation', connectionId: 'conn_host',
       connections: [{ connectionId: 'conn_host' }, {
         connectionId: 'conn_docker', endpointUrl: 'https://runtime.example.test',
         isActive: true, transport: 'direct_https',

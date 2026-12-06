@@ -84,7 +84,7 @@ func postJSON(client *http.Client, target string, bearer string, payload any) (m
 func pairMachine(client *http.Client, server, code, endpoint string) (*machineConfig, error) {
 	base, err := url.Parse(strings.TrimRight(server, "/"))
 	if err != nil || (base.Scheme != "https" && base.Scheme != "http") || base.Host == "" {
-		return nil, errors.New("--server must be the http(s) address of your AgentSam Local Studio")
+		return nil, errors.New("--server must be the http(s) address of your AgentSam")
 	}
 	payload := machineIdentity()
 	payload["code"] = strings.TrimSpace(code)
@@ -128,9 +128,9 @@ func saveMachineConfig(cfg *machineConfig) (string, error) {
 // runPair implements `agentsamd pair --server <url> --code <code>`.
 func runPair(args []string) int {
 	fs := flag.NewFlagSet("pair", flag.ContinueOnError)
-	server := fs.String("server", "", "address of your AgentSam Local Studio, e.g. http://127.0.0.1:3000 (required)")
+	server := fs.String("server", "", "address of your AgentSam, e.g. http://127.0.0.1:3000 (required)")
 	code := fs.String("code", "", "one-time pairing code from Settings → Machines & Runtimes (required)")
-	endpoint := fs.String("endpoint", "http://"+envOr("AGENTSAMD_LISTEN", "127.0.0.1:18765"), "address Local Studio uses to reach this daemon")
+	endpoint := fs.String("endpoint", "http://"+envOr("AGENTSAMD_LISTEN", "127.0.0.1:18765"), "address AgentSam uses to reach this daemon")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

@@ -206,11 +206,14 @@ export function createRuntimeClient({
       }));
     },
 
-    async execute({ accountId, lane, connectionId = null, job } = {}) {
+    async execute({ accountId, lane, connectionId = null, job, authorizeConnection } = {}) {
       const owner = clean(accountId);
       if (!owner) throw runtimeError('runtime_account_required', 'accountId is required');
       const rows = await listConnections({ accountId: owner, lane: lane || null });
       const selected = selectRuntimeConnection(rows, { accountId: owner, lane, connectionId });
+      if (authorizeConnection && !(await authorizeConnection(selected))) {
+        throw runtimeError('runtime_adapter_not_available', 'the selected connection no longer supports this execution route');
+      }
       const adapterId = clean(selected.runtime_adapter).toLowerCase();
       if (!adapterId || !runtimeAdapters?.[adapterId]) {
         throw runtimeError('runtime_adapter_unsupported', `no runtime adapter is registered for ${adapterId || 'the selected connection'}`);

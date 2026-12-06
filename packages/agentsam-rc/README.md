@@ -22,6 +22,26 @@ Run setup inside each additional runtime environment with the same machine ID an
 
 On your iPhone, connect your MCP client to the AgentSam RC endpoint and select the connection for the runtime you want to use.
 
+## Choose a runtime
+
+| Tool | Selects |
+| --- | --- |
+| `agentsam_terminal_local` | An `agentsamd` connection on a workstation owned by your AgentSam account. |
+| `agentsam_terminal_remote` | A registered remote daemon, such as a persistent VM, or a connected provider runtime with a registered execution tool. |
+| `agentsam_terminal_sandbox` | A connection explicitly registered in the sandbox lane on an isolated container, VM, or sandbox. |
+
+Pair a daemon in an already isolated environment with `--lane sandbox --substrate container`
+(or the appropriate isolated substrate). Pair a VM for regular development with
+`--lane remote --substrate vm`. Choose the connection ID from the RC machine list
+when more than one target is available. Provider-native connections use their
+account-owned plugin installation and its `runtime.exec` tool mapping. Provision
+them through that provider in AgentSam. When a connection specifies a provider
+resource, the execution tool must declare an input for that resource ID and
+return an exit code with its terminal output.
+
+The SDK's `agentsam runtime connect` accepts an existing enrollment code and uses
+the same pairing and tunnel code as the guided `agentsam-rc remote start` flow.
+
 ## Lifecycle
 
 ```sh

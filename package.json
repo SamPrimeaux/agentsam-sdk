@@ -197,6 +197,7 @@
     "packages/agentsam-nav/dist",
     "packages/work-graph",
     "packages/agentsam-queue-control",
+    "packages/agentsam-rc/src",
     "packages/agentsam-goap",
     "packages/connectors/cfoa",
     "packages/providers/completeful",

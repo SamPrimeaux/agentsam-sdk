@@ -98,7 +98,8 @@ export function resolveRuntimeAdapterForConnection(row = {}, pluginInstallationI
   const declared = clean(row.runtime_adapter || (clean(row.transport) === 'container' ? 'provider_native' : 'agentsamd')).toLowerCase();
   // Any account-owned plugin installation can supply the runtime adapter.
   // Provider names are metadata, never adapter-selection logic.
-  return clean(pluginInstallationId) && declared !== 'agentsamd' ? 'provider_native' : declared;
+  return clean(pluginInstallationId) && !['agentsamd', 'execos_legacy'].includes(declared)
+    ? 'provider_native' : declared;
 }
 
 async function runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, installationId) {
@@ -197,8 +198,10 @@ function runtimeCredentialResolver(env, accountId) {
 
 async function runtimeClient(env, accountId) {
   if (!env?.DB) throw fail('terminal_registry_unavailable');
-  const pluginRuntime = await createLocalStudioPluginRuntime(env, accountId, { enforceAccountPolicy: true, materializeCloudflare: false });
-  const pluginToolExecutor = async ({ accountId: owner, pluginId, installationId, toolKey, args }) => {
+  const pluginRuntime = await createLocalStudioPluginRuntime(env, accountId, {
+    enforceAccountPolicy: true, materializeCloudflare: false, mcpFetch: env.RUNTIME_FETCH,
+  });
+  const pluginToolExecutor = async ({ accountId: owner, pluginId, installationId, toolKey, args, connection }) => {
     const installation = await env.DB.prepare(`
       SELECT i.id, i.plugin_id, i.enabled, i.setup_status
         FROM agentsam_plugin_installations i
@@ -212,9 +215,17 @@ async function runtimeClient(env, accountId) {
     if (!tool || clean(tool.plugin_id) !== pluginId || !tool.is_active) {
       return { ok: false, error: { code: "plugin_runtime_tool_unavailable", message: "The selected provider plugin does not expose this runtime tool." } };
     }
-    return pluginRuntime.execute(toolKey, args, {
+    const properties = tool.input_schema?.properties || {};
+    const fields = ['resource_id', 'container_id', 'sandbox_id', 'vm_id', 'machine_id', 'instance_id']
+      .filter((field) => Object.hasOwn(properties, field));
+    const resourceId = clean(connection.provider_resource_id);
+    if ((resourceId && fields.length !== 1) || (!resourceId && fields.length > 0)) {
+      return { ok: false, error: { code: 'runtime_provider_target_unresolved', message: 'The selected connection does not identify the provider resource required by this tool.' } };
+    }
+    const boundArgs = fields.length === 1 ? { ...args, [fields[0]]: resourceId } : args;
+    return pluginRuntime.execute(toolKey, boundArgs, {
       accountId: owner,
-      sourceClient: "agentsamd-runtime",
+      sourceClient: 'terminal-runtime',
       pluginInstallationId: installationId,
     });
   };
@@ -348,7 +359,18 @@ async function writeJobOutput(env, bucket, prefix, accountId, jobId, result) {
   return key;
 }
 
-async function executeTerminalCommand(env, entry) {
+function isRcExecutionTarget(connection, lane = runtimeLane(connection)) {
+  if (runtimeLane(connection) !== lane) return false;
+  const adapter = connection.runtime_adapter;
+  const substrate = clean(connection.substrate).toLowerCase();
+  if (lane === 'local') return adapter === 'agentsamd' && ['host', 'workstation'].includes(substrate);
+  if (lane === 'sandbox' && !['sandbox', 'container', 'vm', 'microvm'].includes(substrate)) return false;
+  if (lane !== 'remote' && lane !== 'sandbox') return false;
+  return adapter === 'agentsamd'
+    || (adapter === 'provider_native' && Boolean(connection.runtime_tools?.['runtime.exec']));
+}
+
+async function executeTerminalCommand(env, entry, { remoteControl = false } = {}) {
   const accountId = accountFrom(entry);
   const { tool, args = {}, context = {} } = entry;
   const config = parseObject(tool?.handler_config);
@@ -368,8 +390,9 @@ async function executeTerminalCommand(env, entry) {
   const eligibleCandidates = requiredRuntimeAdapter
     ? candidates.filter((candidate) => clean(candidate?.runtime_adapter || candidate?.runtimeAdapter).toLowerCase() === requiredRuntimeAdapter)
     : candidates;
-  if (requiredRuntimeAdapter && eligibleCandidates.length === 0) throw fail('runtime_adapter_not_available');
-  const selected = selectRuntimeConnection(eligibleCandidates, { accountId, lane, connectionId });
+  const targets = remoteControl ? eligibleCandidates.filter((candidate) => isRcExecutionTarget(candidate, lane)) : eligibleCandidates;
+  if ((requiredRuntimeAdapter || remoteControl) && targets.length === 0) throw fail('runtime_adapter_not_available');
+  const selected = selectRuntimeConnection(targets, { accountId, lane, connectionId });
   const instanceId = selected?.instance_id || null;
   const jobId = `tjob_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const now = Math.floor(Date.now() / 1000);
@@ -392,6 +415,7 @@ async function executeTerminalCommand(env, entry) {
       lane,
       connectionId: selected.id,
       job: { command, cwd, timeout_ms: timeoutMs || undefined },
+      authorizeConnection: remoteControl ? (connection) => isRcExecutionTarget(connection, lane) : undefined,
     });
     let outputRef = null;
     let outputPersistError = null;
@@ -451,12 +475,21 @@ async function getMachineTerminalOutput(env, entry) {
   const jobId = clean(args.job_id || args.jobId);
   if (!/^tjob_[A-Za-z0-9_-]{8,80}$/.test(jobId)) throw fail('terminal_job_id_invalid');
   const connection = await env.DB.prepare(`
-    SELECT c.runtime_adapter
+    SELECT c.runtime_adapter,c.transport,c.provider_metadata_json AS metadata_json,
+           i.metadata_json AS instance_metadata_json,i.substrate
       FROM terminal_jobs j
       JOIN terminal_connections c ON c.id=j.connection_id AND c.account_id=j.account_id
+      JOIN terminal_instances i ON i.id=c.instance_id AND i.account_id=c.account_id
      WHERE j.id=? AND j.account_id=? LIMIT 1
   `).bind(jobId, accountId).first();
-  if (clean(connection?.runtime_adapter).toLowerCase() !== 'agentsamd') throw fail('terminal_job_not_found');
+  if (!connection || clean(connection.runtime_adapter).toLowerCase() === 'execos_legacy') throw fail('terminal_job_not_found');
+  const metadata = { ...parseObject(connection.instance_metadata_json), ...parseObject(connection.metadata_json) };
+  const installationId = clean(metadata.plugin_installation_id || metadata.plugin?.installation_id || metadata.installation_id);
+  const adapter = resolveRuntimeAdapterForConnection(connection, installationId);
+  if (adapter !== 'agentsamd' && !(adapter === 'provider_native' && installationId
+    && ['remote', 'sandbox'].includes(runtimeLane({ ...connection, metadata_json: metadata })))) {
+    throw fail('terminal_job_not_found');
+  }
   return getTerminalOutput(env, entry);
 }
 
@@ -610,24 +643,35 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
     return { accountId, connectionId, machine };
   };
   return Object.freeze({
-    'terminal.execute': (entry) => executeTerminalCommand(env, isAgentSamRc ? {
-      ...entry,
-      context: { ...(entry?.context || {}), require_runtime_adapter: 'agentsamd' },
-    } : entry),
+    'terminal.execute': (entry) => executeTerminalCommand(env, entry, { remoteControl: isAgentSamRc }),
     'terminal.output.get': (entry) => isAgentSamRc
       ? getMachineTerminalOutput(env, entry)
       : getTerminalOutput(env, entry),
-    // RC is a first-party agentsamd surface. Legacy/provider adapters remain
-    // visible to the platform migration UI but are never controllable through RC.
-    'terminal.machine.list': async (entry) => (await listMachines(env, ownerFor(entry)))
-      .flatMap((machine) => machine.connections
-        .filter((connection) => connection.runtimeAdapter === 'agentsamd')
-        .map((connection) => ({ ...machine, ...connection, name: machine.name, connections: [connection] }))),
+    'terminal.machine.list': async (entry) => {
+      const accountId = ownerFor(entry);
+      const client = await runtimeClient(env, accountId);
+      const [machines, candidates] = await Promise.all([
+        listMachines(env, accountId), client.list({ accountId }),
+      ]);
+      const providerTargets = new Map(candidates
+        .filter((candidate) => candidate.runtime_adapter === 'provider_native' && isRcExecutionTarget(candidate))
+        .map((candidate) => [candidate.id, candidate]));
+      return machines.flatMap((machine) => machine.connections
+        .filter((connection) => connection.runtimeAdapter === 'agentsamd' || providerTargets.has(connection.connectionId))
+        .map((connection) => {
+          const candidate = providerTargets.get(connection.connectionId);
+          const runtime = candidate
+            ? { ...connection, runtimeAdapter: candidate.runtime_adapter, executionLane: candidate.lane }
+            : connection;
+          return { ...machine, ...runtime, name: machine.name, connections: [runtime] };
+        }));
+    },
     'terminal.machine.pair': (entry) => {
       const args = entry?.args || {};
       return mintMachineEnrollment(env, ownerFor(entry), {
         ...(args.name !== undefined ? { name: args.name } : {}),
         ...(args.instance_id !== undefined ? { instanceId: args.instance_id } : {}),
+        ...(args.runtime_name !== undefined ? { runtimeName: args.runtime_name } : {}),
         ...(args.execution_lane !== undefined ? { executionLane: args.execution_lane } : {}),
         ...(args.substrate !== undefined ? { substrate: args.substrate } : {}),
       });

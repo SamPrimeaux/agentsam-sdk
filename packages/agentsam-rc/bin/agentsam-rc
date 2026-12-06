@@ -5,7 +5,7 @@ const args = process.argv.slice(2);
 const command = args.shift();
 
 if (command === '--version' || command === '-v') {
-  const { version } = await import('../package.json', { with: { type: 'json' } });
+  const { default: { version } } = await import('../package.json', { with: { type: 'json' } });
   process.stdout.write(`${version}\n`);
 } else if (command === 'remote') {
   try {

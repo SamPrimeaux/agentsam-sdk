@@ -22,7 +22,7 @@ test('legacy terminal enroll fails closed and points to the agentsamd pairing fl
   let posted = false;
   let paired = false;
   const lines = [];
-  const result = await runTerminal(['enroll', '--instance', 'tinst_sams_imac', '--pair'], {
+  const result = await runTerminal(['enroll', '--instance', 'tinst_example_workstation', '--pair'], {
     write: line => lines.push(String(line)),
     collectIdentity: async () => { collected = true; return {}; },
     postJson: async () => { posted = true; return {}; },

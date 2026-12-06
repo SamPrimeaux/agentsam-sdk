@@ -23,7 +23,7 @@ const REPO_ROOT = path.resolve(HERE, '../..');
 /** PLATFORM account-authority issuer — re-export from identity contract. */
 export { PLATFORM_ACCOUNT_ISSUER };
 
-/** APP.id for the Local Studio host product. */
+/** APP.id for the AgentSam host product. */
 export const LOCAL_STUDIO_APP_ID = 'local-studio';
 
 function clean(value) {

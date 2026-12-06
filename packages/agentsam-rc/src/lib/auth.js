@@ -295,7 +295,7 @@ export async function createLoopbackCallbackListener(options = {}) {
         settle(new Error(oauthDescription ? `${oauthError}: ${oauthDescription}` : oauthError));
         return;
       }
-      // Local Studio native handoff returns a single-use handoff= bound to our PKCE challenge.
+      // AgentSam native handoff returns a single-use handoff= bound to our PKCE challenge.
       const handoff = clean(requestUrl.searchParams.get('handoff'));
       if (handoff) {
         settle(null, { handoff, state: returnedState, mode: 'native_handoff' });
@@ -374,7 +374,7 @@ function toIsoExpiry(value) {
 }
 
 /**
- * Sign in through the Local Studio host that owns the app (RFC 8252 loopback +
+ * Sign in through the AgentSam host that owns the app (RFC 8252 loopback +
  * PKCE), using the worker's native handoff. No platform issuer is involved: the
  * host comes from `--host` or the app manifest `hosts[]`.
  */
@@ -443,7 +443,7 @@ export async function authenticateViaLocalStudio(options = {}) {
 }
 
 export async function authenticateViaBrowser(options = {}) {
-  // Account sign-in belongs to the Local Studio host. The platform issuer flow
+  // Account sign-in belongs to the AgentSam host. The platform issuer flow
   // below is only for an explicit `inneranimalmedia` login or an MCP resource grant.
   if (!options.resource && options.loginProvider !== 'inneranimalmedia') {
     return authenticateViaLocalStudio(options);

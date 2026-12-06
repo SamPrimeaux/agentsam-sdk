@@ -596,8 +596,9 @@ export async function ensureRemotePluginToolRegistered(env,accountId,pluginId,to
   }
   return {plugin_key:installed.plugin_key,tool_name:tool.name,registered:true};
 }
-export async function runRemotePluginTool(env,accountId,tool,args,fetcher=fetch){
+export async function runRemotePluginTool(env,accountId,tool,args,fetcher=fetch,installationId){
   const installed=await getOwnedCatalogPluginByKey(env.DB,accountId,tool.plugin_key);
+  if(installationId && installed.installation_id!==installationId)fail('plugin_oauth_tool_mismatch');
   if(installed.is_enabled!==1||installed.setup_status!=='connected')fail('plugin_oauth_not_connected');
   const metadata=typeof tool.handler_config==='string'?JSON.parse(tool.handler_config||'{}'):(tool.handler_config||{});
   if(metadata.server_url!==installed.endpoint_url||metadata.remote_tool!==tool.tool_key)fail('plugin_oauth_tool_mismatch');

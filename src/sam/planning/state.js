@@ -1,6 +1,8 @@
 /**
  * Deterministic state helpers for SAM planners.
- * Pure machine utilities — no D1, model, or repository assumptions.
+ * Callers supply facts from runtime discovery, repositories, plans, and
+ * authorized connected data sources. These helpers compare and apply facts
+ * in memory so rerunning a plan against the same inputs is reproducible.
  */
 
 /**

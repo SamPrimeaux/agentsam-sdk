@@ -8,7 +8,7 @@
  * Namespaces (do not collapse):
  *   PLATFORM issuer  → IAM_OAUTH_ISSUER (account API)
  *   APP host         → agentsam.app.json hosts[] (e.g. local-studio)
- * Never treat Local Studio host origin as an alias of IAM_OAUTH_ISSUER.
+ * Never treat AgentSam host origin as an alias of IAM_OAUTH_ISSUER.
  */
 
 export const AGENTSAM_AUTH_ENV = Object.freeze({
@@ -31,7 +31,7 @@ export const AGENTSAM_AUTH_ENV = Object.freeze({
 
 /**
  * Hosted AgentSam platform compatibility issuer — not an APP host and never a
- * portable Local Studio default. Portable apps use packages/identity locally
+ * portable AgentSam default. Portable apps use packages/identity locally
  * unless an installation explicitly selects a remote IAM adapter.
  */
 export const PLATFORM_ACCOUNT_ISSUER = 'https://inneranimalmedia.com';

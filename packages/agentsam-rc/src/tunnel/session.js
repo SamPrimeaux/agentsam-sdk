@@ -53,12 +53,12 @@ export async function runTunnelSession({
     if (managedState) writeManagedState({ ...managedState, address });
     line(write, `  ✓ Reachable at ${url}`);
     if (reportable(url)) {
-      try { await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl }); line(write, '  ✓ Local Studio now knows this address (Settings → Machines & Runtimes).'); }
-      catch (error) { line(write, `  ○ Could not tell Local Studio the address: ${error.message}`); }
+      try { await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl }); line(write, '  ✓ AgentSam now knows this address (Settings → Machines & Runtimes).'); }
+      catch (error) { line(write, `  ○ Could not tell AgentSam the address: ${error.message}`); }
     } else if (cfg) {
-      line(write, '  This address is only for the machine at the other end, so Local Studio was not told about it.');
+      line(write, '  This address is only for the machine at the other end, so AgentSam was not told about it.');
     } else {
-      line(write, '  This computer is not connected to a Local Studio yet. Run: agentsam runtime connect');
+      line(write, '  This computer is not connected to an AgentSam host yet. Run: agentsam runtime connect');
     }
     if (!announceOnly) line(write, '  Press Ctrl+C to stop.');
   };

@@ -13,7 +13,7 @@ export class StudioRequestError extends Error {
 }
 
 /**
- * Request a Local Studio app-host route.
+ * Request an AgentSam host app-host route.
  *
  * `session` is for interactive account administration (e.g. minting/revoking
  * credentials); `account` accepts AGENTSAM_API_KEY first, then browser OAuth;
