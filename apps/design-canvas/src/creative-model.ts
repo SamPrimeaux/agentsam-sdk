@@ -63,7 +63,8 @@ export type Slide = { id: string; name: string; background: string; backgroundIm
 export type SlidesDocument = { slides: Slide[] };
 export type Artboard = { id: string; name: string; width: number; height: number; background: string; objects: CreativeObject[]; comments?: CreativeComment[] };
 export type DesignDocument = { artboards: Artboard[] };
-export type ColorToken = { id: string; name: string; value: string; group: string; note: string };
+export type ColorToken = { id: string; name: string; value: string; group: string; note: string; /** Per-colorway values keyed by colorway id; `value` stays the first colorway's. */ modes?: Record<string, string> };
+export type Colorway = { id: string; name: string };
 export type TypeToken = { id: string; role: string; family: string; size: number; weight: number; lineHeight: number; fontData?: string };
 export type ScaleToken = { id: string; name: string; value: number; unit: string };
 export type ShadowToken = { id: string; name: string; x: number; y: number; blur: number; spread: number; color: string };
@@ -126,6 +127,8 @@ export type DesignSystemDocument = {
   description: string;
   principles: string[];
   guidance?: { tokens?: string; components?: string; accessibility?: string };
+  /** Optional: named colorways (for example Slate, Light, Graphite). Colors may carry a value per colorway. */
+  colorways?: Colorway[];
   colors: ColorToken[];
   typography: TypeToken[];
   spacing: ScaleToken[];

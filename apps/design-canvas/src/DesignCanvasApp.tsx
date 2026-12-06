@@ -18,6 +18,7 @@ import { WorkflowWorkspace, createWorkflowFromTemplate, workflowTemplates } from
 import { SourceLibraryApp, type SourceTemplateDraft, type SourceTemplateRecord } from './SourceLibraryApp';
 import sourceManifest from '../public/sources/manifest.json';
 import { BrandCanvasApp } from './BrandCanvasApp';
+import { systemFromTokens } from './system-token-import';
 import { PortfolioCatalog } from './components/PortfolioCatalog';
 import {
   Artboard, AssetToken, CodeDocument, ColorToken, CreativeArtifact, CreativeObject, CreativeType, CreativeComment, ChartType,
@@ -1067,6 +1068,16 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
   const [scaleTarget,setScaleTarget]=useState<'spacing'|'radii'>('spacing');
   const [layoutTokenGroup, setLayoutTokenGroup] = useState<'breakpoints' | 'gridColumns' | 'containerWidths'>('breakpoints');
   const [importMessage, setImportMessage] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [cwDraft, setCwDraft] = useState<string | null>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setPickerOpen(false); };
+    const down = (e: MouseEvent) => { if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setPickerOpen(false); };
+    document.addEventListener('keydown', key); document.addEventListener('mousedown', down);
+    return () => { document.removeEventListener('keydown', key); document.removeEventListener('mousedown', down); };
+  }, [pickerOpen]);
   const fontInput = useRef<HTMLInputElement>(null);
   const assetInput = useRef<HTMLInputElement>(null);
   const importInput = useRef<HTMLInputElement>(null);
@@ -1101,6 +1112,12 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result || '{}'));
+        if (parsed && parsed.color && Array.isArray(parsed.color.tokens)) {
+          const seed = systemFromTokens(parsed);
+          update({ colorways: seed.colorways, colors: seed.colors || [], radii: seed.radii || data.radii, spacing: seed.spacing || data.spacing, shadows: seed.shadows || data.shadows, typography: seed.typography?.length ? seed.typography : data.typography });
+          setImportMessage('Imported ' + (seed.colors?.length || 0) + ' colors across ' + (seed.colorways?.length || 1) + ' colorways.');
+          return;
+        }
         const colors = Array.isArray(parsed.colors) ? parsed.colors.map((item: any) => ({ id: makeId('color'), name: String(item.name || item.token || 'Color'), value: String(item.value || item.hex || '#000000'), group: String(item.group || 'Palette'), note: String(item.note || '') })) : [];
         const typography = Array.isArray(parsed.typography) ? parsed.typography.map((item: any) => ({ id: makeId('type'), role: String(item.role || item.name || 'Body'), family: String(item.family || item.fontFamily || 'Inter'), size: Number(item.size || item.fontSize || 16), weight: Number(item.weight || 400), lineHeight: Number(item.lineHeight || 1.4) })) : [];
         const layoutSource = parsed.layout && typeof parsed.layout === 'object' ? parsed.layout : {};
@@ -1163,10 +1180,46 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
     : null;
   const commands = <div className="dcx-command-group">{onAsk ? <button className="dcx-command-button" onClick={() => onAsk({ artifactId: artifact.id, artifactType: 'system', title: artifact.name })}><AgentSamMark size={15}/> Ask AgentSam</button> : null}<button className="dcx-command-icon" title="Import token file" aria-label="Import token file" onClick={() => importInput.current?.click()}><FileUp size={15}/></button></div>;
   const sectionHeader = (title: string, description: string, action?: ReactNode) => <div className="dcx-section-heading"><div><h2>{title}</h2><p>{description}</p></div>{action}</div>;
+  const colorways = data.colorways && data.colorways.length > 1 ? data.colorways : null;
+  const cwValue = (item: ColorToken, id: string) => (item.modes && item.modes[id]) || item.value;
+  const setCw = (item: ColorToken, id: string, value: string) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, modes: { ...(v.modes || {}), [id]: value }, value: colorways && id === colorways[0].id ? value : v.value } : v) });
+  const addColorway = () => {
+    const name = (cwDraft || '').trim(); if (!name) { setCwDraft(null); return; }
+    const base = data.colorways && data.colorways.length ? data.colorways : [{ id: 'default', name: 'Default' }];
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || makeId('cw');
+    if (base.some((c) => c.id === id)) { setCwDraft(null); return; }
+    update({ colorways: [...base, { id, name }], colors: data.colors.map((v) => ({ ...v, modes: { ...Object.fromEntries(base.map((c) => [c.id, (v.modes && v.modes[c.id]) || v.value])), [id]: v.value } })) });
+    setCwDraft(null);
+  };
+  const removeColorway = (id: string) => { const next = (data.colorways || []).filter((c) => c.id !== id); update({ colorways: next, colors: data.colors.map((v) => { const m = { ...(v.modes || {}) }; delete m[id]; return { ...v, modes: m, value: next[0] ? (m[next[0].id] || v.value) : v.value }; }) }); };
+  const renderColors = (): ReactNode => {
+    const cols = colorways ? colorways.length : 0;
+    const groups = Array.from(new Set(data.colors.map((item) => item.group || 'Palette')));
+    const action = <div className="dcx-cw-actions">
+      {cwDraft === null ? <button className="dcx-command-button" onClick={() => setCwDraft('')}><Plus size={15}/> Add colorway</button>
+        : <span className="dcx-cw-draft"><input autoFocus aria-label="Colorway name" placeholder="Colorway name" value={cwDraft} onChange={(e) => setCwDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addColorway(); if (e.key === 'Escape') setCwDraft(null); }}/><button className="dcx-command-button" onClick={addColorway}>Add</button></span>}
+      <button className="dcx-primary-button" onClick={() => setModal('color')}><Plus size={15}/> Add color</button>
+    </div>;
+    return <div className="dcx-system-section">
+      {sectionHeader('Colors', colorways ? 'One value per colorway. Edit the token values in this design system.' : 'Ask AgentSam for a palette, accessible color pairs or a dark theme, or add colors by hand.', action)}
+      {!data.colors.length ? <EmptyState title="No colors yet" description="Add your first color to start building the palette." action={<button className="dcx-primary-button" onClick={() => setModal('color')}><Plus size={15}/> Add color</button>}/>
+      : colorways ? <div className="dcx-token-groups">{groups.map((group) => <section className="dcx-token-group" key={group}><h3>{group}</h3>
+        <div className="dcx-cw-scroll"><div className="dcx-cw-table" style={{ '--cw-cols': cols } as CSSProperties} role="table" aria-label={group + ' colors by colorway'}>
+          <div className="dcx-cw-head" role="row"><span role="columnheader">Token</span>{colorways.map((c) => <span role="columnheader" key={c.id}>{c.name}{colorways.length > 2 ? <button className="dcx-cw-x" aria-label={'Remove ' + c.name} onClick={() => removeColorway(c.id)}><Trash2 size={11}/></button> : null}</span>)}<span role="columnheader">Usage</span><span/></div>
+          {data.colors.filter((item) => (item.group || 'Palette') === group).map((item) => <div className="dcx-cw-row" role="row" key={item.id}>
+            <input aria-label="Color name" value={item.name} onChange={(e) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, name: e.target.value } : v) })}/>
+            {colorways.map((c) => <label className="dcx-cw-cell" key={c.id}><i style={{ background: cwValue(item, c.id) }}/><input aria-label={item.name + ' in ' + c.name} value={cwValue(item, c.id)} onChange={(e) => setCw(item, c.id, e.target.value)}/></label>)}
+            <input className="dcx-color-usage" aria-label="Color usage note" placeholder="Usage note" value={item.note} onChange={(e) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, note: e.target.value } : v) })}/>
+            <button aria-label="Delete color" onClick={() => update({ colors: data.colors.filter((v) => v.id !== item.id) })}><Trash2 size={14}/></button>
+          </div>)}
+        </div></div></section>)}</div>
+      : <div className="dcx-token-groups">{groups.map((group) => <section className="dcx-token-group" key={group}><h3>{group}</h3><div className="dcx-color-table">{data.colors.filter((item) => (item.group || 'Palette') === group).map((item) => <div className="dcx-color-row" key={item.id}><input className="dcx-color-swatch" type="color" value={/^#[0-9a-f]{6}$/i.test(item.value) ? item.value : '#000000'} onChange={(event) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, value: event.target.value } : v) })}/><input aria-label="Color name" value={item.name} onChange={(event) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, name: event.target.value } : v) })}/><input aria-label="Color value" value={item.value} onChange={(event) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, value: event.target.value } : v) })}/><input className="dcx-color-usage" aria-label="Color usage note" placeholder="Usage note" value={item.note} onChange={(event) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, note: event.target.value } : v) })}/><span className="dcx-contrast">{/^#[0-9a-f]{6}$/i.test(item.value) ? Math.max(contrastRatio(item.value, '#ffffff'), contrastRatio(item.value, '#000000')).toFixed(1) + ':1' : ''}</span><button aria-label="Delete color" onClick={() => update({ colors: data.colors.filter((v) => v.id !== item.id) })}><Trash2 size={14}/></button></div>)}</div></section>)}</div>}
+    </div>;
+  };
   const renderSection = (section: Section): ReactNode => {
     let content: ReactNode;
     if (section === 'overview') content = <SystemOverview data={data} onChange={update} onSection={scrollToSection} onImport={() => importInput.current?.click()} onUpload={() => brandInput.current?.click()} onAsk={onAsk ? (kind) => onAsk({ artifactId: artifact.id, artifactType: 'system', title: artifact.name, selection: { id: artifact.id, kind: 'source-import', label: kind === 'github' ? 'Sync from GitHub' : 'Build from connected sources' } }) : undefined}/>;
-    else if (section === 'colors') content = <div className="dcx-system-section">{sectionHeader('Colors','Ask AgentSam for a palette, accessible color pairs or a dark theme — or add colors by hand.',<button className="dcx-primary-button" onClick={() => setModal('color')}><Plus size={15}/> Add color</button>)}{data.colors.length ? <div className="dcx-token-groups">{Array.from(new Set(data.colors.map((item) => item.group || 'Palette'))).map((group) => <section className="dcx-token-group" key={group}><h3>{group}</h3><div className="dcx-color-table">{data.colors.filter((item) => (item.group || 'Palette') === group).map((item) => <div className="dcx-color-row" key={item.id}><input className="dcx-color-swatch" type="color" value={item.value} onChange={(event) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, value: event.target.value } : v) })}/><input aria-label="Color name" value={item.name} onChange={(event) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, name: event.target.value } : v) })}/><input aria-label="Color value" value={item.value} onChange={(event) => update({ colors: data.colors.map((v) => v.id === item.id ? { ...v, value: event.target.value } : v) })}/><input className="dcx-color-usage" aria-label="Color usage note" placeholder="Usage note" value={item.note} onChange={event=>update({colors:data.colors.map(v=>v.id===item.id?{...v,note:event.target.value}:v)})}/><span className="dcx-contrast">{Math.max(contrastRatio(item.value,'#ffffff'), contrastRatio(item.value,'#000000')).toFixed(1)}:1</span><button aria-label="Delete color" onClick={() => update({ colors: data.colors.filter((v) => v.id !== item.id) })}><Trash2 size={14}/></button></div>)}</div></section>)}</div> : <EmptyState title="No colors yet" description="Add your first color to start building the palette." action={<button className="dcx-primary-button" onClick={() => setModal('color')}><Plus size={15}/> Add color</button>}/>}</div>;
+    else if (section === 'colors') content = renderColors();
     else if (section === 'typography') content = <div className="dcx-system-section">{sectionHeader('Typography','Set type roles and upload the fonts used across your work.',<div className="dcx-heading-actions"><button className="dcx-secondary-button" onClick={() => fontInput.current?.click()}><Upload size={15}/> Upload font</button><button className="dcx-primary-button" onClick={() => setModal('type')}><Plus size={15}/> Add type style</button></div>)}{data.typography.length ? <div className="dcx-type-list">{data.typography.map((item) => <div className="dcx-type-row" key={item.id}><div className="dcx-type-preview" style={{ fontFamily: item.family, fontSize: Math.min(48, item.size), fontWeight: item.weight, lineHeight:item.lineHeight }}>Aa</div><div className="dcx-type-meta"><input aria-label="Type role" value={item.role} onChange={(event) => update({ typography: data.typography.map((v) => v.id === item.id ? { ...v, role: event.target.value } : v) })}/><div className="dcx-type-fields"><input aria-label="Typeface" value={item.family} onChange={(event) => update({ typography: data.typography.map((v) => v.id === item.id ? { ...v, family: event.target.value } : v) })}/><input aria-label="Font size" type="number" value={item.size} onChange={(event) => update({ typography: data.typography.map((v) => v.id === item.id ? { ...v, size: Number(event.target.value) } : v) })}/><select aria-label="Font weight" value={item.weight} onChange={(event) => update({ typography: data.typography.map((v) => v.id === item.id ? { ...v, weight: Number(event.target.value) } : v) })}><option value="400">Regular</option><option value="500">Medium</option><option value="600">Semibold</option><option value="700">Bold</option></select></div></div><button aria-label="Delete type style" onClick={() => update({ typography: data.typography.filter((v) => v.id !== item.id) })}><Trash2 size={14}/></button></div>)}</div> : <EmptyState title="No type styles yet" description="Add a type role or upload a brand font." action={<><button className="dcx-primary-button" onClick={() => setModal('type')}><Plus size={15}/> Add type style</button><button className="dcx-secondary-button" onClick={() => fontInput.current?.click()}><Upload size={15}/> Upload font</button></>}/>}</div>;
     else if (section === 'layout') {
       const layout = data.layout || { breakpoints: [], gridColumns: [], containerWidths: [] };
@@ -1185,7 +1238,13 @@ function DesignSystemEditor({ artifact, onChange, onAsk, leading, documentAction
     return content;
   };
   const content = <div className="dcx-system-document dcx-system-stock">
-    <div className="dcx-system-mobile-nav"><select aria-label="Go to design system section" value={section} onChange={event=>scrollToSection(event.target.value as Section)}>{sections.map(([id,label])=><option key={id} value={id}>{label}</option>)}</select></div>
+    <div className="dcx-system-mobile-nav" ref={pickerRef}>
+      <button type="button" className="dcx-picker-btn" aria-haspopup="menu" aria-expanded={pickerOpen} onClick={() => setPickerOpen(!pickerOpen)}>{sections.find(([id]) => id === section)?.[2]}<span>{sections.find(([id]) => id === section)?.[1]}</span><small>{sections.findIndex(([id]) => id === section) + 1} of {sections.length}</small></button>
+      {pickerOpen ? <div className="dcx-picker-pop" role="menu">
+        <label className="dcx-system-search"><Search size={14}/><input aria-label="Search design system sections" placeholder="Search" value={sectionSearch} onChange={(e) => setSectionSearch(e.target.value)}/></label>
+        {sections.filter(([, label]) => label.toLowerCase().includes(sectionSearch.toLowerCase().trim())).map(([id, label, icon]) => <button key={id} type="button" role="menuitem" className={'dcx-picker-item' + (section === id ? ' active' : '')} onClick={() => { scrollToSection(id); setPickerOpen(false); setSectionSearch(''); }}>{icon}<span>{label}</span></button>)}
+      </div> : null}
+    </div>
     {sections.map(([id])=><section key={id} id={'dcx-system-section-'+id} data-system-section={id} className="dcx-system-scroll-section">{renderSection(id)}</section>)}
   </div>;
   const fontFaces = data.typography.filter((item) => item.fontData).map((item) => '@font-face{font-family:"' + item.family.replace(/['"\\]/g, '') + '";src:url("' + item.fontData + '");font-display:swap;}').join('');
@@ -1458,6 +1517,7 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   const templateReferenceInput = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [railOpen, setRailOpen] = useState(true);
   const [internalAssistantOpen, setInternalAssistantOpen] = useState(true);
   const [storageInfoOpen, setStorageInfoOpen] = useState(false);
   const effectiveAssistantOpen = controlledAssistantOpen ?? internalAssistantOpen;
@@ -2242,6 +2302,14 @@ export function DesignCanvasApp({ onAskAgentSam, onOpenWorkflowChat, canvasTools
   }} onAsk={onOpenWorkflowChat ?? (onAskAgentSam ? (title,comment) => onAskAgentSam({title,comment,artifactType:'automation'}) : undefined)}/>;
   if (route === 'references') return <SourceLibraryApp onAsk={onAskAgentSam} key={pendingSourceTemplate?.id || referenceBoardId || 'source-library'} initialBoardId={referenceBoardId} initialTemplate={pendingSourceTemplate || undefined} onSaveTemplate={pendingSourceTemplate ? saveSourceTemplateRevision : undefined} onCreateTemplate={createSourceTemplate} assetsBase={embedded ? '/design-canvas/sources' : './sources'} onExit={() => { setPendingSourceTemplate(null); setRoute(active ? 'editor' : 'gallery'); if (!active) { setTemplateInitialCategory('code'); setGalleryTemplates(true); } }}/>;
   return <div ref={rootRef} data-focused-creative={route === 'editor' ? 'true' : undefined} className={'dcx-root' + (embedded ? ' is-embedded' : '') + (route === 'gallery' ? ' is-gallery' : '') + (fullscreen ? ' is-fullscreen' : '')}>
+    {route === 'editor' && active && !embedded ? <aside className={'dcx-work-rail' + (railOpen ? '' : ' is-collapsed')} aria-label="Your work">
+      <div className="dcx-work-rail-head">
+        {railOpen ? <strong>Your work</strong> : null}
+        {railOpen ? <button type="button" className="dcx-work-rail-new" title="New or browse all work" aria-label="Browse all work" onClick={closeActiveEditor}><Plus size={15}/></button> : null}
+        <button type="button" className="dcx-work-rail-toggle" title={railOpen ? 'Collapse list' : 'Show your work'} aria-label={railOpen ? 'Collapse list' : 'Show your work'} aria-expanded={railOpen} onClick={() => setRailOpen(!railOpen)}>{railOpen ? <PanelRightClose size={15} style={{ transform: 'scaleX(-1)' }}/> : <PanelRight size={15} style={{ transform: 'scaleX(-1)' }}/>}</button>
+      </div>
+      {railOpen ? <nav className="dcx-work-rail-list">{[...artifacts].sort((x, y) => String(y.updatedAt).localeCompare(String(x.updatedAt))).map((item) => <button key={item.id} type="button" className={'dcx-work-rail-item' + (item.id === activeId ? ' active' : '')} aria-current={item.id === activeId ? 'page' : undefined} onClick={() => { setActiveId(item.id); setRoute('editor'); }}><span>{item.name}</span><small>{getCreativeKind(item.type).cardLabel} · {formatDate(item.updatedAt)}</small></button>)}</nav> : null}
+    </aside> : null}
     <main className="dcx-main">
       {route === 'gallery' ? (
         <header className="dcx-appbar">
