@@ -234,26 +234,47 @@ export async function syncGitHubAppInstallations({
     }
   }
 
-  const activeCount = fetched.installations.filter(row => row.status === "active").length;
-  const repositorySyncFailed = fetched.installations.some(row => row.repositories_sync_status !== "synced");
+  const scope = parseObject(current.resource_scope_json);
+  const previouslyKnown = Array.isArray(scope.github_app_installations)
+    ? scope.github_app_installations.map(row => object(row))
+    : [];
+  const fetchedIds = new Set(fetched.installations.map(row => String(row.id)));
+  const retainedNotVisible = previouslyKnown
+    .filter(row => !fetchedIds.has(String(row.id)) && row.status !== "deleted")
+    .map(row => ({
+      ...row,
+      status: "not_visible",
+      sync_status: "not_returned_by_current_github_user",
+      last_synced_at: now,
+    }));
+  const snapshots = [
+    ...fetched.installations.map(row => ({ ...row, last_synced_at: now })),
+    ...retainedNotVisible,
+  ];
+  const activeCount = snapshots.filter(row => row.status === "active").length;
+  const repositorySyncFailed = fetched.installations.some(row => row.repositories_sync_status === "error");
+  const repositorySyncComplete = fetched.installations.every(row => row.repositories_complete === true);
   const healthStatus = activeCount > 0 && !repositorySyncFailed ? "healthy" : "degraded";
-  const errorCode = fetched.installations.length === 0
+  const errorCode = snapshots.length === 0
     ? "github_app_installation_missing"
-    : activeCount === 0
-      ? "github_app_installation_unavailable"
-      : repositorySyncFailed
-        ? "github_repository_scope_incomplete"
-        : null;
+    : activeCount === 0 && retainedNotVisible.length > 0
+      ? "github_app_installation_not_visible"
+      : activeCount === 0
+        ? "github_app_installation_unavailable"
+        : repositorySyncFailed
+          ? "github_repository_scope_sync_failed"
+          : null;
   const errorMessage = errorCode === "github_app_installation_missing"
     ? "GitHub OAuth is connected, but this account has no installation of the AgentSam GitHub App."
-    : errorCode === "github_app_installation_unavailable"
-      ? "No active AgentSam GitHub App installation was returned by GitHub."
-      : errorCode === "github_repository_scope_incomplete"
-        ? "The GitHub App installation was found, but its complete repository selection could not be synchronized."
-        : null;
+    : errorCode === "github_app_installation_not_visible"
+      ? "A previously linked GitHub App installation is no longer visible to this GitHub user. Its ownership is retained until GitHub confirms deletion or the connection is explicitly changed."
+      : errorCode === "github_app_installation_unavailable"
+        ? "No active AgentSam GitHub App installation was returned by GitHub."
+        : errorCode === "github_app_installation_sync_failed"
+          ? "The GitHub App installation was found, but its repository selection could not be synchronized."
+          : null;
 
-  const scope = parseObject(current.resource_scope_json);
-  scope.github_app_installations = fetched.installations.map(row => ({ ...row, last_synced_at: now }));
+  scope.github_app_installations = snapshots;
   scope.github_app_installations_synced_at = now;
   await DB.prepare(
     `UPDATE agentsam_plugin_installations
@@ -272,7 +293,7 @@ export async function syncGitHubAppInstallations({
     healthStatus,
     installationCount: fetched.installations.length,
     activeInstallationCount: activeCount,
-    repositorySyncComplete: !repositorySyncFailed,
+    repositorySyncComplete,
     installations: fetched.installations.map(row => ({
       id: row.id,
       accountLogin: row.account_login,
@@ -316,7 +337,7 @@ function installationStatus(current, action, incoming) {
   if (action === "unsuspend") return "active";
   if (incoming?.suspended_at) return "suspended";
   if (action === "created") return "active";
-  return current?.status || "active";
+  return current?.status === "not_visible" ? "active" : current?.status || "active";
 }
 function mergeRepositories(current, action, added, removed) {
   const existing = Array.isArray(current?.repositories) ? current.repositories : [];
