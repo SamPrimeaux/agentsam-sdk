@@ -7,6 +7,7 @@
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
+import {collectPackageManifests} from '../src/commands/package.js';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const run=(cmd,args,{quiet=false}={})=>spawnSync(cmd,args,{cwd:root,encoding:'utf8',
@@ -18,14 +19,13 @@ if(args.some(v=>v!=='--plan'&&v!=='--apply'&&v!==`--confirm=${version}`))
   throw Error('usage: node scripts/npm-trusted-publisher.mjs --plan OR --apply --confirm='+version);
 if(apply&&!args.includes(`--confirm=${version}`))throw Error('explicit_version_confirmation_required');
 if(apply&&(process.env.CI==='true'||!process.stdin.isTTY))throw Error('interactive_operator_required');
-const plan=run(process.execPath,['scripts/sdk-release-publish.mjs','--plan'],{quiet:true});
-if(plan.status!==0)throw Error('sdk_release_plan_failed');
-const packages=plan.stdout.split('\n').map(line=>{
-  const match=line.match(/^\d{2} (@inneranimalmedia\/[^\s@]+)@(\d+\.\d+\.\d+)/);
-  return match&&match[2]===version?match[1]:null;
-}).filter(Boolean);
-if(packages.length<50||new Set(packages).size!==packages.length)throw Error('invalid_release_package_inventory');
-console.log('NPM_TRUST_STABLE_PLAN '+version+' packages='+packages.length);
+const manifests=collectPackageManifests(root);
+const packages=manifests
+  .filter(pkg=>pkg.manifest.private!==true&&pkg.manifest.publishConfig?.access==='public')
+  .map(pkg=>pkg.name)
+  .sort();
+if(packages.length<50||new Set(packages).size!==packages.length)throw Error('invalid_public_package_inventory');
+console.log('NPM_TRUST_PUBLIC_PACKAGES root_sdk='+version+' packages='+packages.length);
 if(!apply){
   for(const name of packages)console.log('PLAN '+name);
   console.log('\nNo npm account modifications performed.');

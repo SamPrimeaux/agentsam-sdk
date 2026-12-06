@@ -12,20 +12,29 @@ const run = (...args) => spawnSync(process.execPath, [publisher, ...args], {
   env: { ...process.env, CI: '' },
 });
 
-test('release plan lists packages without publishing', () => {
+test('default release plan is based on package source changes, not a shared SDK version', () => {
   const result = run('--plan');
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /AGENTSAM_STABLE_RELEASE/);
-  assert.match(result.stdout, /@inneranimalmedia\/agentsam-sdk@/);
-  const [coordinatedPlan, independentPlan = ''] = result.stdout.split('AGENTSAM_INDEPENDENT_RELEASES');
-  assert.doesNotMatch(coordinatedPlan, /@inneranimalmedia\/agentsam-design-canvas@/,
-    'independently versioned installable apps must not enter the SDK coordinated train');
-  assert.match(independentPlan, /@inneranimalmedia\/agentsam-design-canvas@/,
-    'the independent app remains visible in the release plan');
+  assert.match(result.stdout, /AGENTSAM_PACKAGE_RELEASE_PLAN changed-packages-only/);
+  assert.doesNotMatch(result.stdout, /AGENTSAM_STABLE_RELEASE|AGENTSAM_INDEPENDENT_RELEASES/);
+  const candidates = result.stdout.split('\n').filter((line) => /^\d{2} @inneranimalmedia\//.test(line));
+  assert.ok(candidates.length > 0, 'the current checkout has independently changed packages to inspect');
+  assert.ok(candidates.length < 64, 'unrelated public packages must not be pulled into a release');
+  assert.doesNotMatch(candidates.join('\n'), /@inneranimalmedia\/ecommerce-cms-agentsam@/,
+    'the Ecommerce product is managed by its own release workflow');
 });
 
-test('manual publishing refuses a noninteractive terminal before accessing npm', () => {
-  const result = run('--publish-local', '--confirm=2.6.14');
+test('explicit package selection cannot pull unrelated packages into its release plan', () => {
+  const result = run('--plan', '--package', '@inneranimalmedia/agentsam-sdk');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /AGENTSAM_PACKAGE_RELEASE_PLAN explicit/);
+  const candidates = result.stdout.split('\n').filter((line) => /^\d{2} @inneranimalmedia\//.test(line));
+  assert.ok(candidates.every((line) => line.includes('@inneranimalmedia/agentsam-sdk@')));
+  assert.doesNotMatch(candidates.join('\n'), /@inneranimalmedia\/agentsam-contracts@/);
+});
+
+test('manual publishing refuses a noninteractive terminal before querying a release plan', () => {
+  const result = run('--publish-local');
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /local_publish_requires_interactive_terminal/);
 });

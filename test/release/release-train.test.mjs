@@ -9,12 +9,23 @@ import { findPrivateWorkspaceDependencyEdges, registryVersionMatches, unwrapSing
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-test('release train check enforces public package versions and exact public internal pins', () => {
+test('release policy permits independent package versions and does not require exact dependency pin propagation', () => {
   const output = execFileSync(process.execPath, ['scripts/release-train.mjs', 'check'], {
     cwd: root,
     encoding: 'utf8',
   });
-  assert.match(output, /PASS all public release packages and dependency pins aligned/);
+  assert.match(output, /PASS independent package versions, explicit coordination, and public dependency boundaries/);
+});
+
+
+test('independently versioned packages do not have to match the root SDK version', () => {
+  const rootPackage = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const procedures = JSON.parse(readFileSync(path.join(root, 'packages/primetech-procedures/package.json'), 'utf8'));
+  const scene = JSON.parse(readFileSync(path.join(root, 'packages/iamscene/package.json'), 'utf8'));
+  assert.notEqual(procedures.version, rootPackage.version);
+  assert.notEqual(scene.version, rootPackage.version);
+  const output = execFileSync(process.execPath, ['scripts/release-train.mjs', 'check'], { cwd: root, encoding: 'utf8' });
+  assert.match(output, /coordinated 0/);
 });
 
 test('release train check ignores stale installed copies under nested node_modules', () => {
@@ -28,7 +39,7 @@ test('release train check ignores stale installed copies under nested node_modul
     mkdirSync(pkgDir, { recursive: true });
     writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: '@inneranimalmedia/agentsam-sdk', version: '0.0.1' }));
     const output = execFileSync(process.execPath, ['scripts/release-train.mjs', 'check'], { cwd: root, encoding: 'utf8' });
-    assert.match(output, /PASS all public release packages and dependency pins aligned/);
+    assert.match(output, /PASS independent package versions, explicit coordination, and public dependency boundaries/);
   } finally {
     rmSync(nm, { recursive: true, force: true });
     if (hadExistingInstall) renameSync(backup, nm);
@@ -48,7 +59,7 @@ test('OCCT and viewer are public npm packages consumed through registry pins', (
   assert.equal(occt.publishConfig?.access, 'public');
   assert.equal(occt.license, 'FSL-1.1-MIT');
   assert.equal(samsketch.private, true);
-  // Exact version pins (never file:), kept equal to the packages the app links by the release train.
+  // This app explicitly declares the registry versions it consumes; release checks never rewrite these pins.
   assert.equal(samsketch.dependencies['@inneranimalmedia/agentsam-occt'], occt.version);
   assert.equal(samsketch.dependencies['@inneranimalmedia/agentsam-3d-viewer'], viewer.version);
   assert.match(cadFrontend.dependencies['@inneranimalmedia/agentsam-3d-viewer'], /^\d+\.\d+\.\d+$/);
@@ -75,16 +86,16 @@ test('release policy rejects a public package that depends on a private workspac
 });
 
 
-test('independent ecommerce product publication follows the coordinated SDK release version', () => {
+test('Ecommerce has its own release workflow and is excluded from the SDK release group', () => {
   const manifest = JSON.parse(readFileSync(path.join(root, 'apps/ecommerce-cms-agentsam/package.json'), 'utf8'));
   const sdkManifest = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-  assert.equal(manifest.version, sdkManifest.version);
+  assert.equal(manifest.releaseTrain, 'external');
   assert.notEqual(manifest.name, sdkManifest.name);
   assert.equal(manifest.publishConfig?.access, 'public');
   const check = execFileSync(process.execPath, ['scripts/release-train.mjs', 'check'], {
     cwd: root, encoding: 'utf8',
   });
-  assert.match(check, /PASS all public release packages and dependency pins aligned/);
+  assert.match(check, /PASS independent package versions, explicit coordination, and public dependency boundaries/);
 });
 
 
@@ -97,12 +108,13 @@ test('Completeful can release independently without bumping every SDK package', 
   const check = execFileSync(process.execPath, ['scripts/release-train.mjs', 'check'], {
     cwd: root, encoding: 'utf8',
   });
-  assert.match(check, /PASS all public release packages and dependency pins aligned/);
+  assert.match(check, /PASS independent package versions, explicit coordination, and public dependency boundaries/);
   const nextVersion = sdk.version.replace(/(\d+)$/, (_, patch) => String(Number(patch) + 1));
   const alignPreview = execFileSync(process.execPath, [
     'scripts/release-train.mjs', 'align', nextVersion, '--dry-run',
   ], { cwd: root, encoding: 'utf8' });
-  assert.match(alignPreview, /WOULD ALIGN @inneranimalmedia\/agentsam-sdk@/);
+  assert.match(alignPreview, /Independent packages and their dependency ranges were left untouched/);
+  assert.doesNotMatch(alignPreview, /WOULD ALIGN @inneranimalmedia\/agentsam-sdk@/);
   assert.doesNotMatch(alignPreview, /WOULD ALIGN @inneranimalmedia\/agentsam-provider-completeful@/);
   assert.doesNotMatch(alignPreview, /WOULD ALIGN @inneranimalmedia\/samsketch@/);
 });
