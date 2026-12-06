@@ -406,7 +406,8 @@ async function persistConnectorGrant(env, userId, def, tokens, profile, requeste
     ...(def.kind === "github" ? {
       github_account_id:profile.githubAccountId || null,
       identity_source:"github_user_oauth",
-      scope_provenance:tokenScopes ? "token_response" : "request_equivalence",
+      scope_provenance:"identity_only",
+      oauth_scopes_authoritative:false,
       app_permissions_source:"github_app_installation_api",
     } : {
       scope_provenance:tokenScopes ? "token_response" : "request_equivalence",
@@ -486,7 +487,6 @@ export async function completeConnectorOAuth(request, env) {
       console.warn("github_app_installation_sync_failed", {
         accountId: clean(pending.account_id),
         pluginInstallationId: savedGrant.installation_id,
-      userAccessToken: tokens.access_token,
         code: sync.code || "github_app_installation_sync_failed",
       });
     }

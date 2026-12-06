@@ -71,7 +71,7 @@ export async function resolveGitHubWebhookRegistration(DB, { hookId, appId, endp
   return { ok: true, webhook };
 }
 
-export async function resolveGitHubPluginInstallation(DB, accountId, clientId, installationAccount = {}) {
+export async function resolveGitHubPluginInstallation(DB, accountId, clientId, installationAccount = {}, installation = {}) {
   const owner = clean(accountId);
   const oauthClientId = clean(clientId);
   if (!DB?.prepare || !owner || !oauthClientId) return { ok: false, code: "github_plugin_installation_context_invalid" };
@@ -82,7 +82,7 @@ export async function resolveGitHubPluginInstallation(DB, accountId, clientId, i
       JOIN agentsam_plugins p ON p.id = i.plugin_id
       JOIN agentsam_plugin_oauth_grants g
         ON g.installation_id = i.id AND g.account_id = i.account_id
-       AND g.provider_key = 'github'
+       AND g.provider_key = 'github' AND g.grant_kind = 'provider'
      WHERE i.account_id = ?
        AND p.plugin_key = 'github' AND p.provider_key = 'github' AND p.plugin_kind = 'oauth'
        AND i.enabled = 1 AND i.setup_status = 'connected'
@@ -96,14 +96,31 @@ export async function resolveGitHubPluginInstallation(DB, accountId, clientId, i
   const account = object(installationAccount);
   const accountIdValue = positiveInteger(account.id);
   const accountLogin = clean(account.login).toLowerCase();
-  const exact = rows.find(row => {
+  const installId = positiveInteger(installation.id);
+  const appId = positiveInteger(installation.app_id);
+  // Match the verified installation snapshot first: ordinary GitHub events
+  // may omit installation.account, and an organization is not a user login.
+  const snapshots = installId && appId ? rows.filter(row => {
+    const scope = parseObject(row.resource_scope_json);
+    return Array.isArray(scope.github_app_installations) && scope.github_app_installations.some(item =>
+      positiveInteger(item.id) === installId && positiveInteger(item.app_id) === appId);
+  }) : [];
+  if (snapshots.length === 1) return { ok: true, owner: snapshots[0], matchedProviderAccount: true };
+  if (snapshots.length > 1) return { ok: false, code: 'github_installation_account_ambiguous' };
+  // Bootstrap a personal installation only from a consistent connected user
+  // identity. Never use the sender of an unrelated organization event.
+  if (clean(account.type).toLowerCase() === "organization") return { ok: false, code: "github_installation_snapshot_missing" };
+  const exact = rows.filter(row => {
     const metadata = parseObject(row.grant_metadata_json);
     const login = clean(row.provider_account_id || metadata.provider_account_id || metadata.github_login || row.instance_key).toLowerCase();
     const githubId = positiveInteger(metadata.github_account_id);
-    return (accountIdValue && githubId === accountIdValue) || (accountLogin && login === accountLogin);
+    if (accountIdValue && githubId && accountIdValue !== githubId) return false;
+    if (accountLogin && login && accountLogin !== login) return false;
+    return Boolean((accountIdValue && githubId === accountIdValue) || (accountLogin && login === accountLogin));
   });
-  if (!exact) return { ok: false, code: 'github_plugin_installation_account_mismatch' };
-  return { ok: true, owner: exact, matchedProviderAccount: true };
+  if (exact.length > 1) return { ok: false, code: 'github_installation_account_ambiguous' };
+  if (!exact.length) return { ok: false, code: 'github_plugin_installation_account_mismatch' };
+  return { ok: true, owner: exact[0], matchedProviderAccount: true };
 }
 
 async function updateWebhookRegistrationFromDelivery(DB, webhook, {
@@ -335,7 +352,7 @@ function jsonResponse(body, status = 200) {
 }
 
 async function recordUnassignedDelivery(env, {
-  deliveryId, eventType, payload, headers, status = "ignored",
+  deliveryId, eventType, payload, headers, appId = null, status = "ignored",
   reasonCode = null, reasonMessage = null, now = Math.floor(Date.now() / 1000),
 }) {
   const retention = status === "ignored"
@@ -346,7 +363,7 @@ async function recordUnassignedDelivery(env, {
     account_resolution: reasonCode ? "unassigned" : "not_required",
     reason_code: reasonCode,
     hook_id: clean(headers?.["x-github-hook-id"]) || null,
-    app_id: positiveInteger(payload?.installation?.app_id),
+    app_id: positiveInteger(appId) || positiveInteger(payload?.installation?.app_id),
     installation_id: positiveInteger(payload?.installation?.id),
     action: clean(payload?.action) || null,
   };
@@ -438,7 +455,7 @@ async function retryRecoveredDelivery(env, {
      WHERE account_id = ? AND provider = 'github' AND dedupe_key = ?
      LIMIT 1
   `).bind(accountId, "delivery:" + deliveryId).first();
-  if (!existing?.id || existing.status !== "ignored") return null;
+  if (!existing?.id || !["ignored", "failed"].includes(existing.status)) return null;
   const previousMetadata = parseObject(existing.metadata_json);
   const wasRecovered = previousMetadata.recovered_from_unassigned === true
     || Number(previousMetadata.recovered_from_unassigned) === 1;
@@ -448,7 +465,7 @@ async function retryRecoveredDelivery(env, {
     "github_installation_snapshot_missing",
     "github_webhook_registration_unmapped",
   ]);
-  if (!wasRecovered && !recoverableCodes.has(clean(existing.error_code))) return null;
+  if (existing.status !== "failed" && !wasRecovered && !recoverableCodes.has(clean(existing.error_code))) return null;
   const nextMetadata = {
     ...previousMetadata,
     ...metadata,
@@ -467,10 +484,10 @@ async function retryRecoveredDelivery(env, {
            error_code = NULL, error_message = NULL, processing_error = NULL,
            processed_at_unix = NULL,
            payload_expires_at_unix = ?, expires_at_unix = ?
-     WHERE id = ? AND account_id = ? AND status = 'ignored'
+     WHERE id = ? AND account_id = ? AND status = ?
   `).bind(
     JSON.stringify(payload), JSON.stringify(headers), JSON.stringify(nextMetadata),
-    now + 7 * DAY_SECONDS, now + 30 * DAY_SECONDS, existing.id, accountId,
+    now + 7 * DAY_SECONDS, now + 30 * DAY_SECONDS, existing.id, accountId, existing.status,
   ).run();
   const changes = Number(result?.meta?.changes ?? result?.changes ?? 0);
   if (changes !== 1) return null;
@@ -537,7 +554,7 @@ export async function handleGitHubAppWebhook(request, env) {
   });
   if (!registration.ok) {
     const recorded = await recordUnassignedDelivery(env, {
-      deliveryId, eventType, payload, headers, status: "ignored",
+      deliveryId, eventType, payload, headers, appId: expectedAppId, status: "ignored",
       reasonCode: registration.code,
       reasonMessage: "The signed GitHub delivery could not be matched to an account-owned App webhook registration.",
       now,
@@ -553,8 +570,19 @@ export async function handleGitHubAppWebhook(request, env) {
   const accountId = webhook.account_id;
   await updateWebhookRegistrationFromDelivery(env.DB, webhook, { deliveryId, eventType, payload, now });
   const pluginResolution = installationId
-    ? await resolveGitHubPluginInstallation(env.DB, accountId, env.GITHUB_CLIENT_ID, payload.installation?.account)
+    ? await resolveGitHubPluginInstallation(env.DB, accountId, env.GITHUB_CLIENT_ID, payload.installation?.account, { ...payload.installation, app_id: expectedAppId })
     : { ok: false, code: "github_installation_missing" };
+  // A shared App webhook proves the sender, not ownership of every installation.
+  if (installationId && !pluginResolution.ok) {
+    const recorded = await recordUnassignedDelivery(env, {
+      deliveryId, eventType, payload, headers, appId: expectedAppId, status: "ignored",
+      reasonCode: pluginResolution.code,
+      reasonMessage: "The signed installation could not be matched to the account's connected GitHub identity.", now,
+    });
+    if (!recorded.ok) return jsonResponse({ ok: false, error: recorded.code }, 503);
+    return jsonResponse({ ok: true, received: true, processed: false, ignored: true,
+      duplicate: recorded.duplicate, reason: pluginResolution.code, eventId: recorded.id }, 202);
+  }
   const metadata = {
     receiver: "github-app",
     hook_id: hookId,
