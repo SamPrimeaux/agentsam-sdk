@@ -29,3 +29,5 @@ For this release, each template is a standalone prebuilt document. Sequence rela
 5. Open Design Canvas → Templates → Docs → Brand Development and create a copy of each document.
 
 Created documents continue through the existing `/api/work/canvases` persistence path. This pack does not create a second document table or workflow engine.
+
+The nine versioned cover.svg assets use the same R2 authority as the corresponding document. Upload and verify the cover objects before applying migration 1455. Account-owned copies and revisions continue through the shared catalog CRUD routes.
