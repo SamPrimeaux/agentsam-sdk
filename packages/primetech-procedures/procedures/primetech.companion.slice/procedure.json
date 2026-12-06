@@ -1,0 +1,99 @@
+{
+  "schema": "inneranimalmedia.primetech.procedure.v1",
+  "id": "primetech.companion.slice",
+  "version": "1.0.0",
+  "summary": "Cut a generated animation strip or grid for one state into named, transparent, uniformly scaled, ground-aligned frames.",
+  "effect": "project_write",
+  "capabilities": [
+    "primetech.companion.slice"
+  ],
+  "runtime": {
+    "kind": "sam_operation",
+    "operation": "primetech.companion.slice"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "state",
+      "sourcePath"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+      },
+      "companionDir": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      },
+      "state": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+      },
+      "sourcePath": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      },
+      "cols": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 24
+      },
+      "rows": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 24
+      },
+      "inset": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 200
+      },
+      "tolerance": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 120
+      },
+      "margin": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 0.3
+      },
+      "align": {
+        "type": "string",
+        "enum": [
+          "bottom",
+          "center"
+        ]
+      },
+      "scale": {
+        "type": "number",
+        "minimum": 0.01,
+        "maximum": 20
+      }
+    },
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "ok"
+    ],
+    "additionalProperties": true
+  },
+  "verification": {
+    "kind": "output_schema"
+  },
+  "flags": {
+    "network": false,
+    "physical_hardware": false,
+    "requires_operator_review": true
+  }
+}

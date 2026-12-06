@@ -7,6 +7,7 @@ PrimeTech Procedures is **not** another agent, scheduler, terminal, shell provid
 ## Package and plugin distribution
 
 - `agentsam.package.json` is the AgentSam package-install manifest and is included in the npm tarball.
+- `plugin.json` is the single source for plugin identity, branding and listing copy, and `package.json` owns version, license and repository. `npm run sync:plugin` regenerates `.codex-plugin/plugin.json` (OpenAI/Codex/ChatGPT) and `.claude-plugin/plugin.json` (Claude); `npm test` fails if they drift. Never edit the generated files.
 - `plugin.json` is the portable Agent Plugins 1.0 manifest. It packages the same ten canonical `skills/` workflows for OpenAI-compatible skill hosts; implicit skill invocation is enabled in `agents/openai.yaml`.
 - The `skills/` directory is the single source of truth. AgentSam-specific `agentsam.skill.json` metadata remains beside each portable `SKILL.md`; the OpenAI plugin consumes those same `SKILL.md` files rather than maintaining a second copy.
 - The OpenAI distribution is intentionally skills-first and has no `mcp.json`: it does not advertise a remote PrimeTech tool server that does not yet exist. ChatGPT uses the host's available tools; the local AgentSam CLI remains the execution host for the packaged procedure runner. Build an approval-ready plugin update archive with `python3 scripts/package-openai-plugin.py`.
@@ -142,6 +143,20 @@ The package now includes a real creative-production runtime, not just category n
 
 | Procedure | Production result |
 |---|---|
+| primetech.iconset.build | Full icon set from one master for any brand: N colorways with a color per facet, bare/circle/squircle/square, SVG and PNG sizes, transparency checks, optional labeled board |
+| primetech.sheet.render | Labeled grid board from data (rows of images with checker or colored backdrops) with outlined text from a project font |
+| primetech.companion.plan | Canonical companion spec: profile, states, frame names and consistent per-state generation prompts |
+| primetech.companion.slice | Generated strip or grid cut into named, transparent, uniformly scaled, ground-aligned frames |
+| primetech.companion.validate | Frame presence, size, transparency, margins and drift checks with a written record |
+| primetech.companion.sheet | Production sheet (profile, traits, metadata, naming, state-by-frame map) rendered from spec and frames |
+| primetech.lockup.build | Horizontal or stacked lockup SVG from the brand mark and wordmark |
+| primetech.brand.export | favicon.svg/ico/png, apple-touch, Android and maskable icons, social avatar, OG/Twitter/LinkedIn banners (light and dark), mono variants, head snippet, PWA icon manifest |
+| primetech.raster.transform | Ordered raster edits (background removal that keeps interior areas, trim, pad, square, resize, flatten, recolor) into a new file; source untouched |
+| primetech.layout.render | One design document rendered to many formats (OG, Instagram post/story, banners, thumbnails) with outlined auto-fit text and per-format overrides |
+| primetech.mark.propose | Several candidate marks sanitized, fitted and ranked on a contact sheet (light, dark, 32px, 16px), optionally beside a reference raster; creates a mark when none exists |
+| primetech.mark.select | Promotes one candidate to brand/<brand>/<brand>-mark.svg with provenance, review status and previous checksum |
+| primetech.wordmark.build | Brand text outlined from a project font into a prepared vector wordmark (no live text) |
+| primetech.svg.prepare | Sanitized, optimized, centered SVG master (any source, including AI-generated), palette with contrast ratios, 16/32/256px previews and legibility findings; source never modified |
 | primetech.icon-family.build | 24 editable SVG variants across three shapes and eight named colorways, plus PNGs at requested raster sizes and a checksummed manifest |
 | primetech.typeface.package | Validated Typeface Studio source, reparsed static TTF, specimen HTML, and source package |
 | primetech.sprite-atlas.build | Transparent PNG atlas, ordered frame metadata, and a controllable HTML preview |

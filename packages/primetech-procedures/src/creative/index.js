@@ -6,3 +6,11 @@ export { RESPONSIVE_QA_DEVICE_PROFILES, validateResponsiveQaWorkflow, runRespons
 export { buildDesignSystemPackage } from './design-system.js';
 export { packageCreativeAssets } from './asset-package.js';
 export { buildEpubPackage } from './ebook.js';
+export { prepareSvg } from './svg-prepare.js';
+export { proposeMarks, selectMark, buildWordmark } from './mark-studio.js';
+export { buildLockup, exportBrandAssets } from './brand-assets.js';
+export { transformRaster, RASTER_OPERATIONS } from './raster-transform.js';
+export { renderLayout, FORMAT_PRESETS } from './layout.js';
+export { buildIconSet, ICONSET_SHAPES, ICONSET_DEFAULT_SIZES } from './iconset.js';
+export { renderSheet } from './sheet.js';
+export { planCompanion, sliceCompanionFrames, validateCompanion, renderCompanionSheet, normalizeCompanionSpec, companionPrompts, frameName, COMPANION_DEFAULT_STATES } from './companion.js';

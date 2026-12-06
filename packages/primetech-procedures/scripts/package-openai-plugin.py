@@ -14,13 +14,13 @@ def main() -> int:
     package_root = Path(__file__).resolve().parents[1]
     repo_root = package_root.parents[1]
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, default=repo_root / 'primetech-design-studio-0.3.0.zip')
+    parser.add_argument('--output', type=Path, default=None)
     args = parser.parse_args()
-    output = args.output.expanduser().resolve()
+    plugin = json.loads((package_root / 'plugin.json').read_text())
+    output = (args.output or repo_root / f"{plugin['name']}-{plugin['version']}.zip").expanduser().resolve()
     if output == package_root or package_root in output.parents:
         raise SystemExit('Output archive must be outside the npm package directory.')
 
-    plugin = json.loads((package_root / 'plugin.json').read_text())
     codex = json.loads((package_root / '.codex-plugin' / 'plugin.json').read_text())
     interface = plugin['extensions']['com.openai']['interface']
     if plugin['name'] != 'primetech-design-studio' or codex['name'] != plugin['name']:

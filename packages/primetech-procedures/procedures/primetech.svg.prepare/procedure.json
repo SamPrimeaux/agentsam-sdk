@@ -1,0 +1,61 @@
+{
+  "schema": "inneranimalmedia.primetech.procedure.v1",
+  "id": "primetech.svg.prepare",
+  "version": "1.0.0",
+  "summary": "Sanitize, optimize and fit an SVG master (including AI-generated marks) to a clean centered viewBox with palette contrast and 16px legibility evidence, without altering the source.",
+  "effect": "project_write",
+  "capabilities": [
+    "primetech.svg.prepare"
+  ],
+  "runtime": {
+    "kind": "sam_operation",
+    "operation": "primetech.svg.prepare"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "sourceSvgPath"
+    ],
+    "properties": {
+      "sourceSvgPath": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      },
+      "outputDir": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      },
+      "padding": {
+        "type": "number",
+        "minimum": 0,
+        "maximum": 0.4
+      },
+      "square": {
+        "type": "boolean"
+      }
+    },
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "ok"
+    ],
+    "additionalProperties": true
+  },
+  "verification": {
+    "kind": "output_schema"
+  },
+  "flags": {
+    "network": false,
+    "physical_hardware": false,
+    "requires_operator_review": true
+  }
+}

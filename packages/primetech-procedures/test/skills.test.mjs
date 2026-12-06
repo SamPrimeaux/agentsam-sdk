@@ -12,7 +12,7 @@ const knownTools = [
   'moviemode_render','moviemode_export',
 ];
 const knownOperations = [
-  'primetech.icon-family.build','primetech.typeface.package','primetech.sprite-atlas.build',
+  'primetech.iconset.build','primetech.sheet.render','primetech.companion.plan','primetech.companion.slice','primetech.companion.validate','primetech.companion.sheet','primetech.lockup.build','primetech.brand.export','primetech.raster.transform','primetech.layout.render','primetech.mark.propose','primetech.mark.select','primetech.wordmark.build','primetech.svg.prepare','primetech.icon-family.build','primetech.typeface.package','primetech.sprite-atlas.build',
   'primetech.visuals.compare','primetech.design-system.package','primetech.assets.package',
   'primetech.ebook.package','primetech.production-board.manage',
   'primetech.media.image.ocr','primetech.media.image.analyze',

@@ -1,0 +1,93 @@
+{
+  "schema": "inneranimalmedia.primetech.procedure.v1",
+  "id": "primetech.raster.transform",
+  "version": "1.0.0",
+  "summary": "Apply ordered deterministic edits to a raster (background removal that keeps interior areas, trim, pad, square, resize, flatten, recolor) into a new file; the source is never modified.",
+  "effect": "project_write",
+  "capabilities": [
+    "primetech.raster.transform"
+  ],
+  "runtime": {
+    "kind": "sam_operation",
+    "operation": "primetech.raster.transform"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "sourcePath",
+      "operations"
+    ],
+    "properties": {
+      "sourcePath": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      },
+      "outputPath": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "png",
+          "webp",
+          "jpeg"
+        ]
+      },
+      "quality": {
+        "type": "integer",
+        "minimum": 40,
+        "maximum": 100
+      },
+      "operations": {
+        "type": "array",
+        "minItems": 1,
+        "maxItems": 12,
+        "items": {
+          "type": "object",
+          "required": [
+            "op"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "trim",
+                "resize",
+                "pad",
+                "square",
+                "flatten",
+                "removeBackground",
+                "recolor"
+              ]
+            }
+          },
+          "additionalProperties": true
+        }
+      }
+    },
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "ok"
+    ],
+    "additionalProperties": true
+  },
+  "verification": {
+    "kind": "output_schema"
+  },
+  "flags": {
+    "network": false,
+    "physical_hardware": false,
+    "requires_operator_review": true
+  }
+}

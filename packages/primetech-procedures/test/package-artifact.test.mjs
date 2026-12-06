@@ -21,6 +21,7 @@ test('npm tarball includes AgentSam and OpenAI manifests, skills, and TypeScript
     'plugin.json',
     'agents/openai.yaml',
     '.codex-plugin/plugin.json',
+    '.claude-plugin/plugin.json',
     'assets/architect-icon.svg',
     'assets/primetech-design-studio.svg',
     'companion.json',
@@ -41,7 +42,7 @@ test('npm tarball includes AgentSam and OpenAI manifests, skills, and TypeScript
   assert.equal(manifest.version, npmPackage.version, 'agentsam.package.json version must match the npm package version');
   const plugin = JSON.parse(fs.readFileSync(path.join(packageRoot, 'plugin.json'), 'utf8'));
   assert.equal(plugin.name, 'primetech-design-studio');
-  assert.equal(plugin.version, '0.3.0');
+  assert.equal(plugin.version, npmPackage.version, 'plugin.json version is generated from package.json');
   const codexPlugin = JSON.parse(fs.readFileSync(path.join(packageRoot, '.codex-plugin', 'plugin.json'), 'utf8'));
   assert.equal(codexPlugin.name, plugin.name);
   assert.equal(codexPlugin.version, plugin.version);
@@ -65,7 +66,7 @@ test('npm tarball includes AgentSam and OpenAI manifests, skills, and TypeScript
 
 test('OpenAI plugin archive contains the ten canonical skills without AgentSam-only manifests or a fake MCP endpoint', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'primetech-plugin-'));
-  const archivePath = path.join(tempDir, 'primetech-design-studio-0.3.0.zip');
+  const archivePath = path.join(tempDir, 'primetech-design-studio.zip');
   try {
     const build = spawnSync('python3', [
       path.join(packageRoot, 'scripts', 'package-openai-plugin.py'), '--output', archivePath,
@@ -74,7 +75,7 @@ test('OpenAI plugin archive contains the ten canonical skills without AgentSam-o
     const summary = JSON.parse(build.stdout);
     assert.equal(summary.plugin, 'primetech-design-studio');
     assert.equal(summary.display_name, 'PrimeTech Design Studio');
-    assert.equal(summary.version, '0.3.0');
+    assert.equal(summary.version, JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8')).version);
     assert.equal(summary.skills, 10);
     assert.equal(summary.uploaded, false);
 

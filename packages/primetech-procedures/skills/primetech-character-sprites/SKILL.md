@@ -13,13 +13,13 @@ Clarify role, personality, visual identity, proportions, references, style, requ
 Choose the correct path. A 2D sprite request does not require a 3D model; a 3D companion request does not automatically require CAD. Establish a canonical character reference first.
 
 ## Workflow
-1. Define identity: silhouette, palette, face, distinctive features, materials and non-negotiable traits.
+1. Define identity: silhouette, palette, face, distinctive features, materials and non-negotiable traits. Record it with primetech.companion.plan, which writes the spec, exact frame filenames and the per-state generation prompts.
 2. Create a turnaround or pose reference where consistency requires it.
-3. For 2D, generate or illustrate individual states and frames with transparent backgrounds and consistent scale.
+3. For 2D, generate one strip per state with imgx_generate_image or illustration_create, attaching the approved reference image and using the planned prompt. Cut each strip with primetech.companion.slice, then check the pack with primetech.companion.validate and regenerate any state it flags.
 4. For 3D, use active Meshy tools: text-to-3D, image-to-3D or multi-image-to-3D; retain task IDs and inspect status.
 5. Use Meshy rigging and animation only when the model and requested output support them. Render or export with MovieMode where appropriate.
 6. Order 2D frames and run primetech.sprite-atlas.build for atlas, metadata and controllable preview.
-7. Track stages and approvals with primetech.production-board.manage; compare final render or atlas to the canonical reference.
+7. Track stages and approvals with primetech.production-board.manage; compare final render or atlas to the canonical reference. Render the review board with primetech.companion.sheet.
 
 ## Artifact contract
 Deliver identity/reference sheet, approved source images, individual frames, sprite atlas, frame metadata, preview and requested 3D model, rig, animation or render exports. Record hashes and provider task identifiers.

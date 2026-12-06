@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "package": "@inneranimalmedia/primetech-procedures",
   "id": "primetech-character-sprites",
-  "name": "PrimeTech \u00b7 Character and sprite production",
+  "name": "PrimeTech · Character and sprite production",
   "description": "Create consistent character and pet identities, 2D sprite sheets, 3D companion assets, rigging and animation deliverables.",
   "icon": "smile",
   "slash": {
@@ -27,6 +27,10 @@
       "moviemode_export"
     ],
     "operations": [
+      "primetech.companion.plan",
+      "primetech.companion.slice",
+      "primetech.companion.validate",
+      "primetech.companion.sheet",
       "primetech.sprite-atlas.build",
       "primetech.visuals.compare",
       "primetech.assets.package",

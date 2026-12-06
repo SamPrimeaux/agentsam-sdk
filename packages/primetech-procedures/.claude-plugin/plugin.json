@@ -1,0 +1,30 @@
+{
+  "name": "primetech-design-studio",
+  "version": "2.6.22",
+  "description": "PrimeTech Design Studio is an agent-native creative-production system for brand identity and kits, icon families, custom type and letterforms, character and pet identities, sprite atlases, design systems, high-fidelity UI/UX flows and interactive demos, visual quality assurance, creative asset packaging, and digital publishing and evidence-based media intelligence. Its ten reusable skills guide evidence-based briefs, design rationale, meaningful iteration, approval, production checks and usable deliverables. Use the tools available in the current host and AgentSam PrimeTech procedures; external design providers are optional handoffs, not required dependencies.",
+  "author": {
+    "name": "Sam Primeaux",
+    "url": "https://inneranimalmedia.com"
+  },
+  "keywords": [
+    "PrimeTech",
+    "creative production",
+    "brand identity",
+    "iconography",
+    "type design",
+    "character sprites",
+    "design systems",
+    "UI/UX",
+    "visual QA",
+    "digital publishing",
+    "interactive demos",
+    "creative asset packaging",
+    "media intelligence",
+    "OCR",
+    "video analysis",
+    "audio transcription"
+  ],
+  "homepage": "https://inneranimalmedia.com",
+  "repository": "https://github.com/SamPrimeaux/agentsam-sdk",
+  "license": "FSL-1.1-MIT"
+}
