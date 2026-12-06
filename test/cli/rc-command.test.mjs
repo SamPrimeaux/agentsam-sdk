@@ -76,3 +76,12 @@ test('RC rejects malformed machine identifiers and incomplete tunnel setup', asy
   await assert.rejects(runRc(['machines', 'rotate', '--connection', 'not-a-connection'], h.options), /requires --connection/);
   await assert.rejects(runRc(['machines', 'tunnel', '--connection', 'conn_1', '--url', 'https://tunnel.example.test'], h.options), /requires --provider/);
 });
+
+
+test('RC creates a named sandbox runtime on an existing machine without changing its identity', async () => {
+  const h = harness({ ok: true, instanceId: 'tinst_existing', connectionId: 'conn_123', code: 'agsm-once' });
+  await runRc(['machines','create','--instance-id','tinst_existing','--runtime-name','build','--lane','sandbox','--substrate','container'], h.options);
+  assert.deepEqual(h.calls[0].body, { name: '', executionLane: 'sandbox', substrate: 'container', instanceId: 'tinst_existing', runtimeName: 'build' });
+  await assert.rejects(runRc(['machines','create','--lane','sandbox','--substrate','host'], h.options), /isolated|container/);
+  assert.equal(h.calls.length, 1);
+});

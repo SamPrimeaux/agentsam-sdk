@@ -7,13 +7,15 @@ const line = (write, value = '') => write(`${value}\n`);
 
 function parse(args = []) {
   const [resource = 'machines', action = 'list', ...rest] = args.filter((arg) => arg !== '--json');
-  const flags = { json: args.includes('--json'), service: false, host: '', name: '', lane: 'local', substrate: 'host', connection: '', endpointUrl: '', priority: null, tunnelProvider: '', tunnelUrl: '', active: null, isDefault: null };
+  const flags = { json: args.includes('--json'), service: false, host: '', name: '', lane: '', instanceId: '', runtimeName: '', substrate: 'host', connection: '', endpointUrl: '', priority: null, tunnelProvider: '', tunnelUrl: '', active: null, isDefault: null };
   const positionals = [];
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
     if (arg === '--service') flags.service = true;
     else if (arg === '--host') flags.host = String(rest[++i] || '').trim();
     else if (arg === '--name') flags.name = String(rest[++i] || '').trim();
+    else if (arg === '--instance-id') flags.instanceId = String(rest[++i] || '').trim();
+    else if (arg === '--runtime-name') flags.runtimeName = String(rest[++i] || '').trim();
     else if (arg === '--lane') flags.lane = String(rest[++i] || '').trim().toLowerCase();
     else if (arg === '--substrate') flags.substrate = String(rest[++i] || '').trim().toLowerCase();
     else if (arg === '--connection') flags.connection = String(rest[++i] || '').trim();
@@ -31,8 +33,9 @@ function parse(args = []) {
   if (!flags.connection && positionals[0]) flags.connection = positionals[0];
   if (!['machines', 'machine'].includes(resource)) throw new Error(`unknown rc resource: ${resource}`);
   if (!['list', 'create', 'update', 'rotate', 'revoke', 'remove', 'tunnel'].includes(action)) throw new Error(`unknown rc machines action: ${action}`);
-  if (!['local', 'remote'].includes(flags.lane)) throw new Error('machine lane must be local or remote');
-  if (!['host', 'vm', 'container'].includes(flags.substrate)) throw new Error('machine substrate must be host, vm, or container');
+  if (flags.lane && !['local', 'remote', 'sandbox'].includes(flags.lane)) throw new Error('machine lane must be local, remote, or sandbox');
+  if (!['host', 'vm', 'container', 'sandbox'].includes(flags.substrate)) throw new Error('machine substrate must be host, vm, container, or sandbox');
+  if (action === 'create' && flags.lane === 'sandbox' && flags.substrate === 'host') throw new Error('Sandbox execution requires a container, VM, or sandbox substrate.');
   if (flags.priority !== null && (!Number.isInteger(flags.priority) || flags.priority < 0 || flags.priority > 10000)) throw new Error('priority must be an integer between 0 and 10000');
   if (action !== 'list' && action !== 'create' && !/^conn_[a-z0-9]+$/i.test(flags.connection)) throw new Error(`agentsam rc machines ${action} requires --connection <conn_id>`);
   if (action === 'tunnel' && flags.tunnelUrl && !flags.tunnelProvider) throw new Error('tunnel --url requires --provider');
@@ -93,7 +96,7 @@ export async function runRc(argv = [], options = {}) {
   const write = options.write || ((value) => process.stdout.write(value));
   if (argv.includes('--help') || argv.includes('-h') || argv[0] === 'help') {
     line(write, 'agentsam rc machines list [--service] [--json]');
-    line(write, 'agentsam rc machines create [--name <label>] [--lane local|remote] [--substrate host|vm|container]');
+    line(write, 'agentsam rc machines create [--name <label>] [--lane local|remote|sandbox] [--substrate host|vm|container|sandbox] [--instance-id <id>] [--runtime-name <name>]');
     line(write, 'agentsam rc machines update --connection <conn_id> [--name <label>] [--active|--inactive] [--default|--not-default] [--priority N]');
     line(write, 'agentsam rc machines rotate|revoke|remove --connection <conn_id>');
     line(write, 'agentsam rc machines tunnel --connection <conn_id> --provider <id> --url <https-url>');
@@ -118,8 +121,10 @@ export async function runRc(argv = [], options = {}) {
   if (action === 'create') {
     const result = await request('/api/machines', 'POST', {
       name: flags.name,
-      executionLane: flags.lane,
+      executionLane: flags.lane || 'local',
       substrate: flags.substrate,
+      ...(flags.instanceId ? { instanceId: flags.instanceId } : {}),
+      ...(flags.runtimeName ? { runtimeName: flags.runtimeName } : {}),
     }, parsed, options);
     if (flags.json) line(write, JSON.stringify(result, null, 2));
     else write(renderPairing(result, host));
@@ -129,12 +134,13 @@ export async function runRc(argv = [], options = {}) {
   if (action === 'update') {
     const body = {
       ...(flags.name ? { name: flags.name } : {}),
+      ...(flags.lane ? { executionLane: flags.lane } : {}),
       ...(flags.active !== null ? { isActive: flags.active } : {}),
       ...(flags.isDefault !== null ? { isDefault: flags.isDefault } : {}),
       ...(flags.priority !== null ? { priority: flags.priority } : {}),
       ...(flags.endpointUrl ? { endpointUrl: flags.endpointUrl } : {}),
     };
-    if (!Object.keys(body).length) throw new Error('update requires at least one of --name, --active, --inactive, --default, --not-default, --priority, or --endpoint-url');
+    if (!Object.keys(body).length) throw new Error('update requires at least one of --name, --lane, --active, --inactive, --default, --not-default, --priority, or --endpoint-url');
     const result = await request(`/api/machines/${id}`, 'PATCH', body, parsed, options);
     if (flags.json) line(write, JSON.stringify(result, null, 2));
     else line(write, '  ✓ Machine updated');

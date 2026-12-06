@@ -73,11 +73,11 @@ test('adding the AgentSam daemon to an existing machine reuses its instance iden
   const { sqlite, env } = fixture();
   const instanceId = 'tinst_existing_mac';
   sqlite.prepare(`INSERT INTO terminal_instances(id,account_id,name,provider,substrate,provider_product,status,metadata_json)
-    VALUES (?,?,'Sam iMac','execos','host','execos','ready','{}')`).run(instanceId, 'acct-a');
+    VALUES (?,?,'Example Workstation','execos','host','execos','ready','{}')`).run(instanceId, 'acct-a');
   sqlite.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_default,is_active,priority,provider_metadata_json)
-    VALUES ('conn_mac_execos','acct-a',?,'Sam iMac','execos_legacy','user_hosted_tunnel','platform_bridge',1,1,10,'{}')`).run(instanceId);
+    VALUES ('conn_mac_execos','acct-a',?,'Example Workstation','execos_legacy','user_hosted_tunnel','platform_bridge',1,1,10,'{}')`).run(instanceId);
   const enrollment = await mintMachineEnrollment(env, 'acct-a', {
-    instanceId, name: 'Sam iMac', executionLane: 'local', substrate: 'host',
+    instanceId, name: 'Example Workstation', executionLane: 'local', substrate: 'host',
   });
   assert.equal(enrollment.instanceId, instanceId);
   assert.equal(enrollment.attachedToExistingMachine, true);
@@ -124,7 +124,7 @@ test('redeem provisions a Vault runtime token without inventing a transport when
 
 test('machine updates persist execution lanes and move the default within that lane', async () => {
   const { env, sqlite } = fixture();
-  const local = await mintMachineEnrollment(env, 'acct-a', { name: 'Sam iMac', executionLane: 'local', substrate: 'host' });
+  const local = await mintMachineEnrollment(env, 'acct-a', { name: 'Example Workstation', executionLane: 'local', substrate: 'host' });
   const remote = await mintMachineEnrollment(env, 'acct-a', { name: 'IAM Tunnel VM', executionLane: 'remote', substrate: 'vm' });
   await updateMachine(env, 'acct-a', local.connectionId, { executionLane: 'remote', isDefault: true });
   const machines = await listMachines(env, 'acct-a');
@@ -207,17 +207,17 @@ test('removing or revoking the AgentSam transport never deletes or takes offline
   const { sqlite, env } = fixture();
   const instanceId = 'tinst_shared_mac';
   sqlite.prepare(`INSERT INTO terminal_instances(id,account_id,name,provider,substrate,provider_product,status,metadata_json)
-    VALUES (?,?,'Sam iMac','execos','host','execos','ready','{}')`).run(instanceId, 'acct-a');
+    VALUES (?,?,'Example Workstation','execos','host','execos','ready','{}')`).run(instanceId, 'acct-a');
   sqlite.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_default,is_active,priority,provider_metadata_json)
-    VALUES ('conn_execos_shared','acct-a',?,'Sam iMac','execos_legacy','user_hosted_tunnel','platform_bridge',1,1,10,'{}')`).run(instanceId);
-  const enrollment = await mintMachineEnrollment(env, 'acct-a', { instanceId, name: 'Sam iMac' });
+    VALUES ('conn_execos_shared','acct-a',?,'Example Workstation','execos_legacy','user_hosted_tunnel','platform_bridge',1,1,10,'{}')`).run(instanceId);
+  const enrollment = await mintMachineEnrollment(env, 'acct-a', { instanceId, name: 'Example Workstation' });
   const paired = await redeemMachineEnrollment(env, { code: enrollment.code, hostname: 'sams-mac' });
   await revokeMachineCredentials(env, 'acct-a', enrollment.connectionId);
   assert.equal(sqlite.prepare('SELECT status FROM terminal_instances WHERE id=?').get(instanceId).status, 'ready');
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connections WHERE id=?').get('conn_execos_shared').n, 1);
   assert.equal(await authenticateMachine(env, paired.credential), null);
 
-  const second = await mintMachineEnrollment(env, 'acct-a', { instanceId, name: 'Sam iMac' });
+  const second = await mintMachineEnrollment(env, 'acct-a', { instanceId, name: 'Example Workstation' });
   await redeemMachineEnrollment(env, { code: second.code, hostname: 'sams-mac' });
   await removeMachine(env, 'acct-a', second.connectionId);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances WHERE id=?').get(instanceId).n, 1);
@@ -262,8 +262,14 @@ test('server revocation still disables a machine when its endpoint is offline', 
 
 test('machine enrollment rejects unsupported execution lanes and substrates', async () => {
   const { env } = fixture();
-  await assert.rejects(mintMachineEnrollment(env, 'acct-a', { executionLane: 'sandbox' }), { code: 'machine_execution_lane_invalid' });
+  await assert.rejects(mintMachineEnrollment(env, 'acct-a', { executionLane: 'unknown' }), { code: 'machine_execution_lane_invalid' });
   await assert.rejects(mintMachineEnrollment(env, 'acct-a', { substrate: 'bare-metal-cloud' }), { code: 'machine_substrate_invalid' });
+  await assert.rejects(mintMachineEnrollment(env, 'acct-a', { executionLane: 'sandbox' }), { code: 'machine_sandbox_requires_isolated_substrate' });
+  const enrollment = await mintMachineEnrollment(env, 'acct-a', { executionLane: 'sandbox', substrate: 'container' });
+  const [machine] = await listMachines(env, 'acct-a');
+  assert.equal(machine.connectionId, enrollment.connectionId);
+  assert.equal(machine.executionLane, 'sandbox');
+  assert.equal(machine.substrate, 'container');
 });
 
 test('a stopped optional tunnel cannot clear a separately configured HTTPS endpoint', async () => {
@@ -279,8 +285,8 @@ test('a stopped optional tunnel cannot clear a separately configured HTTPS endpo
 
 test('multiple agentsamd runtimes share one machine while keeping independent pairing credentials', async () => {
   const { sqlite, env } = fixture();
-  const host = await mintMachineEnrollment(env, 'acct-a', { name: 'iMac' });
-  const hostPair = await redeemMachineEnrollment(env, { code: host.code, hostname: 'my-imac' });
+  const host = await mintMachineEnrollment(env, 'acct-a', { name: 'workstation' });
+  const hostPair = await redeemMachineEnrollment(env, { code: host.code, hostname: 'example-workstation' });
   const options = { instanceId: host.instanceId, runtimeName: 'docker-build', substrate: 'container' };
   const docker = await mintMachineEnrollment(env, 'acct-a', options);
   const dockerPair = await redeemMachineEnrollment(env, { code: docker.code, hostname: 'container', capabilities: { exec: true } });
@@ -293,7 +299,7 @@ test('multiple agentsamd runtimes share one machine while keeping independent pa
   assert.equal(container.runtimeName, 'docker-build');
   assert.equal(container.substrate, 'container');
   assert.deepEqual(container.capabilities, { exec: true });
-  assert.equal(machine.hostname, 'my-imac');
+  assert.equal(machine.hostname, 'example-workstation');
   await assert.rejects(mintMachineEnrollment(env, 'acct-a', options), { code: 'machine_runtime_already_paired' });
   await revokeMachineCredentials(env, 'acct-a', docker.connectionId);
   assert.equal(await authenticateMachine(env, dockerPair.credential), null);

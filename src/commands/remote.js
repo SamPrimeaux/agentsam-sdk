@@ -154,7 +154,8 @@ function parseRemoteArgs(argv = []) {
   if (flags.instanceId && !isDeviceInstanceId(flags.instanceId)) throw new Error('Invalid machine instance ID.');
   if (flags.runtimeName && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(flags.runtimeName) || flags.runtimeName.length > 64)) throw new Error('Invalid runtime name.');
   if ((flags.instanceId || flags.runtimeName) && resolvedCommand !== 'start') throw new Error('--instance-id and --runtime-name are only available when starting Remote Control.');
-  if (!['local', 'remote'].includes(flags.lane)) throw new Error('remote lane must be local or remote');
+  if (!['local', 'remote', 'sandbox'].includes(flags.lane)) throw new Error('remote lane must be local, remote, or sandbox');
+  if (flags.lane === 'sandbox' && flags.substrate === 'host') throw new Error('Sandbox execution requires a container, VM, or sandbox substrate.');
   if (!['host', 'vm', 'container', 'sandbox'].includes(flags.substrate)) throw new Error('remote substrate must be host, vm, container, or sandbox');
   if (flags.localOnly && flags.via) throw new Error('--local-only cannot be combined with --via');
   if (flags.via && flags.via !== 'local' && flags.via !== 'url' && !TUNNEL_PROVIDERS.some((provider) => provider.id === flags.via)) {

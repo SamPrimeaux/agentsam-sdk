@@ -68,7 +68,7 @@ function printHelp(write) {
   writeLine(write, '  agentsam setup --yes                 approve plan non-interactively');
   writeLine(write, '  agentsam setup --dry-run             plan only');
   writeLine(write, '  agentsam setup runtime               Discover → profiles → GOAP → receipts');
-  writeLine(write, '  agentsam setup runtime --profile native_host --yes [--lane local|remote] [--substrate host|vm|container]');
+  writeLine(write, '  agentsam setup runtime --profile native_host --yes [--lane local|remote|sandbox] [--substrate host|vm|container]');
   writeLine(write, '  agentsam setup image.vectorize       specific capability');
   writeLine(write, '  agentsam setup google.cloud');
   writeLine(write, '  agentsam setup google.cloud --inventory');
@@ -125,7 +125,8 @@ function parseRuntimeSetupArgs(argv = []) {
     else if (arg === 'help' || arg === '--help' || arg === '-h') parsed.help = true;
     else if (arg.startsWith('-')) throw new Error(`unexpected setup runtime argument: ${arg}`);
   }
-  if (!['local', 'remote'].includes(parsed.lane)) throw new Error('runtime lane must be local or remote');
+  if (!['local', 'remote', 'sandbox'].includes(parsed.lane)) throw new Error('runtime lane must be local, remote, or sandbox');
+  if (parsed.lane === 'sandbox' && parsed.substrate === 'host') throw new Error('Sandbox execution requires a container, VM, or sandbox substrate.');
   if (!['host', 'vm', 'container', 'sandbox'].includes(parsed.substrate)) throw new Error('runtime substrate must be host, vm, container, or sandbox');
   if (parsed.endpointUrl && !/^https:\/\//i.test(parsed.endpointUrl)) throw new Error('endpoint-url must be an externally reachable HTTPS URL');
   return parsed;
@@ -166,7 +167,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
   if (parsed.help) {
     writeLine(write, '');
     writeLine(write, '  agentsam setup runtime [--profile native_host] [--yes]');
-    writeLine(write, '    [--name <label>] [--lane local|remote] [--substrate host|vm|container|sandbox]');
+    writeLine(write, '    [--name <label>] [--lane local|remote|sandbox] [--substrate host|vm|container|sandbox]');
     writeLine(write, '    [--host <AgentSam-origin>] [--endpoint-url <https-url>] [--dry-run] [--json]');
     writeLine(write, '  The CLI installs the same agentsamd binary on the selected target; provider provisioning remains with connected plugins.');
     writeLine(write, '  The legacy my_computer profile name remains an alias for native_host.');

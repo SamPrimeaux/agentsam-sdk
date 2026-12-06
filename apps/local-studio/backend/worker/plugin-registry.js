@@ -261,13 +261,16 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
   const mcpDispatch = async ({ tool, args, context }) => {
     const startedAt = Date.now();
     try {
-      const owner = registry.plugins.find(row => row.plugin_key === tool.plugin_key);
+      const installationId = context?.pluginInstallationId;
+      const owner = registry.plugins.find(row => row.plugin_key === tool.plugin_key
+        && (!installationId || row.installation_id === installationId));
+      if (installationId && !owner) throw new Error('plugin_installation_not_connected');
       const result = tool.plugin_key === 'cloudflare-api-runtime'
         ? await dispatch({ tool, args, context })
         : owner?.installation_key === 'catalog-v1'
-          ? await runRemotePluginTool(env, accountId, tool, args, options.mcpFetch || fetch)
+          ? await runRemotePluginTool(env, accountId, tool, args, options.mcpFetch || fetch, installationId)
           : await callCloudflareMcpTool(tool.handler_config?.remote_tool || tool.handler_key, args, {
-              endpoint: tool.handler_config?.server_url,
+              endpoint: tool.handler_config?.server_url, fetchImpl: options.mcpFetch,
             });
       if(owner && tool.plugin_key !== 'cloudflare-api-runtime') await recordToolHealth(env, accountId, owner, 'healthy', startedAt);
       return result;

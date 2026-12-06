@@ -37,3 +37,7 @@ Node.js 20 or newer. If an `agentsamd` binary is not already installed, the pack
 ## Source and release
 
 The prepack step assembles the CLI, identity client, runtime protocol and daemon from their canonical repository sources. No duplicated source tree is maintained here and no SDK npm release is required. The first run requires the installation URL (unless a paired machine or saved session already supplies it).
+
+## Runtime lanes
+
+Use `--lane local` for a workstation, `--lane remote` for a remote machine, or `--lane sandbox --substrate container` (or `vm`/`sandbox`) for an existing isolated runtime. The lane is registration metadata, not an isolation mechanism. The installation must support the selected runtime lane. `--instance-id` and `--runtime-name` select an existing machine and a named runtime.

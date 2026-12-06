@@ -42,7 +42,7 @@ const connection = {
   hostname: 'machine', platform: 'darwin', arch: 'arm64', capabilities_json: '{"exec":true}', last_seen_at: 1,
 };
 
-function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null, storagePrefix = 'terminal-outputs/', retentionDays = '3' } = {}) {
+function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null, storagePrefix = 'terminal-outputs/', retentionDays = '3', provider = null } = {}) {
   const jobs = new Map();
   const objects = new Map();
   const calls = [];
@@ -78,6 +78,13 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
                   instance_metadata_json: row.instance_metadata_json || '{}',
                 })) };
               }
+              if (provider && sql.includes('SELECT t.tool_key, t.plugin_id')) return { results: [{
+                tool_key: provider.tool.tool_key, operations_json: '["runtime.exec"]',
+              }] };
+              if (provider && sql.includes('SELECT t.*, p.transport')) return { results: [provider.tool] };
+              if (provider && sql.includes('FROM agentsam_plugin_installations i JOIN agentsam_plugins p')) {
+                return { results: [provider.installation] };
+              }
               if (sql.includes('FROM user_secrets')) return { results: [] };
               return { results: [] };
             },
@@ -86,12 +93,17 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
                 const row = jobs.get(args[0]);
                 const machine = row && connections.find((candidate) => candidate.id === row.connection_id && candidate.account_id === row.account_id);
                 return row && row.account_id === args[1] && machine
-                  ? { connection_id: row.connection_id, runtime_adapter: machine.runtime_adapter || 'agentsamd' }
+                  ? { ...machine, connection_id: row.connection_id, metadata_json: machine.provider_metadata_json }
                   : null;
               }
               if (sql.includes('FROM terminal_jobs')) {
                 const row = jobs.get(args[0]);
                 return row && row.account_id === args[1] ? { ...row } : null;
+              }
+              if (provider && sql.includes('FROM agentsam_plugin_installations i')
+                  && args[0] === provider.installation.installation_id && args[1] === ACCOUNT
+                  && args[2] === provider.installation.id) {
+                return { id: args[0], plugin_id: args[2], enabled: 1, setup_status: 'connected' };
               }
               if (sql.includes('FROM user_secrets')) return null;
               return null;
@@ -413,7 +425,7 @@ test('retired relay connections cannot execute or substitute a different machine
   assert.equal(state.calls.filter(call => call.kind === 'execute').length, 0);
 });
 
-test('AgentSam RC reuses terminal.output.get and only returns output from agentsamd jobs', async () => {
+test('AgentSam RC reuses terminal.output.get and excludes legacy jobs', async () => {
   const state = makeEnv();
   const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
   const executed = await handlers['terminal.execute']({
@@ -438,4 +450,61 @@ test('AgentSam RC reuses terminal.output.get and only returns output from agents
     legacyHandlers['terminal.output.get']({ args: { job_id: 'tjob_legacy_0001' }, context: { accountId: ACCOUNT } }),
     { code: 'terminal_job_not_found' },
   );
+});
+
+test('RC routes each lane to its account-owned target and binds the sandbox resource', async () => {
+  const vm = {
+    ...connection, id: 'conn_development_vm', substrate: 'vm', endpoint_url: 'https://vm.example',
+    provider_metadata_json: '{"execution_lane":"remote"}',
+  };
+  const sandbox = {
+    ...connection, id: 'conn_experiment', substrate: 'container', provider: 'fixture',
+    provider_resource_id: 'sandbox-example', runtime_adapter: 'fixture_container', transport: 'provider_api',
+    endpoint_url: null,
+    provider_metadata_json: '{"execution_lane":"sandbox","plugin_id":"plg_fixture","plugin_installation_id":"pinst_fixture"}',
+  };
+  const provider = {
+    installation: {
+      id: 'plg_fixture', plugin_key: 'fixture', installation_id: 'pinst_fixture',
+      installation_key: 'default', account_id: ACCOUNT, setup_status: 'connected', is_enabled: 1,
+    },
+    tool: {
+      tool_key: 'fixture.sandbox.exec', plugin_key: 'fixture', plugin_id: 'plg_fixture',
+      handler_type: 'mcp', plugin_transport: 'remote_jsonrpc', handler_key: 'exec', is_active: 1,
+      input_schema: '{"type":"object","properties":{"sandbox_id":{"type":"string"},"command":{"type":"string"},"cwd":{"type":"string"},"timeout_ms":{"type":"number"},"env":{"type":"object"}}}',
+      handler_config: '{"server_url":"https://sandbox-provider.example/mcp"}',
+    },
+  };
+  const calls = [];
+  const state = makeEnv({
+    connections: [connection, vm, sandbox], provider,
+    fetchImpl: async (url, init) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      if (url === 'https://sandbox-provider.example/mcp') {
+        return Response.json({ result: { structuredContent: { exit_code: 0, stdout: 'sandbox stdout' } } });
+      }
+      return Response.json({ exit_code: 0, stdout: 'daemon stdout' });
+    },
+  });
+  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  const run = (lane, id) => handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: lane } },
+    args: { connection_id: id, command: 'pwd', sandbox_id: 'ignored-caller-supplied-id' },
+    context: { accountId: ACCOUNT },
+  });
+  const listed = await handlers['terminal.machine.list']({ context: { accountId: ACCOUNT } });
+  assert.deepEqual(new Set(listed.map((item) => item.connectionId)), new Set([connection.id, vm.id, sandbox.id]));
+  assert.equal((await run('local', connection.id)).connection_id, connection.id);
+  assert.equal((await run('remote', vm.id)).connection_id, vm.id);
+  const result = await run('sandbox', sandbox.id);
+  assert.equal(result.connection_id, sandbox.id);
+  assert.equal(result.stdout, 'sandbox stdout');
+  assert.deepEqual(calls.map((call) => call.url), [
+    'https://machine.example/v1/exec', 'https://vm.example/v1/exec', 'https://sandbox-provider.example/mcp',
+  ]);
+  assert.equal(calls.at(-1).body.params.arguments.sandbox_id, 'sandbox-example');
+  const output = await handlers['terminal.output.get']({ args: { job_id: result.job_id }, context: { accountId: ACCOUNT } });
+  assert.match(JSON.stringify(output), /sandbox stdout/);
+  await assert.rejects(run('sandbox', connection.id), { code: 'runtime_connection_not_found' });
+  assert.equal(calls.length, 3);
 });

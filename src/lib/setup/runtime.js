@@ -317,7 +317,7 @@ export function renderRuntimePlan(plan) {
     lines.push(`  Recommended  ${plan.recommended.profile.label} (${plan.recommended.profile.id})`);
     lines.push(`  Next         agentsam setup runtime --profile ${plan.recommended.profile.id} --yes`);
     lines.push('  Requires     an AgentSam account session or AGENTSAM_API_KEY with terminal.manage');
-    lines.push('               use --substrate host|vm|container and --lane local|remote for machine metadata');
+    lines.push('               use --substrate host|vm|container|sandbox and --lane local|remote|sandbox for machine metadata');
   }
   lines.push('');
   return `${lines.join('\n')}\n`;
