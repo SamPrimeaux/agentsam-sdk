@@ -30,3 +30,5 @@ export {
   createTerminalRuntimeRegistry,
   createTerminalRuntimeSelector,
 } from './runtime-registry.js';
+
+export { createAcpQueueExecutor } from './queue-executor.js';

@@ -307,6 +307,7 @@ export interface AgentRunReceiptV1 {
   eventCount: number;
   childRunCount: number;
   lastEvent: AgentRunEventReceiptV1 | null;
+  execution?: { jobId: string; status: string; result: unknown; error: unknown };
 }
 
 export interface AgentActivityEventV1 {

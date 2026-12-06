@@ -175,6 +175,8 @@ export async function runRun(argv = [], options = {}) {
         `run      ${started.run_id}`,
         `queue    ${started.queue || 'host-managed'}`,
         `status   ${started.status || 'queued'}`,
+        ...(started.dispatch?.approval_id ? [`approval ${started.dispatch.approval_id} (account session required)`] : []),
+        ...(started.dispatch?.error ? [`dispatch ${started.dispatch.error}`] : []),
       ].join('\n') + '\n');
     }
     return started;
