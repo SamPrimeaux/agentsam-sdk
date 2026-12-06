@@ -1,7 +1,6 @@
-import { getSamOperation, listSamOperations, toSamOperationCard } from './registry.js';
+import { listSamOperations, toSamOperationCard } from './registry.js';
 import { buildSamResult } from './result.js';
-import { ensureOS } from './os.js';
-import { validateSamInput } from './validation.js';
+import { createSamOS, ensureOS } from './os.js';
 import { evaluate as evaluateSamDecisions } from './decision/evaluate.js';
 
 // Runtime-owned observation, never evidence handed in by the caller.
@@ -50,11 +49,18 @@ export class AgentSamClient {
     this.capabilityAdapter = options.capabilityAdapter || null;
     this.authorizeCapability = options.authorizeCapability || null;
     observedReceipts.set(this, new Map());
-    this.os = options.os || null;
     this.cwd = options.cwd ?? process.cwd();
     this.env = options.env ?? process.env;
-    if (!this.os && options.autoSeed !== false) {
-      ensureOS();
+    if (options.os) {
+      this.os = options.os;
+    } else {
+      // Bootstrap the compatibility catalog once, then give this client its
+      // own operation map. Execution never falls back to the shared registry.
+      if (options.autoSeed !== false) ensureOS();
+      this.os = createSamOS({
+        core: false,
+        operations: options.autoSeed === false ? [] : listSamOperations(),
+      });
     }
 
     /** Domain projections → sam.invoke(canonicalId, …) */
@@ -117,8 +123,7 @@ export class AgentSamClient {
    * Authorization is actor/request-specific and must be rechecked at invocation.
    */
   async status(operationId) {
-    if (!this.os) ensureOS();
-    const def = this.os ? this.os.get(operationId) : getSamOperation(operationId);
+    const def = this.os?.get?.(operationId) || null;
     if (!def && this.capabilityAdapter) {
       const adapter=this.capabilityAdapter;
       let reported=null;
@@ -292,91 +297,47 @@ export class AgentSamClient {
    * @returns {Promise<import('./types.js').SamResult>}
    */
   async invoke(operationId, input = {}, options = {}) {
-    if (!this.os) ensureOS();
-    const def = this.os ? this.os.get(operationId) : getSamOperation(operationId);
+    const def = this.os?.get?.(operationId) || null;
     if (!def && this.capabilityAdapter?.canInvoke?.(operationId)) {
-      return this.#invokeHostCapability(operationId,input,options);
+      return this.#invokeHostCapability(operationId, input, options);
     }
-    if (!def) {
+    if (typeof this.os?.execute !== 'function') {
       return buildSamResult({
         operation: operationId,
         ok: false,
         data: null,
         startedAt: new Date().toISOString(),
-        error: { code: 'sam_operation_not_found', message: `Unknown operation: ${operationId}` },
+        error: {
+          code: 'sam_os_executor_required',
+          message: 'This SamOS instance does not expose the canonical execution engine',
+        },
         status: 'failed',
       });
     }
 
-    const startedAt = new Date().toISOString();
-    const deterministic = def.execution.model === 'never';
-    const sideEffects = def.execution.sideEffects === 'none' ? [] : [def.execution.sideEffects];
-    /** @type {import('./types.js').SamOperationContext} */
-    const ctx = {
-      signal: options.signal,
-      execution: options.execution,
+    const hostAuthorization = this.authorizeCapability;
+    const additionalAuthorization = options.authorizeCapability;
+    const authorizers = [...new Set([hostAuthorization, additionalAuthorization].filter(fn => typeof fn === 'function'))];
+    const outcome = await this.os.execute(operationId, input, {
+      ...options,
       cwd: this.cwd,
       env: this.env,
-    };
-
-    try {
-      if (def.input_schema && typeof def.input_schema === 'object') {
-        validateSamInput(input, def.input_schema);
-      }
-      const data = await def.handler(input, ctx);
-      const warnings = Array.isArray(/** @type {any} */ (data)?.warnings)
-        ? /** @type {any} */ (data).warnings
-        : undefined;
-      // A domain handler can report a structured failure without throwing.
-      // Never promote { ok: false } into an apparently successful SAM receipt.
-      const failed = data && typeof data === 'object' && data.ok === false;
-      const domainError = failed ? data.error : null;
-      const failureCode = typeof domainError === 'object' && domainError?.code
-        ? domainError.code : (typeof domainError === 'string' ? domainError : 'sam_operation_failed');
-      const outcome = buildSamResult({
-        operation: def.id,
-        module: def.module,
-        ok: !failed,
-        ...(failed ? { error: {
-          code: failureCode,
-          message: typeof domainError === 'object' && domainError?.message
-            ? domainError.message : String(domainError || 'Operation reported failure'),
-        }, status: 'failed' } : {}),
-        data,
-        startedAt,
-        lane: 'local',
-        deterministic,
-        modelUsed: false,
-        sideEffects,
-        input,
-        warnings,
-      });
-      if (outcome.ok && outcome.receipt.status === 'completed' && outcome.receipt.output_hash) {
-        observedReceipts.get(this).set(def.id, {
-          id:outcome.receipt.id, completed_at:outcome.receipt.completed_at,
-          hash:outcome.receipt.output_hash,
-        });
-      }
-      return outcome;
-    } catch (err) {
-      return buildSamResult({
-        operation: def.id,
-        module: def.module,
-        ok: false,
-        data: null,
-        startedAt,
-        lane: 'local',
-        deterministic,
-        modelUsed: false,
-        sideEffects,
-        input,
-        error: {
-          code: err?.code || 'sam_operation_failed',
-          message: err?.message || String(err),
-        },
-        status: options.signal?.aborted ? 'cancelled' : 'failed',
+      authorizeCapability: authorizers.length ? async context => {
+        for (const authorize of authorizers) {
+          const decision = await authorize(context);
+          if (decision !== true && decision?.allow !== true) return decision;
+        }
+        return true;
+      } : null,
+    });
+    if (outcome?.ok && outcome.receipt?.output_hash) {
+      observedReceipts.get(this).set(def?.id || operationId, {
+        id: outcome.receipt.id,
+        completed_at: outcome.receipt.completed_at,
+        hash: outcome.receipt.output_hash,
       });
     }
+    return outcome;
   }
 
   /**
@@ -385,8 +346,7 @@ export class AgentSamClient {
    * @param {{ schema?: boolean }} [options]
    */
   async describe(operationId, options = {}) {
-    if (!this.os) ensureOS();
-    const def = this.os ? this.os.get(operationId) : getSamOperation(operationId);
+    const def = this.os?.get?.(operationId) || null;
     if (!def && this.capabilityAdapter?.canInvoke?.(operationId)) {
       try { return {ok:true,...this.capabilityAdapter.describe(operationId),id:operationId,
         owner:'injected-capability-adapter'}; }
@@ -435,11 +395,10 @@ export class AgentSamClient {
    * @param {{ query?: string, module?: string, model?: string, limit?: number }} [query]
    */
   async discover(query = {}) {
-    if (!this.os) ensureOS();
     const q = String(query.query || '').trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
     const limit = Number.isInteger(query.limit) ? query.limit : 20;
-    let cards = (this.os ? this.os.list() : listSamOperations()).map(toSamOperationCard);
+    let cards = (this.os?.list?.() || []).map(toSamOperationCard);
     const known=new Set(cards.map(x=>x.id));
     if(this.capabilityAdapter?.list && this.capabilityAdapter?.canInvoke){
       for(const row of this.capabilityAdapter.list({status:null})){

@@ -36,10 +36,23 @@ export function createSamCapabilityAdapter({ os, expose = [], authorize, client 
     },
     async invoke(id, input = {}) {
       if (!this.canInvoke(id)) return { ok:false, error:'sam_tool_unavailable', operation:id };
-      if (await authorize({ operation:id, input, risk:os.get(id).risk }) !== true) {
+      const result = await sam.invoke(id, input, {
+        authorizeCapability: async ({ operation, contract, risk }) => {
+          const decision = await authorize({
+            operation,
+            input,
+            risk: contract?.risk || risk || os.get(id).risk,
+            contract,
+          });
+          return decision === true || decision?.allow === true
+            ? decision
+            : { allow:false, code:'sam_tool_not_authorized', message:'Host denied this SAM capability' };
+        },
+      });
+      if (!result?.ok && result?.error?.code === 'sam_tool_not_authorized') {
         return { ok:false, error:'sam_tool_not_authorized', operation:id };
       }
-      return sam.invoke(id, input);
+      return result;
     },
   });
 }

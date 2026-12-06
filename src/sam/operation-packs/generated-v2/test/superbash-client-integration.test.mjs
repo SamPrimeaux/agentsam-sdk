@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AgentSamClient } from '../../../client.js';
+import { createSamOS } from '../../../os.js';
 import { createGeneratedSamOperations } from '../operation-pack.js';
 import { createLocalScriptRuntime, isLocalBashAvailable } from '../../../adapters/local-script-runtime.js';
 import { createLocalScriptStore } from '../../../adapters/local-script-store.js';
@@ -65,7 +66,13 @@ function harness({ authorized = true, maxOutputBytes = 4096, runtime = true, sto
     scriptStore: store ? createLocalScriptStore({ root: tmp('store') }) : undefined,
     processRuntime: local ? { executeScript: async (args) => { spy.push(args); return local.executeScript(args); } } : undefined,
   });
-  return { client: new AgentSamClient({ os: { get: (id) => operations.get(id) }, autoSeed: false }), spy, operations, registration };
+  const os = createSamOS({
+    core: false,
+    operations: [...operations.values()],
+    resolveIdentity: async () => identity,
+    authorize: async () => authorized,
+  });
+  return { client: new AgentSamClient({ os }), spy, operations, registration };
 }
 const free = (result) => {                                    // deterministic work must cost zero model calls
   assert.equal(result.usage.provider_calls, 0);

@@ -39,7 +39,7 @@ test('real IFC: inspect, edit by GlobalId, diff and validate through SAM operati
     const built = spawnSync(runtime.python, ['-c', BUILD, source], { encoding: 'utf8' });
     assert.equal(built.status, 0, built.stderr);
     const { wall } = JSON.parse(built.stdout);
-    const sam = createAgentSamClient({ cwd: dir });
+    const sam = createAgentSamClient({ cwd: dir, authorizeCapability: async () => true });
 
     const inspected = await sam.invoke('cad.bim.ifc.inspect', { input: 'fixture.ifc' });
     assert.equal(inspected.ok, true, JSON.stringify(inspected.error));
