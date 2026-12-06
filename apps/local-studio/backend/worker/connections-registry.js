@@ -42,7 +42,7 @@ function safeGitHubInstallationSnapshot(value) {
   const permissions = row.permissions && typeof row.permissions === "object" && !Array.isArray(row.permissions)
     ? row.permissions : {};
   return {
-    id: Number(row.id) || null,
+    id: Number.isSafeInteger(Number(row.id)) && Number(row.id) > 0 ? Number(row.id) : 0,
     account_login: typeof row.account_login === "string" ? row.account_login : null,
     account_type: typeof row.account_type === "string" ? row.account_type : null,
     status: ["active", "suspended", "deleted"].includes(row.status) ? row.status : "unknown",
