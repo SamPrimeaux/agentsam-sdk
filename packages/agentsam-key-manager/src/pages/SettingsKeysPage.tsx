@@ -10,8 +10,8 @@ type SettingsCredential = {
   permissions: string; monthlySpend: string; prefix?: string; env?: string;
   authorityType?: "delegated" | "service";
   clientType?: "cli" | "ci" | "agent" | "integration";
-  subjectType?: "account";
-  subjectId?: string; scopes?: string[]; createdAtUnix?: number;
+  subjectType?: "account" | "repo" | "instance" | "connection";
+  subjectId?: string; mintedBy?: string; scopes?: string[]; createdAtUnix?: number;
   expiresAtUnix?: number | null; lastUsedAtUnix?: number | null; rotatedFrom?: string | null;
 };
 type SettingsPermissionOption = { key: string; domain: string; verb: string; description: string; mutating: boolean; serviceSupported: boolean };
@@ -20,6 +20,8 @@ type SettingsMintInput = {
   expiration: "never" | "30 days" | "90 days" | "1 year";
   access: "all" | "read-only" | "custom"; scopes?: string[];
   clientType?: "cli" | "ci" | "agent" | "integration";
+  subjectType?: "account" | "repo" | "instance" | "connection";
+  subjectId?: string;
 };
 type SettingsMintResult = { credential: SettingsCredential; secretOnce: string; env: string };
 type SettingsSecret = {
@@ -120,6 +122,8 @@ function CredentialsView({ host, onChanged }: Props) {
   const [secretOnce, setSecretOnce] = useState<{ value: string; env: string; label: string } | null>(null);
   const [kind, setKind] = useState<"account" | "service">("account");
   const [clientType, setClientType] = useState<"cli" | "ci" | "agent" | "integration">("cli");
+  const [subjectType, setSubjectType] = useState<"account" | "repo" | "instance" | "connection">("account");
+  const [subjectId, setSubjectId] = useState("");
   const [name, setName] = useState("");
   const [expiration, setExpiration] = useState<SettingsMintInput["expiration"]>("90 days");
   const [access, setAccess] = useState<SettingsMintInput["access"]>("all");
@@ -150,17 +154,23 @@ function CredentialsView({ host, onChanged }: Props) {
   }, {}), [visiblePermissions]);
 
   function openCreate() {
-    setKind("account"); setClientType("cli"); setName(""); setExpiration("90 days");
-    setAccess("all"); setScopes([]);
+    setKind("account"); setClientType("cli"); setSubjectType("account"); setSubjectId("");
+    setName(""); setExpiration("90 days"); setAccess("all"); setScopes([]);
     setError(""); setOpen(true);
   }
   async function create(event: React.FormEvent) {
     event.preventDefault();
     if (!host.mintCredential) { setError("Credential issuance is not available from this host."); return; }
+    if (kind === "service" && subjectType !== "account" && !subjectId.trim()) {
+      setError("Enter the resource ID this service key should be bound to.");
+      return;
+    }
     setSaving(true); setError("");
     try {
       const result = await host.mintCredential({
         kind, name: name.trim(), expiration, access, clientType,
+        subjectType,
+        ...(subjectType !== "account" ? { subjectId: subjectId.trim() } : {}),
         ...(access === "custom" ? { scopes } : {}),
       });
       setOpen(false);
@@ -194,7 +204,7 @@ function CredentialsView({ host, onChanged }: Props) {
     <div className="flex flex-wrap items-center gap-2"><div className="relative min-w-[180px] flex-1"><Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"/><input className={`${inputClass} pl-9`} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search keys, clients or targets"/></div><span className="text-[10px] text-muted-foreground">{items.length} credentials</span></div>
     {loading ? <div className="rounded-lg border border-border p-6 text-center text-[11px] text-muted-foreground">Loading credentials…</div> : filtered.length ? <div className="space-y-2">
       {filtered.map((item) => <article key={item.id} className="rounded-lg border border-border/80 p-3">
-        <div className="flex flex-wrap items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-2.5"><div className="rounded-md border border-border bg-muted p-2"><KeyRound className="size-4"/></div><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="truncate text-[12px] font-semibold">{item.name}</h3><Status value={item.status}/><span className="rounded border border-border px-1.5 py-0.5 text-[9px] text-muted-foreground">{item.kind === "service" ? "Bridge key" : item.kind === "provider" ? "Provider" : "API key"}</span></div><code className="mt-1 block text-[10px] text-muted-foreground">{item.prefix || item.trackingId}</code><p className="mt-1 text-[10px] text-muted-foreground">{(item.clientType || "cli").toUpperCase()} · {item.subjectType || "account"} scope · {(item.scopes || []).length ? `${(item.scopes || []).length} permission${(item.scopes || []).length === 1 ? "" : "s"}` : item.permissions}</p></div></div>
+        <div className="flex flex-wrap items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-2.5"><div className="rounded-md border border-border bg-muted p-2"><KeyRound className="size-4"/></div><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="truncate text-[12px] font-semibold">{item.name}</h3><Status value={item.status}/><span className="rounded border border-border px-1.5 py-0.5 text-[9px] text-muted-foreground">{item.kind === "service" ? "Bridge key" : item.kind === "provider" ? "Provider" : "API key"}</span></div><code className="mt-1 block text-[10px] text-muted-foreground">{item.prefix || item.trackingId}</code><p className="mt-1 text-[10px] text-muted-foreground">{(item.clientType || "cli").toUpperCase()} · {item.subjectType || "account"}{item.subjectType && item.subjectType !== "account" && item.subjectId ? `:${item.subjectId}` : ""} scope · {(item.scopes || []).length ? `${(item.scopes || []).length} permission${(item.scopes || []).length === 1 ? "" : "s"}` : item.permissions}</p></div></div>
           {item.status === "active" && <div className="flex shrink-0 gap-1.5"><button className={secondaryButton} disabled={saving} onClick={() => void rotate(item)}><RefreshCw className="size-3"/>Rotate</button><button className={dangerButton} disabled={saving} onClick={() => void revoke(item)}><Trash2 className="size-3"/>Revoke</button></div>}
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 border-t border-border/60 pt-2 sm:grid-cols-3"><div><div className="text-[9px] text-muted-foreground">Created</div><div className="mt-0.5 text-[10px]">{item.createdAtUnix ? dateLabel(item.createdAtUnix) : item.created || "—"}</div></div><div><div className="text-[9px] text-muted-foreground">Expires</div><div className="mt-0.5 text-[10px]">{item.expiresAtUnix ? dateLabel(item.expiresAtUnix) : item.expires || "Never"}</div></div><div><div className="text-[9px] text-muted-foreground">Last used</div><div className="mt-0.5 text-[10px]">{item.lastUsedAtUnix ? dateLabel(item.lastUsedAtUnix) : item.lastUsed || "Never"}</div></div></div>
@@ -202,10 +212,23 @@ function CredentialsView({ host, onChanged }: Props) {
     </div> : <div className="rounded-lg border border-dashed border-border p-7 text-center"><KeyRound className="mx-auto size-5 text-muted-foreground"/><p className="mt-2 text-[12px] font-medium">{query ? "No matching credentials" : "No AgentSam keys yet"}</p><p className="mt-1 text-[10px] text-muted-foreground">Create an API key for the CLI or a bridge key for an authorized service.</p></div>}
     {open && <Overlay onClose={() => setOpen(false)}><div className="flex items-start justify-between gap-3"><div><h3 className="text-[14px] font-semibold">Create AgentSam key</h3><p className="mt-1 text-[10px] text-muted-foreground">Use AgentSam from your own code, machines and workers.</p></div><button className="rounded-md p-1 text-muted-foreground hover:bg-muted" onClick={() => setOpen(false)} aria-label="Close"><X className="size-4"/></button></div>
       <form className="mt-4 space-y-3" onSubmit={(event) => void create(event)}>
-        <Field label="Key type"><div className="grid grid-cols-2 gap-2"><button type="button" className={`${buttonBase} h-10 border ${kind === "account" ? "border-foreground bg-muted" : "border-border"}`} onClick={() => { setKind("account"); setClientType("cli"); setAccess("all"); setScopes([]); }}> <KeyRound className="size-3.5"/>API key <span className="text-[9px] text-muted-foreground">Use AgentSam from the CLI, SDK or scripts</span></button><button type="button" className={`${buttonBase} h-10 border ${kind === "service" ? "border-foreground bg-muted" : "border-border"}`} onClick={() => { setKind("service"); setClientType("integration"); setAccess("custom"); setScopes([]); }}><LockKeyhole className="size-3.5"/>Bridge key <span className="text-[9px] text-muted-foreground">Connect your AgentSam to your workers</span></button></div></Field>
+        <Field label="Key type"><div className="grid grid-cols-2 gap-2"><button type="button" className={`${buttonBase} h-10 border ${kind === "account" ? "border-foreground bg-muted" : "border-border"}`} onClick={() => { setKind("account"); setClientType("cli"); setSubjectType("account"); setSubjectId(""); setAccess("all"); setScopes([]); }}> <KeyRound className="size-3.5"/>API key <span className="text-[9px] text-muted-foreground">Use AgentSam from the CLI, SDK or scripts</span></button><button type="button" className={`${buttonBase} h-10 border ${kind === "service" ? "border-foreground bg-muted" : "border-border"}`} onClick={() => { setKind("service"); setClientType("integration"); setSubjectType("account"); setSubjectId(""); setAccess("custom"); setScopes([]); }}><LockKeyhole className="size-3.5"/>Bridge key <span className="text-[9px] text-muted-foreground">Connect your AgentSam to your workers</span></button></div></Field>
         <Field label="Key name"><input className={inputClass} required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} placeholder={kind === "account" ? "e.g. Studio MacBook" : "e.g. Production workers"}/></Field>
         <div className="grid grid-cols-2 gap-3"><Field label="Client type"><select className={inputClass} value={clientType} onChange={(event) => setClientType(event.target.value as typeof clientType)}><option value="cli">CLI</option><option value="ci">CI</option><option value="agent">Agent</option><option value="integration">Integration</option></select></Field><Field label="Expires"><select className={inputClass} value={expiration} onChange={(event) => setExpiration(event.target.value as typeof expiration)}><option value="30 days">30 days</option><option value="90 days">90 days</option><option value="1 year">1 year</option><option value="never">Never</option></select></Field></div>
-                <Field label="Access"><div className={"grid gap-1 rounded-lg border border-border bg-muted/30 p-1 " + (kind === "service" ? "grid-cols-2" : "grid-cols-3")}>{(kind === "service" ? ["read-only", "custom"] as const : ["all", "read-only", "custom"] as const).map((value) => <button type="button" key={value} onClick={() => setAccess(value)} className={"rounded-md px-2 py-2 text-[10px] font-medium capitalize " + (access === value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>{value === "read-only" ? "Read only" : value === "custom" ? "Custom" : "All"}</button>)}</div></Field>
+                {kind === "service" ? <>
+          <Field label="Subject" hint="Bind the bridge key to the account or one account-owned resource.">
+            <select className={inputClass} value={subjectType} onChange={(event) => { setSubjectType(event.target.value as typeof subjectType); setSubjectId(""); }}>
+              <option value="account">Account</option>
+              <option value="repo">Repository</option>
+              <option value="instance">Machine instance</option>
+              <option value="connection">Machine connection</option>
+            </select>
+          </Field>
+          {subjectType !== "account" ? <Field label={subjectType === "repo" ? "Repository ID" : subjectType === "instance" ? "Machine instance ID" : "Machine connection ID"} hint="The API verifies that this resource belongs to the signed-in account before issuing the key.">
+            <input className={inputClass} value={subjectId} onChange={(event) => setSubjectId(event.target.value)} placeholder={subjectType === "repo" ? "repo_…" : subjectType === "instance" ? "tinst_…" : "conn_…"} required />
+          </Field> : null}
+        </> : <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-[10px] text-muted-foreground">Account API keys are automatically bound to the signed-in account.</p>}
+        <Field label="Access"><div className={"grid gap-1 rounded-lg border border-border bg-muted/30 p-1 " + (kind === "service" ? "grid-cols-2" : "grid-cols-3")}>{(kind === "service" ? ["read-only", "custom"] as const : ["all", "read-only", "custom"] as const).map((value) => <button type="button" key={value} onClick={() => setAccess(value)} className={"rounded-md px-2 py-2 text-[10px] font-medium capitalize " + (access === value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground")}>{value === "read-only" ? "Read only" : value === "custom" ? "Custom" : "All"}</button>)}</div></Field>
         {access === "custom" && <div className="max-h-48 space-y-3 overflow-y-auto rounded-lg border border-border p-3">{Object.entries(groupedPermissions).map(([domain, options]) => <div key={domain}><div className="mb-1.5 text-[10px] font-semibold capitalize">{domain.replace(/[._-]/g, " ")}</div><div className="grid gap-1.5 sm:grid-cols-2">{options.map((option) => <label key={option.key} className="flex items-start gap-2 text-[10px]"><input type="checkbox" className="mt-0.5 accent-current" checked={scopes.includes(option.key)} onChange={(event) => setScopes((current) => event.target.checked ? [...current, option.key] : current.filter((key) => key !== option.key))}/><span className="min-w-0"><span className="block font-medium">{option.key}</span><span className="block text-muted-foreground">{option.description}</span></span></label>)}</div></div>)}</div>}
         <Notice tone="info">Both keys belong to this account. API keys authenticate account-owned CLI and MCP access. Bridge keys authenticate trusted services and require explicit permissions; they cannot receive wildcard authority.</Notice>
         {error && <Notice>{error}</Notice>}
