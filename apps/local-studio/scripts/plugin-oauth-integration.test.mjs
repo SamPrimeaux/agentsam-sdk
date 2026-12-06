@@ -156,7 +156,7 @@ const envFor=DB=>({
 test('AgentSam RC requests dynamic read/write capability scopes and persists only the granted subset',async()=>{
   const {DB,sqlite}=dbFixture();const env=envFor(DB);
   const rc={
-    ...metadata,plugin_key:'agentsam-rc',scope_source:'agentsam_capabilities',
+    ...metadata,plugin_key:'agentsam-rc',scope_source:'agentsam_tool_capabilities',
     default_scope_policy:'active_non_mutating_capabilities',standard_mcp:true,first_party:true,
     identity_mode:'oauth_state_bound',oauth_scopes:[],read_only_scopes:[],tool_permissions:[],
   };
@@ -169,7 +169,7 @@ test('AgentSam RC requests dynamic read/write capability scopes and persists onl
 
   const elevated=mockFetcher({
     metadata:rc,scopesSupported:supported,defaultScopes:defaults,
-    tokenScope:'platform.read',scopes:['platform.read'],tools:[],
+    tokenScope:'platform.read',scopes:['platform.read'],tools:[fakeTool],
   });
   const started=await beginPluginOAuth(env,accountId,pluginId,{allowWrites:true,callbackUrl},elevated.fetcher);
   const state=new URL(started.authorize_url).searchParams.get('state');
@@ -178,6 +178,29 @@ test('AgentSam RC requests dynamic read/write capability scopes and persists onl
   const grant=sqlite.prepare('SELECT scopes_json FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=?')
     .get(accountId,pluginId);
   assert.deepEqual(JSON.parse(grant.scopes_json),['platform.read']);
+  sqlite.close();
+});
+
+test('AgentSamRC OAuth verifies remote tools but never creates account-scoped copies',async()=>{
+  const {DB,sqlite}=dbFixture();const env=envFor(DB);
+  const rc={
+    ...metadata,plugin_key:'agentsam-rc',scope_source:'agentsam_tool_capabilities',
+    default_scope_policy:'active_non_mutating_capabilities',standard_mcp:true,first_party:true,
+    identity_mode:'oauth_state_bound',oauth_scopes:[],read_only_scopes:[],tool_permissions:[],
+  };
+  setDefinition(sqlite,rc);
+  const {fetcher}=mockFetcher({metadata:rc,scopesSupported:['terminal.read'],defaultScopes:['terminal.read'],
+    tokenScope:'terminal.read',scopes:['terminal.read'],tools:[fakeTool]});
+  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const state=new URL(started.authorize_url).searchParams.get('state');
+  const connected=await completePluginOAuth(env,new Request(callbackUrl+'?code=canonical&state='+state),fetcher);
+  assert.equal(connected.canonical_tool_registry,true);
+  assert.equal(connected.registered_tools,1);
+  assert.equal(sqlite.prepare(`SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key='agentsam-rc'`).get(accountId).n,0);
+  const installed=sqlite.prepare('SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=?').get(accountId,pluginId);
+  assert.equal(installed.enabled,1);
+  assert.equal(installed.setup_status,'connected');
+  assert.ok(sqlite.prepare('SELECT id FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=? AND revoked_at IS NULL').get(accountId,pluginId));
   sqlite.close();
 });
 

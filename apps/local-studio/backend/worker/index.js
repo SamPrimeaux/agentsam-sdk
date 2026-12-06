@@ -68,6 +68,7 @@ import { readAccountSideStageCatalog, updateAccountSideStage } from "./plugin-si
 import { handleDatabaseRequest, isDatabaseRequest } from "./database-service.js";
 import { handleWorkRequest, isWorkRequest } from "./work-service.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
+export { AgentSamMachineRelay } from "./machine-relay.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
 import { workflowScope, WORKFLOW_ACCOUNT_HEADER } from "./workflow-account.js";
@@ -86,6 +87,7 @@ import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } 
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { redeemMachineEnrollment, reportMachine } from "./machine-pairing.js";
 import { handleMachineAccountRoute } from "./machine-pairing-routes.js";
+import { handleMachineRelayUpgrade } from "./machine-relay.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
@@ -1672,7 +1674,7 @@ export default {
       sessionUser,
       sessionAccount,
       handlers: notifyHandlers,
-      createHandlers: async ({ accountId } = {}) => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env, { accountId }) }),
+      createHandlers: async ({ accountId, sourceClient } = {}) => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env, { accountId, sourceClient }) }),
     };
     const mcpFetch = createStudioMcpFetch({ origin: url.origin, env, routes: mcpRoutes, context: mcpContext });
     mcpContext.mcpFetch = mcpFetch;
@@ -2068,6 +2070,9 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         });
       }
     }
+    const machineRelayResponse = await handleMachineRelayUpgrade(request, env);
+    if (machineRelayResponse) return machineRelayResponse;
+
     const machinePairRoute = url.pathname === "/api/machines/pair";
     const machineReportRoute = url.pathname === "/api/machines/report";
     if (machineReportRoute) {

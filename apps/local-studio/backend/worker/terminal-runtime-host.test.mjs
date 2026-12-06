@@ -36,13 +36,13 @@ const connection = {
   id: 'conn_local', account_id: ACCOUNT, name: 'Selected Mac', runtime_adapter: 'agentsamd',
   transport: 'direct_https', auth_mode: 'none', endpoint_url: 'https://machine.example',
   credential_ref: null, access_credential_ref: null, is_active: 1, is_default: 1,
-  priority: 10, health_status: 'healthy', provider_metadata_json: '{}',
+  priority: 10, health_status: 'healthy', provider_metadata_json: '{"execution_lane":"local"}',
   instance_id: 'instance_local', provider: 'local', substrate: 'host',
   provider_product: 'agentsamd', lifecycle: 'persistent', status: 'ready',
   hostname: 'machine', platform: 'darwin', arch: 'arm64', capabilities_json: '{"exec":true}', last_seen_at: 1,
 };
 
-function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null, storagePrefix = 'terminal-outputs/', retentionDays = '3' } = {}) {
+function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null, relayNamespace = null, storagePrefix = 'terminal-outputs/', retentionDays = '3' } = {}) {
   const jobs = new Map();
   const objects = new Map();
   const calls = [];
@@ -61,14 +61,41 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
         bind(...args) {
           return {
             async all() {
+              if (sql.includes('FROM terminal_instances i JOIN terminal_connections c')) {
+                calls.push({ kind: 'machine_list', accountId: args[0] });
+                return { results: connections.filter((row) => row.account_id === args[0]).map((row) => ({
+                  ...row,
+                  connection_id: row.id,
+                  instance_id: row.instance_id,
+                  metadata_json: row.metadata_json || row.instance_metadata_json || '{}',
+                })) };
+              }
               if (sql.includes('FROM terminal_connections c')) {
                 calls.push({ kind: 'list', accountId: args[0] });
-                return { results: connections.filter((row) => row.account_id === args[0]) };
+                return { results: connections.filter((row) => row.account_id === args[0]).map((row) => ({
+                  ...row,
+                  metadata_json: row.metadata_json || row.provider_metadata_json || '{}',
+                  instance_metadata_json: row.instance_metadata_json || '{}',
+                })) };
               }
               if (sql.includes('FROM user_secrets')) return { results: [] };
               return { results: [] };
             },
             async first() {
+              if (sql.includes('FROM terminal_connections') && sql.includes("transport='cloudflare_relay'")) {
+                const [accountId, connectionId] = args;
+                const row = connections.find((candidate) => candidate.account_id === accountId
+                  && candidate.id === connectionId && candidate.runtime_adapter === 'agentsamd'
+                  && candidate.transport === 'cloudflare_relay' && candidate.is_active === 1);
+                return row ? { id: row.id } : null;
+              }
+              if (sql.includes('FROM terminal_jobs') && sql.includes('JOIN terminal_connections')) {
+                const row = jobs.get(args[0]);
+                const machine = row && connections.find((candidate) => candidate.id === row.connection_id && candidate.account_id === row.account_id);
+                return row && row.account_id === args[1] && machine
+                  ? { connection_id: row.connection_id, runtime_adapter: machine.runtime_adapter || 'agentsamd' }
+                  : null;
+              }
               if (sql.includes('FROM terminal_jobs')) {
                 const row = jobs.get(args[0]);
                 return row && row.account_id === args[1] ? { ...row } : null;
@@ -106,6 +133,7 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
     TERMINAL_OUTPUT_STORAGE_PREFIX: storagePrefix,
     TERMINAL_OUTPUT_RETENTION_DAYS: retentionDays,
     ...(bridgeKey ? { AGENTSAM_BRIDGE_KEY: bridgeKey } : {}),
+    ...(relayNamespace ? { AGENTSAM_MACHINE_RELAY: relayNamespace } : {}),
     ARTIFACTS: storageBucket,
     RUNTIME_FETCH: fetchImpl || (async (url, init) => {
       calls.push({ kind: 'execute', url, init });
@@ -208,7 +236,7 @@ test('platform bridge connections resolve only the registered Worker bridge secr
 
 test('platform bridge connections fail closed when the registered Worker secret is unavailable or mismatched', async () => {
   const remote = {
-    ...connection, id: 'conn_remote', runtime_adapter: 'execos_legacy',
+    ...connection, id: 'conn_remote', runtime_adapter: 'execos_legacy', provider_metadata_json: '{"execution_lane":"remote"}',
     auth_mode: 'platform_bridge', credential_ref: 'AGENTSAM_BRIDGE_KEY', substrate: 'vm',
   };
   const missing = makeEnv({ connections: [remote] });
@@ -330,4 +358,113 @@ test('credential-backed terminal connections fail closed when their account Vaul
   const job = [...state.jobs.values()][0];
   assert.equal(job.status, 'failed');
   assert.equal(job.failure_code, 'runtime_credential_missing');
+});
+
+
+test('AgentSam RC lists only agentsamd machines and never exposes legacy adapters', async () => {
+  const legacy = { ...connection, id: 'conn_legacy', name: 'Legacy ExecOS', runtime_adapter: 'execos_legacy' };
+  const state = makeEnv({ connections: [connection, legacy] });
+  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  const machines = await handlers['terminal.machine.list']({ context: { accountId: ACCOUNT } });
+  assert.deepEqual(machines.map((machine) => machine.connectionId), ['conn_local']);
+  await assert.rejects(
+    handlers['terminal.machine.update']({ args: { connection_id: 'conn_legacy', name: 'Nope' }, context: { accountId: ACCOUNT } }),
+    { code: 'agentsamd_machine_not_found' },
+  );
+});
+
+test('AgentSam RC reuses canonical terminal.execute and restricts it to agentsamd connections', async () => {
+  const state = makeEnv();
+  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  assert.equal(handlers['terminal.machine.execute'], undefined);
+  assert.equal(handlers['terminal.machine.operation'], undefined);
+  assert.equal(handlers['terminal.machine.output.get'], undefined);
+  const result = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { connection_id: 'conn_local', command: 'pwd' },
+    context: { accountId: ACCOUNT },
+  });
+  assert.equal(result.connection_id, 'conn_local');
+  assert.equal(result.exit_code, 0);
+  assert.equal(state.jobs.get(result.job_id).connection_id, 'conn_local');
+
+  const legacy = { ...connection, id: 'conn_legacy', runtime_adapter: 'execos_legacy' };
+  const legacyState = makeEnv({ connections: [legacy] });
+  const legacyHandlers = createTerminalRuntimeHandlers(legacyState.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  await assert.rejects(
+    legacyHandlers['terminal.execute']({
+      tool: { handler_config: { execution_lane: 'local' } },
+      args: { connection_id: 'conn_legacy', command: 'pwd' },
+      context: { accountId: ACCOUNT },
+    }),
+    { code: 'runtime_adapter_not_available' },
+  );
+  assert.equal(legacyState.jobs.size, 0);
+});
+
+test('AgentSam RC executes through the outbound Cloudflare relay without forwarding the local daemon token', async () => {
+  const frames = [];
+  const relayNamespace = {
+    idFromName: (name) => name,
+    get: (name) => ({
+      async fetch(request) {
+        const frame = await request.json();
+        frames.push({ name, frame });
+        return new Response(JSON.stringify({
+          job_id: 'runtime-job-relayed', exit_code: 0, stdout: 'relayed-machine-output', stderr: '', duration_ms: 18,
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      },
+    }),
+  };
+  const relayConnection = {
+    ...connection,
+    transport: 'cloudflare_relay',
+    endpoint_url: null,
+    credential_ref: 'user_secret_local_runtime_token',
+    health_status: 'healthy',
+  };
+  const state = makeEnv({ connections: [relayConnection], relayNamespace });
+  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  const result = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { connection_id: 'conn_local', command: 'pwd' },
+    context: { accountId: ACCOUNT },
+  });
+  assert.equal(result.exit_code, 0);
+  assert.equal(result.stdout, 'relayed-machine-output');
+  assert.equal(frames.length, 1);
+  assert.equal(frames[0].name, 'conn_local');
+  assert.equal(frames[0].frame.type, 'http');
+  assert.equal(frames[0].frame.method, 'POST');
+  assert.equal(frames[0].frame.path, '/v1/exec');
+  assert.deepEqual(frames[0].frame.header, { 'content-type': 'application/json' });
+  const body = JSON.parse(Buffer.from(frames[0].frame.body, 'base64').toString('utf8'));
+  assert.equal(body.args.at(-1), 'pwd');
+});
+
+test('AgentSam RC reuses terminal.output.get and only returns output from agentsamd jobs', async () => {
+  const state = makeEnv();
+  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  const executed = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { connection_id: 'conn_local', command: 'pwd' },
+    context: { accountId: ACCOUNT },
+  });
+  const output = await handlers['terminal.output.get']({
+    args: { job_id: executed.job_id, stream: 'stdout' },
+    context: { accountId: ACCOUNT },
+  });
+  assert.equal(output.id, executed.job_id);
+  assert.equal(output.output_available, true);
+
+  const legacy = { ...connection, runtime_adapter: 'execos_legacy' };
+  const legacyState = makeEnv({ connections: [legacy] });
+  legacyState.jobs.set('tjob_legacy_0001', {
+    id: 'tjob_legacy_0001', account_id: ACCOUNT, connection_id: 'conn_local', output_artifact_ref: null,
+  });
+  const legacyHandlers = createTerminalRuntimeHandlers(legacyState.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  await assert.rejects(
+    legacyHandlers['terminal.output.get']({ args: { job_id: 'tjob_legacy_0001' }, context: { accountId: ACCOUNT } }),
+    { code: 'terminal_job_not_found' },
+  );
 });

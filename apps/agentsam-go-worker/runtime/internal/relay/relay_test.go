@@ -24,19 +24,21 @@ const (
 
 // fakeLocal stands in for agentsamd's own loopback listener.
 type fakeLocal struct {
-	srv       *httptest.Server
-	pairHits  atomic.Int32
-	lastToken atomic.Value // string seen on /v1/exec
-	ptyToken  atomic.Value // string seen on /v1/pty
+	srv           *httptest.Server
+	pairHits      atomic.Int32
+	lastToken     atomic.Value // string seen on /v1/exec
+	ptyToken      atomic.Value // string seen on /v1/pty
+	expectedToken atomic.Value // current local daemon token
 }
 
 func newFakeLocal(t *testing.T) *fakeLocal {
 	f := &fakeLocal{}
+	f.expectedToken.Store(localToken)
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/exec", func(w http.ResponseWriter, r *http.Request) {
 		f.lastToken.Store(r.Header.Get("X-Agentsamd-Token"))
-		if r.Header.Get("X-Agentsamd-Token") != localToken {
+		if r.Header.Get("X-Agentsamd-Token") != f.expectedToken.Load().(string) {
 			http.Error(w, "no", http.StatusUnauthorized)
 			return
 		}
@@ -47,7 +49,7 @@ func newFakeLocal(t *testing.T) *fakeLocal {
 	mux.HandleFunc("/v1/pair/request", func(w http.ResponseWriter, r *http.Request) { f.pairHits.Add(1) })
 	mux.HandleFunc("/v1/pty", func(w http.ResponseWriter, r *http.Request) {
 		f.ptyToken.Store(r.URL.Query().Get("token"))
-		if r.URL.Query().Get("token") != localToken {
+		if r.URL.Query().Get("token") != f.expectedToken.Load().(string) {
 			http.Error(w, "no", http.StatusUnauthorized)
 			return
 		}
@@ -233,6 +235,37 @@ func TestRejectsAbsoluteURLsAndBadPaths(t *testing.T) {
 	}
 }
 
+func TestLocalTokenSourceReloadsAfterInPlacePairingRotation(t *testing.T) {
+	l, r := newFakeLocal(t), newFakeRelay(t)
+	currentToken := localToken
+	client, err := New(Config{
+		URL: strings.Replace(r.srv.URL, "http://", "ws://", 1), Token: func() (string, error) { return connToken, nil }, LocalAddr: l.addr(),
+		LocalTokenSource: func() string { return currentToken },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = client.Run(ctx) }()
+	rc := r.accept(t)
+
+	rc.send(t, Frame{ID: "before-rotation", Type: "http", Method: http.MethodPost, Path: "/v1/exec", Body: []byte(`{"command":"pwd"}`)})
+	if got := rc.recv(t); got.Status != http.StatusOK {
+		t.Fatalf("initial local token rejected: %+v", got)
+	}
+
+	currentToken = "rotated-local-token"
+	l.expectedToken.Store(currentToken)
+	rc.send(t, Frame{ID: "after-rotation", Type: "http", Method: http.MethodPost, Path: "/v1/exec", Body: []byte(`{"command":"pwd"}`)})
+	if got := rc.recv(t); got.Status != http.StatusOK {
+		t.Fatalf("rotated local token was not reloaded: %+v", got)
+	}
+	if got := l.lastToken.Load().(string); got != currentToken {
+		t.Fatalf("local request token = %q, want freshly rotated token", got)
+	}
+}
+
 func TestStreamsPTYAndOverwritesRelaySuppliedToken(t *testing.T) {
 	l, r := newFakeLocal(t), newFakeRelay(t)
 	startClient(t, r, l, nil)
@@ -341,6 +374,12 @@ func TestNewValidation(t *testing.T) {
 	base := Config{URL: "wss://relay.example/ws", Token: tok, LocalAddr: "127.0.0.1:1", LocalToken: "t"}
 	if _, err := New(base); err != nil {
 		t.Fatalf("valid config rejected: %v", err)
+	}
+	dynamic := base
+	dynamic.LocalToken = ""
+	dynamic.LocalTokenSource = func() string { return "dynamic" }
+	if _, err := New(dynamic); err != nil {
+		t.Fatalf("dynamic local token source rejected: %v", err)
 	}
 	for name, mut := range map[string]func(*Config){
 		"plain-ws-remote": func(c *Config) { c.URL = "ws://relay.example/ws" },

@@ -138,6 +138,8 @@ async function listOAuthCapabilities(db) {
           AND COALESCE(t.is_degraded,0)=0
           AND COALESCE(t.oauth_visible,0)=1
           AND t.tool_key IS NOT NULL AND TRIM(t.tool_key)<>''
+          AND t.plugin_key=?
+          AND t.plugin_id=(SELECT id FROM agentsam_plugins WHERE plugin_key=? LIMIT 1)
           AND (
             EXISTS (
               SELECT 1 FROM agentsam_tool_capabilities tc
@@ -154,7 +156,7 @@ async function listOAuthCapabilities(db) {
           )
       )
     ORDER BY c.domain,c.verb,c.capability_key
-  `).all();
+  `).bind(STUDIO_MCP_IDENTITY.plugin_key, STUDIO_MCP_IDENTITY.plugin_key).all();
   return (result?.results || []).filter((row) => row?.capability_key).map((row) => ({
     capability_key: String(row.capability_key),
     domain: String(row.domain || ''),
@@ -176,9 +178,10 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
       SELECT DISTINCT CASE WHEN instr(domain,'.')>0 THEN substr(domain,1,instr(domain,'.')-1) ELSE domain END AS lane
       FROM v_agentsam_tools_runtime
       WHERE is_active=1 AND COALESCE(is_degraded,0)=0 AND COALESCE(oauth_visible,0)=1
+        AND plugin_key=? AND plugin_id=(SELECT id FROM agentsam_plugins WHERE plugin_key=?)
         AND domain IS NOT NULL AND domain<>''
       ORDER BY lane
-    `).all();
+    `).bind(STUDIO_MCP_IDENTITY.plugin_key, STUDIO_MCP_IDENTITY.plugin_key).all();
     toolLanes = (laneRows?.results || []).map((row) => row.lane).filter(Boolean);
   } catch {
     // The endpoint definition remains usable while an older deployment catches up
@@ -187,7 +190,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
   const config = JSON.stringify({
     oauth_resource: urls.resource,
     oauth_issuer: urls.issuer,
-    scope_source: 'agentsam_capabilities',
+    scope_source: 'agentsam_tool_capabilities',
     tool_source: 'v_agentsam_tools_runtime',
     default_scope_policy: 'active_non_mutating_capabilities',
     protocol: 'streamable-http',
@@ -201,7 +204,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
     oauth_protected_resource_metadata_url: urls.resourceMetadata,
     connect_label: 'Connect AgentSam',
     connect_url: urls.connect,
-    scope_source: 'agentsam_capabilities',
+    scope_source: 'agentsam_tool_capabilities',
     tool_source: 'v_agentsam_tools_runtime',
     docs_url: urls.connect,
   });
@@ -226,6 +229,25 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
       updated_at=unixepoch() WHERE id=?`)
       .bind(description, urls.resource, urls.connect, capabilityKeys, JSON.stringify(toolLanes), config, metadata, existing.id).run();
   }
+  const plugin = await db.prepare('SELECT id FROM agentsam_plugins WHERE plugin_key=? LIMIT 1')
+    .bind(STUDIO_MCP_IDENTITY.plugin_key).first();
+  if (!plugin?.id) return;
+  await db.prepare(`INSERT OR IGNORE INTO agentsam_plugin_installations
+    (account_id,plugin_id,instance_key,enabled,setup_status,config_json,created_at,updated_at)
+    VALUES (?,?,'catalog-v1',0,'unconfigured','{}',unixepoch(),unixepoch())`)
+    .bind(accountId, plugin.id).run();
+  await db.prepare(`INSERT OR IGNORE INTO agentsam_mcp_allowlist
+    (id,user_id,workspace_id,tool_key,agentsam_tools_id,notes,is_allowed,requires_approval,preference,granted_by)
+    SELECT 'grant_' || lower(hex(randomblob(12))),?, '',tool.tool_key,tool.id,
+      'agentsam-rc-default-toolset-v1',1,tool.requires_approval,'allow',?
+    FROM agentsam_tools tool
+    JOIN agentsam_plugin_installations installation ON installation.plugin_id=tool.plugin_id
+      AND installation.account_id=? AND installation.instance_key='catalog-v1'
+    WHERE tool.plugin_key=? AND tool.plugin_id=? AND tool.is_active=1
+      AND COALESCE(CASE WHEN json_valid(installation.config_json)
+        THEN json_extract(installation.config_json,'$.user_disabled') END,0)=0
+    ON CONFLICT(user_id,workspace_id,tool_key) DO NOTHING`)
+    .bind(accountId, accountId, accountId, STUDIO_MCP_IDENTITY.plugin_key, plugin.id).run();
 }
 
 // ---------------------------------------------------------------- OAuth server
@@ -354,8 +376,15 @@ async function handleAuthorize(request, env, urls, ctx) {
   }
   const accountId = await ctx.sessionAccount();
   if (!accountId) return page('No account', '<h1>No account</h1><p>This sign-in is not linked to a studio account.</p>', 403);
+  await ensureAgentSamRcMcpDefinition(env, accountId, urls.issuer, urls.routes);
+  const install = await env.DB.prepare(`SELECT config_json FROM agentsam_plugin_installations
+    WHERE account_id=? AND plugin_id=(SELECT id FROM agentsam_plugins WHERE plugin_key=?)
+      AND instance_key='catalog-v1' LIMIT 1`).bind(accountId, STUDIO_MCP_IDENTITY.plugin_key).first();
+  if (parseJson(install?.config_json, {}).user_disabled === 1) {
+    return page('AgentSam Remote Control disabled', '<h1>AgentSam Remote Control is disabled</h1><p>Re-enable the plugin in account settings before connecting.</p>', 403);
+  }
 
-  const accountTools = await listMcpToolRows(env.DB, accountId, capabilities.map((row) => row.capability_key), capabilities);
+  const accountTools = await listMcpToolRows(env.DB, accountId, capabilities.map((row) => row.capability_key), capabilities, { allowDisabledInstallation: true });
   const accountCapabilities = new Set(accountTools.flatMap((tool) => tool.required_capability_keys || []));
   checked.requestedScopes = checked.requestedScopes.filter((scope) => accountCapabilities.has(scope));
   if (!checked.requestedScopes.length) {
@@ -411,6 +440,16 @@ async function handleToken(request, env, urls) {
   if (!row || row.client_id !== get('client_id') || row.redirect_uri !== get('redirect_uri')
       || !safeEqual(row.challenge, b64url(await sha256Bytes(verifier)))) return json({ error: 'invalid_grant' }, 400);
   const client = await loadClient(env.DB, row.client_id);
+  const installation = await env.DB.prepare(`SELECT id,config_json FROM agentsam_plugin_installations
+    WHERE account_id=? AND plugin_id=(SELECT id FROM agentsam_plugins WHERE plugin_key=?)
+      AND instance_key='catalog-v1' LIMIT 1`).bind(row.account_id, STUDIO_MCP_IDENTITY.plugin_key).first();
+  if (!installation?.id || parseJson(installation.config_json, {}).user_disabled === 1) {
+    return json({ error: 'access_denied', error_description: 'AgentSam Remote Control is disabled for this account.' }, 403);
+  }
+  await env.DB.prepare(`UPDATE agentsam_plugin_installations SET enabled=1,setup_status='connected',
+    health_status='healthy',last_health_at=unixepoch(),last_healthy_at=unixepoch(),consecutive_failures=0,
+    last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
+    WHERE id=? AND account_id=?`).bind(installation.id, row.account_id).run();
   const credential = await mintStudioCredential(env, {
     accountId: row.account_id, kind: 'account', name: `MCP: ${client?.name || 'client'}`.slice(0, 120),
     clientType: 'agent', scopes: JSON.parse(row.scopes_json), expiresAtUnix: now() + TOKEN_TTL, mintedBy: 'studio-mcp-oauth',
@@ -428,7 +467,7 @@ function requiredCapabilitiesForTool(tool) {
   return [...new Set(required)];
 }
 
-async function listMcpToolRows(db, accountId, scopes, capabilities) {
+async function listMcpToolRows(db, accountId, scopes, capabilities, { allowDisabledInstallation = false } = {}) {
   const result = await db.prepare(`
     SELECT runtime_tool.*,
            owner.plugin_kind AS plugin_kind,
@@ -436,20 +475,21 @@ async function listMcpToolRows(db, accountId, scopes, capabilities) {
     FROM v_agentsam_tools_runtime runtime_tool
     LEFT JOIN agentsam_plugins owner
       ON owner.id=runtime_tool.plugin_id
-      OR (runtime_tool.plugin_id IS NULL AND owner.plugin_key=runtime_tool.plugin_key)
     WHERE runtime_tool.is_active=1
       AND COALESCE(runtime_tool.is_degraded,0)=0
       AND COALESCE(runtime_tool.oauth_visible,0)=1
       AND runtime_tool.tool_key IS NOT NULL AND TRIM(runtime_tool.tool_key)<>''
       AND (runtime_tool.account_id IS NULL OR runtime_tool.account_id=?)
-      AND (runtime_tool.plugin_key IS NULL OR owner.id IS NOT NULL)
-      AND (owner.id IS NULL OR EXISTS (
+      AND runtime_tool.plugin_key=?
+      AND runtime_tool.plugin_id=owner.id
+      AND (?=1 OR EXISTS (
         SELECT 1 FROM agentsam_plugin_installations installation
-        WHERE installation.plugin_id=owner.id AND installation.account_id=? AND installation.enabled=1
+        WHERE installation.plugin_id=owner.id AND installation.account_id=?
+          AND installation.instance_key='catalog-v1' AND installation.enabled=1
       ))
     ORDER BY COALESCE(runtime_tool.connector_priority,999),
              COALESCE(runtime_tool.sort_priority,50),runtime_tool.tool_name
-  `).bind(accountId, accountId).all();
+  `).bind(accountId, STUDIO_MCP_IDENTITY.plugin_key, allowDisabledInstallation ? 1 : 0, accountId).all();
   const activeCapabilities = new Map(capabilities.map((row) => [row.capability_key, row]));
   const policy = await accountPolicyFor(db, accountId);
   const tools = [];

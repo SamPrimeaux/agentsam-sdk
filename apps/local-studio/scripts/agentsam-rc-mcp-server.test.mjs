@@ -16,8 +16,8 @@ const MCP_PLUGIN_KEY = APP_MANIFEST.integrations?.mcp?.plugin_key;
 const A = 'au_alpha';
 const B = 'au_bravo';
 const callbackUrl = ORIGIN + '/api/plugins/oauth/callback';
-const DEFAULT_READ_SCOPES = ['platform.read'];
-const WRITE_SCOPE = 'mcp.servers.write';
+const DEFAULT_READ_SCOPES = ['terminal.read'];
+const WRITE_SCOPE = 'terminal.manage';
 
 const handlers = {
   'test.echo': async ({ args, context }) => ({ echo: args.message, account_id: context.accountId }),
@@ -26,7 +26,7 @@ const handlers = {
   'test.bravo': async ({ args, context }) => ({ owner: 'bravo', value: args.value, account_id: context.accountId }),
 };
 
-function fixture() {
+function fixture({ withRcPlugin = true } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   for (const file of [
     '0001_agentsam_plugin_runtime.sql',
@@ -101,17 +101,35 @@ function fixture() {
       id TEXT PRIMARY KEY,account_id TEXT NOT NULL,approval_type TEXT,risk_level TEXT,status TEXT,action_summary TEXT,
       workflow_key TEXT,tool_name TEXT,tool_key TEXT,capability_key TEXT,workflow_run_id TEXT,created_at INTEGER,expires_at INTEGER
     );
+    CREATE TABLE agentsam_tool_policy(
+      tool_id TEXT PRIMARY KEY,risk_level TEXT NOT NULL DEFAULT 'low',requires_approval INTEGER NOT NULL DEFAULT 0,
+      requires_confirmation INTEGER NOT NULL DEFAULT 0,dispatch_target TEXT NOT NULL DEFAULT 'internal',
+      oauth_visible INTEGER NOT NULL DEFAULT 0,sort_priority INTEGER NOT NULL DEFAULT 50,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      connector_visible INTEGER NOT NULL DEFAULT 0,connector_priority INTEGER,
+      connector_access_class TEXT NOT NULL DEFAULT 'read',max_calls_per_session INTEGER
+    );
   `);
   sqlite.exec(readFileSync(new URL('../backend/migrations/1409_studio_mcp_capabilities.sql', import.meta.url), 'utf8'));
+  if (withRcPlugin) {
+    sqlite.exec(readFileSync(new URL('../backend/migrations/1430_agentsam_remote_control_registry.sql', import.meta.url), 'utf8'));
+    const rcPluginId = sqlite.prepare('SELECT id FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY).id;
+    const addInstallation = sqlite.prepare(`INSERT INTO agentsam_plugin_installations
+      (account_id,plugin_id,instance_key,enabled,setup_status,config_json)
+      VALUES (?,?,'catalog-v1',1,'unconfigured','{}')`);
+    addInstallation.run(A, rcPluginId);
+    addInstallation.run(B, rcPluginId);
+  }
 
   const capabilityRows = [
-    ['platform.read', 'platform', 'read', 'Read account-scoped registered tools.', 0],
     ['platform.audit', 'platform', 'audit', 'Read audit summaries.', 0],
     ['agent.read', 'agent', 'read', 'Read agent activity.', 0],
     ['workflow.read', 'workflow', 'read', 'Read account-owned workflows.', 0],
     ['work.project.read', 'work.project', 'read', 'Read account-owned projects.', 0],
     ['terminal.read', 'terminal', 'read', 'Read execution job status and retained terminal output.', 0],
     ['terminal.execute', 'terminal', 'execute', 'Execute a command on an account-selected runtime connection.', 1],
+    ['terminal.manage', 'terminal', 'manage', 'Manage paired devices and runtime connection lifecycle.', 1],
+    ['cloudflare.read', 'cloudflare', 'read', 'Read connected Cloudflare resources.', 0],
   ];
   const insertCapability = sqlite.prepare(`
     INSERT OR IGNORE INTO agentsam_capabilities(capability_key,domain,verb,description,is_mutating)
@@ -128,31 +146,38 @@ function fixture() {
     ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
   `);
   const addTool = ({ id, name, key, handler, capability, accountId = null, oauthVisible = 1, access = 'read',
-    risk = 'low', requiresApproval = 0, active = 1, degraded = 0, schema = null }) => {
+    risk = 'low', requiresApproval = 0, active = 1, degraded = 0, schema = null, pluginKey = MCP_PLUGIN_KEY }) => {
     insertTool.run(
       id, name, key.split('.').at(-1), 'test', 'integrations', `Test tool ${key}`,
       JSON.stringify(schema || { type: 'object', properties: { value: { type: 'string' } }, additionalProperties: false }),
       JSON.stringify({ mcp_annotations: { readOnlyHint: access === 'read', idempotentHint: access === 'read' } }),
       '[]', risk, requiresApproval, 0, active, degraded, 10, 1, key, capability, handler, 'tool_use',
-      'test', 'common', oauthVisible, 'native', 0, 10, access, accountId, null, null, Math.floor(Date.now() / 1000),
+      capability.split('.')[0], 'common', oauthVisible, 'native', 0, 10, access, accountId, pluginKey, null, Math.floor(Date.now() / 1000),
     );
     sqlite.prepare(`INSERT INTO agentsam_tool_capabilities(tool_id,capability_key,requirement_type,is_primary)
       VALUES (?,?,'required',1)`).run(id, capability);
   };
-  addTool({ id: 'ast_echo', name: 'test_echo', key: 'agentsam.test.echo', handler: 'test.echo', capability: 'platform.read',
+  addTool({ id: 'ast_echo', name: 'test_echo', key: 'agentsam.test.echo', handler: 'test.echo', capability: 'terminal.read',
     schema: { type: 'object', properties: { message: { type: 'string' } }, required: ['message'], additionalProperties: false } });
   addTool({ id: 'ast_write', name: 'test_write', key: 'agentsam.test.write', handler: 'test.write', capability: WRITE_SCOPE,
     access: 'write', risk: 'medium', requiresApproval: 1, accountId: A,
     schema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false } });
-  addTool({ id: 'ast_alpha', name: 'test_alpha', key: 'agentsam.test.alpha', handler: 'test.alpha', capability: 'platform.read', accountId: A });
-  addTool({ id: 'ast_bravo', name: 'test_bravo', key: 'agentsam.test.bravo', handler: 'test.bravo', capability: 'platform.read', accountId: B });
-  addTool({ id: 'ast_hidden', name: 'test_hidden', key: 'agentsam.test.hidden', handler: 'test.echo', capability: 'platform.read', accountId: A, oauthVisible: 0 });
-  addTool({ id: 'ast_degraded', name: 'test_degraded', key: 'agentsam.test.degraded', handler: 'test.echo', capability: 'platform.read', accountId: A, degraded: 1 });
-  addTool({ id: 'ast_inactive', name: 'test_inactive', key: 'agentsam.test.inactive', handler: 'test.echo', capability: 'platform.read', accountId: A, active: 0 });
+  addTool({ id: 'ast_alpha', name: 'test_alpha', key: 'agentsam.test.alpha', handler: 'test.alpha', capability: 'terminal.read', accountId: A });
+  addTool({ id: 'ast_bravo', name: 'test_bravo', key: 'agentsam.test.bravo', handler: 'test.bravo', capability: 'terminal.read', accountId: B });
+  addTool({ id: 'ast_cloudflare_read', name: 'cloudflare_read', key: 'cloudflare.read', handler: 'cloudflare.read', capability: 'cloudflare.read', accountId: A, pluginKey: 'cloudflare' });
+  addTool({ id: 'ast_unowned_global', name: 'global_internal', key: 'agentsam.core.internal', handler: 'test.echo', capability: 'terminal.read', pluginKey: null });
+  addTool({ id: 'ast_hidden', name: 'test_hidden', key: 'agentsam.test.hidden', handler: 'test.echo', capability: 'terminal.read', accountId: A, oauthVisible: 0 });
+  addTool({ id: 'ast_degraded', name: 'test_degraded', key: 'agentsam.test.degraded', handler: 'test.echo', capability: 'terminal.read', accountId: A, degraded: 1 });
+  addTool({ id: 'ast_inactive', name: 'test_inactive', key: 'agentsam.test.inactive', handler: 'test.echo', capability: 'terminal.read', accountId: A, active: 0 });
   addTool({ id: 'ast_terminal_local', name: 'agentsam_terminal_local', key: 'agentsam_terminal_local', handler: 'terminal_local', capability: 'terminal.execute', access: 'write', risk: 'high' });
   addTool({ id: 'ast_terminal_remote', name: 'agentsam_terminal_remote', key: 'agentsam_terminal_remote', handler: 'terminal_remote', capability: 'terminal.execute', access: 'write', risk: 'high' });
   addTool({ id: 'ast_terminal_sandbox', name: 'agentsam_terminal_sandbox', key: 'agentsam_terminal_sandbox', handler: 'terminal_sandbox', capability: 'terminal.execute', access: 'write', risk: 'high' });
   addTool({ id: 'ast_terminal_output', name: 'agentsam_terminal_output_get', key: 'agentsam_terminal_output_get', handler: 'terminal.output.get', capability: 'terminal.read', oauthVisible: 0 });
+
+  if (withRcPlugin) {
+    const rcPluginId = sqlite.prepare('SELECT id FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY).id;
+    sqlite.prepare('UPDATE agentsam_tools SET plugin_id=? WHERE plugin_key=?').run(rcPluginId, MCP_PLUGIN_KEY);
+  }
 
   sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
     VALUES ('allow_echo_a',?,'','agentsam.test.echo',1,0,'allow','user')`).run(A);
@@ -164,6 +189,8 @@ function fixture() {
     VALUES ('allow_alpha',?,'','agentsam.test.alpha',1,0,'allow','user')`).run(A);
   sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
     VALUES ('allow_bravo',?,'','agentsam.test.bravo',1,0,'allow','user')`).run(B);
+  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
+    VALUES ('allow_cloudflare',?,'','cloudflare.read',1,0,'allow','user')`).run(A);
 
   sqlite.exec(`CREATE VIEW v_agentsam_tools_runtime AS
     SELECT tools.*,
@@ -269,10 +296,12 @@ test('the studio publishes standard OAuth and protected-resource discovery metad
   const protectedMetadata = await (await net(ORIGIN + ROUTES.protectedResourceMetadata)).json();
   assert.equal(protectedMetadata.resource, ORIGIN + ROUTES.endpoint);
   assert.deepEqual(protectedMetadata.authorization_servers, [ORIGIN]);
-  assert.ok(protectedMetadata.scopes_supported.includes('platform.read'));
+  assert.ok(protectedMetadata.scopes_supported.includes('terminal.read'));
   assert.ok(protectedMetadata.scopes_supported.includes(WRITE_SCOPE));
-  assert.ok(protectedMetadata.default_scopes.includes('platform.read'));
+  assert.ok(protectedMetadata.default_scopes.includes('terminal.read'));
   assert.equal(protectedMetadata.default_scopes.includes(WRITE_SCOPE), false);
+  assert.equal(protectedMetadata.scopes_supported.includes('cloudflare.read'), false, 'provider scopes must stay with their own plugin');
+  assert.equal(protectedMetadata.scopes_supported.includes('cloudflare.read'), false, 'provider scopes must stay with their own plugin');
   const authorizationMetadata = await (await net(ORIGIN + ROUTES.authorizationServerMetadata)).json();
   assert.equal(authorizationMetadata.issuer, ORIGIN);
   assert.deepEqual(authorizationMetadata.code_challenge_methods_supported, ['S256']);
@@ -288,19 +317,21 @@ test('the studio publishes standard OAuth and protected-resource discovery metad
 test('OAuth consent exposes only capabilities required by tools authorized for the account', async () => {
   const { env } = fixture();
   const { net, query } = await authorizeAndExchange(env, ctxFor(A), {
-    scopes: ['platform.read', WRITE_SCOPE, 'terminal.execute'],
+    scopes: ['terminal.read', WRITE_SCOPE, 'terminal.execute'],
   });
   const response = await net(ORIGIN + ROUTES.authorize + '?' + query);
   const html = await response.text();
   assert.equal(response.status, 200);
-  assert.match(html, /platform.read/);
-  assert.match(html, /mcp.servers.write/);
+  assert.match(html, /terminal.read/);
+  assert.match(html, /terminal.manage/);
   assert.doesNotMatch(html, /terminal.execute/);
+  assert.doesNotMatch(html, /cloudflare.read/);
 });
 
 test('OAuth registration, account consent, PKCE, credential storage and revocation work end to end', async () => {
   const { sqlite, env } = fixture();
   const ctx = ctxFor(A);
+  sqlite.prepare(`UPDATE agentsam_plugin_installations SET enabled=0,setup_status='unconfigured' WHERE account_id=?`).run(A);
   const { net, client_id, query, verifier } = await authorizeAndExchange(env, ctx);
 
   const consent = await net(ORIGIN + ROUTES.authorize + '?' + query);
@@ -349,6 +380,8 @@ test('OAuth registration, account consent, PKCE, credential storage and revocati
   const tokenResponse = await exchangeAuthorizationCode(net, client_id, freshCode, verifier);
   const grant = await tokenResponse.json();
   assert.equal(tokenResponse.status, 200);
+  const installAfterConsent = sqlite.prepare(`SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE account_id=?`).get(A);
+  assert.deepEqual({ ...installAfterConsent }, { enabled: 1, setup_status: 'connected' });
   assert.match(grant.access_token, /^aak_/);
   assert.equal(grant.scope, DEFAULT_READ_SCOPES.join(' '));
   const stored = sqlite.prepare('SELECT * FROM agentsam_api_credentials').get();
@@ -360,6 +393,9 @@ test('OAuth registration, account consent, PKCE, credential storage and revocati
   assert.equal(initialized.result.protocolVersion, '2025-11-25');
   const list = await (await rpc(env, ctx, grant.access_token, 'tools/list', {})).json();
   assert.deepEqual(list.result.tools.map((tool) => tool.name).sort(), ['agentsam.test.alpha', 'agentsam.test.echo']);
+  const broadKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: ['terminal.read', 'cloudflare.read'] });
+  const broadList = await (await rpc(env, ctx, broadKey.secret_once, 'tools/list', {})).json();
+  assert.equal(broadList.result.tools.some((tool) => tool.name === 'cloudflare.read'), false, 'RC must not expose tools owned by Cloudflare even when a token carries that scope');
   const called = await (await rpc(env, ctx, grant.access_token, 'tools/call', {
     name: 'agentsam.test.echo', arguments: { message: 'hello' },
   })).json();
@@ -371,7 +407,7 @@ test('OAuth registration, account consent, PKCE, credential storage and revocati
 
 test('tools/list and tools/call project only active, OAuth-visible, scoped and account-authorized registry tools', async () => {
   const { env } = fixture();
-  const alphaKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: ['platform.read'] });
+  const alphaKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: ['terminal.read'] });
   const alphaList = await (await rpc(env, ctxFor(A), alphaKey.secret_once, 'tools/list', {})).json();
   assert.deepEqual(alphaList.result.tools.map((tool) => tool.name).sort(), ['agentsam.test.alpha', 'agentsam.test.echo']);
   assert.deepEqual(alphaList.result.tools.find((tool) => tool.name === 'agentsam.test.echo').inputSchema.required, ['message']);
@@ -382,7 +418,7 @@ test('tools/list and tools/call project only active, OAuth-visible, scoped and a
   })).json();
   assert.equal(writeWithoutScope.error.code, -32602);
 
-  const bravoKey = await mintStudioCredential(env, { accountId: B, kind: 'account', scopes: ['platform.read'] });
+  const bravoKey = await mintStudioCredential(env, { accountId: B, kind: 'account', scopes: ['terminal.read'] });
   const bravoList = await (await rpc(env, ctxFor(B), bravoKey.secret_once, 'tools/list', {})).json();
   assert.deepEqual(bravoList.result.tools.map((tool) => tool.name).sort(), ['agentsam.test.bravo', 'agentsam.test.echo']);
   assert.equal(bravoList.result.tools.some((tool) => tool.name === 'agentsam.test.alpha'), false);
@@ -427,14 +463,14 @@ test('the Remote Control plugin definition is registered without seeding platfor
   const plugin = sqlite.prepare('SELECT * FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY);
   assert.equal(plugin.endpoint_url, ORIGIN + ROUTES.endpoint);
   assert.equal(plugin.oauth_connect_url, ORIGIN + ROUTES.connect);
-  assert.equal(JSON.parse(plugin.config_json).scope_source, 'agentsam_capabilities');
+  assert.equal(JSON.parse(plugin.config_json).scope_source, 'agentsam_tool_capabilities');
   assert.equal(JSON.parse(plugin.config_json).tool_source, 'v_agentsam_tools_runtime');
   const registeredCapabilities = JSON.parse(plugin.capabilities_json);
-  assert.deepEqual(registeredCapabilities.sort(), ['mcp.servers.write', 'platform.read', 'terminal.execute'].sort());
+  assert.deepEqual(registeredCapabilities.sort(), ['terminal.manage', 'terminal.read', 'terminal.execute'].sort());
 });
 
 test('the Remote Control registry migration registers only the MCP identity, not capabilities or executable tools', () => {
-  const { sqlite } = fixture();
+  const { sqlite } = fixture({ withRcPlugin: false });
   const capabilityCount = sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_capabilities').get().count;
   const toolCount = sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_tools').get().count;
   sqlite.exec(readFileSync(new URL('../backend/migrations/1430_agentsam_remote_control_registry.sql', import.meta.url), 'utf8'));
@@ -446,8 +482,67 @@ test('the Remote Control registry migration registers only the MCP identity, not
   assert.equal(plugin.auth_type, 'oauth');
 });
 
-test('Remote Control migration preserves OAuth grants and installations by plugin ID when renaming the legacy identity', () => {
+test('AgentSamRC machine tools are registered to the canonical plugin, account-authorized, and preserve deliberate disables', () => {
   const { sqlite } = fixture();
+  sqlite.prepare(`UPDATE agentsam_plugin_installations SET enabled=0,setup_status='unconfigured',config_json='{}'
+    WHERE account_id=?`).run(A);
+  sqlite.prepare(`UPDATE agentsam_plugin_installations SET enabled=0,setup_status='unconfigured',config_json='{"user_disabled":1}'
+    WHERE account_id=?`).run(B);
+  sqlite.prepare(`DELETE FROM agentsam_mcp_allowlist WHERE tool_key IN
+    ('agentsam_terminal_local','agentsam_terminal_remote','agentsam_terminal_sandbox','agentsam_terminal_output_get',
+     'agentsam.rc.machines.list','agentsam.rc.machine.pair','agentsam.rc.machine.update','agentsam.rc.machine.rotate',
+     'agentsam.rc.machine.revoke','agentsam.rc.machine.remove','agentsam.rc.machine.tunnel')`).run();
+  sqlite.prepare(`UPDATE agentsam_tools SET plugin_key=NULL,plugin_id=NULL
+    WHERE tool_key IN ('agentsam_terminal_local','agentsam_terminal_remote','agentsam_terminal_sandbox','agentsam_terminal_output_get')`).run();
+  for (const toolKey of ['agentsam_terminal_local','agentsam_terminal_remote','agentsam_terminal_sandbox']) {
+    const tool = sqlite.prepare('SELECT id FROM agentsam_tools WHERE tool_key=?').get(toolKey);
+    sqlite.prepare(`INSERT OR IGNORE INTO agentsam_tool_policy(tool_id,risk_level,requires_approval,connector_access_class)
+      VALUES (?,'high',0,'write')`).run(tool.id);
+  }
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1452_agentsam_rc_machine_tools.sql', import.meta.url), 'utf8'));
+  const rcPlugin = sqlite.prepare('SELECT id,config_json,capabilities_json FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY);
+  const tools = sqlite.prepare(`SELECT tool_key,plugin_key,plugin_id,capability_key,handler_key
+    FROM agentsam_tools WHERE tool_key LIKE 'agentsam.rc.%' ORDER BY tool_key`).all();
+  assert.equal(tools.length, 7);
+  assert.ok(tools.every(tool => tool.plugin_key === MCP_PLUGIN_KEY && tool.plugin_id === rcPlugin.id));
+  const terminalTools = sqlite.prepare(`SELECT tool_key,plugin_key,plugin_id FROM agentsam_tools
+    WHERE tool_key IN ('agentsam_terminal_local','agentsam_terminal_remote','agentsam_terminal_sandbox','agentsam_terminal_output_get')
+    ORDER BY tool_key`).all();
+  assert.equal(terminalTools.length, 4);
+  assert.ok(terminalTools.every(tool => tool.plugin_key === MCP_PLUGIN_KEY && tool.plugin_id === rcPlugin.id));
+  assert.equal(sqlite.prepare(`SELECT COUNT(*) AS count FROM agentsam_tools WHERE tool_key IN
+    ('agentsam_terminal_local','agentsam_terminal_remote','agentsam_terminal_sandbox','agentsam_terminal_output_get')`).get().count, 4);
+  assert.ok(tools.some(tool => tool.tool_key === 'agentsam.rc.machines.list' && tool.capability_key === 'terminal.read'));
+  assert.ok(tools.some(tool => tool.tool_key === 'agentsam.rc.machine.pair' && tool.handler_key === 'terminal.machine.pair'));
+  assert.equal(sqlite.prepare(`SELECT COUNT(*) AS count FROM agentsam_tool_capabilities tc
+    JOIN agentsam_tools t ON t.id=tc.tool_id WHERE t.plugin_key=? AND t.tool_key LIKE 'agentsam.rc.%' AND tc.requirement_type='required'`).get(MCP_PLUGIN_KEY).count, 7);
+  const capabilities = JSON.parse(rcPlugin.capabilities_json);
+  assert.ok(capabilities.includes('terminal.read'));
+  assert.ok(capabilities.includes('terminal.manage'));
+  assert.ok(capabilities.includes('terminal.execute'));
+  assert.equal(JSON.parse(rcPlugin.config_json).scope_source, 'agentsam_tool_capabilities');
+  assert.ok(!JSON.parse(rcPlugin.capabilities_json).includes('agentsam.core.internal'));
+  assert.equal(sqlite.prepare(`SELECT enabled FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=?`)
+    .get(A, rcPlugin.id).enabled, 0);
+  assert.equal(sqlite.prepare(`SELECT enabled FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=?`)
+    .get(B, rcPlugin.id).enabled, 0);
+  const rcGrantCountSql = `SELECT COUNT(*) AS count FROM agentsam_mcp_allowlist WHERE user_id=? AND
+    (tool_key LIKE 'agentsam.rc.%' OR tool_key IN ('agentsam_terminal_local','agentsam_terminal_remote','agentsam_terminal_sandbox','agentsam_terminal_output_get'))`;
+  assert.equal(sqlite.prepare(rcGrantCountSql).get(A).count, 11);
+  assert.equal(sqlite.prepare(rcGrantCountSql).get(B).count, 0);
+  const terminalExecPolicy = sqlite.prepare(`SELECT policy.requires_approval FROM agentsam_tool_policy policy
+    JOIN agentsam_tools tool ON tool.id=policy.tool_id WHERE tool.tool_key='agentsam_terminal_local'`).get();
+  assert.equal(terminalExecPolicy.requires_approval, 1);
+  const terminalAllowlistApproval = sqlite.prepare(`SELECT requires_approval FROM agentsam_mcp_allowlist
+    WHERE user_id=? AND tool_key='agentsam_terminal_local'`).get(A);
+  assert.equal(terminalAllowlistApproval.requires_approval, 1);
+  const pairGrant = sqlite.prepare(`SELECT is_allowed,requires_approval,preference FROM agentsam_mcp_allowlist
+    WHERE user_id=? AND tool_key='agentsam.rc.machine.pair'`).get(A);
+  assert.deepEqual({ ...pairGrant }, { is_allowed: 1, requires_approval: 1, preference: 'allow' });
+});
+
+test('Remote Control migration preserves OAuth grants and installations by plugin ID when renaming the legacy identity', () => {
+  const { sqlite } = fixture({ withRcPlugin: false });
   const insertPlugin = (id, pluginKey, displayName) => sqlite.prepare(`
     INSERT INTO agentsam_plugins (id,plugin_key,family_key,version,provider_key,plugin_kind,category,display_name,transport,auth_type)
     VALUES (?,?, 'connections','1.0.0','agentsam','mcp','developer-tools',?,'remote_jsonrpc','oauth')
@@ -509,7 +604,7 @@ test('OAuth consent derives selectable permissions from the active capability re
   const { net, client_id, query, verifier } = await authorizeAndExchange(env, ctx, { scopes });
   const consent = await net(ORIGIN + ROUTES.authorize + '?' + query);
   const html = await consent.text();
-  assert.match(html, /mcp\.servers\.write/);
+  assert.match(html, /terminal\.manage/);
   assert.match(html, /Read only/);
   const form = allowForm(query, scopes);
   const allow = await net(ORIGIN + ROUTES.authorize, {
