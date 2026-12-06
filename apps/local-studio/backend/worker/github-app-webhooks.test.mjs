@@ -333,21 +333,28 @@ test("GitHub webhook verifies signatures and records a delivery once across rede
     DB, GITHUB_WEBHOOK_SECRET: SECRET,
   });
   assert.equal(first.status, 200);
-  assert.equal((await first.json()).status, "processed");
+  const firstBody = await first.json();
+  assert.equal(firstBody.status, "ignored");
+  assert.equal(firstBody.processed, false);
+  assert.equal(firstBody.ignored, true);
 
   const redelivery = await handleGitHubAppWebhook(request(), {
     DB, GITHUB_WEBHOOK_SECRET: SECRET,
   });
   assert.equal(redelivery.status, 200);
-  assert.equal((await redelivery.json()).duplicate, true);
+  const redeliveryBody = await redelivery.json();
+  assert.equal(redeliveryBody.duplicate, true);
+  assert.equal(redeliveryBody.status, "ignored");
 
   const rows = sqlite.prepare(
-    "SELECT status,attempt_count,signature_valid FROM agentsam_webhook_events WHERE account_id=? AND provider='github'",
+    "SELECT status,attempt_count,signature_valid,error_code,metadata_json FROM agentsam_webhook_events WHERE account_id=? AND provider='github'",
   ).all(ACCOUNT_ID);
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].status, "processed");
+  assert.equal(rows[0].status, "ignored");
   assert.equal(rows[0].attempt_count, 1);
   assert.equal(rows[0].signature_valid, 1);
+  assert.equal(rows[0].error_code, "github_event_consumer_not_configured");
+  assert.equal(JSON.parse(rows[0].metadata_json).dispatch_status, "not_configured");
 });
 
 test("GitHub webhook rejects an invalid signature before writing any delivery row", async t => {

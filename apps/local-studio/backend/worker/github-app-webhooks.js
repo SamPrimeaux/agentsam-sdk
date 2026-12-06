@@ -700,14 +700,19 @@ export async function handleGitHubAppWebhook(request, env) {
         repository_count: applied.repositoryCount,
       };
     } else if (LEDGER_EVENTS.has(eventType)) {
-      status = "processed";
-      processingMetadata.consumer = "event-ledger";
-      processingMetadata.downstream_dispatch = "not_configured";
+      // Recording a delivery is not the same as executing its downstream
+      // domain action. Keep the ledger row, but do not claim a push, PR, or CI
+      // event was processed until its consumer is actually wired.
+      status = "ignored";
+      errorCode = "github_event_consumer_not_configured";
+      errorMessage = "The delivery was authenticated and recorded, but no downstream consumer is configured for this event type.";
+      processingMetadata.consumer = "event-ledger-only";
+      processingMetadata.dispatch_status = "not_configured";
     } else {
       status = "ignored";
       errorCode = "github_event_unsupported";
-      errorMessage = "The delivery was authenticated and recorded, but this event has no AgentSam consumer.";
-      processingMetadata.reason = "no_consumer";
+      errorMessage = "The delivery was authenticated and recorded, but this event type is not supported by AgentSam.";
+      processingMetadata.reason = "unsupported_event";
     }
 
     const updated = await updateAgentSamWebhookEvent(env, claim.id, {
