@@ -240,11 +240,11 @@ export async function syncGitHubAppInstallations({
     : [];
   const fetchedIds = new Set(fetched.installations.map(row => String(row.id)));
   const retainedNotVisible = previouslyKnown
-    .filter(row => !fetchedIds.has(String(row.id)) && row.status !== "deleted")
+    .filter(row => !fetchedIds.has(String(row.id)))
     .map(row => ({
       ...row,
-      status: "not_visible",
-      sync_status: "not_returned_by_current_github_user",
+      status: row.status === "deleted" ? "deleted" : "not_visible",
+      sync_status: row.status === "deleted" ? "deleted" : "not_returned_by_current_github_user",
       last_synced_at: now,
     }));
   const snapshots = [
@@ -257,7 +257,7 @@ export async function syncGitHubAppInstallations({
   const healthStatus = activeCount > 0 && !repositorySyncFailed ? "healthy" : "degraded";
   const errorCode = snapshots.length === 0
     ? "github_app_installation_missing"
-    : activeCount === 0 && retainedNotVisible.length > 0
+    : activeCount === 0 && retainedNotVisible.some(row => row.status === "not_visible")
       ? "github_app_installation_not_visible"
       : activeCount === 0
         ? "github_app_installation_unavailable"
@@ -270,7 +270,7 @@ export async function syncGitHubAppInstallations({
       ? "A previously linked GitHub App installation is no longer visible to this GitHub user. Its ownership is retained until GitHub confirms deletion or the connection is explicitly changed."
       : errorCode === "github_app_installation_unavailable"
         ? "No active AgentSam GitHub App installation was returned by GitHub."
-        : errorCode === "github_app_installation_sync_failed"
+        : errorCode === "github_repository_scope_sync_failed"
           ? "The GitHub App installation was found, but its repository selection could not be synchronized."
           : null;
 
