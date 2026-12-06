@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { resolveStudioAccountIdForUser } from './studio-session.js';
 import { handleMachineAccountRoute } from './machine-pairing-routes.js';
+import { sha256Hex } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 
 const migration = readFileSync(
   new URL('../migrations/1405_local_studio_terminal_schema_alignment.sql', import.meta.url),
@@ -40,6 +41,16 @@ function fixture() {
       UNIQUE(account_id,secret_name,service_name)
     );
     INSERT INTO accounts(id,status) VALUES ('acct-owner','active'),('acct-other','active');
+    CREATE TABLE agentsam_capabilities(capability_key TEXT PRIMARY KEY,is_active INTEGER NOT NULL DEFAULT 1);
+    INSERT INTO agentsam_capabilities(capability_key,is_active) VALUES ('terminal.read',1),('terminal.manage',1);
+    CREATE TABLE agentsam_api_credentials (
+      id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id),
+      credential_hash TEXT NOT NULL UNIQUE, prefix TEXT NOT NULL,
+      authority_type TEXT NOT NULL, client_type TEXT NOT NULL,
+      subject_type TEXT NOT NULL, subject_id TEXT NOT NULL,
+      scopes_json TEXT NOT NULL DEFAULT '[]', expires_at_unix INTEGER,
+      revoked_at_unix INTEGER, last_used_at_unix INTEGER
+    );
     INSERT INTO auth_users(id,default_account_id) VALUES
       ('user-member','acct-owner'),('user-other','acct-other');
     INSERT INTO account_memberships(account_id,user_id,status) VALUES
@@ -85,15 +96,26 @@ function fixture() {
   };
 }
 
-function request(path, method = 'GET', body, origin = 'https://studio.example') {
+function request(path, method = 'GET', body, origin = 'https://studio.example', authorization = '') {
   const headers = new Headers();
   if (origin) headers.set('origin', origin);
+  if (authorization) headers.set('authorization', authorization);
   if (body !== undefined) headers.set('content-type', 'application/json');
   return new Request(`https://studio.example${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+
+async function insertCredential(sqlite, { id, token, accountId, authorityType, clientType, subjectType, subjectId, scopes }) {
+  sqlite.prepare(`INSERT INTO agentsam_api_credentials(
+    id,account_id,credential_hash,prefix,authority_type,client_type,subject_type,subject_id,scopes_json
+  ) VALUES (?,?,?,?,?,?,?,?,?)`).run(
+    id, accountId, await sha256Hex(token), token.slice(0, 12), authorityType, clientType,
+    subjectType, subjectId, JSON.stringify(scopes),
+  );
 }
 
 test('machine HTTP routes resolve the account owner, not the authenticated user principal', async () => {
@@ -229,4 +251,98 @@ test('the Local Studio Worker delegates machine management to the account-scoped
   const source = readFileSync(new URL('./index.js', import.meta.url), 'utf8');
   assert.match(source, /handleMachineAccountRoute\(request,\s*env,\s*\{\s*sessionAccount\s*\}\)/);
   assert.match(source, /async function sessionAccount\(\)[\s\S]*?resolveStudioAccountIdForUser\(env\.DB, await sessionUser\(\)\)/);
+});
+
+
+test('delegated account API keys can create and manage machines with terminal.manage', async () => {
+  const { sqlite, env } = fixture();
+  const token = 'aak_machine_management_test';
+  await insertCredential(sqlite, {
+    id: 'aakcred_manage', token, accountId: 'acct-owner', authorityType: 'delegated',
+    clientType: 'cli', subjectType: 'account', subjectId: 'acct-owner', scopes: ['terminal.manage'],
+  });
+
+  const created = await handleMachineAccountRoute(
+    request('/api/machines', 'POST', { name: 'CLI-managed machine', executionLane: 'remote', substrate: 'vm' }, undefined, `Bearer ${token}`),
+    env,
+    { sessionAccount: async () => null },
+  );
+  assert.equal(created.status, 201);
+  const machine = await created.json();
+  assert.equal(sqlite.prepare('SELECT account_id FROM terminal_instances WHERE id=?').get(machine.instanceId).account_id, 'acct-owner');
+
+  const listed = await handleMachineAccountRoute(
+    request('/api/machines', 'GET', undefined, undefined, `Bearer ${token}`), env, { sessionAccount: async () => null },
+  );
+  assert.equal(listed.status, 200);
+  assert.equal((await listed.json()).machines.length, 1);
+  assert.ok(sqlite.prepare("SELECT last_used_at_unix FROM agentsam_api_credentials WHERE id='aakcred_manage'").get().last_used_at_unix > 0);
+
+  const renamed = await handleMachineAccountRoute(
+    request(`/api/machines/${machine.connectionId}`, 'PATCH', { name: 'Updated by API key' }, undefined, `Bearer ${token}`),
+    env,
+    { sessionAccount: async () => null },
+  );
+  assert.equal(renamed.status, 200);
+  assert.equal(sqlite.prepare('SELECT name FROM terminal_connections WHERE id=?').get(machine.connectionId).name, 'Updated by API key');
+});
+
+test('read-only account keys can inspect machines but cannot mutate them', async () => {
+  const { env, sqlite } = fixture();
+  const token = 'aak_machine_read_only_test';
+  await insertCredential(sqlite, {
+    id: 'aakcred_read', token, accountId: 'acct-owner', authorityType: 'delegated',
+    clientType: 'cli', subjectType: 'account', subjectId: 'acct-owner', scopes: ['terminal.read'],
+  });
+  const read = await handleMachineAccountRoute(
+    request('/api/machines', 'GET', undefined, undefined, `Bearer ${token}`), env,
+    { sessionAccount: async () => null },
+  );
+  assert.equal(read.status, 200);
+  const denied = await handleMachineAccountRoute(
+    request('/api/machines', 'POST', { name: 'Should be denied' }, undefined, `Bearer ${token}`), env,
+    { sessionAccount: async () => null },
+  );
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).error, 'machine_scope_denied');
+});
+
+test('resource-bound BRK credentials only see and mutate their bound machine connection', async () => {
+  const { sqlite, env } = fixture();
+  const sessionAccount = async () => 'acct-owner';
+  const firstResponse = await handleMachineAccountRoute(
+    request('/api/machines', 'POST', { name: 'Bound machine' }), env, { sessionAccount },
+  );
+  const first = await firstResponse.json();
+  const secondResponse = await handleMachineAccountRoute(
+    request('/api/machines', 'POST', { name: 'Other machine' }), env, { sessionAccount },
+  );
+  const second = await secondResponse.json();
+  const token = 'brk_bound_connection_test';
+  await insertCredential(sqlite, {
+    id: 'brkcred_connection', token, accountId: 'acct-owner', authorityType: 'service',
+    clientType: 'agent', subjectType: 'connection', subjectId: first.connectionId, scopes: ['terminal.manage'],
+  });
+
+  const listed = await handleMachineAccountRoute(
+    request('/api/machines', 'GET', undefined, undefined, `Bearer ${token}`), env, {},
+  );
+  assert.equal(listed.status, 200);
+  assert.deepEqual((await listed.json()).machines.map((row) => row.connectionId), [first.connectionId]);
+
+  const rotated = await handleMachineAccountRoute(
+    request(`/api/machines/${first.connectionId}/rotate`, 'POST', {}, undefined, `Bearer ${token}`), env, {},
+  );
+  assert.equal(rotated.status, 200);
+  assert.match((await rotated.json()).code, /^agsm-/);
+
+  const deniedOther = await handleMachineAccountRoute(
+    request(`/api/machines/${second.connectionId}`, 'DELETE', undefined, undefined, `Bearer ${token}`), env, {},
+  );
+  assert.equal(deniedOther.status, 404);
+  const deniedCreate = await handleMachineAccountRoute(
+    request('/api/machines', 'POST', { name: 'No account-wide create' }, undefined, `Bearer ${token}`), env, {},
+  );
+  assert.equal(deniedCreate.status, 403);
+  assert.equal((await deniedCreate.json()).error, 'machine_subject_cannot_create');
 });

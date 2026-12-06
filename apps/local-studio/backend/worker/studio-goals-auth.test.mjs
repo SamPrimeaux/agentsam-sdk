@@ -14,7 +14,11 @@ const request = (token = KEY) => new Request('https://agentsam.inneranimalmedia.
 
 const keyRow = (overrides = {}) => ({
   account_id: 'account_fixture',
-  authority_type: 'account',
+  prefix: 'aak_fixture…',
+  authority_type: 'delegated',
+  client_type: 'cli',
+  subject_type: 'account',
+  subject_id: 'account_fixture',
   scopes_json: JSON.stringify(['agentsam:context', 'models:invoke']),
   expires_at_unix: null,
   revoked_at_unix: null,

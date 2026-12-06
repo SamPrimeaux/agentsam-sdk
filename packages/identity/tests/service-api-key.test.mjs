@@ -10,7 +10,10 @@ function dbWith(row) {
       return {
         bind(...args) {
           seen.push({ sql, args });
-          return { async first() { return row; } };
+          return { async first() {
+            if (/FROM code_repositories|FROM terminal_instances|FROM terminal_connections/.test(sql)) return null;
+            return row;
+          } };
         },
       };
     },

@@ -7,6 +7,8 @@ import { vaultRequest } from "@/lib/vault/client";
 
 type OwnerKind = "account" | "service";
 type Access = "all" | "read-only" | "custom";
+type SubjectType = "account" | "repo" | "instance" | "connection";
+type ClientType = "cli" | "ci" | "agent" | "integration";
 type Capability = {
   capability_key: string;
   domain: string;
@@ -19,6 +21,10 @@ const MINT_ERRORS: Record<string, string> = {
   scopes_required: "Choose what this key can do.",
   unknown_scopes: "One of the selected permissions is no longer available. Refresh and try again.",
   no_read_only_capabilities: "No read-only permissions are available yet.",
+  credential_subject_not_found: "That repository, machine instance, or connection does not belong to this account.",
+  credential_subject_account_mismatch: "The account subject must match the signed-in account.",
+  credential_subject_type_invalid: "Choose a supported credential subject.",
+  credential_subject_id_required: "Enter the resource ID for this credential subject.",
 };
 
 function shellContainer(): HTMLElement | undefined {
@@ -36,6 +42,9 @@ export function MintCredentialModal({
   onMinted: () => void;
 }) {
   const [kind, setKind] = useState<OwnerKind>("account");
+  const [clientType, setClientType] = useState<ClientType>("cli");
+  const [subjectType, setSubjectType] = useState<SubjectType>("account");
+  const [subjectId, setSubjectId] = useState("");
   const [name, setName] = useState("");
   const [expiration, setExpiration] = useState("never");
   const [saving, setSaving] = useState(false);
@@ -57,6 +66,9 @@ export function MintCredentialModal({
     setShowSecret(false);
     setCopied(false);
     setKind("account");
+    setClientType("cli");
+    setSubjectType("account");
+    setSubjectId("");
     setName("");
     setExpiration("never");
     setEnvName("AGENTSAM_API_KEY");
@@ -83,6 +95,10 @@ export function MintCredentialModal({
       setError("Choose at least one permission, or pick Everything or Read only.");
       return;
     }
+    if (kind === "service" && subjectType !== "account" && !subjectId.trim()) {
+      setError("Enter the resource ID this service key should be bound to.");
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -97,7 +113,9 @@ export function MintCredentialModal({
           kind,
           name: label,
           expiration,
-          client_type: kind === "service" ? "integration" : "cli",
+          client_type: clientType,
+          subject_type: subjectType,
+          ...(subjectType !== "account" ? { subject_id: subjectId.trim() } : {}),
           ...(access === "custom" ? { scopes: picked } : { permissions: access }),
         },
       });
@@ -229,6 +247,9 @@ export function MintCredentialModal({
                       aria-checked={kind === value}
                       onClick={() => {
                         setKind(value);
+                        setClientType(value === "service" ? "integration" : "cli");
+                        setSubjectType("account");
+                        setSubjectId("");
                         setAccess(value === "service" ? "read-only" : "all");
                       }}
                       className={
@@ -256,6 +277,58 @@ export function MintCredentialModal({
                 />
                 <span className="block text-xs font-normal text-muted-foreground">A label only you see, so you can tell your keys apart.</span>
               </label>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block space-y-2 text-sm font-medium text-foreground">
+                  <span>Client type</span>
+                  <select
+                    value={clientType}
+                    onChange={(event) => setClientType(event.target.value as ClientType)}
+                    className="h-11 w-full rounded-lg bg-muted px-3 text-sm text-foreground shadow-hairline focus-visible:outline-none"
+                  >
+                    <option value="cli">CLI</option>
+                    <option value="ci">CI / automation</option>
+                    <option value="agent">Agent</option>
+                    <option value="integration">Integration</option>
+                  </select>
+                </label>
+                {kind === "service" ? (
+                  <label className="block space-y-2 text-sm font-medium text-foreground">
+                    <span>Subject</span>
+                    <select
+                      value={subjectType}
+                      onChange={(event) => {
+                        setSubjectType(event.target.value as SubjectType);
+                        setSubjectId("");
+                      }}
+                      className="h-11 w-full rounded-lg bg-muted px-3 text-sm text-foreground shadow-hairline focus-visible:outline-none"
+                    >
+                      <option value="account">Account</option>
+                      <option value="repo">Repository</option>
+                      <option value="instance">Machine instance</option>
+                      <option value="connection">Machine connection</option>
+                    </select>
+                  </label>
+                ) : (
+                  <div className="flex items-end text-xs leading-5 text-muted-foreground">
+                    Account subject is bound automatically to the signed-in account.
+                  </div>
+                )}
+              </div>
+              {kind === "service" && subjectType !== "account" ? (
+                <label className="block space-y-2 text-sm font-medium text-foreground">
+                  <span>{subjectType === "repo" ? "Repository ID" : subjectType === "instance" ? "Machine instance ID" : "Machine connection ID"}</span>
+                  <Input
+                    value={subjectId}
+                    onChange={(event) => setSubjectId(event.target.value)}
+                    placeholder={subjectType === "repo" ? "repo_…" : subjectType === "instance" ? "tinst_…" : "conn_…"}
+                    required
+                  />
+                  <span className="block text-xs font-normal text-muted-foreground">
+                    This credential will be limited to that account-owned resource. The ID is verified before the key is issued.
+                  </span>
+                </label>
+              ) : null}
 
               <label className="block space-y-2 text-sm font-medium text-foreground">
                 <span>Expires</span>

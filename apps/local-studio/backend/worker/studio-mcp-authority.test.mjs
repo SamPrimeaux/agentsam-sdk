@@ -21,7 +21,11 @@ const request = (suffix = '', method = 'GET', bearer = ACCOUNT_KEY) => new Reque
 const accountRow = (overrides = {}) => ({
   id: 'aakcred_1',
   account_id: 'a',
+  prefix: 'aak_000000…',
   authority_type: 'delegated',
+  client_type: 'cli',
+  subject_type: 'account',
+  subject_id: 'a',
   scopes_json: JSON.stringify(['account:read', 'terminal:exec:local']),
   expires_at_unix: null,
   revoked_at_unix: null,
@@ -68,6 +72,7 @@ function keyEnv({
                   if (values[0] === SERVICE_HASH) return service;
                   return null;
                 }
+                if (/code_repositories|terminal_instances|terminal_connections/.test(sql)) return null;
                 if (/agentsam_capabilities/.test(sql)) {
                   return active.has(values[0]) ? { capability_key: values[0] } : null;
                 }

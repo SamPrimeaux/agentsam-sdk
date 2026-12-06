@@ -18,14 +18,15 @@ const PROVIDERS = Object.freeze([
   'xai',
   'cursor',
   'cloudflare',
-  'inneranimalmedia',
+  'agentsam',
+  'agentsam-bridge',
 ]);
 
 const PROVIDER_ALIASES = Object.freeze({
   grok: 'xai',
-  iam: 'inneranimalmedia',
-  agentsam: 'inneranimalmedia',
-  'agentsam-api': 'inneranimalmedia',
+  iam: 'agentsam',
+  inneranimalmedia: 'agentsam',
+  'agentsam-api': 'agentsam',
 });
 
 function writeLine(write, value = '') {
@@ -93,6 +94,14 @@ function agentsamApiGuidance(write) {
   writeLine(write, '    agentsam whoami');
 }
 
+function agentsamBridgeGuidance(write) {
+  writeLine(write, '');
+  writeLine(write, '  AGENTSAM_BRIDGE_KEY (brk_*)');
+  writeLine(write, '  Mint a scoped service credential with an explicit account/repository/instance/connection subject:');
+  writeLine(write, '    agentsam api-key create --kind service --client-type agent --subject-type connection --subject-id <conn_id> --scope terminal.manage --store keychain');
+  writeLine(write, '  Existing ExecOS connection profiles and Worker bridge secrets keep their current AGENTSAM_BRIDGE_KEY lifecycle.');
+}
+
 function cursorGuidance(write) {
   writeLine(write, '');
   writeLine(write, '  CURSOR_API_KEY roll');
@@ -119,7 +128,7 @@ export async function runEnv(argv = [], options = {}) {
 
   if (command === '--help' || command === '-h' || command === 'help') {
     writeLine(write, 'agentsam env shell [--profile default]   print export lines for eval (keychain/vault)');
-    writeLine(write, 'agentsam env init <openai|anthropic|gemini|grok|cursor|cloudflare|inneranimalmedia> [--account-id <id>]');
+    writeLine(write, 'agentsam env init <openai|anthropic|gemini|grok|cursor|cloudflare|agentsam|agentsam-bridge> [--account-id <id>]');
     writeLine(write, 'agentsam env status [provider]');
     writeLine(write, 'agentsam env export <provider>     write ~/.agentsam/env.d from vault (compat fallback)');
     writeLine(write, 'agentsam env boot-line             print: source ~/.agentsam/load-agent-env.sh');
@@ -187,7 +196,8 @@ export async function runEnv(argv = [], options = {}) {
       }
       cloudflareGuidance(write);
     }
-    if (provider === 'inneranimalmedia') agentsamApiGuidance(write);
+    if (provider === 'agentsam') agentsamApiGuidance(write);
+    if (provider === 'agentsam-bridge') agentsamBridgeGuidance(write);
     if (provider === 'cursor') cursorGuidance(write);
     writeLine(write, '');
     return result;

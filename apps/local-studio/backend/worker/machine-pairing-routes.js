@@ -1,3 +1,5 @@
+import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
+import { requireStudioBridgeKey } from './studio-bridge-auth.js';
 import {
   listMachines,
   mintMachineEnrollment,
@@ -9,6 +11,8 @@ import {
 } from './machine-pairing.js';
 
 const MACHINE_ROUTE = /^\/api\/machines(?:\/(conn_[a-z0-9]+)(?:\/(rotate|revoke|tunnel))?)?$/i;
+const MACHINE_READ = 'terminal.read';
+const MACHINE_MANAGE = 'terminal.manage';
 
 function response(body, status = 200, headers = {}) {
   return Response.json(body, { status, headers });
@@ -23,54 +27,167 @@ function machineError(error) {
   );
 }
 
+function bearerFrom(request) {
+  const authorization = request.headers.get('authorization') || '';
+  return /^Bearer\s+\S+$/i.test(authorization) ? authorization.replace(/^Bearer\s+/i, '').trim() : '';
+}
+
+function scopeAllows(scopes, required) {
+  const need = String(required || '').trim();
+  const grants = new Set(Array.isArray(scopes) ? scopes.map((scope) => String(scope).trim()) : []);
+  if (!need) return false;
+  if (grants.has('*') || grants.has(need)) return true;
+  if (need === MACHINE_READ && grants.has(MACHINE_MANAGE)) return true;
+  const parts = need.split('.');
+  for (let length = parts.length - 1; length > 0; length -= 1) {
+    if (grants.has(parts.slice(0, length).join('.') + '.*')) return true;
+  }
+  return false;
+}
+
+async function activeCapability(db, capability) {
+  return db.prepare(
+    'SELECT capability_key FROM agentsam_capabilities WHERE capability_key = ? AND is_active = 1 LIMIT 1',
+  ).bind(capability).first();
+}
+
+async function resolveMachinePrincipal(request, env, { sessionAccount } = {}, requiredScope) {
+  const bearer = bearerFrom(request);
+  const cookiePresent = Boolean(request.headers.get('cookie'));
+  let accountId = null;
+
+  // Interactive browser identity wins when a browser cookie is present. AAK
+  // and BRK callers skip the session adapter and resolve against the same D1
+  // credential registry used by every other AgentSam API surface.
+  if (cookiePresent || (!bearer.startsWith('aak_') && !bearer.startsWith('brk_'))) {
+    try {
+      accountId = typeof sessionAccount === 'function' ? await sessionAccount() : null;
+    } catch {
+      if (!bearer.startsWith('aak_') && !bearer.startsWith('brk_')) {
+        return { error: 'identity_unavailable', status: 503, retryable: true };
+      }
+    }
+  }
+
+  if (accountId) {
+    const capability = await activeCapability(env.DB, requiredScope);
+    if (!capability) return { error: 'machine_capability_inactive', status: 403 };
+    return { accountId, subjectType: 'account', subjectId: accountId, scopes: ['*'], source: 'browser_session' };
+  }
+
+  if (bearer.startsWith('aak_')) {
+    let credential;
+    try { credential = await lookupAccountApiKey(env.DB, bearer); }
+    catch { return { error: 'credential_store_unavailable', status: 503, retryable: true }; }
+    if (!credential) return { error: 'unauthorized', status: 401 };
+    if (!scopeAllows(credential.scopes, requiredScope)) return { error: 'machine_scope_denied', status: 403 };
+    const capability = await activeCapability(env.DB, requiredScope);
+    if (!capability) return { error: 'machine_capability_inactive', status: 403 };
+    const account = await env.DB.prepare(
+      "SELECT id FROM accounts WHERE id = ? AND status = 'active' LIMIT 1",
+    ).bind(credential.accountId).first();
+    if (!account) return { error: 'account_unavailable', status: 403 };
+    if (credential.id) {
+      try {
+        await env.DB.prepare('UPDATE agentsam_api_credentials SET last_used_at_unix = ? WHERE id = ? AND revoked_at_unix IS NULL')
+          .bind(Math.floor(Date.now() / 1000), credential.id).run();
+      } catch { /* usage telemetry cannot invalidate a successful authorization */ }
+    }
+    return { ...credential, subjectType: 'account', subjectId: credential.accountId, source: 'account_credential' };
+  }
+
+  if (bearer.startsWith('brk_')) {
+    const gate = await requireStudioBridgeKey(request, env, {
+      requiredScope,
+      allowServiceCredential: true,
+      allowResourceSubject: true,
+    });
+    if (!gate.ok) return { error: gate.error || 'unauthorized', status: gate.status || 401 };
+    if (gate.source !== 'service_credential' || !gate.accountId) return { error: 'unauthorized', status: 401 };
+    return {
+      accountId: gate.accountId,
+      id: gate.credentialId,
+      clientType: gate.clientType,
+      scopes: gate.scopes || [],
+      subjectType: gate.subjectType,
+      subjectId: gate.subjectId,
+      source: 'service_credential',
+    };
+  }
+
+  return { error: 'unauthorized', status: 401 };
+}
+
+function subjectMatchesMachine(principal, machine) {
+  if (!principal || !machine) return false;
+  if (principal.subjectType === 'account') return true;
+  if (principal.subjectType === 'instance') return machine.instanceId === principal.subjectId;
+  if (principal.subjectType === 'connection') return machine.connectionId === principal.subjectId;
+  return false;
+}
+
 /**
- * Handle browser-authenticated machine management routes.
- *
- * The session resolver returns a user principal, but terminal machine records
- * are owned by accounts.id. The caller must supply the canonical account
- * resolver; this boundary intentionally never accepts an account/user ID from
- * request parameters or headers.
+ * Account-owned machine CRUD. Browser sessions, delegated account keys, and
+ * explicitly scoped service keys resolve to the same accounts.id owner. A
+ * resource-bound BRK can only see and mutate its exact machine subject.
  */
-export async function handleMachineAccountRoute(request, env, { sessionAccount } = {}) {
+export async function handleMachineAccountRoute(request, env, identity = {}) {
   const url = new URL(request.url);
   const match = MACHINE_ROUTE.exec(url.pathname);
   if (!match) return null;
 
-  let accountId;
-  try {
-    accountId = typeof sessionAccount === 'function' ? await sessionAccount() : null;
-  } catch {
+  const [, connectionId, action] = match;
+  const readOnly = request.method === 'GET';
+  const requiredScope = readOnly ? MACHINE_READ : MACHINE_MANAGE;
+  const principal = await resolveMachinePrincipal(request, env, identity, requiredScope);
+  if (!principal.accountId) {
     return response(
-      { ok: false, error: 'identity_unavailable', retryable: true },
-      503,
-      { 'cache-control': 'private, no-store', 'retry-after': '5' },
+      { ok: false, error: principal.error || 'unauthorized', ...(principal.retryable ? { retryable: true } : {}) },
+      principal.status || 401,
+      { 'cache-control': 'private, no-store', ...(principal.retryable ? { 'retry-after': '5' } : {}) },
     );
   }
-  if (!accountId) return response({ ok: false, error: 'unauthorized' }, 401, { 'cache-control': 'private, no-store' });
 
   if (request.method !== 'GET') {
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return response({ ok: false, error: 'origin_not_allowed' }, 403);
   }
 
-  const [, connectionId, action] = match;
   const body = request.method === 'GET' || request.method === 'DELETE'
     ? {}
     : await request.json().catch(() => ({}));
 
   try {
     if (!connectionId) {
-      if (request.method === 'GET') return response({ ok: true, machines: await listMachines(env, accountId) });
-      if (request.method === 'POST') return response({ ok: true, ...await mintMachineEnrollment(env, accountId, body) }, 201);
-    } else if (!action) {
-      if (request.method === 'PATCH') return response({ ok: true, ...await updateMachine(env, accountId, connectionId, body) });
-      if (request.method === 'DELETE') return response({ ok: true, ...await removeMachine(env, accountId, connectionId) });
-    } else if (action === 'rotate' && request.method === 'POST') {
-      return response({ ok: true, ...await rotateMachineCredential(env, accountId, connectionId) });
-    } else if (action === 'revoke' && request.method === 'POST') {
-      return response({ ok: true, ...await revokeMachineCredentials(env, accountId, connectionId) });
-    } else if (action === 'tunnel' && (request.method === 'PUT' || request.method === 'DELETE')) {
-      return response({ ok: true, ...await setMachineTunnel(env, accountId, connectionId, request.method === 'DELETE' ? null : body) });
+      if (request.method === 'GET') {
+        const machines = await listMachines(env, principal.accountId);
+        const visible = principal.subjectType === 'account'
+          ? machines
+          : machines.filter((machine) => subjectMatchesMachine(principal, machine));
+        return response({ ok: true, machines: visible });
+      }
+      if (request.method === 'POST') {
+        if (principal.subjectType !== 'account') {
+          return response({ ok: false, error: 'machine_subject_cannot_create' }, 403);
+        }
+        return response({ ok: true, ...await mintMachineEnrollment(env, principal.accountId, body) }, 201);
+      }
+    } else {
+      const machines = await listMachines(env, principal.accountId);
+      const target = machines.find((machine) => machine.connectionId === connectionId);
+      if (!target || !subjectMatchesMachine(principal, target)) {
+        return response({ ok: false, error: 'machine_not_found' }, 404);
+      }
+      if (!action) {
+        if (request.method === 'PATCH') return response({ ok: true, ...await updateMachine(env, principal.accountId, connectionId, body) });
+        if (request.method === 'DELETE') return response({ ok: true, ...await removeMachine(env, principal.accountId, connectionId) });
+      } else if (action === 'rotate' && request.method === 'POST') {
+        return response({ ok: true, ...await rotateMachineCredential(env, principal.accountId, connectionId) });
+      } else if (action === 'revoke' && request.method === 'POST') {
+        return response({ ok: true, ...await revokeMachineCredentials(env, principal.accountId, connectionId) });
+      } else if (action === 'tunnel' && (request.method === 'PUT' || request.method === 'DELETE')) {
+        return response({ ok: true, ...await setMachineTunnel(env, principal.accountId, connectionId, request.method === 'DELETE' ? null : body) });
+      }
     }
     return response({ ok: false, error: 'method_not_allowed' }, 405);
   } catch (error) {

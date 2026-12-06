@@ -33,7 +33,7 @@ function scopeAllows(scopes, requiredScope) {
 export async function requireStudioBridgeKey(
   request,
   env,
-  { requiredScope = null, allowServiceCredential = true } = {},
+  { requiredScope = null, allowServiceCredential = true, subjectType = null, subjectId = null, allowResourceSubject = false } = {},
 ) {
   const authorization = request.headers.get('authorization') || '';
   const bearer = authorization.toLowerCase().startsWith('bearer ')
@@ -60,7 +60,17 @@ export async function requireStudioBridgeKey(
     }
     if (!credential) return { ok: false, error: 'unauthorized', status: 401 };
 
-    if (!scopeAllows(credential.scopes, requiredScope)) {
+    // Account-subject credentials are account-scoped. Resource-subject service
+    // credentials must be presented to a consumer that binds the exact same
+    // resource; a machine/repository key never becomes an account-wide key.
+    if (credential.subjectType !== 'account' && !allowResourceSubject &&
+      (subjectType !== credential.subjectType || String(subjectId || '') !== credential.subjectId)) {
+      return { ok: false, error: 'bridge_subject_mismatch', status: 403 };
+    }
+
+    if (requiredScope === 'terminal.read' && credential.scopes.includes('terminal.manage')) {
+      // Managing a connection necessarily includes reading its current state.
+    } else if (!scopeAllows(credential.scopes, requiredScope)) {
       return { ok: false, error: 'bridge_scope_denied', status: 403 };
     }
 
@@ -91,6 +101,8 @@ export async function requireStudioBridgeKey(
       credentialId: credential.id,
       clientType: credential.clientType,
       scopes: credential.scopes,
+      subjectType: credential.subjectType,
+      subjectId: credential.subjectId,
     };
   }
 

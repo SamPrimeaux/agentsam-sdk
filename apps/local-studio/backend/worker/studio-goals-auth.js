@@ -14,9 +14,16 @@ export async function resolveStudioGoalsCliAccount(request, env) {
   if (!credential) return null;
 
   const permissions = new Set(credential.scopes);
-  if (!permissions.has('agentsam:context') || !permissions.has('models:invoke')) return null;
+  if (!permissions.has('*') && (!permissions.has('agentsam:context') || !permissions.has('models:invoke'))) return null;
 
   const account = await env.DB.prepare("SELECT id FROM accounts WHERE id=? AND status='active'")
     .bind(credential.accountId).first();
-  return account?.id || null;
+  if (!account?.id) return null;
+  if (credential.id) {
+    try {
+      await env.DB.prepare('UPDATE agentsam_api_credentials SET last_used_at_unix=? WHERE id=? AND revoked_at_unix IS NULL')
+        .bind(Math.floor(Date.now() / 1000), credential.id).run();
+    } catch { /* usage telemetry cannot invalidate a successful authorization */ }
+  }
+  return account.id;
 }

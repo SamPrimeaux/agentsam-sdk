@@ -1,29 +1,81 @@
-/** Talk to the Local Studio you signed in to (`agentsam login`) with that session. */
+/** Talk to the selected AgentSam app host using the existing account authority. */
 import { resolveAccountAuthority } from './auth.js';
+import { resolveBridgeKey } from '../../packages/identity/src/contracts/auth-config.js';
+import { resolveLocalStudioHostOrigin } from './app-authority.js';
 
 export class StudioRequestError extends Error {
-  constructor(message, status = 0) { super(message); this.status = status; }
+  constructor(message, status = 0, endpoint = null) {
+    super(message);
+    this.name = 'StudioRequestError';
+    this.status = status;
+    this.endpoint = endpoint;
+  }
 }
 
-export async function studioRequest(pathname, { method = 'GET', body, fetchImpl = fetch, env = process.env, home, authorityLoader = resolveAccountAuthority } = {}) {
-  // Studio uses the same signed-in session as its GUI, not a platform API key.
-  const auth = await authorityLoader({ env, home, browserSessionOnly: true });
-  const origin = auth?.session?.host_origin;
-  if (!auth?.value || !origin) throw new StudioRequestError('You are not signed in to a Local Studio yet. Run: agentsam login');
+/**
+ * Request a Local Studio app-host route.
+ *
+ * `session` is for interactive account administration (e.g. minting/revoking
+ * credentials); `account` accepts AGENTSAM_API_KEY first, then browser OAuth;
+ * `bridge` accepts only a brk_* AGENTSAM_BRIDGE_KEY. No new env names or
+ * alternate identity store are introduced.
+ */
+export async function studioRequest(pathname, options = {}) {
+  const {
+    method = 'GET', body, fetchImpl = fetch, env = process.env, home,
+    authorityLoader = resolveAccountAuthority, authorityMode = 'session',
+    hostOrigin = '', root, role = 'production', hostId, signal,
+  } = options;
+
+  let auth;
+  if (authorityMode === 'bridge') {
+    const value = resolveBridgeKey(env, options.bridgeKey || '');
+    if (!value.startsWith('brk_')) {
+      throw new StudioRequestError('An AgentSam service credential (brk_*) is required in AGENTSAM_BRIDGE_KEY.', 401, pathname);
+    }
+    auth = { value, kind: 'agentsam_service_credential', source: 'environment' };
+  } else if (authorityMode === 'account') {
+    auth = await authorityLoader({ env, home, signal });
+  } else if (authorityMode === 'session') {
+    auth = await authorityLoader({ env, home, browserSessionOnly: true, signal });
+  } else {
+    throw new StudioRequestError(`Unsupported Studio authority mode: ${authorityMode}`, 400, pathname);
+  }
+
+  const origin = String(hostOrigin || auth?.session?.host_origin || resolveLocalStudioHostOrigin({ root, role, hostId }) || '').trim().replace(/\/+$/, '');
+  if (!auth?.value || !origin) {
+    const message = authorityMode === 'session'
+      ? 'You are not signed in to AgentSam. Run: agentsam login'
+      : 'No AgentSam account authority is available. Run: agentsam login or configure AGENTSAM_API_KEY.';
+    throw new StudioRequestError(message, 401, pathname);
+  }
+
   let response;
   try {
     response = await fetchImpl(new URL(pathname, `${origin}/`), {
       method,
-      headers: { authorization: `Bearer ${auth.value}`, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: {
+        authorization: `Bearer ${auth.value}`,
+        accept: 'application/json',
+        ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
       redirect: 'error',
-      signal: AbortSignal.timeout(15000),
+      signal: signal || AbortSignal.timeout(15_000),
     });
   } catch (error) {
-    throw new StudioRequestError(`Could not reach your Local Studio at ${origin}. Is it running? (${error.message})`);
+    throw new StudioRequestError(`Could not reach AgentSam at ${origin}. (${error.message})`, 0, pathname);
   }
+
   const payload = await response.json().catch(() => null);
-  if (response.status === 401) throw new StudioRequestError('Your Local Studio session ended. Run: agentsam login', 401);
-  if (!response.ok) throw new StudioRequestError(payload?.error || `Local Studio answered ${response.status}.`, response.status);
+  if (response.status === 401) {
+    const message = authorityMode === 'session'
+      ? 'Your AgentSam browser session ended. Run: agentsam login'
+      : 'AgentSam rejected this credential. Check its status and scopes with agentsam api-key list.';
+    throw new StudioRequestError(message, 401, pathname);
+  }
+  if (!response.ok) {
+    throw new StudioRequestError(payload?.error || `AgentSam answered ${response.status}.`, response.status, pathname);
+  }
   return payload;
 }

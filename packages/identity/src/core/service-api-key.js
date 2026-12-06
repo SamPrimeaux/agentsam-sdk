@@ -2,8 +2,11 @@ import { sha256Hex } from './account-api-key.js';
 export { sha256Hex };
 
 /**
- * Resolve a brk_* service credential from the account-owned credential
- * registry. Service keys never resolve as human/account API keys.
+ * Resolve a `brk_*` service credential from the account-owned credential
+ * registry. The account is the owner; subject_type/subject_id bind the key to
+ * an account, repository, machine instance, or machine connection. Resource
+ * subjects are verified against their canonical owner tables here and must
+ * still be matched by the consuming route before it grants resource access.
  *
  * @param {{ prepare: Function }} db
  * @param {string} bearer
@@ -29,16 +32,29 @@ export async function lookupServiceApiKey(db, bearer, options = {}) {
       LIMIT 1`,
   ).bind(await sha256Hex(key)).first();
 
-  if (!row || row.authority_type !== 'service' || row.prefix !== 'brk_' || row.revoked_at_unix) return null;
+  if (!row || row.authority_type !== 'service' || !String(row.prefix || '').startsWith('brk_') || row.revoked_at_unix) return null;
+
+  const accountId = String(row.account_id || '').trim();
+  const subjectType = String(row.subject_type || '').trim();
+  const subjectId = String(row.subject_id || '').trim();
+  if (!accountId || !subjectId || !['account', 'repo', 'instance', 'connection'].includes(subjectType)) return null;
+  if (subjectType === 'account') {
+    if (subjectId !== accountId) return null;
+  } else {
+    const subjectQueries = {
+      repo: `SELECT id FROM code_repositories WHERE id = ? AND account_id = ? AND is_active = 1 LIMIT 1`,
+      instance: `SELECT id FROM terminal_instances WHERE id = ? AND account_id = ? LIMIT 1`,
+      connection: `SELECT c.id FROM terminal_connections c
+        JOIN terminal_instances i ON i.id = c.instance_id AND i.account_id = c.account_id
+        WHERE c.id = ? AND c.account_id = ? LIMIT 1`,
+    };
+    const owned = await db.prepare(subjectQueries[subjectType]).bind(subjectId, accountId).first();
+    if (!owned?.id) return null;
+  }
 
   const expires = Number(row.expires_at_unix || 0);
   const now = options.nowUnix ?? Math.floor(Date.now() / 1000);
   if (expires > 0 && expires <= now) return null;
-
-  const accountId = String(row.account_id || '').trim();
-  const subjectType = String(row.subject_type || 'account').trim();
-  const subjectId = String(row.subject_id || accountId).trim();
-  if (!accountId || subjectType !== 'account' || subjectId !== accountId) return null;
 
   let scopes = [];
   try {
@@ -48,8 +64,8 @@ export async function lookupServiceApiKey(db, bearer, options = {}) {
     return null;
   }
 
-  // Service credentials are explicitly scoped. Legacy wildcard service rows
-  // fail closed rather than silently receiving account-wide authority.
+  // Service credentials are explicitly scoped. Wildcards never widen a
+  // machine/repository/connection principal into account-wide authority.
   if (!scopes.length || scopes.includes('*')) return null;
 
   return {

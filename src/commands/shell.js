@@ -15,6 +15,7 @@ import { runProviders } from './providers.js';
 import { configureCliPreferences, modelOptions } from './preferences.js';
 import { runCloudflare } from './cloudflare.js';
 import { runConnections } from './connections.js';
+import { runRc } from './rc.js';
 import { runTunnel } from './tunnel.js';
 import { probeOllamaModel, resolveOllamaConfig } from './ollama.js';
 import { createInlineActivity } from '../ui/cli/activity.js';
@@ -1105,7 +1106,7 @@ export async function dispatchShellLine(line, state = {}) {
     const bare = tokens[0].toLowerCase();
     const commonVerbs = [
       'help', 'exit', 'quit', 'clear', 'status', 'models', 'model',
-      'whoami', 'cf', 'cloudflare', 'db', 'tunnel', 'connections',
+      'whoami', 'cf', 'cloudflare', 'db', 'tunnel', 'connections', 'rc',
       'connect', 'usage', 'session', 'providers', 'credentials', 'cheatsheet',
       'settings', 'logs', 'hooks', 'hook',
       'git', 'diff', 'pwd', 'cd', 'fast', 'flex', 'standard', 'reasoning',
@@ -1246,6 +1247,9 @@ export async function dispatchShellLine(line, state = {}) {
       case '/connections':
       case '/connect':
         await runConnections(args, { cwd: state.cwd, write, home: state.home });
+        break;
+      case '/rc':
+        await runRc(args, { cwd: state.cwd, write, home: state.home });
         break;
       case '/tunnel':
         await runTunnel(args, { cwd: state.cwd, write, home: state.home, interactive: state.interactive });

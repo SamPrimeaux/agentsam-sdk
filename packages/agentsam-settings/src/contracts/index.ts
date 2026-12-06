@@ -94,8 +94,9 @@ export type SettingsCredential = {
   env?: string;
   authorityType?: "delegated" | "service";
   clientType?: "cli" | "ci" | "agent" | "integration";
-  subjectType?: "account";
+  subjectType?: "account" | "repo" | "instance" | "connection";
   subjectId?: string;
+  mintedBy?: string;
   scopes?: string[];
   createdAtUnix?: number;
   expiresAtUnix?: number | null;
@@ -671,6 +672,8 @@ export type SettingsMintInput = {
   access: "all" | "read-only" | "custom";
   scopes?: string[];
   clientType?: "cli" | "ci" | "agent" | "integration";
+  subjectType?: "account" | "repo" | "instance" | "connection";
+  subjectId?: string;
 };
 
 export type SettingsMintResult = {

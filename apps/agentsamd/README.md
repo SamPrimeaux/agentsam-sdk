@@ -2,15 +2,19 @@
 
 Portable **machine/runtime daemon** for AgentSam (`runtime_adapter=agentsamd`, protocol `agentsam.runtime.v1`).
 
-This is the native runtime for local machine execution. It is not a workspace server and does not require a project, Git worktree, Local Studio, Cloudflare account, Docker engine, or registered folder to start a process or terminal.
+This is the native runtime for machine execution on the host where it runs. That host may be the user’s current workstation, a remote server, a VM, or an already-provisioned container. It is not a workspace server and does not require a project, Git worktree, Cloudflare account, Docker engine, or registered folder to start a process or terminal.
 
 The binary reuses the Go runtime core under `apps/agentsam-go-worker/runtime`; the hosted Worker is a separate product and is not required at runtime.
 
 ## Install
 
 ```bash
-agentsam setup runtime --profile my_computer --yes
-# or
+# Register the machine under the signed-in AgentSam account, create its
+# instance/connection records, redeem the pairing code, install the service,
+# and run a real health probe:
+agentsam setup runtime --profile native_host --yes
+
+# Binary/service installation only (no account registration or pairing):
 agentsam runtime install --yes
 ```
 
@@ -68,7 +72,7 @@ Provider integrations use the existing AgentSam plugin system:
 - `agentsam_plugin_oauth_states` and `agentsam_plugin_oauth_grants` own OAuth lifecycle and encrypted credentials.
 - `agentsam_tools` defines provider operations and execution contracts.
 
-The runtime protocol's `provider_native` adapter delegates operations to tools registered by an enabled, connected/configured plugin installation. It contains no vendor-specific Docker/Cloudflare/AWS/GCP credential implementation. Local Studio, IDE, agents and other consumers reuse the same plugin connection; they do not create a second OAuth flow.
+The runtime protocol's `provider_native` adapter delegates operations to tools registered by an enabled, connected/configured plugin installation. It contains no vendor-specific Docker/Cloudflare/AWS/GCP credential implementation. AgentSam UI, IDE, agents and other consumers reuse the same plugin connection; they do not create a second OAuth flow.
 
 ## Remote and sandbox execution
 
