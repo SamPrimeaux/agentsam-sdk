@@ -152,3 +152,17 @@ test('agent run handler can bind the account terminal registry and enforces exec
   assert.equal(selection.runtime_id, 'runtime_local');
   assert.deepEqual(selection.requirements.capabilities, { exec: true });
 });
+
+test('explicit ACP runtime or connection selection cannot substitute another provider or machine', () => {
+  const candidates = runtimes.map(runtime => ({
+    ...runtime, connection_id: 'conn_' + runtime.id, instance_id: 'inst_' + runtime.id,
+  }));
+  const selected = selectRuntimeCandidate(candidates, { runtime_id: 'runtime_cloudflare', capabilities: ['exec'] });
+  assert.equal(selected.runtime_id, 'runtime_cloudflare');
+  assert.equal(selectRuntimeCandidate(candidates, { connectionId: 'conn_runtime_docker' }).runtime_id, 'runtime_docker');
+  assert.equal(selectRuntimeCandidate(candidates, { instance_id: 'inst_runtime_gcp' }).runtime_id, 'runtime_gcp');
+  assert.throws(() => selectRuntimeCandidate(candidates, { runtime_id: 'missing' }), { code: 'runtime_unavailable' });
+  assert.throws(() => selectRuntimeCandidate(candidates, { runtime_id: 'runtime_cloudflare', provider: 'local' }), { code: 'runtime_unavailable' });
+  assert.throws(() => selectRuntimeCandidate(candidates.map(r => r.id === 'runtime_cloudflare' ? { ...r, selectable: false } : r),
+    { runtime_id: 'runtime_cloudflare' }), { code: 'runtime_unavailable' });
+});

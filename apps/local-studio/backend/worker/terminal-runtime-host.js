@@ -3,7 +3,6 @@ import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js'
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
-import { proxyAgentSamRelayRequest } from './machine-relay.js';
 import { listMachines, mintMachineEnrollment, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel } from './machine-pairing.js';
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -147,11 +146,12 @@ function connectionStore(env, accountId, pluginRuntime) {
         const pluginInstallationId = clean(metadata.plugin_installation_id || metadata.plugin?.installation_id || metadata.installation_id);
         const runtimeTools = await runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, pluginInstallationId);
         const runtimeAdapter = resolveRuntimeAdapterForConnection(row, pluginInstallationId);
-        const relayTransport = clean(row.transport).toLowerCase() === 'cloudflare_relay';
+        const retiredRelay = clean(row.transport).toLowerCase() === 'cloudflare_relay';
         return {
           ...row,
-          endpoint_url: relayTransport ? `https://agentsamd-relay.invalid/${encodeURIComponent(row.id)}` : row.endpoint_url,
-          credential_ref: relayTransport ? null : row.credential_ref,
+          // No fabricated endpoint or credential bypass. Stale relay-only
+          // connections remain unselectable until the transport is configured.
+          ...(retiredRelay ? { is_active: 0, active: false, health_status: 'unreachable' } : {}),
           runtime_adapter: runtimeAdapter,
           metadata_json: metadata,
           execution_lane: clean(metadata.execution_lane || metadata.lane) || null,
@@ -213,24 +213,7 @@ async function runtimeClient(env, accountId) {
       pluginInstallationId: installationId,
     });
   };
-  const baseFetch = env.RUNTIME_FETCH || fetch;
-  const runtimeFetch = async (input, init = {}) => {
-    const rawUrl = typeof input === 'string' ? input : (input?.url || String(input));
-    const url = new URL(rawUrl);
-    if (url.hostname === 'agentsamd-relay.invalid') {
-      const [connectionId, ...segments] = url.pathname.split('/').filter(Boolean);
-      if (!connectionId || !segments.length) throw fail('machine_relay_target_invalid');
-      const path = `/${segments.join('/')}${url.search}`;
-      const method = String(init.method || (typeof input === 'string' ? 'GET' : input.method) || 'GET').toUpperCase();
-      const headers = new Headers(init.headers || (typeof input === 'string' ? undefined : input.headers));
-      const body = init.body ?? (method === 'GET' || method === 'HEAD' || typeof input === 'string' ? undefined : input.body);
-      const relayRequest = new Request(`https://agentsamd.local${path}`, {
-        method, headers, ...(body === undefined ? {} : { body }),
-      });
-      return proxyAgentSamRelayRequest(env, accountId, connectionId, relayRequest);
-    }
-    return baseFetch(input, init);
-  };
+  const runtimeFetch = env.RUNTIME_FETCH || fetch;
   return createRuntimeClient({
     connectionStore: connectionStore(env, accountId, pluginRuntime),
     credentialResolver: runtimeCredentialResolver(env, accountId),

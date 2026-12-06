@@ -82,10 +82,9 @@ func (s *relaySupervisor) stop() {
 	}
 }
 
-// startRelaySupervisor notices a completed pairing or credential rotation
-// while agentsamd is already running. Network interruptions are handled by
-// relay.Client itself; this supervisor restarts only when the saved connection
-// URL or relay credential actually changes.
+// startRelaySupervisor manages an explicitly configured, independent relay.
+// Network interruptions are handled by relay.Client itself. Pairing is not
+// relay configuration and must not supply an implicit endpoint or credential.
 func startRelaySupervisor(ctx context.Context, listen string, localTokenSource func() string, urlOverride, tokenFile string) *relaySupervisor {
 	supervisor := &relaySupervisor{}
 	go supervisor.run(ctx, listen, localTokenSource, urlOverride, tokenFile)
@@ -97,16 +96,7 @@ func (s *relaySupervisor) run(ctx context.Context, listen string, localTokenSour
 	defer ticker.Stop()
 	for {
 		url := strings.TrimSpace(urlOverride)
-		if url == "" {
-			url = configuredMachineRelayURL()
-		}
 		path := strings.TrimSpace(tokenFile)
-		if path == "" {
-			dir, err := localauth.Dir()
-			if err == nil {
-				path = filepath.Join(dir, "relay.token")
-			}
-		}
 		fingerprint := ""
 		if url != "" && path != "" {
 			if token, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(token)) != "" {

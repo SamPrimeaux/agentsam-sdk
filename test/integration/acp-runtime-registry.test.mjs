@@ -190,3 +190,20 @@ test('authority projection only emits active connection grants', () => {
   });
   assert.deepEqual(runtimes.map((runtime) => runtime.id), ['conn_active']);
 });
+
+test('explicit adapter wins and unknown adapter/transport is not replaced by agentsamd', () => {
+  const instance = {
+    id: 'inst', kind: 'container', provider: 'cloudflare',
+    provider_product: 'sandbox', lifecycle: 'ephemeral', status: 'ready',
+    capabilities: { exec: true },
+  };
+  const connection = { id: 'conn', active: true, transport: 'direct_https', health: 'healthy' };
+  assert.equal(normalizeTerminalRuntime(instance, { ...connection, runtime_adapter: 'agentsamd' }).runtime_adapter, 'agentsamd');
+  assert.equal(normalizeTerminalRuntime({ ...instance, provider_product: 'unknown' }, connection), null);
+  assert.equal(normalizeTerminalRuntime(instance, { ...connection, transport: 'pairing' }), null);
+  const oldPaired = normalizeTerminalRuntime({
+    ...instance, kind: 'local_device', provider: 'agentsam', provider_product: 'agentsamd', lifecycle: 'persistent',
+  }, { ...connection, runtime_adapter: 'agentsamd' });
+  assert.equal(oldPaired.provider, 'custom');
+  assert.equal(oldPaired.runtime_adapter, 'agentsamd');
+});

@@ -118,13 +118,19 @@ class DefaultHostControlPlaneTests(unittest.TestCase):
             raise AssertionError(operation)
 
         sam._request = bridge
-        handle = sam.run(goal="Use the authenticated AgentSam host", operations=["workspace.read"])
+        placement = {"runtime_id": "runtime_explicit", "provider": "custom", "capabilities": ["exec"]}
+        handle = sam.run(goal="Use the authenticated AgentSam host", operations=["workspace.read"],
+                         runtime_requirements=placement)
         self.assertEqual(handle.id, "run-bridge")
         result = handle.wait(attempts=1, interval=0)
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["deliverables"], [{"id": "artifact-bridge"}])
         self.assertEqual([entry[1]["operation"] for entry in calls], ["start", "get", "receipt"])
         self.assertEqual(calls[0][1]["input"]["source_client"], "agentsam-sdk-python")
+        self.assertEqual(calls[0][1]["input"]["runtime_requirements"], placement)
+        with self.assertRaises(SamClientError):
+            sam.run(goal="Invalid runtime", runtime_requirements=[])
+        self.assertEqual(len(calls), 3)
 
     def test_public_control_plane_methods_use_the_same_host_bridge(self):
         sam = AgentSamClient(cwd=ROOT)

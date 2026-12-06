@@ -128,11 +128,17 @@ class _ControlPlane:
             raise SamClientError("sam_acp_unavailable") from exc
         return value
     def start(self, goal: str, **kwargs):
-        return self.request("/v1/runs", {"objective":goal,
+        placement = kwargs.get("runtime_requirements", kwargs.get("runtimeRequirements"))
+        if placement is not None and not isinstance(placement, dict):
+            raise SamClientError("sam_runtime_requirements_invalid")
+        payload = {"objective":goal,
             "source_client":"agentsam-sdk-python", "surface":kwargs.get("surface","sdk"),
             "metadata":{"requested_operations":kwargs.get("operations",[]),
                 "requested_deliverables":kwargs.get("deliverables"),
-                "context":kwargs.get("context",{})}})
+                "context":kwargs.get("context",{})}}
+        if placement is not None:
+            payload["runtime_requirements"] = placement
+        return self.request("/v1/runs", payload)
     def get(self, id: str):
         from urllib.parse import quote
         return self.request("/v1/runs/"+quote(id,safe=""))
@@ -179,11 +185,17 @@ class _NodeBridgeControlPlane:
             payload["token"] = self.token
         return self.client._request("acp", **payload)
     def start(self, goal: str, **kwargs):
-        return self._call("start", input={"objective": goal,
+        placement = kwargs.get("runtime_requirements", kwargs.get("runtimeRequirements"))
+        if placement is not None and not isinstance(placement, dict):
+            raise SamClientError("sam_runtime_requirements_invalid")
+        payload = {"objective": goal,
             "source_client": "agentsam-sdk-python", "surface": kwargs.get("surface", "sdk"),
             "metadata": {"requested_operations": kwargs.get("operations", []),
                 "requested_deliverables": kwargs.get("deliverables"),
-                "context": kwargs.get("context", {})}})
+                "context": kwargs.get("context", {})}}
+        if placement is not None:
+            payload["runtime_requirements"] = placement
+        return self._call("start", input=payload)
     def get(self, id: str): return self._call("get", id=id)
     def events(self, id: str, after: int = -1, limit: int = 200):
         return self._call("events", id=id, options={"after": int(after), "limit": int(limit)})

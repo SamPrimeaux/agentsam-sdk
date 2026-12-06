@@ -93,7 +93,7 @@ test('adding the AgentSam daemon to an existing machine reuses its instance iden
   await assert.rejects(mintMachineEnrollment(env, 'acct-b', { instanceId }), { code: 'machine_not_found' });
 });
 
-test('redeem provisions a Vault runtime token and activates the Cloudflare relay transport when no public endpoint exists', async () => {
+test('redeem provisions a Vault runtime token without inventing a transport when no public endpoint exists', async () => {
   const { sqlite, env } = fixture();
   const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
   const paired = await redeemMachineEnrollment(env, {
@@ -107,7 +107,7 @@ test('redeem provisions a Vault runtime token and activates the Cloudflare relay
   assert.equal(rows.length, 1);
   assert.notEqual(rows[0].credential_hash, paired.credential);
   const [machine] = await listMachines(env, 'acct-a');
-  assert.deepEqual([machine.isActive, machine.status, machine.transport, machine.hostname], [true, 'ready', 'cloudflare_relay', 'sams-mac']);
+  assert.deepEqual([machine.isActive, machine.status, machine.transport, machine.hostname], [false, 'ready', 'pairing', 'sams-mac']);
   const connection = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(minted.connectionId);
   assert.match(connection.credential_ref, /^usec_/);
   const vaultSecret = sqlite.prepare('SELECT secret_value_encrypted,service_name,secret_name,metadata_json FROM user_secrets WHERE id=?').get(connection.credential_ref);
@@ -160,8 +160,8 @@ test('machine controls are account-scoped and rotation requires a fresh pairing'
   assert.deepEqual([renamed.name, renamed.priority, renamed.isDefault], ['Renamed', 5, true]);
   assert.equal(machines.filter(m => m.isDefault).length, 1);
   await assert.rejects(updateMachine(env, 'acct-a', a.connectionId, { priority: -1 }), { code: 'machine_priority_invalid' });
-  await updateMachine(env, 'acct-a', a.connectionId, { isActive: true });
-  assert.equal(sqlite.prepare('SELECT transport,is_active FROM terminal_connections WHERE id=?').get(a.connectionId).transport, 'cloudflare_relay');
+  await assert.rejects(updateMachine(env, 'acct-a', a.connectionId, { isActive: true }), { code: 'machine_runtime_not_configured' });
+  assert.deepEqual(sqlite.prepare('SELECT transport,is_active FROM terminal_connections WHERE id=?').get(a.connectionId), { transport: 'pairing', is_active: 0 });
 
   await setMachineTunnel(env, 'acct-a', a.connectionId, { provider: 'cloudflared', publicUrl: 'https://a.trycloudflare.com' });
   const oldRef = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref;
@@ -224,7 +224,7 @@ test('removing or revoking the AgentSam transport never deletes or takes offline
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connections WHERE id=?').get('conn_execos_shared').n, 1);
 });
 
-test('daemon heartbeat updates tunnel state and falls back to the outbound relay when the tunnel disconnects', async () => {
+test('daemon heartbeat updates tunnel state and marks a disconnected tunnel unavailable without deleting its machine', async () => {
   const { env } = fixture();
   const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
   const paired = await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'http://127.0.0.1:18765' });
@@ -238,9 +238,9 @@ test('daemon heartbeat updates tunnel state and falls back to the outbound relay
   [machine] = await listMachines(env, 'acct-a');
   assert.equal(machine.tunnel, null);
   assert.equal(machine.endpointUrl, null);
-  assert.equal(machine.isActive, true);
-  assert.equal(machine.transport, 'cloudflare_relay');
-  assert.equal(machine.health, 'unknown');
+  assert.equal(machine.isActive, false);
+  assert.equal(machine.transport, 'pairing');
+  assert.equal(machine.health, 'unreachable');
   await revokeMachineCredentials(env, 'acct-a', minted.connectionId);
   await assert.rejects(reportMachine(env, paired.credential, {}), { code: 'machine_credential_invalid' });
 });
@@ -264,4 +264,15 @@ test('machine enrollment rejects unsupported execution lanes and substrates', as
   const { env } = fixture();
   await assert.rejects(mintMachineEnrollment(env, 'acct-a', { executionLane: 'sandbox' }), { code: 'machine_execution_lane_invalid' });
   await assert.rejects(mintMachineEnrollment(env, 'acct-a', { substrate: 'bare-metal-cloud' }), { code: 'machine_substrate_invalid' });
+});
+
+test('a stopped optional tunnel cannot clear a separately configured HTTPS endpoint', async () => {
+  const { env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Independent host' });
+  const paired = await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'https://independent.example.com' });
+  await reportMachine(env, paired.credential, { tunnel: null });
+  const [machine] = await listMachines(env, 'acct-a');
+  assert.equal(machine.endpointUrl, 'https://independent.example.com');
+  assert.equal(machine.isActive, true);
+  assert.equal(machine.transport, 'direct_https');
 });

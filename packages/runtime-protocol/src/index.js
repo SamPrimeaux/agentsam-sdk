@@ -117,17 +117,26 @@ export function substrateFromLegacyKind(kind) {
 
 /**
  * Map legacy connection transport + transport_provider → adapter + transport.
- * @param {{ transport?: string, transport_provider?: string }} row
+ * @param {{ transport?: string, transport_provider?: string, runtime_adapter?: string, provider?: string, provider_product?: string }} row
  */
 export function normalizeLegacyConnection(row = {}) {
   const legacyTransport = String(row.transport || '').trim().toLowerCase();
   const legacyProvider = String(row.transport_provider || '').trim().toLowerCase();
 
-  // Adapter identity comes from an explicit product/legacy adapter signal,
-  // never from substrate or provider alone.
-  let runtime_adapter = 'agentsamd';
-  if (legacyTransport === 'execos') runtime_adapter = 'execos_legacy';
-  else if (legacyTransport === 'container') runtime_adapter = 'provider_native';
+  // Adapter identity is independent of compute provider and transport.
+  // Preserve explicit adapter selections, including custom/unknown values for
+  // the caller to validate. Infer only from unambiguous legacy product signals.
+  const declaredAdapter = String(row.runtime_adapter || '').trim().toLowerCase();
+  const provider = String(row.provider || '').trim().toLowerCase();
+  const product = String(row.provider_product || '').trim().toLowerCase();
+  let runtime_adapter = declaredAdapter || null;
+  if (!runtime_adapter) {
+    if (legacyTransport === 'execos') runtime_adapter = 'execos_legacy';
+    else if (legacyTransport === 'container') runtime_adapter = 'provider_native';
+    else if (product === 'agentsamd') runtime_adapter = 'agentsamd';
+    else if (provider === 'cloudflare' && product === 'sandbox') runtime_adapter = 'cloudflare_sandbox';
+    else if (product === 'docker') runtime_adapter = 'docker_engine';
+  }
 
   const declaredTransport = legacyProvider || legacyTransport;
   let transport = declaredTransport === 'platform_vpc'
@@ -137,7 +146,7 @@ export function normalizeLegacyConnection(row = {}) {
       : null;
 
   if (!transport && legacyTransport === 'container') transport = 'provider_api';
-  if (!transport) transport = 'direct_https';
+  // An absent/unknown transport is not proof that an HTTPS endpoint exists.
 
   return {
     protocol: RUNTIME_PROTOCOL_SCHEMA,

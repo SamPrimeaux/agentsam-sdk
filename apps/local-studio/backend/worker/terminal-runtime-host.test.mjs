@@ -42,7 +42,7 @@ const connection = {
   hostname: 'machine', platform: 'darwin', arch: 'arm64', capabilities_json: '{"exec":true}', last_seen_at: 1,
 };
 
-function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null, relayNamespace = null, storagePrefix = 'terminal-outputs/', retentionDays = '3' } = {}) {
+function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = null, storagePrefix = 'terminal-outputs/', retentionDays = '3' } = {}) {
   const jobs = new Map();
   const objects = new Map();
   const calls = [];
@@ -82,13 +82,6 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
               return { results: [] };
             },
             async first() {
-              if (sql.includes('FROM terminal_connections') && sql.includes("transport='cloudflare_relay'")) {
-                const [accountId, connectionId] = args;
-                const row = connections.find((candidate) => candidate.account_id === accountId
-                  && candidate.id === connectionId && candidate.runtime_adapter === 'agentsamd'
-                  && candidate.transport === 'cloudflare_relay' && candidate.is_active === 1);
-                return row ? { id: row.id } : null;
-              }
               if (sql.includes('FROM terminal_jobs') && sql.includes('JOIN terminal_connections')) {
                 const row = jobs.get(args[0]);
                 const machine = row && connections.find((candidate) => candidate.id === row.connection_id && candidate.account_id === row.account_id);
@@ -133,7 +126,6 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
     TERMINAL_OUTPUT_STORAGE_PREFIX: storagePrefix,
     TERMINAL_OUTPUT_RETENTION_DAYS: retentionDays,
     ...(bridgeKey ? { AGENTSAM_BRIDGE_KEY: bridgeKey } : {}),
-    ...(relayNamespace ? { AGENTSAM_MACHINE_RELAY: relayNamespace } : {}),
     ARTIFACTS: storageBucket,
     RUNTIME_FETCH: fetchImpl || (async (url, init) => {
       calls.push({ kind: 'execute', url, init });
@@ -402,20 +394,7 @@ test('AgentSam RC reuses canonical terminal.execute and restricts it to agentsam
   assert.equal(legacyState.jobs.size, 0);
 });
 
-test('AgentSam RC executes through the outbound Cloudflare relay without forwarding the local daemon token', async () => {
-  const frames = [];
-  const relayNamespace = {
-    idFromName: (name) => name,
-    get: (name) => ({
-      async fetch(request) {
-        const frame = await request.json();
-        frames.push({ name, frame });
-        return new Response(JSON.stringify({
-          job_id: 'runtime-job-relayed', exit_code: 0, stdout: 'relayed-machine-output', stderr: '', duration_ms: 18,
-        }), { status: 200, headers: { 'content-type': 'application/json' } });
-      },
-    }),
-  };
+test('retired relay connections cannot execute or substitute a different machine', async () => {
   const relayConnection = {
     ...connection,
     transport: 'cloudflare_relay',
@@ -423,23 +402,15 @@ test('AgentSam RC executes through the outbound Cloudflare relay without forward
     credential_ref: 'user_secret_local_runtime_token',
     health_status: 'healthy',
   };
-  const state = makeEnv({ connections: [relayConnection], relayNamespace });
+  const state = makeEnv({ connections: [relayConnection] });
   const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
-  const result = await handlers['terminal.execute']({
+  await assert.rejects(handlers['terminal.execute']({
     tool: { handler_config: { execution_lane: 'local' } },
     args: { connection_id: 'conn_local', command: 'pwd' },
     context: { accountId: ACCOUNT },
-  });
-  assert.equal(result.exit_code, 0);
-  assert.equal(result.stdout, 'relayed-machine-output');
-  assert.equal(frames.length, 1);
-  assert.equal(frames[0].name, 'conn_local');
-  assert.equal(frames[0].frame.type, 'http');
-  assert.equal(frames[0].frame.method, 'POST');
-  assert.equal(frames[0].frame.path, '/v1/exec');
-  assert.deepEqual(frames[0].frame.header, { 'content-type': 'application/json' });
-  const body = JSON.parse(Buffer.from(frames[0].frame.body, 'base64').toString('utf8'));
-  assert.equal(body.args.at(-1), 'pwd');
+  }), { code: 'runtime_connection_not_selectable' });
+  assert.equal(state.jobs.size, 0);
+  assert.equal(state.calls.filter(call => call.kind === 'execute').length, 0);
 });
 
 test('AgentSam RC reuses terminal.output.get and only returns output from agentsamd jobs', async () => {

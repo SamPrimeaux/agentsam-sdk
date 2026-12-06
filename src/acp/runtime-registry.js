@@ -37,6 +37,9 @@ function normalizeProvider(value) {
   const provider = clean(value).toLowerCase().replaceAll('-', '_').replaceAll(' ', '_');
   if (['gcp', 'google', 'google_cloud_platform'].includes(provider)) return 'google_cloud';
   if (provider === 'cf') return 'cloudflare';
+  // Old AgentSam enrollment rows named the adapter as the compute provider.
+  // Preserve the unknown/user-owned provider as custom; never invent a cloud.
+  if (provider === 'agentsam') return 'custom';
   return provider;
 }
 
@@ -90,6 +93,7 @@ export function normalizeTerminalRuntime(instance = {}, connection = {}) {
   const providerProduct = normalizeProduct(instance.provider_product || connection.provider_product);
   const normalizedLegacy = normalizeLegacyConnection({
     ...connection,
+    runtime_adapter: connection.runtime_adapter || instance.runtime_adapter,
     provider,
     provider_product: providerProduct,
   });
