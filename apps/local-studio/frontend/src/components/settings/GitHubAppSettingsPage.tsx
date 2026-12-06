@@ -76,6 +76,7 @@ type GitHubAppSnapshot = {
     lastErrorCode: string | null;
     lastErrorMessage: string | null;
     verification: string | null;
+    secretConfigured: boolean;
   };
   webhookRegistrationError: string | null;
   deliveries: {
@@ -274,6 +275,7 @@ export function GitHubAppSettingsPage() {
               <div className="grid grid-cols-2 gap-3"><div><p className="text-[10px] text-muted-foreground">GitHub hook ID</p><p className="mt-1 text-[11px] font-medium tabular-nums">{snapshot.webhook.hookId || 'Not recorded'}</p></div><div><p className="text-[10px] text-muted-foreground">App ID</p><p className="mt-1 text-[11px] font-medium tabular-nums">{snapshot.webhook.appId}</p></div></div>
               <div><p className="text-[10px] text-muted-foreground">Last signed delivery</p><p className="mt-1 text-[11px]">{dateTime(snapshot.webhook.lastEventAt)}</p></div>
               <div><p className="text-[10px] text-muted-foreground">Last verification</p><p className="mt-1 text-[11px]">{dateTime(snapshot.webhook.lastVerifiedAt)}</p></div>
+              <div><p className="text-[10px] text-muted-foreground">Worker signing secret</p><div className="mt-1"><StatusPill value={snapshot.webhook.secretConfigured ? 'healthy' : 'failed'} label={snapshot.webhook.secretConfigured ? 'Configured' : 'Missing'} /></div></div>
             </div>
             <div>
               <div className="flex flex-wrap items-center gap-2"><span className="text-[10px] text-muted-foreground">GitHub subscription</span><StatusPill value={snapshot.app?.webhook.active === true ? 'active' : snapshot.app?.webhook.active === false ? 'disabled' : 'unknown'} label={snapshot.app?.webhook.active === true ? 'Active in GitHub' : snapshot.app?.webhook.active === false ? 'Disabled in GitHub' : 'Not verified live'} /></div>
