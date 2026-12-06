@@ -107,7 +107,7 @@ describe('codebaseindex SAM primitive', () => {
   });
 
   it('plan-only ingest via invoke (repo allowlist)', async () => {
-    const sam = new AgentSamClient();
+    const sam = new AgentSamClient({ authorizeCapability: async () => true });
     const result = await sam.invoke('codebaseindex.ingest', {
       root: process.cwd(),
       include: ['src/sam'],

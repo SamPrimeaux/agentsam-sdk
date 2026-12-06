@@ -106,7 +106,7 @@ describe('SAM kernel seed', () => {
   });
 
   it('terminal.exec via invoke', async () => {
-    const sam = new AgentSamClient();
+    const sam = new AgentSamClient({ authorizeCapability: async () => true });
     const result = await sam.invoke('terminal.exec', {
       command: 'node',
       args: ['-e', 'process.stdout.write("ok")'],

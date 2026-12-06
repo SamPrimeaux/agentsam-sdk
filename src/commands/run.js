@@ -12,7 +12,7 @@ function parse(argv = []) {
     command: clean(argv[0]) || 'help',
     id: null,
     json: false,
-    local: false,
+    localDb: false,
     url: '',
     once: false,
     after: -1,
@@ -24,13 +24,14 @@ function parse(argv = []) {
     stepId: '',
     modelKey: '',
     runtimeRequirements: {},
+    runtimeConnection: null,
   };
   let i = 1;
   if (!['help', 'start'].includes(out.command) && argv[i] && !String(argv[i]).startsWith('-')) out.id = String(argv[i++]);
   for (; i < argv.length; i += 1) {
     const arg = String(argv[i]);
     if (arg === '--json') out.json = true;
-    else if (arg === '--local') out.local = true;
+    else if (arg === '--local-db' || arg === '--local') out.localDb = true;
     else if (arg === '--once') out.once = true;
     else if (arg === '--url') out.url = String(argv[++i] || '');
     else if (arg.startsWith('--url=')) out.url = arg.slice(6);
@@ -50,9 +51,27 @@ function parse(argv = []) {
     else if (arg.startsWith('--step=')) out.stepId = arg.slice(7);
     else if (arg === '--model') out.modelKey = String(argv[++i] || '');
     else if (arg.startsWith('--model=')) out.modelKey = arg.slice(8);
+    else if (arg === '--runtime-connection') out.runtimeConnection = String(argv[++i] || '');
+    else if (arg.startsWith('--runtime-connection=')) out.runtimeConnection = arg.slice('--runtime-connection='.length);
     else if (arg === '--runtime-json') out.runtimeRequirements = JSON.parse(String(argv[++i] || '{}'));
     else if (arg.startsWith('--runtime-json=')) out.runtimeRequirements = JSON.parse(arg.slice(15) || '{}');
     else throw new Error(`unknown_run_option:${arg}`);
+  }
+  if (out.localDb && out.url) throw new Error('run_local_database_conflicts_with_hosted_url');
+  if (out.runtimeConnection !== null) {
+    if (!['start', 'spawn'].includes(out.command)) throw new Error('run_runtime_connection_requires_start_or_spawn');
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(out.runtimeConnection)) {
+      throw new Error('run_runtime_connection_invalid');
+    }
+    if (!out.runtimeRequirements || typeof out.runtimeRequirements !== 'object' || Array.isArray(out.runtimeRequirements)) {
+      throw new Error('sam_runtime_requirements_invalid');
+    }
+    for (const field of ['connection_id', 'connectionId']) {
+      const declared = clean(out.runtimeRequirements[field]);
+      if (declared && declared !== out.runtimeConnection) throw new Error('run_runtime_connection_conflict');
+    }
+    out.runtimeRequirements = { ...out.runtimeRequirements, connection_id: out.runtimeConnection };
+    delete out.runtimeRequirements.connectionId;
   }
   return out;
 }
@@ -63,19 +82,20 @@ function help() {
     'Provider-neutral Agent Control Plane inspection and control.',
     '',
     'Usage:',
-    '  agentsam run start --objective <text> [--role <slug>] [--model <key>] [--runtime-json <json>] [--json]',
-    '  agentsam run get <run_id> [--json] [--local | --url <base-url>]',
+    '  agentsam run start --objective <text> [--role <slug>] [--model <key>] [--runtime-connection <id>] [--runtime-json <json>] [--json]',
+    '  agentsam run get <run_id> [--json] [--local-db | --url <base-url>]',
     '  agentsam run tree <run_id> [--json]',
     '  agentsam run events <run_id> [--after <seq>] [--limit <n>] [--json]',
     '  agentsam run watch <run_id> [--after <seq>] [--interval-ms <ms>] [--once] [--json]',
-    '  agentsam run spawn <parent_run_id> --objective <text> [--role <slug>] [--runtime-json <json>] [--json]',
+    '  agentsam run spawn <parent_run_id> --objective <text> [--role <slug>] [--runtime-connection <id>] [--runtime-json <json>] [--json]',
     '  agentsam run cancel <run_id> [--json]',
     '  agentsam run receipt <run_id> [--json]',
     '',
     'Host selection:',
-    '  Hosted HTTP ACP requires AGENTSAM_CONTROL_PLANE_URL or --url.',
+    '  Uses authenticated hosted ACP run state by default. Use --url or AGENTSAM_CONTROL_PLANE_URL to override the host.',
     '  AGENTSAM_CONTROL_PLANE_TOKEN overrides the bearer token; AGENTSAM_API_KEY is used otherwise.',
-    '  --local explicitly opts into project-local SQLite for development and tests.',
+    '  --runtime-connection selects an execution connection without changing the run database.',
+    '  --local-db opts into project SQLite for offline development/tests; --local is its legacy alias.',
   ].join('\n');
 }
 
@@ -127,7 +147,7 @@ export async function runRun(argv = [], options = {}) {
   }
   if (args.command !== 'start') requireId(args);
 
-  const client = options.client || (args.local
+  const client = options.client || (args.localDb
     ? createAgentControlClient({ cwd: options.cwd || process.cwd(), local: true })
     : await createAuthorizedAgentControlClient({
       cwd: options.cwd || process.cwd(),

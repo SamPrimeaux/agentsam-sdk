@@ -175,7 +175,13 @@ export function createShellSamAdapter({ state, authorize, trustedIdentity = null
     }));
   }
   const procedureAllow = new Set(procedureOperationIds.filter(id => !!samOS.get(id)));
-  const procedureClient = new AgentSamClient({os:samOS,cwd:root});
+  const procedureClient = new AgentSamClient({
+    os:samOS,
+    cwd:root,
+    // The procedure engine reaches this private client only after the
+    // workflow.execute approval and the allow-list check above.
+    authorizeCapability: async ({ id }) => procedureAllow.has(id) && !!readTrustedIdentity(),
+  });
   // Only expose project-root-scoped CAD operations; raw-path legacy tools stay private.
   const cadOperationIds = CAD_PROJECT_OPERATION_IDS.filter(id => !!samOS.get(id));
   const modelAdapter = createSamCapabilityAdapter({

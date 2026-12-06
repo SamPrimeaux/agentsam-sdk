@@ -168,7 +168,7 @@ test('agentsam run start creates a queued provider-neutral root run without invo
   const output = [];
   const started = await runRun([
     'start',
-    '--local',
+    '--local-db',
     '--objective', 'Audit and package this repository',
     '--role', 'lead',
     '--model', 'provider/model',
@@ -337,4 +337,36 @@ test('authorized ACP client fails closed when the local account authority is una
     () => createAuthorizedAgentControlClient({ env: {}, resolveAuthority: async () => ({ value: null, error: 'agentsam_account_auth_required' }) }),
     (error) => error.code === 'agentsam_account_auth_required',
   );
+});
+
+test('a named machine uses hosted run state and does not initialize project SQLite', async (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-acp-hosted-machine-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const requests = [];
+  const started = await runRun([
+    'start', '--objective', 'Inspect fixture', '--runtime-connection', 'conn_example_mac',
+    '--runtime-json', '{"capabilities":["exec"],"connectionId":"conn_example_mac"}',
+    '--url', 'https://control.example.test', '--json',
+  ], {
+    cwd: root, token: 'fixture-token', write: () => {},
+    fetchImpl: async (url, init) => {
+      requests.push({ url: String(url), body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ ok: true, run_id: 'arun_fixture', status: 'queued' }), { status: 201 });
+    },
+  });
+  assert.equal(started.run_id, 'arun_fixture');
+  assert.equal(requests[0].url, 'https://control.example.test/api/agent-control/v1/runs');
+  assert.deepEqual(requests[0].body.runtime_requirements, { capabilities: ['exec'], connection_id: 'conn_example_mac' });
+  assert.equal(fs.existsSync(runtimeDatabasePath(root)), false);
+});
+
+test('runtime connection and run database cannot silently override explicit choices', async () => {
+  await assert.rejects(runRun(['start', '--runtime-connection', 'conn_one', '--runtime-json', '{"connectionId":"conn_two"}']),
+    /run_runtime_connection_conflict/);
+  await assert.rejects(runRun(['start', '--runtime-connection', '']),
+    /run_runtime_connection_invalid/);
+  await assert.rejects(runRun(['get', 'arun_example', '--runtime-connection', 'conn_one']),
+    /run_runtime_connection_requires_start_or_spawn/);
+  await assert.rejects(runRun(['start', '--local-db', '--url', 'https://control.example.test']),
+    /run_local_database_conflicts_with_hosted_url/);
 });

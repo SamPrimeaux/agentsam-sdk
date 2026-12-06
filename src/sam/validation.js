@@ -38,3 +38,6 @@ function validate(value, schema, label = 'input') {
   }
 }
 export { validate as validateSamInput };
+export function validateSamOutput(value, schema) {
+  return validate(value, schema, 'output');
+}
