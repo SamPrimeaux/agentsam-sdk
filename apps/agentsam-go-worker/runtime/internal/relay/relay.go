@@ -77,7 +77,7 @@ type Config struct {
 	MaxInflight   int           // concurrent http frames, default 32
 	MaxStreams    int           // concurrent streams, default 8
 	MaxResponse   int64         // bytes, default 8 MiB
-	HTTPTimeout   time.Duration // per relayed http call, default 11 min (exec max is 10)
+	HTTPTimeout   time.Duration // per relayed http call, default 121 min (exec max is 120)
 	DialTimeout   time.Duration // default 15s
 	HTTPClient    *http.Client  // test seam
 	StreamDialer  *websocket.Dialer
@@ -145,7 +145,7 @@ func New(cfg Config) (*Client, error) {
 		cfg.MaxResponse = 8 << 20
 	}
 	if cfg.HTTPTimeout <= 0 {
-		cfg.HTTPTimeout = 11 * time.Minute
+		cfg.HTTPTimeout = 121 * time.Minute
 	}
 	if cfg.DialTimeout <= 0 {
 		cfg.DialTimeout = 15 * time.Second

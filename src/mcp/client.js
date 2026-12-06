@@ -10,6 +10,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { assertApprovedBrowserMcpStdio } from './browsermcp.js';
 import { createRequire } from 'node:module';
+import { EXECUTION_TIMEOUTS, boundedTimeoutMs, mcpToolTimeoutMs } from '../../packages/runtime-protocol/src/timeouts.js';
 
 const require = createRequire(import.meta.url);
 const PKG_VERSION = (() => {
@@ -56,6 +57,7 @@ export async function withMcpClient(serverConfig, fn, options = {}) {
   const headers = buildHeaders(serverConfig);
   const requestInit = { headers };
   const errors = [];
+  let operationStarted = false;
 
   const tryTransport = async (label, createTransport) => {
     const transport = createTransport();
@@ -63,11 +65,13 @@ export async function withMcpClient(serverConfig, fn, options = {}) {
       { name: 'agentsam-sdk', version: PKG_VERSION },
       { capabilities: {} },
     );
-    const timer = setTimeout(() => {
-      try { transport.close?.(); } catch { /* ignore */ }
-    }, options.timeoutMs || 15000);
+    const close = () => { try { Promise.resolve(transport.close?.()).catch(() => {}); } catch { /* ignore */ } };
+    let timer = setTimeout(close, boundedTimeoutMs(options.connectTimeoutMs, EXECUTION_TIMEOUTS.connectMs));
     try {
-      await client.connect(transport);
+      await client.connect(transport, { timeout: boundedTimeoutMs(options.connectTimeoutMs, EXECUTION_TIMEOUTS.connectMs) });
+      clearTimeout(timer);
+      operationStarted = true;
+      timer = setTimeout(close, boundedTimeoutMs(options.timeoutMs, EXECUTION_TIMEOUTS.discoveryMs, EXECUTION_TIMEOUTS.maxExecutionMs + EXECUTION_TIMEOUTS.responseGraceMs));
       const value = await fn(client, label);
       return { ok: true, value, transport: label };
     } finally {
@@ -86,7 +90,7 @@ export async function withMcpClient(serverConfig, fn, options = {}) {
         }),
       );
     } catch (error) {
-      return { ok: false, transport: 'stdio', error: `stdio:${error?.message || error}` };
+      return { ok: false, transport: 'stdio', error: `stdio:${error?.message || error}`, ...(operationStarted ? { outcome: 'unknown' } : {}) };
     }
   }
 
@@ -97,6 +101,8 @@ export async function withMcpClient(serverConfig, fn, options = {}) {
     );
   } catch (err) {
     errors.push(`streamable_http:${err?.message || err}`);
+    // A lost response does not establish that a side-effecting tool never ran.
+    if (operationStarted) return { ok: false, transport: 'streamable_http', error: errors.join(' | '), outcome: 'unknown' };
   }
 
   try {
@@ -106,6 +112,7 @@ export async function withMcpClient(serverConfig, fn, options = {}) {
     );
   } catch (err) {
     errors.push(`sse:${err?.message || err}`);
+    if (operationStarted) return { ok: false, transport: 'sse', error: errors.join(' | '), outcome: 'unknown' };
   }
 
   return { ok: false, error: errors.join(' | ') || 'mcp_connect_failed' };
@@ -124,7 +131,7 @@ export async function pingMcpServer(serverConfig = {}, options = {}) {
       const tools = await client.listTools().catch(() => ({ tools: [] }));
       return { toolCount: tools?.tools?.length ?? 0 };
     },
-    { timeoutMs: options.timeoutMs || 8000, createStdioTransport: options.createStdioTransport },
+    { timeoutMs: options.timeoutMs || EXECUTION_TIMEOUTS.healthMs, createStdioTransport: options.createStdioTransport },
   );
 
   const latencyMs = Date.now() - startMs;
@@ -177,7 +184,7 @@ export async function listMcpTools(serverConfig = {}, options = {}) {
   const connected = await withMcpClient(
     serverConfig,
     async (client) => client.listTools(),
-    { timeoutMs: options.timeoutMs || 12000, createStdioTransport: options.createStdioTransport },
+    { timeoutMs: options.timeoutMs || EXECUTION_TIMEOUTS.discoveryMs, createStdioTransport: options.createStdioTransport },
   );
 
   if (connected.ok) {
@@ -198,15 +205,16 @@ export async function listMcpTools(serverConfig = {}, options = {}) {
 
 export async function callMcpTool(serverConfig = {}, toolName, args = {}, options = {}) {
   const startMs = Date.now();
+  const timeout = mcpToolTimeoutMs(options.timeoutMs, args?.timeout_ms);
   const connected = await withMcpClient(
     serverConfig,
-    async (client) => client.callTool({ name: toolName, arguments: args }),
-    { timeoutMs: options.timeoutMs || 30000, createStdioTransport: options.createStdioTransport },
+    async (client) => client.callTool({ name: toolName, arguments: args }, undefined, { timeout }),
+    { timeoutMs: timeout, connectTimeoutMs: options.connectTimeoutMs, createStdioTransport: options.createStdioTransport },
   );
 
   const latencyMs = Date.now() - startMs;
   if (!connected.ok) {
-    return { ok: false, error: connected.error, latencyMs };
+    return { ok: false, error: connected.error, latencyMs, ...(connected.outcome ? { outcome: connected.outcome } : {}) };
   }
 
   const result = connected.value;

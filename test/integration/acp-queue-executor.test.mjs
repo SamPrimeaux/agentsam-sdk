@@ -47,3 +47,28 @@ test('denied and cancelled jobs never execute; expired running lease is not repl
  const cancelled=await start();await control.cancel(cancelled.run.run_id);assert.equal((await consumer.drainOne()).status,'cancelled');
  const stale=await start();await decide(stale.approval,'approved');await db.prepare("UPDATE agentsam_queue_job SET status='running',lease_owner='previous',lease_generation=1,lease_expires_at=1 WHERE id=?").bind(stale.job.id).run();await db.prepare("UPDATE agentsam_agent_run SET status='running' WHERE id=?").bind(stale.run.run_id).run();assert.equal((await consumer.drainOne()).status,'failed');assert.equal(calls,0);assert.equal((await control.getRun(stale.run.run_id)).errorCode,'acp_execution_interrupted');
 });
+
+
+test('a running execution renews its lease and cannot be reclaimed while healthy', async t=>{
+ const {db,runtime,start,decide}=await fixture(t);
+ const {job,approval}=await start();await decide(approval,'approved');
+ let release, started, calls=0;
+ const ready=new Promise(resolve=>{started=resolve;});
+ const held=new Promise(resolve=>{release=resolve;});
+ const consumer=createAcpQueueExecutor({database:db,leaseSeconds:3,runtimeRegistry:async()=>[runtime],execute:async()=>{
+   calls++;started();await held;return {ok:true,connection_id:runtime.id,terminal_job_id:'tjob_long'};
+ }});
+ const running=consumer.drainOne();
+ try{
+   await ready;
+   const original=await db.prepare('SELECT lease_expires_at FROM agentsam_queue_job WHERE id=?').bind(job.id).first();
+   await new Promise(resolve=>setTimeout(resolve,4100));
+   const updated=await db.prepare('SELECT lease_expires_at,status FROM agentsam_queue_job WHERE id=?').bind(job.id).first();
+   assert.equal(updated.status,'running');
+   assert.ok(updated.lease_expires_at>original.lease_expires_at);
+   assert.ok(updated.lease_expires_at>Math.floor(Date.now()/1000));
+   assert.equal(await consumer.drainOne(),null);
+ }finally{release();await running;}
+ assert.equal((await running).status,'completed');
+ assert.equal(calls,1);
+});

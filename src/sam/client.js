@@ -1,3 +1,4 @@
+import { EXECUTION_TIMEOUTS } from '../../packages/runtime-protocol/src/timeouts.js';
 import { listSamOperations, toSamOperationCard } from './registry.js';
 import { buildSamResult } from './result.js';
 import { createSamOS, ensureOS } from './os.js';
@@ -211,8 +212,8 @@ export class AgentSamClient {
       get:()=>control.getRun(runId),
       events:(options={})=>control.events(runId,options),
       cancel:()=>control.cancel(runId),
-      async wait({maxAttempts=60,intervalMs=1000,signal}={}) {
-        const terminal=new Set(['completed','failed','cancelled','timed_out']);
+      async wait({maxAttempts=EXECUTION_TIMEOUTS.runWaitAttempts,intervalMs=EXECUTION_TIMEOUTS.runWaitIntervalMs,signal}={}) {
+        const terminal=new Set(['completed','failed','cancelled','timed_out','partial']);
         for(let attempt=0;attempt<maxAttempts;attempt++){
           if(signal?.aborted) throw Object.assign(new Error('sam_run_wait_cancelled'),{code:'sam_run_wait_cancelled'});
           const state=await control.getRun(runId);

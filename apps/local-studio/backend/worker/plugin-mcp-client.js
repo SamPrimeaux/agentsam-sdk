@@ -1,4 +1,5 @@
 /** Bounded Streamable HTTP MCP sessions for catalog-authorized plugins. */
+import { EXECUTION_TIMEOUTS, mcpToolTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
 const LIMIT=350_000;
 const VERSIONS=new Set(['2025-11-25','2025-06-18','2025-03-26','2024-11-05']);
 const PREFERRED='2025-11-25';
@@ -52,11 +53,11 @@ async function readRpc(response,id) {
     return found.value;
   }finally{void reader.cancel().catch(()=>{});}
 }
-async function withMcpSession(endpoint,resource,accessToken,fetcher,operation) {
+async function withMcpSession(endpoint,resource,accessToken,fetcher,operation,options={}) {
   const url=boundedUrl(endpoint,resource);
   if(accessToken!==null&&(typeof accessToken!=='string'||accessToken.length<12))throw new Error('plugin_mcp_token_missing');
   let session='',version='';
-  const request=async(httpMethod,body,timeout=15000)=>{
+  const request=async(httpMethod,body,timeout=EXECUTION_TIMEOUTS.connectMs)=>{
     const headers={'content-type':'application/json',accept:'application/json, text/event-stream'};
     if(typeof accessToken==='string')headers.authorization='Bearer '+accessToken;
     if(session)headers['mcp-session-id']=session;
@@ -67,7 +68,8 @@ async function withMcpSession(endpoint,resource,accessToken,fetcher,operation) {
   };
   const rpc=async(name,args)=>{
     const id=crypto.randomUUID();
-    const response=await request('POST',{jsonrpc:'2.0',id,method:name,params:args});
+    const timeout=name==='tools/call'?mcpToolTimeoutMs(options.timeoutMs,args?.arguments?.timeout_ms):name==='tools/list'?EXECUTION_TIMEOUTS.discoveryMs:EXECUTION_TIMEOUTS.connectMs;
+    const response=await request('POST',{jsonrpc:'2.0',id,method:name,params:args},timeout);
     if(name==='initialize'){
       const assigned=response.headers.get('mcp-session-id');
       if(assigned){if(!/^[\x21-\x7e]{1,512}$/.test(assigned))throw new Error('plugin_mcp_session_invalid');session=assigned;}
@@ -84,12 +86,12 @@ async function withMcpSession(endpoint,resource,accessToken,fetcher,operation) {
   }finally{
     if(session){
       // Best effort teardown. Never retry a tool call or redirect credentials.
-      try{const response=await request('DELETE',undefined,3000);void response.body?.cancel().catch(()=>{});}catch{}
+      try{const response=await request('DELETE',undefined,EXECUTION_TIMEOUTS.teardownMs);void response.body?.cancel().catch(()=>{});}catch{}
     }
   }
 }
-export async function mcpRequest(endpoint,resource,accessToken,method,params={},fetcher=fetch) {
-  return withMcpSession(endpoint,resource,accessToken,fetcher,rpc=>rpc(method,params));
+export async function mcpRequest(endpoint,resource,accessToken,method,params={},fetcher=fetch,options={}) {
+  return withMcpSession(endpoint,resource,accessToken,fetcher,rpc=>rpc(method,params),options);
 }
 export async function listRemoteMcpTools(endpoint,resource,token,fetcher=fetch) {
   return withMcpSession(endpoint,resource,token,fetcher,async rpc=>{
@@ -110,8 +112,8 @@ export async function listRemoteMcpTools(endpoint,resource,token,fetcher=fetch) 
     throw new Error('plugin_mcp_tools_invalid');
   });
 }
-export async function callRemoteMcpTool(endpoint,resource,token,name,args,fetcher=fetch) {
-  const result=await mcpRequest(endpoint,resource,token,'tools/call',{name,arguments:args},fetcher);
+export async function callRemoteMcpTool(endpoint,resource,token,name,args,fetcher=fetch,options={}) {
+  const result=await mcpRequest(endpoint,resource,token,'tools/call',{name,arguments:args},fetcher,options);
   if(result.isError===true)throw new Error('plugin_mcp_tool_failed');
   return result.structuredContent??result.content??result;
 }
