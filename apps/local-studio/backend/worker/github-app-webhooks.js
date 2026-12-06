@@ -7,7 +7,7 @@ const GITHUB_API = "https://api.github.com";
 const GITHUB_API_VERSION = "2022-11-28";
 const MAX_WEBHOOK_BODY_BYTES = 25 * 1024 * 1024;
 const MAX_INSTALLATIONS = 30;
-const MAX_REPOSITORY_PAGES = 10;
+const MAX_REPOSITORY_PAGES = 1;
 const UNASSIGNED_TENANT_ID = "unassigned";
 const DAY_SECONDS = 86400;
 
