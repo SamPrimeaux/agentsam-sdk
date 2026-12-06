@@ -2,6 +2,8 @@ import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/ac
 import { lookupServiceApiKey } from '@inneranimalmedia/agentsam-identity/core/service-api-key';
 import { createAccountWorkspacePolicy } from '@inneranimalmedia/agentsam-identity/server/mcp-workspace-policy';
 
+const WORKSPACE_OPERATIONS = new Set(['workspace.read', 'workspace.stat', 'workspace.list']);
+
 function scopeAllows(scopes, required) {
   const requested = String(required || '').trim();
   const grants = new Set(Array.isArray(scopes) ? scopes : []);
@@ -60,11 +62,25 @@ export async function resolveMcpCliAccount(request, env, purpose) {
 
   const scopes = context.tokenPermissions || [];
   if (context.auth_type === 'agentsam_api_key') {
-    // Personal API keys may read a local workspace policy when explicitly
-    // granted local execution plus account/workspace read authority.
+    // Keep existing lane-based keys working, but authorize newly minted keys
+    // through the canonical capability registry. A local workspace request
+    // needs execution authority plus broad account-read or the exact workspace
+    // operation; workspace.read does not silently grant list/stat.
     if (purpose !== 'workspace') return null;
-    if (!(scopes.includes('terminal:exec:local') &&
-      (scopes.includes('account:read') || scopes.includes('iam:workspaces')))) return null;
+    const requestUrl = new URL(request.url);
+    const operation = requestUrl.searchParams.get('operation') || '';
+    if (!WORKSPACE_OPERATIONS.has(operation)) return null;
+
+    const hasLocalExecution = scopes.includes('terminal:exec:local') ||
+      scopes.includes('terminal:exec:*') || scopeAllows(scopes, 'terminal.execute');
+    if (!hasLocalExecution || !(await capabilityIsActive(env.DB, 'terminal.execute'))) return null;
+
+    const hasLegacyRead = scopes.includes('account:read') || scopes.includes('iam:workspaces');
+    const hasCanonicalAccountRead = scopeAllows(scopes, 'account.read') &&
+      await capabilityIsActive(env.DB, 'account.read');
+    const hasOperationRead = scopeAllows(scopes, operation);
+    if (!hasLegacyRead && !hasCanonicalAccountRead && !hasOperationRead) return null;
+    if (!(await capabilityIsActive(env.DB, operation))) return null;
   } else if (context.auth_type === 'agentsam_bridge_key') {
     if (purpose !== 'workspace') return null;
     const requestUrl = new URL(request.url);

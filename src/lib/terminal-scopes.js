@@ -1,6 +1,7 @@
 /**
- * AgentSam API credential terminal scopes (CLI/whoami).
- * Legacy terminal scope strings. The agentsam_capabilities registry is the authority.
+ * AgentSam terminal capability projection for CLI/whoami.
+ * Canonical registry scopes are authoritative; lane-based strings remain as
+ * a compatibility projection for credentials minted before registry alignment.
  */
 
 export const TERMINAL_SCOPES = Object.freeze({
@@ -9,6 +10,8 @@ export const TERMINAL_SCOPES = Object.freeze({
   SANDBOX: 'terminal:exec:sandbox',
   ENROLL: 'terminal:enroll',
   EXEC_ALL: 'terminal:exec:*',
+  EXECUTE: 'terminal.execute',
+  MANAGE: 'terminal.manage',
 });
 
 export const ALL_TERMINAL_SCOPES = Object.freeze(Object.values(TERMINAL_SCOPES));
@@ -24,8 +27,8 @@ export function credentialHasScope(scopes, required) {
   const set = new Set(normalizeScopeList(scopes));
   if (set.has(need) || set.has('*')) return true;
   if (set.has('terminal.*') && need.startsWith('terminal')) return true;
-  if (need.startsWith('terminal:exec:') && set.has('terminal.execute')) return true;
-  if (need === TERMINAL_SCOPES.ENROLL && set.has('terminal.manage')) return true;
+  if (need.startsWith('terminal:exec:') && set.has(TERMINAL_SCOPES.EXECUTE)) return true;
+  if (need === TERMINAL_SCOPES.ENROLL && set.has(TERMINAL_SCOPES.MANAGE)) return true;
   if (need.startsWith('terminal:exec:') && need !== TERMINAL_SCOPES.EXEC_ALL && set.has(TERMINAL_SCOPES.EXEC_ALL)) {
     return true;
   }
@@ -41,7 +44,7 @@ export function projectTerminalCapability(scopes = []) {
   const available = local || remote || sandbox || enroll;
   return {
     available,
-    scopes: list.filter((s) => s.startsWith('terminal:')),
+    scopes: list.filter((s) => s.startsWith('terminal:') || s.startsWith('terminal.')),
     lanes: {
       local,
       remote,
@@ -50,6 +53,6 @@ export function projectTerminalCapability(scopes = []) {
     },
     next: available
       ? null
-      : 'agentsam api-key create --name terminal --scopes terminal:exec:local,terminal:exec:remote,terminal:exec:sandbox,terminal:enroll --store keychain --activate',
+      : 'agentsam api-key create --name terminal --scopes terminal.execute,terminal.manage,workspace.read,workspace.list,workspace.stat --store keychain --activate',
   };
 }

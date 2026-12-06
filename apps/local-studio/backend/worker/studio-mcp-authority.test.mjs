@@ -17,6 +17,8 @@ const request = (suffix = '', method = 'GET', bearer = ACCOUNT_KEY) => new Reque
   'https://agentsam.inneranimalmedia.com/api/plugins/mcp/workspace-policy' + suffix,
   { method, headers: { authorization: 'Bearer ' + bearer } },
 );
+const workspaceRequest = (operation = 'workspace.read', bearer = ACCOUNT_KEY) =>
+  request(`?workspace_id=w&connection_id=c&operation=${operation}`, 'GET', bearer);
 
 const accountRow = (overrides = {}) => ({
   id: 'aakcred_1',
@@ -51,6 +53,8 @@ function keyEnv({
   service = serviceRow(),
   activeAccount = true,
   activeCapabilities = [
+    'account.read',
+    'terminal.execute',
     'mcp.servers.read',
     'workspace.read',
     'workspace.stat',
@@ -93,11 +97,11 @@ function keyEnv({
   };
 }
 
-test('account API keys can read local workspace policy with local execution scopes', async () => {
-  assert.equal(await resolveMcpCliAccount(request(), keyEnv(), 'workspace'), 'a');
+test('legacy account API keys retain local workspace policy access', async () => {
+  assert.equal(await resolveMcpCliAccount(workspaceRequest(), keyEnv(), 'workspace'), 'a');
   assert.equal(
     await resolveMcpCliAccount(
-      request(),
+      workspaceRequest(),
       keyEnv({ account: accountRow({ scopes_json: JSON.stringify(['account:read']) }) }),
       'workspace',
     ),
@@ -105,10 +109,40 @@ test('account API keys can read local workspace policy with local execution scop
   );
   assert.equal(
     await resolveMcpCliAccount(
-      request(),
+      workspaceRequest(),
       keyEnv({ account: accountRow({ scopes_json: JSON.stringify(['account:read', 'terminal:exec:remote']) }) }),
       'workspace',
     ),
+    null,
+  );
+});
+
+test('canonical account keys use active capability names and operation-specific workspace scopes', async () => {
+  const broad = accountRow({ scopes_json: JSON.stringify(['account.read', 'terminal.execute']) });
+  assert.equal(await resolveMcpCliAccount(workspaceRequest('workspace.read'), keyEnv({ account: broad }), 'workspace'), 'a');
+  assert.equal(await resolveMcpCliAccount(workspaceRequest('workspace.list'), keyEnv({ account: broad }), 'workspace'), 'a');
+
+  const readOnly = accountRow({ scopes_json: JSON.stringify(['workspace.read', 'terminal.execute']) });
+  assert.equal(await resolveMcpCliAccount(workspaceRequest('workspace.read'), keyEnv({ account: readOnly }), 'workspace'), 'a');
+  assert.equal(await resolveMcpCliAccount(workspaceRequest('workspace.list'), keyEnv({ account: readOnly }), 'workspace'), null);
+
+  const listOnly = accountRow({ scopes_json: JSON.stringify(['workspace.list', 'terminal.execute']) });
+  assert.equal(await resolveMcpCliAccount(workspaceRequest('workspace.list'), keyEnv({ account: listOnly }), 'workspace'), 'a');
+  assert.equal(await resolveMcpCliAccount(workspaceRequest('workspace.stat'), keyEnv({ account: listOnly }), 'workspace'), null);
+});
+
+test('canonical account keys fail closed when execution or requested workspace capability is inactive', async () => {
+  const account = accountRow({ scopes_json: JSON.stringify(['workspace.read', 'terminal.execute']) });
+  assert.equal(
+    await resolveMcpCliAccount(workspaceRequest(), keyEnv({ account, activeCapabilities: ['workspace.read'] }), 'workspace'),
+    null,
+  );
+  assert.equal(
+    await resolveMcpCliAccount(workspaceRequest(), keyEnv({ account, activeCapabilities: ['terminal.execute'] }), 'workspace'),
+    null,
+  );
+  assert.equal(
+    await resolveMcpCliAccount(workspaceRequest('workspace.write'), keyEnv({ account }), 'workspace'),
     null,
   );
 });
