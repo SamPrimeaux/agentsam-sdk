@@ -205,6 +205,9 @@ function settingsPlugin(plugin: LocalStudioPluginRecord): SettingsPlugin {
     lastHealthyAt: plugin.last_healthy_at || null,
     lastErrorCode: plugin.last_error_code || null,
     lastErrorMessage: plugin.last_error_message || null,
+    githubAppInstallations: plugin.github_app_installations || [],
+    githubAppInstallationsSyncedAt: plugin.github_app_installations_synced_at || null,
+    githubWebhookStatus: plugin.github_webhook_status || null,
   };
 }
 
