@@ -169,7 +169,7 @@ function LogoModal({ plugin, host, busy, run, onClose }: {
   );
 }
 
-/** The tool list behind a plugin's "Apps" row: what the plugin can do, grouped by read and write access. */
+/** Registered plugin tools, grouped by their actual read/write access class. */
 export function PluginToolsModal({ plugin, host, onClose }: { plugin: SettingsPlugin; host: SettingsHost; onClose: () => void }) {
   const [tools, setTools] = useState<SettingsPluginTool[] | null>(null);
   const [error, setError] = useState("");
@@ -195,6 +195,7 @@ export function PluginToolsModal({ plugin, host, onClose }: { plugin: SettingsPl
                     <li key={tool.name} className="py-2">
                       <p className="flex items-center gap-2 text-[12px] font-medium">{tool.displayName || tool.name}
                         {tool.requiresApproval ? <span className="rounded-full border border-border px-1.5 text-[9px] font-normal text-muted-foreground">asks first</span> : null}</p>
+                      {tool.capabilityKey ? <p className="mt-0.5 font-mono text-[9px] text-muted-foreground">{tool.capabilityKey}</p> : null}
                       {tool.description ? <p className="mt-0.5 line-clamp-2 text-[11px] leading-5 text-muted-foreground">{tool.description}</p> : null}
                     </li>
                   ))}

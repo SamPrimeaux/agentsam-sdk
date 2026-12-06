@@ -115,8 +115,11 @@ export const localStudioSettingsManifest = defineSettingsManifest({
       id: "git-prs",
       label: "Git & PRs",
       group: "Developer",
-      description: "Repository connection, branch policy, pull requests and verification gates.",
+      description: "Repository connection, GitHub App installation and pull-request verification.",
       icon: "git",
+      views: [
+        { id: "github-app", label: "GitHub App" },
+      ],
     },
     {
       id: "codebase",

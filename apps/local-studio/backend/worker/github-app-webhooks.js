@@ -3,11 +3,7 @@ import {
   updateAgentSamWebhookEvent,
 } from "../../../ecommerce-cms-agentsam/backend/agentsam/webhook-events.js";
 
-const GITHUB_API = "https://api.github.com";
-const GITHUB_API_VERSION = "2022-11-28";
 const MAX_WEBHOOK_BODY_BYTES = 25 * 1024 * 1024;
-const MAX_INSTALLATIONS = 30;
-const MAX_REPOSITORY_PAGES = 1;
 const UNASSIGNED_TENANT_ID = "unassigned";
 const DAY_SECONDS = 86400;
 
@@ -36,299 +32,111 @@ function unixTime(value) {
   const parsed = Date.parse(String(value));
   return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : null;
 }
-function githubHeaders(accessToken) {
-  return {
-    authorization: "Bearer " + accessToken,
-    accept: "application/vnd.github+json",
-    "x-github-api-version": GITHUB_API_VERSION,
-    "user-agent": "AgentSam",
-  };
-}
-async function requestGitHubJson(fetchImpl, url, accessToken) {
-  let response;
+function normalizeEndpoint(value) {
   try {
-    response = await fetchImpl(url, {
-      method: "GET",
-      headers: githubHeaders(accessToken),
-      redirect: "error",
-    });
+    const url = new URL(String(value || ""));
+    return `${url.origin}${url.pathname}`.replace(/\/$/, "");
   } catch {
-    return { ok: false, code: "github_api_unreachable", status: 503 };
+    return "";
   }
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    return {
-      ok: false,
-      code: response.status === 401
-        ? "github_oauth_reconnect_required"
-        : response.status === 403
-          ? "github_api_forbidden"
-          : "github_api_request_failed",
-      status: response.status,
-    };
-  }
-  return { ok: true, data };
 }
 
-async function listInstallationRepositories(fetchImpl, accessToken, installationId) {
-  const repositories = [];
-  let totalCount = null;
-  let complete = true;
-  for (let page = 1; page <= MAX_REPOSITORY_PAGES; page += 1) {
-    const result = await requestGitHubJson(
-      fetchImpl,
-      GITHUB_API + "/user/installations/" + installationId + "/repositories?per_page=100&page=" + page,
-      accessToken,
-    );
-    if (!result.ok) {
-      return {
-        repositories, repository_count: totalCount, repositories_complete: false,
-        repositories_sync_status: "error", repositories_error_code: result.code,
-      };
-    }
-    const rows = result.data?.repositories;
-    if (!Array.isArray(rows)) {
-      return {
-        repositories, repository_count: totalCount, repositories_complete: false,
-        repositories_sync_status: "error", repositories_error_code: "github_repository_list_invalid",
-      };
-    }
-    if (Number.isFinite(Number(result.data?.total_count))) totalCount = Number(result.data.total_count);
-    for (const repository of rows) {
-      const id = positiveInteger(repository?.id);
-      const fullName = clean(repository?.full_name);
-      if (!id || !fullName || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(fullName)) continue;
-      repositories.push({
-        id, full_name: fullName, private: repository.private === true,
-        default_branch: clean(repository.default_branch) || null,
-      });
-    }
-    if (rows.length < 100) break;
-    if (page === MAX_REPOSITORY_PAGES && (totalCount == null || totalCount > repositories.length)) complete = false;
+export async function resolveGitHubWebhookRegistration(DB, { hookId, appId, endpointUrl }) {
+  const normalizedHookId = clean(String(hookId ?? ""));
+  const normalizedAppId = clean(String(appId ?? ""));
+  if (!DB?.prepare || !/^\d+$/.test(normalizedHookId) || !/^\d+$/.test(normalizedAppId)) {
+    return { ok: false, code: "github_webhook_registration_identity_invalid" };
   }
-  if (totalCount != null && totalCount > MAX_REPOSITORY_PAGES * 100) complete = false;
-  return {
-    repositories,
-    repository_count: totalCount ?? repositories.length,
-    repositories_complete: complete,
-    repositories_sync_status: complete ? "synced" : "truncated",
-    repositories_error_code: null,
-  };
-}
-
-export async function fetchGitHubAppInstallationSnapshots({
-  accessToken, appId, fetchImpl = fetch,
-}) {
-  const token = clean(accessToken);
-  const expectedAppId = clean(String(appId ?? ""));
-  if (!token || !/^\d+$/.test(expectedAppId)) {
-    return { ok: false, code: "github_app_installation_sync_configuration_missing" };
-  }
-  const result = await requestGitHubJson(
-    fetchImpl, GITHUB_API + "/user/installations?per_page=100&page=1", token,
-  );
-  if (!result.ok) return result;
-  const installations = result.data?.installations;
-  if (!Array.isArray(installations)) {
-    return { ok: false, code: "github_installation_list_invalid", status: 502 };
-  }
-  const totalCount = Number(result.data?.total_count ?? installations.length);
-  if (installations.length > MAX_INSTALLATIONS || totalCount > MAX_INSTALLATIONS) {
-    return { ok: false, code: "github_installation_listing_too_large", status: 409 };
-  }
-
-  const snapshots = [];
-  for (const installation of installations) {
-    const id = positiveInteger(installation?.id);
-    if (!id || String(installation?.app_id ?? "") !== expectedAppId) continue;
-    const account = object(installation.account);
-    const repositorySnapshot = await listInstallationRepositories(fetchImpl, token, id);
-    snapshots.push({
-      id,
-      app_id: Number(expectedAppId),
-      account_id: positiveInteger(account.id) || positiveInteger(installation.target_id),
-      account_login: clean(account.login) || null,
-      account_type: clean(account.type) || clean(installation.target_type) || null,
-      repository_selection: installation.repository_selection === "all" ? "all" : "selected",
-      permissions: object(installation.permissions),
-      permissions_status: "observed",
-      suspended_at: installation.suspended_at || null,
-      status: installation.suspended_at ? "suspended" : "active",
-      created_at: installation.created_at || null,
-      updated_at: installation.updated_at || null,
-      last_synced_at: Math.floor(Date.now() / 1000),
-      ...repositorySnapshot,
-    });
-  }
-  return { ok: true, installations: snapshots };
-}
-
-async function updateInstallationHealth(DB, accountId, installationId, {
-  healthStatus = "degraded", errorCode = null, errorMessage = null,
-  now = Math.floor(Date.now() / 1000),
-}) {
-  await DB.prepare(
-    `UPDATE agentsam_plugin_installations
-     SET health_status=?,last_health_at=?,
-         consecutive_failures=COALESCE(consecutive_failures,0)+1,
-         last_error_code=?,last_error_message=?,updated_at=?
-     WHERE id=? AND account_id=?`,
-  ).bind(
-    healthStatus, now, errorCode,
-    errorMessage ? String(errorMessage).slice(0, 240) : null,
-    now, installationId, accountId,
-  ).run();
-}
-
-export async function syncGitHubAppInstallations({
-  DB, accountId, pluginInstallationId, accessToken, appId,
-  fetchImpl = fetch, now = Math.floor(Date.now() / 1000),
-}) {
-  const owner = clean(accountId);
-  const installationId = clean(pluginInstallationId);
-  if (!DB?.prepare || !owner || !installationId) {
-    return { ok: false, code: "github_plugin_installation_required" };
-  }
-  const current = await DB.prepare(
-    `SELECT i.id,i.account_id,i.resource_scope_json
-     FROM agentsam_plugin_installations i
-     JOIN agentsam_plugins p ON p.id=i.plugin_id
-     WHERE i.id=? AND i.account_id=?
-       AND p.plugin_key='github' AND p.provider_key='github'
-       AND p.plugin_kind='oauth'
-     LIMIT 1`,
-  ).bind(installationId, owner).first();
-  if (!current) return { ok: false, code: "github_plugin_installation_not_owned" };
-
-  const fetched = await fetchGitHubAppInstallationSnapshots({ accessToken, appId, fetchImpl });
-  if (!fetched.ok) {
-    await updateInstallationHealth(DB, owner, installationId, {
-      healthStatus: fetched.code === "github_oauth_reconnect_required" ? "auth_error" : "degraded",
-      errorCode: fetched.code,
-      errorMessage: "GitHub App installation synchronization could not be completed.",
-      now,
-    });
-    return fetched;
-  }
-
-  for (const snapshot of fetched.installations) {
-    const conflict = await DB.prepare(
-      `SELECT i.id,i.account_id
-       FROM agentsam_plugin_installations i
-       JOIN agentsam_plugins p ON p.id=i.plugin_id
-       WHERE i.id<>? AND p.plugin_key='github' AND p.provider_key='github'
-         AND json_valid(i.resource_scope_json)
-         AND EXISTS (
-           SELECT 1 FROM json_each(i.resource_scope_json,'$.github_app_installations') AS linked
-           WHERE CAST(json_extract(linked.value,'$.id') AS TEXT)=?
-         )
-       LIMIT 1`,
-    ).bind(installationId, String(snapshot.id)).first();
-    if (conflict) {
-      await updateInstallationHealth(DB, owner, installationId, {
-        errorCode: "github_app_installation_already_linked",
-        errorMessage: "This GitHub App installation is already associated with another AgentSam connection.",
-        now,
-      });
-      return { ok: false, code: "github_app_installation_already_linked" };
-    }
-  }
-
-  const scope = parseObject(current.resource_scope_json);
-  const previouslyKnown = Array.isArray(scope.github_app_installations)
-    ? scope.github_app_installations.map(row => object(row))
-    : [];
-  const fetchedIds = new Set(fetched.installations.map(row => String(row.id)));
-  const retainedNotVisible = previouslyKnown
-    .filter(row => !fetchedIds.has(String(row.id)))
-    .map(row => ({
-      ...row,
-      status: row.status === "deleted" ? "deleted" : "not_visible",
-      sync_status: row.status === "deleted" ? "deleted" : "not_returned_by_current_github_user",
-      last_synced_at: now,
-    }));
-  const snapshots = [
-    ...fetched.installations.map(row => ({ ...row, last_synced_at: now })),
-    ...retainedNotVisible,
-  ];
-  const activeCount = snapshots.filter(row => row.status === "active").length;
-  const repositorySyncFailed = fetched.installations.some(row => row.repositories_sync_status === "error");
-  const repositorySyncComplete = fetched.installations.every(row => row.repositories_complete === true);
-  const healthStatus = activeCount > 0 && !repositorySyncFailed ? "healthy" : "degraded";
-  const errorCode = snapshots.length === 0
-    ? "github_app_installation_missing"
-    : activeCount === 0 && retainedNotVisible.some(row => row.status === "not_visible")
-      ? "github_app_installation_not_visible"
-      : activeCount === 0
-        ? "github_app_installation_unavailable"
-        : repositorySyncFailed
-          ? "github_repository_scope_sync_failed"
-          : null;
-  const errorMessage = errorCode === "github_app_installation_missing"
-    ? "GitHub OAuth is connected, but this account has no installation of the AgentSam GitHub App."
-    : errorCode === "github_app_installation_not_visible"
-      ? "A previously linked GitHub App installation is no longer visible to this GitHub user. Its ownership is retained until GitHub confirms deletion or the connection is explicitly changed."
-      : errorCode === "github_app_installation_unavailable"
-        ? "No active AgentSam GitHub App installation was returned by GitHub."
-        : errorCode === "github_repository_scope_sync_failed"
-          ? "The GitHub App installation was found, but its repository selection could not be synchronized."
-          : null;
-
-  scope.github_app_installations = snapshots;
-  scope.github_app_installations_synced_at = now;
-  await DB.prepare(
-    `UPDATE agentsam_plugin_installations
-     SET resource_scope_json=?,health_status=?,last_health_at=?,
-         last_healthy_at=CASE WHEN ?='healthy' THEN ? ELSE last_healthy_at END,
-         consecutive_failures=CASE WHEN ?='healthy' THEN 0 ELSE COALESCE(consecutive_failures,0)+1 END,
-         last_error_code=?,last_error_message=?,updated_at=?
-     WHERE id=? AND account_id=?`,
-  ).bind(
-    JSON.stringify(scope), healthStatus, now, healthStatus, now, healthStatus,
-    errorCode, errorMessage, now, installationId, owner,
-  ).run();
-
-  return {
-    ok: true,
-    healthStatus,
-    installationCount: fetched.installations.length,
-    activeInstallationCount: activeCount,
-    repositorySyncComplete,
-    installations: fetched.installations.map(row => ({
-      id: row.id,
-      accountLogin: row.account_login,
-      accountType: row.account_type,
-      status: row.status,
-      repositorySelection: row.repository_selection,
-      repositoryCount: row.repository_count,
-      repositoriesComplete: row.repositories_complete,
-      permissions: row.permissions,
-      permissionsStatus: row.permissions_status,
-    })),
-  };
-}
-
-export async function resolveGitHubInstallationOwner(DB, githubInstallationId) {
-  const id = positiveInteger(githubInstallationId);
-  if (!DB?.prepare || !id) return { ok: false, code: "github_installation_id_invalid" };
-  const result = await DB.prepare(
-    `SELECT i.id AS plugin_installation_id,i.account_id,i.resource_scope_json
-     FROM agentsam_plugin_installations i
-     JOIN agentsam_plugins p ON p.id=i.plugin_id
-     WHERE p.plugin_key='github' AND p.provider_key='github'
-       AND p.plugin_kind='oauth'
-       AND i.enabled=1 AND i.setup_status='connected'
-       AND json_valid(i.resource_scope_json)
-       AND EXISTS (
-         SELECT 1 FROM json_each(i.resource_scope_json,'$.github_app_installations') AS linked
-         WHERE CAST(json_extract(linked.value,'$.id') AS TEXT)=?
-       )
-     LIMIT 3`,
-  ).bind(String(id)).all();
+  const result = await DB.prepare(`
+    SELECT id, account_id, provider_webhook_id, provider_resource_id,
+           endpoint_url, events_json, status, metadata_json
+      FROM agentsam_webhooks
+     WHERE provider = 'github'
+       AND provider_webhook_id = ?
+       AND provider_resource_id = ?
+     LIMIT 3
+  `).bind(normalizedHookId, normalizedAppId).all();
   const rows = result?.results || [];
-  if (rows.length === 0) return { ok: false, code: "github_installation_unmapped" };
-  if (rows.length > 1) return { ok: false, code: "github_installation_mapping_ambiguous" };
-  return { ok: true, owner: rows[0] };
+  if (!rows.length) return { ok: false, code: "github_webhook_registration_unmapped" };
+  if (rows.length > 1) return { ok: false, code: "github_webhook_registration_ambiguous" };
+  const webhook = rows[0];
+  if (!clean(webhook.account_id)) return { ok: false, code: "github_webhook_registration_owner_missing" };
+  if (normalizeEndpoint(webhook.endpoint_url) !== normalizeEndpoint(endpointUrl)) {
+    return { ok: false, code: "github_webhook_endpoint_mismatch" };
+  }
+  const metadata = parseObject(webhook.metadata_json);
+  if (metadata.direction && metadata.direction !== "inbound") {
+    return { ok: false, code: "github_webhook_registration_direction_invalid" };
+  }
+  return { ok: true, webhook };
+}
+
+export async function resolveGitHubPluginInstallation(DB, accountId, clientId, installationAccount = {}) {
+  const owner = clean(accountId);
+  const oauthClientId = clean(clientId);
+  if (!DB?.prepare || !owner || !oauthClientId) return { ok: false, code: "github_plugin_installation_context_invalid" };
+  const result = await DB.prepare(`
+    SELECT i.id AS plugin_installation_id, i.account_id, i.resource_scope_json,
+           i.instance_key, g.provider_account_id, g.metadata_json AS grant_metadata_json
+      FROM agentsam_plugin_installations i
+      JOIN agentsam_plugins p ON p.id = i.plugin_id
+      JOIN agentsam_plugin_oauth_grants g
+        ON g.installation_id = i.id AND g.account_id = i.account_id
+       AND g.provider_key = 'github'
+     WHERE i.account_id = ?
+       AND p.plugin_key = 'github' AND p.provider_key = 'github' AND p.plugin_kind = 'oauth'
+       AND i.enabled = 1 AND i.setup_status = 'connected'
+       AND g.revoked_at IS NULL
+       AND COALESCE(g.client_id, json_extract(g.metadata_json,'$.oauth_client_id')) = ?
+     ORDER BY CASE WHEN json_valid(i.resource_scope_json) = 1 AND json_extract(i.resource_scope_json, '$.provider') = 'github' THEN 0 ELSE 1 END, i.updated_at DESC
+     LIMIT 10
+  `).bind(owner, oauthClientId).all();
+  const rows = result?.results || [];
+  if (!rows.length) return { ok: false, code: "github_plugin_installation_missing" };
+  const account = object(installationAccount);
+  const accountIdValue = positiveInteger(account.id);
+  const accountLogin = clean(account.login).toLowerCase();
+  const exact = rows.find(row => {
+    const metadata = parseObject(row.grant_metadata_json);
+    const login = clean(row.provider_account_id || metadata.provider_account_id || metadata.github_login || row.instance_key).toLowerCase();
+    const githubId = positiveInteger(metadata.github_account_id);
+    return (accountIdValue && githubId === accountIdValue) || (accountLogin && login === accountLogin);
+  });
+  if (!exact) return { ok: false, code: 'github_plugin_installation_account_mismatch' };
+  return { ok: true, owner: exact, matchedProviderAccount: true };
+}
+
+async function updateWebhookRegistrationFromDelivery(DB, webhook, {
+  deliveryId, eventType, payload, now,
+}) {
+  const incomingEvents = Array.isArray(payload?.installation?.events)
+    ? [...new Set(payload.installation.events.map(clean).filter(Boolean))].sort()
+    : null;
+  const metadata = {
+    ...parseObject(webhook.metadata_json),
+    direction: "inbound",
+    source: "github_app_signed_delivery",
+    subscription_verification: "signed_delivery_verified",
+    installation_mapping: "account_mapped",
+    last_verified_delivery_id: deliveryId,
+    last_verified_event: eventType,
+    last_verified_at_unix: now,
+  };
+  await DB.prepare(`
+    UPDATE agentsam_webhooks
+       SET events_json = COALESCE(?, events_json),
+           status = 'active',
+           last_verified_at_unix = ?,
+           last_event_at_unix = ?,
+           last_error_code = NULL,
+           last_error_message = NULL,
+           metadata_json = ?,
+           updated_at_unix = ?
+     WHERE id = ? AND account_id = ?
+  `).bind(
+    incomingEvents ? JSON.stringify(incomingEvents) : null,
+    now, now, JSON.stringify(metadata), now, webhook.id, webhook.account_id,
+  ).run();
 }
 
 function installationStatus(current, action, incoming) {
@@ -339,6 +147,7 @@ function installationStatus(current, action, incoming) {
   if (action === "created") return "active";
   return current?.status === "not_visible" ? "active" : current?.status || "active";
 }
+
 function mergeRepositories(current, action, added, removed) {
   const existing = Array.isArray(current?.repositories) ? current.repositories : [];
   const byId = new Map(existing.map(row => [String(row.id), row]));
@@ -348,7 +157,9 @@ function mergeRepositories(current, action, added, removed) {
       const fullName = clean(row?.full_name);
       if (!id || !fullName) continue;
       byId.set(String(id), {
-        id, full_name: fullName, private: row.private === true,
+        id,
+        full_name: fullName,
+        private: row.private === true,
         default_branch: clean(row.default_branch) || null,
       });
     }
@@ -369,15 +180,14 @@ export async function applyGitHubInstallationWebhook({
   if (!DB?.prepare || !clean(accountId) || !clean(pluginInstallationId) || !installationId) {
     return { ok: false, code: "github_installation_event_context_invalid" };
   }
-  const row = await DB.prepare(
-    `SELECT i.id,i.resource_scope_json
-     FROM agentsam_plugin_installations i
-     JOIN agentsam_plugins p ON p.id=i.plugin_id
-     WHERE i.id=? AND i.account_id=?
-       AND p.plugin_key='github' AND p.provider_key='github'
-       AND p.plugin_kind='oauth'
-     LIMIT 1`,
-  ).bind(pluginInstallationId, accountId).first();
+  const row = await DB.prepare(`
+    SELECT i.id, i.resource_scope_json
+      FROM agentsam_plugin_installations i
+      JOIN agentsam_plugins p ON p.id = i.plugin_id
+     WHERE i.id = ? AND i.account_id = ?
+       AND p.plugin_key = 'github' AND p.provider_key = 'github' AND p.plugin_kind = 'oauth'
+     LIMIT 1
+  `).bind(pluginInstallationId, accountId).first();
   if (!row) return { ok: false, code: "github_plugin_installation_not_owned" };
 
   const scope = parseObject(row.resource_scope_json);
@@ -385,12 +195,12 @@ export async function applyGitHubInstallationWebhook({
     ? scope.github_app_installations.map(item => object(item))
     : [];
   const index = installations.findIndex(item => String(item.id) === String(installationId));
-  if (index < 0) return { ok: false, code: "github_installation_snapshot_missing" };
-
-  const current = installations[index];
+  const current = index >= 0 ? installations[index] : {};
   const incoming = object(payload.installation);
-  let next = {
+  const next = {
     ...current,
+    id: installationId,
+    app_id: positiveInteger(incoming.app_id) || current.app_id || null,
     account_id: positiveInteger(incoming.account?.id) || current.account_id || null,
     account_login: clean(incoming.account?.login) || current.account_login || null,
     account_type: clean(incoming.account?.type) || current.account_type || null,
@@ -398,7 +208,7 @@ export async function applyGitHubInstallationWebhook({
       ? "all"
       : incoming.repository_selection === "selected"
         ? "selected"
-        : current.repository_selection,
+        : current.repository_selection || "selected",
     permissions: Object.keys(object(incoming.permissions)).length
       ? object(incoming.permissions)
       : current.permissions || {},
@@ -406,13 +216,22 @@ export async function applyGitHubInstallationWebhook({
       ? incoming.suspended_at
       : current.suspended_at ?? null,
     status: installationStatus(current, action, incoming),
+    repositories: Array.isArray(current.repositories) ? current.repositories : [],
+    repository_count: current.repository_count ?? null,
+    repositories_complete: current.repositories_complete === true,
+    repositories_sync_status: current.repositories_sync_status || "pending",
+    created_at: clean(incoming.created_at) || current.created_at || null,
+    updated_at: clean(incoming.updated_at) || current.updated_at || null,
     last_event_at: now,
     last_event_type: eventType,
     last_event_action: action || null,
+    last_synced_at: now,
   };
   if (eventType === "installation" && (action === "created" || action === "new_permissions_accepted")) {
     next.permissions_status = "accepted";
     next.permissions_updated_at = now;
+  } else {
+    next.permissions_status = current.permissions_status || "observed";
   }
   if (eventType === "installation" && action === "deleted") {
     next.repositories = [];
@@ -436,9 +255,9 @@ export async function applyGitHubInstallationWebhook({
       next.repositories_sync_status = current.repositories_sync_status || "partial";
     }
   }
-  next.last_synced_at = now;
-  installations[index] = next;
-  scope.github_app_installations = installations;
+  if (index >= 0) installations[index] = next;
+  else installations.push(next);
+  scope.github_app_installations = installations.sort((a, b) => Number(a.id) - Number(b.id));
   scope.github_app_installations_synced_at = now;
 
   const activeCount = installations.filter(item => item.status === "active").length;
@@ -447,14 +266,14 @@ export async function applyGitHubInstallationWebhook({
   const errorMessage = activeCount > 0
     ? null
     : "No active GitHub App installation is currently associated with this connection.";
-  await DB.prepare(
-    `UPDATE agentsam_plugin_installations
-     SET resource_scope_json=?,health_status=?,last_health_at=?,
-         last_healthy_at=CASE WHEN ?='healthy' THEN ? ELSE last_healthy_at END,
-         consecutive_failures=CASE WHEN ?='healthy' THEN 0 ELSE COALESCE(consecutive_failures,0)+1 END,
-         last_error_code=?,last_error_message=?,updated_at=?
-     WHERE id=? AND account_id=?`,
-  ).bind(
+  await DB.prepare(`
+    UPDATE agentsam_plugin_installations
+       SET resource_scope_json = ?, health_status = ?, last_health_at = ?,
+           last_healthy_at = CASE WHEN ? = 'healthy' THEN ? ELSE last_healthy_at END,
+           consecutive_failures = CASE WHEN ? = 'healthy' THEN 0 ELSE COALESCE(consecutive_failures,0)+1 END,
+           last_error_code = ?, last_error_message = ?, updated_at = ?
+     WHERE id = ? AND account_id = ?
+  `).bind(
     JSON.stringify(scope), healthStatus, now, healthStatus, now, healthStatus,
     errorCode, errorMessage, now, pluginInstallationId, accountId,
   ).run();
@@ -462,6 +281,7 @@ export async function applyGitHubInstallationWebhook({
     ok: true,
     healthStatus,
     status: next.status,
+    accountLogin: next.account_login || null,
     permissionsStatus: next.permissions_status || "observed",
     repositorySelection: next.repository_selection || null,
     repositoryCount: next.repository_count ?? null,
@@ -469,13 +289,6 @@ export async function applyGitHubInstallationWebhook({
   };
 }
 
-function hexToBytes(value) {
-  const bytes = new Uint8Array(value.length / 2);
-  for (let index = 0; index < bytes.length; index += 1) {
-    bytes[index] = Number.parseInt(value.slice(index * 2, index * 2 + 2), 16);
-  }
-  return bytes;
-}
 export async function verifyGitHubWebhookSignature(rawBody, signatureHeader, secret) {
   const match = /^sha256=([a-f0-9]{64})$/i.exec(clean(signatureHeader));
   const signingSecret = clean(secret);
@@ -486,7 +299,8 @@ export async function verifyGitHubWebhookSignature(rawBody, signatureHeader, sec
       { name: "HMAC", hash: "SHA-256" }, false, ["verify"],
     );
     const body = rawBody instanceof Uint8Array ? rawBody : new Uint8Array(rawBody);
-    return await crypto.subtle.verify("HMAC", key, hexToBytes(match[1]), body);
+    const expected = new Uint8Array(match[1].match(/../g).map(value => Number.parseInt(value, 16)));
+    return await crypto.subtle.verify("HMAC", key, expected, body);
   } catch {
     return false;
   }
@@ -496,6 +310,7 @@ function safeWebhookHeaders(request, deliveryId, eventType) {
   return {
     "x-github-delivery": deliveryId,
     "x-github-event": eventType,
+    "x-github-hook-id": clean(request.headers.get("x-github-hook-id") || ""),
     "content-type": clean(request.headers.get("content-type") || ""),
     "user-agent": clean(request.headers.get("user-agent") || "").slice(0, 200),
   };
@@ -530,20 +345,22 @@ async function recordUnassignedDelivery(env, {
     receiver: "github-app",
     account_resolution: reasonCode ? "unassigned" : "not_required",
     reason_code: reasonCode,
+    hook_id: clean(headers?.["x-github-hook-id"]) || null,
+    app_id: positiveInteger(payload?.installation?.app_id),
     installation_id: positiveInteger(payload?.installation?.id),
     action: clean(payload?.action) || null,
   };
   const dedupeKey = "delivery:" + deliveryId;
-  const insert = await env.DB.prepare(
-    `INSERT INTO agentsam_webhook_events (
-       tenant_id,account_id,provider,event_type,event_id,status,signature_valid,
-       metadata_json,processing_error,received_at_unix,processed_at_unix,
-       provider_event_id,provider_object_id,dedupe_key,attempt_count,
-       payload_json,headers_json,error_code,error_message,provider_created_at_unix,
-       payload_expires_at_unix,expires_at_unix
-     ) VALUES (?,NULL,?,?,?,?,1,?,?,?,?,?,?,?,1,?,?,?,?,?,?,?)
-     ON CONFLICT DO NOTHING`,
-  ).bind(
+  const insert = await env.DB.prepare(`
+    INSERT INTO agentsam_webhook_events (
+       tenant_id, account_id, provider, event_type, event_id, status, signature_valid,
+       metadata_json, processing_error, received_at_unix, processed_at_unix,
+       provider_event_id, provider_object_id, dedupe_key, attempt_count,
+       payload_json, headers_json, error_code, error_message, provider_created_at_unix,
+       payload_expires_at_unix, expires_at_unix
+     ) VALUES (?, NULL, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT DO NOTHING
+  `).bind(
     UNASSIGNED_TENANT_ID, "github", eventType, deliveryId, status,
     JSON.stringify(metadata), reasonMessage, now, now, deliveryId,
     providerObjectId(payload), dedupeKey, JSON.stringify(payload),
@@ -551,12 +368,117 @@ async function recordUnassignedDelivery(env, {
     retention.payloadExpiresAt, retention.expiresAt,
   ).run();
   const duplicate = Number(insert?.meta?.changes ?? insert?.changes ?? 0) === 0;
-  const existing = await env.DB.prepare(
-    `SELECT id,status FROM agentsam_webhook_events
-     WHERE account_id IS NULL AND provider='github' AND dedupe_key=? LIMIT 1`,
-  ).bind(dedupeKey).first();
+  const existing = await env.DB.prepare(`
+    SELECT id, status FROM agentsam_webhook_events
+     WHERE account_id IS NULL AND provider = 'github' AND dedupe_key = ? LIMIT 1
+  `).bind(dedupeKey).first();
   if (!existing?.id) return { ok: false, code: "github_unassigned_event_write_failed" };
   return { ok: true, id: existing.id, status: existing.status, duplicate };
+}
+
+async function promoteUnassignedDelivery(env, {
+  deliveryId, accountId, webhookId, eventType, payload, headers, metadata, now,
+}) {
+  const dedupeKey = "delivery:" + deliveryId;
+  const accountExisting = await env.DB.prepare(`
+    SELECT id, status FROM agentsam_webhook_events
+     WHERE account_id = ? AND provider = 'github' AND dedupe_key = ? LIMIT 1
+  `).bind(accountId, dedupeKey).first();
+  if (accountExisting?.id) return null;
+  const unassigned = await env.DB.prepare(`
+    SELECT id, metadata_json FROM agentsam_webhook_events
+     WHERE account_id IS NULL AND provider = 'github' AND dedupe_key = ?
+       AND signature_valid = 1
+     LIMIT 1
+  `).bind(dedupeKey).first();
+  if (!unassigned?.id) return null;
+  const previousMetadata = parseObject(unassigned.metadata_json);
+  const nextMetadata = {
+    ...previousMetadata,
+    ...metadata,
+    receiver: "github-app",
+    account_resolution: "webhook_registration",
+    recovered_from_unassigned: true,
+    recovered_from_error_code: previousMetadata.reason_code || null,
+    recovery_delivery_id: deliveryId,
+  };
+  const result = await env.DB.prepare(`
+    UPDATE agentsam_webhook_events
+       SET tenant_id = ?, account_id = ?, webhook_id = ?, status = 'received',
+           attempt_count = COALESCE(attempt_count,1) + 1,
+           payload_json = ?, headers_json = ?, metadata_json = ?,
+           processing_error = NULL, processed_at_unix = NULL,
+           error_code = NULL, error_message = NULL,
+           payload_expires_at_unix = ?, expires_at_unix = ?
+     WHERE id = ? AND account_id IS NULL AND provider = 'github' AND signature_valid = 1
+  `).bind(
+    accountId, accountId, webhookId, JSON.stringify(payload), JSON.stringify(headers),
+    JSON.stringify(nextMetadata), now + 7 * DAY_SECONDS, now + 30 * DAY_SECONDS,
+    unassigned.id,
+  ).run();
+  const changes = Number(result?.meta?.changes ?? result?.changes ?? 0);
+  if (changes !== 1) return null;
+  await env.DB.prepare(`
+    UPDATE agentsam_webhooks SET last_event_at_unix = ?, updated_at_unix = ?
+     WHERE id = ? AND account_id = ?
+  `).bind(now, now, webhookId, accountId).run();
+  return {
+    id: unassigned.id, status: "received", duplicate: false, retry: true,
+    recoveredFromUnassigned: true,
+    previousReasonCode: previousMetadata.reason_code || null,
+  };
+}
+
+async function retryRecoveredDelivery(env, {
+  deliveryId, accountId, eventType, payload, headers, metadata, now,
+}) {
+  const existing = await env.DB.prepare(`
+    SELECT id, status, error_code, metadata_json
+      FROM agentsam_webhook_events
+     WHERE account_id = ? AND provider = 'github' AND dedupe_key = ?
+     LIMIT 1
+  `).bind(accountId, "delivery:" + deliveryId).first();
+  if (!existing?.id || existing.status !== "ignored") return null;
+  const previousMetadata = parseObject(existing.metadata_json);
+  const wasRecovered = previousMetadata.recovered_from_unassigned === true
+    || Number(previousMetadata.recovered_from_unassigned) === 1;
+  const recoverableCodes = new Set([
+    "github_installation_unmapped",
+    "github_installation_missing",
+    "github_installation_snapshot_missing",
+    "github_webhook_registration_unmapped",
+  ]);
+  if (!wasRecovered && !recoverableCodes.has(clean(existing.error_code))) return null;
+  const nextMetadata = {
+    ...previousMetadata,
+    ...metadata,
+    receiver: "github-app",
+    account_resolution: "webhook_registration",
+    recovered_from_unassigned: true,
+    previous_reason_code: previousMetadata.reason_code || existing.error_code || null,
+    replayed_from_recovery: true,
+  };
+  const result = await env.DB.prepare(`
+    UPDATE agentsam_webhook_events
+       SET status = 'received',
+           attempt_count = COALESCE(attempt_count,1) + 1,
+           signature_valid = 1,
+           payload_json = ?, headers_json = ?, metadata_json = ?,
+           error_code = NULL, error_message = NULL, processing_error = NULL,
+           processed_at_unix = NULL,
+           payload_expires_at_unix = ?, expires_at_unix = ?
+     WHERE id = ? AND account_id = ? AND status = 'ignored'
+  `).bind(
+    JSON.stringify(payload), JSON.stringify(headers), JSON.stringify(nextMetadata),
+    now + 7 * DAY_SECONDS, now + 30 * DAY_SECONDS, existing.id, accountId,
+  ).run();
+  const changes = Number(result?.meta?.changes ?? result?.changes ?? 0);
+  if (changes !== 1) return null;
+  return {
+    id: existing.id, status: "received", duplicate: false, retry: true,
+    recoveredFromUnassigned: true,
+    previousReasonCode: previousMetadata.reason_code || existing.error_code || null,
+  };
 }
 
 export async function handleGitHubAppWebhook(request, env) {
@@ -564,9 +486,12 @@ export async function handleGitHubAppWebhook(request, env) {
   if (!env?.DB?.prepare) return jsonResponse({ ok: false, error: "database_unavailable" }, 503);
   const secret = clean(env.GITHUB_WEBHOOK_SECRET);
   if (!secret) return jsonResponse({ ok: false, error: "github_webhook_secret_unavailable" }, 503);
+  const expectedAppId = positiveInteger(env.GITHUB_APP_ID);
+  if (!expectedAppId) return jsonResponse({ ok: false, error: "github_app_id_unavailable" }, 503);
 
   const deliveryId = clean(request.headers.get("x-github-delivery") || "");
   const eventType = clean(request.headers.get("x-github-event") || "").toLowerCase();
+  const hookId = clean(request.headers.get("x-github-hook-id") || "");
   if (!deliveryId || deliveryId.length > 128 || !eventType || eventType.length > 100) {
     return jsonResponse({ ok: false, error: "github_webhook_headers_invalid" }, 400);
   }
@@ -582,7 +507,6 @@ export async function handleGitHubAppWebhook(request, env) {
   if (rawBody.byteLength > MAX_WEBHOOK_BODY_BYTES) {
     return jsonResponse({ ok: false, error: "github_webhook_payload_too_large" }, 413);
   }
-
   const validSignature = await verifyGitHubWebhookSignature(
     rawBody, request.headers.get("x-hub-signature-256"), secret,
   );
@@ -598,68 +522,65 @@ export async function handleGitHubAppWebhook(request, env) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return jsonResponse({ ok: false, error: "github_webhook_payload_invalid" }, 400);
   }
+  const payloadAppId = positiveInteger(payload?.installation?.app_id);
+  if (payloadAppId && payloadAppId !== expectedAppId) {
+    return jsonResponse({ ok: false, error: "github_webhook_app_id_mismatch" }, 403);
+  }
 
   const headers = safeWebhookHeaders(request, deliveryId, eventType);
   const now = Math.floor(Date.now() / 1000);
   const installationId = positiveInteger(payload?.installation?.id);
-
-  if (eventType === "ping") {
-    const recorded = await recordUnassignedDelivery(env, {
-      deliveryId, eventType, payload, headers, status: "processed", now,
-    });
-    if (!recorded.ok) return jsonResponse({ ok: false, error: recorded.code }, 503);
-    return jsonResponse({
-      ok: true, received: true, processed: true,
-      duplicate: recorded.duplicate, eventId: recorded.id,
-    });
-  }
-
-  if (!installationId) {
+  const registration = await resolveGitHubWebhookRegistration(env.DB, {
+    hookId,
+    appId: expectedAppId,
+    endpointUrl: request.url,
+  });
+  if (!registration.ok) {
     const recorded = await recordUnassignedDelivery(env, {
       deliveryId, eventType, payload, headers, status: "ignored",
-      reasonCode: "github_installation_missing",
-      reasonMessage: "This GitHub App event did not include an installation identity.",
+      reasonCode: registration.code,
+      reasonMessage: "The signed GitHub delivery could not be matched to an account-owned App webhook registration.",
       now,
     });
     if (!recorded.ok) return jsonResponse({ ok: false, error: recorded.code }, 503);
     return jsonResponse({
       ok: true, received: true, processed: false, ignored: true,
-      duplicate: recorded.duplicate, reason: "github_installation_missing", eventId: recorded.id,
+      duplicate: recorded.duplicate, reason: registration.code, eventId: recorded.id,
     }, 202);
   }
 
-  const resolution = await resolveGitHubInstallationOwner(env.DB, installationId);
-  if (!resolution.ok) {
-    const recorded = await recordUnassignedDelivery(env, {
-      deliveryId, eventType, payload, headers, status: "ignored",
-      reasonCode: resolution.code,
-      reasonMessage: resolution.code === "github_installation_mapping_ambiguous"
-        ? "More than one AgentSam account claims this GitHub App installation."
-        : "The GitHub App installation has not been synchronized to an AgentSam account.",
-      now,
-    });
-    if (!recorded.ok) return jsonResponse({ ok: false, error: recorded.code }, 503);
-    return jsonResponse({
-      ok: true, received: true, processed: false, ignored: true,
-      duplicate: recorded.duplicate, reason: resolution.code, eventId: recorded.id,
-    }, 202);
-  }
-
-  const accountId = resolution.owner.account_id;
-  const claim = await insertAgentSamWebhookEvent(env, {
-    accountId, tenantId: accountId, provider: "github", eventType,
+  const webhook = registration.webhook;
+  const accountId = webhook.account_id;
+  await updateWebhookRegistrationFromDelivery(env.DB, webhook, { deliveryId, eventType, payload, now });
+  const pluginResolution = installationId
+    ? await resolveGitHubPluginInstallation(env.DB, accountId, env.GITHUB_CLIENT_ID, payload.installation?.account)
+    : { ok: false, code: "github_installation_missing" };
+  const metadata = {
+    receiver: "github-app",
+    hook_id: hookId,
+    app_id: expectedAppId,
+    installation_id: installationId,
+    action: clean(payload.action) || null,
+    repository: clean(payload.repository?.full_name) || null,
+    processing_mode: "event-ledger",
+  };
+  const promoted = await promoteUnassignedDelivery(env, {
+    deliveryId, accountId, webhookId: webhook.id, eventType, payload, headers, metadata, now,
+  });
+  let claim = promoted || await insertAgentSamWebhookEvent(env, {
+    accountId,
+    tenantId: accountId,
+    webhookId: webhook.id,
+    provider: "github",
+    eventType,
     providerEventId: deliveryId,
     providerObjectId: providerObjectId(payload),
     dedupeKey: "delivery:" + deliveryId,
-    payload, headers,
-    metadata: {
-      receiver: "github-app",
-      installation_id: installationId,
-      action: clean(payload.action) || null,
-      repository: clean(payload.repository?.full_name) || null,
-      processing_mode: "event-ledger",
-    },
-    status: "received", signatureValid: true,
+    payload,
+    headers,
+    metadata,
+    status: "received",
+    signatureValid: true,
     providerCreatedAtUnix: unixTime(payload.created_at),
   });
   if (claim.error) {
@@ -667,9 +588,15 @@ export async function handleGitHubAppWebhook(request, env) {
     return jsonResponse({ ok: false, error: "github_webhook_event_ledger_unavailable" }, 503);
   }
   if (claim.duplicate && !claim.retry) {
-    return jsonResponse({
-      ok: true, received: true, duplicate: true, status: claim.status, eventId: claim.id,
-    }, claim.status === "received" ? 202 : 200);
+    const recovered = await retryRecoveredDelivery(env, {
+      deliveryId, accountId, eventType, payload, headers, metadata, now,
+    });
+    if (recovered) claim = recovered;
+    else {
+      return jsonResponse({
+        ok: true, received: true, duplicate: true, status: claim.status, eventId: claim.id,
+      }, claim.status === "received" ? 202 : 200);
+    }
   }
 
   try {
@@ -677,41 +604,55 @@ export async function handleGitHubAppWebhook(request, env) {
     let errorCode = null;
     let errorMessage = null;
     let processingMetadata = {
-      receiver: "github-app",
-      installation_id: installationId,
-      action: clean(payload.action) || null,
-      repository: clean(payload.repository?.full_name) || null,
+      ...metadata,
+      account_resolution: "webhook_registration",
+      ...(claim.recoveredFromUnassigned ? {
+        recovered_from_unassigned: true,
+        previous_reason_code: claim.previousReasonCode || null,
+      } : {}),
     };
 
-    if (eventType === "installation" || eventType === "installation_repositories") {
-      const applied = await applyGitHubInstallationWebhook({
-        DB: env.DB, accountId,
-        pluginInstallationId: resolution.owner.plugin_installation_id,
-        eventType, action: clean(payload.action), payload, now,
-      });
-      if (!applied.ok) throw new Error(applied.code);
+    if (eventType === "ping") {
       status = "processed";
-      processingMetadata = {
-        ...processingMetadata,
-        consumer: "plugin-installation-lifecycle",
-        installation_status: applied.status,
-        permissions_status: applied.permissionsStatus,
-        repository_selection: applied.repositorySelection,
-        repository_count: applied.repositoryCount,
-      };
+      processingMetadata.consumer = "github-app-webhook-verification";
+    } else if (eventType === "installation" || eventType === "installation_repositories") {
+      if (!pluginResolution.ok) {
+        status = "ignored";
+        errorCode = pluginResolution.code;
+        errorMessage = "The delivery belongs to this AgentSam GitHub App, but no matching connected GitHub plugin installation is available to store its installation snapshot.";
+      } else {
+        const applied = await applyGitHubInstallationWebhook({
+          DB: env.DB,
+          accountId,
+          pluginInstallationId: pluginResolution.owner.plugin_installation_id,
+          eventType,
+          action: clean(payload.action),
+          payload,
+          now,
+        });
+        if (!applied.ok) throw new Error(applied.code);
+        status = "processed";
+        processingMetadata = {
+          ...processingMetadata,
+          consumer: "plugin-installation-lifecycle",
+          plugin_installation_id: pluginResolution.owner.plugin_installation_id,
+          installation_status: applied.status,
+          installation_account: applied.accountLogin,
+          permissions_status: applied.permissionsStatus,
+          repository_selection: applied.repositorySelection,
+          repository_count: applied.repositoryCount,
+        };
+      }
     } else if (LEDGER_EVENTS.has(eventType)) {
-      // Recording a delivery is not the same as executing its downstream
-      // domain action. Keep the ledger row, but do not claim a push, PR, or CI
-      // event was processed until its consumer is actually wired.
       status = "ignored";
       errorCode = "github_event_consumer_not_configured";
-      errorMessage = "The delivery was authenticated and recorded, but no downstream consumer is configured for this event type.";
+      errorMessage = "The delivery was authenticated and recorded, but no downstream AgentSam consumer is configured for this event type yet.";
       processingMetadata.consumer = "event-ledger-only";
       processingMetadata.dispatch_status = "not_configured";
     } else {
       status = "ignored";
       errorCode = "github_event_unsupported";
-      errorMessage = "The delivery was authenticated and recorded, but this event type is not supported by AgentSam.";
+      errorMessage = "The delivery was authenticated and recorded, but this event type has no AgentSam consumer.";
       processingMetadata.reason = "unsupported_event";
     }
 
@@ -722,9 +663,14 @@ export async function handleGitHubAppWebhook(request, env) {
       throw new Error("github_webhook_event_status_update_failed");
     }
     return jsonResponse({
-      ok: true, received: true, processed: status === "processed",
-      ignored: status === "ignored", duplicate: false, status, eventId: claim.id,
-    });
+      ok: true,
+      received: true,
+      processed: status === "processed",
+      ignored: status === "ignored",
+      duplicate: false,
+      status,
+      eventId: claim.id,
+    }, status === "ignored" ? 202 : 200);
   } catch (error) {
     const message = String(error?.message || error).slice(0, 240);
     const updated = await updateAgentSamWebhookEvent(env, claim.id, {

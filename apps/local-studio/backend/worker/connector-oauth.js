@@ -21,7 +21,7 @@ import {
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
 } from "./plugin-oauth-store.js";
-import { syncGitHubAppInstallations } from "./github-app-webhooks.js";
+import { listGitHubAppRepositories, syncGitHubAppInstallations } from "./github-app-service.js";
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -250,8 +250,9 @@ async function scopesForSelectedConnector(env,userId,def,connectionId,requestedS
     throw new Error('oauth_account_provider_mismatch');
   const requested=[...new Set((Array.isArray(requestedScopes)?requestedScopes:[]).map(clean).filter(Boolean))];
   const catalog=await loadRegisteredOAuthPermissions(env,def.provider);
-  // GitHub App installation permissions are configured by the plugin; this
-  // OAuth identity handshake does not accept user-selected OAuth scopes.
+  // GitHub App installation permissions are configured and accepted on
+  // GitHub. This separate user-identity handshake does not request or infer
+  // those repository permissions from OAuth scopes.
   if (def.kind !== 'google') {
     if (requested.length) throw new Error('oauth_scope_selection_not_supported');
     return catalog.defaults;
@@ -404,7 +405,9 @@ async function persistConnectorGrant(env, userId, def, tokens, profile, requeste
     display:profile.display || account,
     ...(def.kind === "github" ? {
       github_account_id:profile.githubAccountId || null,
-      scope_provenance:"github_installation_permissions",
+      identity_source:"github_user_oauth",
+      scope_provenance:tokenScopes ? "token_response" : "request_equivalence",
+      app_permissions_source:"github_app_installation_api",
     } : {
       scope_provenance:tokenScopes ? "token_response" : "request_equivalence",
     }),
@@ -469,17 +472,15 @@ export async function completeConnectorOAuth(request, env) {
     throw error;
   }
 
-  // OAuth proves the user identity; this separate provider read discovers the
-  // GitHub App installations the user can access and persists their actual
-  // permissions/repository selection against this account-owned plugin install.
+  // OAuth establishes the connected GitHub user identity. The App's own JWT
+  // and installation tokens are the authority for accepted App permissions
+  // and repository selection; never infer those permissions from user OAuth.
   if (def.kind === "github" && savedGrant?.installation_id) {
     const sync = await syncGitHubAppInstallations({
-      DB: env.DB,
+      env,
       accountId: clean(pending.account_id),
       pluginInstallationId: savedGrant.installation_id,
-      accessToken: tokens.access_token,
-      appId: env.GITHUB_APP_ID,
-    }).catch(error => ({ ok: false, code: "github_app_installation_sync_failed", message: String(error?.message || error) }));
+    }).catch(error => ({ ok: false, code: error?.code || "github_app_installation_sync_failed" }));
     if (!sync.ok) {
       console.warn("github_app_installation_sync_failed", {
         accountId: clean(pending.account_id),
@@ -688,12 +689,23 @@ export async function listGitHubConnectionRepositories(request, env, userId, fet
     return json({ ok:false, error:"github_connection_required" }, 400);
   }
   if (!env.DB?.prepare) return json({ ok:false, error:"database_unavailable" }, 503);
-  const material = vaultMaterial(env);
-  if (!material) return json({ ok:false, error:"vault_required" }, 503);
 
-  // Use the same actor/account-bound resolver as other GitHub operations.
-  // It refreshes an expiring GitHub App user token rather than serving stale
-  // credentials, and keeps all secret material on the Worker.
+  // Prefer the App installation token for repository access. It is independent
+  // of an interactive user session and is scoped to repositories granted to
+  // this account's GitHub App installation. User OAuth remains a fallback for
+  // repositories the App has not been granted.
+  let appFailure = null;
+  try {
+    const appResult = await listGitHubAppRepositories(env, userId, accountIdentifier, fetcher);
+    return json({ ...appResult, account: accountIdentifier });
+  } catch (error) {
+    appFailure = error;
+  }
+
+  const material = vaultMaterial(env);
+  if (!material) {
+    return json({ ok:false, error:appFailure?.code || "vault_required", appError:appFailure?.code || null }, appFailure?.status || 503);
+  }
   const grant = await resolveGithubConnectorAccess(env,userId,accountIdentifier,{fetchImpl:fetcher});
   if(!grant.ok) {
     const code=grant.code;
@@ -702,7 +714,7 @@ export async function listGitHubConnectionRepositories(request, env, userId, fet
       :code==="github_oauth_refresh_unavailable"||code==="github_oauth_refresh_storage_failed"?502
       :code==="github_oauth_refresh_concurrent_retry"?409
       :401;
-    return json({ok:false,error:code},status);
+    return json({ok:false,error:appFailure?.code || code,appError:appFailure?.code || null,oauthError:code},status);
   }
   const token=grant.accessToken;
   let response;
@@ -719,16 +731,14 @@ export async function listGitHubConnectionRepositories(request, env, userId, fet
         signal:AbortSignal.timeout(12000),
       });
   } catch (error) {
-    // Never forward fetch exception messages: they may include credentials or
-    // upstream URLs. A bounded failure kind is sufficient for diagnostics.
     const name=typeof error?.name==="string"?error.name:"";
     const reason=name==="TimeoutError"||name==="AbortError"?"timeout":"transport";
-    return json({ ok:false, error:"github_repositories_unreachable", reason }, 502);
+    return json({ ok:false, error:"github_repositories_unreachable", reason, appError:appFailure?.code || null }, 502);
   }
   if (response.status === 401 || response.status === 403) {
-    return json({ ok:false, error:"github_repository_access_denied", providerStatus:response.status }, 403);
+    return json({ ok:false, error:"github_repository_access_denied", providerStatus:response.status, appError:appFailure?.code || null }, 403);
   }
-  if (!response.ok) return json({ ok:false, error:"github_repository_list_failed", providerStatus:response.status }, 502);
+  if (!response.ok) return json({ ok:false, error:"github_repository_list_failed", providerStatus:response.status, appError:appFailure?.code || null }, 502);
   const data = await response.json().catch(()=>null);
   if (!Array.isArray(data)) return json({ ok:false, error:"github_repository_response_invalid" }, 502);
   const repositories = data.slice(0,100).filter(repo=>
@@ -741,13 +751,9 @@ export async function listGitHubConnectionRepositories(request, env, userId, fet
     defaultBranch:typeof repo.default_branch==="string" ? repo.default_branch : "",
     updatedAt:typeof repo.updated_at==="string" ? repo.updated_at : "",
     htmlUrl:"https://github.com/"+repo.full_name,
-    permissions:{
-      pull:repo.permissions?.pull===true,
-      push:repo.permissions?.push===true,
-      admin:repo.permissions?.admin===true,
-    },
+    permissions:{ pull:repo.permissions?.pull===true, push:repo.permissions?.push===true, admin:repo.permissions?.admin===true },
   }));
-  return json({ ok:true, account:accountIdentifier, repositories, limitedTo:100, hasMore:data.length===100 });
+  return json({ ok:true, account:accountIdentifier, repositories, limitedTo:100, hasMore:data.length===100, authSource:"github_user_oauth", appError:appFailure?.code || null });
 }
 
 export function isConnectorWorkRequest(pathname) {
