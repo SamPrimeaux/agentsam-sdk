@@ -104,7 +104,7 @@ async function listInstallationRepositories(fetchImpl, accessToken, installation
       });
     }
     if (rows.length < 100) break;
-    if (page === MAX_REPOSITORY_PAGES) complete = false;
+    if (page === MAX_REPOSITORY_PAGES && (totalCount == null || totalCount > repositories.length)) complete = false;
   }
   if (totalCount != null && totalCount > MAX_REPOSITORY_PAGES * 100) complete = false;
   return {
@@ -381,7 +381,9 @@ export async function applyGitHubInstallationWebhook({
     permissions: Object.keys(object(incoming.permissions)).length
       ? object(incoming.permissions)
       : current.permissions || {},
-    suspended_at: incoming.suspended_at ?? current.suspended_at ?? null,
+    suspended_at: Object.prototype.hasOwnProperty.call(incoming, "suspended_at")
+      ? incoming.suspended_at
+      : current.suspended_at ?? null,
     status: installationStatus(current, action, incoming),
     last_event_at: now,
     last_event_type: eventType,
