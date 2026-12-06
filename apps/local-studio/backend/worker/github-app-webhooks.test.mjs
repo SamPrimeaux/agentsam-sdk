@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
@@ -71,9 +72,6 @@ function fixture() {
     );
     CREATE UNIQUE INDEX idx_agentsam_webhook_events_dedupe
       ON agentsam_webhook_events(account_id,provider,dedupe_key);
-    CREATE UNIQUE INDEX idx_agentsam_webhook_events_unassigned_dedupe
-      ON agentsam_webhook_events(provider,dedupe_key)
-      WHERE account_id IS NULL AND dedupe_key IS NOT NULL;
     INSERT INTO agentsam_plugins(id,plugin_key,provider_key,plugin_kind)
       VALUES ('plg_github_test','github','github','oauth');
     INSERT INTO agentsam_plugin_installations(
@@ -83,6 +81,11 @@ function fixture() {
       '{"owner":"account","provider":"github","provider_account_id":"SamPrimeaux","github_app_installations":[{"id":179512083,"app_id":5151862,"account_id":248626207,"account_login":"SamPrimeaux","account_type":"User","repository_selection":"selected","permissions":{"contents":"read","metadata":"read"},"permissions_status":"observed","status":"active","repositories":[{"id":1,"full_name":"SamPrimeaux/agentsam-sdk","private":true,"default_branch":"main"}],"repository_count":1,"repositories_complete":true,"repositories_sync_status":"synced"}]}'
     );
   `);
+  const migration = readFileSync(
+    new URL("../migrations/1450_github_app_webhook_delivery_runtime.sql", import.meta.url),
+    "utf8",
+  );
+  sqlite.exec(migration);
   const DB = {
     prepare(sql) {
       return {
