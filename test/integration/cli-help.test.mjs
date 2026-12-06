@@ -39,3 +39,23 @@ test('agentsam help is concise, topic-aware, and deterministic outside a TTY', (
   assert.match(flag.stdout, /agentsam help <topic>/);
   assert.doesNotMatch(flag.stdout, /Inspect options:/);
 });
+
+
+test('AgentSam RC and API-key help expose the actual CRUD and provisioning contracts', () => {
+  const rc = run('rc', '--help');
+  assert.equal(rc.status, 0, rc.stderr);
+  for (const action of ['list', 'create', 'update', 'rotate', 'revoke', 'remove', 'tunnel']) {
+    assert.match(rc.stdout, new RegExp(`agentsam rc machines ${action}`));
+  }
+  assert.match(rc.stdout, /--substrate host\|vm\|container/);
+  assert.doesNotMatch(rc.stdout, /sandbox/);
+
+  const keys = run('api-key', '--help');
+  assert.equal(keys.status, 0, keys.stderr);
+  for (const action of ['create', 'scopes', 'list', 'rotate', 'revoke']) {
+    assert.match(keys.stdout, new RegExp(`agentsam api-key ${action}`));
+  }
+  assert.match(keys.stdout, /--scope <capability>/);
+  assert.match(keys.stdout, /--subject-type account\|repo\|instance\|connection/);
+  assert.match(keys.stdout, /AGENTSAM_API_KEY|--store keychain/);
+});
