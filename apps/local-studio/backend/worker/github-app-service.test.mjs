@@ -10,6 +10,7 @@ import {
   redeliverGitHubAppWebhookDelivery,
   resolveGitHubAppInstallationAccess,
   syncGitHubAppInstallations,
+  syncGitHubWebhookRegistration,
 } from './github-app-service.js';
 
 const ACCOUNT_ID = 'au_test';
@@ -17,6 +18,7 @@ const PLUGIN_INSTALLATION_ID = 'pinst_github_test';
 const APP_ID = '5151862';
 const CLIENT_ID = 'Iv23likfrsHDFXHiiXAK';
 const APP_INSTALLATION_ID = 179512083;
+const USER_ACCESS_TOKEN = 'github-user-access-token';
 const HOOK_ID = '690520449';
 const WEBHOOK_ID = 'awh_github_test';
 const ENDPOINT = 'https://agentsam.inneranimalmedia.com/api/webhooks/github';
@@ -59,7 +61,7 @@ function fixture() {
       provider_event_id TEXT, event_id TEXT, event_type TEXT, status TEXT,
       signature_valid INTEGER NOT NULL DEFAULT 0, attempt_count INTEGER NOT NULL DEFAULT 1,
       error_code TEXT, error_message TEXT, received_at_unix INTEGER, processed_at_unix INTEGER,
-      metadata_json TEXT NOT NULL DEFAULT '{}'
+      metadata_json TEXT NOT NULL DEFAULT '{}', headers_json TEXT NOT NULL DEFAULT '{}', payload_json TEXT
     );
     INSERT INTO agentsam_plugins(id,plugin_key,provider_key,plugin_kind)
       VALUES('plg_github_test','github','github','oauth');
@@ -114,6 +116,7 @@ function environment(DB, privateKey) {
     GITHUB_APP_ID: APP_ID,
     GITHUB_CLIENT_ID: CLIENT_ID,
     GITHUB_APP_PRIVATE_KEY: privateKey,
+    GITHUB_WEBHOOK_SECRET: 'test-github-webhook-secret',
   };
 }
 function verifyJwt(token, publicKey) {
@@ -171,12 +174,21 @@ function fetcherFor({ publicKey, installRows = [installation()], repositoryRows 
       assert.equal(claims.iss, APP_ID);
       return Response.json(appInfo());
     }
-    if (target.pathname === '/app/installations') {
-      verifyJwt(String(authorization).replace(/^Bearer\s+/i, ''), publicKey);
-      return Response.json(installRows);
+    if (target.pathname === '/user') {
+      assert.equal(authorization, `Bearer ${USER_ACCESS_TOKEN}`, 'GitHub identity must be verified using the connected user token');
+      return Response.json({ id: 248626207, login: 'SamPrimeaux' });
     }
-    if (target.pathname === `/app/installations/${APP_INSTALLATION_ID}/access_tokens`) {
+    if (target.pathname === '/user/installations') {
+      assert.equal(authorization, `Bearer ${USER_ACCESS_TOKEN}`, 'installation discovery must use the connected GitHub user token');
+      return Response.json({ total_count: installRows.length, installations: installRows });
+    }
+    if (target.pathname === '/app/installations') {
+      throw new Error('Account-scoped synchronization must never enumerate all App installations');
+    }
+    const tokenPath = /^\/app\/installations\/(\d+)\/access_tokens$/.exec(target.pathname);
+    if (tokenPath) {
       verifyJwt(String(authorization).replace(/^Bearer\s+/i, ''), publicKey);
+      assert.ok(installRows.some(row => Number(row.id) === Number(tokenPath[1])), 'only a user-visible installation may receive an App token');
       assert.equal(options.method, 'POST');
       return Response.json({
         token: 'github-installation-token',
@@ -188,7 +200,11 @@ function fetcherFor({ publicKey, installRows = [installation()], repositoryRows 
       assert.equal(authorization, 'Bearer github-installation-token');
       return Response.json({ total_count: repositoryRows.length, repositories: repositoryRows });
     }
-    if (target.pathname === '/app/hook/deliveries/delivery-123/attempts') {
+    if (target.pathname === '/app/hook/deliveries') {
+      verifyJwt(String(authorization).replace(/^Bearer\s+/i, ''), publicKey);
+      return Response.json([{id: 123456, guid: 'delivery-123', event: 'push', installation_id: APP_INSTALLATION_ID}]);
+    }
+    if (target.pathname === '/app/hook/deliveries/123456/attempts') {
       verifyJwt(String(authorization).replace(/^Bearer\s+/i, ''), publicKey);
       assert.equal(options.method, 'POST');
       return Response.json({ id: 'redelivery-456', delivered_at: '2026-12-06T02:00:00Z' }, { status: 202 });
@@ -213,10 +229,10 @@ test('GitHub App sync uses App JWT and installation tokens, then persists actual
   t.after(() => sqlite.close());
   const pair = keys();
   const env = environment(DB, pair.privateKey);
-  const { fetchImpl, calls } = fetcherFor({ publicKey: pair.publicKey });
+  const { fetchImpl, calls } = fetcherFor({ publicKey: pair.publicKey, installRows: [installation(), { id: 555, app_id: 3236491, account: { id: 777, login: 'OtherAppUser', type: 'User' }, permissions: { contents: 'write' } }] });
   const result = await syncGitHubAppInstallations({
     env, accountId: ACCOUNT_ID, pluginInstallationId: PLUGIN_INSTALLATION_ID,
-    fetchImpl, now: 1796500000,
+    userAccessToken: USER_ACCESS_TOKEN, fetchImpl, now: 1796500000,
   });
   assert.equal(result.ok, true);
   assert.equal(result.healthStatus, 'healthy');
@@ -226,8 +242,11 @@ test('GitHub App sync uses App JWT and installation tokens, then persists actual
   assert.equal(result.installations[0].repository_selection, 'all');
   assert.equal(result.installations[0].repositories.length, 2);
   assert.equal(calls.filter(call => call.path === '/app').length, 1);
-  assert.equal(calls.filter(call => call.path === '/app/installations').length, 1);
+  assert.equal(calls.filter(call => call.path === '/user').length, 1);
+  assert.equal(calls.filter(call => call.path === '/user/installations').length, 1);
+  assert.equal(calls.filter(call => call.path === '/app/installations').length, 0);
   assert.equal(calls.filter(call => call.path === '/app/installations/179512083/access_tokens').length, 1);
+  assert.equal(calls.filter(call => call.path === '/app/installations/555/access_tokens').length, 0, 'another GitHub App installation must never receive a token');
   assert.equal(calls.filter(call => call.path === '/installation/repositories').length, 1);
 
   const plugin = sqlite.prepare(`SELECT resource_scope_json,health_status,last_error_code FROM agentsam_plugin_installations WHERE id=?`).get(PLUGIN_INSTALLATION_ID);
@@ -247,7 +266,7 @@ test('GitHub App sync uses App JWT and installation tokens, then persists actual
   assert.equal(JSON.parse(webhook.metadata_json).remote_webhook_active, true);
 });
 
-test('GitHub App sync retains installations omitted by the App API as not-visible tombstones', async t => {
+test('GitHub App sync retains installations omitted from the connected user list as not-visible tombstones', async t => {
   const { sqlite, DB } = fixture();
   t.after(() => sqlite.close());
   sqlite.prepare(`UPDATE agentsam_plugin_installations SET resource_scope_json=? WHERE id=?`).run(
@@ -265,7 +284,7 @@ test('GitHub App sync retains installations omitted by the App API as not-visibl
   const { fetchImpl } = fetcherFor({ publicKey: pair.publicKey, installRows: [] });
   const result = await syncGitHubAppInstallations({
     env, accountId: ACCOUNT_ID, pluginInstallationId: PLUGIN_INSTALLATION_ID,
-    fetchImpl, now: 1796500001,
+    userAccessToken: USER_ACCESS_TOKEN, fetchImpl, now: 1796500001,
   });
   assert.equal(result.healthStatus, 'degraded');
   assert.equal(result.installations.length, 1);
@@ -275,13 +294,43 @@ test('GitHub App sync retains installations omitted by the App API as not-visibl
   assert.equal(plugin.last_error_code, 'github_app_installation_missing');
 });
 
+test('GitHub App webhook is not marked active when the Worker signing secret is missing', async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  const env = environment(DB, keys().privateKey);
+  delete env.GITHUB_WEBHOOK_SECRET;
+  const result = await syncGitHubWebhookRegistration(env, ACCOUNT_ID, {
+    id: Number(APP_ID),
+    events: ['push'],
+    webhook: { active: true, url: ENDPOINT },
+  });
+  assert.equal(result.status, 'failed');
+  const row = sqlite.prepare('SELECT status,last_error_code,last_verified_at_unix FROM agentsam_webhooks WHERE id=?').get(WEBHOOK_ID);
+  assert.equal(row.status, 'failed');
+  assert.equal(row.last_error_code, 'github_webhook_secret_missing');
+  assert.equal(row.last_verified_at_unix, null);
+});
+
+test('GitHub App synchronization refuses App-wide installation discovery without the connected user token', async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  const pair = keys();
+  const env = environment(DB, pair.privateKey);
+  const { fetchImpl, calls } = fetcherFor({ publicKey: pair.publicKey });
+  await assert.rejects(
+    syncGitHubAppInstallations({ env, accountId: ACCOUNT_ID, pluginInstallationId: PLUGIN_INSTALLATION_ID, fetchImpl }),
+    error => error?.code === 'github_user_oauth_required',
+  );
+  assert.equal(calls.some(call => call.path === '/app/installations'), false);
+});
+
 test('repository reads use the GitHub App installation token rather than the user OAuth token', async t => {
   const { sqlite, DB } = fixture();
   t.after(() => sqlite.close());
   const pair = keys();
   const env = environment(DB, pair.privateKey);
   const { fetchImpl } = fetcherFor({ publicKey: pair.publicKey });
-  const result = await listGitHubAppRepositories(env, ACCOUNT_ID, 'SamPrimeaux', fetchImpl);
+  const result = await listGitHubAppRepositories(env, ACCOUNT_ID, 'SamPrimeaux', fetchImpl, { userAccessToken: USER_ACCESS_TOKEN });
   assert.equal(result.ok, true);
   assert.equal(result.authSource, 'github_app_installation');
   assert.equal(result.appInstallationId, String(APP_INSTALLATION_ID));
@@ -295,7 +344,7 @@ test('App installation access can be resolved from the account-owned GitHub conn
   const pair = keys();
   const env = environment(DB, pair.privateKey);
   const { fetchImpl } = fetcherFor({ publicKey: pair.publicKey });
-  const access = await resolveGitHubAppInstallationAccess(env, ACCOUNT_ID, 'SamPrimeaux', fetchImpl);
+  const access = await resolveGitHubAppInstallationAccess(env, ACCOUNT_ID, 'SamPrimeaux', fetchImpl, { userAccessToken: USER_ACCESS_TOKEN });
   assert.equal(access.installation.id, APP_INSTALLATION_ID);
   assert.equal(access.token, 'github-installation-token');
   assert.equal(access.authSource, 'github_app_installation');
@@ -310,8 +359,8 @@ test('GitHub App refuses a single installation when the connected OAuth account 
   const env = environment(DB, pair.privateKey);
   const { fetchImpl } = fetcherFor({ publicKey: pair.publicKey, installRows: [installation()] });
   await assert.rejects(
-    resolveGitHubAppInstallationAccess(env, ACCOUNT_ID, 'SamPrimeaux', fetchImpl),
-    error => error?.code === 'github_app_installation_not_found',
+    resolveGitHubAppInstallationAccess(env, ACCOUNT_ID, 'SamPrimeaux', fetchImpl, { userAccessToken: USER_ACCESS_TOKEN }),
+    error => error?.code === 'github_user_identity_mismatch',
   );
 });
 
@@ -322,8 +371,8 @@ test('GitHub App webhook redelivery requires an account-owned signed delivery', 
     INSERT INTO agentsam_webhook_events(
       id,account_id,provider,webhook_id,provider_event_id,event_id,event_type,status,
       signature_valid,attempt_count,received_at_unix,metadata_json
-    ) VALUES('event-redelivery',?,'github',?,'delivery-123','delivery-123','push','failed',1,1,1796500000,'{}')
-  `).run(ACCOUNT_ID, WEBHOOK_ID);
+    ) VALUES('event-redelivery',?,'github',?,'delivery-123','delivery-123','push','failed',1,1,1796500000,?)
+  `).run(ACCOUNT_ID, WEBHOOK_ID, JSON.stringify({receiver:'github-app',app_id:Number(APP_ID),hook_id:HOOK_ID,installation_id:APP_INSTALLATION_ID}));
   const pair = keys();
   const env = environment(DB, pair.privateKey);
   const { fetchImpl, calls } = fetcherFor({ publicKey: pair.publicKey });
@@ -331,32 +380,33 @@ test('GitHub App webhook redelivery requires an account-owned signed delivery', 
   assert.equal(result.ok, true);
   assert.equal(result.deliveryId, 'delivery-123');
   assert.equal(result.result.id, 'redelivery-456');
-  assert.equal(calls[0].path, '/app/hook/deliveries/delivery-123/attempts');
+  assert.equal(calls[0].path, '/app/hook/deliveries');
+  assert.equal(calls[1].path, '/app/hook/deliveries/123456/attempts');
   await assert.rejects(
     () => redeliverGitHubAppWebhookDelivery(env, 'au_other', 'delivery-123', fetchImpl),
-    error => error?.code === 'github_webhook_delivery_not_found' && error?.status === 404,
+    error => ['github_webhook_delivery_not_owned','github_webhook_registration_missing'].includes(error?.code) && error?.status === 404,
   );
-  assert.equal(calls.length, 1, 'a foreign-account delivery must not reach GitHub');
+  assert.equal(calls.length, 2, 'a foreign-account delivery must not reach GitHub');
 });
 
-test('GitHub App settings only exposes events owned by this account and this App webhook', async t => {
+test('GitHub App settings shows account-owned deliveries and safely redacts unassigned signed App deliveries', async t => {
   const { sqlite, DB } = fixture();
   t.after(() => sqlite.close());
   const now = Math.floor(Date.now() / 1000);
   const insert = sqlite.prepare(`
     INSERT INTO agentsam_webhook_events(
       id,account_id,provider,webhook_id,provider_event_id,event_id,event_type,status,
-      signature_valid,attempt_count,received_at_unix,metadata_json
-    ) VALUES(?,?,?,?,?,?,?,'failed',1,1,?,?)
+      signature_valid,attempt_count,received_at_unix,metadata_json,headers_json
+    ) VALUES(?,?,?,?,?,?,?,'failed',1,1,?,?,?)
   `);
   insert.run('event-owned', ACCOUNT_ID, 'github', WEBHOOK_ID, 'delivery-owned', 'delivery-owned', 'push', now,
-    JSON.stringify({ receiver: 'github-app', app_id: Number(APP_ID), hook_id: HOOK_ID }));
+    JSON.stringify({ receiver: 'github-app', app_id: Number(APP_ID), hook_id: HOOK_ID }), JSON.stringify({ 'x-github-hook-id': HOOK_ID }));
   insert.run('event-unassigned', null, 'github', null, 'delivery-unassigned', 'delivery-unassigned', 'push', now,
-    JSON.stringify({ receiver: 'github-app', app_id: Number(APP_ID), hook_id: HOOK_ID }));
+    JSON.stringify({ receiver: 'github-app', app_id: Number(APP_ID), hook_id: HOOK_ID, action: 'opened', repository: 'Customer/private-repo' }), JSON.stringify({ 'x-github-hook-id': HOOK_ID }));
   insert.run('event-other-account', 'au_other', 'github', 'awh_other', 'delivery-other-account', 'delivery-other-account', 'push', now,
-    JSON.stringify({ receiver: 'github-app', app_id: Number(APP_ID), hook_id: HOOK_ID }));
+    JSON.stringify({ receiver: 'github-app', app_id: Number(APP_ID), hook_id: HOOK_ID }), JSON.stringify({ 'x-github-hook-id': 'other-hook' }));
   insert.run('event-other-app', null, 'github', null, 'delivery-other-app', 'delivery-other-app', 'push', now,
-    JSON.stringify({ receiver: 'github-app', app_id: 3236491, hook_id: 'other-hook' }));
+    JSON.stringify({ receiver: 'github-app', app_id: 3236491, hook_id: 'other-hook' }), JSON.stringify({ 'x-github-hook-id': 'other-hook' }));
 
   const pair = keys();
   const env = environment(DB, pair.privateKey);
@@ -371,6 +421,40 @@ test('GitHub App settings only exposes events owned by this account and this App
   assert.equal(settings.deliveries.accountMapped.total, 1);
   assert.equal(settings.deliveries.unassigned.total, 1);
   assert.deepEqual(settings.deliveries.recent.map(row => row.deliveryId).sort(), ['delivery-owned', 'delivery-unassigned']);
+  const unassigned = settings.deliveries.recent.find(row => row.deliveryId === 'delivery-unassigned');
+  assert.equal(unassigned.repository, null, 'unassigned customer repository names must not be exposed to the App owner dashboard');
+  assert.equal(unassigned.redeliverable, false, 'unassigned deliveries must not be redelivered from an account-scoped control');
+});
+
+test('GitHub App settings sync resolves the OAuth user identity before synchronizing App installations', async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  const pair = keys();
+  const env = environment(DB, pair.privateKey);
+  const { fetchImpl, calls } = fetcherFor({ publicKey: pair.publicKey });
+  let resolvedIdentity = null;
+  const response = await handleGitHubAppSettingsRequest(
+    new Request('https://studio.example/api/settings/github-app/sync', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+    }),
+    env,
+    ACCOUNT_ID,
+    {
+      userId: ACCOUNT_ID,
+      fetchImpl,
+      resolveAccess: async (_env, userId, accountIdentifier) => {
+        resolvedIdentity = { userId, accountIdentifier };
+        return { ok: true, accessToken: USER_ACCESS_TOKEN };
+      },
+    },
+  );
+  assert.equal(response.status, 200);
+  const settings = await response.json();
+  assert.equal(settings.sync.ok, true);
+  assert.equal(settings.sync.activeInstallationCount, 1);
+  assert.deepEqual(resolvedIdentity, { userId: ACCOUNT_ID, accountIdentifier: 'SamPrimeaux' });
+  assert.equal(calls.some(call => call.path === '/user/installations'), true);
+  assert.equal(calls.some(call => call.path === '/app/installations'), false);
 });
 
 test('GitHub App identity mismatch is rejected before trusting the App response', async t => {

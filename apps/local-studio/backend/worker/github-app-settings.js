@@ -3,6 +3,7 @@ import {
   redeliverGitHubAppWebhookDelivery,
   syncGitHubAppInstallations,
 } from './github-app-service.js';
+import { resolveGithubConnectorAccess } from './connector-oauth.js';
 
 function clean(value) { return String(value ?? '').trim(); }
 function object(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
@@ -63,8 +64,8 @@ function safeDelivery(row) {
     id: clean(row.id),
     deliveryId: clean(row.event_id || row.provider_event_id),
     eventType: clean(row.event_type),
-    action: clean(metadata.action) || null,
-    repository: clean(metadata.repository) || null,
+    action: row.account_id ? clean(metadata.action) || null : null,
+    repository: row.account_id ? clean(metadata.repository) || null : null,
     installationId: number(metadata.installation_id) || null,
     status: clean(row.status),
     accountMapped: Boolean(row.account_id),
@@ -91,7 +92,8 @@ export async function loadPluginInstallation(DB, accountId, clientId) {
   if (!DB?.prepare || !owner || !oauthClientId) return null;
   return DB.prepare(`
     SELECT i.id, i.account_id, i.resource_scope_json, i.enabled, i.setup_status, i.health_status,
-           i.last_health_at, i.last_healthy_at, i.last_error_code, i.last_error_message
+           i.last_health_at, i.last_healthy_at, i.last_error_code, i.last_error_message,
+           g.provider_account_id
       FROM agentsam_plugin_installations i
       JOIN agentsam_plugins p ON p.id = i.plugin_id
       JOIN agentsam_plugin_oauth_grants g
@@ -135,19 +137,18 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
   catch (error) { appError = clean(error?.code) || 'github_app_unavailable'; }
 
   const since = Math.floor(Date.now() / 1000) - 30 * 86400;
-  const webhookId = clean(webhookRow?.id);
   const hookId = clean(webhookRow?.provider_webhook_id);
   const registeredAppId = clean(webhookRow?.provider_resource_id);
   const eventWhere = `provider = 'github' AND received_at_unix >= ? AND (
-    (account_id = ? AND webhook_id = ?)
+    (account_id = ? AND signature_valid = 1 AND json_valid(metadata_json) = 1
+      AND CAST(json_extract(metadata_json, '$.app_id') AS TEXT) = ?
+      AND CAST(json_extract(metadata_json, '$.hook_id') AS TEXT) = ?)
     OR (
       account_id IS NULL
+      AND signature_valid = 1
       AND ? != ''
-      AND ? != ''
-      AND json_valid(metadata_json) = 1
-      AND json_extract(metadata_json, '$.receiver') = 'github-app'
-      AND CAST(json_extract(metadata_json, '$.app_id') AS TEXT) = ?
-      AND CAST(json_extract(metadata_json, '$.hook_id') AS TEXT) = ?
+      AND json_valid(headers_json) = 1
+      AND CAST(json_extract(headers_json, '$.x-github-hook-id') AS TEXT) = ?
     )
   )`;
   const [groups, recentRows] = await Promise.all([
@@ -157,14 +158,14 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
         FROM agentsam_webhook_events
        WHERE ${eventWhere}
        GROUP BY ownership, status
-    `).bind(accountId, since, accountId, webhookId, hookId, registeredAppId, registeredAppId, hookId).all(),
+    `).bind(accountId, since, accountId, registeredAppId, hookId, hookId, hookId).all(),
     env.DB.prepare(`
       SELECT id, account_id, event_type, event_id, provider_event_id, status, signature_valid,
              attempt_count, error_code, error_message, received_at_unix, processed_at_unix, metadata_json
         FROM agentsam_webhook_events
        WHERE ${eventWhere}
        ORDER BY received_at_unix DESC LIMIT 25
-    `).bind(since, accountId, webhookId, hookId, registeredAppId, registeredAppId, hookId).all(),
+    `).bind(since, accountId, registeredAppId, hookId, hookId, hookId).all(),
   ]);
   const totals = {
     accountMapped: { total: 0, received: 0, processed: 0, failed: 0, ignored: 0 },
@@ -189,6 +190,7 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
     lastErrorCode: clean(webhookRow.last_error_code) || null,
     lastErrorMessage: clean(webhookRow.last_error_message) || null,
     verification: clean(webhookMetadata.subscription_verification) || null,
+    secretConfigured: Boolean(clean(env.GITHUB_WEBHOOK_SECRET)),
   } : null;
   return {
     ok: true,
@@ -231,8 +233,17 @@ export async function handleGitHubAppSettingsRequest(request, env, accountId, op
       if (!plugin || plugin.setup_status !== 'connected') {
         return json({ ok: false, error: 'github_plugin_connection_required' }, 409);
       }
+      const connectorUserId = accountId;
+      const access = await (options.resolveAccess || resolveGithubConnectorAccess)(
+        env, connectorUserId, clean(plugin.provider_account_id), { fetchImpl },
+      );
+      if (!access?.ok || !clean(access.accessToken)) {
+        const code = clean(access?.code) || 'github_oauth_credential_unavailable';
+        throw Object.assign(new Error(code), { code, status: code.includes('unavailable') ? 503 : 409 });
+      }
       const sync = await syncGitHubAppInstallations({
-        env, accountId, pluginInstallationId: plugin.id, fetchImpl,
+        env, accountId, pluginInstallationId: plugin.id,
+        userAccessToken: access.accessToken, fetchImpl,
       });
       const settings = await loadSettings(env, accountId, fetchImpl);
       return json({ ...settings, sync });

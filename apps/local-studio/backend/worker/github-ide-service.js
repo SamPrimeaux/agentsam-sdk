@@ -63,20 +63,18 @@ export async function handleGithubIdeSourceRequest(request,env,owner,opts={}){
   const {searchParams:sp}=url;
   const account=String(sp.get('account')||'').trim();
   const fetchImpl=opts.fetchImpl||fetch;
+  const grant = await resolveGithubConnectorAccess(env, owner, account, { fetchImpl });
+  if (!grant.ok) return error(grant.code, grant.code === 'github_oauth_refresh_unavailable' ? 503 : 401);
   let appAccess = null;
-  let token = null;
+  let token = grant.accessToken;
   let appFailure = null;
   try {
-    appAccess = await resolveGitHubAppInstallationAccess(env, owner, account, fetchImpl);
+    appAccess = await resolveGitHubAppInstallationAccess(env, owner, account, fetchImpl, {
+      userAccessToken: grant.accessToken,
+      installationId: sp.get('installation_id') || '',
+    });
     token = appAccess.token;
-  } catch (error) {
-    appFailure = error;
-  }
-  if (!token) {
-    const grant=await resolveGithubConnectorAccess(env,owner,account,{fetchImpl});
-    if(!grant.ok)return error(appFailure?.code || grant.code,grant.code==='github_oauth_refresh_unavailable'?503:401);
-    token=grant.accessToken;
-  }
+  } catch (error) { appFailure = error; }
   const method=request.method;
   if(url.pathname.endsWith('/repos')){
     if(method!=='GET')return error('method_not_allowed',405);

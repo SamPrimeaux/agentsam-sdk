@@ -480,11 +480,13 @@ export async function completeConnectorOAuth(request, env) {
       env,
       accountId: clean(pending.account_id),
       pluginInstallationId: savedGrant.installation_id,
+      userAccessToken: tokens.access_token,
     }).catch(error => ({ ok: false, code: error?.code || "github_app_installation_sync_failed" }));
     if (!sync.ok) {
       console.warn("github_app_installation_sync_failed", {
         accountId: clean(pending.account_id),
         pluginInstallationId: savedGrant.installation_id,
+      userAccessToken: tokens.access_token,
         code: sync.code || "github_app_installation_sync_failed",
       });
     }
@@ -694,18 +696,6 @@ export async function listGitHubConnectionRepositories(request, env, userId, fet
   // of an interactive user session and is scoped to repositories granted to
   // this account's GitHub App installation. User OAuth remains a fallback for
   // repositories the App has not been granted.
-  let appFailure = null;
-  try {
-    const appResult = await listGitHubAppRepositories(env, userId, accountIdentifier, fetcher);
-    return json({ ...appResult, account: accountIdentifier });
-  } catch (error) {
-    appFailure = error;
-  }
-
-  const material = vaultMaterial(env);
-  if (!material) {
-    return json({ ok:false, error:appFailure?.code || "vault_required", appError:appFailure?.code || null }, appFailure?.status || 503);
-  }
   const grant = await resolveGithubConnectorAccess(env,userId,accountIdentifier,{fetchImpl:fetcher});
   if(!grant.ok) {
     const code=grant.code;
@@ -714,8 +704,17 @@ export async function listGitHubConnectionRepositories(request, env, userId, fet
       :code==="github_oauth_refresh_unavailable"||code==="github_oauth_refresh_storage_failed"?502
       :code==="github_oauth_refresh_concurrent_retry"?409
       :401;
-    return json({ok:false,error:appFailure?.code || code,appError:appFailure?.code || null,oauthError:code},status);
+    return json({ok:false,error:code,oauthError:code},status);
   }
+
+  let appFailure = null;
+  try {
+    const appResult = await listGitHubAppRepositories(env, userId, accountIdentifier, fetcher, { userAccessToken: grant.accessToken });
+    return json({ ...appResult, account: accountIdentifier });
+  } catch (error) {
+    appFailure = error;
+  }
+
   const token=grant.accessToken;
   let response;
   try {
