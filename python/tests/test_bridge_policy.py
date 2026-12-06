@@ -16,7 +16,9 @@ class BridgeIndependenceTests(unittest.TestCase):
                 cwd=directory, env={"AGENTSAM_BRIDGE_TIMEOUT_SECONDS": "300"}
             )
             self.assertEqual(asynchronous.bridge_timeout_seconds, 300)
-            for bad in (-1, 0, 3601, float("nan"), "bad"):
+            self.assertEqual(AgentSamClient(cwd=directory, env={}).bridge_timeout_seconds, 7260)
+            self.assertEqual(AgentSamClient(cwd=directory, bridge_timeout_seconds=7200).bridge_timeout_seconds, 7200)
+            for bad in (-1, 0, 7261, float("nan"), "bad"):
                 with self.subTest(bad=bad), self.assertRaises(SamClientError):
                     AgentSamClient(cwd=directory, bridge_timeout_seconds=bad)
 

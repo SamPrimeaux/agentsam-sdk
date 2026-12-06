@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createAgentRunJobHandler } from './agent-executor.js';
 import { appendAgentRunEvent } from './dependencies.js';
+import { EXECUTION_TIMEOUTS } from '../../packages/runtime-protocol/src/timeouts.js';
 
 const now = () => Math.floor(Date.now() / 1000);
 const changed = result => Number(result?.meta?.changes ?? result?.changes ?? 0);
@@ -14,7 +15,7 @@ const authorizationJoin = `JOIN agentsam_agent_run r ON r.id=q.source_run_id AND
 /** Durable account-scoped consumer of the existing ACP queue. The execution
  * host supplies the actual runtime. Expired running leases are not replayed:
  * the previous worker may already have performed side effects. */
-export function createAcpQueueExecutor({ database, runtimeRegistry, execute, leaseSeconds = 900 } = {}) {
+export function createAcpQueueExecutor({ database, runtimeRegistry, execute, leaseSeconds = EXECUTION_TIMEOUTS.leaseSeconds } = {}) {
   if (!database?.prepare || !database?.batch || typeof runtimeRegistry !== 'function' || typeof execute !== 'function') throw new TypeError('acp_executor_dependencies_required');
   const handler = createAgentRunJobHandler({ runtimeRegistry, execute });
   async function finish(row, status, result = null, error = null) {
@@ -56,7 +57,20 @@ export function createAcpQueueExecutor({ database, runtimeRegistry, execute, lea
       const started=await database.prepare(`UPDATE agentsam_agent_run SET status='running',started_at_unix=COALESCE(started_at_unix,?),updated_at_unix=? WHERE id=? AND account_id=? AND status='queued' AND cancel_requested=0`).bind(time,time,row.source_run_id,row.account_id).run();
       if(changed(started)!==1)return finish(row,'cancelled');
       await appendAgentRunEvent(database,{runId:row.source_run_id,eventType:'run.started',phase:'execute',label:'Agent runtime dispatch started',evidence:{job_id:row.id,connection_id:authorization.connection_id},dedupeKey:`execution:${row.id}:started`});
-      const result=await handler(job,{account_id:row.account_id,authorization,model_key:row.model_key,reasoning_effort:row.reasoning_effort,service_tier:row.requested_service_tier});
+      // Keep a healthy long-running execution leased without replaying an expired job.
+      let renewal=Promise.resolve(), renewing=false;
+      const heartbeat=setInterval(()=>{
+        if(renewing)return;
+        renewing=true;
+        renewal=(async()=>{
+          const at=now();
+          await database.prepare("UPDATE agentsam_queue_job SET lease_expires_at=?,updated_at_unix=? WHERE id=? AND account_id=? AND lease_owner=? AND lease_generation=? AND status='running' AND lease_expires_at>?").bind(at+leaseSeconds,at,row.id,row.account_id,row.lease_owner,row.lease_generation,at).run();
+        })().catch(()=>{}).finally(()=>{renewing=false;});
+      },Math.max(100,Math.min(15000,Math.floor(leaseSeconds*1000/3))));
+      heartbeat.unref?.();
+      let result;
+      try{result=await handler(job,{account_id:row.account_id,authorization,model_key:row.model_key,reasoning_effort:row.reasoning_effort,service_tier:row.requested_service_tier});}
+      finally{clearInterval(heartbeat);await renewal;}
       if(result?.ok!==true||result.connection_id!==authorization.connection_id||!result.terminal_job_id)throw errorWith('acp_execution_receipt_invalid');
       const current=await database.prepare('SELECT cancel_requested FROM agentsam_agent_run WHERE id=? AND account_id=?').bind(row.source_run_id,row.account_id).first();
       return finish(row,'completed',{...result,cancel_requested:Boolean(current?.cancel_requested)});

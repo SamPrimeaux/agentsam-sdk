@@ -12,7 +12,9 @@ const fail=code=>Object.assign(new Error(code),{code});
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const quote=value=>"'"+String(value).replaceAll("'", "'\\''")+"'";
 const toolKey=lane=>`agentsam_terminal_${lane}`;
-const timeout=600000;
+// Agent runs have a larger execution budget than discovery or a health probe.
+import { EXECUTION_TIMEOUTS } from '../../../../packages/runtime-protocol/src/timeouts.js';
+const timeout=EXECUTION_TIMEOUTS.maxExecutionMs;
 const executableRuntime=runtime=>runtime.selectable&&runtime.connection_id&&runtime.default_root?.startsWith('/')&&runtime.os!=='windows';
 
 function commandFor({objective,runId,accountId,runtime,model,reasoning,tier}) {

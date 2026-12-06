@@ -218,10 +218,10 @@ class RunHandle:
     def get(self):return self._control.get(self.id)
     def events(self, *, after: int = -1, limit: int = 200):
         return self._control.events(self.id,after,limit)
-    def wait(self, *, attempts: int = 60, interval: float = 1.0):
+    def wait(self, *, attempts: int = 1501, interval: float = 5.0):
         for index in range(attempts):
             state=self.get()
-            if state.get("status") in ("completed","failed","cancelled","timed_out"):
+            if state.get("status") in ("completed","failed","cancelled","timed_out","partial"):
                 receipt = None
                 if callable(getattr(self._control, "receipt", None)):
                     try:
@@ -266,12 +266,12 @@ class AgentSamClient:
         self._bridge_explicit = bridge
         # Only bridge-backed operations use this deadline. Python-native work
         # does not depend on Node or the presence of this bridge.
-        setting = (env or os.environ).get("AGENTSAM_BRIDGE_TIMEOUT_SECONDS", "120")
+        setting = (env or os.environ).get("AGENTSAM_BRIDGE_TIMEOUT_SECONDS", "7260")
         try:
             timeout = float(bridge_timeout_seconds if bridge_timeout_seconds is not None else setting)
         except (TypeError, ValueError) as exc:
             raise SamClientError("sam_bridge_timeout_invalid") from exc
-        if not math.isfinite(timeout) or not 1 <= timeout <= 3600:
+        if not math.isfinite(timeout) or not 1 <= timeout <= 7260:
             raise SamClientError("sam_bridge_timeout_invalid")
         self.bridge_timeout_seconds = timeout
         self.native_runtime = NativeRuntime(

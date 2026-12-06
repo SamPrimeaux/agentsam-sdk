@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	defaultTimeoutMS = 120_000
-	maxTimeoutMS     = 600_000
+	defaultTimeoutMS = 1_800_000
+	maxTimeoutMS     = 7_200_000
 	maxCapturedBytes = 5 << 20 // 5MB per stream, then truncate
 )
 

@@ -42,8 +42,8 @@
     "timeout_ms": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 900000,
-      "default": 120000
+      "maximum": 7200000,
+      "default": 1800000
     },
     "max_output_bytes": {
       "type": "integer",

@@ -7,6 +7,8 @@ import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
 import { listMachines, mintMachineEnrollment, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel } from './machine-pairing.js';
 
+import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
+
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_INLINE_OUTPUT_CHARS = 4000;
 const DEFAULT_OUTPUT_PAGE_CHARS = 12000;
@@ -355,9 +357,7 @@ async function executeTerminalCommand(env, entry) {
   if (!command) throw fail('terminal_command_required');
   const connectionId = clean(args.connection_id || args.connectionId) || null;
   const cwd = clean(args.cwd) || null;
-  const timeoutMs = Number.isInteger(args.timeout_ms) && args.timeout_ms > 0
-    ? Math.min(args.timeout_ms, 30 * 60 * 1000)
-    : null;
+  const timeoutMs = boundedTimeoutMs(args.timeout_ms);
   const outputPrefix = terminalOutputPrefix(env);
   const outputRetentionDays = terminalOutputRetentionDays(env);
   const outputStorage = terminalOutputStorage(env);

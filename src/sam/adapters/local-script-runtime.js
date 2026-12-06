@@ -12,10 +12,11 @@ import { accessSync, constants } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { runProcess } from '../../security/process.js';
 import { redactDiagnosticValue } from '../../errors/index.js';
+import { EXECUTION_TIMEOUTS } from '../../../packages/runtime-protocol/src/timeouts.js';
 
 const MAX_SCRIPT_BYTES = 200_000;
-const DEFAULT_TIMEOUT_MS = 120_000;
-const MAX_TIMEOUT_MS = 300_000;
+const DEFAULT_TIMEOUT_MS = EXECUTION_TIMEOUTS.commandMs;
+const MAX_TIMEOUT_MS = EXECUTION_TIMEOUTS.maxExecutionMs;
 const OUTPUT_BYTES = 256 * 1024;
 const SAFE_ENV_KEYS = Object.freeze(['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'TERM', 'NO_COLOR', 'USER', 'LOGNAME', 'SYSTEMROOT', 'COMSPEC']);
 const sha = (value) => createHash('sha256').update(value).digest('hex');
