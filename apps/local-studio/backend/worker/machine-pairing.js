@@ -131,8 +131,9 @@ export async function mintMachineEnrollment(env, accountId, input = {}) {
   }
   const executionLane = String(input.executionLane || input.execution_lane || 'local').trim().toLowerCase();
   const substrate = String(input.substrate || input.machineType || 'host').trim().toLowerCase();
-  if (!['local', 'remote'].includes(executionLane)) fail('machine_execution_lane_invalid');
-  if (!['host', 'vm', 'container'].includes(substrate)) fail('machine_substrate_invalid');
+  if (!['local', 'remote', 'sandbox'].includes(executionLane)) fail('machine_execution_lane_invalid');
+  if (!['host', 'vm', 'container', 'sandbox'].includes(substrate)) fail('machine_substrate_invalid');
+  if (executionLane === 'sandbox' && substrate === 'host') fail('machine_sandbox_requires_isolated_substrate');
 
   let instanceId = requestedInstanceId;
   let name = cleanName(input.name, 'My computer');
@@ -398,7 +399,14 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
   const metadata = parseJson(connection.provider_metadata_json, {});
   if (patch.executionLane !== undefined) {
     const executionLane = String(patch.executionLane || '').trim().toLowerCase();
-    if (!['local', 'remote'].includes(executionLane)) fail('machine_execution_lane_invalid');
+    if (!['local', 'remote', 'sandbox'].includes(executionLane)) fail('machine_execution_lane_invalid');
+    if (executionLane === 'sandbox') {
+      const instance = await env.DB.prepare('SELECT substrate FROM terminal_instances WHERE id=? AND account_id=?')
+        .bind(connection.instance_id, accountId).first();
+      if (!['sandbox', 'vm', 'container'].includes(metadata.substrate || instance?.substrate)) {
+        fail('machine_sandbox_requires_isolated_substrate');
+      }
+    }
     metadata.execution_lane = executionLane;
     statements.push(env.DB.prepare('UPDATE terminal_connections SET provider_metadata_json=?,updated_at=? WHERE account_id=? AND id=?')
       .bind(JSON.stringify(metadata), now, accountId, connectionId));

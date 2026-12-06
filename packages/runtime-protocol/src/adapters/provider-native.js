@@ -104,10 +104,20 @@ export function createProviderNativeAdapter(pluginToolExecutor) {
         },
       });
       if (!result.ok) return result;
-      const output = result.result && typeof result.result === "object" ? result.result : {};
+      const payload = objectValue(result.result);
+      const text = Array.isArray(payload.content) && payload.content.length === 1
+        && payload.content[0]?.type === "text" ? payload.content[0].text : null;
+      const output = objectValue(payload.structuredContent ?? text ?? payload);
+      const exitCode = output.exit_code ?? output.exitCode;
+      if (!Number.isInteger(exitCode)) {
+        return { ok: false, retryable: false, error: {
+          code: "provider_native_execution_result_invalid",
+          message: "The provider did not return a terminal exit code.",
+        } };
+      }
       return {
         ok: true,
-        exit_code: Number.isInteger(output.exit_code) ? output.exit_code : Number.isInteger(output.exitCode) ? output.exitCode : 0,
+        exit_code: exitCode,
         stdout: output.stdout ?? "",
         stderr: output.stderr ?? "",
         timed_out: Boolean(output.timed_out || output.timedOut),

@@ -17,10 +17,10 @@ The runtime is not a generic public shell. Tool availability is derived from act
 
 ## Start AgentSam Remote Control
 
-The SDK ships the `agentsam` executable and the built-in runtime installer, so no separate Remote Control npm package is needed. Use the unified lifecycle command:
+The standalone `@inneranimalmedia/agentsam-rc` package bundles the canonical runtime installer without requiring a separate SDK installation or SDK release. Use the lifecycle command:
 
 ```bash
-npx -y @inneranimalmedia/agentsam-sdk remote start
+npx -y @inneranimalmedia/agentsam-rc remote start --server https://your-agentsam.example.com
 ```
 
 The guided command previews the setup plan, asks for approval, then reuses or creates the account-owned machine connection, pairs this computer, installs or starts `agentsamd`, and verifies its health. It then asks how this machine should be reached. This uses the existing Local Studio Worker and machine registry; it does not require a per-plugin Durable Object or a dedicated Remote Control Worker.
@@ -29,10 +29,10 @@ For non-interactive use, choose the transport explicitly:
 
 ```bash
 # Pair and run locally only; no outside machine can reach it.
-npx -y @inneranimalmedia/agentsam-sdk remote start --yes --local-only
+npx -y @inneranimalmedia/agentsam-rc remote start --yes --local-only
 
 # Start a Cloudflare quick tunnel (cloudflared must already be installed).
-npx -y @inneranimalmedia/agentsam-sdk remote start --yes --via cloudflare
+npx -y @inneranimalmedia/agentsam-rc remote start --yes --via cloudflare
 ```
 
 Cloudflare quick tunnels create a public HTTPS endpoint. Every request still requires the machine credential, but use the public tunnel only when needed. Tailscale and SSH are available as private alternatives; `--via url --address https://…` registers a customer-managed endpoint without starting a tunnel process.
@@ -40,9 +40,9 @@ Cloudflare quick tunnels create a public HTTPS endpoint. Every request still req
 Check, diagnose and stop the controller:
 
 ```bash
-npx -y @inneranimalmedia/agentsam-sdk remote status
-npx -y @inneranimalmedia/agentsam-sdk remote doctor
-npx -y @inneranimalmedia/agentsam-sdk remote stop
+npx -y @inneranimalmedia/agentsam-rc remote status
+npx -y @inneranimalmedia/agentsam-rc remote doctor
+npx -y @inneranimalmedia/agentsam-rc remote stop
 ```
 
 `remote stop` stops a tunnel launched by `remote start`, clears its registered endpoint, and stops `agentsamd`; it preserves the machine pairing. `remote disconnect` additionally removes this computer's local pairing credential. Removing the account-owned machine record remains an explicit action under `agentsam rc machines remove`.
@@ -65,7 +65,7 @@ A compatible Go toolchain is required when the SDK must build the `agentsamd` bi
 2. On the machine to enroll, run:
 
    ```bash
-   agentsam runtime connect --server https://agentsam.inneranimalmedia.com --code <one-time-code> --via cloudflare
+   agentsam runtime connect --server https://your-agentsam.example.com --code <one-time-code> --via cloudflare
    ```
 
 3. Keep the tunnel session running while the machine is available for remote execution.
