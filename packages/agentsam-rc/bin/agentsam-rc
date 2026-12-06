@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+import { runRemote } from '../src/commands/remote.js';
+
+const args = process.argv.slice(2);
+const command = args.shift();
+
+if (command === '--version' || command === '-v') {
+  const { version } = await import('../package.json', { with: { type: 'json' } });
+  process.stdout.write(`${version}\n`);
+} else if (command === 'remote') {
+  try {
+    const code = await runRemote(args);
+    process.exitCode = Number.isInteger(code) ? code : 0;
+  } catch (error) {
+    process.stderr.write(`AgentSam Remote Control: ${error?.message || String(error)}\n`);
+    process.exitCode = 1;
+  }
+} else if (command === '--help' || command === '-h' || !command) {
+  process.stdout.write([
+    '',
+    'AgentSam Remote Control',
+    '',
+    '  npx @inneranimalmedia/agentsam-rc@latest remote',
+    '  npx @inneranimalmedia/agentsam-rc@latest remote status',
+    '  npx @inneranimalmedia/agentsam-rc@latest remote --logout',
+    '',
+  ].join('\n'));
+} else {
+  process.stderr.write(`Unknown command: ${command}. Run with --help.\n`);
+  process.exitCode = 2;
+}

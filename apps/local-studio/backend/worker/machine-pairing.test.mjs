@@ -276,3 +276,27 @@ test('a stopped optional tunnel cannot clear a separately configured HTTPS endpo
   assert.equal(machine.isActive, true);
   assert.equal(machine.transport, 'direct_https');
 });
+
+test('multiple agentsamd runtimes share one machine while keeping independent pairing credentials', async () => {
+  const { sqlite, env } = fixture();
+  const host = await mintMachineEnrollment(env, 'acct-a', { name: 'iMac' });
+  const hostPair = await redeemMachineEnrollment(env, { code: host.code, hostname: 'my-imac' });
+  const options = { instanceId: host.instanceId, runtimeName: 'docker-build', substrate: 'container' };
+  const docker = await mintMachineEnrollment(env, 'acct-a', options);
+  const dockerPair = await redeemMachineEnrollment(env, { code: docker.code, hostname: 'container', capabilities: { exec: true } });
+  assert.notEqual(host.connectionId, docker.connectionId);
+  assert.notEqual(hostPair.runtimeToken, dockerPair.runtimeToken);
+  const [machine] = await listMachines(env, 'acct-a');
+  assert.equal(machine.instanceId, host.instanceId);
+  assert.equal(machine.connections.length, 2);
+  const container = machine.connections.find(row => row.connectionId === docker.connectionId);
+  assert.equal(container.runtimeName, 'docker-build');
+  assert.equal(container.substrate, 'container');
+  assert.deepEqual(container.capabilities, { exec: true });
+  assert.equal(machine.hostname, 'my-imac');
+  await assert.rejects(mintMachineEnrollment(env, 'acct-a', options), { code: 'machine_runtime_already_paired' });
+  await revokeMachineCredentials(env, 'acct-a', docker.connectionId);
+  assert.equal(await authenticateMachine(env, dockerPair.credential), null);
+  assert.equal((await authenticateMachine(env, hostPair.credential)).connectionId, host.connectionId);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances').get().n, 1);
+});

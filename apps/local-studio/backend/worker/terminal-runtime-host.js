@@ -157,6 +157,7 @@ function connectionStore(env, accountId, pluginRuntime) {
           // connections remain unselectable until the transport is configured.
           ...(retiredRelay ? { is_active: 0, active: false, health_status: 'unreachable' } : {}),
           runtime_adapter: runtimeAdapter,
+          substrate: clean(metadata.substrate) || row.substrate,
           metadata_json: metadata,
           execution_lane: clean(metadata.execution_lane || metadata.lane) || null,
           credential_provider: clean(metadata.credential_provider || metadata.credential_service) || null,
@@ -164,7 +165,7 @@ function connectionStore(env, accountId, pluginRuntime) {
           plugin_installation_id: pluginInstallationId || null,
           default_root: clean(metadata.default_root || metadata.root || metadata.working_directory || row.default_cwd) || null,
           runtime_tools: runtimeTools,
-          capabilities: parseObject(row.capabilities_json),
+          capabilities: parseObject(metadata.capabilities ?? row.capabilities_json),
         };
       }));
     },
@@ -602,8 +603,9 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
     const accountId = ownerFor(entry);
     const connectionId = connectionFor(entry?.args);
     const machines = await listMachines(env, accountId);
-    const machine = machines.find((candidate) => candidate.connectionId === connectionId
-      && clean(candidate.runtimeAdapter).toLowerCase() === 'agentsamd');
+    const machine = machines.flatMap((candidate) => candidate.connections).find(
+      (connection) => connection.connectionId === connectionId && connection.runtimeAdapter === 'agentsamd',
+    );
     if (!machine) throw fail('agentsamd_machine_not_found');
     return { accountId, connectionId, machine };
   };
@@ -618,7 +620,9 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
     // RC is a first-party agentsamd surface. Legacy/provider adapters remain
     // visible to the platform migration UI but are never controllable through RC.
     'terminal.machine.list': async (entry) => (await listMachines(env, ownerFor(entry)))
-      .filter((machine) => clean(machine.runtimeAdapter).toLowerCase() === 'agentsamd'),
+      .flatMap((machine) => machine.connections
+        .filter((connection) => connection.runtimeAdapter === 'agentsamd')
+        .map((connection) => ({ ...machine, ...connection, name: machine.name, connections: [connection] }))),
     'terminal.machine.pair': (entry) => {
       const args = entry?.args || {};
       return mintMachineEnrollment(env, ownerFor(entry), {
