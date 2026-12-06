@@ -45,7 +45,7 @@ function safeGitHubInstallationSnapshot(value) {
     id: Number.isSafeInteger(Number(row.id)) && Number(row.id) > 0 ? Number(row.id) : 0,
     account_login: typeof row.account_login === "string" ? row.account_login : null,
     account_type: typeof row.account_type === "string" ? row.account_type : null,
-    status: ["active", "suspended", "deleted"].includes(row.status) ? row.status : "unknown",
+    status: ["active", "suspended", "deleted", "not_visible"].includes(row.status) ? row.status : "unknown",
     repository_selection: row.repository_selection === "all" ? "all" : "selected",
     repository_count: Number.isFinite(Number(row.repository_count)) ? Number(row.repository_count) : null,
     repositories_complete: row.repositories_complete === true,
