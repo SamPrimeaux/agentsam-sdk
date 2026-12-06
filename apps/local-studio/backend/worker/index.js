@@ -133,6 +133,7 @@ import { ensureAssetStorage } from "../../../ecommerce-cms-agentsam/backend/asse
 import { handleMediaServe } from "../../../ecommerce-cms-agentsam/backend/assets/media-serve.js";
 import { handleStudioContentMediaApi, resolveCloudflareProductMediaReference } from "./content-media-api.js";
 import { handleCompletefulWebhook } from "../../../ecommerce-cms-agentsam/backend/webhooks/completeful.js";
+import { handleGitHubAppWebhook } from "./github-app-webhooks.js";
 import { serveCatalogImage } from "../../../ecommerce-cms-agentsam/backend/completeful/images.js";
 import { completefulRequest } from "../../../ecommerce-cms-agentsam/backend/completeful/client.js";
 import { resolveAccountProviderCredential } from "./provider-credential-runtime.js";
@@ -1256,6 +1257,14 @@ export default {
       }
       const mounted = await servePackagedConsole(request, env.ASSETS,{storeBootstrap});
       if (mounted) return mounted;
+    }
+
+    // GitHub App callbacks are public provider deliveries. Verify the raw-body
+    // signature and resolve the App installation to its account-owned plugin
+    // connection before recording or processing the delivery.
+    if (url.pathname === "/api/webhooks/github") {
+      if (!env.DB) return json({ ok: false, error: "webhook_database_unavailable" }, 503);
+      return handleGitHubAppWebhook(request, env);
     }
 
     // Completeful callbacks are public by design; the handler verifies the

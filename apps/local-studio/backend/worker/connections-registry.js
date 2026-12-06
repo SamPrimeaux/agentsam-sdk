@@ -37,6 +37,85 @@ function safeStringArray(value) {
     : [];
 }
 
+function safeGitHubInstallationSnapshot(value) {
+  const row = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const permissions = row.permissions && typeof row.permissions === "object" && !Array.isArray(row.permissions)
+    ? row.permissions : {};
+  return {
+    id: Number.isSafeInteger(Number(row.id)) && Number(row.id) > 0 ? Number(row.id) : 0,
+    account_login: typeof row.account_login === "string" ? row.account_login : null,
+    account_type: typeof row.account_type === "string" ? row.account_type : null,
+    status: ["active", "suspended", "deleted", "not_visible"].includes(row.status) ? row.status : "unknown",
+    repository_selection: row.repository_selection === "all" ? "all" : "selected",
+    repository_count: Number.isFinite(Number(row.repository_count)) ? Number(row.repository_count) : null,
+    repositories_complete: row.repositories_complete === true,
+    permissions: Object.fromEntries(Object.entries(permissions)
+      .filter(([key, permission]) => /^[a-z_]+$/.test(key) && typeof permission === "string")
+      .map(([key, permission]) => [key, permission])),
+    permissions_status: typeof row.permissions_status === "string" ? row.permissions_status : "observed",
+    suspended_at: row.suspended_at || null,
+    last_synced_at: Number(row.last_synced_at) || null,
+  };
+}
+
+async function loadGitHubWebhookStatus(DB, accountId) {
+  const since = Math.floor(Date.now() / 1000) - 30 * 86400;
+  try {
+    const [summary, recent] = await Promise.all([
+      DB.prepare(
+        `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN status='received' THEN 1 ELSE 0 END) AS received,
+                SUM(CASE WHEN status='processed' THEN 1 ELSE 0 END) AS processed,
+                SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END) AS failed,
+                SUM(CASE WHEN status='ignored' THEN 1 ELSE 0 END) AS ignored,
+                MAX(received_at_unix) AS last_received_at,
+                MAX(CASE WHEN status='processed' THEN processed_at_unix END) AS last_processed_at
+         FROM agentsam_webhook_events
+         WHERE account_id=? AND provider='github' AND received_at_unix>=?`,
+      ).bind(accountId, since).first(),
+      DB.prepare(
+        `SELECT id,event_type,status,signature_valid,attempt_count,error_code,error_message,
+                received_at_unix,processed_at_unix,metadata_json
+         FROM agentsam_webhook_events
+         WHERE account_id=? AND provider='github'
+         ORDER BY received_at_unix DESC LIMIT 10`,
+      ).bind(accountId).all(),
+    ]);
+    return {
+      available: true,
+      window_days: 30,
+      total: Number(summary?.total || 0),
+      received: Number(summary?.received || 0),
+      processed: Number(summary?.processed || 0),
+      failed: Number(summary?.failed || 0),
+      ignored: Number(summary?.ignored || 0),
+      last_received_at: summary?.last_received_at == null ? null : Number(summary.last_received_at),
+      last_processed_at: summary?.last_processed_at == null ? null : Number(summary.last_processed_at),
+      recent: (recent?.results || []).map(row => {
+        const metadata = parseMetadata(row.metadata_json);
+        return {
+          id: row.id,
+          event_type: row.event_type,
+          status: row.status,
+          signature_valid: row.signature_valid === 1 || row.signature_valid === true,
+          attempt_count: Number(row.attempt_count || 1),
+          error_code: row.error_code || null,
+          error_message: row.error_message || null,
+          received_at_unix: Number(row.received_at_unix) || null,
+          processed_at_unix: row.processed_at_unix == null ? null : Number(row.processed_at_unix),
+          action: typeof metadata.action === "string" ? metadata.action : null,
+          repository: typeof metadata.repository === "string" ? metadata.repository : null,
+        };
+      }),
+    };
+  } catch (error) {
+    console.warn("github_webhook_status_unavailable", String(error?.message || error).slice(0, 120));
+    return {
+      available: false, window_days: 30, total: 0, received: 0, processed: 0,
+      failed: 0, ignored: 0, last_received_at: null, last_processed_at: null, recent: [],
+    };
+  }
+}
 
 function safeCloudflarePermissionPack(plugin) {
   if (plugin?.provider_key !== "cloudflare") return null;
@@ -114,6 +193,13 @@ export function safePluginSettingsRecord(plugin, tools = []) {
     tool_lanes: safeStringArray(plugin.tool_lanes),
     tool_count: pluginTools.length,
     permission_pack: safeCloudflarePermissionPack(plugin),
+    github_app_installations: plugin.provider_key === "github" && Array.isArray(plugin.resource_scope?.github_app_installations)
+      ? plugin.resource_scope.github_app_installations.map(safeGitHubInstallationSnapshot)
+      : [],
+    github_app_installations_synced_at: plugin.provider_key === "github"
+      ? Number(plugin.resource_scope?.github_app_installations_synced_at) || null
+      : null,
+    github_webhook_status: plugin.provider_key === "github" ? (plugin.github_webhook_status || null) : null,
     mention_aliases: safeStringArray(plugin.mention_aliases),
   };
 }
@@ -183,6 +269,12 @@ export async function loadConnectionsRegistry(env, userId) {
     });
   const sideStages = allSideStages.filter(stage => stage.enabled);
   const pluginRegistry = await loadPluginRegistry(env, userId, { includeDisabled: true });
+  const githubWebhookStatus = await loadGitHubWebhookStatus(env.DB, userId);
+  for (const plugin of pluginRegistry.plugins) {
+    if (plugin.plugin_key === "github" || plugin.provider_key === "github") {
+      plugin.github_webhook_status = githubWebhookStatus;
+    }
+  }
   const cloudflarePlugin = pluginRegistry.plugins.find((row) => row.plugin_key === CLOUDFLARE_PLUGIN_KEY) || null;
   const nativeSideStage = row =>
     Number(row.built_in) === 1 && row.plugin_kind === 'native' &&

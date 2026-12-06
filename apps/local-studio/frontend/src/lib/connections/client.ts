@@ -92,6 +92,44 @@ export type LocalStudioPluginRecord = {
     refresh_token_available: boolean;
     capabilities: string[];
   } | null;
+  github_app_installations?: {
+    id: number;
+    account_login: string | null;
+    account_type: string | null;
+    status: "active" | "suspended" | "deleted" | "not_visible" | "unknown";
+    repository_selection: "all" | "selected";
+    repository_count: number | null;
+    repositories_complete: boolean;
+    permissions: Record<string, string>;
+    permissions_status: string;
+    suspended_at: string | null;
+    last_synced_at: number | null;
+  }[];
+  github_app_installations_synced_at?: number | null;
+  github_webhook_status?: {
+    available: boolean;
+    window_days: number;
+    total: number;
+    received: number;
+    processed: number;
+    failed: number;
+    ignored: number;
+    last_received_at: number | null;
+    last_processed_at: number | null;
+    recent: {
+      id: string;
+      event_type: string;
+      status: string;
+      signature_valid: boolean;
+      attempt_count: number;
+      error_code: string | null;
+      error_message: string | null;
+      received_at_unix: number | null;
+      processed_at_unix: number | null;
+      action: string | null;
+      repository: string | null;
+    }[];
+  } | null;
 };
 
 export type LocalStudioSideStageRecord = {

@@ -1735,6 +1735,97 @@ function PluginCustomizeView({
               </div>
             ) : null}
 
+            {installed?.providerKey==="github" ? (
+              <section aria-label="GitHub App installation and webhook delivery state" className="space-y-4 border-t border-border/70 pt-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-[14px] font-semibold">GitHub App installation</h3>
+                    <p className="mt-1 text-[11px] text-muted-foreground">Actual App permissions and repository selection, separate from user OAuth authorization.</p>
+                  </div>
+                  <span className="shrink-0 rounded-full border border-border bg-muted/30 px-2.5 py-1 text-[10px] font-medium">
+                    {installed.githubAppInstallations?.some(item=>item.status==="active") ? "Active" : installed.githubAppInstallations?.some(item=>item.status==="suspended") ? "Suspended" : installed.githubAppInstallations?.some(item=>item.status==="not_visible") ? "Not visible" : installed.githubAppInstallations?.length ? "Unavailable" : "Not synced"}
+                  </span>
+                </div>
+                {installed.githubAppInstallations?.length ? (
+                  <div className="space-y-2">
+                    {installed.githubAppInstallations.map(installation=>(
+                      <div key={installation.id} className="rounded-xl border border-border/80 bg-muted/10 p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-[12px] font-medium">{installation.account_login || "GitHub installation"} <span className="font-normal text-muted-foreground">· {installation.account_type || "Account"}</span></p>
+                            <p className="mt-1 text-[10px] text-muted-foreground">Installation {installation.id} · {installation.repository_selection==="all"?"All repositories":"Selected repositories"} · {installation.repository_count ?? "—"} repositories</p>
+                          </div>
+                          <span className="rounded-md border border-border px-2 py-1 text-[10px] capitalize">{installation.status}</span>
+                        </div>
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {Object.entries(installation.permissions || {}).map(([permission,level])=>(
+                            <span key={permission} className="rounded-md border border-border/80 bg-background/70 px-2 py-1 text-[10px] font-mono">{permission.replace(/_/g," ")} · {level}</span>
+                          ))}
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+                          <span>Permission state: {installation.permissions_status==="accepted"?"Accepted":"Observed"}</span>
+                          <span>{installation.repositories_complete?"Repository snapshot complete":"Repository snapshot partial"}</span>
+                          <span>Synced {installation.last_synced_at?new Date(installation.last_synced_at*1000).toLocaleString():"—"}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="rounded-xl border border-dashed border-border p-3 text-[11px] leading-5 text-muted-foreground">
+                    No GitHub App installation has been synchronized to this AgentSam account yet. Reconnect the GitHub user authorization to discover and verify the App installations; an OAuth-connected label alone does not prove App installation access.
+                  </p>
+                )}
+                <div className="space-y-3 rounded-xl border border-border/80 bg-muted/10 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="text-[12px] font-semibold">Webhook deliveries · last 30 days</h4>
+                      <p className="mt-1 text-[10px] text-muted-foreground">
+                        {installed.githubWebhookStatus?.available===false?"Delivery ledger unavailable":(installed.githubWebhookStatus?.total ?? 0)+" account-mapped deliveries"}
+                      </p>
+                    </div>
+                    {installed.githubWebhookStatus?.last_received_at ? (
+                      <span className="text-[10px] text-muted-foreground">Last received {new Date(installed.githubWebhookStatus.last_received_at*1000).toLocaleString()}</span>
+                    ) : null}
+                  </div>
+                  {installed.githubWebhookStatus?.available===false ? (
+                    <p className="text-[11px] text-muted-foreground">AgentSam could not read the GitHub delivery ledger.</p>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        {[
+                          ["Processed",installed.githubWebhookStatus?.processed ?? 0],
+                          ["Failed",installed.githubWebhookStatus?.failed ?? 0],
+                          ["Ignored",installed.githubWebhookStatus?.ignored ?? 0],
+                          ["Received",installed.githubWebhookStatus?.received ?? 0],
+                        ].map(([label,value])=>(
+                          <div key={String(label)} className="rounded-lg border border-border/70 bg-background/60 px-2.5 py-2">
+                            <p className="text-[9px] text-muted-foreground">{label}</p>
+                            <p className="mt-1 text-[16px] font-semibold tabular-nums">{value}</p>
+                          </div>
+                        ))}
+                      </div>
+                      {installed.githubWebhookStatus?.recent?.length ? (
+                        <div className="divide-y divide-border/70 overflow-hidden rounded-lg border border-border/70">
+                          {installed.githubWebhookStatus.recent.slice(0,5).map(delivery=>(
+                            <div key={delivery.id} className="flex flex-wrap items-start justify-between gap-2 px-2.5 py-2">
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-medium">{delivery.event_type + (delivery.action ? " · " + delivery.action : "")}</p>
+                                <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{(delivery.repository || "GitHub App event") + " · " + (delivery.received_at_unix?new Date(delivery.received_at_unix*1000).toLocaleString():"—")}</p>
+                                {delivery.error_message?<p className="mt-1 text-[10px] text-[var(--settings-danger-ink)]">{delivery.error_message}</p>:null}
+                              </div>
+                              <span className="shrink-0 rounded-md border border-border px-2 py-1 text-[9px] capitalize">{delivery.status}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-[10px] text-muted-foreground">No account-mapped GitHub deliveries recorded yet. Unmapped signed deliveries are retained separately and are never assigned to the wrong account.</p>
+                      )}
+                    </>
+                  )}
+                </div>
+              </section>
+            ) : null}
+
             {installed?.providerKey==="github" && installed.connectionRef && host.listPluginRepositories ? (
               <section aria-label="GitHub repositories" className="space-y-3 border-t border-border/70 pt-5">
                 <div className="flex items-center justify-between gap-3">
