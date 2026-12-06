@@ -1671,7 +1671,7 @@ export default {
       sessionUser,
       sessionAccount,
       handlers: notifyHandlers,
-      createHandlers: async () => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env) }),
+      createHandlers: async ({ accountId } = {}) => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env, { accountId }) }),
     };
     const mcpFetch = createStudioMcpFetch({ origin: url.origin, env, routes: mcpRoutes, context: mcpContext });
     mcpContext.mcpFetch = mcpFetch;

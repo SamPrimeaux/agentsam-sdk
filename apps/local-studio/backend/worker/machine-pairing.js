@@ -281,11 +281,13 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
       .bind(endpoint, endpoint ? 'direct_https' : 'pairing', active ? 1 : 0,
         active ? 'unknown' : 'unreachable', active ? null : 'machine_disabled', now, accountId, connectionId));
   }
-  if (patch.isDefault === true) {
+  if (patch.isDefault === true || patch.isDefault === false) {
     const metadata = parseJson(connection.provider_metadata_json, {});
     const lane = String(metadata.execution_lane || 'local');
-    statements.push(env.DB.prepare("UPDATE terminal_connections SET is_default=0,updated_at=? WHERE account_id=? AND is_default=1 AND json_extract(provider_metadata_json,'$.execution_lane')=?").bind(now, accountId, lane));
-    statements.push(env.DB.prepare('UPDATE terminal_connections SET is_default=1,updated_at=? WHERE account_id=? AND id=?').bind(now, accountId, connectionId));
+    if (patch.isDefault === true) {
+      statements.push(env.DB.prepare("UPDATE terminal_connections SET is_default=0,updated_at=? WHERE account_id=? AND is_default=1 AND json_extract(provider_metadata_json,'$.execution_lane')=?").bind(now, accountId, lane));
+    }
+    statements.push(env.DB.prepare('UPDATE terminal_connections SET is_default=?,updated_at=? WHERE account_id=? AND id=?').bind(patch.isDefault ? 1 : 0, now, accountId, connectionId));
   }
   if (statements.length) await env.DB.batch(statements);
   return { connectionId };

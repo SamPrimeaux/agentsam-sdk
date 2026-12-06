@@ -3,6 +3,7 @@ import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js'
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
+import { listMachines, mintMachineEnrollment, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel } from './machine-pairing.js';
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_INLINE_OUTPUT_CHARS = 4000;
@@ -546,9 +547,40 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
   });
 }
 
-export function createTerminalRuntimeHandlers(env) {
+export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId } = {}) {
+  const ownerFor = (entry) => {
+    const owner = clean(boundAccountId || accountFrom(entry));
+    if (!owner) throw fail('authenticated_account_required');
+    return owner;
+  };
+  const connectionFor = (args = {}) => {
+    const id = clean(args.connection_id || args.connectionId);
+    if (!/^conn_[a-z0-9]+$/i.test(id)) throw fail('machine_connection_id_required');
+    return id;
+  };
   return Object.freeze({
     'terminal.execute': (entry) => executeTerminalCommand(env, entry),
     'terminal.output.get': (entry) => getTerminalOutput(env, entry),
+    // Machine lifecycle handlers use the same account-owned terminal registry
+    // and pairing implementation as /api/machines and the AgentSam CLI.
+    'terminal.machine.list': (entry) => listMachines(env, ownerFor(entry)),
+    'terminal.machine.pair': (entry) => mintMachineEnrollment(env, ownerFor(entry), entry?.args || {}),
+    'terminal.machine.update': (entry) => {
+      const args = entry?.args || {};
+      return updateMachine(env, ownerFor(entry), connectionFor(args), {
+        ...(args.name !== undefined ? { name: args.name } : {}),
+        ...(args.priority !== undefined ? { priority: args.priority } : {}),
+        ...(args.endpoint_url !== undefined ? { endpointUrl: args.endpoint_url } : {}),
+        ...(args.is_active !== undefined ? { isActive: args.is_active } : {}),
+        ...(args.is_default !== undefined ? { isDefault: args.is_default } : {}),
+      });
+    },
+    'terminal.machine.rotate': (entry) => rotateMachineCredential(env, ownerFor(entry), connectionFor(entry?.args)),
+    'terminal.machine.revoke': (entry) => revokeMachineCredentials(env, ownerFor(entry), connectionFor(entry?.args)),
+    'terminal.machine.remove': (entry) => removeMachine(env, ownerFor(entry), connectionFor(entry?.args)),
+    'terminal.machine.tunnel': (entry) => setMachineTunnel(env, ownerFor(entry), connectionFor(entry?.args), entry?.args?.public_url || entry?.args?.publicUrl ? {
+      provider: entry.args.provider,
+      publicUrl: entry.args.public_url || entry.args.publicUrl,
+    } : null),
   });
 }
