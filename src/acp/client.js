@@ -107,7 +107,7 @@ export function createAgentControlClient({
   if (local) return new LocalAgentControlClient({ cwd });
   if (clean(url)) return new HttpAgentControlClient({ baseUrl: url, token, fetchImpl });
   const error = new Error(
-    'agentsam_control_plane_url_required: set AGENTSAM_CONTROL_PLANE_URL or pass --local for an explicit development database',
+    'agentsam_control_plane_url_required: set AGENTSAM_CONTROL_PLANE_URL or select the explicit local development database',
   );
   error.code = 'agentsam_control_plane_url_required';
   throw error;
