@@ -66,7 +66,7 @@ function safeDelivery(row) {
     eventType: clean(row.event_type),
     action: row.account_id ? clean(metadata.action) || null : null,
     repository: row.account_id ? clean(metadata.repository) || null : null,
-    installationId: number(metadata.installation_id) || null,
+    installationId: row.account_id ? number(metadata.installation_id) || null : null,
     status: clean(row.status),
     accountMapped: Boolean(row.account_id),
     signatureValid: Number(row.signature_valid) === 1,
@@ -147,8 +147,10 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
       account_id IS NULL
       AND signature_valid = 1
       AND ? != ''
-      AND json_valid(headers_json) = 1
-      AND CAST(json_extract(headers_json, '$.x-github-hook-id') AS TEXT) = ?
+      AND json_valid(metadata_json) = 1
+      AND json_extract(metadata_json, '$.receiver') = 'github-app'
+      AND CAST(json_extract(metadata_json, '$.app_id') AS TEXT) = ?
+      AND CAST(json_extract(metadata_json, '$.hook_id') AS TEXT) = ?
     )
   )`;
   const [groups, recentRows] = await Promise.all([
@@ -158,14 +160,14 @@ async function loadSettings(env, accountId, fetchImpl = fetch) {
         FROM agentsam_webhook_events
        WHERE ${eventWhere}
        GROUP BY ownership, status
-    `).bind(accountId, since, accountId, registeredAppId, hookId, hookId, hookId).all(),
+    `).bind(accountId, since, accountId, registeredAppId, hookId, hookId, registeredAppId, hookId).all(),
     env.DB.prepare(`
       SELECT id, account_id, event_type, event_id, provider_event_id, status, signature_valid,
              attempt_count, error_code, error_message, received_at_unix, processed_at_unix, metadata_json
         FROM agentsam_webhook_events
        WHERE ${eventWhere}
        ORDER BY received_at_unix DESC LIMIT 25
-    `).bind(since, accountId, registeredAppId, hookId, hookId, hookId).all(),
+    `).bind(since, accountId, registeredAppId, hookId, hookId, registeredAppId, hookId).all(),
   ]);
   const totals = {
     accountMapped: { total: 0, received: 0, processed: 0, failed: 0, ignored: 0 },

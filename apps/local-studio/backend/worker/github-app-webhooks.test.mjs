@@ -492,3 +492,42 @@ test("signature verifier rejects missing secrets and malformed signatures", asyn
   assert.equal(await verifyGitHubWebhookSignature(body, "sha256=bad", SECRET), false);
   assert.equal(await verifyGitHubWebhookSignature(body, "sha256=" + "a".repeat(64), ""), false);
 });
+
+
+test("a signed delivery for an unknown installation is never assigned to the App registration owner", async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  const payload = { installation: { id: 987654321, app_id: Number(APP_ID), account: { id: 87654, login: "DifferentOwner", type: "Organization" } }, repository: { id: 99, full_name: "DifferentOwner/private" } };
+  const body = JSON.stringify(payload);
+  const response = await handleGitHubAppWebhook(webhookRequest("push", "delivery-other-install", body, await signBody(body)), webhookEnv(DB));
+  assert.equal(response.status, 202);
+  const row = sqlite.prepare("SELECT account_id,webhook_id,status,metadata_json FROM agentsam_webhook_events WHERE event_id=?").get("delivery-other-install");
+  assert.equal(row.account_id, null);
+  assert.equal(row.webhook_id, null);
+  assert.equal(row.status, "ignored");
+  assert.equal(JSON.parse(row.metadata_json).app_id, Number(APP_ID));
+});
+
+test("an exact installation snapshot maps a delivery with no account object", async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  const body = JSON.stringify({ installation: { id: APP_INSTALLATION_ID }, repository: { id: 1, full_name: "SamPrimeaux/agentsam-sdk" } });
+  const response = await handleGitHubAppWebhook(webhookRequest("push", "delivery-snapshot", body, await signBody(body)), webhookEnv(DB));
+  assert.equal(response.status, 202);
+  assert.equal(sqlite.prepare("SELECT account_id FROM agentsam_webhook_events WHERE event_id=?").get("delivery-snapshot").account_id, ACCOUNT_ID);
+});
+
+test("a failed delivery can be replayed once through the existing receiver", async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  const body = JSON.stringify(installationPayload());
+  const request = () => webhookRequest("installation", "delivery-retry", body, signature);
+  const signature = await signBody(body);
+  assert.equal((await handleGitHubAppWebhook(request(), webhookEnv(DB))).status, 200);
+  sqlite.prepare("UPDATE agentsam_webhook_events SET status='failed' WHERE event_id=?").run("delivery-retry");
+  assert.equal((await handleGitHubAppWebhook(request(), webhookEnv(DB))).status, 200);
+  const row = sqlite.prepare("SELECT status,attempt_count FROM agentsam_webhook_events WHERE event_id=?").get("delivery-retry");
+  assert.equal(row.status, "processed");
+  assert.equal(row.attempt_count, 2);
+  assert.equal((await (await handleGitHubAppWebhook(request(), webhookEnv(DB))).json()).duplicate, true);
+});
