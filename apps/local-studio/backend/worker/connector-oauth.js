@@ -21,6 +21,7 @@ import {
   savePluginOAuthState,
   updatePluginOAuthGrantCredentials,
 } from "./plugin-oauth-store.js";
+import { syncGitHubAppInstallations } from "./github-app-webhooks.js";
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -455,8 +456,9 @@ export async function completeConnectorOAuth(request, env) {
   const requestedScopes = Array.isArray(statePayload.requested_scopes)
     ? statePayload.requested_scopes
     : (await loadRegisteredOAuthPermissions(env, def.provider)).defaults;
+  let savedGrant = null;
   try {
-    await persistConnectorGrant(env, clean(pending.account_id), def, tokens, profile, requestedScopes);
+    savedGrant = await persistConnectorGrant(env, clean(pending.account_id), def, tokens, profile, requestedScopes);
   } catch (error) {
     if (error?.message === "oauth_client_changed") {
       return new Response("This provider account uses a different OAuth client. Reconnect with the configured AgentSam client; existing credentials were not overwritten.", { status: 409 });
@@ -466,6 +468,27 @@ export async function completeConnectorOAuth(request, env) {
     }
     throw error;
   }
+
+  // OAuth proves the user identity; this separate provider read discovers the
+  // GitHub App installations the user can access and persists their actual
+  // permissions/repository selection against this account-owned plugin install.
+  if (def.kind === "github" && savedGrant?.installation_id) {
+    const sync = await syncGitHubAppInstallations({
+      DB: env.DB,
+      accountId: clean(pending.account_id),
+      pluginInstallationId: savedGrant.installation_id,
+      accessToken: tokens.access_token,
+      appId: env.GITHUB_APP_ID,
+    }).catch(error => ({ ok: false, code: "github_app_installation_sync_failed", message: String(error?.message || error) }));
+    if (!sync.ok) {
+      console.warn("github_app_installation_sync_failed", {
+        accountId: clean(pending.account_id),
+        pluginInstallationId: savedGrant.installation_id,
+        code: sync.code || "github_app_installation_sync_failed",
+      });
+    }
+  }
+
   const target = new URL(safeReturnTo(statePayload.return_to), url.origin);
   target.searchParams.set("provider", def.provider);
   target.searchParams.set("result", "connected");
