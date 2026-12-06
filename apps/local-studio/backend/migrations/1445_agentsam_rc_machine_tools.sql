@@ -55,6 +55,3 @@ SELECT id,risk_level,requires_approval,requires_confirmation,'internal',1,sort_p
   'agentsam.rc.machine.tunnel'
  );
 
-INSERT INTO d1_migrations (name)
-SELECT '1445_agentsam_rc_machine_tools.sql'
-WHERE NOT EXISTS (SELECT 1 FROM d1_migrations WHERE name='1445_agentsam_rc_machine_tools.sql');
