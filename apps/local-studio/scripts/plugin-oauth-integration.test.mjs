@@ -530,7 +530,7 @@ test('disconnect cancels an OAuth callback already exchanging its code',async()=
   sqlite.close();
 });
 
-test('concurrent remote MCP refreshes commit one rotated credential without overwriting the winner',async()=>{
+test('concurrent remote MCP refreshes commit one rotated credential without overwriting the winner',{timeout:10000},async()=>{
   const {DB,sqlite}=dbFixture();const env=envFor(DB);
   const initial=mockFetcher();
   const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},initial.fetcher);
@@ -567,9 +567,15 @@ test('concurrent remote MCP refreshes commit one rotated credential without over
   // paths must converge without leaving an unresolved gate.
   await Promise.race([bothRefreshesStarted, new Promise(resolve => setTimeout(resolve, 100))]);
   releaseFirst();
-  const firstResult=await first;
-  releaseSecond();
-  const secondResult=await second;
+  // Provider arrival order is not necessarily JavaScript invocation order.
+  // Wait for the released provider call to commit before releasing its peer.
+  // Always release the peer on failure so the fixture cannot deadlock CI.
+  try {
+    await Promise.race([first, second]);
+  } finally {
+    releaseSecond();
+  }
+  const [firstResult, secondResult] = await Promise.all([first, second]);
 
   assert.equal(firstResult.token,secondResult.token);
   assert.ok(refreshCalls >= 1 && refreshCalls <= 2);
