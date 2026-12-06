@@ -25,11 +25,19 @@ export const PROVIDER_CREDENTIALS = Object.freeze({
     modelProvider: 'cloudflare',
     accountEnv: ['CLOUDFLARE_ACCOUNT_ID'],
   }),
-  inneranimalmedia: Object.freeze({
-    label: 'InnerAnimalMedia',
+  agentsam: Object.freeze({
+    label: 'AgentSam account',
     env: 'AGENTSAM_API_KEY',
-    files: ['inneranimalmedia.env'],
+    files: ['agentsam.env', 'inneranimalmedia.env'],
+    legacyIds: ['inneranimalmedia'],
     tokenPrefix: 'aak_',
+    platformCredential: true,
+  }),
+  'agentsam-bridge': Object.freeze({
+    label: 'AgentSam service / machine',
+    env: 'AGENTSAM_BRIDGE_KEY',
+    files: ['agentsam-bridge.env'],
+    tokenPrefix: 'brk_',
     platformCredential: true,
   }),
 });
@@ -37,8 +45,10 @@ export const PROVIDER_CREDENTIALS = Object.freeze({
 const PROVIDER_ALIASES = Object.freeze({
   muse: 'meta',
   grok: 'xai',
-  iam: 'inneranimalmedia',
-  inneranimal: 'inneranimalmedia',
+  iam: 'agentsam',
+  inneranimal: 'agentsam',
+  inneranimalmedia: 'agentsam',
+  'agentsam-api': 'agentsam',
 });
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
@@ -208,7 +218,7 @@ export function setProviderCredential(provider, credential, options = {}) {
   const spec = providerCredentialSpec(provider);
   if (!spec) throw new Error(`unsupported_provider:${normalizeProviderId(provider)}`);
   const value = validateCredentialValue(spec, credential);
-  setSecureProviderKey(spec.provider, { value, accountId: options.accountId }, options);
+  const storage = setSecureProviderKey(spec.provider, { value, accountId: options.accountId }, options);
   if (typeof process !== 'undefined' && process.env) {
     process.env[spec.env] = value;
     if (spec.provider === 'cloudflare' && options.accountId) {
@@ -230,6 +240,9 @@ export function setProviderCredential(provider, credential, options = {}) {
     file,
     loader,
     source_command: sourceCommand,
+    storage: storage?.os_keychain ? 'os_keychain' : 'local_vault',
+    os_keychain: storage?.os_keychain === true,
+    local_vault: storage?.local_vault === true,
   });
 }
 

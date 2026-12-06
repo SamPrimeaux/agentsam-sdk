@@ -1,22 +1,22 @@
 import os from 'node:os';
-import { getJson, postJson } from '../lib/core-client.js';
-import { resolveAccountAuthority } from '../lib/auth.js';
-import { setProviderCredential, ensureAgentEnvLoader } from '../lib/provider-credentials.js';
+import { studioRequest } from '../lib/studio-client.js';
+import { setProviderCredential, ensureAgentEnvLoader, resolveProviderCredential, removeProviderCredential } from '../lib/provider-credentials.js';
 
-function writeLine(write, value = '') {
-  write(`${value}\n`);
+function writeLine(write, value = '') { write(`${value}\n`); }
+
+function addScopes(out, value) {
+  for (const scope of String(value || '').split(',')) {
+    const normalized = scope.trim();
+    if (normalized && !out.scopes.includes(normalized)) out.scopes.push(normalized);
+  }
 }
 
 function parseArgs(argv = []) {
   const out = {
-    command: 'help',
-    name: '',
-    id: '',
-    store: 'keychain',
-    activate: false,
-    active: false,
-    json: false,
-    positionals: [],
+    command: 'help', name: '', id: '', store: null, storeExplicit: false, activate: false,
+    active: false, json: false, host: '', kind: 'account', clientType: '',
+    subjectType: 'account', subjectId: '', permissions: '', expires: 'never',
+    scopes: [], positionals: [],
   };
   const [command = 'help', ...rest] = argv;
   out.command = command;
@@ -24,7 +24,17 @@ function parseArgs(argv = []) {
     const arg = rest[i];
     if (arg === '--name') out.name = String(rest[++i] || '').trim();
     else if (arg === '--id') out.id = String(rest[++i] || '').trim();
-    else if (arg === '--store') out.store = String(rest[++i] || 'keychain').trim().toLowerCase();
+    else if (arg === '--host') out.host = String(rest[++i] || '').trim();
+    else if (arg === '--store') { out.store = String(rest[++i] || 'keychain').trim().toLowerCase(); out.storeExplicit = true; }
+    else if (arg === '--kind') out.kind = String(rest[++i] || '').trim().toLowerCase();
+    else if (arg === '--client-type') out.clientType = String(rest[++i] || '').trim().toLowerCase();
+    else if (arg === '--subject-type') out.subjectType = String(rest[++i] || '').trim().toLowerCase();
+    else if (arg === '--subject-id') out.subjectId = String(rest[++i] || '').trim();
+    else if (arg === '--permissions') out.permissions = String(rest[++i] || '').trim().toLowerCase();
+    else if (arg === '--expires' || arg === '--expiration') out.expires = String(rest[++i] || 'never').trim().toLowerCase();
+    else if (arg === '--scope' || arg === '--scopes') addScopes(out, rest[++i]);
+    else if (arg.startsWith('--scope=')) addScopes(out, arg.slice('--scope='.length));
+    else if (arg.startsWith('--scopes=')) addScopes(out, arg.slice('--scopes='.length));
     else if (arg === '--activate') out.activate = true;
     else if (arg === '--active') out.active = true;
     else if (arg === '--json') out.json = true;
@@ -33,68 +43,95 @@ function parseArgs(argv = []) {
   }
   if (!out.id && out.positionals[0]) out.id = out.positionals[0];
   if (!out.name) {
-    try {
-      out.name = os.hostname() || 'local';
-    } catch {
-      out.name = 'local';
-    }
+    try { out.name = os.hostname() || 'this machine'; }
+    catch { out.name = 'this machine'; }
   }
+  if (out.store === 'print') out.store = 'none';
+  if (out.store !== null && !['keychain', 'vault', 'none'].includes(out.store)) throw new Error('api-key store must be keychain, vault, or none');
+  if (out.activate && out.store === 'none') throw new Error('api-key --activate requires a local store');
+  if (!['account', 'service'].includes(out.kind)) throw new Error('api-key kind must be account or service');
+  if (out.clientType && !['cli', 'ci', 'agent', 'integration'].includes(out.clientType)) throw new Error('api-key client type must be cli, ci, agent, or integration');
+  if (!['account', 'repo', 'instance', 'connection'].includes(out.subjectType)) throw new Error('api-key subject type must be account, repo, instance, or connection');
+  if (out.permissions && !['all', 'read-only', 'custom'].includes(out.permissions)) throw new Error('api-key permissions must be all, read-only, or custom');
+  if (out.expires && !['never', '30d', '90d', '1y'].includes(out.expires)) throw new Error('api-key expiration must be never, 30d, 90d, or 1y');
+  if (out.kind === 'account' && (out.subjectType !== 'account' || out.subjectId)) throw new Error('account credentials must use the account subject');
+  if (out.kind === 'service' && out.subjectType !== 'account' && !out.subjectId && out.command === 'create') throw new Error('resource-bound service credentials require --subject-id');
+  if (out.kind === 'service' && ['all', 'custom'].includes(out.permissions) && out.scopes.length === 0) throw new Error('service credentials require explicit --scope values; wildcard/all scopes are not permitted');
+  if (!out.storeExplicit && out.command === 'create') out.store = out.activate ? 'keychain' : out.kind === 'service' ? 'none' : 'keychain';
+  if (!out.storeExplicit && out.command === 'rotate') out.store = null;
   return out;
 }
 
-async function requireAuthority(options = {}) {
-  const authority = await (options.authorityLoader || resolveAccountAuthority)({
+function requestStudio(path, method, body, parsed, options = {}) {
+  const request = options.studioRequestImpl || studioRequest;
+  return request(path, {
+    method,
+    ...(body !== undefined ? { body } : {}),
     env: options.env || process.env,
     home: options.home,
-    explicit: options.token || '',
     fetchImpl: options.fetchImpl,
-    refreshImpl: options.refreshImpl,
-    nowMs: options.nowMs,
-    skewMs: options.skewMs,
+    authorityLoader: options.authorityLoader,
+    authorityMode: 'session',
+    hostOrigin: parsed.host || options.hostOrigin || '',
+    root: options.root,
     signal: options.signal,
   });
-  if (!authority?.value) {
-    throw new Error(authority?.error || 'Run agentsam login first (OAuth session required to mint API keys).');
-  }
-  return authority;
 }
 
 function storeSecretLocally(secret, options = {}) {
   const store = String(options.store || 'keychain').toLowerCase();
-  if (store === 'none' || store === 'print') {
-    return { storage: 'none', source_command: null };
-  }
-  // keychain | vault — setSecureProviderKey tries OS keychain then encrypted vault
-  const result = setProviderCredential('inneranimalmedia', secret, {
+  if (store === 'none') return { storage: 'none', source_command: null, os_keychain: false, local_vault: false };
+  const provider = String(options.provider || (String(secret).startsWith('brk_') ? 'agentsam-bridge' : 'agentsam'));
+  const result = setProviderCredential(provider, secret, {
     ...options,
+    disableOsStore: store === 'vault' || options.disableOsStore === true,
     exportProfile: false,
     writeEnvProfile: false,
   });
   ensureAgentEnvLoader(options);
   return {
-    storage: store === 'vault' ? 'local_vault' : 'os_keychain',
+    storage: result.storage || 'local_vault',
     provider: result.provider,
     source_command: 'source ~/.agentsam/load-agent-env.sh',
+    os_keychain: result.os_keychain === true,
+    local_vault: result.local_vault === true,
   };
 }
 
+function storageLabel(storage, platform = process.platform) {
+  if (storage === 'os_keychain') {
+    if (platform === 'darwin') return 'macOS Keychain + encrypted local vault';
+    if (platform === 'win32') return 'Windows Credential Manager + encrypted local vault';
+    return 'OS credential store + encrypted local vault';
+  }
+  if (storage === 'local_vault') return 'encrypted local vault';
+  return 'not stored';
+}
+
 function renderCreate(result) {
+  const credential = result.credential || {};
+  const isService = credential.kind === 'service';
   const lines = [
     '',
-    '  ✓ AgentSam API credential created',
+    `  ✓ AgentSam ${isService ? 'service' : 'account'} credential created`,
     '',
-    `  Name        ${result.credential?.name || ''}`,
-    `  Prefix      ${result.credential?.prefix || ''}`,
-    `  Owner       current account`,
+    `  Name        ${credential.name || ''}`,
+    `  Prefix      ${credential.prefix || ''}`,
+    `  Owner       ${credential.account_id || 'current account'}`,
+    `  Subject     ${credential.subject_type || 'account'}${credential.subject_id ? ` · ${credential.subject_id}` : ''}`,
+    `  Client      ${credential.client_type || (isService ? 'integration' : 'cli')}`,
+    `  Authority   ${credential.authority_type || (isService ? 'service' : 'delegated')}`,
+    `  Scopes      ${Array.isArray(credential.scopes) && credential.scopes.includes('*') ? 'All account capabilities' : (credential.scopes || []).join(', ') || 'None'}`,
     `  Storage     ${result.storage_label || 'not stored'}`,
+    `  Environment ${credential.env || (isService ? 'AGENTSAM_BRIDGE_KEY' : 'AGENTSAM_API_KEY')}`,
     `  Status      active`,
     '',
   ];
   if (result.activated) {
-    lines.push('  ✓ AGENTSAM_API_KEY is available to AgentSam environments');
+    lines.push(`  ✓ ${credential.env || (isService ? 'AGENTSAM_BRIDGE_KEY' : 'AGENTSAM_API_KEY')} is stored for AgentSam commands`);
     lines.push('');
     lines.push('  source ~/.agentsam/load-agent-env.sh');
-    lines.push('  agentsam whoami');
+    if (!isService) lines.push('  agentsam whoami');
     lines.push('');
   } else if (result.secret_once) {
     lines.push('  Copy this key now. It cannot be displayed again.');
@@ -104,81 +141,85 @@ function renderCreate(result) {
   return lines.join('\n');
 }
 
+function renderScopes(rows = []) {
+  const lines = ['', '  AgentSam · active credential scopes', ''];
+  for (const row of rows) {
+    const mutation = row.is_mutating ? 'write' : 'read';
+    lines.push(`  ${String(row.capability_key || '').padEnd(38)} ${String(row.domain || '').padEnd(20)} ${mutation}`);
+  }
+  lines.push('');
+  lines.push('  Create a restricted key with: agentsam api-key create --scope <capability>');
+  lines.push('');
+  return lines.join('\n');
+}
+
 export async function runApiKey(argv = [], options = {}) {
   const write = options.write || ((text) => process.stdout.write(text));
   const parsed = parseArgs(argv);
-  const env = options.env || process.env;
 
   if (parsed.command === 'help' || parsed.command === '--help' || parsed.command === '-h') {
-    writeLine(write, 'agentsam api-key create [--name <label>] [--store keychain|vault|none] [--activate]');
+    writeLine(write, 'agentsam api-key create [--name <label>] [--kind account|service] [--client-type cli|ci|agent|integration]');
+    writeLine(write, '  [--scope <capability>]... [--permissions all|read-only|custom] [--expires never|30d|90d|1y]');
+    writeLine(write, '  [--subject-type account|repo|instance|connection] [--subject-id <resource_id>]');
+    writeLine(write, '  [--store keychain|vault|none] [--activate] [--host <studio-origin>]');
+    writeLine(write, '  Account credentials default to keychain; service credentials default to one-time display to avoid replacing the existing bridge slot.');
+    writeLine(write, 'agentsam api-key scopes [--json]');
     writeLine(write, 'agentsam api-key list [--json]');
-    writeLine(write, 'agentsam api-key rotate [--id <credential_id>|--active] [--store keychain] [--activate]');
+    writeLine(write, 'agentsam api-key rotate [--id <credential_id>|--active] [--store keychain]');
     writeLine(write, 'agentsam api-key revoke --id <credential_id>');
     return;
   }
 
+  if (parsed.command === 'scopes' || parsed.command === 'capabilities') {
+    const response = await requestStudio('/api/vault/credentials/capabilities', 'GET', undefined, parsed, options);
+    const rows = response?.capabilities || [];
+    if (parsed.json) writeLine(write, JSON.stringify({ ok: true, capabilities: rows }, null, 2));
+    else write(renderScopes(rows));
+    return { ok: true, capabilities: rows };
+  }
+
   if (parsed.command === 'create') {
-    const authority = await requireAuthority(options);
-    const post = options.postJsonImpl || postJson;
-    const response = await post(
-      '/api/sdk/api-keys',
-      { action: 'create', name: parsed.name, client_type: 'cli' },
-      { env, home: options.home, bearer: authority.value, fetchImpl: options.fetchImpl, refreshImpl: options.refreshImpl },
-    );
+    const permissions = parsed.permissions || (parsed.scopes.length ? 'custom' : parsed.kind === 'service' ? 'read-only' : 'all');
+    const response = await requestStudio('/api/vault/credentials', 'POST', {
+      kind: parsed.kind,
+      name: parsed.name,
+      client_type: parsed.clientType || (parsed.kind === 'service' ? 'integration' : 'cli'),
+      subject_type: parsed.subjectType,
+      ...(parsed.subjectId ? { subject_id: parsed.subjectId } : {}),
+      ...(parsed.scopes.length ? { scopes: parsed.scopes } : {}),
+      permissions,
+      expiration: parsed.expires,
+    }, parsed, options);
     const secret = response?.secret_once;
     if (!secret) throw new Error('host_did_not_return_secret_once');
 
-    let storage = { storage: 'none' };
-    let activated = false;
-    if (parsed.activate || parsed.store !== 'none') {
-      storage = storeSecretLocally(secret, { ...options, store: parsed.store });
-      activated = parsed.activate || parsed.store !== 'none';
-    }
-
+    const storage = storeSecretLocally(secret, { ...options, store: parsed.store || 'keychain' });
+    const activated = storage.storage !== 'none';
     const result = {
       ok: true,
       credential: response.credential,
-      secret_once: activated ? undefined : secret,
+      ...(activated ? {} : { secret_once: secret }),
       storage: storage.storage,
-      storage_label:
-        storage.storage === 'os_keychain'
-          ? process.platform === 'darwin'
-            ? 'macOS Keychain'
-            : process.platform === 'win32'
-              ? 'Windows Credential Manager'
-              : 'OS credential store'
-          : storage.storage === 'local_vault'
-            ? 'local encrypted vault'
-            : 'not stored',
+      storage_label: storageLabel(storage.storage, options.platform || process.platform),
       activated,
     };
-    if (parsed.json) writeLine(write, JSON.stringify({ ...result, secret_once: secret }, null, 2));
+    if (parsed.json) writeLine(write, JSON.stringify(result, null, 2));
     else write(renderCreate(result));
     return result;
   }
 
   if (parsed.command === 'list') {
-    const authority = await requireAuthority(options);
-    const get = options.getJsonImpl || getJson;
-    const response = await get('/api/sdk/api-keys', {
-      env,
-      home: options.home,
-      bearer: authority.value,
-      fetchImpl: options.fetchImpl,
-      refreshImpl: options.refreshImpl,
-    });
+    const response = await requestStudio('/api/vault/credentials', 'GET', undefined, parsed, options);
     const rows = response?.credentials || [];
-    if (parsed.json) {
-      writeLine(write, JSON.stringify({ ok: true, credentials: rows }, null, 2));
-    } else {
+    if (parsed.json) writeLine(write, JSON.stringify({ ok: true, credentials: rows }, null, 2));
+    else {
       writeLine(write, '');
-      writeLine(write, '  AgentSam API keys');
+      writeLine(write, '  AgentSam credentials');
       if (!rows.length) writeLine(write, '  (none)');
       for (const row of rows) {
-        writeLine(
-          write,
-          `  ${(row.name || row.id || '').padEnd(28)} ${(row.prefix || '').padEnd(14)} ${row.status || 'unknown'}`,
-        );
+        const subject = `${row.subject_type || 'account'}:${row.subject_id || row.account_id || ''}`;
+        const scopes = Array.isArray(row.scopes) && row.scopes.includes('*') ? 'all scopes' : `${(row.scopes || []).length} scopes`;
+        writeLine(write, `  ${(row.name || row.id || '').padEnd(24)} ${(row.prefix || '').padEnd(14)} ${(row.status || 'unknown').padEnd(9)} ${subject} · ${row.client_type || ''} · ${scopes}`);
       }
       writeLine(write, '');
     }
@@ -186,58 +227,69 @@ export async function runApiKey(argv = [], options = {}) {
   }
 
   if (parsed.command === 'rotate') {
-    const authority = await requireAuthority(options);
-    let id = parsed.id;
-    if (!id || parsed.active) {
-      const get = options.getJsonImpl || getJson;
-      const listed = await get('/api/sdk/api-keys', {
-        env,
-        home: options.home,
-        bearer: authority.value,
-        fetchImpl: options.fetchImpl,
-        refreshImpl: options.refreshImpl,
+    const listed = await requestStudio('/api/vault/credentials', 'GET', undefined, parsed, options);
+    const rows = listed?.credentials || [];
+    let target = parsed.id ? rows.find((row) => row.id === parsed.id) : null;
+    if (parsed.active) {
+      const env = options.env || process.env;
+      const accountKey = resolveProviderCredential('agentsam', { home: options.home, env });
+      const bridgeKey = resolveProviderCredential('agentsam-bridge', { home: options.home, env });
+      const matches = rows.filter((row) => {
+        if (row.status !== 'active') return false;
+        const isService = row.kind === 'service' || row.authority_type === 'service' || String(row.prefix || '').startsWith('brk_');
+        const local = isService ? bridgeKey : accountKey;
+        const prefix = String(row.prefix || '').replace(/…+$/, '');
+        return local?.configured && local.value && prefix && local.value.startsWith(prefix);
       });
-      const active = (listed?.credentials || []).find((row) => row.status === 'active');
-      if (!active?.id) throw new Error('no_active_credential_to_rotate');
-      id = active.id;
+      if (matches.length !== 1) throw new Error(matches.length ? 'active_local_credential_is_ambiguous; use --id' : 'no_active_local_credential_found; use --id');
+      target = matches[0];
     }
-    const post = options.postJsonImpl || postJson;
-    const response = await post(
-      '/api/sdk/api-keys',
-      { action: 'rotate', id, name: parsed.name || undefined },
-      { env, home: options.home, bearer: authority.value, fetchImpl: options.fetchImpl, refreshImpl: options.refreshImpl },
-    );
+    if (!target?.id) throw new Error(parsed.id ? 'credential_not_found_for_current_account' : 'api-key rotate requires --id <credential_id> or --active');
+    const isService = target.kind === 'service' || target.authority_type === 'service' || String(target.prefix || '').startsWith('brk_');
+    const store = parsed.store || (isService ? 'none' : 'keychain');
+    const response = await requestStudio(`/api/vault/credentials/${encodeURIComponent(target.id)}/rotate`, 'POST', {}, parsed, options);
     const secret = response?.secret_once;
     if (!secret) throw new Error('host_did_not_return_secret_once');
-    const storage = storeSecretLocally(secret, { ...options, store: parsed.store === 'none' ? 'keychain' : parsed.store });
+    const storage = storeSecretLocally(secret, { ...options, store });
     const result = {
       ok: true,
       credential: response.credential,
       storage: storage.storage,
-      storage_label: 'OS keychain / vault',
-      activated: true,
+      storage_label: storageLabel(storage.storage, options.platform || process.platform),
+      activated: storage.storage !== 'none',
+      ...(storage.storage === 'none' ? { secret_once: secret } : {}),
     };
-    if (parsed.json) writeLine(write, JSON.stringify({ ...result, secret_once: secret }, null, 2));
-    else write(renderCreate({ ...result, secret_once: undefined }));
+    if (parsed.json) writeLine(write, JSON.stringify(result, null, 2));
+    else write(renderCreate(result));
     return result;
   }
 
   if (parsed.command === 'revoke') {
     if (!parsed.id) throw new Error('api-key revoke requires --id <credential_id>');
-    const authority = await requireAuthority(options);
-    const post = options.postJsonImpl || postJson;
-    const response = await post(
-      '/api/sdk/api-keys',
-      { action: 'revoke', id: parsed.id },
-      { env, home: options.home, bearer: authority.value, fetchImpl: options.fetchImpl, refreshImpl: options.refreshImpl },
-    );
-    if (parsed.json) writeLine(write, JSON.stringify(response, null, 2));
+    const listed = await requestStudio('/api/vault/credentials', 'GET', undefined, parsed, options);
+    const target = (listed?.credentials || []).find((row) => row.id === parsed.id);
+    if (!target) throw new Error('credential_not_found_for_current_account');
+    const response = await requestStudio(`/api/vault/credentials/${encodeURIComponent(parsed.id)}`, 'DELETE', undefined, parsed, options);
+    let localCredentialCleared = false;
+    if (response?.ok) {
+      const isService = target.kind === 'service' || target.authority_type === 'service' || String(target.prefix || '').startsWith('brk_');
+      const provider = isService ? 'agentsam-bridge' : 'agentsam';
+      const local = resolveProviderCredential(provider, { home: options.home, env: options.env || process.env });
+      const prefix = String(target.prefix || '').replace(/…+$/, '');
+      if (local?.configured && local.value && prefix && local.value.startsWith(prefix)) {
+        removeProviderCredential(provider, { ...options, home: options.home, env: options.env || process.env });
+        localCredentialCleared = true;
+      }
+    }
+    const result = { ...response, local_credential_cleared: localCredentialCleared };
+    if (parsed.json) writeLine(write, JSON.stringify(result, null, 2));
     else {
       writeLine(write, '');
       writeLine(write, response?.ok ? '  ✓ credential revoked' : '  revoke failed');
+      if (localCredentialCleared) writeLine(write, '  ✓ matching local keychain/vault entry cleared');
       writeLine(write, '');
     }
-    return response;
+    return result;
   }
 
   throw new Error(`unknown api-key command: ${parsed.command}`);

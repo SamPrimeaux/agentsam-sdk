@@ -1,66 +1,85 @@
-# AgentSam identity/auth configuration contract
+# AgentSam identity and credential contract
 
-The `agentsam-sdk` package owns the portable public configuration contract. Consuming applications implement storage, authorization, and host routes against this contract instead of defining competing environment names.
+AgentSam has one account authority and two existing credential registries. The SDK defines the portable contract; the host owns issuance, hashing, storage, revocation, and authorization.
 
-Full env naming / alias / storage law: [`docs/contracts/environment-vocabulary.md`](./contracts/environment-vocabulary.md).
+## Ownership and actor identity
 
-## Canonical variables
+- `accounts.id` is the canonical owner of projects, machine instances, connections, and API credentials.
+- The authenticated human/agent user is the actor. `minted_by` records who issued a credential; it is not the resource owner.
+- Workspace, repository, hostname, machine label, and provider connection names are not substitutes for `accounts.id`.
 
-| Variable | Meaning |
+## Existing credential registries
+
+| Existing registry | Credential | Authority |
+| --- | --- | --- |
+| `agentsam_api_credentials` | `aak_*` | Delegated account authority (`authority_type='delegated'`, `subject_type='account'`, `subject_id=accounts.id`) |
+| `agentsam_api_credentials` | `brk_*` | Explicit service authority (`authority_type='service'`) bound to an account, repository, machine instance, or machine connection, with explicit active scopes |
+| `terminal_connection_credentials` | `agsc_*` secret; `tcc_*` row ID | Existing per-terminal-connection authentication. The secret is stored as a hash and is not an account API key. |
+
+`agentsam_api_credentials` is the provisioning authority for account and service API credentials. Its `credential_hash` is the verifier; raw keys are returned once only. `scopes_json`, `authority_type`, `client_type`, `subject_type`, and `subject_id` are enforced at the host. Resource-bound service credentials must not become account-wide credentials.
+
+`terminal_connection_credentials` remains the existing terminal enrollment/rotation/revocation lifecycle. It is not replaced by another table or environment variable.
+
+## Existing environment names — no additional namespaces
+
+| Existing name | Meaning in its existing execution context |
 | --- | --- |
-| `IAM_OAUTH_ISSUER` | Canonical IAM authority/issuer for browser OAuth and platform account requests. |
-| `IAM_ORIGIN` | Migration fallback for the IAM issuer. New code resolves `IAM_OAUTH_ISSUER` first. |
-| `IAM_CLIENT_ID` | OAuth client id for an application using IAM identity. |
-| `IAM_CLIENT_SECRET` | OAuth client secret. Keep it server-side. |
-| `AGENTSAM_API_KEY` | Reusable account/delegated API credential. Raw values use the `aak_` prefix and are sent as `Authorization: Bearer …`. |
-| `AGENTSAM_BRIDGE_KEY` | Caller-side service/machine integration credential (`brk_*`); the host resolves its hash, authority and scopes from `agentsam_api_credentials`. It is never a substitute for account authentication. |
+| `AGENTSAM_API_KEY` | `aak_*` delegated account credential used by CLI/SDK clients. |
+| `AGENTSAM_BRIDGE_KEY` | Existing bridge slot. A CLI/service caller uses a `brk_*` service credential; an enrolled ExecOS connection profile uses its `agsc_*` connection credential; the Worker environment retains its existing platform-to-platform bridge secret for trusted Worker calls. These are separate processes and existing verification paths, not interchangeable tokens. |
+| `IAM_OAUTH_ISSUER` | Canonical IAM issuer for browser OAuth and platform account context. |
+| `IAM_ORIGIN` | Compatibility fallback for `IAM_OAUTH_ISSUER`. |
+| `IAM_CLIENT_ID` / `IAM_CLIENT_SECRET` | OAuth client configuration; the secret stays server-side. |
 
-The host-side durable verifier for reusable AgentSam API credentials is `agentsam_api_credentials`. The SDK defines the public credential semantics; the host owns credential issuance, hashing, storage, revocation, and authorization.
+Do not add a second terminal-key variable or a second Worker-bridge secret variable. Do not move the existing terminal connection credential into `agentsam_api_credentials`, and do not treat a static Worker bridge secret as a user or machine account credential.
 
-Interactive browser login is intentionally separate from `AGENTSAM_API_KEY`. The CLI stores an opaque machine-local browser session under `~/.agentsam/auth/session.json`; it does not turn that session into a reusable API key.
+## Request and provisioning paths
 
-Service automation uses the same credential registry, not per-Worker shared-secret variables:
-
-```text
-service/automation lane
-  brk_* bearer
-    -> SHA-256 hash
-    -> agentsam_api_credentials (authority_type=service; hash only)
-    -> exact scopes_json entry + active agentsam_capabilities row
-    -> expiry/revocation and last-used tracking in D1
-```
-
-A service credential grants only its explicitly assigned active capability. A
-wildcard does not substitute for a privileged publication scope.
-
-## Migration compatibility
-
-The issuer resolver accepts `IAM_ORIGIN` only when `IAM_OAUTH_ISSUER` is absent. The retired `AGENTSAM_SDK_KEY`, `AGENTSAM_SDK_TOKEN`, `sdk_` bearer, and `agentsam_sdk_tokens` account-auth contract is not read by the current SDK.
-
-Older platform-base aliases (`IAM_CORE_URL`, `AGENTSAM_CORE_URL`, `AGENTSAM_BASE_URL`) remain compatibility-only where legacy clients still consume them.
-
-## Credential boundaries
+### Account and service API credentials
 
 ```text
-reusable account API lane
-  AGENTSAM_API_KEY
-    -> aak_* bearer
-    -> Authorization: Bearer <aak_*>
-    -> account/delegated authority
-    -> agentsam_api_credentials (hashed verifier on the host)
-
-interactive browser lane
-  agentsam login
-    -> opaque browser session credential
-    -> ~/.agentsam/auth/session.json
-    -> interactive account authority
-    -> never rewritten as AGENTSAM_API_KEY
-
-machine/infrastructure lane
-  enrolled opaque machine credential / infrastructure bridge trust
-    -> machine principal
-    -> server resolves connection -> instance -> account
-    -> never accepted as account API auth
+agentsam api-key create/list/rotate/revoke
+  -> interactive browser session
+  -> selected AgentSam app host (/api/vault/credentials)
+  -> agentsam_api_credentials
+  -> hashed verifier + account_id + authority_type + client_type
+     + subject_type + subject_id + scopes_json + expiry/revocation
 ```
 
-Repository identity, workspace labels, terminal instance ids, and machine trust do not prove reusable account authority. Provider credentials such as `OPENAI_API_KEY`, `GEMINI_API_KEY`, `CURSOR_API_KEY`, and Cloudflare credentials are managed separately by the machine provider-credential service.
+Credential administration requires an interactive account session. A credential does not mint or revoke itself. Account keys default to the AgentSam account keychain/vault slot. Service keys are displayed once by default so creating one does not silently replace the single existing bridge slot; `--store keychain` or `--store vault` explicitly places a `brk_*` key in that existing slot. Neither credential is stored in `user_secrets` as a third-party provider API key.
+
+### Machine registration and pairing
+
+```text
+agentsam rc machines create/list/update/rotate/revoke/remove
+  -> selected AgentSam app host (/api/machines)
+  -> accounts.id ownership + terminal.read / terminal.manage
+  -> terminal_instances + terminal_connections + terminal_enrollment_tokens
+  -> one-time agsm-* pairing code
+
+agentsam runtime connect --server <AgentSam-host> --code <pairing-code>
+  -> redeem the one-time code on the target machine
+  -> existing terminal_connection_credentials (agsc_* secret; tcc_* row)
+  -> existing agentsamd runtime registration and health lifecycle
+```
+
+Browser sessions and delegated `aak_*` account keys can manage account-owned machines. A `brk_*` service key can manage only the account/resource named by its subject and scopes. `terminal.manage` includes the ability to read the managed connection; `terminal.read` alone cannot mutate it.
+
+`agentsam rc` is AgentSam Remote Control's machine registry/pairing client. `agentsam terminal` remains the separate ExecOS terminal identity/enrollment surface. ExecOS is not AgentSam RC.
+
+## Service registry
+
+`agentsam_service_registry` contains `agentsam` as a first-party `platform` service. It is not an AI model provider and must not be exposed as a `user_secrets` provider-key target. The legacy `inneranimalmedia` service row is retained as an alias for existing records; `agentsam` is the canonical service name for new AgentSam credentials.
+
+## Platform issuer vs app host
+
+- `/api/sdk/context` is account/token context and belongs to the configured IAM platform issuer.
+- `/api/vault/credentials` and `/api/machines` are app-host routes and must use the selected AgentSam app host (the browser session's `host_origin`, or the app manifest/explicit host when using an account key).
+- Do not send app-host routes to `IAM_OAUTH_ISSUER`, and do not use an app-host `/api/auth/me` user ID as `accounts.id`.
+
+## Provider credentials
+
+External provider credentials (OpenAI, Anthropic, Google, Cloudflare, GitHub, etc.) remain separate provider connections/vault entries. They are not AgentSam account credentials and must not be written to `agentsam_api_credentials`.
+
+## Retired contracts
+
+The retired `AGENTSAM_SDK_KEY`, `AGENTSAM_SDK_TOKEN`, `sdk_*` bearer, and `agentsam_sdk_tokens` account-auth contract is not read by the current SDK. Existing `AGENTSAM_API_KEY`, `AGENTSAM_BRIDGE_KEY`, and terminal connection lifecycle names remain in place.

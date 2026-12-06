@@ -83,7 +83,7 @@ test('session: public provider needs --yes when not interactive, and reports the
 
 test('pairThisMachine saves the credential file and explains a used code', async () => {
   const home = tmpHome(); const log = [];
-  const { cfg, file } = await pairThisMachine({ server: 'https://studio.test/some/path', code: 'agsm-AAAA-BBBB-CCCC', home, fetch: okFetch(log, { connectionId: 'conn_z', instanceId: 'tinst_z', credential: 'agsc_z' }, 201) });
+  const { cfg, file } = await pairThisMachine({ server: 'https://studio.test/some/path', code: 'agsm-AAAA-BBBB-CCCC', home, fetch: okFetch(log, { connectionId: 'conn_z', instanceId: 'tinst_z', credential: 'agsc_z', runtimeToken: 'a'.repeat(64) }, 201) });
   assert.equal(cfg.server, 'https://studio.test');
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(readMachineConfig(home).credential, 'agsc_z');
@@ -92,11 +92,11 @@ test('pairThisMachine saves the credential file and explains a used code', async
 
 test('runtime connect: local-only end to end, then disconnect', async () => {
   const home = tmpHome(); const out = []; const log = [];
-  const fetch = okFetch(log, { connectionId: 'conn_q', instanceId: 'tinst_q', credential: 'agsc_q' }, 201);
+  const fetch = okFetch(log, { connectionId: 'conn_q', instanceId: 'tinst_q', credential: 'agsc_q', runtimeToken: 'b'.repeat(64) }, 201);
   let code = await runRuntime(['connect', '--server', 'https://studio.test', '--code', 'agsm-AAAA-BBBB-CCCC', '--local'], { write: (v) => out.push(v), home, fetch, interactive: false });
   assert.equal(code, 0);
   assert.match(out.join(''), /Paired with https:\/\/studio.test/);
-  assert.match(out.join(''), /this computer only/);
+  assert.match(out.join(''), /This machine is connected through the selected AgentSam host/);
   assert.ok(readMachineConfig(home));
 
   out.length = 0;

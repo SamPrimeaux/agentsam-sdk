@@ -1,6 +1,7 @@
 /**
- * agentsam setup runtime — goal profiles → hard constraints → GOAP → utility → receipts.
- * Physical registry remains terminal_* (Studio/IAM). This CLI owns local plan/install receipts.
+ * AgentSam runtime setup: one portable native daemon, one account-owned
+ * machine/connection lifecycle, one GOAP execution receipt. Provider-specific
+ * VM/container/sandbox provisioning belongs to connected plugins, not this CLI.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,68 +17,26 @@ import { discoverEnvironment } from './discover.js';
 
 export const RUNTIME_SETUP_SCHEMA = 'agentsam.runtime-setup.v1';
 
-/** Five goal profiles (+ advanced). */
+/** The same agentsamd binary runs on a workstation, server, VM, or container. */
 export const RUNTIME_PROFILES = Object.freeze([
   {
-    id: 'my_computer',
-    label: 'My Computer',
-    description: 'Native local host running agentsamd. No container engine or Docker required.',
-    provider: 'local',
+    id: 'native_host',
+    label: 'Native Host Runtime',
+    description: 'Install and pair agentsamd on the machine where this command runs. The target may be a workstation, server, VM, or already-provisioned container; its provider is managed separately.',
+    provider: 'agentsam',
     substrate: 'host',
     lifecycle: 'persistent',
     runtime_adapter: 'agentsamd',
     transport: 'loopback_http',
     required_capabilities: { exec: true, pty: true, filesystem: true, process: true },
-  },
-  {
-    id: 'isolated_local',
-    label: 'Local Container (optional)',
-    description: 'Optional Docker-backed isolated container. My Computer works without Docker.',
-    provider: 'local',
-    substrate: 'container',
-    lifecycle: 'persistent',
-    provider_product: 'docker',
-    runtime_adapter: 'agentsamd',
-    transport: 'direct_https',
-    required_capabilities: { exec: true, pty: true, filesystem: true, docker: true },
-  },
-  {
-    id: 'cloud_computer',
-    label: 'Cloud Computer',
-    description: 'Persistent cloud VM (GCP today) with agentsamd.',
-    provider: 'google_cloud',
-    substrate: 'vm',
-    lifecycle: 'persistent',
-    provider_product: 'compute_engine',
-    runtime_adapter: 'agentsamd',
-    transport: 'cloudflare_tunnel',
-    required_capabilities: { exec: true, pty: true, filesystem: true, process: true },
-  },
-  {
-    id: 'on_demand',
-    label: 'On-demand',
-    description: 'Scale-to-zero Cloudflare Container. Google Cloud Run remains a separate Google Cloud product.',
-    provider: 'cloudflare',
-    substrate: 'container',
-    lifecycle: 'scale_to_zero',
-    provider_product: 'containers',
-    runtime_adapter: 'agentsamd',
-    transport: 'service_binding',
-    required_capabilities: { exec: true, filesystem: true },
-  },
-  {
-    id: 'safe_sandbox',
-    label: 'Safe Sandbox',
-    description: 'Ephemeral Cloudflare Sandbox adapter (no full daemon required).',
-    provider: 'cloudflare',
-    substrate: 'sandbox',
-    lifecycle: 'ephemeral',
-    provider_product: 'sandbox',
-    runtime_adapter: 'cloudflare_sandbox',
-    transport: 'service_binding',
-    required_capabilities: { exec: true },
+    utility: 100,
   },
 ]);
+
+/** Compatibility aliases only; new receipts and help use native_host. */
+export const RUNTIME_PROFILE_ALIASES = Object.freeze({
+  my_computer: 'native_host',
+});
 
 function clean(value) {
   return value == null ? '' : String(value).trim();
@@ -98,13 +57,24 @@ export function ensureRuntimeStateDir(home = os.homedir(), env = process.env) {
   return dir;
 }
 
-/**
- * Discover facts for runtime placement (providers as adapters).
- */
+async function whichBinary(bin) {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const execFileAsync = promisify(execFile);
+  try {
+    const cmd = process.platform === 'win32' ? 'where' : 'which';
+    const { stdout } = await execFileAsync(cmd, [bin], { timeout: 4000 });
+    return String(stdout || '').trim().split(/\r?\n/)[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+/** Discover host facts only. It never chooses a database or cloud provider. */
 export async function discoverRuntimeFacts(options = {}) {
   const env = await discoverEnvironment(options);
   const home = options.home || os.homedir();
-  const stateDir = runtimeStateDir(home);
+  const stateDir = runtimeStateDir(home, options.env || process.env);
   const receiptPath = path.join(stateDir, 'latest.install-receipt.json');
   let prior = null;
   try {
@@ -115,8 +85,8 @@ export async function discoverRuntimeFacts(options = {}) {
 
   const agentsamdBin =
     (await whichBinary('agentsamd')) ||
-    (fs.existsSync(path.join(home, '.agentsam', 'bin', 'agentsamd'))
-      ? path.join(home, '.agentsam', 'bin', 'agentsamd')
+    (fs.existsSync(path.join(agentsamHomeDir(home, options.env || process.env), 'bin', 'agentsamd'))
+      ? path.join(agentsamHomeDir(home, options.env || process.env), 'bin', 'agentsamd')
       : null);
 
   return {
@@ -146,7 +116,6 @@ export async function discoverRuntimeFacts(options = {}) {
       filesystem: true,
       process: true,
       git: Boolean(env.tools?.git),
-      docker: Boolean(env.tools?.docker),
       gpu: false,
       browser: false,
       gui: env.platform === 'darwin',
@@ -157,30 +126,11 @@ export async function discoverRuntimeFacts(options = {}) {
   };
 }
 
-async function whichBinary(bin) {
-  const { execFile } = await import('node:child_process');
-  const { promisify } = await import('node:util');
-  const execFileAsync = promisify(execFile);
-  try {
-    const cmd = process.platform === 'win32' ? 'where' : 'which';
-    const { stdout } = await execFileAsync(cmd, [bin], { timeout: 4000 });
-    return String(stdout || '').trim().split(/\r?\n/)[0] || null;
-  } catch {
-    return null;
-  }
-}
-
 function hardConstraintsOk(profile, facts) {
   const caps = capabilitiesSatisfy(profile.required_capabilities || {}, facts.available_capabilities || {});
   const missingTools = [];
-  if (profile.substrate === 'container' && profile.provider === 'local' && !facts.tools.docker) {
-    missingTools.push('docker');
-  }
-  if (profile.provider === 'google_cloud' && !facts.tools.gcloud && !facts.tools.wrangler) {
-    // tunnel path can work with wrangler alone later; flag soft for now
-  }
   if (profile.runtime_adapter === 'agentsamd' && !facts.tools.go && !facts.agentsamd.installed) {
-    missingTools.push('go_or_agentsamd_binary');
+    missingTools.push('go_toolchain_or_existing_agentsamd_binary');
   }
   return {
     ok: caps.ok && missingTools.length === 0,
@@ -189,23 +139,9 @@ function hardConstraintsOk(profile, facts) {
   };
 }
 
-/**
- * GOAP install actions for a profile.
- */
-function goapCatalogFor(profile) {
+/** GOAP actions correspond to real API/runtime operations, not pretend steps. */
+function goapCatalogFor() {
   return [
-    {
-      id: 'ensure_agentsamd_binary',
-      cost: 3,
-      preconditions: { need_agentsamd: true, has_agentsamd: false },
-      effects: { has_agentsamd: true },
-    },
-    {
-      id: 'ensure_docker',
-      cost: 2,
-      preconditions: { need_docker: true, has_docker: false },
-      effects: { has_docker: true },
-    },
     {
       id: 'create_instance_record',
       cost: 1,
@@ -220,52 +156,53 @@ function goapCatalogFor(profile) {
     },
     {
       id: 'configure_transport',
-      cost: 2,
+      cost: 1,
       preconditions: { connection_planned: true },
       effects: { transport_ready: true },
     },
     {
-      id: 'install_launch_agent',
-      cost: 2,
-      preconditions: { has_agentsamd: true, need_launchd: true },
-      effects: { launch_agent_installed: true },
+      id: 'enroll_runtime',
+      cost: 1,
+      preconditions: { transport_ready: true },
+      effects: { enrolled: true },
     },
     {
-      id: 'enroll_runtime',
+      id: 'ensure_agentsamd_binary',
       cost: 2,
-      preconditions: { transport_ready: true, has_agentsamd: true },
-      effects: { enrolled: true },
+      preconditions: { need_agentsamd: true, has_agentsamd: false, enrolled: true },
+      effects: { has_agentsamd: true },
+    },
+    {
+      id: 'install_runtime_service',
+      cost: 2,
+      preconditions: { has_agentsamd: true, enrolled: true },
+      effects: { runtime_service_installed: true },
     },
     {
       id: 'health_probe',
       cost: 1,
-      preconditions: { enrolled: true },
+      preconditions: { enrolled: true, runtime_service_installed: true },
       effects: { healthy: true },
     },
   ];
 }
 
 function utilityScore(profile, facts, constraints) {
-  let score = 50;
+  let score = Number(profile.utility || 50);
   if (constraints.ok) score += 40;
   else score -= 30;
-  // Native host is the default local target. Container engines are optional
-  // and become preferred only when the caller explicitly asks for isolation.
-  if (profile.id === 'my_computer') score += 10;
-  if (profile.runtime_adapter === 'agentsamd' && facts.agentsamd.installed) score += 15;
-  if (profile.provider === 'google_cloud' && facts.tools.gcloud) score += 8;
+  if (facts.agentsamd.installed) score += 15;
   if (!constraints.ok) score -= constraints.missing_capabilities.length * 5;
   return score;
 }
 
-/**
- * Rank eligible profiles and build GOAP install plans.
- */
+/** Rank the portable runtime profile and create its executable GOAP plan. */
 export async function planRuntimeSetup(options = {}) {
   const facts = options.facts || (await discoverRuntimeFacts(options));
-  const profileId = clean(options.profileId || options.profile);
+  const requested = clean(options.profileId || options.profile);
+  const profileId = requested ? (RUNTIME_PROFILE_ALIASES[requested] || requested) : null;
   const profiles = profileId
-    ? RUNTIME_PROFILES.filter((p) => p.id === profileId)
+    ? RUNTIME_PROFILES.filter((profile) => profile.id === profileId)
     : [...RUNTIME_PROFILES];
 
   const candidates = [];
@@ -273,26 +210,18 @@ export async function planRuntimeSetup(options = {}) {
     const constraints = hardConstraintsOk(profile, facts);
     const initialState = {
       has_plan: true,
-      need_agentsamd: profile.runtime_adapter === 'agentsamd',
+      need_agentsamd: true,
       has_agentsamd: Boolean(facts.agentsamd.installed),
-      need_docker: profile.substrate === 'container' && profile.provider === 'local',
-      has_docker: Boolean(facts.tools.docker),
-      need_launchd: profile.substrate === 'host' && facts.host.platform === 'darwin',
       instance_planned: false,
       connection_planned: false,
       transport_ready: false,
-      launch_agent_installed: facts.host.platform !== 'darwin',
+      runtime_service_installed: false,
       enrolled: false,
       healthy: false,
     };
-    const goal = {
-      healthy: true,
-      enrolled: true,
-      ...(profile.runtime_adapter === 'agentsamd' ? { has_agentsamd: true } : {}),
-    };
     const goap = planGoap({
       initialState,
-      goal,
+      goal: { has_agentsamd: true, runtime_service_installed: true, enrolled: true, healthy: true },
       actions: goapCatalogFor(profile),
       maxExpansions: 200,
     });
@@ -313,12 +242,13 @@ export async function planRuntimeSetup(options = {}) {
       target: {
         protocol: RUNTIME_PROTOCOL_SCHEMA,
         provider: profile.provider,
-        substrate: profile.substrate,
+        substrate: options.substrate || profile.substrate,
+        execution_lane: options.executionLane || 'local',
         lifecycle: profile.lifecycle,
         provider_product: profile.provider_product || null,
         runtime_adapter: profile.runtime_adapter,
         transport: profile.transport,
-        auth_mode: profile.runtime_adapter === 'agentsamd' ? 'connection_token' : 'service_binding',
+        auth_mode: 'connection_token',
       },
     });
   }
@@ -333,7 +263,7 @@ export async function planRuntimeSetup(options = {}) {
     protocol: RUNTIME_PROTOCOL_SCHEMA,
     facts,
     candidates,
-    recommended: candidates.find((c) => c.eligible) || candidates[0] || null,
+    recommended: candidates.find((candidate) => candidate.eligible) || candidates[0] || null,
     adapters: RUNTIME_ADAPTERS,
     transports: RUNTIME_TRANSPORTS,
   };
@@ -342,10 +272,7 @@ export async function planRuntimeSetup(options = {}) {
 export function writeRuntimePlanReceipt(plan, home = os.homedir()) {
   const dir = ensureRuntimeStateDir(home);
   const file = path.join(dir, 'latest.plan.json');
-  const body = {
-    ...plan,
-    written_at: new Date().toISOString(),
-  };
+  const body = { ...plan, written_at: new Date().toISOString() };
   fs.writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`);
   return file;
 }
@@ -365,37 +292,32 @@ export function writeRuntimeInstallReceipt(receipt, home = os.homedir()) {
 export function renderRuntimePlan(plan) {
   const lines = [
     '',
-    '  Agent Sam · setup runtime',
+    '  AgentSam · setup runtime',
     '  ────────────────────────────────────────',
     '',
     `  Host     ${plan.facts.host.label} · ${plan.facts.host.hostname} · ${plan.facts.host.platform}/${plan.facts.host.arch}`,
     `  Protocol ${plan.protocol}`,
     `  agentsamd ${plan.facts.agentsamd.installed ? `✓ ${plan.facts.agentsamd.binary}` : '○ not installed'}`,
     '',
-    '  Profiles (hard constraints → GOAP → utility)',
+    '  Runtime target (provider provisioning remains with connected plugins)',
     '',
   ];
-  for (const c of plan.candidates) {
-    const mark = c.eligible ? '✓' : '✕';
-    lines.push(`  ${mark} ${c.profile.label.padEnd(18)} utility ${String(c.utility).padStart(3)}  adapter=${c.target.runtime_adapter}  ${c.target.provider}/${c.target.substrate}`);
-    if (!c.eligible) {
-      if (c.constraints.missing_capabilities.length) {
-        lines.push(`      missing caps: ${c.constraints.missing_capabilities.join(', ')}`);
-      }
-      if (c.constraints.missing_tools.length) {
-        lines.push(`      missing tools: ${c.constraints.missing_tools.join(', ')}`);
-      }
-    } else if (c.goap.action_ids.length) {
-      lines.push(`      target plan: ${c.goap.action_ids.join(' → ')}`);
+  for (const candidate of plan.candidates) {
+    const mark = candidate.eligible ? '✓' : '✕';
+    lines.push(`  ${mark} ${candidate.profile.label}  ${candidate.target.runtime_adapter} · ${candidate.target.provider}/${candidate.target.substrate}`);
+    if (!candidate.eligible) {
+      if (candidate.constraints.missing_capabilities.length) lines.push(`      missing caps: ${candidate.constraints.missing_capabilities.join(', ')}`);
+      if (candidate.constraints.missing_tools.length) lines.push(`      missing tools: ${candidate.constraints.missing_tools.join(', ')}`);
+    } else if (candidate.goap.action_ids.length) {
+      lines.push(`      plan: ${candidate.goap.action_ids.join(' → ')}`);
     }
   }
   lines.push('');
   if (plan.recommended) {
     lines.push(`  Recommended  ${plan.recommended.profile.label} (${plan.recommended.profile.id})`);
     lines.push(`  Next         agentsam setup runtime --profile ${plan.recommended.profile.id} --yes`);
-    lines.push(plan.facts.agentsamd.installed
-      ? '               agentsam runtime status'
-      : '               agentsam runtime install');
+    lines.push('  Requires     an AgentSam account session or AGENTSAM_API_KEY with terminal.manage');
+    lines.push('               use --substrate host|vm|container and --lane local|remote for machine metadata');
   }
   lines.push('');
   return `${lines.join('\n')}\n`;

@@ -38,6 +38,8 @@ async function localApiKeyContext(env, bearer) {
       owner_account_id: key.accountId,
       tokenPermissions: key.scopes,
       credentialId: key.id,
+      subjectType: key.subjectType,
+      subjectId: key.subjectId,
     };
   }
   return null;
@@ -65,7 +67,21 @@ export async function resolveMcpCliAccount(request, env, purpose) {
       (scopes.includes('account:read') || scopes.includes('iam:workspaces')))) return null;
   } else if (context.auth_type === 'agentsam_bridge_key') {
     if (purpose !== 'workspace') return null;
-    const operation = new URL(request.url).searchParams.get('operation') || '';
+    const requestUrl = new URL(request.url);
+    const operation = requestUrl.searchParams.get('operation') || '';
+    const requestedConnectionId = requestUrl.searchParams.get('connection_id') || '';
+    if (context.subjectType === 'connection') {
+      if (requestedConnectionId !== context.subjectId) return null;
+    } else if (context.subjectType === 'instance') {
+      const boundConnection = await env.DB.prepare(
+        'SELECT c.id FROM terminal_connections c JOIN terminal_instances i ON i.id=c.instance_id AND i.account_id=c.account_id WHERE c.id=? AND i.id=? AND c.account_id=? LIMIT 1',
+      ).bind(requestedConnectionId, context.subjectId, context.owner_account_id).first();
+      if (!boundConnection?.id) return null;
+    } else if (context.subjectType !== 'account') {
+      // Repo-scoped credentials are valid principals, but this workspace-policy
+      // projection has no repository binding. Do not widen them to account scope.
+      return null;
+    }
     if (!['workspace.read', 'workspace.stat', 'workspace.list'].includes(operation)) return null;
     if (!scopeAllows(scopes, 'mcp.servers.read')) return null;
     const required = operation;

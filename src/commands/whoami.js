@@ -127,18 +127,6 @@ function patchBrowserSessionEmail(email, options = {}) {
   }
 }
 
-/** Identity of a Local Studio session, read from the host that minted it. */
-async function localStudioContext(origin, token, fetchImpl = fetch) {
-  const response = await fetchImpl(new URL('/api/auth/me', `${origin}/`), {
-    headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
-    redirect: 'error', signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw processError('Local Studio rejected this session. Sign in again with agentsam login.', SIGN_IN_AGAIN);
-  const user = (await response.json())?.user;
-  if (!user?.id) throw processError('Local Studio returned no account for this session. Sign in again with agentsam login.', SIGN_IN_AGAIN);
-  return { auth_type: 'agentsam_browser_oauth', owner_account_id: user.id, user_id: user.id, email: user.email || null, tokenPermissions: [] };
-}
-
 export async function collectWhoami(options = {}) {
   const env = options.env || process.env;
   const apiKey = resolveAccountApiKey({ env, explicit: options.token || '', home: options.home });
@@ -177,7 +165,7 @@ export async function collectWhoami(options = {}) {
     authenticated: false,
     authType: null,
     authLabel: null,
-    authority: 'inneranimalmedia',
+    authority: 'agentsam',
     namespaces: {
       platform_issuer: platformIssuer,
       app_id: appContext.app_id,
@@ -241,8 +229,9 @@ export async function collectWhoami(options = {}) {
   }
 
   try {
-    const sessionHost = active?.session?.host_origin || '';
-    const loader = options.contextLoader || ((token) => sessionHost ? localStudioContext(sessionHost, token, options.fetchImpl) : getJson('/api/sdk/context', {
+    // Account identity and token permissions belong to the PLATFORM issuer,
+    // never the selected app host. The app host is for app resources only.
+    const loader = options.contextLoader || ((token) => getJson('/api/sdk/context', {
       env,
       home: options.home,
       bearer: token,
@@ -443,7 +432,7 @@ export function renderWhoami(status) {
   for (const row of status.provider_credentials || []) {
     const state = row.configured ? 'available' : row.error ? `blocked (${row.error})` : 'not configured';
     const source = row.source ? ` · ${row.source}` : '';
-    const label = row.provider === 'inneranimalmedia' ? 'inneranimalmedia (API key)' : String(row.provider);
+    const label = row.provider === 'agentsam' ? 'AgentSam (account key)' : row.provider === 'agentsam-bridge' ? 'AgentSam (service key)' : String(row.provider);
     lines.push(`  ${label.padEnd(28)} ${state}${source}`);
   }
   lines.push('');

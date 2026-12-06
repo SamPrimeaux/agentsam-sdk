@@ -4,8 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { runEnv } from '../../src/commands/env.js';
-import { ensureAgentEnvLoader, renderEnvShellExports, setProviderCredential } from '../../src/lib/provider-credentials.js';
+import { ensureAgentEnvLoader, renderEnvShellExports, setProviderCredential, resolveProviderCredential } from '../../src/lib/provider-credentials.js';
 import { runApiKey } from '../../src/commands/api-key.js';
+import { studioRequest, StudioRequestError } from '../../src/lib/studio-client.js';
 import { collectWhoami } from '../../src/commands/whoami.js';
 
 function tmpHome() {
@@ -29,7 +30,7 @@ test('env boot-line prints source load-agent-env without provider args', async (
 
 test('env shell emits exports from vault without requiring ambient AGENTSAM_API_KEY', async () => {
   const home = tmpHome();
-  setProviderCredential('inneranimalmedia', 'aak_testsecretvalue1234567890abcdef', {
+  setProviderCredential('agentsam', 'aak_testsecretvalue1234567890abcdef', {
     home,
     disableOsStore: true,
   });
@@ -39,7 +40,17 @@ test('env shell emits exports from vault without requiring ambient AGENTSAM_API_
     write: () => {},
   });
   assert.match(result.script, /export AGENTSAM_API_KEY=/);
-  assert.ok(result.providers.includes('inneranimalmedia'));
+  assert.ok(result.providers.includes('agentsam'));
+});
+
+test('service credentials use the existing AGENTSAM_BRIDGE_KEY slot without replacing the account key', async () => {
+  const home = tmpHome();
+  setProviderCredential('agentsam', 'aak_account_secret_value_123456789', { home, disableOsStore: true });
+  setProviderCredential('agentsam-bridge', 'brk_service_secret_value_123456789', { home, disableOsStore: true });
+  const result = await runEnv(['shell', '--profile', 'default'], { home, env: {}, write: () => {} });
+  assert.match(result.script, /export AGENTSAM_API_KEY=/);
+  assert.match(result.script, /export AGENTSAM_BRIDGE_KEY=/);
+  assert.deepEqual(new Set(result.providers), new Set(['agentsam', 'agentsam-bridge']));
 });
 
 test('renderEnvShellExports prefers vault over empty ambient env', () => {
@@ -60,16 +71,107 @@ test('api-key create stores secret via host mint response', async () => {
     env: {},
     disableOsStore: true,
     authorityLoader: async () => ({ value: 'oauth_session_token', kind: 'browser_oauth', source: 'test' }),
-    postJsonImpl: async () => ({
+    studioRequestImpl: async (route, request) => {
+      assert.equal(route, '/api/vault/credentials');
+      assert.equal(request.method, 'POST');
+      assert.equal(request.authorityMode, 'session');
+      return ({
       ok: true,
       credential: { id: 'aakcred_1', name: 'Test Mac', prefix: 'aak_abc…', scopes: ['account:read'] },
       secret_once: 'aak_mintedsecretvalue1234567890abcd',
-    }),
+    });
+    },
     write: () => {},
   });
   assert.equal(result.ok, true);
   assert.equal(result.activated, true);
   assert.equal(result.credential.prefix, 'aak_abc…');
+});
+
+test('api-key service creation supports resource subjects and defaults to one-time display', async () => {
+  const home = tmpHome();
+  let body;
+  const result = await runApiKey([
+    'create', '--kind', 'service', '--client-type', 'agent',
+    '--subject-type', 'connection', '--subject-id', 'conn_123',
+    '--scope', 'terminal.manage', '--json',
+  ], {
+    home,
+    env: {},
+    authorityLoader: async () => ({ value: 'oauth_session_token', kind: 'browser_oauth', source: 'test' }),
+    studioRequestImpl: async (route, request) => {
+      assert.equal(route, '/api/vault/credentials');
+      assert.equal(request.method, 'POST');
+      assert.equal(request.authorityMode, 'session');
+      body = request.body;
+      return {
+        ok: true,
+        credential: { id: 'brkcred_1', kind: 'service', subject_type: 'connection', subject_id: 'conn_123', prefix: 'brk_abc…', scopes: ['terminal.manage'] },
+        secret_once: 'brk_mintedsecretvalue1234567890abcd',
+      };
+    },
+    write: () => {},
+  });
+  assert.equal(body.subject_type, 'connection');
+  assert.equal(body.subject_id, 'conn_123');
+  assert.equal(body.client_type, 'agent');
+  assert.deepEqual(body.scopes, ['terminal.manage']);
+  assert.equal(result.storage, 'none');
+  assert.equal(result.activated, false);
+  assert.equal(result.secret_once, 'brk_mintedsecretvalue1234567890abcd');
+});
+
+test('api-key rejects a resource-bound service key without its subject ID and rejects wildcard service scopes', async () => {
+  await assert.rejects(runApiKey(['create', '--kind', 'service', '--subject-type', 'instance'], { write: () => {} }), /require --subject-id/);
+  await assert.rejects(runApiKey(['create', '--kind', 'service', '--permissions', 'all'], { write: () => {} }), /explicit --scope values/);
+});
+
+test('api-key rotate requires the selected credential and does not silently choose another active key', async () => {
+  const home = tmpHome();
+  const result = await runApiKey(['rotate', '--id', 'brkcred_1', '--json'], {
+    home,
+    env: {},
+    authorityLoader: async () => ({ value: 'oauth_session_token', kind: 'browser_oauth', source: 'test' }),
+    studioRequestImpl: async (route, request) => {
+      if (route === '/api/vault/credentials' && request.method === 'GET') {
+        return { credentials: [{ id: 'brkcred_1', kind: 'service', prefix: 'brk_old…', status: 'active' }, { id: 'brkcred_2', kind: 'service', prefix: 'brk_other…', status: 'active' }] };
+      }
+      assert.equal(route, '/api/vault/credentials/brkcred_1/rotate');
+      assert.equal(request.method, 'POST');
+      return { credential: { id: 'brkcred_new', kind: 'service', prefix: 'brk_new…' }, secret_once: 'brk_rotatedsecretvalue1234567890' };
+    },
+    write: () => {},
+  });
+  assert.equal(result.storage, 'none');
+  assert.equal(result.secret_once, 'brk_rotatedsecretvalue1234567890');
+});
+
+test('api-key revoke clears only the matching locally stored account key', async () => {
+  const home = tmpHome();
+  const previous = process.env.AGENTSAM_API_KEY;
+  try {
+    const secret = 'aak_revoke_this_local_credential_123456789';
+    setProviderCredential('agentsam', secret, { home, disableOsStore: true });
+    const result = await runApiKey(['revoke', '--id', 'aakcred_revoke', '--json'], {
+      home,
+      env: {},
+      authorityLoader: async () => ({ value: 'oauth_session_token', kind: 'browser_oauth', source: 'test' }),
+      studioRequestImpl: async (route, request) => {
+        if (route === '/api/vault/credentials' && request.method === 'GET') {
+          return { credentials: [{ id: 'aakcred_revoke', kind: 'account', prefix: `${secret.slice(0, 10)}…`, status: 'active' }] };
+        }
+        assert.equal(route, '/api/vault/credentials/aakcred_revoke');
+        assert.equal(request.method, 'DELETE');
+        return { ok: true };
+      },
+      write: () => {},
+    });
+    assert.equal(result.local_credential_cleared, true);
+    assert.equal(resolveProviderCredential('agentsam', { home, env: {} }).configured, false);
+  } finally {
+    if (previous === undefined) delete process.env.AGENTSAM_API_KEY;
+    else process.env.AGENTSAM_API_KEY = previous;
+  }
 });
 
 test('whoami surfaces tokenPermissions and authType from context', async () => {
@@ -101,6 +203,57 @@ test('whoami surfaces tokenPermissions and authType from context', async () => {
   assert.deepEqual(status.tokenPermissions, ['account:read', 'repository:read', 'models:invoke']);
   assert.equal(status.credential.name, 'dev-machine');
   assert.doesNotMatch(JSON.stringify(status), /aak_presented/);
+});
+
+
+
+test('Studio requests use the selected app host and the requested existing authority', async () => {
+  let captured;
+  const result = await studioRequest('/api/machines', {
+    method: 'POST',
+    body: { name: 'Build VM' },
+    env: {},
+    home: tmpHome(),
+    authorityMode: 'account',
+    hostOrigin: 'https://studio.example.test',
+    authorityLoader: async (options) => {
+      assert.equal(options.browserSessionOnly, undefined);
+      return { value: 'aak_account_key', kind: 'agentsam_api_key' };
+    },
+    fetchImpl: async (url, init) => {
+      captured = { url: String(url), init };
+      return Response.json({ ok: true });
+    },
+  });
+  assert.deepEqual(result, { ok: true });
+  assert.equal(captured.url, 'https://studio.example.test/api/machines');
+  assert.equal(captured.init.headers.authorization, 'Bearer aak_account_key');
+  assert.deepEqual(JSON.parse(captured.init.body), { name: 'Build VM' });
+});
+
+test('interactive Studio administration uses the browser session host, not the platform issuer', async () => {
+  let captured;
+  await studioRequest('/api/vault/credentials', {
+    method: 'GET', env: {}, home: tmpHome(),
+    authorityLoader: async (options) => {
+      assert.equal(options.browserSessionOnly, true);
+      return { value: 'browser_session_token', session: { host_origin: 'https://signed-in-studio.test' } };
+    },
+    fetchImpl: async (url, init) => {
+      captured = { url: String(url), init };
+      return Response.json({ ok: true, credentials: [] });
+    },
+  });
+  assert.equal(captured.url, 'https://signed-in-studio.test/api/vault/credentials');
+  assert.equal(captured.init.headers.authorization, 'Bearer browser_session_token');
+});
+
+test('bridge requests reject existing terminal connection credentials rather than reclassifying them', async () => {
+  await assert.rejects(studioRequest('/api/machines', {
+    env: { AGENTSAM_BRIDGE_KEY: 'agsc_terminal_connection_secret' },
+    authorityMode: 'bridge',
+    hostOrigin: 'https://studio.example.test',
+  }), (error) => error instanceof StudioRequestError && error.status === 401);
 });
 
 test('repository does not normalize AGENTSAM_DEFAULT_APP', () => {

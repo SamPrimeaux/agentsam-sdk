@@ -104,7 +104,6 @@ import { handleAnalyticsQueryRequest } from "./analytics-query-service.js";
 import {
   mintStudioCredential,
   listStudioCredentials,
-  SERVICE_CREDENTIAL_CAPABILITIES,
   rotateStudioCredential,
   revokeStudioCredential,
 } from "./agentsam-credentials-mint.js";
@@ -492,8 +491,15 @@ async function handleCreate(env, accountId, body) {
 
   if (!service) return json({ ok: false, error: "service_name required" }, 400);
   if (!value || value.length < 8) return json({ ok: false, error: "value too short" }, 400);
-  const known = await env.DB.prepare("SELECT 1 AS ok FROM agentsam_service_registry WHERE service_name = ?").bind(service).first();
+  const known = await env.DB.prepare(
+    "SELECT kind, metadata_json FROM agentsam_service_registry WHERE service_name = ?",
+  ).bind(service).first();
   if (!known) return json({ ok: false, error: "provider_not_available" }, 400);
+  let serviceMetadata = {};
+  try { serviceMetadata = JSON.parse(String(known.metadata_json || "{}")); } catch { serviceMetadata = {}; }
+  if (serviceMetadata.credential_storage === "agentsam_api_credentials" || serviceMetadata.credential_kind === "agentsam_api_credential") {
+    return json({ ok: false, error: "use_agentsam_api_credential_manager" }, 409);
+  }
 
   // AAD must match decrypt sites exactly: `${accountId}:${service_name}:${secret_name}`.
   const aad = `${accountId}:${service}:${name}`;
@@ -2616,7 +2622,11 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
       }
     }
 
-    // Vault + mint: session or bridge. Session account wins over X-User-Id.
+    // Vault + credential provisioning is authorized by an interactive user
+    // session or the trusted platform bridge. Resolve the canonical account
+    // separately from the authenticated user principal; never store auth_users.id
+    // in agentsam_api_credentials.account_id. Session identity always wins over
+    // a bridge-supplied X-User-Id.
     const sessionId = await sessionUser();
     const gate = await requireStudioBridgeKey(request, env, { allowServiceCredential: false });
     if (!sessionId && !gate.ok) {
@@ -2624,9 +2634,14 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
 
     const headerUser = (request.headers.get("x-user-id") || "").trim();
-    const userId = sessionId || headerUser;
+    const actorId = sessionId || (gate.ok ? headerUser : "");
+    const userId = sessionId
+      ? await sessionAccount()
+      : gate.ok
+        ? gate.accountId || (headerUser ? await resolveStudioAccountIdForUser(env.DB, headerUser) : null)
+        : null;
     if (!userId || userId.length < 3) {
-      return json({ ok: false, error: "account_id required (session or X-User-Id)" }, 400, headers);
+      return json({ ok: false, error: "authenticated_account_required" }, 401, headers);
     }
 
     try {
@@ -2686,15 +2701,23 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
 
       if (url.pathname === "/api/vault/credentials" && request.method === "POST") {
         const body = await request.json().catch(() => ({}));
-        const kind =
-          String(body.kind || body.owner || "").trim().toLowerCase() === "service"
-            ? "service"
-            : "account";
+        const rawKind = String(body.kind || body.owner || "account").trim().toLowerCase();
+        if (!['account', 'service'].includes(rawKind)) {
+          return json({ ok: false, error: "credential_kind_invalid" }, 400, headers);
+        }
+        const kind = rawKind;
+        const exp = String(body.expiration || body.expires || "never").trim().toLowerCase();
         let expiresAtUnix = null;
-        const exp = String(body.expiration || body.expires || "").trim().toLowerCase();
         if (exp === "30d" || exp === "30 days") expiresAtUnix = Math.floor(Date.now() / 1000) + 30 * 86400;
         else if (exp === "90d" || exp === "90 days") expiresAtUnix = Math.floor(Date.now() / 1000) + 90 * 86400;
         else if (exp === "1y" || exp === "1 year") expiresAtUnix = Math.floor(Date.now() / 1000) + 365 * 86400;
+        else if (exp !== "never" && exp !== "") {
+          const suppliedUnix = Number(body.expires_at_unix);
+          if (!Number.isFinite(suppliedUnix) || suppliedUnix <= 0) {
+            return json({ ok: false, error: "credential_expiration_invalid" }, 400, headers);
+          }
+          expiresAtUnix = Math.floor(suppliedUnix);
+        }
         let minted;
         try {
           minted = await mintStudioCredential(env, {
@@ -2702,14 +2725,16 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
             kind,
             name: body.name || body.label || "",
             clientType: body.client_type || body.clientType,
+            subjectType: body.subject_type || body.subjectType,
+            subjectId: body.subject_id || body.subjectId,
             expiresAtUnix,
             scopes: Array.isArray(body.scopes) ? body.scopes : undefined,
             permissions: body.permissions,
-            mintedBy: STUDIO_VAULT_ACTOR,
+            mintedBy: actorId || STUDIO_VAULT_ACTOR,
           });
         } catch (error) {
           const message = String(error && error.message ? error.message : error);
-          if (/^(scopes_required|unknown_scopes:|no_read_only_capabilities|service_wildcard_forbidden)/.test(message)) {
+          if (/^(scopes_required|unknown_scopes:|no_read_only_capabilities|service_wildcard_forbidden|credential_kind_invalid|credential_client_type_invalid|credential_subject_type_invalid|credential_subject_id_required|credential_subject_account_mismatch|credential_subject_not_found|account_credential_subject_must_be_account)/.test(message)) {
             return json({ ok: false, error: message.split(":")[0], detail: message }, 400, headers);
           }
           throw error;
@@ -2719,13 +2744,16 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
             ok: true,
             credential: {
               id: minted.id,
+              account_id: minted.account_id,
               name: minted.name,
               kind: minted.kind,
+              authority_type: minted.authority_type,
               env: minted.env,
               prefix: minted.prefix,
               client_type: minted.client_type,
               subject_type: minted.subject_type,
               subject_id: minted.subject_id,
+              minted_by: minted.minted_by,
               rotated_from: minted.rotated_from,
               created_at_unix: minted.created_at_unix,
               expires_at_unix: minted.expires_at_unix,
@@ -2743,11 +2771,10 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const { results } = await env.DB.prepare(
           "SELECT capability_key, domain, verb, description, is_mutating FROM agentsam_capabilities WHERE is_active = 1 ORDER BY domain, verb",
         ).all();
-        const serviceSupported = new Set(SERVICE_CREDENTIAL_CAPABILITIES);
-        const capabilities = (results || []).map((item) => ({
-          ...item,
-          service_supported: serviceSupported.has(item.capability_key),
-        }));
+        // The active capability registry is the single scope catalog for both
+        // delegated and service credentials. Service keys still require explicit
+        // scopes and cannot receive the account wildcard.
+        const capabilities = (results || []).map((item) => ({ ...item, service_supported: true }));
         return json({ ok: true, capabilities }, 200, headers);
       }
 
@@ -2761,18 +2788,22 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           const minted = await rotateStudioCredential(env, {
             accountId: userId,
             credentialId: decodeURIComponent(rotateId),
+            mintedBy: actorId || STUDIO_VAULT_ACTOR,
           });
           return json({
             ok: true,
             credential: {
               id: minted.id,
+              account_id: minted.account_id,
               name: minted.name,
               kind: minted.kind,
+              authority_type: minted.authority_type,
               env: minted.env,
               prefix: minted.prefix,
               client_type: minted.client_type,
               subject_type: minted.subject_type,
               subject_id: minted.subject_id,
+              minted_by: minted.minted_by,
               rotated_from: minted.rotated_from,
               created_at_unix: minted.created_at_unix,
               expires_at_unix: minted.expires_at_unix,

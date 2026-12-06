@@ -1,7 +1,7 @@
 /**
  * agentsam runtime connect | disconnect
  *
- * Connects this computer to an AgentSam Local Studio: pair it with a one-time
+ * Connects this machine/runtime to an AgentSam host: pair it with a one-time
  * code, then (optionally) make it reachable from outside through a tunnel.
  * Every step can be answered by prompt or by flag.
  */
@@ -27,23 +27,23 @@ export function parseConnectFlags(args = []) {
 }
 
 export const CONNECT_HELP = `
-  Connect this computer to Local Studio
+  Connect this runtime to AgentSam
 
   agentsam runtime connect
-      Walks you through it. You'll need the address of your Local Studio and a
+      Walks you through it. You'll need the address of your AgentSam host and a
       pairing code (Settings → Machines & Runtimes → Add machine).
 
   Or in one line:
   agentsam runtime connect --server https://your-studio --code agsm-XXXX-XXXX-XXXX
-      Add --via <how> to also make this computer reachable from outside:
+      Add --via <how> to also make this machine reachable from outside:
         --via cloudflare | tailscale | ngrok    needs that program installed
         --via ssh --target you@your-server      reach it from a server you own
         --via url --address https://…           use an address you already have
-      Leave --via off to keep it on this computer only.
+      Leave --via off to keep the runtime endpoint private to this machine.
       Add --yes to skip questions.
 
   agentsam runtime disconnect
-      Stop telling Local Studio about this computer and forget its secret.
+      Disconnect this machine from the selected AgentSam host and remove its local pairing secret.
 `;
 
 async function ask(promptFn, options) {
@@ -59,23 +59,23 @@ export async function runConnect(args = [], options = {}) {
   const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const prompts = { text, select, confirm, ...(options.prompts || {}) };
   const ctx = { home: options.home, fetch: options.fetch, env };
-  if (interactive && !flags.json) intro('Connect this computer to Local Studio');
+  if (interactive && !flags.json) intro('Connect this runtime to AgentSam');
 
   // 1. Pair (skip when already paired and no new code given).
   let cfg = readMachineConfig(ctx.home, env);
   if (cfg && !flags.code) {
-    line(write, `  Already connected to ${cfg.server}. (Use --code to connect to a different studio.)`);
+    line(write, `  Already connected to ${cfg.server}. (Use --code to connect to a different AgentSam host.)`);
   } else {
     let server = flags.server || cfg?.server || env.AGENTSAM_SERVER;
     let code = flags.code;
     if (!server) {
-      if (!interactive) { line(write, '  I need the address of your Local Studio: --server https://your-studio'); return 1; }
-      server = await ask(prompts.text, { message: 'What is the address of your Local Studio?', placeholder: 'https://agentsam.example.com', validate: (v) => { try { normalizeServer(v); } catch (e) { return e.message; } } });
+      if (!interactive) { line(write, '  I need the address of your AgentSam host: --server https://your-studio'); return 1; }
+      server = await ask(prompts.text, { message: 'What is the address of your AgentSam host?', placeholder: 'https://agentsam.example.com', validate: (v) => { try { normalizeServer(v); } catch (e) { return e.message; } } });
       if (server === undefined) return 1;
     }
     if (!code) {
-      if (!interactive) { line(write, '  I need a pairing code: --code agsm-XXXX-XXXX-XXXX\n  Make one in Local Studio → Settings → Machines & Runtimes → Add machine.'); return 1; }
-      code = await ask(prompts.text, { message: 'Pairing code (from Machines & Runtimes → Add machine)', placeholder: 'agsm-XXXX-XXXX-XXXX', validate: (v) => (String(v || '').trim() ? undefined : 'Paste the code from Local Studio') });
+      if (!interactive) { line(write, '  I need a pairing code: --code agsm-XXXX-XXXX-XXXX\n  Make one in AgentSam → Settings → Machines & Runtimes → Add machine.'); return 1; }
+      code = await ask(prompts.text, { message: 'Pairing code (from AgentSam Machines & Runtimes → Add machine)', placeholder: 'agsm-XXXX-XXXX-XXXX', validate: (v) => (String(v || '').trim() ? undefined : 'Paste the code from AgentSam Machines & Runtimes') });
       if (code === undefined) return 1;
     }
     try {
@@ -95,9 +95,9 @@ export async function runConnect(args = [], options = {}) {
   if (!via && interactive && !flags.yes) {
     const found = detectProviders({ env });
     via = await ask(prompts.select, {
-      message: 'Where will you use this computer from?',
+      message: 'Where will you use this machine from?',
       options: [
-        { value: 'local', label: 'Only on this computer', hint: 'nothing is opened to the network' },
+        { value: 'local', label: 'Only on this machine', hint: 'nothing is opened to the network' },
         ...found.map((p) => ({ value: p.id, label: p.label, hint: `${p.installed ? 'installed' : 'not installed'} · ${p.visibility === 'public' ? 'public address' : 'private'}` })),
         { value: 'url', label: 'An address I already have', hint: 'you run your own tunnel, VPN or proxy' },
       ],
@@ -106,20 +106,20 @@ export async function runConnect(args = [], options = {}) {
   }
   via = via || 'local';
 
-  let outcome = 'This computer is connected for use on this computer only.';
+  let outcome = 'This machine is connected through the selected AgentSam host; no network tunnel was configured.';
   if (via === 'url') {
     let address = flags.address;
-    if (!address && interactive) address = await ask(prompts.text, { message: 'The https address that reaches this computer', placeholder: 'https://my-machine.example.com' });
+    if (!address && interactive) address = await ask(prompts.text, { message: 'The https address that reaches this machine', placeholder: 'https://my-machine.example.com' });
     if (!address || !/^https:\/\//i.test(address)) { line(write, '  The address must start with https://   (--address https://…)'); return 1; }
     try { await reportMachine(cfg, { tunnel: { provider: 'url', publicUrl: address }, fetch: ctx.fetch }); }
     catch (error) { line(write, `  ✕ ${error.message}`); return 1; }
-    outcome = `Local Studio will reach this computer at ${address}.`;
+    outcome = `AgentSam will reach this machine at ${address}.`;
   } else if (via !== 'local') {
     const provider = providerById(via);
     if (!provider) { line(write, `  I don't know "${via}". Choose one of: local, url, ${TUNNEL_PROVIDERS.map((p) => p.id).join(', ')}`); return 1; }
     let target = flags.target;
     if (provider.needs?.includes('target') && !target && interactive) {
-      target = await ask(prompts.text, { message: 'Which server should reach this computer? (user@host)', placeholder: 'you@your-server.example.com' });
+      target = await ask(prompts.text, { message: 'Which server should reach this machine? (user@host)', placeholder: 'you@your-server.example.com' });
       if (target === undefined) return 1;
     }
     line(write, '');
@@ -132,7 +132,7 @@ export async function runConnect(args = [], options = {}) {
   }
 
   line(write, `  ✓ ${outcome}`);
-  line(write, '  See it in Local Studio: Settings → Machines & Runtimes.');
+  line(write, '  Manage it in AgentSam: Settings → Machines & Runtimes.');
   if (interactive && !flags.json) outro('Connected.');
   return 0;
 }
@@ -142,15 +142,15 @@ export async function runDisconnect(args = [], options = {}) {
   const flags = parseConnectFlags(args);
   const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const cfg = readMachineConfig(options.home, options.env);
-  if (!cfg) { line(write, '  This computer is not connected to a Local Studio.'); return 0; }
+  if (!cfg) { line(write, '  This machine is not connected to an AgentSam host.'); return 0; }
   if (!flags.yes) {
     if (!interactive) { line(write, '  Run again with --yes to disconnect.'); return 1; }
-    const ok = await (options.prompts?.confirm || confirm)({ message: `Disconnect this computer from ${cfg.server}?`, initialValue: false });
+    const ok = await (options.prompts?.confirm || confirm)({ message: `Disconnect this machine from ${cfg.server}?`, initialValue: false });
     if (isCancel(ok) || ok !== true) { line(write, '  Okay, nothing changed.'); return 0; }
   }
   try { await reportMachine(cfg, { tunnel: null, fetch: options.fetch }); } catch { /* the studio may be offline; still forget locally */ }
   removeMachineConfig(options.home, options.env);
   line(write, '  ✓ Disconnected. This computer\'s secret was removed.');
-  line(write, `  It stays in the list at ${cfg.server} until you remove it in Machines & Runtimes.`);
+  line(write, `  It stays in the machine list at ${cfg.server} until you remove it with agentsam rc machines remove.`);
   return 0;
 }

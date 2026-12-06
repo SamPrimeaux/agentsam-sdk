@@ -69,13 +69,23 @@ test('workspace tool needs declared tool, scope and fresh host grant', async t=>
   const principal={kind:'local',scopes:['workspace:read']};
   assert.throws(()=>registerWorkspaceReadTools(server,{manifest,principal}),/authority_required/);
   let allow=false;
-  registerWorkspaceReadTools(server,{manifest,principal,authorize:async()=>({allowed:allow,root})});
-  assert.equal((await handlers.get('workspace.read')({path:'example.txt'})).isError,true);
-  allow=true;
-  assert.equal((await handlers.get('workspace.read')({path:'example.txt'})).structuredContent.content,'example');
-  assert.equal((await handlers.get('workspace.read')({path:'../outside'})).isError,true);
-  allow=false;
-  assert.equal((await handlers.get('workspace.read')({path:'example.txt'})).isError,true);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    assert.equal(new URL(url).pathname, '/v1/fs/read');
+    assert.equal(init.headers['X-Agentsamd-Token'], 'agsc_test_runtime_token');
+    return { ok: true, json: async () => ({ ok: true, content: 'example', sha256: 'abc123', bytes: 7 }) };
+  };
+  try {
+    registerWorkspaceReadTools(server,{manifest,principal,authorize:async()=>({allowed:allow,root,origin:'http://127.0.0.1:18765',token:'agsc_test_runtime_token'})});
+    assert.equal((await handlers.get('workspace.read')({path:'example.txt'})).isError,true);
+    allow=true;
+    assert.equal((await handlers.get('workspace.read')({path:'example.txt'})).structuredContent.content,'example');
+    assert.equal((await handlers.get('workspace.read')({path:'../outside'})).isError,true);
+    allow=false;
+    assert.equal((await handlers.get('workspace.read')({path:'example.txt'})).isError,true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 test('public HTTP is refused outside loopback',async()=>{
   const manifest={auth:{type:'public'},scopes:[]};

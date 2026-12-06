@@ -305,11 +305,11 @@ function mapSettingsCredential(row: any): SettingsCredential {
     kind, status, trackingId: prefix, secretPreview: prefix,
     created: unixDate(Number(row.created_at_unix || 0)), expires: unixDate(expiresAtUnix),
     lastUsed: unixDate(row.last_used_at_unix == null ? null : Number(row.last_used_at_unix)),
-    createdBy: "Account owner", permissions: scopes.includes("*") ? "All permissions" : String(scopes.length) + " permissions",
+    createdBy: String(row.minted_by || "System"), permissions: scopes.includes("*") ? "All permissions" : String(scopes.length) + " permissions",
     monthlySpend: "—", prefix, env: row.env || (kind === "service" ? "AGENTSAM_BRIDGE_KEY" : "AGENTSAM_API_KEY"),
     authorityType: row.authority_type || (kind === "service" ? "service" : "delegated"),
     clientType: row.client_type || "cli", subjectType: row.subject_type || "account",
-    subjectId: row.subject_id || "", scopes,
+    subjectId: row.subject_id || "", mintedBy: row.minted_by || undefined, scopes,
     createdAtUnix: Number(row.created_at_unix || 0), expiresAtUnix,
     lastUsedAtUnix: row.last_used_at_unix == null ? null : Number(row.last_used_at_unix),
     rotatedFrom: row.rotated_from || null,
@@ -860,6 +860,7 @@ export const localStudioSettingsHost: SettingsHost = {
       "/api/vault/credentials","POST",{
         kind:input.kind,name:input.name,expiration:input.expiration,permissions:input.access,
         scopes:input.scopes,client_type:input.clientType,
+        subject_type:input.subjectType || "account",subject_id:input.subjectId,
       });
     return {credential:mapSettingsCredential(result.credential),secretOnce:result.secret_once,env:result.env};
   },

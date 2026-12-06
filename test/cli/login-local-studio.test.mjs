@@ -46,7 +46,7 @@ async function fakeStudio() {
   return { origin: `http://127.0.0.1:${server.address().port}`, seen, close: () => new Promise((r) => server.close(r)) };
 }
 
-test('agentsam login signs in through the Local Studio host via native handoff, with no platform issuer', async () => {
+test('agentsam login uses the Local Studio native handoff and preserves the host-bound browser session', async () => {
   const studio = await fakeStudio();
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-login-'));
   try {
@@ -63,9 +63,23 @@ test('agentsam login signs in through the Local Studio host via native handoff, 
     assert.equal(readAccountSession({ home }).host_origin, studio.origin);
 
     // whoami resolves identity from the session's own host, not a platform issuer.
-    const who = await collectWhoami({ home, env: {}, discoverRemote: false });
-    assert.equal(studio.seen.bearerOnMe, 'Bearer sess_fixture');
+    const who = await collectWhoami({
+      home, env: {}, discoverRemote: false,
+      // Identity context is read from the configured account issuer, not the app host.
+      contextLoader: async (token) => {
+        assert.equal(token, 'sess_fixture');
+        return {
+          auth_type: 'agentsam_browser_oauth',
+          user_id: 'usr_1',
+          account_id: 'acct_1',
+          email: 'user@example.test',
+          token_permissions: [],
+        };
+      },
+    });
     assert.equal(who.active_auth?.kind, 'agentsam_browser_oauth');
+    assert.equal(who.identity?.user_id, 'usr_1');
+    assert.equal(who.account?.id, 'acct_1');
   } finally {
     await studio.close(); fs.rmSync(home, { recursive: true, force: true });
   }

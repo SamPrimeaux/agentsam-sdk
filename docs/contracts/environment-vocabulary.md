@@ -1,7 +1,7 @@
 # Environment vocabulary
 
-**Authority:** `agentsam-sdk`  
-**Companion:** [`docs/AUTH_IDENTITY_CONTRACT.md`](../AUTH_IDENTITY_CONTRACT.md) · `packages/identity/src/contracts/auth-config.js`  
+**Authority:** `agentsam-sdk`
+**Companion:** [`docs/AUTH_IDENTITY_CONTRACT.md`](../AUTH_IDENTITY_CONTRACT.md) · `packages/identity/src/contracts/auth-config.js`
 **Rule:** names and classification only. Never log or document secret values. Do not remove aliases until call-site audit clears them.
 
 This document is the law for env naming across AgentSam CLI, Local Studio, Identity, and Vault. It exists so sessions stop inventing tribal aliases.
@@ -14,8 +14,8 @@ This document is the law for env naming across AgentSam CLI, Local Studio, Ident
 
 | Lane | Variables | Who it authenticates | Used by |
 | --- | --- | --- | --- |
-| **Account / platform** | `AGENTSAM_API_KEY` | The human (or delegated account) using AgentSam | CLI, SDK, Local Studio user work |
-| **Machine / bridge** | `AGENTSAM_BRIDGE_KEY` | A worker, VM, ExecOS front-door, or CI host talking to AgentSam infrastructure | Workers, iam-tunnel agents, CAD/build services |
+| **Account / platform** | `AGENTSAM_API_KEY` (`aak_*`) | Delegated account authority owned by `accounts.id` | CLI, SDK and account-scoped API calls |
+| **Bridge / service / connection** | `AGENTSAM_BRIDGE_KEY` | Existing bridge slot: `brk_*` service key in SDK callers, `agsc_*` connection secret in an ExecOS profile, or the existing static secret in a Worker environment | Existing service, machine-connection and Worker-to-Worker paths; each verifier remains context-specific |
 | **OAuth app (Identity)** | `IAM_CLIENT_ID`, `IAM_CLIENT_SECRET`, `IAM_OAUTH_ISSUER` (+ compat `IAM_ORIGIN`) | An installation as a client of an explicitly configured remote identity authority | Hosted/customer Worker or other remote-identity adapter; **not required by portable Local Studio desktop** |
 
 Provider API keys (`OPENAI_*`, `CLOUDFLARE_API_TOKEN`, …) are a **fourth** lane: external vendor credentials managed by vault/Connections — never aliases of the three lanes above.
@@ -31,15 +31,15 @@ On User 123's machine:
     → loads THEIR account credential and applicable Identity configuration
        from THEIR keychain/vault (never another user's home)
      ↓
-User 123 runs `agentsam terminal enroll … --pair`
+User 123 runs `agentsam terminal enroll … --pair` (ExecOS terminal lifecycle; AgentSam RC is `agentsam rc machines …`)
      → AGENTSAM_BRIDGE_KEY written for ONE terminal_connection
        into ~/.execos/profiles/<instance_id>.env on THAT machine
      ↓
 User 123 connects Cloudflare / GitHub / GCP / models as Provider Connections
 ```
 
-`AGENTSAM_API_KEY` = “what can *this account* do on AgentSam.”  
-`AGENTSAM_BRIDGE_KEY` = “what can *this enrolled machine connection* prove to ExecOS/IAM” (one `terminal_connection`; `IAM_CONNECTION_KEY` retired).  
+`AGENTSAM_API_KEY` (`aak_*`) = “what can this account do on AgentSam.”
+`AGENTSAM_BRIDGE_KEY` keeps its existing context-specific role: `brk_*` service credential for SDK callers, `agsc_*` secret for one `terminal_connection` in an ExecOS profile, and the existing static secret in a Worker environment for trusted Worker-to-Worker calls. The `tcc_*` value is the terminal credential row ID, not the raw secret prefix. Do not introduce replacement environment variables or merge these existing verification paths.
 `IAM_CLIENT_ID` + `IAM_OAUTH_ISSUER` = platform Identity wiring so User 123’s CLI/app can talk to our issuer (plus `IAM_CLIENT_SECRET` only on server/workers).
 
 #### `load-agent-env.sh` vs `env.d/inneranimalmedia.env`
@@ -65,7 +65,7 @@ These are **parallel authority systems**. Do not rename Google `KEY_ORIGIN` fiel
 | GCP SA `SYSTEM_MANAGED` key | Google | Google IAM | Google runtime for that SA | stays `GOOGLE_PROVIDED` |
 | GCP SA `USER_MANAGED` JSON key | Google (operator-downloaded) | whoever stored the JSON | That SA via private key file | stays `GOOGLE_PROVIDED` — prefer delete/rotate |
 
-**Product UI may show a unified inventory table** with an AgentSam overlay column (`agentsam_origin_label`).  
+**Product UI may show a unified inventory table** with an AgentSam overlay column (`agentsam_origin_label`).
 **Google’s API metadata must remain truthful** (`GOOGLE_PROVIDED`). We never claim Google minted an InnerAnimalMedia key.
 
 How Local Studio Connections compose:
@@ -78,7 +78,7 @@ Local Studio
   └── Google Cloud connection → user's Google OAuth + discovered projects/VMs/SAs/billing
 ```
 
-`agentsam google-cloud iam service-accounts list` discovers **customer GCP** workload identities.  
+`agentsam google-cloud iam service-accounts list` discovers **customer GCP** workload identities.
 It does **not** mint `AGENTSAM_*` keys into Google IAM.
 
 See also: [`docs/contracts/google-cloud-oauth-setup.md`](./google-cloud-oauth-setup.md) for Path A (`agentsam gcloud auth login`) vs Path B (hosted `agentsam.inneranimalmedia.com` Google OAuth).
@@ -109,7 +109,7 @@ See also: [`docs/contracts/google-cloud-oauth-setup.md`](./google-cloud-oauth-se
 | `AGENTSAM_API_KEY` | same | AgentSam account | yes | user_credential / canonical | vault + keychain via `agentsam env` |
 | `IAM_API_KEY` | `AGENTSAM_API_KEY` | legacy | yes | compatibility_alias | rewrite call sites |
 | `AGENTSAM_SDK_TOKEN` / `AGENTSAM_SDK_KEY` | `AGENTSAM_API_KEY` | retired docs | yes | deprecated | docs scrub only |
-| `AGENTSAM_BRIDGE_KEY` | same | ExecOS / Worker bridge | yes | machine_credential / canonical | never alias to API key |
+| `AGENTSAM_BRIDGE_KEY` | same | Existing AgentSam bridge slot | yes | machine/service_credential / canonical | `brk_*`, `agsc_*`, or existing Worker secret by process context; never alias to account key |
 | `EXECOS_KEY` | `AGENTSAM_BRIDGE_KEY` | IAM worker envs | yes | compatibility_alias | dual-read then single |
 | `IAM_OAUTH_ISSUER` | same | Identity protocol | no | application_config / canonical | preferred issuer |
 | `IAM_ORIGIN` | `IAM_OAUTH_ISSUER` | Identity | no | compatibility_alias | fallback only |
@@ -138,9 +138,9 @@ See also: [`docs/contracts/google-cloud-oauth-setup.md`](./google-cloud-oauth-se
 
 | Credential | Expected storage |
 | --- | --- |
-| `AGENTSAM_API_KEY` | That user’s macOS Keychain / vault via `agentsam api-key create --store keychain --activate`; loaded by `source ~/.agentsam/load-agent-env.sh` |
-| `IAM_CLIENT_ID` / `IAM_OAUTH_ISSUER` | Same account profile (`--profile default` / InnerAnimalMedia provider) — platform accreditation, not shared across users |
-| `AGENTSAM_BRIDGE_KEY` | That machine’s `~/.execos/profiles/<instance_id>.env` via `agentsam terminal enroll … --pair` |
+| `AGENTSAM_API_KEY` | That user's OS keychain / encrypted AgentSam vault via `agentsam api-key create --store keychain`; loaded by `source ~/.agentsam/load-agent-env.sh` |
+| `IAM_CLIENT_ID` / `IAM_OAUTH_ISSUER` | Existing IAM client configuration for the selected installation; not a user credential and not shared as a secret |
+| `AGENTSAM_BRIDGE_KEY` | Existing bridge slot in its owning process: SDK `brk_*` credential store, ExecOS `~/.execos/profiles/<instance_id>.env` `agsc_*` connection secret, or existing Worker secret |
 | Provider API keys | Encrypted vault + OS keychain (`agentsam providers` / `agentsam env`) |
 | OAuth client secrets | Wrangler secrets / vault — never frontend bundles |
 | `gcloud` user session | Provider-owned gcloud/ADC tokens or explicitly selected AgentSam GCP OAuth connection; distinct authority stores |
@@ -154,7 +154,7 @@ AgentSam uses the **macOS Keychain** (Keychain Access / Security framework), not
 Useful flows:
 
 ```bash
-agentsam api-key create --name "$(hostname)" --store keychain --activate
+agentsam api-key create --name "$(hostname)" --store keychain
 agentsam providers   # interactive vault/keychain setup
 eval "$(agentsam env shell --profile default)"
 ```

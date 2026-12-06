@@ -31,7 +31,7 @@ const PROVIDER_ORDER = Object.freeze([
   'cursor',
   'xai',
   'cloudflare',
-  'inneranimalmedia',
+  'agentsam',
 ]);
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
@@ -52,7 +52,7 @@ export function providerChoices(options = {}) {
   });
 }
 
-async function verifyInnerAnimalMedia(credential, options = {}) {
+async function verifyAgentSam(credential, options = {}) {
   if (!credential?.configured || !credential?.value) {
     return { attempted: false, ok: false, error: credential?.error || 'credential unavailable', models: [] };
   }
@@ -78,7 +78,8 @@ async function verifyInnerAnimalMedia(credential, options = {}) {
 export async function verifyProviderCredential(provider, options = {}) {
   const id = normalizeProviderId(provider);
   const credential = resolveProviderCredential(id, options);
-  if (id === 'inneranimalmedia') return verifyInnerAnimalMedia(credential, options);
+  if (id === 'agentsam') return verifyAgentSam(credential, options);
+  if (id === 'agentsam-bridge') return { attempted: false, ok: false, error: 'service_credentials_require_a_scoped_resource_probe', models: [] };
   if (!credential.configured) {
     return { attempted: false, ok: false, error: credential.error || 'credential unavailable', models: [] };
   }
@@ -148,8 +149,8 @@ export async function validateAndSaveProviderCredential(provider, secret, option
   };
 
   let verification;
-  if (id === 'inneranimalmedia') {
-    verification = await verifyInnerAnimalMedia(tempCredential, options);
+  if (id === 'agentsam') {
+    verification = await verifyAgentSam(tempCredential, options);
   } else {
     verification = await discoverProviderModels(id, tempCredential, { fetchImpl: options.fetchImpl || fetch });
   }
