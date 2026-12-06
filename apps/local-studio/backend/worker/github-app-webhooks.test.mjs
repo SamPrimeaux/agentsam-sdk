@@ -252,13 +252,26 @@ test("GitHub App installation webhook updates permissions, suspension and reposi
   assert.equal(suspended.status, "suspended");
   assert.equal(suspended.healthStatus, "degraded");
 
+  const unsuspended = await applyGitHubInstallationWebhook({
+    DB,
+    accountId: ACCOUNT_ID,
+    pluginInstallationId: "pinst_github_test",
+    eventType: "installation",
+    action: "unsuspend",
+    payload: { installation: { id: APP_INSTALLATION_ID, suspended_at: null } },
+    now: 1796500004,
+  });
+  assert.equal(unsuspended.status, "active");
+  assert.equal(unsuspended.healthStatus, "healthy");
+
   const row = sqlite.prepare(
     "SELECT resource_scope_json FROM agentsam_plugin_installations WHERE id='pinst_github_test'",
   ).get();
   const snapshot = JSON.parse(row.resource_scope_json).github_app_installations[0];
   assert.equal(snapshot.permissions.contents, "write");
   assert.equal(snapshot.repositories.length, 2);
-  assert.equal(snapshot.status, "suspended");
+  assert.equal(snapshot.status, "active");
+  assert.equal(snapshot.suspended_at, null);
 });
 
 test("GitHub webhook verifies signatures and records a delivery once across redelivery", async t => {
@@ -323,6 +336,13 @@ test("authenticated delivery for an unmapped installation is recorded without ac
   );
   assert.equal(response.status, 202);
   assert.equal((await response.json()).reason, "github_installation_unmapped");
+  const duplicate = await handleGitHubAppWebhook(
+    webhookRequest("push", "delivery-unmapped-001", body, signature),
+    { DB, GITHUB_WEBHOOK_SECRET: SECRET },
+  );
+  assert.equal(duplicate.status, 202);
+  assert.equal((await duplicate.json()).duplicate, true);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM agentsam_webhook_events").get().count, 1);
   const row = sqlite.prepare(
     "SELECT account_id,tenant_id,status,error_code FROM agentsam_webhook_events WHERE provider='github'",
   ).get();
