@@ -126,18 +126,25 @@ test('machine controls are account-scoped and rotation requires a fresh pairing'
 
   await setMachineTunnel(env, 'acct-a', a.connectionId, { provider: 'cloudflared', publicUrl: 'https://a.trycloudflare.com' });
   const oldRef = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref;
+  sqlite.prepare("UPDATE terminal_connections SET runtime_adapter='execos_legacy' WHERE id=?").run(a.connectionId);
   const rotated = await rotateMachineCredential(env, 'acct-a', a.connectionId);
   assert.match(rotated.code, /^agsm-/);
-  assert.equal(await authenticateMachine(env, paired.credential), null);
-  assert.equal(sqlite.prepare('SELECT is_active FROM user_secrets WHERE id=?').get(oldRef).is_active, 0);
-  assert.equal(sqlite.prepare('SELECT credential_ref,is_active,endpoint_url FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref, null);
-  assert.equal(sqlite.prepare('SELECT status FROM terminal_instances WHERE id=?').get(a.instanceId).status, 'provisioning');
-  assert.equal(runtimeCalls.at(-1).url, 'https://a.trycloudflare.com/v1/auth/revoke');
-  assert.equal(runtimeCalls.at(-1).init.headers['X-Agentsamd-Token'] !== undefined, true);
+  // Pairing a replacement is non-disruptive: the old daemon remains usable
+  // until the new daemon successfully redeems the one-time code.
+  assert.deepEqual(await authenticateMachine(env, paired.credential), { accountId: 'acct-a', connectionId: a.connectionId });
+  assert.equal(sqlite.prepare('SELECT is_active FROM user_secrets WHERE id=?').get(oldRef).is_active, 1);
+  assert.equal(sqlite.prepare('SELECT credential_ref,is_active,endpoint_url FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref, oldRef);
+  assert.equal(sqlite.prepare('SELECT status FROM terminal_instances WHERE id=?').get(a.instanceId).status, 'ready');
+  assert.equal(runtimeCalls.length, 0);
 
   const rePaired = await redeemMachineEnrollment(env, { code: rotated.code, endpointUrl: 'http://127.0.0.1:7421' });
   assert.notEqual(rePaired.runtimeToken, paired.runtimeToken);
   assert.ok(await authenticateMachine(env, rePaired.credential));
+  assert.equal(await authenticateMachine(env, paired.credential), null);
+  assert.equal(sqlite.prepare('SELECT is_active FROM user_secrets WHERE id=?').get(oldRef).is_active, 0);
+  assert.equal(sqlite.prepare('SELECT runtime_adapter FROM terminal_connections WHERE id=?').get(a.connectionId).runtime_adapter, 'agentsamd');
+  assert.equal(runtimeCalls.at(-1).url, 'https://a.trycloudflare.com/v1/auth/revoke');
+  assert.equal(runtimeCalls.at(-1).init.headers['X-Agentsamd-Token'] !== undefined, true);
   await setMachineTunnel(env, 'acct-a', a.connectionId, { provider: 'cloudflared', publicUrl: 'https://a.trycloudflare.com' });
 
   const nextRef = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref;

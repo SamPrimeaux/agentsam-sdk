@@ -159,12 +159,13 @@ export async function redeemMachineEnrollment(env, input = {}) {
     .bind(now, hash, now).run();
   if (Number(claimed?.meta?.changes || 0) !== 1) fail('machine_code_invalid_or_used');
   const token = await env.DB.prepare(`
-    SELECT t.account_id,t.instance_id,t.connection_id,c.credential_ref
+    SELECT t.account_id,t.instance_id,t.connection_id,c.credential_ref,c.endpoint_url,c.runtime_adapter
       FROM terminal_enrollment_tokens t
       JOIN terminal_connections c ON c.account_id=t.account_id AND c.id=t.connection_id
      WHERE t.token_hash=? LIMIT 1`).bind(hash).first();
   if (!token?.account_id || !token?.connection_id) fail('machine_code_invalid_or_used');
 
+  const previousRuntimeToken = await resolveRuntimeToken(env, token.account_id, token.credential_ref);
   const credential = 'agsc_' + randomToken(40);
   const runtimeToken = randomHexToken(32);
   const capabilities = input.capabilities && typeof input.capabilities === 'object' && !Array.isArray(input.capabilities)
@@ -193,7 +194,7 @@ export async function redeemMachineEnrollment(env, input = {}) {
         status='ready',last_seen_at=?,updated_at=? WHERE account_id=? AND id=?`)
         .bind(text(input.hostname, 120), text(input.platform, 40), text(input.arch, 40), text(input.defaultShell, 200),
           JSON.stringify(capabilities), now, now, token.account_id, token.instance_id),
-      env.DB.prepare(`UPDATE terminal_connections SET transport=?,endpoint_url=?,credential_ref=?,auth_mode='connection_token',
+      env.DB.prepare(`UPDATE terminal_connections SET runtime_adapter='agentsamd',transport=?,endpoint_url=?,credential_ref=?,auth_mode='connection_token',
         is_active=?,health_status='unknown',health_checked_at=NULL,health_error=NULL,updated_at=? WHERE account_id=? AND id=?`)
         .bind(endpointUrl ? 'direct_https' : 'pairing', endpointUrl, runtimeCredential.credentialId,
           endpointUrl ? 1 : 0, now, token.account_id, token.connection_id),
@@ -201,6 +202,11 @@ export async function redeemMachineEnrollment(env, input = {}) {
     const deactivatePrevious = deactivateVaultCredential(env, token.account_id, token.credential_ref, now);
     if (deactivatePrevious) statements.push(deactivatePrevious);
     await env.DB.batch(statements);
+    // The new daemon is authoritative now; best-effort revoke the previous
+    // runtime token after the account-side credential swap has committed.
+    if (token.credential_ref && token.endpoint_url) {
+      await revokeRemoteRuntime(env, token.endpoint_url, previousRuntimeToken);
+    }
   } catch (error) {
     if (runtimeCredential?.credentialId) {
       try { await deactivateVaultCredential(env, token.account_id, runtimeCredential.credentialId, now)?.run(); }
@@ -293,29 +299,24 @@ export async function updateMachine(env, accountId, connectionId, patch = {}) {
   return { connectionId };
 }
 
-/** Rotate by issuing a new one-time pairing code; the daemon installs fresh credentials when it redeems it. */
+/**
+ * Issue a replacement pairing code without interrupting the currently working
+ * machine. The old runtime credential is revoked only after the new daemon
+ * successfully redeems the code and the account-side credential swap commits.
+ */
 export async function rotateMachineCredential(env, accountId, connectionId) {
   const connection = await ownedConnection(env, accountId, connectionId);
-  const runtimeToken = await resolveRuntimeToken(env, accountId, connection.credential_ref);
   const code = 'agsm-' + randomToken(4) + '-' + randomToken(4) + '-' + randomToken(4);
   const expiresAt = nowSeconds() + CODE_TTL_SECONDS;
   const now = nowSeconds();
-  const statements = [
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE terminal_enrollment_tokens SET consumed_at=?
+      WHERE account_id=? AND connection_id=? AND consumed_at IS NULL AND expires_at>?`)
+      .bind(now, accountId, connectionId, now),
     env.DB.prepare(`INSERT INTO terminal_enrollment_tokens(token_hash,account_id,instance_id,connection_id,created_by_account_id,expires_at)
       VALUES (?,?,?,?,?,?)`)
       .bind(await sha(code), accountId, connection.instance_id, connectionId, accountId, expiresAt),
-    env.DB.prepare('UPDATE terminal_connection_credentials SET revoked_at_unix=? WHERE account_id=? AND connection_id=? AND revoked_at_unix IS NULL')
-      .bind(now, accountId, connectionId),
-    env.DB.prepare(`UPDATE terminal_connections SET credential_ref=NULL,is_active=0,endpoint_url=NULL,transport='pairing',
-      health_status='unreachable',health_error='machine_repair_required',updated_at=? WHERE account_id=? AND id=?`)
-      .bind(now, accountId, connectionId),
-    env.DB.prepare(`UPDATE terminal_instances SET status='provisioning',updated_at=? WHERE account_id=? AND id=?`)
-      .bind(now, accountId, connection.instance_id),
-  ];
-  const deactivate = deactivateVaultCredential(env, accountId, connection.credential_ref, now);
-  if (deactivate) statements.push(deactivate);
-  await env.DB.batch(statements);
-  await revokeRemoteRuntime(env, connection.endpoint_url, runtimeToken);
+  ]);
   return { connectionId, instanceId: connection.instance_id, code, expiresAt };
 }
 
