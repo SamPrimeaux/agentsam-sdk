@@ -1,179 +1,181 @@
 #!/usr/bin/env node
-/** Dependency ordered AgentSam public release-train publisher; plan mode is read-only. */
+/** Publish only explicitly selected packages or packages with proven source changes. */
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
-import {findPrivateWorkspaceDependencyEdges} from './release-train-policy.mjs';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { buildPublishPlan, collectPackageManifests, verifyPackage } from '../src/commands/package.js';
 
-const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const mode=process.argv[2]||'--plan';
-if(!['--plan','--publish','--publish-local'].includes(mode))throw Error('expected --plan, --publish or --publish-local');
-const read=p=>JSON.parse(fs.readFileSync(p,'utf8'));
-const sdk=read(path.join(root,'package.json')),version=sdk.version;
-if(!/^\d+\.\d+\.\d+$/.test(version))throw Error('stable_sdk_version_required');
-const ignored=new Set(['node_modules','dist','build','.git','.wrangler','.agentsam','target','.output']);
-const independent=new Set([
- '@inneranimalmedia/agentsam-provider-completeful',
- '@inneranimalmedia/agentsam-merch',
-]);
-const entries=[];
-function scan(dir){
- if(!fs.existsSync(dir))return;
- for(const item of fs.readdirSync(dir,{withFileTypes:true})){
-  if(ignored.has(item.name))continue;
-  const p=path.join(dir,item.name);
-  if(item.isDirectory())scan(p);
-  else if(item.name==='package.json'){
-   const rel=path.relative(root,p).replaceAll(path.sep,'/');
-   if(rel.startsWith('apps/ecommerce-cms-agentsam/'))continue;
-   const manifest=read(p);
-   if(manifest.name?.startsWith('@inneranimalmedia/'))
-    entries.push({name:manifest.name,manifest,cwd:path.dirname(p),rel});
-  }
- }
+const require = createRequire(import.meta.url);
+const semver = require('semver');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const argv = process.argv.slice(2);
+const mode = argv.shift() || '--plan';
+if (!['--plan', '--publish', '--publish-local'].includes(mode)) {
+  throw new Error('expected --plan, --publish or --publish-local');
 }
-scan(path.join(root,'packages'));scan(path.join(root,'apps'));
-// Respect the canonical per-package independent release policy instead of
-// maintaining another manual list as first-party apps become installable.
-for (const item of entries) if (item.manifest.releaseTrain === 'independent') independent.add(item.name);
-const all=new Map(entries.map(x=>[x.name,x]));
-if(all.size!==entries.length)throw Error('duplicate_first_party_package');
-all.set(sdk.name,{name:sdk.name,manifest:sdk,cwd:root,rel:'package.json'});
-const allowed=new Map([...all].filter(([name,x])=>!independent.has(name)&&(name===sdk.name||(x.manifest.private!==true&&x.manifest.publishConfig?.access==='public'))));
-const independentAllowed=new Map([...all].filter(([name,x])=>independent.has(name)&&x.manifest.private!==true&&x.manifest.publishConfig?.access==='public'));
-if(all.size<65||allowed.size<50)throw Error('incomplete_package_inventory');
-// Validate the complete public graph, including independently versioned public
-// packages. They are published separately, but must never depend on private
-// workspaces that downstream consumers cannot install.
-const publicEntries=[...entries,{name:sdk.name,manifest:sdk,cwd:root,rel:'package.json'}];
-const privateEdges=findPrivateWorkspaceDependencyEdges(publicEntries.map(x=>({file:x.rel,manifest:x.manifest})),['dependencies','devDependencies','peerDependencies','optionalDependencies']);
-if(privateEdges.length){const edge=privateEdges[0];throw Error('public_package_depends_on_private:'+edge.consumer+'->'+edge.dependency);}
-const publishable=[...all.values()].filter(x=>x.manifest.private!==true&&(x.name===sdk.name||x.manifest.publishConfig?.access==='public'));
-for(const x of publishable){
- for(const sec of ['dependencies','devDependencies','peerDependencies','optionalDependencies'])
-  for(const [name,spec]of Object.entries(x.manifest[sec]||{})){
-   if(!all.has(name))continue;
-   const expected=independent.has(name)?all.get(name).manifest.version:version;
-   if(spec!==expected)throw Error('dependency_pin_drift:'+x.name+'->'+name+'@'+spec);
+
+const selectedNames = [];
+const requiredNames = [];
+let confirmation = null;
+for (let index = 0; index < argv.length; index += 1) {
+  const arg = argv[index];
+  if (arg === '--package') {
+    const name = argv[index + 1];
+    if (!name || name.startsWith('--')) throw new Error('--package requires an @inneranimalmedia package name');
+    selectedNames.push(name);
+    index += 1;
+  } else if (arg.startsWith('--package=')) {
+    selectedNames.push(arg.slice('--package='.length));
+  } else if (arg === '--require-package') {
+    const name = argv[index + 1];
+    if (!name || name.startsWith('--')) throw new Error('--require-package requires an @inneranimalmedia package name');
+    requiredNames.push(name);
+    index += 1;
+  } else if (arg.startsWith('--require-package=')) {
+    requiredNames.push(arg.slice('--require-package='.length));
+  } else if (arg.startsWith('--confirm=')) {
+    confirmation = arg.slice('--confirm='.length);
+  } else {
+    throw new Error(`unknown release option: ${arg}`);
   }
 }
-for(const x of allowed.values())if(x.manifest.version!==version)throw Error('release_train_drift:'+x.name);
-for(const x of independentAllowed.values())if(!/^\d+\.\d+\.\d+$/.test(x.manifest.version||''))throw Error('independent_version_invalid:'+x.name);
-const seen=new Set(),active=new Set(),order=[];
-function visit(name){
- if(seen.has(name))return;
- if(active.has(name))throw Error('release_dependency_cycle:'+name);
- const x=allowed.get(name);if(!x)throw Error('required_package_not_public:'+name);
- active.add(name);
- for(const sec of ['dependencies','peerDependencies','optionalDependencies'])
-  for(const dep of Object.keys(x.manifest[sec]||{})){
-   if(!all.has(dep))continue;
-   if(independent.has(dep))continue; // separately versioned / published
-   if(!allowed.has(dep)){
-    if(sec==='peerDependencies'&&x.manifest.peerDependenciesMeta?.[dep]?.optional)continue;
-    throw Error('public_package_depends_on_private:'+name+'->'+dep);
-   }
-   visit(dep);
+if (new Set(selectedNames).size !== selectedNames.length) throw new Error('duplicate_package_selection');
+if (new Set(requiredNames).size !== requiredNames.length) throw new Error('duplicate_required_package');
+
+const localPublish = mode === '--publish-local';
+if (localPublish && (process.env.CI === 'true' || !process.stdin.isTTY)) {
+  throw new Error('local_publish_requires_interactive_terminal');
+}
+if (mode === '--publish' && (process.env.CI !== 'true' || process.env.GITHUB_REF !== 'refs/heads/main' || !process.env.ACTIONS_ID_TOKEN_REQUEST_URL)) {
+  throw new Error('publish_requires_approved_main_and_github_oidc');
+}
+
+const plan = await buildPublishPlan({ root, selectedNames });
+const missingRequired = requiredNames.filter((name) => !plan.publish_order.some((item) => item.name === name));
+if (missingRequired.length) throw new Error(`required_package_not_a_release_candidate:${missingRequired.join(',')}`);
+const packages = collectPackageManifests(root);
+const packageByNameAndPath = new Map(packages.map((pkg) => [`${pkg.name}\0${pkg.relativeDir}`, pkg]));
+
+console.log(`AGENTSAM_PACKAGE_RELEASE_PLAN ${plan.selection} candidates=${plan.publish_order.length} blocked=${plan.blocked.length} skipped=${plan.skipped.length}`);
+for (const item of plan.publish_order) {
+  console.log(`${String(item.order).padStart(2, '0')} ${item.name}@${item.version} ${item.path} ${item.selection} changed=${item.changed_files.length}`);
+}
+for (const item of plan.blocked) {
+  console.log(`BLOCKED ${item.name}@${item.version || 'unversioned'} ${item.reason}`);
+}
+for (const item of plan.skipped) {
+  console.log(`SKIP ${item.name}@${item.version} ${item.reason}`);
+}
+
+if (mode === '--plan') process.exit(0);
+
+const explicitBlocked = plan.blocked.filter((item) => selectedNames.includes(item.name));
+if (explicitBlocked.length) {
+  throw new Error(`selected_package_blocked:${explicitBlocked.map((item) => `${item.name}:${item.reason}`).join('; ')}`);
+}
+if (!plan.publish_order.length) {
+  console.log('NO_PACKAGE_RELEASE_CANDIDATES');
+  process.exit(0);
+}
+
+if (localPublish) {
+  if (selectedNames.length !== 1 || plan.publish_order.length !== 1) {
+    throw new Error('local_publish_requires_exactly_one_explicit_package');
   }
- active.delete(name);seen.add(name);order.push(x);
-}
-for(const name of allowed.keys())visit(name);
-if(!order.some(x=>x.name===sdk.name))throw Error('sdk_release_node_missing');
-const independentSeen=new Set(),independentActive=new Set(),independentOrder=[];
-function visitIndependent(name){
- if(independentSeen.has(name))return;
- if(independentActive.has(name))throw Error('independent_release_dependency_cycle:'+name);
- const x=independentAllowed.get(name);if(!x)throw Error('independent_package_not_public:'+name);
- independentActive.add(name);
- for(const sec of ['dependencies','peerDependencies','optionalDependencies'])
-  for(const dep of Object.keys(x.manifest[sec]||{})){
-   if(!all.has(dep))continue;
-   if(independentAllowed.has(dep)){visitIndependent(dep);continue;}
-   if(allowed.has(dep))continue;
-   if(sec==='peerDependencies'&&x.manifest.peerDependenciesMeta?.[dep]?.optional)continue;
-   throw Error('independent_package_depends_on_nonpublic:'+name+'->'+dep);
+  const item = plan.publish_order[0];
+  const expectedConfirmation = `${item.name}@${item.version}`;
+  if (confirmation !== expectedConfirmation || process.env.AGENTSAM_RELEASE_CONFIRM !== expectedConfirmation) {
+    throw new Error(`local_publish_requires_--confirm=${expectedConfirmation}`);
   }
- independentActive.delete(name);independentSeen.add(name);independentOrder.push(x);
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    if (result.status !== 0) throw new Error(`git_preflight_failed:${args.join(' ')}`);
+    return String(result.stdout || '').trim();
+  };
+  if (git('branch', '--show-current') !== 'main' || git('status', '--porcelain') || git('rev-parse', 'HEAD') !== git('rev-parse', 'origin/main')) {
+    throw new Error('local_publish_requires_clean_synchronized_main');
+  }
+  const auth = spawnSync('npm', ['whoami'], { cwd: root, encoding: 'utf8' });
+  if (auth.status !== 0 || !String(auth.stdout || '').trim()) throw new Error('npm_login_required_run_npm_login_first');
+  console.log(`LOCAL_PUBLISH_AUTHENTICATED ${String(auth.stdout).trim()} · ${expectedConfirmation}`);
 }
-for(const name of independentAllowed.keys())visitIndependent(name);
-if(!sdk.exports?.['./cad-project-v2']||!sdk.files?.includes('services/cad/occt')||!sdk.files?.includes('packages/agentsam-occt')||!sdk.files?.includes('packages/agentsam-3d-viewer'))
- throw Error('cad_v2_occt_viewer_missing_from_distribution');
-for(const name of ['src/lib/cad/project-v2.js','packages/agentsam-occt/package.json','packages/agentsam-occt/native/main.cpp','packages/agentsam-occt/native/CMakeLists.txt','packages/agentsam-occt/src/browser.ts','packages/agentsam-3d-viewer/package.json','packages/agentsam-3d-viewer/src/index.js','protocol/cad/cad.project.v2.schema.json'])
- if(!fs.existsSync(path.join(root,name)))throw Error('release_file_missing:'+name);
-console.log('AGENTSAM_STABLE_RELEASE '+version+' '+order.length+' packages');
-for(const [i,x]of order.entries())console.log(String(i+1).padStart(2,'0')+' '+x.name+'@'+version+' '+path.relative(root,x.cwd));
-console.log('AGENTSAM_INDEPENDENT_RELEASES '+independentOrder.length+' packages');
-for(const [i,x]of independentOrder.entries())console.log('I'+String(i+1).padStart(2,'0')+' '+x.name+'@'+x.manifest.version+' '+path.relative(root,x.cwd));
-if(mode==='--plan')process.exit(0);
-const localPublish=mode==='--publish-local';
-if(localPublish){
- // Local publishing deliberately uses the operator's npm login, never a fabricated CI identity.
- const explicitNonInteractiveApproval = process.env.AGENTSAM_RELEASE_CONFIRM === version && process.argv[3] === `--confirm=${version}`;
- if(process.env.CI==='true'||(!process.stdin.isTTY&&!explicitNonInteractiveApproval))throw Error('local_publish_requires_interactive_terminal');
- if(process.argv[3]!==`--confirm=${version}`)throw Error(`local_publish_requires_--confirm=${version}`);
- const git=(...args)=>{
-  const result=spawnSync('git',args,{cwd:root,encoding:'utf8'});
-  if(result.status!==0)throw Error('git_preflight_failed:'+args.join(' '));
-  return result.stdout.trim();
- };
- if(git('branch','--show-current')!=='main'||git('status','--porcelain')||git('rev-parse','HEAD')!==git('rev-parse','origin/main'))
-  throw Error('local_publish_requires_clean_synchronized_main');
- const auth=spawnSync('npm',['whoami'],{cwd:root,encoding:'utf8'});
- if(auth.status!==0||!auth.stdout.trim())throw Error('npm_login_required_run_npm_login_first');
- console.log('LOCAL_PUBLISH_AUTHENTICATED '+auth.stdout.trim()+' · '+version);
-}else if(process.env.CI!=='true'||process.env.GITHUB_REF!=='refs/heads/main'||!process.env.ACTIONS_ID_TOKEN_REQUEST_URL){
- throw Error('publish_requires_approved_main_and_github_oidc');
+
+function npm(args, cwd = root, quiet = false) {
+  const result = spawnSync('npm', args, {
+    cwd,
+    encoding: 'utf8',
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: quiet ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+  });
+  return result;
 }
-function npm(args,cwd=root,quiet=false){
- const res=spawnSync('npm',args,{cwd,encoding:'utf8',stdio:quiet?['ignore','pipe','pipe']:'inherit'});
- if(!quiet&&res.status!==0)throw Error('npm_failed:'+args.join(' '));
- return res;
+
+function registryQuery(spec) {
+  const result = npm(['view', spec, 'version', '--json', '--prefer-online', '--fetch-retries=0'], root, true);
+  if (result.status !== 0) return { ok: false, versions: [] };
+  try {
+    const parsed = JSON.parse(result.stdout);
+    const values = Array.isArray(parsed) ? parsed : [parsed];
+    return { ok: true, versions: values.map((value) => typeof value === 'string' ? value : value?.version).filter(Boolean) };
+  } catch {
+    return { ok: false, versions: [] };
+  }
 }
-function exists(name,targetVersion=version){
- const r=npm(['view',name+'@'+targetVersion,'version','--json','--prefer-online','--fetch-retries=0'],root,true);
- if(r.status!==0)return false;
- try{const v=JSON.parse(r.stdout);return v===targetVersion||(Array.isArray(v)&&v.includes(targetVersion));}
- catch{return false;}
+
+function dependencyIsAvailable(name, range) {
+  const result = registryQuery(`${name}@${range}`);
+  return result.ok && result.versions.length > 0;
 }
-const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-for(const item of order){
- if(exists(item.name)){console.log('ALREADY_PUBLISHED '+item.name);continue;}
- const dir=item.cwd;
- console.log('PUBLISH '+item.name+'@'+version);
- const workspace=path.relative(root,dir).replaceAll(path.sep,'/');
- if(dir!==root&&!sdk.workspaces?.includes(workspace)&&fs.existsSync(path.join(dir,'package-lock.json'))){
-  // Resolve newly-published SDK dependencies only after they exist on npm.
-  npm(['install','--package-lock-only','--ignore-scripts'],dir);
-  npm(['ci','--ignore-scripts'],dir);
- }
- npm(['publish','--access','public',...(localPublish?[]:['--provenance'])],dir);
- let confirmed=false;
- for(let attempt=0;attempt<36;attempt++){
-  if(exists(item.name)){confirmed=true;break;}
-  console.log('WAIT_REGISTRY_VISIBILITY '+item.name+' attempt '+(attempt+1)+'/36');
-  await sleep(5000);
- }
- if(!confirmed)throw Error('version_not_visible_after_publish:'+item.name);
+
+function validateInternalDependencies(item, selectedCandidates) {
+  const pkg = packageByNameAndPath.get(`${item.name}\0${item.path}`);
+  if (!pkg) throw new Error(`package_source_missing:${item.name}`);
+  const selectedByName = new Map(selectedCandidates.map((candidate) => [candidate.name, candidate]));
+
+  for (const [dependency, details] of Object.entries(item.internal_dependencies || {})) {
+    if (details.group === 'peerDependencies' && pkg.manifest.peerDependenciesMeta?.[dependency]?.optional) continue;
+    const range = details.version || '*';
+    const selected = selectedByName.get(dependency);
+    if (selected && semver.validRange(range) && semver.satisfies(selected.version, range)) continue;
+    if (!dependencyIsAvailable(dependency, range)) {
+      throw new Error(`unpublished_internal_dependency_requires_explicit_package_selection:${item.name}->${dependency}@${range}`);
+    }
+  }
 }
-console.log('AGENTSAM_RELEASE_VERIFIED '+version);
-for(const item of independentOrder){
- const targetVersion=item.manifest.version;
- if(exists(item.name,targetVersion)){console.log('ALREADY_PUBLISHED '+item.name+'@'+targetVersion);continue;}
- const dir=item.cwd;
- console.log('PUBLISH_INDEPENDENT '+item.name+'@'+targetVersion);
- const workspace=path.relative(root,dir).replaceAll(path.sep,'/');
- if(dir!==root&&!sdk.workspaces?.includes(workspace)&&fs.existsSync(path.join(dir,'package-lock.json'))){
-  npm(['install','--package-lock-only','--ignore-scripts'],dir);
-  npm(['ci','--ignore-scripts'],dir);
- }
- npm(['publish','--access','public',...(localPublish?[]:['--provenance'])],dir);
- let confirmed=false;
- for(let attempt=0;attempt<36;attempt++){
-  if(exists(item.name,targetVersion)){confirmed=true;break;}
-  console.log('WAIT_REGISTRY_VISIBILITY '+item.name+'@'+targetVersion+' attempt '+(attempt+1)+'/36');
-  await sleep(5000);
- }
- if(!confirmed)throw Error('version_not_visible_after_publish:'+item.name+'@'+targetVersion);
+
+// Preflight every candidate before the first publish. A failing package must not
+// leave a half-published multi-package release behind.
+for (const item of plan.publish_order) {
+  validateInternalDependencies(item, plan.publish_order);
+  const report = await verifyPackage(item.name, { root });
+  if (!report.ok) throw new Error(`package_verification_failed:${item.name}:${report.blockers.join('; ')}`);
+  const exact = registryQuery(`${item.name}@${item.version}`);
+  if (exact.ok && exact.versions.includes(item.version)) throw new Error(`version_already_published:${item.name}@${item.version}`);
 }
-console.log('AGENTSAM_ALL_RELEASES_VERIFIED '+(order.length+independentOrder.length)+' packages');
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+for (const item of plan.publish_order) {
+  const pkg = packageByNameAndPath.get(`${item.name}\0${item.path}`);
+  if (!pkg) throw new Error(`package_source_missing:${item.name}`);
+  const confirmationLabel = `${item.name}@${item.version}`;
+  console.log(`PUBLISH ${confirmationLabel}`);
+  const result = npm(['publish', '--access', 'public', ...(localPublish ? [] : ['--provenance'])], pkg.dir);
+  if (result.status !== 0) throw new Error(`npm_publish_failed:${confirmationLabel}`);
+
+  let confirmed = false;
+  for (let attempt = 0; attempt < 36; attempt += 1) {
+    const published = registryQuery(`${item.name}@${item.version}`);
+    if (published.ok && published.versions.includes(item.version)) {
+      confirmed = true;
+      break;
+    }
+    console.log(`WAIT_REGISTRY_VISIBILITY ${confirmationLabel} attempt ${attempt + 1}/36`);
+    await sleep(5000);
+  }
+  if (!confirmed) throw new Error(`version_not_visible_after_publish:${confirmationLabel}`);
+  console.log(`PUBLISHED_VERIFIED ${confirmationLabel}`);
+}
+
+console.log(`AGENTSAM_PACKAGE_RELEASES_VERIFIED ${plan.publish_order.length}`);

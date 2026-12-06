@@ -4,8 +4,22 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Exact approved SDK train version
+        description: Exact approved AgentSam SDK version
         required: true
+        default: '2.6.20'
+      packages:
+        description: Optional comma-separated package allowlist (blank automatically selects source-changed packages)
+        required: false
+        default: ''
+      publish_ecommerce:
+        description: Also run the separate Ecommerce product release
+        type: boolean
+        required: false
+        default: false
+      ecommerce_version:
+        description: Exact Ecommerce package version (required only when publish_ecommerce is enabled)
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -62,7 +76,18 @@ jobs:
           node -e 'if(require("./package.json").version!==process.env.APPROVED_VERSION)throw Error("release_version_mismatch")'
           npm run release:train:check
           npm run release:registry:intent
-          node scripts/sdk-release-publish.mjs --plan
+          RELEASE_PACKAGES='${{ inputs.packages }}' bash -euo pipefail -c '
+            args=(--require-package @inneranimalmedia/agentsam-sdk)
+            if [[ -n "$RELEASE_PACKAGES" ]]; then
+              IFS="," read -r -a names <<< "$RELEASE_PACKAGES"
+              for name in "${names[@]}"; do
+                name="$(printf "%s" "$name" | xargs)"
+                [[ -z "$name" ]] && continue
+                args+=(--package "$name")
+              done
+            fi
+            node scripts/sdk-release-publish.mjs --plan "${args[@]}"
+          '
       - name: Clean-main publish preflight
         run: npm run release:publish:preflight
       # Ecommerce is a separately published app, not an SDK workspace. Before
@@ -76,8 +101,20 @@ jobs:
           node --input-type=module -e 'const importer = new URL("./apps/ecommerce-cms-agentsam/backend/admin/store.js", import.meta.url); const resolved = import.meta.resolve("@inneranimalmedia/agentsam-sdk/identity/core/password-crypto", importer.href); if (!resolved.endsWith("/packages/identity/src/core/password-crypto.js")) throw new Error(`unexpected_sdk_identity_resolution: ${resolved}`); console.log(`PREPUBLISH_ECOMMERCE_IDENTITY_IMPORT_PASS ${resolved}`)'
       - name: Run targeted release verification (no full monorepo test sweep)
         run: npm run verify:release:incremental:run
-      - name: Publish pinned public dependencies and SDK
-        run: node scripts/sdk-release-publish.mjs --publish
+      - name: Publish selected packages and SDK
+        env:
+          RELEASE_PACKAGES: ${{ inputs.packages }}
+        run: |
+          args=(--require-package @inneranimalmedia/agentsam-sdk)
+          if [[ -n "$RELEASE_PACKAGES" ]]; then
+            IFS=',' read -r -a names <<< "$RELEASE_PACKAGES"
+            for name in "${names[@]}"; do
+              name="$(printf "%s" "$name" | xargs)"
+              [[ -z "$name" ]] && continue
+              args+=(--package "$name")
+            done
+          fi
+          node scripts/sdk-release-publish.mjs --publish "${args[@]}"
       - name: Verify standalone packed SDK with published first-party dependencies
         run: AGENTSAM_REQUIRE_PUBLISHED_SDK=1 node --test test/integration/goap-packed-consumer.test.mjs
       - name: Reconcile Local Studio to the newly published SDK
@@ -99,36 +136,46 @@ jobs:
           npm install "@inneranimalmedia/agentsam-sdk@$APPROVED_VERSION"
           node --input-type=module -e 'import("@inneranimalmedia/agentsam-sdk/cad-project-v2").then(m=>{if(m.CAD_PROJECT_V2!=="cad.project.v2")throw Error("cad_v2_export_missing");console.log("CAD_V2_INSTALLED_CONSUMER_PASS")})'
       - name: Regenerate Ecommerce registry lock after SDK packages publish
+        if: ${{ inputs.publish_ecommerce }}
         run: |
           rm -f apps/ecommerce-cms-agentsam/npm-shrinkwrap.json apps/ecommerce-cms-agentsam/package-lock.json
           npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix apps/ecommerce-cms-agentsam
           npm shrinkwrap --prefix apps/ecommerce-cms-agentsam
       - name: Install Ecommerce build dependencies
+        if: ${{ inputs.publish_ecommerce }}
         run: |
           npm ci --prefix apps/ecommerce-cms-agentsam --ignore-scripts --no-audit --no-fund
           npm ci --prefix apps/ecommerce-cms-agentsam/frontend --ignore-scripts --no-audit --no-fund
       - name: Verify full Ecommerce CMS product
+        if: ${{ inputs.publish_ecommerce }}
         run: npm --prefix apps/ecommerce-cms-agentsam run release:verify
-      - name: Publish coordinated Ecommerce CMS product
+      - name: Publish separately versioned Ecommerce CMS product
+        if: ${{ inputs.publish_ecommerce }}
         env:
-          APPROVED_VERSION: ${{ inputs.version }}
+          APPROVED_ECOMMERCE_VERSION: ${{ inputs.ecommerce_version }}
         run: |
-          node -e 'const root=require("./package.json"),product=require("./apps/ecommerce-cms-agentsam/package.json"); if(root.version!==process.env.APPROVED_VERSION||product.version!==root.version||product.private)throw Error("ecommerce_release_train_mismatch")'
-          if npm view "@inneranimalmedia/ecommerce-cms-agentsam@$APPROVED_VERSION" version --fetch-retries=0 >/dev/null 2>&1; then
-            echo "Ecommerce product already published at $APPROVED_VERSION"
+          PACKAGE_VERSION="$(node -p 'require("./apps/ecommerce-cms-agentsam/package.json").version')"
+          APPROVED_ECOMMERCE_VERSION="${APPROVED_ECOMMERCE_VERSION:-$PACKAGE_VERSION}"
+          test "$PACKAGE_VERSION" = "$APPROVED_ECOMMERCE_VERSION"
+          node -e 'const p=require("./apps/ecommerce-cms-agentsam/package.json"); if(p.private)throw Error("ecommerce_package_must_be_public")'
+          if npm view "@inneranimalmedia/ecommerce-cms-agentsam@$APPROVED_ECOMMERCE_VERSION" version --fetch-retries=0 >/dev/null 2>&1; then
+            echo "Ecommerce product already published at $APPROVED_ECOMMERCE_VERSION"
           else
             npm publish --prefix apps/ecommerce-cms-agentsam --access public --provenance
           fi
-          npm view "@inneranimalmedia/ecommerce-cms-agentsam@$APPROVED_VERSION" version
+          npm view "@inneranimalmedia/ecommerce-cms-agentsam@$APPROVED_ECOMMERCE_VERSION" version
       - name: Verify Ecommerce CMS from a fresh npm installation
+        if: ${{ inputs.publish_ecommerce }}
         env:
-          APPROVED_VERSION: ${{ inputs.version }}
+          APPROVED_ECOMMERCE_VERSION: ${{ inputs.ecommerce_version }}
         run: |
+          PACKAGE_VERSION="$(node -p 'require("./apps/ecommerce-cms-agentsam/package.json").version')"
+          APPROVED_ECOMMERCE_VERSION="${APPROVED_ECOMMERCE_VERSION:-$PACKAGE_VERSION}"
           mkdir -p "$RUNNER_TEMP/ecommerce-consumer"
           cd "$RUNNER_TEMP/ecommerce-consumer"
           npm init -y
-          npm install "@inneranimalmedia/ecommerce-cms-agentsam@$APPROVED_VERSION"
-          node -e 'const p=require("@inneranimalmedia/ecommerce-cms-agentsam/manifest"); if(p.version!==process.env.APPROVED_VERSION||p.id!=="ecommerce-cms-agentsam") throw Error("ecommerce_manifest_mismatch");console.log("ECOMMERCE_CMS_NPM_MANIFEST_PASS")'
+          npm install "@inneranimalmedia/ecommerce-cms-agentsam@$APPROVED_ECOMMERCE_VERSION"
+          node -e 'const p=require("@inneranimalmedia/ecommerce-cms-agentsam/manifest"); if(p.version!==process.env.APPROVED_ECOMMERCE_VERSION||p.id!=="ecommerce-cms-agentsam") throw Error("ecommerce_manifest_mismatch");console.log("ECOMMERCE_CMS_NPM_MANIFEST_PASS")'
           test -f node_modules/@inneranimalmedia/ecommerce-cms-agentsam/dist/assets/admin/store.html
           test -f node_modules/@inneranimalmedia/ecommerce-cms-agentsam/dist/assets/admin/_spa/index.html
           echo "ECOMMERCE_FULL_ADMIN_NPM_INSTALL_PASS"

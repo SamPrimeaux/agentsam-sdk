@@ -4,6 +4,12 @@ import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { findCliProjectRoot } from '../lib/cli-preferences.js';
+import {
+  classifyPackageRelease,
+  inspectPackageSource,
+  orderPackageReleaseCandidates,
+  readGitReleaseSnapshot,
+} from '../../scripts/package-release-policy.mjs';
 
 const execFileAsync = promisify(execFile);
 const SDK_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -101,6 +107,9 @@ export function classifyPackage(pkg, registry = null) {
   const structuralBlockers = [];
 
   if (!manifest.version) structuralBlockers.push('missing version');
+  else if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(manifest.version)) {
+    structuralBlockers.push(`invalid semver version: ${manifest.version}`);
+  }
   if (publicIntent && !manifest.description) structuralBlockers.push('missing description');
   if (publicIntent && !manifest.license) structuralBlockers.push('missing license');
   if (publicIntent && !manifest.repository) structuralBlockers.push('missing repository metadata');
@@ -141,6 +150,7 @@ export function classifyPackage(pkg, registry = null) {
     private: isPrivate,
     public_access: publicAccess,
     public_intent: publicIntent,
+    release_train: manifest.releaseTrain || 'independent',
     state,
     registry: registry || { checked: false, localPublished: false, latest: null },
     entrypoints,
@@ -158,35 +168,49 @@ export function classifyPackage(pkg, registry = null) {
   };
 }
 
-async function registryLookup(pkg, offline = false) {
-  if (offline) return { checked: false, localPublished: false, latest: null };
+async function registryLookup(pkg, offline = false, root = SDK_ROOT) {
+  if (offline) return {
+    checked: false,
+    localPublished: false,
+    exact: null,
+    latest: null,
+    latestGitHead: null,
+  };
 
   const lookup = async (spec) => {
     try {
-      const { stdout } = await execFileAsync('npm', ['view', spec, 'version', '--json'], {
-        cwd: SDK_ROOT,
+      const { stdout } = await execFileAsync('npm', ['view', spec, 'version', 'gitHead', '--json'], {
+        cwd: root,
         timeout: 15_000,
         maxBuffer: 1024 * 1024,
       });
       const raw = String(stdout || '').trim();
-      if (!raw) return null;
+      if (!raw) return { ok: false, value: null };
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.at(-1) : parsed;
-    } catch {
-      return null;
+      const value = Array.isArray(parsed) ? parsed.at(-1) : parsed;
+      return { ok: true, value: typeof value === 'string' ? { version: value } : value };
+    } catch (error) {
+      const detail = `${error?.code || ''} ${error?.stderr || ''} ${error?.message || ''}`;
+      if (/\bE404\b|404 Not Found|is not in this registry/i.test(detail)) {
+        return { ok: true, value: null };
+      }
+      return { ok: false, value: null };
     }
   };
 
   const [exact, latest] = await Promise.all([
-    pkg.version ? lookup(`${pkg.name}@${pkg.version}`) : Promise.resolve(null),
+    pkg.version ? lookup(`${pkg.name}@${pkg.version}`) : Promise.resolve({ ok: true, value: null }),
     lookup(pkg.name),
   ]);
+  const exactVersion = exact.value?.version || null;
+  const latestVersion = latest.value?.version || null;
 
   return {
-    checked: true,
-    localPublished: exact === pkg.version,
-    exact,
-    latest,
+    checked: exact.ok && latest.ok,
+    localPublished: exactVersion === pkg.version,
+    exact: exactVersion,
+    latest: latestVersion,
+    latestGitHead: latest.value?.gitHead || null,
   };
 }
 
@@ -218,7 +242,7 @@ export async function auditPackages({ root = SDK_ROOT, publicOnly = false, offli
   const statuses = await mapLimit(
     packages,
     6,
-    async (pkg) => classifyPackage(pkg, await registryLookup(pkg, offline)),
+    async (pkg) => classifyPackage(pkg, await registryLookup(pkg, offline, root)),
   );
 
   const counts = {};
@@ -235,81 +259,122 @@ export async function auditPackages({ root = SDK_ROOT, publicOnly = false, offli
   };
 }
 
-function topologicalPublishOrder(statuses) {
-  const candidates = statuses.filter((status) =>
-    status.public_intent &&
-    !status.private &&
-    status.structural_blockers.length === 0 &&
-    ['public_unpublished', 'published_stale', 'public_candidate_unchecked'].includes(status.state)
-  );
-
-  const byName = new Map(candidates.map((status) => [status.name, status]));
-  const indegree = new Map(candidates.map((status) => [status.name, 0]));
-  const dependents = new Map(candidates.map((status) => [status.name, []]));
-
-  for (const status of candidates) {
-    for (const dep of Object.keys(status.internal_dependencies)) {
-      if (!byName.has(dep)) continue;
-      indegree.set(status.name, indegree.get(status.name) + 1);
-      dependents.get(dep).push(status.name);
-    }
-  }
-
-  const ready = candidates
-    .filter((status) => indegree.get(status.name) === 0)
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  const ordered = [];
-
-  while (ready.length) {
-    const current = ready.shift();
-    ordered.push(current);
-
-    for (const child of dependents.get(current.name)) {
-      indegree.set(child, indegree.get(child) - 1);
-      if (indegree.get(child) === 0) {
-        ready.push(byName.get(child));
-        ready.sort((a, b) => a.name.localeCompare(b.name));
-      }
-    }
-  }
-
-  const orderedNames = new Set(ordered.map((status) => status.name));
-  const cycle = candidates.filter((status) => !orderedNames.has(status.name)).map((status) => status.name);
-
-  return { ordered, cycle };
-}
-
-export async function buildPublishPlan({ root = SDK_ROOT, offline = false } = {}) {
+export async function buildPublishPlan({ root = SDK_ROOT, offline = false, selectedNames = [] } = {}) {
   const audit = await auditPackages({ root, publicOnly: true, offline });
-  const { ordered, cycle } = topologicalPublishOrder(audit.packages);
+  const packages = collectPackageManifests(root);
+  const packageByNameAndPath = new Map(packages.map((pkg) => [`${pkg.name}\0${pkg.relativeDir}`, pkg]));
+  const snapshot = readGitReleaseSnapshot(root);
+  const explicitNames = new Set((Array.isArray(selectedNames) ? selectedNames : [selectedNames]).filter(Boolean));
+  const explicitMode = explicitNames.size > 0;
+  const candidates = [];
+  const blocked = [];
+  const skipped = [];
 
-  const blocked = audit.packages.filter((status) =>
-    status.structural_blockers.length > 0 ||
-    cycle.includes(status.name)
-  );
+  for (const status of audit.packages) {
+    if (explicitMode && !explicitNames.has(status.name)) continue;
+    const pkg = packageByNameAndPath.get(`${status.name}\0${status.path}`);
+    if (!pkg) continue;
+    if (status.release_train === 'external') {
+      const row = {
+        ...status,
+        release_state: 'managed_by_external_release_pipeline',
+        release_reason: 'package is managed by its own product release workflow',
+      };
+      if (explicitNames.has(status.name)) blocked.push(row);
+      else skipped.push(row);
+      continue;
+    }
+
+    const source = inspectPackageSource({
+      root,
+      packagePath: pkg.relativeDir,
+      manifest: pkg.manifest,
+      registry: status.registry,
+      snapshot,
+    });
+    const decision = status.structural_blockers.length
+      ? {
+          state: 'blocked_structural',
+          candidate: false,
+          reason: status.structural_blockers.join('; '),
+        }
+      : classifyPackageRelease({
+          version: status.version,
+          latest: status.registry.latest,
+          localPublished: status.registry.localPublished,
+          source,
+          explicit: explicitNames.has(status.name),
+        });
+
+    const row = {
+      ...status,
+      release_state: decision.state,
+      release_reason: decision.reason,
+      source,
+      explicit_selection: explicitNames.has(status.name),
+    };
+    if (decision.candidate) candidates.push(row);
+    else if (decision.state.startsWith('blocked_') || decision.state === 'version_bump_required' || decision.state === 'blocked_baseline_unknown') {
+      blocked.push(row);
+    } else {
+      skipped.push(row);
+    }
+  }
+
+  for (const name of explicitNames) {
+    if (!packages.some((pkg) => pkg.name === name)) {
+      blocked.push({
+        name,
+        version: null,
+        path: null,
+        release_state: 'blocked_unknown_package',
+        release_reason: 'package name was not found in this SDK checkout',
+        blockers: ['unknown package'],
+      });
+    }
+  }
+
+  const { ordered, cycle } = orderPackageReleaseCandidates(candidates);
+  for (const name of cycle) {
+    const row = candidates.find((item) => item.name === name);
+    blocked.push({
+      ...row,
+      release_state: 'blocked_dependency_cycle',
+      release_reason: 'selected package dependency cycle',
+      blockers: ['internal dependency cycle'],
+    });
+  }
 
   return {
-    schema: 'agentsam.package.publish-plan.v1',
+    schema: 'agentsam.package.publish-plan.v2',
     offline,
-    registry_checked: !offline,
+    registry_checked: !offline && audit.packages.every((status) => status.registry.checked),
+    selection: explicitMode ? 'explicit' : 'changed-packages-only',
     publish_order: ordered.map((status, index) => ({
       order: index + 1,
       name: status.name,
       version: status.version,
-      state: status.state,
+      state: status.release_state,
       path: status.path,
+      selection: status.explicit_selection ? 'explicit' : 'source-change',
+      changed_files: status.source.changedFiles,
+      registry_latest: status.registry.latest,
       verification_required: true,
     })),
     blocked: blocked.map((status) => ({
       name: status.name,
       version: status.version,
-      state: status.state,
+      state: status.release_state,
       path: status.path,
-      blockers: [
-        ...status.structural_blockers,
-        ...(cycle.includes(status.name) ? ['internal dependency cycle'] : []),
-      ],
+      reason: status.release_reason,
+      blockers: status.blockers || (status.release_reason ? [status.release_reason] : []),
+    })),
+    skipped: skipped.map((status) => ({
+      name: status.name,
+      version: status.version,
+      state: status.release_state,
+      path: status.path,
+      reason: status.release_reason,
     })),
   };
 }
@@ -368,7 +433,7 @@ export async function verifyPackage(name, { root = SDK_ROOT, offline = false } =
   const pkg = collectPackageManifests(root).find((item) => item.name === name);
   if (!pkg) throw new Error(`Unknown @inneranimalmedia package: ${name}`);
 
-  const registry = await registryLookup(pkg, offline);
+  const registry = await registryLookup(pkg, offline, root);
   const gates = [];
 
   for (const gate of ['build', 'typecheck', 'test']) {
@@ -415,7 +480,7 @@ Usage:
   agentsam package audit [--public] [--offline] [--json]
   agentsam package status <@inneranimalmedia/name> [--offline] [--json]
   agentsam package verify <@inneranimalmedia/name> [--offline] [--json]
-  agentsam package publish-plan [--offline] [--json]
+  agentsam package publish-plan [<@inneranimalmedia/name>] [--offline] [--json]
 
 Read-only: this command never publishes packages.`);
 }
@@ -459,7 +524,7 @@ function printVerify(report) {
 }
 
 function printPlan(plan) {
-  console.log(`AgentSam package publish plan · ${plan.publish_order.length} candidate(s)`);
+  console.log(`AgentSam package release plan · ${plan.publish_order.length} candidate(s) · ${plan.selection}`);
 
   for (const row of plan.publish_order) {
     console.log(`  ${String(row.order).padStart(2)}. ${row.name}@${row.version} · ${row.state} · verify required`);
@@ -505,7 +570,7 @@ export async function runPackage(argv = []) {
     const pkg = collectPackageManifests(root).find((item) => item.name === name);
     if (!pkg) throw new Error(`Unknown @inneranimalmedia package: ${name}`);
 
-    const status = classifyPackage(pkg, await registryLookup(pkg, offline));
+    const status = classifyPackage(pkg, await registryLookup(pkg, offline, root));
 
     if (json) console.log(JSON.stringify(status, null, 2));
     else printStatus(status);
@@ -526,7 +591,8 @@ export async function runPackage(argv = []) {
   }
 
   if (sub === 'publish-plan') {
-    const plan = await buildPublishPlan({ root, offline });
+    const selectedName = positional[1] || null;
+    const plan = await buildPublishPlan({ root, offline, selectedNames: selectedName ? [selectedName] : [] });
 
     if (json) console.log(JSON.stringify(plan, null, 2));
     else printPlan(plan);
