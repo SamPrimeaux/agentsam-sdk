@@ -382,11 +382,11 @@ async function persistConnectorGrant(env, userId, def, tokens, profile, requeste
     accountId:userId,pluginKey:def.pluginKey,providerKey:def.provider,
     instanceKey,providerAccountId:account,
   });
-  const existing = await getPluginOAuthGrantByProviderAccount(env,userId,def.provider,account,{pluginKey:def.pluginKey,clientId});
+  const existing = await getPluginOAuthGrantByProviderAccount(env,userId,def.provider,account,{pluginKey:def.pluginKey});
+  const existingMetadata = grantMetadata(existing);
+  const existingClientId = clean(existing?.client_id || existingMetadata.oauth_client_id || existingMetadata.legacy_oauth_client_id);
+  if (existing && existingClientId !== clientId) throw new Error("oauth_client_changed");
   const existingCredentials = existing ? await getPluginOAuthCredentials(env,existing) : {};
-  if (existing && existing.client_id && existing.client_id !== clientId && !clean(tokens.refresh_token)) {
-    throw new Error("oauth_client_changed");
-  }
   const refreshToken = clean(tokens.refresh_token) || clean(existingCredentials.refresh_token);
   if (def.kind !== "github" && !refreshToken) throw new Error("oauth_refresh_token_missing");
   const accessToken = clean(tokens.access_token);

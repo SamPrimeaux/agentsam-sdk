@@ -729,8 +729,11 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
         await pluginOAuthStore.setPreferred(ownerId,spine.accountId);
       }
     } catch (err) {
+      const code = err?.message === 'cloudflare_oauth_client_changed'
+        ? 'oauth_client_changed'
+        : 'connection_persist_failed';
       console.error('cloudflare_plugin_oauth_grant_write_failed',String(err?.message||err));
-      return settingsRedirect(url,'error','connection_persist_failed',stored.return_to||'');
+      return settingsRedirect(url,'error',code,stored.return_to||'');
     }
 
     const connectionId = spine.connectionId || spine.accountId || `uot_${ownerId}`;
