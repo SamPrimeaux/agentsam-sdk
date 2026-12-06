@@ -1,0 +1,69 @@
+{
+  "schema": "inneranimalmedia.primetech.procedure.v1",
+  "id": "primetech.companion.sheet",
+  "version": "1.0.0",
+  "summary": "Render the companion production sheet (profile, traits, metadata, naming, state-by-frame map) from its spec and frames.",
+  "effect": "project_write",
+  "capabilities": [
+    "primetech.companion.sheet"
+  ],
+  "runtime": {
+    "kind": "sam_operation",
+    "operation": "primetech.companion.sheet"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "fontPath"
+    ],
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+      },
+      "companionDir": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      },
+      "fontPath": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      },
+      "brandLine": {
+        "type": "string",
+        "maxLength": 80
+      },
+      "theme": {
+        "type": "object"
+      },
+      "outputDir": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      }
+    },
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "ok"
+    ],
+    "additionalProperties": true
+  },
+  "verification": {
+    "kind": "output_schema"
+  },
+  "flags": {
+    "network": false,
+    "physical_hardware": false,
+    "requires_operator_review": true
+  }
+}

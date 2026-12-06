@@ -2,7 +2,7 @@
   "schema": "agentsam.skill.v1",
   "package": "@inneranimalmedia/primetech-procedures",
   "id": "primetech-iconography",
-  "name": "PrimeTech \u00b7 Icon and mark families",
+  "name": "PrimeTech · Icon and mark families",
   "description": "Develop, refine, remaster and compare logo marks, product icons and coherent icon families with vector masters and production-ready variants.",
   "icon": "shapes",
   "slash": {
@@ -19,6 +19,15 @@
       "illustration_create"
     ],
     "operations": [
+      "primetech.iconset.build",
+      "primetech.lockup.build",
+      "primetech.brand.export",
+      "primetech.raster.transform",
+      "primetech.layout.render",
+      "primetech.mark.propose",
+      "primetech.mark.select",
+      "primetech.wordmark.build",
+      "primetech.svg.prepare",
       "primetech.icon-family.build",
       "primetech.visuals.compare",
       "primetech.assets.package"

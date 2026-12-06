@@ -1,0 +1,66 @@
+{
+  "schema": "inneranimalmedia.primetech.procedure.v1",
+  "id": "primetech.mark.select",
+  "version": "1.0.0",
+  "summary": "Promote one proposed candidate to the brand mark with provenance, review status and previous-mark checksum.",
+  "effect": "project_write",
+  "capabilities": [
+    "primetech.mark.select"
+  ],
+  "runtime": {
+    "kind": "sam_operation",
+    "operation": "primetech.mark.select"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "brand",
+      "proposalDir",
+      "candidateId"
+    ],
+    "properties": {
+      "brand": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+      },
+      "proposalDir": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      },
+      "candidateId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+      },
+      "acceptReview": {
+        "type": "boolean"
+      },
+      "brandDir": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      }
+    },
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "ok"
+    ],
+    "additionalProperties": true
+  },
+  "verification": {
+    "kind": "output_schema"
+  },
+  "flags": {
+    "network": false,
+    "physical_hardware": false,
+    "requires_operator_review": true
+  }
+}

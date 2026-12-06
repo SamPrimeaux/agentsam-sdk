@@ -1,0 +1,163 @@
+{
+  "schema": "inneranimalmedia.primetech.procedure.v1",
+  "id": "primetech.companion.plan",
+  "version": "1.0.0",
+  "summary": "Write the canonical companion spec with exact frame filenames and consistent per-state generation prompts.",
+  "effect": "project_write",
+  "capabilities": [
+    "primetech.companion.plan"
+  ],
+  "runtime": {
+    "kind": "sam_operation",
+    "operation": "primetech.companion.plan"
+  },
+  "input_schema": {
+    "type": "object",
+    "required": [
+      "spec"
+    ],
+    "properties": {
+      "companionDir": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 240
+      },
+      "spec": {
+        "type": "object",
+        "required": [
+          "id",
+          "species",
+          "role",
+          "personality"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "species": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "role": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "personality": {
+            "type": "string",
+            "maxLength": 240
+          },
+          "tagline": {
+            "type": "string",
+            "maxLength": 320
+          },
+          "appearance": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "referencePath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "heroPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "traits": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "useCases": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "contexts": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "string",
+              "maxLength": 40
+            }
+          },
+          "frame": {
+            "type": "object",
+            "properties": {
+              "size": {
+                "type": "integer",
+                "minimum": 64,
+                "maximum": 2048
+              },
+              "perState": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 24
+              }
+            },
+            "additionalProperties": false
+          },
+          "states": {
+            "type": "array",
+            "maxItems": 24,
+            "items": {
+              "type": "object",
+              "required": [
+                "id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"
+                },
+                "label": {
+                  "type": "string",
+                  "maxLength": 40
+                },
+                "description": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "additionalProperties": false
+  },
+  "output_schema": {
+    "type": "object",
+    "properties": {
+      "ok": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "ok"
+    ],
+    "additionalProperties": true
+  },
+  "verification": {
+    "kind": "output_schema"
+  },
+  "flags": {
+    "network": false,
+    "physical_hardware": false,
+    "requires_operator_review": true
+  }
+}

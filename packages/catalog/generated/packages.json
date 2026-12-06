@@ -2491,7 +2491,7 @@
         "Analyzing owned screenshots, screen recordings and audio with OCR, multimodal models and source-linked evidence",
         "Running deterministic browser acceptance across device matrices, route journeys, visual baselines and accessibility gates"
       ],
-      "version": "2.6.21"
+      "version": "2.6.22"
     },
     {
       "avoid_when": [],

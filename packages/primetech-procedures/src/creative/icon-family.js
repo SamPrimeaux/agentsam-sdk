@@ -100,7 +100,7 @@ export async function buildIconFamily({ projectRoot, sourceSvgPath, outputDir = 
       const rasterDir = path.join(colorwayRoot, 'png');
       await fs.mkdir(rasterDir, { recursive: true, mode: 0o700 });
       for (const size of sizes) {
-        const pngPath = path.join(rasterDir, `${size}.png`);
+        const pngPath = path.join(rasterDir, `${shape}-${size}.png`); // shape in the name: sizes of different shapes used to overwrite each other
         const pngBytes = await renderPng(buildVariant(parsed, colorway, shape, size), size, pngPath);
         const transparency = await assertTransparentCorners(pngBytes, `${colorway.id}/${shape}/${size}`);
         outputs.push({ path: path.relative(root, pngPath), contentType: 'image/png', bytes: pngBytes.length, sha256: sha256(pngBytes), colorway: colorway.id, shape, size, quality: transparency });

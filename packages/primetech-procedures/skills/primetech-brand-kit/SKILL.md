@@ -17,7 +17,7 @@ Confirm the brief and scope. Separate facts, user preferences, creative hypothes
 2. Explain strategic and visual trade-offs before asking the user to choose or combine a direction.
 3. Generate concept explorations with imgx_generate_image or illustration_create; keep exploration distinct from approved production masters.
 4. Iterate against explicit feedback. Change meaningful design variables, not just superficial details.
-5. Produce the approved mark, icon family, typography, color system, design tokens, supporting graphics, and usage examples as required.
+5. Produce the approved mark, icon family, typography, color system, design tokens, supporting graphics, and usage examples as required. If no mark exists yet, create one with primetech.mark.propose and primetech.mark.select, or primetech.wordmark.build from a project font, then primetech.lockup.build. Build colorway families with primetech.iconset.build and present them with its board or primetech.sheet.render. Finish with primetech.brand.export for favicons, app icons, OG and social banners, and primetech.layout.render for launch graphics across formats. Run primetech.svg.prepare on every other SVG master first.
 6. Use the PrimeTech production board to record stages, generation IDs, decisions, artifact references, revisions and quality evidence.
 7. Run the relevant packaging operations, then inspect rendered outputs in their intended contexts.
 

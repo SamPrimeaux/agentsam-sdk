@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "author": {
-    "email": "info@inneranimals.com",
-    "name": "sam primeaux"
+    "name": "Sam Primeaux",
+    "url": "https://inneranimalmedia.com"
   },
   "description": "PrimeTech Design Studio is an agent-native creative-production system for brand identity and kits, icon families, custom type and letterforms, character and pet identities, sprite atlases, design systems, high-fidelity UI/UX flows and interactive demos, visual quality assurance, creative asset packaging, and digital publishing and evidence-based media intelligence. Its ten reusable skills guide evidence-based briefs, design rationale, meaningful iteration, approval, production checks and usable deliverables. Use the tools available in the current host and AgentSam PrimeTech procedures; external design providers are optional handoffs, not required dependencies.",
   "extensions": {
@@ -16,7 +16,7 @@
           "Create a character identity, sprite atlas, or digital publication.",
           "Audit, prototype, and verify a high-fidelity product experience."
         ],
-        "developerName": "sam primeaux",
+        "developerName": "Sam Primeaux",
         "displayName": "PrimeTech Design Studio",
         "logo": "./assets/primetech-design-studio.svg",
         "longDescription": "PrimeTech Design Studio is an agent-native creative-production system for brand identity and kits, icon families, custom type and letterforms, character and pet identities, sprite atlases, design systems, high-fidelity UI/UX flows and interactive demos, visual quality assurance, creative asset packaging, and digital publishing and evidence-based media intelligence. Its ten reusable skills guide evidence-based briefs, design rationale, meaningful iteration, approval, production checks and usable deliverables. Use the tools available in the current host and AgentSam PrimeTech procedures; external design providers are optional handoffs, not required dependencies.",
@@ -38,8 +38,15 @@
     "visual QA",
     "digital publishing",
     "interactive demos",
-    "creative asset packaging"
+    "creative asset packaging",
+    "media intelligence",
+    "OCR",
+    "video analysis",
+    "audio transcription"
   ],
   "name": "primetech-design-studio",
-  "version": "0.3.0"
+  "version": "2.6.22",
+  "homepage": "https://inneranimalmedia.com",
+  "license": "FSL-1.1-MIT",
+  "repository": "https://github.com/SamPrimeaux/agentsam-sdk"
 }
