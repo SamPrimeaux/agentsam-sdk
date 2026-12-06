@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-communications",
-  "version": "2.6.18",
+  "version": "2.6.19",
   "description": "Portable account-scoped communications with pluggable email transports, an iMessage channel and notification outbox support",
   "type": "module",
   "exports": {

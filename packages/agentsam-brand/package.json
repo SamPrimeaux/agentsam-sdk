@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-brand",
-  "version": "2.6.18",
+  "version": "2.6.19",
   "description": "Deterministic Brand Intelligence + portable brand-asset promotion SDK for AgentSam (inspect, derive, plan, promote, publish, verify).",
   "type": "module",
   "license": "FSL-1.1-MIT",
@@ -8,7 +8,8 @@
     "node": ">=22"
   },
   "dependencies": {
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.5",
+    "@clack/prompts": "^1.7.0"
   },
   "main": "./src/index.js",
   "bin": {

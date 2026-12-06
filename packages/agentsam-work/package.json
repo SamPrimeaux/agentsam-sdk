@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-work",
-  "version": "2.6.18",
+  "version": "2.6.19",
   "type": "module",
   "sideEffects": [
     "./dist/frontend/theme.css"
@@ -65,6 +65,6 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "@inneranimalmedia/agentsam-workbench": "2.6.18"
+    "@inneranimalmedia/agentsam-workbench": "2.6.19"
   }
 }

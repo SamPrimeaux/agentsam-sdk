@@ -29,5 +29,6 @@
   "files": [
     "src"
   ],
-  "license": "FSL-1.1-MIT"
+  "license": "FSL-1.1-MIT",
+  "releaseTrain": "independent"
 }

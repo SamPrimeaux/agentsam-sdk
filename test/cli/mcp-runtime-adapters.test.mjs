@@ -60,33 +60,47 @@ test('generated Node HTTP communicates over a real loopback socket', {timeout:15
     assert.equal(r.structuredContent.result,'HELLO');
   } finally { await client.close(); }
 });
-test('workspace tool needs declared tool, scope and fresh host grant', async t=>{
-  const root=await fixture(t,'node','stdio');
-  await fs.writeFile(path.join(root,'example.txt'),'example');
-  const handlers=new Map();
-  const server={registerTool(name,_schema,handler){handlers.set(name,handler)}};
-  const manifest={tools:[{name:'workspace.read',required_scopes:['workspace:read']}]};
-  const principal={kind:'local',scopes:['workspace:read']};
-  assert.throws(()=>registerWorkspaceReadTools(server,{manifest,principal}),/authority_required/);
-  let allow=false;
+test('workspace tool needs declared tool, scope and fresh host grant', async t => {
+  const root = await fixture(t, 'node', 'stdio');
+  await fs.writeFile(path.join(root, 'example.txt'), 'example');
+  const handlers = new Map();
+  const server = { registerTool(name, _schema, handler) { handlers.set(name, handler); } };
+  const manifest = { tools: [{ name: 'workspace.read', required_scopes: ['workspace:read'] }] };
+  const principal = { kind: 'local', scopes: ['workspace:read'] };
+  assert.throws(() => registerWorkspaceReadTools(server, { manifest, principal }), /authority_required/);
+
+  let allow = false;
+  let authorizationCalls = 0;
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
     assert.equal(new URL(url).pathname, '/v1/fs/read');
     assert.equal(init.headers['X-Agentsamd-Token'], 'agsc_test_runtime_token');
-    return { ok: true, json: async () => ({ ok: true, content: 'example', sha256: 'abc123', bytes: 7 }) };
+    return new Response(JSON.stringify({ ok: true, content: 'example', sha256: 'a'.repeat(64), bytes: 7 }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
   };
   try {
-    registerWorkspaceReadTools(server,{manifest,principal,authorize:async()=>({allowed:allow,root,origin:'http://127.0.0.1:18765',token:'agsc_test_runtime_token'})});
-    assert.equal((await handlers.get('workspace.read')({path:'example.txt'})).isError,true);
-    allow=true;
-    assert.equal((await handlers.get('workspace.read')({path:'example.txt'})).structuredContent.content,'example');
-    assert.equal((await handlers.get('workspace.read')({path:'../outside'})).isError,true);
-    allow=false;
-    assert.equal((await handlers.get('workspace.read')({path:'example.txt'})).isError,true);
+    registerWorkspaceReadTools(server, {
+      manifest,
+      principal,
+      authorize: async () => {
+        authorizationCalls += 1;
+        return { allowed: allow, root, origin: 'http://127.0.0.1:18765', token: 'agsc_test_runtime_token' };
+      },
+    });
+    assert.equal((await handlers.get('workspace.read')({ path: 'example.txt' })).isError, true);
+    allow = true;
+    assert.equal((await handlers.get('workspace.read')({ path: 'example.txt' })).structuredContent.content, 'example');
+    assert.equal((await handlers.get('workspace.read')({ path: '../outside' })).isError, true);
+    allow = false;
+    assert.equal((await handlers.get('workspace.read')({ path: 'example.txt' })).isError, true);
+    assert.equal(authorizationCalls, 4, 'host authorization is rechecked on every tool call');
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
+
 test('public HTTP is refused outside loopback',async()=>{
   const manifest={auth:{type:'public'},scopes:[]};
   const r=await authorizeMcpRequest(new Request('https://example.com/mcp'),manifest);
