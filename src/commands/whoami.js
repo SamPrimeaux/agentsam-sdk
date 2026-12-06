@@ -1,5 +1,5 @@
 import { processError, usageError } from '../../packages/agentsam-errors/src/cli.js';
-import { getJson } from '../lib/core-client.js';
+import { studioRequest } from '../lib/studio-client.js';
 import { resolveAccountAuthority } from '../lib/auth.js';
 import {
   describeAccountSession,
@@ -103,6 +103,7 @@ function normalizeAuthKind(kind) {
   const raw = String(kind || '').trim();
   if (raw === 'api_key') return 'agentsam_api_key';
   if (raw === 'browser_oauth' || raw === 'oauth_session') return 'agentsam_browser_oauth';
+  if (raw === 'local_studio_native_session' || raw === 'native_session') return 'agentsam_local_studio_session';
   return raw || null;
 }
 
@@ -110,6 +111,7 @@ function authLabelFor(kind, authType) {
   const k = normalizeAuthKind(kind) || normalizeAuthKind(authType);
   if (k === 'agentsam_api_key') return 'AgentSam API Key';
   if (k === 'agentsam_browser_oauth') return 'AgentSam Browser OAuth';
+  if (k === 'agentsam_local_studio_session') return 'AgentSam Local Studio Session';
   if (k === 'agentsam_cf_browser_oauth') return 'Cloudflare Browser OAuth';
   return k || String(authType || 'unknown');
 }
@@ -119,7 +121,7 @@ function patchBrowserSessionEmail(email, options = {}) {
   if (!cleanEmail) return;
   try {
     const session = readAccountSession(options);
-    if (!session?.access_token) return;
+    if (!session?.access_token && !session?.session_id) return;
     if (session.email === cleanEmail) return;
     saveAccountSession({ ...session, email: cleanEmail }, options);
   } catch {
@@ -229,21 +231,24 @@ export async function collectWhoami(options = {}) {
   }
 
   try {
-    // Account identity and token permissions belong to the PLATFORM issuer,
-    // never the selected app host. The app host is for app resources only.
-    const loader = options.contextLoader || ((token) => getJson('/api/sdk/context', {
+    // Account context is owned by Local Studio, the AgentSam app host.
+    // The platform issuer remains the shared identity authority; it is not
+    // the API host for Local Studio's SDK context endpoint.
+    const loader = options.contextLoader || (() => studioRequest('/api/sdk/context', {
       env,
       home: options.home,
-      bearer: token,
+      authorityMode: 'account',
+      authorityLoader: async () => active,
+      hostOrigin: active.session?.host_origin || '',
+      root: options.root,
       fetchImpl: options.fetchImpl,
-      refreshImpl: options.refreshImpl,
-      nowMs: options.nowMs,
-      skewMs: options.skewMs,
       signal: options.signal,
     }));
     const context = await loader(active.value);
     const authType = String(context?.auth_type || '').trim()
-      || (activeKind === 'agentsam_api_key' ? 'api_key' : 'browser_oauth');
+      || (activeKind === 'agentsam_api_key' ? 'api_key'
+        : activeKind === 'agentsam_local_studio_session' ? 'local_studio_session'
+          : 'browser_oauth');
     const tokenPermissions = Array.isArray(context?.tokenPermissions)
       ? context.tokenPermissions
       : Array.isArray(context?.credential?.scopes)
@@ -314,7 +319,7 @@ export async function collectWhoami(options = {}) {
         : base.api_key,
       browser_session: {
         ...browserSession,
-        kind: 'agentsam_browser_oauth',
+        kind: browserSession.kind || activeKind || 'agentsam_browser_oauth',
         email: email || browserSession.email || null,
         user_id: browserSession.user_id || ownerAccountId || null,
         account_id: browserSession.account_id || ownerAccountId || null,

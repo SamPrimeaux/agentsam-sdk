@@ -51,6 +51,7 @@ import { runWhoami } from './commands/whoami.js';
 import { runTerminal } from './commands/terminal.js';
 import { runApiKey } from './commands/api-key.js';
 import { runRc } from './commands/rc.js';
+import { runRemote } from './commands/remote.js';
 import { runResume } from './commands/resume.js';
 import { runLogin, runLogout } from './commands/account-auth.js';
 import { runPlugins } from './commands/plugins.js';
@@ -633,6 +634,14 @@ if (command === 'ast') {
   try {
     const result = await runTerminal(rest);
     if (result?.ok === false) process.exitCode = 1;
+  } catch (e) {
+    reportCliError(e);
+    process.exitCode = 1;
+  }
+} else if (command === 'remote') {
+  try {
+    const code = await runRemote(rest);
+    if (code) process.exitCode = code;
   } catch (e) {
     reportCliError(e);
     process.exitCode = 1;

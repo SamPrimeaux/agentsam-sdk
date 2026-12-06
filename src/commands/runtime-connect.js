@@ -125,7 +125,7 @@ export async function runConnect(args = [], options = {}) {
     line(write, '');
     const code = await runTunnelSession({
       providerId: provider.id, port: Number(flags.port || DEFAULT_LOCAL_PORT), target, remotePort: flags['remote-port'],
-      yes: Boolean(flags.yes), interactive, write, env, home: ctx.home, fetch: ctx.fetch, spawn: options.spawn, onSignal: options.onSignal ?? true,
+      yes: Boolean(flags.yes), interactive, write, env, home: ctx.home, fetch: ctx.fetch, spawn: options.spawn, onSignal: options.onSignal ?? true, managedStatePath: options.managedTunnelStatePath,
     });
     if (interactive && !flags.json) outro(code === 0 ? 'Done.' : 'Stopped.');
     return code;

@@ -312,5 +312,10 @@
         "key": "database-editor"
       }
     }
-  ]
+  ],
+  "resources": {
+    "api": {
+      "path": "/api"
+    }
+  }
 }

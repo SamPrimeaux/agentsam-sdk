@@ -23,6 +23,6 @@ test('picker text exposes no env var names and honors the choice', async () => {
   }
 });
 
-test('non-interactive default signs in through the Local Studio host, not the platform issuer', async () => {
+test('non-interactive default selects Google for the Local Studio native login', async () => {
   assert.equal(await promptLoginProvider({ input: { isTTY: false }, output: { isTTY: false } }), 'google');
 });

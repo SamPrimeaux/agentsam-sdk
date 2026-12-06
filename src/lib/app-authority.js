@@ -168,5 +168,18 @@ export function resolveLocalStudioHostOrigin(options = {}) {
     hostId: options.hostId,
   });
   if (fromManifest) return fromManifest;
-  return 'https://agentsam.inneranimalmedia.com';
+  return '';
+}
+
+/** Canonical OAuth audience for the Local Studio API, derived from its app host. */
+export function resolveLocalStudioApiAudience(options = {}) {
+  const manifest = readAppManifest(LOCAL_STUDIO_APP_ID, options.root || REPO_ROOT);
+  const apiPath = clean(manifest?.resources?.api?.path) || '/api';
+  const origin = resolveLocalStudioHostOrigin(options);
+  try {
+    const resource = new URL(apiPath.startsWith('/') ? apiPath : '/' + apiPath, origin + '/');
+    return resource.toString().replace(/\/$/, '');
+  } catch {
+    return '';
+  }
 }

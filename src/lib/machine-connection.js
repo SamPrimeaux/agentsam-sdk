@@ -7,6 +7,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { findOnPath } from '../tunnel/providers.js';
+import { writeDeviceIdentity } from './device-identity.js';
+
+export function findMachineConnection(machines, connectionId) {
+  for (const machine of machines) {
+    const connection = (machine.connections || [machine]).find((row) =>
+      (row.connectionId || row.connection_id) === connectionId);
+    if (connection) return { ...machine, ...connection };
+  }
+  return null;
+}
 
 export const DEFAULT_DAEMON_ADDRESS = 'http://127.0.0.1:18765';
 
@@ -104,6 +114,7 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
   const file = writeMachineConfig(cfg, home, env);
   try {
     const tokenFile = writeRuntimeToken(result.payload.runtimeToken, home, env);
+    writeDeviceIdentity({ instanceId: result.payload.instanceId, hostOrigin: origin, name: os.hostname() }, home, env);
     return { cfg, file, tokenFile };
   } catch (error) {
     removeMachineConfig(home, env);

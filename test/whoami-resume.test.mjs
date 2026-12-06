@@ -89,8 +89,8 @@ test('whoami sends the exact authority returned by the resolver to the default c
       };
     },
   });
-  assert.equal(request.url, 'https://iam.example.test/api/sdk/context');
-  assert.equal(request.init.headers.Authorization, 'Bearer resolved_authority_token');
+  assert.equal(String(request.url), 'https://agentsam.inneranimalmedia.com/api/sdk/context');
+  assert.equal(request.init.headers.authorization, 'Bearer resolved_authority_token');
   assert.equal(status.authenticated, true);
   assert.equal(status.identity.account_id, 'acct_server');
 });

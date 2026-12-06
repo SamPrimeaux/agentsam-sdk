@@ -15,23 +15,49 @@ AgentSamRC is additive. It does not replace InnerAnimalMedia MCP, and it is not 
 
 The runtime is not a generic public shell. Tool availability is derived from active registered tools, capabilities, account policy and the user's granted plugin permissions.
 
-## Install the local runtime
+## Start AgentSam Remote Control
 
-Install the SDK CLI:
+The SDK ships the `agentsam` executable and the built-in runtime installer, so no separate Remote Control npm package is needed. Use the unified lifecycle command:
 
 ```bash
-npm install --global @inneranimalmedia/agentsam-sdk
+npx -y @inneranimalmedia/agentsam-sdk remote start
 ```
 
-The npm package includes the `agentsamd` Go runtime source used by the installer. `agentsam runtime install` builds and installs the daemon for the current machine. A compatible Go toolchain is required for this source-build installation path.
+The guided command previews the setup plan, asks for approval, then reuses or creates the account-owned machine connection, pairs this computer, installs or starts `agentsamd`, and verifies its health. It then asks how this machine should be reached. This uses the existing Local Studio Worker and machine registry; it does not require a per-plugin Durable Object or a dedicated Remote Control Worker.
+
+For non-interactive use, choose the transport explicitly:
 
 ```bash
-agentsam runtime doctor
-agentsam runtime install
+# Pair and run locally only; no outside machine can reach it.
+npx -y @inneranimalmedia/agentsam-sdk remote start --yes --local-only
+
+# Start a Cloudflare quick tunnel (cloudflared must already be installed).
+npx -y @inneranimalmedia/agentsam-sdk remote start --yes --via cloudflare
+```
+
+Cloudflare quick tunnels create a public HTTPS endpoint. Every request still requires the machine credential, but use the public tunnel only when needed. Tailscale and SSH are available as private alternatives; `--via url --address https://…` registers a customer-managed endpoint without starting a tunnel process.
+
+Check, diagnose and stop the controller:
+
+```bash
+npx -y @inneranimalmedia/agentsam-sdk remote status
+npx -y @inneranimalmedia/agentsam-sdk remote doctor
+npx -y @inneranimalmedia/agentsam-sdk remote stop
+```
+
+`remote stop` stops a tunnel launched by `remote start`, clears its registered endpoint, and stops `agentsamd`; it preserves the machine pairing. `remote disconnect` additionally removes this computer's local pairing credential. Removing the account-owned machine record remains an explicit action under `agentsam rc machines remove`.
+
+For lower-level control, the underlying commands remain available:
+
+```bash
+agentsam runtime install --yes
+agentsam runtime start
 agentsam runtime status
+agentsam runtime connect
+agentsam runtime disconnect
 ```
 
-The daemon's local state is stored under `~/.agentsam` by default. `AGENTSAM_HOME` can select a different state directory; the CLI and daemon use the same override.
+A compatible Go toolchain is required when the SDK must build the `agentsamd` binary from its bundled source.
 
 ## Pair and expose a machine
 

@@ -37,15 +37,23 @@ export function readAccountSession(options = {}) {
     if (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) return null;
     const parsed = JSON.parse(fs.readFileSync(filename, 'utf8'));
     if (![ACCOUNT_SESSION_SCHEMA, LEGACY_ACCOUNT_SESSION_SCHEMA].includes(parsed?.schema_version)) return null;
-    const accessToken = clean(parsed.access_token);
-    const refreshToken = clean(parsed.refresh_token);
-    if (!accessToken || isApiKey(accessToken) || (refreshToken && isApiKey(refreshToken))) return null;
+    const legacyNative = parsed.client_id === 'local-studio-native' && clean(parsed.host_origin) && !parsed.session_id;
+    const accessToken = legacyNative ? '' : clean(parsed.access_token);
+    const sessionId = clean(parsed.session_id || (legacyNative ? parsed.access_token : ''));
+    const refreshToken = legacyNative ? '' : clean(parsed.refresh_token);
+    const credentialKind = sessionId ? 'agentsam_local_studio_session' : clean(parsed.credential_kind) || 'agentsam_browser_oauth';
+    if (sessionId && (!clean(parsed.host_origin) || isApiKey(sessionId))) return null;
+    if ((!accessToken && !sessionId) || (accessToken && sessionId)
+      || (accessToken && isApiKey(accessToken)) || (refreshToken && isApiKey(refreshToken))) return null;
     return {
       schema_version: ACCOUNT_SESSION_SCHEMA,
-      access_token: accessToken,
+      credential_kind: credentialKind,
+      access_token: accessToken || null,
+      session_id: sessionId || null,
       refresh_token: refreshToken || null,
       token_type: clean(parsed.token_type) || 'Bearer',
       scope: clean(parsed.scope) || null,
+      resource: clean(parsed.resource) || null,
       expires_at: isoOrNull(parsed.expires_at),
       client_id: clean(parsed.client_id) || null,
       host_origin: clean(parsed.host_origin) || null,
@@ -63,8 +71,16 @@ export function readAccountSession(options = {}) {
 
 export function saveAccountSession(session = {}, options = {}) {
   const accessToken = clean(session.access_token);
+  const sessionId = clean(session.session_id);
   const suppliedRefresh = clean(session.refresh_token);
-  if (!accessToken || isApiKey(accessToken) || (suppliedRefresh && isApiKey(suppliedRefresh))) {
+  const credentialKind = clean(session.credential_kind || session.kind)
+    || (sessionId ? 'agentsam_local_studio_session' : 'agentsam_browser_oauth');
+  const localStudioSession = credentialKind === 'agentsam_local_studio_session'
+    || credentialKind === 'local_studio_native_session'
+    || Boolean(sessionId);
+  if ((localStudioSession ? !sessionId || !clean(session.host_origin) || isApiKey(sessionId) : !accessToken)
+    || (accessToken && isApiKey(accessToken))
+    || (suppliedRefresh && isApiKey(suppliedRefresh))) {
     throw new Error('account_browser_oauth_session_required');
   }
 
@@ -81,10 +97,13 @@ export function saveAccountSession(session = {}, options = {}) {
   const preserveRefreshToken = options.preserveRefreshToken !== false;
   const value = {
     schema_version: ACCOUNT_SESSION_SCHEMA,
-    access_token: accessToken,
-    refresh_token: suppliedRefresh || (preserveRefreshToken ? previous?.refresh_token : null) || null,
+    credential_kind: localStudioSession ? 'agentsam_local_studio_session' : 'agentsam_browser_oauth',
+    access_token: localStudioSession ? null : accessToken,
+    session_id: localStudioSession ? sessionId : null,
+    refresh_token: localStudioSession ? null : suppliedRefresh || (preserveRefreshToken ? previous?.refresh_token : null) || null,
     token_type: clean(session.token_type) || previous?.token_type || 'Bearer',
     scope: clean(session.scope) || previous?.scope || null,
+    resource: clean(session.resource) || (localStudioSession ? null : previous?.resource) || null,
     expires_at: expiresAtFrom(session, nowMs),
     client_id: clean(session.client_id) || previous?.client_id || null,
     host_origin: clean(session.host_origin) || previous?.host_origin || null,
@@ -137,15 +156,19 @@ export function resolveAccountApiKey(options = {}) {
 
 export function resolveBrowserSessionCredential(options = {}) {
   const session = readAccountSession(options);
-  if (!session?.access_token) return { value: '', source: null, kind: null, session: null, expired: false };
+  if (!session) return { value: '', source: null, kind: null, session: null, expired: false };
+  const localStudioSession = session.credential_kind === 'agentsam_local_studio_session' && session.session_id;
+  const value = localStudioSession ? session.session_id : session.access_token;
+  if (!value) return { value: '', source: null, kind: null, session: null, expired: false };
   const expired = isBrowserSessionExpired(session, options);
+  const kind = localStudioSession ? 'agentsam_local_studio_session' : 'agentsam_browser_oauth';
   return {
-    value: expired ? '' : session.access_token,
-    source: 'agentsam_browser_oauth',
-    kind: 'agentsam_browser_oauth',
+    value: expired ? '' : value,
+    source: kind,
+    kind,
     session,
     expired,
-    error: expired ? 'browser_oauth_session_expired' : null,
+    error: expired ? (localStudioSession ? 'local_studio_session_expired' : 'browser_oauth_session_expired') : null,
   };
 }
 
@@ -169,9 +192,9 @@ export function resolveAccountAuth(options = {}) {
 export function describeAccountSession(options = {}) {
   const session = readAccountSession(options);
   return {
-    configured: Boolean(session?.access_token),
-    source: session?.access_token ? 'agentsam_browser_oauth' : null,
-    kind: session?.access_token ? 'agentsam_browser_oauth' : null,
+    configured: Boolean(session?.access_token || session?.session_id),
+    source: session?.credential_kind || (session?.access_token ? 'agentsam_browser_oauth' : null),
+    kind: session?.credential_kind || (session?.access_token ? 'agentsam_browser_oauth' : null),
     refreshable: Boolean(session?.refresh_token),
     expires_at: session?.expires_at || null,
     expired: session ? isBrowserSessionExpired(session, options) : false,
