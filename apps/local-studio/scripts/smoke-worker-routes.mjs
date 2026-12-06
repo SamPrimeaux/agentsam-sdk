@@ -235,6 +235,7 @@ try {
     '/api/apps/launcher',
     '/api/browser/history',
     '/api/widgets',
+    '/api/sdk/context',
     '/api/settings/new-tab',
     '/api/settings/browser',
     '/api/admin/moviemode/storage',
