@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-rc",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Standalone AgentSam Remote Control CLI and machine runtime",
   "type": "module",
   "bin": {

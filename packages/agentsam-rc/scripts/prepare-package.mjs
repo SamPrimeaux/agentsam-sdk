@@ -1,6 +1,6 @@
 // Assemble an independently publishable package from the canonical SDK source.
 // Generated release contents are not a second implementation or a dependency on the SDK npm package.
-import { cpSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -21,5 +21,9 @@ for (const rel of new Set([...files, ...tracked])) {
   mkdirSync(dirname(to), { recursive: true });
   cpSync(join(root, rel), to, { dereference: false });
 }
+const manifest = JSON.parse(readFileSync(join(root, 'apps/local-studio/agentsam.app.json'), 'utf8'));
+const manifestPath = join(dist, 'apps/local-studio/agentsam.app.json');
+mkdirSync(dirname(manifestPath), { recursive: true });
+writeFileSync(manifestPath, JSON.stringify({ id: manifest.id, hosts: manifest.hosts }) + '\n');
 writeFileSync(join(dist, 'package.json'), JSON.stringify({ type: 'module', private: true }) + '\n');
 console.log(`Assembled ${new Set([...files, ...tracked]).size} canonical source files for AgentSam RC`);

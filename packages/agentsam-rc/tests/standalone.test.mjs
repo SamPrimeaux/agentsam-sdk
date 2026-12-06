@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { runRemote } from '../dist/src/commands/remote.js';
+import { runRemote, matchingRemoteMachines } from '../dist/src/commands/remote.js';
 import { resolveLocalStudioHostOrigin } from '../dist/src/lib/app-authority.js';
 import { studioRequest } from '../dist/src/lib/studio-client.js';
 import { readDeviceIdentity } from '../dist/src/lib/device-identity.js';
@@ -13,13 +13,14 @@ const pkg = new URL('../', import.meta.url);
 const canonical = new URL('../../', pkg);
 test('RC packages the canonical source, not an SDK npm dependency', () => {
   const manifest = JSON.parse(readFileSync(new URL('package.json', pkg)));
-  assert.equal(manifest.version, '0.1.0');
+  assert.equal(manifest.version, '0.1.1');
   assert.equal(manifest.dependencies['@inneranimalmedia/agentsam-sdk'], undefined);
   for (const rel of ['src/lib/auth.js', 'src/commands/remote.js', 'src/lib/account-session.js', 'src/lib/studio-client.js', 'apps/agentsam-go-worker/runtime/go.mod']) assert.deepEqual(readFileSync(new URL('dist/' + rel, pkg)), readFileSync(new URL(rel, canonical)));
   assert.equal(execFileSync(process.execPath, ['bin/agentsam-rc', '--version'], { cwd: pkg, encoding: 'utf8' }).trim(), manifest.version);
 });
-test('standalone RC requires an explicit installation when none is configured', () => {
-  assert.equal(resolveLocalStudioHostOrigin(), '');
+test('standalone RC inherits the canonical hosted installation configuration', () => {
+  const app = JSON.parse(readFileSync(new URL('apps/local-studio/agentsam.app.json', canonical)));
+  assert.equal(resolveLocalStudioHostOrigin(), app.hosts.find(host => host.role === 'production').origin);
 });
 test('native sessions cannot be transmitted to another installation', async () => {
   let called = false;
@@ -75,4 +76,30 @@ test('ANSI boot wordmark fits the terminal and honors NO_COLOR', () => {
   assert.equal(remoteBootColor({ NO_COLOR: '' }), false);
   assert.equal(remoteBootColor({ TERM: 'dumb' }), false);
   assert.match(renderRemoteBoot({ columns: 30 }), /AGENTSAM REMOTE/);
+});
+
+import { preferredAgentsamdPath, legacyAgentsamdPath, installedAgentsamdPath } from '../dist/src/lib/setup/runtime.js';
+test('consumer starts with a verified native browser session and reuses the known physical machine', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'agentsam-rc-consumer-'));
+  const host = resolveLocalStudioHostOrigin();
+  const calls = [], output = [];
+  try {
+    const auth = {value:'fixture-native',kind:'agentsam_local_studio_session',session:{host_origin:host}};
+    const machines = [{instanceId:'tinst_existing',name:'My Mac',hostname:'mac',substrate:'host'},{instanceId:'tinst_pending',name:'mac.local',hostname:null,substrate:'host'}];
+    const result = await runRemote(['start'], {home,env:{NO_COLOR:''},interactive:true,consumerRemote:true,hostname:'mac.local',write: v => output.push(v),authorityLoader:async opts => {assert.equal(opts.browserSessionOnly,true);return auth;},studioRequestImpl:async (route,opts)=>{assert.equal(opts.hostOrigin,host);assert.equal((await opts.authorityLoader()).value,auth.value);calls.push(route);return route.endsWith('/context')?{authenticated:true,account_id:'acct_test',account:{display_name:'Sam'}}:{machines};},selectFn:async prompt=>{assert.deepEqual(prompt.options.map(x=>x.value),['tinst_existing','new']);return 'tinst_existing';},confirmFn:async()=>true,runSetupRuntimeImpl:async (args,opts)=>{assert.ok(args.includes('tinst_existing'));assert.ok(args.includes('--yes'));assert.equal(opts.consumerRemote,true);assert.equal((await opts.authorityLoader()).value,auth.value);calls.push('setup');return 0;},runConnectImpl:async (args,opts)=>{assert.equal(opts.consumerRemote,true);calls.push('connect');return 0;}});
+    assert.equal(result,0);assert.deepEqual(calls,['/api/sdk/context','/api/machines','setup','connect']);assert.doesNotMatch(output.join(''),/terminal.manage|setup runtime|GOAP|fixture-native/);assert.match(output.join(''),/Signed in/);
+    assert.equal(matchingRemoteMachines(machines,'mac.local').length,1);
+  } finally { rmSync(home,{recursive:true,force:true}); }
+});
+test('consumer asks for consent before pairing and never invokes setup when declined', async () => {
+  const home=mkdtempSync(join(tmpdir(),'agentsam-rc-consent-'));
+  try {const host=resolveLocalStudioHostOrigin(); const result=await runRemote(['start'],{home,env:{NO_COLOR:''},consumerRemote:true,interactive:true,write:()=>{},authorityLoader:async()=>({value:'fixture-native',kind:'agentsam_local_studio_session',session:{host_origin:host}}),studioRequestImpl:async route=>route.endsWith('/context')?{authenticated:true,account_id:'acct_test'}:{machines:[]},confirmFn:async()=>false,runSetupRuntimeImpl:async()=>{throw Error('setup must not run');}});assert.equal(result,0);} finally {rmSync(home,{recursive:true,force:true});}
+});
+test('consumer does not treat an expired native session as a successful sign-in',async()=>{
+ const home=mkdtempSync(join(tmpdir(),'agentsam-rc-login-'));
+ try {const host=resolveLocalStudioHostOrigin();let renewed=false,checks=0;const result=await runRemote(['start','--local-only'],{home,env:{NO_COLOR:''},consumerRemote:true,interactive:true,write:()=>{},authorityLoader:async()=>({value:renewed?'new-session':'old-session',kind:'agentsam_local_studio_session',session:{host_origin:host}}),studioRequestImpl:async route=>{if(route.endsWith('/context')){checks++;if(!renewed)throw Object.assign(new Error('expired'),{status:401});return {authenticated:true,account_id:'acct_test'};}return {machines:[]};},selectFn:async()=> 'github',authenticateViaLocalStudioImpl:async opts=>{assert.equal(opts.loginProvider,'github');renewed=true;},confirmFn:async()=>true,runSetupRuntimeImpl:async()=>0,runConnectImpl:async()=>0});assert.equal(result,0);assert.equal(checks,2);} finally {rmSync(home,{recursive:true,force:true});}
+});
+test('runtime executable uses the conventional user bin and still discovers legacy installations',()=>{
+ const home=mkdtempSync(join(tmpdir(),'agentsamd-path-'));
+ try {const preferred=preferredAgentsamdPath(home,{},'darwin');const legacy=legacyAgentsamdPath(home,{},'darwin');assert.equal(preferred,join(home,'.local','bin','agentsamd'));assert.equal(legacy,join(home,'.agentsam','bin','agentsamd'));mkdirSync(join(home,'.agentsam','bin'),{recursive:true});writeFileSync(legacy,'fixture');if(process.platform!=='win32')assert.equal(installedAgentsamdPath(home,{}),legacy);mkdirSync(join(home,'.local','bin'),{recursive:true});writeFileSync(preferred,'fixture');if(process.platform!=='win32')assert.equal(installedAgentsamdPath(home,{}),preferred);assert.equal(preferredAgentsamdPath(home,{AGENTSAM_HOME:join(home,'isolated')},'darwin'),join(home,'isolated','bin','agentsamd'));} finally {rmSync(home,{recursive:true,force:true});}
 });

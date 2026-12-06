@@ -20,10 +20,10 @@ The runtime is not a generic public shell. Tool availability is derived from act
 The standalone `@inneranimalmedia/agentsam-rc` package bundles the canonical runtime installer without requiring a separate SDK installation or SDK release. Use the lifecycle command:
 
 ```bash
-npx -y @inneranimalmedia/agentsam-rc remote start --server https://your-agentsam.example.com
+npx @inneranimalmedia/agentsam-rc@latest remote
 ```
 
-The guided command previews the setup plan, asks for approval, then reuses or creates the account-owned machine connection, pairs this computer, installs or starts `agentsamd`, and verifies its health. It then asks how this machine should be reached. This uses the existing Local Studio Worker and machine registry; it does not require a per-plugin Durable Object or a dedicated Remote Control Worker.
+The guided command signs in through the selected AgentSam installation, confirms the device and requests permission to pair, then reuses or creates its account-owned machine connection and verifies the runtime. The existing SDK setup planner remains available for developers. A self-hosted installation can be selected with `--server`. The executable is installed in `~/.local/bin/agentsamd` on macOS/Linux; private credentials remain under `~/.agentsam/`. It then asks how this machine should be reached. This uses the existing Local Studio Worker and machine registry; it does not require a per-plugin Durable Object or a dedicated Remote Control Worker.
 
 For non-interactive use, choose the transport explicitly:
 

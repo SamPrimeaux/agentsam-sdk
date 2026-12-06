@@ -4,7 +4,6 @@
 import readline from 'node:readline/promises';
 import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
 import { stdin as input, stdout as output } from 'node:process';
 import { discoverEnvironment, renderEnvironment } from '../lib/setup/discover.js';
 import { buildSetupPlan, renderSetupPlan } from '../lib/setup/planner.js';
@@ -20,7 +19,7 @@ import {
   writeRuntimeInstallReceipt,
   RUNTIME_PROFILES,
   RUNTIME_PROFILE_ALIASES,
-  agentsamHomeDir,
+  preferredAgentsamdPath, installedAgentsamdPath,
 } from '../lib/setup/runtime.js';
 import { readMachineConfig, pairThisMachine, findMachineConnection } from '../lib/machine-connection.js';
 import { readAccountSession } from '../lib/account-session.js';
@@ -194,15 +193,18 @@ export async function runSetupRuntime(argv = [], options = {}) {
     substrate: parsed.substrate,
   });
   const planPath = writePlanReceipt(plan, home);
-  write(renderRuntimePlan(plan));
+  if (!options.consumerRemote) write(renderRuntimePlan(plan));
+  else if (parsed.dryRun) writeLine(write, `  ${plan.recommended?.eligible ? "✓ This computer is ready for pairing." : "✕ Machine runtime prerequisites are missing."}`);
 
   if (parsed.json && (parsed.dryRun || !parsed.yes)) {
     write(`${JSON.stringify({ plan, plan_receipt: planPath, executed: false }, null, 2)}\n`);
     return plan.recommended?.eligible ? 0 : 2;
   }
   if (parsed.dryRun || !parsed.yes) {
-    writeLine(write, `  Plan receipt  ${planPath}`);
-    writeLine(write, '  Pass --yes to register and pair this runtime with the selected AgentSam account.');
+    if (!options.consumerRemote) {
+      writeLine(write, `  Plan receipt  ${planPath}`);
+      writeLine(write, '  Pass --yes to register and pair this runtime with the selected AgentSam account.');
+    }
     writeLine(write, '');
     return 0;
   }
@@ -292,9 +294,9 @@ export async function runSetupRuntime(argv = [], options = {}) {
       machineConfig = await readConfig(home, env);
     }
 
-    const binaryPath = path.join(agentsamHomeDir(home, env), 'bin', process.platform === 'win32' ? 'agentsamd.exe' : 'agentsamd');
+    const binaryPath = preferredAgentsamdPath(home, env);
     if (!localProbe.ok) {
-      if (fs.existsSync(binaryPath) || plan.facts.agentsamd.installed) {
+      if (installedAgentsamdPath(home, env) || plan.facts.agentsamd.installed) {
         let code = await runRuntimeImpl(['start'], { home, env, write: () => {} });
         if (code !== 0) code = await runRuntimeImpl(['install', '--yes'], { home, env, write });
         serviceResult = { status: code === 0 ? 'started_or_repaired' : 'failed', code };
@@ -316,7 +318,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
 
     const machine = sanitizeMachine(machineRecord);
     const remoteAccessReady = Boolean(machine.isActive && machine.endpointUrl);
-    const binaryReady = fs.existsSync(binaryPath) || plan.facts.agentsamd.installed || ['installed_and_started', 'started_or_repaired', 'reused_running'].includes(serviceResult.status);
+    const binaryReady = installedAgentsamdPath(home, env) || plan.facts.agentsamd.installed || ['installed_and_started', 'started_or_repaired', 'reused_running'].includes(serviceResult.status);
     const actionSteps = [
       { action_id: 'ensure_agentsamd_binary', status: binaryReady ? 'completed' : 'failed', evidence: binaryPath },
       { action_id: 'create_instance_record', status: created ? 'created' : 'reused', evidence: machine.instanceId },
@@ -355,6 +357,10 @@ export async function runSetupRuntime(argv = [], options = {}) {
       plan_receipt: planPath,
     }, home);
 
+    if (options.consumerRemote) {
+      writeLine(write, `  ✓ Device paired: ${machine.name || os.hostname()}`);
+      writeLine(write, localProbe.ok ? '  ✓ Machine runtime ready' : '  ✕ Machine runtime is not responding');
+    } else {
     writeLine(write, `  ✓ Account machine  ${machine.instanceId}`);
     writeLine(write, `  ✓ Connection       ${machine.connectionId}`);
     writeLine(write, `  ✓ Runtime          ${localProbe.ok ? 'healthy' : 'not healthy'}`);
@@ -367,6 +373,8 @@ export async function runSetupRuntime(argv = [], options = {}) {
     }
     writeLine(write, `  ✓ Setup receipt    ${receiptPath}`);
     writeLine(write, '');
+
+    }
 
     if (parsed.json) write(`${JSON.stringify({ plan, plan_receipt: planPath, install_receipt: receiptPath, machine, remote_access: remoteAccess, goap_execution: goapExecution, local_health_probe: localProbe }, null, 2)}\n`);
     return pendingActionIds.length ? 2 : 0;
@@ -389,10 +397,12 @@ export async function runSetupRuntime(argv = [], options = {}) {
         machine: { instanceId: created.instanceId, connectionId: created.connectionId, status: 'pending_pairing' },
         plan_receipt: planPath,
       }, home);
-      writeLine(write, `  ✕ Runtime setup incomplete: ${error?.message || error}`);
-      writeLine(write, `  Pairing record     ${created.connectionId}`);
-      writeLine(write, `  Retry pairing      agentsam rc machines rotate --connection ${created.connectionId}`);
-      writeLine(write, `  Partial receipt    ${receiptPath}`);
+      writeLine(write, `  ✕ ${options.consumerRemote ? "Device connection incomplete" : "Runtime setup incomplete"}: ${error?.message || error}`);
+      if (!options.consumerRemote) {
+        writeLine(write, `  Pairing record     ${created.connectionId}`);
+        writeLine(write, `  Retry pairing      agentsam rc machines rotate --connection ${created.connectionId}`);
+        writeLine(write, `  Partial receipt    ${receiptPath}`);
+      } else writeLine(write, "  Run AgentSam Remote again to retry the connection.");
       writeLine(write, '');
       if (parsed.json) write(`${JSON.stringify({ ok: false, error: String(error?.message || error), plan_receipt: planPath, install_receipt: receiptPath, connection_id: created.connectionId }, null, 2)}\n`);
       return 2;

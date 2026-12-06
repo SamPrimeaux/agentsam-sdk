@@ -9,7 +9,7 @@ if (command === '--version' || command === '-v') {
   process.stdout.write(`${version}\n`);
 } else if (command === 'remote') {
   try {
-    const code = await runRemote(args.length && (args[0] === '--logout' || args[0] === '--help' || !args[0].startsWith('-')) ? args : ['start', ...args]);
+    const code = await runRemote(args.length && (args[0] === '--logout' || args[0] === '--help' || !args[0].startsWith('-')) ? args : ['start', ...args], { consumerRemote: true });
     process.exitCode = Number.isInteger(code) ? code : 0;
   } catch (error) {
     process.stderr.write(`AgentSam Remote Control: ${error?.message || String(error)}\n`);
@@ -20,7 +20,7 @@ if (command === '--version' || command === '-v') {
     '',
     'AgentSam Remote Control',
     '',
-    '  npx @inneranimalmedia/agentsam-rc@latest remote start --server <AgentSam URL>',
+    '  npx @inneranimalmedia/agentsam-rc@latest remote',
     '  npx @inneranimalmedia/agentsam-rc@latest remote status',
     '  npx @inneranimalmedia/agentsam-rc@latest remote --logout',
     '',

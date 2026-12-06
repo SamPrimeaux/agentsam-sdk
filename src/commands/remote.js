@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { confirm, isCancel, text } from '@clack/prompts';
+import { confirm, isCancel, select, text } from '@clack/prompts';
 import { runSetupRuntime } from './setup.js';
 import { runRuntime, probeAgentsamd } from './runtime.js';
 import { runConnect, runDisconnect } from './runtime-connect.js';
@@ -256,15 +256,50 @@ async function remoteSnapshot({ home, env, fetchImpl, authorityLoader, root, rea
 async function ensureRemoteAccountAuthority({ options, env, home, hostOrigin, interactive, write }) {
   if (!hostOrigin) throw new Error('local_studio_host_required: use --server to select your AgentSam installation');
   const load = options.authorityLoader || resolveAccountAuthority;
-  let authority = await load({ env, home, fetchImpl: options.fetchImpl });
-  if (authority?.value && (!authority.session?.host_origin || new URL(authority.session.host_origin).origin === new URL(hostOrigin).origin)) return authority;
-  if (!interactive) throw new Error('agentsam_account_login_required');
-  line(write, 'Sign in to your selected AgentSam installation…');
+  const sessionOnly = Boolean(options.consumerRemote);
+  const args = { env, home, fetchImpl: options.fetchImpl, browserSessionOnly: sessionOnly };
+  const valid = (auth) => auth?.value && (!sessionOnly || auth.kind === 'agentsam_local_studio_session') && (!auth.session?.host_origin || new URL(auth.session.host_origin).origin === new URL(hostOrigin).origin);
+  async function verify(auth) {
+    if (!valid(auth)) return null;
+    if (!options.consumerRemote) return auth;
+    try {
+      const request = options.studioRequestImpl || studioRequest;
+      const result = await request('/api/sdk/context', { env, home, hostOrigin, authorityMode: 'account', authorityLoader: async () => auth, fetchImpl: options.fetchImpl });
+      if (!result?.account_id || result.authenticated !== true) throw new Error('AgentSam did not confirm your account.');
+      return { ...auth, account: result.account };
+    } catch (error) {
+      if (error.status === 401 || error.status === 403) return null;
+      throw error;
+    }
+  }
+  let authority = await verify(await load(args));
+  if (authority) return authority;
+  if (!interactive) throw new Error('Sign in to AgentSam on this computer first.');
+  let loginProvider = 'google';
+  if (options.consumerRemote) {
+    loginProvider = await (options.selectFn || select)({ message: 'Sign in to AgentSam', options: [{ value: 'google', label: 'Continue with Google' }, { value: 'github', label: 'Continue with GitHub' }] });
+    if (isCancel(loginProvider)) return null;
+  }
+  line(write, 'Opening your browser to sign in…');
   const authenticate = options.authenticateViaLocalStudioImpl || authenticateViaLocalStudio;
-  await authenticate({ env, home, studioHost: hostOrigin, loginProvider: 'google', input: options.input, output: options.output, openImpl: options.openImpl, promptToOpenUrlImpl: options.promptToOpenUrlImpl, fetchImpl: options.fetchImpl });
-  authority = await load({ env, home, fetchImpl: options.fetchImpl });
-  if (!authority?.value || (authority.session?.host_origin && new URL(authority.session.host_origin).origin !== new URL(hostOrigin).origin)) throw new Error('agentsam_account_authorization_failed');
+  await authenticate({ env, home, studioHost: hostOrigin, loginProvider, input: options.input, output: options.output, openImpl: options.openImpl, promptToOpenUrlImpl: options.promptToOpenUrlImpl, fetchImpl: options.fetchImpl });
+  authority = await verify(await load(args));
+  if (!authority) throw new Error('AgentSam could not verify your sign-in.');
   return authority;
+}
+
+function normalizedMachineName(value) {
+  return String(value || '').trim().toLowerCase().replace(/\.local$/, '');
+}
+
+// Use the account-owned machine registry; never infer device ownership from a workspace.
+// Prefer the existing reported hostname over an unverified provisioning record.
+export function matchingRemoteMachines(machines, hostname, substrate = 'host') {
+  const target = normalizedMachineName(hostname);
+  if (!target) return [];
+  const candidates = (machines || []).filter(machine => machine.substrate === substrate && isDeviceInstanceId(machine.instanceId || machine.instance_id));
+  const exact = candidates.filter(machine => normalizedMachineName(machine.hostname) === target);
+  return exact.length ? exact : candidates.filter(machine => !machine.hostname && normalizedMachineName(machine.name) === target);
 }
 
 export async function runRemote(argv = [], options = {}) {
@@ -287,6 +322,13 @@ export async function runRemote(argv = [], options = {}) {
   if (command === 'help') {
     line(write, 'AgentSam Remote Control');
     line(write, '');
+    if (options.consumerRemote) {
+      line(write, '  npx @inneranimalmedia/agentsam-rc@latest remote');
+      line(write, '  agentsam-rc remote status | doctor | stop | --logout');
+      line(write, '  Optional: --server <your AgentSam installation>');
+      line(write, '  Connect to your account, pair your computer, then choose how to reach it.');
+      return 0;
+    }
     line(write, '  agentsam remote start [--via cloudflare|tailscale|ngrok|ssh|url] [--local-only]');
     line(write, '  agentsam remote status [--json]');
     line(write, '  agentsam remote doctor [--json]');
@@ -303,11 +345,12 @@ export async function runRemote(argv = [], options = {}) {
     const config = await readConfig(home, env);
     if (!config?.connectionId) { line(write, 'This machine is not paired.'); return 0; }
     const hostOrigin = config.server;
-    await ensureRemoteAccountAuthority({ options, env, home, hostOrigin, interactive, write });
+    const authority = await ensureRemoteAccountAuthority({ options, env, home, hostOrigin, interactive, write });
+    if (!authority) return 0;
     try {
       await requestStudio(`/api/machines/${encodeURIComponent(config.connectionId)}/revoke`, {
         method: 'POST', body: {}, env, home, hostOrigin, authorityMode: 'account',
-        authorityLoader: options.authorityLoader, fetchImpl: options.fetchImpl, root: options.root,
+        authorityLoader: options.consumerRemote ? async () => authority : options.authorityLoader, fetchImpl: options.fetchImpl, root: options.root,
       });
     } catch (error) { line(write, `Could not revoke this machine: ${error.message}. Local credentials retained.`); return 2; }
     if (config.instanceId) writeDeviceIdentity({ instanceId: config.instanceId, hostOrigin }, home, env);
@@ -337,7 +380,7 @@ export async function runRemote(argv = [], options = {}) {
     const showBoot = interactive && !flags.json;
     if (showBoot) write(renderRemoteBoot({ columns: options.columns || process.stdout.columns || 80, color: remoteBootColor(env) }));
 
-    if (!flags.yes) {
+    if (!flags.yes && !options.consumerRemote) {
       const planCode = await runSetup([...setupArgs(flags, false), '--dry-run'], { ...options, write, env, home });
       if (planCode !== 0) return planCode;
       const approve = options.confirmFn || confirm;
@@ -360,18 +403,35 @@ export async function runRemote(argv = [], options = {}) {
     if (!selectedHost) throw new Error('local_studio_host_required: use --server');
     const hostOrigin = normalizeServer(selectedHost);
     if (config?.server && new URL(config.server).origin !== new URL(hostOrigin).origin) throw new Error('machine_already_paired_to_different_installation');
-    if (showBoot) line(write, `  ◇ Installation  ${hostOrigin}`);
-    await ensureRemoteAccountAuthority({ options, env, home, hostOrigin, interactive, write });
-    if (showBoot) line(write, '  ✓ Account credential available');
+    if (showBoot) line(write, `  ◇ AgentSam  ${hostOrigin}`);
+    const authority = await ensureRemoteAccountAuthority({ options, env, home, hostOrigin, interactive, write });
+    if (!authority) return 0;
+    if (showBoot) line(write, `  ✓ Signed in${authority.account?.display_name ? ' — ' + String(authority.account.display_name).replace(/[\x00-\x1f\x7f]/g, '') : ''}`);
     const saved = readDeviceIdentity(home, env);
-    const instanceId = flags.instanceId || (config?.server === hostOrigin ? config.instanceId : saved?.hostOrigin === hostOrigin ? saved.instanceId : '');
-    const setupCode = await runSetup(setupArgs({ ...flags, server: hostOrigin }, true, instanceId), { ...options, write, env, home });
+    let instanceId = flags.instanceId || (config?.server === hostOrigin ? config.instanceId : saved?.hostOrigin === hostOrigin ? saved.instanceId : '');
+    const sessionOptions = options.consumerRemote ? { ...options, authorityLoader: async () => authority } : options;
+    if (options.consumerRemote && !instanceId) {
+      const list = await requestStudio('/api/machines', { env, home, hostOrigin, authorityMode: 'account', authorityLoader: async () => authority, fetchImpl: options.fetchImpl });
+      const candidates = matchingRemoteMachines(list?.machines, options.hostname || os.hostname(), flags.substrate);
+      if (candidates.length && interactive) {
+        const selected = await (options.selectFn || select)({ message: 'Connect this computer', options: [...candidates.map(machine => ({ value: machine.instanceId || machine.instance_id, label: String(machine.name || machine.hostname).replace(/[\x00-\x1f\x7f]/g, ''), hint: 'Existing device' })), { value: 'new', label: 'Add as a new device' }] });
+        if (isCancel(selected)) return 0;
+        if (selected !== 'new') instanceId = selected;
+      } else if (candidates.length === 1 && flags.yes) instanceId = candidates[0].instanceId || candidates[0].instance_id;
+      else if (candidates.length > 1) throw new Error('Multiple matching devices. Select your device interactively.');
+    }
+    if (options.consumerRemote && !flags.yes) {
+      const approved = await (options.confirmFn || confirm)({ message: `Allow AgentSam to connect to ${options.hostname || os.hostname()}?`, initialValue: false });
+      if (isCancel(approved) || approved !== true) { line(write, 'Cancelled. This computer was not paired.'); return 0; }
+    }
+    if (showBoot) line(write, '  ◇ Preparing this computer…');
+    const setupCode = await runSetup(setupArgs({ ...flags, server: hostOrigin }, true, instanceId), { ...sessionOptions, write, env, home });
     if (setupCode !== 0) return setupCode;
-    if (showBoot) line(write, '  ✓ Machine setup completed\n  ◇ Establishing selected connection…');
+    if (showBoot) line(write, '  ◇ Connecting your device…');
 
     const args = connectArgs(flags);
     const connectCode = await runConnectImpl(args, {
-      ...options, write, env, home, interactive,
+      ...sessionOptions, write, env, home, interactive,
       managedTunnelStatePath: statePath,
     });
     return connectCode || 0;

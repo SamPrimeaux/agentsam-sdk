@@ -59,13 +59,14 @@ export async function runConnect(args = [], options = {}) {
   const interactive = options.interactive ?? Boolean(process.stdin.isTTY && process.stdout.isTTY);
   const prompts = { text, select, confirm, ...(options.prompts || {}) };
   const ctx = { home: options.home, fetch: options.fetch, env };
-  if (interactive && !flags.json) intro('Connect this runtime to AgentSam');
+  if (interactive && !flags.json && !options.consumerRemote) intro('Connect this runtime to AgentSam');
 
   // 1. Pair (skip when already paired and no new code given).
   let cfg = readMachineConfig(ctx.home, env);
   if (cfg && !flags.code) {
-    line(write, `  Already connected to ${cfg.server}. (Use --code to connect to a different AgentSam host.)`);
+    if (!options.consumerRemote) line(write, `  Already connected to ${cfg.server}. (Use --code to connect to a different AgentSam host.)`);
   } else {
+    if (options.consumerRemote && !flags.code) { line(write, '  Pairing was not saved. Run AgentSam Remote again.'); return 2; }
     let server = flags.server || cfg?.server || env.AGENTSAM_SERVER;
     let code = flags.code;
     if (!server) {
@@ -106,7 +107,7 @@ export async function runConnect(args = [], options = {}) {
   }
   via = via || 'local';
 
-  let outcome = 'This machine is connected through the selected AgentSam host; no network tunnel was configured.';
+  let outcome = 'Device paired. Remote access is not enabled.';
   if (via === 'url') {
     let address = flags.address;
     if (!address && interactive) address = await ask(prompts.text, { message: 'The https address that reaches this machine', placeholder: 'https://my-machine.example.com' });
@@ -133,7 +134,7 @@ export async function runConnect(args = [], options = {}) {
 
   line(write, `  ✓ ${outcome}`);
   line(write, '  Manage it in AgentSam: Settings → Machines & Runtimes.');
-  if (interactive && !flags.json) outro('Connected.');
+  if (interactive && !flags.json) outro(via === 'local' ? 'Paired · local access only' : 'Device endpoint registered');
   return 0;
 }
 
