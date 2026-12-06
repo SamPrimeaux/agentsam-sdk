@@ -1,9 +1,10 @@
 /**
- * GitHub IDE files use the existing account-bound Local Studio OAuth vault.
- * No tokens reach the client. All reads/writes are scoped to an explicitly
- * selected OAuth account, repository, branch and relative path.
+ * GitHub IDE files use the account-owned GitHub App installation first, with
+ * the existing OAuth grant as a fallback. Tokens remain server-side and every
+ * operation is scoped to an explicitly selected account, repository and path.
  */
 import { resolveGithubConnectorAccess } from './connector-oauth.js';
+import { resolveGitHubAppInstallationAccess } from './github-app-service.js';
 
 const API = 'https://api.github.com';
 const MAX_BYTES = 1024 * 1024;
@@ -62,16 +63,41 @@ export async function handleGithubIdeSourceRequest(request,env,owner,opts={}){
   const {searchParams:sp}=url;
   const account=String(sp.get('account')||'').trim();
   const fetchImpl=opts.fetchImpl||fetch;
-  const grant=await resolveGithubConnectorAccess(env,owner,account,{fetchImpl});
-  if(!grant.ok)return error(grant.code,grant.code==='github_oauth_refresh_unavailable'?503:401);
-  const token=grant.accessToken;
+  let appAccess = null;
+  let token = null;
+  let appFailure = null;
+  try {
+    appAccess = await resolveGitHubAppInstallationAccess(env, owner, account, fetchImpl);
+    token = appAccess.token;
+  } catch (error) {
+    appFailure = error;
+  }
+  if (!token) {
+    const grant=await resolveGithubConnectorAccess(env,owner,account,{fetchImpl});
+    if(!grant.ok)return error(appFailure?.code || grant.code,grant.code==='github_oauth_refresh_unavailable'?503:401);
+    token=grant.accessToken;
+  }
   const method=request.method;
   if(url.pathname.endsWith('/repos')){
     if(method!=='GET')return error('method_not_allowed',405);
     const page=Number(sp.get('page')||1);
     if(!Number.isInteger(page)||page<1||page>10)return error('github_page_invalid');
-    // GitHub App user tokens can reach only installed repos also accessible to
-    // the user. Enumerate installations instead of treating it as OAuth repo scope.
+    if (appAccess) {
+      const installed = await requestProvider(fetchImpl, token, '/installation/repositories?per_page=100&page='+page);
+      if (!installed.ok) return error(installed.code, installed.status);
+      const repos = installed.data?.repositories;
+      if (!Array.isArray(repos)) return error('github_listing_invalid', 502);
+      const mapped = repos.filter(repo=>safeRepo(repo?.full_name)).map(repo=>({
+        fullName:repo.full_name,
+        defaultBranch:repo.default_branch,
+        private:Boolean(repo.private),
+        canPush:Boolean(repo.permissions?.push || repo.permissions?.admin),
+      }));
+      const total = Number(installed.data?.total_count || mapped.length);
+      return json({ok:true,repositories:mapped,nextPage:total>page*100?page+1:null,
+        truncated:false,authSource:'github_app_installation',appInstallationId:String(appAccess.installation.id)});
+    }
+    // User OAuth fallback: enumerate App installations and their repository grants.
     const installed=await requestProvider(fetchImpl,token,'/user/installations?per_page=100');
     if(!installed.ok)return error(installed.code,installed.status);
     const installs=installed.data?.installations;

@@ -122,7 +122,8 @@ function subjectMatchesMachine(principal, machine) {
   if (!principal || !machine) return false;
   if (principal.subjectType === 'account') return true;
   if (principal.subjectType === 'instance') return machine.instanceId === principal.subjectId;
-  if (principal.subjectType === 'connection') return machine.connectionId === principal.subjectId;
+  if (principal.subjectType === 'connection') return machine.connectionId === principal.subjectId
+    || (Array.isArray(machine.connections) && machine.connections.some((connection) => connection.connectionId === principal.subjectId));
   return false;
 }
 

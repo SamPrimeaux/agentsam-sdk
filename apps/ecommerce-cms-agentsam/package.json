@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/ecommerce-cms-agentsam",
-  "version": "2.6.18",
+  "version": "2.6.19",
   "description": "Installable AgentSam ecommerce and website CMS application with product and inventory management, theme editing, media, analytics, and provider integrations.",
   "private": false,
   "type": "module",
@@ -38,9 +38,9 @@
   },
   "dependencies": {
     "@inneranimalmedia/agentsam-3d-viewer": "2.6.15",
-    "@inneranimalmedia/agentsam-cms": "2.6.18",
+    "@inneranimalmedia/agentsam-cms": "2.6.19",
     "@inneranimalmedia/agentsam-embeds": "2.6.18",
-    "@inneranimalmedia/agentsam-merch": "2.6.18",
+    "@inneranimalmedia/agentsam-merch": "2.6.19",
     "@inneranimalmedia/agentsam-sdk": "2.6.18",
     "@inneranimalmedia/agentsam-vault": "file:../../packages/agentsam-vault",
     "@jsquash/jpeg": "1.6.0",

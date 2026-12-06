@@ -3,6 +3,8 @@ import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js'
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
+import { proxyAgentSamRelayRequest } from './machine-relay.js';
+import { listMachines, mintMachineEnrollment, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel } from './machine-pairing.js';
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_INLINE_OUTPUT_CHARS = 4000;
@@ -145,8 +147,11 @@ function connectionStore(env, accountId, pluginRuntime) {
         const pluginInstallationId = clean(metadata.plugin_installation_id || metadata.plugin?.installation_id || metadata.installation_id);
         const runtimeTools = await runtimeToolsForPlugin(env, pluginRuntime, accountId, pluginId, pluginInstallationId);
         const runtimeAdapter = resolveRuntimeAdapterForConnection(row, pluginInstallationId);
+        const relayTransport = clean(row.transport).toLowerCase() === 'cloudflare_relay';
         return {
           ...row,
+          endpoint_url: relayTransport ? `https://agentsamd-relay.invalid/${encodeURIComponent(row.id)}` : row.endpoint_url,
+          credential_ref: relayTransport ? null : row.credential_ref,
           runtime_adapter: runtimeAdapter,
           metadata_json: metadata,
           execution_lane: clean(metadata.execution_lane || metadata.lane) || null,
@@ -208,12 +213,30 @@ async function runtimeClient(env, accountId) {
       pluginInstallationId: installationId,
     });
   };
+  const baseFetch = env.RUNTIME_FETCH || fetch;
+  const runtimeFetch = async (input, init = {}) => {
+    const rawUrl = typeof input === 'string' ? input : (input?.url || String(input));
+    const url = new URL(rawUrl);
+    if (url.hostname === 'agentsamd-relay.invalid') {
+      const [connectionId, ...segments] = url.pathname.split('/').filter(Boolean);
+      if (!connectionId || !segments.length) throw fail('machine_relay_target_invalid');
+      const path = `/${segments.join('/')}${url.search}`;
+      const method = String(init.method || (typeof input === 'string' ? 'GET' : input.method) || 'GET').toUpperCase();
+      const headers = new Headers(init.headers || (typeof input === 'string' ? undefined : input.headers));
+      const body = init.body ?? (method === 'GET' || method === 'HEAD' || typeof input === 'string' ? undefined : input.body);
+      const relayRequest = new Request(`https://agentsamd.local${path}`, {
+        method, headers, ...(body === undefined ? {} : { body }),
+      });
+      return proxyAgentSamRelayRequest(env, accountId, connectionId, relayRequest);
+    }
+    return baseFetch(input, init);
+  };
   return createRuntimeClient({
     connectionStore: connectionStore(env, accountId, pluginRuntime),
     credentialResolver: runtimeCredentialResolver(env, accountId),
     pluginToolExecutor,
     adapters: ADAPTERS,
-    fetch: env.RUNTIME_FETCH || fetch,
+    fetch: runtimeFetch,
     maxAttempts: 1,
   });
 }
@@ -355,7 +378,12 @@ async function executeTerminalCommand(env, entry) {
   const outputStorage = terminalOutputStorage(env);
   const client = await runtimeClient(env, accountId);
   const candidates = await client.list({ accountId, lane });
-  const selected = selectRuntimeConnection(candidates, { accountId, lane, connectionId });
+  const requiredRuntimeAdapter = clean(context.require_runtime_adapter || context.requireRuntimeAdapter).toLowerCase();
+  const eligibleCandidates = requiredRuntimeAdapter
+    ? candidates.filter((candidate) => clean(candidate?.runtime_adapter || candidate?.runtimeAdapter).toLowerCase() === requiredRuntimeAdapter)
+    : candidates;
+  if (requiredRuntimeAdapter && eligibleCandidates.length === 0) throw fail('runtime_adapter_not_available');
+  const selected = selectRuntimeConnection(eligibleCandidates, { accountId, lane, connectionId });
   const instanceId = selected?.instance_id || null;
   const jobId = `tjob_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const now = Math.floor(Date.now() / 1000);
@@ -429,6 +457,21 @@ async function executeTerminalCommand(env, entry) {
     `).bind(clean(error?.code || error?.message || 'terminal_execution_failed').slice(0, 160), finishedAt, finishedAt, jobId, accountId).run().catch(() => {});
     throw error;
   }
+}
+
+async function getMachineTerminalOutput(env, entry) {
+  const accountId = accountFrom(entry);
+  const args = entry?.args || {};
+  const jobId = clean(args.job_id || args.jobId);
+  if (!/^tjob_[A-Za-z0-9_-]{8,80}$/.test(jobId)) throw fail('terminal_job_id_invalid');
+  const connection = await env.DB.prepare(`
+    SELECT c.runtime_adapter
+      FROM terminal_jobs j
+      JOIN terminal_connections c ON c.id=j.connection_id AND c.account_id=j.account_id
+     WHERE j.id=? AND j.account_id=? LIMIT 1
+  `).bind(jobId, accountId).first();
+  if (clean(connection?.runtime_adapter).toLowerCase() !== 'agentsamd') throw fail('terminal_job_not_found');
+  return getTerminalOutput(env, entry);
 }
 
 async function getTerminalOutput(env, entry) {
@@ -546,9 +589,79 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
   });
 }
 
-export function createTerminalRuntimeHandlers(env) {
+export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, sourceClient } = {}) {
+  const ownerFor = (entry) => {
+    const owner = clean(boundAccountId || accountFrom(entry));
+    if (!owner) throw fail('authenticated_account_required');
+    return owner;
+  };
+  const isAgentSamRc = sourceClient === 'agentsamrc-mcp';
+  const connectionFor = (args = {}) => {
+    const id = clean(args.connection_id || args.connectionId);
+    if (!/^conn_[a-z0-9]+$/i.test(id)) throw fail('machine_connection_id_required');
+    return id;
+  };
+  const requireAgentsamdMachine = async (entry) => {
+    const accountId = ownerFor(entry);
+    const connectionId = connectionFor(entry?.args);
+    const machines = await listMachines(env, accountId);
+    const machine = machines.find((candidate) => candidate.connectionId === connectionId
+      && clean(candidate.runtimeAdapter).toLowerCase() === 'agentsamd');
+    if (!machine) throw fail('agentsamd_machine_not_found');
+    return { accountId, connectionId, machine };
+  };
   return Object.freeze({
-    'terminal.execute': (entry) => executeTerminalCommand(env, entry),
-    'terminal.output.get': (entry) => getTerminalOutput(env, entry),
+    'terminal.execute': (entry) => executeTerminalCommand(env, isAgentSamRc ? {
+      ...entry,
+      context: { ...(entry?.context || {}), require_runtime_adapter: 'agentsamd' },
+    } : entry),
+    'terminal.output.get': (entry) => isAgentSamRc
+      ? getMachineTerminalOutput(env, entry)
+      : getTerminalOutput(env, entry),
+    // RC is a first-party agentsamd surface. Legacy/provider adapters remain
+    // visible to the platform migration UI but are never controllable through RC.
+    'terminal.machine.list': async (entry) => (await listMachines(env, ownerFor(entry)))
+      .filter((machine) => clean(machine.runtimeAdapter).toLowerCase() === 'agentsamd'),
+    'terminal.machine.pair': (entry) => {
+      const args = entry?.args || {};
+      return mintMachineEnrollment(env, ownerFor(entry), {
+        ...(args.name !== undefined ? { name: args.name } : {}),
+        ...(args.instance_id !== undefined ? { instanceId: args.instance_id } : {}),
+        ...(args.execution_lane !== undefined ? { executionLane: args.execution_lane } : {}),
+        ...(args.substrate !== undefined ? { substrate: args.substrate } : {}),
+      });
+    },
+    'terminal.machine.update': async (entry) => {
+      const { accountId, connectionId } = await requireAgentsamdMachine(entry);
+      const args = entry?.args || {};
+      return updateMachine(env, accountId, connectionId, {
+        ...(args.name !== undefined ? { name: args.name } : {}),
+        ...(args.execution_lane !== undefined ? { executionLane: args.execution_lane } : {}),
+        ...(args.priority !== undefined ? { priority: args.priority } : {}),
+        ...(args.endpoint_url !== undefined ? { endpointUrl: args.endpoint_url } : {}),
+        ...(args.is_active !== undefined ? { isActive: args.is_active } : {}),
+        ...(args.is_default !== undefined ? { isDefault: args.is_default } : {}),
+      });
+    },
+    'terminal.machine.rotate': async (entry) => {
+      const { accountId, connectionId } = await requireAgentsamdMachine(entry);
+      return rotateMachineCredential(env, accountId, connectionId);
+    },
+    'terminal.machine.revoke': async (entry) => {
+      const { accountId, connectionId } = await requireAgentsamdMachine(entry);
+      return revokeMachineCredentials(env, accountId, connectionId);
+    },
+    'terminal.machine.remove': async (entry) => {
+      const { accountId, connectionId } = await requireAgentsamdMachine(entry);
+      return removeMachine(env, accountId, connectionId);
+    },
+    'terminal.machine.tunnel': async (entry) => {
+      const { accountId, connectionId } = await requireAgentsamdMachine(entry);
+      const args = entry?.args || {};
+      return setMachineTunnel(env, accountId, connectionId, args.public_url || args.publicUrl ? {
+        provider: args.provider,
+        publicUrl: args.public_url || args.publicUrl,
+      } : null);
+    },
   });
 }

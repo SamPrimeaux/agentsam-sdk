@@ -1,21 +1,33 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sealOauthToken, oauthAad } from '../../../../packages/agentsam-vault/src/crypto/oauth-envelope.js';
+import { sealPluginOAuthPayload } from './plugin-oauth-store.js';
 import { handleIdeSourceRequest, isIdeSourceRequest } from './ide-source-service.js';
 
-const owner='user_one',account='developer',vault='v'.repeat(64);
+const owner='au_test',account='SamPrimeaux',vault='v'.repeat(64),installation='pinst_github_test';
 const sha='a'.repeat(40),nextSha='b'.repeat(40);
 const get=path=>new Request('https://studio.example'+path);
 const parse=async r=>({status:r.status,...await r.json()});
 const params=new URLSearchParams({account,repo:'Example/my-app',branch:'main'});
 async function env(grantedOwner=owner,scopes='read:user user:email repo'){
-  const row={account_id:grantedOwner,provider:'github',account_identifier:account,
-    is_active:1,revoked_at:null,expires_at:0,scopes,
-    metadata_json:JSON.stringify({oauth_owner:'local-studio',oauth_client_id:'test-github-client',scope_provenance:'github_installation_permissions'}),
-    access_token_encrypted:await sealOauthToken(vault,'token-secret',oauthAad('github',grantedOwner,account))};
-  return {VAULT_MASTER_KEY:vault,GITHUB_CLIENT_ID:'test-github-client',GITHUB_CLIENT_SECRET:'test-github-secret',DB:{prepare(){return {bind(...args){return {async first(){
-    return row.account_id===args[0]&&row.account_identifier===args[1]&&args[2]==='test-github-client'?row:null;
-  }};}};}}};
+  const grant={
+    id:'pgrant_github_test',account_id:grantedOwner,installation_id:installation,
+    provider_key:'github',provider_account_id:account,client_id:'test-github-client',
+    grant_kind:'provider',plugin_key:'github',installation_enabled:1,setup_status:'connected',
+    revoked_at:null,credential_format:'oauth-envelope-v1',
+    scopes_json:JSON.stringify(String(scopes||'').split(/\s+/).filter(Boolean)),
+    metadata_json:JSON.stringify({oauth_owner:'local-studio',oauth_client_id:'test-github-client'}),
+    credentials_ciphertext:await sealPluginOAuthPayload({VAULT_MASTER_KEY:vault},grantedOwner,installation,{
+      access_token:'token-secret',refresh_token:null,expires_at:0,
+    }),
+  };
+  const DB={prepare(sql){return {bind(...args){return {
+    async first(){
+      if(!sql.includes('agentsam_plugin_oauth_grants'))return null;
+      return grant.account_id===args[0]&&args[1]==='github'&&grant.provider_account_id===args[2]&&args[3]==='github'?grant:null;
+    },
+    async run(){return {meta:{changes:0}};},
+  };}};}};
+  return {VAULT_MASTER_KEY:vault,GITHUB_CLIENT_ID:'test-github-client',GITHUB_CLIENT_SECRET:'test-github-secret',DB};
 }
 test('GitHub files use the authorized source route, not arbitrary URLs',()=>{
   assert.equal(isIdeSourceRequest('/api/work/ide/github/repos'),true);
@@ -128,9 +140,9 @@ test('GitHub write uses exact expected SHA, selected branch, and no silent overw
 });
 test('GitHub rejects invalid repository, branch, and cross-directory file requests',async()=>{
   const grant=await env();
-  const reject=['/api/work/ide/github/tree?account=developer&repo=bad&branch=main',
-    '/api/work/ide/github/tree?account=developer&repo=Example%2Fmy-app&branch=feature..bad',
-    '/api/work/ide/github/file?account=developer&repo=Example%2Fmy-app&branch=main&path=..%2Fsecret'];
+  const reject=[`/api/work/ide/github/tree?account=${encodeURIComponent(account)}&repo=bad&branch=main`,
+    `/api/work/ide/github/tree?account=${encodeURIComponent(account)}&repo=Example%2Fmy-app&branch=feature..bad`,
+    `/api/work/ide/github/file?account=${encodeURIComponent(account)}&repo=Example%2Fmy-app&branch=main&path=..%2Fsecret`];
   for(const path of reject)assert.equal((await parse(await handleIdeSourceRequest(get(path),grant,owner))).status,400);
 });
 

@@ -1,18 +1,18 @@
 {
   "name": "@inneranimalmedia/ecommerce-cms-agentsam",
-  "version": "2.6.18",
+  "version": "2.6.19",
   "lockfileVersion": 3,
   "requires": true,
   "packages": {
     "": {
       "name": "@inneranimalmedia/ecommerce-cms-agentsam",
-      "version": "2.6.18",
+      "version": "2.6.19",
       "license": "SEE LICENSE IN LICENSE.md",
       "dependencies": {
         "@inneranimalmedia/agentsam-3d-viewer": "2.6.15",
-        "@inneranimalmedia/agentsam-cms": "2.6.18",
+        "@inneranimalmedia/agentsam-cms": "2.6.19",
         "@inneranimalmedia/agentsam-embeds": "2.6.18",
-        "@inneranimalmedia/agentsam-merch": "2.6.18",
+        "@inneranimalmedia/agentsam-merch": "2.6.19",
         "@inneranimalmedia/agentsam-sdk": "2.6.18",
         "@inneranimalmedia/agentsam-vault": "file:../../packages/agentsam-vault",
         "@jsquash/jpeg": "1.6.0",
@@ -37,10 +37,10 @@
     },
     "../../packages/agentsam-cms": {
       "name": "@inneranimalmedia/agentsam-cms",
-      "version": "2.6.18",
+      "version": "2.6.19",
       "license": "FSL-1.1-MIT",
       "dependencies": {
-        "@inneranimalmedia/agentsam-contracts": "2.6.18"
+        "@inneranimalmedia/agentsam-contracts": "2.6.19"
       },
       "engines": {
         "node": ">=22"
@@ -48,7 +48,7 @@
     },
     "../../packages/agentsam-merch": {
       "name": "@inneranimalmedia/agentsam-merch",
-      "version": "2.6.18",
+      "version": "2.6.19",
       "license": "FSL-1.1-MIT",
       "bin": {
         "agentsam-merch": "bin/agentsam-merch.mjs"
@@ -71,7 +71,7 @@
     },
     "../../packages/agentsam-vault": {
       "name": "@inneranimalmedia/agentsam-vault",
-      "version": "2.6.18",
+      "version": "2.6.19",
       "license": "FSL-1.1-MIT",
       "engines": {
         "node": ">=22"

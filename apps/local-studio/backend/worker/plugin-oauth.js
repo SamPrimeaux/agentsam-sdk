@@ -109,7 +109,7 @@ export async function getOwnedCatalogPluginByKey(db,accountId,pluginKey){
 function scopesFor(entry,allowWrites,advertisedScopes=[],defaultScopes=[]){
   if(entry.generic){
     if(entry.oauthScopes.length)return entry.oauthScopes;
-    if(entry.scopeSource==='agentsam_capabilities'){
+    if(['agentsam_capabilities','agentsam_tool_capabilities'].includes(entry.scopeSource)){
       const supported=[...new Set(advertisedScopes)];
       const defaults=[...new Set(defaultScopes)];
       if(!supported.length)fail('plugin_oauth_capabilities_unavailable');
@@ -354,7 +354,11 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
   const scopes=await identityFor(payload,pending,entry,boundFetch(env,fetcher));
   const listed=await listRemoteMcpTools(entry.endpointUrl,entry.oauthResource,payload.access_token,
     (url,options)=>fetchPluginResource(env,url,options,fetcher));
-  const tools=checkedTools(listed,entry,scopes);
+  const canonicalRegistryPlugin=installed.plugin_key==='agentsam-rc';
+  if(canonicalRegistryPlugin && !listed.length)fail('plugin_oauth_no_canonical_tools');
+  // AgentSamRC exposes tools already defined in the canonical global registry.
+  // Discover them to verify the connection, but never copy them into per-account rows.
+  const tools=canonicalRegistryPlugin?[]:checkedTools(listed,entry,scopes);
   const until=now()+Math.min(86400,Math.max(60,Number(payload.expires_in||3600)));
   const oauth=await oauthServer(pending.resource_url,boundFetch(env,fetcher),{
     allowMissingUserinfo:entry.identityMode==='oauth_state_bound',standard:entry.standard,
@@ -389,13 +393,17 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
     metadata:{identity_mode:entry.identityMode,standard:entry.standard===true},
   });
   try{
-    const statements=[
-      env.DB.prepare(`DELETE FROM agentsam_tools
-        WHERE account_id=? AND plugin_key=? AND ${stateGuard}`).bind(
-        pending.account_id,installed.plugin_key,stateHash,pending.account_id,pending.plugin_id
-      ),
-      ...toolStatements(env.DB,entry,installed,pending.account_id,tools,stateHash),
-      env.DB.prepare(`UPDATE agentsam_plugin_installations SET
+    const statements=[];
+    if(!canonicalRegistryPlugin){
+      statements.push(
+        env.DB.prepare(`DELETE FROM agentsam_tools
+          WHERE account_id=? AND plugin_key=? AND ${stateGuard}`).bind(
+          pending.account_id,installed.plugin_key,stateHash,pending.account_id,pending.plugin_id
+        ),
+        ...toolStatements(env.DB,entry,installed,pending.account_id,tools,stateHash),
+      );
+    }
+    statements.push(env.DB.prepare(`UPDATE agentsam_plugin_installations SET
         setup_status=CASE WHEN COALESCE(
           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
           0
@@ -404,8 +412,7 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
         consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
         WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1' AND ${stateGuard}`).bind(
         pending.plugin_id,pending.account_id,stateHash,pending.account_id,pending.plugin_id
-      ),
-    ];
+      ));
     const results=await env.DB.batch(statements);
     const finalChanges=Number(results?.[results.length-1]?.meta?.changes??results?.[results.length-1]?.changes??0);
     if(finalChanges!==1)fail('plugin_oauth_state_cancelled');
@@ -413,7 +420,11 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
     await revokePluginOAuthGrant(env,pending.account_id,installed.installation_id).catch(()=>null);
     throw error;
   }
-  return {plugin_key:installed.plugin_key,registered_tools:tools.length};
+  return {
+    plugin_key:installed.plugin_key,
+    registered_tools:canonicalRegistryPlugin?listed.length:tools.length,
+    canonical_tool_registry:canonicalRegistryPlugin,
+  };
 }
 
 /** Connect an explicitly account-added no-auth MCP without creating an OAuth grant. */

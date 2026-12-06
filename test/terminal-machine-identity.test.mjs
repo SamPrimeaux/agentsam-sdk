@@ -8,15 +8,8 @@ test('identity command prints this host vocabulary without calling the network',
   const lines = [];
   const result = await runTerminal(['identity'], {
     write: (line) => lines.push(line),
-    collectIdentity: async () => ({
-      hostname: 'dev-machine',
-      platform: 'macos',
-      arch: 'arm64',
-      model: 'Mac16,2',
-    }),
-    postJson: async () => {
-      throw new Error('identity must not post');
-    },
+    collectIdentity: async () => ({ hostname: 'dev-machine', platform: 'macos', arch: 'arm64', model: 'Mac16,2' }),
+    postJson: async () => { throw new Error('identity must not post'); },
   });
   assert.equal(result.ok, true);
   assert.equal(result.arch, 'arm64');
@@ -24,60 +17,25 @@ test('identity command prints this host vocabulary without calling the network',
   assert.match(lines.join('\n'), /hw_model:\s+Mac16,2/);
 });
 
-test('enroll without a target does not mint a token', async () => {
+test('legacy terminal enroll fails closed and points to the agentsamd pairing flow', async () => {
+  let collected = false;
   let posted = false;
-  const result = await runTerminal(['enroll', '--json'], {
-    write: () => {},
-    collectIdentity: async () => ({ hostname: 'box', platform: 'linux', arch: 'x86_64', model: 'container' }),
+  let paired = false;
+  const lines = [];
+  const result = await runTerminal(['enroll', '--instance', 'tinst_sams_imac', '--pair'], {
+    write: line => lines.push(String(line)),
+    collectIdentity: async () => { collected = true; return {}; },
     postJson: async () => { posted = true; return {}; },
+    pairImpl: async () => { paired = true; return { ok: true }; },
   });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'terminal_enroll_retired');
+  assert.equal(result.replacement, 'agentsam runtime connect');
+  assert.equal(collected, false);
   assert.equal(posted, false);
-  assert.equal(result.enrolled, false);
-  assert.equal(result.arch, 'x86_64');
-});
-
-test('enroll posts canonical identity for the instance the caller named', async () => {
-  let body = null;
-  const result = await runTerminal(['enroll', '--instance', 'tinst_sams_imac', '--json'], {
-    write: () => {},
-    collectIdentity: async () => ({
-      hostname: 'dev-machine',
-      platform: 'macos',
-      arch: 'arm64',
-      model: 'Mac16,2',
-    }),
-    postJson: async (_path, posted) => {
-      body = posted;
-      return { instance_id: 'tinst_sams_imac', connection_id: 'conn_mac_local', enrollment_token_id: 'tenr_test', enrollment_token: 'tok_test' };
-    },
-  });
-  assert.equal(result.enrolled, true);
-  assert.equal(body.instance_id, 'tinst_sams_imac');
-  assert.equal(body.platform, 'macos');
-  assert.equal(body.arch, 'arm64');
-  assert.equal(body.hw_model, 'Mac16,2');
-  assert.equal(body.kind, 'local_device');
-});
-
-test('enroll --pair consumes the token via ExecOS enroll (writes AGENTSAM_BRIDGE_KEY)', async () => {
-  let pairedToken = null;
-  const result = await runTerminal(['enroll', '--instance', 'tinst_sams_imac', '--pair', '--json'], {
-    write: () => {},
-    collectIdentity: async () => ({ hostname: 'box', platform: 'macos', arch: 'arm64', model: 'Mac16,2' }),
-    postJson: async () => ({
-      instance_id: 'tinst_sams_imac',
-      connection_id: 'conn_mac_local',
-      enrollment_token: 'tok_pair',
-      endpoint_url: 'https://localpty.inneranimalmedia.com',
-    }),
-    pairImpl: async (token) => {
-      pairedToken = token;
-      return { ok: true };
-    },
-  });
-  assert.equal(pairedToken, 'tok_pair');
-  assert.equal(result.paired, true);
-  assert.equal(result.auth_mode, 'connection_token');
+  assert.equal(paired, false);
+  assert.match(lines.join('\n'), /agentsam runtime connect/);
+  assert.doesNotMatch(lines.join('\n'), /ExecOS/);
 });
 
 test('normalizer matches the worker vocabulary', () => {
@@ -91,14 +49,13 @@ test('terminal --help is help-only and does not collect machine identity', async
   const lines = [];
   let collected = false;
   const result = await runTerminal(['--help'], {
-    write: (line) => lines.push(String(line)),
-    collectIdentity: async () => {
-      collected = true;
-      throw new Error('identity should not be collected for help');
-    },
+    write: line => lines.push(String(line)),
+    collectIdentity: async () => { collected = true; throw new Error('identity should not be collected for help'); },
   });
   assert.equal(result.ok, true);
   assert.equal(result.help, true);
   assert.equal(collected, false);
   assert.match(lines.join('\n'), /agentsam terminal identity/);
+  assert.match(lines.join('\n'), /agentsam runtime connect/);
+  assert.doesNotMatch(lines.join('\n'), /ExecOS/);
 });

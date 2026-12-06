@@ -124,7 +124,10 @@ async function saveGrant(env,input,account) {
     accountId:ownerId,pluginKey:PLUGIN_KEY,providerKey:PROVIDER,
     instanceKey:id,providerAccountId:id,
   });
-  const existing=await getPluginOAuthGrantByProviderAccount(env,ownerId,PROVIDER,id,{pluginKey:PLUGIN_KEY,clientId});
+  const existing=await getPluginOAuthGrantByProviderAccount(env,ownerId,PROVIDER,id,{pluginKey:PLUGIN_KEY});
+  const existingMetadata=metadata(existing);
+  const existingClientId=clean(existing?.client_id||existingMetadata.oauth_client_id||existingMetadata.legacy_oauth_client_id);
+  if(existing&&existingClientId!==clientId)throw new Error("cloudflare_oauth_client_changed");
   const existingCredentials=existing?await getPluginOAuthCredentials(env,existing):{};
   const refreshToken=clean(input.refreshToken)||clean(existingCredentials.refresh_token);
   if (!refreshToken) throw new Error("cloudflare_refresh_token_missing");

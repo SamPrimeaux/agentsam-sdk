@@ -11,7 +11,8 @@ function fixture({ pluginKey = "agentsam-demo" } = {}) {
   sqlite.exec(`
     CREATE TABLE agentsam_plugins(id TEXT, plugin_key TEXT, endpoint_url TEXT);
     CREATE TABLE agentsam_plugin_installations(
-      plugin_id TEXT, account_id TEXT, instance_key TEXT, setup_status TEXT, enabled INTEGER
+      id TEXT PRIMARY KEY, plugin_id TEXT, account_id TEXT, instance_key TEXT,
+      setup_status TEXT, enabled INTEGER, secret_ref TEXT
     );
     CREATE TABLE agentsam_tools(
       id TEXT, account_id TEXT, plugin_key TEXT, tool_key TEXT, tool_name TEXT,
@@ -37,8 +38,8 @@ function fixture({ pluginKey = "agentsam-demo" } = {}) {
   `);
   sqlite.prepare("INSERT INTO agentsam_plugins VALUES (?,?,?)")
     .run("plg_brand", pluginKey, endpoint);
-  sqlite.prepare("INSERT INTO agentsam_plugin_installations VALUES (?,?,?,?,?)")
-    .run("plg_brand", accountId, "catalog-v1", "connected", 1);
+  sqlite.prepare("INSERT INTO agentsam_plugin_installations VALUES (?,?,?,?,?,?,?)")
+    .run("pinst_brand", "plg_brand", accountId, "catalog-v1", "connected", 1, null);
   sqlite.prepare(`INSERT INTO brands (
     id,name,slug,display_name,architecture_model,status,priority,theme_json,settings_json,metadata_json
   ) VALUES (?,?,?,?,?,?,?,?,?,?)`).run(

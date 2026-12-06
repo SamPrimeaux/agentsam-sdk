@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-cms",
-  "version": "2.6.18",
+  "version": "2.6.19",
   "description": "Canonical CMS operations for merchant Page Editor, Theme Studio and publication with host-owned persistence; no SQL bootstrap.",
   "type": "module",
   "files": [
@@ -43,6 +43,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@inneranimalmedia/agentsam-contracts": "2.6.18"
+    "@inneranimalmedia/agentsam-contracts": "2.6.19"
   }
 }

@@ -17,5 +17,6 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "private": true
 }

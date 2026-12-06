@@ -41,6 +41,8 @@ function exportTargetExists(target) {
 const pkg = readJson('package.json');
 const lock = readJson('package-lock.json');
 const identity = readJson('packages/identity/package.json');
+const contracts = readJson('packages/agentsam-contracts/package.json');
+const brand = readJson('packages/agentsam-brand/package.json');
 const errors = readJson('packages/agentsam-errors/package.json');
 const errorCatalog = readJson('protocol/errors/error-catalog.json');
 const errorSchema = readJson('protocol/errors/error-envelope.schema.json');
@@ -58,6 +60,20 @@ assert.equal(
 assert.equal(pkg.dependencies?.[pkg.name], undefined, 'SDK must never depend on itself');
 assert.equal(lock.packages?.[`node_modules/${pkg.name}`], undefined, 'lockfile must not contain nested SDK self-install');
 assert.equal(pkg.scripts?.postinstall, undefined, 'root SDK install must be side-effect free');
+assert.equal(
+  contracts.version,
+  pkg.dependencies?.['@inneranimalmedia/agentsam-contracts'],
+  'root SDK must pin the exact contracts package version it was built against',
+);
+assert.ok(
+  contracts.exports?.['./source-types/registry'] && existsSync(join(root, 'packages/agentsam-contracts/src/source-types-registry.ts')),
+  'the contracts package must publish the source-types registry subpath imported by the CLI CAD runtime',
+);
+assert.equal(
+  brand.dependencies?.['@clack/prompts'],
+  pkg.dependencies?.['@clack/prompts'],
+  'the standalone Brand CLI must declare the prompt dependency used by its executable',
+);
 
 for (const [exportKey, target] of Object.entries(pkg.exports || {})) {
   assert.ok(target, `missing public export ${exportKey}`);

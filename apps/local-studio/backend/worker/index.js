@@ -68,6 +68,7 @@ import { readAccountSideStageCatalog, updateAccountSideStage } from "./plugin-si
 import { handleDatabaseRequest, isDatabaseRequest } from "./database-service.js";
 import { handleWorkRequest, isWorkRequest } from "./work-service.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
+export { AgentSamMachineRelay } from "./machine-relay.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
 import { workflowScope, WORKFLOW_ACCOUNT_HEADER } from "./workflow-account.js";
@@ -86,6 +87,7 @@ import { listCatalogForAccount, installFromCatalog, removeCatalogInstallation } 
 import { registerCustomMcp, renameCustomMcp, removeCustomMcp, checkMcpHealth, isCustomMcp } from "./custom-mcp.js";
 import { redeemMachineEnrollment, reportMachine } from "./machine-pairing.js";
 import { handleMachineAccountRoute } from "./machine-pairing-routes.js";
+import { handleMachineRelayUpgrade } from "./machine-relay.js";
 import { beginPluginOAuth, completePluginOAuth, disconnectPublicPlugin, pluginOAuthReturnUrl } from "./plugin-oauth.js";
 import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
@@ -133,6 +135,7 @@ import { handleMediaServe } from "../../../ecommerce-cms-agentsam/backend/assets
 import { handleStudioContentMediaApi, resolveCloudflareProductMediaReference } from "./content-media-api.js";
 import { handleCompletefulWebhook } from "../../../ecommerce-cms-agentsam/backend/webhooks/completeful.js";
 import { handleGitHubAppWebhook } from "./github-app-webhooks.js";
+import { handleGitHubAppSettingsRequest } from "./github-app-settings.js";
 import { serveCatalogImage } from "../../../ecommerce-cms-agentsam/backend/completeful/images.js";
 import { completefulRequest } from "../../../ecommerce-cms-agentsam/backend/completeful/client.js";
 import { resolveAccountProviderCredential } from "./provider-credential-runtime.js";
@@ -1671,7 +1674,7 @@ export default {
       sessionUser,
       sessionAccount,
       handlers: notifyHandlers,
-      createHandlers: async () => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env) }),
+      createHandlers: async ({ accountId, sourceClient } = {}) => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env, { accountId, sourceClient }) }),
     };
     const mcpFetch = createStudioMcpFetch({ origin: url.origin, env, routes: mcpRoutes, context: mcpContext });
     mcpContext.mcpFetch = mcpFetch;
@@ -2067,6 +2070,9 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         });
       }
     }
+    const machineRelayResponse = await handleMachineRelayUpgrade(request, env);
+    if (machineRelayResponse) return machineRelayResponse;
+
     const machinePairRoute = url.pathname === "/api/machines/pair";
     const machineReportRoute = url.pathname === "/api/machines/report";
     if (machineReportRoute) {
@@ -2256,6 +2262,21 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         const code=String(error?.message||"browser_trust_unavailable");
         return json({ok:false,error:code.slice(0,120)},code==="trust_origin_invalid"||code==="trust_scope_invalid"?400:503);
       }
+    }
+    if (url.pathname === "/api/settings/github-app" || url.pathname.startsWith("/api/settings/github-app/")) {
+      if (!["GET", "POST"].includes(request.method))
+        return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "GET, POST" });
+      const userId = await sessionUser();
+      if (!userId) return json({ ok: false, error: "unauthorized" }, 401);
+      const accountId = await sessionAccount();
+      if (!accountId) return json({ ok: false, error: "authenticated_account_required" }, 403);
+      if (request.method === "POST") {
+        if (request.headers.get("origin") && request.headers.get("origin") !== url.origin)
+          return json({ ok: false, error: "origin_not_allowed" }, 403);
+        if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json"))
+          return json({ ok: false, error: "json_content_type_required" }, 415);
+      }
+      return handleGitHubAppSettingsRequest(request, env, accountId);
     }
     if (isPluginCatalog) {
       if (request.method !== "GET") return json({ok:false,error:"method_not_allowed"},405,{allow:"GET"});

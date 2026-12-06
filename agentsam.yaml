@@ -293,7 +293,7 @@ packages:
       - agentsam-auth-portal
   identity:
     name: "@inneranimalmedia/agentsam-identity"
-    version: "2.6.18"
+    version: "2.6.19"
     path: packages/identity
     private: false
     separately_published: true
@@ -301,19 +301,19 @@ packages:
     public_import_prefix: "@inneranimalmedia/agentsam-sdk/identity"
   agentsam_contracts:
     name: "@inneranimalmedia/agentsam-contracts"
-    version: "2.6.18"
+    version: "2.6.19"
     path: packages/agentsam-contracts
     private: false
     separately_published: true
   agentsam_workbench:
     name: "@inneranimalmedia/agentsam-workbench"
-    version: "2.6.18"
+    version: "2.6.19"
     path: packages/agentsam-workbench
     private: false
     separately_published: true
   shell_kit:
     name: "@inneranimalmedia/agentsam-shell-kit"
-    version: "2.6.18"
+    version: "2.6.19"
     path: packages/agentsam-shell-kit
     private: false
     separately_published: true

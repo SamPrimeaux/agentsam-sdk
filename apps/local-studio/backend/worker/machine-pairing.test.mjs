@@ -69,7 +69,31 @@ test('mint creates an inactive machine shell, a hashed one-time code, and the fi
   assert.equal((await listMachines(env, 'acct-a')).find(m => m.connectionId === third.connectionId).isDefault, false);
 });
 
-test('redeem provisions a Vault runtime token, installs a distinct heartbeat credential, and keeps loopback endpoints inactive', async () => {
+test('adding the AgentSam daemon to an existing machine reuses its instance identity and does not create a duplicate device', async () => {
+  const { sqlite, env } = fixture();
+  const instanceId = 'tinst_existing_mac';
+  sqlite.prepare(`INSERT INTO terminal_instances(id,account_id,name,provider,substrate,provider_product,status,metadata_json)
+    VALUES (?,?,'Sam iMac','execos','host','execos','ready','{}')`).run(instanceId, 'acct-a');
+  sqlite.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_default,is_active,priority,provider_metadata_json)
+    VALUES ('conn_mac_execos','acct-a',?,'Sam iMac','execos_legacy','user_hosted_tunnel','platform_bridge',1,1,10,'{}')`).run(instanceId);
+  const enrollment = await mintMachineEnrollment(env, 'acct-a', {
+    instanceId, name: 'Sam iMac', executionLane: 'local', substrate: 'host',
+  });
+  assert.equal(enrollment.instanceId, instanceId);
+  assert.equal(enrollment.attachedToExistingMachine, true);
+  assert.notEqual(enrollment.connectionId, 'conn_mac_execos');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances WHERE account_id=?').get('acct-a').n, 1);
+  const connections = sqlite.prepare('SELECT id,runtime_adapter FROM terminal_connections WHERE account_id=? ORDER BY id').all('acct-a');
+  assert.deepEqual(connections.map(row => row.runtime_adapter).sort(), ['agentsamd', 'execos_legacy']);
+  const [groupedMachine] = await listMachines(env, 'acct-a');
+  assert.equal(groupedMachine.instanceId, instanceId);
+  assert.equal(groupedMachine.connectionId, enrollment.connectionId);
+  assert.deepEqual(groupedMachine.connections.map(connection => connection.runtimeAdapter).sort(), ['agentsamd', 'execos_legacy']);
+  assert.equal((await listMachines(env, 'acct-a')).length, 1);
+  await assert.rejects(mintMachineEnrollment(env, 'acct-b', { instanceId }), { code: 'machine_not_found' });
+});
+
+test('redeem provisions a Vault runtime token and activates the Cloudflare relay transport when no public endpoint exists', async () => {
   const { sqlite, env } = fixture();
   const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
   const paired = await redeemMachineEnrollment(env, {
@@ -83,7 +107,7 @@ test('redeem provisions a Vault runtime token, installs a distinct heartbeat cre
   assert.equal(rows.length, 1);
   assert.notEqual(rows[0].credential_hash, paired.credential);
   const [machine] = await listMachines(env, 'acct-a');
-  assert.deepEqual([machine.isActive, machine.status, machine.transport, machine.hostname], [false, 'ready', 'pairing', 'sams-mac']);
+  assert.deepEqual([machine.isActive, machine.status, machine.transport, machine.hostname], [true, 'ready', 'cloudflare_relay', 'sams-mac']);
   const connection = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(minted.connectionId);
   assert.match(connection.credential_ref, /^usec_/);
   const vaultSecret = sqlite.prepare('SELECT secret_value_encrypted,service_name,secret_name,metadata_json FROM user_secrets WHERE id=?').get(connection.credential_ref);
@@ -96,6 +120,20 @@ test('redeem provisions a Vault runtime token, installs a distinct heartbeat cre
   await assert.rejects(redeemMachineEnrollment(env, { code: minted.code }), { code: 'machine_code_invalid_or_used' });
   assert.deepEqual(await authenticateMachine(env, paired.credential), { accountId: 'acct-a', connectionId: minted.connectionId });
   assert.equal(await authenticateMachine(env, 'agsc_wrong'), null);
+});
+
+test('machine updates persist execution lanes and move the default within that lane', async () => {
+  const { env, sqlite } = fixture();
+  const local = await mintMachineEnrollment(env, 'acct-a', { name: 'Sam iMac', executionLane: 'local', substrate: 'host' });
+  const remote = await mintMachineEnrollment(env, 'acct-a', { name: 'IAM Tunnel VM', executionLane: 'remote', substrate: 'vm' });
+  await updateMachine(env, 'acct-a', local.connectionId, { executionLane: 'remote', isDefault: true });
+  const machines = await listMachines(env, 'acct-a');
+  const updatedLocal = machines.find(machine => machine.connectionId === local.connectionId);
+  const existingRemote = machines.find(machine => machine.connectionId === remote.connectionId);
+  assert.equal(updatedLocal.executionLane, 'remote');
+  assert.equal(updatedLocal.isDefault, true);
+  assert.equal(existingRemote.isDefault, false);
+  sqlite.close();
 });
 
 test('expired, unknown, malformed, and private endpoints are rejected', async () => {
@@ -122,22 +160,30 @@ test('machine controls are account-scoped and rotation requires a fresh pairing'
   assert.deepEqual([renamed.name, renamed.priority, renamed.isDefault], ['Renamed', 5, true]);
   assert.equal(machines.filter(m => m.isDefault).length, 1);
   await assert.rejects(updateMachine(env, 'acct-a', a.connectionId, { priority: -1 }), { code: 'machine_priority_invalid' });
-  await assert.rejects(updateMachine(env, 'acct-a', a.connectionId, { isActive: true }), { code: 'machine_runtime_not_configured' });
+  await updateMachine(env, 'acct-a', a.connectionId, { isActive: true });
+  assert.equal(sqlite.prepare('SELECT transport,is_active FROM terminal_connections WHERE id=?').get(a.connectionId).transport, 'cloudflare_relay');
 
   await setMachineTunnel(env, 'acct-a', a.connectionId, { provider: 'cloudflared', publicUrl: 'https://a.trycloudflare.com' });
   const oldRef = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref;
+  sqlite.prepare("UPDATE terminal_connections SET runtime_adapter='execos_legacy' WHERE id=?").run(a.connectionId);
   const rotated = await rotateMachineCredential(env, 'acct-a', a.connectionId);
   assert.match(rotated.code, /^agsm-/);
-  assert.equal(await authenticateMachine(env, paired.credential), null);
-  assert.equal(sqlite.prepare('SELECT is_active FROM user_secrets WHERE id=?').get(oldRef).is_active, 0);
-  assert.equal(sqlite.prepare('SELECT credential_ref,is_active,endpoint_url FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref, null);
-  assert.equal(sqlite.prepare('SELECT status FROM terminal_instances WHERE id=?').get(a.instanceId).status, 'provisioning');
-  assert.equal(runtimeCalls.at(-1).url, 'https://a.trycloudflare.com/v1/auth/revoke');
-  assert.equal(runtimeCalls.at(-1).init.headers['X-Agentsamd-Token'] !== undefined, true);
+  // Pairing a replacement is non-disruptive: the old daemon remains usable
+  // until the new daemon successfully redeems the one-time code.
+  assert.deepEqual(await authenticateMachine(env, paired.credential), { accountId: 'acct-a', connectionId: a.connectionId });
+  assert.equal(sqlite.prepare('SELECT is_active FROM user_secrets WHERE id=?').get(oldRef).is_active, 1);
+  assert.equal(sqlite.prepare('SELECT credential_ref,is_active,endpoint_url FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref, oldRef);
+  assert.equal(sqlite.prepare('SELECT status FROM terminal_instances WHERE id=?').get(a.instanceId).status, 'ready');
+  assert.equal(runtimeCalls.length, 0);
 
   const rePaired = await redeemMachineEnrollment(env, { code: rotated.code, endpointUrl: 'http://127.0.0.1:7421' });
   assert.notEqual(rePaired.runtimeToken, paired.runtimeToken);
   assert.ok(await authenticateMachine(env, rePaired.credential));
+  assert.equal(await authenticateMachine(env, paired.credential), null);
+  assert.equal(sqlite.prepare('SELECT is_active FROM user_secrets WHERE id=?').get(oldRef).is_active, 0);
+  assert.equal(sqlite.prepare('SELECT runtime_adapter FROM terminal_connections WHERE id=?').get(a.connectionId).runtime_adapter, 'agentsamd');
+  assert.equal(runtimeCalls.at(-1).url, 'https://a.trycloudflare.com/v1/auth/revoke');
+  assert.equal(runtimeCalls.at(-1).init.headers['X-Agentsamd-Token'] !== undefined, true);
   await setMachineTunnel(env, 'acct-a', a.connectionId, { provider: 'cloudflared', publicUrl: 'https://a.trycloudflare.com' });
 
   const nextRef = sqlite.prepare('SELECT credential_ref FROM terminal_connections WHERE id=?').get(a.connectionId).credential_ref;
@@ -157,7 +203,28 @@ test('machine controls are account-scoped and rotation requires a fresh pairing'
   assert.equal(sqlite.prepare('SELECT COUNT(*) n FROM terminal_instances').get().n, 1);
 });
 
-test('daemon heartbeat updates tunnel state and disconnect disables remote execution', async () => {
+test('removing or revoking the AgentSam transport never deletes or takes offline a machine that still has ExecOS', async () => {
+  const { sqlite, env } = fixture();
+  const instanceId = 'tinst_shared_mac';
+  sqlite.prepare(`INSERT INTO terminal_instances(id,account_id,name,provider,substrate,provider_product,status,metadata_json)
+    VALUES (?,?,'Sam iMac','execos','host','execos','ready','{}')`).run(instanceId, 'acct-a');
+  sqlite.prepare(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_default,is_active,priority,provider_metadata_json)
+    VALUES ('conn_execos_shared','acct-a',?,'Sam iMac','execos_legacy','user_hosted_tunnel','platform_bridge',1,1,10,'{}')`).run(instanceId);
+  const enrollment = await mintMachineEnrollment(env, 'acct-a', { instanceId, name: 'Sam iMac' });
+  const paired = await redeemMachineEnrollment(env, { code: enrollment.code, hostname: 'sams-mac' });
+  await revokeMachineCredentials(env, 'acct-a', enrollment.connectionId);
+  assert.equal(sqlite.prepare('SELECT status FROM terminal_instances WHERE id=?').get(instanceId).status, 'ready');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connections WHERE id=?').get('conn_execos_shared').n, 1);
+  assert.equal(await authenticateMachine(env, paired.credential), null);
+
+  const second = await mintMachineEnrollment(env, 'acct-a', { instanceId, name: 'Sam iMac' });
+  await redeemMachineEnrollment(env, { code: second.code, hostname: 'sams-mac' });
+  await removeMachine(env, 'acct-a', second.connectionId);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances WHERE id=?').get(instanceId).n, 1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_connections WHERE id=?').get('conn_execos_shared').n, 1);
+});
+
+test('daemon heartbeat updates tunnel state and falls back to the outbound relay when the tunnel disconnects', async () => {
   const { env } = fixture();
   const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
   const paired = await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'http://127.0.0.1:18765' });
@@ -171,8 +238,9 @@ test('daemon heartbeat updates tunnel state and disconnect disables remote execu
   [machine] = await listMachines(env, 'acct-a');
   assert.equal(machine.tunnel, null);
   assert.equal(machine.endpointUrl, null);
-  assert.equal(machine.isActive, false);
-  assert.equal(machine.health, 'unreachable');
+  assert.equal(machine.isActive, true);
+  assert.equal(machine.transport, 'cloudflare_relay');
+  assert.equal(machine.health, 'unknown');
   await revokeMachineCredentials(env, 'acct-a', minted.connectionId);
   await assert.rejects(reportMachine(env, paired.credential, {}), { code: 'machine_credential_invalid' });
 });

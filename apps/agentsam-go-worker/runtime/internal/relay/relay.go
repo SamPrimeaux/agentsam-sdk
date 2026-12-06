@@ -64,11 +64,12 @@ const (
 
 // Config wires a relay client to a local agentsamd.
 type Config struct {
-	URL        string                 // wss://… (ws:// only for loopback)
-	Token      func() (string, error) // connection credential, re-read on every dial
-	LocalAddr  string                 // agentsamd listen address, e.g. 127.0.0.1:18765
-	LocalToken string                 // agentsamd pairing token (never leaves this process)
-	Deny       []string               // path prefixes never relayed; default {"/v1/pair"}
+	URL              string                 // wss://… (ws:// only for loopback)
+	Token            func() (string, error) // connection credential, re-read on every dial
+	LocalAddr        string                 // agentsamd listen address, e.g. 127.0.0.1:18765
+	LocalToken       string                 // agentsamd pairing token (never leaves this process)
+	LocalTokenSource func() string          // dynamic token source for in-place pairing/rotation
+	Deny             []string               // path prefixes never relayed; default {"/v1/pair"}
 
 	Backoff       backoff.Policy
 	PingInterval  time.Duration // default 20s
@@ -121,8 +122,8 @@ func New(cfg Config) (*Client, error) {
 	if cfg.Token == nil {
 		return nil, errors.New("relay: token source is required")
 	}
-	if cfg.LocalAddr == "" || cfg.LocalToken == "" {
-		return nil, errors.New("relay: local address and token are required")
+	if cfg.LocalAddr == "" || (cfg.LocalToken == "" && cfg.LocalTokenSource == nil) {
+		return nil, errors.New("relay: local address and token source are required")
 	}
 	if cfg.Deny == nil {
 		cfg.Deny = []string{"/v1/pair"}
@@ -165,6 +166,13 @@ func (c *Client) Status() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.st
+}
+
+func (c *Client) localToken() string {
+	if c.cfg.LocalTokenSource != nil {
+		return strings.TrimSpace(c.cfg.LocalTokenSource())
+	}
+	return strings.TrimSpace(c.cfg.LocalToken)
 }
 
 func (c *Client) set(state State, err error) {
@@ -376,7 +384,12 @@ func (s *session) serveHTTP(f Frame) {
 			req.Header.Set(k, v)
 		}
 	}
-	req.Header.Set("X-Agentsamd-Token", s.c.cfg.LocalToken)
+	localToken := s.c.localToken()
+	if localToken == "" {
+		reply(http.StatusUnauthorized, nil, "", "local_auth_unavailable")
+		return
+	}
+	req.Header.Set("X-Agentsamd-Token", localToken)
 	resp, err := s.c.cfg.HTTPClient.Do(req)
 	if err != nil {
 		reply(http.StatusBadGateway, nil, "", "local_unreachable")
@@ -410,8 +423,13 @@ func (s *session) openStream(wg *sync.WaitGroup, f Frame) {
 	}
 	s.smu.Unlock()
 
+	localToken := s.c.localToken()
+	if localToken == "" {
+		fail("local_auth_unavailable")
+		return
+	}
 	q := u.Query()
-	q.Set("token", s.c.cfg.LocalToken) // relay-supplied token is always overwritten
+	q.Set("token", localToken) // relay-supplied token is always overwritten
 	u.RawQuery = q.Encode()
 	u.Scheme = "ws"
 	local, _, err := s.c.cfg.StreamDialer.DialContext(s.ctx, u.String(), nil)

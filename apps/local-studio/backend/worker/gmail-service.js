@@ -30,6 +30,10 @@ export function clean(value) {
   return value == null ? "" : String(value).trim();
 }
 
+function bytesToHex(bytes) {
+  return Array.from(new Uint8Array(bytes), (value) => value.toString(16).padStart(2, "0")).join("");
+}
+
 function gmailScopeSet(...values) {
   const scopes = new Set();
   for (const value of values) {
@@ -127,7 +131,7 @@ async function anyGmailGrant(env,userId,accountIdentifier="") {
   return rows.length === 1 ? rows[0] : null;
 }
 
-function isLocalStudioGmailGrant(row, env) {
+export function isLocalStudioGmailGrant(row, env) {
   return Boolean(row)
     && row.grant_kind === "provider"
     && row.plugin_key === "google-gmail"
@@ -218,11 +222,11 @@ async function persistGrant(env, userId, tokens, profile) {
     instanceKey:account,
     providerAccountId:account,
   });
-  const existing = await getPluginOAuthGrantByProviderAccount(env,userId,PROVIDER,account,{pluginKey:"google-gmail",clientId:env.GOOGLE_CLIENT_ID});
+  const existing = await getPluginOAuthGrantByProviderAccount(env,userId,PROVIDER,account,{pluginKey:"google-gmail"});
+  const existingMetadata = grantMetadata(existing);
+  const existingClientId = clean(existing?.client_id || existingMetadata.oauth_client_id || existingMetadata.legacy_oauth_client_id);
+  if (existing && existingClientId !== clientId) throw new Error("gmail_oauth_client_changed");
   const existingCredentials = existing ? await getPluginOAuthCredentials(env,existing) : {};
-  if (existing && existing.client_id && existing.client_id !== clientId && !clean(tokens.refresh_token)) {
-    throw new Error("gmail_oauth_client_changed");
-  }
   const refreshToken = clean(tokens.refresh_token) || clean(existingCredentials.refresh_token);
   if (!refreshToken) throw new Error("gmail_oauth_refresh_token_missing");
   const accessToken = clean(tokens.access_token);

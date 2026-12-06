@@ -62,5 +62,6 @@
   "types": "./src/index.d.ts",
   "bin": {
     "primetech-visual-qa": "./bin/visual-qa.mjs"
-  }
+  },
+  "releaseTrain": "independent"
 }
