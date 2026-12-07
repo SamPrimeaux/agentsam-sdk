@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { useActiveProject, useWorkStore } from "@/lib/work/store";
 import { useTerminalHostPlacement } from "@/lib/work/terminal-host";
 
-export function CliDrawer() {
+export function CliDrawer({ docked = false }: { docked?: boolean }) {
   const open = useWorkStore((s) => s.terminalOpen);
   const height = useWorkStore((s) => s.terminalHeight);
   const setTerminalOpen = useWorkStore((s) => s.setTerminalOpen);
@@ -14,7 +14,7 @@ export function CliDrawer() {
   const openSideTab = useWorkStore((s) => s.openSideTab);
   const project = useActiveProject();
   const host = useTerminalHostPlacement();
-  const dragRef = useRef<{ startY: number; startH: number } | null>(null);
+  const dragRef = useRef<{ startY: number; startH: number; availableHeight: number } | null>(null);
   const showPane = host === "drawer";
 
   const onPointerMove = useCallback(
@@ -22,7 +22,7 @@ export function CliDrawer() {
       const drag = dragRef.current;
       if (!drag) return;
       const delta = drag.startY - event.clientY;
-      const next = drag.startH + delta / window.innerHeight;
+      const next = drag.startH + delta / drag.availableHeight;
       setTerminalHeight(next);
     },
     [setTerminalHeight],
@@ -32,6 +32,7 @@ export function CliDrawer() {
     dragRef.current = null;
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", onPointerUp);
   }, [onPointerMove]);
 
   useEffect(() => () => onPointerUp(), [onPointerUp]);
@@ -40,20 +41,21 @@ export function CliDrawer() {
 
   return (
     <>
-      <button
+      {!docked && <button
         type="button"
         aria-label="Dismiss CLI drawer"
         className="fixed inset-x-0 top-12 bottom-0 z-40 bg-ink/40 md:hidden"
         onClick={() => setTerminalOpen(false)}
-      />
+      />}
       <div
         className={cn(
-          "fixed inset-x-0 bottom-0 z-50 flex flex-col border-t border-border bg-background shadow-[0_-12px_40px_#00000066]",
-          "md:left-14",
+          "flex flex-col border-t border-border bg-background",
+          docked ? "agentsam-cli-dock" :
+            "fixed inset-x-0 bottom-0 z-50 shadow-[0_-12px_40px_#00000066] md:left-14",
         )}
         style={{
-          height: `min(${Math.round(height * 100)}dvh, calc(100dvh - env(safe-area-inset-top) - 3rem))`,
-          paddingBottom: "env(safe-area-inset-bottom)",
+          height: docked ? `${height * 100}%` : `min(${Math.round(height * 100)}dvh, calc(100dvh - env(safe-area-inset-top) - 3rem))`,
+          paddingBottom: docked ? undefined : "env(safe-area-inset-bottom)",
         }}
       >
         <div
@@ -62,10 +64,19 @@ export function CliDrawer() {
           aria-label="Resize CLI"
           className="flex h-10 shrink-0 cursor-ns-resize touch-none items-center gap-2 border-b border-border px-2"
           onPointerDown={(event) => {
+            if (event.button !== 0 || (event.target instanceof Element && event.target.closest("button"))) return;
+            const drawer = event.currentTarget.parentElement;
+            const availableHeight = docked ? drawer?.parentElement?.clientHeight : window.innerHeight;
+            if (!drawer || !availableHeight) return;
             event.preventDefault();
-            dragRef.current = { startY: event.clientY, startH: height };
+            dragRef.current = {
+              startY: event.clientY,
+              startH: drawer.getBoundingClientRect().height / availableHeight,
+              availableHeight,
+            };
             window.addEventListener("pointermove", onPointerMove);
             window.addEventListener("pointerup", onPointerUp);
+            window.addEventListener("pointercancel", onPointerUp);
           }}
         >
           <div className="mx-auto h-1 w-10 rounded-full bg-muted-foreground/40 md:mx-0" />

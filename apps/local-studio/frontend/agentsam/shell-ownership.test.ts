@@ -74,6 +74,13 @@ test('macOS titlebar reuses shell navigation and side stage without changing hos
   assert.doesNotMatch(chrome, /traffic-light.*button/);
 });
 
+test('Local Studio keeps the CLI drawer inside the same column as the stage', () => {
+  const shell = source('AgentSamShell.tsx');
+  const drawer = readFileSync(new URL('../src/components/shell/cli-drawer.tsx', import.meta.url), 'utf8');
+  assert.match(shell, /<CliDrawer docked \/>\s*<\/div>\s*<CommandPalette \/>/);
+  assert.match(drawer, /docked \? "agentsam-cli-dock"/);
+});
+
 test('desktop chrome preserves AgentSam Chat/Work and visited-thread navigation while Code remains separate', () => {
   const shell = source('AgentSamShell.tsx');
   const page = source('AgentSamPage.tsx');
