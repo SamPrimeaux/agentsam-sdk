@@ -1,3 +1,4 @@
+import type { SettingsPluginTool } from "@inneranimalmedia/agentsam-settings/contracts";
 import {
   isPackagedDesktop,
   openExternalUrl,
@@ -452,7 +453,7 @@ export function clearLocalStudioPluginIcon(pluginId: string) {
 
 export function listLocalStudioPluginTools(pluginId: string) {
   if (!/^plg_[a-z0-9]+$/i.test(pluginId)) throw new Error('plugin_id_invalid');
-  return pluginCatalogRequest<{ok:true;tools:Array<{name:string;displayName:string|null;description:string|null;access:'read'|'write';requiresApproval:boolean}>}>(
+  return pluginCatalogRequest<{ok:true;tools:SettingsPluginTool[]}>(
     'GET','/api/plugins/'+encodeURIComponent(pluginId)+'/tools');
 }
 
