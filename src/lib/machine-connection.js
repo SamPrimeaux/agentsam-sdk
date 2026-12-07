@@ -77,11 +77,12 @@ export function detectCapabilities({ env = process.env } = {}) {
   return { exec: true, tools };
 }
 
-async function post(fetchImpl, url, body, bearer) {
+async function post(fetchImpl, url, body, bearer, signal) {
   const response = await fetchImpl(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', accept: 'application/json', ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
     body: JSON.stringify(body),
+    signal,
   });
   const payload = await response.json().catch(() => ({}));
   return { status: response.status, payload };
@@ -125,7 +126,7 @@ export async function pairThisMachine({ server, code, endpointUrl = DEFAULT_DAEM
 /** Heartbeat. tunnel: { provider, publicUrl } while up, null to clear, undefined to leave alone. */
 export async function reportMachine(cfg, { tunnel, fetch: fetchImpl = fetch } = {}) {
   const body = tunnel === undefined ? {} : { tunnel };
-  const { status, payload } = await post(fetchImpl, `${cfg.server}/api/machines/report`, body, cfg.credential);
+  const { status, payload } = await post(fetchImpl, `${cfg.server}/api/machines/report`, body, cfg.credential, AbortSignal.timeout(10_000));
   if (status !== 200) throw new Error(`Local Studio did not accept the update (${status}${payload.error ? ': ' + payload.error : ''}).`);
   return payload;
 }
