@@ -25,6 +25,8 @@ export type Machine = {
   tunnel: MachineTunnel | null;
   activeCredentials: number;
   credentialLastUsed: number | null;
+  runtimeName?: string | null;
+  connections?: Array<Omit<Machine, "connections" | "instanceId" | "provider" | "providerProduct" | "status" | "hostname" | "platform" | "arch" | "lastSeenAt">>;
 };
 
 export type MachineEnrollment = { instanceId: string; connectionId: string; name: string; code: string; expiresAt: number };
@@ -68,3 +70,11 @@ export const rotateMachineCredential = (id: string) => machineRequest<{ instance
 export const revokeMachineCredentials = (id: string) => machineRequest<unknown>(`/api/machines/${id}/revoke`, "POST", {});
 export const setMachineTunnel = (id: string, tunnel: { provider?: string; publicUrl: string } | null) =>
   tunnel ? machineRequest<unknown>(`/api/machines/${id}/tunnel`, "PUT", tunnel) : machineRequest<unknown>(`/api/machines/${id}/tunnel`, "DELETE");
+
+/** The Worker resolves the selected account-owned connection and its Vault credential.
+ * Never send the runtime token or connect directly from the browser. */
+export async function verifyMachineRuntime(connectionId: string, lane: string | null) {
+  if (!lane || !["local", "remote", "sandbox"].includes(lane)) throw new Error("Choose a registered runtime first.");
+  const value = await machineRequest<{ ok: boolean; result?: { connection_id?: string; runtime_adapter?: string; ok?: boolean } }>("/api/work/ide/runtime/operation", "POST", { lane, connection_id: connectionId, operation: "terminal.sessions.list", input: {} });
+  if (!value.ok || value.result?.ok === false || value.result?.connection_id !== connectionId) throw new Error("AgentSam could not verify this connection.");
+}

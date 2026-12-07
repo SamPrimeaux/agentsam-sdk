@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { readFile } from 'node:fs/promises';
+import { SettingsMachinesPanel, settingsMachineStatus } from '../dist/frontend/index.js';
+const now=10000;
+const paired={runtimeAdapter:'agentsamd',activeCredentials:1,endpointUrl:null,isActive:false,health:'unreachable',healthCheckedAt:null};
+const machine={status:'ready'};
+test('machine status never treats local pairing as remotely online',()=>{
+ assert.equal(typeof SettingsMachinesPanel,'function');
+ assert.equal(settingsMachineStatus(machine,paired,now),'Paired · local only');
+ assert.equal(settingsMachineStatus({status:'provisioning'},{...paired,activeCredentials:0},now),'Waiting for pairing');
+ assert.equal(settingsMachineStatus(machine,{...paired,activeCredentials:0},now),'Not paired');
+ const configured={...paired,endpointUrl:'https://device.example.test',isActive:true};
+ assert.equal(settingsMachineStatus(machine,{...configured,isActive:false},now),'Disabled');
+ assert.equal(settingsMachineStatus(machine,{...configured,health:'healthy',healthCheckedAt:now-30},now),'Reported online');
+ assert.equal(settingsMachineStatus(machine,{...configured,health:'healthy',healthCheckedAt:now-601},now),'Not verified');
+ assert.equal(settingsMachineStatus(machine,configured,now),'Offline');
+});
+test('setup copies before advancing and verifies using the account host, not a device token in the browser',async()=>{
+ const source=await readFile(new URL('../src/frontend/machines.tsx',import.meta.url),'utf8');
+ const host=await readFile(new URL('../../../apps/local-studio/frontend/src/components/runtime/MachinesPanel.tsx',import.meta.url),'utf8');
+ const client=await readFile(new URL('../../../apps/local-studio/frontend/src/lib/machines/client.ts',import.meta.url),'utf8');
+ assert.match(source,/await navigator\.clipboard\.writeText\(command\);setError\(''\);setStep\(1\)/);
+ assert.match(source,/Paste this in Terminal/);
+ assert.match(source,/window\.setInterval\(\(\)=>void refresh\(\),3500\)/);
+ assert.match(host,/SettingsMachinesPanel host=\{host\}/);
+ assert.match(host,/npx @inneranimalmedia\/agentsam-rc@latest remote/);
+ assert.match(client,/operation: "terminal.sessions.list"/);
+ assert.match(client,/value\.result\?\.connection_id !== connectionId/);
+ assert.doesNotMatch(host,/createSession|execos|samsmac|tinst_sams_imac/);
+});
