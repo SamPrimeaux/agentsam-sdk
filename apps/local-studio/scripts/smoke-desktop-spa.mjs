@@ -29,7 +29,7 @@ const requiredUtilitySelectors = [
   // Stale class names make the smoke test fail even when the current UI is styled correctly.
   ".w-80",
   ".max-w-40",
-  ".min-w-44",
+  ".min-h-11",
   ".rounded-full",
   ".bg-popover",
   ".text-popover-foreground",

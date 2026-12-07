@@ -1,4 +1,4 @@
-import { getModelRecord } from '@inneranimalmedia/agentsam-sdk/models';
+import { getModelRecord } from '../../src/models/catalog.js';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function positiveInt(value) {
