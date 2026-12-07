@@ -43,16 +43,20 @@ export async function handleStudioLivingPlan(request, env, accountId) {
     return reply({ ok: true, tickets: matched.results || [] });
   }
   if (path === ROOT + '/goap') {
+    // A repository is an optional technical association, never a prerequisite
+    // for account-level goals, plans or tasks.
     const repositoryId = new URL(request.url).searchParams.get('repository') || '';
-    if (!/^github:[a-z0-9_.-]+\/[a-z0-9_.-]+$/.test(repositoryId))
-      return reply({ ok: false, error: 'github_repository_required' }, 400);
+    const planId = new URL(request.url).searchParams.get('plan_id') || '';
     if (method === 'GET') {
       const limit = Math.max(1, Math.min(100, Number.parseInt(new URL(request.url).searchParams.get('limit'), 10) || 20));
-      const tickets = await readStudioGoapGoals(env.DB,accountId,repositoryId,limit);
-      return reply({ ok: true, repositoryId, tickets, currentTaskId: tickets.find(ticket => ticket.focused)?.id ?? null });
+      const tickets = await readStudioGoapGoals(env.DB,accountId,repositoryId,limit,planId);
+      return reply({ ok: true, repositoryId: repositoryId || null, tickets,
+        currentTaskId: tickets.find(ticket => ticket.focused)?.id ?? null });
     }
     if (method === 'POST') {
-      const result = await updateStudioGoapGoal(env.DB,accountId,repositoryId,await jsonInput(request));
+      const input = await jsonInput(request);
+      if (!input.planId && !input.plan_id && planId) input.planId = planId;
+      const result = await updateStudioGoapGoal(env.DB,accountId,repositoryId,input);
       return result.ok ? reply(result) : reply({ ok: false, error: result.error },result.status);
     }
     return reply({ ok: false, error: 'method_not_allowed' },405);

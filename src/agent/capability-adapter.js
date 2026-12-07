@@ -81,7 +81,8 @@ export function createCapabilityAdapter({ handlers = {}, reasoner, projectRoot =
   const executable = new Map([
     ...(d1Bridge.available ? (d1Bridge.allowedTools || MCP_D1_TOOLS).map(id=>[id,(input={})=>d1Bridge.invoke(id,input)]) : []),
     ...[...PLAN_READ_OPERATIONS, ...PLAN_WRITE_OPERATIONS].map(id =>
-      [id, async (input = {}) => (await import('../capabilities/plan-operations.js')).invokePlanOperation(id, input, projectRoot)]),
+      [id, async (input = {}) => (await import('../capabilities/plan-operations.js')).invokePlanOperation(
+        id,input,projectRoot,{ accountId: installationContext?.accountId || installationContext?.account_id })]),
     ['project.discover', () => discoverProjectCapabilities(projectRoot)],
     ['project.list', () => listProjects(projectRoot)],
     ['project.get', input => getProject(projectRoot,input)],

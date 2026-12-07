@@ -44,24 +44,27 @@ export function createRuntimeRunId() {
 
 export async function startRuntimeRun(value = {}) {
   const id = clean(value.id) || createRuntimeRunId();
+  const accountId = clean(value.account_id || value.accountId);
+  if (!accountId) throw new Error('account_context_required');
   await withStore(value.projectRoot || value.cwd, async (db) => {
     const activeStep = (!clean(value.plan_id) || !clean(value.todo_id))
       ? await db.prepare(`
           SELECT t.id AS todo_id, t.plan_id
           FROM agentsam_todo t
           JOIN agentsam_plans p ON p.id = t.plan_id
-          WHERE t.status = 'running' AND p.status = 'active'
+          WHERE t.account_id = ? AND p.account_id = ?
+            AND t.status = 'running' AND p.status = 'active'
           ORDER BY t.updated_at_unix DESC, t.created_at_unix DESC
           LIMIT 1
-        `).first()
+        `).bind(accountId,accountId).first()
       : null;
     const activePlan = !clean(value.plan_id) && !activeStep?.plan_id
       ? await db.prepare(`
           SELECT id AS plan_id FROM agentsam_plans
-          WHERE status = 'active'
+          WHERE account_id = ? AND status = 'active'
           ORDER BY updated_at_unix DESC, created_at_unix DESC
           LIMIT 1
-        `).first()
+        `).bind(accountId).first()
       : null;
     const planId = clean(value.plan_id) || clean(activeStep?.plan_id) || clean(activePlan?.plan_id) || null;
     const todoId = clean(value.todo_id) || clean(activeStep?.todo_id) || null;
@@ -72,7 +75,7 @@ export async function startRuntimeRun(value = {}) {
       ) VALUES (?, ?, ?, ?, 'agentsam-cli', 'cli', ?, ?, ?, ?, 'running', unixepoch(), unixepoch())
     `).bind(
       id,
-      clean(value.account_id) || null,
+      accountId,
       planId,
       todoId,
       clean(value.mode) || 'agent',
@@ -86,6 +89,8 @@ export async function startRuntimeRun(value = {}) {
 
 export async function finishRuntimeRun(value = {}) {
   if (!clean(value.id)) return;
+  const accountId = clean(value.account_id || value.accountId);
+  if (!accountId) throw new Error('account_context_required');
   await withStore(value.projectRoot || value.cwd, async (db) => {
     const usage = value.usage || {};
     await db.prepare(`
@@ -102,7 +107,7 @@ export async function finishRuntimeRun(value = {}) {
           completed_at_unix = unixepoch(),
           updated_at_unix = unixepoch(),
           latency_ms = ?
-      WHERE id = ?
+      WHERE id = ? AND account_id = ?
     `).bind(
       clean(value.status) || 'completed',
       clean(value.actual_service_tier) || null,
@@ -115,6 +120,7 @@ export async function finishRuntimeRun(value = {}) {
       clean(value.error_message) || null,
       Number.isFinite(Number(value.latency_ms)) ? Math.max(0, Math.round(Number(value.latency_ms))) : null,
       value.id,
+      accountId,
     ).run();
 
     await reconcileParentAfterChildTerminal(db, {

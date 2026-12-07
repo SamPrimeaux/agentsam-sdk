@@ -15,7 +15,7 @@ const nonempty = (value, key, maximum = 1000) => {
   return value.trim();
 };
 
-export function invokePlanOperation(id, input = {}, root) {
+export function invokePlanOperation(id, input = {}, root = process.cwd(), context = {}) {
   if (id === 'planning.goap') {
     if (!Array.isArray(input.actions) || input.actions.length > 120)
       throw new Error('planning_actions_invalid');
@@ -23,7 +23,8 @@ export function invokePlanOperation(id, input = {}, root) {
     return planningGoapOp.handler({ ...input, maxExpansions: Math.min(10000, input.maxExpansions ?? 1000) });
   }
   const readOnly = ['plan.list', 'plan.show', 'plan.next'].includes(id);
-  const ctx = openPlanLedger(root, { readOnly });
+  const accountId = input.accountId || input.account_id || context.accountId || context.account_id || process.env.AGENTSAM_ACCOUNT_ID || null;
+  const ctx = openPlanLedger(root, { readOnly, accountId });
   try {
     switch (id) {
       case 'plan.list': {

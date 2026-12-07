@@ -98,11 +98,13 @@ export function projectGoapWorld({
   revision = 1,
   updatedAt = null,
 } = {}) {
-  const repositoryId = clean(repository.repository_id ?? repository.repositoryId);
-  if (!repositoryId) {
-    throw goapInputError('repository.repository_id is required for GOAP world projection', {
+  const repositoryData = repository || {};
+  const repositoryId = clean(repositoryData.repository_id ?? repositoryData.repositoryId ?? plan?.repository_id) || null;
+  const ownerAccountId = clean(accountId);
+  if (!ownerAccountId) {
+    throw goapInputError('accountId is required for GOAP world projection', {
       stage: 'project_world',
-      details: { field: 'repository.repository_id' },
+      details: { field: 'accountId' },
     });
   }
   if (!plan?.id) {
@@ -138,35 +140,37 @@ export function projectGoapWorld({
       acceptance: array(todo.metadata?.acceptance),
       evidence: array(todo.metadata?.evidence),
     } : null,
-    repository: {
+    repository: repositoryId ? {
       repository_id: repositoryId,
-      branch: repository.branch || null,
-      revision_sha: repository.revision_sha || repository.revisionSha || null,
-      dirty: repository.dirty ?? null,
-      merkle_root: repository.merkle_root || null,
-    },
+      branch: repositoryData.branch || null,
+      revision_sha: repositoryData.revision_sha || repositoryData.revisionSha || null,
+      dirty: repositoryData.dirty ?? null,
+      merkle_root: repositoryData.merkle_root || null,
+    } : null,
     knowledge: { ...object(knowledge) },
     actions: projectedActions,
     evidence: evidence || null,
   };
 
   const blackboard = normalizeBlackboard({
-    id: 'world:' + repositoryId,
-    account_id: clean(accountId) || null,
+    id: repositoryId ? 'world:' + repositoryId : 'plan:' + plan.id,
+    account_id: ownerAccountId,
     repository_id: repositoryId,
+    plan_id: plan.id,
     current_goal_id: goalId,
     state,
     revision,
     locked_by: 'project_local_plan',
-    checkpoint_sha: repository.revision_sha || repository.revisionSha || null,
+    checkpoint_sha: repositoryData.revision_sha || repositoryData.revisionSha || null,
     last_action: 'world_snapshot_projected',
     updated_at: updatedAt,
   });
 
   const goal = normalizeGoal({
     id: goalId,
-    account_id: clean(accountId),
+    account_id: ownerAccountId,
     repository_id: repositoryId,
+    plan_id: plan.id,
     title: goalTitle,
     goal_status: goalStatus,
     priority: todo?.priority || null,
@@ -194,6 +198,7 @@ export function projectGoapWorld({
     schema: GOAP_SCHEMAS.world,
     source: 'project_local_plan',
     repository_id: repositoryId,
+    plan_id: plan.id,
     blackboard,
     goal,
     actions: projectedActions,

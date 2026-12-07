@@ -111,8 +111,15 @@ function d1Like(db) {
 
 function createSqlite({ eventOwnership = true } = {}) {
   const sqlite = new DatabaseSync(':memory:');
-  const eventOwnershipColumns = eventOwnership ? 'account_id TEXT, repository_id TEXT,' : '';
+  const eventOwnershipColumns = eventOwnership ? 'account_id TEXT, repository_id TEXT, plan_id TEXT,' : '';
   sqlite.exec([
+    'CREATE TABLE code_repositories (id TEXT PRIMARY KEY, account_id TEXT NOT NULL);',
+    "INSERT INTO code_repositories (id, account_id) VALUES ('" + scope.repository_id + "', '" + scope.account_id + "');",
+    'CREATE TABLE agentsam_plans (',
+    'id TEXT PRIMARY KEY, account_id TEXT NOT NULL, goap_current_goal_id TEXT,',
+    'goap_state_json TEXT NOT NULL DEFAULT \'{}\', goap_state_schema TEXT NOT NULL DEFAULT \'agentsam.blackboard.v1\',',
+    'goap_revision INTEGER NOT NULL DEFAULT 1, goap_locked_by TEXT, goap_lock_expires_at INTEGER,',
+    'goap_checkpoint_sha TEXT, goap_last_action TEXT, goap_updated_at INTEGER);',
     'CREATE TABLE agentsam_workspace_state (',
     'id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, repository_id TEXT NOT NULL,',
     'current_task_id TEXT, state_json TEXT NOT NULL DEFAULT \'{}\',',
@@ -121,7 +128,7 @@ function createSqlite({ eventOwnership = true } = {}) {
     'checkpoint_sha TEXT, last_agent_action TEXT, updated_at INTEGER NOT NULL);',
     'CREATE TABLE agentsam_tickets (',
     'id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT NOT NULL, priority TEXT,',
-    'account_id TEXT NOT NULL, repository_id TEXT NOT NULL, goal_schema TEXT,',
+    'account_id TEXT NOT NULL, repository_id TEXT, plan_id TEXT, goal_schema TEXT,',
     'goal_spec_json TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);',
     'CREATE TABLE agentsam_ticket_events (',
     'id TEXT PRIMARY KEY, ticket_id TEXT NOT NULL, event_type TEXT NOT NULL, detail TEXT,',
@@ -130,14 +137,17 @@ function createSqlite({ eventOwnership = true } = {}) {
     'schema_version TEXT NOT NULL DEFAULT \'agentsam.event.v1\');',
   ].join('\n'));
   sqlite.prepare(
+    'INSERT INTO agentsam_plans (id,account_id,goap_state_json,goap_revision,goap_updated_at) VALUES (?,?,?,?,?)',
+  ).run('plan_sql',scope.account_id,'{}',3,1);
+  sqlite.prepare(
     'INSERT INTO agentsam_workspace_state ' +
     '(id, workspace_id, repository_id, current_task_id, state_json, revision, updated_at) ' +
     'VALUES (?, ?, ?, NULL, \'{}\', 7, 1)',
   ).run('bb_sql', scope.workspace_id, scope.repository_id);
   sqlite.prepare(
     'INSERT INTO agentsam_tickets ' +
-    '(id, title, status, account_id, repository_id, goal_schema, goal_spec_json, created_at, updated_at) ' +
-    'VALUES (?, ?, \'backlog\', ?, ?, ?, ?, 1, 1)',
+    '(id, title, status, account_id, repository_id, plan_id, goal_schema, goal_spec_json, created_at, updated_at) ' +
+    'VALUES (?, ?, \'backlog\', ?, ?, NULL, ?, ?, 1, 1)',
   ).run(
     'tkt_sql',
     'Ship portable GOAP',
@@ -152,13 +162,6 @@ function createSqlite({ eventOwnership = true } = {}) {
 
 test('repository_join blackboard ownership rejects cross-account reads on shared stores', async () => {
   const sqlite = createSqlite();
-  sqlite.exec(
-    'CREATE TABLE code_repositories (id TEXT PRIMARY KEY, account_id TEXT NOT NULL);',
-  );
-  sqlite.prepare(
-    'INSERT INTO code_repositories (id, account_id) VALUES (?, ?)',
-  ).run(scope.repository_id, scope.account_id);
-
   const ports = createD1SqliteGoapAdapter({
     db: d1Like(sqlite),
     blackboardOwnership: 'repository_join',
@@ -217,6 +220,44 @@ test('D1/SQLite adapter atomically guards stale revisions with canonical AgentSa
   assert.equal(eventRow.schema_version, GOAP_SCHEMAS.event);
   assert.equal(JSON.parse(eventRow.payload_json).blackboard_revision, 8);
 
+  sqlite.close();
+});
+
+test('account-scoped GOAP persists its blackboard on the plan without a repository', async () => {
+  const sqlite = createSqlite();
+  sqlite.prepare(
+    'INSERT INTO agentsam_tickets (id,title,status,account_id,repository_id,plan_id,goal_schema,goal_spec_json,created_at,updated_at) ' +
+    'VALUES (?,?,?,?,?,?,?,?,?,?)',
+  ).run('tkt_plan','Ship account-level goal','backlog',scope.account_id,null,'plan_sql',
+    GOAP_SCHEMAS.goal,JSON.stringify({schema:GOAP_SCHEMAS.goal,desired:[]}),1,1);
+  sqlite.prepare(
+    'INSERT INTO agentsam_tickets (id,title,status,account_id,repository_id,plan_id,goal_schema,goal_spec_json,created_at,updated_at) ' +
+    'VALUES (?,?,?,?,?,?,?,?,?,?)',
+  ).run('tkt_other_plan','Other account goal','backlog','acct_other',null,'plan_sql',
+    GOAP_SCHEMAS.goal,JSON.stringify({schema:GOAP_SCHEMAS.goal,desired:[]}),1,1);
+
+  const planScope = { account_id: scope.account_id, plan_id: 'plan_sql', repository_id: null };
+  const ports = createD1SqliteGoapAdapter({ db: d1Like(sqlite) });
+  const service = createGoapControlPlane({ ports, clock: () => 4321 });
+  const before = await ports.blackboardStore.get(planScope);
+  assert.equal(before.revision,3);
+  assert.equal(before.repository_id,null);
+  assert.equal(before.plan_id,'plan_sql');
+  assert.equal(await ports.goalStore.get({ ...planScope, id:'tkt_other_plan' }),null);
+
+  const result = await service.activateGoal({ scope:planScope, goalId:'tkt_plan', expectedRevision:3,
+    actor:{type:'test',id:'account-plan'} });
+  assert.equal(result.blackboard.revision,4);
+  assert.equal(result.blackboard.current_goal_id,'tkt_plan');
+  assert.equal(result.goal.status,'active');
+  assert.equal(result.events[0].type,'goal.activated');
+  const plan = sqlite.prepare('SELECT goap_current_goal_id,goap_revision FROM agentsam_plans WHERE id=?').get('plan_sql');
+  assert.equal(plan.goap_current_goal_id,'tkt_plan');
+  assert.equal(plan.goap_revision,4);
+  const event = sqlite.prepare('SELECT account_id,repository_id,plan_id FROM agentsam_ticket_events WHERE ticket_id=?').get('tkt_plan');
+  assert.equal(event.account_id,scope.account_id);
+  assert.equal(event.repository_id,null);
+  assert.equal(event.plan_id,'plan_sql');
   sqlite.close();
 });
 

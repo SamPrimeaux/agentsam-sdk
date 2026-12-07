@@ -69,24 +69,27 @@ test('rejects cross-origin writes and invalid statuses', async () => {
   assert.equal(invalid.status, 400);
 });
 
-test('GOAP creates and switches durable repository focus without a workspace and shares it with Goals', async () => {
+test('GOAP works account-first without a repository; repository links are optional', async () => {
   const { call, sqlite } = fixture();
   const root = '/api/studio/living-plan';
-  const goap = root + '/goap?repository=github%3Aowner%2Frepo';
-  const denied = await call(goap,'POST',{ action:'create',title:'Private' },'au_other');
-  assert.equal(denied.status,404);
+  const goap = root + '/goap';
+  const otherGoal = await call(goap,'POST',{ action:'create',title:'Private to another account' },'au_other');
+  assert.equal(otherGoal.status,200);
+  assert.equal(sqlite.prepare('SELECT account_id FROM agentsam_tickets WHERE id=?')
+    .get(otherGoal.data.ticketId).account_id,'au_other');
+  assert.equal((await call(goap)).data.tickets.some(ticket=>ticket.id===otherGoal.data.ticketId),false);
   const first = await call(goap,'POST',{ action:'create',title:'Ship checkout' });
   const second = await call(goap,'POST',{ action:'create',title:'Verify checkout' });
   assert.equal(first.status,200);
   assert.equal(second.status,200);
   const ticketId = first.data.ticketId;
+  assert.equal(sqlite.prepare('SELECT repository_id FROM agentsam_tickets WHERE id=?').get(ticketId).repository_id,null);
   assert.equal((await call(goap)).data.currentTaskId,second.data.ticketId);
   assert.equal((await call(goap,'POST',{ action:'activate',ticketId })).status,200);
   let snapshot = await call(root);
-  assert.equal(snapshot.data.goapGoals[0].id,ticketId);
-  assert.equal(snapshot.data.goapGoals[0].goal_status,'active');
-  assert.equal(snapshot.data.goapGoals[0].focused,true);
-  assert.equal((await call(root,'GET',null,'au_other')).data.goapGoals.length,0);
+  assert.equal(snapshot.data.goapGoals.find(goal=>goal.id===ticketId).goal_status,'active');
+  assert.equal(snapshot.data.goapGoals.find(goal=>goal.id===ticketId).focused,true);
+  assert.deepEqual((await call(root,'GET',null,'au_other')).data.goapGoals.map(goal=>goal.id).sort(),[otherGoal.data.ticketId,'ticket_other'].sort());
   await call(goap,'POST',{ action:'close',ticketId:second.data.ticketId,status:'abandoned' });
   assert.equal((await call(goap)).data.currentTaskId,ticketId);
   assert.equal((await call(goap,'POST',{ action:'close' })).data.ticketId,ticketId);
@@ -96,4 +99,20 @@ test('GOAP creates and switches durable repository focus without a workspace and
   assert.equal(sqlite.prepare('SELECT count(*) AS n FROM agentsam_workspace_state').get().n,0);
   assert.deepEqual(sqlite.prepare("SELECT from_status,to_status FROM agentsam_ticket_events WHERE ticket_id=? AND event_type<>'goal_released' ORDER BY rowid").all(ticketId)
     .map(row=>[row.from_status,row.to_status]),[[null,'active'],['active','active'],['active','shipped']]);
+
+  const repoScoped = root + '/goap?repository=github%3Aowner%2Frepo';
+  const repoGoal = await call(repoScoped,'POST',{action:'create',title:'Repository task'});
+  assert.equal(repoGoal.status,200);
+  assert.equal(sqlite.prepare('SELECT repository_id FROM agentsam_tickets WHERE id=?')
+    .get(repoGoal.data.ticketId).repository_id,'github:owner/repo');
+  assert.equal((await call(repoScoped)).data.tickets.some(ticket=>ticket.id===repoGoal.data.ticketId),true);
+  assert.equal((await call(goap)).data.tickets.some(ticket=>ticket.id===repoGoal.data.ticketId),true);
+
+  const planScoped = root + '/goap?plan_id=plan_owned';
+  const planned = await call(planScoped,'POST',{action:'create',title:'Plan-scoped task'});
+  assert.equal(planned.status,200);
+  assert.equal(sqlite.prepare('SELECT plan_id FROM agentsam_tickets WHERE id=?')
+    .get(planned.data.ticketId).plan_id,'plan_owned');
+  assert.equal((await call(planScoped)).data.currentTaskId,planned.data.ticketId);
+  assert.equal((await call(goap)).data.tickets.some(ticket=>ticket.id===planned.data.ticketId),true);
 });

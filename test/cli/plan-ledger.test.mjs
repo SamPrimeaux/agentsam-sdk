@@ -26,8 +26,7 @@ function makeRepo() {
   fs.writeFileSync(path.join(root, '.agentsam', 'config.json'), JSON.stringify({
     schema_version: 2,
     project: { name: 'fixture' },
-    repository: { id: 'local:fixture' },
-    local: {
+        local: {
       database: '.agentsam/data/agentsam.sqlite',
       schema: 'db/schema.sql',
     },
@@ -40,9 +39,9 @@ function makeRepo() {
   return root;
 }
 
-test('local plan ledger persists a repo-scoped plan and task lifecycle', () => {
+test('local plan ledger persists an account-owned plan and task lifecycle', () => {
   const root = makeRepo();
-  const ctx = openPlanLedger(root);
+  const ctx = openPlanLedger(root,{accountId:'acct_test'});
   try {
     const plan = createPlan(ctx, {
       title: 'Polish editor',
@@ -51,7 +50,8 @@ test('local plan ledger persists a repo-scoped plan and task lifecycle', () => {
       tokenBudget: 50000,
     });
     assert.equal(plan.status, 'active');
-    assert.equal(plan.metadata.repository_id, 'local:fixture');
+    assert.equal(plan.account_id, 'acct_test');
+    assert.equal(plan.metadata.repository_id, null);
     assert.equal(listPlans(ctx).length, 1);
 
     const step = addPlanStep(ctx, {
@@ -92,7 +92,7 @@ test('local plan ledger persists a repo-scoped plan and task lifecycle', () => {
 
 test('plan next honors dependency and priority ordering and can start atomically', () => {
   const root = makeRepo();
-  const ctx = openPlanLedger(root);
+  const ctx = openPlanLedger(root,{accountId:'acct_test'});
   try {
     const plan = createPlan(ctx, { title: 'Ship machinery' });
     const low = addPlanStep(ctx, { planId: plan.id, title: 'Low', priority: 'low', kind: 'verify' });
@@ -125,7 +125,7 @@ test('plan next honors dependency and priority ordering and can start atomically
 
 test('plan acceptance and evidence turn TODO completion into a gated ledger', () => {
   const root = makeRepo();
-  const ctx = openPlanLedger(root);
+  const ctx = openPlanLedger(root,{accountId:'acct_test'});
   try {
     const plan = createPlan(ctx, { title: 'Prove work' });
     const step = addPlanStep(ctx, {

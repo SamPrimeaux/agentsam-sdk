@@ -17,13 +17,13 @@ function parseJson(value, fallback) {
   catch { return fallback; }
 }
 
-function repositoryIdFor(root, git, config) {
+function repositoryIdFor(git, config) {
   return config?.repository?.id
     || (git?.repoFullName ? 'github:' + git.repoFullName.toLowerCase() : null)
-    || 'local:' + root;
+    || null;
 }
 
-export function openPlanLedger(cwd = process.cwd(), { readOnly = false } = {}) {
+export function openPlanLedger(cwd = process.cwd(), { readOnly = false, accountId = null } = {}) {
   const git = tryResolveGitContext({ cwd });
   const root = git?.root || path.resolve(cwd);
   // A repository is not required to adopt AgentSam configuration to use plans.
@@ -45,7 +45,8 @@ export function openPlanLedger(cwd = process.cwd(), { readOnly = false } = {}) {
   }
   return {
     db, dbPath, root, git, readOnly,
-    repositoryId: repositoryIdFor(root, git, config),
+    accountId: String(accountId || '').trim() || null,
+    repositoryId: repositoryIdFor(git, config),
     close() { db?.close(); },
   };
 }
@@ -53,7 +54,9 @@ export function openPlanLedger(cwd = process.cwd(), { readOnly = false } = {}) {
 function planMetadata(ctx, input = {}) {
   return {
     schema: 'agentsam.plan.v1',
-    repository_id: ctx.repositoryId,
+    account_id: ctx.accountId,
+    project_id: input.projectId || input.project_id || null,
+    repository_id: input.repositoryId || input.repository_id || ctx.repositoryId || null,
     repository_root: ctx.root,
     branch: ctx.git?.branch || null,
     revision: ctx.git?.revisionSha || null,
@@ -69,7 +72,9 @@ function planMetadata(ctx, input = {}) {
 function taskMetadata(ctx, input = {}) {
   return {
     schema: 'agentsam.todo.v1',
-    repository_id: ctx.repositoryId,
+    account_id: ctx.accountId,
+    project_id: input.projectId || input.project_id || null,
+    repository_id: input.repositoryId || input.repository_id || ctx.repositoryId || null,
     kind: input.kind || 'work',
     depends_on: input.dependsOn || [],
     acceptance: input.acceptance || [],
@@ -101,6 +106,7 @@ function refreshPlanCounts(ctx, planId) {
 export function createPlan(ctx, input) {
   const title = String(input?.title || '').trim();
   if (!title) throw new Error('plan_title_required');
+  if (!ctx.accountId) throw new Error('account_context_required');
   const goal = String(input?.goal || title).trim();
   const planId = id('plan');
   const metadata = planMetadata(ctx, { ...input, title, goal });
@@ -110,7 +116,7 @@ export function createPlan(ctx, input) {
     ") VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)"
   ).run(
     planId,
-    input?.accountId || null,
+    ctx.accountId,
     input?.sessionId || null,
     input?.agentRunId || null,
     input?.planType || 'feature',
@@ -124,24 +130,24 @@ export function createPlan(ctx, input) {
 
 export function listPlans(ctx, { all = false } = {}) {
   if (!ctx.db) return [];
+  if (!ctx.accountId) return [];
   const sql =
-    "SELECT * FROM agentsam_plans " +
-    "WHERE json_extract(metadata_json, '$.repository_id') = ? " +
+    "SELECT * FROM agentsam_plans WHERE account_id = ? " +
     (all ? '' : "AND status IN ('draft','active') ") +
     "ORDER BY updated_at_unix DESC, created_at_unix DESC";
-  return ctx.db.prepare(sql).all(ctx.repositoryId).map(hydratePlan);
+  return ctx.db.prepare(sql).all(ctx.accountId).map(hydratePlan);
 }
 
 export function getCurrentPlan(ctx) {
-  if (!ctx.db) return null;
+  if (!ctx.db || !ctx.accountId) return null;
   const row = ctx.db.prepare(
     "SELECT p.* FROM agentsam_plans p " +
-    "WHERE json_extract(p.metadata_json, '$.repository_id') = ? " +
+    "WHERE p.account_id = ? " +
     "AND p.status IN ('active','draft') " +
     "ORDER BY " +
     "EXISTS(SELECT 1 FROM agentsam_todo t WHERE t.plan_id = p.id AND t.status = 'running') DESC, " +
     "CASE p.status WHEN 'active' THEN 0 ELSE 1 END, p.updated_at_unix DESC, p.created_at_unix DESC LIMIT 1"
-  ).get(ctx.repositoryId);
+  ).get(ctx.accountId);
   return hydratePlan(row);
 }
 
@@ -150,7 +156,7 @@ export function getPlan(ctx, planId = 'current') {
   const plan = planId === 'current'
     ? getCurrentPlan(ctx)
     : hydratePlan(ctx.db.prepare('SELECT * FROM agentsam_plans WHERE id = ? LIMIT 1').get(planId));
-  if (!plan || plan.metadata?.repository_id !== ctx.repositoryId) return null;
+  if (!plan || !ctx.accountId || plan.account_id !== ctx.accountId) return null;
   const tasks = ctx.db.prepare(
     'SELECT * FROM agentsam_todo WHERE plan_id = ? ORDER BY sort_order ASC, created_at_unix ASC'
   ).all(plan.id).map(hydrateTask);
@@ -172,7 +178,7 @@ export function addPlanStep(ctx, input) {
     ") VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)"
   ).run(
     taskId,
-    input?.accountId || plan.account_id || null,
+    plan.account_id,
     plan.id,
     input?.agentRunId || null,
     title,

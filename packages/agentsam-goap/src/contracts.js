@@ -58,7 +58,8 @@ function objectOrEmpty(value) {
 
 export function normalizeGoapScope(input = {}) {
   const accountId = clean(input.account_id ?? input.accountId);
-  const repositoryId = clean(input.repository_id ?? input.repositoryId);
+  const repositoryId = clean(input.repository_id ?? input.repositoryId) || null;
+  const planId = clean(input.plan_id ?? input.planId) || null;
   const workspaceId = clean(input.workspace_id ?? input.workspaceId) || null;
 
   if (!accountId) {
@@ -67,16 +68,17 @@ export function normalizeGoapScope(input = {}) {
       details: { field: 'account_id' },
     });
   }
-  if (!repositoryId) {
-    throw goapInputError('scope.repository_id is required', {
+  if (!repositoryId && !planId) {
+    throw goapInputError('scope.plan_id is required when repository_id is omitted', {
       stage: 'normalize_scope',
-      details: { field: 'repository_id' },
+      details: { field: 'plan_id' },
     });
   }
 
   return {
     account_id: accountId,
     repository_id: repositoryId,
+    plan_id: planId,
     workspace_id: workspaceId,
   };
 }
@@ -141,6 +143,7 @@ export function normalizeBlackboard(input = {}) {
     id: clean(input.id) || null,
     account_id: clean(input.account_id ?? input.accountId) || null,
     repository_id: clean(input.repository_id ?? input.repositoryId) || null,
+    plan_id: clean(input.plan_id ?? input.planId) || null,
     workspace_id: clean(input.workspace_id ?? input.workspaceId) || null,
     current_goal_id: clean(input.current_goal_id ?? input.currentGoalId ?? input.current_task_id) || null,
     state: { ...objectOrEmpty(input.state ?? input.state_json) },
@@ -169,7 +172,8 @@ export function normalizeGoal(input = {}) {
     schema: GOAP_SCHEMAS.goal,
     id: clean(input.id),
     account_id: clean(input.account_id ?? input.accountId),
-    repository_id: clean(input.repository_id ?? input.repositoryId),
+    repository_id: clean(input.repository_id ?? input.repositoryId) || null,
+    plan_id: clean(input.plan_id ?? input.planId) || null,
     title: clean(input.title),
     status,
     priority: clean(input.priority) || null,
@@ -192,6 +196,9 @@ export function normalizeEvent(input = {}) {
     schema: GOAP_SCHEMAS.event,
     id: clean(input.id) || null,
     goal_id: clean(input.goal_id ?? input.goalId ?? input.ticket_id) || null,
+    account_id: clean(input.account_id ?? input.accountId) || null,
+    repository_id: clean(input.repository_id ?? input.repositoryId) || null,
+    plan_id: clean(input.plan_id ?? input.planId) || null,
     type,
     payload: { ...objectOrEmpty(input.payload ?? input.payload_json) },
     actor_type: clean(input.actor_type ?? input.actorType) || null,

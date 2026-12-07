@@ -10,10 +10,17 @@ export function createLivingPlanFixture() {
     INSERT INTO accounts(id) VALUES('au_owner'),('au_other');
     CREATE TABLE code_repositories (id TEXT PRIMARY KEY,account_id TEXT,name TEXT,is_active INTEGER);
     INSERT INTO code_repositories VALUES ('github:owner/repo','au_owner','Repo',1);
+    CREATE TABLE projects (id TEXT PRIMARY KEY,account_id TEXT,name TEXT);
+    INSERT INTO projects VALUES ('project_owned','au_owner','Owned Project');
+    CREATE TABLE agentsam_plans (id TEXT PRIMARY KEY,account_id TEXT NOT NULL,title TEXT);
+    INSERT INTO agentsam_plans VALUES ('plan_owned','au_owner','Account Plan');
     CREATE TABLE agentsam_workspace_state(id TEXT PRIMARY KEY,repository_id TEXT,current_task_id TEXT);
     CREATE TABLE agentsam_ticket_events (
       id TEXT PRIMARY KEY, ticket_id TEXT, event_type TEXT, from_status TEXT, to_status TEXT,
-      detail TEXT, actor_type TEXT, created_at INTEGER
+      detail TEXT, actor_type TEXT, actor_id TEXT, created_at INTEGER,
+      account_id TEXT, repository_id TEXT, project_id TEXT, plan_id TEXT,
+      payload_json TEXT DEFAULT '{}', workflow_run_id TEXT,
+      execution_step_id TEXT, schema_version TEXT
     );
     CREATE TABLE user_goals (
       id TEXT PRIMARY KEY, goal_saved REAL DEFAULT 0, goal_paid_off REAL DEFAULT 0,
@@ -26,7 +33,7 @@ export function createLivingPlanFixture() {
     CREATE TABLE agentsam_tickets (
       id TEXT PRIMARY KEY, title TEXT, status TEXT, project TEXT,
       subsystem TEXT, priority TEXT, updated_at INTEGER, account_id TEXT,
-      repository_id TEXT, description TEXT, status_reason TEXT, source TEXT DEFAULT 'manual',
+      repository_id TEXT, project_id TEXT, plan_id TEXT, description TEXT, status_reason TEXT, source TEXT DEFAULT 'manual',
       linked_commit TEXT, created_at INTEGER, closed_at INTEGER
     );
     INSERT INTO agentsam_tickets (id,title,status,project,subsystem,priority,updated_at,account_id) VALUES

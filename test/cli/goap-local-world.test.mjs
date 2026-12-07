@@ -76,7 +76,7 @@ test('local GOAP world projects the running plan and derives actions without rem
   const root = fixture();
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  const ctx = openPlanLedger(root);
+  const ctx = openPlanLedger(root,{accountId:'acct_test'});
   try {
     const active = createPlan(ctx, { title: 'Active world goal' });
     const running = addPlanStep(ctx, {
@@ -99,7 +99,7 @@ test('local GOAP world projects the running plan and derives actions without rem
     ctx.close();
   }
 
-  const state = await buildLocalGoapState({ cwd: root, snapshot: snapshot(root) });
+  const state = await buildLocalGoapState({ cwd: root, accountId:'acct_test', snapshot: snapshot(root) });
   assert.equal(state.ok, true);
   assert.equal(state.source, 'local_world');
   assert.equal(state.localPlan.title, 'Active world goal');

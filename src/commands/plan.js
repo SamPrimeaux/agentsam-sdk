@@ -92,7 +92,10 @@ export async function runPlan(argv = []) {
     return runBrand(['plan', ...rest, ...(opts.json ? ['--json'] : []), ...(opts.goap ? ['--goap'] : []), ...(opts.write ? ['--write'] : [])]);
   }
 
-  const ctx = openPlanLedger(opts.cwd || process.cwd(), { readOnly: ['list','show','next'].includes(sub) && !opts.start });
+  const ctx = openPlanLedger(opts.cwd || process.cwd(), {
+    readOnly: ['list','show','next'].includes(sub) && !opts.start,
+    accountId: opts.accountId || process.env.AGENTSAM_ACCOUNT_ID || null,
+  });
   try {
     let result;
     if (sub === 'new') {

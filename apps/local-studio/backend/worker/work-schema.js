@@ -15,12 +15,14 @@ export const WORK_SCHEMA = Object.freeze([
     surface TEXT NOT NULL DEFAULT 'platform', start_at INTEGER, estimated_minutes INTEGER,
     percent_complete INTEGER NOT NULL DEFAULT 0, owner_kind TEXT NOT NULL DEFAULT 'unassigned',
     owner_ref TEXT, parent_ticket_id TEXT, agent_run_id TEXT, worktree TEXT, linked_commit TEXT,
-    source TEXT NOT NULL DEFAULT 'manual', account_id TEXT, repository_id TEXT
+    source TEXT NOT NULL DEFAULT 'manual', account_id TEXT NOT NULL, repository_id TEXT, project_id TEXT, plan_id TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS agentsam_ticket_events (
     id TEXT PRIMARY KEY, ticket_id TEXT NOT NULL, event_type TEXT NOT NULL,
     from_status TEXT, to_status TEXT, detail TEXT, commit_sha TEXT, created_at INTEGER NOT NULL,
-    actor_type TEXT, actor_id TEXT, media_asset_id TEXT
+    actor_type TEXT, actor_id TEXT, media_asset_id TEXT,
+    account_id TEXT, repository_id TEXT, project_id TEXT, plan_id TEXT,
+    payload_json TEXT NOT NULL DEFAULT '{}', schema_version TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -81,5 +83,38 @@ export async function ensureWorkSchema(db) {
   if (Number(row?.n) < 4) {
     for (const sql of WORK_SCHEMA) await db.prepare(sql).run();
   }
+
+  const ensureColumn = async (table, column, declaration) => {
+    const info = await db.prepare(`PRAGMA table_info(${table})`).all();
+    const columns = new Set((info.results || []).map(item => item.name));
+    if (!columns.has(column)) await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${declaration}`).run();
+  };
+  for (const [column,declaration] of [
+    ['project_id','TEXT'],['plan_id','TEXT'],
+  ]) await ensureColumn('agentsam_tickets',column,declaration);
+  for (const [column,declaration] of [
+    ['account_id','TEXT'],['repository_id','TEXT'],['project_id','TEXT'],['plan_id','TEXT'],
+    ['payload_json',"TEXT NOT NULL DEFAULT '{}'"],['schema_version','TEXT'],
+  ]) await ensureColumn('agentsam_ticket_events',column,declaration);
+
+  await db.prepare(`UPDATE agentsam_tickets SET repository_id=NULL
+    WHERE repository_id IN ('repo_unscoped','')`).run();
+  await db.prepare(`UPDATE agentsam_ticket_events
+    SET account_id=(SELECT t.account_id FROM agentsam_tickets t WHERE t.id=agentsam_ticket_events.ticket_id),
+        repository_id=(SELECT t.repository_id FROM agentsam_tickets t WHERE t.id=agentsam_ticket_events.ticket_id),
+        project_id=(SELECT t.project_id FROM agentsam_tickets t WHERE t.id=agentsam_ticket_events.ticket_id),
+        plan_id=(SELECT t.plan_id FROM agentsam_tickets t WHERE t.id=agentsam_ticket_events.ticket_id)
+    WHERE account_id IS NULL`).run();
+  await db.prepare(`CREATE TRIGGER IF NOT EXISTS trg_work_tickets_account_required
+    BEFORE INSERT ON agentsam_tickets WHEN NEW.account_id IS NULL OR trim(NEW.account_id)=''
+    BEGIN SELECT RAISE(ABORT,'agentsam_tickets.account_id_required'); END`).run();
+  await db.prepare(`CREATE TRIGGER IF NOT EXISTS trg_work_ticket_events_fill_owner
+    AFTER INSERT ON agentsam_ticket_events WHEN NEW.account_id IS NULL
+    BEGIN UPDATE agentsam_ticket_events SET
+      account_id=(SELECT t.account_id FROM agentsam_tickets t WHERE t.id=NEW.ticket_id),
+      repository_id=COALESCE(NEW.repository_id,(SELECT t.repository_id FROM agentsam_tickets t WHERE t.id=NEW.ticket_id)),
+      project_id=COALESCE(NEW.project_id,(SELECT t.project_id FROM agentsam_tickets t WHERE t.id=NEW.ticket_id)),
+      plan_id=COALESCE(NEW.plan_id,(SELECT t.plan_id FROM agentsam_tickets t WHERE t.id=NEW.ticket_id))
+      WHERE id=NEW.id; END`).run();
   ensured.add(db);
 }

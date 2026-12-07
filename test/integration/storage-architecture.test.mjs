@@ -54,10 +54,10 @@ test('S2-S4: cwd and model changes preserve project state; repository switch sel
 
   const setup = createLocalSqliteDatabaseSync(path.join(projectA, '.agentsam', 'data', 'agentsam.sqlite'));
   applyRuntimeMigrationsSync(setup);
-  setup.prepare("INSERT INTO agentsam_plans (id,plan_type,title,status,summary_text,metadata_json) VALUES ('plan_test','feature','Test','active','Test','{}')").run();
-  setup.prepare("INSERT INTO agentsam_todo (id,plan_id,title,status,metadata_json) VALUES ('todo_test','plan_test','Test step','open','{}')").run();
+  setup.prepare("INSERT INTO agentsam_plans (id,account_id,plan_type,title,status,summary_text,metadata_json) VALUES ('plan_test','acct_test','feature','Test','active','Test','{}')").run();
+  setup.prepare("INSERT INTO agentsam_todo (id,account_id,plan_id,title,status,metadata_json) VALUES ('todo_test','acct_test','plan_test','Test step','open','{}')").run();
   setup.close();
-  const runId = await startRuntimeRun({ projectRoot: projectA, model_key: 'test:model', plan_id: 'plan_test', todo_id: 'todo_test' });
+  const runId = await startRuntimeRun({ projectRoot: projectA, account_id:'acct_test', model_key: 'test:model', plan_id: 'plan_test', todo_id: 'todo_test' });
   const attributed = createLocalSqliteDatabaseSync(runtimeDatabasePath(projectA));
   const attributedRow = attributed.prepare('SELECT plan_id, todo_id FROM agentsam_agent_run WHERE id = ?').get(runId);
   attributed.close();
@@ -78,8 +78,8 @@ test('S2-S4: cwd and model changes preserve project state; repository switch sel
 
 test('S5: expiry cleanup removes transient digests and retains completed run receipts', async (t) => {
   const { projectA } = fixture(t);
-  const runId = await startRuntimeRun({ cwd: projectA, model_key: 'test:model' });
-  await finishRuntimeRun({ cwd: projectA, id: runId, status: 'completed' });
+  const runId = await startRuntimeRun({ cwd: projectA, account_id:'acct_test', model_key: 'test:model' });
+  await finishRuntimeRun({ cwd: projectA, account_id:'acct_test', id: runId, status: 'completed' });
   const db = createLocalSqliteDatabaseSync(runtimeDatabasePath(projectA));
   db.prepare(`INSERT INTO agentsam_context_digest
     (id, digest_type, agent_run_id, source_hash, digest_hash, digest_text, expires_at_unix)

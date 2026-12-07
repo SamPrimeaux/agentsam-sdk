@@ -961,6 +961,7 @@ async function runInteractiveModelTurn(prompt, state) {
       try {
         await finishRuntimeRun({
           projectRoot: state.projectRoot,
+          account_id: accountId,
           id: runtimeRunId,
           status: 'failed',
           error_code: error?.code || 'interactive_error',
@@ -1020,6 +1021,7 @@ async function runInteractiveModelTurn(prompt, state) {
     try {
       await finishRuntimeRun({
         projectRoot: state.projectRoot,
+        account_id: accountId,
         id: runtimeRunId,
         status: 'completed',
         actual_service_tier: result.actual_service_tier,

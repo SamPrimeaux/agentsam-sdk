@@ -51,6 +51,7 @@ test('projectPlanActions converts TODO dependencies into GOAP preconditions', ()
 
 test('projectGoapWorld emits canonical world, blackboard, goal, and action contracts', () => {
   const world = projectGoapWorld({
+    accountId: 'acct_owner',
     repository: {
       repository_id: 'github:example/repo',
       branch: 'main',
@@ -76,4 +77,24 @@ test('projectGoapWorld emits canonical world, blackboard, goal, and action contr
   assert.equal(world.goal.status, 'active');
   assert.equal(world.goal.spec.desired[0].fact, 'todo.complete');
   assert.equal(world.actions.blocked[0].id, 'todo_next');
+});
+
+
+test('projectGoapWorld supports account-owned plans without a repository', () => {
+  const world = projectGoapWorld({
+    accountId: 'acct_owner',
+    repository: null,
+    plan,
+    activeTodo: plan.tasks[1],
+    revision: 2,
+  });
+  assert.equal(world.blackboard.account_id, 'acct_owner');
+  assert.equal(world.repository_id, null);
+  assert.equal(world.plan_id, 'plan_1');
+  assert.equal(world.blackboard.state.repository, null);
+  assert.equal(world.blackboard.id, 'plan:plan_1');
+  assert.equal(world.blackboard.repository_id, null);
+  assert.equal(world.blackboard.plan_id, 'plan_1');
+  assert.equal(world.goal.repository_id, null);
+  assert.equal(world.goal.plan_id, 'plan_1');
 });

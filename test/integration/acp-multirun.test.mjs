@@ -97,6 +97,7 @@ test('finishing the final child reconciles its spawn job and queues one parent r
   });
 
   await finishRuntimeRun({
+    account_id:'acct_1',
     id: 'arun_child',
     status: 'completed',
     projectRoot: fx.root,
@@ -143,6 +144,7 @@ test('multiple spawn jobs keep the parent waiting until every child finishes', a
   });
 
   await finishRuntimeRun({
+    account_id:'acct_1',
     id: 'arun_child_a',
     status: 'completed',
     projectRoot: fx.root,
@@ -159,6 +161,7 @@ test('multiple spawn jobs keep the parent waiting until every child finishes', a
   assert.equal(earlyResumes.results.length, 0);
 
   await finishRuntimeRun({
+    account_id:'acct_1',
     id: 'arun_child_b',
     status: 'failed',
     error_code: 'test_failure',

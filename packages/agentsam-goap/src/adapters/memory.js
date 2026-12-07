@@ -16,12 +16,12 @@ function clone(value) {
 
 function scopeKey(scopeInput) {
   const scope = normalizeGoapScope(scopeInput);
-  return [scope.account_id, scope.repository_id, scope.workspace_id || 'default'].join('::');
+  return [scope.account_id, scope.repository_id || 'account', scope.plan_id || 'all', scope.workspace_id || 'default'].join('::');
 }
 
 function goalKey(scopeInput, id) {
   const scope = normalizeGoapScope(scopeInput);
-  return [scope.account_id, scope.repository_id, id].join('::');
+  return [scope.account_id, scope.repository_id || 'account', scope.plan_id || 'all', id].join('::');
 }
 
 export class MemoryGoapAdapter {
@@ -41,6 +41,7 @@ export class MemoryGoapAdapter {
     const scope = {
       account_id: normalized.account_id,
       repository_id: normalized.repository_id,
+      plan_id: normalized.plan_id,
       workspace_id: normalized.workspace_id,
     };
     this.blackboards.set(scopeKey(scope), normalized);

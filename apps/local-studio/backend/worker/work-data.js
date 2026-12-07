@@ -63,7 +63,7 @@ const sqlUtcToIso = (value) => (value ? new Date(`${String(value).replace(' ', '
 
 const TICKET_COLS = `id, title, description, status, status_reason, priority, project, client_id, tags,
   blocked_by, blocks, surface, parent_ticket_id, start_at, due_at, estimated_minutes, percent_complete,
-  owner_kind, owner_ref, created_at, updated_at, closed_at`;
+  owner_kind, owner_ref, created_at, updated_at, closed_at, repository_id, project_id, plan_id`;
 
 export function mapTicket(row) {
   return {
@@ -74,6 +74,9 @@ export function mapTicket(row) {
     statusReason: clean(row.status_reason) || null,
     priority: clean(row.priority) || null,
     project: clean(row.project) || null,
+    projectId: clean(row.project_id) || null,
+    repositoryId: clean(row.repository_id) || null,
+    planId: clean(row.plan_id) || null,
     clientId: clean(row.client_id) || null,
     tags: parseList(row.tags),
     blockedBy: parseList(row.blocked_by),
@@ -114,13 +117,16 @@ export async function getTicket(db, accountId, id) {
 
 async function recordTicketEvent(db, accountId, actorId, ticketId, type, from, to, detail) {
   try {
-    await db
-      .prepare(
-        `INSERT INTO agentsam_ticket_events (id, ticket_id, event_type, from_status, to_status, detail, created_at, actor_type, actor_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'user', ?)`,
-      )
-      .bind(rid('tev'), ticketId, type, from, to, detail || null, nowSec(), actorId || accountId)
-      .run();
+    const ticket = await db.prepare(`SELECT account_id,repository_id,project_id,plan_id
+      FROM agentsam_tickets WHERE id=? AND account_id=?`).bind(ticketId,accountId).first();
+    if (!ticket) return;
+    await db.prepare(`INSERT INTO agentsam_ticket_events
+      (id,ticket_id,event_type,from_status,to_status,detail,created_at,actor_type,actor_id,
+       account_id,repository_id,project_id,plan_id,payload_json,schema_version)
+      VALUES (?,?,?,?,?,?,?,'user',?,?,?,?,?,?,'agentsam.ticket-event.v1')`)
+      .bind(rid('tev'),ticketId,type,from,to,detail || null,nowSec(),actorId || accountId,
+        ticket.account_id,ticket.repository_id,ticket.project_id,ticket.plan_id,
+        JSON.stringify(detail ? { detail } : {})).run();
   } catch (err) {
     console.error('work_ticket_event_nonfatal', String(err));
   }
@@ -128,6 +134,7 @@ async function recordTicketEvent(db, accountId, actorId, ticketId, type, from, t
 
 export async function createTicket(db, accountId, body = {}, actorId = accountId) {
   await ensureWorkSchema(db);
+  if (!clean(accountId)) throw new WorkHttpError(401, 'account_required');
   const id = rid('tkt');
   const now = nowSec();
   const status = pick(body.status, TICKET_STATUSES, 'backlog');
@@ -135,8 +142,8 @@ export async function createTicket(db, accountId, body = {}, actorId = accountId
     .prepare(
       `INSERT INTO agentsam_tickets (id, title, description, status, priority, project, client_id, tags, blocked_by, blocks,
          surface, parent_ticket_id, start_at, due_at, estimated_minutes, percent_complete, created_at, updated_at, closed_at,
-         account_id, repository_id, source)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'manual')`,
+         account_id, repository_id, project_id, plan_id, source)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'manual')`,
     )
     .bind(
       id,
@@ -159,7 +166,9 @@ export async function createTicket(db, accountId, body = {}, actorId = accountId
       now,
       status === 'shipped' ? now : null,
       accountId,
-      clean(body.repositoryId) || 'repo_unscoped',
+      clean(body.repositoryId) || null,
+      clean(body.projectId) || null,
+      clean(body.planId) || null,
     )
     .run();
   await recordTicketEvent(db, accountId, actorId, id, 'created', null, status);
@@ -182,6 +191,9 @@ export async function updateTicket(db, accountId, id, patch = {}, actorId = acco
   if (has('description')) set('description', patch.description != null ? String(patch.description) : null);
   if (has('priority')) set('priority', clean(patch.priority) || null);
   if (has('project')) set('project', clean(patch.project) || null);
+  if (has('projectId')) set('project_id', clean(patch.projectId) || null);
+  if (has('repositoryId')) set('repository_id', clean(patch.repositoryId) || null);
+  if (has('planId')) set('plan_id', clean(patch.planId) || null);
   if (has('clientId')) set('client_id', clean(patch.clientId) || null);
   if (has('surface')) set('surface', clean(patch.surface) || 'platform');
   if (has('parentId')) set('parent_ticket_id', clean(patch.parentId) || null);
@@ -224,7 +236,7 @@ export async function deleteTicket(db, accountId, id) {
   if (!existing) throw new WorkHttpError(404, 'ticket_not_found');
   await db.prepare('DELETE FROM agentsam_tickets WHERE id = ? AND account_id = ?').bind(id, accountId).run();
   try {
-    await db.prepare('DELETE FROM agentsam_ticket_events WHERE ticket_id = ?').bind(id).run();
+    await db.prepare('DELETE FROM agentsam_ticket_events WHERE ticket_id = ? AND account_id = ?').bind(id, accountId).run();
   } catch (err) {
     console.error('work_ticket_events_cleanup_nonfatal', String(err));
   }

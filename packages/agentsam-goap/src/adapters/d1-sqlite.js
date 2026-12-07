@@ -108,7 +108,7 @@ export function createD1SqliteGoapAdapter({
   db,
   strictOwnership = true,
   eventOwnership = 'columns',
-  blackboardOwnership = 'repository',
+  blackboardOwnership = 'repository_join',
   cursorPrefix = 'sqlite',
 } = {}) {
   if (!db?.prepare) {
@@ -131,14 +131,49 @@ export function createD1SqliteGoapAdapter({
   }
 
   const cursorFor = (row) => row?.event_rowid == null ? null : cursorPrefix + ':' + row.event_rowid;
-  const eventSelectFrom = eventOwnership === 'columns'
-    ? 'FROM agentsam_ticket_events e WHERE e.account_id = ? AND e.repository_id = ?'
-    : 'FROM agentsam_ticket_events e JOIN agentsam_tickets t ON t.id = e.ticket_id ' +
-      'WHERE t.account_id = ? AND t.repository_id = ?';
+  const eventSelectFrom = (scope) => {
+    const source = eventOwnership === 'columns'
+      ? 'FROM agentsam_ticket_events e'
+      : 'FROM agentsam_ticket_events e JOIN agentsam_tickets t ON t.id = e.ticket_id';
+    const owner = eventOwnership === 'columns' ? 'e' : 't';
+    const clauses = [owner + '.account_id = ?'];
+    const values = [scope.account_id];
+    if (scope.repository_id) {
+      clauses.push(owner + '.repository_id = ?');
+      values.push(scope.repository_id);
+    }
+    if (scope.plan_id) {
+      clauses.push(owner + '.plan_id = ?');
+      values.push(scope.plan_id);
+    }
+    return { sql: source + ' WHERE ' + clauses.join(' AND '), values };
+  };
 
   const blackboardStore = {
     async get(scopeInput) {
       const scope = normalizeGoapScope(scopeInput);
+      if (!scope.repository_id) {
+        const row = await first(db,
+          'SELECT id,account_id,goap_current_goal_id,goap_state_json,goap_state_schema,goap_revision, ' +
+            'goap_locked_by,goap_lock_expires_at,goap_checkpoint_sha,goap_last_action,goap_updated_at ' +
+            'FROM agentsam_plans WHERE id=? AND account_id=? LIMIT 1',
+          [scope.plan_id,scope.account_id]);
+        if (!row) return null;
+        return normalizeBlackboard({
+          id: 'plan:' + row.id,
+          account_id: row.account_id,
+          repository_id: null,
+          plan_id: row.id,
+          current_goal_id: row.goap_current_goal_id,
+          state: parseJson(row.goap_state_json, {}),
+          revision: row.goap_revision,
+          locked_by: row.goap_locked_by,
+          lock_expires_at: row.goap_lock_expires_at,
+          checkpoint_sha: row.goap_checkpoint_sha,
+          last_action: row.goap_last_action,
+          updated_at: row.goap_updated_at,
+        });
+      }
       const workspaceFilter = scope.workspace_id ? ' AND w.workspace_id = ?' : '';
       const joined = blackboardOwnership === 'repository_join';
       const values = joined
@@ -197,6 +232,20 @@ export function createD1SqliteGoapAdapter({
         : current.last_action;
       const nextUpdatedAt = patch.updated_at ?? Math.floor(Date.now() / 1000);
 
+      if (!scope.repository_id) {
+        const result = await run(db,
+          'UPDATE agentsam_plans SET goap_current_goal_id=?,goap_state_json=?,goap_state_schema=?, ' +
+            'goap_revision=goap_revision+1,goap_last_action=?,goap_updated_at=? ' +
+            'WHERE id=? AND account_id=? AND goap_revision=?',
+          [nextGoalId,JSON.stringify(nextState),GOAP_SCHEMAS.blackboard,nextAction,nextUpdatedAt,
+            scope.plan_id,scope.account_id,expectedRevision]);
+        if (resultChanges(result) !== 1) {
+          const latest = await blackboardStore.get(scope);
+          throw goapStaleVersion({ expectedRevision, actualRevision: latest?.revision ?? null, blackboardId: current.id });
+        }
+        return blackboardStore.get(scope);
+      }
+
       const sharedOwnershipGuard = blackboardOwnership === 'repository_join'
         ? ' AND EXISTS (SELECT 1 FROM code_repositories r ' +
           'WHERE r.id = agentsam_workspace_state.repository_id AND r.account_id = ?)'
@@ -234,12 +283,17 @@ export function createD1SqliteGoapAdapter({
   const goalStore = {
     async get({ id, ...scopeInput }) {
       const scope = normalizeGoapScope(scopeInput);
-      const ownership = strictOwnership ? ' AND account_id = ? AND repository_id = ?' : '';
-      const values = strictOwnership ? [id, scope.account_id, scope.repository_id] : [id];
+      const ownership = strictOwnership
+        ? ' AND account_id = ?' + (scope.repository_id ? ' AND repository_id = ?' : '') +
+          (scope.plan_id ? ' AND plan_id = ?' : '')
+        : '';
+      const values = strictOwnership
+        ? [id,scope.account_id,...(scope.repository_id ? [scope.repository_id] : []),...(scope.plan_id ? [scope.plan_id] : [])]
+        : [id];
 
       const row = await first(
         db,
-        'SELECT id, title, status, priority, account_id, repository_id, ' +
+        'SELECT id, title, status, priority, account_id, repository_id, plan_id, ' +
           'goal_schema, goal_spec_json, created_at, updated_at ' +
           'FROM agentsam_tickets WHERE id = ?' + ownership + ' LIMIT 1',
         values,
@@ -253,9 +307,13 @@ export function createD1SqliteGoapAdapter({
 
     async updateStatus({ id, status, updated_at, ...scopeInput }) {
       const scope = normalizeGoapScope(scopeInput);
-      const ownership = strictOwnership ? ' AND account_id = ? AND repository_id = ?' : '';
+      const ownership = strictOwnership
+        ? ' AND account_id = ?' + (scope.repository_id ? ' AND repository_id = ?' : '') +
+          (scope.plan_id ? ' AND plan_id = ?' : '')
+        : '';
       const values = strictOwnership
-        ? [status, updated_at ?? Math.floor(Date.now() / 1000), id, scope.account_id, scope.repository_id]
+        ? [status,updated_at ?? Math.floor(Date.now() / 1000),id,scope.account_id,
+          ...(scope.repository_id ? [scope.repository_id] : []),...(scope.plan_id ? [scope.plan_id] : [])]
         : [status, updated_at ?? Math.floor(Date.now() / 1000), id];
 
       const result = await run(
@@ -291,12 +349,13 @@ export function createD1SqliteGoapAdapter({
           db,
           'INSERT INTO agentsam_ticket_events (' +
             'id, ticket_id, event_type, detail, created_at, actor_type, actor_id, ' +
-            'account_id, repository_id, payload_json, workflow_run_id, execution_step_id, schema_version' +
-            ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'account_id, repository_id, plan_id, payload_json, workflow_run_id, execution_step_id, schema_version' +
+            ') VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
           [
             ...commonValues,
             scope.account_id,
             scope.repository_id,
+            scope.plan_id,
             JSON.stringify(normalized.payload ?? {}),
             normalized.workflow_run_id,
             normalized.execution_step_id,
@@ -322,9 +381,12 @@ export function createD1SqliteGoapAdapter({
 
       const row = await first(
         db,
-        'SELECT rowid AS event_rowid, id, ticket_id, event_type, payload_json, ' +
-          'actor_type, actor_id, workflow_run_id, execution_step_id, created_at ' +
-          'FROM agentsam_ticket_events WHERE id = ? LIMIT 1',
+        eventOwnership === 'columns'
+          ? 'SELECT rowid AS event_rowid,id,ticket_id,event_type,account_id,repository_id,plan_id,payload_json, ' +
+            'actor_type,actor_id,workflow_run_id,execution_step_id,created_at FROM agentsam_ticket_events WHERE id=? LIMIT 1'
+          : 'SELECT e.rowid AS event_rowid,e.id,e.ticket_id,e.event_type,t.account_id,t.repository_id,t.plan_id,e.payload_json, ' +
+            'e.actor_type,e.actor_id,e.workflow_run_id,e.execution_step_id,e.created_at ' +
+            'FROM agentsam_ticket_events e JOIN agentsam_tickets t ON t.id=e.ticket_id WHERE e.id=? LIMIT 1',
         [normalized.id],
       );
 
@@ -339,15 +401,17 @@ export function createD1SqliteGoapAdapter({
       const scope = normalizeGoapScope(scopeInput);
       const after = cursor ? Number(String(cursor).split(':').at(-1)) || 0 : 0;
       const goalClause = goal_id ? ' AND e.ticket_id = ?' : '';
-      const values = goal_id
-        ? [scope.account_id, scope.repository_id, after, goal_id, Math.max(1, Number(limit) || 50)]
-        : [scope.account_id, scope.repository_id, after, Math.max(1, Number(limit) || 50)];
+      const eventScope = eventSelectFrom(scope);
+      const values = [...eventScope.values,after,...(goal_id ? [goal_id] : []),Math.max(1, Number(limit) || 50)];
 
+      const eventFields = eventOwnership === 'columns'
+        ? 'e.account_id,e.repository_id,e.plan_id'
+        : 't.account_id,t.repository_id,t.plan_id';
       const rows = await all(
         db,
-        'SELECT e.rowid AS event_rowid, e.id, e.ticket_id, e.event_type, e.payload_json, ' +
-          'e.actor_type, e.actor_id, e.workflow_run_id, e.execution_step_id, e.created_at ' +
-          eventSelectFrom + ' AND e.rowid > ?' + goalClause + ' ORDER BY e.rowid ASC LIMIT ?',
+        'SELECT e.rowid AS event_rowid,e.id,e.ticket_id,e.event_type,' + eventFields + ',e.payload_json, ' +
+          'e.actor_type,e.actor_id,e.workflow_run_id,e.execution_step_id,e.created_at ' +
+          eventScope.sql + ' AND e.rowid > ?' + goalClause + ' ORDER BY e.rowid ASC LIMIT ?',
         values,
       );
 
@@ -391,9 +455,65 @@ export function createD1SqliteGoapAdapter({
         });
       }
 
-      const normalizedEvent = normalizeEvent(event);
+      const normalizedEvent = normalizeEvent({
+        ...event,
+        account_id: scope.account_id,
+        repository_id: scope.repository_id,
+        plan_id: scope.plan_id,
+      });
       const nextRevision = expected_revision + 1;
       const now = updated_at ?? Math.floor(Date.now() / 1000);
+
+      if (!scope.repository_id) {
+        const updateBlackboard = bound(db,
+          'UPDATE agentsam_plans SET goap_current_goal_id=?,goap_state_schema=?,goap_revision=goap_revision+1, ' +
+            'goap_last_action=?,goap_updated_at=? WHERE id=? AND account_id=? AND goap_revision=?',
+          [goal_id,GOAP_SCHEMAS.blackboard,'activated_goal',now,scope.plan_id,scope.account_id,expected_revision]);
+        const updateGoal = bound(db,
+          'UPDATE agentsam_tickets SET status=?,updated_at=? WHERE id=? AND account_id=? AND plan_id=? ' +
+            'AND EXISTS (SELECT 1 FROM agentsam_plans p WHERE p.id=? AND p.account_id=? ' +
+            'AND p.goap_revision=? AND p.goap_current_goal_id=?)',
+          ['active',now,goal_id,scope.account_id,scope.plan_id,scope.plan_id,scope.account_id,nextRevision,goal_id]);
+        const insertEvent = bound(db,
+          'INSERT INTO agentsam_ticket_events (' +
+            'id,ticket_id,event_type,detail,created_at,actor_type,actor_id,account_id,repository_id,plan_id,' +
+            'payload_json,workflow_run_id,execution_step_id,schema_version' +
+          ') SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (' +
+            'SELECT 1 FROM agentsam_plans p WHERE p.id=? AND p.account_id=? AND p.goap_revision=? AND p.goap_current_goal_id=?' +
+          ') AND EXISTS (SELECT 1 FROM agentsam_tickets t WHERE t.id=? AND t.account_id=? AND t.plan_id=? AND t.status=?)',
+          [normalizedEvent.id,goal_id,normalizedEvent.type,normalizedEvent.payload?.detail ?? null,
+            normalizedEvent.created_at ?? now,normalizedEvent.actor_type,normalizedEvent.actor_id,
+            scope.account_id,null,scope.plan_id,JSON.stringify(normalizedEvent.payload ?? {}),
+            normalizedEvent.workflow_run_id,normalizedEvent.execution_step_id,GOAP_SCHEMAS.event,
+            scope.plan_id,scope.account_id,nextRevision,goal_id,goal_id,scope.account_id,scope.plan_id,'active']);
+        let results;
+        try {
+          results = await db.batch([updateBlackboard,updateGoal,insertEvent]);
+        } catch (error) {
+          throw goapPersistenceError(error, {
+            stage: 'activate_goal',
+            resource: { type: 'goal', id: goal_id },
+            operation: { kind: 'persistence', action: 'activate_goal', resource_type: 'goal',
+              resource_id: goal_id, read_only: false, idempotent: false, side_effect_state: 'unknown' },
+          });
+        }
+        if (resultChanges(results?.[0]) !== 1) {
+          const latest = await blackboardStore.get(scope);
+          throw goapStaleVersion({ expectedRevision: expected_revision, actualRevision: latest?.revision ?? null,
+            blackboardId: blackboard.id, stage: 'activate_goal', action: 'activate_goal' });
+        }
+        if (resultChanges(results?.[1]) !== 1 || resultChanges(results?.[2]) !== 1) {
+          throw goapInvariantError('Account-scoped GOAP activation did not update every required record.', {
+            stage: 'activate_goal', resource: { type: 'goal', id: goal_id },
+            details: { blackboard_changes: resultChanges(results?.[0]), goal_changes: resultChanges(results?.[1]),
+              event_changes: resultChanges(results?.[2]) }, sideEffectState: 'partially_applied' });
+        }
+        return {
+          blackboard: await blackboardStore.get(scope),
+          goal: await goalStore.get({ ...scope, id: goal_id }),
+          event: (await eventStore.list({ ...scope, goal_id, cursor: cursorPrefix + ':0', limit: 100 })).at(-1) ?? null,
+        };
+      }
 
       const sharedBlackboardGuard = blackboardOwnership === 'repository_join'
         ? ' AND EXISTS (SELECT 1 FROM code_repositories r ' +

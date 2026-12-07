@@ -32,8 +32,8 @@ export function knowledgeFreshness(snapshot = {}) {
   return { status: 'current', reason: 'active_generation_matches_world' };
 }
 
-export async function buildLocalGoapState({ cwd = process.cwd(), snapshot = null } = {}) {
-  const ctx = openPlanLedger(cwd);
+export async function buildLocalGoapState({ cwd = process.cwd(), snapshot = null, accountId = process.env.AGENTSAM_ACCOUNT_ID || null } = {}) {
+  const ctx = openPlanLedger(cwd,{ accountId });
   try {
     const plan = getPlan(ctx, 'current');
     if (!plan) return null;
@@ -41,30 +41,28 @@ export async function buildLocalGoapState({ cwd = process.cwd(), snapshot = null
     const running = (plan.tasks || []).find((task) => task.status === 'running') || null;
     const next = running ? null : getNextPlanStep(ctx, { planId: plan.id });
     const step = running || next?.step || null;
-    const world = snapshot || await repositorySnapshot({ cwd: ctx.root });
-    const packet = buildRepositoryAuditPacket({
+    const world = snapshot || (ctx.repositoryId ? await repositorySnapshot({ cwd: ctx.root }) : null);
+    const packet = world ? buildRepositoryAuditPacket({
       snapshot: world,
       focus: [plan.title, step?.title].filter(Boolean),
       requestedSections: ['repository', 'tree', 'knowledge', 'packages'],
       evidenceBudget: 6000,
-    });
-    const freshness = knowledgeFreshness(world);
+    }) : null;
+    const freshness = knowledgeFreshness(world || {});
     const projectedWorld = projectGoapWorld({
-      repository: {
+      accountId: ctx.accountId,
+      repository: world?.repository ? {
         ...world.repository,
-        // Standalone/uninitialized Git repos may have no remote identifier.
-        // Plan has already established the canonical local repository scope;
-        // GOAP must preserve that identity instead of rejecting the world.
-        repository_id: world.repository?.repository_id || ctx.repositoryId,
+        repository_id: world.repository?.repository_id || ctx.repositoryId || null,
         merkle_root: world.tree?.merkle_root || null,
-      },
+      } : null,
       plan,
       activeTodo: step,
       knowledge: {
         ...freshness,
-        generation_id: world.knowledge?.generation_id || null,
+        generation_id: world?.knowledge?.generation_id || null,
       },
-      evidence: packet,
+      evidence: packet?.sections || [],
       updatedAt: step?.updated_at_unix || plan.updated_at_unix || null,
     });
     const run = step?.agent_run_id
@@ -73,10 +71,10 @@ export async function buildLocalGoapState({ cwd = process.cwd(), snapshot = null
 
     const git = {
       root: ctx.root,
-      repoFullName: world.repository?.full_name || ctx.git?.repoFullName || null,
-      revisionSha: world.repository?.revision_sha || ctx.git?.revisionSha || null,
-      branch: world.repository?.branch || ctx.git?.branch || null,
-      dirty: world.repository?.dirty ?? ctx.git?.dirty ?? null,
+      repoFullName: world?.repository?.full_name || ctx.git?.repoFullName || null,
+      revisionSha: world?.repository?.revision_sha || ctx.git?.revisionSha || null,
+      branch: world?.repository?.branch || ctx.git?.branch || null,
+      dirty: world?.repository?.dirty ?? ctx.git?.dirty ?? null,
     };
     const activeTicket = step ? {
       id: step.id,
