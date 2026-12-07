@@ -128,6 +128,9 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
           {loading ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} Refresh
         </Button>
       </header> : null}
+      <MachinesPanel />
+      <details className="mx-auto w-full max-w-3xl rounded-xl border border-border p-4">
+      <summary className="cursor-pointer text-sm font-medium">Advanced runtime settings</summary>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3">
         <div><h2 className="text-sm font-semibold">Execution providers</h2><p className="mt-1 max-w-3xl text-xs text-muted-foreground">Location, isolation and provider are independent. Local execution uses agentsamd directly; Docker is optional. Sandbox is an isolation mode, not a Cloudflare product.</p></div>
         <div className="flex items-center gap-2">
@@ -137,7 +140,6 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
           <a className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-muted" href="/admin/settings/customize?view=plugins">Manage connected providers</a>
         </div>
       </div>
-      <MachinesPanel />
       <div className="grid gap-3">
         {runtimes.map((runtime) => {
           const Icon = runtime.icon;
@@ -216,6 +218,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
           );
         })}
       </div>
+      </details>
       {local?.state === "online" ? <p className="text-xs text-muted-foreground">Your computer is available for terminal sessions.</p> : null}
       {message ? <p className="text-sm text-destructive" role="alert">{message}</p> : null}
     </div>

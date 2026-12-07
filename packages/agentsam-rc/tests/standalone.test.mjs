@@ -13,7 +13,7 @@ const pkg = new URL('../', import.meta.url);
 const canonical = new URL('../../', pkg);
 test('RC packages the canonical source, not an SDK npm dependency', () => {
   const manifest = JSON.parse(readFileSync(new URL('package.json', pkg)));
-  assert.equal(manifest.version, '0.1.1');
+  assert.equal(manifest.version, '0.1.2');
   assert.equal(manifest.dependencies['@inneranimalmedia/agentsam-sdk'], undefined);
   for (const rel of ['src/lib/auth.js', 'src/commands/remote.js', 'src/lib/account-session.js', 'src/lib/studio-client.js', 'apps/agentsam-go-worker/runtime/go.mod']) assert.deepEqual(readFileSync(new URL('dist/' + rel, pkg)), readFileSync(new URL(rel, canonical)));
   assert.equal(execFileSync(process.execPath, ['bin/agentsam-rc', '--version'], { cwd: pkg, encoding: 'utf8' }).trim(), manifest.version);

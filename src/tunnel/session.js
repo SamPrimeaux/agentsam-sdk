@@ -38,6 +38,8 @@ export async function runTunnelSession({
   const cfg = readMachineConfig(home, env);
   let session;
   let address = null;
+  let registration;
+  let registered = false;
   const reportable = (url) => cfg && /^https:\/\//i.test(url || '');
   let managedState = null;
   const writeManagedState = (value) => {
@@ -51,9 +53,13 @@ export async function runTunnelSession({
   const up = async (url) => {
     address = url;
     if (managedState) writeManagedState({ ...managedState, address });
-    line(write, `  ✓ Reachable at ${url}`);
+    line(write, `  Tunnel address: ${url}`);
     if (reportable(url)) {
-      try { await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl }); line(write, '  ✓ Local Studio now knows this address (Settings → Machines & Runtimes).'); }
+      try {
+        await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl });
+        registered = true;
+        line(write, '  ✓ Address reported. Check the connection in Settings → Machines & Runtimes.');
+      }
       catch (error) { line(write, `  ○ Could not tell Local Studio the address: ${error.message}`); }
     } else if (cfg) {
       line(write, '  This address is only for the machine at the other end, so Local Studio was not told about it.');
@@ -64,7 +70,7 @@ export async function runTunnelSession({
   };
 
   try {
-    session = startTunnel(provider, { port, target, remotePort }, { spawn, env, onUp: up });
+    session = startTunnel(provider, { port, target, remotePort }, { spawn, env, onUp: (url) => { registration = up(url); } });
     if (managedStatePath && session.pid) {
       managedState = { schema: 'agentsam.remote-tunnel.v1', provider: provider.id, pid: session.pid, bin: session.command.bin, args: session.command.args, started_at: new Date().toISOString() };
       writeManagedState(managedState);
@@ -92,7 +98,8 @@ export async function runTunnelSession({
     }
   }
 
-  if (address && reportable(address)) {
+  await registration;
+  if (registered) {
     try { await reportMachine(cfg, { tunnel: null, fetch: fetchImpl }); } catch { /* best effort */ }
   }
   line(write, address ? '  Tunnel stopped.' : `  ${provider.label} stopped before it gave an address (exit ${code}).`);

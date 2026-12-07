@@ -71,14 +71,18 @@ test('session: public provider needs --yes when not interactive, and reports the
   out.length = 0;
   const code = await runTunnelSession({
     providerId: 'cloudflare', yes: true, write: (v) => out.push(v), home, onSignal: false,
-    fetch: okFetch(log), spawn: fakeSpawn(['https://abc-def.trycloudflare.com']),
+    fetch: async (url, init) => {
+      if (JSON.parse(init.body).tunnel) await new Promise((resolve) => setTimeout(resolve, 25));
+      return okFetch(log)(url, init);
+    },
+    spawn: fakeSpawn(['https://abc-def.trycloudflare.com']),
   });
   assert.equal(code, 0);
   const bodies = log.map((l) => JSON.parse(l.init.body));
   assert.deepEqual(bodies[0].tunnel, { provider: 'cloudflare', publicUrl: 'https://abc-def.trycloudflare.com' });
   assert.equal(bodies[1].tunnel, null);
   assert.equal(log[0].init.headers.authorization, 'Bearer agsc_x');
-  assert.match(out.join(''), /Reachable at https:\/\/abc-def/);
+  assert.match(out.join(''), /Tunnel address: https:\/\/abc-def/);
 });
 
 test('pairThisMachine saves the credential file and explains a used code', async () => {
