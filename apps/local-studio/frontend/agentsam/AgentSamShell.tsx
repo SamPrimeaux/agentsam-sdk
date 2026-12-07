@@ -733,7 +733,9 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
           </> : null}
         </div>
         {!isCodeApplication ? <AgentSamLaunchDock /> : null}
-      </div><CliDrawer /><CommandPalette />
+        <CliDrawer docked />
+      </div>
+      <CommandPalette />
       <Dialog open={Boolean(compactPreview)} onOpenChange={open => { if (!open) state.setSideOpen(false); }}>
         {compactPreview && <DialogContent className="agentsam-compact-preview" aria-describedby={undefined}
           onOpenAutoFocus={() => { previewOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}

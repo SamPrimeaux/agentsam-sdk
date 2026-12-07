@@ -324,25 +324,25 @@
   .platform-console .agentsam-nav-compact-only { display: none; }
 }
 
-/* Packaged desktop frame follows the supplied three-state reference:
-   left = native traffic lights + app navigation + AgentSam thread history;
-   center = AgentSam Chat/Work (when applicable) + Side Stage toggle;
-   the remaining titlebar stays draggable. */
+/* The dock shares the workspace column and reserves room for the stage above. */
+.agentsam-cli-dock { flex-shrink: 0; min-width: 0; min-height: 0; max-height: calc(100% - 96px); overflow: hidden; }
+
+/* Leave room for native traffic lights and keep panel toggles at their edges. */
 .agentsam-shell[data-desktop-chrome="true"] { position:relative; padding-top:32px; box-sizing:border-box; }
 .agentsam-shell[data-desktop-chrome="true"] .platform-console-topbar { display:none !important; }
 .as-desktop-window-chrome { position:absolute; inset:0 0 auto; z-index:55; height:32px; display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:8px; padding:0 8px 0 0; background:var(--nav-canvas); color:var(--nav-text); border-bottom:1px solid var(--nav-border); user-select:none; }
 .as-desktop-window-leading { grid-column:1; display:flex; align-items:center; gap:4px; min-width:0; height:100%; }
 .as-desktop-traffic-space { flex:0 0 68px; height:100%; }
 .as-desktop-window-center { grid-column:2; justify-self:center; display:flex; align-items:center; justify-content:center; gap:8px; min-width:0; height:100%; }
-.as-desktop-drag-space { grid-column:3; min-width:8px; height:100%; }
+.as-desktop-window-trailing { grid-column:3; display:flex; align-items:center; justify-content:flex-end; min-width:0; height:100%; }
 .as-desktop-window-leading > button,
-.as-desktop-window-center > button { flex:none; display:grid; place-items:center; width:24px; min-width:24px; height:24px; min-height:24px; padding:0; border:0; border-radius:6px; color:var(--nav-muted); background:transparent; }
+.as-desktop-window-trailing > button { flex:none; display:grid; place-items:center; width:24px; min-width:24px; height:24px; min-height:24px; padding:0; border:0; border-radius:6px; color:var(--nav-muted); background:transparent; }
 .as-desktop-window-leading > button:hover,
-.as-desktop-window-center > button:hover,
-.as-desktop-window-leading > button[aria-pressed="true"],
-.as-desktop-window-center > button[aria-pressed="true"] { color:var(--nav-text); background:var(--nav-hover); }
+.as-desktop-window-trailing > button:hover,
+.as-desktop-window-leading > button[aria-expanded="true"],
+.as-desktop-window-trailing > button[aria-pressed="true"] { color:var(--nav-text); background:var(--nav-hover); }
 .as-desktop-window-leading > button:focus-visible,
-.as-desktop-window-center > button:focus-visible { outline:2px solid var(--nav-accent); outline-offset:-2px; }
+.as-desktop-window-trailing > button:focus-visible { outline:2px solid var(--nav-accent); outline-offset:-2px; }
 .as-desktop-window-mode-slot { display:flex; align-items:center; justify-content:center; flex:none; min-width:0; }
 .as-desktop-window-mode-slot:empty { display:none; }
 .as-desktop-window-center .agentsam-global-mode-control { display:flex; align-items:center; justify-content:center; width:auto; min-width:0; min-height:0; max-width:none; gap:0; }
@@ -358,3 +358,8 @@
   .agentsam-shell[data-desktop-chrome="true"] .platform-console-assistant { position:relative; inset:auto; width:auto; max-width:calc(100% - 12px); box-shadow:none; }
   .agentsam-shell[data-desktop-chrome="true"] .platform-console-stage > .studio-separator { position:relative; inset:auto; display:flex; width:12px; flex:0 0 12px; }
 }
+
+@media (min-width: 901px) {
+  .agentsam-shell[data-desktop-chrome="true"] > .as-nav-sidenav-reserve .as-nav-sidenav-head > .as-nav-work-brand-toggle { display:none; }
+}
+.agentsam-shell[data-desktop-chrome="true"] .platform-console-code-mobile-menu { display:none; }

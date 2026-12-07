@@ -24,4 +24,32 @@ try {
   await toggle(false);assert.ok(Math.abs((await bounds()).width-width)<.5);
   console.log(`${host} ${width}px: closed ${closed.width}px, revealed ${open.drawerWidth}px, content ${open.width}px, drawer ${open.drawerTop}–${open.drawerBottom}px`);await page.close();
  }
+  for (const width of [390, 1280]) {
+    const page = await browser.newPage({viewport: {width, height: 800}, reducedMotion: 'reduce'});
+    await page.setContent(`<style>html,body{margin:0}${standalone}</style>
+      <div class="as-nav-scope agentsam-shell platform-console" data-desktop-chrome="true">
+        <header class="as-desktop-window-chrome"><div class="as-desktop-window-leading"><span class="as-desktop-traffic-space"></span><button>Main menu</button></div><div class="as-desktop-window-trailing"><button>Side Stage</button></div></header>
+        <div class="as-nav-sidenav-reserve" data-open="false"></div>${drawer}
+        <div class="agentsam-main"><div class="platform-console-stage">Workspace</div><section class="agentsam-cli-dock" style="height:88%">Terminal</section></div>
+      </div>`);
+    for (const open of [false, true, false]) {
+      await page.locator('.as-nav-sidenav-reserve,.as-nav-mobile-push-shell,.as-nav-mobile-drawer').evaluateAll((elements, open) => {
+        elements.forEach(element => {element.dataset.open = String(open);});
+      }, open);
+      const {dock, stage, nav, trailing} = await page.evaluate(() => {
+        const bounds = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+        return {dock: bounds('.agentsam-cli-dock'), stage: bounds('.platform-console-stage'),
+          nav: bounds('.as-nav-sidenav-reserve'), trailing: bounds('.as-desktop-window-trailing button')};
+      });
+      assert.equal(dock.left, stage.left);
+      assert.equal(dock.width, stage.width);
+      assert.ok(Math.abs(dock.top - stage.bottom) < 1);
+      assert.ok(stage.height >= 95);
+      if (width >= 901) assert.equal(dock.left, nav.right);
+      else assert.ok(Math.abs(dock.left - (open ? width * .8 : 0)) < 1);
+      assert.ok(width - trailing.right <= 12);
+    }
+    console.log(`PASS ${width}px: terminal dock follows the workspace through open and close`);
+    await page.close();
+  }
 }finally{await browser.close()}
