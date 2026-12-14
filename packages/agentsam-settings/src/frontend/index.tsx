@@ -1803,7 +1803,7 @@ function PluginCustomizeView({
                     {installed.permissionPack.capabilities.map(capability=><span key={capability} className="rounded-md border border-border/80 bg-muted/25 px-2 py-1 text-[10px] text-muted-foreground">{capability.replace(/^cloudflare\./," ").replace(/[._-]+/g," ").trim()}</span>)}
                   </div> : null}
                 </> : null}
-                {!(installed.installationKey==="catalog-v1" && installed.setupStatus!=="connected") && host.setPluginEnabled ?
+                {!(installed.installationKey==="catalog-v1" && !["connected","disabled"].includes(installed.setupStatus)) && host.setPluginEnabled ?
                   <PreferenceRow label="Enabled" description="Controls participation in the active runtime."
                     trailing={<Toggle enabled={installed.enabled} onChange={value=>void run(()=>host.setPluginEnabled!(installed.id,value))}/>} />
                   : null}
@@ -1855,11 +1855,11 @@ function PluginCustomizeView({
                     installed.setupStatus==="connected"?"Reconnect":"Connect plugin"} <ArrowUpRight className="size-3.5"/>
                 </button>
               ) : null}
-              {installed?.installationKey === "catalog-v1" && selectedCatalog?.toolPermissions.some(tool=>tool.requiresApproval) && host.beginPluginSetup ? (
+              {installed?.installationKey === "catalog-v1" && (installed.pluginKey === "agentsam-rc" || selectedCatalog?.toolPermissions.some(tool=>tool.requiresApproval)) && host.beginPluginSetup ? (
                 <button type="button" disabled={busy}
                   onClick={()=>void run(()=>host.beginPluginSetup!(installed.id,{allowWrites:true}))}
                   className="h-10 w-full rounded-full border border-border px-4 text-[11px] font-medium hover:bg-muted disabled:opacity-40">
-                  Connect with approved writes
+                  {installed.pluginKey === "agentsam-rc" ? "Authorize terminal commands" : "Connect with approved writes"}
                 </button>
               ) : null}
               {selectedCatalog ? (

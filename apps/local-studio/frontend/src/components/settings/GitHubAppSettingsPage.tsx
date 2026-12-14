@@ -90,6 +90,7 @@ type GitHubAppSnapshot = {
     healthStatus: string;
     installationCount: number;
     activeInstallationCount: number;
+    installationStatus: 'not_installed' | 'unavailable' | 'verified' | 'repository_scope_incomplete';
     repositorySyncComplete: boolean;
     repositoryErrors: { installationId: number; code: string }[];
   };
@@ -153,9 +154,15 @@ export function GitHubAppSettingsPage() {
     try {
       const result = await request<GitHubAppSnapshot>(`${API}/sync`, 'POST');
       setSnapshot(result);
-      setNotice(result.sync?.repositorySyncComplete
-        ? `Synchronized ${result.sync.activeInstallationCount} active installation(s) and their repository grants.`
-        : 'GitHub App sync completed with an incomplete repository scope. Review the installation details below.');
+      if (result.sync?.installationStatus === 'verified' && result.sync.activeInstallationCount > 0) {
+        setNotice(`Synchronized ${result.sync.activeInstallationCount} active installation(s) and their repository grants.`);
+      } else if (result.sync?.installationStatus === 'not_installed') {
+        setError('No installation of this GitHub App is visible to the connected GitHub account. Install the App or check its access in GitHub, then sync again.');
+      } else if (result.sync?.installationStatus === 'unavailable') {
+        setError('No active GitHub App installation is visible. Check the installation status in GitHub, then sync again.');
+      } else {
+        setError('The GitHub App repository grants could not be fully verified. Review the installation details below.');
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'github_app_sync_failed');
     } finally {
@@ -181,6 +188,9 @@ export function GitHubAppSettingsPage() {
 
   const installations = snapshot?.installations || [];
   const activeInstallations = installations.filter(item => item.status === 'active');
+  const slug = snapshot?.app?.slug;
+  const installUrl = slug && /^[a-z0-9-]+$/.test(slug)
+    ? `https://github.com/apps/${slug}/installations/new` : null;
   const deliveries = snapshot?.deliveries;
   const mapped = deliveries?.accountMapped;
   const unassigned = deliveries?.unassigned;
@@ -204,6 +214,12 @@ export function GitHubAppSettingsPage() {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {installUrl && !activeInstallations.length ? (
+            <a href={installUrl} target="_blank" rel="noreferrer"
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-[11px] font-medium hover:bg-muted/40">
+              Install App on GitHub <ExternalLink className="size-3.5" />
+            </a>
+          ) : null}
           <button type="button" onClick={() => void load()} disabled={loading || syncing}
             className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-[11px] font-medium hover:bg-muted/40 disabled:opacity-50">
             <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh

@@ -18,11 +18,13 @@ export function LocalStudioSettingsPage({
   unitId,
   requestedView: requestedViewProp,
   connectedPluginKey,
+  githubAppStatus,
   embedded = false,
 }: {
   unitId: SettingsUnitId;
   requestedView?: string;
   connectedPluginKey?: string;
+  githubAppStatus?: string;
   /** Embedded surfaces do not read or write the browser address. */
   embedded?: boolean;
 }) {
@@ -37,9 +39,10 @@ export function LocalStudioSettingsPage({
     void localStudioSettingsHost.snapshot().then((snapshot) => {
       if (cancelled) return;
       const plugin = snapshot.plugins.find(item =>
-        item.pluginKey === connectedPluginKey && item.setupStatus === "connected");
+        item.pluginKey === connectedPluginKey && ["connected", "disabled"].includes(item.setupStatus));
       if (plugin) toast.success(`${plugin.name} connected`, {
-        description: "Your authorized tools are now available in AgentSam.",
+        description: plugin.enabled ? "Your authorized tools are now available in AgentSam."
+          : "Permissions saved. Enable the plugin to use its tools.",
       });
       else toast.error("Plugin connection needs attention", {
         description: "The installation has not been confirmed as connected. Try again from Plugins.",
@@ -56,6 +59,28 @@ export function LocalStudioSettingsPage({
     });
     return () => { cancelled = true; };
   }, [unitId, connectedPluginKey, embedded, navigate, pathname]);
+
+  useEffect(() => {
+    if (embedded || unitId !== "customize" || !githubAppStatus) return;
+    toast.info(githubAppStatus === "verified" ? "GitHub App verified" : "GitHub App not verified", {
+      description: githubAppStatus === "verified"
+        ? "The App installation and its repository grants are ready."
+        : "The GitHub account grant is separate. Check the App installation and its repository access.",
+      action: {
+        label: "GitHub App settings",
+        onClick: () => void navigate({
+          to: "/admin/settings/$unit",
+          params: { unit: "git-prs" },
+          search: { view: "github-app" },
+        }),
+      },
+    });
+    void navigate({
+      to: pathname as never,
+      search: (previous: Record<string, unknown>) => ({ ...previous, github_app_status: undefined }) as never,
+      replace: true,
+    } as never);
+  }, [embedded, unitId, githubAppStatus, navigate, pathname]);
 
   return (
     <SettingsProductPage

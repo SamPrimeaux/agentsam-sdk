@@ -476,6 +476,7 @@ export async function completeConnectorOAuth(request, env) {
   // OAuth establishes the connected GitHub user identity. The App's own JWT
   // and installation tokens are the authority for accepted App permissions
   // and repository selection; never infer those permissions from user OAuth.
+  let githubAppStatus = null;
   if (def.kind === "github" && savedGrant?.installation_id) {
     const sync = await syncGitHubAppInstallations({
       env,
@@ -483,6 +484,7 @@ export async function completeConnectorOAuth(request, env) {
       pluginInstallationId: savedGrant.installation_id,
       userAccessToken: tokens.access_token,
     }).catch(error => ({ ok: false, code: error?.code || "github_app_installation_sync_failed" }));
+    githubAppStatus = sync.ok ? sync.installationStatus : "verification_failed";
     if (!sync.ok) {
       console.warn("github_app_installation_sync_failed", {
         accountId: clean(pending.account_id),
@@ -495,6 +497,7 @@ export async function completeConnectorOAuth(request, env) {
   const target = new URL(safeReturnTo(statePayload.return_to), url.origin);
   target.searchParams.set("provider", def.provider);
   target.searchParams.set("result", "connected");
+  if (def.kind === "github") target.searchParams.set("github_app_status", githubAppStatus || "verification_failed");
   return Response.redirect(target.toString(), 302);
 }
 

@@ -141,6 +141,9 @@ test('GitHub OAuth persists an account-owned grant and repository reads never ex
     assert.equal(authorize.host, 'github.com');
     assert.equal(authorize.searchParams.has('scope'), false);
     assert.equal(response.status, 302);
+    const resultUrl = new URL(response.headers.get('location'));
+    assert.equal(resultUrl.searchParams.get('result'), 'connected');
+    assert.equal(resultUrl.searchParams.get('github_app_status'), 'verification_failed');
     const grants = await connectorStatus(fixture.env, 'au_test', 'github');
     assert.equal(grants.length, 1);
     assert.equal(grants[0].accountIdentifier, 'SamPrimeaux');

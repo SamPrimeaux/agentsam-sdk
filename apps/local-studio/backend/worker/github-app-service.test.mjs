@@ -289,6 +289,8 @@ test('GitHub App sync retains installations omitted from the connected user list
   assert.equal(result.healthStatus, 'degraded');
   assert.equal(result.installations.length, 1);
   assert.equal(result.installations[0].status, 'not_visible');
+  assert.equal(result.installationStatus, 'not_installed');
+  assert.equal(result.repositorySyncComplete, false);
   const plugin = sqlite.prepare('SELECT health_status,last_error_code FROM agentsam_plugin_installations WHERE id=?').get(PLUGIN_INSTALLATION_ID);
   assert.equal(plugin.health_status, 'degraded');
   assert.equal(plugin.last_error_code, 'github_app_installation_missing');

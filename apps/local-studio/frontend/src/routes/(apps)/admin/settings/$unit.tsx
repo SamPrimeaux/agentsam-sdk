@@ -7,6 +7,7 @@ type SettingsSearch = {
   view?: string;
   fixture?: string;
   connected?: string;
+  github_app_status?: string;
 };
 
 export const Route = createFileRoute("/(apps)/admin/settings/$unit")({
@@ -16,13 +17,16 @@ export const Route = createFileRoute("/(apps)/admin/settings/$unit")({
     connected: typeof search.connected === "string"
       && /^[a-z0-9][a-z0-9_.-]{1,100}$/i.test(search.connected)
       ? search.connected : undefined,
+    github_app_status: typeof search.github_app_status === "string"
+      && ["verified", "not_installed", "unavailable", "repository_scope_incomplete", "verification_failed"].includes(search.github_app_status)
+      ? search.github_app_status : undefined,
   }),
   component: SettingsUnitRoute,
 });
 
 function SettingsUnitRoute() {
   const { unit } = Route.useParams();
-  const { view, connected } = Route.useSearch();
+  const { view, connected, github_app_status } = Route.useSearch();
   // The Settings frontend has browser-only dependencies: client-hydrate them
   // instead of importing them into the hosted SSR module graph.
   const [Page, setPage] = useState<SettingsPageType | null>(null);
@@ -47,6 +51,7 @@ function SettingsUnitRoute() {
       unitId={normalizeSettingsUnit(unit)}
       requestedView={view}
       connectedPluginKey={connected}
+      githubAppStatus={github_app_status}
     />
   );
 }

@@ -586,7 +586,7 @@ export async function syncGitHubAppInstallations({ env, accountId, pluginInstall
   }
 
   const activeCount = snapshots.filter(item => item.status === 'active').length;
-  const repositorySyncComplete = snapshots.every(item => item.repositories_complete === true);
+  const repositorySyncComplete = activeCount > 0 && snapshots.every(item => item.repositories_complete === true);
   const repositorySyncFailed = snapshots.some(item => item.repositories_sync_status === 'error');
   const repositorySyncIncomplete = snapshots.some(item => item.repositories_complete !== true);
   const healthStatus = activeCount > 0 && !repositorySyncFailed && !repositorySyncIncomplete ? 'healthy' : 'degraded';
@@ -613,6 +613,9 @@ export async function syncGitHubAppInstallations({ env, accountId, pluginInstall
     healthStatus,
     installationCount: snapshots.length,
     activeInstallationCount: activeCount,
+    installationStatus: snapshots.length === 0 ? 'not_installed'
+      : activeCount === 0 ? 'unavailable'
+      : repositorySyncComplete ? 'verified' : 'repository_scope_incomplete',
     repositorySyncComplete,
     repositoryErrors,
     installations: saved.installations,
