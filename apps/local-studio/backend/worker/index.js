@@ -28,7 +28,7 @@ import { resolveCloudflareOAuthClient } from "@inneranimalmedia/agentsam-connect
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
 import { handleIdentityWorkerRequest, createIdentityService, createCloudflareD1Adapter } from "@inneranimalmedia/agentsam-identity/server/worker-router";
 import { createAgentSamRcMcpFetch } from "./rc-mcp-dispatch.js";
-import { handleAgentSamRcProduct } from "./rc-product-host.js";
+import { handleAgentSamRcProduct, verifyHostedRcAccessToken } from "./rc-product-host.js";
 import { APP_STORE_INSTALL_ORIGIN, isAllowedMarketplaceInstallOrigin, marketplaceInstallCorsHeaders } from "./marketplace-install-cors.js";
 import {
   IDENTITY_ROUTE_IDS,
