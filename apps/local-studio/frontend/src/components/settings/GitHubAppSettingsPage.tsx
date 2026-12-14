@@ -245,7 +245,7 @@ export function GitHubAppSettingsPage() {
             {snapshot.app?.htmlUrl ? <a className="mt-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground underline underline-offset-4 hover:text-foreground" href={snapshot.app.htmlUrl} target="_blank" rel="noreferrer">Open GitHub App <ExternalLink className="size-3" /></a> : null}
           </div>
           <div className="rounded-xl border border-border bg-card p-4">
-            <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Plugin connection</p>
+            <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">GitHub identity link</p>
             <div className="mt-2 flex items-center gap-2"><StatusPill value={snapshot.connection?.setupStatus || 'not_connected'} />{snapshot.connection?.healthStatus ? <StatusPill value={snapshot.connection.healthStatus} /> : null}</div>
             <p className="mt-2 text-[11px] text-muted-foreground">{snapshot.connection?.lastErrorCode || (snapshot.connection ? `Last health check ${dateTime(snapshot.connection.lastHealthAt)}` : 'Connect the GitHub plugin before synchronizing installations.')}</p>
           </div>
