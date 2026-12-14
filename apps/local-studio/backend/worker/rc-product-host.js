@@ -10,7 +10,10 @@
  */
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
 import { createAgentSamRcServer, RC_DEFAULT_PATHS } from '../../../../src/mcp/server/rc/index.js';
-import { createHostedOAuthStore } from './rc-hosted-oauth-store.js';
+import { createHostedOAuthStore, createHostedConsentStateStore } from './rc-hosted-oauth-store.js';
+import { createHostedIssuerVaultStore } from './issuer-vault-store.js';
+import { createIssuerKeyManager } from '../../../../packages/identity/src/oauth/issuer-keys.js';
+import { deriveVaultPurposeKey } from '../../../../packages/agentsam-vault/src/crypto/aes-gcm.js';
 import { createRcRuntimeBindings } from './terminal-runtime-host.js';
 import { resolveStudioAccountIdForUser } from './studio-session.js';
 
@@ -23,7 +26,9 @@ const OAUTH_PATHS = new Set(Object.values(RC_DEFAULT_PATHS));
 const isProductPath = (p) => WELL_KNOWN.has(p) || OAUTH_PATHS.has(p);
 
 const clean = (v) => String(v ?? '').trim();
-const cache = new Map();
+const cache = new WeakMap();
+const declaredHost = (origin) => appManifest.hosts?.find(h => h.origin === origin && h.role === 'production');
+const unavailable = () => Response.json({ error: 'authorization_service_unavailable' }, { status: 503, headers: { 'cache-control': 'no-store' } });
 
 /** Cookie-only session: an MCP bearer token must never be read as a browser session. */
 function cookieSession(request, env, readSession) {
@@ -44,12 +49,10 @@ async function isMember(db, actorId, accountId) {
 
 function configured(env) {
   return Boolean(CONFIG.registrant_account_id && CONFIG.registrant_tenant_id && CONFIG.client_id_prefix
-    && clean(env.AGENTSAM_RC_SIGNING_JWK) && clean(env.AGENTSAM_RC_CONSENT_SECRET).length >= 32);
+    && CONFIG.issuer_key_store === 'vault-encrypted-d1' && clean(env.VAULT_MASTER_KEY));
 }
 
-async function build(env, origin, { readSession, loginPath }) {
-  const key = JSON.parse(env.AGENTSAM_RC_SIGNING_JWK);
-  const { privateJwk, kid } = key.privateJwk ? key : { privateJwk: key, kid: key.kid };
+async function build(env, origin, { readSession, loginPath }, key, consentKey) {
   const bindings = createRcRuntimeBindings(env);
   return createAgentSamRcServer({
     issuer: origin, resource: `${origin}/mcp`,
@@ -58,8 +61,9 @@ async function build(env, origin, { readSession, loginPath }) {
       dcrClientIdPrefix: CONFIG.client_id_prefix,
     }),
     dcrClientIdPrefix: CONFIG.client_id_prefix,
-    signingKey: { kid, privateJwk },
-    consentSecret: env.AGENTSAM_RC_CONSENT_SECRET,
+    resolveSigningKey: async () => key,
+    consentSecret: consentKey,
+    consentStateStore: createHostedConsentStateStore(env.DB),
     authorizeAccount: ({ actorId, accountId }) => isMember(env.DB, actorId, accountId),
     sessions: {
       sessionFromRequest: async (request) => {
@@ -90,17 +94,38 @@ async function build(env, origin, { readSession, loginPath }) {
  */
 export async function handleAgentSamRcProduct(request, env, ctx) {
   const url = new URL(request.url);
-  if (!isProductPath(url.pathname) || !env?.DB || !configured(env)) return null;
-  const origin = url.origin;
-  let product = cache.get(origin);
-  if (!product) {
+  const host = declaredHost(url.origin);
+  if (!isProductPath(url.pathname) || !host) return null;
+  // These paths belong to the configured issuer. Never fall through to the
+  // legacy token exchange on missing configuration, inactive resource, or error.
+  if (!env?.DB || !configured(env)) return unavailable();
+  try {
+    const origin = url.origin;
     const store = createHostedOAuthStore(env.DB, {
       dcrOwner: { accountId: CONFIG.registrant_account_id, tenantId: CONFIG.registrant_tenant_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
     });
-    // Only an origin that owns a registered resource is served by this product.
-    if (!(await store.getResourceByAudience(`${origin}/mcp`))) return null;
-    product = await build(env, origin, ctx);
-    cache.set(origin, product);
+    const resource = await store.getResourceByAudience(`${origin}/mcp`);
+    if (!resource) return unavailable();
+    const deploymentId = `${appManifest.id}:${host.host_id}`;
+    const vault = await createHostedIssuerVaultStore(env.DB, { root: env.VAULT_MASTER_KEY, deploymentId, issuer: origin });
+    const manager = createIssuerKeyManager({ issuer: origin, store: vault });
+    // Explicit host configuration authorizes idempotent issuer provisioning;
+    // registration is required and no OAuth routes are served while inactive.
+    const key = await manager.resolve({ provisionIfMissing: true });
+    if (Number(resource.is_active) !== 1) return unavailable();
+    const revision = JSON.stringify(key.publicJwks);
+    let byOrigin = cache.get(env.DB);
+    if (!byOrigin) { byOrigin = new Map(); cache.set(env.DB, byOrigin); }
+    let entry = byOrigin.get(origin);
+    if (!entry || entry.revision !== revision) {
+      const consentKey = await deriveVaultPurposeKey(env.VAULT_MASTER_KEY, {
+        context: JSON.stringify([deploymentId, origin]), purpose:'oauth-consent-v1', algorithm:'HMAC',
+      });
+      entry = { revision, product: await build(env, origin, ctx, key, consentKey) };
+      byOrigin.set(origin, entry);
+    }
+    return await entry.product.fetch(request, env);
+  } catch {
+    return unavailable();
   }
-  return product.fetch(request, env);
 }

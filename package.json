@@ -5,6 +5,8 @@
   "type": "module",
   "main": "./src/index.js",
   "exports": {
+    "./identity/oauth/issuer-keys": "./packages/identity/src/oauth/issuer-keys.js",
+    "./identity/oauth/consent-state": "./packages/identity/src/oauth/consent-state.js",
     "./identity/oauth/oidc-service": "./packages/identity/src/oauth/oidc-service.js",
     "./identity/oauth/authorization-server": "./packages/identity/src/oauth/authorization-server.js",
     "./identity/oauth/client-registration": "./packages/identity/src/oauth/client-registration.js",

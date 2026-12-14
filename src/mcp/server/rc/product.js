@@ -9,6 +9,8 @@ import { createAuthorizationServer } from '../../../../packages/identity/src/oau
 import { createPortableOAuthStore } from '../../../../packages/identity/src/oauth/oauth-store.js';
 import { createOidcService } from '../../../../packages/identity/src/oauth/oidc-service.js';
 import { createConsentFlow } from '../../../../packages/identity/src/oauth/consent-flow.js';
+import { createPortableConsentStateStore } from '../../../../packages/identity/src/oauth/consent-state.js';
+import { generateIssuerSigningKey, importIssuerSigningKey } from '../../../../packages/identity/src/oauth/issuer-keys.js';
 import { createRuntimeClient } from '../../../../packages/runtime-protocol/src/client.js';
 import * as agentsamd from '../../../../packages/runtime-protocol/src/adapters/agentsamd.js';
 import { createAuthorizingMcpHandler } from '../compose.js';
@@ -21,22 +23,9 @@ export const RC_DEFAULT_PATHS = Object.freeze({
   jwks: '/.well-known/jwks.json', protectedResourceMetadata: '/.well-known/oauth-protected-resource',
 });
 
-const PRIVATE_FIELDS = new Set(['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'key_ops', 'ext']);
-
-/** Import a deployment-provisioned RS256 private JWK; returns the signer and the public JWKS. */
-export async function importRcSigningKey({ kid, privateJwk }) {
-  const jwk = typeof privateJwk === 'string' ? JSON.parse(privateJwk) : privateJwk;
-  if (!kid || jwk?.kty !== 'RSA' || !jwk.d) throw new Error('rc_signing_key_invalid');
-  const signingKey = await crypto.subtle.importKey('jwk', { ...jwk, alg: 'RS256', ext: true }, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
-  const publicJwk = Object.fromEntries(Object.entries({ ...jwk, kid, alg: 'RS256', use: 'sig' }).filter(([k]) => !PRIVATE_FIELDS.has(k)));
-  return { signingKey, activeKid: kid, publicJwks: { keys: [publicJwk] } };
-}
-
-/** Provision a fresh RS256 key pair (deploy-time tooling; store the private JWK as a secret). */
-export async function generateRcSigningKey({ kid = `rc-${Date.now()}` } = {}) {
-  const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
-  return { kid, privateJwk: await crypto.subtle.exportKey('jwk', pair.privateKey) };
-}
+// Compatibility helpers; the reusable issuer lifecycle owns the implementation.
+export const importRcSigningKey = importIssuerSigningKey;
+export const generateRcSigningKey = generateIssuerSigningKey;
 
 /**
  * @param c.issuer            https origin of the authorization server (no path).
@@ -46,8 +35,9 @@ export async function generateRcSigningKey({ kid = `rc-${Date.now()}` } = {}) {
  * @param c.sessions          { sessionFromRequest(request) } real signed-in session reader.
  * @param c.resolveAccount    ({user, request}) => accountId | null.
  * @param c.loginUrl          (nextUrl, request) => string.
- * @param c.signingKey        { kid, privateJwk } deployment secret.
- * @param c.consentSecret     >= 32 chars; deployment secret.
+ * @param c.signingKey        Explicit standalone key or resolveSigningKey callback (issuer-owned).
+ * @param c.consentSecret     Protected HMAC CryptoKey or independent deployment secret.
+ * @param c.consentStateStore Durable issue/consume adapter (required with custom OAuth store).
  * @param c.loadProfile       ({subject, accountId}) => OIDC profile.
  * @param c.connectionStore   Runtime Protocol connection store: list({accountId}) -> rows.
  * @param c.credentialResolver Runtime Protocol credential resolver.
@@ -61,7 +51,7 @@ export async function createAgentSamRcServer(c = {}) {
   if (!store) throw new Error('rc_requires_store_or_db');
 
   const holder = {};
-  const key = await importRcSigningKey(c.signingKey || {});
+  const key = c.resolveSigningKey ? await c.resolveSigningKey({ issuer: c.issuer }) : await importRcSigningKey(c.signingKey || {});
   const endpoints = { authorization: at(paths.authorize), token: at(paths.token), registration: at(paths.register), revocation: at(paths.revoke) };
   const oidcService = await createOidcService({
     issuer: c.issuer, resource: c.resource, authorizationEndpoint: endpoints.authorization, tokenEndpoint: endpoints.token,
@@ -79,6 +69,7 @@ export async function createAgentSamRcServer(c = {}) {
 
   const consent = createConsentFlow({
     authorizationServer, sessions: c.sessions, resolveAccount: c.resolveAccount, secret: c.consentSecret,
+    stateStore: c.consentStateStore || (c.db ? createPortableConsentStateStore(c.db) : null),
     loginUrl: c.loginUrl, company: c.company || { name: manifest.name }, consentPath: paths.consent,
     describeScopes: c.describeScopes, resourceView: c.resourceView
       || (async (r) => ({ audience: r.audience, displayName: c.displayName || 'AgentSam Remote Control' })),

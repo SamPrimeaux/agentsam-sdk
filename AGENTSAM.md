@@ -61,6 +61,10 @@ AgentSam machinery is only reusable when an unrelated user can install or instan
 - Product readiness is proven, not asserted. Use current manifests, machine inspection, clean-room packaging/install tests, migrations, doctors, and receipts. If a product cannot pass its declared contract, mark it non-graduated/unavailable rather than advertising readiness.
 - Extend existing authorities and adapters instead of creating parallel copies of Identity, Database Studio, Settings, themes, registries, or runtime state.
 
+- Identity signing keys are issuer-owned, not plugin-owned. Use the existing Identity and Vault security contracts with protected, deployment-configured storage. Adding a plugin does not justify new product-specific Worker secrets or infrastructure bindings.
+- Consent must bind issuer, actor, account, session, resource, client and exact permissions, expire, and be consumed atomically. Missing or disabled security configuration for an owned resource fails closed; no legacy authorization fallback.
+- Independent deployments never share private signing material or vault roots by default. Provision idempotently, rotate explicitly, and retain previous public verification keys for the token/cache lifetime.
+
 Product graduation and resale enforcement are defined in
 [`docs/PRODUCT_LIFECYCLE.md`](docs/PRODUCT_LIFECYCLE.md).
 

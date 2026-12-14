@@ -254,3 +254,21 @@ export function last4(value) {
 export function makeCredentialRef({ backend = 'vault', id }) {
   return `${backend}:${id}`;
 }
+
+/** Purpose-separated key derivation from the deployment's existing vault root.
+ * The result is non-extractable and cannot be used as the raw vault AES key.
+ * Context must be an explicit, stable issuer/application namespace.
+ */
+export async function deriveVaultPurposeKey(rawMasterKey, { context, purpose, algorithm } = {}) {
+  if (typeof context !== 'string' || !context || typeof purpose !== 'string' || !purpose) {
+    throw new Error('vault_purpose_context_required');
+  }
+  const material = await crypto.subtle.importKey('raw', parseVaultMasterKeyBytes(rawMasterKey), 'HKDF', false, ['deriveKey']);
+  const hmac = algorithm === 'HMAC';
+  if (!hmac && algorithm !== 'AES-GCM') throw new Error('vault_purpose_algorithm_unsupported');
+  return crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: enc.encode(JSON.stringify(['agentsam-vault-purpose-v1', context, purpose, algorithm])) },
+    material, hmac ? { name: 'HMAC', hash: 'SHA-256', length: 256 } : { name: 'AES-GCM', length: 256 },
+    false, hmac ? ['sign', 'verify'] : ['encrypt', 'decrypt'],
+  );
+}

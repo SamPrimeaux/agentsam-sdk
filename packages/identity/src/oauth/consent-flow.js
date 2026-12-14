@@ -6,8 +6,8 @@
  * (sessionFromRequest), which account the signed-in actor acts for (resolveAccount), where to send
  * an unauthenticated actor (loginUrl) and the HMAC secret.
  *
- * State is stateless and signed. The consent form carries a ticket binding the exact authorization
- * request to the signed-in session, plus a CSRF value bound to that session; consent is refused if
+ * State is signed and durably single-use. The consent form carries a ticket binding the exact authorization
+ * request to the issuer, selected account and signed-in session, plus a ticket-specific CSRF value; consent is refused if
  * either fails, if the session changed, or if the ticket expired. Approval always re-validates the
  * request against the authorization server, so a tampered ticket cannot widen client, scope,
  * redirect or resource.
@@ -29,6 +29,9 @@ const html = (body, status = 200) => new Response(body, {
 const page = (title, message, status) => html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><body style="font:16px system-ui;margin:3rem auto;max-width:28rem;padding:0 1rem"><h1 style="font-size:1.25rem">${title}</h1><p>${message}</p></body>`, status);
 
 async function hmacKey(secret) {
+  if (secret?.type === 'secret' && secret.algorithm?.name === 'HMAC' &&
+      secret.algorithm.hash?.name === 'SHA-256' && secret.algorithm.length >= 256 &&
+      secret.usages.includes('sign') && secret.usages.includes('verify')) return secret;
   return crypto.subtle.importKey('raw', enc.encode(String(secret)), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 async function sign(secret, data) { return b64url(new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(secret), enc.encode(data)))); }
@@ -37,13 +40,20 @@ async function verify(secret, data, sig) {
 }
 
 export function createConsentFlow({
-  authorizationServer, sessions, resolveAccount, secret, loginUrl, company = {}, consentPath = '/oauth/consent',
+  authorizationServer, sessions, resolveAccount, secret, stateStore, loginUrl, company = {}, consentPath = '/oauth/consent',
   describeScopes = null, resourceView = null, now = () => Math.floor(Date.now() / 1000), ticketTtl = 600,
 } = {}) {
   if (!authorizationServer) throw new Error('consent_flow_requires_authorizationServer');
   if (typeof sessions?.sessionFromRequest !== 'function') throw new Error('consent_flow_requires_sessions');
   if (typeof resolveAccount !== 'function') throw new Error('consent_flow_requires_resolveAccount');
-  if (!secret || String(secret).length < 32) throw new Error('consent_flow_requires_secret_min_32');
+  if (!(typeof secret === 'string' && enc.encode(secret).byteLength >= 32) &&
+      !(secret?.type === 'secret' && secret.algorithm?.name === 'HMAC' &&
+        secret.algorithm.hash?.name === 'SHA-256' && secret.algorithm.length >= 256 &&
+        secret.usages.includes('sign') && secret.usages.includes('verify'))) throw new Error('consent_flow_requires_protected_signer');
+  if (!authorizationServer.issuer || !stateStore?.issue || !stateStore?.consume) throw new Error('consent_flow_requires_issuer_and_durable_state');
+  const issuer = authorizationServer.issuer;
+  const digest = async (s) => b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s))));
+  const snapshot = (v) => JSON.stringify([v.client.clientId, v.resource.id, v.resource.audience, [...v.scopes].sort(), v.redirectUri, v.codeChallenge, v.nonce ?? null, v.state ?? null]);
   if (typeof loginUrl !== 'function') throw new Error('consent_flow_requires_loginUrl');
 
   const signedIn = async (request) => {
@@ -52,7 +62,7 @@ export function createConsentFlow({
     if (!user?.id || !s?.sessionId) return null;
     return { user, sessionId: String(s.sessionId) };
   };
-  const csrfFor = (sessionId) => sign(secret, `csrf|${sessionId}`);
+  const csrfFor = (sessionId, ticket) => sign(secret, JSON.stringify(['consent-csrf-v1', issuer, sessionId, ticket]));
 
   async function authorizeInteraction(request, validated) {
     const who = await signedIn(request);
@@ -63,16 +73,23 @@ export function createConsentFlow({
     const accountId = await resolveAccount({ user: who.user, request });
     if (!accountId) return { response: page('No account available', 'This sign-in is not a member of an account that can authorize this connection.', 403) };
     const url = new URL(request.url);
-    const payload = b64url(enc.encode(JSON.stringify({ q: url.search.slice(1), sid: who.sessionId, uid: who.user.id, exp: now() + ticketTtl })));
-    const ticket = `${payload}.${await sign(secret, `ticket|${payload}`)}`;
+    const issued = now();
+    const payload = b64url(enc.encode(JSON.stringify({
+      q: url.search.slice(1), sid: await digest(who.sessionId), uid: who.user.id,
+      accountId, issuer, request: snapshot(validated), exp: issued + ticketTtl,
+      jti: b64url(crypto.getRandomValues(new Uint8Array(32))),
+    })));
+    const ticket = `${payload}.${await sign(secret, JSON.stringify(['consent-ticket-v1', issuer, payload]))}`;
+    await stateStore.issue({ digest: await digest(ticket), issuer, actorId: who.user.id, expiresAt: issued + ticketTtl, now: issued });
     const resource = resourceView ? await resourceView(validated.resource) : { audience: validated.resource.audience, displayName: validated.resource.display_name || validated.resource.audience };
     const view = buildOAuthConsentView({
       company, resource,
       client: { clientId: validated.client.clientId, displayName: validated.client.name || validated.client.clientId },
       scopes: describeScopes ? await describeScopes(validated.scopes, validated.resource) : validated.scopes.map((scope, i) => ({ scope, sortOrder: i })),
       signedInEmail: who.user.email || null,
+      authorizedAccount: accountId,
     });
-    return { response: html(renderOAuthConsentHtml(view, { action: consentPath, authorizationId: ticket, csrfToken: await csrfFor(who.sessionId) })) };
+    return { response: html(renderOAuthConsentHtml(view, { action: consentPath, authorizationId: ticket, csrfToken: await csrfFor(who.sessionId, ticket) })) };
   }
 
   async function handleConsent(request) {
@@ -82,12 +99,14 @@ export function createConsentFlow({
     const who = await signedIn(request);
     if (!who) return page('Session expired', 'Sign in again and restart the connection.', 401);
     const form = new URLSearchParams(await request.text());
-    const [payload, sig] = String(form.get('authorization_id') || '').split('.');
-    if (!payload || !sig || !(await verify(secret, `ticket|${payload}`, sig))) return page('Request refused', 'This consent request is not valid.', 400);
-    if (!(await verify(secret, `csrf|${who.sessionId}`, String(form.get('csrf_token') || '')))) return page('Request refused', 'This consent request is not valid.', 403);
+    const ticketValue = String(form.get('authorization_id') || '');
+    const parts = ticketValue.split('.');
+    const [payload, sig] = parts;
+    if (parts.length !== 2 || !payload || !sig || !(await verify(secret, JSON.stringify(['consent-ticket-v1', issuer, payload]), sig))) return page('Request refused', 'This consent request is not valid.', 400);
+    if (!(await verify(secret, JSON.stringify(['consent-csrf-v1', issuer, who.sessionId, ticketValue]), String(form.get('csrf_token') || '')))) return page('Request refused', 'This consent request is not valid.', 403);
     let ticket;
     try { ticket = JSON.parse(new TextDecoder().decode(fromB64url(payload))); } catch { return page('Request refused', 'This consent request is not valid.', 400); }
-    if (ticket.sid !== who.sessionId || ticket.uid !== who.user.id) return page('Request refused', 'The signed-in session changed. Restart the connection.', 403);
+    if (ticket.issuer !== issuer || ticket.sid !== await digest(who.sessionId) || ticket.uid !== who.user.id) return page('Request refused', 'The signed-in session changed. Restart the connection.', 403);
     if (!(Number(ticket.exp) > now())) return page('Request expired', 'Restart the connection from your app.', 400);
 
     let validated;
@@ -95,12 +114,19 @@ export function createConsentFlow({
       if (e?.redirectable) return new Response(null, { status: 302, headers: { location: authorizationServer.errorRedirect(e), 'cache-control': 'no-store' } });
       return page('Request refused', 'This authorization request is no longer valid.', 400);
     }
+    const accountId = await resolveAccount({ user: who.user, request });
+    if (!accountId || accountId !== ticket.accountId) return page('Account changed', 'Restart the connection for the selected account.', 403);
+    if (snapshot(validated) !== ticket.request) return page('Request changed', 'Restart the connection to review the current permissions.', 400);
+    if (!['approve', 'deny'].includes(form.get('decision'))) return page('Request refused', 'Choose authorize or cancel.', 400);
+    // Consume before either approval or denial; concurrent/replayed submissions
+    // cannot issue a second authorization code.
+    if (!await stateStore.consume({ digest: await digest(ticketValue), issuer, actorId: who.user.id, now: now() })) {
+      return page('Request expired', 'This consent was already used or expired. Restart the connection.', 400);
+    }
     const redirect = (location) => new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } });
     if (form.get('decision') !== 'approve') {
       return redirect(authorizationServer.errorRedirect(Object.assign(new OAuthError('access_denied', 'the resource owner denied the request'), { redirectable: true, redirectUri: validated.redirectUri, state: validated.state })));
     }
-    const accountId = await resolveAccount({ user: who.user, request });
-    if (!accountId) return page('No account available', 'This sign-in is not a member of an account that can authorize this connection.', 403);
     try {
       return redirect(await authorizationServer.approveAuthorization({ request: validated, actorId: who.user.id, accountId }));
     } catch (e) {
