@@ -11,6 +11,7 @@ import {
   isConnectorWorkRequest,
   isLocalStudioProviderGrant,
   listGitHubConnectionRepositories,
+  resolveGithubConnectorAccess,
   registeredOAuthEntryUrl,
   resolveRegisteredOAuthPlugin,
 } from './connector-oauth.js';
