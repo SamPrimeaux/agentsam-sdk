@@ -10,6 +10,8 @@
     "./identity/oauth/client-registration": "./packages/identity/src/oauth/client-registration.js",
     "./identity/oauth/oauth-store": "./packages/identity/src/oauth/oauth-store.js",
     "./identity/oauth/oauth-error": "./packages/identity/src/oauth/oauth-error.js",
+    "./identity/migrations/apply-portable": "./packages/identity/migrations/apply-portable.js",
+    "./identity/schema/manifest": "./packages/identity/schema/agentsam.identity/manifest.json",
     ".": "./src/index.js",
     "./git-context": "./packages/agentsam-repository/src/git-context.js",
     "./bridge-client": "./src/lib/bridge-client.js",
