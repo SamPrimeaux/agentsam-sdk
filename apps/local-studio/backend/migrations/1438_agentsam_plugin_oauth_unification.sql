@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Make the AgentSam plugin installation the single owner of every OAuth grant.
 -- user_oauth_tokens is treated only as a one-time migration source; runtime consumers
 -- must read/write agentsam_plugin_oauth_grants through the owning plugin installation.

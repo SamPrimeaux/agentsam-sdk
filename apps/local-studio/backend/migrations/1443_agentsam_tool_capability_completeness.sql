@@ -1,4 +1,4 @@
--- Complete the existing first-party and plugin tool capability registry.
+-- agentsam-engine: d1
 -- Capability definitions remain in agentsam_capabilities; per-tool grants and
 -- operations remain in agentsam_tool_capabilities. No new registry is created.
 

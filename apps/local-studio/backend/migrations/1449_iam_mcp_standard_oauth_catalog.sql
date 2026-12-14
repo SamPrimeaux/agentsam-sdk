@@ -1,4 +1,4 @@
--- IAM MCP publishes RFC 9728 resource metadata and RFC 8414 issuer metadata.
+-- agentsam-engine: d1
 -- It uses its own interactive OAuth consent flow, not Studio's private SSO handoff.
 -- Keep the existing account-bound state/PKCE grant lifecycle and published scopes.
 UPDATE agentsam_plugins

@@ -1,4 +1,4 @@
--- Session workspace-root controls are first-party workspace management actions.
+-- agentsam-engine: d1
 INSERT OR IGNORE INTO agentsam_capabilities
   (capability_key, domain, verb, description, is_mutating, is_active, created_at, updated_at)
 VALUES
