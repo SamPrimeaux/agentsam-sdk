@@ -1687,14 +1687,17 @@ export default {
       handlers: notifyHandlers,
       createHandlers: async ({ accountId, sourceClient } = {}) => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env, { accountId, sourceClient }) }),
     };
-    const mcpFetch = createStudioMcpFetch({ origin: url.origin, env, routes: mcpRoutes, context: mcpContext });
+    const rcProductContext = {
+      loginPath: LOGIN_PATH,
+      readSession: (req) => createIdentityService({ adapter: createCloudflareD1Adapter(env.DB), app: APP, routeRegistry: ROUTE_REGISTRY }).sessionFromRequest(req),
+    };
+    // In-process MCP traffic must reach the same authorization server as public HTTP.
+    const mcpFetch = createStudioMcpFetch({ origin: url.origin, env, routes: mcpRoutes, context: mcpContext,
+      dispatch: (req, e) => handleAgentSamRcProduct(req, e, rcProductContext) });
     mcpContext.mcpFetch = mcpFetch;
     // Declared RC public issuer routes fail closed until configured and active.
     // The legacy in-app dispatch adapter is separate from this public HTTP boundary.
-    const rcProductResponse = await handleAgentSamRcProduct(request, env, {
-      loginPath: LOGIN_PATH,
-      readSession: (req) => createIdentityService({ adapter: createCloudflareD1Adapter(env.DB), app: APP, routeRegistry: ROUTE_REGISTRY }).sessionFromRequest(req),
-    });
+    const rcProductResponse = await handleAgentSamRcProduct(request, env, rcProductContext);
     if (rcProductResponse) return rcProductResponse;
     const mcpServerResponse = await handleAgentSamRcMcpServer(request, env, mcpContext);
     if (mcpServerResponse) return mcpServerResponse;
