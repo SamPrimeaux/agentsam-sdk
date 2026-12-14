@@ -41,7 +41,7 @@ async function verify(secret, data, sig) {
 
 export function createConsentFlow({
   authorizationServer, sessions, resolveAccount, secret, stateStore, loginUrl, company = {}, consentPath = '/oauth/consent',
-  describeScopes = null, resourceView = null, now = () => Math.floor(Date.now() / 1000), ticketTtl = 600,
+  describeScopes = null, resourceView = null, afterApproval = null, now = () => Math.floor(Date.now() / 1000), ticketTtl = 600,
 } = {}) {
   if (!authorizationServer) throw new Error('consent_flow_requires_authorizationServer');
   if (typeof sessions?.sessionFromRequest !== 'function') throw new Error('consent_flow_requires_sessions');
