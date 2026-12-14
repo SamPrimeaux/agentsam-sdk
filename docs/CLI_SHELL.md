@@ -100,6 +100,10 @@ agentsam whoami --json
 
 `whoami` can show safe identity/account information and whether provider credentials are available. It never prints API-key or SDK-bearer values.
 
+## MCP catalog discovery
+
+The built-in catalog includes optional integration presets. Generic catalog discovery uses the caller's explicit `catalogUrl`; without it the SDK uses its local cached or bundled catalog and does not automatically contact a specific hosted MCP catalog. The exported `DEFAULT_SERVER_CATALOG_URL` remains a compatibility preset for callers who intentionally select it. The built-in IAM OAuth connection is integration-specific; broader provider-neutral OAuth selection is still being implemented.
+
 ## Database sources
 
 The database command distinguishes project-local SQLite from account-connected Cloudflare D1. D1 is a provider; MCP is a possible transport, not a requirement for all database providers. agentsam db sources combines project declarations with live databases available through the authenticated AgentSam MCP connection. agentsam db inspect <database> and agentsam db query <database> "SELECT ..." use the authorized MCP bridge for remote reads. Mutations use agentsam db write <database> "CREATE/INSERT/UPDATE/ALTER ..." or agentsam db delete <database> "DELETE FROM ..."; destructive DROP/TRUNCATE operations are not exposed through these commands.
