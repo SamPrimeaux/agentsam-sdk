@@ -442,7 +442,7 @@ export async function savePluginOAuthGrant(env, input = {}) {
        resource_url=excluded.resource_url,issuer_url=excluded.issuer_url,
        credentials_ciphertext=excluded.credentials_ciphertext,
        credential_format=excluded.credential_format,scopes_json=excluded.scopes_json,
-       expires_at=excluded.expires_at,updated_at=excluded.updated_at,revoked_at=NULL,
+       expires_at=excluded.expires_at,connected_at=excluded.connected_at,updated_at=excluded.updated_at,revoked_at=NULL,
        last_refresh_error_code=NULL,refresh_failure_count=0,metadata_json=excluded.metadata_json`,
   ).bind(
     grantId,accountId,pluginId,installationId,clean(input.grantKind) || 'provider',providerKey,
