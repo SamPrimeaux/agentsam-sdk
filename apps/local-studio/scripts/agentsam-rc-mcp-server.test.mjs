@@ -436,7 +436,7 @@ test('portable OAuth bearer tokens use the canonical D1 registry and advertise p
         : null;
     },
   });
-  const fullResponse = await rpc(env, fullContext, 'oauth-full', 'tools/list', {});
+  const fullResponse = await rpc(env, fullContext, 'oauth-full', 'tools/list', {}, 1, { origin: 'https://chatgpt.com' });
   assert.equal(fullResponse.status, 200);
   const fullTools = (await fullResponse.json()).result.tools;
   const rcTools = fullTools.filter((tool) =>
