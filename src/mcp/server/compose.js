@@ -7,8 +7,9 @@
  * verified in-process against the injected authorization server, resource-bound to the manifest's
  * audience; there is no verifier URL and no network hop to another product.
  *
- * Routes are derived from the endpoints the authorization server advertises, so the metadata a
- * client reads is the metadata that is actually served. OIDC routes are mounted only when an OIDC
+ * Routes are derived from the endpoints the authorization server was configured with (static, no
+ * I/O), so health checks and MCP calls never touch storage for routing, and the metadata a client
+ * reads is the metadata that is actually served. OIDC routes are mounted only when an OIDC
  * service is supplied.
  */
 import { createMcpHttpHandler } from './index.js';
@@ -73,26 +74,25 @@ export function createAuthorizingMcpHandler(manifest, {
       const url = new URL(request.url);
       const path = url.pathname;
       const method = request.method;
-      const meta = await authorizationServer.metadata();
-      const route = (endpoint) => endpoint && pathOf(endpoint);
-
+      const ep = authorizationServer.endpoints || {};
+      const route = (endpoint) => (endpoint ? pathOf(endpoint) : null);
       if (method === 'GET' && path === '/health') {
         return json({ ok: true, name: manifest.name, version: manifest.version, auth: 'oauth', oidc: Boolean(oidcService), tool_count: manifest.tools.length });
       }
-      if (method === 'GET' && path === '/.well-known/oauth-authorization-server') return json(meta);
+      if (method === 'GET' && path === '/.well-known/oauth-authorization-server') return json(await authorizationServer.metadata());
       if (method === 'GET' && path === manifest.auth.protected_resource_metadata) {
         return json(protectedResourceMetadata(manifest, { MCP_AUTH_ISSUER: issuer, MCP_RESOURCE_AUDIENCE: resource }));
       }
       if (oidcService) {
         if (method === 'GET' && path === '/.well-known/openid-configuration') return json(oidcService.discovery());
-        if (method === 'GET' && path === route(meta.jwks_uri)) return json(oidcService.jwks(), 200, { 'cache-control': 'public, max-age=300' });
-        if (path === route(meta.userinfo_endpoint) && (method === 'GET' || method === 'POST')) return oidcService.userinfo(request);
+        if (method === 'GET' && path === route(oidcService.discovery().jwks_uri)) return json(oidcService.jwks(), 200, { 'cache-control': 'public, max-age=300' });
+        if (path === route(oidcService.discovery().userinfo_endpoint) && (method === 'GET' || method === 'POST')) return oidcService.userinfo(request);
       }
-      if (method === 'POST' && path === route(meta.registration_endpoint)) return authorizationServer.handleRegistrationRequest(request);
-      if (method === 'POST' && path === route(meta.token_endpoint)) return authorizationServer.handleTokenRequest(request);
-      if (method === 'POST' && path === route(meta.revocation_endpoint)) return authorizationServer.handleRevocationRequest(request);
+      if (method === 'POST' && path === route(ep.registration)) return authorizationServer.handleRegistrationRequest(request);
+      if (method === 'POST' && path === route(ep.token)) return authorizationServer.handleTokenRequest(request);
+      if (method === 'POST' && path === route(ep.revocation)) return authorizationServer.handleRevocationRequest(request);
 
-      if (method === 'GET' && path === route(meta.authorization_endpoint)) {
+      if (method === 'GET' && path === route(ep.authorization)) {
         let validated;
         try { validated = await authorizationServer.validateAuthorizationRequest(Object.fromEntries(url.searchParams)); } catch (e) {
           if (e?.redirectable) return Response.redirect(authorizationServer.errorRedirect(e), 302);

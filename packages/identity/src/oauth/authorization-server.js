@@ -246,6 +246,7 @@ export function createAuthorizationServer({
   const wrap = async (fn) => { try { return await fn(); } catch (e) { if (e instanceof OAuthError) return json(oauthErrorBody(e), e.status); throw e; } };
 
   return Object.freeze({
+    issuer, endpoints: Object.freeze({ ...endpoints }),
     metadata, validateAuthorizationRequest, approveAuthorization, errorRedirect, token, verifyAccessToken, revoke,
     registerClient: (body) => registry.register(body),
     resolveClient: (id) => registry.resolve(id),

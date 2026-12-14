@@ -168,3 +168,14 @@ test('composition refuses to start without its injected dependencies', () => {
   assert.throws(() => createAuthorizingMcpHandler(manifest, {}), /requires_authorizationServer/);
   assert.throws(() => createAuthorizingMcpHandler(manifest, { authorizationServer: {} }), /requires_authorizeInteraction/);
 });
+
+test('routing, health and discovery of the resource never touch storage', async () => {
+  const { handler: h, sqlite } = await build();
+  const orig = sqlite.prepare.bind(sqlite); let n = 0;
+  sqlite.prepare = (...a) => { n += 1; return orig(...a); };
+  await call(h, '/health');
+  await call(h, '/.well-known/oauth-protected-resource');
+  await mcp(h, null, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  assert.equal((await call(h, '/nope')).status, 404);
+  assert.equal(n, 0);
+});
