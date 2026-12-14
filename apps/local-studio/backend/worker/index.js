@@ -17,7 +17,7 @@ import { handleSdkContextRequest } from "./sdk-context.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { resolveStudioGoalsCliAccount } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
-import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition, createStudioMcpFetch } from "./agentsam-rc-mcp-server.js";
+import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition } from "./agentsam-rc-mcp-server.js";
 import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections } from "./terminal-runtime-host.js";
 import { resolveManifestRouteNamespace } from "./manifest-route-namespace.js";
 import { serveIncludedWasmAsset } from "./included-wasm-assets.js";
@@ -27,6 +27,7 @@ import { withCloudflarePluginOAuthStore } from "./cloudflare-plugin-oauth.js";
 import { resolveCloudflareOAuthClient } from "@inneranimalmedia/agentsam-connector-cloudflare";
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
 import { handleIdentityWorkerRequest, createIdentityService, createCloudflareD1Adapter } from "@inneranimalmedia/agentsam-identity/server/worker-router";
+import { createAgentSamRcMcpFetch } from "./rc-mcp-dispatch.js";
 import { handleAgentSamRcProduct } from "./rc-product-host.js";
 import { APP_STORE_INSTALL_ORIGIN, isAllowedMarketplaceInstallOrigin, marketplaceInstallCorsHeaders } from "./marketplace-install-cors.js";
 import {
@@ -1691,9 +1692,9 @@ export default {
       loginPath: LOGIN_PATH,
       readSession: (req) => createIdentityService({ adapter: createCloudflareD1Adapter(env.DB), app: APP, routeRegistry: ROUTE_REGISTRY }).sessionFromRequest(req),
     };
-    // In-process MCP traffic must reach the same authorization server as public HTTP.
-    const mcpFetch = createStudioMcpFetch({ origin: url.origin, env, routes: mcpRoutes, context: mcpContext,
-      dispatch: (req, e) => handleAgentSamRcProduct(req, e, rcProductContext) });
+    const mcpFetch = createAgentSamRcMcpFetch({
+      origin: url.origin, env, routes: mcpRoutes, context: mcpContext, productContext: rcProductContext,
+    });
     mcpContext.mcpFetch = mcpFetch;
     // Declared RC public issuer routes fail closed until configured and active.
     // The legacy in-app dispatch adapter is separate from this public HTTP boundary.
