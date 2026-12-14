@@ -100,3 +100,16 @@ test("Code full view keeps the AgentSam composer over Monaco and exposes the Cod
   assert.ok(editor.includes("data-explorer-side={explorerSide}"));
   assert.ok(styles.includes('data-explorer-side="right"'));
 });
+
+test("phone navigation stays available when a desktop stage is remembered", async () => {
+  const dock = await readFile(new URL("../../../agentsam/AgentSamLaunchDock.tsx", import.meta.url), "utf8");
+  const phone = dock.slice(dock.indexOf("if (isMobile && !storeRoute)"), dock.indexOf("if (conversationRoute) return null"));
+  assert.match(phone, /if \(open\) return null/);
+  assert.doesNotMatch(phone, /if \([^)]*sideOpen[^)]*\) return null/);
+  for (const id of ["home", "agentsam", "more"]) assert.ok(phone.includes("id:'" + id + "'"));
+  const page = await readFile(new URL("../../../agentsam/AgentSamPage.tsx", import.meta.url), "utf8");
+  const shell = await readFile(new URL("../../../agentsam/AgentSamShell.tsx", import.meta.url), "utf8");
+  assert.match(page, /mobileStageVisible && isCompactPreviewKind\(activeStage\?\.kind\)/);
+  assert.match(shell, /state\.sideOpen && !compactViewport && resolvedSideDock/);
+  assert.match(shell, /<Dialog open=\{Boolean\(compactPreview\)\}/);
+});

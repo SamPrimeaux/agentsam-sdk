@@ -27,7 +27,9 @@ export function AgentSamLaunchDock() {
   // Phones use the global three-icon bar. Keep merchant-specific navigation
   // and desktop/tablet contextual docks intact.
   if (isMobile && !storeRoute) {
-    if (sideOpen || open) return null;
+    // Compact previews are modal and already obscure the shell. A remembered
+    // desktop Side Stage must not hide the phone's only global navigation.
+    if (open) return null;
     const select = (href: string) => {
       setOpen(false); setSideOpen(false);
       if (href === '/admin/agentsam') useWorkStore.getState().setActiveApplication('agentsam');
