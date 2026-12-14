@@ -237,7 +237,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
   if (options.reactivate === true) {
     await db.prepare(`UPDATE agentsam_plugin_installations SET
       config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
-      enabled=1,setup_status='connected',composer_visible=COALESCE(?,1),
+      enabled=1,setup_status=CASE WHEN EXISTS(SELECT 1 FROM agentsam_plugin_oauth_grants g WHERE g.installation_id=agentsam_plugin_installations.id AND g.revoked_at IS NULL AND g.credentials_ciphertext IS NOT NULL) THEN 'connected' ELSE 'configured' END,composer_visible=COALESCE(?,1),
       health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,
       consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
       WHERE account_id=? AND plugin_id=? AND instance_key='catalog-v1'`)
