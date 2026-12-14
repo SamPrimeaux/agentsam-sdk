@@ -136,10 +136,11 @@ export function createConsentFlow({
       return redirect(authorizationServer.errorRedirect(Object.assign(new OAuthError('access_denied', 'the resource owner denied the request'), { redirectable: true, redirectUri: validated.redirectUri, state: validated.state })));
     }
     try {
+      const location = await authorizationServer.approveAuthorization({ request: validated, actorId: who.user.id, accountId });
       if (typeof afterApproval === 'function') {
         await afterApproval({ request, user: who.user, actorId: who.user.id, accountId, authorization: validated });
       }
-      return redirect(await authorizationServer.approveAuthorization({ request: validated, actorId: who.user.id, accountId }));
+      return redirect(location);
     } catch (e) {
       if (e?.redirectable) return redirect(authorizationServer.errorRedirect(e));
       return page('Authorization failed', 'The connection could not be authorized.', e?.status || 500);
