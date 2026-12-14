@@ -605,8 +605,12 @@ export async function syncGitHubAppInstallations({ env, accountId, pluginInstall
         : errorCode === 'github_repository_scope_incomplete'
           ? 'The App installation was found, but the complete repository selection has not yet been synchronized.'
           : null;
+  const connectionHealthStatus = Number(row.enabled) === 1 ? healthStatus : 'disabled';
   const saved = await saveInstallationSnapshots(env, row, snapshots, appInfo, now, {
-    replaceAll: true, healthStatus, errorCode, errorMessage,
+    replaceAll: true,
+    healthStatus: connectionHealthStatus,
+    errorCode: connectionHealthStatus === 'disabled' ? null : errorCode,
+    errorMessage: connectionHealthStatus === 'disabled' ? null : errorMessage,
   });
   const webhook = await syncGitHubWebhookRegistration(env, accountId, appInfo);
   return {
