@@ -1,11 +1,15 @@
 /**
- * Canonical Cloudflare connection writer → user_oauth_tokens (SSOT).
+ * Standalone-host compatibility writer for Cloudflare OAuth connections.
  *
- * The shared D1 key is (account_id, provider, account_identifier); metadata_json records
- * Local Studio ownership and the real OAuth client id so another app cannot overwrite it.
- * Scopes are the granted set from the current OAuth token response only —
- * never a historical union of prior grants (stale scopes must not inflate auth).
- * Provenance is the real OAuth client_id only — no invented app-name enum.
+ * AgentSam Local Studio injects env.pluginOAuthStore.saveGrant and therefore
+ * persists provider credentials through account-owned plugin installations
+ * and agentsam_plugin_oauth_grants. This user_oauth_tokens path is used only
+ * when a standalone host does not inject that AgentSam plugin OAuth store.
+ *
+ * The compatibility store is keyed by account/provider/provider-account ID
+ * (plus oauth_owner/client provenance where available). Persist only the
+ * actual scopes granted by the provider response; never union historical or
+ * requested-but-denied scopes into the current authorization.
  *
  * Status / account / scopes (legacy agentsam_cloudflare_connections fields):
  * - status            → is_active + revoked_at (connected | revoked | superseded)
