@@ -14,6 +14,14 @@ const HOSTED_DDL = `
 CREATE TABLE oauth_state_nonces (id TEXT PRIMARY KEY,tenant_id TEXT,user_id TEXT,provider TEXT NOT NULL,state_hash TEXT NOT NULL,code_verifier_encrypted TEXT,redirect_after TEXT,metadata_json TEXT,expires_at INTEGER NOT NULL,consumed_at INTEGER,created_at INTEGER);
 CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'human', email TEXT UNIQUE, display_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', plan TEXT NOT NULL DEFAULT 'free', timezone TEXT NOT NULL DEFAULT 'America/Chicago', meta_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
 CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT, default_account_id TEXT);
+CREATE TRIGGER trg_accounts_requires_auth_user
+BEFORE INSERT ON accounts
+FOR EACH ROW
+WHEN NEW.id IS NOT NULL
+BEGIN
+  SELECT RAISE(ABORT, 'accounts.id must match an existing auth_users.id')
+  WHERE NOT EXISTS (SELECT 1 FROM auth_users WHERE id = NEW.id);
+END;
 CREATE TABLE account_memberships (account_id TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active');
 CREATE TABLE identity_oauth_resources (id TEXT PRIMARY KEY NOT NULL, audience TEXT NOT NULL UNIQUE, resource_type TEXT NOT NULL DEFAULT 'mcp', display_name TEXT NOT NULL, description TEXT, logo_url TEXT, homepage_url TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE identity_oauth_scopes (scope TEXT PRIMARY KEY NOT NULL, label TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general', sensitivity TEXT NOT NULL DEFAULT 'normal' CHECK (sensitivity IN ('normal','elevated','sensitive')), is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)), sort_order INTEGER NOT NULL DEFAULT 50, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
@@ -42,7 +50,9 @@ async function build() {
   const t = Math.floor(Date.now() / 1000);
   sqlite.exec(fs.readFileSync(new URL('../migrations/1458_oauth_authorizations_expand.sql', import.meta.url), 'utf8'));
   sqlite.exec(fs.readFileSync(new URL('../migrations/1460_agentsam_rc_oauth_tenant_retirement.sql', import.meta.url), 'utf8'));
+  sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('acct_a','account-a@x.test',NULL)`).run();
   sqlite.prepare(`INSERT INTO accounts (id,display_name,email) VALUES ('acct_a','A','a@x.test')`).run();
+  sqlite.prepare(`UPDATE auth_users SET default_account_id='acct_a' WHERE id='acct_a'`).run();
   sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('user_a','a@x.test','acct_a')`).run();
   sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('user_b','b@x.test','acct_a')`).run();
   sqlite.prepare(`INSERT INTO account_memberships (account_id,user_id,status) VALUES ('acct_a','user_a','active')`).run();
