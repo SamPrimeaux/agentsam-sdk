@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fs from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { createHostedOAuthStore } from './rc-hosted-oauth-store.js';
+import { createAgentSamRcServer, generateRcSigningKey } from '../../../../src/mcp/server/rc/index.js';
+
+const ORIGIN = 'https://rc.example.test';
+const RES = ORIGIN + '/mcp';
+const CB = 'https://app.example.test/cb';
+
+// Hosted production shapes (copied from the live schema), plus the real 1458 migration.
+const HOSTED_DDL = `
+CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'human', email TEXT UNIQUE, display_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
+CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT, tenant_id TEXT, default_account_id TEXT);
+CREATE TABLE account_memberships (account_id TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active');
+CREATE TABLE identity_oauth_resources (id TEXT PRIMARY KEY NOT NULL, audience TEXT NOT NULL UNIQUE, resource_type TEXT NOT NULL DEFAULT 'mcp', display_name TEXT NOT NULL, description TEXT, logo_url TEXT, homepage_url TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE identity_oauth_scopes (scope TEXT PRIMARY KEY NOT NULL, label TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general', sensitivity TEXT NOT NULL DEFAULT 'normal' CHECK (sensitivity IN ('normal','elevated','sensitive')), is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)), sort_order INTEGER NOT NULL DEFAULT 50, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE identity_oauth_resource_scopes (resource_id TEXT NOT NULL, scope TEXT NOT NULL, required INTEGER NOT NULL DEFAULT 0 CHECK (required IN (0,1)), sort_order INTEGER NOT NULL DEFAULT 50, PRIMARY KEY (resource_id, scope), FOREIGN KEY (resource_id) REFERENCES identity_oauth_resources(id) ON DELETE CASCADE, FOREIGN KEY (scope) REFERENCES identity_oauth_scopes(scope) ON DELETE CASCADE);
+CREATE TABLE oauth_clients (id TEXT PRIMARY KEY DEFAULT ('oac_' || lower(hex(randomblob(8)))), client_id TEXT UNIQUE NOT NULL DEFAULT ('iam_' || lower(hex(randomblob(12)))), client_secret_hash TEXT NOT NULL, name TEXT NOT NULL, display_name TEXT NOT NULL, description TEXT DEFAULT NULL, owner_account_id TEXT NOT NULL, tenant_id TEXT NOT NULL, redirect_uris TEXT NOT NULL DEFAULT '[]', allowed_scopes TEXT NOT NULL DEFAULT '["iam:profile","iam:workspaces"]', grant_types TEXT NOT NULL DEFAULT '["authorization_code","refresh_token"]', token_endpoint_auth_method TEXT NOT NULL DEFAULT 'client_secret_basic' CHECK(token_endpoint_auth_method IN ('client_secret_basic','client_secret_post','none')), client_type TEXT NOT NULL DEFAULT 'confidential' CHECK(client_type IN ('confidential','public')), is_active INTEGER NOT NULL DEFAULT 1, is_first_party INTEGER NOT NULL DEFAULT 0, requires_pkce INTEGER NOT NULL DEFAULT 1, logo_url TEXT, homepage_url TEXT, privacy_policy_url TEXT, terms_url TEXT, created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()), last_used_at INTEGER, total_authorizations INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE oauth_authorizations (id TEXT PRIMARY KEY DEFAULT ('oaa_' || lower(hex(randomblob(8)))), client_id TEXT NOT NULL, user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, workspace_id TEXT, redirect_uri TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, code_challenge TEXT NOT NULL, code_challenge_method TEXT NOT NULL DEFAULT 'S256' CHECK (code_challenge_method IN ('S256', 'plain')), status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied', 'expired')), expires_at INTEGER NOT NULL, approved_at INTEGER, denied_at INTEGER, authorization_code_hash TEXT, metadata_json TEXT DEFAULT '{}', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
+CREATE TABLE oauth_client_grants (account_id TEXT NOT NULL REFERENCES accounts(id), client_id TEXT NOT NULL REFERENCES oauth_clients(id), status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')), granted_scopes_json TEXT NOT NULL DEFAULT '[]', authorized_at_unix INTEGER NOT NULL DEFAULT (unixepoch()), last_authorized_at_unix INTEGER, revoked_at_unix INTEGER, metadata_json TEXT DEFAULT '{}', PRIMARY KEY (account_id, client_id));
+CREATE TABLE oauth_refresh_tokens (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), client_id TEXT NOT NULL REFERENCES oauth_clients(id), authorization_id TEXT NOT NULL REFERENCES oauth_authorizations(id), family_id TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, issued_at_unix INTEGER NOT NULL DEFAULT (unixepoch()), expires_at_unix INTEGER NOT NULL, used_at_unix INTEGER, replaced_by_id TEXT REFERENCES oauth_refresh_tokens(id), revoked_at_unix INTEGER, revoked_reason TEXT);
+CREATE TABLE oauth_access_tokens (id TEXT PRIMARY KEY, account_id TEXT NOT NULL REFERENCES accounts(id), client_id TEXT NOT NULL REFERENCES oauth_clients(id), authorization_id TEXT NOT NULL REFERENCES oauth_authorizations(id), audience TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE, prefix TEXT NOT NULL, scopes_json TEXT NOT NULL DEFAULT '[]', refresh_token_id TEXT REFERENCES oauth_refresh_tokens(id), issued_at_unix INTEGER NOT NULL DEFAULT (unixepoch()), expires_at_unix INTEGER NOT NULL, last_used_at_unix INTEGER, revoked_at_unix INTEGER, revoked_reason TEXT);
+`;
+
+function d1(sqlite) {
+  return { prepare(sql) { const st = sqlite.prepare(sql); let p = []; const o = { bind(...a) { p = a; return o; }, async first() { return st.get(...p) ?? null; }, async all() { return { results: st.all(...p) }; }, async run() { const r = st.run(...p); return { success: true, meta: { changes: r.changes } }; } }; return o; }, exec: async (s) => sqlite.exec(s), batch: async () => [] };
+}
+
+async function build() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(HOSTED_DDL);
+  const t = Math.floor(Date.now() / 1000);
+  sqlite.exec(fs.readFileSync(new URL('../migrations/1458_oauth_authorizations_expand.sql', import.meta.url), 'utf8'));
+  sqlite.prepare(`INSERT INTO accounts (id,display_name,email) VALUES ('acct_a','A','a@x.test')`).run();
+  sqlite.prepare(`INSERT INTO accounts (id,display_name,email) VALUES ('system_dcr','DCR','dcr@x.test')`).run();
+  sqlite.prepare(`INSERT INTO auth_users (id,email,tenant_id,default_account_id) VALUES ('user_a','a@x.test','tenant_x','acct_a')`).run();
+  sqlite.prepare(`INSERT INTO auth_users (id,email,tenant_id,default_account_id) VALUES ('user_b','b@x.test','tenant_x','acct_a')`).run();
+  sqlite.prepare(`INSERT INTO account_memberships (account_id,user_id,status) VALUES ('acct_a','user_a','active')`).run();
+  sqlite.prepare(`INSERT INTO identity_oauth_resources (id,audience,display_name,created_at,updated_at) VALUES ('res_rc',?,?,?,?)`).run(RES, 'RC', t, t);
+  ['openid', 'terminal.read', 'terminal.execute'].forEach((s, i) => {
+    sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,created_at,updated_at) VALUES (?,?,?,?,?)`).run(s, s, s, t, t);
+    sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_rc',?,?,?)`).run(s, s === 'openid' ? 1 : 0, i);
+  });
+  const db = d1(sqlite);
+  const store = createHostedOAuthStore(db, {
+    dcrOwner: { accountId: 'system_dcr', tenantId: 'tenant_x' }, dcrClientIdPrefix: 'agentsam_dcr_',
+    tenantIdFor: async (userId) => (await db.prepare('SELECT tenant_id FROM auth_users WHERE id = ?').bind(userId).first())?.tenant_id,
+  });
+  const sessions = new Map([['sess_a', { id: 'user_a', email: 'a@x.test' }], ['sess_b', { id: 'user_b', email: 'b@x.test' }]]);
+  const rc = await createAgentSamRcServer({
+    issuer: ORIGIN, resource: RES, store, signingKey: await generateRcSigningKey({ kid: 'k' }), consentSecret: 'h'.repeat(48),
+    dcrClientIdPrefix: 'agentsam_dcr_',
+    authorizeAccount: async ({ actorId, accountId }) => !!(await db.prepare(`SELECT 1 AS ok FROM account_memberships WHERE user_id = ? AND account_id = ? AND status = 'active'`).bind(actorId, accountId).first()),
+    sessions: { sessionFromRequest: async (req) => { const m = /sid=([^;]+)/.exec(req.headers.get('cookie') || ''); const user = m && sessions.get(m[1]); return user ? { user, sessionId: m[1] } : null; } },
+    resolveAccount: async () => 'acct_a',
+    loginUrl: (n) => ORIGIN + '/login?next=' + encodeURIComponent(n),
+    loadProfile: async ({ subject, accountId }) => ({ subject, accountId, name: 'A', email: 'a@x.test', emailVerified: true }),
+    connectionStore: async () => [], credentialResolver: { resolve: async () => null },
+  });
+  return { rc, sqlite };
+}
+const call = (rc, path, init) => rc.fetch(new Request(ORIGIN + path, init));
+const form = (o) => new URLSearchParams(o);
+
+async function flow(rc, { cookie = 'sid=sess_a', scope = 'openid terminal.read' } = {}) {
+  const reg = await (await call(rc, '/oauth/mcp/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'ChatGPT', redirect_uris: [CB], grant_types: ['authorization_code', 'refresh_token'] }) })).json();
+  const verifier = 'v'.repeat(43) + 'A';
+  const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))).toString('base64url');
+  const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: CB, state: 's', scope, resource: RES, code_challenge: challenge, code_challenge_method: 'S256', nonce: 'n' });
+  const page = await (await call(rc, '/oauth/mcp/authorize?' + q, { headers: { cookie } })).text();
+  const done = await call(rc, '/oauth/mcp/consent', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie, origin: ORIGIN }, body: form({ authorization_id: /name="authorization_id" value="([^"]+)"/.exec(page)[1], csrf_token: /name="csrf_token" value="([^"]+)"/.exec(page)[1], decision: 'approve' }) });
+  return { reg, verifier, done };
+}
+const exchange = (rc, reg, code, verifier) => call(rc, '/oauth/mcp/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ grant_type: 'authorization_code', client_id: reg.client_id, code, code_verifier: verifier, redirect_uri: CB, resource: RES }) });
+const mcp = (rc, token, method = 'tools/list') => call(rc, '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }) });
+
+test('hosted adapter: full lifecycle over account-owned oauth_* tables with no portable identity tables', async () => {
+  const { rc, sqlite } = await build();
+  const { reg, verifier, done } = await flow(rc);
+  assert.match(reg.client_id, /^agentsam_dcr_/);
+  assert.equal(done.status, 302);
+  const code = new URL(done.headers.get('location')).searchParams.get('code');
+  const tok = await (await exchange(rc, reg, code, verifier)).json();
+  assert.ok(tok.access_token && tok.refresh_token && tok.id_token);
+
+  // Authorization record is account-owned, client/resource bound (1458 columns) and single-use.
+  const a = sqlite.prepare('SELECT * FROM oauth_authorizations').get();
+  assert.equal(a.account_id, 'acct_a'); assert.equal(a.resource_id, 'res_rc'); assert.equal(a.user_id, 'user_a');
+  assert.equal(a.client_pk, sqlite.prepare('SELECT id FROM oauth_clients WHERE client_id=?').get(reg.client_id).id);
+  assert.equal(a.authorization_code_hash, null, 'code consumed');
+  assert.equal(sqlite.prepare('SELECT audience FROM oauth_access_tokens').get().audience, RES);
+  assert.equal(sqlite.prepare("SELECT status FROM oauth_client_grants WHERE account_id='acct_a'").get().status, 'active');
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'identity_oauth_clients' OR name LIKE 'identity_oauth_access%'").get().n, 0, 'no duplicate portable tables');
+
+  assert.equal((await exchange(rc, reg, code, verifier)).status, 400, 'code replay refused');
+  assert.equal((await mcp(rc, tok.access_token)).status, 200);
+  const ui = await call(rc, '/oauth/mcp/userinfo', { headers: { authorization: 'Bearer ' + tok.access_token } });
+  assert.equal(ui.status, 200);
+
+  const refresh = (rt) => call(rc, '/oauth/mcp/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ grant_type: 'refresh_token', client_id: reg.client_id, refresh_token: rt, resource: RES }) });
+  const r1 = await refresh(tok.refresh_token);
+  assert.equal(r1.status, 200);
+  const next = await r1.json();
+  assert.equal((await refresh(tok.refresh_token)).status, 400, 'rotated token replay refused');
+  assert.equal((await mcp(rc, next.access_token)).status, 401, 'replay revoked the whole family, including access tokens');
+  assert.equal((await mcp(rc, tok.access_token)).status, 401);
+});
+
+test('hosted adapter: withdrawn membership, unconsented actors and revocation are enforced', async () => {
+  const { rc, sqlite } = await build();
+  // user_b has a valid session but no membership in acct_a
+  const denied = await flow(rc, { cookie: 'sid=sess_b' });
+  assert.equal(new URL(denied.done.headers.get('location')).searchParams.get('error'), 'access_denied');
+
+  const { reg, verifier, done } = await flow(rc);
+  const tok = await (await exchange(rc, reg, new URL(done.headers.get('location')).searchParams.get('code'), verifier)).json();
+  assert.equal((await mcp(rc, tok.access_token)).status, 200);
+  const rev = await call(rc, '/oauth/mcp/revoke', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ token: tok.refresh_token, client_id: reg.client_id }) });
+  assert.equal(rev.status, 200);
+  assert.equal((await mcp(rc, tok.access_token)).status, 401);
+  const again = await flow(rc);
+  const t2 = await (await exchange(rc, again.reg, new URL(again.done.headers.get('location')).searchParams.get('code'), again.verifier)).json();
+  sqlite.prepare("UPDATE account_memberships SET status='revoked'").run();
+  assert.equal((await mcp(rc, t2.access_token)).status, 401, 'membership withdrawn after issuance');
+});

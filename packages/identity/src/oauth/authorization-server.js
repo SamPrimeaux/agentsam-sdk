@@ -124,9 +124,15 @@ export function createAuthorizationServer({
     const t = now();
     const access = random();
     const refresh = withRefresh ? random() : null;
-    const base = { client_id: client.clientId, user_id: row.user_id, scopes_json: JSON.stringify(scopes), account_id: row.account_id, resource_id: row.resource_id, family_id: familyId, now: t };
-    await store.insertAccessToken({ ...base, token_hash: await sha256hex(access), expires_at: t + life.access });
-    if (refresh) await store.insertRefreshToken({ ...base, token_hash: await sha256hex(refresh), expires_at: t + life.refresh });
+    const base = {
+      client_id: client.clientId, user_id: row.user_id, scopes_json: JSON.stringify(scopes), account_id: row.account_id,
+      resource_id: row.resource_id, family_id: familyId, authorization_id: row.authorization_id ?? null, now: t,
+    };
+    // The refresh token is written first so stores whose access tokens reference their refresh
+    // token (to derive family and revocation) can link them. Ids are generated here, not by the store.
+    const refreshId = refresh ? `rt_${random(12)}` : null;
+    if (refresh) await store.insertRefreshToken({ ...base, id: refreshId, token_hash: await sha256hex(refresh), expires_at: t + life.refresh });
+    await store.insertAccessToken({ ...base, id: `at_${random(12)}`, refresh_token_id: refreshId, token_hash: await sha256hex(access), expires_at: t + life.access });
     return {
       access_token: access, token_type: 'Bearer', expires_in: life.access, scope: scopes.join(' '),
       ...(refresh ? { refresh_token: refresh } : {}),

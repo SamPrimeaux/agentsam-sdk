@@ -72,7 +72,7 @@ export async function createAgentSamRcServer(c = {}) {
   const authorizationServer = createAuthorizationServer({
     issuer: c.issuer, store, resources: [c.resource], endpoints, authorizeAccount: c.authorizeAccount,
     oidc: { service: oidcService, resource: c.resource },
-    registration: { dcr: true, cimd: Boolean(c.cimd?.fetch), ...(c.cimd?.fetch ? { cimdOptions: { fetch: c.cimd.fetch } } : {}) },
+    registration: { dcr: true, ...(c.dcrClientIdPrefix ? { clientIdPrefix: c.dcrClientIdPrefix } : {}), cimd: Boolean(c.cimd?.fetch), ...(c.cimd?.fetch ? { cimdOptions: { fetch: c.cimd.fetch } } : {}) },
     ...(c.now ? { now: c.now } : {}),
   });
   holder.as = authorizationServer;
