@@ -38,18 +38,33 @@ import {
   sessionTypeForTransaction,
 } from '../oauth/native-handoff.js';
 
+const IAM_COMPAT_PROFILES = new Set(['iam-compat']);
+const PORTABLE_D1_PROFILES = new Set(['portable', 'portable-d1']);
+
+/**
+ * The deployment chooses its adapter. There is no implicit default: existing
+ * hosted installations must opt in to `iam-compat`; portable deployments use
+ * `portable-d1`, or pass `options.adapter` (for example a SQLite adapter).
+ */
 function resolveIdentityAdapter(env, options = {}) {
   if (options.adapter) return options.adapter;
-  const profile = String(options.identityProfile || env?.IDENTITY_ADAPTER_PROFILE || 'iam-compat')
+  const profile = String(options.identityProfile || env?.IDENTITY_ADAPTER_PROFILE || '')
     .trim()
     .toLowerCase();
-  if (profile === 'portable' || profile === 'portable-d1') {
+  if (!profile) {
+    throw new IdentityRoutingError(
+      'AUTH_ADAPTER_PROFILE_REQUIRED',
+      'Select an identity adapter: options.adapter, options.identityProfile, or IDENTITY_ADAPTER_PROFILE (portable-d1 | iam-compat).',
+    );
+  }
+  if (PORTABLE_D1_PROFILES.has(profile)) {
     return createPortableD1IdentityAdapter(env.DB, {
       scopeId: options.scopeId,
       mirrorAccounts: options.mirrorAccounts,
     });
   }
-  return createIamCompatIdentityAdapter(env.DB);
+  if (IAM_COMPAT_PROFILES.has(profile)) return createIamCompatIdentityAdapter(env.DB);
+  throw new IdentityRoutingError('AUTH_ADAPTER_PROFILE_UNKNOWN', `Unknown identity adapter profile: ${profile}`);
 }
 
 function escapeHtml(value) {

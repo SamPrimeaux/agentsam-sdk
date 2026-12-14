@@ -30,6 +30,9 @@ export function resolveIdentitySchemaPack() {
 }
 
 function listPortableMigrationFiles(opts = {}) {
+  if (opts.includeOAuthServer && opts.includeAccountMirror === false) {
+    throw new Error('identity_oauth_server_requires_account_mirror');
+  }
   const files = [
     '001_identity_core.sql',
     '002_identity_oauth_client.sql',
@@ -37,11 +40,12 @@ function listPortableMigrationFiles(opts = {}) {
     '006_identity_account_security.sql',
     '007_identity_session_revoke_reason.sql',
   ];
-  if (opts.includeAccountMirror !== false) files.push('008_identity_accounts.sql');
+  if (opts.includeAccountMirror !== false || opts.includeOAuthServer) files.push('008_identity_accounts.sql');
   files.push('009_identity_scope.sql');
   if (opts.includeOAuthServer) {
     files.push('003_identity_oauth_server.sql');
     files.push('004_identity_oauth_consent_catalog.sql');
+    files.push('010_identity_oauth_authorization_binding.sql');
   }
   return files;
 }

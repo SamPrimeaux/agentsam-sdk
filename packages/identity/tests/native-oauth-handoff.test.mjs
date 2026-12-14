@@ -57,7 +57,7 @@ const routeRegistry = createRouteRegistry([
     },
   }),
 ]);
-const options = { app, routeRegistry };
+const options = { app, routeRegistry, identityProfile: 'iam-compat' };
 const cfEnv = (DB) => ({ DB, CLOUDFLARE_OAUTH_CLIENT_ID: 'cf-client', CLOUDFLARE_OAUTH_CLIENT_SECRET: 'cf-secret' });
 
 /** Stub Cloudflare token + userinfo + /v4/user so the real callback runs offline. */

@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { applyPortableIdentityMigrations, PORTABLE_IDENTITY_MIGRATIONS_DIR, resolveIdentitySchemaPack } from '../migrations/apply-portable.js';
+
+const cols = (db, table) => db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+
+test('manifest lists 010 and every oauth-server table including grants', () => {
+  const { manifest } = resolveIdentitySchemaPack();
+  assert.ok(manifest.sql.files['identity.oauth-server'].includes('010_identity_oauth_authorization_binding.sql'));
+  assert.ok(manifest.tables['identity.oauth-server'].includes('identity_oauth_grants'));
+  for (const f of manifest.sql.files['identity.oauth-server']) {
+    assert.ok(fs.existsSync(path.join(PORTABLE_IDENTITY_MIGRATIONS_DIR, f)), f);
+  }
+});
+
+test('fresh oauth-server install binds account and resource, registration method lives on the client only', async () => {
+  const db = new DatabaseSync(':memory:');
+  await applyPortableIdentityMigrations(db, { includeOAuthServer: true });
+  for (const t of ['identity_oauth_authorization_codes', 'identity_oauth_access_tokens', 'identity_oauth_refresh_tokens', 'identity_oauth_grants']) {
+    assert.ok(cols(db, t).includes('account_id'), `${t}.account_id`);
+    assert.ok(cols(db, t).includes('resource_id'), `${t}.resource_id`);
+    assert.ok(!cols(db, t).includes('registration_method'), `${t} must not duplicate registration method`);
+  }
+  assert.ok(cols(db, 'identity_oauth_clients').includes('registration_method'));
+  assert.deepEqual(cols(db, 'identity_oauth_authorization_codes').filter((c) => ['nonce', 'auth_time'].includes(c)).sort(), ['auth_time', 'nonce']);
+  assert.ok(!cols(db, 'identity_oauth_access_tokens').includes('nonce'));
+  assert.equal(db.prepare(`SELECT value FROM identity_schema_meta WHERE key='pack_oauth_server'`).get().value, '2');
+});
+
+test('registration method is constrained and defaults to static', async () => {
+  const db = new DatabaseSync(':memory:');
+  await applyPortableIdentityMigrations(db, { includeOAuthServer: true });
+  db.prepare(`INSERT INTO identity_oauth_clients (id,client_id,name,created_at,updated_at) VALUES ('c1','pub1','n',1,1)`).run();
+  assert.equal(db.prepare(`SELECT registration_method m FROM identity_oauth_clients`).get().m, 'static');
+  assert.throws(() => db.prepare(`INSERT INTO identity_oauth_clients (id,client_id,name,registration_method,created_at,updated_at) VALUES ('c2','pub2','n','bogus',1,1)`).run(), /CHECK/);
+  for (const [i, m] of ['dcr', 'cimd'].entries()) {
+    db.prepare(`INSERT INTO identity_oauth_clients (id,client_id,name,registration_method,created_at,updated_at) VALUES (?,?,?,?,1,1)`).run(`x${i}`, `p${i}`, 'n', m);
+  }
+});
+
+test('upgrade keeps pre-existing rows intact and NULL-bound (nothing is manufactured)', async () => {
+  const db = new DatabaseSync(':memory:');
+  await applyPortableIdentityMigrations(db, { includeOAuthServer: true });
+  // Rebuild the pre-010 shape of one table by hand: apply everything except 010, insert, then apply 010.
+  const old = new DatabaseSync(':memory:');
+  for (const f of ['001_identity_core.sql', '002_identity_oauth_client.sql', '005_identity_company_native.sql', '006_identity_account_security.sql', '007_identity_session_revoke_reason.sql', '008_identity_accounts.sql', '009_identity_scope.sql', '003_identity_oauth_server.sql', '004_identity_oauth_consent_catalog.sql']) {
+    old.exec(fs.readFileSync(path.join(PORTABLE_IDENTITY_MIGRATIONS_DIR, f), 'utf8'));
+  }
+  old.prepare(`INSERT INTO identity_users (id,email,created_at,updated_at) VALUES ('u1','a@example.test',1,1)`).run();
+  old.prepare(`INSERT INTO identity_oauth_access_tokens (token_hash,client_id,user_id,expires_at,created_at) VALUES ('h','c','u1',99,1)`).run();
+  old.exec(fs.readFileSync(path.join(PORTABLE_IDENTITY_MIGRATIONS_DIR, '010_identity_oauth_authorization_binding.sql'), 'utf8'));
+  const row = old.prepare(`SELECT * FROM identity_oauth_access_tokens`).get();
+  assert.equal(row.token_hash, 'h');
+  assert.equal(row.account_id, null);
+  assert.equal(row.resource_id, null);
+  assert.deepEqual(old.prepare('PRAGMA foreign_key_check').all(), []);
+  assert.equal(old.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  assert.throws(() => old.exec(fs.readFileSync(path.join(PORTABLE_IDENTITY_MIGRATIONS_DIR, '010_identity_oauth_authorization_binding.sql'), 'utf8')), /duplicate column/);
+});
+
+test('oauth server cannot be installed without the account mirror', async () => {
+  await assert.rejects(applyPortableIdentityMigrations(new DatabaseSync(':memory:'), { includeOAuthServer: true, includeAccountMirror: false }), /identity_oauth_server_requires_account_mirror/);
+});

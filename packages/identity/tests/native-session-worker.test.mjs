@@ -53,7 +53,7 @@ test('native login returns bearer session JSON instead of cookie response', asyn
       body: JSON.stringify({ email: 'user@example.com', password: 'secret-pass' }),
     }),
     { DB: fakeDb() },
-    { identity },
+    { identity, identityProfile: 'iam-compat' },
   );
 
   assert.equal(response.status, 200);
