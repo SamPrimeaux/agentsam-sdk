@@ -153,16 +153,17 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
           aria-label={`Model ${triggerLabel}; ${selectionMode === "auto" ? "automatically selected from inventory" : "manually selected"}; thinking effort ${effortDisplayLabel}. Open model and effort settings.`}
           title={`Model: ${triggerLabel} (${selectionMode === "auto" ? "automatic inventory selection" : "manual selection"}). Thinking effort: ${effortDisplayLabel}. Click to choose.`}
         >
-          {gauge && workStyle ? <><Gauge className="as-model-pill__icon size-4" aria-hidden="true" /><span className="as-model-pill__text max-w-[10rem] truncate">{triggerLabel}</span><span className="as-model-pill__effort">{effortDisplayLabel}</span><ChevronDown className="as-model-pill__chevron as-model-pill__text size-3 opacity-60" aria-hidden="true" /></> : gauge ? <Gauge className="size-5" aria-hidden="true" /> : compact ? <Cpu className="size-4" aria-hidden="true" /> : <><Cpu className="size-3.5 shrink-0 opacity-75" aria-hidden="true"/><span className="max-w-40 truncate">{triggerLabel}</span><ChevronDown className="size-3 opacity-70" /></>}
+          {gauge && workStyle ? <><Gauge className="as-model-pill__icon size-4" aria-hidden="true" /><span className="as-model-pill__text max-w-[13rem] truncate">{triggerLabel}</span>{effort !== "auto" && <span className="as-model-pill__effort">{effortDisplayLabel}</span>}<ChevronDown className="as-model-pill__chevron as-model-pill__text size-3 opacity-60" aria-hidden="true" /></> : gauge ? <Gauge className="size-5" aria-hidden="true" /> : compact ? <Cpu className="size-4" aria-hidden="true" /> : <><Cpu className="size-3.5 shrink-0 opacity-75" aria-hidden="true"/><span className="max-w-40 truncate">{triggerLabel}</span><ChevronDown className="size-3 opacity-70" /></>}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align={workStyle ? 'end' : 'start'} sideOffset={8} collisionPadding={12} className={cn("flex max-h-[min(72vh,460px)] w-80 flex-col overflow-hidden p-1.5", workStyle && "w-72 rounded-xl border-border/70 bg-popover/95 shadow-xl backdrop-blur-xl")}>
+      <DropdownMenuContent align={workStyle ? 'end' : 'start'} sideOffset={8} collisionPadding={12} className={cn("flex max-h-[min(72dvh,420px)] w-80 max-w-[calc(100vw-24px)] flex-col overflow-hidden p-1.5", workStyle && "w-72 rounded-xl border-border/70 bg-popover/95 shadow-xl backdrop-blur-xl")}>
         {gauge && <div className="code-gauge-controls" onKeyDown={e=>e.stopPropagation()}>
-          <button type="button" className="code-gauge-heading" onClick={()=>setGaugeAdvanced(v=>!v)}>{gaugeModelLabel} <span>{effortDisplayLabel}</span><ChevronDown size={16}/></button>
-          {!gaugeAdvanced && <input aria-label="Intelligence" className="as-effort-slider" style={{ "--fill": (efforts.length > 1 ? (efforts.indexOf(effort) / (efforts.length - 1)) * 100 : 0) + "%" } as CSSProperties} type="range" min={0} max={efforts.length-1} value={efforts.indexOf(effort)} disabled={efforts.length<2} onChange={e=>changeControls({reasoning_effort:efforts[Number(e.target.value)]})}/>}
+          <div className="code-gauge-model" title={gaugeModelLabel}>{gaugeModelLabel}</div>
+          {(efforts.length > 1 || tiers.length > 1) && <button type="button" className="code-gauge-heading" aria-expanded={gaugeAdvanced} onClick={()=>setGaugeAdvanced(v=>!v)}><span>Model settings</span><ChevronDown size={14}/></button>}
+          {!gaugeAdvanced && efforts.length > 1 && <label className="code-gauge-effort"><span>Thinking effort <strong>{effortDisplayLabel}</strong></span><input aria-label="Thinking effort" className="as-effort-slider" style={{ "--fill": (efforts.indexOf(effort) / (efforts.length - 1)) * 100 + "%" } as CSSProperties} type="range" min={0} max={efforts.length-1} value={efforts.indexOf(effort)} onChange={e=>changeControls({reasoning_effort:efforts[Number(e.target.value)]})}/></label>}
           {gaugeAdvanced && <div className="code-gauge-advanced">
-            <label>Intelligence<select value={effort} onChange={e=>changeControls({reasoning_effort:e.target.value})}>{efforts.map(v=><option key={v}>{v}</option>)}</select></label>
-            <label>Speed<select value={tier} onChange={e=>changeControls({service_tier:e.target.value})}>{tiers.map(v=><option key={v} value={v}>{v==="default"?"Standard":v}</option>)}</select></label>
+            {efforts.length > 1 && <label>Thinking effort<select value={effort} onChange={e=>changeControls({reasoning_effort:e.target.value})}>{efforts.map(v=><option key={v} value={v}>{v==="auto"?"Default":v}</option>)}</select></label>}
+            {tiers.length > 1 && <label>Speed<select value={tier} onChange={e=>changeControls({service_tier:e.target.value})}>{tiers.map(v=><option key={v} value={v}>{v==="default"?"Standard":v}</option>)}</select></label>}
           </div>}
         </div>}
         <div className="flex items-center justify-between px-2 py-1">
@@ -256,12 +257,12 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
                   }}
                   className={cn("min-h-9 gap-2 py-1.5", selected && "bg-muted")}
                 >
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="truncate text-[12px]">{item.label}</span>
-                    <span className="truncate text-[10px] text-muted-foreground">
+                  <span className="flex min-w-0 flex-1 flex-col" title={item.model_id}>
+                    <span className="break-words text-[12px]">{item.label || item.model_id}</span>
+                    {(item.label && item.label !== item.model_id || !workStyle && item.context_window) ? <span className="truncate text-[10px] text-muted-foreground">
                       {item.model_id}
                       {!workStyle && item.context_window ? ` · ctx ${Math.round(Number(item.context_window) / 1000)}k` : ""}
-                    </span>
+                    </span> : null}
                   </span>
                   {selected ? <Check className="size-3.5 shrink-0" /> : null}
                 </DropdownMenuItem>

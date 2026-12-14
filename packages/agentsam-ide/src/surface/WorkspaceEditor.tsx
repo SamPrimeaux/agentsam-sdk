@@ -974,14 +974,13 @@ export function WorkspaceEditor({workspace, workspaceId, editorStateKey, onNewTa
         {proposal?.path===current.path&&<div className="asi-alert"><strong>{proposal.explanation}</strong><button type="button" onClick={()=>{edit(current.path,proposal.content);setProposal(null);}}>Apply patch to buffer</button><button type="button" onClick={()=>setProposal(null)}>Discard</button></div>}
         </>:<div className="asi-welcome"><div className="asi-empty-workspace">
           <div className="asi-empty-icon" aria-hidden="true"><Files size={27} strokeWidth={1.5}/></div>
-          <h2>Open a file or start building</h2>
-          <p>Your project workspace is ready. Open an existing file, create a new one, or ask AgentSam to make changes in this workspace.</p>
+          <h2>Open a file</h2>
+          <p>Choose a file from the explorer, create one, or ask AgentSam to work in this workspace.</p>
           <div className="asi-empty-actions">
             <button type="button" className="asi-action-primary" disabled={!canCreate} onClick={()=>createUntitled()}><Plus size={15}/> New file</button>
             <button type="button" onClick={()=>{setPaletteMode('file');setPaletteQuery('');}}>Open file <kbd>⌘P</kbd></button>
-            <button type="button" onClick={()=>{setPaletteMode('command');setPaletteQuery('');}}>Commands <kbd>⌘⇧P</kbd></button>
           </div>
-          <small>Changes are saved to the selected workspace, not to a browser-only draft.</small>
+          <small>Command palette <kbd>⌘⇧P</kbd></small>
         </div>
         {connectionPanel?<button type="button" className="asi-source-change" onClick={()=>{setCompactPane('files');setExplorerOpen(true);setPanel('Explorer');setSourceSettingsOpen(true);}}>Choose a file source</button>:null}
         </div>}

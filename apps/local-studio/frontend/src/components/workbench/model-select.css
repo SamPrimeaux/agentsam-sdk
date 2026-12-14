@@ -1,17 +1,18 @@
-/* Model/effort control. Owned here so Work, Code and any host composer share one definition. */
-.as-model-pill__icon { display: none; }
-.as-model-pill { white-space: nowrap; }
-.code-gauge-controls { display: flex; flex-direction: column; gap: 14px; padding: 12px 14px 14px; border-bottom: 1px solid var(--border); }
-.code-gauge-heading { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; font-weight: 600; }
-.code-gauge-heading span { color: var(--muted-foreground); font-weight: 400; text-transform: capitalize; }
-.code-gauge-advanced { display: flex; flex-direction: column; gap: 12px; }
-.code-gauge-advanced label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.code-gauge-advanced select { background: var(--muted); color: var(--foreground); padding: 6px; border-radius: 6px; }
-.as-effort-slider { -webkit-appearance: none; appearance: none; width: 100%; height: 34px; border-radius: 999px; cursor: pointer; outline: none;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--primary) 80%, transparent) var(--fill, 0%), var(--muted) var(--fill, 0%)); }
-.as-effort-slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 30px; height: 30px; border-radius: 50%; border: 0; background: #fff; box-shadow: 0 1px 4px #0006; }
-.as-effort-slider::-moz-range-thumb { width: 30px; height: 30px; border-radius: 50%; border: 0; background: #fff; box-shadow: 0 1px 4px #0006; }
-.as-effort-slider:disabled { opacity: .45; cursor: default; }
-.as-effort-slider:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
-
+/* Shared model/effort controls for Chat, Work and Code. */
+.as-model-pill__icon { display:none; }
+.as-model-pill { white-space:nowrap; min-width:0; }
+.code-gauge-controls { display:flex; flex-direction:column; gap:8px; padding:8px 10px 10px; border-bottom:1px solid var(--border); }
+.code-gauge-model { font-size:13px; font-weight:600; overflow-wrap:anywhere; }
+.code-gauge-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; font-size:12px; color:var(--muted-foreground); text-align:left; }
+.code-gauge-heading:hover { color:var(--foreground); }
+.code-gauge-effort { display:flex; flex-direction:column; gap:4px; font-size:11px; color:var(--muted-foreground); }
+.code-gauge-effort > span { display:flex; justify-content:space-between; gap:8px; }
+.code-gauge-effort strong { color:var(--foreground); font-weight:500; }
+.code-gauge-advanced { display:flex; flex-direction:column; gap:8px; }
+.code-gauge-advanced label { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12px; }
+.code-gauge-advanced select { background:var(--muted); color:var(--foreground); padding:6px; border-radius:6px; }
+.as-effort-slider { -webkit-appearance:none; appearance:none; width:100%; height:22px; border-radius:999px; cursor:pointer; outline:none; background:linear-gradient(90deg,var(--primary) var(--fill,0%),var(--muted) var(--fill,0%)); }
+.as-effort-slider::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:18px; height:18px; border-radius:50%; border:1px solid var(--border); background:var(--foreground); }
+.as-effort-slider::-moz-range-thumb { width:18px; height:18px; border-radius:50%; border:1px solid var(--border); background:var(--foreground); }
+.as-effort-slider:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
 .as-model-pill__effort { flex:none; padding:2px 6px; border-radius:999px; background:var(--nav-surface,var(--muted)); color:var(--nav-muted,var(--muted-foreground)); font-size:11px; font-weight:600; line-height:1.2; }

@@ -6,7 +6,7 @@ import { useActiveProject, useWorkStore } from "@/lib/work/store";
 import { navigateApp } from "@/lib/work/navigate";
 import { queueChatImages } from "@/lib/content/chat-drop-queue";
 import { toast } from "sonner";
-import { attachSharedTerminal, closeSharedTerminalSession, detachSharedTerminal, getSharedTerminalRun } from "@/lib/work/terminal-runtime";
+import { attachSharedTerminal, closeSharedTerminalSession, detachSharedTerminal, getSharedTerminalRun, retrySharedTerminal } from "@/lib/work/terminal-runtime";
 import { useTerminalSessionStore } from "@/lib/work/terminal-sessions";
 import { useSessionAppearance } from "@/lib/work/terminal-appearance";
 import { TerminalAppearancePopover } from "./terminal-dialogs";
@@ -59,6 +59,7 @@ export function TerminalPane({
   const duplicateSession = useTerminalSessionStore((s) => s.duplicateSession);
   const setActiveSession = useTerminalSessionStore((s) => s.setActiveSession);
   const resolvedSessionId = sessionId || activeSessionId;
+  const selectedSession = sessions.find(session => session.id === resolvedSessionId);
   const project = useActiveProject();
   const pending = useWorkStore((s) => s.pendingCommands);
   const secondarySession = splitView && !gridView
@@ -152,7 +153,7 @@ export function TerminalPane({
           {variant !== "page" && <IconAction size="icon-sm" variant="ghost" label="Open full terminal workspace" hint="Expand tiled terminals to their own workspace" onClick={() => navigateApp("/admin/cli")}>
             <Maximize2 className="size-3.5" />
           </IconAction>}
-          <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="Reconnect terminal" onClick={() => window.location.reload()}>
+          <Button type="button" size="icon-sm" variant="ghost" className="size-7 shrink-0" aria-label="Reconnect selected terminal" disabled={!selectedSession || selectedSession.state === "connected" || selectedSession.state === "connecting"} onClick={() => void retrySharedTerminal(resolvedSessionId)}>
             <RotateCw className="size-3.5" />
           </Button>
         </div>
@@ -254,6 +255,8 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
   const projectRef = useRef(project);
   projectRef.current = project;
   const appearance = useSessionAppearance(sessionId);
+  const session = useTerminalSessionStore(s => s.sessions.find(item => item.id === sessionId));
+  const failed = session?.state === "disconnected" || session?.state === "error" || session?.state === "degraded" || session?.state === "exited";
 
   useEffect(() => {
     const host = hostRef.current;
@@ -261,6 +264,8 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
     let cancelled = false;
     void attachSharedTerminal(host, () => projectRef.current, sessionId).then(() => {
       if (cancelled) detachSharedTerminal(host, sessionId);
+    }).catch(() => {
+      if (!cancelled) useTerminalSessionStore.getState().patchSession(sessionId, { state: "error", error: "Terminal initialization failed" });
     });
     return () => {
       cancelled = true;
@@ -268,7 +273,16 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
     };
   }, [sessionId]);
 
-  return <div
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+    {failed && <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-3 py-2 text-xs">
+      <div className="min-w-0 flex-1">
+        <div className="font-medium">{session?.state === "exited" ? "Shell exited" : "Terminal disconnected"}</div>
+        <div className="truncate text-muted-foreground" title={session?.error}>{session?.runtimeLabel || session?.lane}{session?.error ? ` · ${session.error}` : ""}</div>
+      </div>
+      <Button size="sm" variant="outline" onClick={() => void retrySharedTerminal(sessionId, hostRef.current, () => projectRef.current)}><RotateCw className="size-3.5" /> Retry</Button>
+    </div>}
+    {session?.state === "connecting" && <div role="status" className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground">Connecting to {session.runtimeLabel || session.lane}…</div>}
+    <div
     ref={hostRef}
     data-terminal-viewport={sessionId}
     style={{ "--color-background": appearance.theme.background } as CSSProperties}
@@ -283,5 +297,5 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
       navigateApp("/admin/agentsam");
       toast("Opening Chat to attach screenshot — no terminal input sent.");
     }}
-  />;
+  /></div>;
 }

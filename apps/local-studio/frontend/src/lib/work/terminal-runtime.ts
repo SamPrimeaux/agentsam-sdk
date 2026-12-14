@@ -113,6 +113,7 @@ const runtimes = new Map<string, TerminalRuntime>();
 const bootstraps = new Map<string, Promise<TerminalRuntime>>();
 
 async function createRuntime(sessionId: string, getProject: ProjectGetter): Promise<TerminalRuntime> {
+  useTerminalSessionStore.getState().patchSession(sessionId, { state: "connecting", error: undefined });
   const [{ Terminal }, { FitAddon }, { WebLinksAddon }] = await Promise.all([
     import("@xterm/xterm"),
     import("@xterm/addon-fit"),
@@ -501,6 +502,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
     term.writeln("A local filesystem project requires a paired agentsamd machine runtime.");
     term.writeln("Pair this computer with AgentSam, then reopen the project.");
     term.writeln("Virtual shell is disabled for filesystem projects (no silent fallback).");
+    useTerminalSessionStore.getState().patchSession(sessionId, { state: "disconnected", error: "terminal_runtime_required" });
     return {
       sessionId,
       term,
@@ -543,6 +545,7 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         `PTY attach failed: ${err instanceof Error ? err.message : String(err)}.`,
       );
       if (isHostedWeb || project0?.kind === "filesystem") {
+        useTerminalSessionStore.getState().patchSession(sessionId, { state: "error", error: "PTY attach failed" });
         term.writeln(
           isHostedWeb
             ? "Hosted Web Terminal requires a connected runtime; no virtual shell fallback is allowed."
@@ -642,7 +645,10 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
         );
       };
       socket.onclose = () => {
-        useTerminalSessionStore.getState().patchSession(sessionId, { state: "disconnected" });
+        const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
+        if (session && session.state !== "error" && session.state !== "exited") {
+          useTerminalSessionStore.getState().patchSession(sessionId, { state: "disconnected" });
+        }
         term.writeln("\r\nPTY disconnected.");
       };
 
@@ -672,7 +678,10 @@ async function createRuntime(sessionId: string, getProject: ProjectGetter): Prom
       };
       (runtime as TerminalRuntime & { _ptyCleanup?: () => void; _ptySessionId?: string | null })._ptyCleanup = () => {
         try {
-          socket?.close();
+          if (socket) {
+            socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
+            socket.close();
+          }
         } catch {
           /* ignore */
         }
@@ -733,6 +742,10 @@ async function ensureRuntime(sessionId: string, getProject: ProjectGetter): Prom
       });
       bootstraps.delete(sessionId);
       return runtime;
+    }).catch(error => {
+      bootstraps.delete(sessionId);
+      useTerminalSessionStore.getState().patchSession(sessionId, { state: "error", error: "Terminal initialization failed" });
+      throw error;
     });
     bootstraps.set(sessionId, boot);
   }
@@ -799,6 +812,36 @@ export function detachSharedTerminal(host: HTMLElement, sessionId = activeTermin
   const root = runtime.term.element;
   if (root) runtime.park.appendChild(root);
   runtime.host = null;
+}
+
+/** Retry only the failed viewport. Keep its machine and PTY identity, and do
+ * not delete the daemon process or reload the surrounding application. */
+export async function retrySharedTerminal(sessionId: string, fallbackHost?: HTMLElement | null, fallbackProject?: ProjectGetter): Promise<boolean> {
+  const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
+  const runtime = runtimes.get(sessionId) as (TerminalRuntime & { _ptyCleanup?: () => void }) | undefined;
+  const host = runtime?.host?.isConnected ? runtime.host : fallbackHost;
+  const getProject = runtime?.getProject ?? fallbackProject;
+  if (!session || !getProject || !host?.isConnected || bootstraps.has(sessionId) ||
+      session.state === "connecting" || session.state === "connected") return false;
+  useTerminalSessionStore.getState().patchSession(sessionId, { state: "connecting", error: undefined });
+  if (runtime) {
+    runtime._ptyCleanup?.();
+    runtime.observer?.disconnect();
+    if (runtime.resizeFrame !== undefined) cancelAnimationFrame(runtime.resizeFrame);
+    runtime.stopAppearance?.();
+    runtime.term.dispose();
+    runtimes.delete(sessionId);
+  }
+  try {
+    const next = await ensureRuntime(sessionId, getProject);
+    if (!next.host && host.isConnected &&
+        useTerminalSessionStore.getState().sessions.some(item => item.id === sessionId)) {
+      await attachSharedTerminal(host, getProject, sessionId);
+    }
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Close the daemon-owned process when the user closes a terminal tab. */
