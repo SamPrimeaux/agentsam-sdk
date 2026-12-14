@@ -10,7 +10,8 @@ test('GitHub App settings selects only the plugin installation granted to the co
   const expected = {
     id: 'pinst_agentsam_local_studio',
     account_id: ACCOUNT_ID,
-    setup_status: 'connected',
+    setup_status: 'disabled',
+    enabled: 0,
     resource_scope_json: JSON.stringify({ provider: 'github', owner: 'account' }),
   };
   const DB = {
