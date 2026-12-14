@@ -444,11 +444,11 @@ test('portable OAuth bearer tokens use the canonical D1 registry and advertise p
   assert.equal(fullResponse.status, 200);
   const fullTools = (await fullResponse.json()).result.tools;
   const rcTools = fullTools.filter((tool) =>
-    tool.name.startsWith('agentsam.rc.') || tool.name.startsWith('agentsam_terminal_')
+    tool.name.startsWith('agentsam.test.') || tool.name.startsWith('agentsam_terminal_')
   );
-  assert.equal(rcTools.length, 11);
-  const pair = fullTools.find((tool) => tool.name === 'agentsam.rc.machine.pair');
-  assert.deepEqual(pair._meta.securitySchemes[0].scopes, ['terminal.manage']);
+  assert.equal(rcTools.length, 6);
+  const manage = fullTools.find((tool) => tool.name === 'agentsam.test.write');
+  assert.deepEqual(manage._meta.securitySchemes[0].scopes, ['terminal.manage']);
   const local = fullTools.find((tool) => tool.name === 'agentsam_terminal_local');
   assert.deepEqual(local._meta.securitySchemes[0].scopes, ['terminal.execute']);
 
