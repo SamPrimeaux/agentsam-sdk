@@ -542,6 +542,7 @@ function toMcpTool(tool, capabilities) {
     inputSchema: tool.input_schema && typeof tool.input_schema === 'object'
       ? tool.input_schema : { type: 'object', properties: {} },
     annotations,
+    _meta: { securitySchemes: [{ type: 'oauth2', scopes: required }] },
   };
   if (tool.output_schema && typeof tool.output_schema === 'object') projected.outputSchema = tool.output_schema;
   return projected;
