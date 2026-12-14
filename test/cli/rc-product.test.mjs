@@ -20,7 +20,7 @@ function d1(sqlite) {
   };
 }
 
-async function build({ cimd = false } = {}) {
+async function build({ cimd = false, daemon } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   await applyPortableIdentityMigrations(sqlite, { includeOAuthServer: true });
   const t = Math.floor(Date.now() / 1000);
@@ -53,6 +53,7 @@ async function build({ cimd = false } = {}) {
     credentialResolver: { resolve: async (q) => ({ value: DAEMON_TOKEN + ':' + q.credentialRef, source: 'test' }) },
     fetch: async (url, init) => {
       calls.push({ url, init });
+      if (daemon) return daemon(url, init);
       return new Response(JSON.stringify({ exit_code: 0, stdout: 'hello\n', stderr: '', duration_ms: 3 }), { status: 200, headers: { 'content-type': 'application/json' } });
     },
     ...(cimd ? { cimd: { fetch: async () => { throw new Error('no network'); } } } : {}),
@@ -213,4 +214,63 @@ test('consent cannot authorize twice or after the selected account changes', asy
   members.add('user_a:acct_b');
   sessions.get('sess_a').account = 'acct_b';
   assert.equal((await consent(rc,changed)).status,403);
+});
+
+test('machine file tools run on the selected connection, edit is hash-guarded, and they need terminal.execute', async () => {
+  const files = new Map([['/home/u/a.txt', 'one two three']]);
+  const sha = async (text) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex');
+  const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const daemon = async (url, init) => {
+    const u = new URL(url); const body = init.body ? JSON.parse(init.body) : {}; const path = u.searchParams.get('path') || body.path;
+    if (u.pathname === '/v1/fs/read') return files.has(path) ? json(200, { ok: true, path, content: files.get(path), sha256: await sha(files.get(path)) }) : json(404, { ok: false, error: { code: 'filesystem_not_found', message: 'missing' } });
+    if (u.pathname === '/v1/fs/patch') {
+      const cur = files.get(path);
+      if (body.expected_sha256 !== await sha(cur)) return json(409, { ok: false, error: { code: 'version_conflict', message: 'changed' } });
+      if (!cur.includes(body.old_text)) return json(409, { ok: false, error: { code: 'filesystem_patch_not_found', message: 'old_text was not found' } });
+      files.set(path, cur.replace(body.old_text, body.new_text)); return json(200, { ok: true, path, patched: true });
+    }
+    if (u.pathname === '/v1/fs/write') { files.set(path, body.content); return json(200, { ok: true, path, written: true }); }
+    if (u.pathname === '/v1/fs/list') return json(200, { ok: true, path, entries: [{ name: 'a.txt', type: 'file' }] });
+    if (u.pathname === '/v1/fs/mkdir' || u.pathname === '/v1/fs/rename') return json(200, { ok: true, path });
+    return json(404, { ok: false, error: { code: 'not_found', message: u.pathname } });
+  };
+  const { rc, calls } = await build({ daemon });
+
+  const readOnly = await tokens(rc, 'openid terminal.read');
+  for (const [name, args] of [['rc.fs.read', { path: '/home/u/a.txt' }], ['rc.fs.write', { path: '/home/u/b.txt', content: 'x' }], ['rc.fs.edit', { path: '/home/u/a.txt', old_text: 'one', new_text: '1' }], ['rc.fs.list', {}], ['rc.fs.mkdir', { path: '/home/u/d' }], ['rc.fs.move', { path: '/a', new_path: '/b' }]]) {
+    const denied = await tool(rc, readOnly.access_token, name, { connection_id: 'conn_native', ...args });
+    assert.equal(denied.structuredContent.error, 'insufficient_scope', name);
+  }
+  assert.equal(calls.length, 0, 'no scope, no daemon call');
+
+  const t = await tokens(rc, 'openid terminal.read terminal.execute');
+  const read = await tool(rc, t.access_token, 'rc.fs.read', { connection_id: 'conn_native', path: '/home/u/a.txt' });
+  assert.equal(read.structuredContent.content, 'one two three');
+  assert.equal(calls[0].init.headers['X-Agentsamd-Token'], DAEMON_TOKEN + ':cred_native', 'selected connection credential');
+  assert.match(calls[0].url, /^https:\/\/daemon\.example\.test\/v1\/fs\/read\?/);
+  assert.equal(read.structuredContent.account_id, undefined, 'account id is not echoed');
+
+  const edit = await tool(rc, t.access_token, 'rc.fs.edit', { connection_id: 'conn_native', path: '/home/u/a.txt', old_text: 'two', new_text: '2' });
+  assert.equal(edit.structuredContent.patched, true);
+  assert.equal(files.get('/home/u/a.txt'), 'one 2 three');
+  const patch = calls.find((c) => c.url.includes('/v1/fs/patch'));
+  assert.equal(JSON.parse(patch.init.body).expected_sha256, await sha('one two three'), 'edit sends the hash of what it just read');
+
+  const missing = await tool(rc, t.access_token, 'rc.fs.edit', { connection_id: 'conn_native', path: '/home/u/a.txt', old_text: 'nope', new_text: 'x' });
+  assert.equal(missing.structuredContent.error, 'filesystem_patch_not_found');
+  assert.equal(files.get('/home/u/a.txt'), 'one 2 three', 'a failed edit changes nothing');
+
+  assert.equal((await tool(rc, t.access_token, 'rc.fs.write', { connection_id: 'conn_native', path: '/home/u/b.txt', content: 'hi', overwrite: false })).structuredContent.written, true);
+  assert.equal(files.get('/home/u/b.txt'), 'hi');
+  assert.equal((await tool(rc, t.access_token, 'rc.fs.list', { connection_id: 'conn_native' })).structuredContent.entries[0].name, 'a.txt');
+  assert.equal((await tool(rc, t.access_token, 'rc.fs.mkdir', { connection_id: 'conn_native', path: '/home/u/d' })).structuredContent.ok, true);
+  assert.equal((await tool(rc, t.access_token, 'rc.fs.move', { connection_id: 'conn_native', path: '/home/u/b.txt', new_path: '/home/u/c.txt' })).structuredContent.ok, true);
+  assert.equal(JSON.parse(calls.at(-1).init.body).new_path, '/home/u/c.txt');
+
+  const before = calls.length;
+  for (const id of ['conn_b', 'conn_missing']) {
+    assert.equal((await tool(rc, t.access_token, 'rc.fs.read', { connection_id: id, path: '/etc/hosts' })).structuredContent.error, 'runtime_connection_not_found', id);
+  }
+  assert.equal((await tool(rc, t.access_token, 'rc.fs.read', { connection_id: 'conn_legacy', path: '/etc/hosts' })).structuredContent.error, 'runtime_operation_unsupported', 'execos_legacy is not a fallback');
+  assert.equal(calls.length, before, 'foreign, unknown and non-native connections never reach a daemon');
 });

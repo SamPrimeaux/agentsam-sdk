@@ -29,6 +29,48 @@ export const RC_TOOLS = Object.freeze([
     required_scopes: [RC_SCOPES.terminalExecute],
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
+  {
+    name: 'rc.fs.list',
+    title: 'List a directory on a machine',
+    description: 'List files and folders in a directory on the machine behind an explicit connection_id. Paths are on that machine; "~" is its home directory.',
+    required_scopes: [RC_SCOPES.terminalExecute],
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: 'rc.fs.read',
+    title: 'Read a file on a machine',
+    description: 'Read a text file on the machine behind an explicit connection_id. Returns the content and its sha256 version.',
+    required_scopes: [RC_SCOPES.terminalExecute],
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: 'rc.fs.write',
+    title: 'Write a file on a machine',
+    description: 'Create a file, or replace one, on the machine behind an explicit connection_id. Replacing an existing file requires overwrite=true or the expected_sha256 returned by rc.fs.read.',
+    required_scopes: [RC_SCOPES.terminalExecute],
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: 'rc.fs.edit',
+    title: 'Edit a file on a machine',
+    description: 'Replace one exact, unique occurrence of old_text with new_text in a text file on the machine behind an explicit connection_id. Fails, changing nothing, if old_text is missing or appears more than once.',
+    required_scopes: [RC_SCOPES.terminalExecute],
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  },
+  {
+    name: 'rc.fs.mkdir',
+    title: 'Create a directory on a machine',
+    description: 'Create a directory on the machine behind an explicit connection_id.',
+    required_scopes: [RC_SCOPES.terminalExecute],
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  },
+  {
+    name: 'rc.fs.move',
+    title: 'Move or rename a path on a machine',
+    description: 'Move or rename a file or directory on the machine behind an explicit connection_id.',
+    required_scopes: [RC_SCOPES.terminalExecute],
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+  },
 ]);
 
 export function buildRcManifest({ issuer, resource, name = 'agentsam-remote-control', version = '1.0.0', homepageUrl = null, paths = {} } = {}) {
