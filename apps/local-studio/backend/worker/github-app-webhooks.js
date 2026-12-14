@@ -288,7 +288,7 @@ export async function applyGitHubInstallationWebhook({
     UPDATE agentsam_plugin_installations
        SET resource_scope_json = ?, health_status = ?, last_health_at = ?,
            last_healthy_at = CASE WHEN ? = 'healthy' THEN ? ELSE last_healthy_at END,
-           consecutive_failures = CASE WHEN ? = 'healthy' THEN 0 ELSE COALESCE(consecutive_failures,0)+1 END,
+           consecutive_failures = CASE WHEN ? IN ('healthy','disabled') THEN 0 ELSE COALESCE(consecutive_failures,0)+1 END,
            last_error_code = ?, last_error_message = ?, updated_at = ?
      WHERE id = ? AND account_id = ?
   `).bind(
