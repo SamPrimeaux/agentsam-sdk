@@ -44,10 +44,10 @@ function d1(sqlite) {
   return { prepare(sql) { const st = sqlite.prepare(sql); let p = []; const o = { bind(...a) { p = a; return o; }, async first() { return st.get(...p) ?? null; }, async all() { return { results: st.all(...p) }; }, async run() { const r = st.run(...p); return { success: true, meta: { changes: r.changes } }; } }; return o; }, exec: async (s) => sqlite.exec(s), batch: async () => [] };
 }
 
-async function build() {
+async function build({ now } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(HOSTED_DDL);
-  const t = Math.floor(Date.now() / 1000);
+  const t = now ? now() : Math.floor(Date.now() / 1000);
   sqlite.exec(fs.readFileSync(new URL('../migrations/1458_oauth_authorizations_expand.sql', import.meta.url), 'utf8'));
   sqlite.exec(fs.readFileSync(new URL('../migrations/1460_agentsam_rc_oauth_tenant_retirement.sql', import.meta.url), 'utf8'));
   sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('acct_a','account-a@x.test',NULL)`).run();
