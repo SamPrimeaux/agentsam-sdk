@@ -184,6 +184,26 @@ export async function verifyHostedRcGrant(env, issuer, token, pending, scopes) {
   return verifyRcPluginBinding(server, issuer, token, pending, scopes);
 }
 
+/** Verify a portable OAuth access token for the canonical account-scoped MCP dispatcher. */
+export async function verifyHostedRcAccessToken(env, issuer, token, resource = `${issuer}/mcp`) {
+  if (!declaredHost(issuer) || !env?.DB || !clean(token) || resource !== `${issuer}/mcp`) return null;
+  try {
+    const server = cache.get(env.DB)?.get(issuer)?.product.authorizationServer ?? createAuthorizationServer({
+      issuer, resources: [issuer + '/mcp'],
+      endpoints: { authorization: issuer + RC_DEFAULT_PATHS.authorize, token: issuer + RC_DEFAULT_PATHS.token },
+      store: createHostedOAuthStore(env.DB, {
+        dcrOwner: { accountId: CONFIG.registrant_account_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
+      }),
+      authorizeAccount: ({ actorId, accountId }) => isMember(env.DB, actorId, accountId),
+    });
+    const grant = await server.verifyAccessToken(token, { issuer, resource });
+    if (!grant?.accountId || !Array.isArray(grant.scopes)) return null;
+    return { accountId: grant.accountId, clientId: grant.clientId || null, resource: grant.resource, scopes: grant.scopes };
+  } catch {
+    return null;
+  }
+}
+
 export async function verifyRcPluginBinding(server, issuer, token, pending, scopes) {
   const grant = await server.verifyAccessToken(token, { issuer, resource: pending.resource_url });
   if (!grant || grant.accountId !== pending.account_id || grant.clientId !== pending.client_id
