@@ -252,7 +252,7 @@ export function renderOAuthConsentHtml(viewInput, options = {}) {
       margin-bottom: 18px;
     }
     .consent-resource strong { display: block; font-size: 15px; }
-    .consent-resource span {
+    .consent-resource span:not(.consent-resource-logo) {
       display: block;
       max-width: 330px;
       margin-top: 2px;

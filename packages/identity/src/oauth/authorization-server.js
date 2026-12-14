@@ -85,7 +85,7 @@ export function createAuthorizationServer({
       const registered = new Set(split(client.scope));
       if (scopes.some((s) => !registered.has(s))) throw fail('invalid_scope', 'scope exceeds the client registration');
     }
-    return { client, resource, scopes, redirectUri: p.redirect_uri, state: p.state, codeChallenge: p.code_challenge, nonce: p.nonce || null };
+    return { client, resource, scopes, scopeDetails: offered.filter((s) => scopes.includes(s.scope)), redirectUri: p.redirect_uri, state: p.state, codeChallenge: p.code_challenge, nonce: p.nonce || null };
   }
 
   /** Step 2: after the host authenticated the actor and obtained consent. */

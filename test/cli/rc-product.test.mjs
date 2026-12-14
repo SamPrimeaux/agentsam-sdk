@@ -28,7 +28,7 @@ async function build({ cimd = false, daemon } = {}) {
   for (const u of ['user_a', 'user_b']) sqlite.prepare(`INSERT INTO identity_users (id,email,created_at,updated_at) VALUES (?,?,?,?)`).run(u, u + '@x.test', t, t);
   sqlite.prepare(`INSERT INTO identity_oauth_resources (id,audience,display_name,created_at,updated_at) VALUES ('res_rc',?,?,?,?)`).run(RES, 'AgentSam Remote Control', t, t);
   SCOPES.forEach((s, i) => {
-    sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,sensitivity,created_at,updated_at) VALUES (?,?,?,?,?,?)`).run(s, s, s, s === 'terminal.execute' ? 'sensitive' : 'normal', t, t);
+    sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,sensitivity,created_at,updated_at) VALUES (?,?,?,?,?,?)`).run(s, `Label for ${s}`, `Describes ${s}`, s === 'terminal.execute' ? 'sensitive' : 'normal', t, t);
     sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_rc',?,?,?)`).run(s, s === 'openid' ? 1 : 0, i);
   });
   const members = new Set(['user_a:acct_a', 'user_b:acct_b']);
@@ -118,6 +118,8 @@ test('authorize requires a real session; consent is explicit, signed and bound t
   assert.equal(c.consentPage.status, 200);
   const html = await c.consentPage.clone().text();
   assert.match(html, /terminal\.read/);
+  assert.match(html, /Label for terminal\.read/, 'registry label is shown');
+  assert.match(html, /Describes terminal\.read/, 'registry description is shown, not the raw scope');
   assert.equal(c.consentPage.headers.get('x-frame-options'), 'DENY');
 
   const denied = await consent(rc, { ...c, decision: 'deny' });
