@@ -507,6 +507,33 @@ test('the Remote Control plugin definition is registered without seeding platfor
   assert.deepEqual(registeredCapabilities.sort(), ['terminal.manage', 'terminal.read', 'terminal.execute'].sort());
 });
 
+test('explicit OAuth consent reactivates the stable RC installation and seeds missing tool grants', async () => {
+  const { sqlite, env } = fixture();
+  const plugin = sqlite.prepare('SELECT id FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY);
+  const before = sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=?')
+    .get(A, plugin.id);
+  sqlite.prepare(`UPDATE agentsam_plugin_installations
+    SET enabled=0,setup_status='disabled',config_json='{"user_disabled":1}'
+    WHERE account_id=? AND plugin_id=?`).run(A, plugin.id);
+  sqlite.prepare(`DELETE FROM agentsam_mcp_allowlist WHERE user_id=? AND tool_key IN
+    (SELECT tool_key FROM agentsam_tools WHERE plugin_id=?)`).run(A, plugin.id);
+
+  await ensureAgentSamRcMcpDefinition(env, A, ORIGIN, MCP_ROUTES, { reactivate: true });
+
+  const after = sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=?')
+    .get(A, plugin.id);
+  assert.equal(after.id, before.id);
+  assert.equal(after.enabled, 1);
+  assert.equal(after.setup_status, 'connected');
+  assert.equal(JSON.parse(after.config_json).user_disabled, undefined);
+  const expected = sqlite.prepare(`SELECT COUNT(*) AS count FROM agentsam_tools
+    WHERE plugin_id=? AND is_active=1 AND oauth_visible=1 AND is_degraded=0`).get(plugin.id).count;
+  const granted = sqlite.prepare(`SELECT COUNT(*) AS count FROM agentsam_mcp_allowlist
+    WHERE user_id=? AND tool_key IN (SELECT tool_key FROM agentsam_tools WHERE plugin_id=?) AND is_allowed=1`)
+    .get(A, plugin.id).count;
+  assert.equal(granted, expected);
+});
+
 test('the Remote Control registry migration registers only the MCP identity, not capabilities or executable tools', () => {
   const { sqlite } = fixture({ withRcPlugin: false });
   const capabilityCount = sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_capabilities').get().count;
