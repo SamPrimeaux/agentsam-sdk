@@ -23,7 +23,7 @@ const html = (body, status = 200) => new Response(body, {
   headers: {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
     'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; form-action 'self'",
-    'referrer-policy': 'no-referrer',
+    'referrer-policy': 'same-origin',
   },
 });
 const page = (title, message, status) => html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><body style="font:16px system-ui;margin:3rem auto;max-width:28rem;padding:0 1rem"><h1 style="font-size:1.25rem">${title}</h1><p>${message}</p></body>`, status);
@@ -94,8 +94,13 @@ export function createConsentFlow({
 
   async function handleConsent(request) {
     if (request.method !== 'POST') return page('Method not allowed', 'Use the consent form.', 405);
+    // Browsers may send `Origin: null` on a same-origin form POST (for example under a
+    // no-referrer policy). That is accepted only when Fetch Metadata proves the request is
+    // same-origin; any other opaque or foreign origin is refused. The CSRF token still applies.
     const origin = request.headers.get('origin');
-    if (origin && origin !== new URL(request.url).origin) return page('Request refused', 'Cross-origin consent submissions are not accepted.', 403);
+    const site = request.headers.get('sec-fetch-site');
+    const foreign = origin === 'null' ? site !== 'same-origin' : Boolean(origin) && origin !== new URL(request.url).origin;
+    if (foreign || (site && site !== 'same-origin' && site !== 'none')) return page('Request refused', 'Cross-origin consent submissions are not accepted.', 403);
     const who = await signedIn(request);
     if (!who) return page('Session expired', 'Sign in again and restart the connection.', 401);
     const form = new URLSearchParams(await request.text());
