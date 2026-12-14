@@ -1691,6 +1691,9 @@ export default {
       verifyOAuthAccessToken: (token, options = {}) => verifyHostedRcAccessToken(
         env, url.origin, token, options.resource || `${url.origin}/mcp`,
       ),
+      verifyOAuthAccessToken: (token, options = {}) => verifyHostedRcAccessToken(
+        env, url.origin, token, options.resource || `${url.origin}/mcp`,
+      ),
     };
     const rcProductContext = {
       loginPath: LOGIN_PATH,
