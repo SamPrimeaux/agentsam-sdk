@@ -520,7 +520,7 @@ test("an exact installation snapshot maps a delivery with no account object", as
 test("an App installation snapshot maps signed deliveries while provider tools remain disabled", async t => {
   const { sqlite, DB } = fixture();
   t.after(() => sqlite.close());
-  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled' WHERE id='pinst_github_test'").run();
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled',health_status='disabled' WHERE id='pinst_github_test'").run();
   const body = JSON.stringify({
     installation: { id: APP_INSTALLATION_ID, app_id: Number(APP_ID) },
     repository: { id: 1, full_name: "SamPrimeaux/agentsam-sdk" },
