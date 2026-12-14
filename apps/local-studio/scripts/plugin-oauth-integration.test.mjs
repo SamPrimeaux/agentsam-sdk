@@ -243,7 +243,7 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
   assert.equal(started.status,'authorization_required');
   const registration = calls.find(c=>c.href.endsWith('/oauth/register'));
   assert.ok(registration);
-  assert.equal(JSON.parse(registration.init.body).client_name,'AgentSam Studio');
+  assert.equal(JSON.parse(registration.init.body).client_name,'AgentSam');
   const bridge=calls.find(c=>c.href.endsWith('/oauth/studio/handoff'));
   assert.ok(bridge);
   assert.equal(JSON.parse(bridge.init.body).user_id,accountId);

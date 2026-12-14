@@ -71,6 +71,8 @@ export function safePluginSettingsRecord(plugin, tools = []) {
     plugin_key: plugin.plugin_key,
     provider_key: plugin.provider_key,
     installation_key: plugin.installation_key,
+    ui_destination: ["runtime","brand","campaign"].includes(plugin.config?.ui?.destination)
+      ? plugin.config.ui.destination : "details",
     connection_ref: plugin.connection_ref || null,
     environment: plugin.environment,
     plugin_kind: plugin.plugin_kind,

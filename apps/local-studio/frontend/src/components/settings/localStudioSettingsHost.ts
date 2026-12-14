@@ -171,6 +171,7 @@ function settingsPlugin(plugin: LocalStudioPluginRecord): SettingsPlugin {
     pluginKey: plugin.plugin_key,
     providerKey: plugin.provider_key,
     installationKey: plugin.installation_key,
+    uiDestination: plugin.ui_destination,
     environment: plugin.environment,
     kind: plugin.plugin_kind,
     category: plugin.category,
