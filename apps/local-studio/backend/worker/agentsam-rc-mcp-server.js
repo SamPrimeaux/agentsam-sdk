@@ -565,8 +565,15 @@ async function handleMcp(request, env, urls, ctx) {
   if (origin && origin !== urls.issuer) return json({ error: 'origin_not_allowed' }, 403);
   const unauthorized = () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401,
     headers: { 'content-type': 'application/json', ...NO_STORE, 'www-authenticate': `Bearer resource_metadata="${urls.resourceMetadata}"` } });
-  const bearer = (request.headers.get('authorization') || '').match(/^Bearer\s+(aak_\S+)$/i)?.[1];
-  const key = bearer ? await lookupAccountApiKey(env.DB, bearer) : null;
+  const bearer = (request.headers.get('authorization') || '').match(/^Bearer\s+(\S+)$/i)?.[1];
+  let key = bearer?.startsWith('aak_') ? await lookupAccountApiKey(env.DB, bearer) : null;
+  if (!key && bearer && typeof ctx?.verifyOAuthAccessToken === 'function') {
+    let grant = null;
+    try { grant = await ctx.verifyOAuthAccessToken(bearer, { issuer: urls.issuer, resource: urls.resource }); } catch {}
+    if (grant?.accountId && Array.isArray(grant.scopes)) {
+      key = { accountId: grant.accountId, scopes: grant.scopes, clientId: grant.clientId || null };
+    }
+  }
   if (!key) return unauthorized();
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { allow: 'POST' });
 
