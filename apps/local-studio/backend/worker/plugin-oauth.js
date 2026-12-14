@@ -486,7 +486,7 @@ async function recordPluginOAuthCallbackFailure(env,pending,stage,error,startedA
   const installationId=clean(pending?.installation_id);
   if(!env?.DB||!accountId||!pluginId||!installationId)return;
   const errorCode=clean(error?.code||error?.cause?.code)||`plugin_oauth_${stage}_failed`;
-  const status=/(?:timeout|upstream_5\\d\\d|network|fetch|unreachable)/i.test(errorCode)
+  const status=/(?:timeout|upstream_5|network|fetch|unreachable)/i.test(errorCode)
     ? 'unreachable'
     : /(?:invalid_grant|invalid_client|invalid_scope|token|oauth|pkce|auth|scope)/i.test(errorCode)
       ? 'auth_error' : 'unhealthy';
