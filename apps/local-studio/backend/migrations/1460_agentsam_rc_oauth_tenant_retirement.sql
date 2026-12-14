@@ -1,6 +1,19 @@
 -- AgentSam Remote Control OAuth is account-owned.
 -- oauth_clients.owner_account_id owns the registered client; oauth_authorizations.account_id
 -- owns the authorization. user_id remains the authenticated actor, not a tenant surrogate.
+-- The accounts table explicitly supports system identities, but its legacy insert trigger
+-- incorrectly required every account (including system accounts) to have an auth_users row.
+-- Keep that invariant for human/agent accounts while allowing non-login system owners.
+DROP TRIGGER IF EXISTS trg_accounts_requires_auth_user;
+CREATE TRIGGER trg_accounts_requires_auth_user
+BEFORE INSERT ON accounts
+FOR EACH ROW
+WHEN NEW.id IS NOT NULL AND NEW.type <> 'system'
+BEGIN
+  SELECT RAISE(ABORT, 'accounts.id must match an existing auth_users.id')
+  WHERE NOT EXISTS (SELECT 1 FROM auth_users WHERE id = NEW.id);
+END;
+
 -- All 260 deployed authorization rows already have account_id, and all registered clients
 -- already have owner_account_id. Thirty DCR clients use system_dcr, which must be a real system
 -- account rather than an orphan ownership label. The tenant column is no longer used by the RC AS.

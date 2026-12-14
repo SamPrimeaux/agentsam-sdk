@@ -12,6 +12,7 @@ function columns(db, table) {
 test('RC OAuth tenant retirement preserves account ownership and authorization history', () => {
   const db = new DatabaseSync(':memory:');
   db.exec(`
+    CREATE TABLE auth_users (id TEXT PRIMARY KEY);
     CREATE TABLE accounts (
       id TEXT PRIMARY KEY,
       type TEXT NOT NULL DEFAULT 'human',
@@ -23,6 +24,14 @@ test('RC OAuth tenant retirement preserves account ownership and authorization h
       created_at INTEGER NOT NULL DEFAULT (unixepoch()),
       updated_at INTEGER NOT NULL DEFAULT (unixepoch())
     );
+    CREATE TRIGGER trg_accounts_requires_auth_user
+    BEFORE INSERT ON accounts
+    FOR EACH ROW
+    WHEN NEW.id IS NOT NULL
+    BEGIN
+      SELECT RAISE(ABORT, 'accounts.id must match an existing auth_users.id')
+      WHERE NOT EXISTS (SELECT 1 FROM auth_users WHERE id = NEW.id);
+    END;
     CREATE TABLE agentsam_plugins (
       id TEXT PRIMARY KEY,
       plugin_key TEXT NOT NULL UNIQUE,
@@ -89,6 +98,14 @@ test('RC OAuth tenant retirement preserves account ownership and authorization h
     { ...db.prepare("SELECT id,type,display_name,status,plan,timezone FROM accounts WHERE id='system_dcr'").get() },
     { id: 'system_dcr', type: 'system', display_name: 'AgentSam OAuth Client Registry', status: 'active', plan: 'free', timezone: 'UTC' },
   );
+  const accountTrigger = db.prepare("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='trg_accounts_requires_auth_user'").get().sql;
+  assert.match(accountTrigger, /NEW\.type <> 'system'/);
+  assert.throws(
+    () => db.prepare("INSERT INTO accounts(id,type,display_name) VALUES('orphan_human','human','Orphan')").run(),
+    /accounts.id must match an existing auth_users.id/,
+  );
+  db.prepare("INSERT INTO accounts(id,type,display_name) VALUES('system_test','system','System Test')").run();
+
   const plugin = db.prepare("SELECT oauth_connect_url,metadata_json FROM agentsam_plugins WHERE plugin_key='agentsam-rc'").get();
   assert.equal(plugin.oauth_connect_url, null);
   const pluginMetadata = JSON.parse(plugin.metadata_json);
