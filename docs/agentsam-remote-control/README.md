@@ -2,15 +2,15 @@
 
 AgentSam Remote Control (AgentSamRC) is an installable AgentSam plugin and runtime capability. It connects the existing AgentSam plugin/MCP authorization system to machines running `agentsamd`, and to the machine/runtime connection surfaces in AgentSam Web and Desktop.
 
-AgentSamRC is additive. It does not replace InnerAnimalMedia MCP, and it is not a second independently deployed MCP Worker. It uses the existing AgentSam plugin registry, existing Local Studio Worker host, shared identity and credential contracts, and account-owned machine registry.
+AgentSamRC is a separate product and protected MCP resource. It does not replace or depend on InnerAnimalMedia MCP. The current reference deployment hosts its MCP routes inside the existing Local Studio Worker; the standalone device package is already separate. Independent server composition from portable SDK packages is the target and must pass deployment and packaged-install acceptance tests before being advertised as available.
 
 ## Product boundary
 
 - **Plugin catalog and installation:** `agentsam_plugins`, `agentsam_plugin_installations`, `agentsam_tools`.
-- **Plugin authorization:** `agentsam_plugin_oauth_states` and `agentsam_plugin_oauth_grants`, using the shared plugin authorization flow.
+- **Outbound plugin authorization:** `agentsam_plugin_oauth_states` and `agentsam_plugin_oauth_grants` are for connecting to external providers and MCP servers. Inbound RC OAuth clients, authorizations and tokens belong to the Identity authorization-server contract; the current RC legacy storage and account-key exchange are being reconciled.
 - **AgentSam Web/Desktop:** machine enrollment, pairing, connection health, runtime controls and user-facing consent.
 - **`agentsamd`:** customer-installed local daemon. It listens on loopback and exposes the authenticated runtime API.
-- **Existing Local Studio Worker:** authenticates the caller, enforces account and capability policy, dispatches registered tools and records terminal job metadata. No dedicated AgentSamRC Worker is required.
+- **Server host:** authenticates the caller, enforces account and capability policy, dispatches registered tools and records terminal job metadata. Local Studio is the current reference host, not an SDK package dependency. Independent deployments supply their own configuration.
 - **AgentSam SDK:** runtime protocol, Vault credential resolution, capability policy and execution receipts.
 
 The runtime is not a generic public shell. Tool availability is derived from active registered tools, capabilities, account policy and the user's granted plugin permissions.
@@ -23,7 +23,7 @@ The standalone `@inneranimalmedia/agentsam-rc` package bundles the canonical run
 npx @inneranimalmedia/agentsam-rc@latest remote
 ```
 
-The guided command signs in through the selected AgentSam installation, confirms the device and requests permission to pair, then reuses or creates its account-owned machine connection and verifies the runtime. The existing SDK setup planner remains available for developers. A self-hosted installation can be selected with `--server`. The executable is installed in `~/.local/bin/agentsamd` on macOS/Linux; private credentials remain under `~/.agentsam/`. It then asks how this machine should be reached. This uses the existing Local Studio Worker and machine registry; it does not require a per-plugin Durable Object or a dedicated Remote Control Worker.
+The guided command signs in through the selected AgentSam installation, confirms the device and requests permission to pair, then reuses or creates its account-owned machine connection and verifies the runtime. The existing SDK setup planner remains available for developers. A self-hosted installation can be selected with `--server`. The executable is installed in `~/.local/bin/agentsamd` on macOS/Linux; private credentials remain under `~/.agentsam/`. It then asks how this machine should be reached. The current reference host provides enrollment and machine management. A compatible independently configured server can be selected through the same contract once verified; no new per-plugin Durable Object is implied.
 
 For non-interactive use, choose the transport explicitly:
 
@@ -74,7 +74,7 @@ A compatible Go toolchain is required when the SDK must build the `agentsamd` bi
 The lower-level daemon commands are also available:
 
 ```bash
-~/.agentsam/bin/agentsamd pair --server https://agentsam.inneranimalmedia.com --code <one-time-code>
+~/.agentsam/bin/agentsamd pair --server https://your-agentsam.example.com --code <one-time-code>
 ~/.agentsam/bin/agentsamd expose
 ```
 
@@ -122,6 +122,6 @@ No CORS rule is required for terminal output. The Worker uses the R2 binding ser
 
 ## Scale and operating model
 
-R2 is the object store for terminal output; D1 stores small job metadata and the object reference. Every job writes to a unique object key, so concurrent jobs do not contend on a shared object name. Output is bounded to 1 MiB per job in this implementation and retrieved in 12,000-character pages (maximum 16,000).
+In the current reference deployment, R2 is the object store for terminal output and D1 stores small job metadata and the object reference. Other deployments must explicitly configure supported storage adapters rather than rely on these particular resources. Every job writes to a unique object key, so concurrent jobs do not contend on a shared object name. Output is bounded to 1 MiB per job in this implementation and retrieved in 12,000-character pages (maximum 16,000).
 
 This is a sensible first production architecture for 100+ accounts, but concurrency is not certified by unit tests. Before a broad customer rollout, run a 100-concurrent-job test covering Worker memory, D1 write latency/queueing, machine tunnel behavior, R2 upload/retrieval, retries and output expiry. D1 is single-threaded per database, so its query latency—not R2 object storage—is the part to watch most closely under burst load.

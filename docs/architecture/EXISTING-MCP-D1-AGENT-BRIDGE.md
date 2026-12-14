@@ -16,8 +16,8 @@ OAuth, workspace, and D1 tool implementations.
 
 createMcpD1Bridge({invokeTool}) supports authenticated external hosts
 (e.g. Local Studio / ChatGPT MCP) injecting their actual MCP transport.
-The CLI path resolves a configured, authenticated inneranimalmedia
-server entry from the SDK's existing ~/.agentsam/mcp authority. It does
+The current CLI compatibility path resolves a configured, authenticated `inneranimalmedia`
+server entry from the SDK's existing `~/.agentsam/mcp` authority. This integration is not a universal prerequisite for the SDK; provider-neutral selection is pending. A non-OAuth bearer is not proof of a write grant; the compatibility bridge must verify explicit write consent before invoking a mutation. It does
 not invent credentials or steal tokens from another app. If no local MCP
 configuration exists, these operations are discoverable but unavailable,
 not falsely offered to the LLM.

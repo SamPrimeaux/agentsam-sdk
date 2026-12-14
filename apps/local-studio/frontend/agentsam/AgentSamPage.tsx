@@ -7,6 +7,7 @@ import { useNavigate, useRouterState } from '@tanstack/react-router';
 import { ArrowLeft, ArrowRight, BookOpen, Bot, Files, GripVertical, Maximize2, Minimize2, Minus, MousePointer2, PanelRightClose, PanelRightOpen, Plus, Plug, Search, SquarePen, Paperclip, X } from 'lucide-react';
 import { Nav, useNav, type NavAction } from '@inneranimalmedia/agentsam-nav';
 import { useWorkStore } from '@/lib/work/store';
+import { isCompactPreviewKind } from '@/lib/work/document-preview';
 import { IconAction } from '@/components/ui/icon-action';
 import { MessageList } from '@/components/workbench/thread';
 import { Composer } from '@/components/workbench/composer';
@@ -284,7 +285,8 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   </div>;
   // Blank chats have no conversation overflow or empty Sources & Outputs panel.
   const mobileStageVisible = isMobile && (mobileWorkOpen || state.sideOpen);
-  const mobileFocusedStage = mobileStageVisible && !!activeStage && !["newtab", "files", "artifacts", "apps", "terminal"].includes(activeStage.kind);
+  // Only the shell's actual fullscreen compact preview owns mobile focus.
+  const mobileFocusedStage = mobileStageVisible && isCompactPreviewKind(activeStage?.kind);
   const headerActions = isMobile && empty ? <IconAction label="New chat" onClick={startNewChat}><SquarePen size={20}/></IconAction> : empty ? <div className="agentsam-start-stage-toggle"><IconAction variant="ghost" label={state.sideOpen ? 'Close side workspace' : 'Open side workspace'} aria-expanded={state.sideOpen} aria-controls="agentsam-side-stage" onClick={toggleSideWorkspace}>{state.sideOpen ? <PanelRightClose size={18}/> : <PanelRightOpen size={18}/>}</IconAction></div> : isMobile ? (empty ? null : <div className="agentsam-header-utilities">
     <div className="agentsam-mobile-header-action-pill" role="group" aria-label="Conversation and workspace actions">
       {hasConversation ? <Nav.ConversationActions additionalActions={mobileMoreActions.filter(action => action.id !== 'workspace-actions')} mobile /> : null}

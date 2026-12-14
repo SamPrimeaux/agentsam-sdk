@@ -78,18 +78,18 @@ export async function openD1Store(target, { readOnly = false, wrangler, runner =
     if (!storage.database_id) throw new Error('d1_mcp_database_id_required: reselect the knowledge D1 store using the connected account');
     const mcp = bridge || createMcpD1Bridge();
     if (!mcp?.available || typeof mcp.invoke !== 'function') {
-      throw new Error('d1_mcp_connection_required: connect the AgentSam MCP resource before using this knowledge store');
+      throw new Error('d1_mcp_connection_required: configure an authorized D1 connection before using this knowledge store');
     }
     const allowed = new Set(Array.isArray(mcp.allowedTools) ? mcp.allowedTools : []);
-    if (!allowed.has('agentsam_d1_query')) throw new Error('d1_mcp_query_scope_required: connect the AgentSam MCP resource with D1 query access');
+    if (!allowed.has('agentsam_d1_query')) throw new Error('d1_mcp_query_scope_required: authorize D1 query access on the selected connection');
     if (!readOnly && !allowed.has('agentsam_d1_write')) {
-      throw new Error('d1_mcp_write_scope_required: run agentsam mcp connect inneranimalmedia --write and grant iam:agent');
+      throw new Error('d1_mcp_write_scope_required: authorize the required write operation on the selected D1 connection');
     }
     runOne = async (sql) => {
       const statement = String(sql || '').trim().replace(/;\s*$/, '');
       const isRead = /^(SELECT|EXPLAIN)\b/i.test(statement);
       const tool = isRead ? 'agentsam_d1_query' : 'agentsam_d1_write';
-      if (!allowed.has(tool)) throw new Error('d1_mcp_write_scope_required: run agentsam mcp connect inneranimalmedia --write and grant iam:agent');
+      if (!allowed.has(tool)) throw new Error('d1_mcp_write_scope_required: authorize the required write operation on the selected D1 connection');
       try {
         return normalizeMcpBlocks(await mcp.invoke(tool, { database_id: storage.database_id, sql: statement }));
       } catch (error) {
