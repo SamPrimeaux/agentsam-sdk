@@ -480,7 +480,33 @@ export function pluginOAuthReturnUrl(callbackUrl,pluginKey) {
   return destination.href;
 }
 
+async function recordPluginOAuthCallbackFailure(env,pending,stage,error,startedAtMs){
+  const accountId=clean(pending?.account_id);
+  const pluginId=clean(pending?.plugin_id);
+  const installationId=clean(pending?.installation_id);
+  if(!env?.DB||!accountId||!pluginId||!installationId)return;
+  const errorCode=clean(error?.code||error?.cause?.code)||`plugin_oauth_${stage}_failed`;
+  const status=/(?:timeout|upstream_5\\d\\d|network|fetch|unreachable)/i.test(errorCode)
+    ? 'unreachable'
+    : /(?:invalid_grant|invalid_client|invalid_scope|token|oauth|pkce|auth|scope)/i.test(errorCode)
+      ? 'auth_error' : 'unhealthy';
+  const completedAt=now();
+  const details=JSON.stringify({stage,source_client:clean(pending.source_client)||'unknown'});
+  await env.DB.prepare(`INSERT INTO agentsam_plugin_health_checks (
+      plugin_id,plugin_key,account_id,environment,check_kind,check_source,status,
+      started_at,completed_at,latency_ms,error_code,error_message,details_json
+    )
+    SELECT p.id,p.plugin_key,?,'production','oauth_callback','manual',?,?,?,?,?,?,?
+    FROM agentsam_plugins p
+    JOIN agentsam_plugin_installations i ON i.plugin_id=p.id AND i.account_id=? AND i.id=?
+    WHERE p.id=?`)
+    .bind(accountId,status,Math.floor(startedAtMs/1000),completedAt,
+      Math.max(0,Date.now()-startedAtMs),errorCode.slice(0,120),errorCode.slice(0,240),details,
+      accountId,installationId,pluginId).run();
+}
+
 export async function completePluginOAuth(env,request,fetcher=fetch){
+  const callbackStartedAt=Date.now();
   const url=new URL(request.url);
   const state=url.searchParams.get('state')||'';
   const code=url.searchParams.get('code')||'';
