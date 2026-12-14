@@ -207,19 +207,45 @@ test('AgentSamRC OAuth verifies remote tools but never creates account-scoped co
   sqlite.close();
 });
 
-test('OAuth preserves an explicitly disabled plugin installation',async()=>{
+test('explicit reconnect reactivates the same installation and refreshes the same grant row',async()=>{
   const {DB,sqlite}=dbFixture({installationEnabled:0});const env=envFor(DB);const {fetcher}=mockFetcher();
-  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
-  const state=new URL(started.authorize_url).searchParams.get('state');
-  await completePluginOAuth(env,new Request('https://agentsam.inneranimalmedia.com/api/plugins/oauth/callback?code=disabled&state='+state),fetcher);
-  const installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
-  assert.equal(installed.setup_status,'disabled');
+  const first=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const firstState=new URL(first.authorize_url).searchParams.get('state');
+  await completePluginOAuth(env,new Request(callbackUrl+'?code=first-connect&state='+firstState),fetcher);
+  let installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
+  assert.equal(installed.setup_status,'connected');
+  assert.equal(installed.enabled,1);
+  assert.equal(JSON.parse(installed.config_json).user_disabled,undefined);
+  await ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.get_context',fetcher);
+  const installationId=installed.id;
+  const firstGrant=sqlite.prepare('SELECT * FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installationId);
+  assert.ok(firstGrant?.credentials_ciphertext);
+  const disconnected=await disconnectPublicPlugin(env,accountId,pluginId);
+  assert.equal(disconnected.disconnected,true);
+  installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
+  assert.equal(installed.id,installationId);
+  assert.equal(installed.setup_status,'unconfigured');
   assert.equal(installed.enabled,0);
-  assert.ok(sqlite.prepare('SELECT id FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installed.id));
-  await assert.rejects(
-    ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.get_context',fetcher),
-    /plugin_oauth_not_connected/
-  );
+  assert.equal(JSON.parse(installed.config_json).user_disabled,undefined);
+  const revoked=sqlite.prepare('SELECT * FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installationId);
+  assert.equal(revoked.id,firstGrant.id);
+  assert.ok(revoked.revoked_at);
+  assert.equal(revoked.credentials_ciphertext,null);
+
+  const second=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const secondState=new URL(second.authorize_url).searchParams.get('state');
+  await completePluginOAuth(env,new Request(callbackUrl+'?code=second-connect&state='+secondState),fetcher);
+  installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
+  const refreshed=sqlite.prepare('SELECT * FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installationId);
+  assert.equal(installed.id,installationId);
+  assert.equal(installed.setup_status,'connected');
+  assert.equal(installed.enabled,1);
+  assert.equal(JSON.parse(installed.config_json).user_disabled,undefined);
+  assert.equal(refreshed.id,firstGrant.id);
+  assert.equal(refreshed.revoked_at,null);
+  assert.ok(refreshed.credentials_ciphertext);
+  assert.ok(refreshed.connected_at>=firstGrant.connected_at);
+  assert.ok(refreshed.updated_at>=firstGrant.updated_at);
   sqlite.close();
 });
 
