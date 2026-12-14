@@ -211,3 +211,36 @@ test('plugin OAuth store rewraps legacy user-token ciphertext into the plugin gr
   assert.doesNotMatch(migrated.credentials_ciphertext,/legacy-access|legacy-refresh/);
   sqlite.close();
 });
+
+test('user-disabled installation stays disabled across grant save and late refresh results', async () => {
+  const { sqlite, env } = fixture();
+  const accountId = 'au_owner';
+  const providerKey = 'google_gmail';
+  const { plugin, installation } = await ensurePluginOAuthInstallation(env, {
+    accountId, providerKey, pluginKey: 'google-gmail', instanceKey: 'disabled',
+  });
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET config_json=? WHERE id=?")
+    .run(JSON.stringify({ user_disabled: 1 }), installation.id);
+  const grant = await savePluginOAuthGrant(env, {
+    accountId, providerKey, pluginId: plugin.id, installationId: installation.id,
+    credentials: { access_token: 'fixture' },
+  });
+  const check = () => {
+    const row = sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE id=?').get(installation.id);
+    assert.deepEqual([row.enabled, row.setup_status, row.health_status], [0, 'disabled', 'disabled']);
+  };
+  check();
+  await markPluginOAuthGrantRefreshFailure(env, grant, 'token_expired');
+  check();
+  await markPluginOAuthGrantRefreshSuccess(env, grant);
+  check();
+});
+
+test('disabled catalog installation skips MCP probes', async () => {
+  const { checkMcpHealth } = await import('./custom-mcp.js');
+  const db = { prepare: () => ({ bind: () => ({ first: async () => ({ setup_status: 'disabled' }) }) }) };
+  let requests = 0;
+  const result = await checkMcpHealth({ DB: db }, 'au_owner', 'plg_test', () => { requests++; });
+  assert.equal(result.status, 'disabled');
+  assert.equal(requests, 0);
+});
