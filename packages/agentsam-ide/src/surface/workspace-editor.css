@@ -35,7 +35,7 @@
 .asi-side-content { min-height:0; flex:1; overflow:auto; display:flex; flex-direction:column; }
 .asi-tree-viewport { flex:1; min-height:100px; overflow:auto; overscroll-behavior:contain; font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; }
 .asi-tree-viewport .asi-tree { display:block; }
-.asi-tree-viewport .asi-tree button { width:100%; }
+.asi-tree-viewport .asi-tree > button { width:100%; }
 .asi-context-dismiss { position:fixed; inset:0; z-index:19; background:transparent !important; cursor:default !important; }
 .asi-context-menu { position:fixed; z-index:21; display:flex; flex-direction:column; width:210px; max-height:60vh; overflow:auto; padding:5px; border:1px solid var(--asi-border); border-radius:9px; background:var(--asi-surface); color:var(--asi-ink); box-shadow:0 12px 35px #0004; font:12px/1.4 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; }
 .asi-context-menu button { display:block; width:100%; padding:8px 10px; text-align:left; border-radius:6px; }
@@ -1835,3 +1835,8 @@
 .asi-tabs > .asi-tab[data-status=conflict] .asi-tab-open > i { background:#d59a42; }
 .asi-tabs > .asi-tab[data-status=saving] .asi-tab-open > i { animation:asi-tab-saving-pulse 1s ease-in-out infinite alternate; }
 @keyframes asi-tab-saving-pulse { from { opacity:.35; } to { opacity:1; } }
+
+/* Keep the explorer's virtual rows readable in narrow Side Stage containers.
+   The legacy direct-child width rule must never size the row action button. */
+.asi-tree-viewport .asi-tree-row > .asi-tree-open { flex:1 1 0; width:auto; padding-left:min(var(--asi-tree-row-indent), 35%); }
+.asi-tree-row .asi-tree-name { color:var(--asi-ink); }
