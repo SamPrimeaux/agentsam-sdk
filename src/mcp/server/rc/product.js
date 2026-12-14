@@ -38,6 +38,7 @@ export const generateRcSigningKey = generateIssuerSigningKey;
  * @param c.signingKey        Explicit standalone key or resolveSigningKey callback (issuer-owned).
  * @param c.consentSecret     Protected HMAC CryptoKey or independent deployment secret.
  * @param c.consentStateStore Durable issue/consume adapter (required with custom OAuth store).
+ * @param c.ttl              Optional authorization-code/access/refresh token lifetimes in seconds.
  * @param c.loadProfile       ({subject, accountId}) => OIDC profile.
  * @param c.connectionStore   Runtime Protocol connection store: list({accountId}) -> rows.
  * @param c.credentialResolver Runtime Protocol credential resolver.
@@ -63,6 +64,9 @@ export async function createAgentSamRcServer(c = {}) {
     issuer: c.issuer, store, resources: [c.resource], endpoints, authorizeAccount: c.authorizeAccount,
     oidc: { service: oidcService, resource: c.resource },
     registration: { dcr: true, ...(c.dcrClientIdPrefix ? { clientIdPrefix: c.dcrClientIdPrefix } : {}), cimd: Boolean(c.cimd?.fetch), ...(c.cimd?.fetch ? { cimdOptions: { fetch: c.cimd.fetch } } : {}) },
+    // External MCP clients may hand the authorization code across browser/app surfaces.
+    // Keep it single-use and PKCE-bound while allowing the full ten-minute OAuth handoff window.
+    ttl: { code: 600, ...(c.ttl || {}) },
     ...(c.now ? { now: c.now } : {}),
   });
   holder.as = authorizationServer;

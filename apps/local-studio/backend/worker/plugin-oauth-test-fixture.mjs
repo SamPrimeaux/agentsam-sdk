@@ -98,6 +98,14 @@ export function createPluginOAuthTestFixture(options = {}) {
       flow_kind TEXT NOT NULL DEFAULT 'remote_plugin',provider_key TEXT,installation_id TEXT,
       state_format TEXT NOT NULL DEFAULT 'legacy_plugin_v1',metadata_json TEXT NOT NULL DEFAULT '{}'
     );
+    CREATE TABLE agentsam_plugin_health_checks(
+      id TEXT PRIMARY KEY DEFAULT ('plgh_' || lower(hex(randomblob(8)))),
+      plugin_id TEXT NOT NULL,plugin_key TEXT NOT NULL,account_id TEXT NOT NULL,
+      environment TEXT NOT NULL,check_kind TEXT NOT NULL,check_source TEXT NOT NULL,
+      status TEXT NOT NULL,started_at INTEGER NOT NULL,completed_at INTEGER NOT NULL,
+      latency_ms INTEGER,http_status INTEGER,provider_request_id TEXT,error_code TEXT,
+      error_message TEXT,details_json TEXT NOT NULL DEFAULT '{}',created_at INTEGER NOT NULL DEFAULT (unixepoch())
+    );
   `);
   const DB = {
     prepare(sql) {

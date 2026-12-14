@@ -22,8 +22,9 @@ test('a fresh RC callback reaches the canonical token POST before discovery and 
     const state = 's'.repeat(43), verifier = 'v'.repeat(43);
     const stateHash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(state))).toString('base64url');
     sqlite.prepare("INSERT INTO agentsam_plugins(id,plugin_key,provider_key,plugin_kind,auth_type) VALUES ('plg_rc','agentsam-rc','agentsam','mcp','oauth')").run();
+    sqlite.prepare("INSERT INTO agentsam_plugin_installations(id,account_id,plugin_id,instance_key,enabled,setup_status) VALUES ('pinst_rc','au_test','plg_rc','catalog-v1',1,'configured')").run();
     await savePluginOAuthState(env, {
-      stateHash, accountId: 'au_test', pluginId: 'plg_rc', providerKey: 'agentsam', clientId: 'agentsam_dcr_test',
+      stateHash, accountId: 'au_test', pluginId: 'plg_rc', installationId: 'pinst_rc', providerKey: 'agentsam', clientId: 'agentsam_dcr_test',
       verifier, payload: statePayload, scopes: ['terminal.read'], resourceUrl: pending.resource_url,
       redirectUri: callback, flowKind: 'remote_plugin',
     });
@@ -40,7 +41,16 @@ test('a fresh RC callback reaches the canonical token POST before discovery and 
     };
     const request = () => new Request(callback + '?state=' + state + '&code=test-fixture-code');
     await assert.rejects(completePluginOAuth(env, request(), fetcher), error => error.rcStage === 'exchange');
+    const health = sqlite.prepare('SELECT plugin_key,account_id,check_kind,check_source,status,error_code,details_json FROM agentsam_plugin_health_checks').get();
+    assert.equal(health.plugin_key, 'agentsam-rc');
+    assert.equal(health.account_id, 'au_test');
+    assert.equal(health.check_kind, 'oauth_callback');
+    assert.equal(health.check_source, 'manual');
+    assert.equal(health.status, 'unreachable');
+    assert.equal(health.error_code, 'plugin_oauth_upstream_503');
+    assert.deepEqual(JSON.parse(health.details_json), { stage: 'exchange', source_client: 'web' });
     await assert.rejects(completePluginOAuth(env, request(), fetcher), /state_invalid/);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_health_checks').get().n, 1, 'callback replay is not recorded as a second exchange attempt');
     assert.equal(fetches.length, 1);
   } finally { sqlite.close(); }
 });

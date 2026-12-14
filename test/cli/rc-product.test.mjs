@@ -20,7 +20,7 @@ function d1(sqlite) {
   };
 }
 
-async function build({ cimd = false, daemon } = {}) {
+async function build({ cimd = false, daemon, now } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   await applyPortableIdentityMigrations(sqlite, { includeOAuthServer: true });
   const t = Math.floor(Date.now() / 1000);
@@ -43,6 +43,7 @@ async function build({ cimd = false, daemon } = {}) {
   ];
   const rc = await createAgentSamRcServer({
     issuer: ORIGIN, resource: RES, db: d1(sqlite),
+    ...(now ? { now } : {}),
     authorizeAccount: async ({ actorId, accountId }) => members.has(`${actorId}:${accountId}`),
     sessions: { sessionFromRequest: async (req) => { const m = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.get('cookie') || ''); const user = m && sessions.get(m[1]); return user ? { user, sessionId: m[1] } : null; } },
     resolveAccount: async ({ user }) => user.account,
@@ -88,6 +89,36 @@ async function tokens(rc, scope) {
   assert.equal(res.status, 200);
   return { ...(await res.json()), client_id: c.reg.client_id };
 }
+
+test('authorization codes survive a delayed external client handoff', async () => {
+  let current = 1_800_000_000;
+  const { rc, sqlite } = await build({ now: () => current });
+  const c = await connect(rc, { scope: 'openid terminal.read' });
+  assert.equal(c.consentPage.status, 200);
+  const approved = await consent(rc, c);
+  assert.equal(approved.status, 302);
+  const redirect = new URL(approved.headers.get('location'));
+  const code = sqlite.prepare('SELECT expires_at, created_at FROM identity_oauth_authorization_codes').get();
+  assert.ok(code, 'approval must persist an authorization code');
+  assert.equal(code.expires_at - code.created_at, 600);
+
+  // Browser handoff delay must not invalidate a still-single-use PKCE code.
+  current += 61;
+  const exchanged = await req(rc, '/oauth/mcp/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: c.reg.client_id,
+      code: redirect.searchParams.get('code'),
+      code_verifier: c.verifier,
+      redirect_uri: CB,
+      resource: RES,
+    }),
+  });
+  assert.equal(exchanged.status, 200, await exchanged.text());
+});
+
 const rpc = (rc, token, method, params, id = 1) => req(rc, '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
 const tool = async (rc, token, name, args) => { const r = await rpc(rc, token, 'tools/call', { name, arguments: args }); const text = await r.text(); const data = text.split('\n').find((l) => l.startsWith('data:')); return JSON.parse(data ? data.slice(5) : text).result; };
 

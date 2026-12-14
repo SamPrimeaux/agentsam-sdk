@@ -44,10 +44,10 @@ function d1(sqlite) {
   return { prepare(sql) { const st = sqlite.prepare(sql); let p = []; const o = { bind(...a) { p = a; return o; }, async first() { return st.get(...p) ?? null; }, async all() { return { results: st.all(...p) }; }, async run() { const r = st.run(...p); return { success: true, meta: { changes: r.changes } }; } }; return o; }, exec: async (s) => sqlite.exec(s), batch: async () => [] };
 }
 
-async function build() {
+async function build({ now } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(HOSTED_DDL);
-  const t = Math.floor(Date.now() / 1000);
+  const t = now ? now() : Math.floor(Date.now() / 1000);
   sqlite.exec(fs.readFileSync(new URL('../migrations/1458_oauth_authorizations_expand.sql', import.meta.url), 'utf8'));
   sqlite.exec(fs.readFileSync(new URL('../migrations/1460_agentsam_rc_oauth_tenant_retirement.sql', import.meta.url), 'utf8'));
   sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('acct_a','account-a@x.test',NULL)`).run();
@@ -67,7 +67,7 @@ async function build() {
   });
   const sessions = new Map([['sess_a', { id: 'user_a', email: 'a@x.test' }], ['sess_b', { id: 'user_b', email: 'b@x.test' }]]);
   const rc = await createAgentSamRcServer({
-    issuer: ORIGIN, resource: RES, store, signingKey: await generateRcSigningKey({ kid: 'k' }), consentSecret: 'h'.repeat(48), consentStateStore: createHostedConsentStateStore(db),
+    issuer: ORIGIN, resource: RES, store, ...(now ? { now } : {}), signingKey: await generateRcSigningKey({ kid: 'k' }), consentSecret: 'h'.repeat(48), consentStateStore: createHostedConsentStateStore(db),
     dcrClientIdPrefix: 'agentsam_dcr_',
     authorizeAccount: async ({ actorId, accountId }) => !!(await db.prepare(`SELECT 1 AS ok FROM account_memberships WHERE user_id = ? AND account_id = ? AND status = 'active'`).bind(actorId, accountId).first()),
     sessions: { sessionFromRequest: async (req) => { const m = /sid=([^;]+)/.exec(req.headers.get('cookie') || ''); const user = m && sessions.get(m[1]); return user ? { user, sessionId: m[1] } : null; } },
@@ -92,6 +92,28 @@ async function flow(rc, { cookie = 'sid=sess_a', scope = 'openid terminal.read' 
 }
 const exchange = (rc, reg, code, verifier) => call(rc, '/oauth/mcp/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ grant_type: 'authorization_code', client_id: reg.client_id, code, code_verifier: verifier, redirect_uri: CB, resource: RES }) });
 const mcp = (rc, token, method = 'tools/list') => call(rc, '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }) });
+
+test('hosted adapter: ten-minute authorization codes survive a delayed client handoff', async () => {
+  let current = 1_800_000_000;
+  const { rc, sqlite } = await build({ now: () => current });
+  const { reg, verifier, done } = await flow(rc);
+  assert.equal(done.status, 302);
+  const code = new URL(done.headers.get('location')).searchParams.get('code');
+  const row = sqlite.prepare('SELECT expires_at,created_at FROM oauth_authorizations').get();
+  assert.equal(row.expires_at - row.created_at, 600);
+
+  // Simulate the browser/app handoff before the client redeems its PKCE code.
+  current += 61;
+  const response = await exchange(rc, reg, code, verifier);
+  assert.equal(response.status, 200, await response.text());
+  const tokens = await response.json();
+  assert.ok(tokens.access_token && tokens.refresh_token && tokens.id_token);
+  const authorization = sqlite.prepare('SELECT authorization_code_hash FROM oauth_authorizations').get();
+  assert.equal(authorization.authorization_code_hash, null, 'delayed code was consumed once');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM oauth_access_tokens').get().n, 1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM oauth_refresh_tokens').get().n, 1);
+  sqlite.close();
+});
 
 test('hosted adapter: full lifecycle over account-owned oauth_* tables with no portable identity tables', async () => {
   const { rc, sqlite } = await build();
