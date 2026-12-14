@@ -1687,6 +1687,9 @@ export default {
       sessionAccount,
       handlers: notifyHandlers,
       createHandlers: async ({ accountId, sourceClient } = {}) => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env, { accountId, sourceClient }) }),
+      verifyOAuthAccessToken: (token, options = {}) => verifyHostedRcAccessToken(
+        env, url.origin, token, options.resource || `${url.origin}/mcp`,
+      ),
     };
     const rcProductContext = {
       loginPath: LOGIN_PATH,
