@@ -47,6 +47,8 @@ const STANDARD_AGENT_CAPABILITIES = Object.freeze({
   batch: true,
   fast: true,
   flex: true,
+  reasoning_effort: true,
+  service_tier_adapter: true,
   ...FULL_RESPONSES_TOOLS,
 });
 

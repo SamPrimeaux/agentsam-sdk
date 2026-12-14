@@ -17,7 +17,7 @@ import {
   loadModelProviderDefinitions,
   vaultCredentialRecordsForAccount,
 } from "@inneranimalmedia/agentsam-local-shared/studio-vault";
-import { buildStudioChatBody, translateStudioChatUpstreamBody } from "./chat-upstream";
+import { applyStudioModelControls, buildStudioChatBody, translateStudioChatUpstreamBody } from "./chat-upstream";
 import { resolveDiscoveredModelExecution } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 
 const Body = z.object({
@@ -117,6 +117,10 @@ function upstreamFor(provider: string, modelId: string, apiKey: string, body: un
     });
   }
   if (id === "gemini") {
+    const geminiBody = body as {
+      messages: Array<{ role: string; content: unknown }>;
+      generationConfig?: Record<string, unknown>;
+    };
     return fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKey)}`,
       {
@@ -129,12 +133,13 @@ function upstreamFor(provider: string, modelId: string, apiKey: string, body: un
                 .filter((m) => m.role === "system").map((m) => m.content).join("\n\n"),
             }],
           },
-          contents: (body as { messages: Array<{ role: string; content: unknown }> }).messages
+          contents: geminiBody.messages
             .filter((m) => m.role !== "system")
             .map((m) => ({
               role: m.role === "assistant" ? "model" : "user",
               parts: Array.isArray(m.content) ? m.content : [{ text: String(m.content ?? "") }],
             })),
+          ...(geminiBody.generationConfig ? { generationConfig: geminiBody.generationConfig } : {}),
         }),
       },
     );
@@ -283,10 +288,10 @@ export const Route = createFileRoute("/api/chat")({
             // Same credential-specific model+reasoning contract consumed by Settings.
             const selected = resolveDiscoveredModelExecution(inventory, providerId, modelId, {
               reasoningEffort: parsed.reasoning_effort,
+              serviceTier: parsed.service_tier,
             });
             const selectedRecord = (inventory.availableModels || []).find((row: any) =>
               row.provider === providerId && (row.model_id === modelId || row.provider_model_id === modelId));
-            if (parsed.service_tier && parsed.service_tier !== "default" && (providerId !== "openai" || !selectedRecord?.service_tiers?.includes(parsed.service_tier))) throw new Error("service_tier_not_verified_for_model");
             selectedCapabilities = selectedRecord?.capabilities && typeof selectedRecord.capabilities === "object"
               ? selectedRecord.capabilities as Record<string, unknown> : {};
             credential = credentialRecords.find((row) => row.id === selected.credential_id) || null;
@@ -371,12 +376,17 @@ export const Route = createFileRoute("/api/chat")({
           maxTokens,
           messages,
         });
-        if (["meta", "openai"].includes(providerId) && parsed.reasoning_effort && parsed.reasoning_effort !== "auto") {
-          // Meta's documented Chat Completions parameter; validated against discovery above.
-          chatBody.reasoning_effort = parsed.reasoning_effort;
+        let controlledChatBody: typeof chatBody;
+        try {
+          controlledChatBody = applyStudioModelControls(providerId, chatBody, {
+            reasoningEffort: parsed.reasoning_effort,
+            serviceTier: parsed.service_tier,
+            capabilities: selectedCapabilities,
+          });
+        } catch (error) {
+          const code = error instanceof Error ? error.message : "model_control_adapter_unavailable";
+          return Response.json({ error: code }, { status: 409 });
         }
-
-        if (providerId === "openai" && parsed.service_tier && parsed.service_tier !== "default") chatBody.service_tier = parsed.service_tier;
 
         const plainHeaders = {
           "Content-Type": "text/plain; charset=utf-8",
@@ -409,7 +419,7 @@ export const Route = createFileRoute("/api/chat")({
           }
         }
 
-        const upstream = await upstreamFor(providerId, modelId, apiKey, chatBody);
+        const upstream = await upstreamFor(providerId, modelId, apiKey, controlledChatBody);
         if (!upstream) {
           return Response.json(
             { error: `unsupported_studio_provider:${providerId}` },

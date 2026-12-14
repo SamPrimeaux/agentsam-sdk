@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildStudioChatBody, translateStudioChatUpstreamBody } from "./chat-upstream.ts";
+import { applyStudioModelControls, buildStudioChatBody, translateStudioChatUpstreamBody } from "./chat-upstream.ts";
 
 describe("buildStudioChatBody", () => {
   it("uses the provider defaults without injecting temperature or top_p", () => {
@@ -52,5 +52,73 @@ describe("translateStudioChatUpstreamBody", () => {
     const out = translateStudioChatUpstreamBody("grok", base);
     assert.equal(out.max_tokens, 4200);
     assert.equal("max_completion_tokens" in out, false);
+  });
+});
+
+
+describe("applyStudioModelControls", () => {
+  const body = buildStudioChatBody({
+    model: "fixture-model",
+    stream: true,
+    maxTokens: 1000,
+    messages: [{ role: "user", content: "hello" }],
+  });
+
+  it("maps only discovered OpenAI reasoning and processing controls", () => {
+    const out = applyStudioModelControls("openai", body, {
+      reasoningEffort: "high",
+      serviceTier: "fast",
+      capabilities: { reasoning_effort: true, service_tier_adapter: true, fast: true },
+    });
+    assert.equal(out.reasoning_effort, "high");
+    assert.equal(out.service_tier, "fast");
+    assert.throws(
+      () => applyStudioModelControls("openai", body, {
+        serviceTier: "fast",
+        capabilities: { fast: false },
+      }),
+      /service_tier_adapter_unavailable/,
+    );
+  });
+
+  it("maps Meta reasoning effort without inventing a processing tier", () => {
+    const out = applyStudioModelControls("meta", body, {
+      reasoningEffort: "max",
+      capabilities: { reasoning_effort: true },
+    });
+    assert.equal(out.reasoning_effort, "max");
+    assert.equal("service_tier" in out, false);
+  });
+
+  it("maps verified Gemini thinking levels to generationConfig", () => {
+    const out = applyStudioModelControls("gemini", body, {
+      reasoningEffort: "high",
+      capabilities: { thinking: true, reasoning_effort: true },
+    });
+    assert.deepEqual(out.generationConfig, { thinkingConfig: { thinkingLevel: "HIGH" } });
+    assert.throws(
+      () => applyStudioModelControls("gemini", body, {
+        reasoningEffort: "max",
+        capabilities: { thinking: true, reasoning_effort: true },
+      }),
+      /reasoning_effort_adapter_unavailable/,
+    );
+  });
+
+  it("fails closed when a provider has no verified adapter", () => {
+    assert.throws(
+      () => applyStudioModelControls("anthropic", body, {
+        reasoningEffort: "high",
+        capabilities: {},
+      }),
+      /reasoning_effort_adapter_unavailable/,
+    );
+    assert.throws(
+      () => applyStudioModelControls("meta", body, {
+        serviceTier: "fast",
+        capabilities: { fast: true },
+      }),
+      /service_tier_adapter_unavailable/,
+    );
   });
 });
