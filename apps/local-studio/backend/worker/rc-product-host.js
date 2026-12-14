@@ -4,9 +4,8 @@
  * The product itself (authorization server, OIDC, consent, tool catalog) lives in
  * src/mcp/server/rc and knows no deployment. This module supplies only what is deployment-specific:
  * the hosted persistence adapter, the signed-in session reader, account membership, the account
- * vault and connection registry, and the Worker secrets. If the deployment secrets or the
- * protected resource are not provisioned the module declines the request, so shipping this code
- * never changes behaviour on its own.
+ * vault and connection registry. Declared public issuer routes fail closed if
+ * configuration, resource activation or protected key storage is unavailable.
  */
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
 import { createAgentSamRcServer, RC_DEFAULT_PATHS } from '../../../../src/mcp/server/rc/index.js';
@@ -23,7 +22,10 @@ const WELL_KNOWN = new Set([
   '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/.well-known/jwks.json',
 ]);
 const OAUTH_PATHS = new Set(Object.values(RC_DEFAULT_PATHS));
-const isProductPath = (p) => WELL_KNOWN.has(p) || OAUTH_PATHS.has(p);
+const retiredPaths = new Set(Object.entries(appManifest.routes || {})
+  .filter(([id]) => id === 'mcp.oauth.connect' || id.startsWith('mcp.oauth.legacy.'))
+  .map(([, route]) => route.path));
+const isProductPath = (p) => WELL_KNOWN.has(p) || OAUTH_PATHS.has(p) || retiredPaths.has(p);
 
 const clean = (v) => String(v ?? '').trim();
 const cache = new WeakMap();
@@ -96,6 +98,7 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
   const url = new URL(request.url);
   const host = declaredHost(url.origin);
   if (!isProductPath(url.pathname) || !host) return null;
+  if (retiredPaths.has(url.pathname)) return Response.json({ error:'legacy_authorization_retired' }, { status:410, headers:{ 'cache-control':'no-store' } });
   // These paths belong to the configured issuer. Never fall through to the
   // legacy token exchange on missing configuration, inactive resource, or error.
   if (!env?.DB || !configured(env)) return unavailable();
@@ -113,7 +116,7 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
     // registration is required and no OAuth routes are served while inactive.
     const key = await manager.resolve({ provisionIfMissing: true });
     if (Number(resource.is_active) !== 1) return unavailable();
-    const revision = JSON.stringify(key.publicJwks);
+    const revision = JSON.stringify([key.revision, key.publicJwks]);
     let byOrigin = cache.get(env.DB);
     if (!byOrigin) { byOrigin = new Map(); cache.set(env.DB, byOrigin); }
     let entry = byOrigin.get(origin);

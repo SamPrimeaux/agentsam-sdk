@@ -4,7 +4,6 @@
  * Only trusted deployment code may call provision/rotate; never expose these
  * operations as ordinary OAuth or MCP tools.
  */
-const enc = new TextEncoder();
 const kid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
 function publicOf(key) {
   const { kty, n, e } = key.privateJwk || {};

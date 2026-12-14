@@ -1689,9 +1689,8 @@ export default {
     };
     const mcpFetch = createStudioMcpFetch({ origin: url.origin, env, routes: mcpRoutes, context: mcpContext });
     mcpContext.mcpFetch = mcpFetch;
-    // Standalone Remote Control product (account OAuth + OIDC + consent). It declines until the
-    // deployment secrets and a registered resource exist, so the legacy adapter keeps serving
-    // in-app plugin dispatch (createStudioMcpFetch) and any not-yet-migrated deployment.
+    // Declared RC public issuer routes fail closed until configured and active.
+    // The legacy in-app dispatch adapter is separate from this public HTTP boundary.
     const rcProductResponse = await handleAgentSamRcProduct(request, env, {
       loginPath: LOGIN_PATH,
       readSession: (req) => createIdentityService({ adapter: createCloudflareD1Adapter(env.DB), app: APP, routeRegistry: ROUTE_REGISTRY }).sessionFromRequest(req),

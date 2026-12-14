@@ -125,3 +125,32 @@ No CORS rule is required for terminal output. The Worker uses the R2 binding ser
 In the current reference deployment, R2 is the object store for terminal output and D1 stores small job metadata and the object reference. Other deployments must explicitly configure supported storage adapters rather than rely on these particular resources. Every job writes to a unique object key, so concurrent jobs do not contend on a shared object name. Output is bounded to 1 MiB per job in this implementation and retrieved in 12,000-character pages (maximum 16,000).
 
 This is a sensible first production architecture for 100+ accounts, but concurrency is not certified by unit tests. Before a broad customer rollout, run a 100-concurrent-job test covering Worker memory, D1 write latency/queueing, machine tunnel behavior, R2 upload/retrieval, retries and output expiry. D1 is single-threaded per database, so its query latency—not R2 object storage—is the part to watch most closely under burst load.
+
+
+## Managed issuer security (reference host)
+
+The issuer, not a plugin installation, owns OIDC signing keys. The hosted
+adapter explicitly selects the existing `env_secrets` registry's encrypted
+record lane; the keyring is sealed with an issuer/deployment/purpose-separated
+AES-GCM key derived from the deployment's existing vault root. The ordinary
+user/provider credential resolver must not unwrap or administer these records.
+No RC-specific Worker secret or binding is needed. The configured reference
+host provisions its registered issuer keyring idempotently; inactive resources
+return 503 and do not advertise or issue credentials. A missing or invalid
+configuration cannot fall back to legacy public OAuth. Retired public OAuth
+aliases return 410.
+
+Consent uses a purpose-separated HMAC key and durable one-time state in
+the existing OAuth transaction store. No session credential is put in the
+browser ticket. A ticket binds the actor, session, selected account, issuer,
+resource, client and exact permissions.
+
+Standalone deployments supply their own protected key-store adapter (read,
+create-if-absent, compare-and-swap replace) or signer through the portable
+`identity/oauth/issuer-keys` contract. Keep key storage deployment-owned and
+independent. Rotation is an explicit trusted operation, using the expected
+active key ID and retaining prior public keys. No public rotation endpoint is
+introduced; operator rotation wiring must use the existing authorized
+administration plane. Do not run the retired RC-specific secret provisioning
+script. The private-key storage adapter and full hosted release must be
+validated before resource activation.
