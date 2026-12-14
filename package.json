@@ -115,6 +115,7 @@
     "./eval": "./src/eval/index.js",
     "./mcp": "./src/mcp/index.js",
     "./mcp/server": "./src/mcp/server/index.js",
+    "./mcp/server/compose": "./src/mcp/server/compose.js",
     "./mcp/server/workspace": "./src/mcp/server/workspace.js",
     "./mcp/server/account-workspace-policy": "./src/mcp/server/account-workspace-policy.js",
     "./context/result-policy-schema": "./protocol/context/result-policy.schema.json",
