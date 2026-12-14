@@ -278,9 +278,10 @@ export async function applyGitHubInstallationWebhook({
   scope.github_app_installations_synced_at = now;
 
   const activeCount = installations.filter(item => item.status === "active").length;
-  const healthStatus = activeCount > 0 ? "healthy" : "degraded";
-  const errorCode = activeCount > 0 ? null : "github_app_installation_unavailable";
-  const errorMessage = activeCount > 0
+  const providerEnabled = Number(row.enabled) === 1;
+  const healthStatus = !providerEnabled ? "disabled" : activeCount > 0 ? "healthy" : "degraded";
+  const errorCode = !providerEnabled || activeCount > 0 ? null : "github_app_installation_unavailable";
+  const errorMessage = !providerEnabled || activeCount > 0
     ? null
     : "No active GitHub App installation is currently associated with this connection.";
   await DB.prepare(`
