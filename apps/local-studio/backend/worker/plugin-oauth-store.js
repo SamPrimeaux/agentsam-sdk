@@ -546,9 +546,9 @@ export async function revokePluginOAuthGrant(env, accountId, installationId) {
   ).bind(timestamp,timestamp,grant.id,accountId).run();
   await env.DB.prepare(
     `UPDATE agentsam_plugin_installations
-     SET secret_ref=NULL,
+     SET secret_ref=NULL,enabled=0,composer_visible=0,
          setup_status=CASE WHEN COALESCE(CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,0)=1 THEN 'disabled' ELSE 'unconfigured' END,
-         health_status='unknown',last_error_code=NULL,last_error_message=NULL,
+         health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,last_error_code=NULL,last_error_message=NULL,
          consecutive_failures=0,updated_at=?
      WHERE id=? AND account_id=?`,
   ).bind(timestamp,installationId,accountId).run();
