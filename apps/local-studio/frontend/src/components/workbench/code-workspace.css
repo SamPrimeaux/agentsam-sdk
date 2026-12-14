@@ -583,15 +583,6 @@
   }
 }
 
-/* Shared model-effort control used by Chat, Work and Code composers. */
-.code-gauge-controls { display:flex; flex-direction:column; gap:12px; padding:10px 12px; border-bottom:1px solid var(--nav-border,var(--border)); }
-.code-gauge-heading { display:flex; align-items:center; justify-content:center; gap:8px; font-size:14px; font-weight:600; }
-.code-gauge-heading span { color:var(--nav-muted,var(--muted-foreground)); font-weight:400; }
-.code-gauge-controls input[type=range] { width:100%; accent-color:var(--nav-accent,var(--primary)); }
-.code-gauge-advanced { display:flex; flex-direction:column; gap:12px; }
-.code-gauge-advanced label { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-.code-gauge-advanced select { background:var(--nav-surface,var(--muted)); color:var(--nav-text,var(--foreground)); padding:6px; border-radius:6px; }
-
 @media (max-width:900px) {
   .code-workspace__header { display:none; }
 }
