@@ -81,7 +81,8 @@ export function createAuthorizingMcpHandler(manifest, {
         return json({ ok: true, name: manifest.name, version: manifest.version, auth: 'oauth', oidc: Boolean(oidcService), tool_count: manifest.tools.length });
       }
       if (method === 'GET' && path === '/.well-known/oauth-authorization-server') return json(await authorizationServer.metadata());
-      if (method === 'GET' && path === manifest.auth.protected_resource_metadata) {
+      if (method === 'GET' && (path === manifest.auth.protected_resource_metadata ||
+        path === '/.well-known/oauth-protected-resource' + new URL(resource).pathname)) {
         return json(protectedResourceMetadata(manifest, { MCP_AUTH_ISSUER: issuer, MCP_RESOURCE_AUDIENCE: resource }));
       }
       if (oidcService) {

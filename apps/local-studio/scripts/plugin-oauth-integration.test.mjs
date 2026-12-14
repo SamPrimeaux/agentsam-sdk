@@ -167,7 +167,7 @@ test('AgentSam RC requests dynamic read/write capability scopes and persists onl
   const defaults=['platform.read','terminal.read','file.read'];
   const readOnly=mockFetcher({metadata:rc,scopesSupported:supported,defaultScopes:defaults});
   const readStarted=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},readOnly.fetcher);
-  assert.deepEqual(new URL(readStarted.authorize_url).searchParams.get('scope').split(' '),supported);
+  assert.deepEqual(new URL(readStarted.authorize_url).searchParams.get('scope').split(' '),defaults);
 
   const elevated=mockFetcher({
     metadata:rc,scopesSupported:supported,defaultScopes:defaults,

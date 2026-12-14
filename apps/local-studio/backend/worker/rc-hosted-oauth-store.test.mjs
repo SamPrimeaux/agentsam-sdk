@@ -145,3 +145,31 @@ test('hosted adapter: withdrawn membership, unconsented actors and revocation ar
   sqlite.prepare("UPDATE account_memberships SET status='revoked'").run();
   assert.equal((await mcp(rc, t2.access_token)).status, 401, 'membership withdrawn after issuance');
 });
+
+test('RC discovery defaults to machine listing only on both metadata routes', async () => {
+  const { rc, sqlite } = await build();
+  for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
+    const metadata = await (await call(rc, path)).json();
+    assert.deepEqual(metadata.default_scopes, ['terminal.read']);
+    assert.deepEqual(metadata.scopes_supported, ['terminal.read', 'terminal.execute']);
+  }
+  sqlite.close();
+});
+
+test('terminal-only plugin grant binds actor, account, resource, client and scopes without OIDC', async () => {
+  const { verifyRcPluginBinding } = await import('./rc-product-host.js');
+  const { rc, sqlite } = await build();
+  const { reg, verifier, done } = await flow(rc, { scope: 'terminal.read' });
+  const code = new URL(done.headers.get('location')).searchParams.get('code');
+  const tok = await (await exchange(rc, reg, code, verifier)).json();
+  const pending = { account_id: 'acct_a', client_id: reg.client_id, resource_url: RES };
+  const verify = (overrides, scopes = ['terminal.read']) => verifyRcPluginBinding(
+    rc.authorizationServer, ORIGIN, tok.access_token, { ...pending, ...overrides }, scopes);
+  assert.deepEqual(await verify({}), ['terminal.read']);
+  for (const invalid of [{ account_id: 'user_a' }, { client_id: 'wrong' }, { resource_url: RES + '/other' }]) {
+    await assert.rejects(verify(invalid), /plugin_oauth_identity_mismatch/);
+  }
+  await assert.rejects(verify({}, ['terminal.execute']), /plugin_oauth_identity_mismatch/);
+  assert.equal((await mcp(rc, tok.access_token)).status, 200);
+  sqlite.close();
+});
