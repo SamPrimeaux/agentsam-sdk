@@ -438,6 +438,16 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
     const results=await env.DB.batch(statements);
     const finalChanges=Number(results?.[results.length-1]?.meta?.changes??results?.[results.length-1]?.changes??0);
     if(finalChanges!==1)fail('plugin_oauth_state_cancelled');
+    await env.DB.prepare(`INSERT INTO agentsam_plugin_health_checks (
+        plugin_id,plugin_key,account_id,environment,check_kind,check_source,status,
+        started_at,completed_at,latency_ms,details_json
+      ) SELECT p.id,p.plugin_key,?,'production','mcp_ping','manual',?,?,?,?,?
+      FROM agentsam_plugins p WHERE p.id=?`).bind(
+        pending.account_id,healthStatus,Math.floor(healthStartedAtMs/1000),now(),
+        Math.max(0,Date.now()-healthStartedAtMs),
+        JSON.stringify({tool_count:listed.length,granted_scopes:scopes,resource_url:pending.resource_url}),
+        pending.plugin_id
+      ).run().catch(()=>null);
   }catch(error){
     await revokePluginOAuthGrant(env,pending.account_id,installed.installation_id).catch(()=>null);
     throw error;
