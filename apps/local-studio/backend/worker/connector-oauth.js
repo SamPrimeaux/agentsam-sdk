@@ -626,7 +626,7 @@ export async function resolveGithubConnectorAccess(env,userId,account,options={}
   try { row = await getPluginOAuthGrantByProviderAccount(env,userId,"github",account,{pluginKey:"github"}); }
   catch { return {ok:false,code:"github_oauth_storage_unavailable"}; }
   if (!row) return {ok:false,code:"github_oauth_required"};
-  if (Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled") {
+  if (options.allowDisabled !== true && (Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled")) {
     return {ok:false,code:"github_oauth_connection_disabled"};
   }
   if (!isStudioGithubGrant(row,clientCreds(env,def).id)) {
