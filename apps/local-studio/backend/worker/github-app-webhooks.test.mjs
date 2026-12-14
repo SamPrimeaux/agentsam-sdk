@@ -545,6 +545,30 @@ test("an App installation snapshot maps signed deliveries while provider tools r
   assert.equal(plugin.health_status, "disabled");
 });
 
+test("GitHub installation lifecycle updates the App snapshot without enabling provider tools", async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled' WHERE id='pinst_github_test'").run();
+  const body = JSON.stringify(installationPayload("new_permissions_accepted"));
+  const response = await handleGitHubAppWebhook(
+    webhookRequest("installation", "delivery-disabled-installation", body, await signBody(body)),
+    webhookEnv(DB),
+  );
+  assert.equal(response.status, 200);
+  const event = await response.json();
+  assert.equal(event.status, "processed");
+  const plugin = sqlite.prepare(
+    "SELECT enabled,setup_status,health_status,resource_scope_json FROM agentsam_plugin_installations WHERE id='pinst_github_test'",
+  ).get();
+  assert.equal(plugin.enabled, 0);
+  assert.equal(plugin.setup_status, "disabled");
+  assert.equal(plugin.health_status, "disabled");
+  const snapshot = JSON.parse(plugin.resource_scope_json).github_app_installations[0];
+  assert.equal(snapshot.id, APP_INSTALLATION_ID);
+  assert.equal(snapshot.permissionsStatus, undefined);
+  assert.equal(snapshot.permissions_status, "accepted");
+});
+
 test("a failed delivery can be replayed once through the existing receiver", async t => {
   const { sqlite, DB } = fixture();
   t.after(() => sqlite.close());
