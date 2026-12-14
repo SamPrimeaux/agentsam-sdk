@@ -279,7 +279,7 @@ function TerminalViewport({ sessionId }: { sessionId: string }) {
         <div className="font-medium">{session?.state === "exited" ? "Shell exited" : "Terminal disconnected"}</div>
         <div className="truncate text-muted-foreground" title={session?.error}>{session?.runtimeLabel || session?.lane}{session?.error ? ` · ${session.error}` : ""}</div>
       </div>
-      <Button size="sm" variant="outline" onClick={() => void retrySharedTerminal(sessionId)}><RotateCw className="size-3.5" /> Retry</Button>
+      <Button size="sm" variant="outline" onClick={() => void retrySharedTerminal(sessionId, hostRef.current, () => projectRef.current)}><RotateCw className="size-3.5" /> Retry</Button>
     </div>}
     {session?.state === "connecting" && <div role="status" className="shrink-0 border-b border-border px-3 py-2 text-xs text-muted-foreground">Connecting to {session.runtimeLabel || session.lane}…</div>}
     <div
