@@ -59,37 +59,45 @@ function isIgnorableMigrationError(err) {
   );
 }
 
-async function runSql(db, sql) {
-  if (typeof db.exec === 'function') {
-    try {
-      db.exec(sql);
-      return;
-    } catch (err) {
-      // Multi-statement exec may fail mid-file on duplicate ALTER; fall through to statements.
-      if (!isIgnorableMigrationError(err) && !/alter table/i.test(sql)) throw err;
-    }
-  }
+/** D1 bindings are asynchronous and their exec() takes one statement per line, not SQL scripts. */
+function isD1Like(db) {
+  return typeof db.batch === 'function' && typeof db.prepare === 'function';
+}
+
+function splitStatements(sql) {
   // Remove full-line SQL comments before splitting. A semicolon inside a comment
   // must not become a phantom statement (notably the scope migration's prose).
-  const stripped = sql
+  return sql
     .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/^\s*--[^\n]*$/gm, '');
-  const statements = stripped
+    .replace(/^\s*--[^\n]*$/gm, '')
     .split(';')
     .map((statement) => statement.trim())
     .filter(Boolean);
-  for (const statement of statements) {
+}
+
+async function runStatements(db, sql) {
+  for (const statement of splitStatements(sql)) {
     try {
-      if (typeof db.exec === 'function' && !db.prepare) {
-        db.exec(statement);
-      } else {
-        await db.prepare(statement).run();
-      }
+      if (typeof db.prepare === 'function') await db.prepare(statement).run();
+      else await db.exec(statement);
     } catch (err) {
       if (isIgnorableMigrationError(err)) continue;
       throw err;
     }
   }
+}
+
+async function runSql(db, sql) {
+  // D1 (and any async binding): always one awaited prepared statement at a time, in order.
+  if (isD1Like(db) || typeof db.exec !== 'function') return runStatements(db, sql);
+  try {
+    await db.exec(sql);
+    return;
+  } catch (err) {
+    // A script may stop mid-file on a duplicate ALTER; finish it statement by statement.
+    if (!isIgnorableMigrationError(err) && !/alter table/i.test(sql)) throw err;
+  }
+  await runStatements(db, sql);
 }
 
 /**

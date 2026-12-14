@@ -90,3 +90,56 @@ test('package runner: finishes a partially applied 010 without losing rows', asy
   assert.deepEqual({ ...row }, { token_hash: 'h', account_id: null, resource_id: null });
   assert.ok(db.prepare(`SELECT 1 FROM sqlite_master WHERE name='idx_identity_oauth_access_tokens_resource'`).get());
 });
+
+// Minimal asynchronous D1-shaped binding over node:sqlite: every call resolves on a later tick,
+// exec() takes ONE statement, and the log records the order work actually ran.
+function asyncD1(sqlite, { failOn } = {}) {
+  const log = [];
+  const tick = () => new Promise((r) => setTimeout(r, 1));
+  const run = async (sql) => {
+    await tick();
+    if (failOn && failOn.test(sql)) throw new Error('d1_forced_failure');
+    log.push(sql.trim().split(/\s+/).slice(0, 3).join(' '));
+    sqlite.exec(sql);
+  };
+  return {
+    log,
+    prepare: (sql) => ({ run: () => run(sql), bind() { return this; } }),
+    exec: (sql) => { if (/;\s*\S/.test(sql.trim())) return Promise.reject(new Error('d1_exec_single_statement_only')); return run(sql); },
+    batch: async (stmts) => { for (const s of stmts) await s.run(); },
+  };
+}
+
+test('async D1 binding: pack applies in order, statement by statement', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  const d1 = asyncD1(sqlite);
+  await applyPortableIdentityMigrations(d1, { includeOAuthServer: true });
+  assert.ok(cols(sqlite, 'identity_oauth_access_tokens').includes('resource_id'));
+  const iCore = d1.log.findIndex((l) => /identity_users|CREATE TABLE IF NOT EXISTS identity_schema_meta/.test(l));
+  const i010 = d1.log.findIndex((l) => l === 'ALTER TABLE identity_oauth_clients');
+  assert.ok(iCore >= 0 && i010 > iCore, 'core before 010');
+});
+
+test('async D1 binding: a rejected statement rejects the runner and stops later files', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  const d1 = asyncD1(sqlite, { failOn: /registered_scope/ });
+  await assert.rejects(applyPortableIdentityMigrations(d1, { includeOAuthServer: true }), /d1_forced_failure/);
+  assert.equal(sqlite.prepare(`SELECT 1 FROM sqlite_master WHERE name='idx_identity_oauth_clients_method'`).get(), undefined);
+});
+
+test('async D1 binding: reapplying an applied or interrupted 010 converges', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  const d1 = asyncD1(sqlite);
+  await applyPortableIdentityMigrations(d1, { includeOAuthServer: true });
+  await applyPortableIdentityMigrations(d1, { includeOAuthServer: true });
+  sqlite.exec('DROP INDEX idx_identity_oauth_grants_account_client');
+  sqlite.exec('ALTER TABLE identity_oauth_refresh_tokens DROP COLUMN resource_id');
+  await applyPortableIdentityMigrations(d1, { includeOAuthServer: true });
+  assert.ok(cols(sqlite, 'identity_oauth_refresh_tokens').includes('resource_id'));
+  assert.ok(sqlite.prepare(`SELECT 1 FROM sqlite_master WHERE name='idx_identity_oauth_grants_account_client'`).get());
+});
+
+test('exec-only async target: exec is awaited and its rejection is not swallowed', async () => {
+  const target = { exec: () => new Promise((_, rej) => setTimeout(() => rej(new Error('async_exec_failed')), 1)) };
+  await assert.rejects(applyPortableIdentityMigrations(target, {}), /async_exec_failed/);
+});
