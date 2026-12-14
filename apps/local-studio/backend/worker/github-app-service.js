@@ -546,9 +546,9 @@ export async function syncGitHubWebhookRegistration(env, accountId, appInfo) {
 }
 
 export async function syncGitHubAppInstallations({ env, accountId, pluginInstallationId = '', userAccessToken = '', fetchImpl = fetch, now = Math.floor(Date.now() / 1000) }) {
-  const rows = await loadGitHubPluginInstallation(env, accountId, pluginInstallationId);
+  const rows = await loadGitHubPluginInstallation(env, accountId, pluginInstallationId, { includeDisabled: true });
   if (!rows.length) {
-    throw new GitHubAppError('github_plugin_installation_missing', 'No connected GitHub plugin installation exists for this AgentSam account', 409);
+    throw new GitHubAppError('github_plugin_installation_missing', 'No connected GitHub provider grant exists for this AgentSam account', 409);
   }
   const row = rows[0];
   const identity = await getGitHubUserIdentity(userAccessToken, fetchImpl);
