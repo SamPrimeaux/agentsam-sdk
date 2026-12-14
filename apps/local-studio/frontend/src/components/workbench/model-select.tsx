@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from "react";
 import "./model-select.css";
-import { AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronRight, Cpu, Gauge, RefreshCw, RotateCcw, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, ChevronDown, ChevronRight, Cpu, Gauge, RefreshCw, RotateCcw, Search, Zap } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -78,6 +78,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<PickerView>(gauge ? "controls" : "models");
   const [pendingControl, setPendingControl] = useState<PendingModelControl | null>(null);
+  const [modelQuery, setModelQuery] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -146,7 +147,21 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
     () => (inventory?.availableModels || []).filter((model) => model.chat_eligible !== true),
     [inventory],
   );
-  const groups = useMemo(() => groupModels(eligibleModels), [eligibleModels]);
+  const filteredModels = useMemo(() => {
+    const query = modelQuery.trim().toLowerCase();
+    if (!query) return eligibleModels;
+    return eligibleModels.filter(model => [
+      model.label, model.model_id, model.provider, providerLabels.get(model.provider),
+    ].some(value => String(value || "").toLowerCase().includes(query)));
+  }, [eligibleModels, modelQuery, providerLabels]);
+  const filteredOtherModels = useMemo(() => {
+    const query = modelQuery.trim().toLowerCase();
+    if (!query) return otherModels;
+    return otherModels.filter(model => [
+      model.label, model.model_id, model.provider, providerLabels.get(model.provider),
+    ].some(value => String(value || "").toLowerCase().includes(query)));
+  }, [otherModels, modelQuery, providerLabels]);
+  const groups = useMemo(() => groupModels(filteredModels), [filteredModels]);
   const defaultModel = useMemo(() => preferredChatModel(eligibleModels), [eligibleModels]);
   const providerLabels = useMemo(
     () => new Map((inventory?.providers || []).map((provider) => [provider.id, provider.label])),
@@ -246,6 +261,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
     setModelSelectionMode(mode);
     setModelSelection(next);
     setPendingControl(null);
+    setModelQuery("");
     if (mode === "manual" && next.provider && next.model_id) void persistEffectiveModelSelection(next);
   };
 
@@ -258,6 +274,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
         if (!nextOpen) {
           setShowOther(false);
           setPendingControl(null);
+          setModelQuery("");
         }
       }}
     >
@@ -325,6 +342,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
                   onClick={event => {
                     event.preventDefault();
                     event.stopPropagation();
+                    setModelQuery("");
                     setView("models");
                   }}
                 >
@@ -404,7 +422,10 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
               <label className="as-model-processing">
                 <span>Processing</span>
                 <select aria-label="Processing tier" value={tier} onChange={event => setTier(event.target.value)}>
-                  {["default", ...otherTiers].map(value => <option key={value} value={value}>{tierLabel(value)}</option>)}
+                  {["default", ...otherTiers].map(value => {
+                    const option = tierOptions.find(item => item.value === value);
+                    return <option key={value} value={value}>{option?.label || tierLabel(value)}</option>;
+                  })}
                 </select>
               </label>
             ) : null}
@@ -479,8 +500,21 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
               </div>
             ) : null}
 
+            <div className="relative px-2 pb-2">
+              <Search className="pointer-events-none absolute left-4 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <input
+                type="search"
+                value={modelQuery}
+                onChange={event => setModelQuery(event.target.value)}
+                onKeyDown={event => event.stopPropagation()}
+                aria-label="Find a model"
+                placeholder="Find a model…"
+                className="h-8 w-full rounded-md border border-border/80 bg-background/60 pl-8 pr-2 text-xs text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-primary"
+              />
+            </div>
+
             <div className="max-h-[320px] min-h-0 overflow-y-auto overscroll-contain pr-1">
-              {eligibleModels.length ? (
+              {filteredModels.length ? (
                 <>
                   <DropdownMenuItem
                     onSelect={() => {
@@ -529,7 +563,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
                 </div>
               ))}
 
-              {otherModels.length ? (
+              {filteredOtherModels.length ? (
                 <>
                   <DropdownMenuSeparator />
                   <button
@@ -541,16 +575,19 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
                       setShowOther(value => !value);
                     }}
                   >
-                    <span>Other model types ({otherModels.length})</span>
+                    <span>Other model types ({filteredOtherModels.length})</span>
                     <ChevronDown className={cn("size-3 transition-transform", showOther && "rotate-180")} />
                   </button>
-                  {showOther ? otherModels.map(item => (
+                  {showOther ? filteredOtherModels.map(item => (
                     <div key={`${item.provider}:${item.model_id}`} className="px-2 py-1.5 text-xs opacity-75">
                       <div className="truncate text-foreground">{item.label || `${item.provider}:${item.model_id}`}</div>
                       <div className="truncate text-[10px] text-muted-foreground">{eligibilityLabel(item.eligibility_reason)}</div>
                     </div>
                   )) : null}
                 </>
+              ) : null}
+              {modelQuery.trim() && !filteredModels.length && !filteredOtherModels.length ? (
+                <div className="px-2 py-4 text-center text-xs text-muted-foreground">No matching models</div>
               ) : null}
             </div>
           </>
