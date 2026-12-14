@@ -465,25 +465,14 @@ export async function savePluginOAuthGrant(env, input = {}) {
   await env.DB.prepare(
     `UPDATE agentsam_plugin_installations
      SET secret_ref=?,
-         enabled=CASE WHEN COALESCE(
-           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-           0
-         )=1 THEN 0 ELSE 1 END,
-         composer_visible=CASE WHEN COALESCE(
-           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-           0
-         )=1 THEN composer_visible ELSE 1 END,
-         setup_status=CASE
-           WHEN COALESCE(
-             CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-             0
-           )=1 THEN 'disabled' ELSE 'connected' END,
+         config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
+         enabled=1,composer_visible=COALESCE(?,1),setup_status='connected',
          resource_scope_json=?,health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,
          consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=?
      WHERE id=? AND account_id=? AND plugin_id=?`,
   ).bind(
-    'plugin-oauth-grant:' + stored.id,JSON.stringify(resourceScope),timestamp,
-    installationId,accountId,pluginId,
+    'plugin-oauth-grant:' + stored.id,Number(installation.plugin_composer_visible ?? 1),
+    JSON.stringify(resourceScope),timestamp,installationId,accountId,pluginId,
   ).run();
   return getPluginOAuthGrant(env,accountId,installationId);
 }
