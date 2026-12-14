@@ -449,7 +449,7 @@ export async function savePluginOAuthGrant(env, input = {}) {
     clean(input.providerAccountId) || null,clean(input.clientId) || null,
     clean(input.resourceUrl) || null,clean(input.issuerUrl) || null,ciphertext,GRANT_FORMAT,
     JSON.stringify(scopes),Number.isFinite(expiresAt) ? expiresAt : null,
-    Number(existing?.connected_at || timestamp),timestamp,JSON.stringify(metadata),
+    timestamp,timestamp,JSON.stringify(metadata),
   ).run();
   const stored = await env.DB.prepare(
     'SELECT id FROM agentsam_plugin_oauth_grants WHERE installation_id=? LIMIT 1',
