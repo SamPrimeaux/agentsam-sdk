@@ -44,12 +44,13 @@ export function generateTicketCreateSql({
   description = null,
   status = 'active',
   statusReason = null,
-  project = 'inneranimalmedia',
+  project = 'General',
+  projectId = null,
+  planId = null,
   subsystem = null,
   priority = 'P2',
   docPath = null,
   surface = 'platform',
-  accountIdForTicket = accountId,
   repositoryId = null,
   ownerRef = null,
   source = 'agentsam_sdk',
@@ -68,21 +69,24 @@ export function generateTicketCreateSql({
   statements.push(`INSERT INTO agentsam_tickets (
   id, title, description, status, status_reason, project, subsystem,
   priority, doc_path, surface, dedup_key, agent_run_id, owner_ref, source,
-  account_id, repository_id, created_at, updated_at, closed_at
+  account_id, repository_id, project_id, plan_id, created_at, updated_at, closed_at
 ) VALUES (
   ${sqlText(ticketId)}, ${sqlText(tTitle.slice(0, 240))}, ${sqlText(description)}, ${sqlText(status)},
   ${sqlText(statusReason)}, ${sqlText(project)}, ${sqlText(subsystem)}, ${sqlText(priority)},
   ${sqlText(docPath)}, ${sqlText(surface)}, ${sqlText(dedupKey)}, ${sqlText(runId || null)},
   ${sqlText(ownerRef)}, ${sqlText(source)},
-  ${sqlText(accountIdForTicket)}, ${sqlText(repositoryId)},
+  ${sqlText(account)}, ${sqlText(repositoryId)}, ${sqlText(projectId)}, ${sqlText(planId)},
   ${sqlInt(now)}, ${sqlInt(now)}, ${status === 'shipped' || status === 'abandoned' ? sqlInt(now) : 'NULL'}
 );`);
 
   statements.push(`INSERT INTO agentsam_ticket_events (
-  id, ticket_id, event_type, from_status, to_status, detail, actor_type, created_at
+  id, ticket_id, event_type, from_status, to_status, detail, actor_type, actor_id, created_at,
+  account_id, repository_id, project_id, plan_id, payload_json, schema_version
 ) VALUES (
   'tke_' || lower(hex(randomblob(8))), ${sqlText(ticketId)}, 'status_change', NULL, ${sqlText(status)},
-  'created', 'agentsam_sdk', ${sqlInt(now)}
+  'created', 'agentsam_sdk', ${sqlText(account)}, ${sqlInt(now)},
+  ${sqlText(account)}, ${sqlText(repositoryId)}, ${sqlText(projectId)}, ${sqlText(planId)},
+  '{}', 'agentsam.ticket-event.v1'
 );`);
 
   return {
@@ -103,6 +107,8 @@ export function generateTicketActivationSql({
   ticketId,
   agentRunId = null,
   statusReason = null,
+  repositoryId = null,
+  planId = null,
   now = Math.floor(Date.now() / 1000),
 }) {
   const account = clean(accountId);
@@ -118,13 +124,18 @@ export function generateTicketActivationSql({
   agent_run_id = COALESCE(${sqlText(runId || null)}, agent_run_id),
   updated_at = ${sqlInt(now)},
   closed_at = NULL
-WHERE id = ${sqlText(tid)};`,
+WHERE id = ${sqlText(tid)} AND account_id = ${sqlText(account)}
+  ${clean(repositoryId) ? `AND repository_id = ${sqlText(repositoryId)}` : ''}
+  ${clean(planId) ? `AND plan_id = ${sqlText(planId)}` : ''};`,
     `INSERT INTO agentsam_ticket_events (
-  id, ticket_id, event_type, from_status, to_status, detail, actor_type, created_at
-) VALUES (
-  'tke_' || lower(hex(randomblob(8))), ${sqlText(tid)}, 'status_change', 'backlog', 'active',
-  'activated', 'agentsam_sdk', ${sqlInt(now)}
-);`,
+  id, ticket_id, event_type, from_status, to_status, detail, actor_type, actor_id, created_at,
+  account_id, repository_id, project_id, plan_id, payload_json, schema_version
+) SELECT 'tke_' || lower(hex(randomblob(8))),t.id,'status_change','backlog','active',
+  'activated','agentsam_sdk',${sqlText(account)},${sqlInt(now)},t.account_id,t.repository_id,t.project_id,t.plan_id,
+  '{}','agentsam.ticket-event.v1' FROM agentsam_tickets t
+  WHERE t.id=${sqlText(tid)} AND t.account_id=${sqlText(account)}
+  ${clean(repositoryId) ? `AND t.repository_id = ${sqlText(repositoryId)}` : ''}
+  ${clean(planId) ? `AND t.plan_id = ${sqlText(planId)}` : ''};`,
   ];
 
   return {
@@ -138,13 +149,18 @@ WHERE id = ${sqlText(tid)};`,
  * Generate SQL to close a ticket (shipped/blocked/abandoned) and finish its agent run.
  */
 export function generateTicketCloseSql({
+  accountId,
+  repositoryId = null,
+  planId = null,
   ticketId,
   status = 'shipped',
   statusReason = null,
   linkedCommit = null,
   now = Math.floor(Date.now() / 1000),
 }) {
+  const account = clean(accountId);
   const tid = clean(ticketId);
+  if (!account) throw new Error('account_id_required');
   if (!tid) throw new Error('ticket_id_required');
   const runStatus = status === 'abandoned' || status === 'blocked' ? 'failed' : 'completed';
 
@@ -155,19 +171,24 @@ export function generateTicketCloseSql({
   linked_commit = COALESCE(${sqlText(linkedCommit)}, linked_commit),
   closed_at = ${status === 'shipped' || status === 'abandoned' ? sqlInt(now) : 'closed_at'},
   updated_at = ${sqlInt(now)}
-WHERE id = ${sqlText(tid)};`,
+WHERE id = ${sqlText(tid)} AND account_id = ${sqlText(account)}
+  ${clean(repositoryId) ? `AND repository_id = ${sqlText(repositoryId)}` : ''}
+  ${clean(planId) ? `AND plan_id = ${sqlText(planId)}` : ''};`,
     `UPDATE agentsam_agent_run SET
   status = ${sqlText(runStatus)},
   completed_at_unix = ${sqlInt(now)},
   updated_at_unix = ${sqlInt(now)}
-WHERE id = (SELECT agent_run_id FROM agentsam_tickets WHERE id = ${sqlText(tid)})
+WHERE id = (SELECT agent_run_id FROM agentsam_tickets WHERE id = ${sqlText(tid)} AND account_id = ${sqlText(account)})
   AND status = 'running';`,
     `INSERT INTO agentsam_ticket_events (
-  id, ticket_id, event_type, from_status, to_status, detail, commit_sha, actor_type, created_at
-) VALUES (
-  'tke_' || lower(hex(randomblob(8))), ${sqlText(tid)}, 'status_change', 'active', ${sqlText(status)},
-  ${sqlText(statusReason || `marked_${status}`)}, ${sqlText(linkedCommit)}, 'agentsam_sdk', ${sqlInt(now)}
-);`,
+  id, ticket_id, event_type, from_status, to_status, detail, commit_sha, actor_type, actor_id, created_at,
+  account_id, repository_id, project_id, plan_id, payload_json, schema_version
+) SELECT 'tke_' || lower(hex(randomblob(8))),t.id,'status_change','active',${sqlText(status)},
+  ${sqlText(statusReason || `marked_${status}`)},${sqlText(linkedCommit)},'agentsam_sdk',${sqlText(account)},${sqlInt(now)},
+  t.account_id,t.repository_id,t.project_id,t.plan_id,${sqlText(JSON.stringify({action:'close',status}))},'agentsam.ticket-event.v1'
+  FROM agentsam_tickets t WHERE t.id=${sqlText(tid)} AND t.account_id=${sqlText(account)}
+  ${clean(repositoryId) ? `AND t.repository_id = ${sqlText(repositoryId)}` : ''}
+  ${clean(planId) ? `AND t.plan_id = ${sqlText(planId)}` : ''};`,
   ];
 
   return {

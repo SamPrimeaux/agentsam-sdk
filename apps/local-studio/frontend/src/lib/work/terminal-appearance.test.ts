@@ -12,21 +12,27 @@ Object.defineProperty(globalThis, "localStorage", {
 });
 
 const appearance = await import("./terminal-appearance.ts");
-const { THEME_PRESETS } = await import("./theme.ts");
-
 const store = appearance.useTerminalAppearanceStore;
-const tokens = THEME_PRESETS["studio-dark"].tokens;
+const tokens = {
+  background: "#20242c",
+  foreground: "#f2f4f7",
+  accent: "#5c72b1",
+  clay: "#aab2c0",
+  destructive: "#d46f7a",
+  success: "#63b58d",
+  warning: "#cda45e",
+};
 
 beforeEach(() => {
   data.clear();
   store.setState({ defaultProfileId: "cms", sessions: {} });
 });
 
-test("theme default reproduces the previous Studio terminal palette", () => {
+test("theme default follows the CMS semantic terminal tokens", () => {
   const resolved = appearance.resolveAppearance({ tokens, defaultProfileId: "cms" });
-  assert.equal(resolved.theme.background.toLowerCase(), "#070708");
-  assert.equal(resolved.theme.foreground.toLowerCase(), "#f3f1ec");
-  assert.equal(resolved.theme.cursor.toLowerCase(), "#c4b8a8");
+  assert.equal(resolved.theme.background.toLowerCase(), tokens.background);
+  assert.equal(resolved.theme.foreground.toLowerCase(), tokens.foreground);
+  assert.equal(resolved.theme.cursor.toLowerCase(), tokens.accent);
   assert.equal(resolved.fontSize, 12.5);
   assert.equal(resolved.fontId, "system");
   assert.match(resolved.fontFamily, /ui-monospace/);
@@ -48,15 +54,16 @@ test("font selection is validated, live per session, and can become the default"
   assert.match(appearance.resolveSessionAppearance("one").fontFamily, /Menlo/);
 });
 
-test("lane profiles keep their published terminal palette contract", () => {
-  for (const [id, background, primary] of [
-    ["local", "#0d0900", "#f59e0b"],
-    ["remote", "#000d0b", "#22d3c8"],
-    ["sandbox", "#06020d", "#a78bfa"],
+test("lane profiles preserve CMS surfaces and use semantic cursor accents", () => {
+  for (const [id, cursor] of [
+    ["local", tokens.success],
+    ["remote", tokens.accent],
+    ["sandbox", tokens.warning],
   ] as const) {
-    const palette = appearance.lanePalette(id);
-    assert.equal(palette.background, background);
-    assert.equal(palette.cursor, primary);
+    const palette = appearance.lanePalette(id, tokens);
+    assert.equal(palette.background, tokens.background);
+    assert.equal(palette.foreground, tokens.foreground);
+    assert.equal(palette.cursor, cursor);
   }
 });
 

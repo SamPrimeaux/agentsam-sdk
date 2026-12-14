@@ -1,4 +1,4 @@
--- The new Worker reads physical storage configuration directly from studio_templates.
+-- agentsam-engine: d1
 -- Drop the obsolete foreign keys only after the storage-authority Worker is deployed.
 DROP INDEX IF EXISTS idx_studio_templates_kind;
 ALTER TABLE studio_templates DROP COLUMN payload_bucket_id;

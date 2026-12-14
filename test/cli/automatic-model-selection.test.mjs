@@ -31,7 +31,7 @@ test('Automatic starts unresolved but selects and persists the first provider-ve
     reasoning_efforts: ['auto', 'low', 'high'],
     default_reasoning_effort: 'auto',
     service_tiers: ['default'],
-    capabilities: { chat: true },
+    capabilities: { chat: true, reasoning_effort: true },
   };
   const selected = await resolveAutomaticModel(cwd, {
     modelInventory: {

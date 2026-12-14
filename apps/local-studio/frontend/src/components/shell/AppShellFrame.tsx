@@ -11,10 +11,9 @@ import { registerOfflineShell } from "@/lib/offline/register-sw";
 import { useOnline } from "@/hooks/use-online";
 import { cn } from "@/lib/utils";
 import { useWorkStore } from "@/lib/work/store";
-import { applyShellAppearance, applyTheme, readTheme, type ShellAppearancePreference } from "@/lib/work/theme";
+import { applyActiveStudioTheme, subscribeToActiveStudioTheme } from "@/lib/themes/inventory";
 import { Nav } from "@inneranimalmedia/agentsam-nav";
 import "./app-shell.css";
-import { readShellAppearancePreference } from "@inneranimalmedia/agentsam-settings";
 
 /**
  * Canonical Local Studio dashboard/workbench shell.
@@ -30,7 +29,9 @@ export function AppShellFrame() {
   const online = useOnline();
   const flushOfflineQueue = useWorkStore((s) => s.flushOfflineQueue);
   const hydrated = useWorkStore((s) => s.hydrated);
-  const [shellMode, setShellMode] = useState<"dark" | "light">("dark");
+  const [shellMode, setShellMode] = useState<"dark" | "light">(() =>
+    typeof document !== "undefined" && document.documentElement.dataset.theme === "light" ? "light" : "dark",
+  );
 
   useEffect(() => {
     void useWorkStore.persist.rehydrate();
@@ -39,38 +40,18 @@ export function AppShellFrame() {
     });
     if (useWorkStore.persist.hasHydrated()) useWorkStore.getState().setHydrated(true);
 
-    let current = readShellAppearancePreference();
-    const applyCurrent = (preference: ShellAppearancePreference | null) => {
-      if (preference) {
-        setShellMode(applyShellAppearance(preference));
-        return;
-      }
-      const storedTheme = readTheme();
-      applyTheme(storedTheme);
-      setShellMode(storedTheme.monacoBase === "vs" ? "light" : "dark");
-    };
-    applyCurrent(current);
-
-    const onAppearance = (event: Event) => {
-      const detail = (event as CustomEvent<ShellAppearancePreference>).detail;
-      if (!detail) return;
-      current = detail;
-      applyCurrent(detail);
-    };
-    const media =
-      typeof window.matchMedia === "function"
-        ? window.matchMedia("(prefers-color-scheme: light)")
-        : null;
-    const onSystemChange = () => {
-      if (current?.theme === "system") applyCurrent(current);
-    };
-    window.addEventListener("agentsam:shell-appearance", onAppearance);
-    media?.addEventListener("change", onSystemChange);
+    // cms_themes is the only appearance authority for the Local Studio shell.
+    // Subscribe before fetching so an active theme change cannot race startup.
+    const unsubscribeTheme = subscribeToActiveStudioTheme((theme) => {
+      setShellMode(theme.isDark === false || theme.themeFamily?.toLowerCase() === "light" ? "light" : "dark");
+    });
+    void applyActiveStudioTheme().catch((error) => {
+      console.warn("[Local Studio] Could not load the active CMS theme", error);
+    });
     registerOfflineShell();
     return () => {
       unsub();
-      window.removeEventListener("agentsam:shell-appearance", onAppearance);
-      media?.removeEventListener("change", onSystemChange);
+      unsubscribeTheme();
     };
   }, []);
 

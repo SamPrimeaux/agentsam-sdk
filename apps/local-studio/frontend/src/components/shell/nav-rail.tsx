@@ -1,5 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
 import {
+  Activity,
   BarChart3,
   Blocks,
   Box,
@@ -37,6 +38,7 @@ const ITEMS = [
   { to: "/admin/database", label: "Database", icon: Database, match: (p: string) => p.startsWith("/admin/database") },
   { to: "/admin/collaborate", label: "Work", icon: CalendarDays, match: (p: string) => p.startsWith("/admin/collaborate") || p.startsWith("/admin/mail") },
   { to: "/admin/projects", label: "Projects", icon: FolderGit2, match: (p: string) => p.startsWith("/admin/projects") },
+  { to: "/admin/operations", label: "Operations", icon: Activity, match: (p: string) => p.startsWith("/admin/operations") },
   { to: "/admin/analytics", label: "Analytics", icon: BarChart3, match: (p: string) => p.startsWith("/admin/analytics") },
 ] as const;
 

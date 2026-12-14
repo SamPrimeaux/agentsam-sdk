@@ -1,51 +1,19 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Input, SecretInput } from "@/components/ui/input";
+import { SecretInput } from "@/components/ui/input";
 import { clearSecrets, readSecrets, writeSecrets } from "@/lib/work/secrets";
 import { useWorkStore } from "@/lib/work/store";
 import {
-  THEME_FIELDS,
-  THEME_PRESETS,
-  applyTheme,
-  defaultTheme,
-  readTheme,
-  writeTheme,
-  type StoredTheme,
-  type ThemePresetId,
-  type ThemeTokens,
-} from "@/lib/work/theme";
+  applyActiveStudioTheme,
+  getActiveStudioTheme,
+  listStudioThemes,
+  subscribeToActiveStudioTheme,
+  themeManagement,
+} from "@/lib/themes/inventory";
+import type { SettingsTheme } from "@inneranimalmedia/agentsam-settings/contracts";
 
-type Tab = "appearance" | "tokens";
-
-function ColorRow({
-  label,
-  hint,
-  value,
-  onChange,
-}: {
-  label: string;
-  hint: string;
-  value: string;
-  onChange: (next: string) => void;
-}) {
-  return (
-    <label className="grid grid-cols-[1fr_auto_7rem] items-center gap-2 text-xs">
-      <span className="min-w-0">
-        <span className="block text-foreground">{label}</span>
-        <span className="text-muted-foreground">{hint}</span>
-      </span>
-      <input
-        type="color"
-        value={value.length === 7 ? value : "#000000"}
-        onChange={(e) => onChange(e.target.value)}
-        className="size-8 cursor-pointer rounded-md border border-border bg-transparent p-0"
-        aria-label={label}
-      />
-      <Input value={value} onChange={(e) => onChange(e.target.value)} className="h-8 font-mono text-[11px]" />
-    </label>
-  );
-}
+type Tab = "appearance" | "credentials";
 
 export function SettingsDialog() {
   const open = useWorkStore((s) => s.settingsOpen);
@@ -53,35 +21,40 @@ export function SettingsDialog() {
   const [tab, setTab] = useState<Tab>("appearance");
   const [github, setGithub] = useState("");
   const [cloudflare, setCloudflare] = useState("");
-  const [theme, setTheme] = useState<StoredTheme>(defaultTheme);
+  const [activeTheme, setActiveTheme] = useState<SettingsTheme | null>(() => getActiveStudioTheme());
+  const [themes, setThemes] = useState<SettingsTheme[]>([]);
+  const [themeLoading, setThemeLoading] = useState(false);
+  const [themeError, setThemeError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     const secrets = readSecrets();
     setGithub(secrets.githubToken);
     setCloudflare(secrets.cloudflareToken);
-    setTheme(readTheme());
+    const unsubscribe = subscribeToActiveStudioTheme(setActiveTheme);
+    const current = getActiveStudioTheme();
+    if (current) setActiveTheme(current);
+    setThemeLoading(true);
+    void listStudioThemes().then((items) => {
+      setThemes(items.filter((item) => item.status !== "archived"));
+      setActiveTheme(getActiveStudioTheme() || items.find((item) => item.active) || null);
+      setThemeError(null);
+    }).catch((error) => {
+      console.warn("[Local Studio] Could not load CMS themes", error);
+      setThemeError("The account theme registry could not be loaded.");
+      void applyActiveStudioTheme().then(setActiveTheme).catch(() => undefined);
+    }).finally(() => setThemeLoading(false));
+    return unsubscribe;
   }, [open]);
-
-  function commit(next: StoredTheme) {
-    setTheme(next);
-    writeTheme(next);
-    applyTheme(next);
-    window.dispatchEvent(new CustomEvent("agentsam:theme", { detail: next }));
-  }
-
-  function setToken(key: keyof ThemeTokens, value: string) {
-    commit({ ...theme, preset: "custom", tokens: { ...theme.tokens, [key]: value } });
-  }
 
   return (
     <Dialog open={open} onOpenChange={setSettingsOpen}>
       <DialogContent className="w-[min(40rem,calc(100vw-2rem))] max-h-[min(40rem,calc(100dvh-2rem))] overflow-hidden p-0">
         <div className="border-b border-border px-5 py-4">
           <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>Live colors stay on this device. Ship tokens never leave the browser except toward GitHub or Cloudflare.</DialogDescription>
+          <DialogDescription>AgentSam appearance follows your account's active CMS theme. Provider credentials are managed separately.</DialogDescription>
           <div className="mt-3 flex gap-1">
-            {(["appearance", "tokens"] as Tab[]).map((id) => (
+            {(["appearance", "credentials"] as Tab[]).map((id) => (
               <Button key={id} type="button" size="sm" variant={tab === id ? "secondary" : "ghost"} className="h-7 rounded-full capitalize" onClick={() => setTab(id)}>
                 {id}
               </Button>
@@ -91,67 +64,45 @@ export function SettingsDialog() {
 
         {tab === "appearance" ? (
           <div className="flex max-h-[28rem] flex-col gap-4 overflow-y-auto px-5 py-4">
-            <div>
-              <p className="mb-2 text-xs text-muted-foreground">Preset</p>
-              <div className="flex flex-wrap gap-2">
-                {(Object.keys(THEME_PRESETS) as ThemePresetId[]).map((id) => (
-                  <Button
-                    key={id}
-                    type="button"
-                    size="sm"
-                    variant={theme.preset === id ? "secondary" : "outline"}
-                    className="h-8 rounded-full"
-                    onClick={() =>
-                      commit({
-                        preset: id,
-                        tokens: { ...THEME_PRESETS[id].tokens },
-                        monacoBase: id === "bone-paper" ? "vs" : "vs-dark",
-                      })
+            <div className="rounded-2xl border border-border bg-card p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Active CMS theme</p>
+                  <p className="mt-2 truncate text-sm font-semibold text-foreground">{activeTheme?.name || (themeLoading ? "Loading themes…" : "No active theme")}</p>
+                  {activeTheme && <p className="mt-1 text-xs text-muted-foreground">{activeTheme.themeFamily || activeTheme.category} · {activeTheme.slug}</p>}
+                </div>
+                <span className="rounded-full border border-border px-2 py-1 text-[11px] text-muted-foreground">cms_themes</span>
+              </div>
+              <label className="mt-4 flex flex-col gap-1.5 text-xs text-muted-foreground">
+                Select account theme
+                <select
+                  value={activeTheme?.id || ""}
+                  disabled={themeLoading || themes.length === 0}
+                  onChange={async (event) => {
+                    const id = event.currentTarget.value;
+                    if (!id || id === activeTheme?.id) return;
+                    setThemeLoading(true);
+                    setThemeError(null);
+                    try {
+                      await themeManagement.applyTheme(id);
+                      setActiveTheme(getActiveStudioTheme());
+                    } catch (error) {
+                      setThemeError(error instanceof Error ? error.message : "Could not apply the selected theme.");
+                    } finally {
+                      setThemeLoading(false);
                     }
-                  >
-                    {THEME_PRESETS[id].label}
-                  </Button>
-                ))}
-                <Button type="button" size="sm" variant="ghost" className="h-8 rounded-full" onClick={() => commit(defaultTheme())}>
-                  Reset
-                </Button>
-              </div>
+                  }}
+                  className="h-10 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="">Choose a CMS theme…</option>
+                  {themes.map((theme) => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
+                </select>
+              </label>
+              {themeError && <p className="mt-2 text-xs text-destructive">{themeError}</p>}
             </div>
-
-            <label className="flex items-center justify-between gap-3 text-sm">
-              <span>
-                Monaco base
-                <span className="mt-0.5 block text-xs text-muted-foreground">Editor chrome follows these tokens live.</span>
-              </span>
-              <select
-                value={theme.monacoBase}
-                onChange={(e) => commit({ ...theme, monacoBase: e.target.value as StoredTheme["monacoBase"] })}
-                className="h-8 rounded-full border border-border bg-card px-3 text-xs"
-              >
-                <option value="vs-dark">Dark</option>
-                <option value="vs">Light</option>
-              </select>
-            </label>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              {THEME_FIELDS.map((field) => (
-                <ColorRow
-                  key={field.key}
-                  label={field.label}
-                  hint={field.hint}
-                  value={theme.tokens[field.key]}
-                  onChange={(value) => setToken(field.key, value)}
-                />
-              ))}
-            </div>
-
-            <div className="rounded-2xl border border-border bg-background p-3">
-              <p className="text-xs text-muted-foreground">Preview</p>
-              <div className="mt-2 rounded-xl bg-card p-3 shadow-[0_0_0_1px_var(--color-ring)]">
-                <p className="text-sm text-foreground">Work with AgentSam</p>
-                <p className="mt-1 text-xs text-muted-foreground">Focus ring uses the ring token.</p>
-              </div>
-            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Theme colors, component surfaces, composer controls, terminal colors, and Monaco syntax styling are sourced from the selected <code>cms_themes</code> record. Local presets and per-device color overrides are intentionally disabled here.
+            </p>
           </div>
         ) : (
           <form
@@ -182,7 +133,7 @@ export function SettingsDialog() {
               >
                 Clear
               </Button>
-              <Button type="submit">Save tokens</Button>
+              <Button type="submit">Save credentials</Button>
             </div>
           </form>
         )}

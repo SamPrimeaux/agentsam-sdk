@@ -297,17 +297,122 @@ function sanitizeDiscoveryError(error) {
   return 'provider_discovery_failed';
 }
 
+function safeControlText(value, max = 180) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  return text && text.length <= max ? text : null;
+}
+
+function sanitizeControlOptions(rows, supportedValues) {
+  if (!Array.isArray(rows)) return [];
+  const supported = new Set(supportedValues.map(value => String(value).trim().toLowerCase()));
+  return rows.slice(0, 16).flatMap((row) => {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return [];
+    const value = safeControlText(row.value, 40)?.toLowerCase();
+    if (!value || !supported.has(value)) return [];
+    const label = safeControlText(row.label, 48);
+    const description = safeControlText(row.description, 160);
+    const warning = safeControlText(row.warning, 240);
+    const speedMultiplier = Number(row.speed_multiplier);
+    const usageMultiplier = Number(row.usage_multiplier);
+    const confirmationTitle = safeControlText(row.confirmation_title, 80);
+    const confirmationDescription = safeControlText(row.confirmation_description, 240);
+    return [{
+      value,
+      ...(label ? { label } : {}),
+      ...(description ? { description } : {}),
+      ...(warning ? { warning } : {}),
+      ...(Number.isFinite(speedMultiplier) && speedMultiplier > 0 && speedMultiplier <= 20 ? { speed_multiplier: speedMultiplier } : {}),
+      ...(Number.isFinite(usageMultiplier) && usageMultiplier > 0 && usageMultiplier <= 100 ? { usage_multiplier: usageMultiplier } : {}),
+      ...(row.requires_confirmation === true ? { requires_confirmation: true } : {}),
+      ...(confirmationTitle ? { confirmation_title: confirmationTitle } : {}),
+      ...(confirmationDescription ? { confirmation_description: confirmationDescription } : {}),
+    }];
+  });
+}
+
+function sanitizeModelControlMetadata(row = {}) {
+  const metadata = row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
+    ? row.metadata : {};
+  const nested = row.control_metadata && typeof row.control_metadata === 'object' && !Array.isArray(row.control_metadata)
+    ? row.control_metadata
+    : metadata.control_metadata && typeof metadata.control_metadata === 'object'
+      && !Array.isArray(metadata.control_metadata) ? metadata.control_metadata : {};
+  const reasoningValues = Array.isArray(row.reasoning_efforts) ? row.reasoning_efforts : [];
+  const tierValues = Array.isArray(row.service_tiers) ? row.service_tiers : [];
+  const reasoningOptions = sanitizeControlOptions(
+    nested.reasoning_effort_options || metadata.reasoning_effort_options || row.reasoning_effort_options,
+    reasoningValues,
+  );
+  const serviceOptions = sanitizeControlOptions(
+    nested.service_tier_options || metadata.service_tier_options || row.service_tier_options,
+    tierValues.filter(value => value !== 'batch'),
+  );
+  const rawWarnings = Array.isArray(nested.warnings) ? nested.warnings
+    : Array.isArray(metadata.control_warnings) ? metadata.control_warnings : [];
+  const warnings = rawWarnings.slice(0, 12).flatMap((warning) => {
+    if (!warning || typeof warning !== 'object' || Array.isArray(warning)) return [];
+    const message = safeControlText(warning.message, 240);
+    if (!message) return [];
+    const effort = safeControlText(warning.reasoning_effort, 40)?.toLowerCase();
+    const tier = safeControlText(warning.service_tier, 40)?.toLowerCase();
+    if (effort && !reasoningValues.includes(effort)) return [];
+    if (tier && !tierValues.includes(tier)) return [];
+    return [{
+      message,
+      ...(effort ? { reasoning_effort: effort } : {}),
+      ...(tier ? { service_tier: tier } : {}),
+      severity: warning.severity === 'warning' ? 'warning' : 'info',
+    }];
+  });
+  const reasoningParameter = safeControlText(nested.reasoning_parameter || metadata.reasoning_parameter, 80);
+  const serviceTierParameter = safeControlText(nested.service_tier_parameter || metadata.service_tier_parameter, 80);
+  if (!reasoningOptions.length && !serviceOptions.length && !warnings.length && !reasoningParameter && !serviceTierParameter) return undefined;
+  return {
+    ...(reasoningOptions.length ? { reasoning_effort_options: reasoningOptions } : {}),
+    ...(serviceOptions.length ? { service_tier_options: serviceOptions } : {}),
+    ...(warnings.length ? { warnings } : {}),
+    ...(reasoningParameter ? { reasoning_parameter: reasoningParameter } : {}),
+    ...(serviceTierParameter ? { service_tier_parameter: serviceTierParameter } : {}),
+  };
+}
+
+function sanitizeServiceTierMultipliers(row = {}) {
+  const multipliers = row.pricing?.service_tier_multipliers;
+  if (!multipliers || typeof multipliers !== 'object' || Array.isArray(multipliers)) return undefined;
+  const supported = new Set(Array.isArray(row.service_tiers) ? row.service_tiers.map(value => String(value).trim().toLowerCase()) : []);
+  const safe = {};
+  for (const [rawTier, raw] of Object.entries(multipliers)) {
+    const tier = String(rawTier).trim().toLowerCase();
+    const value = Number(raw);
+    if (tier !== 'batch' && supported.has(tier) && Number.isFinite(value) && value > 0 && value <= 100) safe[tier] = value;
+  }
+  return Object.keys(safe).length ? safe : undefined;
+}
+
 function sanitizeModelForClient(row = {}) {
+  const reasoningEfforts = Array.isArray(row.reasoning_efforts)
+    ? [...new Set(row.reasoning_efforts.map(value => String(value).trim().toLowerCase()).filter(Boolean))]
+    : [];
+  const serviceTiers = Array.isArray(row.service_tiers)
+    ? [...new Set(row.service_tiers.map(value => String(value).trim().toLowerCase()).filter(Boolean))]
+    : ['default'];
+  const defaultEffort = String(row.default_reasoning_effort || row.metadata?.effort_default || '').trim().toLowerCase();
+  const controlMetadata = sanitizeModelControlMetadata(row);
+  const serviceTierMultipliers = sanitizeServiceTierMultipliers(row);
   return {
     provider: row.provider === 'grok' ? 'xai' : row.provider,
     model_id: row.provider_model_id || row.model_id,
     model_key: row.model_key || null,
     label: row.label || row.provider_model_id || row.model_id,
+    description: safeControlText(row.description, 240),
     availability: row.availability,
     availability_source: row.availability_source || null,
     context_window: row.context_window ?? null,
-    reasoning_efforts: row.reasoning_efforts || [],
-    service_tiers: row.service_tiers || [],
+    reasoning_efforts: reasoningEfforts,
+    default_reasoning_effort: defaultEffort && (defaultEffort === 'auto' || reasoningEfforts.includes(defaultEffort)) ? defaultEffort : null,
+    service_tiers: serviceTiers,
+    ...(serviceTierMultipliers ? { service_tier_multipliers: serviceTierMultipliers } : {}),
+    ...(controlMetadata ? { control_metadata: controlMetadata } : {}),
     capabilities: row.capabilities || {},
     credential_id: row.credential_id || null,
     credential_name: row.credential_name || null,
@@ -366,11 +471,24 @@ export function sanitizeInventoryForClient(status = {}) {
  * availability are resolved independently from verified optional controls.
  */
 export function verifiedModelControls(model = {}) {
-  const reasoning = Array.isArray(model.reasoning_efforts)
-    ? [...new Set(model.reasoning_efforts.filter((x) => typeof x === 'string' && x && x !== 'auto'))]
+  const reasoningEnabled = model.capabilities?.reasoning_effort === true;
+  const reasoning = reasoningEnabled && Array.isArray(model.reasoning_efforts)
+    ? [...new Set(model.reasoning_efforts.map((value) => String(value).trim().toLowerCase()).filter((value) => value && value !== 'auto'))]
     : [];
+  const serviceTiersEnabled = model.capabilities?.service_tier_adapter === true;
+  const serviceTiers = serviceTiersEnabled && Array.isArray(model.service_tiers)
+    ? [...new Set(model.service_tiers.map((value) => String(value).trim().toLowerCase()).filter((value) => value && value !== 'batch' && (value === 'default' || model.capabilities?.[value] === true)))]
+    : ['default'];
+  const defaultEffort = reasoningEnabled ? String(model.default_reasoning_effort || model.metadata?.effort_default || '').trim().toLowerCase() : '';
+  const tierMultipliers = serviceTiersEnabled
+    ? (model.service_tier_multipliers || model.pricing?.service_tier_multipliers || {})
+    : {};
   return Object.freeze({
     reasoning_efforts: Object.freeze(reasoning),
+    default_reasoning_effort: defaultEffort && (defaultEffort === 'auto' || reasoning.includes(defaultEffort)) ? defaultEffort : null,
+    service_tiers: Object.freeze(serviceTiers.includes('default') ? serviceTiers : ['default', ...serviceTiers]),
+    service_tier_multipliers: Object.freeze({ ...tierMultipliers }),
+    control_metadata: sanitizeModelControlMetadata(model),
     eligible: modelChatEligibility(model).chat_eligible === true,
     source: String(model?.metadata?.capability_source || model?.eligibility_source || 'unknown'),
   });
@@ -391,6 +509,12 @@ export function resolveDiscoveredModelExecution(inventory, provider, modelId, op
     error.code = 'reasoning_effort_not_verified_for_model';
     throw error;
   }
+  const requestedTier = String(options.serviceTier || 'default').trim() || 'default';
+  if (!controls.service_tiers.includes(requestedTier)) {
+    const error = new Error('service_tier_not_verified_for_model');
+    error.code = 'service_tier_not_verified_for_model';
+    throw error;
+  }
   return Object.freeze({
     provider: String(selected.provider),
     model_id: String(selected.model_id || selected.provider_model_id),
@@ -398,6 +522,8 @@ export function resolveDiscoveredModelExecution(inventory, provider, modelId, op
     credential_id: selected.credential_id || null,
     reasoning_effort: requested === 'auto' ? null : requested,
     reasoning_efforts: controls.reasoning_efforts,
+    service_tier: requestedTier,
+    service_tiers: controls.service_tiers,
     capability_source: controls.source,
   });
 }

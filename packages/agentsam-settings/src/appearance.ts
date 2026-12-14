@@ -32,9 +32,30 @@ export function resolveShellAppearance(preference:ShellAppearancePreference | nu
   const value=preference ?? {theme:'system',accent:'#2563EB'};
   return {theme:value.theme==='system'?(systemLight?'light':'dark'):value.theme,accent:value.accent};
 }
+function readProjectedShellAppearance(): { theme: 'light' | 'dark'; accent: string } {
+  if (typeof document === 'undefined') return resolveShellAppearance(null, false);
+  const root = document.documentElement;
+  const computed = getComputedStyle(root);
+  const theme = root.dataset.theme === 'light' ? 'light' : 'dark';
+  const accent = computed.getPropertyValue('--nav-accent').trim()
+    || computed.getPropertyValue('--color-primary').trim()
+    || resolveShellAppearance(null, theme === 'light').accent;
+  return { theme, accent };
+}
+
+/** Prefer the host's active cms_themes projection; legacy local preferences are not applied. */
 export function useShellAppearance() {
-  const [appearance,setAppearance] = useState(() => resolveShellAppearance(readShellAppearancePreference(),typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches));
-  useEffect(() => observeShellAppearance(setAppearance),[]);
+  const [appearance, setAppearance] = useState(readProjectedShellAppearance);
+  useEffect(() => {
+    const update = () => setAppearance(readProjectedShellAppearance());
+    update();
+    window.addEventListener('agentsam:cms-theme-changed', update);
+    window.addEventListener('agentsam:theme-applied', update);
+    return () => {
+      window.removeEventListener('agentsam:cms-theme-changed', update);
+      window.removeEventListener('agentsam:theme-applied', update);
+    };
+  }, []);
   return appearance;
 }
 

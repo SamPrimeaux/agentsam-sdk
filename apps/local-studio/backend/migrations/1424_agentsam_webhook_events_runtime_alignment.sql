@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- The webhook event writer already uses this durable, account-scoped ledger
 -- contract. Add its newer delivery/idempotency fields without replacing the
 -- historic event rows or their workflow/endpoint metadata.

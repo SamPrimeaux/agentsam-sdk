@@ -1,4 +1,4 @@
--- Seed generators must inherit a valid physical storage target from the canonical
+-- agentsam-engine: d1
 -- studio_templates catalog row, never infer it from auth_users or a bucket registry.
 -- Repair rows written by earlier seed generation before that source-of-truth rule was applied.
 

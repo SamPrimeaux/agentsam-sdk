@@ -10,7 +10,8 @@ import type { AgentSamEditorPalette } from '@inneranimalmedia/agentsam-ide/monac
 import { HttpLspTransport, workspaceRootFileUri } from '@inneranimalmedia/agentsam-ide/lsp';
 import { isPackagedDesktop } from '@/lib/desktop/tauri';
 import { NativeLspTransport } from '@/lib/desktop/native-lsp';
-import { readTheme, type StoredTheme } from '@/lib/work/theme';
+import { fromCmsStudioTheme } from '@/lib/work/monaco-theme';
+import { getActiveStudioTheme, subscribeToActiveStudioTheme } from '@/lib/themes/inventory';
 import '@inneranimalmedia/agentsam-ide/surface/workspace-editor.css';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -182,24 +183,8 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
     }
     return ()=>{live=false;};
   },[]);
-  const [theme,setTheme]=useState<StoredTheme>(readTheme);
-  useEffect(()=>{
-    const update=(event:Event)=>setTheme((event as CustomEvent<StoredTheme>).detail ?? readTheme());
-    window.addEventListener('agentsam:theme',update);
-    return ()=>window.removeEventListener('agentsam:theme',update);
-  },[]);
-  const palette = useMemo<AgentSamEditorPalette>(()=>({
-    base:theme.monacoBase,
-    background:theme.tokens.background,
-    foreground:theme.tokens.foreground,
-    panel:theme.tokens.card,
-    border:theme.tokens.border,
-    muted:theme.tokens.clay,
-    accent:theme.tokens.ring,
-    comment:theme.tokens.clay,
-    string:theme.tokens.stone,
-    keyword:theme.tokens.foreground,
-  }),[theme]);
+  const [palette,setPalette]=useState<AgentSamEditorPalette>(()=>fromCmsStudioTheme(getActiveStudioTheme()));
+  useEffect(()=>subscribeToActiveStudioTheme(theme=>setPalette(fromCmsStudioTheme(theme))),[]);
   useEffect(() => {
     if (!project || project.kind !== 'filesystem' || !project.workspaceRoot) { setRuntimeProbe(null); return; }
     let live = true;

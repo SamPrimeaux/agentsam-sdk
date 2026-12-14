@@ -106,6 +106,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   const openSideTab = useWorkStore((s) => s.openSideTab);
   const convertSideTab = useWorkStore((s) => s.convertSideTab);
   const setSideOpen = useWorkStore((s) => s.setSideOpen);
+  const setSideComposerVisible = useWorkStore((s) => s.setSideComposerVisible);
   const reorderSideTab = useWorkStore((s) => s.reorderSideTab);
   const [draggedTabId, setDraggedTabId] = useState<string | null>(null);
   const [dropTargetTabId, setDropTargetTabId] = useState<string | null>(null);
@@ -134,6 +135,14 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
   const selectedTab = showingPrimaryChat || showingCodeChat ? null : visibleTabs.find(item => item.id === activeId) ?? visibleTabs[0] ?? null;
   const tab = visible ? selectedTab : null;
   const splitCoworker = splitCoworkerId ? visibleTabs.find(item => item.id === splitCoworkerId && item.kind === 'chat') : null;
+  const sideComposerVisible = Boolean(
+    (workFocused && codeActive && codeSessionId && fullViewChatOpen && !showingCodeChat)
+    || (visible && (showingPrimaryChat || showingCodeChat || (tab?.kind === 'files' && splitCoworker) || tab?.kind === 'chat')),
+  );
+  useEffect(() => {
+    setSideComposerVisible(sideComposerVisible);
+  }, [sideComposerVisible, setSideComposerVisible]);
+  useEffect(() => () => setSideComposerVisible(false), [setSideComposerVisible]);
   const toggleCoworkerSplit = () => {
     if (splitCoworker) {
       setSplitCoworkerId(null);

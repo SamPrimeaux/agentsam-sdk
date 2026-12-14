@@ -45,7 +45,7 @@ apps/client-cms-editor/frontend/src/styles/studio.css	45
 apps/cad-creator/frontend/src/components/engineering-workbench.css	43
 packages/heuristic-theme/storefront/community.html	43
 apps/ecommerce-cms-agentsam/frontend/static/css/admin.css	42
-templates/clay/conversion-showcase-section.html	41
+templates/studio/conversion-showcase-section.html	41
 packages/heuristic-theme/storefront/css/store-cart.css	39
 apps/theme-gallery-preview/themes/cypress/site/mensgroup.html	38
 packages/agentsam-workbench/src/project-control.css	38
@@ -77,7 +77,7 @@ apps/theme-gallery-preview/themes/grove/site/pages/contact.html	27
 apps/theme-gallery-preview/themes/summit/site/gallery.html	27
 packages/theme-grove/site/pages/contact.html	27
 packages/theme-summit/site/gallery.html	27
-templates/clay/clay-blueprint-template.html	26
+templates/studio/studio-blueprint-template.html	26
 apps/client-cms-editor/fixtures/donor-themes/cypress/site/mission.html	25
 apps/theme-gallery-preview/themes/cypress/site/mission.html	25
 packages/theme-cypress/site/mission.html	25
@@ -103,7 +103,7 @@ apps/ecommerce-cms-agentsam/frontend/static/revise-atlas.html	17
 packages/agentsam-sections/styles/mxs.css	17
 packages/heuristic-theme/storefront/css/content-page.css	17
 packages/heuristic-theme/storefront/css/store-shop.css	17
-templates/clay/clay-case-study-blueprint.html	16
+templates/studio/studio-case-study-blueprint.html	16
 apps/local-studio/frontend/src/styles.css	15
 apps/project-control/src/styles.css	15
 packages/agentsam-key-manager/src/components/SensitiveInput.css	15
@@ -122,7 +122,7 @@ docs/architecture/previews/codebaseindex-guided-path/index.html	11
 packages/agentsam-workbench/src/agent/tool-permission.css	11
 apps/theme-gallery-preview/themes/summit/site/pages/services.html	10
 packages/theme-summit/site/pages/services.html	10
-templates/clay/nuant-wireframe.html	10
+templates/studio/case-study-wireframe.html	10
 apps/ecommerce-cms-agentsam/frontend/static/css/theme-settings-live.css	9
 apps/ecommerce-cms-agentsam/frontend/static/css/theme-settings-panel.css	9
 apps/local-studio/frontend/agentsam/shell.css	9
@@ -218,7 +218,7 @@ packages/identity/src/frontend/auth-portal/preview/dashboard-stub.html	2
 packages/theme-violet/site/pages/about/campaigns.html	2
 packages/theme-violet/site/pages/about/paths.html	2
 src/lib/auth.js	2
-templates/clay/enhancing-conversion-section.html	2
+templates/studio/enhancing-conversion-section.html	2
 apps/cad-creator/frontend/src/lib/cad-export.ts	1
 apps/client-cms-editor/fixtures/frontend-perception/page.tsx	1
 apps/client-cms-editor/frontend/src/editor/legacy/CmsEditorPrototype.tsx	1

@@ -123,3 +123,56 @@ test('runtime connect: missing pieces tell you the exact flag; help is grouped',
   await runRuntime(['connect', '--help'], { write: (v) => out.push(v) });
   assert.match(out.join(''), /--via cloudflare \| tailscale \| ngrok/);
 });
+
+import { runConnect } from '../../src/commands/runtime-connect.js';
+
+function remoteFixture(t) {
+  const home = tmpHome();
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const log = [];
+  writeMachineConfig({ server: 'https://studio.test', connectionId: 'conn_a', credential: 'test' }, home, {});
+  const opts = { home, env: {}, write() {}, interactive: true, consumerRemote: true, fetch: okFetch(log),
+    prompts: { select: () => assert.fail('unexpected setup'), text: () => assert.fail('unexpected URL prompt'), confirm: () => true },
+    onSignal: false, managedTunnelStatePath: path.join(home, 'managed.json') };
+  return { opts, log, saved: () => readMachineConfig(home, {}).remoteAccess };
+}
+
+test('remote restores a stable URL, rejects secrets, preserves it on failure and forgets on local-only', async t => {
+  const { opts, log, saved } = remoteFixture(t);
+  const args = address => ['--via', 'url', '--address', address];
+  const address = 'https://mac.example.org';
+  assert.equal(await runConnect(args(address), opts), 0);
+  assert.equal(await runConnect([], opts), 0);
+  assert.equal(log[0].init.body, log[1].init.body);
+  assert.equal(await runConnect(args(address + '?token=private'), opts), 1);
+  assert.equal(log.length, 2);
+  assert.equal(await runConnect(args('https://other.example.org'), { ...opts, fetch: okFetch(log, {}, 403) }), 1);
+  assert.deepEqual(saved(), { via: 'url', address });
+  assert.equal(await runConnect(['--via', 'local'], opts), 0);
+  assert.equal(saved(), null);
+  assert.equal(JSON.parse(log.at(-1).init.body).tunnel, null);
+});
+
+test('remote restarts cloudflare with fresh address and asks before public exposure', async t => {
+  const { opts, saved, log } = remoteFixture(t);
+  let prompts = 0;
+  opts.prompts.confirm = () => { prompts++; return true; };
+  for (const name of ['first', 'next']) {
+    const url = 'https://' + name + '.trycloudflare.com';
+    assert.equal(await runConnect(name === 'first' ? ['--via','cloudflare'] : [], { ...opts, spawn: fakeSpawn([url]) }), 0);
+    assert.equal(JSON.parse(log.at(-2).init.body).tunnel.publicUrl, url);
+    assert.deepEqual(saved(), { via: 'cloudflare', port: 18765 });
+  }
+  assert.equal(prompts, 2);
+});
+
+test('managed tunnel retries temporary report failure and stops on revoked pairing', async t => {
+  const { opts, log } = remoteFixture(t);
+  const run = fetch => runTunnelSession({ ...opts, providerId: 'cloudflare', yes: true, heartbeatMs: 3,
+    managedStatePath: opts.managedTunnelStatePath, fetch, spawn: fakeSpawn(['https://abc.trycloudflare.com'], { exitAfter: 60 }) });
+  assert.equal(await run((...a) => okFetch(log, {}, log.length ? 200 : 503)(...a)), 0);
+  assert.ok(log.length >= 3);
+  log.length = 0;
+  assert.equal(await run(okFetch(log, {}, 401)), 2);
+  assert.equal(log.length, 1);
+});

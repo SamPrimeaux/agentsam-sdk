@@ -420,7 +420,11 @@ export async function runRemote(argv = [], options = {}) {
       } else if (candidates.length === 1 && flags.yes) instanceId = candidates[0].instanceId || candidates[0].instance_id;
       else if (candidates.length > 1) throw new Error('Multiple matching devices. Select your device interactively.');
     }
-    if (options.consumerRemote && !flags.yes) {
+    if (options.consumerRemote && (await inspectManagedTunnel(statePath, options)).running) {
+      line(write, '  A managed tunnel is already running. Use remote status to inspect it or remote stop before switching.');
+      return flags.via || flags.localOnly ? 1 : 0;
+    }
+    if (options.consumerRemote && !flags.yes && !config?.connectionId) {
       const approved = await (options.confirmFn || confirm)({ message: `Allow AgentSam to connect to ${options.hostname || os.hostname()}?`, initialValue: false });
       if (isCancel(approved) || approved !== true) { line(write, 'Cancelled. This computer was not paired.'); return 0; }
     }

@@ -14,7 +14,7 @@ const line = (write, text = '') => write(`${text}\n`);
 export async function runTunnelSession({
   providerId, port, target, remotePort, yes = false, interactive = false,
   write = (v) => process.stdout.write(v), env = process.env, home, fetch: fetchImpl,
-  spawn, announceOnly = false, onSignal = true, confirmFn = confirm, managedStatePath,
+  spawn, announceOnly = false, onSignal = true, confirmFn = confirm, managedStatePath, onRegistered, heartbeatMs = 30000,
 } = {}) {
   const provider = providerById(providerId);
   if (!provider) { line(write, `  I don't know a tunnel called "${providerId}". Run: agentsam tunnel providers`); return 1; }
@@ -40,6 +40,9 @@ export async function runTunnelSession({
   let address = null;
   let registration;
   let registered = false;
+  let stopped = false;
+  let heartbeat;
+  let failures = 0;
   const reportable = (url) => cfg && /^https:\/\//i.test(url || '');
   let managedState = null;
   const writeManagedState = (value) => {
@@ -55,12 +58,39 @@ export async function runTunnelSession({
     if (managedState) writeManagedState({ ...managedState, address });
     line(write, `  Tunnel address: ${url}`);
     if (reportable(url)) {
-      try {
-        await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl });
-        registered = true;
-        line(write, '  ✓ Address reported. Check the connection in Settings → Machines & Runtimes.');
-      }
-      catch (error) { line(write, `  ○ Could not tell Local Studio the address: ${error.message}`); }
+      const publish = async () => {
+        const current = readMachineConfig(home, env);
+        if (!current || current.credential !== cfg.credential || current.connectionId !== cfg.connectionId ||
+            current.server !== cfg.server) {
+          line(write, '  Pairing changed. Stopping tunnel.');
+          session.stop();
+          return;
+        }
+        try {
+          await reportMachine(cfg, { tunnel: { provider: provider.id, publicUrl: url }, fetch: fetchImpl });
+          if (!registered) {
+            try { onRegistered?.(); }
+            catch { line(write, '  Could not save the connection preference.'); }
+            line(write, '  ✓ Address reported. Check the connection in Settings → Machines & Runtimes.');
+          } else if (failures) line(write, '  ✓ Machine reporting restored.');
+          registered = true;
+          failures = 0;
+        } catch (error) {
+          if (!managedStatePath || [401, 403, 404, 410].includes(error.status)) {
+            line(write, '  Could not register the tunnel: ' + error.message);
+            failures++;
+            if (managedStatePath) session.stop();
+            return;
+          }
+          failures++;
+          line(write, '  Machine report failed. Retrying…');
+        }
+        if (!stopped && managedStatePath) {
+          const delay = failures ? Math.min(heartbeatMs, 1000 * 2 ** Math.min(5, failures - 1)) : heartbeatMs;
+          heartbeat = setTimeout(() => { registration = publish(); }, delay);
+        }
+      };
+      await publish();
     } else if (cfg) {
       line(write, '  This address is only for the machine at the other end, so Local Studio was not told about it.');
     } else {
@@ -91,6 +121,8 @@ export async function runTunnelSession({
   try { code = await session.done; }
   catch (error) { line(write, `  ${error.message}`); code = 2; }
   finally {
+    stopped = true;
+    clearTimeout(heartbeat);
     if (onSignal) { process.off('SIGINT', onSig); process.off('SIGTERM', onSig); }
     if (managedStatePath && managedState) {
       const current = (() => { try { return JSON.parse(fs.readFileSync(managedStatePath, 'utf8')); } catch { return null; } })();
@@ -103,5 +135,5 @@ export async function runTunnelSession({
     try { await reportMachine(cfg, { tunnel: null, fetch: fetchImpl }); } catch { /* best effort */ }
   }
   line(write, address ? '  Tunnel stopped.' : `  ${provider.label} stopped before it gave an address (exit ${code}).`);
-  return address ? 0 : (code || 2);
+  return address && (!managedStatePath || !reportable(address) || (registered && !failures)) ? (code || 0) : (code || 2);
 }
