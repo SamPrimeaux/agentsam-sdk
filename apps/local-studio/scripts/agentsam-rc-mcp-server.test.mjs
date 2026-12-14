@@ -191,6 +191,10 @@ function fixture({ withRcPlugin = true } = {}) {
     VALUES ('allow_bravo',?,'','agentsam.test.bravo',1,0,'allow','user')`).run(B);
   sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
     VALUES ('allow_cloudflare',?,'','cloudflare.read',1,0,'allow','user')`).run(A);
+  for (const key of ['agentsam_terminal_local', 'agentsam_terminal_remote', 'agentsam_terminal_sandbox']) {
+    sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
+      VALUES (?,?, '', ?,1,0,'allow','user')`).run('allow_' + key, A, key);
+  }
 
   sqlite.exec(`CREATE VIEW v_agentsam_tools_runtime AS
     SELECT tools.*,
