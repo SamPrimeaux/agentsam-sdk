@@ -186,7 +186,7 @@ export async function verifyHostedRcGrant(env, issuer, token, pending, scopes) {
 
 /** Verify a portable OAuth access token for the canonical account-scoped MCP dispatcher. */
 export async function verifyHostedRcAccessToken(env, issuer, token, resource = `${issuer}/mcp`) {
-  if (!declaredHost(issuer) || !env?.DB || !clean(token) || resource !== `${issuer}/mcp`) return null;
+  if (!declaredHost(issuer) || !env?.DB || typeof token !== 'string' || !token.trim() || resource !== `${issuer}/mcp`) return null;
   try {
     const server = cache.get(env.DB)?.get(issuer)?.product.authorizationServer ?? createAuthorizationServer({
       issuer, resources: [issuer + '/mcp'],
