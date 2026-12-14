@@ -37,11 +37,14 @@ test('unowned same-worker MCP routes still reach the legacy Local Studio adapter
     },
     fetcher: () => assert.fail('unowned local route escaped to network fetch'),
   });
-  const response = await mcpFetch(new Request(origin + '/legacy/local/register', { method: 'POST' }));
-  assert.equal(response.status, 201);
-  assert.deepEqual(await response.json(), { source: 'legacy-local-studio' });
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].pathname, '/legacy/local/register');
+  for (const path of ['/legacy/local/register', '/mcp', '/.well-known/oauth-protected-resource/mcp']) {
+    const response = await mcpFetch(new Request(origin + path, { method: path.includes('register') ? 'POST' : 'GET' }));
+    assert.equal(response.status, 201, path);
+    assert.deepEqual(await response.json(), { source: 'legacy-local-studio' }, path);
+  }
+  assert.deepEqual(calls.map((call) => call.pathname), [
+    '/legacy/local/register', '/mcp', '/.well-known/oauth-protected-resource/mcp',
+  ]);
 });
 
 test('RC issuer failures never fall through to the legacy authorization adapter', async () => {
