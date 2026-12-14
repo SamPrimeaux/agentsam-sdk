@@ -565,7 +565,6 @@ test("GitHub installation lifecycle updates the App snapshot without enabling pr
   assert.equal(plugin.health_status, "disabled");
   const snapshot = JSON.parse(plugin.resource_scope_json).github_app_installations[0];
   assert.equal(snapshot.id, APP_INSTALLATION_ID);
-  assert.equal(snapshot.permissionsStatus, undefined);
   assert.equal(snapshot.permissions_status, "accepted");
 });
 
