@@ -405,7 +405,7 @@ export async function savePluginOAuthGrant(env, input = {}) {
   }
   const installation = await env.DB.prepare(
     `SELECT i.id,i.account_id,i.plugin_id,i.instance_key,i.enabled,i.setup_status,i.config_json,
-            p.provider_key,p.plugin_key,p.plugin_kind
+            p.provider_key,p.plugin_key,p.plugin_kind,p.composer_visible AS plugin_composer_visible
      FROM agentsam_plugin_installations i
      JOIN agentsam_plugins p ON p.id=i.plugin_id
      WHERE i.id=? AND i.account_id=? AND i.plugin_id=? LIMIT 1`,
