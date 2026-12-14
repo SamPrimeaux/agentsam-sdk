@@ -165,6 +165,23 @@ test('authorize requires a real session; consent is explicit, signed and bound t
   assert.equal(cross.status, 403, 'cross-origin post');
 });
 
+test('post-consent activation runs only after the user explicitly approves', async () => {
+  const approvals = [];
+  const { rc } = await build({
+    afterApproval: async ({ accountId, actorId }) => approvals.push({ accountId, actorId }),
+  });
+  const denied = await connect(rc, { scope: 'openid terminal.read', decision: 'deny' });
+  const deniedResponse = await consent(rc, denied);
+  assert.equal(new URL(deniedResponse.headers.get('location')).searchParams.get('error'), 'access_denied');
+  assert.equal(approvals.length, 0);
+
+  const approved = await connect(rc, { scope: 'openid terminal.read' });
+  const approvedResponse = await consent(rc, approved);
+  assert.equal(approvedResponse.status, 302);
+  assert.ok(new URL(approvedResponse.headers.get('location')).searchParams.get('code'));
+  assert.deepEqual(approvals, [{ accountId: 'acct_a', actorId: 'user_a' }]);
+});
+
 test('consent accepts the opaque Origin a browser sends under no-referrer only with same-origin Fetch Metadata', async () => {
   const { rc } = await build();
   const post = async (headers) => {
