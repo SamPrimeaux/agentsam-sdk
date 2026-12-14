@@ -41,7 +41,16 @@ test('a fresh RC callback reaches the canonical token POST before discovery and 
     };
     const request = () => new Request(callback + '?state=' + state + '&code=test-fixture-code');
     await assert.rejects(completePluginOAuth(env, request(), fetcher), error => error.rcStage === 'exchange');
+    const health = sqlite.prepare('SELECT plugin_key,account_id,check_kind,check_source,status,error_code,details_json FROM agentsam_plugin_health_checks').get();
+    assert.equal(health.plugin_key, 'agentsam-rc');
+    assert.equal(health.account_id, 'au_test');
+    assert.equal(health.check_kind, 'oauth_callback');
+    assert.equal(health.check_source, 'manual');
+    assert.equal(health.status, 'unreachable');
+    assert.equal(health.error_code, 'plugin_oauth_upstream_503');
+    assert.deepEqual(JSON.parse(health.details_json), { stage: 'exchange', source_client: 'web' });
     await assert.rejects(completePluginOAuth(env, request(), fetcher), /state_invalid/);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_health_checks').get().n, 1, 'callback replay is not recorded as a second exchange attempt');
     assert.equal(fetches.length, 1);
   } finally { sqlite.close(); }
 });
