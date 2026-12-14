@@ -692,8 +692,11 @@ export async function disconnectPublicPlugin(env,accountId,pluginId){
     env.DB.prepare('DELETE FROM agentsam_plugin_oauth_states WHERE plugin_id=? AND account_id=?').bind(pluginId,accountId),
     env.DB.prepare('DELETE FROM agentsam_tools WHERE plugin_key=? AND account_id=?').bind(installed.plugin_key,accountId),
     invalidatePendingPluginOAuthStatesStatement(env.DB, accountId, pluginId),
-    env.DB.prepare(`UPDATE agentsam_plugin_installations SET setup_status='unconfigured',health_status='unknown',
-      secret_ref=NULL,enabled=0,composer_visible=0,updated_at=unixepoch()
+    env.DB.prepare(`UPDATE agentsam_plugin_installations SET
+      config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
+      setup_status='unconfigured',health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,
+      secret_ref=NULL,enabled=0,composer_visible=0,consecutive_failures=0,
+      last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
       WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1'`).bind(pluginId,accountId),
   ]);
   await revokePluginOAuthGrant(env,accountId,installed.installation_id);
