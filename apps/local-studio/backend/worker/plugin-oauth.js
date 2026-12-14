@@ -481,6 +481,7 @@ export function pluginOAuthReturnUrl(callbackUrl,pluginKey) {
 }
 
 async function recordPluginOAuthCallbackFailure(env,pending,stage,error,startedAtMs){
+  const clean = value => typeof value === "string" ? value.trim() : "";
   const accountId=clean(pending?.account_id);
   const pluginId=clean(pending?.plugin_id);
   const installationId=clean(pending?.installation_id);
