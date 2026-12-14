@@ -88,6 +88,18 @@ async function tokens(rc, scope) {
   assert.equal(res.status, 200);
   return { ...(await res.json()), client_id: c.reg.client_id };
 }
+
+test('authorization codes allow a ten-minute external client handoff', async () => {
+  const { rc, sqlite } = await build();
+  const c = await connect(rc, { scope: 'openid terminal.read' });
+  assert.equal(c.consentPage.status, 200);
+  const approved = await consent(rc, c);
+  assert.equal(approved.status, 302);
+  const code = sqlite.prepare('SELECT expires_at, created_at FROM identity_oauth_authorization_codes').get();
+  assert.ok(code, 'approval must persist an authorization code');
+  assert.equal(code.expires_at - code.created_at, 600);
+});
+
 const rpc = (rc, token, method, params, id = 1) => req(rc, '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
 const tool = async (rc, token, name, args) => { const r = await rpc(rc, token, 'tools/call', { name, arguments: args }); const text = await r.text(); const data = text.split('\n').find((l) => l.startsWith('data:')); return JSON.parse(data ? data.slice(5) : text).result; };
 
