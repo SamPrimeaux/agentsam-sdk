@@ -428,13 +428,16 @@ test('GitHub App settings shows account-owned deliveries and safely redacts unas
   assert.equal(unassigned.redeliverable, false, 'unassigned deliveries must not be redelivered from an account-scoped control');
 });
 
-test('GitHub App settings sync resolves the OAuth user identity before synchronizing App installations', async t => {
+test('GitHub App settings sync resolves the OAuth user identity without enabling provider tools', async t => {
   const { sqlite, DB } = fixture();
   t.after(() => sqlite.close());
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled' WHERE id=?")
+    .run(PLUGIN_INSTALLATION_ID);
   const pair = keys();
   const env = environment(DB, pair.privateKey);
   const { fetchImpl, calls } = fetcherFor({ publicKey: pair.publicKey });
   let resolvedIdentity = null;
+  let resolvedOptions = null;
   const response = await handleGitHubAppSettingsRequest(
     new Request('https://studio.example/api/settings/github-app/sync', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
@@ -444,8 +447,9 @@ test('GitHub App settings sync resolves the OAuth user identity before synchroni
     {
       userId: ACCOUNT_ID,
       fetchImpl,
-      resolveAccess: async (_env, userId, accountIdentifier) => {
+      resolveAccess: async (_env, userId, accountIdentifier, accessOptions) => {
         resolvedIdentity = { userId, accountIdentifier };
+        resolvedOptions = accessOptions;
         return { ok: true, accessToken: USER_ACCESS_TOKEN };
       },
     },
@@ -455,8 +459,14 @@ test('GitHub App settings sync resolves the OAuth user identity before synchroni
   assert.equal(settings.sync.ok, true);
   assert.equal(settings.sync.activeInstallationCount, 1);
   assert.deepEqual(resolvedIdentity, { userId: ACCOUNT_ID, accountIdentifier: 'SamPrimeaux' });
+  assert.equal(resolvedOptions.allowDisabled, true);
   assert.equal(calls.some(call => call.path === '/user/installations'), true);
   assert.equal(calls.some(call => call.path === '/app/installations'), false);
+  const row = sqlite.prepare('SELECT enabled,setup_status,health_status FROM agentsam_plugin_installations WHERE id=?')
+    .get(PLUGIN_INSTALLATION_ID);
+  assert.equal(row.enabled, 0);
+  assert.equal(row.setup_status, 'disabled');
+  assert.equal(row.health_status, 'disabled');
 });
 
 test('GitHub App identity mismatch is rejected before trusting the App response', async t => {
