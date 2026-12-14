@@ -167,7 +167,7 @@ async function listOAuthCapabilities(db) {
 }
 
 /** Register the endpoint as a plugin catalog item without seeding capabilities or tools. */
-export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, routes) {
+export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, routes, options = {}) {
   const db = env?.DB;
   if (!db || !accountId) return;
   const urls = studioMcpUrls(origin, routes);
