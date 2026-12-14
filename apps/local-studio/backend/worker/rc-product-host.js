@@ -105,6 +105,10 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
       },
     },
     resolveAccount: ({ user }) => resolveStudioAccountIdForUser(env.DB, user.id),
+    afterApproval: async ({ accountId }) => {
+      const routes = resolveStudioMcpRoutePaths(resolveManifestRouteNamespace(appManifest, 'mcp'));
+      await ensureAgentSamRcMcpDefinition(env, accountId, origin, routes, { reactivate: true });
+    },
     loginUrl: (next) => `${origin}${loginPath}?next=${encodeURIComponent(next)}`,
     loadProfile: async ({ subject, accountId }) => {
       const row = await env.DB.prepare(
