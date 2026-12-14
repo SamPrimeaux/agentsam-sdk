@@ -160,7 +160,7 @@ test('AgentSam RC requests dynamic read/write capability scopes and persists onl
   const {DB,sqlite}=dbFixture();const env=envFor(DB);
   const rc={
     ...metadata,plugin_key:'agentsam-rc',scope_source:'agentsam_tool_capabilities',
-    default_scope_policy:'active_non_mutating_capabilities',standard_mcp:true,first_party:true,
+    default_scope_policy:'active_capabilities',standard_mcp:true,first_party:true,
     identity_mode:'oauth_state_bound',oauth_scopes:[],read_only_scopes:[],tool_permissions:[],
   };
   setDefinition(sqlite,rc);
@@ -188,7 +188,7 @@ test('AgentSamRC OAuth verifies remote tools but never creates account-scoped co
   const {DB,sqlite}=dbFixture();const env=envFor(DB);
   const rc={
     ...metadata,plugin_key:'agentsam-rc',scope_source:'agentsam_tool_capabilities',
-    default_scope_policy:'active_non_mutating_capabilities',standard_mcp:true,first_party:true,
+    default_scope_policy:'active_capabilities',standard_mcp:true,first_party:true,
     identity_mode:'oauth_state_bound',oauth_scopes:[],read_only_scopes:[],tool_permissions:[],
   };
   setDefinition(sqlite,rc);
