@@ -1,0 +1,66 @@
+{
+  "id": "wf_sample_request_triage",
+  "workflowKey": "request-triage",
+  "revision": 1,
+  "scopeType": "account",
+  "displayName": "Incoming request triage",
+  "description": "Normalize an incoming request, identify what is needed, and prepare a useful handoff.",
+  "lifecycle": "draft",
+  "entryNodeKey": "normalize-request",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "request": { "type": "string", "description": "The raw incoming request." },
+      "source": { "type": "string" },
+      "priority": { "type": "string", "enum": ["low", "normal", "high"] }
+    },
+    "required": ["request"]
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "category": { "type": "string" },
+      "summary": { "type": "string" },
+      "next_steps": { "type": "array" },
+      "missing_information": { "type": "array" }
+    }
+  },
+  "nodes": [
+    {
+      "id": "wfn_normalize_request",
+      "nodeKey": "normalize-request",
+      "kind": "agent",
+      "title": "Normalize the request",
+      "description": "Turn unstructured text into a clear request record.",
+      "config": {
+        "system_prompt": "Read the incoming request and return JSON with: concise_summary, requester_goal, category, urgency, constraints, named_systems, and missing_information. Preserve uncertainty and do not fabricate details."
+      },
+      "ui": { "position": { "x": 80, "y": 120 } }
+    },
+    {
+      "id": "wfn_prepare_handoff",
+      "nodeKey": "prepare-handoff",
+      "kind": "agent",
+      "title": "Prepare the handoff",
+      "description": "Produce the next actions and the information an operator needs.",
+      "config": {
+        "system_prompt": "Using the normalized request, prepare a concise operator handoff. Return JSON with: owner_role, recommended_next_steps, questions_to_ask, dependencies, and completion_criteria. Recommend actions only; do not execute tools or contact anyone."
+      },
+      "ui": { "position": { "x": 450, "y": 120 } }
+    },
+    {
+      "id": "wfn_handoff_result",
+      "nodeKey": "handoff-result",
+      "kind": "output",
+      "title": "Return the handoff",
+      "description": "Expose the normalized request and next steps.",
+      "config": { "result_path": "prepare-handoff" },
+      "ui": { "position": { "x": 820, "y": 120 } }
+    }
+  ],
+  "edges": [
+    { "id": "wfe_normalize_prepare", "fromNodeKey": "normalize-request", "toNodeKey": "prepare-handoff", "conditionType": "always", "priority": 0, "ui": {} },
+    { "id": "wfe_prepare_handoff", "fromNodeKey": "prepare-handoff", "toNodeKey": "handoff-result", "conditionType": "always", "priority": 0, "ui": {} }
+  ],
+  "metadata": { "origin": "workflow-lab-sample", "executionMode": "local-dry-run" }
+}

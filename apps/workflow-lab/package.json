@@ -1,0 +1,26 @@
+{
+  "name": "@inneranimalmedia/agentsam-workflow-lab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A local development workspace for editing, validating, and dry-running AgentSam workflows.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/dev.mjs",
+    "preview": "node bin/agentsam-workflow-lab.mjs preview",
+    "doctor": "node bin/agentsam-workflow-lab.mjs doctor",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "lucide-react": "^0.510.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.1",
+    "typescript": "^5.9.3",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0"
+  }
+}
