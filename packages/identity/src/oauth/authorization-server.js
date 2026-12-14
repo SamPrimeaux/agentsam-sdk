@@ -37,9 +37,7 @@ export function createAuthorizationServer({
   if (!store) throw new Error('authorization_server_requires_store');
   if (typeof authorizeAccount !== 'function') throw new Error('authorization_server_requires_authorizeAccount');
   for (const k of ['authorization', 'token']) if (!/^https:\/\//.test(endpoints?.[k] || '')) throw new Error(`authorization_server_endpoint_required:${k}`);
-  // External OAuth clients may need a browser/app handoff before redeeming the code.
-  // Keep the code single-use and PKCE-bound, but do not expire it during a normal consent round-trip.
-  const life = { code: 600, access: 3600, refresh: 2592000, ...ttl };
+  const life = { code: 60, access: 3600, refresh: 2592000, ...ttl };
   const served = new Set(resources);
 
   async function supportedScopes() {
