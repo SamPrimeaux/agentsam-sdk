@@ -92,6 +92,9 @@ export function createMcpD1Bridge({
       // Resolve/refresh on each call. A copied startup bearer can expire while
       // an interactive agent session is still active.
       const server = await resolveServer({ home });
+      if (MCP_D1_WRITE_TOOLS.includes(name) && !mcpOAuthHasWriteScope(server)) {
+        throw new Error('mcp_d1_write_scope_missing');
+      }
       return normalizeD1McpResult(await callTool(server, name, args, { timeoutMs: 30000 }));
     },
   });
