@@ -1699,8 +1699,8 @@ export default {
       origin: url.origin, env, routes: mcpRoutes, context: mcpContext, productContext: rcProductContext,
     });
     mcpContext.mcpFetch = mcpFetch;
-    // Public RC issuer routes and in-process MCP requests share the product handler.
-    // Only local MCP paths the RC product does not own fall through to the legacy adapter.
+    // The portable issuer owns OAuth/OIDC. The canonical D1 registry adapter owns
+    // protected-resource metadata and /mcp, using portable access-token verification.
     const rcProductResponse = await handleAgentSamRcProduct(request, env, rcProductContext);
     if (rcProductResponse) return rcProductResponse;
     const mcpServerResponse = await handleAgentSamRcMcpServer(request, env, mcpContext);
