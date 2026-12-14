@@ -467,3 +467,28 @@ test('GitHub App identity mismatch is rejected before trusting the App response'
     error => error?.code === 'github_app_identity_mismatch',
   );
 });
+
+test('GitHub App sync verifies a disabled provider grant without enabling GitHub tools', async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled' WHERE id=?")
+    .run(PLUGIN_INSTALLATION_ID);
+  const pair = keys();
+  const env = environment(DB, pair.privateKey);
+  const { fetchImpl } = fetcherFor({ publicKey: pair.publicKey });
+  const result = await syncGitHubAppInstallations({
+    env, accountId: ACCOUNT_ID, pluginInstallationId: PLUGIN_INSTALLATION_ID,
+    userAccessToken: USER_ACCESS_TOKEN, fetchImpl, now: 1796500000,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.healthStatus, 'healthy');
+  assert.equal(result.installationStatus, 'verified');
+  const row = sqlite.prepare(
+    'SELECT enabled,setup_status,health_status,consecutive_failures,resource_scope_json FROM agentsam_plugin_installations WHERE id=?',
+  ).get(PLUGIN_INSTALLATION_ID);
+  assert.equal(row.enabled, 0);
+  assert.equal(row.setup_status, 'disabled');
+  assert.equal(row.health_status, 'disabled');
+  assert.equal(row.consecutive_failures, 0);
+  assert.equal(JSON.parse(row.resource_scope_json).github_app_installations[0].id, APP_INSTALLATION_ID);
+});
