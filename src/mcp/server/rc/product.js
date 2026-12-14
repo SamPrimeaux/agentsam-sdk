@@ -75,7 +75,7 @@ export async function createAgentSamRcServer(c = {}) {
     authorizationServer, sessions: c.sessions, resolveAccount: c.resolveAccount, secret: c.consentSecret,
     stateStore: c.consentStateStore || (c.db ? createPortableConsentStateStore(c.db) : null),
     loginUrl: c.loginUrl, company: c.company || { name: manifest.name }, consentPath: paths.consent,
-    describeScopes: c.describeScopes, resourceView: c.resourceView
+    describeScopes: c.describeScopes, afterApproval: c.afterApproval, resourceView: c.resourceView
       || (async (r) => ({ audience: r.audience, displayName: c.displayName || 'AgentSam Remote Control' })),
     ...(c.now ? { now: c.now } : {}),
   });
