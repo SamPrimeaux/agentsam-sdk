@@ -198,7 +198,7 @@ export async function applyGitHubInstallationWebhook({
     return { ok: false, code: "github_installation_event_context_invalid" };
   }
   const row = await DB.prepare(`
-    SELECT i.id, i.resource_scope_json
+    SELECT i.id, i.resource_scope_json, i.enabled
       FROM agentsam_plugin_installations i
       JOIN agentsam_plugins p ON p.id = i.plugin_id
      WHERE i.id = ? AND i.account_id = ?
