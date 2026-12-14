@@ -12,7 +12,7 @@ const CB = 'https://app.example.test/cb';
 // Hosted production shapes (copied from the live schema), plus the real 1458 migration.
 const HOSTED_DDL = `
 CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'human', email TEXT UNIQUE, display_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
-CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT, tenant_id TEXT, default_account_id TEXT);
+CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT, default_account_id TEXT);
 CREATE TABLE account_memberships (account_id TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active');
 CREATE TABLE identity_oauth_resources (id TEXT PRIMARY KEY NOT NULL, audience TEXT NOT NULL UNIQUE, resource_type TEXT NOT NULL DEFAULT 'mcp', display_name TEXT NOT NULL, description TEXT, logo_url TEXT, homepage_url TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE identity_oauth_scopes (scope TEXT PRIMARY KEY NOT NULL, label TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general', sensitivity TEXT NOT NULL DEFAULT 'normal' CHECK (sensitivity IN ('normal','elevated','sensitive')), is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)), sort_order INTEGER NOT NULL DEFAULT 50, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
@@ -35,8 +35,8 @@ async function build() {
   sqlite.exec(fs.readFileSync(new URL('../migrations/1458_oauth_authorizations_expand.sql', import.meta.url), 'utf8'));
   sqlite.prepare(`INSERT INTO accounts (id,display_name,email) VALUES ('acct_a','A','a@x.test')`).run();
   sqlite.prepare(`INSERT INTO accounts (id,display_name,email) VALUES ('system_dcr','DCR','dcr@x.test')`).run();
-  sqlite.prepare(`INSERT INTO auth_users (id,email,tenant_id,default_account_id) VALUES ('user_a','a@x.test','tenant_x','acct_a')`).run();
-  sqlite.prepare(`INSERT INTO auth_users (id,email,tenant_id,default_account_id) VALUES ('user_b','b@x.test','tenant_x','acct_a')`).run();
+  sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('user_a','a@x.test','acct_a')`).run();
+  sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('user_b','b@x.test','acct_a')`).run();
   sqlite.prepare(`INSERT INTO account_memberships (account_id,user_id,status) VALUES ('acct_a','user_a','active')`).run();
   sqlite.prepare(`INSERT INTO identity_oauth_resources (id,audience,display_name,created_at,updated_at) VALUES ('res_rc',?,?,?,?)`).run(RES, 'RC', t, t);
   ['openid', 'terminal.read', 'terminal.execute'].forEach((s, i) => {
@@ -46,7 +46,6 @@ async function build() {
   const db = d1(sqlite);
   const store = createHostedOAuthStore(db, {
     dcrOwner: { accountId: 'system_dcr', tenantId: 'tenant_x' }, dcrClientIdPrefix: 'agentsam_dcr_',
-    tenantIdFor: async (userId) => (await db.prepare('SELECT tenant_id FROM auth_users WHERE id = ?').bind(userId).first())?.tenant_id,
   });
   const sessions = new Map([['sess_a', { id: 'user_a', email: 'a@x.test' }], ['sess_b', { id: 'user_b', email: 'b@x.test' }]]);
   const rc = await createAgentSamRcServer({

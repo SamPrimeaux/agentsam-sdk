@@ -20,12 +20,11 @@ const rand = () => [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.t
 const split = (s) => String(s || '').split(/\s+/).filter(Boolean);
 
 export function createHostedOAuthStore(db, {
-  dcrOwner, dcrClientIdPrefix, tenantIdFor,
+  dcrOwner, dcrClientIdPrefix,
 } = {}) {
   if (!db || typeof db.prepare !== 'function') throw new Error('hosted_oauth_store_requires_d1');
   if (!dcrOwner?.accountId || !dcrOwner?.tenantId) throw new Error('hosted_oauth_store_requires_dcrOwner');
   if (!dcrClientIdPrefix) throw new Error('hosted_oauth_store_requires_dcrClientIdPrefix');
-  if (typeof tenantIdFor !== 'function') throw new Error('hosted_oauth_store_requires_tenantIdFor');
   const registry = createPortableOAuthStore(db); // resource + scope registry are the same canonical tables
 
   const clientRow = (r) => r && ({
@@ -79,8 +78,9 @@ export function createHostedOAuthStore(db, {
     },
 
     async insertCode(c) {
-      const tenant = await tenantIdFor(c.user_id);
-      if (!tenant) throw new Error('hosted_oauth_store_tenant_unresolved');
+      // Hosted auth_users carry no tenant: the deployment's registrant tenant satisfies the legacy
+      // NOT NULL column. Ownership is account_id, never this value.
+      const tenant = dcrOwner.tenantId;
       const meta = JSON.stringify({ ...(c.nonce ? { nonce: c.nonce } : {}), ...(c.auth_time ? { auth_time: c.auth_time } : {}) });
       const r = await q(db,
         `INSERT INTO oauth_authorizations

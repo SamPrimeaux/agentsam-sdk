@@ -26,7 +26,8 @@ import { handleCloudflareConnectionRequest, isCloudflareConnectionPath } from "@
 import { withCloudflarePluginOAuthStore } from "./cloudflare-plugin-oauth.js";
 import { resolveCloudflareOAuthClient } from "@inneranimalmedia/agentsam-connector-cloudflare";
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
-import { handleIdentityWorkerRequest } from "@inneranimalmedia/agentsam-identity/server/worker-router";
+import { handleIdentityWorkerRequest, createIdentityService, createCloudflareD1Adapter } from "@inneranimalmedia/agentsam-identity/server/worker-router";
+import { handleAgentSamRcProduct } from "./rc-product-host.js";
 import { APP_STORE_INSTALL_ORIGIN, isAllowedMarketplaceInstallOrigin, marketplaceInstallCorsHeaders } from "./marketplace-install-cors.js";
 import {
   IDENTITY_ROUTE_IDS,
@@ -1688,6 +1689,14 @@ export default {
     };
     const mcpFetch = createStudioMcpFetch({ origin: url.origin, env, routes: mcpRoutes, context: mcpContext });
     mcpContext.mcpFetch = mcpFetch;
+    // Standalone Remote Control product (account OAuth + OIDC + consent). It declines until the
+    // deployment secrets and a registered resource exist, so the legacy adapter keeps serving
+    // in-app plugin dispatch (createStudioMcpFetch) and any not-yet-migrated deployment.
+    const rcProductResponse = await handleAgentSamRcProduct(request, env, {
+      loginPath: LOGIN_PATH,
+      readSession: (req) => createIdentityService({ adapter: createCloudflareD1Adapter(env.DB), app: APP, routeRegistry: ROUTE_REGISTRY }).sessionFromRequest(req),
+    });
+    if (rcProductResponse) return rcProductResponse;
     const mcpServerResponse = await handleAgentSamRcMcpServer(request, env, mcpContext);
     if (mcpServerResponse) return mcpServerResponse;
 
