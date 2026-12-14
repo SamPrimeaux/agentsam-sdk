@@ -1,6 +1,6 @@
 # AgentSam Tools Reference
 
-Generated from the live `agentsam_tools` D1 registry (218 tools, `inneranimalmedia-business` database) on 2026-09-19. This is a **reference index**, not source of truth — the registry itself is authoritative; re-generate this if the registry drifts significantly.
+Originally derived from a live registry snapshot on 2026-09-19 (218 tools). This is a **reference index**, not a live catalog, current usage report or authorization authority. Portable lane descriptions have since been clarified. The selected host's authorized runtime registry controls availability.
 
 **Why this exists:** before building a new tool, writing a new scaffold capability, or reaching for a raw shell command to do something the platform already has a tool for, check here first. The whole point is to stop re-deriving things that already exist — this was the exact failure mode a prior audit of `agentsam-sdk` flagged repeatedly.
 
@@ -21,12 +21,12 @@ Generated from the live `agentsam_tools` D1 registry (218 tools, `inneranimalmed
 | [GitHub](./github.md) | 36 | Every GitHub read (repos, branches, commits, PRs, issues, workflow runs) and write (commit, patch, branch, PR, comment) operation. |
 | [Integrations & Misc](./integrations-and-misc.md) | 5 | Google Drive, Resend (inactive), and raw HTTP fetch (inactive). |
 | [Memory](./memory.md) | 4 | Agent Sam's own memory commit/search/save/manager surface — semantic memory, not to be confused with this assistant's own memory system. |
-| [Terminal & Execution](./terminal-and-execution.md) | 6 | Running shell/Python/Node commands — on the user's own Mac, the always-on cloud desk, or an isolated sandbox — plus container batch exec and Code Mode. |
+| [Terminal & Execution](./terminal-and-execution.md) | 6 | Execution on an account-selected local machine, remote runtime or sandbox, plus container execution and Code Mode. |
 | [Tickets & Platform](./tickets-and-platform.md) | 13 | The ticket lifecycle (create/get/list/set-status/add-note), plus platform-level admin: MCP audit log, ship-check, checkout-root pin/get/clear, ping. |
 
 ## Quick lookup — common needs → domain
 
-- **Run a shell command** (local Mac / cloud desk / sandbox) → [Terminal & Execution](./terminal-and-execution.md)
+- **Run a shell command** (selected local machine / remote runtime / sandbox) → [Terminal & Execution](./terminal-and-execution.md)
 - **Read/write/search files, retrieve code by AST** → [Filesystem & Code](./filesystem-and-code.md)
 - **Query or write D1/Supabase/R2/KV/Vectorize** → [Database & Storage](./database-and-storage.md)
 - **List/inspect Workers, KV namespaces, R2 buckets at the account level** → [Cloudflare Platform](./cloudflare-platform.md)
