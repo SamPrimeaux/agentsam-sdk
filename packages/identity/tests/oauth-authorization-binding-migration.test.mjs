@@ -64,3 +64,29 @@ test('upgrade keeps pre-existing rows intact and NULL-bound (nothing is manufact
 test('oauth server cannot be installed without the account mirror', async () => {
   await assert.rejects(applyPortableIdentityMigrations(new DatabaseSync(':memory:'), { includeOAuthServer: true, includeAccountMirror: false }), /identity_oauth_server_requires_account_mirror/);
 });
+
+test('package runner: reapplying the full pack is safe and idempotent', async () => {
+  const db = new DatabaseSync(':memory:');
+  await applyPortableIdentityMigrations(db, { includeOAuthServer: true });
+  db.prepare(`INSERT INTO identity_oauth_clients (id,client_id,name,registration_method,created_at,updated_at) VALUES ('c','pub','n','dcr',1,1)`).run();
+  await applyPortableIdentityMigrations(db, { includeOAuthServer: true });
+  assert.equal(db.prepare(`SELECT registration_method m FROM identity_oauth_clients WHERE id='c'`).get().m, 'dcr');
+  assert.equal(cols(db, 'identity_oauth_access_tokens').filter((c) => c === 'account_id').length, 1);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
+test('package runner: finishes a partially applied 010 without losing rows', async () => {
+  const db = new DatabaseSync(':memory:');
+  await applyPortableIdentityMigrations(db, { includeOAuthServer: true });
+  // Simulate an interrupted upgrade: drop two of the new columns/indexes from the finished shape.
+  db.exec('DROP INDEX idx_identity_oauth_access_tokens_resource');
+  db.exec('ALTER TABLE identity_oauth_access_tokens DROP COLUMN resource_id');
+  db.exec('ALTER TABLE identity_oauth_grants DROP COLUMN resource_id');
+  db.prepare(`INSERT INTO identity_users (id,email,created_at,updated_at) VALUES ('u','a@example.test',1,1)`).run();
+  db.prepare(`INSERT INTO identity_oauth_access_tokens (token_hash,client_id,user_id,expires_at,created_at) VALUES ('h','c','u',9,1)`).run();
+  await applyPortableIdentityMigrations(db, { includeOAuthServer: true });
+  for (const t of ['identity_oauth_access_tokens', 'identity_oauth_grants']) assert.ok(cols(db, t).includes('resource_id'), t);
+  const row = db.prepare(`SELECT token_hash, account_id, resource_id FROM identity_oauth_access_tokens`).get();
+  assert.deepEqual({ ...row }, { token_hash: 'h', account_id: null, resource_id: null });
+  assert.ok(db.prepare(`SELECT 1 FROM sqlite_master WHERE name='idx_identity_oauth_access_tokens_resource'`).get());
+});
