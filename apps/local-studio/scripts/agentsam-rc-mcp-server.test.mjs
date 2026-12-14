@@ -431,6 +431,7 @@ test('tools/list and tools/call project only active, OAuth-visible, scoped and a
 
 test('portable OAuth bearer tokens use the canonical D1 registry and advertise per-tool scopes', async () => {
   const { env } = fixture();
+  await env.DB.prepare('UPDATE agentsam_account_policy SET max_tool_risk=? WHERE account_id=?').bind('high', A).run();
   const fullContext = ctxFor(A, {
     verifyOAuthAccessToken: async (token, binding) => {
       assert.equal(binding.issuer, ORIGIN);
