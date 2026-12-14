@@ -1,6 +1,6 @@
 {
   "schema": "agentsam.tools.required_seed.v1",
-  "note": "Minimum agentsam_tools rows every new AgentSam account/project must be able to resolve. Seed into local SQLite or D1 — never leave tool_key unresolved. A* / AutoRAG / multitask use these for GOAP planning.",
+  "note": "Minimum tool keys for portable discovery and planning. A required key is a declaration, not proof of an installed handler, authorization, risk classification, or execution readiness. Reconcile legacy stubs with the canonical runtime registry; fail closed until an actual handler and policy are resolved.",
   "required_tool_keys": [
     "fs_read_file",
     "fs_write_file",
@@ -74,8 +74,13 @@
   ],
   "planning_notes": {
     "agentsam_autorag": "Multi-level retrieval — prefer A* over breadth-first when cost/latency budgets exist; not fully built — keep registered for GOAP.",
-    "agentsam_terminal_sandbox": "Sandbox method is user-chosen (agentsamd / CF / local isolate).",
+    "agentsam_terminal_sandbox": "Execute in the explicitly selected isolated environment. The runtime adapter is selected independently of the tool key.",
     "tickets": "Use account-owned agentsam_tickets tables from 0010_portable_tickets_memory.sql — never IAM host ticket DB for customer accounts.",
-    "memory": "repository_id NOT NULL — NULL writes are rejected as broken implementation."
+    "memory": "repository_id NOT NULL — NULL writes are rejected as broken implementation.",
+    "agentsam_terminal_local": "Execute on the account-selected local machine. The caller's device and a particular tunnel/provider are not defaults.",
+    "agentsam_terminal_remote": "Execute on the account-selected remote runtime. No fixed VM, provider or silent lane substitution.",
+    "agentsam_create_subagent": "Create a reusable specialist/agent profile; this is distinct from spawning a run and does not select a container.",
+    "agentsam_container_exec": "Execute in an explicitly selected container. Container execution is independent of agent profile creation.",
+    "agentsam_spawn_tree": "Read-only inspection of an existing agent-run hierarchy; does not spawn agents or inspect a repository tree. Intended capability agent.read after account isolation is verified."
   }
 }
