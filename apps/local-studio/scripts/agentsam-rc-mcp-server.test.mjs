@@ -425,6 +425,39 @@ test('tools/list and tools/call project only active, OAuth-visible, scoped and a
   assert.equal(bravoList.result.tools.some((tool) => tool.name === 'agentsam.test.alpha'), false);
 });
 
+test('portable OAuth bearer tokens use the canonical D1 registry and advertise per-tool scopes', async () => {
+  const { env } = fixture();
+  const fullContext = ctxFor(A, {
+    verifyOAuthAccessToken: async (token, binding) => {
+      assert.equal(binding.issuer, ORIGIN);
+      assert.equal(binding.resource, ORIGIN + ROUTES.endpoint);
+      return token === 'oauth-full'
+        ? { accountId: A, clientId: 'chatgpt-test', scopes: ['terminal.read', 'terminal.execute', 'terminal.manage'] }
+        : null;
+    },
+  });
+  const fullResponse = await rpc(env, fullContext, 'oauth-full', 'tools/list', {});
+  assert.equal(fullResponse.status, 200);
+  const fullTools = (await fullResponse.json()).result.tools;
+  const rcTools = fullTools.filter((tool) =>
+    tool.name.startsWith('agentsam.rc.') || tool.name.startsWith('agentsam_terminal_')
+  );
+  assert.equal(rcTools.length, 11);
+  const pair = fullTools.find((tool) => tool.name === 'agentsam.rc.machine.pair');
+  assert.deepEqual(pair._meta.securitySchemes[0].scopes, ['terminal.manage']);
+  const local = fullTools.find((tool) => tool.name === 'agentsam_terminal_local');
+  assert.deepEqual(local._meta.securitySchemes[0].scopes, ['terminal.execute']);
+
+  const readOnlyContext = ctxFor(A, {
+    verifyOAuthAccessToken: async () => ({ accountId: A, scopes: ['terminal.read'] }),
+  });
+  const readOnlyResponse = await rpc(env, readOnlyContext, 'oauth-read-only', 'tools/list', {});
+  const readOnlyTools = (await readOnlyResponse.json()).result.tools;
+  assert.ok(readOnlyTools.some((tool) => tool.name === 'agentsam.rc.machines.list'));
+  assert.equal(readOnlyTools.some((tool) => tool.name === 'agentsam.rc.machine.pair'), false);
+  assert.equal(readOnlyTools.some((tool) => tool.name === 'agentsam_terminal_local'), false);
+});
+
 test('approval gates and execution receipts are delegated to the generic AgentSam tool runtime', async () => {
   const { sqlite, env } = fixture();
   const writeKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: [WRITE_SCOPE] });
