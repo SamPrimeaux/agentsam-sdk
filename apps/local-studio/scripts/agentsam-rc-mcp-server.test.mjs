@@ -299,7 +299,8 @@ test('the studio publishes standard OAuth and protected-resource discovery metad
   assert.ok(protectedMetadata.scopes_supported.includes('terminal.read'));
   assert.ok(protectedMetadata.scopes_supported.includes(WRITE_SCOPE));
   assert.ok(protectedMetadata.default_scopes.includes('terminal.read'));
-  assert.equal(protectedMetadata.default_scopes.includes(WRITE_SCOPE), false);
+  assert.equal(protectedMetadata.default_scopes.includes(WRITE_SCOPE), true);
+  assert.equal(protectedMetadata.default_scopes.includes('terminal.execute'), true);
   assert.equal(protectedMetadata.scopes_supported.includes('cloudflare.read'), false, 'provider scopes must stay with their own plugin');
   assert.equal(protectedMetadata.scopes_supported.includes('cloudflare.read'), false, 'provider scopes must stay with their own plugin');
   const authorizationMetadata = await (await net(ORIGIN + ROUTES.authorizationServerMetadata)).json();
