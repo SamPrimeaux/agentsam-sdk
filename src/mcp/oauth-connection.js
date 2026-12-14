@@ -12,7 +12,7 @@ export const IAM_MCP_WRITE_SCOPE = IAM_MCP_SCOPE + ' iam:agent';
 export const IAM_MCP_SERVER = 'inneranimalmedia';
 
 export class McpResourceError extends Error {
-  constructor(code, next = 'agentsam mcp connect inneranimalmedia') {
+  constructor(code, next = 'agentsam mcp list --json') {
     super(code);
     this.name = 'McpResourceError';
     this.code = code;
@@ -99,8 +99,11 @@ export async function resolveMcpResourceServer({
     }
     const accessToken = clean(tokenSet?.access_token);
     if (!accessToken) throw new Error('mcp_d1_oauth_refresh_missing_token');
-    const returnedResource = clean(tokenSet.resource || tokenSet.audience);
-    if (returnedResource && returnedResource !== IAM_MCP_RESOURCE) throw new Error('mcp_d1_oauth_wrong_audience');
+    for (const boundResource of [tokenSet.resource, tokenSet.audience]) {
+      if (boundResource !== undefined && clean(boundResource) !== IAM_MCP_RESOURCE) {
+        throw new Error('mcp_d1_oauth_wrong_audience');
+      }
+    }
     const previousScopes = new Set(clean(auth.scope).split(/\s+/).filter(Boolean));
     const refreshedScopes = tokenSet.scope === undefined ? [...previousScopes] :
       clean(tokenSet.scope).split(/\s+/).filter(scope => previousScopes.has(scope));
