@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Clay Site Blueprint</title>
+<title>Studio Case Study Blueprint</title>
 <style>
 :root{--bg:#f4f4f2;--ink:#1f1f1f;--mut:#666;--line:#a8a8a4;--fill:#e4e4e0;--hatch:#d3d3ce;--acc:#c2410c;--card:#fff}
 *{box-sizing:border-box}
@@ -36,9 +36,9 @@ code{background:var(--fill);padding:0 4px;font-size:12px}
 .slot{border:1px dashed var(--acc);padding:8px;margin-bottom:8px;background:#fff}
 </style></head><body><div class="w">
 
-<h1>Clay site blueprint: case studies + services</h1>
-<p class="sub">Layout and structure library from clay.global, measured on desktop. Structure only; no content from Clay is reproduced. Ready for your own builds to be slotted in.</p>
-<div class="note"><b>Scope.</b> Case studies measured at 1280px: Sky, Slack, Meta, Eden, Nuant, plus the /work index. Marqeta (section 7) and the Services page (section 8) were measured at 1440px. Discover appears in the recipes from your pasted notes (914px viewport, not re-measured by me). Snapchat I only saw at phone width. Wealth, Grayscale, Serena &amp; Lily, Joe &amp; the Juice and Lulo were not analyzed because my measurement script was blocked on them. Mobile layouts were not measured.</div>
+<h1>Studio case-study blueprint: pages + services</h1>
+<p class="sub">Reusable desktop layout and structure reference for studio case studies and service pages. Add your own project copy, media, and theme.</p>
+<div class="note"><b>Scope.</b> Five case-study references and the /work index were measured at 1280px. One client-themed case study and the Services page were measured at 1440px. One additional recipe comes from supplied notes at a 914px viewport and was not re-measured; another page was only reviewed at phone width. Six additional examples were unavailable to the measurement script. Mobile layouts were not measured.</div>
 
 <h2>1. The work index (/work)</h2>
 <p class="sub">Filter row, then a staggered grid. Each card is image + name + one-line description.</p>
@@ -103,7 +103,7 @@ code{background:var(--fill);padding:0 4px;font-size:12px}
 
 <div class="card"><h3>M11 · Breaker</h3><div class="f"><div class="im" style="height:70px;margin:-8px"><span>media only · full-bleed · ~712–791</span></div></div><div class="spec"><b>No text.</b> Appears before the next-case block and mid-page as a pause.</div></div>
 
-<div class="card"><h3>M12 · Dark chapter</h3><div class="f dark"><div class="hd" style="width:45%"></div><div class="ln" style="width:55%"></div><div class="im" style="height:60px;margin-top:6px"><span>same layouts on #050505</span></div></div><div class="spec"><b>Background switch,</b> not a separate layout. Used on Sky and Meta for "universe/night" chapters; any M3–M9 can sit on it.</div></div>
+<div class="card"><h3>M12 · Dark chapter</h3><div class="f dark"><div class="hd" style="width:45%"></div><div class="ln" style="width:55%"></div><div class="im" style="height:60px;margin-top:6px"><span>same layouts on #050505</span></div></div><div class="spec"><b>Background switch,</b> not a separate layout. Used on two reference pages for "universe/night" chapters; any M3–M9 can sit on it.</div></div>
 
 <div class="card"><h3>M13 · Next case study</h3><div class="f" style="background:#efefec"><div class="ln" style="width:25%"></div><div class="hd" style="width:30%;height:16px"></div><div class="im" style="height:60px;margin-bottom:-8px"><span>full-bleed preview · whole block links</span></div></div><div class="spec"><b>Slots:</b> next project name and image. 1,021px tall.</div></div>
 </div>
@@ -114,21 +114,21 @@ code{background:var(--fill);padding:0 4px;font-size:12px}
 <li><b>Zoom-in arc.</b> Overview and challenge first, then system and components, then specific features (dark mode, icons, localization) last.</li>
 <li><b>One idea per chapter.</b> Heading names the idea, paragraph says what you did and why, the media proves it.</li>
 <li><b>Palette cleanser.</b> A text-free full-bleed breaker every 5–8 chapters and again before the exit.</li>
-<li><b>Length scales with the project.</b> Meta is 11 sections, Nuant 10, Slack 13, Eden 16, Sky 24 (about 27,000px). Brand projects run longer because they have more deliverables to show.</li>
+<li><b>Length scales with the project.</b> Reference examples range from 10–11 sections for short studies, 13–16 for standard studies, and up to 24 for long studies (about 27,000px). Brand projects run longer because they have more deliverables to show.</li>
 <li><b>Media is a mix</b> of stills and looping video; the same layouts accept either.</li></ul></div>
 
 <h2>6. Page recipes (to scale)</h2>
 <p class="sub">Each column is one page, top to bottom. Block height is proportional to the real section height.</p>
 <div class="lg" id="lg"></div>
-<p class="sub" style="font-size:12px">Left edge stripe = section background (indigo, gray or dark), marked only on Marqeta and Discover; the other pages are mostly white with some dark chapters I didn't mark. *Discover comes from your pasted notes at a 914px viewport, so its heights aren't directly comparable.</p>
+<p class="sub" style="font-size:12px">Left edge stripe = section background (indigo, gray or dark), marked only on the client-themed references; the other pages are mostly white with some dark chapters I didn't mark. *One recipe comes from supplied notes at a 914px viewport, so its heights are not directly comparable.</p>
 <div class="strips" id="strips"></div>
 
-<h2>7. Marqeta: what it adds to the case-study kit</h2>
-<p class="sub">Measured at 1440px wide: 14,967px tall, 13 sections, same skeleton as the others. The difference is that it themes the page in the client's own color instead of staying white.</p>
+<h2>7. Client-themed case study: what it adds to the layout kit</h2>
+<p class="sub">Measured at 1440px wide: 14,967px tall, 13 sections, same skeleton as the others. The difference is that it themes the page in the project's own color instead of staying white.</p>
 <div class="grid g3">
 <div class="card"><h3>M14 · Themed backgrounds</h3>
 <div class="f" style="padding:0"><div style="height:18px;background:#fff;border-bottom:1px solid var(--line)"></div><div style="height:30px;background:#2a206a"></div><div style="height:30px;background:#f5f5f7;border-bottom:1px solid var(--line)"></div><div style="height:18px;background:#2a206a"></div><div style="height:24px;background:#fff;border-bottom:1px solid var(--line)"></div><div style="height:22px;background:#2a206a"></div></div>
-<div class="spec"><b>Order:</b> white → indigo → light gray → indigo → white → indigo. Colors measured: indigo <code>#2a206a</code> (client brand), gray <code>#f5f5f7</code>, white. Share of page: ~51% white, ~32% indigo, ~17% gray. Headings turn white on indigo.</div></div>
+<div class="spec"><b>Order:</b> white → indigo → light gray → indigo → white → indigo. Colors measured: indigo <code>#2a206a</code> (project accent), gray <code>#f5f5f7</code>, white. Share of page: ~51% white, ~32% indigo, ~17% gray. Headings turn white on indigo.</div></div>
 <div class="card"><h3>M15 · Browser-frame inset</h3>
 <div class="f dark" style="padding:8px 10%"><div style="background:#fff;border-radius:6px;padding:4px"><div class="im" style="height:46px"><span>site screenshot in rounded frame · 87% × ~781</span></div></div></div>
 <div class="spec"><b>Use:</b> full-page website shots on dark chapters. Frame has rounded corners (the page's own images stay square). Two of them sit back to back with a statement line between.</div></div>
@@ -179,7 +179,7 @@ code{background:var(--fill);padding:0 4px;font-size:12px}
 <li><b>6 canvases:</b> one per service plus one in the footer, each a transparent layer 73% wide × 1050px tall, absolutely positioned behind the content. Models loaded: <code>orbs/branding</code>, <code>flatCircles/digital</code>, <code>squares/websites</code>, <code>doubleCone/content</code>, <code>corners/dev</code>, <code>helix/helix</code> (footer). Two <code>satellites</code> models also load; I didn't see where they appear on this page.</li>
 <li><b>Placement rule:</b> each object sits in the seam above its row, about 90px above the picture's top edge, hovering over the picture's top inner corner. Right-picture rows: centered at ~61% across. Left-picture rows: centered at ~39%. It overlaps the previous row's bottom, so objects tie rows together.</li>
 <li><b>Size:</b> roughly 330 × 420px, so about the width of a quarter of the screen.</li>
-<li><b>Look:</b> pale matte clay-white forms with faint lavender or blue translucency and very soft shadows. Low contrast on white, so text and pictures stay the focus.</li>
+<li><b>Look:</b> pale matte off-white forms with faint lavender or blue translucency and very soft shadows. Low contrast on white, so text and pictures stay the focus.</li>
 <li><b>Shape per service:</b> branding = cluster of spheres, digital = stack of flat discs, websites = stacked panels/cubes, content = double cone, development = folded corner planes. Footer = a huge helix swoosh across the lower left.</li>
 <li><b>Motion:</b> I only captured still frames. I haven't confirmed whether the objects rotate or react to scroll or mouse; check on the live page.</li></ul></div>
 <div class="card" style="margin-top:12px"><h3>Footer</h3><ul>
@@ -193,8 +193,8 @@ code{background:var(--fill);padding:0 4px;font-size:12px}
 <div class="grid g2">
 <div class="card"><h3>Five pictures (one per service)</h3><ul>
 <li><b>Size:</b> 518×679 displayed. Export at <b>1036×1358</b> (about 3:4 portrait).</li>
-<li><b>Content:</b> your own work shown in use, each in a different medium so the column doesn't look repetitive. Clay's five are an outdoor poster, a cropped dashboard UI, a phone held in a hand, a 3D character photographed on a desk, and an app UI collage.</li>
-<li><b>Colour:</b> one saturated field or a neutral photo per image. The page itself is white, so the pictures carry all the color.</li>
+<li><b>Content:</b> your own work shown in use, each in a different medium so the column doesn't look repetitive. The reference set includes an outdoor poster, a cropped dashboard UI, a phone held in a hand, a 3D character photographed on a desk, and an app UI collage.</li>
+<li><b>Colour:</b> one saturated field or a neutral photo per image. The page itself is white, so the pictures carry the color.</li>
 <li><b>Treatment:</b> square corners, no border, no shadow, no caption, no text overlay.</li>
 <li><b>Order and sides:</b> picture 1 right, 2 left, 3 right, 4 left, 5 right.</li></ul></div>
 <div class="card"><h3>GLB objects (one per service + footer)</h3><ul>
@@ -215,7 +215,7 @@ code{background:var(--fill);padding:0 4px;font-size:12px}
 <div class="slot"><b>Chapters (aim 6–10)</b> · each: 2–5 word heading · 140–300 char paragraph · 1 asset. Mark the layout you want from M3–M9.</div>
 </div><div>
 <div class="slot"><b>Breakers</b> · 1–2 text-free hero-quality visuals</div>
-<div class="slot"><b>Closing</b> · next-case link (auto from your project order) + a primary CTA. Clay only has a header Contact link; you can add a closing CTA or a short result/metric block, which Clay's pages don't show.</div>
+<div class="slot"><b>Closing</b> · next-case link (auto from your project order) + a primary CTA. The reference pages use a header Contact link without a closing CTA or result/metric block; add one if it fits the project.</div>
 <div class="slot"><b>Per-project decisions</b> · light or dark chapters · which chapter, if any, gets a carousel · which proof shots need a desktop+mobile pair</div>
 </div></div>
 
@@ -225,13 +225,13 @@ code{background:var(--fill);padding:0 4px;font-size:12px}
 <script>
 const C={HERO:['#444','Hero'],INTRO:['#777','Intro'],FULL:['#2563eb','Full-bleed'],INSET:['#0d9488','Inset'],TWO:['#9333ea','Two-up'],OFF:['#d97706','Offset'],PAIR:['#db2777','Big+small pair'],MOS:['#65a30d','Mosaic'],CAR:['#dc2626','Carousel'],BRK:['#94a3b8','Breaker'],NXT:['#111','Next'],TEXT:['#a16207','Text-only']};
 const R={
-'Nuant (10)':[['HERO',1283],['INSET',1006],['TWO',1072],['FULL',1202],['FULL',918],['CAR',1021],['FULL',729],['BRK',685],['NXT',926]],
-'Meta (11)':[['HERO',1533],['MOS',914],['INSET',1348],['FULL',1133],['INSET',1505],['CAR',814],['FULL',901],['INSET',1111],['TWO',879],['BRK',791],['NXT',1021]],
-'Slack (13)':[['HERO',1539],['INSET',1200],['FULL',1040],['INSET',1052],['FULL',1580],['BRK',791],['TWO',1053],['INSET',1052],['MOS',1225],['PAIR',1228],['INSET',1141],['BRK',791],['NXT',1021]],
-'Eden (16)':[['HERO',1592],['MOS',1454],['FULL',791],['TWO',1339],['INSET',857],['INSET',1171],['MOS',1570],['CAR',1214],['BRK',791],['INSET',1246],['FULL',1182],['FULL',1711],['FULL',1271],['INTRO',816],['BRK',712],['NXT',1021]],
-'Sky (24)':[['HERO',1622],['TWO',1110],['INSET',1158],['TWO',968],['FULL',2019],['OFF',812],['FULL',1133],['OFF',599],['INSET',1218],['PAIR',1129],['FULL',1181],['OFF',812],['INSET',1115],['CAR',912],['FULL',967],['PAIR',1301],['CAR',1098],['FULL',1271],['FULL',1162],['OFF',599],['INSET',1071],['INTRO',805],['BRK',712],['NXT',1021]],
-'Marqeta (13)':[['HERO',1680],['PAIR',1250],['TEXT',394],['INSET',967,'#2a206a'],['TEXT',389,'#2a206a'],['INSET',967,'#2a206a'],['INSET',1388,'#cfcfd4'],['INSET',1046,'#cfcfd4'],['INSET',967,'#2a206a'],['CAR',1298],['BRK',891],['PAIR',1408,'#2a206a'],['NXT',1122]],
-'Discover* (11)':[['HERO',1149],['PAIR',1011],['MOS',764],['FULL',1036],['TWO',674],['FULL',1215,'#161520'],['MOS',840,'#161520'],['FULL',889,'#161520'],['FULL',720,'#161520'],['NXT',747,'#09001a']]
+'Reference A (10)':[['HERO',1283],['INSET',1006],['TWO',1072],['FULL',1202],['FULL',918],['CAR',1021],['FULL',729],['BRK',685],['NXT',926]],
+'Reference B (11)':[['HERO',1533],['MOS',914],['INSET',1348],['FULL',1133],['INSET',1505],['CAR',814],['FULL',901],['INSET',1111],['TWO',879],['BRK',791],['NXT',1021]],
+'Reference C (13)':[['HERO',1539],['INSET',1200],['FULL',1040],['INSET',1052],['FULL',1580],['BRK',791],['TWO',1053],['INSET',1052],['MOS',1225],['PAIR',1228],['INSET',1141],['BRK',791],['NXT',1021]],
+'Reference D (16)':[['HERO',1592],['MOS',1454],['FULL',791],['TWO',1339],['INSET',857],['INSET',1171],['MOS',1570],['CAR',1214],['BRK',791],['INSET',1246],['FULL',1182],['FULL',1711],['FULL',1271],['INTRO',816],['BRK',712],['NXT',1021]],
+'Reference E (24)':[['HERO',1622],['TWO',1110],['INSET',1158],['TWO',968],['FULL',2019],['OFF',812],['FULL',1133],['OFF',599],['INSET',1218],['PAIR',1129],['FULL',1181],['OFF',812],['INSET',1115],['CAR',912],['FULL',967],['PAIR',1301],['CAR',1098],['FULL',1271],['FULL',1162],['OFF',599],['INSET',1071],['INTRO',805],['BRK',712],['NXT',1021]],
+'Reference F (13)':[['HERO',1680],['PAIR',1250],['TEXT',394],['INSET',967,'#2a206a'],['TEXT',389,'#2a206a'],['INSET',967,'#2a206a'],['INSET',1388,'#cfcfd4'],['INSET',1046,'#cfcfd4'],['INSET',967,'#2a206a'],['CAR',1298],['BRK',891],['PAIR',1408,'#2a206a'],['NXT',1122]],
+'Reference G* (11)':[['HERO',1149],['PAIR',1011],['MOS',764],['FULL',1036],['TWO',674],['FULL',1215,'#161520'],['MOS',840,'#161520'],['FULL',889,'#161520'],['FULL',720,'#161520'],['NXT',747,'#09001a']]
 };
 document.getElementById('lg').innerHTML=Object.values(C).map(c=>`<span><i style="background:${c[0]}"></i>${c[1]}</span>`).join('');
 const S=40;
