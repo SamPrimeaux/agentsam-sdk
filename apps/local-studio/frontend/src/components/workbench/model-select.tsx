@@ -514,7 +514,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
             </div>
 
             <div className="max-h-[320px] min-h-0 overflow-y-auto overscroll-contain pr-1">
-              {filteredModels.length ? (
+              {eligibleModels.length ? (
                 <>
                   <DropdownMenuItem
                     onSelect={() => {
