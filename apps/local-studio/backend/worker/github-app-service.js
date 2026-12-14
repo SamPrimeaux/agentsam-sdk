@@ -283,7 +283,8 @@ export async function loadGitHubPluginInstallation(env, accountId, pluginInstall
         ON g.installation_id = i.id AND g.account_id = i.account_id
        AND g.provider_key = 'github' AND g.grant_kind = 'provider'
      WHERE i.account_id = ? AND p.plugin_key = 'github' AND p.provider_key = 'github'
-       AND p.plugin_kind = 'oauth' AND i.enabled = 1 AND i.setup_status = 'connected'
+       AND p.plugin_kind = 'oauth'
+       AND ${options.includeDisabled === true ? "i.setup_status IN ('connected','disabled')" : "i.enabled = 1 AND i.setup_status = 'connected'"}
        AND g.revoked_at IS NULL
        AND COALESCE(g.client_id, json_extract(g.metadata_json,'$.oauth_client_id')) = ?`;
   const statement = pluginInstallationId
