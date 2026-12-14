@@ -524,7 +524,7 @@ test('explicit OAuth consent reactivates the stable RC installation and seeds mi
     .get(A, plugin.id);
   assert.equal(after.id, before.id);
   assert.equal(after.enabled, 1);
-  assert.equal(after.setup_status, 'connected');
+  assert.equal(after.setup_status, 'configured');
   assert.equal(JSON.parse(after.config_json).user_disabled, undefined);
   const expected = sqlite.prepare(`SELECT COUNT(*) AS count FROM agentsam_tools
     WHERE plugin_id=? AND is_active=1 AND oauth_visible=1 AND is_degraded=0`).get(plugin.id).count;
