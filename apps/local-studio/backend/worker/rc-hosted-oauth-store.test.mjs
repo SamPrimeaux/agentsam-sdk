@@ -105,7 +105,7 @@ test('hosted adapter: ten-minute authorization codes survive a delayed client ha
   // Simulate the browser/app handoff before the client redeems its PKCE code.
   current += 61;
   const response = await exchange(rc, reg, code, verifier);
-  assert.equal(response.status, 200, await response.text());
+  assert.equal(response.status, 200);
   const tokens = await response.json();
   assert.ok(tokens.access_token && tokens.refresh_token && tokens.id_token);
   const authorization = sqlite.prepare('SELECT authorization_code_hash FROM oauth_authorizations').get();
