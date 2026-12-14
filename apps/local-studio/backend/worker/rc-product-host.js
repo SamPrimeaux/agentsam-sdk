@@ -21,10 +21,10 @@ import { resolveStudioAccountIdForUser } from './studio-session.js';
 
 const CONFIG = Object.freeze(appManifest.integrations?.mcp?.oauth || {});
 const WELL_KNOWN = new Set([
-  '/mcp', '/.well-known/oauth-authorization-server', '/.well-known/openid-configuration',
-  '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/.well-known/jwks.json',
+  '/.well-known/oauth-authorization-server', '/.well-known/openid-configuration', '/.well-known/jwks.json',
 ]);
-const OAUTH_PATHS = new Set(Object.values(RC_DEFAULT_PATHS));
+const MCP_PATHS = new Set(['/mcp', '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']);
+const OAUTH_PATHS = new Set(Object.values(RC_DEFAULT_PATHS).filter((path) => !MCP_PATHS.has(path)));
 const retiredPaths = new Set(Object.entries(appManifest.routes || {})
   .filter(([id]) => id === 'mcp.oauth.connect' || id.startsWith('mcp.oauth.legacy.'))
   .map(([, route]) => route.path));
