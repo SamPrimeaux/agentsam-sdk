@@ -38,6 +38,7 @@ export const generateRcSigningKey = generateIssuerSigningKey;
  * @param c.signingKey        Explicit standalone key or resolveSigningKey callback (issuer-owned).
  * @param c.consentSecret     Protected HMAC CryptoKey or independent deployment secret.
  * @param c.consentStateStore Durable issue/consume adapter (required with custom OAuth store).
+ * @param c.ttl              Optional authorization-code/access/refresh token lifetimes in seconds.
  * @param c.loadProfile       ({subject, accountId}) => OIDC profile.
  * @param c.connectionStore   Runtime Protocol connection store: list({accountId}) -> rows.
  * @param c.credentialResolver Runtime Protocol credential resolver.
