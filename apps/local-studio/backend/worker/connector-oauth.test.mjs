@@ -344,3 +344,53 @@ test('provider grant identity requires the exact registered plugin and OAuth cli
     fixture.sqlite.close();
   }
 });
+
+test('GitHub App settings may use a saved GitHub identity grant while provider tools stay disabled', async () => {
+  const fixture = createPluginOAuthTestFixture();
+  try {
+    const { plugin, installation } = await ensurePluginOAuthInstallation(fixture.env, {
+      accountId: 'au_test',
+      pluginKey: 'github',
+      providerKey: 'github',
+      instanceKey: 'samprimeaux',
+      providerAccountId: 'SamPrimeaux',
+    });
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600;
+    await savePluginOAuthGrant(fixture.env, {
+      accountId: 'au_test',
+      pluginId: plugin.id,
+      installationId: installation.id,
+      grantKind: 'provider',
+      providerKey: 'github',
+      providerAccountId: 'SamPrimeaux',
+      clientId: fixture.env.GITHUB_CLIENT_ID,
+      resourceUrl: 'https://api.github.com/',
+      issuerUrl: 'https://github.com',
+      credentials: { access_token: 'github-user-access-token', expires_at: expiresAt },
+      scopes: ['offline_access'],
+      expiresAt,
+      metadata: { github_account_id: 248626207, oauth_client_id: fixture.env.GITHUB_CLIENT_ID },
+    });
+    fixture.sqlite.prepare(
+      "UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled' WHERE id=?",
+    ).run(installation.id);
+
+    const denied = await resolveGithubConnectorAccess(fixture.env, 'au_test', 'SamPrimeaux');
+    assert.equal(denied.ok, false);
+    assert.equal(denied.code, 'github_oauth_connection_disabled');
+
+    const allowed = await resolveGithubConnectorAccess(fixture.env, 'au_test', 'SamPrimeaux', {
+      allowDisabled: true,
+    });
+    assert.equal(allowed.ok, true);
+    assert.equal(allowed.accessToken, 'github-user-access-token');
+    assert.equal(allowed.installationId, installation.id);
+    const state = fixture.sqlite.prepare(
+      'SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE id=?',
+    ).get(installation.id);
+    assert.equal(state.enabled, 0);
+    assert.equal(state.setup_status, 'disabled');
+  } finally {
+    fixture.sqlite.close();
+  }
+});
