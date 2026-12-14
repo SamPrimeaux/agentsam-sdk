@@ -7,7 +7,7 @@
  */
 import { cancel, confirm, intro, isCancel, outro, select, text } from '@clack/prompts';
 import {
-  DEFAULT_DAEMON_ADDRESS, normalizeServer, pairThisMachine, readMachineConfig, removeMachineConfig, reportMachine,
+  DEFAULT_DAEMON_ADDRESS, normalizeServer, pairThisMachine, readMachineConfig, writeMachineConfig, removeMachineConfig, reportMachine,
 } from '../lib/machine-connection.js';
 import { DEFAULT_LOCAL_PORT, TUNNEL_PROVIDERS, detectProviders, providerById } from '../tunnel/providers.js';
 import { runTunnelSession } from '../tunnel/session.js';
@@ -93,6 +93,20 @@ export async function runConnect(args = [], options = {}) {
 
   // 2. How should it be reached?
   let via = flags.via ? String(flags.via).toLowerCase() : (flags.local ? 'local' : undefined);
+  // Only the interactive standalone command restores a previous selection.
+  const saved = options.consumerRemote && interactive && !flags.yes && !via &&
+    !flags.address && !flags.port && !flags.target && !flags['remote-port'] && cfg.remoteAccess;
+  if (saved && ['url', 'cloudflare', 'ngrok', 'tailscale'].includes(saved.via)) {
+    via = saved.via;
+    line(write, '  Restoring ' + via + ' for this paired device. Use --via to change it.');
+  }
+  const remember = (remoteAccess) => {
+    if (!options.consumerRemote) return;
+    const current = readMachineConfig(ctx.home, env);
+    if (!current || current.connectionId !== cfg.connectionId || current.server !== cfg.server ||
+        current.credential !== cfg.credential) return;
+    writeMachineConfig({ ...current, remoteAccess }, ctx.home, env);
+  };
   if (!via && interactive && !flags.yes) {
     const found = detectProviders({ env });
     via = await ask(prompts.select, {
@@ -109,11 +123,20 @@ export async function runConnect(args = [], options = {}) {
 
   let outcome = 'Device paired. Remote access is not enabled.';
   if (via === 'url') {
-    let address = flags.address;
+    let address = flags.address || saved?.address;
     if (!address && interactive) address = await ask(prompts.text, { message: 'The https address that reaches this machine', placeholder: 'https://my-machine.example.com' });
     if (!address || !/^https:\/\//i.test(address)) { line(write, '  The address must start with https://   (--address https://…)'); return 1; }
+    let endpoint;
+    try { endpoint = new URL(address); } catch { return 1; }
+    if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      line(write, '  Use an HTTPS endpoint without credentials, query parameters or fragments.');
+      return 1;
+    }
+    address = endpoint.href.replace(/\/$/, '');
     try { await reportMachine(cfg, { tunnel: { provider: 'url', publicUrl: address }, fetch: ctx.fetch }); }
     catch (error) { line(write, `  ✕ ${error.message}`); return 1; }
+    const ephemeral = /(^|\.)trycloudflare\.com$/i.test(endpoint.hostname);
+    remember(ephemeral ? { via: 'cloudflare' } : { via, address });
     outcome = `AgentSam will reach this machine at ${address}.`;
   } else if (via !== 'local') {
     const provider = providerById(via);
@@ -125,13 +148,18 @@ export async function runConnect(args = [], options = {}) {
     }
     line(write, '');
     const code = await runTunnelSession({
-      providerId: provider.id, port: Number(flags.port || DEFAULT_LOCAL_PORT), target, remotePort: flags['remote-port'],
+      onRegistered: () => remember({ via, port: Number(flags.port || saved?.port || DEFAULT_LOCAL_PORT) }),
+      providerId: provider.id, port: Number(flags.port || saved?.port || DEFAULT_LOCAL_PORT), target, remotePort: flags['remote-port'],
       yes: Boolean(flags.yes), interactive, write, env, home: ctx.home, fetch: ctx.fetch, spawn: options.spawn, onSignal: options.onSignal ?? true, managedStatePath: options.managedTunnelStatePath, confirmFn: prompts.confirm,
     });
     if (interactive && !flags.json) outro(code === 0 ? 'Done.' : 'Stopped.');
     return code;
   }
 
+  if (via === 'local' && options.consumerRemote) {
+    remember(null);
+    await reportMachine(cfg, { tunnel: null, fetch: ctx.fetch });
+  }
   line(write, `  ✓ ${outcome}`);
   line(write, '  Manage it in AgentSam: Settings → Machines & Runtimes.');
   if (interactive && !flags.json) outro(via === 'local' ? 'Paired · local access only' : 'Device endpoint registered');
