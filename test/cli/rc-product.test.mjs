@@ -130,6 +130,23 @@ test('authorize requires a real session; consent is explicit, signed and bound t
   assert.equal(cross.status, 403, 'cross-origin post');
 });
 
+test('consent accepts the opaque Origin a browser sends under no-referrer only with same-origin Fetch Metadata', async () => {
+  const { rc } = await build();
+  const post = async (headers) => {
+    const c = await connect(rc, { scope: 'openid terminal.read' });
+    const html = await c.consentPage.clone().text();
+    assert.equal(c.consentPage.headers.get('referrer-policy'), 'same-origin');
+    return req(rc, '/oauth/mcp/consent', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: c.cookie, ...headers }, body: new URLSearchParams({ ...formOf(html), decision: 'approve' }) });
+  };
+  const ok = await post({ origin: 'null', 'sec-fetch-site': 'same-origin' });
+  assert.equal(ok.status, 302);
+  assert.ok(new URL(ok.headers.get('location')).searchParams.get('code'), 'authorization code issued');
+  assert.equal((await post({ origin: 'null' })).status, 403, 'opaque origin without fetch metadata');
+  assert.equal((await post({ origin: 'null', 'sec-fetch-site': 'cross-site' })).status, 403, 'opaque origin, cross-site');
+  assert.equal((await post({ origin: 'https://evil.example', 'sec-fetch-site': 'same-origin' })).status, 403, 'foreign origin');
+  assert.equal((await post({ 'sec-fetch-site': 'cross-site' })).status, 403, 'cross-site without origin');
+});
+
 test('account membership is enforced at consent: a signed-in actor who is not a member cannot authorize', async () => {
   const { rc } = await build();
   const c = await connect(rc, { scope: 'openid terminal.read', cookie: 'sid=sess_b' });
