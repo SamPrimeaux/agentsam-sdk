@@ -237,7 +237,7 @@ export async function handleGitHubAppSettingsRequest(request, env, accountId, op
       }
       const connectorUserId = accountId;
       const access = await (options.resolveAccess || resolveGithubConnectorAccess)(
-        env, connectorUserId, clean(plugin.provider_account_id), { fetchImpl },
+        env, connectorUserId, clean(plugin.provider_account_id), { fetchImpl, allowDisabled: true },
       );
       if (!access?.ok || !clean(access.accessToken)) {
         const code = clean(access?.code) || 'github_oauth_credential_unavailable';
