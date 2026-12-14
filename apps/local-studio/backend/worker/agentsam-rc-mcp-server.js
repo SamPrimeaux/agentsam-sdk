@@ -339,7 +339,7 @@ async function validateAuthorize(env, params, urls, capabilities) {
   if (params.responseType !== 'code') return fail('unsupported_response_type');
   if (params.method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(params.challenge)) return fail('invalid_request');
   if (params.resource && params.resource !== urls.resource) return fail('invalid_target');
-  const defaultScopes = capabilities.filter((row) => !row.is_mutating).map((row) => row.capability_key);
+  const defaultScopes = capabilities.map((row) => row.capability_key);
   const requestedScopes = [...new Set((params.scope || defaultScopes.join(' ')).split(/\s+/).filter(Boolean))];
   const available = new Set(capabilities.map((row) => row.capability_key));
   if (!requestedScopes.length || requestedScopes.some((scope) => !available.has(scope))) return fail('invalid_scope');
@@ -356,7 +356,7 @@ async function handleAuthorize(request, env, urls, ctx) {
   const url = new URL(request.url);
   const params = authorizeParams(url);
   const capabilities = await listOAuthCapabilities(env.DB);
-  const defaultScopes = capabilities.filter((row) => !row.is_mutating).map((row) => row.capability_key);
+  const defaultScopes = capabilities.map((row) => row.capability_key);
   let form = null;
   if (request.method === 'POST') {
     form = await request.formData().catch(() => null);
