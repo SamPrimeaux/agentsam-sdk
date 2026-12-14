@@ -2,7 +2,8 @@
 
 AgentSam plugins are account-scoped installations recorded in `agentsam_plugins`
 and `agentsam_plugin_installations`. Plugin manifests own capabilities and
-permission metadata; provider credentials remain in the provider token store.
+permission metadata; Local Studio OAuth credentials are stored in
+`agentsam_plugin_oauth_grants`, attached to their owning installations.
 
 ## Cloudflare provider plugin family
 
@@ -36,22 +37,28 @@ The four baseline scopes are `account-settings.read`, `user-details.read`,
 default capability. Full-catalog opt-in is disabled. Connecting a pack requests
 its own scope subset plus those baseline scopes.
 
-### Shared token, separate plugin installations
+### Shared Cloudflare provider grant, separate plugin installations
 
-- `user_oauth_tokens` remains the SSOT for Cloudflare provider credentials.
-- Its identity is the Local Studio `account_id`, provider `cloudflare`, and
-  Cloudflare `account_identifier`.
-- Each Cloudflare domain plugin gets a separate
-  `agentsam_plugin_installations` row for that account, referencing the same
-  provider token through `secret_ref` and `resource_scope_json`.
-- Reauthorizing another pack unions its requested scopes with the active scopes
-  already granted for that same Cloudflare account.
+- AgentSam Local Studio's canonical OAuth credential store is
+  `agentsam_plugin_oauth_grants`. Each grant belongs to one account-owned
+  `agentsam_plugin_installations` row; `installation_id` is unique.
+- Migrations `1438_agentsam_plugin_oauth_unification.sql` and
+  `1440_agentsam_plugin_oauth_provider_catchup.sql` move active provider and
+  remote-MCP credentials into this installation-owned grant store.
+- Cloudflare domain plugins have separate installations and permission packs,
+  but may reference the same Cloudflare provider grant for the same account via
+  `secret_ref` and `resource_scope_json`. The provider grant is attached to the
+  canonical Cloudflare provider installation.
+- `user_oauth_tokens` is retained as a legacy migration/backfill source and as
+  a compatibility path for standalone connector hosts that do not inject the
+  AgentSam plugin OAuth store. Local Studio injects the plugin store and should
+  read/write its grants rather than `user_oauth_tokens` at runtime.
+- Persist only the actual scope set granted by the provider. Do not union
+  requested or historical scopes into a token's granted permissions; evaluate
+  each domain plugin's required pack against the provider-reported scopes.
 - The plugin-owned catalog is aggregated by
   `cloudflare-plugin-permission-registry.js`; runtime installation must use
   `preserveRegistry: true` so it cannot overwrite database-owned permissions.
-- `agentsam_plugin_oauth_grants` remains for remote MCP OAuth grants, where
-  `resource_url` and `issuer_url` are part of the authorization identity. It is
-  not the Cloudflare provider-token store.
 
 `cloudflare-api-runtime` is the hidden Local Studio dispatcher for the existing
 Cloudflare docs/search/execute tools. It is not the owner of OAuth permissions
