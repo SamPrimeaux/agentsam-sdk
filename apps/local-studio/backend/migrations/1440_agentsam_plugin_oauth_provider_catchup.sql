@@ -1,3 +1,4 @@
+-- agentsam-engine: d1
 -- Catch up provider OAuth connections created after 1438.
 -- The source ciphertext is retained inside a tagged envelope and is rewrapped
 -- by plugin-oauth-store on first credential use; no token plaintext enters D1.

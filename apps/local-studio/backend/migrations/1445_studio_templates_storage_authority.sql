@@ -1,4 +1,4 @@
--- Make studio_templates the complete storage-location authority for template payloads
+-- agentsam-engine: d1
 -- and previews. r2_buckets/r2_storage_routes are used only for this one-time backfill;
 -- template runtime reads and writes no longer depend on either registry.
 

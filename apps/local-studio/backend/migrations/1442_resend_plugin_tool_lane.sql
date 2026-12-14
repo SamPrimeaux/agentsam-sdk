@@ -1,4 +1,4 @@
--- Resend has a live typed tool; expose the matching lane in the canonical plugin catalog.
+-- agentsam-engine: d1
 UPDATE agentsam_plugins
    SET tool_lanes_json = '["typed"]',
        updated_at = unixepoch()

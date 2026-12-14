@@ -1,4 +1,4 @@
--- Backfill missing links and permission mappings in the existing AgentSam plugin registry.
+-- agentsam-engine: d1
 -- No new tables or parallel registries are introduced.
 
 -- Every plugin-owned tool must point to its canonical plugin definition.
