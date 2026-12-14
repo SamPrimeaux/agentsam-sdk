@@ -62,8 +62,8 @@ test('Gemini provider description keeps TTS visible outside the chat picker', as
 test('Gemini exposes effort levels only for models that declare thinking support', async () => {
   const result = await discoverGeminiModels('gemini-key', async () => json({
     models: [{
-      name: 'models/gemini-thinking-fixture',
-      baseModelId: 'gemini-thinking-fixture',
+      name: 'models/gemini-3-thinking-fixture',
+      baseModelId: 'gemini-3-thinking-fixture',
       displayName: 'Thinking fixture',
       description: 'General-purpose model',
       supportedGenerationMethods: ['generateContent'],
@@ -77,4 +77,22 @@ test('Gemini exposes effort levels only for models that declare thinking support
   assert.equal(row.capabilities.thinking, true);
   assert.equal(row.capabilities.reasoning_effort, true);
   assert.equal(row.metadata.reasoning_parameter, 'generationConfig.thinkingConfig.thinkingLevel');
+});
+
+
+test('Gemini pre-3 thinking models do not receive the thinkingLevel control', async () => {
+  const result = await discoverGeminiModels('gemini-key', async () => json({
+    models: [{
+      name: 'models/gemini-2.5-thinking-fixture',
+      baseModelId: 'gemini-2.5-thinking-fixture',
+      displayName: 'Earlier thinking fixture',
+      supportedGenerationMethods: ['generateContent'],
+      thinking: true,
+    }],
+  }));
+  const [row] = result.models;
+  assert.equal(row.capabilities.thinking, true);
+  assert.equal(row.capabilities.reasoning_effort, false);
+  assert.deepEqual(row.reasoning_efforts, []);
+  assert.equal(row.metadata.reasoning_parameter, null);
 });
