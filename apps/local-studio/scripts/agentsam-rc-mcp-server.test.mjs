@@ -242,7 +242,7 @@ const networkTo = (env, ctx) => async (url, init = {}) => {
 };
 const rpc = (env, ctx, token, method, params, id = 1, extraHeaders = {}) => networkTo(env, ctx)(ORIGIN + ROUTES.endpoint, {
   method: 'POST',
-  headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
+  headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}), ...extraHeaders },
   body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
 });
 
