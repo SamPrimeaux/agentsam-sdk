@@ -192,7 +192,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
     oauth_issuer: urls.issuer,
     scope_source: 'agentsam_tool_capabilities',
     tool_source: 'v_agentsam_tools_runtime',
-    default_scope_policy: 'active_non_mutating_capabilities',
+    default_scope_policy: 'active_capabilities',
     protocol: 'streamable-http',
   });
   const metadata = JSON.stringify({
