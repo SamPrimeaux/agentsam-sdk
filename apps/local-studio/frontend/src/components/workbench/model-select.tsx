@@ -578,7 +578,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
                     <span>Other model types ({filteredOtherModels.length})</span>
                     <ChevronDown className={cn("size-3 transition-transform", showOther && "rotate-180")} />
                   </button>
-                  {showOther ? filteredOtherModels.map(item => (
+                  {(showOther || Boolean(modelQuery.trim())) ? filteredOtherModels.map(item => (
                     <div key={`${item.provider}:${item.model_id}`} className="px-2 py-1.5 text-xs opacity-75">
                       <div className="truncate text-foreground">{item.label || `${item.provider}:${item.model_id}`}</div>
                       <div className="truncate text-[10px] text-muted-foreground">{eligibilityLabel(item.eligibility_reason)}</div>
