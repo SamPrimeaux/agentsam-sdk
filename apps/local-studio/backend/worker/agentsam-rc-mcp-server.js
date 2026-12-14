@@ -234,6 +234,15 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
     (account_id,plugin_id,instance_key,enabled,setup_status,config_json,created_at,updated_at)
     VALUES (?,?,'catalog-v1',0,'unconfigured','{}',unixepoch(),unixepoch())`)
     .bind(accountId, plugin.id).run();
+  if (options.reactivate === true) {
+    await db.prepare(`UPDATE agentsam_plugin_installations SET
+      config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
+      enabled=1,setup_status='connected',composer_visible=COALESCE(?,1),
+      health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,
+      consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
+      WHERE account_id=? AND plugin_id=? AND instance_key='catalog-v1'`)
+      .bind(Number(plugin.composer_visible ?? 1),accountId,plugin.id).run();
+  }
   await db.prepare(`INSERT OR IGNORE INTO agentsam_mcp_allowlist
     (id,user_id,workspace_id,tool_key,agentsam_tools_id,notes,is_allowed,requires_approval,preference,granted_by)
     SELECT 'grant_' || lower(hex(randomblob(12))),?, '',tool.tool_key,tool.id,
