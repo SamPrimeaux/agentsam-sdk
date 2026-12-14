@@ -85,7 +85,10 @@ export function createConsentFlow({
     const view = buildOAuthConsentView({
       company, resource,
       client: { clientId: validated.client.clientId, displayName: validated.client.name || validated.client.clientId },
-      scopes: describeScopes ? await describeScopes(validated.scopes, validated.resource) : validated.scopes.map((scope, i) => ({ scope, sortOrder: i })),
+      scopes: describeScopes ? await describeScopes(validated.scopes, validated.resource) : validated.scopes.map((scope, i) => {
+        const d = (validated.scopeDetails || []).find((x) => x.scope === scope) || {};
+        return { scope, label: d.label, description: d.description, category: d.category, sensitivity: d.sensitivity, sortOrder: d.sort_order ?? i };
+      }),
       signedInEmail: who.user.email || null,
       authorizedAccount: accountId,
     });

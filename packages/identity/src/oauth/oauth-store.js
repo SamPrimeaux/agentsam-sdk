@@ -34,7 +34,8 @@ export function createPortableOAuthStore(db) {
     getResourceById: (id) => q(db, 'SELECT id, audience, is_active FROM identity_oauth_resources WHERE id = ?', id).first(),
     async listResourceScopes(resourceId) {
       const r = await q(db,
-        `SELECT rs.scope AS scope, rs.required AS required
+        `SELECT rs.scope AS scope, rs.required AS required, rs.sort_order AS sort_order,
+                s.label AS label, s.description AS description, s.category AS category, s.sensitivity AS sensitivity
            FROM identity_oauth_resource_scopes rs
            JOIN identity_oauth_scopes s ON s.scope = rs.scope AND s.is_active = 1
           WHERE rs.resource_id = ? ORDER BY rs.sort_order, rs.scope`, resourceId).all();
