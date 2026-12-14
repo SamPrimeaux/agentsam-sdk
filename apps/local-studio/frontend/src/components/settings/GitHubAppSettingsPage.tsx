@@ -209,7 +209,7 @@ export function GitHubAppSettingsPage() {
           <div className="min-w-0">
             <h1 className="text-[18px] font-semibold tracking-tight">GitHub App</h1>
             <p className="mt-1 max-w-[680px] text-[12px] leading-relaxed text-muted-foreground">
-              App installation, accepted repository permissions and signed webhook delivery health. Managed separately from the GitHub plugin's AgentSam tools.
+              GitHub App installation, accepted repository permissions and signed webhook delivery health. Separate from GitHub sign-in: a saved GitHub provider identity discovers the installation, while repository access uses this App's installation tokens.
             </p>
           </div>
         </div>
