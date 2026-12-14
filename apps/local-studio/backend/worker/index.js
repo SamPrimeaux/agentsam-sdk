@@ -2129,7 +2129,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
               authMode:body?.authMode,connectionMode:body?.connectionMode,
               riskAcknowledged:body?.riskAcknowledged===true,
             })
-          : await checkMcpHealth(env,accountId,pluginHealthMatch[1]);
+          : await checkMcpHealth(env,accountId,pluginHealthMatch[1],mcpFetch);
         return json({ok:true,...result},isCustomMcpRegister?201:200);
       } catch(error) {
         const code=String(error?.code||error?.message||'mcp_request_failed').slice(0,120);
