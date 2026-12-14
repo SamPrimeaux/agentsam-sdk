@@ -136,6 +136,9 @@ export function createConsentFlow({
       return redirect(authorizationServer.errorRedirect(Object.assign(new OAuthError('access_denied', 'the resource owner denied the request'), { redirectable: true, redirectUri: validated.redirectUri, state: validated.state })));
     }
     try {
+      if (typeof afterApproval === 'function') {
+        await afterApproval({ request, user: who.user, actorId: who.user.id, accountId, authorization: validated });
+      }
       return redirect(await authorizationServer.approveAuthorization({ request: validated, actorId: who.user.id, accountId }));
     } catch (e) {
       if (e?.redirectable) return redirect(authorizationServer.errorRedirect(e));
