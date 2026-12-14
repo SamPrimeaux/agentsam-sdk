@@ -48,10 +48,14 @@ export function createAuthorizationServer({
     }
     return all.size ? all : null;
   }
+  // An arbitrary platform fetch is not a DNS-rebinding/SSRF boundary. The
+  // deployment must explicitly supply a hardened metadata transport.
+  const cimdEnabled = registration.cimd === true && typeof registration.cimdOptions?.fetch === 'function';
+  if (registration.cimd === true && !cimdEnabled) throw new Error('authorization_server_cimd_requires_safe_fetch');
   const registry = createClientRegistry({
     store, now, supportedScopes,
     dcr: { enabled: registration.dcr !== false, clientIdPrefix: registration.clientIdPrefix || 'client_' },
-    cimd: { enabled: registration.cimd === true, ...(registration.cimdOptions || {}) },
+    cimd: { ...(registration.cimdOptions || {}), enabled: cimdEnabled },
   });
 
   async function activeResource(audience) {
@@ -167,6 +171,7 @@ export function createAuthorizationServer({
     const current = await store.getRefreshToken(hash);
     if (!current || current.client_id !== client.clientId) throw new OAuthError('invalid_grant', 'refresh token is invalid');
     if (!bound(current) || !current.family_id) throw new OAuthError('invalid_grant', 'refresh token has no account, resource or family binding');
+    if (await store.isFamilyRevoked(current.family_id)) throw new OAuthError('invalid_grant', 'refresh token family revoked');
     // Client mistakes must not burn the token: check what the request asks for BEFORE rotating.
     const originalScopes = JSON.parse(current.scopes_json || '[]');
     const asked = split(p.scope);
@@ -178,14 +183,21 @@ export function createAuthorizationServer({
     const rotated = await store.rotateRefreshToken(hash, now());
     if (!rotated) {
       // Already rotated = replay of a superseded token: kill the entire family.
-      if (current.rotated_at) await store.revokeFamily(current.family_id, now());
+      const latest = await store.getRefreshToken(hash);
+      if (latest?.rotated_at != null) await store.revokeFamily(current.family_id, now());
       throw new OAuthError('invalid_grant', 'refresh token is invalid, expired or already used');
     }
     const res = await store.getResourceById(rotated.resource_id);
     const ok = res?.is_active && served.has(res.audience)
       && await authorizeAccount({ actorId: rotated.user_id, accountId: rotated.account_id, clientId: client.clientId, resource: res.audience });
     if (!ok) { await store.revokeFamily(rotated.family_id, now()); throw new OAuthError('invalid_grant', 'authorization is no longer valid'); }
-    return mintTokens({ client, row: rotated, scopes: asked.length ? asked : originalScopes, familyId: rotated.family_id, resource: res, withRefresh: true });
+    if (await store.isFamilyRevoked(rotated.family_id)) throw new OAuthError('invalid_grant', 'refresh token family revoked');
+    const out = await mintTokens({ client, row: rotated, scopes: asked.length ? asked : originalScopes, familyId: rotated.family_id, resource: res, withRefresh: true });
+    if (await store.isFamilyRevoked(rotated.family_id)) {
+      await store.revokeFamily(rotated.family_id, now());
+      throw new OAuthError('invalid_grant', 'refresh token family revoked');
+    }
+    return out;
   }
 
   async function token(params = {}) {
@@ -202,7 +214,7 @@ export function createAuthorizationServer({
     if (!bound(row) || !row.family_id) return null;
     const res = await store.getResourceById(row.resource_id);
     if (!res?.is_active || !served.has(res.audience) || (resource && res.audience !== resource)) return null;
-    if (row.revoked_at || Number(row.expires_at) <= now()) return null;
+    if (row.revoked_at != null || Number(row.expires_at) <= now() || await store.isFamilyRevoked(row.family_id)) return null;
     if (!(await authorizeAccount({ actorId: row.user_id, accountId: row.account_id, clientId: row.client_id, resource: res.audience }))) return null;
     return {
       issuer, resource: res.audience, subject: row.user_id, accountId: row.account_id, clientId: row.client_id,
@@ -229,7 +241,7 @@ export function createAuthorizationServer({
       authorization_response_iss_parameter_supported: true,
       ...(scopes ? { scopes_supported: [...scopes] } : {}),
       ...(registration.dcr !== false && endpoints.registration ? { registration_endpoint: endpoints.registration } : {}),
-      ...(registration.cimd === true ? { client_id_metadata_document_supported: true } : {}),
+      ...(cimdEnabled ? { client_id_metadata_document_supported: true } : {}),
       ...(endpoints.revocation ? { revocation_endpoint: endpoints.revocation } : {}),
     };
     if (!oidc) return base;

@@ -81,6 +81,19 @@ export function createPortableOAuthStore(db) {
         WHERE token_hash = ? AND rotated_at IS NULL AND revoked_at IS NULL AND expires_at > ?
         RETURNING *`, now, hash, now).first(),
 
+    // A revoked ancestor is a durable family tombstone, including tokens
+    // minted concurrently with revocation. Do not rely on updating only the
+    // rows that existed when the revocation request ran.
+    async isFamilyRevoked(familyId) {
+      const row = await q(db,
+        `SELECT 1 AS revoked FROM identity_oauth_refresh_tokens
+           WHERE family_id = ? AND revoked_at IS NOT NULL
+         UNION ALL SELECT 1 FROM identity_oauth_access_tokens
+           WHERE family_id = ? AND revoked_at IS NOT NULL LIMIT 1`,
+        familyId, familyId).first();
+      return !!row;
+    },
+
     async revokeFamily(familyId, now) {
       await q(db, 'UPDATE identity_oauth_refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL', now, familyId).run();
       await q(db, 'UPDATE identity_oauth_access_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL', now, familyId).run();
