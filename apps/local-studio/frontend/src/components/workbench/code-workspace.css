@@ -586,3 +586,27 @@
 @media (max-width:900px) {
   .code-workspace__header { display:none; }
 }
+
+/* Code chrome uses quiet, consistent theme-backed controls. */
+.code-workspace__header-leading > button {
+  display:inline-flex; align-items:center; justify-content:center;
+  width:32px; height:32px; min-width:32px; min-height:32px;
+  flex:0 0 32px; padding:0; border:0; border-radius:8px;
+  background:transparent; color:var(--foreground); box-shadow:none;
+}
+.code-workspace__header-leading > button:hover:not(:disabled) { background:var(--muted); }
+.code-workspace__header-leading > button:disabled { opacity:.35; }
+.code-workspace__header-leading > button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+.code-workspace__start-composer .agentsam-composer-shell[data-composer-variant="code"] { padding-inline:0; }
+.code-workspace .code-approval-trigger {
+  display:inline-flex; align-items:center; gap:5px; flex-shrink:0;
+  min-height:28px; padding:3px 6px; border-radius:7px;
+  color:var(--muted-foreground); white-space:nowrap; font-size:12px;
+}
+.code-workspace .code-approval-trigger:hover { background:var(--muted); color:var(--foreground); }
+.code-workspace .code-approval-trigger:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+.code-workspace .as-code-composer-surface [data-composer-send],
+.code-workspace .as-code-composer-surface [data-composer-stop] {
+  box-sizing:border-box; width:36px; height:36px; min-width:36px; min-height:36px;
+  flex:0 0 36px; border-radius:50%; padding:0;
+}
