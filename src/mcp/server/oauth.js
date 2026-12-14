@@ -34,6 +34,16 @@ function forbidden(error, details = {}) {
   return jsonResponse({ ok: false, error, ...details }, 403);
 }
 
+// Default grant: every advertised scope that no mutating tool requires.
+// Derived from the manifest tools, never listed by hand.
+function defaultScopes(manifest) {
+  const mutating = new Set();
+  for (const tool of manifest.tools || []) {
+    if (tool.annotations?.readOnlyHint !== true) for (const scope of tool.required_scopes || []) mutating.add(scope);
+  }
+  return (manifest.scopes || []).map((item) => item.scope).filter((scope) => !mutating.has(scope));
+}
+
 export function protectedResourceMetadata(manifest, env = {}) {
   const issuer = clean(env.MCP_AUTH_ISSUER) || clean(manifest.auth.issuer);
   const audience = clean(env.MCP_RESOURCE_AUDIENCE) || clean(manifest.resource.audience);
@@ -41,6 +51,7 @@ export function protectedResourceMetadata(manifest, env = {}) {
     resource: audience || undefined,
     authorization_servers: issuer ? [issuer] : [],
     scopes_supported: (manifest.scopes || []).map((item) => item.scope),
+    default_scopes: defaultScopes(manifest),
     ...(manifest.default_scopes?.length ? { default_scopes: manifest.default_scopes } : {}),
     bearer_methods_supported: ['header'],
     resource_documentation: manifest.resource.homepage_url || undefined,
