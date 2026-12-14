@@ -16,8 +16,17 @@ export type AgentSamEditorDocument = {
   version?: number;
 };
 
+export type AgentSamMonacoThemeData = {
+  base?: 'vs' | 'vs-dark' | 'hc-black' | 'hc-light';
+  inherit?: boolean;
+  rules?: Array<{ token: string; foreground?: string; background?: string; fontStyle?: string }>;
+  colors?: Record<string, string>;
+};
+
 export type AgentSamEditorPalette = {
   base: 'vs' | 'vs-dark' | 'hc-black' | 'hc-light';
+  themeId?: string;
+  monacoThemeData?: AgentSamMonacoThemeData;
   background: string;
   foreground: string;
   panel: string;
@@ -96,14 +105,23 @@ const stripHash = (value: string): string => value.replace(/^#/, '');
 
 /** No global setTheme call here: the React host selects the resulting theme. */
 export function defineAgentSamEditorTheme(monaco: Monaco, name: string, p: AgentSamEditorPalette): void {
+  const themeData = p.monacoThemeData;
+  const fallbackRules = [
+    { token: 'comment', foreground: stripHash(p.comment ?? p.muted) },
+    { token: 'string', foreground: stripHash(p.string ?? p.accent) },
+    { token: 'keyword', foreground: stripHash(p.keyword ?? p.foreground) },
+  ];
+  const rules = themeData?.rules?.length
+    ? themeData.rules.map((rule) => ({
+      ...rule,
+      foreground: rule.foreground ? stripHash(rule.foreground) : undefined,
+      background: rule.background ? stripHash(rule.background) : undefined,
+    }))
+    : fallbackRules;
   monaco.editor.defineTheme(name, {
-    base: p.base,
-    inherit: true,
-    rules: [
-      { token: 'comment', foreground: stripHash(p.comment ?? p.muted) },
-      { token: 'string', foreground: stripHash(p.string ?? p.accent) },
-      { token: 'keyword', foreground: stripHash(p.keyword ?? p.foreground) },
-    ],
+    base: themeData?.base || p.base,
+    inherit: themeData?.inherit ?? true,
+    rules,
     colors: {
       'editor.background': p.background,
       'editor.foreground': p.foreground,
@@ -117,6 +135,7 @@ export function defineAgentSamEditorTheme(monaco: Monaco, name: string, p: Agent
       'editorWidget.border': p.border,
       'editorIndentGuide.background': p.border,
       'editorIndentGuide.activeBackground': p.muted,
+      ...(themeData?.colors || {}),
     },
   });
 }
@@ -124,9 +143,10 @@ export function defineAgentSamEditorTheme(monaco: Monaco, name: string, p: Agent
 /** Portable Monaco UI. All filesystem, auth, LSP and sidecar behavior is host-owned. */
 export function AgentSamMonacoEditor({
   document, onChange, onSave, savedVersion, onSelectionChange, onDiagnostics, onEditorReady, onNavigate, onApplyWorkspaceEdit, revealPosition,
-  palette, themeId = 'agentsam-ide', readOnly = false, options, className, lsp,
+  palette, themeId: requestedThemeId, readOnly = false, options, className, lsp,
   height = '100%', loading = 'Loading editor…',
 }: AgentSamMonacoEditorProps) {
+  const themeId = requestedThemeId || palette?.themeId || 'agentsam-ide';
   const monacoRef = useRef<Monaco | null>(null);
   const lastSavedVersion=useRef<string|undefined>(undefined);
   const editorRef = useRef<Parameters<OnMount>[0]|null>(null);
@@ -310,8 +330,9 @@ export type AgentSamMonacoDiffEditorProps = {
 /** Read-only, real Monaco diff editor. The workspace host supplies both authorized file versions. */
 export function AgentSamMonacoDiffEditor({
   workspaceId, path, original, modified, languageId, palette,
-  themeId = 'agentsam-ide', renderSideBySide = true, height = '100%', className,
+  themeId: requestedThemeId, renderSideBySide = true, height = '100%', className,
 }: AgentSamMonacoDiffEditorProps) {
+  const themeId = requestedThemeId || palette?.themeId || 'agentsam-ide';
   const language = languageId || languageIdFromPath(path);
   const beforeMount: DiffBeforeMount = monaco => {
     if (palette) defineAgentSamEditorTheme(monaco, themeId, palette);

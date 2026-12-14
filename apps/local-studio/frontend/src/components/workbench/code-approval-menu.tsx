@@ -1,5 +1,6 @@
-import { Hand, Settings2, ShieldAlert, ShieldCheck, Check, RefreshCw, X } from "lucide-react";
-import { Dialog, DialogClose, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Hand, Settings2, ShieldAlert, ShieldCheck, Check, Settings, RefreshCw, X } from "lucide-react";
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useEffect, useState } from "react";
 import { useWorkStore } from "@/lib/work/store";
 
@@ -11,6 +12,7 @@ const MODE_LABEL:Record<ApprovalMode,string>={ask:"Ask for approval",auto:"Appro
 type TrustedAction={toolKey:string;label:string;trusted:boolean;editable:boolean};
 export function CodeApprovalMenu({sessionId}:{sessionId:string}){
   const [open,setOpen]=useState(false);
+  const [mobile,setMobile]=useState(()=>typeof window!=="undefined"&&window.matchMedia("(max-width: 640px)").matches);
   const [items,setItems]=useState<Approval[]>([]);
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
@@ -21,6 +23,13 @@ export function CodeApprovalMenu({sessionId}:{sessionId:string}){
   const [confirmFullAccess,setConfirmFullAccess]=useState(false);
   const modelSelection=useWorkStore(s=>s.modelSelection);
   const modelContext=[modelSelection?.model_id,modelSelection?.reasoning_effort&&modelSelection.reasoning_effort!=="auto"?modelSelection.reasoning_effort:null].filter(Boolean).join(" · ")||"the selected model";
+  useEffect(()=>{
+    const media=window.matchMedia("(max-width: 640px)");
+    const update=()=>setMobile(media.matches);
+    update();
+    media.addEventListener("change",update);
+    return ()=>media.removeEventListener("change",update);
+  },[]);
   useEffect(()=>{
     // The composer label shows the saved policy, so read it once up front.
     const abort=new AbortController();
@@ -80,62 +89,90 @@ export function CodeApprovalMenu({sessionId}:{sessionId:string}){
     void saveMode(next);
   }
   const shown:ApprovalMode=mode??"ask";
-  return <>
-    <button type="button" className="code-approval-trigger" onClick={()=>setOpen(true)} data-mode={shown} aria-label={"Action approval policy: "+MODE_LABEL[shown]}>{shown==="full"?<ShieldAlert size={15} aria-hidden="true"/>:<ShieldCheck size={15} aria-hidden="true"/>}<span className="code-approval-trigger__label">{MODE_LABEL[shown]}</span></button>
-    <Dialog open={open} onOpenChange={next=>{setOpen(next);if(!next)setConfirmFullAccess(false);}}>
-      <DialogContent className="code-approval-sheet">
-        {confirmFullAccess ? (
-          <>
-            <header className="code-approval-header">
-              <div>
-                <DialogTitle>Use {modelContext} with Full access?</DialogTitle>
-                <DialogDescription>Full access changes the account's action-approval policy. AgentSam can run permitted actions without another approval prompt. Existing tool authorization, required confirmations and operating-system permissions remain in force.</DialogDescription>
-              </div>
-              <DialogClose asChild>
-                <button type="button" className="code-approval-close" aria-label="Close confirmation">
-                  <X size={17} aria-hidden="true" />
-                </button>
-              </DialogClose>
-            </header>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-muted" disabled={busy} onClick={()=>setConfirmFullAccess(false)}>Cancel</button>
-              <button type="button" className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50" disabled={busy||mode===null} onClick={()=>void saveMode("full")}>{busy?"Saving…":"Confirm Full access"}</button>
-            </div>
-            {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-          </>
-        ) : (
-        <>
-        <header className="code-approval-header">
-          <div>
-            <DialogTitle>How should AgentSam actions be approved?</DialogTitle>
-            <DialogDescription>Existing tool authorization and confirmation requirements remain enforced.</DialogDescription>
-          </div>
-          <DialogClose asChild>
-            <button type="button" className="code-approval-close" aria-label="Close approval settings">
-              <X size={17} aria-hidden="true" />
-            </button>
-          </DialogClose>
-        </header>
-        <div className="code-approval-options">
-          <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("ask")}><Hand size={21}/><span><strong>Ask for approval</strong><small>Confirm actions that require permission.</small></span>{mode==="ask"&&<Check size={19}/>}</button>
-          <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("auto")}><ShieldCheck size={21}/><span><strong>Approve for me</strong><small>Save the account default for allowlisted actions. Required confirmations remain enforced.</small></span>{mode==="auto"&&<Check size={19}/>}</button>
-          <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>requestMode("full")}><ShieldAlert size={21}/><span><strong>Full access</strong><small>Run permitted actions without another approval prompt.</small></span>{mode==="full"&&<Check size={19}/>}</button>
-          <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("custom")}><Settings2 size={21}/><span><strong>Custom</strong><small>Use configured agent policies.</small></span>{mode==="custom"&&<Check size={19}/>}</button>
+  const changeOpen=(next:boolean)=>{setOpen(next);if(!next)setConfirmFullAccess(false);};
+  const trigger=(
+    <button type="button" className="code-approval-trigger" data-mode={shown} aria-label={"Action approval policy: "+MODE_LABEL[shown]}>
+      {shown==="full"?<ShieldAlert size={15} aria-hidden="true"/>:<ShieldCheck size={15} aria-hidden="true"/>}
+      <span className="code-approval-trigger__label">{MODE_LABEL[shown]}</span>
+    </button>
+  );
+  const panel=confirmFullAccess ? (
+    <div className="code-approval-panel">
+      <header className="code-approval-header">
+        <div>
+          <h2 id="code-approval-title">Use {modelContext} with Full access?</h2>
+          <p id="code-approval-description">Full access changes the account's action-approval policy. AgentSam can run permitted actions without another approval prompt. Existing tool authorization, required confirmations and operating-system permissions remain in force.</p>
         </div>
-        <button type="button" className="code-approval-option" onClick={()=>setActionsOpen(v=>!v)}><ShieldCheck size={18}/><span><strong>Trusted actions</strong><small>Manage eligible low-risk read-only actions.</small></span></button>
-        {actionsOpen&&<div className="code-approval-request"><div className="max-h-48 overflow-auto">{actions.map(action=><label key={action.toolKey} className="flex items-center gap-2 py-2"><input type="checkbox" checked={action.trusted} disabled={busy||!action.editable} onChange={()=>void trustAction(action)}/><span className="min-w-0 break-words">{action.label}</span></label>)}{!actions.length&&<small>No eligible installed tools found.</small>}</div></div>}
-        <div className="flex items-center justify-between"><strong>Session approvals</strong><button type="button" aria-label="Refresh pending approvals" disabled={busy} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button></div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {!items.length&&!busy&&!error&&<p className="text-sm text-muted-foreground">No pending approvals for this session.</p>}
-        {items.map(item=><div key={item.id} className="code-approval-request">
-          <strong>{item.actionSummary || item.toolName || item.toolKey || "Action approval"}</strong>
-          <small>{item.riskLevel || "Review required"}</small>
-          {item.sanitizedInput&&<pre>{JSON.stringify(item.sanitizedInput,null,2)}</pre>}
-          <div className="flex justify-end gap-2"><button type="button" disabled={busy} onClick={()=>void decide(item.id,"denied")}>Deny</button><button type="button" disabled={busy} onClick={()=>void decide(item.id,"approved")}>Approve this action</button></div>
-        </div>)}
-        </>
-        )}
-      </DialogContent>
-    </Dialog>
-  </>;
+        <button type="button" className="code-approval-close" onClick={()=>changeOpen(false)} aria-label="Close confirmation">
+          <X size={17} aria-hidden="true" />
+        </button>
+      </header>
+      <div className="flex justify-end gap-2 pt-2">
+        <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-muted" disabled={busy} onClick={()=>setConfirmFullAccess(false)}>Cancel</button>
+        <button type="button" className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50" disabled={busy||mode===null} onClick={()=>void saveMode("full")}>{busy?"Saving…":"Confirm Full access"}</button>
+      </div>
+      {error&&<p role="alert" className="code-approval-error">{error}</p>}
+    </div>
+  ) : (
+    <div className="code-approval-panel">
+      <header className="code-approval-header">
+        <div>
+          <h2 id="code-approval-title">How should AgentSam actions be approved?</h2>
+          <p id="code-approval-description">Existing tool authorization and confirmation requirements remain enforced.</p>
+        </div>
+        <button type="button" className="code-approval-close" onClick={()=>changeOpen(false)} aria-label="Close approval settings">
+          <X size={17} aria-hidden="true" />
+        </button>
+      </header>
+      <div className="code-approval-options" role="group" aria-label="Action approval policy">
+        <button type="button" className="code-approval-option" data-mode="ask" aria-pressed={mode==="ask"} disabled={busy||mode===null} onClick={()=>void saveMode("ask")}>
+          <Hand size={21} aria-hidden="true"/><span><strong>Ask for approval</strong><small>Confirm actions that require permission.</small></span>{mode==="ask"&&<Check size={19} aria-hidden="true"/>}
+        </button>
+        <button type="button" className="code-approval-option" data-mode="auto" aria-pressed={mode==="auto"} disabled={busy||mode===null} onClick={()=>void saveMode("auto")}>
+          <ShieldCheck size={21} aria-hidden="true"/><span><strong>Approve for me</strong><small>Save the account default for allowlisted actions. Required confirmations remain enforced.</small></span>{mode==="auto"&&<Check size={19} aria-hidden="true"/>}
+        </button>
+        <button type="button" className="code-approval-option" data-mode="full" aria-pressed={mode==="full"} disabled={busy||mode===null} onClick={()=>requestMode("full")}>
+          <ShieldAlert size={21} aria-hidden="true"/><span><strong>Full access</strong><small>Run permitted actions without another approval prompt.</small></span>{mode==="full"&&<Check size={19} aria-hidden="true"/>}
+        </button>
+        <button type="button" className="code-approval-option" data-mode="custom" aria-pressed={mode==="custom"} disabled={busy||mode===null} onClick={()=>void saveMode("custom")}>
+          <Settings2 size={21} aria-hidden="true"/><span><strong>Custom</strong><small>Use configured agent policies.</small></span>{mode==="custom"&&<Check size={19} aria-hidden="true"/>}
+        </button>
+      </div>
+      <button type="button" className="code-approval-option code-approval-option--secondary" aria-expanded={actionsOpen} onClick={()=>setActionsOpen(v=>!v)}>
+        <ShieldCheck size={18} aria-hidden="true"/><span><strong>Trusted actions</strong><small>Manage eligible low-risk read-only actions.</small></span><Settings size={16} aria-hidden="true"/>
+      </button>
+      {actionsOpen&&<div className="code-approval-request code-approval-trusted-list"><div className="max-h-48 overflow-auto">{actions.map(action=><label key={action.toolKey} className="flex items-center gap-2 py-2"><input type="checkbox" checked={action.trusted} disabled={busy||!action.editable} onChange={()=>void trustAction(action)}/><span className="min-w-0 break-words">{action.label}</span></label>)}{!actions.length&&<small>No eligible installed tools found.</small>}</div></div>}
+      <div className="code-approval-section-header"><strong>Session approvals</strong><button type="button" className="code-approval-refresh" aria-label="Refresh pending approvals" disabled={busy} onClick={()=>setRevision(v=>v+1)}><RefreshCw size={16}/></button></div>
+      {error && <p role="alert" className="code-approval-error">{error}</p>}
+      {!items.length&&!busy&&!error&&<p className="code-approval-empty">No pending approvals for this session.</p>}
+      {items.map(item=><div key={item.id} className="code-approval-request">
+        <strong>{item.actionSummary || item.toolName || item.toolKey || "Action approval"}</strong>
+        <small>{item.riskLevel || "Review required"}</small>
+        {item.sanitizedInput&&<pre>{JSON.stringify(item.sanitizedInput,null,2)}</pre>}
+        <div className="flex justify-end gap-2"><button type="button" disabled={busy} onClick={()=>void decide(item.id,"denied")}>Deny</button><button type="button" disabled={busy} onClick={()=>void decide(item.id,"approved")}>Approve this action</button></div>
+      </div>)}
+    </div>
+  );
+  return mobile ? (
+    <>
+      <button type="button" className="code-approval-trigger" onClick={()=>setOpen(true)} data-mode={shown} aria-label={"Action approval policy: "+MODE_LABEL[shown]}>
+        {shown==="full"?<ShieldAlert size={15} aria-hidden="true"/>:<ShieldCheck size={15} aria-hidden="true"/>}
+        <span className="code-approval-trigger__label">{MODE_LABEL[shown]}</span>
+      </button>
+      <Dialog open={open} onOpenChange={changeOpen}>
+        <DialogContent className="code-approval-sheet code-approval-sheet--mobile">
+          <DialogTitle className="sr-only">{confirmFullAccess?"Confirm Full access":"How should AgentSam actions be approved?"}</DialogTitle>
+          <DialogDescription className="sr-only">Choose the account approval policy and review pending session approvals.</DialogDescription>
+          {panel}
+        </DialogContent>
+      </Dialog>
+    </>
+  ) : (
+    <Popover open={open} onOpenChange={changeOpen}>
+      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <PopoverContent className="code-approval-popover" side="top" align="start" sideOffset={10} aria-labelledby="code-approval-title" aria-describedby="code-approval-description">
+        {panel}
+      </PopoverContent>
+    </Popover>
+  );
 }

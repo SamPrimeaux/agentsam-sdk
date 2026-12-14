@@ -9,38 +9,61 @@ export const STUDIO_APPEARANCE_CACHE_LAST = 'agentsam-studio-appearance-v1:last'
 
 const palettes = {
   dark: {
-    canvas: '#171717', sidebar: '#212121', surface: '#262626', popover: '#292929',
-    text: '#ececec', muted: '#aaaaaa', border: '#ffffff1a', hover: '#ffffff0d',
-    selected: '#ffffff12', danger: '#ff8b8b', success: '#34d399', warning: '#fbbf24',
-    topbar: '#111113', search: '#25242a', ink: '#ececec', inkMuted: '#aaaaaa', radius: '12px',
+    canvas: '#191c22', sidebar: '#20242c', surface: '#282d36', popover: '#2f343e',
+    text: '#f2f4f7', muted: '#aab2c0', border: '#3a414d', hover: '#303743',
+    selected: '#273348', danger: '#d46f7a', success: '#63b58d', warning: '#cda45e',
+    topbar: '#20242c', search: '#242a34', ink: '#f2f4f7', inkMuted: '#aab2c0', radius: '12px',
+    primary: '#5c72b1', 'primary-foreground': '#ffffff', 'primary-hover': '#6c83c4',
+    accent: '#9bbce7', 'accent-strong': '#b4cfee', 'accent-foreground': '#1d2634',
+    input: '#242a34', focus: '#9bbce7', disabled: '#778292', strong: '#f6f7f9',
+    scrim: 'rgba(0,0,0,.56)', 'surface-2': '#303743', panel: '#2c323c',
+    'danger-foreground': '#ffffff',
   },
   light: {
-    canvas: '#fafafa', sidebar: '#f1f1f1', surface: '#ffffff', popover: '#ffffff',
-    text: '#202020', muted: '#636363', border: '#0000001f', hover: '#00000008',
-    selected: '#0000000d', danger: '#b42323', success: '#15803d', warning: '#b45309',
-    topbar: '#141414', search: '#262626', ink: '#202020', inkMuted: '#636363', radius: '12px',
+    canvas: '#f7f8fa', sidebar: '#edf0f4', surface: '#ffffff', popover: '#ffffff',
+    text: '#202733', muted: '#657184', border: '#d9dee7', hover: '#eef2f7',
+    selected: '#e4edf8', danger: '#b54756', success: '#287a53', warning: '#94661d',
+    topbar: '#f7f8fa', search: '#eef1f5', ink: '#202733', inkMuted: '#657184', radius: '12px',
+    primary: '#245fb5', 'primary-foreground': '#ffffff', 'primary-hover': '#1c4f9a',
+    accent: '#2e68ba', 'accent-strong': '#245fb5', 'accent-foreground': '#ffffff',
+    input: '#ffffff', focus: '#2e68ba', disabled: '#8792a1', strong: '#151c27',
+    scrim: 'rgba(18,24,33,.32)', 'surface-2': '#f1f3f6', panel: '#ffffff',
+    'danger-foreground': '#ffffff',
   },
 };
 const roles = {
   canvas: ['--bg-canvas', '--bg-app', '--bg-primary'],
-  sidebar: ['--bg-sidebar', '--bg-nav', '--bg-shell'],
-  surface: ['--bg-surface', '--bg-elevated', '--bg-secondary', '--bg-card'],
-  popover: ['--bg-panel', '--bg-elevated', '--bg-card'],
-  text: ['--text-sidebar', '--text-nav', '--text-main', '--text-primary', '--color-text'],
-  muted: ['--text-sidebar-muted', '--text-nav-muted', '--text-muted', '--text-secondary'],
-  // `text`/`muted` belong to the sidebar chrome (light-on-dark rail in light
-  // themes). `ink`/`inkMuted` are page content text on canvas/surface.
-  ink: ['--text-main', '--text-primary', '--color-text', '--text-heading', '--text-sidebar', '--text-nav'],
-  inkMuted: ['--text-muted', '--text-secondary', '--text-sidebar-muted', '--text-nav-muted'],
-  border: ['--border-nav', '--border', '--border-subtle', '--color-border'],
+  sidebar: ['--bg-nav', '--bg-sidebar', '--bg-shell'],
+  surface: ['--bg-surface', '--bg-card', '--bg-secondary'],
+  popover: ['--bg-elevated', '--bg-panel', '--bg-card'],
+  text: ['--text-nav', '--text-sidebar', '--text-primary', '--text-main', '--color-text'],
+  muted: ['--text-muted', '--text-secondary', '--text-nav-muted'],
+  // Page content and nav chrome share the CMS semantic text tokens.
+  ink: ['--text-primary', '--text-main', '--color-text', '--text-heading'],
+  inkMuted: ['--text-muted', '--text-secondary'],
+  border: ['--border', '--border-nav', '--border-subtle', '--color-border'],
   hover: ['--bg-hover', '--primary-dim', '--bg-secondary'],
-  selected: ['--primary-dim', '--bg-hover', '--bg-secondary'],
-  danger: ['--accent-danger', '--color-error', '--color-destructive'],
-  success: ['--accent-success', '--color-success', '--success'],
-  warning: ['--accent-warning', '--color-warning', '--warning'],
-  radius: ['--nav-radius', '--radius'],
-  topbar: ['--bg-topbar', '--c-topbar'],
-  search: ['--bg-search', '--c-search-bg'],
+  selected: ['--primary-dim', '--bg-selected', '--bg-hover'],
+  danger: ['--accent-danger', '--danger', '--color-error', '--color-destructive'],
+  success: ['--accent-success', '--success', '--color-success'],
+  warning: ['--accent-warning', '--warning', '--color-warning'],
+  radius: ['--radius'],
+  topbar: ['--bg-header', '--bg-topbar', '--c-topbar'],
+  search: ['--bg-input', '--bg-search', '--c-search-bg'],
+  primary: ['--color-primary', '--primary'],
+  'primary-foreground': ['--on-primary', '--color-primary-foreground'],
+  'primary-hover': ['--color-primary-hover', '--accent-hover'],
+  accent: ['--accent', '--accent-primary'],
+  'accent-strong': ['--accent-hover', '--accent'],
+  'accent-foreground': ['--on-accent', '--text-primary'],
+  'danger-foreground': ['--on-danger'],
+  input: ['--bg-input', '--input'],
+  focus: ['--border-focus', '--focus'],
+  disabled: ['--text-disabled'],
+  strong: ['--text-strong'],
+  scrim: ['--scrim'],
+  'surface-2': ['--bg-surface-2', '--bg-card'],
+  panel: ['--bg-panel', '--bg-elevated'],
 };
 const consoleRoles = {
   '--c-bg': 'canvas',
@@ -76,7 +99,48 @@ const tailwindRoles = {
   '--color-card-foreground': 'ink',
   '--color-popover': 'popover',
   '--color-popover-foreground': 'ink',
+  '--color-primary': 'primary',
+  '--color-primary-foreground': 'primary-foreground',
+  '--color-secondary': 'surface',
+  '--color-secondary-foreground': 'ink',
+  '--color-muted': 'hover',
   '--color-muted-foreground': 'inkMuted',
+  '--color-accent': 'accent',
+  '--color-accent-foreground': 'accent-foreground',
+  '--color-border': 'border',
+  '--color-input': 'input',
+  '--color-ring': 'focus',
+  '--color-destructive': 'danger',
+  '--color-destructive-foreground': 'danger-foreground',
+  '--color-success': 'success',
+  '--color-warning': 'warning',
+  '--color-sidebar': 'sidebar',
+  '--color-sidebar-foreground': 'text',
+  '--color-sidebar-primary': 'primary',
+  '--color-sidebar-primary-foreground': 'primary-foreground',
+  '--color-sidebar-accent': 'selected',
+  '--color-sidebar-accent-foreground': 'text',
+  '--color-sidebar-border': 'border',
+  '--color-sidebar-ring': 'focus',
+  '--color-surface': 'surface',
+  '--color-text': 'ink',
+  '--color-text-muted': 'inkMuted',
+  '--color-chart-1': 'primary',
+  '--color-chart-2': 'success',
+  '--color-chart-3': 'warning',
+  '--color-chart-4': 'accent',
+  '--color-chart-5': 'danger',
+};
+const legacyRoles = {
+  '--background': 'canvas', '--foreground': 'ink',
+  '--card': 'surface', '--card-foreground': 'ink',
+  '--popover': 'popover', '--popover-foreground': 'ink',
+  '--primary': 'primary', '--primary-foreground': 'primary-foreground',
+  '--secondary': 'surface', '--secondary-foreground': 'ink',
+  '--muted': 'hover', '--muted-foreground': 'inkMuted',
+  '--accent': 'accent', '--accent-foreground': 'accent-foreground',
+  '--border': 'border', '--input': 'input', '--ring': 'focus',
+  '--destructive': 'danger', '--surface': 'surface',
 };
 
 /** @param {string} accent */
@@ -131,15 +195,20 @@ export function projectStudioShellAppearance(record, fallback = {}) {
   }
   const font = pick('--nav-font', '--font-sans');
   if (font) tokens.font = font;
-  const accentColor = pick('--nav-accent', '--accent', '--color-primary', '--accent-primary')
-    || fallback.accentColor
-    || tokens.ink;
+  const accentColor = tokens.accent || pick('--accent', '--accent-primary', '--nav-accent')
+    || fallback.accentColor || tokens.primary || tokens.ink;
+  const primaryColor = tokens.primary || pick('--color-primary', '--primary') || accentColor;
+  tokens.primary = primaryColor;
+  tokens['primary-foreground'] = tokens['primary-foreground'] || accentInk(primaryColor);
+  tokens['primary-hover'] = tokens['primary-hover'] || tokens['accent-strong'] || primaryColor;
+  tokens['accent-foreground'] = tokens['accent-foreground'] || accentInk(accentColor);
+  tokens['danger-foreground'] = tokens['danger-foreground'] || accentInk(tokens.danger);
   return {
     theme,
     tokens,
     productTokens: movieModeThemeTokens(vars),
     accentColor,
-    accentInk: accentInk(accentColor),
+    accentInk: tokens['accent-foreground'],
     themeId: record?.id || null,
   };
 }
@@ -155,19 +224,33 @@ export function applyStudioShellAppearance(appearance, root) {
   root.classList.toggle('dark', appearance.theme === 'dark');
   root.classList.toggle('light', appearance.theme === 'light');
   for (const [role, value] of Object.entries(appearance.tokens)) {
-    root.style.setProperty('--nav-' + role, value);
+    if (typeof value === 'string' && value) root.style.setProperty('--nav-' + role, value);
   }
   root.style.setProperty('--nav-accent', appearance.accentColor);
+  root.style.setProperty('--nav-primary', appearance.tokens.primary);
+  root.style.setProperty('--nav-primary-foreground', appearance.tokens['primary-foreground']);
+  root.style.setProperty('--nav-danger-foreground', appearance.tokens['danger-foreground']);
+  root.style.setProperty('--nav-primary-hover', appearance.tokens['primary-hover']);
+  root.style.setProperty('--nav-accent-strong', appearance.tokens['accent-strong'] || appearance.accentColor);
+  root.style.setProperty('--nav-accent-foreground', appearance.tokens['accent-foreground'] || appearance.accentInk);
+  root.style.setProperty('--nav-accent-ink', appearance.tokens['accent-foreground'] || appearance.accentInk);
+  root.style.setProperty('--nav-input', appearance.tokens.input);
+  root.style.setProperty('--nav-focus', appearance.tokens.focus);
+  root.style.setProperty('--nav-disabled', appearance.tokens.disabled);
+  root.style.setProperty('--nav-strong', appearance.tokens.strong);
+  root.style.setProperty('--nav-scrim', appearance.tokens.scrim);
+  root.style.setProperty('--nav-panel', appearance.tokens.panel);
+  root.style.setProperty('--nav-surface-2', appearance.tokens['surface-2']);
   for (const [name, role] of Object.entries(consoleRoles)) {
     root.style.setProperty(name, appearance.tokens[role]);
   }
   root.style.setProperty('--c-accent', appearance.accentColor);
-  root.style.setProperty('--c-focus', appearance.accentColor);
+  root.style.setProperty('--c-focus', appearance.tokens.focus || appearance.accentColor);
   root.style.setProperty('--c-accent-ink', appearance.accentInk || accentInk(appearance.accentColor));
   for (const [name, role] of Object.entries(homeRoles)) {
     root.style.setProperty(name, appearance.tokens[role]);
   }
-  root.style.setProperty('--home-focus', appearance.accentColor);
+  root.style.setProperty('--home-focus', appearance.tokens.focus || appearance.accentColor);
   // On account/theme changes remove stale product overrides; stylesheet defaults win.
   for (const name of (root.dataset.coproAppearanceTokens || '').split(',').filter(Boolean)) {
     root.style.removeProperty?.(name);
@@ -182,12 +265,15 @@ export function applyStudioShellAppearance(appearance, root) {
     const value = appearance.tokens[role] ?? appearance.tokens[role === 'ink' ? 'text' : role === 'inkMuted' ? 'muted' : role];
     if (value) root.style.setProperty(name, value);
   }
-  // Shared semantic aliases consumed by Work and other host-mounted products.
-  root.style.setProperty('--color-border', appearance.tokens.border);
-  root.style.setProperty('--color-accent', appearance.accentColor);
-  root.style.setProperty('--color-destructive', appearance.tokens.danger);
-  root.style.setProperty('--color-success', appearance.tokens.success);
-  root.style.setProperty('--color-warning', appearance.tokens.warning);
+  for (const [name, role] of Object.entries(legacyRoles)) {
+    const value = appearance.tokens[role] ?? appearance.tokens[role === 'ink' ? 'text' : role === 'inkMuted' ? 'muted' : role];
+    if (value) root.style.setProperty(name, value);
+  }
+  root.style.setProperty('--composer-send-bg', appearance.tokens.primary);
+  root.style.setProperty('--composer-send-fg', appearance.tokens['primary-foreground']);
+  root.style.setProperty('--composer-send-disabled-bg', appearance.tokens.hover);
+  root.style.setProperty('--composer-send-disabled-fg', appearance.tokens.muted);
+  root.style.setProperty('--composer-control-hover', appearance.tokens['primary-hover'] || appearance.tokens.primary);
   if (appearance.tokens.font) root.style.setProperty('--font-sans', appearance.tokens.font);
   if (appearance.tokens.radius) root.style.setProperty('--radius', appearance.tokens.radius);
 }
@@ -219,7 +305,7 @@ export function readStudioAppearanceCache(accountId, storage) {
       theme: parsed.theme,
       tokens: parsed.tokens,
       productTokens: movieModeThemeTokens(parsed.productTokens),
-      accentColor: typeof parsed.accentColor === 'string' ? parsed.accentColor : '#8b5cf6',
+      accentColor: typeof parsed.accentColor === 'string' ? parsed.accentColor : (parsed.tokens.accent || parsed.tokens.primary || parsed.tokens.text || '#64748b'),
       accentInk: typeof parsed.accentInk === 'string' ? parsed.accentInk : accentInk(parsed.accentColor),
       themeId: parsed.themeId || null,
       accountId: parsed.accountId || accountId || null,
@@ -286,5 +372,5 @@ export function bootstrapStudioAppearanceFromCache(accountId, root) {
 }
 
 /** Inline first-paint bootstrap for document <head> (no module graph). */
-const FIRST_PAINT_ROLE_MAP = { ...consoleRoles, ...homeRoles, ...tailwindRoles };
-export const FIRST_PAINT_BOOTSTRAP_SCRIPT = `(function(){try{var P=${JSON.stringify(STUDIO_APPEARANCE_CACHE_PREFIX)},L=${JSON.stringify(STUDIO_APPEARANCE_CACHE_LAST)};var key=localStorage.getItem(L)||(P+'anonymous');var raw=localStorage.getItem(key);if(!raw)return;var a=JSON.parse(raw);if(!a||(a.theme!=='light'&&a.theme!=='dark')||!a.tokens)return;var r=document.documentElement;r.dataset.theme=a.theme;r.style.colorScheme=a.theme;r.classList.toggle('dark',a.theme==='dark');r.classList.toggle('light',a.theme==='light');var t=a.tokens;for(var k in t){if(Object.prototype.hasOwnProperty.call(t,k))r.style.setProperty('--nav-'+k,t[k]);}if(a.accentColor){r.style.setProperty('--nav-accent',a.accentColor);r.style.setProperty('--c-accent',a.accentColor);r.style.setProperty('--c-focus',a.accentColor);r.style.setProperty('--home-focus',a.accentColor);}var map=${JSON.stringify(FIRST_PAINT_ROLE_MAP)};var fb={ink:'text',inkMuted:'muted'};for(var n in map){var v=t[map[n]]||t[fb[map[n]]];if(v)r.style.setProperty(n,v);}if(a.accentInk)r.style.setProperty('--c-accent-ink',a.accentInk);var p=a.productTokens||{},keys=[];for(var n in p){var v=p[n];if(/^--copro-[a-z0-9-]{1,66}$/.test(n)&&typeof v==='string'&&v.length<=120&&!/[;{}<>\\u0000-\\u001f]/.test(v)&&!/(?:url\\s*\\(|expression\\s*\\(|javascript:|@import)/i.test(v)){var k='--copro-theme-'+n.slice(8);r.style.setProperty(k,v);keys.push(k);}}r.dataset.coproAppearanceTokens=keys.join(',');}catch(e){}})();`;
+const FIRST_PAINT_ROLE_MAP = { ...consoleRoles, ...homeRoles, ...tailwindRoles, ...legacyRoles };
+export const FIRST_PAINT_BOOTSTRAP_SCRIPT = `(function(){try{var P=${JSON.stringify(STUDIO_APPEARANCE_CACHE_PREFIX)},L=${JSON.stringify(STUDIO_APPEARANCE_CACHE_LAST)};var key=localStorage.getItem(L)||(P+'anonymous');var raw=localStorage.getItem(key);if(!raw)return;var a=JSON.parse(raw);if(!a||(a.theme!=='light'&&a.theme!=='dark')||!a.tokens)return;var r=document.documentElement;r.dataset.theme=a.theme;r.style.colorScheme=a.theme;r.classList.toggle('dark',a.theme==='dark');r.classList.toggle('light',a.theme==='light');var t=a.tokens;for(var k in t){if(Object.prototype.hasOwnProperty.call(t,k))r.style.setProperty('--nav-'+k,t[k]);}if(a.accentColor){r.style.setProperty('--nav-accent',a.accentColor);r.style.setProperty('--c-accent',a.accentColor);r.style.setProperty('--c-focus',a.accentColor);r.style.setProperty('--home-focus',a.accentColor);}var map=${JSON.stringify(FIRST_PAINT_ROLE_MAP)};var fb={ink:'text',inkMuted:'muted'};for(var n in map){var v=t[map[n]]||t[fb[map[n]]];if(v)r.style.setProperty(n,v);}if(a.accentInk)r.style.setProperty('--c-accent-ink',a.accentInk);if(t.primary)r.style.setProperty('--composer-send-bg',t.primary);if(t['primary-foreground'])r.style.setProperty('--composer-send-fg',t['primary-foreground']);if(t['primary-hover'])r.style.setProperty('--composer-control-hover',t['primary-hover']);var p=a.productTokens||{},keys=[];for(var n in p){var v=p[n];if(/^--copro-[a-z0-9-]{1,66}$/.test(n)&&typeof v==='string'&&v.length<=120&&!/[;{}<>\\u0000-\\u001f]/.test(v)&&!/(?:url\\s*\\(|expression\\s*\\(|javascript:|@import)/i.test(v)){var k='--copro-theme-'+n.slice(8);r.style.setProperty(k,v);keys.push(k);}}r.dataset.coproAppearanceTokens=keys.join(',');}catch(e){}})();`;

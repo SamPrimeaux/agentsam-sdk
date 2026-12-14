@@ -72,26 +72,43 @@ function themeSpec(row) {
     layout: objectJson(row?.layout_json, {}),
     components: objectJson(row?.components_json, {}),
     brand: objectJson(row?.brand_json, {}),
+    motion: objectJson(row?.motion_json, {}),
   };
   return Object.values(spec).some((part) => Object.keys(part).length) ? spec : null;
 }
 function themeSwatches(cssVars) {
-  return ['--bg-canvas', '--bg-surface', '--bg-panel', '--bg-nav', '--color-primary', '--accent', '--text-main']
+  return ['--bg-canvas', '--bg-surface', '--bg-panel', '--bg-nav', '--color-primary', '--accent', '--text-primary', '--text-main']
     .map(key => cssVars[key]).filter(value => typeof value === 'string' && value.length <= 120).slice(0, 7);
 }
 function publicTheme(row, accountId, activeThemeId = null) {
   const owned = Boolean(accountId && row.account_id === accountId);
   const cssVars = getCssVars(row);
+  const config = objectJson(row.config, {});
   const archived = row.status === 'archived';
+  const themeFamily = String(row.theme_family || 'custom');
+  const isDark = typeof config.is_dark === 'boolean'
+    ? config.is_dark
+    : typeof config.isDark === 'boolean' ? config.isDark : themeFamily !== 'light';
   return {
     id: String(row.id), name: String(row.name || 'Untitled theme'),
     packageName: owned ? 'Your saved theme' : 'Shared theme library',
-    category: String(row.theme_family || 'custom'),
+    category: themeFamily,
     version: row.status === 'draft' ? 'Draft' : 'Theme preset',
     source: owned ? 'account-custom' : 'catalog',
     status: String(row.status || 'active'), slug: String(row.slug || ''),
-    themeFamily: String(row.theme_family || 'custom'), cssVars, spec: themeSpec(row),
+    themeFamily, isDark, cssVars, spec: themeSpec(row),
+    cssUrl: row.css_url || null,
+    cssR2Bucket: row.css_r2_bucket || null,
+    cssR2Key: row.css_r2_key || null,
+    compiledCssHash: row.compiled_css_hash || null,
+    monacoTheme: String(row.monaco_theme || (isDark ? 'vs-dark' : 'vs')),
+    monacoBg: String(row.monaco_bg || cssVars['--bg-canvas'] || ''),
+    monacoThemeData: objectJson(row.monaco_theme_data, null),
+    wcagScores: objectJson(row.wcag_scores, null),
+    contrastFlags: objectJson(row.contrast_flags, null),
+    tags: arrayJson(row.tags_json, []),
     swatches: themeSwatches(cssVars), previewImageUrl: row.preview_image_url || null,
+    previewUrl: row.css_url || null,
     visibility: String(row.visibility || (owned ? 'private' : 'public')),
     accountOwned: owned, aliasOfThemeId: row.alias_of_theme_id || null,
     capabilities: { preview: true, editable: owned && !archived, duplicable: !archived, publishable: false },

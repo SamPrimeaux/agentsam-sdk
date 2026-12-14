@@ -4,23 +4,8 @@ import type { Artifact } from '@inneranimalmedia/agentsam-local-shared';
 import { HttpLspTransport, workspaceRootFileUri } from '@inneranimalmedia/agentsam-ide/lsp';
 import { isPackagedDesktop } from '@/lib/desktop/tauri';
 import { NativeLspTransport } from '@/lib/desktop/native-lsp';
-import { readTheme, type StoredTheme } from '@/lib/work/theme';
-
-function fromLocalStudioTheme(theme: StoredTheme): AgentSamEditorPalette {
-  const t = theme.tokens;
-  return {
-    base: theme.monacoBase,
-    background: t.background,
-    foreground: t.foreground,
-    panel: t.card,
-    border: t.border,
-    muted: t.clay,
-    accent: t.ring,
-    comment: t.clay,
-    string: t.stone,
-    keyword: t.foreground,
-  };
-}
+import { fromCmsStudioTheme } from '@/lib/work/monaco-theme';
+import { getActiveStudioTheme, subscribeToActiveStudioTheme } from '@/lib/themes/inventory';
 
 /** Local Studio owns theme state and persistence; the editing engine is packaged in agentsam-ide. */
 export function MonacoPane({ file, workspaceId, onChange, onSave, runtimeBaseUrl, runtimeCapability, workspaceRoot, onLspStatus, onNavigate, onApplyWorkspaceEdit, navigationTarget, savedVersion, lspRetry }: {
@@ -38,7 +23,8 @@ export function MonacoPane({ file, workspaceId, onChange, onSave, runtimeBaseUrl
   onApplyWorkspaceEdit?: (edit:unknown)=>Promise<void>;
   navigationTarget?: {path:string;line:number;column:number};
 }) {
-  const [theme, setTheme] = useState<StoredTheme>(readTheme);
+  const [palette, setPalette] = useState<AgentSamEditorPalette>(() => fromCmsStudioTheme(getActiveStudioTheme()));
+  useEffect(() => subscribeToActiveStudioTheme(theme => setPalette(fromCmsStudioTheme(theme))), []);
   const editorRef = useRef<import('monaco-editor').editor.IStandaloneCodeEditor|null>(null);
   useEffect(()=>{
     if(navigationTarget?.path===file.path && file.content && editorRef.current){
@@ -59,12 +45,6 @@ export function MonacoPane({ file, workspaceId, onChange, onSave, runtimeBaseUrl
     }
     return () => { mounted = false; };
   }, []);
-  useEffect(() => {
-    const updated = (event: Event) => setTheme((event as CustomEvent<StoredTheme>).detail ?? readTheme());
-    window.addEventListener('agentsam:theme', updated);
-    return () => window.removeEventListener('agentsam:theme', updated);
-  }, []);
-  const palette = useMemo(() => fromLocalStudioTheme(theme), [theme]);
   // Optional real LSP: the editor never owns credentials, processes, or filesystem access.
   const lsp = useMemo(() => {
     if (!workspaceRoot) return undefined;

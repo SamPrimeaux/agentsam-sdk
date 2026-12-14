@@ -151,22 +151,29 @@ export function PluginPicker({ targetChatId, value, onChange, onAttach, onLibrar
       // The host can span the full 1120px composer column while the visible
       // composer is narrower (especially in Work/Code). Anchor to the actual
       // composer surface so + and @ menus follow the control users clicked.
-      const anchor = host.querySelector<HTMLElement>('.agentsam-composer-surface') ?? host;
+      const anchor = host.querySelector<HTMLElement>('.agentsam-composer-surface, .as-code-composer-surface') ?? host;
       const rect = anchor.getBoundingClientRect();
       const visual = window.visualViewport;
+      const themeTokens = getComputedStyle(document.documentElement);
+      const menuRows = Number.parseInt(themeTokens.getPropertyValue('--menu-rows'), 10) || 7;
+      const configuredRowHeight = Number.parseFloat(themeTokens.getPropertyValue('--menu-row-h')) || 36;
+      const rowHeight = window.matchMedia('(pointer: coarse)').matches ? Math.max(44, configuredRowHeight) : configuredRowHeight;
       const { placement: nextPlacement, maxHeight } = resolveComposerPopoverLayout({
         anchorTop: rect.top,
         anchorBottom: rect.bottom,
         visibleTop: (visual?.offsetTop ?? 0) + 64,
         visibleBottom: (visual ? visual.offsetTop + visual.height : window.innerHeight) - 12,
+        menuRows,
+        rowHeight,
+        chromeHeight: section === 'mention' ? 76 : 84,
       });
-      const compact = window.matchMedia('(max-width:900px)').matches;
-      const preferredWidth = section === 'mention' ? (compact ? rect.width : 520) : compact ? 276 : 440;
       const viewportLeft = visual?.offsetLeft ?? 0;
       const viewportWidth = visual?.width ?? window.innerWidth;
       const maxWidth = Math.max(0, viewportWidth - 24);
-      const width = Math.min(preferredWidth, Math.max(200, rect.width), maxWidth);
-      const desiredLeft = rect.left - hostRect.left + (compact && section === 'root' ? 14 : 0);
+      // The + and @ menus are extensions of the composer, so their width
+      // tracks its measured surface instead of fixed 276/440/520px presets.
+      const width = Math.min(rect.width, maxWidth);
+      const desiredLeft = rect.left - hostRect.left;
       const minLeft = Math.max(0, viewportLeft - hostRect.left + 12);
       const maxLeft = Math.max(minLeft, viewportLeft + viewportWidth - width - 12 - hostRect.left);
       const left = Math.max(minLeft, Math.min(desiredLeft, maxLeft));
