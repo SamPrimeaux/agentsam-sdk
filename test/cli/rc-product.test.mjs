@@ -47,6 +47,7 @@ async function build({ cimd = false, daemon, now, afterApproval } = {}) {
     authorizeAccount: async ({ actorId, accountId }) => members.has(`${actorId}:${accountId}`),
     sessions: { sessionFromRequest: async (req) => { const m = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.get('cookie') || ''); const user = m && sessions.get(m[1]); return user ? { user, sessionId: m[1] } : null; } },
     resolveAccount: async ({ user }) => user.account,
+    afterApproval,
     loginUrl: (next) => `${ORIGIN}/login?next=${encodeURIComponent(next)}`,
     signingKey: key, consentSecret: 'c'.repeat(48),
     loadProfile: async ({ subject, accountId }) => ({ subject, accountId, name: 'User', email: subject + '@x.test', emailVerified: true }),
