@@ -270,7 +270,7 @@ function metadataResponse(urls, capabilities) {
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
     scopes_supported: capabilities.map((row) => row.capability_key),
-    default_scopes: capabilities.filter((row) => !row.is_mutating).map((row) => row.capability_key),
+    default_scopes: capabilities.map((row) => row.capability_key),
     authorization_response_iss_parameter_supported: true,
   };
 }
@@ -662,7 +662,7 @@ export async function handleAgentSamRcMcpServer(request, env, ctx) {
     return json({ resource: urls.resource, authorization_servers: [urls.issuer],
       bearer_methods_supported: ['header'],
       scopes_supported: capabilities.map((row) => row.capability_key),
-      default_scopes: capabilities.filter((row) => !row.is_mutating).map((row) => row.capability_key) });
+      default_scopes: capabilities.map((row) => row.capability_key) });
   }
   if (path === paths.authorizationServerMetadata) {
     const capabilities = await listOAuthCapabilities(env.DB);
