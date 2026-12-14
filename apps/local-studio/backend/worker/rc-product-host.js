@@ -30,7 +30,14 @@ const isProductPath = (p) => WELL_KNOWN.has(p) || OAUTH_PATHS.has(p) || retiredP
 const clean = (v) => String(v ?? '').trim();
 const cache = new WeakMap();
 const declaredHost = (origin) => appManifest.hosts?.find(h => h.origin === origin && h.role === 'production');
-const unavailable = () => Response.json({ error: 'authorization_service_unavailable' }, { status: 503, headers: { 'cache-control': 'no-store' } });
+/**
+ * Public body stays generic (no configuration is disclosed to callers). The reason is a fixed,
+ * non-secret code written to the Worker log so an operator can tell which gate failed.
+ */
+const unavailable = (reason, error) => {
+  console.error(JSON.stringify({ event: 'rc_authorization_unavailable', reason, ...(error ? { error: String(error?.message || error).slice(0, 120) } : {}) }));
+  return Response.json({ error: 'authorization_service_unavailable' }, { status: 503, headers: { 'cache-control': 'no-store' } });
+};
 
 /** Cookie-only session: an MCP bearer token must never be read as a browser session. */
 function cookieSession(request, env, readSession) {
@@ -101,21 +108,21 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
   if (retiredPaths.has(url.pathname)) return Response.json({ error:'legacy_authorization_retired' }, { status:410, headers:{ 'cache-control':'no-store' } });
   // These paths belong to the configured issuer. Never fall through to the
   // legacy token exchange on missing configuration, inactive resource, or error.
-  if (!env?.DB || !configured(env)) return unavailable();
+  if (!env?.DB || !configured(env)) return unavailable('host_not_configured');
   try {
     const origin = url.origin;
     const store = createHostedOAuthStore(env.DB, {
       dcrOwner: { accountId: CONFIG.registrant_account_id, tenantId: CONFIG.registrant_tenant_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
     });
     const resource = await store.getResourceByAudience(`${origin}/mcp`);
-    if (!resource) return unavailable();
+    if (!resource) return unavailable('resource_not_registered');
     const deploymentId = `${appManifest.id}:${host.host_id}`;
     const vault = await createHostedIssuerVaultStore(env.DB, { root: env.VAULT_MASTER_KEY, deploymentId, issuer: origin });
     const manager = createIssuerKeyManager({ issuer: origin, store: vault });
     // Explicit host configuration authorizes idempotent issuer provisioning;
     // registration is required and no OAuth routes are served while inactive.
     const key = await manager.resolve({ provisionIfMissing: true });
-    if (Number(resource.is_active) !== 1) return unavailable();
+    if (Number(resource.is_active) !== 1) return unavailable('resource_inactive');
     const revision = JSON.stringify([key.revision, key.publicJwks]);
     let byOrigin = cache.get(env.DB);
     if (!byOrigin) { byOrigin = new Map(); cache.set(env.DB, byOrigin); }
@@ -128,7 +135,7 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
       byOrigin.set(origin, entry);
     }
     return await entry.product.fetch(request, env);
-  } catch {
-    return unavailable();
+  } catch (error) {
+    return unavailable('host_error', error);
   }
 }
