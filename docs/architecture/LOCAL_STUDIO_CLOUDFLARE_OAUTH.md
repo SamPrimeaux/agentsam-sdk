@@ -14,7 +14,8 @@
 **Authority boundary:** Local Studio owns its users, sessions, account authorization
 and provider-connection records in its own D1. Browser sessions and native CLI
 session IDs are validated locally. Cloudflare account-resource OAuth is handled
-by this Worker and persists grants to Local Studio's `user_oauth_tokens` store.
+by this Worker and persists credentials through account-owned plugin installations
+and Local Studio's `agentsam_plugin_oauth_grants` store.
 Neither flow calls the InnerAnimalMedia IAM Worker to resolve account ownership
 or permissions.
 
@@ -82,22 +83,36 @@ GitHub App user-authorization callback.
 
 ## Token and plugin ownership
 
-`user_oauth_tokens` is the durable Cloudflare provider-token SSOT. Its key is
-`(account_id, provider, account_identifier)`, where `account_identifier` is the
-Cloudflare account ID. The same row is shared by multiple
-`agentsam_plugin_installations` rows—one per domain plugin and Cloudflare
-account—through each installation's `secret_ref` and `resource_scope_json`.
+AgentSam Local Studio's durable OAuth credential authority is
+`agentsam_plugin_oauth_grants`. Each grant belongs to one account-owned
+`agentsam_plugin_installations` row and is uniquely identified by
+`installation_id`. The grant stores `grant_kind` (`provider` or
+`remote_plugin`), provider/account identity, granted scopes, issuer/resource
+metadata, refresh state and Vault-sealed credential ciphertext.
 
-When another pack is authorized, the connector reads the active grant for the
-same account and unions its granted scopes with the newly selected pack. This
-supports one Local Studio account and one Cloudflare account using multiple
-provider/plugin packs without duplicating access or refresh tokens.
+Migrations `1438_agentsam_plugin_oauth_unification.sql` and
+`1440_agentsam_plugin_oauth_provider_catchup.sql` migrate active provider
+credentials from `user_oauth_tokens` into installation-owned grants. Legacy
+ciphertext is retained in tagged formats and rewrapped into the current
+`oauth-envelope-v1` format by `plugin-oauth-store.js` on first credential use.
+`user_oauth_tokens` remains a legacy migration/backfill source and a
+standalone-host compatibility path when no AgentSam plugin OAuth store is
+injected. Local Studio injects the plugin store and uses installation-owned
+grants at runtime.
 
-`agentsam_plugin_oauth_grants` is a different store for remote MCP OAuth. It
-retains the MCP `resource_url` and `issuer_url` for each plugin grant. It is not
-used for Cloudflare provider tokens. Custom AgentSam MCP integrations keep
-their own resource URLs, including the `plugins.inneranimalmedia.com` family
-and the separate `mcp.inneranimalmedia.com` service.
+Cloudflare's domain-plugin installations remain separate so each has its own
+permission pack and health/setup state. They can reference the same Cloudflare
+provider grant for the same account through `secret_ref` and
+`resource_scope_json`; the provider grant is attached to the canonical
+Cloudflare provider installation. Evaluate each plugin's required scope pack
+against the actual scopes reported by the provider. Do not union requested or
+historical scopes into the granted set.
+
+Remote MCP grants use the same table with `grant_kind='remote_plugin'` and
+retain their `resource_url` and `issuer_url` as part of the authorization
+identity. Custom AgentSam MCP integrations keep their own resource URLs,
+including the `plugins.inneranimalmedia.com` family and the separate
+`mcp.inneranimalmedia.com` service.
 
 The hidden `cloudflare-api-runtime` row dispatches the existing Cloudflare
 API/docs tools. It does not own the permission catalog. Runtime materialization
@@ -108,9 +123,11 @@ uses `preserveRegistry: true`; the domain plugin rows own the OAuth scopes.
 `offline_access` is part of the baseline. The Cloudflare OAuth client must be
 configured to issue refresh tokens for the authorization-code flow. If the
 token response contains no refresh token, the access token can expire and the
-stored connection will report `ACCESS_EXPIRED_NO_REFRESH`. The current
-production grant has that failure and needs a fresh authorization after the
-Cloudflare client settings are corrected.
+stored connection can report `ACCESS_EXPIRED_NO_REFRESH`. Treat that as a
+connection-health condition: inspect the current grant's refresh metadata and
+provider client configuration, then request a fresh authorization when the
+provider confirms re-consent is required. This document does not assert the
+current production status of any grant.
 
 ## D1 tables
 
@@ -118,9 +135,11 @@ Cloudflare client settings are corrected.
 |---|---|
 | `oauth_state_nonces` | Short-lived PKCE state for `/api/connections/cloudflare/*` |
 | `identity_oauth_states` | Short-lived PKCE state for identity sign-in |
-| `user_oauth_tokens` | SSOT durable provider grant: sealed access/refresh tokens, scopes, account identifier and status |
-| `agentsam_plugin_installations` | Account-scoped plugin instances referencing the provider grant |
+| `agentsam_plugin_oauth_states` | Short-lived, single-use outbound OAuth state for provider and remote-plugin flows |
+| `agentsam_plugin_oauth_grants` | Canonical installation-owned provider and remote-plugin grants; Vault-sealed credentials and granted scopes |
+| `agentsam_plugin_installations` | Account-scoped plugin instances; own grants or reference a shared provider grant through `secret_ref` |
 | `agentsam_plugins` | Global plugin catalog and plugin-owned OAuth permission packs |
+| `user_oauth_tokens` | Legacy migration/backfill source and standalone-host compatibility store; not Local Studio's active grant authority |
 | `agentsam_cloudflare_connections` | Legacy; do not write new rows |
 | `agentsam_cloudflare_oauth_state` | Legacy connector state; prefer `oauth_state_nonces` |
 
