@@ -61,7 +61,7 @@ async function build({ withOidc = false } = {}) {
     issuer: ORIGIN, store: createPortableOAuthStore(d1(sqlite)), resources: [RES],
     endpoints: { authorization: ORIGIN + '/oauth/authorize', token: ORIGIN + '/oauth/token', registration: ORIGIN + '/oauth/register', revocation: ORIGIN + '/oauth/revoke' },
     authorizeAccount: async ({ actorId, accountId }) => members.has(`${actorId}:${accountId}`),
-    registration: { cimd: true },
+    registration: { cimd: true, cimdOptions: { fetch: async () => { throw new Error('no network in tests'); } } },
     ...(oidcService ? { oidc: { service: oidcService, resource: RES } } : {}),
   });
   holder.as = as;
