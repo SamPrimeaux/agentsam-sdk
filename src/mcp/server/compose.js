@@ -52,11 +52,12 @@ export function authorizeWithAuthorizationServer(authorizationServer, { issuer, 
  * @param options.authorizationServer  required; the identity authorization server instance.
  * @param options.authorizeInteraction required; async (request, validated) =>
  *     { response } (render sign-in/consent) | { actorId, accountId } (the actor consented).
+ * @param options.handleConsent/consentPath optional; the POST target of the consent form.
  * @param options.oidcService optional; mounts openid-configuration, JWKS and UserInfo.
  * @param options.register    optional tool registrar (defaults to the manifest tool set).
  */
 export function createAuthorizingMcpHandler(manifest, {
-  authorizationServer, authorizeInteraction, oidcService = null, register,
+  authorizationServer, authorizeInteraction, handleConsent = null, consentPath = null, oidcService = null, register,
 } = {}) {
   if (!authorizationServer) throw new Error('mcp_compose_requires_authorizationServer');
   if (typeof authorizeInteraction !== 'function') throw new Error('mcp_compose_requires_authorizeInteraction');
@@ -88,6 +89,7 @@ export function createAuthorizingMcpHandler(manifest, {
         if (method === 'GET' && path === route(oidcService.discovery().jwks_uri)) return json(oidcService.jwks(), 200, { 'cache-control': 'public, max-age=300' });
         if (path === route(oidcService.discovery().userinfo_endpoint) && (method === 'GET' || method === 'POST')) return oidcService.userinfo(request);
       }
+      if (handleConsent && consentPath && path === consentPath) return handleConsent(request);
       if (method === 'POST' && path === route(ep.registration)) return authorizationServer.handleRegistrationRequest(request);
       if (method === 'POST' && path === route(ep.token)) return authorizationServer.handleTokenRequest(request);
       if (method === 'POST' && path === route(ep.revocation)) return authorizationServer.handleRevocationRequest(request);

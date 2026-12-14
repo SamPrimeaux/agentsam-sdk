@@ -18,6 +18,7 @@
     "./oauth/client-registration": "./src/oauth/client-registration.js",
     "./oauth/oauth-store": "./src/oauth/oauth-store.js",
     "./oauth/oauth-error": "./src/oauth/oauth-error.js",
+    "./oauth/consent-flow": "./src/oauth/consent-flow.js",
     "./migrations/apply-portable": "./migrations/apply-portable.js",
     "./schema/manifest": "./schema/agentsam.identity/manifest.json",
     ".": "./src/index.js",
