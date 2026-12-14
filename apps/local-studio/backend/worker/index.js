@@ -28,6 +28,7 @@ import { resolveCloudflareOAuthClient } from "@inneranimalmedia/agentsam-connect
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
 import { handleIdentityWorkerRequest, createIdentityService, createCloudflareD1Adapter } from "@inneranimalmedia/agentsam-identity/server/worker-router";
 import { handleAgentSamRcProduct } from "./rc-product-host.js";
+import { createAgentSamRcMcpDispatch } from "./rc-mcp-dispatch.js";
 import { APP_STORE_INSTALL_ORIGIN, isAllowedMarketplaceInstallOrigin, marketplaceInstallCorsHeaders } from "./marketplace-install-cors.js";
 import {
   IDENTITY_ROUTE_IDS,
@@ -1679,6 +1680,10 @@ export default {
 
     const notifyHandlers = createNotifyHost(env, { origin: url.origin, cookie: request.headers.get("cookie") || "" }).handlers;
     const mcpRoutes = resolveMcpRoutes();
+    const rcProductContext = {
+      loginPath: LOGIN_PATH,
+      readSession: (req) => createIdentityService({ adapter: createCloudflareD1Adapter(env.DB), app: APP, routeRegistry: ROUTE_REGISTRY }).sessionFromRequest(req),
+    };
     const mcpContext = {
       routes: mcpRoutes,
       loginPath: LOGIN_PATH,
@@ -1687,14 +1692,17 @@ export default {
       handlers: notifyHandlers,
       createHandlers: async ({ accountId, sourceClient } = {}) => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env, { accountId, sourceClient }) }),
     };
-    const mcpFetch = createStudioMcpFetch({ origin: url.origin, env, routes: mcpRoutes, context: mcpContext });
+    // Internal plugin discovery and OAuth registration must use the same
+    // canonical RC product dispatcher as public requests. The legacy handler
+    // remains a fallback only for paths the product does not own.
+    const dispatchMcpRequest = createAgentSamRcMcpDispatch({
+      legacyDispatch: handleAgentSamRcMcpServer,
+      productContext: rcProductContext,
+    });
+    const mcpFetch = createStudioMcpFetch({ origin: url.origin, env, routes: mcpRoutes, context: mcpContext, dispatch: dispatchMcpRequest });
     mcpContext.mcpFetch = mcpFetch;
     // Declared RC public issuer routes fail closed until configured and active.
-    // The legacy in-app dispatch adapter is separate from this public HTTP boundary.
-    const rcProductResponse = await handleAgentSamRcProduct(request, env, {
-      loginPath: LOGIN_PATH,
-      readSession: (req) => createIdentityService({ adapter: createCloudflareD1Adapter(env.DB), app: APP, routeRegistry: ROUTE_REGISTRY }).sessionFromRequest(req),
-    });
+    const rcProductResponse = await handleAgentSamRcProduct(request, env, rcProductContext);
     if (rcProductResponse) return rcProductResponse;
     const mcpServerResponse = await handleAgentSamRcMcpServer(request, env, mcpContext);
     if (mcpServerResponse) return mcpServerResponse;

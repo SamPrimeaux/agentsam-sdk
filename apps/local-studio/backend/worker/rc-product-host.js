@@ -50,7 +50,7 @@ async function isMember(db, actorId, accountId) {
 }
 
 function configured(env) {
-  return Boolean(CONFIG.registrant_account_id && CONFIG.registrant_tenant_id && CONFIG.client_id_prefix
+  return Boolean(CONFIG.registrant_account_id && CONFIG.client_id_prefix
     && CONFIG.issuer_key_store === 'vault-encrypted-d1' && clean(env.VAULT_MASTER_KEY));
 }
 
@@ -59,7 +59,7 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
   return createAgentSamRcServer({
     issuer: origin, resource: `${origin}/mcp`,
     store: createHostedOAuthStore(env.DB, {
-      dcrOwner: { accountId: CONFIG.registrant_account_id, tenantId: CONFIG.registrant_tenant_id },
+      dcrOwner: { accountId: CONFIG.registrant_account_id },
       dcrClientIdPrefix: CONFIG.client_id_prefix,
     }),
     dcrClientIdPrefix: CONFIG.client_id_prefix,
@@ -105,7 +105,8 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
   try {
     const origin = url.origin;
     const store = createHostedOAuthStore(env.DB, {
-      dcrOwner: { accountId: CONFIG.registrant_account_id, tenantId: CONFIG.registrant_tenant_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
+      dcrOwner: { accountId: CONFIG.registrant_account_id },
+      dcrClientIdPrefix: CONFIG.client_id_prefix,
     });
     const resource = await store.getResourceByAudience(`${origin}/mcp`);
     if (!resource) return unavailable();
@@ -132,3 +133,4 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
     return unavailable();
   }
 }
+
