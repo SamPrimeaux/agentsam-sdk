@@ -27,7 +27,7 @@ After setup, bare text is an Agent Sam request. Slash commands control the runti
 sam ~/project > Find why OAuth callback state is failing
 
   Model request
-  model       openai:gpt-6-astra
+  model       <selected-provider>:<selected-model>
   reasoning   high
   processing  default
   context     ~18,240 input tokens
@@ -57,7 +57,7 @@ Current controls include:
 /flex        request Flex processing when supported
 /standard    return to Standard processing
 /models      safe credential/provider/model inventory
-/whoami      authenticated IAM identity + safe credential status
+/whoami      authenticated account identity + safe credential status
 /session     current cumulative token/cost/resume receipt
 /cf          bounded Cloudflare/Workers operations
 /tunnel      Cloudflare Tunnel picker backed by Wrangler
@@ -91,7 +91,7 @@ Provider files are machine-local and must not be group/world-readable on POSIX s
 
 `agentsam models` uses the credential internally for safe provider discovery but never returns the secret. Its public status reports only safe facts such as provider, configured state, source class, and provider-verified model availability.
 
-IAM login is also machine-local rather than repository state. A successful browser authentication may persist the `sdk_` bearer under `~/.agentsam/auth/session.json` with restrictive permissions. `agentsam whoami`, deploy, and context detection can reuse that validated session. Cloudflare Tunnel management uses Wrangler's own authenticated Cloudflare identity rather than IAM bearer state. Project `.agentsam/config.json` remains portable and must not become a second identity database.
+Account login state is also machine-local rather than repository state. A successful browser authentication may persist the `sdk_` bearer under `~/.agentsam/auth/session.json` with restrictive permissions. `agentsam whoami`, deploy, and context detection can reuse that validated session. Cloudflare Tunnel management uses Wrangler's own authenticated Cloudflare identity rather than an AgentSam account bearer. Project `.agentsam/config.json` remains portable and must not become a second identity database.
 
 ```bash
 agentsam whoami
@@ -102,11 +102,15 @@ agentsam whoami --json
 
 ## Database sources
 
-The database command distinguishes project-local SQLite from account-connected Cloudflare D1. agentsam db sources combines project declarations with live databases available through the authenticated AgentSam MCP connection. agentsam db inspect <database> and agentsam db query <database> "SELECT ..." use the authorized MCP bridge for remote reads. Mutations use agentsam db write <database> "CREATE/INSERT/UPDATE/ALTER ..." or agentsam db delete <database> "DELETE FROM ..."; destructive DROP/TRUNCATE operations are not exposed through these commands.
+The database command distinguishes project-local SQLite from account-connected Cloudflare D1. D1 is a provider; MCP is a possible transport, not a requirement for all database providers. agentsam db sources combines project declarations with live databases available through the authenticated AgentSam MCP connection. agentsam db inspect <database> and agentsam db query <database> "SELECT ..." use the authorized MCP bridge for remote reads. Mutations use agentsam db write <database> "CREATE/INSERT/UPDATE/ALTER ..." or agentsam db delete <database> "DELETE FROM ..."; destructive DROP/TRUNCATE operations are not exposed through these commands.
 
-Read access uses the resource-scoped MCP grant. D1 writes and deletes require the separately consented iam:agent grant, requested with agentsam mcp connect inneranimalmedia --write. The bridge only advertises write tools when that grant is present; it does not silently reuse a broader account token. The init and migrate subcommands remain explicitly project-local SQLite operations.
+Read access requires the selected resource's actual read authorization. Mutations require the provider grant, host/tool permission and applicable approval. The current CLI D1 bridge still uses the built-in InnerAnimalMedia MCP compatibility connection; for that integration only, `agentsam mcp connect inneranimalmedia --write` requests `iam:agent`. This is a current implementation limitation, not a generic SDK dependency contract. Inspect `agentsam mcp doctor <name> --json` for connection evidence. Do not use a broad account credential as a replacement for resource-specific permission. `init` and `migrate` remain project-local SQLite operations.
 
-The knowledge index can select an account-connected D1 database with agentsam db select knowledge d1 <database>. Its D1 store then uses the same MCP connection and database UUID for reads and writes; it does not require Wrangler credentials or a project-local SQLite substitute. Indexing into that remote store requires the iam:agent grant. A connected D1 database is not made local merely because the CLI is running on the user's machine.
+The knowledge index can select an account-connected D1 database with agentsam db select knowledge d1 <database>. Its D1 store then uses the same MCP connection and database UUID for reads and writes; it does not require Wrangler credentials or a project-local SQLite substitute. Indexing into that remote store requires effective write permission; the current compatibility connection additionally uses the `iam:agent` grant. A connected D1 database is not made local merely because the CLI is running on the user's machine.
+
+## Runtime selection
+
+Local, remote and sandbox are distinct execution lanes. Each resolves the account-selected runtime and its registered adapter, not a fixed machine or cloud vendor. Creating a specialist profile does not select or launch a container. Inspecting an agent-run tree does not spawn agents. See [terminal tools](tools/terminal-and-execution.md) and [agent tools](tools/agent-and-orchestration.md). An explicit runtime selection must fail rather than silently substitute another machine. This is the target contract; deployed host dispatch must be verified independently.
 
 ## Execution approval
 
@@ -152,7 +156,7 @@ On Ctrl+C or normal exit, Agent Sam saves the session and prints a compact recei
 
 ```text
 Token usage: total=21,463 input=21,244 (+ 60,544 cached) output=219 reasoning=...
-Cost: $... · openai:gpt-6-astra · fast
+Cost: $... · <selected-provider>:<selected-model> · <processing-tier>
 Active context: ... tokens
 
 To continue this session, run:
