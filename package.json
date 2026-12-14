@@ -5,6 +5,7 @@
   "type": "module",
   "main": "./src/index.js",
   "exports": {
+    "./identity/oauth/oidc-service": "./packages/identity/src/oauth/oidc-service.js",
     ".": "./src/index.js",
     "./git-context": "./packages/agentsam-repository/src/git-context.js",
     "./bridge-client": "./src/lib/bridge-client.js",

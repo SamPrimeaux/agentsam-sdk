@@ -13,6 +13,7 @@
   },
   "main": "./src/index.js",
   "exports": {
+    "./oauth/oidc-service": "./src/oauth/oidc-service.js",
     ".": "./src/index.js",
     "./provider-contract": "./src/provider-contract.js",
     "./providers": "./src/providers/index.js",
