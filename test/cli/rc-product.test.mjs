@@ -20,7 +20,7 @@ function d1(sqlite) {
   };
 }
 
-async function build({ cimd = false, daemon } = {}) {
+async function build({ cimd = false, daemon, now } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   await applyPortableIdentityMigrations(sqlite, { includeOAuthServer: true });
   const t = Math.floor(Date.now() / 1000);
