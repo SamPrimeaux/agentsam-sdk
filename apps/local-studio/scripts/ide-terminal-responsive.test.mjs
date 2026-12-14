@@ -29,3 +29,31 @@ test('Portable IDE uses actual container width and retains access to secondary a
  assert.match(css,/\.asi-ide\[data-compact-pane=editor\] \.asi-main \.asi-aside \{ display:none;/);
  assert.doesNotMatch(css,/minmax\(130px,34%\)/);
 });
+
+test('Virtualized file rows do not give the action button the explorer width',()=>{
+ const css=read('../../../packages/agentsam-ide/src/surface/workspace-editor.css');
+ const tree=read('../../../packages/agentsam-ide/src/surface/WorkspaceTreeView.tsx');
+ assert.doesNotMatch(css,/\.asi-tree-viewport\s+\.asi-tree\s+button\s*\{\s*width:\s*100%/);
+ assert.match(css,/\.asi-tree-viewport\s+\.asi-tree-row\s*>\s*\.asi-tree-open\s*\{[^}]*flex:1 1 0;[^}]*width:auto;/);
+ assert.match(tree,/entry\.displayName\?\.trim\(\)/);
+});
+test('Code header and model picker retain compact explicit controls',()=>{
+ const code=read('../frontend/src/components/workbench/code-workspace.tsx');
+ const models=read('../frontend/src/components/workbench/model-select.tsx');
+ assert.match(code,/<h1>What should we build\?<\/h1>/);
+ assert.match(code,/variant="ghost" size="icon-sm" label="Previous code session"/);
+ assert.match(models,/effort !== "auto" && <span className="as-model-pill__effort"/);
+ assert.match(models,/efforts\.length > 1 && <label className="code-gauge-effort"/);
+});
+test('Terminal retry is limited to the failed session and does not reload the app',()=>{
+ const terminal=read('../frontend/src/components/workbench/terminal.tsx');
+ const runtime=read('../frontend/src/lib/work/terminal-runtime.ts');
+ assert.doesNotMatch(terminal,/window\.location\.reload\(/);
+ assert.match(terminal,/retrySharedTerminal\(sessionId, hostRef\.current/);
+ assert.match(runtime,/export async function retrySharedTerminal\(sessionId:/);
+ const retry=runtime.slice(runtime.indexOf('export async function retrySharedTerminal'),runtime.indexOf('export async function closeSharedTerminalSession'));
+ assert.doesNotMatch(retry,/method:\s*"DELETE"|closeSharedTerminalSession\(/);
+ assert.match(retry,/bootstraps\.has\(sessionId\)/);
+ assert.match(retry,/session\.state === "connecting" \|\| session\.state === "connected"/);
+ assert.match(runtime,/session\.state !== "error" && session\.state !== "exited"/);
+});
