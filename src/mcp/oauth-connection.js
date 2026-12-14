@@ -12,7 +12,7 @@ export const IAM_MCP_WRITE_SCOPE = IAM_MCP_SCOPE + ' iam:agent';
 export const IAM_MCP_SERVER = 'inneranimalmedia';
 
 export class McpResourceError extends Error {
-  constructor(code, next = 'agentsam mcp connect inneranimalmedia') {
+  constructor(code, next = 'agentsam mcp list --json') {
     super(code);
     this.name = 'McpResourceError';
     this.code = code;
@@ -21,7 +21,11 @@ export class McpResourceError extends Error {
 }
 
 const clean = value => String(value || '').trim();
-export const mcpOAuthHasWriteScope = server => server?.auth?.type !== 'oauth' ||
+// A bearer or other credential type is not evidence of a write grant.
+// The compatibility OAuth path requires explicit consent; generic adapters
+// must obtain their actual capability grants from the selected provider.
+export const mcpOAuthHasWriteScope = server => server?.auth?.type === 'oauth' &&
+  Boolean(clean(server?.auth?.token)) &&
   clean(server?.auth?.scope).split(/\s+/).includes('iam:agent');
 
 export function mcpConnectionStatus(server, { nowMs = Date.now() } = {}) {
@@ -95,11 +99,20 @@ export async function resolveMcpResourceServer({
     }
     const accessToken = clean(tokenSet?.access_token);
     if (!accessToken) throw new Error('mcp_d1_oauth_refresh_missing_token');
+    for (const boundResource of [tokenSet.resource, tokenSet.audience]) {
+      if (boundResource !== undefined && clean(boundResource) !== IAM_MCP_RESOURCE) {
+        throw new Error('mcp_d1_oauth_wrong_audience');
+      }
+    }
+    const previousScopes = new Set(clean(auth.scope).split(/\s+/).filter(Boolean));
+    const refreshedScopes = tokenSet.scope === undefined ? [...previousScopes] :
+      clean(tokenSet.scope).split(/\s+/).filter(scope => previousScopes.has(scope));
+    if (!refreshedScopes.includes('mcp:tools')) throw new Error('mcp_d1_oauth_scope_missing');
     const expiryMs = Number(tokenSet.expires_in) * 1000;
     server = writeMcpServer(IAM_MCP_SERVER, {
       ...server,
       auth: {
-        ...auth, token: accessToken,
+        ...auth, token: accessToken, scope: refreshedScopes.join(' '),
         refresh_token: clean(tokenSet.refresh_token) || auth.refresh_token,
         expires_at: Number.isFinite(expiryMs) && expiryMs > 0 ? new Date(nowMs + expiryMs).toISOString() : null,
       },

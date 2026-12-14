@@ -6,6 +6,7 @@ import { BROWSER_MCP_NAME, BROWSER_MCP_COMMAND, BROWSER_MCP_ARGS, assertApproved
 
 export const MCP_AUTHORITY_SCHEMA = 'agentsam.mcp.authority.v1';
 export const SERVER_CATALOG_CACHE_SCHEMA = 'agentsam.mcp.server-catalog.v1';
+/** Compatibility preset only; remote catalog discovery is explicitly configured. */
 export const DEFAULT_SERVER_CATALOG_URL = 'https://mcp.inneranimalmedia.com/api/mcp/servers';
 
 /**
@@ -108,6 +109,7 @@ export function loadCachedServerCatalog(options = {}) {
       return {
         schema_version: parsed.schema_version,
         fetched_at: parsed.fetched_at || null,
+        catalog_url: parsed.catalog_url || null,
         servers: parsed.servers.filter((s) => Number(s.is_active ?? 1) !== 0),
       };
     }
@@ -123,6 +125,7 @@ export function writeCachedServerCatalog(servers = [], options = {}) {
   const payload = {
     schema_version: SERVER_CATALOG_CACHE_SCHEMA,
     fetched_at: new Date().toISOString(),
+    catalog_url: clean(options.catalogUrl) || null,
     servers: Array.isArray(servers) ? servers : [],
   };
   fs.writeFileSync(cacheFile, JSON.stringify(payload, null, 2) + '\n', 'utf8');
@@ -130,18 +133,19 @@ export function writeCachedServerCatalog(servers = [], options = {}) {
 }
 
 export async function fetchMcpServerCatalog(options = {}) {
-  const url = options.catalogUrl || DEFAULT_SERVER_CATALOG_URL;
+  const url = clean(options.catalogUrl);
+  // An SDK install must not contact a particular hosted product by default.
+  if (!url) return listKnownServers(options);
+  const fetcher = options.fetchImpl || fetch;
   const timeoutMs = options.timeoutMs || 5000;
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const res = await fetch(url, {
+    const res = await fetcher(url, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });
-    clearTimeout(timer);
-
     if (res.ok) {
       const body = await res.json();
       if (body?.ok && Array.isArray(body.servers)) {
@@ -150,11 +154,13 @@ export async function fetchMcpServerCatalog(options = {}) {
       }
     }
   } catch {
-    // Network failure / timeout — fall through to cache
+    // Network failure / timeout — fall through to the selected catalog cache.
+  } finally {
+    clearTimeout(timer);
   }
 
   const cached = loadCachedServerCatalog(options);
-  if (cached?.servers?.length) {
+  if (cached?.catalog_url === url && cached?.servers?.length) {
     return cached.servers;
   }
 
@@ -163,7 +169,7 @@ export async function fetchMcpServerCatalog(options = {}) {
 
 export function listKnownServers(options = {}) {
   const cached = loadCachedServerCatalog(options);
-  if (cached?.servers?.length) {
+  if (cached?.servers?.length && (!clean(options.catalogUrl) || cached.catalog_url === clean(options.catalogUrl))) {
     // Local, reviewed stdio presets cannot be replaced by remote catalog data.
     return [
       ...IAM_SEED_SERVERS.filter(server => server.protocol === 'stdio'),
