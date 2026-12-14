@@ -43,6 +43,7 @@ export type LocalStudioPluginRecord = {
   plugin_key: string;
   provider_key: string;
   installation_key: string;
+  ui_destination?: "details" | "runtime" | "brand" | "campaign";
   connection_ref?: string | null;
   environment: string;
   plugin_kind: string;

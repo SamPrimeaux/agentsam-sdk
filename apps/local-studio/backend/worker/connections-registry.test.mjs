@@ -46,3 +46,11 @@ test('non-Cloudflare plugin settings do not expose a Cloudflare permission pack'
   });
   assert.equal(record.permission_pack, null);
 });
+
+test('plugin destinations use trusted UI types and ignore unrecognized targets', () => {
+  for (const [destination,expected] of [['runtime','runtime'],['brand','brand'],['campaign','campaign'],
+    [undefined,'details'],['https://invalid.example','details'],['unknown','details']]) {
+    const record = safePluginSettingsRecord({ plugin_key: 'example', config: { ui: { destination } } });
+    assert.equal(record.ui_destination,expected);
+  }
+});

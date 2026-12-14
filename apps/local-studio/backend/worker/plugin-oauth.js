@@ -131,7 +131,7 @@ async function registerOAuthClient(server,redirectUri,scope,logoUri,fetcher=fetc
     method:'POST',
     headers:{'content-type':'application/json',accept:'application/json'},
     body:JSON.stringify({
-      client_name:'AgentSam Studio',
+      client_name:'AgentSam',
       ...(logoUri ? {logo_uri:logoUri} : {}),
       redirect_uris:[redirectUri],
       application_type:'web',

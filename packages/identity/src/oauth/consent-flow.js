@@ -129,7 +129,7 @@ export function createConsentFlow({
     // Consume before either approval or denial; concurrent/replayed submissions
     // cannot issue a second authorization code.
     if (!await stateStore.consume({ digest: await digest(ticketValue), issuer, actorId: who.user.id, now: now() })) {
-      return page('Request expired', 'This consent was already used or expired. Restart the connection.', 400);
+      return page('Consent unavailable', 'This form has already been submitted or is no longer available. Check the connection in the requesting app before starting again.', 400);
     }
     const redirect = (location) => new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } });
     if (form.get('decision') !== 'approve') {

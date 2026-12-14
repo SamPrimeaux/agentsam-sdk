@@ -265,6 +265,7 @@ export type SettingsPluginTool = {
 };
 
 export type SettingsPlugin = SettingsCatalogItem & {
+  uiDestination?: "details" | "runtime" | "brand" | "campaign";
   pluginKey: string;
   providerKey: string;
   installationKey: string;

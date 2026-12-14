@@ -113,8 +113,14 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
     },
     connectionStore: bindings.connectionStore,
     credentialResolver: bindings.credentialResolver,
-    displayName: appManifest.name,
-    company: { name: appManifest.name },
+    company: { name: 'AgentSam', logoUrl: origin + '/favicon.svg' },
+    resourceView: async ({ audience }) => {
+      const resource = await env.DB.prepare(
+        'SELECT display_name,logo_url FROM identity_oauth_resources WHERE audience=? AND is_active=1'
+      ).bind(audience).first();
+      if (!resource) throw new Error('oauth_resource_unavailable');
+      return { audience, displayName: resource.display_name, logoUrl: resource.logo_url };
+    },
     // CIMD is not advertised: no DNS-rebinding-safe metadata transport is configured here.
   });
 }

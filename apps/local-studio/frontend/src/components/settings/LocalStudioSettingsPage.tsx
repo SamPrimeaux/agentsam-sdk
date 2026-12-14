@@ -40,8 +40,8 @@ export function LocalStudioSettingsPage({
       if (cancelled) return;
       const plugin = snapshot.plugins.find(item =>
         item.pluginKey === connectedPluginKey && ["connected", "disabled"].includes(item.setupStatus));
-      if (plugin) toast.success(`${plugin.name} connected`, {
-        description: plugin.enabled ? "Your authorized tools are now available in AgentSam."
+      if (plugin) toast.success(plugin.enabled ? `${plugin.name} authorized` : `${plugin.name} is disabled`, {
+        description: plugin.enabled ? "Permissions saved. Check the connection to verify available tools."
           : "Permissions saved. Enable the plugin to use its tools.",
       });
       else toast.error("Plugin connection needs attention", {

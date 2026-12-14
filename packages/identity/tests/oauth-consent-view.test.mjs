@@ -45,7 +45,7 @@ test('OAuth consent uses company as issuer brand SSOT without product-specific c
 
   assert.equal(view.issuer.name, 'Ember Supply');
   assert.equal(view.issuer.primaryColor, '#f15a24');
-  assert.equal(view.copy.headline, 'Ember Supply MCP wants to connect to ChatGPT');
+  assert.equal(view.copy.headline, 'ChatGPT wants to connect to Ember Supply MCP');
   assert.equal(view.copy.footer, 'Authorization secured by Ember Supply');
   assert.deepEqual(view.scopes.map((scope) => scope.scope), [
     'commerce:experience.read',

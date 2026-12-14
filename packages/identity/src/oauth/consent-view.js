@@ -115,7 +115,7 @@ export function buildOAuthConsentView(input = {}) {
       expiresAt: input.authorization?.expiresAt ?? input.authorization?.expires_at ?? null,
     }),
     copy: Object.freeze({
-      headline: `${resource.displayName} wants to connect to ${client.displayName}`,
+      headline: `${client.displayName} wants to connect to ${resource.displayName}`,
       helper: resource.description || `${client.displayName} is requesting access to ${resource.displayName}.`,
       footer: `Authorization secured by ${issuer.name}`,
     }),
