@@ -52,5 +52,59 @@ export function createRcToolRegistrar({ runtime }) {
         return fail(e.code || 'runtime_execute_failed', { connection_id, message: String(e.message || e) });
       }
     });
+    // Machine file operations. Each runs on the explicitly selected connection through the same
+    // runtime client as rc.terminal.run, so there is no fallback to another machine or provider.
+    const connectionId = z.string().min(1).describe('Id of the connection to act on, from rc.machines.list.');
+    const path = z.string().min(1).max(4096).describe('Path on that machine. "~" is its home directory; relative paths resolve from home.');
+
+    async function onMachine(connection_id, operation, input) {
+      if (!account()) return fail('account_required');
+      try {
+        const rows = await runtime.list({ accountId: account() });
+        const target = rows.find((c) => c.id === connection_id);
+        if (!target) return fail('runtime_connection_not_found', { connection_id });
+        if (!target.lane) return fail('runtime_lane_unresolved', { connection_id });
+        const result = await runtime.invoke({ accountId: account(), lane: target.lane, connectionId: connection_id, operation, input });
+        const { account_id: _account, ...safe } = result;
+        return ok(safe);
+      } catch (e) {
+        return fail(e.code || 'runtime_operation_failed', { connection_id, message: String(e.message || e) });
+      }
+    }
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.fs.list', {
+      connection_id: connectionId, path: path.default('~'),
+      depth: z.number().int().min(1).max(8).optional(), limit: z.number().int().min(1).max(5000).optional(),
+    }, ({ connection_id, ...input }) => onMachine(connection_id, 'filesystem.list', input));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.fs.read', {
+      connection_id: connectionId, path,
+      max_bytes: z.number().int().positive().max(8 * 1024 * 1024).optional().describe('Refuse files larger than this. Default 1 MiB.'),
+    }, ({ connection_id, path: p, max_bytes }) => onMachine(connection_id, 'filesystem.read', { path: p, max_bytes: max_bytes || 1024 * 1024 }));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.fs.write', {
+      connection_id: connectionId, path,
+      content: z.string().max(4 * 1024 * 1024),
+      overwrite: z.boolean().optional().describe('Allow replacing an existing file.'),
+      expected_sha256: z.string().length(64).optional().describe('Replace only if the file still has this sha256 (from rc.fs.read).'),
+    }, ({ connection_id, ...input }) => onMachine(connection_id, 'filesystem.write', input));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.fs.edit', {
+      connection_id: connectionId, path,
+      old_text: z.string().min(1).max(200000), new_text: z.string().max(200000),
+    }, async ({ connection_id, path: p, old_text, new_text }) => {
+      const read = await onMachine(connection_id, 'filesystem.read', { path: p, max_bytes: 8 * 1024 * 1024 });
+      if (read.isError) return read;
+      return onMachine(connection_id, 'filesystem.patch', { path: p, expected_sha256: read.structuredContent.sha256, old_text, new_text });
+    });
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.fs.mkdir', {
+      connection_id: connectionId, path,
+    }, ({ connection_id, path: p }) => onMachine(connection_id, 'filesystem.mkdir', { path: p }));
+
+    registerAuthorizedTool(server, manifest, principal, 'rc.fs.move', {
+      connection_id: connectionId, path, new_path: z.string().min(1).max(4096).describe('Destination path on that machine.'),
+      overwrite: z.boolean().optional(),
+    }, ({ connection_id, ...input }) => onMachine(connection_id, 'filesystem.rename', input));
   };
 }
