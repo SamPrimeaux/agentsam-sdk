@@ -61,7 +61,7 @@ async function build({ withOidc = false } = {}) {
     issuer: ORIGIN, store: createPortableOAuthStore(d1(sqlite)), resources: [RES],
     endpoints: { authorization: ORIGIN + '/oauth/authorize', token: ORIGIN + '/oauth/token', registration: ORIGIN + '/oauth/register', revocation: ORIGIN + '/oauth/revoke' },
     authorizeAccount: async ({ actorId, accountId }) => members.has(`${actorId}:${accountId}`),
-    registration: { cimd: true, cimdOptions: { fetch: async () => { throw new Error('no network in tests'); } } },
+    registration: { cimd: true, cimdOptions: { fetch: async () => { throw new Error('unexpected metadata network'); } } },
     ...(oidcService ? { oidc: { service: oidcService, resource: RES } } : {}),
   });
   holder.as = as;
@@ -154,6 +154,9 @@ test('OIDC discovery, JWKS and UserInfo mount only when a service is supplied an
   const { handler: h } = await build({ withOidc: true });
   const disc = await (await call(h, '/.well-known/openid-configuration')).json();
   assert.equal(disc.userinfo_endpoint, ORIGIN + '/oauth/userinfo');
+  assert.equal(disc.registration_endpoint, ORIGIN + '/oauth/register');
+  assert.equal(disc.client_id_metadata_document_supported, true);
+  assert.ok(disc.scopes_supported.includes('terminal.read'));
   const jwks = await (await call(h, '/.well-known/jwks.json')).json();
   assert.equal(jwks.keys[0].d, undefined);
   const { tokens } = await lifecycle(h, 'openid profile email terminal.read');
