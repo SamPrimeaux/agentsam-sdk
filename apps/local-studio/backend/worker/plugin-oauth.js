@@ -164,7 +164,9 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
     authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
     expectedIssuer:entry.oauthIssuer,
   });
-  const scopes=scopesFor(entry,options.allowWrites===true,server.resourceScopes,server.resourceDefaultScopes);
+  // AgentSam RC is the first-party control surface: a deliberate Connect action requests every active capability. The consent screen remains the user's explicit approval boundary.
+  const allowWrites=options.allowWrites===true || installed.plugin_key==='agentsam-rc';
+  const scopes=scopesFor(entry,allowWrites,server.resourceScopes,server.resourceDefaultScopes);
   const redirectUri=options.callbackUrl;
   if(typeof redirectUri!=='string'||!redirectUri.startsWith('https://')
     ||new URL(redirectUri).pathname!=='/api/plugins/oauth/callback')fail('plugin_oauth_callback_untrusted');
