@@ -267,7 +267,7 @@ async function listInstallationRepositories(fetchImpl, accessToken, installation
   };
 }
 
-export async function loadGitHubPluginInstallation(env, accountId, pluginInstallationId = '') {
+export async function loadGitHubPluginInstallation(env, accountId, pluginInstallationId = '', options = {}) {
   if (!env?.DB?.prepare) {
     throw new GitHubAppError('github_account_database_unavailable', 'AgentSam account database is unavailable', 503);
   }
