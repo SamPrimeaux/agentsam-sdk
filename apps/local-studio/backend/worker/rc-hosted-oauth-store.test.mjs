@@ -93,6 +93,28 @@ async function flow(rc, { cookie = 'sid=sess_a', scope = 'openid terminal.read' 
 const exchange = (rc, reg, code, verifier) => call(rc, '/oauth/mcp/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ grant_type: 'authorization_code', client_id: reg.client_id, code, code_verifier: verifier, redirect_uri: CB, resource: RES }) });
 const mcp = (rc, token, method = 'tools/list') => call(rc, '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }) });
 
+test('hosted adapter: ten-minute authorization codes survive a delayed client handoff', async () => {
+  let current = 1_800_000_000;
+  const { rc, sqlite } = await build({ now: () => current });
+  const { reg, verifier, done } = await flow(rc);
+  assert.equal(done.status, 302);
+  const code = new URL(done.headers.get('location')).searchParams.get('code');
+  const row = sqlite.prepare('SELECT expires_at,created_at FROM oauth_authorizations').get();
+  assert.equal(row.expires_at - row.created_at, 600);
+
+  // Simulate the browser/app handoff before the client redeems its PKCE code.
+  current += 61;
+  const response = await exchange(rc, reg, code, verifier);
+  assert.equal(response.status, 200, await response.text());
+  const tokens = await response.json();
+  assert.ok(tokens.access_token && tokens.refresh_token && tokens.id_token);
+  const authorization = sqlite.prepare('SELECT authorization_code_hash FROM oauth_authorizations').get();
+  assert.equal(authorization.authorization_code_hash, null, 'delayed code was consumed once');
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM oauth_access_tokens').get().n, 1);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM oauth_refresh_tokens').get().n, 1);
+  sqlite.close();
+});
+
 test('hosted adapter: full lifecycle over account-owned oauth_* tables with no portable identity tables', async () => {
   const { rc, sqlite } = await build();
   const { reg, verifier, done } = await flow(rc);
