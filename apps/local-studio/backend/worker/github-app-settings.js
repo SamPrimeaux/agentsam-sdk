@@ -232,7 +232,7 @@ export async function handleGitHubAppSettingsRequest(request, env, accountId, op
   if (request.method === 'POST' && url.pathname === '/api/settings/github-app/sync') {
     try {
       const plugin = await loadPluginInstallation(env.DB, accountId, env.GITHUB_CLIENT_ID);
-      if (!plugin || plugin.setup_status !== 'connected') {
+      if (!plugin || !['connected','disabled'].includes(plugin.setup_status)) {
         return json({ ok: false, error: 'github_plugin_connection_required' }, 409);
       }
       const connectorUserId = accountId;
