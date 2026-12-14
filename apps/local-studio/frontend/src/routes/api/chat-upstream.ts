@@ -63,6 +63,57 @@ export function translateStudioChatUpstreamBody(
 
 export type StudioModelControlCapabilities = Record<string, unknown>;
 
+type StudioModelControlAdapter = {
+  applyReasoningEffort?: (
+    body: StudioChatUpstreamBody,
+    effort: string,
+    capabilities: StudioModelControlCapabilities,
+  ) => void;
+  applyServiceTier?: (
+    body: StudioChatUpstreamBody,
+    tier: string,
+    capabilities: StudioModelControlCapabilities,
+  ) => void;
+};
+
+const STUDIO_MODEL_CONTROL_ADAPTERS: Readonly<Record<string, StudioModelControlAdapter>> = Object.freeze({
+  openai: {
+    applyReasoningEffort(body, effort, capabilities) {
+      if (capabilities.reasoning_effort !== true) throw new Error("reasoning_effort_adapter_unavailable");
+      body.reasoning_effort = effort;
+    },
+    applyServiceTier(body, tier, capabilities) {
+      if (capabilities.service_tier_adapter !== true || capabilities[tier] !== true) {
+        throw new Error("service_tier_adapter_unavailable");
+      }
+      body.service_tier = tier;
+    },
+  },
+  meta: {
+    applyReasoningEffort(body, effort, capabilities) {
+      if (capabilities.reasoning_effort !== true) throw new Error("reasoning_effort_adapter_unavailable");
+      body.reasoning_effort = effort;
+    },
+  },
+  gemini: {
+    applyReasoningEffort(body, effort, capabilities) {
+      if (capabilities.thinking !== true || capabilities.reasoning_effort !== true) {
+        throw new Error("reasoning_effort_adapter_unavailable");
+      }
+      const supported = new Set(["minimal", "low", "medium", "high", "xhigh"]);
+      if (!supported.has(effort)) throw new Error("reasoning_effort_adapter_unavailable");
+      const existing = body.generationConfig && typeof body.generationConfig === "object"
+        ? body.generationConfig as Record<string, unknown> : {};
+      const thinking = existing.thinkingConfig && typeof existing.thinkingConfig === "object"
+        ? existing.thinkingConfig as Record<string, unknown> : {};
+      body.generationConfig = {
+        ...existing,
+        thinkingConfig: { ...thinking, thinkingLevel: effort.toUpperCase() },
+      };
+    },
+  },
+});
+
 export function applyStudioModelControls(
   provider: string,
   body: StudioChatUpstreamBody,
@@ -76,32 +127,17 @@ export function applyStudioModelControls(
   const capabilities = controls.capabilities || {};
   const effort = String(controls.reasoningEffort || "auto").trim().toLowerCase();
   const tier = String(controls.serviceTier || "default").trim().toLowerCase();
+  const adapter = STUDIO_MODEL_CONTROL_ADAPTERS[id];
   const next: StudioChatUpstreamBody = { ...body };
 
   if (effort !== "auto") {
-    if ((id === "openai" || id === "meta") && capabilities.reasoning_effort === true) {
-      next.reasoning_effort = effort;
-    } else if (id === "gemini" && capabilities.thinking === true && capabilities.reasoning_effort === true) {
-      const supported = new Set(["minimal", "low", "medium", "high", "xhigh"]);
-      if (!supported.has(effort)) throw new Error("reasoning_effort_adapter_unavailable");
-      const existing = next.generationConfig && typeof next.generationConfig === "object"
-        ? next.generationConfig as Record<string, unknown> : {};
-      const thinking = existing.thinkingConfig && typeof existing.thinkingConfig === "object"
-        ? existing.thinkingConfig as Record<string, unknown> : {};
-      next.generationConfig = {
-        ...existing,
-        thinkingConfig: { ...thinking, thinkingLevel: effort.toUpperCase() },
-      };
-    } else {
-      throw new Error("reasoning_effort_adapter_unavailable");
-    }
+    if (!adapter?.applyReasoningEffort) throw new Error("reasoning_effort_adapter_unavailable");
+    adapter.applyReasoningEffort(next, effort, capabilities);
   }
 
   if (tier !== "default") {
-    if (id !== "openai" || capabilities.service_tier_adapter !== true || capabilities[tier] !== true) {
-      throw new Error("service_tier_adapter_unavailable");
-    }
-    next.service_tier = tier;
+    if (!adapter?.applyServiceTier) throw new Error("service_tier_adapter_unavailable");
+    adapter.applyServiceTier(next, tier, capabilities);
   }
 
   return next;
