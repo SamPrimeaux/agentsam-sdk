@@ -90,15 +90,33 @@ async function tokens(rc, scope) {
   return { ...(await res.json()), client_id: c.reg.client_id };
 }
 
-test('authorization codes allow a ten-minute external client handoff', async () => {
-  const { rc, sqlite } = await build();
+test('authorization codes survive a delayed external client handoff', async () => {
+  let current = 1_800_000_000;
+  const { rc, sqlite } = await build({ now: () => current });
   const c = await connect(rc, { scope: 'openid terminal.read' });
   assert.equal(c.consentPage.status, 200);
   const approved = await consent(rc, c);
   assert.equal(approved.status, 302);
+  const redirect = new URL(approved.headers.get('location'));
   const code = sqlite.prepare('SELECT expires_at, created_at FROM identity_oauth_authorization_codes').get();
   assert.ok(code, 'approval must persist an authorization code');
   assert.equal(code.expires_at - code.created_at, 600);
+
+  // Browser handoff delay must not invalidate a still-single-use PKCE code.
+  current += 61;
+  const exchanged = await req(rc, '/oauth/mcp/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: c.reg.client_id,
+      code: redirect.searchParams.get('code'),
+      code_verifier: c.verifier,
+      redirect_uri: CB,
+      resource: RES,
+    }),
+  });
+  assert.equal(exchanged.status, 200, await exchanged.text());
 });
 
 const rpc = (rc, token, method, params, id = 1) => req(rc, '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
