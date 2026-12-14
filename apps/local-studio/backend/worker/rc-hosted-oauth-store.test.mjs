@@ -67,7 +67,7 @@ async function build({ now } = {}) {
   });
   const sessions = new Map([['sess_a', { id: 'user_a', email: 'a@x.test' }], ['sess_b', { id: 'user_b', email: 'b@x.test' }]]);
   const rc = await createAgentSamRcServer({
-    issuer: ORIGIN, resource: RES, store, signingKey: await generateRcSigningKey({ kid: 'k' }), consentSecret: 'h'.repeat(48), consentStateStore: createHostedConsentStateStore(db),
+    issuer: ORIGIN, resource: RES, store, ...(now ? { now } : {}), signingKey: await generateRcSigningKey({ kid: 'k' }), consentSecret: 'h'.repeat(48), consentStateStore: createHostedConsentStateStore(db),
     dcrClientIdPrefix: 'agentsam_dcr_',
     authorizeAccount: async ({ actorId, accountId }) => !!(await db.prepare(`SELECT 1 AS ok FROM account_memberships WHERE user_id = ? AND account_id = ? AND status = 'active'`).bind(actorId, accountId).first()),
     sessions: { sessionFromRequest: async (req) => { const m = /sid=([^;]+)/.exec(req.headers.get('cookie') || ''); const user = m && sessions.get(m[1]); return user ? { user, sessionId: m[1] } : null; } },
