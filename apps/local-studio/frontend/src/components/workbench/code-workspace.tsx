@@ -81,15 +81,15 @@ export function CodeWorkspace({ active = true }: Props) {
     >
       <header className="code-workspace__header" aria-label="Code conversation navigation">
         <div className="code-workspace__header-leading">
-          <IconAction label="Previous code session" hint="Previous code session" disabled={!previousCodeSessionId}
+          <IconAction variant="ghost" size="icon-sm" label="Previous code session" hint="Previous code session" disabled={!previousCodeSessionId}
             onClick={() => previousCodeSessionId && setActiveCodeSession(previousCodeSessionId)}>
             <ArrowLeft size={17} aria-hidden="true" />
           </IconAction>
-          <IconAction label="Next code session" hint="Next code session" disabled={!nextCodeSessionId}
+          <IconAction variant="ghost" size="icon-sm" label="Next code session" hint="Next code session" disabled={!nextCodeSessionId}
             onClick={() => nextCodeSessionId && setActiveCodeSession(nextCodeSessionId)}>
             <ArrowRight size={17} aria-hidden="true" />
           </IconAction>
-          <IconAction label="New code session" hint="New code session" onClick={() => createCodeSession()}>
+          <IconAction variant="ghost" size="icon-sm" label="New code session" hint="New code session" onClick={() => createCodeSession()}>
             <SquarePen size={18} aria-hidden="true" />
           </IconAction>
           <div className="code-workspace__header-title" title={codeChat?.title ?? "Code"}>
