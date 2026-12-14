@@ -816,20 +816,22 @@ export function detachSharedTerminal(host: HTMLElement, sessionId = activeTermin
 
 /** Retry only the failed viewport. Keep its machine and PTY identity, and do
  * not delete the daemon process or reload the surrounding application. */
-export async function retrySharedTerminal(sessionId: string): Promise<boolean> {
+export async function retrySharedTerminal(sessionId: string, fallbackHost?: HTMLElement | null, fallbackProject?: ProjectGetter): Promise<boolean> {
   const session = useTerminalSessionStore.getState().sessions.find(item => item.id === sessionId);
   const runtime = runtimes.get(sessionId) as (TerminalRuntime & { _ptyCleanup?: () => void }) | undefined;
-  const host = runtime?.host;
-  if (!session || !runtime || !host?.isConnected || bootstraps.has(sessionId) ||
+  const host = runtime?.host?.isConnected ? runtime.host : fallbackHost;
+  const getProject = runtime?.getProject ?? fallbackProject;
+  if (!session || !getProject || !host?.isConnected || bootstraps.has(sessionId) ||
       session.state === "connecting" || session.state === "connected") return false;
-  const getProject = runtime.getProject;
   useTerminalSessionStore.getState().patchSession(sessionId, { state: "connecting", error: undefined });
-  runtime._ptyCleanup?.();
-  runtime.observer?.disconnect();
-  if (runtime.resizeFrame !== undefined) cancelAnimationFrame(runtime.resizeFrame);
-  runtime.stopAppearance?.();
-  runtime.term.dispose();
-  runtimes.delete(sessionId);
+  if (runtime) {
+    runtime._ptyCleanup?.();
+    runtime.observer?.disconnect();
+    if (runtime.resizeFrame !== undefined) cancelAnimationFrame(runtime.resizeFrame);
+    runtime.stopAppearance?.();
+    runtime.term.dispose();
+    runtimes.delete(sessionId);
+  }
   try {
     const next = await ensureRuntime(sessionId, getProject);
     if (!next.host && host.isConnected &&
