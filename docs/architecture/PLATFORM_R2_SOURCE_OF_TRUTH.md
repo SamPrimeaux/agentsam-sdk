@@ -101,7 +101,7 @@ The local cache defaults to `~/.cache/agentsam/r2-stock`, outside the busy worki
 ## Provider and customer ownership boundaries
 
 - R2 buckets are identified by `(Cloudflare account ID, bucket name)`, not bucket name alone.
-- `user_oauth_tokens` remains the authorization/token source. Never copy OAuth access or refresh tokens into `r2_buckets`, `r2_objects`, or media records.
+- Local Studio's canonical provider/plugin OAuth authority is installation-owned `agentsam_plugin_oauth_grants`; `user_oauth_tokens` is retained for legacy migration and standalone-host compatibility. Never copy OAuth access or refresh tokens into `r2_buckets`, `r2_objects`, or media records.
 - `r2_buckets` identifies the bucket resource and its owner/account/connection metadata.
 - `r2_storage_routes` selects a destination by principal, app and purpose.
 - Platform stock remains in platform-owned R2. It is not silently copied into a customer's account.
