@@ -164,7 +164,7 @@ async function resolveConnectedDatabase(selector, opts, bridge) {
     throw processError('The connected Cloudflare D1 source is unavailable: ' + (connected.reason || 'authorize the AgentSam MCP Cloudflare connection'), {
       command: 'agentsam db',
       reason: 'execution_failed',
-      hints: { next: 'Run agentsam mcp doctor inneranimalmedia and reconnect the Cloudflare resource if needed.' },
+      hints: { next: 'Check the configured connection with agentsam mcp doctor <name> --json; reconnect the selected resource if needed.' },
     });
   }
   const matches = connected.databases.filter((row) => row.name === databaseSelector || row.database_id === databaseSelector);
@@ -216,7 +216,7 @@ async function runConnectedD1Query(selector, sql, opts = {}) {
     throw usageError('db_query_arguments_required', {
       command: 'agentsam db query',
       hints: {
-        example: 'agentsam db query inneranimalmedia-business \"SELECT name FROM sqlite_schema\"',
+        example: 'agentsam db query example-db \"SELECT name FROM sqlite_schema\"',
         note: 'Use query for SELECT/EXPLAIN; use db write or db delete for mutations with the matching OAuth grant.',
       },
     });
@@ -224,7 +224,7 @@ async function runConnectedD1Query(selector, sql, opts = {}) {
   if (!/^(SELECT|EXPLAIN)\b/i.test(singleStatement)) {
     throw usageError('db_query_read_only_only', {
       command: 'agentsam db query',
-      hints: { note: 'Query remains read-only. Use agentsam db write for CREATE/INSERT/UPDATE/ALTER when your MCP OAuth grant includes iam:agent.' },
+      hints: { note: 'Query remains read-only. Use agentsam db write for CREATE/INSERT/UPDATE/ALTER when your selected connection and provider authorize the operation.' },
     });
   }
 
@@ -261,14 +261,14 @@ async function runConnectedD1Write(selector, sql, opts = {}) {
     throw processError('The connected Cloudflare D1 source is unavailable: ' + (bridge?.reason || 'authorize the AgentSam MCP Cloudflare connection'), {
       command: 'agentsam db write',
       reason: 'execution_failed',
-      hints: { next: 'Run agentsam mcp doctor inneranimalmedia and reconnect the Cloudflare resource if needed.' },
+      hints: { next: 'Check the configured connection with agentsam mcp doctor <name> --json; reconnect the selected resource if needed.' },
     });
   }
   if (!Array.isArray(bridge.allowedTools) || !bridge.allowedTools.includes('agentsam_d1_write')) {
-    throw processError('This MCP connection does not include the D1 write grant (iam:agent).', {
+    throw processError('This connection does not include the required D1 write tool authorization.', {
       command: 'agentsam db write',
       reason: 'execution_failed',
-      hints: { next: 'Run agentsam mcp connect inneranimalmedia --write and grant iam:agent.' },
+      hints: { next: 'Authorize the required write operation on the selected connection; the built-in IAM compatibility connection uses iam:agent.' },
     });
   }
   const database = await resolveConnectedDatabase(selector, opts, bridge);
@@ -302,14 +302,14 @@ async function runConnectedD1Delete(selector, sql, opts = {}) {
     throw processError('The connected Cloudflare D1 source is unavailable: ' + (bridge?.reason || 'authorize the AgentSam MCP Cloudflare connection'), {
       command: 'agentsam db delete',
       reason: 'execution_failed',
-      hints: { next: 'Run agentsam mcp doctor inneranimalmedia and reconnect the Cloudflare resource if needed.' },
+      hints: { next: 'Check the configured connection with agentsam mcp doctor <name> --json; reconnect the selected resource if needed.' },
     });
   }
   if (!Array.isArray(bridge.allowedTools) || !bridge.allowedTools.includes('agentsam_d1_delete')) {
-    throw processError('This MCP connection does not include the D1 write grant (iam:agent).', {
+    throw processError('This connection does not include the required D1 write tool authorization.', {
       command: 'agentsam db delete',
       reason: 'execution_failed',
-      hints: { next: 'Run agentsam mcp connect inneranimalmedia --write and grant iam:agent.' },
+      hints: { next: 'Authorize the required write operation on the selected connection; the built-in IAM compatibility connection uses iam:agent.' },
     });
   }
   const database = await resolveConnectedDatabase(selector, opts, bridge);
@@ -469,8 +469,8 @@ export async function runDb(argv = [], opts = {}) {
     throw usageError('db_command_unknown:' + sub, {
       command: 'agentsam db',
       hints: {
-        example: 'agentsam db sources | agentsam db inspect inneranimalmedia-business | agentsam db query inneranimalmedia-business "SELECT name FROM sqlite_schema" | agentsam db write inneranimalmedia-business "INSERT INTO example_table (id) VALUES (1)"',
-        note: 'init and migrate operate on project-local SQLite. Connected D1 writes/deletes require the separately consented MCP iam:agent scope.',
+        example: 'agentsam db sources | agentsam db inspect example-db | agentsam db query example-db "SELECT name FROM sqlite_schema" | agentsam db write example-db "INSERT INTO example_table (id) VALUES (1)"',
+        note: 'init and migrate operate on project-local SQLite. Connected D1 writes/deletes require effective write authorization on the selected connection.',
       },
     });
   }
