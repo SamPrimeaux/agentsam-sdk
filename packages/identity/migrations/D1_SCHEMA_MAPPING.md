@@ -12,7 +12,7 @@ The IAM-compat adapter maps existing hosted table names without requiring a big-
 | `identity_oauth_transactions` (+ native cols) | `identity_oauth_states` | Requires `app_id NOT NULL`; native cols optional |
 | `identity_native_handoffs` | `identity_native_handoffs` | Single-use desktop pickup |
 | `identity_companies` | `company` | Branding / host resolution |
-| `identity_provider_connections` | `identity_provider_connections` | Added to the existing hosted business DB by Local Studio migration 1397; `credential_ref` only — never raw secrets. Provider token material remains in `user_oauth_tokens` / vault.
+| `identity_provider_connections` | `identity_provider_connections` | Added to the existing hosted business DB by Local Studio migration 1397; `credential_ref` only — never raw secrets. Local Studio plugin/provider OAuth material is stored in installation-owned `agentsam_plugin_oauth_grants`; `user_oauth_tokens` remains a legacy migration and standalone-host compatibility source.
 | `identity_app_registry` | cache of `agentsam.app.json` | Disk manifests remain SSOT |
 | `identity_route_registry` | projection cache | Disk manifests remain SSOT |
 | `identity_oauth_clients` … | optional `identity.oauth-server` pack | Portable SQLite pack only. It is not a direct mapping to the hosted MCP authorization server tables (`oauth_clients`, `oauth_authorizations`, `oauth_access_tokens`, `oauth_refresh_tokens`). Hosted OAuth is owned by the authorization-server service; use its service contract/adapter rather than creating a second OAuth server schema in hosted D1. |
