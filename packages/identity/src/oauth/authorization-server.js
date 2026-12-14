@@ -1,0 +1,272 @@
+/**
+ * Portable OAuth 2.1 authorization server core: PKCE S256, resource-bound (RFC 8707) codes and
+ * tokens, atomic code redemption, refresh rotation with replay revocation, revocation, and
+ * metadata that advertises only what is configured. Authentication, consent UI, routing, signing
+ * keys and persistence are injected; nothing here knows an application, domain or database.
+ *
+ * Account authority is never inferred from a user id: the host supplies authorizeAccount(), and it
+ * is consulted at approval, at code redemption, at refresh and at token verification.
+ * Rows without account_id/resource_id (or family_id for refresh) are historical and are refused.
+ */
+import { OAuthError, oauthErrorBody } from './oauth-error.js';
+import { createClientRegistry, isLoopbackRedirect } from './client-registration.js';
+
+const enc = new TextEncoder();
+const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const random = (n = 32) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+const sha256hex = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(s)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const pkceChallenge = async (v) => b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(v))));
+const split = (s) => [...new Set(String(s || '').split(/\s+/).filter(Boolean))];
+const isoNow = () => Math.floor(Date.now() / 1000);
+
+function redirectMatches(registered, presented) {
+  if (registered.includes(presented)) return true;
+  let p; try { p = new URL(presented); } catch { return false; }
+  if (!isLoopbackRedirect(p)) return false;
+  return registered.some((r) => { // RFC 8252: loopback port is variable
+    try { const u = new URL(r); return isLoopbackRedirect(u) && u.hostname === p.hostname && u.pathname === p.pathname && u.search === p.search; } catch { return false; }
+  });
+}
+
+export function createAuthorizationServer({
+  issuer, store, authorizeAccount, endpoints,
+  resources = [], oidc = null, now = isoNow,
+  registration = {}, ttl = {},
+} = {}) {
+  if (typeof issuer !== 'string' || !/^https:\/\/[^?#]+$/.test(issuer)) throw new Error('authorization_server_issuer_required');
+  if (!store) throw new Error('authorization_server_requires_store');
+  if (typeof authorizeAccount !== 'function') throw new Error('authorization_server_requires_authorizeAccount');
+  for (const k of ['authorization', 'token']) if (!/^https:\/\//.test(endpoints?.[k] || '')) throw new Error(`authorization_server_endpoint_required:${k}`);
+  const life = { code: 60, access: 3600, refresh: 2592000, ...ttl };
+  const served = new Set(resources);
+
+  async function supportedScopes() {
+    const all = new Set();
+    for (const audience of served) {
+      const r = await store.getResourceByAudience(audience);
+      if (r?.is_active) for (const s of await store.listResourceScopes(r.id)) all.add(s.scope);
+    }
+    return all.size ? all : null;
+  }
+  // An arbitrary platform fetch is not a DNS-rebinding/SSRF boundary. The
+  // deployment must explicitly supply a hardened metadata transport.
+  const cimdEnabled = registration.cimd === true && typeof registration.cimdOptions?.fetch === 'function';
+  if (registration.cimd === true && !cimdEnabled) throw new Error('authorization_server_cimd_requires_safe_fetch');
+  const registry = createClientRegistry({
+    store, now, supportedScopes,
+    dcr: { enabled: registration.dcr !== false, clientIdPrefix: registration.clientIdPrefix || 'client_' },
+    cimd: { ...(registration.cimdOptions || {}), enabled: cimdEnabled },
+  });
+
+  async function activeResource(audience) {
+    if (!audience || !served.has(audience)) throw new OAuthError('invalid_target', 'unknown or unsupported resource');
+    const r = await store.getResourceByAudience(audience);
+    if (!r || !r.is_active) throw new OAuthError('invalid_target', 'resource is not active');
+    return r;
+  }
+
+  /** Step 1: validate an authorization request. The host renders consent from the result. */
+  async function validateAuthorizationRequest(p = {}) {
+    // Errors before the client/redirect are verified must NOT be redirected to p.redirect_uri.
+    const client = await registry.resolve(p.client_id);
+    if (!p.redirect_uri || !redirectMatches(client.redirectUris, p.redirect_uri)) throw new OAuthError('invalid_request', 'redirect_uri does not match a registered URI');
+    const fail = (code, d) => Object.assign(new OAuthError(code, d), { redirectable: true, redirectUri: p.redirect_uri, state: p.state });
+    if (p.response_type !== 'code') throw fail('unsupported_response_type', 'response_type must be code');
+    if (p.code_challenge_method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(p.code_challenge || '')) throw fail('invalid_request', 'PKCE with S256 is required');
+    let resource;
+    try { resource = await activeResource(p.resource); } catch (e) { throw fail(e.code, e.description); }
+    const offered = await store.listResourceScopes(resource.id);
+    const offeredSet = new Set(offered.map((s) => s.scope));
+    let scopes = split(p.scope);
+    if (!scopes.length) scopes = offered.filter((s) => Number(s.required) === 1).map((s) => s.scope);
+    if (!scopes.length) throw fail('invalid_scope', 'scope is required');
+    if (scopes.some((s) => !offeredSet.has(s))) throw fail('invalid_scope', 'scope is not offered by this resource');
+    if (client.scope) {
+      const registered = new Set(split(client.scope));
+      if (scopes.some((s) => !registered.has(s))) throw fail('invalid_scope', 'scope exceeds the client registration');
+    }
+    return { client, resource, scopes, redirectUri: p.redirect_uri, state: p.state, codeChallenge: p.code_challenge, nonce: p.nonce || null };
+  }
+
+  /** Step 2: after the host authenticated the actor and obtained consent. */
+  async function approveAuthorization({ request, actorId, accountId, authTime = now() } = {}) {
+    if (!request?.client || !actorId || !accountId) throw new OAuthError('invalid_request', 'actor, account and validated request are required');
+    if (!(await authorizeAccount({ actorId, accountId, clientId: request.client.clientId, resource: request.resource.audience }))) {
+      throw Object.assign(new OAuthError('access_denied', 'the actor may not authorize for this account', 403), { redirectable: true, redirectUri: request.redirectUri, state: request.state });
+    }
+    const t = now();
+    const code = random();
+    const scopesJson = JSON.stringify(request.scopes);
+    await store.insertGrant({ id: `grant_${random(12)}`, client_id: request.client.clientId, user_id: actorId, scopes_json: scopesJson, now: t, account_id: accountId, resource_id: request.resource.id });
+    await store.insertCode({
+      code_hash: await sha256hex(code), client_id: request.client.clientId, user_id: actorId, redirect_uri: request.redirectUri,
+      scopes_json: scopesJson, code_challenge: request.codeChallenge, expires_at: t + life.code, now: t,
+      account_id: accountId, resource_id: request.resource.id,
+      nonce: request.scopes.includes('openid') ? request.nonce : null, auth_time: request.scopes.includes('openid') ? authTime : null,
+    });
+    const u = new URL(request.redirectUri);
+    u.searchParams.set('code', code);
+    if (request.state) u.searchParams.set('state', request.state);
+    u.searchParams.set('iss', issuer);
+    return u.toString();
+  }
+
+  function errorRedirect(e) {
+    const u = new URL(e.redirectUri);
+    u.searchParams.set('error', e.code);
+    if (e.description) u.searchParams.set('error_description', e.description);
+    if (e.state) u.searchParams.set('state', e.state);
+    u.searchParams.set('iss', issuer);
+    return u.toString();
+  }
+
+  async function mintTokens({ client, row, scopes, familyId, resource, withRefresh }) {
+    const t = now();
+    const access = random();
+    const refresh = withRefresh ? random() : null;
+    const base = { client_id: client.clientId, user_id: row.user_id, scopes_json: JSON.stringify(scopes), account_id: row.account_id, resource_id: row.resource_id, family_id: familyId, now: t };
+    await store.insertAccessToken({ ...base, token_hash: await sha256hex(access), expires_at: t + life.access });
+    if (refresh) await store.insertRefreshToken({ ...base, token_hash: await sha256hex(refresh), expires_at: t + life.refresh });
+    return {
+      access_token: access, token_type: 'Bearer', expires_in: life.access, scope: scopes.join(' '),
+      ...(refresh ? { refresh_token: refresh } : {}),
+    };
+  }
+  const bound = (r) => !!(r && r.account_id && r.resource_id && r.user_id);
+
+  async function codeGrant(p) {
+    const client = await registry.resolve(p.client_id);
+    if (!client.grantTypes.includes('authorization_code')) throw new OAuthError('unauthorized_client', 'client may not use this grant');
+    if (!p.code || !p.code_verifier || !/^[A-Za-z0-9._~-]{43,128}$/.test(p.code_verifier)) throw new OAuthError('invalid_request', 'code and a valid code_verifier are required');
+    // Burn first: a wrong verifier or mismatch must not leave a reusable code behind.
+    const row = await store.redeemCode(await sha256hex(p.code), now());
+    if (!row) throw new OAuthError('invalid_grant', 'authorization code is invalid, expired or already used');
+    if (row.client_id !== client.clientId) throw new OAuthError('invalid_grant', 'code was issued to another client');
+    if (!p.redirect_uri || row.redirect_uri !== p.redirect_uri) throw new OAuthError('invalid_grant', 'redirect_uri does not match the authorization request');
+    if (!bound(row)) throw new OAuthError('invalid_grant', 'authorization has no account or resource binding');
+    if ((await pkceChallenge(p.code_verifier)) !== row.code_challenge) throw new OAuthError('invalid_grant', 'PKCE verification failed');
+    const res = await store.getResourceById(row.resource_id);
+    if (!res?.is_active || !served.has(res.audience)) throw new OAuthError('invalid_grant', 'resource is no longer available');
+    if (p.resource && p.resource !== res.audience) throw new OAuthError('invalid_target', 'resource does not match the authorization');
+    if (!(await authorizeAccount({ actorId: row.user_id, accountId: row.account_id, clientId: client.clientId, resource: res.audience }))) {
+      throw new OAuthError('invalid_grant', 'account authority is no longer valid');
+    }
+    const scopes = JSON.parse(row.scopes_json || '[]');
+    let idToken = null;
+    if (scopes.includes('openid') && oidc && oidc.resource === res.audience) {
+      idToken = await oidc.service.issueIdToken({
+        issuer, resource: res.audience, subject: row.user_id, accountId: row.account_id, clientId: client.clientId,
+        scopes, nonce: row.nonce ?? undefined, authTime: row.auth_time ?? undefined,
+      });
+    }
+    const out = await mintTokens({ client, row, scopes, familyId: `fam_${random(12)}`, resource: res, withRefresh: client.grantTypes.includes('refresh_token') });
+    return idToken ? { ...out, id_token: idToken } : out;
+  }
+
+  async function refreshGrant(p) {
+    const client = await registry.resolve(p.client_id);
+    if (!client.grantTypes.includes('refresh_token')) throw new OAuthError('unauthorized_client', 'client may not use this grant');
+    if (!p.refresh_token) throw new OAuthError('invalid_request', 'refresh_token is required');
+    const hash = await sha256hex(p.refresh_token);
+    const current = await store.getRefreshToken(hash);
+    if (!current || current.client_id !== client.clientId) throw new OAuthError('invalid_grant', 'refresh token is invalid');
+    if (!bound(current) || !current.family_id) throw new OAuthError('invalid_grant', 'refresh token has no account, resource or family binding');
+    if (await store.isFamilyRevoked(current.family_id)) throw new OAuthError('invalid_grant', 'refresh token family revoked');
+    // Client mistakes must not burn the token: check what the request asks for BEFORE rotating.
+    const originalScopes = JSON.parse(current.scopes_json || '[]');
+    const asked = split(p.scope);
+    if (asked.some((s) => !originalScopes.includes(s))) throw new OAuthError('invalid_scope', 'scope exceeds the original grant');
+    if (p.resource) {
+      const bound0 = await store.getResourceById(current.resource_id);
+      if (!bound0 || p.resource !== bound0.audience) throw new OAuthError('invalid_target', 'resource does not match the authorization');
+    }
+    const rotated = await store.rotateRefreshToken(hash, now());
+    if (!rotated) {
+      // Already rotated = replay of a superseded token: kill the entire family.
+      const latest = await store.getRefreshToken(hash);
+      if (latest?.rotated_at != null) await store.revokeFamily(current.family_id, now());
+      throw new OAuthError('invalid_grant', 'refresh token is invalid, expired or already used');
+    }
+    const res = await store.getResourceById(rotated.resource_id);
+    const ok = res?.is_active && served.has(res.audience)
+      && await authorizeAccount({ actorId: rotated.user_id, accountId: rotated.account_id, clientId: client.clientId, resource: res.audience });
+    if (!ok) { await store.revokeFamily(rotated.family_id, now()); throw new OAuthError('invalid_grant', 'authorization is no longer valid'); }
+    if (await store.isFamilyRevoked(rotated.family_id)) throw new OAuthError('invalid_grant', 'refresh token family revoked');
+    const out = await mintTokens({ client, row: rotated, scopes: asked.length ? asked : originalScopes, familyId: rotated.family_id, resource: res, withRefresh: true });
+    if (await store.isFamilyRevoked(rotated.family_id)) {
+      await store.revokeFamily(rotated.family_id, now());
+      throw new OAuthError('invalid_grant', 'refresh token family revoked');
+    }
+    return out;
+  }
+
+  async function token(params = {}) {
+    if (params.grant_type === 'authorization_code') return codeGrant(params);
+    if (params.grant_type === 'refresh_token') return refreshGrant(params);
+    throw new OAuthError('unsupported_grant_type', 'grant_type must be authorization_code or refresh_token');
+  }
+
+  /** Adapter for the portable OIDC service and for resource servers. Returns null for anything untrustworthy. */
+  async function verifyAccessToken(accessToken, { issuer: iss, resource } = {}) {
+    if (iss !== undefined && iss !== issuer) return null;
+    if (!accessToken || typeof accessToken !== 'string') return null;
+    const row = await store.getAccessToken(await sha256hex(accessToken));
+    if (!bound(row) || !row.family_id) return null;
+    const res = await store.getResourceById(row.resource_id);
+    if (!res?.is_active || !served.has(res.audience) || (resource && res.audience !== resource)) return null;
+    if (row.revoked_at != null || Number(row.expires_at) <= now() || await store.isFamilyRevoked(row.family_id)) return null;
+    if (!(await authorizeAccount({ actorId: row.user_id, accountId: row.account_id, clientId: row.client_id, resource: res.audience }))) return null;
+    return {
+      issuer, resource: res.audience, subject: row.user_id, accountId: row.account_id, clientId: row.client_id,
+      scopes: JSON.parse(row.scopes_json || '[]'), tokenType: 'access', expiresAt: Number(row.expires_at), revoked: false,
+    };
+  }
+
+  /** RFC 7009. Unknown tokens succeed silently; another client's token is never revoked. */
+  async function revoke({ token: value, client_id: clientId } = {}) {
+    if (!value) return;
+    const client = await registry.resolve(clientId);
+    const hash = await sha256hex(value);
+    const row = (await store.getRefreshToken(hash)) || (await store.getAccessToken(hash));
+    if (!row || row.client_id !== client.clientId || !row.family_id) return;
+    await store.revokeFamily(row.family_id, now());
+  }
+
+  async function metadata() {
+    const scopes = await supportedScopes();
+    const base = {
+      issuer, authorization_endpoint: endpoints.authorization, token_endpoint: endpoints.token,
+      response_types_supported: ['code'], grant_types_supported: ['authorization_code', 'refresh_token'],
+      code_challenge_methods_supported: ['S256'], token_endpoint_auth_methods_supported: ['none'],
+      authorization_response_iss_parameter_supported: true,
+      ...(scopes ? { scopes_supported: [...scopes] } : {}),
+      ...(registration.dcr !== false && endpoints.registration ? { registration_endpoint: endpoints.registration } : {}),
+      ...(cimdEnabled ? { client_id_metadata_document_supported: true } : {}),
+      ...(endpoints.revocation ? { revocation_endpoint: endpoints.revocation } : {}),
+    };
+    if (!oidc) return base;
+    const d = oidc.service.discovery();
+    return {
+      ...base, ...{ userinfo_endpoint: d.userinfo_endpoint, jwks_uri: d.jwks_uri,
+        subject_types_supported: d.subject_types_supported, id_token_signing_alg_values_supported: d.id_token_signing_alg_values_supported,
+        claims_supported: d.claims_supported },
+      scopes_supported: [...new Set([...(base.scopes_supported || []), ...d.scopes_supported])],
+    };
+  }
+
+  const json = (body, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store', pragma: 'no-cache' } });
+  const wrap = async (fn) => { try { return await fn(); } catch (e) { if (e instanceof OAuthError) return json(oauthErrorBody(e), e.status); throw e; } };
+
+  return Object.freeze({
+    issuer, endpoints: Object.freeze({ ...endpoints }),
+    metadata, validateAuthorizationRequest, approveAuthorization, errorRedirect, token, verifyAccessToken, revoke,
+    registerClient: (body) => registry.register(body),
+    resolveClient: (id) => registry.resolve(id),
+    handleRegistrationRequest: (request) => wrap(async () => {
+      let body; try { body = await request.json(); } catch { throw new OAuthError('invalid_client_metadata', 'body must be JSON'); }
+      return json(await registry.register(body), 201);
+    }),
+    handleTokenRequest: (request) => wrap(async () => json(await token(Object.fromEntries(new URLSearchParams(await request.text()))))),
+    handleRevocationRequest: (request) => wrap(async () => { await revoke(Object.fromEntries(new URLSearchParams(await request.text()))); return json({}); }),
+  });
+}

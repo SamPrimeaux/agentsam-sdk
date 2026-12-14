@@ -1561,6 +1561,9 @@ export default {
       return handleIdentityWorkerRequest(request, env, {
         app: APP,
         routeRegistry: ROUTE_REGISTRY,
+        // Local Studio's DB is the account-owned auth_users/accounts schema, so the
+        // deployment selects the compatibility adapter explicitly (no SDK default).
+        identityProfile: "iam-compat",
         resolveCredential: createIdentityCredentialResolver(env),
       });
     }
