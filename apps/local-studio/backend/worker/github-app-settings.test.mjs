@@ -10,7 +10,8 @@ test('GitHub App settings selects only the plugin installation granted to the co
   const expected = {
     id: 'pinst_agentsam_local_studio',
     account_id: ACCOUNT_ID,
-    setup_status: 'connected',
+    setup_status: 'disabled',
+    enabled: 0,
     resource_scope_json: JSON.stringify({ provider: 'github', owner: 'account' }),
   };
   const DB = {
@@ -30,6 +31,8 @@ test('GitHub App settings selects only the plugin installation granted to the co
   const row = await loadPluginInstallation(DB, ACCOUNT_ID, CLIENT_ID);
   assert.equal(row.id, 'pinst_agentsam_local_studio');
   assert.match(calls[0].sql, /JOIN agentsam_plugin_oauth_grants/);
+  assert.match(calls[0].sql, /i\.setup_status IN \('connected','disabled'\)/);
+  assert.doesNotMatch(calls[0].sql, /i\.enabled\s*=\s*1/);
   assert.match(calls[0].sql, /g\.client_id, json_extract\(g\.metadata_json, '\$\.oauth_client_id'\)\) = \?/);
   assert.deepEqual(calls[0].args, [ACCOUNT_ID, CLIENT_ID]);
 });

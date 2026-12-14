@@ -2087,8 +2087,15 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
         });
       } catch(error) {
         console.warn('plugin_oauth_callback_failed',String(error?.code||error?.message||'error').slice(0,90));
-        return new Response('<!doctype html><html><body><h1>Connection was not completed</h1><p>Return to AgentSam and try connecting the plugin again.</p></body></html>',{
-          status:400,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'},
+        const recovery = error?.rcStage ? nav + '&plugin=agentsam-rc' : nav;
+        const message = error?.rcStage === 'exchange' ? 'AgentSam could not exchange the authorization code.'
+          : error?.rcStage === 'verify' ? 'AgentSam could not verify the new Remote Control grant.'
+          : 'This request may have expired, been cancelled, or already been used.';
+        return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><title>Connection not completed</title>'
+          + '<body><main><h1>Connection was not completed</h1><p>' + message + '</p>'
+          + '<a href="' + recovery + '">Back to plugin settings</a></main></body></html>',{
+          status:400,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store',
+            'referrer-policy':'no-referrer','content-security-policy':"default-src 'none'; frame-ancestors 'none'; base-uri 'none'"},
         });
       }
     }

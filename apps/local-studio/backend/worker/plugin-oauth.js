@@ -15,6 +15,7 @@ import { entryFromDefinition, genericToolPermission } from './plugin-entry.js';
 import { discoverMcpAuth } from './mcp-discovery.js';
 import { listRemoteMcpTools, callRemoteMcpTool } from './plugin-mcp-client.js';
 import { validateStateBoundOAuthScopes } from './plugin-oauth-state-bound.js';
+import { RC_DEFAULT_PATHS } from '../../../../src/mcp/server/rc/product.js';
 import { invalidatePendingPluginOAuthStatesStatement } from './plugin-oauth-state-lifecycle.js';
 
 const MAX_JSON=48_000;
@@ -227,8 +228,23 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
   }
   return {authorize_url:url.toString(),status:'authorization_required',plugin_key:installed.plugin_key};
 }
-async function exchangeCode(pending,oauthState,code,fetcher){
-  const server=await oauthServer(pending.resource_url,fetcher,{
+// Studio's built-in RC client and resource are owned by the same issuer. Route
+// the short-lived code directly to that issuer through the Worker dispatcher;
+// do not do two new discovery calls (or use an origin-wide service binding)
+// before redeeming it. External MCP connections keep their discovery flow.
+export function resolveLocalRcTokenEndpoint(pending, oauthState) {
+  const callback = new URL(pending.redirect_uri);
+  if (callback.protocol !== 'https:' || callback.pathname !== '/api/plugins/oauth/callback'
+      || callback.username || callback.password || callback.search || callback.hash
+      || pending.resource_url !== callback.origin + '/mcp'
+      || oauthState.oauthIssuer !== callback.origin
+      || oauthState.identityMode !== 'oauth_state_bound' || oauthState.standard !== true
+      || oauthState.tokenEndpointAuthMethod !== 'none') fail('plugin_oauth_rc_issuer_mismatch');
+  return new URL(RC_DEFAULT_PATHS.token, callback.origin).href;
+}
+
+async function exchangeCode(pending,oauthState,code,fetcher,localTokenEndpoint){
+  const server=localTokenEndpoint ? {token:localTokenEndpoint} : await oauthServer(pending.resource_url,fetcher,{
     allowMissingUserinfo:oauthState.identityMode==='oauth_state_bound',standard:oauthState.standard===true,
     resourceMetadataUrl:oauthState.resourceMetadataUrl,
     authorizationServerMetadataUrl:oauthState.authorizationServerMetadataUrl,
@@ -457,8 +473,9 @@ export function pluginOAuthReturnUrl(callbackUrl,pluginKey) {
   if(source.pathname!=='/api/plugins/oauth/callback')fail('plugin_oauth_callback_invalid');
   if(typeof pluginKey!=='string'||! /^[a-z0-9][a-z0-9_.-]{1,100}$/i.test(pluginKey))
     fail('plugin_oauth_return_plugin_invalid');
-  const destination=new URL('/settings/customize',source);
+  const destination=new URL('/admin/settings/customize',source);
   destination.searchParams.set('view','plugins');
+  destination.searchParams.set('plugin',pluginKey);
   destination.searchParams.set('connected',pluginKey);
   return destination.href;
 }
@@ -473,13 +490,29 @@ export async function completePluginOAuth(env,request,fetcher=fetch){
   if(!consumed)fail('plugin_oauth_state_invalid');
   const pending=consumed.row;
   if(pending.flow_kind!=='remote_plugin')fail('plugin_oauth_state_flow_mismatch');
-  if(pending.provider_key && pending.provider_key!==(
-    await env.DB.prepare('SELECT provider_key FROM agentsam_plugins WHERE id=? LIMIT 1').bind(pending.plugin_id).first()
-  )?.provider_key)fail('plugin_oauth_provider_mismatch');
+  const definition=await env.DB.prepare('SELECT provider_key,plugin_key FROM agentsam_plugins WHERE id=? LIMIT 1').bind(pending.plugin_id).first();
+  if(!definition||(pending.provider_key && pending.provider_key!==definition.provider_key))fail('plugin_oauth_provider_mismatch');
   const oauthState=consumed.payload;
-  const token=await exchangeCode(pending,oauthState,code,boundFetch(env,fetcher));
-  const connected=await finishAuthorizedConnection(env,pending,token,oauthState,hash,fetcher);
-  return {...connected,source_client:pending.source_client};
+  const isLocalRc=definition.plugin_key==='agentsam-rc';
+  let stage='exchange';
+  try {
+    const localTokenEndpoint=isLocalRc && pending.resource_url===url.origin+'/mcp'
+      ? resolveLocalRcTokenEndpoint(pending,oauthState) : null;
+    const token=await exchangeCode(pending,oauthState,code,localTokenEndpoint?fetcher:boundFetch(env,fetcher),localTokenEndpoint);
+    stage='verify';
+    const connected=await finishAuthorizedConnection(env,pending,token,oauthState,hash,fetcher);
+    return {...connected,source_client:pending.source_client};
+  } catch(error) {
+    // Log the fixed stage without the code, verifier or tokens; only state
+    // bound to our own installation can select the recovery destination.
+    if (isLocalRc) {
+      const failure = new Error('plugin_oauth_rc_' + stage + '_failed', {cause:error});
+      failure.code = failure.message;
+      failure.rcStage = stage;
+      throw failure;
+    }
+    throw error;
+  }
 }
 
 async function readFreshPluginGrant(env,accountId,installationId,previousCiphertext,resourceUrl){

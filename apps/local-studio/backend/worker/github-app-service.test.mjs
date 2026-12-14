@@ -289,6 +289,8 @@ test('GitHub App sync retains installations omitted from the connected user list
   assert.equal(result.healthStatus, 'degraded');
   assert.equal(result.installations.length, 1);
   assert.equal(result.installations[0].status, 'not_visible');
+  assert.equal(result.installationStatus, 'not_installed');
+  assert.equal(result.repositorySyncComplete, false);
   const plugin = sqlite.prepare('SELECT health_status,last_error_code FROM agentsam_plugin_installations WHERE id=?').get(PLUGIN_INSTALLATION_ID);
   assert.equal(plugin.health_status, 'degraded');
   assert.equal(plugin.last_error_code, 'github_app_installation_missing');
@@ -426,13 +428,16 @@ test('GitHub App settings shows account-owned deliveries and safely redacts unas
   assert.equal(unassigned.redeliverable, false, 'unassigned deliveries must not be redelivered from an account-scoped control');
 });
 
-test('GitHub App settings sync resolves the OAuth user identity before synchronizing App installations', async t => {
+test('GitHub App settings sync resolves the OAuth user identity without enabling provider tools', async t => {
   const { sqlite, DB } = fixture();
   t.after(() => sqlite.close());
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled' WHERE id=?")
+    .run(PLUGIN_INSTALLATION_ID);
   const pair = keys();
   const env = environment(DB, pair.privateKey);
   const { fetchImpl, calls } = fetcherFor({ publicKey: pair.publicKey });
   let resolvedIdentity = null;
+  let resolvedOptions = null;
   const response = await handleGitHubAppSettingsRequest(
     new Request('https://studio.example/api/settings/github-app/sync', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
@@ -442,8 +447,9 @@ test('GitHub App settings sync resolves the OAuth user identity before synchroni
     {
       userId: ACCOUNT_ID,
       fetchImpl,
-      resolveAccess: async (_env, userId, accountIdentifier) => {
+      resolveAccess: async (_env, userId, accountIdentifier, accessOptions) => {
         resolvedIdentity = { userId, accountIdentifier };
+        resolvedOptions = accessOptions;
         return { ok: true, accessToken: USER_ACCESS_TOKEN };
       },
     },
@@ -453,8 +459,14 @@ test('GitHub App settings sync resolves the OAuth user identity before synchroni
   assert.equal(settings.sync.ok, true);
   assert.equal(settings.sync.activeInstallationCount, 1);
   assert.deepEqual(resolvedIdentity, { userId: ACCOUNT_ID, accountIdentifier: 'SamPrimeaux' });
+  assert.equal(resolvedOptions.allowDisabled, true);
   assert.equal(calls.some(call => call.path === '/user/installations'), true);
   assert.equal(calls.some(call => call.path === '/app/installations'), false);
+  const row = sqlite.prepare('SELECT enabled,setup_status,health_status FROM agentsam_plugin_installations WHERE id=?')
+    .get(PLUGIN_INSTALLATION_ID);
+  assert.equal(row.enabled, 0);
+  assert.equal(row.setup_status, 'disabled');
+  assert.equal(row.health_status, 'disabled');
 });
 
 test('GitHub App identity mismatch is rejected before trusting the App response', async t => {
@@ -464,4 +476,46 @@ test('GitHub App identity mismatch is rejected before trusting the App response'
     () => getGitHubAppInfo(env, async () => Response.json({ id: 999999, name: 'Other App' })),
     error => error?.code === 'github_app_identity_mismatch',
   );
+});
+
+test('GitHub App sync verifies a disabled provider grant without enabling GitHub tools', async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled' WHERE id=?")
+    .run(PLUGIN_INSTALLATION_ID);
+  const pair = keys();
+  const env = environment(DB, pair.privateKey);
+  const { fetchImpl } = fetcherFor({ publicKey: pair.publicKey });
+  const result = await syncGitHubAppInstallations({
+    env, accountId: ACCOUNT_ID, pluginInstallationId: PLUGIN_INSTALLATION_ID,
+    userAccessToken: USER_ACCESS_TOKEN, fetchImpl, now: 1796500000,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.healthStatus, 'healthy');
+  assert.equal(result.installationStatus, 'verified');
+  const row = sqlite.prepare(
+    'SELECT enabled,setup_status,health_status,consecutive_failures,resource_scope_json FROM agentsam_plugin_installations WHERE id=?',
+  ).get(PLUGIN_INSTALLATION_ID);
+  assert.equal(row.enabled, 0);
+  assert.equal(row.setup_status, 'disabled');
+  assert.equal(row.health_status, 'disabled');
+  assert.equal(row.consecutive_failures, 0);
+  assert.equal(JSON.parse(row.resource_scope_json).github_app_installations[0].id, APP_INSTALLATION_ID);
+});
+
+test('GitHub App repository access remains blocked when provider tools are disabled', async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled' WHERE id=?")
+    .run(PLUGIN_INSTALLATION_ID);
+  const pair = keys();
+  const env = environment(DB, pair.privateKey);
+  const { fetchImpl, calls } = fetcherFor({ publicKey: pair.publicKey });
+  await assert.rejects(
+    resolveGitHubAppInstallationAccess(env, ACCOUNT_ID, 'SamPrimeaux', fetchImpl, {
+      userAccessToken: USER_ACCESS_TOKEN,
+    }),
+    error => error?.code === 'github_plugin_installation_missing',
+  );
+  assert.equal(calls.length, 0, 'disabled GitHub tools must not reach GitHub APIs');
 });

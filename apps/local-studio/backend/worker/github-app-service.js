@@ -267,7 +267,7 @@ async function listInstallationRepositories(fetchImpl, accessToken, installation
   };
 }
 
-export async function loadGitHubPluginInstallation(env, accountId, pluginInstallationId = '') {
+export async function loadGitHubPluginInstallation(env, accountId, pluginInstallationId = '', options = {}) {
   if (!env?.DB?.prepare) {
     throw new GitHubAppError('github_account_database_unavailable', 'AgentSam account database is unavailable', 503);
   }
@@ -283,7 +283,8 @@ export async function loadGitHubPluginInstallation(env, accountId, pluginInstall
         ON g.installation_id = i.id AND g.account_id = i.account_id
        AND g.provider_key = 'github' AND g.grant_kind = 'provider'
      WHERE i.account_id = ? AND p.plugin_key = 'github' AND p.provider_key = 'github'
-       AND p.plugin_kind = 'oauth' AND i.enabled = 1 AND i.setup_status = 'connected'
+       AND p.plugin_kind = 'oauth'
+       AND ${options.includeDisabled === true ? "i.setup_status IN ('connected','disabled')" : "i.enabled = 1 AND i.setup_status = 'connected'"}
        AND g.revoked_at IS NULL
        AND COALESCE(g.client_id, json_extract(g.metadata_json,'$.oauth_client_id')) = ?`;
   const statement = pluginInstallationId
@@ -365,7 +366,7 @@ async function saveInstallationSnapshots(env, row, snapshots, appInfo, now, { re
     UPDATE agentsam_plugin_installations
        SET resource_scope_json = ?, health_status = ?, last_health_at = ?,
            last_healthy_at = CASE WHEN ? = 'healthy' THEN ? ELSE last_healthy_at END,
-           consecutive_failures = CASE WHEN ? = 'healthy' THEN 0 ELSE COALESCE(consecutive_failures,0)+1 END,
+           consecutive_failures = CASE WHEN ? IN ('healthy','disabled') THEN 0 ELSE COALESCE(consecutive_failures,0)+1 END,
            last_error_code = ?, last_error_message = ?, updated_at = ?
      WHERE id = ? AND account_id = ?
   `).bind(
@@ -545,9 +546,9 @@ export async function syncGitHubWebhookRegistration(env, accountId, appInfo) {
 }
 
 export async function syncGitHubAppInstallations({ env, accountId, pluginInstallationId = '', userAccessToken = '', fetchImpl = fetch, now = Math.floor(Date.now() / 1000) }) {
-  const rows = await loadGitHubPluginInstallation(env, accountId, pluginInstallationId);
+  const rows = await loadGitHubPluginInstallation(env, accountId, pluginInstallationId, { includeDisabled: true });
   if (!rows.length) {
-    throw new GitHubAppError('github_plugin_installation_missing', 'No connected GitHub plugin installation exists for this AgentSam account', 409);
+    throw new GitHubAppError('github_plugin_installation_missing', 'No connected GitHub provider grant exists for this AgentSam account', 409);
   }
   const row = rows[0];
   const identity = await getGitHubUserIdentity(userAccessToken, fetchImpl);
@@ -586,7 +587,7 @@ export async function syncGitHubAppInstallations({ env, accountId, pluginInstall
   }
 
   const activeCount = snapshots.filter(item => item.status === 'active').length;
-  const repositorySyncComplete = snapshots.every(item => item.repositories_complete === true);
+  const repositorySyncComplete = activeCount > 0 && snapshots.every(item => item.repositories_complete === true);
   const repositorySyncFailed = snapshots.some(item => item.repositories_sync_status === 'error');
   const repositorySyncIncomplete = snapshots.some(item => item.repositories_complete !== true);
   const healthStatus = activeCount > 0 && !repositorySyncFailed && !repositorySyncIncomplete ? 'healthy' : 'degraded';
@@ -604,8 +605,12 @@ export async function syncGitHubAppInstallations({ env, accountId, pluginInstall
         : errorCode === 'github_repository_scope_incomplete'
           ? 'The App installation was found, but the complete repository selection has not yet been synchronized.'
           : null;
+  const connectionHealthStatus = Number(row.enabled) === 1 ? healthStatus : 'disabled';
   const saved = await saveInstallationSnapshots(env, row, snapshots, appInfo, now, {
-    replaceAll: true, healthStatus, errorCode, errorMessage,
+    replaceAll: true,
+    healthStatus: connectionHealthStatus,
+    errorCode: connectionHealthStatus === 'disabled' ? null : errorCode,
+    errorMessage: connectionHealthStatus === 'disabled' ? null : errorMessage,
   });
   const webhook = await syncGitHubWebhookRegistration(env, accountId, appInfo);
   return {
@@ -613,6 +618,9 @@ export async function syncGitHubAppInstallations({ env, accountId, pluginInstall
     healthStatus,
     installationCount: snapshots.length,
     activeInstallationCount: activeCount,
+    installationStatus: snapshots.length === 0 ? 'not_installed'
+      : activeCount === 0 ? 'unavailable'
+      : repositorySyncComplete ? 'verified' : 'repository_scope_incomplete',
     repositorySyncComplete,
     repositoryErrors,
     installations: saved.installations,

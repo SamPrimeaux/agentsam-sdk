@@ -85,7 +85,7 @@ export async function resolveGitHubPluginInstallation(DB, accountId, clientId, i
        AND g.provider_key = 'github' AND g.grant_kind = 'provider'
      WHERE i.account_id = ?
        AND p.plugin_key = 'github' AND p.provider_key = 'github' AND p.plugin_kind = 'oauth'
-       AND i.enabled = 1 AND i.setup_status = 'connected'
+       AND i.setup_status IN ('connected','disabled')
        AND g.revoked_at IS NULL
        AND COALESCE(g.client_id, json_extract(g.metadata_json,'$.oauth_client_id')) = ?
      ORDER BY CASE WHEN json_valid(i.resource_scope_json) = 1 AND json_extract(i.resource_scope_json, '$.provider') = 'github' THEN 0 ELSE 1 END, i.updated_at DESC
@@ -198,7 +198,7 @@ export async function applyGitHubInstallationWebhook({
     return { ok: false, code: "github_installation_event_context_invalid" };
   }
   const row = await DB.prepare(`
-    SELECT i.id, i.resource_scope_json
+    SELECT i.id, i.resource_scope_json, i.enabled
       FROM agentsam_plugin_installations i
       JOIN agentsam_plugins p ON p.id = i.plugin_id
      WHERE i.id = ? AND i.account_id = ?
@@ -278,16 +278,17 @@ export async function applyGitHubInstallationWebhook({
   scope.github_app_installations_synced_at = now;
 
   const activeCount = installations.filter(item => item.status === "active").length;
-  const healthStatus = activeCount > 0 ? "healthy" : "degraded";
-  const errorCode = activeCount > 0 ? null : "github_app_installation_unavailable";
-  const errorMessage = activeCount > 0
+  const providerEnabled = Number(row.enabled) === 1;
+  const healthStatus = !providerEnabled ? "disabled" : activeCount > 0 ? "healthy" : "degraded";
+  const errorCode = !providerEnabled || activeCount > 0 ? null : "github_app_installation_unavailable";
+  const errorMessage = !providerEnabled || activeCount > 0
     ? null
     : "No active GitHub App installation is currently associated with this connection.";
   await DB.prepare(`
     UPDATE agentsam_plugin_installations
        SET resource_scope_json = ?, health_status = ?, last_health_at = ?,
            last_healthy_at = CASE WHEN ? = 'healthy' THEN ? ELSE last_healthy_at END,
-           consecutive_failures = CASE WHEN ? = 'healthy' THEN 0 ELSE COALESCE(consecutive_failures,0)+1 END,
+           consecutive_failures = CASE WHEN ? IN ('healthy','disabled') THEN 0 ELSE COALESCE(consecutive_failures,0)+1 END,
            last_error_code = ?, last_error_message = ?, updated_at = ?
      WHERE id = ? AND account_id = ?
   `).bind(

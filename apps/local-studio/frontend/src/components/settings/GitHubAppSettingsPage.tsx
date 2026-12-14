@@ -90,6 +90,7 @@ type GitHubAppSnapshot = {
     healthStatus: string;
     installationCount: number;
     activeInstallationCount: number;
+    installationStatus: 'not_installed' | 'unavailable' | 'verified' | 'repository_scope_incomplete';
     repositorySyncComplete: boolean;
     repositoryErrors: { installationId: number; code: string }[];
   };
@@ -153,9 +154,15 @@ export function GitHubAppSettingsPage() {
     try {
       const result = await request<GitHubAppSnapshot>(`${API}/sync`, 'POST');
       setSnapshot(result);
-      setNotice(result.sync?.repositorySyncComplete
-        ? `Synchronized ${result.sync.activeInstallationCount} active installation(s) and their repository grants.`
-        : 'GitHub App sync completed with an incomplete repository scope. Review the installation details below.');
+      if (result.sync?.installationStatus === 'verified' && result.sync.activeInstallationCount > 0) {
+        setNotice(`Synchronized ${result.sync.activeInstallationCount} active installation(s) and their repository grants.`);
+      } else if (result.sync?.installationStatus === 'not_installed') {
+        setError('No installation of this GitHub App is visible to the connected GitHub account. Install the App or check its access in GitHub, then sync again.');
+      } else if (result.sync?.installationStatus === 'unavailable') {
+        setError('No active GitHub App installation is visible. Check the installation status in GitHub, then sync again.');
+      } else {
+        setError('The GitHub App repository grants could not be fully verified. Review the installation details below.');
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'github_app_sync_failed');
     } finally {
@@ -181,6 +188,9 @@ export function GitHubAppSettingsPage() {
 
   const installations = snapshot?.installations || [];
   const activeInstallations = installations.filter(item => item.status === 'active');
+  const slug = snapshot?.app?.slug;
+  const installUrl = slug && /^[a-z0-9-]+$/.test(slug)
+    ? `https://github.com/apps/${slug}/installations/new` : null;
   const deliveries = snapshot?.deliveries;
   const mapped = deliveries?.accountMapped;
   const unassigned = deliveries?.unassigned;
@@ -199,11 +209,17 @@ export function GitHubAppSettingsPage() {
           <div className="min-w-0">
             <h1 className="text-[18px] font-semibold tracking-tight">GitHub App</h1>
             <p className="mt-1 max-w-[680px] text-[12px] leading-relaxed text-muted-foreground">
-              App installation, accepted repository permissions and signed webhook delivery health. Managed separately from the GitHub plugin's AgentSam tools.
+              GitHub App installation, accepted repository permissions and signed webhook delivery health. Separate from GitHub sign-in: a saved GitHub provider identity discovers the installation, while repository access uses this App's installation tokens.
             </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {installUrl && !activeInstallations.length ? (
+            <a href={installUrl} target="_blank" rel="noreferrer"
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-[11px] font-medium hover:bg-muted/40">
+              Install App on GitHub <ExternalLink className="size-3.5" />
+            </a>
+          ) : null}
           <button type="button" onClick={() => void load()} disabled={loading || syncing}
             className="inline-flex h-9 items-center gap-2 rounded-lg border border-border px-3 text-[11px] font-medium hover:bg-muted/40 disabled:opacity-50">
             <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
@@ -229,9 +245,9 @@ export function GitHubAppSettingsPage() {
             {snapshot.app?.htmlUrl ? <a className="mt-2 inline-flex items-center gap-1 text-[11px] text-muted-foreground underline underline-offset-4 hover:text-foreground" href={snapshot.app.htmlUrl} target="_blank" rel="noreferrer">Open GitHub App <ExternalLink className="size-3" /></a> : null}
           </div>
           <div className="rounded-xl border border-border bg-card p-4">
-            <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Plugin connection</p>
+            <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">GitHub identity link</p>
             <div className="mt-2 flex items-center gap-2"><StatusPill value={snapshot.connection?.setupStatus || 'not_connected'} />{snapshot.connection?.healthStatus ? <StatusPill value={snapshot.connection.healthStatus} /> : null}</div>
-            <p className="mt-2 text-[11px] text-muted-foreground">{snapshot.connection?.lastErrorCode || (snapshot.connection ? `Last health check ${dateTime(snapshot.connection.lastHealthAt)}` : 'Connect the GitHub plugin before synchronizing installations.')}</p>
+            <p className="mt-2 text-[11px] text-muted-foreground">{snapshot.connection?.lastErrorCode || (snapshot.connection?.setupStatus === 'disabled' ? 'GitHub tools remain disabled. This saved identity is used only when you explicitly synchronize App installations.' : snapshot.connection ? `Last health check ${dateTime(snapshot.connection.lastHealthAt)}` : 'Connect the GitHub provider identity before synchronizing App installations.')}</p>
           </div>
           <div className="rounded-xl border border-border bg-card p-4">
             <p className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Installations</p>

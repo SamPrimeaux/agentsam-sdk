@@ -99,7 +99,7 @@ export async function loadPluginInstallation(DB, accountId, clientId) {
       JOIN agentsam_plugin_oauth_grants g
         ON g.installation_id = i.id AND g.account_id = i.account_id
      WHERE i.account_id = ? AND p.plugin_key = 'github' AND p.provider_key = 'github'
-       AND p.plugin_kind = 'oauth' AND i.enabled = 1
+       AND p.plugin_kind = 'oauth' AND i.setup_status IN ('connected','disabled')
        AND g.provider_key = 'github' AND g.grant_kind = 'provider' AND g.revoked_at IS NULL
        AND COALESCE(g.client_id, json_extract(g.metadata_json, '$.oauth_client_id')) = ?
      ORDER BY CASE WHEN json_valid(i.resource_scope_json) = 1 AND json_extract(i.resource_scope_json, '$.provider') = 'github' THEN 0 ELSE 1 END,
@@ -232,12 +232,12 @@ export async function handleGitHubAppSettingsRequest(request, env, accountId, op
   if (request.method === 'POST' && url.pathname === '/api/settings/github-app/sync') {
     try {
       const plugin = await loadPluginInstallation(env.DB, accountId, env.GITHUB_CLIENT_ID);
-      if (!plugin || plugin.setup_status !== 'connected') {
+      if (!plugin || !['connected','disabled'].includes(plugin.setup_status)) {
         return json({ ok: false, error: 'github_plugin_connection_required' }, 409);
       }
       const connectorUserId = accountId;
       const access = await (options.resolveAccess || resolveGithubConnectorAccess)(
-        env, connectorUserId, clean(plugin.provider_account_id), { fetchImpl },
+        env, connectorUserId, clean(plugin.provider_account_id), { fetchImpl, allowDisabled: true },
       );
       if (!access?.ok || !clean(access.accessToken)) {
         const code = clean(access?.code) || 'github_oauth_credential_unavailable';
