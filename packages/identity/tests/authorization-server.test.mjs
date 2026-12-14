@@ -38,7 +38,7 @@ async function fixture({ clock = { t: 1_700_000_000 }, extra = {} } = {}) {
     issuer: ISS, store, resources: [RES, OTHER], now: () => clock.t,
     endpoints: { authorization: ISS + '/authorize', token: ISS + '/token', registration: ISS + '/register', revocation: ISS + '/revoke' },
     authorizeAccount: async ({ actorId, accountId }) => members.has(`${actorId}:${accountId}`),
-    registration: { cimd: true, ...extra.registration },
+    registration: { cimd: true, cimdOptions: { fetch: async () => { throw new Error('unexpected network'); } }, ...extra.registration },
     ...extra.server,
   });
   return { sqlite, store, server, clock, members };
@@ -175,7 +175,10 @@ test('refresh: concurrent use rotates once; scope can narrow but never widen; ot
   const c = await register(server); const other = await register(server);
   const t1 = await exchange(server, c, await authorize(server, c, { scope: 'openid terminal.read' }));
   const r = await Promise.allSettled([1, 2].map(() => server.token({ grant_type: 'refresh_token', client_id: c.client_id, refresh_token: t1.refresh_token })));
-  assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1);
+  assert.ok(r.filter((x) => x.status === 'fulfilled').length <= 1);
+  for (const result of r.filter((x) => x.status === 'fulfilled')) {
+    assert.equal(await server.verifyAccessToken(result.value.access_token, { issuer: ISS, resource: RES }), null, 'concurrent replay revokes even a concurrently minted token');
+  }
   const t = await exchange(server, c, await authorize(server, c, { scope: 'openid terminal.read' }));
   await rejects(server.token({ grant_type: 'refresh_token', client_id: other.client_id, refresh_token: t.refresh_token }), 'invalid_grant');
   await rejects(server.token({ grant_type: 'refresh_token', client_id: c.client_id, refresh_token: t.refresh_token, scope: 'terminal.execute' }), 'invalid_scope');
@@ -264,4 +267,29 @@ test('OIDC integration (#1082 service): nonce/aud in ID token, UserInfo via veri
   const plain = await fixture();
   const pm = await plain.server.metadata();
   assert.equal(pm.jwks_uri, undefined); assert.equal(pm.userinfo_endpoint, undefined);
+});
+
+
+test('CIMD requires explicit metadata transport; bounds bytes before completing a response', async () => {
+  await assert.rejects(fixture({ extra: { registration: { cimd: true, cimdOptions: {} } } }), /cimd_requires_safe_fetch/);
+  let cancelled = false;
+  const body = new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(32)); },
+    cancel() { cancelled = true; },
+  });
+  const { server } = await fixture({ extra: { registration: { cimd: true, cimdOptions: { maxBytes: 64, fetch: async () => new Response(body, { headers: { 'content-type': 'application/json' } }) } } } });
+  await rejects(server.resolveClient('https://client.example.test/metadata'), 'invalid_client');
+  assert.equal(cancelled, true);
+});
+
+test('family tombstone rejects a token inserted after revocation', async () => {
+  const { server, store, sqlite, clock } = await fixture();
+  const client = await register(server);
+  const tokens = await exchange(server, client, await authorize(server, client));
+  const original = sqlite.prepare('SELECT * FROM identity_oauth_access_tokens').get();
+  await server.revoke({ token: tokens.refresh_token, client_id: client.client_id });
+  const token = 'late-fixture-token';
+  const hash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token))).toString('hex');
+  await store.insertAccessToken({ ...original, token_hash: hash, now: clock.t });
+  assert.equal(await server.verifyAccessToken(token, { issuer: ISS, resource: RES }), null);
 });

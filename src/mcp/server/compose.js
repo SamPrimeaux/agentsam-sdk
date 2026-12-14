@@ -84,7 +84,7 @@ export function createAuthorizingMcpHandler(manifest, {
         return json(protectedResourceMetadata(manifest, { MCP_AUTH_ISSUER: issuer, MCP_RESOURCE_AUDIENCE: resource }));
       }
       if (oidcService) {
-        if (method === 'GET' && path === '/.well-known/openid-configuration') return json(oidcService.discovery());
+        if (method === 'GET' && path === '/.well-known/openid-configuration') return json({ ...oidcService.discovery(), ...(await authorizationServer.metadata()) });
         if (method === 'GET' && path === route(oidcService.discovery().jwks_uri)) return json(oidcService.jwks(), 200, { 'cache-control': 'public, max-age=300' });
         if (path === route(oidcService.discovery().userinfo_endpoint) && (method === 'GET' || method === 'POST')) return oidcService.userinfo(request);
       }

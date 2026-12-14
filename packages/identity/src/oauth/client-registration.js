@@ -58,10 +58,11 @@ const randomToken = (n = 24) => b64url(crypto.getRandomValues(new Uint8Array(n))
 export function createClientRegistry({
   store, now = () => Math.floor(Date.now() / 1000), supportedScopes = async () => null,
   dcr = { enabled: true, clientIdPrefix: 'client_' },
-  cimd = { enabled: false, fetch: globalThis.fetch, isHostAllowed: null, maxBytes: 65536, timeoutMs: 5000, minTtl: 60, maxTtl: 86400, defaultTtl: 3600 },
+  cimd = { enabled: false, isHostAllowed: null, maxBytes: 65536, timeoutMs: 5000, minTtl: 60, maxTtl: 86400, defaultTtl: 3600 },
 } = {}) {
   if (!store) throw new Error('client_registry_requires_store');
-  const cimdOpts = { fetch: globalThis.fetch, maxBytes: 65536, timeoutMs: 5000, minTtl: 60, maxTtl: 86400, defaultTtl: 3600, ...cimd };
+  if (cimd.enabled && typeof cimd.fetch !== 'function') throw new Error('client_registry_cimd_requires_safe_fetch');
+  const cimdOpts = { maxBytes: 65536, timeoutMs: 5000, minTtl: 60, maxTtl: 86400, defaultTtl: 3600, ...cimd };
   const scopesOf = async () => { const s = await supportedScopes(); return s ? new Set(s) : null; };
   const row = (r) => ({
     id: r.id, clientId: r.client_id, name: r.name,
@@ -73,7 +74,7 @@ export function createClientRegistry({
   function cimdUrl(clientId) {
     let u;
     try { u = new URL(clientId); } catch { return null; }
-    if (u.protocol !== 'https:' || u.hash || u.username || u.password || u.pathname === '/' || !u.pathname) return null;
+    if (u.protocol !== 'https:' || u.port || u.hash || u.username || u.password || u.pathname === '/' || !u.pathname) return null;
     // The identifier must already be in canonical form: URL() would silently resolve dot segments,
     // case and default ports, turning one client_id into a different fetched document.
     if (u.toString() !== clientId) return null;
@@ -98,8 +99,34 @@ export function createClientRegistry({
     } catch { throw new OAuthError('invalid_client', 'client metadata document could not be fetched', 401); }
     if (!res.ok) throw new OAuthError('invalid_client', 'client metadata document could not be fetched', 401);
     if (!/application\/(.+\+)?json/i.test(res.headers.get('content-type') || '')) throw new OAuthError('invalid_client', 'client metadata must be JSON', 401);
-    const text = await res.text();
-    if (text.length > cimdOpts.maxBytes) throw new OAuthError('invalid_client', 'client metadata document is too large', 401);
+    // Bound actual streamed bytes before allocation; Content-Length alone
+    // is neither required nor trustworthy. The injected fetch must honor
+    // redirect rejection and protect egress at connection time.
+    const max = cimdOpts.maxBytes;
+    const oversized = () => new OAuthError('invalid_client', 'client metadata document is too large', 401);
+    if (!Number.isSafeInteger(max) || max < 1) throw new Error('invalid_cimd_max_bytes');
+    if (Number(res.headers.get('content-length')) > max) {
+      await res.body?.cancel();
+      throw oversized();
+    }
+    if (!res.body) throw new OAuthError('invalid_client', 'client metadata document is empty', 401);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    let text = '', size = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > max) throw oversized();
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+    } catch (e) {
+      await reader.cancel().catch(() => {});
+      if (e instanceof OAuthError) throw e;
+      throw new OAuthError('invalid_client', 'client metadata document could not be read', 401);
+    } finally { reader.releaseLock(); }
     let doc;
     try { doc = JSON.parse(text); } catch { throw new OAuthError('invalid_client', 'client metadata is not valid JSON', 401); }
     if (doc?.client_id !== url.toString()) throw new OAuthError('invalid_client', 'client_id in the document does not match its URL', 401);
