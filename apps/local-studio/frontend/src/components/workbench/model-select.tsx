@@ -147,6 +147,10 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
     () => (inventory?.availableModels || []).filter((model) => model.chat_eligible !== true),
     [inventory],
   );
+  const providerLabels = useMemo(
+    () => new Map((inventory?.providers || []).map((provider) => [provider.id, provider.label])),
+    [inventory],
+  );
   const filteredModels = useMemo(() => {
     const query = modelQuery.trim().toLowerCase();
     if (!query) return eligibleModels;
@@ -163,10 +167,6 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
   }, [otherModels, modelQuery, providerLabels]);
   const groups = useMemo(() => groupModels(filteredModels), [filteredModels]);
   const defaultModel = useMemo(() => preferredChatModel(eligibleModels), [eligibleModels]);
-  const providerLabels = useMemo(
-    () => new Map((inventory?.providers || []).map((provider) => [provider.id, provider.label])),
-    [inventory],
-  );
   const current = eligibleModels.find(
     (model) => model.provider === selection?.provider && model.model_id === selection?.model_id,
   );
