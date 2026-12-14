@@ -6,6 +6,7 @@ import { BROWSER_MCP_NAME, BROWSER_MCP_COMMAND, BROWSER_MCP_ARGS, assertApproved
 
 export const MCP_AUTHORITY_SCHEMA = 'agentsam.mcp.authority.v1';
 export const SERVER_CATALOG_CACHE_SCHEMA = 'agentsam.mcp.server-catalog.v1';
+/** Compatibility preset only; remote catalog discovery is explicitly configured. */
 export const DEFAULT_SERVER_CATALOG_URL = 'https://mcp.inneranimalmedia.com/api/mcp/servers';
 
 /**
@@ -130,13 +131,16 @@ export function writeCachedServerCatalog(servers = [], options = {}) {
 }
 
 export async function fetchMcpServerCatalog(options = {}) {
-  const url = options.catalogUrl || DEFAULT_SERVER_CATALOG_URL;
+  const url = clean(options.catalogUrl);
+  // An SDK install must not contact a particular hosted product by default.
+  if (!url) return listKnownServers(options);
+  const fetcher = options.fetchImpl || fetch;
   const timeoutMs = options.timeoutMs || 5000;
 
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
-    const res = await fetch(url, {
+    const res = await fetcher(url, {
       signal: controller.signal,
       headers: { Accept: 'application/json' },
     });
