@@ -265,7 +265,7 @@ async function runConnectedD1Write(selector, sql, opts = {}) {
     });
   }
   if (!Array.isArray(bridge.allowedTools) || !bridge.allowedTools.includes('agentsam_d1_write')) {
-    throw processError('This connection does not include the required D1 write tool authorization.', {
+    throw processError('This connection does not include the required D1 write grant for the selected operation.', {
       command: 'agentsam db write',
       reason: 'execution_failed',
       hints: { next: 'Authorize the required write operation on the selected connection; the built-in IAM compatibility connection uses iam:agent.' },
@@ -306,7 +306,7 @@ async function runConnectedD1Delete(selector, sql, opts = {}) {
     });
   }
   if (!Array.isArray(bridge.allowedTools) || !bridge.allowedTools.includes('agentsam_d1_delete')) {
-    throw processError('This connection does not include the required D1 write tool authorization.', {
+    throw processError('This connection does not include the required D1 write grant for the selected operation.', {
       command: 'agentsam db delete',
       reason: 'execution_failed',
       hints: { next: 'Authorize the required write operation on the selected connection; the built-in IAM compatibility connection uses iam:agent.' },
