@@ -42,6 +42,9 @@ test('generateTicketCreateSql with status=active does not fabricate an agent run
   assert.doesNotMatch(sql, /INSERT INTO agentsam_agent_run/);
   assert.match(sql, /INSERT INTO agentsam_tickets/);
   assert.match(sql, /INSERT INTO agentsam_ticket_events/);
+  assert.match(sql, /account_id, repository_id, project_id, plan_id/);
+  assert.match(sql, /NULL, NULL/);
+  assert.match(sql, /'General'/);
 });
 
 test('generateTicketCreateSql with status=backlog does not mint an agent_run', () => {
@@ -107,20 +110,21 @@ test('generateTicketActivationSql can link a run created by the execution subsys
 });
 
 test('generateTicketCloseSql maps shipped -> completed and abandoned/blocked -> failed run status', () => {
-  const shipped = generateTicketCloseSql({ ticketId: 'tkt_1', status: 'shipped', now: 1000 });
+  const shipped = generateTicketCloseSql({ accountId:'acc_1', ticketId: 'tkt_1', status: 'shipped', now: 1000 });
   assert.match(shipped.sql, /status = 'completed'/);
   assert.match(shipped.sql, /closed_at = 1000/);
 
-  const abandoned = generateTicketCloseSql({ ticketId: 'tkt_1', status: 'abandoned', now: 1000 });
+  const abandoned = generateTicketCloseSql({ accountId:'acc_1', ticketId: 'tkt_1', status: 'abandoned', now: 1000 });
   assert.match(abandoned.sql, /status = 'failed'/);
 
-  const blocked = generateTicketCloseSql({ ticketId: 'tkt_1', status: 'blocked', now: 1000 });
+  const blocked = generateTicketCloseSql({ accountId:'acc_1', ticketId: 'tkt_1', status: 'blocked', now: 1000 });
   assert.match(blocked.sql, /status = 'failed'/);
   assert.match(blocked.sql, /closed_at = closed_at/);
 });
 
 test('generateTicketCloseSql requires a ticket id', () => {
-  assert.throws(() => generateTicketCloseSql({}), /ticket_id_required/);
+  assert.throws(() => generateTicketCloseSql({ accountId:'acc_1' }), /ticket_id_required/);
+  assert.throws(() => generateTicketCloseSql({ ticketId:'tkt_1' }), /account_id_required/);
 });
 
 test('generateWorkspaceStateUpsertSql requires repository_id and derives a default workspace id (non-alnum chars become underscores)', () => {

@@ -95,7 +95,7 @@ export async function readGoapState({
 } = {}) {
   const git = tryResolveGitContext({ cwd });
   const repoId = repositoryId || (git?.repoFullName ? `github:${git.repoFullName.toLowerCase()}` : null);
-  if (!repoId) return { ok: false, error: 'repository_identity_unresolved', git };
+  if (!repoId) return { ok: false, error: 'repository_context_required_for_repository_goap', git };
   const accId = clean(accountId);
   if (!accId) return { ok: false, repositoryId: repoId, error: 'account_id_required', git };
 
@@ -114,22 +114,26 @@ SELECT * FROM agentsam_work_tracking_checkpoint WHERE repository_id = '${sqlEsc(
     const recentCommits = data?.[3]?.results || [];
     const checkpoint = data?.[4]?.results?.[0] || null;
 
-    // Steps/TODO linkage is best-effort and non-fatal: agentsam_plans has no
-    // agent_run_id column on every repository's schema state yet (feature
-    // gap, not drift), so one unbuilt join must never take the whole GOAP
-    // status read down with it.
+    // Plans own ordered execution steps; a step may link to a reusable todo.
     let steps = [];
     let stepsUnavailable = false;
     let stepsError = null;
     try {
       const stepsSql = `
-SELECT id, title, status, sort_order FROM agentsam_todo
-WHERE plan_id IN (SELECT id FROM agentsam_plans WHERE agent_run_id = (SELECT agent_run_id FROM agentsam_tickets WHERE id = (SELECT current_task_id FROM agentsam_workspace_state WHERE repository_id = '${sqlEsc(repoId)}') LIMIT 1))
-ORDER BY sort_order, created_at_unix;
+SELECT pt.id AS plan_task_id,t.id AS todo_id,COALESCE(t.title,pt.title) AS title,
+       COALESCE(t.status,pt.status) AS status,pt.order_index AS sort_order
+FROM agentsam_plan_tasks pt
+LEFT JOIN agentsam_todo t ON t.id=pt.todo_id AND t.account_id=pt.account_id
+WHERE pt.account_id='${sqlEsc(accId)}'
+  AND pt.plan_id=(SELECT plan_id FROM agentsam_tickets
+    WHERE id=(SELECT current_task_id FROM agentsam_workspace_state WHERE repository_id='${sqlEsc(repoId)}')
+      AND account_id='${sqlEsc(accId)}' LIMIT 1)
+ORDER BY pt.order_index ASC LIMIT 40;
 `;
       const stepsData = await executeD1JsonQuery({ cwd, sql: stepsSql, query, wranglerConfig, databaseName });
       steps = (stepsData?.[0]?.results || []).map((row) => ({
-        id: row.id,
+        id: row.plan_task_id,
+        todo_id: row.todo_id || null,
         title: row.title,
         status: row.status,
         sort_order: row.sort_order,
@@ -182,7 +186,7 @@ export async function listGoapTickets({
 } = {}) {
   const git = tryResolveGitContext({ cwd });
   const repoId = repositoryId || (git?.repoFullName ? `github:${git.repoFullName.toLowerCase()}` : null);
-  if (!repoId) return { ok: false, error: 'repository_identity_unresolved', git, tickets: [] };
+  if (!repoId) return { ok: false, error: 'repository_context_required_for_repository_goap', git, tickets: [] };
 
   try {
     const accId = clean(accountId);
@@ -245,7 +249,8 @@ export async function createGoapGoal({
   if (!cleanTitle) throw new Error('title_required');
 
   const git = tryResolveGitContext({ cwd });
-  const repoId = git?.repoFullName ? `github:${git.repoFullName.toLowerCase()}` : 'github:local/workspace';
+  const repoId = git?.repoFullName ? `github:${git.repoFullName.toLowerCase()}` : null;
+  if (!repoId) throw new Error('repository_context_required_for_repository_goap');
 
   let accId = clean(accountId);
   if (!accId) throw new Error('account_id_required');
@@ -327,7 +332,8 @@ export async function switchGoapGoal({
   if (!tid) throw new Error('ticket_id_required');
 
   const git = tryResolveGitContext({ cwd });
-  const repoId = git?.repoFullName ? `github:${git.repoFullName.toLowerCase()}` : 'github:local/workspace';
+  const repoId = git?.repoFullName ? `github:${git.repoFullName.toLowerCase()}` : null;
+  if (!repoId) return { ok: false, error: 'repository_context_required_for_repository_goap', git };
   const now = Math.floor(Date.now() / 1000);
   const wsId = `ws_${repoId.replace(/[^a-zA-Z0-9_]/g, '_')}`;
   const lookup = await executeD1JsonQuery({
@@ -397,7 +403,7 @@ export async function closeGoapGoal({
   write = null,
 } = {}) {
   const git = tryResolveGitContext({ cwd });
-  const repoId = git?.repoFullName ? `github:${git.repoFullName.toLowerCase()}` : 'github:local/workspace';
+  const repoId = git?.repoFullName ? `github:${git.repoFullName.toLowerCase()}` : null;
   const now = Math.floor(Date.now() / 1000);
 
   let tid = clean(ticketId);
@@ -421,6 +427,8 @@ export async function closeGoapGoal({
 
   const commitSha = clean(linkedCommit) || clean(git?.headSha) || null;
   const { sql: closeSql } = generateTicketCloseSql({
+    accountId: accId,
+    repositoryId: repoId,
     ticketId: tid,
     status,
     statusReason: statusReason || `closed_via_goap_${status}`,
