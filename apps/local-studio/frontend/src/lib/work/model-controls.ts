@@ -128,6 +128,10 @@ export function fastModeTitle(model: StudioInventoryModel | null | undefined): s
     }
     return `${speed}× speed · more usage`;
   }
+  if (typeof usageMultiplier === "number" && Number.isFinite(usageMultiplier) && usageMultiplier > 0) {
+    const usage = Number.isInteger(usageMultiplier) ? String(usageMultiplier) : String(Number(usageMultiplier.toFixed(2)));
+    return `Fast processing · ${usage}× usage`;
+  }
   const multiplier = serviceTierMultiplier(model, "fast");
   if (multiplier && multiplier > 1) {
     const formatted = Number.isInteger(multiplier) ? String(multiplier) : String(Number(multiplier.toFixed(2)));
