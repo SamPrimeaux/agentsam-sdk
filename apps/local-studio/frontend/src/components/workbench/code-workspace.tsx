@@ -112,7 +112,7 @@ export function CodeWorkspace({ active = true }: Props) {
           ) : (
             <div className="code-workspace__hero">
               <span className="code-workspace__cloud" aria-hidden="true" />
-              <h1>What should we build{codeProject ? ` in ${codeProject.name}` : ""}?</h1>
+              <h1>What should we build?</h1>
               <p>Code · Build · Integrate · Automate · Deploy</p>
             </div>
           )}
