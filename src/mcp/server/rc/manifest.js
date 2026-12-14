@@ -3,8 +3,8 @@
  * names a deployment, domain, account, machine or connection.
  */
 export const RC_SCOPES = Object.freeze({
-  machinesRead: 'rc.machines.read',
-  terminalExecute: 'rc.terminal.execute',
+  machinesRead: 'terminal.read',
+  terminalExecute: 'terminal.execute',
 });
 
 export const RC_TOOLS = Object.freeze([

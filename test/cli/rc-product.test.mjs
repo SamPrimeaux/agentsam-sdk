@@ -7,7 +7,7 @@ import { createAgentSamRcServer, generateRcSigningKey } from '../../src/mcp/serv
 const ORIGIN = 'https://rc.example.test';
 const RES = ORIGIN + '/mcp';
 const CB = 'https://app.example.test/cb';
-const SCOPES = ['openid', 'profile', 'email', 'rc.machines.read', 'rc.terminal.execute'];
+const SCOPES = ['openid', 'profile', 'email', 'terminal.read', 'terminal.execute'];
 const DAEMON_TOKEN = 'daemon-secret-token-value';
 
 function d1(sqlite) {
@@ -28,7 +28,7 @@ async function build({ cimd = false } = {}) {
   for (const u of ['user_a', 'user_b']) sqlite.prepare(`INSERT INTO identity_users (id,email,created_at,updated_at) VALUES (?,?,?,?)`).run(u, u + '@x.test', t, t);
   sqlite.prepare(`INSERT INTO identity_oauth_resources (id,audience,display_name,created_at,updated_at) VALUES ('res_rc',?,?,?,?)`).run(RES, 'AgentSam Remote Control', t, t);
   SCOPES.forEach((s, i) => {
-    sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,sensitivity,created_at,updated_at) VALUES (?,?,?,?,?,?)`).run(s, s, s, s === 'rc.terminal.execute' ? 'sensitive' : 'normal', t, t);
+    sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,sensitivity,created_at,updated_at) VALUES (?,?,?,?,?,?)`).run(s, s, s, s === 'terminal.execute' ? 'sensitive' : 'normal', t, t);
     sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_rc',?,?,?)`).run(s, s === 'openid' ? 1 : 0, i);
   });
   const members = new Set(['user_a:acct_a', 'user_b:acct_b']);
@@ -102,21 +102,21 @@ test('discovery is served and CIMD is not advertised without a secure fetch tran
   assert.equal((await (await req(rc, '/.well-known/jwks.json')).json()).keys[0].d, undefined);
   const prm = await (await req(rc, '/.well-known/oauth-protected-resource')).json();
   assert.equal(prm.resource, RES);
-  assert.ok(as.scopes_supported.includes('rc.terminal.execute'));
+  assert.ok(as.scopes_supported.includes('terminal.execute'));
   const withCimd = await build({ cimd: true });
   assert.equal((await (await req(withCimd.rc, '/.well-known/oauth-authorization-server')).json()).client_id_metadata_document_supported, true);
 });
 
 test('authorize requires a real session; consent is explicit, signed and bound to that session', async () => {
   const { rc } = await build();
-  const anon = await connect(rc, { scope: 'openid rc.machines.read', cookie: '' });
+  const anon = await connect(rc, { scope: 'openid terminal.read', cookie: '' });
   assert.equal(anon.consentPage.status, 302);
   assert.match(anon.consentPage.headers.get('location'), /\/login\?next=/);
 
-  const c = await connect(rc, { scope: 'openid rc.machines.read' });
+  const c = await connect(rc, { scope: 'openid terminal.read' });
   assert.equal(c.consentPage.status, 200);
   const html = await c.consentPage.clone().text();
-  assert.match(html, /rc\.machines\.read/);
+  assert.match(html, /terminal\.read/);
   assert.equal(c.consentPage.headers.get('x-frame-options'), 'DENY');
 
   const denied = await consent(rc, { ...c, decision: 'deny' });
@@ -132,7 +132,7 @@ test('authorize requires a real session; consent is explicit, signed and bound t
 
 test('account membership is enforced at consent: a signed-in actor who is not a member cannot authorize', async () => {
   const { rc } = await build();
-  const c = await connect(rc, { scope: 'openid rc.machines.read', cookie: 'sid=sess_b' });
+  const c = await connect(rc, { scope: 'openid terminal.read', cookie: 'sid=sess_b' });
   const done = await consent(rc, c);
   assert.equal(new URL(done.headers.get('location')).searchParams.get('error'), 'access_denied');
 });
@@ -150,7 +150,7 @@ test('openid/profile/email grant identity only; terminal execution needs its own
 
 test('native execution: explicit connection runs on that connection with its own credential', async () => {
   const { rc, calls } = await build();
-  const t = await tokens(rc, 'openid rc.machines.read rc.terminal.execute');
+  const t = await tokens(rc, 'openid terminal.read terminal.execute');
   const listed = await tool(rc, t.access_token, 'rc.machines.list', {});
   const ids = listed.structuredContent.connections.map((c) => c.id).sort();
   assert.deepEqual(ids, ['conn_legacy', 'conn_native', 'conn_other'], "another account's connection is never listed");
@@ -166,7 +166,7 @@ test('native execution: explicit connection runs on that connection with its own
 
 test('an explicit connection never falls back: unknown, foreign, non-native and missing selections fail clearly', async () => {
   const { rc, calls } = await build();
-  const t = await tokens(rc, 'openid rc.machines.read rc.terminal.execute');
+  const t = await tokens(rc, 'openid terminal.read terminal.execute');
   const code = async (args) => (await tool(rc, t.access_token, 'rc.terminal.run', args)).structuredContent?.error;
   assert.equal(await code({ connection_id: 'conn_missing', command: 'id' }), 'runtime_connection_not_found');
   assert.equal(await code({ connection_id: 'conn_b', command: 'id' }), 'runtime_connection_not_found', 'another account\'s connection');
@@ -178,7 +178,7 @@ test('an explicit connection never falls back: unknown, foreign, non-native and 
 
 test('refresh rotation and revocation work through the product endpoints', async () => {
   const { rc } = await build();
-  const t = await tokens(rc, 'openid rc.machines.read');
+  const t = await tokens(rc, 'openid terminal.read');
   const post = (path, body) => req(rc, path, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body) });
   const r = await post('/oauth/mcp/token', { grant_type: 'refresh_token', client_id: t.client_id, refresh_token: t.refresh_token, resource: RES });
   assert.equal(r.status, 200);
