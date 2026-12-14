@@ -114,11 +114,8 @@ function scopesFor(entry,allowWrites,advertisedScopes=[],defaultScopes=[]){
       const defaults=[...new Set(defaultScopes)];
       if(!supported.length)fail('plugin_oauth_capabilities_unavailable');
       if(!defaults.length||defaults.some(scope=>!supported.includes(scope)))fail('plugin_oauth_default_scopes_unavailable');
-      // AgentSam RC's consent screen owns the actual permission decision:
-      // read-only scopes are preselected there and mutating scopes stay unchecked.
-      // Request the complete account-authorized catalog so users can explicitly
-      // opt into writes without a second, client-side permission toggle.
-      return supported;
+      // Consent approves the complete request, so ask for writes only on explicit opt-in.
+      return allowWrites ? supported : defaults;
     }
     // First-party MCP servers without a dynamic capability scope source must
     // request the scopes they explicitly advertise for their protected resource.
@@ -249,7 +246,7 @@ async function exchangeCode(pending,oauthState,code,fetcher){
     method:'POST',headers:{'content-type':'application/x-www-form-urlencoded'},body:body.toString(),
   },fetcher);
 }
-async function identityFor(payload,pending,entry,fetcher){
+async function identityFor(payload,pending,entry,fetcher,env){
   const requested=JSON.parse(pending.scopes_json||'[]');
   if(entry.standard){
     // Standard servers may legitimately grant fewer scopes than requested (RFC 6749 3.3).
@@ -261,6 +258,11 @@ async function identityFor(payload,pending,entry,fetcher){
         authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
         expectedIssuer:entry.oauthIssuer,
       });
+      if(entry.pluginKey==='agentsam-rc'){
+        const {verifyHostedRcGrant}=await import('./rc-product-host.js');
+        const verified=await verifyHostedRcGrant(env,server.issuer,payload.access_token,pending,tokenScopes);
+        if(verified!==undefined)return verified;
+      }
       if(server.userinfo){
         const info=await httpJson(server.userinfo,{headers:{authorization:`Bearer ${payload.access_token}`,accept:'application/json'}},fetcher);
         if(info.sub!==pending.account_id||info.audience!==pending.resource_url)fail('plugin_oauth_identity_mismatch');
@@ -351,7 +353,7 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
   if(entry.oauthResource!==pending.resource_url
     ||entry.identityMode!==(oauthState.identityMode||'studio_handoff'))fail('plugin_oauth_resource_changed');
   if(pending.installation_id && pending.installation_id!==installed.installation_id)fail('plugin_oauth_installation_changed');
-  const scopes=await identityFor(payload,pending,entry,boundFetch(env,fetcher));
+  const scopes=await identityFor(payload,pending,entry,boundFetch(env,fetcher),env);
   const listed=await listRemoteMcpTools(entry.endpointUrl,entry.oauthResource,payload.access_token,
     (url,options)=>fetchPluginResource(env,url,options,fetcher));
   const canonicalRegistryPlugin=installed.plugin_key==='agentsam-rc';
@@ -535,8 +537,8 @@ export async function getRemotePluginToken(env,accountId,pluginId,fetcher=fetch)
     throw error;
   }
   if(typeof refreshed.access_token!=='string')fail('plugin_oauth_refresh_invalid');
-  const owner={account_id:accountId,resource_url:grant.resource_url,scopes_json:grant.scopes_json};
-  const scopes=await identityFor(refreshed,owner,entry,pluginFetch);
+  const owner={account_id:accountId,client_id:grant.client_id,resource_url:grant.resource_url,scopes_json:grant.scopes_json};
+  const scopes=await identityFor(refreshed,owner,entry,pluginFetch,env);
   const expiresAt=now()+Math.min(86400,Math.max(60,Number(refreshed.expires_in||3600)));
   const nextCredentials={
     ...tokens,

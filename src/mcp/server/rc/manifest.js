@@ -39,6 +39,7 @@ export function buildRcManifest({ issuer, resource, name = 'agentsam-remote-cont
     transport: { kind: 'streamable-http', path: new URL(resource).pathname },
     auth: { type: 'oauth', issuer, protected_resource_metadata: paths.protectedResourceMetadata || '/.well-known/oauth-protected-resource' },
     resource: { audience: resource, homepage_url: homepageUrl || undefined },
+    default_scopes: [RC_SCOPES.machinesRead],
     scopes: Object.values(RC_SCOPES).map((scope) => ({ scope })),
     tools: RC_TOOLS,
   });

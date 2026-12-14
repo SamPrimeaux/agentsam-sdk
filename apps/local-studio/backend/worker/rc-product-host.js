@@ -7,6 +7,7 @@
  * vault and connection registry. Declared public issuer routes fail closed if
  * configuration, resource activation or protected key storage is unavailable.
  */
+import { createAuthorizationServer } from '../../../../packages/identity/src/oauth/authorization-server.js';
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
 import { createAgentSamRcServer, RC_DEFAULT_PATHS } from '../../../../src/mcp/server/rc/index.js';
 import { createHostedOAuthStore, createHostedConsentStateStore } from './rc-hosted-oauth-store.js';
@@ -160,4 +161,29 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
   } catch (error) {
     return unavailable('host_error', error);
   }
+}
+
+// Discovery has just resolved the hosted issuer. Terminal grants do not carry
+// openid, and an OIDC subject identifies an actor, not the owning account.
+export async function verifyHostedRcGrant(env, issuer, token, pending, scopes) {
+  if (!declaredHost(issuer)) return undefined;
+  const server = cache.get(env.DB)?.get(issuer)?.product.authorizationServer ?? createAuthorizationServer({
+    issuer, resources: [issuer + '/mcp'],
+    endpoints: { authorization: issuer + RC_DEFAULT_PATHS.authorize, token: issuer + RC_DEFAULT_PATHS.token },
+    store: createHostedOAuthStore(env.DB, {
+      dcrOwner: { accountId: CONFIG.registrant_account_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
+    }),
+    authorizeAccount: ({ actorId, accountId }) => isMember(env.DB, actorId, accountId),
+  });
+  return verifyRcPluginBinding(server, issuer, token, pending, scopes);
+}
+
+export async function verifyRcPluginBinding(server, issuer, token, pending, scopes) {
+  const grant = await server.verifyAccessToken(token, { issuer, resource: pending.resource_url });
+  if (!grant || grant.accountId !== pending.account_id || grant.clientId !== pending.client_id
+      || grant.resource !== pending.resource_url || !grant.scopes.length
+      || grant.scopes.some(scope => !scopes.includes(scope)) || scopes.some(scope => !grant.scopes.includes(scope))) {
+    throw Object.assign(new Error('plugin_oauth_identity_mismatch'), { code: 'plugin_oauth_identity_mismatch' });
+  }
+  return grant.scopes;
 }

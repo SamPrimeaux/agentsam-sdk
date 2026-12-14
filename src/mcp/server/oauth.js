@@ -41,6 +41,7 @@ export function protectedResourceMetadata(manifest, env = {}) {
     resource: audience || undefined,
     authorization_servers: issuer ? [issuer] : [],
     scopes_supported: (manifest.scopes || []).map((item) => item.scope),
+    ...(manifest.default_scopes?.length ? { default_scopes: manifest.default_scopes } : {}),
     bearer_methods_supported: ['header'],
     resource_documentation: manifest.resource.homepage_url || undefined,
   };
