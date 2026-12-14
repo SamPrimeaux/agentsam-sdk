@@ -196,6 +196,28 @@ function runtimeCredentialResolver(env, accountId) {
   });
 }
 
+/**
+ * Account-scoped Runtime Protocol bindings for the AgentSam Remote Control product.
+ * The connection list and credential resolution both take the account from the
+ * authenticated token, never from tool input, and use the same account vault as the Studio.
+ */
+export function createRcRuntimeBindings(env) {
+  if (!env?.DB) throw fail('terminal_registry_unavailable');
+  return Object.freeze({
+    connectionStore: Object.freeze({
+      list: (query = {}) => {
+        const owner = clean(query.accountId);
+        if (!owner) throw fail('authenticated_account_required');
+        return connectionStore(env, owner, null).list({ accountId: owner });
+      },
+    }),
+    credentialResolver: Object.freeze({
+      resolveById: (query, connection) => runtimeCredentialResolver(env, clean(query?.accountId)).resolveById(query, connection),
+      resolve: (query, connection) => runtimeCredentialResolver(env, clean(query?.accountId)).resolve(query, connection),
+    }),
+  });
+}
+
 async function runtimeClient(env, accountId) {
   if (!env?.DB) throw fail('terminal_registry_unavailable');
   const pluginRuntime = await createLocalStudioPluginRuntime(env, accountId, {

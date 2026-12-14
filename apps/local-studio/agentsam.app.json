@@ -33,7 +33,12 @@
   ],
   "integrations": {
     "mcp": {
-      "plugin_key": "agentsam-rc"
+      "plugin_key": "agentsam-rc",
+      "oauth": {
+        "registrant_account_id": "system_dcr",
+        "registrant_tenant_id": "tenant_inneranimalmedia",
+        "client_id_prefix": "agentsam_dcr_"
+      }
     }
   },
   "surfaces": [
@@ -255,7 +260,9 @@
     "platform_server": [
       "VAULT_MASTER_KEY",
       "AGENTSAM_BRIDGE_KEY",
-      "CLOUDFLARE_OAUTH_CLIENT_ID"
+      "CLOUDFLARE_OAUTH_CLIENT_ID",
+      "AGENTSAM_RC_SIGNING_JWK",
+      "AGENTSAM_RC_CONSENT_SECRET"
     ],
     "user_credentials": [
       "OPENAI_API_KEY",
