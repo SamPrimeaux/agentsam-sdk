@@ -227,7 +227,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
       updated_at=unixepoch() WHERE id=?`)
       .bind(description, urls.resource, capabilityKeys, JSON.stringify(toolLanes), config, metadata, existing.id).run();
   }
-  const plugin = await db.prepare('SELECT id FROM agentsam_plugins WHERE plugin_key=? LIMIT 1')
+  const plugin = await db.prepare('SELECT id,composer_visible FROM agentsam_plugins WHERE plugin_key=? LIMIT 1')
     .bind(STUDIO_MCP_IDENTITY.plugin_key).first();
   if (!plugin?.id) return;
   await db.prepare(`INSERT OR IGNORE INTO agentsam_plugin_installations
