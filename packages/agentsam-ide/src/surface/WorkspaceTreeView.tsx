@@ -67,7 +67,7 @@ export function WorkspaceTreeView({entries,expanded,active,onFile,onFolder,onMen
             onContextMenu={event=>{event.preventDefault();onMenu(entry,{x:event.clientX,y:event.clientY});}}
             title={entry.path}>
             <span className="asi-tree-icon" aria-hidden="true"><Icon size={14} strokeWidth={1.7}/></span>
-            <span className="asi-tree-name">{entry.displayName||entry.path.split('/').pop()}</span>
+            <span className="asi-tree-name">{entry.displayName?.trim() || entry.path.split('/').filter(Boolean).pop() || entry.path}</span>
           </button>
           <button className="asi-tree-menu" type="button" aria-label={`Actions for ${entry.path}`}
             title={`Actions for ${entry.path}`}
