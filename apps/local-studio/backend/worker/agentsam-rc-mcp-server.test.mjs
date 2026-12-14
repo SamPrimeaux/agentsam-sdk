@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createStudioMcpFetch } from './agentsam-rc-mcp-server.js';
+
+const registrySource = readFileSync(new URL('./agentsam-rc-mcp-server.js', import.meta.url), 'utf8');
 
 test('same-worker MCP requests dispatch internally while external providers use fetch',async()=>{
   const dispatched=[];
@@ -37,4 +40,13 @@ test('same-worker MCP requests dispatch internally while external providers use 
   assert.equal(await unrelated.text(),'external-fetch');
   assert.equal(dispatched.length,1);
   assert.equal(fetched.length,2);
+});
+
+test('RC catalog registration does not advertise the retired direct-connect URL', () => {
+  const metadataStart = registrySource.indexOf('const metadata = JSON.stringify');
+  const metadataEnd = registrySource.indexOf('const capabilityKeys', metadataStart);
+  const metadata = registrySource.slice(metadataStart, metadataEnd);
+  assert.doesNotMatch(metadata, /connect_url:\\s*urls\\.connect|docs_url:\\s*urls\\.connect/);
+  assert.match(registrySource, /auth_type='oauth',oauth_connect_url=NULL/);
+  assert.match(registrySource, /'remote_jsonrpc','oauth',NULL,/);
 });

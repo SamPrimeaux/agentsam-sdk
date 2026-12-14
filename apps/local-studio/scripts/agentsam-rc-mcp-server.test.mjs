@@ -462,7 +462,11 @@ test('the Remote Control plugin definition is registered without seeding platfor
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS count FROM agentsam_tools').get().count, toolCount);
   const plugin = sqlite.prepare('SELECT * FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY);
   assert.equal(plugin.endpoint_url, ORIGIN + ROUTES.endpoint);
-  assert.equal(plugin.oauth_connect_url, ORIGIN + ROUTES.connect);
+  assert.equal(plugin.oauth_connect_url, null, 'the retired direct-connect URL is not advertised');
+  const metadata = JSON.parse(plugin.metadata_json);
+  assert.equal(metadata.connect_label, 'Connect AgentSam');
+  assert.equal('connect_url' in metadata, false);
+  assert.equal('docs_url' in metadata, false);
   assert.equal(JSON.parse(plugin.config_json).scope_source, 'agentsam_tool_capabilities');
   assert.equal(JSON.parse(plugin.config_json).tool_source, 'v_agentsam_tools_runtime');
   const registeredCapabilities = JSON.parse(plugin.capabilities_json);

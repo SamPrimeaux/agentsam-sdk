@@ -9,15 +9,22 @@ const ORIGIN = 'https://rc.example.test';
 const RES = ORIGIN + '/mcp';
 const CB = 'https://app.example.test/cb';
 
-// Hosted production shapes (copied from the live schema), plus the real 1458 migration.
+// Hosted production shapes (copied from the live schema), plus the account-binding and RC ownership migrations.
 const HOSTED_DDL = `
 CREATE TABLE oauth_state_nonces (id TEXT PRIMARY KEY,tenant_id TEXT,user_id TEXT,provider TEXT NOT NULL,state_hash TEXT NOT NULL,code_verifier_encrypted TEXT,redirect_after TEXT,metadata_json TEXT,expires_at INTEGER NOT NULL,consumed_at INTEGER,created_at INTEGER);
-CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'human', email TEXT UNIQUE, display_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
+CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'human', email TEXT UNIQUE, display_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', plan TEXT NOT NULL DEFAULT 'free', timezone TEXT NOT NULL DEFAULT 'America/Chicago', meta_json TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
 CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT, default_account_id TEXT);
 CREATE TABLE account_memberships (account_id TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active');
 CREATE TABLE identity_oauth_resources (id TEXT PRIMARY KEY NOT NULL, audience TEXT NOT NULL UNIQUE, resource_type TEXT NOT NULL DEFAULT 'mcp', display_name TEXT NOT NULL, description TEXT, logo_url TEXT, homepage_url TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE identity_oauth_scopes (scope TEXT PRIMARY KEY NOT NULL, label TEXT NOT NULL, description TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'general', sensitivity TEXT NOT NULL DEFAULT 'normal' CHECK (sensitivity IN ('normal','elevated','sensitive')), is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)), sort_order INTEGER NOT NULL DEFAULT 50, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE identity_oauth_resource_scopes (resource_id TEXT NOT NULL, scope TEXT NOT NULL, required INTEGER NOT NULL DEFAULT 0 CHECK (required IN (0,1)), sort_order INTEGER NOT NULL DEFAULT 50, PRIMARY KEY (resource_id, scope), FOREIGN KEY (resource_id) REFERENCES identity_oauth_resources(id) ON DELETE CASCADE, FOREIGN KEY (scope) REFERENCES identity_oauth_scopes(scope) ON DELETE CASCADE);
+CREATE TABLE agentsam_plugins (id TEXT PRIMARY KEY, plugin_key TEXT NOT NULL UNIQUE, oauth_connect_url TEXT, metadata_json TEXT NOT NULL DEFAULT '{}', updated_at INTEGER);
+CREATE TABLE agentsam_plugin_installations (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, plugin_id TEXT NOT NULL, enabled INTEGER NOT NULL, setup_status TEXT NOT NULL, config_json TEXT NOT NULL DEFAULT '{}', updated_at INTEGER);
+CREATE TABLE agentsam_plugin_oauth_grants (id TEXT PRIMARY KEY, installation_id TEXT NOT NULL, revoked_at INTEGER);
+CREATE TABLE agentsam_plugin_oauth_states (plugin_id TEXT NOT NULL, account_id TEXT NOT NULL, client_id TEXT NOT NULL, consumed_at INTEGER);
+INSERT INTO agentsam_plugins(id,plugin_key,oauth_connect_url,metadata_json,updated_at)
+  VALUES ('plg_rc','agentsam-rc','https://agentsam.inneranimalmedia.com/oauth/mcp/connect',
+    '{"connect_label":"Connect AgentSam","connect_url":"https://agentsam.inneranimalmedia.com/oauth/mcp/connect","docs_url":"https://agentsam.inneranimalmedia.com/oauth/mcp/connect"}',0);
 CREATE TABLE oauth_clients (id TEXT PRIMARY KEY DEFAULT ('oac_' || lower(hex(randomblob(8)))), client_id TEXT UNIQUE NOT NULL DEFAULT ('iam_' || lower(hex(randomblob(12)))), client_secret_hash TEXT NOT NULL, name TEXT NOT NULL, display_name TEXT NOT NULL, description TEXT DEFAULT NULL, owner_account_id TEXT NOT NULL, tenant_id TEXT NOT NULL, redirect_uris TEXT NOT NULL DEFAULT '[]', allowed_scopes TEXT NOT NULL DEFAULT '["iam:profile","iam:workspaces"]', grant_types TEXT NOT NULL DEFAULT '["authorization_code","refresh_token"]', token_endpoint_auth_method TEXT NOT NULL DEFAULT 'client_secret_basic' CHECK(token_endpoint_auth_method IN ('client_secret_basic','client_secret_post','none')), client_type TEXT NOT NULL DEFAULT 'confidential' CHECK(client_type IN ('confidential','public')), is_active INTEGER NOT NULL DEFAULT 1, is_first_party INTEGER NOT NULL DEFAULT 0, requires_pkce INTEGER NOT NULL DEFAULT 1, logo_url TEXT, homepage_url TEXT, privacy_policy_url TEXT, terms_url TEXT, created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()), last_used_at INTEGER, total_authorizations INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE oauth_authorizations (id TEXT PRIMARY KEY DEFAULT ('oaa_' || lower(hex(randomblob(8)))), client_id TEXT NOT NULL, user_id TEXT NOT NULL, tenant_id TEXT NOT NULL, workspace_id TEXT, redirect_uri TEXT NOT NULL, scope TEXT NOT NULL DEFAULT '', state TEXT NOT NULL, code_challenge TEXT NOT NULL, code_challenge_method TEXT NOT NULL DEFAULT 'S256' CHECK (code_challenge_method IN ('S256', 'plain')), status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'denied', 'expired')), expires_at INTEGER NOT NULL, approved_at INTEGER, denied_at INTEGER, authorization_code_hash TEXT, metadata_json TEXT DEFAULT '{}', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
 CREATE TABLE oauth_client_grants (account_id TEXT NOT NULL REFERENCES accounts(id), client_id TEXT NOT NULL REFERENCES oauth_clients(id), status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')), granted_scopes_json TEXT NOT NULL DEFAULT '[]', authorized_at_unix INTEGER NOT NULL DEFAULT (unixepoch()), last_authorized_at_unix INTEGER, revoked_at_unix INTEGER, metadata_json TEXT DEFAULT '{}', PRIMARY KEY (account_id, client_id));
@@ -34,8 +41,8 @@ async function build() {
   sqlite.exec(HOSTED_DDL);
   const t = Math.floor(Date.now() / 1000);
   sqlite.exec(fs.readFileSync(new URL('../migrations/1458_oauth_authorizations_expand.sql', import.meta.url), 'utf8'));
+  sqlite.exec(fs.readFileSync(new URL('../migrations/1460_agentsam_rc_oauth_tenant_retirement.sql', import.meta.url), 'utf8'));
   sqlite.prepare(`INSERT INTO accounts (id,display_name,email) VALUES ('acct_a','A','a@x.test')`).run();
-  sqlite.prepare(`INSERT INTO accounts (id,display_name,email) VALUES ('system_dcr','DCR','dcr@x.test')`).run();
   sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('user_a','a@x.test','acct_a')`).run();
   sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('user_b','b@x.test','acct_a')`).run();
   sqlite.prepare(`INSERT INTO account_memberships (account_id,user_id,status) VALUES ('acct_a','user_a','active')`).run();
@@ -46,7 +53,7 @@ async function build() {
   });
   const db = d1(sqlite);
   const store = createHostedOAuthStore(db, {
-    dcrOwner: { accountId: 'system_dcr', tenantId: 'tenant_x' }, dcrClientIdPrefix: 'agentsam_dcr_',
+    dcrOwner: { accountId: 'system_dcr' }, dcrClientIdPrefix: 'agentsam_dcr_',
   });
   const sessions = new Map([['sess_a', { id: 'user_a', email: 'a@x.test' }], ['sess_b', { id: 'user_b', email: 'b@x.test' }]]);
   const rc = await createAgentSamRcServer({
@@ -90,6 +97,9 @@ test('hosted adapter: full lifecycle over account-owned oauth_* tables with no p
   assert.equal(a.account_id, 'acct_a'); assert.equal(a.resource_id, 'res_rc'); assert.equal(a.user_id, 'user_a');
   assert.equal(a.client_pk, sqlite.prepare('SELECT id FROM oauth_clients WHERE client_id=?').get(reg.client_id).id);
   assert.equal(a.authorization_code_hash, null, 'code consumed');
+  assert.equal(sqlite.prepare('PRAGMA table_info(oauth_clients)').all().some(row => row.name === 'tenant_id'), false);
+  assert.equal(sqlite.prepare('PRAGMA table_info(oauth_authorizations)').all().some(row => row.name === 'tenant_id'), false);
+  assert.equal(sqlite.prepare('SELECT owner_account_id FROM oauth_clients WHERE client_id=?').get(reg.client_id).owner_account_id, 'system_dcr');
   assert.equal(sqlite.prepare('SELECT audience FROM oauth_access_tokens').get().audience, RES);
   assert.equal(sqlite.prepare("SELECT status FROM oauth_client_grants WHERE account_id='acct_a'").get().status, 'active');
   assert.equal(sqlite.prepare("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'identity_oauth_clients' OR name LIKE 'identity_oauth_access%'").get().n, 0, 'no duplicate portable tables');

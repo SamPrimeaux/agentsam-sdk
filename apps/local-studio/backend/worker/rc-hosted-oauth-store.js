@@ -23,7 +23,7 @@ export function createHostedOAuthStore(db, {
   dcrOwner, dcrClientIdPrefix,
 } = {}) {
   if (!db || typeof db.prepare !== 'function') throw new Error('hosted_oauth_store_requires_d1');
-  if (!dcrOwner?.accountId || !dcrOwner?.tenantId) throw new Error('hosted_oauth_store_requires_dcrOwner');
+  if (!dcrOwner?.accountId) throw new Error('hosted_oauth_store_requires_dcrOwnerAccount');
   if (!dcrClientIdPrefix) throw new Error('hosted_oauth_store_requires_dcrClientIdPrefix');
   const registry = createPortableOAuthStore(db); // resource + scope registry are the same canonical tables
 
@@ -57,11 +57,11 @@ export function createHostedOAuthStore(db, {
     /** Dynamic registration: public, PKCE-only, owned by the configured system registrant. */
     insertClient: (c) => q(db,
       `INSERT INTO oauth_clients
-         (id, client_id, client_secret_hash, name, display_name, owner_account_id, tenant_id, redirect_uris,
+         (id, client_id, client_secret_hash, name, display_name, owner_account_id, redirect_uris,
           allowed_scopes, grant_types, token_endpoint_auth_method, client_type, is_active, is_first_party,
           requires_pkce, created_at, updated_at)
-       VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, 'none', 'public', 1, 0, 1, ?, ?)`,
-      c.id, c.client_id, c.name, c.name, dcrOwner.accountId, dcrOwner.tenantId, c.redirect_uris_json,
+       VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, 'none', 'public', 1, 0, 1, ?, ?)`,
+      c.id, c.client_id, c.name, c.name, dcrOwner.accountId, c.redirect_uris_json,
       JSON.stringify(split(c.registered_scope)), c.grant_types_json, c.now, c.now).run(),
 
     // CIMD documents are not persisted by the hosted adapter: it is not advertised there.
@@ -78,17 +78,14 @@ export function createHostedOAuthStore(db, {
     },
 
     async insertCode(c) {
-      // Hosted auth_users carry no tenant: the deployment's registrant tenant satisfies the legacy
-      // NOT NULL column. Ownership is account_id, never this value.
-      const tenant = dcrOwner.tenantId;
       const meta = JSON.stringify({ ...(c.nonce ? { nonce: c.nonce } : {}), ...(c.auth_time ? { auth_time: c.auth_time } : {}) });
       const r = await q(db,
         `INSERT INTO oauth_authorizations
-           (id, client_id, user_id, tenant_id, redirect_uri, scope, state, code_challenge, code_challenge_method, status,
+           (id, client_id, user_id, redirect_uri, scope, state, code_challenge, code_challenge_method, status,
             expires_at, approved_at, authorization_code_hash, metadata_json, created_at, updated_at, account_id, client_pk, resource_id)
-         SELECT ?, c.client_id, ?, ?, ?, ?, '', ?, 'S256', 'approved', ?, ?, ?, ?, ?, ?, ?, c.id, ?
+         SELECT ?, c.client_id, ?, ?, ?, '', ?, 'S256', 'approved', ?, ?, ?, ?, ?, ?, ?, c.id, ?
            FROM oauth_clients c WHERE c.client_id = ?`,
-        `oaa_${rand()}`, c.user_id, tenant, c.redirect_uri, JSON.parse(c.scopes_json).join(' '),
+        `oaa_${rand()}`, c.user_id, c.redirect_uri, JSON.parse(c.scopes_json).join(' '),
         c.code_challenge, c.expires_at, c.now, c.code_hash, meta, c.now, c.now, c.account_id, c.resource_id, c.client_id).run();
       if (!(r.meta?.changes > 0)) throw new Error('hosted_oauth_store_unknown_client');
     },

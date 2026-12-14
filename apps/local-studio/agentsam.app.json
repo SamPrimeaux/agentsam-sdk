@@ -36,7 +36,6 @@
       "plugin_key": "agentsam-rc",
       "oauth": {
         "registrant_account_id": "system_dcr",
-        "registrant_tenant_id": "tenant_inneranimalmedia",
         "client_id_prefix": "agentsam_dcr_",
         "issuer_key_store": "vault-encrypted-d1"
       }

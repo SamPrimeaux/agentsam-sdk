@@ -43,7 +43,7 @@ function setDefinition(sqlite,m,id=pluginId){
     JSON.stringify({identity_mode:m.identity_mode,standard_mcp:m.standard_mcp,first_party:m.first_party,
       publisher_icon_url:m.publisher_icon_url}),id);
 }
-function dbFixture({installationEnabled=1}={}) {
+function dbFixture({installationEnabled=1,userDisabled=installationEnabled===0}={}) {
   const sqlite=new DatabaseSync(':memory:');
   for(const file of ['0001_agentsam_plugin_runtime.sql','0022_agentsam_plugin_registry.sql','0023_agentsam_plugin_install_health.sql','20261202_plugin_built_in_and_categories.sql'])
     sqlite.exec(readFileSync(new URL('../../../migrations/d1/'+file,import.meta.url),'utf8'));
@@ -76,9 +76,11 @@ function dbFixture({installationEnabled=1}={}) {
   sqlite.prepare('INSERT INTO agentsam_capabilities(capability_key,domain,verb,description,is_mutating,is_active) VALUES (?,?,?,?,?,?)')
     .run('cloudflare.api.execute','cloudflare','execute','Execute Cloudflare API operations',1,1);
   setDefinition(sqlite,metadata);
-  sqlite.prepare(`INSERT INTO agentsam_plugin_installations(account_id,plugin_id,instance_key,enabled,composer_visible)
-    VALUES (?,?,'catalog-v1',?,0)`).run(accountId,pluginId,installationEnabled);
   sqlite.exec(readFileSync(new URL('../backend/migrations/1438_agentsam_plugin_oauth_unification.sql',import.meta.url),'utf8'));
+  // A plugin installation created after 1438 starts unconfigured without inferring user intent
+  // from enabled=0. Only explicit user actions set config_json.user_disabled.
+  sqlite.prepare(`INSERT INTO agentsam_plugin_installations(account_id,plugin_id,instance_key,enabled,composer_visible,config_json)
+    VALUES (?,?,'catalog-v1',?,0,?)`).run(accountId,pluginId,installationEnabled,JSON.stringify(userDisabled?{user_disabled:1}:{}));
   const DB={
     prepare(sql){
       const stmt=sqlite.prepare(sql);
@@ -217,6 +219,20 @@ test('OAuth preserves an explicitly disabled plugin installation',async()=>{
     ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.get_context',fetcher),
     /plugin_oauth_not_connected/
   );
+  sqlite.close();
+});
+
+test('OAuth enables a default-unconfigured installation after successful authorization',async()=>{
+  const {DB,sqlite}=dbFixture({installationEnabled:0,userDisabled:false});
+  const env=envFor(DB);const {fetcher}=mockFetcher();
+  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const state=new URL(started.authorize_url).searchParams.get('state');
+  await completePluginOAuth(env,new Request('https://agentsam.inneranimalmedia.com/api/plugins/oauth/callback?code=default-install&state='+state),fetcher);
+  const installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
+  assert.equal(installed.setup_status,'connected');
+  assert.equal(installed.enabled,1);
+  assert.equal(JSON.parse(installed.config_json).user_disabled,undefined);
+  await ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.get_context',fetcher);
   sqlite.close();
 });
 
