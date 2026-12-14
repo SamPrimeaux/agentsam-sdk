@@ -430,7 +430,7 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
           0
         )=1 THEN 'disabled' ELSE 'connected' END,
-        health_status='healthy',last_health_at=unixepoch(),last_healthy_at=unixepoch(),
+        health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'healthy' END,last_health_at=unixepoch(),last_healthy_at=unixepoch(),
         consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
         WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1' AND ${stateGuard}`).bind(
         pending.plugin_id,pending.account_id,stateHash,pending.account_id,pending.plugin_id

@@ -478,7 +478,7 @@ export async function savePluginOAuthGrant(env, input = {}) {
              CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
              0
            )=1 THEN 'disabled' ELSE 'connected' END,
-         resource_scope_json=?,health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,
+         resource_scope_json=?,health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'unknown' END,last_health_at=NULL,last_healthy_at=NULL,
          consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=?
      WHERE id=? AND account_id=? AND plugin_id=?`,
   ).bind(
@@ -523,7 +523,7 @@ export async function markPluginOAuthGrantRefreshSuccess(env, grant) {
     `UPDATE agentsam_plugin_installations
      SET health_status='unknown',last_error_code=NULL,last_error_message=NULL,
          consecutive_failures=0,updated_at=?
-     WHERE id=? AND account_id=?`,
+     WHERE id=? AND account_id=? AND setup_status<>'disabled'`,
   ).bind(timestamp,grant.installation_id,grant.account_id).run();
 }
 
@@ -539,7 +539,7 @@ export async function markPluginOAuthGrantRefreshFailure(env, grant, code, optio
   await env.DB.prepare(
     `UPDATE agentsam_plugin_installations
      SET health_status=?,last_error_code=?,last_error_message=?,consecutive_failures=COALESCE(consecutive_failures,0)+1,updated_at=?
-     WHERE id=? AND account_id=?`,
+     WHERE id=? AND account_id=? AND setup_status<>'disabled'`,
   ).bind(
     options.authError === false ? 'degraded' : 'auth_error',
     errorCode,

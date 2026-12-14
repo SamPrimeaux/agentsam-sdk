@@ -124,6 +124,9 @@ export async function removeCustomMcp(env, accountId, pluginId) {
  */
 export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, source = 'manual') {
   const installed = await getOwnedCatalogPlugin(env.DB, accountId, pluginId);
+  if (installed.setup_status === 'disabled') {
+    return { pluginId, status: 'disabled', latencyMs: null, toolCount: null, errorCode: null };
+  }
   const started = Math.floor(Date.now() / 1000);
   const t0 = Date.now();
   let status = 'healthy', code = null, toolCount = null;
@@ -143,8 +146,8 @@ export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, 
         last_healthy_at=CASE WHEN ?='healthy' THEN unixepoch() ELSE last_healthy_at END,
         consecutive_failures=CASE WHEN ?='healthy' THEN 0 ELSE consecutive_failures+1 END,
         last_error_code=?,last_error_message=NULL,updated_at=unixepoch()
-        WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1'`)
-        .bind(status, status, status, code, pluginId, accountId),
+        WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1' AND setup_status<>'disabled' AND id=?`)
+        .bind(status, status, status, code, pluginId, accountId, installed.installation_id),
       env.DB.prepare(`INSERT INTO agentsam_plugin_health_checks (plugin_id,plugin_key,account_id,environment,check_kind,
         check_source,status,started_at,completed_at,latency_ms,error_code,details_json)
         VALUES (?,?,?,'production','mcp_ping',?,?,?,unixepoch(),?,?,?)`)
