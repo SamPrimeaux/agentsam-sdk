@@ -27,7 +27,7 @@ test('fresh oauth-server install binds account and resource, registration method
   assert.ok(cols(db, 'identity_oauth_clients').includes('registration_method'));
   assert.deepEqual(cols(db, 'identity_oauth_authorization_codes').filter((c) => ['nonce', 'auth_time'].includes(c)).sort(), ['auth_time', 'nonce']);
   assert.ok(!cols(db, 'identity_oauth_access_tokens').includes('nonce'));
-  assert.equal(db.prepare(`SELECT value FROM identity_schema_meta WHERE key='pack_oauth_server'`).get().value, '2');
+  assert.equal(db.prepare(`SELECT value FROM identity_schema_meta WHERE key='pack_oauth_server'`).get().value, '3');
 });
 
 test('registration method is constrained and defaults to static', async () => {

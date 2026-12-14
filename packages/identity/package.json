@@ -14,6 +14,10 @@
   "main": "./src/index.js",
   "exports": {
     "./oauth/oidc-service": "./src/oauth/oidc-service.js",
+    "./oauth/authorization-server": "./src/oauth/authorization-server.js",
+    "./oauth/client-registration": "./src/oauth/client-registration.js",
+    "./oauth/oauth-store": "./src/oauth/oauth-store.js",
+    "./oauth/oauth-error": "./src/oauth/oauth-error.js",
     ".": "./src/index.js",
     "./provider-contract": "./src/provider-contract.js",
     "./providers": "./src/providers/index.js",

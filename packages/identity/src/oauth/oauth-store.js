@@ -1,0 +1,89 @@
+/**
+ * Portable OAuth persistence over the existing identity.oauth-server tables.
+ * Targets the D1 binding shape (prepare().bind().first()/all()/run()); SQLite hosts wrap their
+ * driver in that shape. No application, tenant or deployment knowledge lives here.
+ *
+ * Single-use and rotation invariants are enforced by ONE conditional UPDATE ... RETURNING each,
+ * so concurrent redemptions cannot both win.
+ */
+const q = (db, sql, ...params) => db.prepare(sql).bind(...params);
+
+export function createPortableOAuthStore(db) {
+  if (!db || typeof db.prepare !== 'function') throw new Error('oauth_store_requires_d1_shaped_db');
+  return Object.freeze({
+    getClient: (clientId) => q(db, 'SELECT * FROM identity_oauth_clients WHERE client_id = ?', clientId).first(),
+
+    insertClient: (c) => q(db,
+      `INSERT INTO identity_oauth_clients
+         (id, client_id, name, redirect_uris_json, grant_types_json, token_endpoint_auth_method,
+          registration_method, registered_scope, metadata_expires_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'none', ?, ?, ?, ?, ?)`,
+      c.id, c.client_id, c.name, c.redirect_uris_json, c.grant_types_json,
+      c.registration_method, c.registered_scope ?? null, c.metadata_expires_at ?? null, c.now, c.now).run(),
+
+    /** Refresh a CIMD client in place. Never touches static or DCR clients. */
+    refreshCimdClient: (c) => q(db,
+      `UPDATE identity_oauth_clients
+          SET name = ?, redirect_uris_json = ?, grant_types_json = ?, registered_scope = ?,
+              metadata_expires_at = ?, updated_at = ?
+        WHERE client_id = ? AND registration_method = 'cimd'`,
+      c.name, c.redirect_uris_json, c.grant_types_json, c.registered_scope ?? null,
+      c.metadata_expires_at, c.now, c.client_id).run(),
+
+    getResourceByAudience: (audience) => q(db, 'SELECT id, audience, is_active FROM identity_oauth_resources WHERE audience = ?', audience).first(),
+    getResourceById: (id) => q(db, 'SELECT id, audience, is_active FROM identity_oauth_resources WHERE id = ?', id).first(),
+    async listResourceScopes(resourceId) {
+      const r = await q(db,
+        `SELECT rs.scope AS scope, rs.required AS required
+           FROM identity_oauth_resource_scopes rs
+           JOIN identity_oauth_scopes s ON s.scope = rs.scope AND s.is_active = 1
+          WHERE rs.resource_id = ? ORDER BY rs.sort_order, rs.scope`, resourceId).all();
+      return r.results || [];
+    },
+
+    insertGrant: (g) => q(db,
+      `INSERT INTO identity_oauth_grants (id, client_id, user_id, scopes_json, created_at, account_id, resource_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`, g.id, g.client_id, g.user_id, g.scopes_json, g.now, g.account_id, g.resource_id).run(),
+
+    insertCode: (c) => q(db,
+      `INSERT INTO identity_oauth_authorization_codes
+         (code_hash, client_id, user_id, redirect_uri, scopes_json, code_challenge, code_challenge_method,
+          expires_at, created_at, account_id, resource_id, nonce, auth_time)
+       VALUES (?, ?, ?, ?, ?, ?, 'S256', ?, ?, ?, ?, ?, ?)`,
+      c.code_hash, c.client_id, c.user_id, c.redirect_uri, c.scopes_json, c.code_challenge,
+      c.expires_at, c.now, c.account_id, c.resource_id, c.nonce ?? null, c.auth_time ?? null).run(),
+
+    /** Atomic single-use redemption: exactly one caller gets the row. */
+    redeemCode: (codeHash, now) => q(db,
+      `UPDATE identity_oauth_authorization_codes
+          SET consumed_at = ?
+        WHERE code_hash = ? AND consumed_at IS NULL AND expires_at > ?
+        RETURNING *`, now, codeHash, now).first(),
+
+    insertAccessToken: (t) => q(db,
+      `INSERT INTO identity_oauth_access_tokens
+         (token_hash, client_id, user_id, scopes_json, expires_at, created_at, account_id, resource_id, family_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      t.token_hash, t.client_id, t.user_id, t.scopes_json, t.expires_at, t.now, t.account_id, t.resource_id, t.family_id).run(),
+    getAccessToken: (hash) => q(db, 'SELECT * FROM identity_oauth_access_tokens WHERE token_hash = ?', hash).first(),
+
+    insertRefreshToken: (t) => q(db,
+      `INSERT INTO identity_oauth_refresh_tokens
+         (token_hash, client_id, user_id, scopes_json, expires_at, created_at, account_id, resource_id, family_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      t.token_hash, t.client_id, t.user_id, t.scopes_json, t.expires_at, t.now, t.account_id, t.resource_id, t.family_id).run(),
+    getRefreshToken: (hash) => q(db, 'SELECT * FROM identity_oauth_refresh_tokens WHERE token_hash = ?', hash).first(),
+
+    /** Atomic rotation: only a live, never-rotated token can be rotated, once. */
+    rotateRefreshToken: (hash, now) => q(db,
+      `UPDATE identity_oauth_refresh_tokens
+          SET rotated_at = ?
+        WHERE token_hash = ? AND rotated_at IS NULL AND revoked_at IS NULL AND expires_at > ?
+        RETURNING *`, now, hash, now).first(),
+
+    async revokeFamily(familyId, now) {
+      await q(db, 'UPDATE identity_oauth_refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL', now, familyId).run();
+      await q(db, 'UPDATE identity_oauth_access_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL', now, familyId).run();
+    },
+  });
+}

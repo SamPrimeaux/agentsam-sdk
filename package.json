@@ -6,6 +6,10 @@
   "main": "./src/index.js",
   "exports": {
     "./identity/oauth/oidc-service": "./packages/identity/src/oauth/oidc-service.js",
+    "./identity/oauth/authorization-server": "./packages/identity/src/oauth/authorization-server.js",
+    "./identity/oauth/client-registration": "./packages/identity/src/oauth/client-registration.js",
+    "./identity/oauth/oauth-store": "./packages/identity/src/oauth/oauth-store.js",
+    "./identity/oauth/oauth-error": "./packages/identity/src/oauth/oauth-error.js",
     ".": "./src/index.js",
     "./git-context": "./packages/agentsam-repository/src/git-context.js",
     "./bridge-client": "./src/lib/bridge-client.js",

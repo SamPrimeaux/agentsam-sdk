@@ -2,7 +2,7 @@
   "$schema": "https://schemas.inneranimalmedia.com/packages/agentsam-protocol/v1/database.agentsam.schema-pack.v1.schema.json",
   "schema": "agentsam.schema-pack.v1",
   "id": "agentsam.identity",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "pack_family": "agentsam.identity",
   "components": [
     "identity.core",
@@ -43,7 +43,8 @@
       "identity.oauth-server": [
         "003_identity_oauth_server.sql",
         "004_identity_oauth_consent_catalog.sql",
-        "010_identity_oauth_authorization_binding.sql"
+        "010_identity_oauth_authorization_binding.sql",
+        "011_identity_oauth_token_families.sql"
       ],
       "identity.account-security": [
         "006_identity_account_security.sql"
@@ -64,7 +65,8 @@
     "optional_after_core": [
       "003_identity_oauth_server.sql",
       "004_identity_oauth_consent_catalog.sql",
-      "010_identity_oauth_authorization_binding.sql"
+      "010_identity_oauth_authorization_binding.sql",
+      "011_identity_oauth_token_families.sql"
     ],
     "apply_order_upgrade_v2_account_security": [
       "006_identity_account_security.sql"
@@ -80,6 +82,9 @@
     ],
     "apply_order_upgrade_oauth_server_binding": [
       "010_identity_oauth_authorization_binding.sql"
+    ],
+    "apply_order_upgrade_oauth_token_families": [
+      "011_identity_oauth_token_families.sql"
     ]
   },
   "tables": {

@@ -46,6 +46,7 @@ function listPortableMigrationFiles(opts = {}) {
     files.push('003_identity_oauth_server.sql');
     files.push('004_identity_oauth_consent_catalog.sql');
     files.push('010_identity_oauth_authorization_binding.sql');
+    files.push('011_identity_oauth_token_families.sql');
   }
   return files;
 }
