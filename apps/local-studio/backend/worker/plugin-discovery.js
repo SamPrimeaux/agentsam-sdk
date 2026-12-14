@@ -117,7 +117,7 @@ export function projectPlatformPluginDefinitions(rows, tools = []) {
       docsUrl:link(metadata?.docs_url),
       installed:installedCount>0,
       enabled:Number(row.enabled)===1,
-      setupStatus:row.setup_status||'not_installed',
+      setupStatus:row.setup_status||row.fallback_setup_status||(installedCount>0?'unconfigured':'not_installed'),
       surface:isStage?'side_stage':metadata?.app?'app':'integration',
       // 'declared' is NOT the same as a verified executable tool or healthy connection.
       readiness:tools.some(tool=>tool.plugin_key===row.plugin_key)?'tools_registered':'definition_only',
@@ -142,6 +142,7 @@ export async function listCatalogForAccount(env, accountId) {
            SUM(CASE WHEN i.id IS NOT NULL THEN 1 ELSE 0 END) AS installations,
            MAX(CASE WHEN i.enabled=1 THEN 1 ELSE 0 END) AS enabled,
            MAX(CASE WHEN i.enabled=1 THEN i.setup_status ELSE NULL END) AS setup_status,
+           MAX(i.setup_status) AS fallback_setup_status,
            MAX(i.health_status) AS health_status,
            MAX(i.last_health_at) AS last_health_at
     FROM agentsam_plugins p

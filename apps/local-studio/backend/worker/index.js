@@ -1696,8 +1696,8 @@ export default {
       origin: url.origin, env, routes: mcpRoutes, context: mcpContext, productContext: rcProductContext,
     });
     mcpContext.mcpFetch = mcpFetch;
-    // Declared RC public issuer routes fail closed until configured and active.
-    // The legacy in-app dispatch adapter is separate from this public HTTP boundary.
+    // Public RC issuer routes and in-process MCP requests share the product handler.
+    // Only local MCP paths the RC product does not own fall through to the legacy adapter.
     const rcProductResponse = await handleAgentSamRcProduct(request, env, rcProductContext);
     if (rcProductResponse) return rcProductResponse;
     const mcpServerResponse = await handleAgentSamRcMcpServer(request, env, mcpContext);

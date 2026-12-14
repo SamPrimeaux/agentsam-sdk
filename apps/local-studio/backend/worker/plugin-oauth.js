@@ -404,6 +404,10 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
       );
     }
     statements.push(env.DB.prepare(`UPDATE agentsam_plugin_installations SET
+        enabled=CASE WHEN COALESCE(
+          CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
+          0
+        )=1 THEN 0 ELSE 1 END,
         setup_status=CASE WHEN COALESCE(
           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
           0

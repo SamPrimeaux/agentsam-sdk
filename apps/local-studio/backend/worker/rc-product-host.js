@@ -57,8 +57,29 @@ async function isMember(db, actorId, accountId) {
 }
 
 function configured(env) {
-  return Boolean(CONFIG.registrant_account_id && CONFIG.registrant_tenant_id && CONFIG.client_id_prefix
+  return Boolean(CONFIG.registrant_account_id && CONFIG.client_id_prefix
     && CONFIG.issuer_key_store === 'vault-encrypted-d1' && clean(env.VAULT_MASTER_KEY));
+}
+
+/** Require the account-owned hosted schema before serving any RC OAuth route. */
+export async function isAccountOwnedOAuthSchemaReady(db) {
+  if (!db || typeof db.prepare !== 'function') return false;
+  const [schema, registrant] = await Promise.all([
+    db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name IN ('oauth_clients', 'oauth_authorizations')").all(),
+    db.prepare("SELECT id FROM accounts WHERE id = ? AND type = 'system' AND status = 'active' LIMIT 1")
+      .bind(CONFIG.registrant_account_id).first(),
+  ]);
+  const ddl = new Map((schema?.results || []).map((row) => [String(row.name || ''), String(row.sql || '')]));
+  const has = (sql, column) => sql.includes(column);
+  const clients = ddl.get('oauth_clients') || '';
+  const authorizations = ddl.get('oauth_authorizations') || '';
+  return Boolean(registrant)
+    && has(clients, 'owner_account_id')
+    && !has(clients, 'tenant_id')
+    && has(authorizations, 'account_id')
+    && has(authorizations, 'client_pk')
+    && has(authorizations, 'resource_id')
+    && !has(authorizations, 'tenant_id');
 }
 
 async function build(env, origin, { readSession, loginPath }, key, consentKey) {
@@ -66,7 +87,7 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
   return createAgentSamRcServer({
     issuer: origin, resource: `${origin}/mcp`,
     store: createHostedOAuthStore(env.DB, {
-      dcrOwner: { accountId: CONFIG.registrant_account_id, tenantId: CONFIG.registrant_tenant_id },
+      dcrOwner: { accountId: CONFIG.registrant_account_id },
       dcrClientIdPrefix: CONFIG.client_id_prefix,
     }),
     dcrClientIdPrefix: CONFIG.client_id_prefix,
@@ -110,9 +131,10 @@ export async function handleAgentSamRcProduct(request, env, ctx) {
   // legacy token exchange on missing configuration, inactive resource, or error.
   if (!env?.DB || !configured(env)) return unavailable('host_not_configured');
   try {
+    if (!await isAccountOwnedOAuthSchemaReady(env.DB)) return unavailable('account_owned_oauth_schema_pending');
     const origin = url.origin;
     const store = createHostedOAuthStore(env.DB, {
-      dcrOwner: { accountId: CONFIG.registrant_account_id, tenantId: CONFIG.registrant_tenant_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
+      dcrOwner: { accountId: CONFIG.registrant_account_id }, dcrClientIdPrefix: CONFIG.client_id_prefix,
     });
     const resource = await store.getResourceByAudience(`${origin}/mcp`);
     if (!resource) return unavailable('resource_not_registered');

@@ -203,10 +203,8 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
     oauth_authorization_server_metadata_url: urls.authorizationServerMetadata,
     oauth_protected_resource_metadata_url: urls.resourceMetadata,
     connect_label: 'Connect AgentSam',
-    connect_url: urls.connect,
     scope_source: 'agentsam_tool_capabilities',
     tool_source: 'v_agentsam_tools_runtime',
-    docs_url: urls.connect,
   });
   const capabilityKeys = JSON.stringify(capabilities.map((row) => row.capability_key));
   const description = 'Connect an MCP client to AgentSam. Available tools and permissions are determined dynamically by the account’s registered tools, active capabilities and execution policy.';
@@ -218,16 +216,16 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
        endpoint_url,transport,auth_type,oauth_connect_url,capabilities_json,tool_lanes_json,config_json,metadata_json,
        health_strategy,sort_priority)
       VALUES (?,'connections','1.0.0','agentsam','mcp','developer-tools','AgentSam Remote Control','Remote Control',?,
-        ?,'remote_jsonrpc','oauth',?,?,?,?,?,'mcp_ping',5)`)
-      .bind(STUDIO_MCP_IDENTITY.plugin_key, description, urls.resource, urls.connect, capabilityKeys,
+        ?,'remote_jsonrpc','oauth',NULL,?,?,?,?,'mcp_ping',5)`)
+      .bind(STUDIO_MCP_IDENTITY.plugin_key, description, urls.resource, capabilityKeys,
         JSON.stringify(toolLanes), config, metadata).run();
   } else {
     await db.prepare(`UPDATE agentsam_plugins SET
       display_name='AgentSam Remote Control',short_name='Remote Control',description=?,
-      endpoint_url=?,transport='remote_jsonrpc',auth_type='oauth',oauth_connect_url=?,
+      endpoint_url=?,transport='remote_jsonrpc',auth_type='oauth',oauth_connect_url=NULL,
       capabilities_json=?,tool_lanes_json=?,config_json=?,metadata_json=?,health_strategy='mcp_ping',
       updated_at=unixepoch() WHERE id=?`)
-      .bind(description, urls.resource, urls.connect, capabilityKeys, JSON.stringify(toolLanes), config, metadata, existing.id).run();
+      .bind(description, urls.resource, capabilityKeys, JSON.stringify(toolLanes), config, metadata, existing.id).run();
   }
   const plugin = await db.prepare('SELECT id FROM agentsam_plugins WHERE plugin_key=? LIMIT 1')
     .bind(STUDIO_MCP_IDENTITY.plugin_key).first();

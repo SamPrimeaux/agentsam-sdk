@@ -19,9 +19,9 @@ This document defines the storage boundaries used by AgentSam SDK and Local Stud
 
 ### Inbound OAuth (AgentSam is the authorization server)
 
-External clients such as MCP clients, CLI clients and first-party apps authorize against AgentSam. The hosted InnerAnimalMedia MCP/authorization service owns the `oauth_*` tables. `oauth_clients.owner_account_id` owns client registration; authorization and token rows identify the account/client/audience and token family. The SDK should consume the resulting authenticated account/session context and should not create another inbound OAuth database.
+External clients such as MCP clients, CLI clients and first-party apps authorize against AgentSam Remote Control. The issuer is hosted by Local Studio (`rc-product-host.js`); its adapter (`rc-hosted-oauth-store.js`) uses the existing hosted `oauth_*` tables plus the canonical `identity_oauth_resources` and `identity_oauth_scopes` registries. This is not a call into the legacy InnerAnimalMedia authorization server and does not create a second set of identity tables. `oauth_clients.owner_account_id` owns client registration; `oauth_authorizations.account_id` owns the authorization; `user_id` identifies the approving actor. Tenant identity is not part of the RC ownership or authorization contract.
 
-The current hosted schema includes legacy `user_id` and `tenant_id` fields on `oauth_authorizations`, while access/refresh token rows use `account_id`. The mapping between those fields must be made explicit in the owning authorization-server repository before any schema rewrite. Do not infer that `user_id` is an account ID or backfill it by string equality.
+Migration `1458_oauth_authorizations_expand.sql` added explicit `account_id`, `client_pk` and `resource_id` bindings while retaining `user_id` as the actor. The production backfill has account ownership for all 260 existing authorization rows; four unresolved `client_pk` values and 18 unresolved `resource_id` values remain nullable rather than being guessed. Migration `1460_agentsam_rc_oauth_tenant_retirement.sql` removes the obsolete mandatory `tenant_id` columns from `oauth_clients` and `oauth_authorizations`, preserving `owner_account_id`, `account_id`, `user_id` and existing token relationships.
 
 ### Outbound OAuth to a remote MCP plugin
 
@@ -45,16 +45,17 @@ Cloudflare's domain plugins intentionally share one Cloudflare account grant bec
 
 `packages/identity/migrations/sqlite/003_identity_oauth_server.sql` defines the optional portable `identity_oauth_*` pack for products that issue OAuth tokens themselves. It is not a rename migration for the hosted `oauth_*` tables. Hosted D1 and portable SQLite have different schemas and require an explicit adapter/contract if a customer product chooses to issue OAuth tokens. Do not apply the optional portable pack to the hosted business D1 as a second competing authorization server.
 
-## Inbound OAuth migration contract (authorization-server repository)
+## Inbound OAuth contract
 
-The hosted authorization-server migration must be owned and shipped by the repository that implements the OAuth endpoints, not by the SDK. Its safe sequence is:
+The AgentSam RC issuer and its persistence adapter ship together in Local Studio. The operational contract is:
 
-1. Add an explicit nullable `account_id` to `oauth_authorizations` while retaining `user_id` as the approving member/actor and `tenant_id` as legacy context until their semantics are verified.
-2. Backfill `account_id` through the authoritative user-to-account membership relationship and the authorization's recorded tenant context. Do not equate `user_id`, `tenant_id`, `workspace_id` and `account_id` by string equality.
-3. Report mapped, ambiguous and unmapped rows separately. Keep ambiguous authorizations readable under the legacy path; do not guess an owner.
-4. Validate that every access/refresh token's `account_id`, `client_id` and `authorization_id` agree with its authorization and registered client. Validate audience and scope snapshots as well.
-5. Dual-write or adapt reads before making the new ownership field mandatory. Revoke tokens by client, authorization and refresh-token family without crossing account boundaries.
-6. Only after all 254 authorization rows and their token families reconcile should the service remove legacy ownership dependencies. Keep the SDK consuming the authenticated account principal/service contract rather than querying OAuth tables directly.
+1. DCR clients are registered in the existing `oauth_clients` table and owned by `owner_account_id` (the configured system registrant account).
+2. User authorization records are stored in the existing `oauth_authorizations` table with `account_id` for the authorized account and `user_id` for the authenticated actor.
+3. `client_pk` references the internal `oauth_clients.id`; `client_id` remains the public protocol identifier. `resource_id` binds the authorization to the protected resource.
+4. `tenant_id` is not required, written, read, or used as an authorization fallback. Migration 1460 retires it from both client and authorization tables.
+5. In-process MCP DCR/authorization requests and public issuer routes dispatch through the same `handleAgentSamRcProduct` implementation. Only paths the RC product does not own may fall through to the legacy Local Studio MCP dispatcher.
+6. Authorization-code single use, PKCE, account membership, audience, granted scopes, refresh-token rotation and family revocation remain enforced by the portable RC authorization server over the existing hosted tables.
+7. The catalog does not advertise the retired `/oauth/mcp/connect` URL. Local Studio starts the OAuth flow through its internal route. Successful authorization enables the installation unless the user explicitly set `config_json.user_disabled=1`; a default unconfigured row is not mistaken for a user-disabled plugin.
 
 ## Migration rules
 
@@ -62,7 +63,7 @@ The hosted authorization-server migration must be owned and shipped by the repos
 2. Keep inbound OAuth client/token lifecycle separate from outbound provider credentials and outbound plugin grants.
 3. Keep ownership account-scoped. Plugin OAuth grants belong to one `agentsam_plugin_installations` row (`installation_id` is unique); the grant also records `account_id` and `plugin_id`, which the store verifies against that installation. Provider-account identity and granted scopes remain explicit on the grant. Inbound tokens retain their separate client, authorization and audience context.
 4. Revoke/disable only the selected plugin or provider connection. Do not cascade a plugin disconnect into another plugin or an unrelated provider connection.
-5. Before a migration, enumerate live code consumers, row counts, active grants, refresh-token families and account mappings. Never drop a table merely because one repository has no references; inbound OAuth is owned by the separate authorization-server service.
+5. For a targeted migration, verify the affected code consumers, relevant production constraints and the records whose ownership is changing. A full-schema inventory is not a prerequisite for repairing a known broken lifecycle. Never drop unrelated tables or registries as part of a focused repair.
 6. Schema changes must be additive/backward-compatible until the owning service has migrated, tested, and switched all reads/writes.
 
 ## Historical audit evidence (2026-12-05; before plugin OAuth migrations 1438/1440)
@@ -72,7 +73,7 @@ The counts below are a dated production snapshot from before migrations `1438` a
 - Production D1 contains 34 active `oauth_clients`, 254 approved `oauth_authorizations`, 171 `oauth_access_tokens`, and 171 `oauth_refresh_tokens`. At audit time there were 15 non-revoked/unexpired access tokens and 40 non-revoked, unexpired, unused refresh tokens. These are live records, not dead tables.
 - Production D1 contains 3 `agentsam_plugin_oauth_grants`, 19 `agentsam_plugin_oauth_states`, and 28 `user_oauth_tokens` at audit time. All three plugin grants and all 19 plugin states resolve to canonical plugin rows; no orphan plugin IDs were found. All 19 states were expired (5 remained unconsumed), and no state used the malformed `agentsam-rc` key. No token or credential values are included here.
 - The SDK repository has no source-code references to the deprecated `mcp_workspace_tokens` table. Production still contains 65 rows, including 24 currently active rows, so this table must not be dropped until the separate MCP server and deployed clients are audited and those active credentials are migrated or revoked deliberately.
-- The SDK checkout contains the outbound plugin OAuth broker and provider connector flows. A repository-wide search found no hosted inbound `oauth_clients`/`oauth_authorizations`/`oauth_access_tokens`/`oauth_refresh_tokens` runtime consumer in this checkout; those tables are owned by the separate MCP/authorization-server service.
-- The production `oauth_authorizations` table has `user_id` and `tenant_id`; token tables have `account_id`. This is an integration contract to reconcile in the owning service, not a safe-to-assume identity equivalence.
+- At the time of this 2026-12-05 snapshot, the SDK checkout contained the outbound plugin OAuth broker but no hosted inbound OAuth consumer. That ownership assumption was superseded on 2026-12-14: AgentSam RC's inbound issuer and hosted adapter now live in Local Studio, as documented above.
+- At the time of the 2026-12-05 audit, `oauth_authorizations` still required `tenant_id` while token tables used `account_id`. This legacy contract is superseded by the account-owned RC issuer and migration 1460; `user_id` remains the authenticated actor and is not treated as an account ID.
 - Migration `1430_agentsam_remote_control_registry.sql` used the plugin key `agentsam-rc` as an `agentsam_plugin_oauth_states.plugin_id` for any in-flight legacy states. That column stores the canonical `agentsam_plugins.id` (`plg_…`). Migration 1433 repairs only that exact value; production currently has zero rows with the bad value.
 - Cloudflare currently has eight domain-plugin installations reporting `auth_error` against one inactive Local Studio Cloudflare credential (`ACCESS_EXPIRED_NO_REFRESH`). The credential still has an encrypted refresh token, so the connector recovery path can attempt provider-verified refresh; no token was read or modified during this audit.
