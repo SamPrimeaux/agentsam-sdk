@@ -1,0 +1,64 @@
+{
+  "id": "wf_sample_content_launch_plan",
+  "workflowKey": "content-launch-plan",
+  "revision": 1,
+  "scopeType": "account",
+  "displayName": "Content brief → launch plan",
+  "description": "Turn a rough campaign brief into a structured, reviewable launch plan.",
+  "lifecycle": "draft",
+  "entryNodeKey": "extract-brief",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "brief": { "type": "string", "description": "The campaign or product brief." },
+      "audience": { "type": "string" },
+      "launchDate": { "type": "string" }
+    },
+    "required": ["brief"]
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "positioning": { "type": "object" },
+      "launchPlan": { "type": "object" }
+    }
+  },
+  "nodes": [
+    {
+      "id": "wfn_extract_brief",
+      "nodeKey": "extract-brief",
+      "kind": "agent",
+      "title": "Extract the brief",
+      "description": "Identify the audience, offer, goals, constraints, and open questions.",
+      "config": {
+        "system_prompt": "Analyze the supplied campaign brief. Return structured JSON with: audience, offer, primary_goal, supporting_goals, constraints, required_assets, key_messages, and open_questions. Do not invent missing facts; list them as open questions."
+      },
+      "ui": { "position": { "x": 80, "y": 120 } }
+    },
+    {
+      "id": "wfn_draft_plan",
+      "nodeKey": "draft-plan",
+      "kind": "agent",
+      "title": "Build the launch plan",
+      "description": "Turn the extracted brief into an actionable sequence of work.",
+      "config": {
+        "system_prompt": "Using the structured brief from the previous step, create a practical launch plan. Return JSON with: positioning_summary, channel_plan, asset_checklist, launch_sequence, measurement_plan, risks, and decisions_needed. Make assumptions explicit and keep the plan proportional to the brief."
+      },
+      "ui": { "position": { "x": 450, "y": 120 } }
+    },
+    {
+      "id": "wfn_return_plan",
+      "nodeKey": "return-plan",
+      "kind": "output",
+      "title": "Return the plan",
+      "description": "Expose the structured launch plan as the workflow result.",
+      "config": { "result_path": "draft-plan" },
+      "ui": { "position": { "x": 820, "y": 120 } }
+    }
+  ],
+  "edges": [
+    { "id": "wfe_extract_draft", "fromNodeKey": "extract-brief", "toNodeKey": "draft-plan", "conditionType": "always", "priority": 0, "ui": {} },
+    { "id": "wfe_draft_return", "fromNodeKey": "draft-plan", "toNodeKey": "return-plan", "conditionType": "always", "priority": 0, "ui": {} }
+  ],
+  "metadata": { "origin": "workflow-lab-sample", "executionMode": "local-dry-run" }
+}
