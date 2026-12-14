@@ -502,3 +502,20 @@ test('GitHub App sync verifies a disabled provider grant without enabling GitHub
   assert.equal(row.consecutive_failures, 0);
   assert.equal(JSON.parse(row.resource_scope_json).github_app_installations[0].id, APP_INSTALLATION_ID);
 });
+
+test('GitHub App repository access remains blocked when provider tools are disabled', async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled' WHERE id=?")
+    .run(PLUGIN_INSTALLATION_ID);
+  const pair = keys();
+  const env = environment(DB, pair.privateKey);
+  const { fetchImpl, calls } = fetcherFor({ publicKey: pair.publicKey });
+  await assert.rejects(
+    resolveGitHubAppInstallationAccess(env, ACCOUNT_ID, 'SamPrimeaux', fetchImpl, {
+      userAccessToken: USER_ACCESS_TOKEN,
+    }),
+    error => error?.code === 'github_plugin_installation_missing',
+  );
+  assert.equal(calls.length, 0, 'disabled GitHub tools must not reach GitHub APIs');
+});
