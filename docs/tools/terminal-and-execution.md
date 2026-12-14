@@ -1,29 +1,24 @@
 # Terminal & Execution
 
-Running shell/Python/Node commands — on the user's own Mac, the always-on cloud desk, or an isolated sandbox — plus container batch exec and Code Mode.
+Tools for executing commands on an explicitly selected, authorized runtime. The execution lane is independent of the provider, transport and machine substrate. This is the portable contract; a specific deployment may expose only a subset of supported adapters.
 
-**6 tools** in this domain.
+| Tool | Responsibility |
+| --- | --- |
+| `agentsam_terminal_local` | Execute a command on the account-selected local machine. A remote MCP client can reach that machine through its authorized connection; "local" does not mean the MCP server's filesystem. |
+| `agentsam_terminal_remote` | Execute a command on the account-selected remote runtime. A cloud VM is one possible target, not the default provider. |
+| `agentsam_terminal_sandbox` | Execute in a selected isolated environment. Do not substitute an ordinary local or remote runtime. |
+| `agentsam_container_exec` | Execute an operation in an explicitly selected container, independently of agent profile creation. |
+| `agentsam_code_interpreter` | Execute supported Python analysis and transformation operations in its configured execution environment. |
+| `codemode` | Orchestrate registered, authorized tools through the configured isolated Code Mode executor. |
 
-## `container.exec` (1)
+## Selection and authorization
 
-- **`agentsam_container_exec`** (Container Batch Exec) — Execute a non-interactive shell command in the explicitly selected Cloudflare MY_CONTAINER sandbox. _risk: high_
+- Local, remote and sandbox describe execution lanes, not fixed hosts, vendors or protocols.
+- A connection ID identifies a concrete account-authorized connection. An explicit selection must either reach that connection using its registered adapter or fail clearly.
+- Runtime selection, transport, capability grants and approval policy remain separate. No cross-lane fallback is permitted.
+- A successful connection or health probe is not proof of command execution. Return the actual resolved connection and execution receipt.
+- ExecOS, agentsamd and other supported adapters are interchangeable only where explicitly configured and authorized; adapter support varies by product.
+- A device tunnel is one supported transport, not a requirement for all local executions.
+- Tool availability and argument schemas are provided by the selected host's authorized catalog. The lane descriptions above do not grant permission or certify the deployed implementation.
 
-## `runtime.codemode` (1)
-
-- **`codemode`** (Code Mode) — Run JavaScript that orchestrates IAM catalog tools inside an isolated Worker sandbox (env.LOADER).
-
-## `terminal` (1)
-
-- **`agentsam_code_interpreter`** (Code interpreter (Python crunch)) — Execute Python for calculations, data transformation, analysis, and generated files on the current local execution host. _never used_
-
-## `terminal.execute` (1)
-
-- **`agentsam_terminal_sandbox`** (Terminal Sandbox) — Isolated cloud shell in a CF Container sandbox (MY_CONTAINER). Use for experiment zones (zone_slug: engineer, architect, cms, specialist) and disposable builds. For persistent operator repo state on the cloud desk prefer agentsam_terminal_remote; for your own machine use agentsam_terminal_local. _risk: high_
-
-## `terminal.local` (1)
-
-- **`agentsam_terminal_local`** (Terminal Local) — Run a shell command on the signed-in user's own machine via their provisioned device tunnel. Requires Settings → Terminal device setup. Not for cloud VM — use agentsam_terminal_remote when away from desk, or agentsam_terminal_sandbox for an isolated cloud shell. Do not use shell for file edits when fs_edit_file / agentsam_github_patch can do it — shell bypasses exact-match and diff guarantees. _risk: high, ★ heavily used (311 calls)_
-
-## `terminal.remote` (1)
-
-- **`agentsam_terminal_remote`** (Terminal Remote) — Run a shell command on the platform cloud desk (always-on VM). Primary lane for ChatGPT/Claude connectors and phone when the desk machine is asleep — git, wrangler worker-only, sparse repo clones. Prefer this over sandbox for persistent operator repo state. _risk: high, ★ heavily used (129 calls)_
+See [AgentSam Remote Control](../agentsam-remote-control/README.md) for the device-side setup and current deployment limitations.
