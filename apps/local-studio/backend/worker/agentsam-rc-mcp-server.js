@@ -561,8 +561,6 @@ async function handleConnect(request, urls) {
 }
 
 async function handleMcp(request, env, urls, ctx) {
-  const origin = request.headers.get('origin');
-  if (origin && origin !== urls.issuer) return json({ error: 'origin_not_allowed' }, 403);
   const unauthorized = () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401,
     headers: { 'content-type': 'application/json', ...NO_STORE, 'www-authenticate': `Bearer resource_metadata="${urls.resourceMetadata}"` } });
   const bearer = (request.headers.get('authorization') || '').match(/^Bearer\s+(\S+)$/i)?.[1];
