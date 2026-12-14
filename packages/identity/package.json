@@ -13,6 +13,8 @@
   },
   "main": "./src/index.js",
   "exports": {
+    "./oauth/issuer-keys": "./src/oauth/issuer-keys.js",
+    "./oauth/consent-state": "./src/oauth/consent-state.js",
     "./oauth/oidc-service": "./src/oauth/oidc-service.js",
     "./oauth/authorization-server": "./src/oauth/authorization-server.js",
     "./oauth/client-registration": "./src/oauth/client-registration.js",

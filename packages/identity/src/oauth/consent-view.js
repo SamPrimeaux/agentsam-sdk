@@ -109,6 +109,7 @@ export function buildOAuthConsentView(input = {}) {
     client,
     scopes,
     signedInEmail: nullable(input.signedInEmail ?? input.signed_in_email),
+    authorizedAccount: nullable(input.authorizedAccount),
     authorization: Object.freeze({
       id: nullable(input.authorization?.id),
       expiresAt: input.authorization?.expiresAt ?? input.authorization?.expires_at ?? null,
@@ -371,6 +372,7 @@ export function renderOAuthConsentHtml(viewInput, options = {}) {
         ? `<p class="consent-signed-in">Signed in as <b>${escapeHtml(view.signedInEmail)}</b></p>`
         : ''}
 
+      ${view.authorizedAccount ? `<p class="consent-signed-in">Authorizing account <b>${escapeHtml(view.authorizedAccount)}</b></p>` : ''}
       <p class="consent-section-label">Access requested</p>
       <ul class="consent-scopes">${scopes || '<li class="consent-scope"><span class="consent-scope-dot"></span><span class="consent-scope-copy"><strong>No additional scopes</strong></span></li>'}</ul>
 

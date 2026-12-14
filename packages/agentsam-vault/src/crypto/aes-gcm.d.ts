@@ -53,3 +53,5 @@ export function probeVaultSecret(
   packedB64: string,
   aad: string,
 ): Promise<{ "v1-aad": boolean; "hkdf-noaad": boolean }>;
+
+export function deriveVaultPurposeKey(rawMasterKey: string, options: { context: string; purpose: string; algorithm: 'HMAC' | 'AES-GCM' }): Promise<CryptoKey>;

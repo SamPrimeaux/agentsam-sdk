@@ -167,3 +167,22 @@ export function createHostedOAuthStore(db, {
     },
   });
 }
+
+/** Hosted compatibility adapter for the existing one-use OAuth state table. */
+export function createHostedConsentStateStore(db) {
+  const provider = 'identity.consent.v1';
+  return Object.freeze({
+    issue: ({ digest, issuer, actorId, expiresAt, now }) => q(db,
+      `INSERT INTO oauth_state_nonces (id,user_id,provider,state_hash,metadata_json,expires_at,created_at)
+       VALUES (?,?,?,?,?,?,?)`,
+      'consent_' + digest, actorId, provider, digest, JSON.stringify({ issuer }), expiresAt, now).run(),
+    async consume({ digest, issuer, actorId, now }) {
+      return Boolean(await q(db,
+        `UPDATE oauth_state_nonces SET consumed_at = ?
+          WHERE id = ? AND provider = ? AND state_hash = ? AND user_id = ?
+            AND metadata_json = ? AND consumed_at IS NULL AND expires_at > ?
+          RETURNING id`,
+        now, 'consent_' + digest, provider, digest, actorId, JSON.stringify({ issuer }), now).first());
+    },
+  });
+}

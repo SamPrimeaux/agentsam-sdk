@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { createHostedOAuthStore } from './rc-hosted-oauth-store.js';
+import { createHostedOAuthStore, createHostedConsentStateStore } from './rc-hosted-oauth-store.js';
 import { createAgentSamRcServer, generateRcSigningKey } from '../../../../src/mcp/server/rc/index.js';
 
 const ORIGIN = 'https://rc.example.test';
@@ -11,6 +11,7 @@ const CB = 'https://app.example.test/cb';
 
 // Hosted production shapes (copied from the live schema), plus the real 1458 migration.
 const HOSTED_DDL = `
+CREATE TABLE oauth_state_nonces (id TEXT PRIMARY KEY,tenant_id TEXT,user_id TEXT,provider TEXT NOT NULL,state_hash TEXT NOT NULL,code_verifier_encrypted TEXT,redirect_after TEXT,metadata_json TEXT,expires_at INTEGER NOT NULL,consumed_at INTEGER,created_at INTEGER);
 CREATE TABLE accounts (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'human', email TEXT UNIQUE, display_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', created_at INTEGER NOT NULL DEFAULT (unixepoch()), updated_at INTEGER NOT NULL DEFAULT (unixepoch()));
 CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT, default_account_id TEXT);
 CREATE TABLE account_memberships (account_id TEXT NOT NULL, user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active');
@@ -49,7 +50,7 @@ async function build() {
   });
   const sessions = new Map([['sess_a', { id: 'user_a', email: 'a@x.test' }], ['sess_b', { id: 'user_b', email: 'b@x.test' }]]);
   const rc = await createAgentSamRcServer({
-    issuer: ORIGIN, resource: RES, store, signingKey: await generateRcSigningKey({ kid: 'k' }), consentSecret: 'h'.repeat(48),
+    issuer: ORIGIN, resource: RES, store, signingKey: await generateRcSigningKey({ kid: 'k' }), consentSecret: 'h'.repeat(48), consentStateStore: createHostedConsentStateStore(db),
     dcrClientIdPrefix: 'agentsam_dcr_',
     authorizeAccount: async ({ actorId, accountId }) => !!(await db.prepare(`SELECT 1 AS ok FROM account_memberships WHERE user_id = ? AND account_id = ? AND status = 'active'`).bind(actorId, accountId).first()),
     sessions: { sessionFromRequest: async (req) => { const m = /sid=([^;]+)/.exec(req.headers.get('cookie') || ''); const user = m && sessions.get(m[1]); return user ? { user, sessionId: m[1] } : null; } },

@@ -59,7 +59,7 @@ async function build({ cimd = false } = {}) {
   });
   sessions.set('sess_a', { id: 'user_a', email: 'user_a@x.test', account: 'acct_a' });
   sessions.set('sess_b', { id: 'user_b', email: 'user_b@x.test', account: 'acct_a' }); // user_b is NOT a member of acct_a
-  return { rc, sqlite, members, calls };
+  return { rc, sqlite, members, calls, sessions };
 }
 
 const req = (rc, path, init) => rc.fetch(new Request(ORIGIN + path, init));
@@ -185,4 +185,15 @@ test('refresh rotation and revocation work through the product endpoints', async
   const next = await r.json();
   assert.equal((await post('/oauth/mcp/token', { grant_type: 'refresh_token', client_id: t.client_id, refresh_token: t.refresh_token, resource: RES })).status, 400, 'replay refused');
   assert.equal((await rpc(rc, next.access_token, 'tools/list', {})).status, 401, 'replay revoked the family');
+});
+
+test('consent cannot authorize twice or after the selected account changes', async () => {
+  const { rc, members, sessions } = await build();
+  const c = await connect(rc, { scope:'openid terminal.read' });
+  const results = await Promise.all([consent(rc,c),consent(rc,c)]);
+  assert.deepEqual(results.map(r=>r.status).sort(), [302,400]);
+  const changed = await connect(rc, { scope:'openid terminal.read' });
+  members.add('user_a:acct_b');
+  sessions.get('sess_a').account = 'acct_b';
+  assert.equal((await consent(rc,changed)).status,403);
 });
