@@ -517,6 +517,34 @@ test("an exact installation snapshot maps a delivery with no account object", as
   assert.equal(sqlite.prepare("SELECT account_id FROM agentsam_webhook_events WHERE event_id=?").get("delivery-snapshot").account_id, ACCOUNT_ID);
 });
 
+test("an App installation snapshot maps signed deliveries while provider tools remain disabled", async t => {
+  const { sqlite, DB } = fixture();
+  t.after(() => sqlite.close());
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='disabled' WHERE id='pinst_github_test'").run();
+  const body = JSON.stringify({
+    installation: { id: APP_INSTALLATION_ID, app_id: Number(APP_ID) },
+    repository: { id: 1, full_name: "SamPrimeaux/agentsam-sdk" },
+  });
+  const response = await handleGitHubAppWebhook(
+    webhookRequest("push", "delivery-disabled-provider", body, await signBody(body)),
+    webhookEnv(DB),
+  );
+  assert.equal(response.status, 202);
+  const event = sqlite.prepare(
+    "SELECT account_id,webhook_id,status,error_code FROM agentsam_webhook_events WHERE event_id=?",
+  ).get("delivery-disabled-provider");
+  assert.equal(event.account_id, ACCOUNT_ID);
+  assert.equal(event.webhook_id, WEBHOOK_ID);
+  assert.equal(event.status, "ignored");
+  assert.equal(event.error_code, "github_event_consumer_not_configured");
+  const plugin = sqlite.prepare(
+    "SELECT enabled,setup_status,health_status FROM agentsam_plugin_installations WHERE id='pinst_github_test'",
+  ).get();
+  assert.equal(plugin.enabled, 0);
+  assert.equal(plugin.setup_status, "disabled");
+  assert.equal(plugin.health_status, "disabled");
+});
+
 test("a failed delivery can be replayed once through the existing receiver", async t => {
   const { sqlite, DB } = fixture();
   t.after(() => sqlite.close());
