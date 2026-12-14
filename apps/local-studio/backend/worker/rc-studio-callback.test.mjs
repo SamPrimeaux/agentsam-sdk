@@ -22,8 +22,9 @@ test('a fresh RC callback reaches the canonical token POST before discovery and 
     const state = 's'.repeat(43), verifier = 'v'.repeat(43);
     const stateHash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(state))).toString('base64url');
     sqlite.prepare("INSERT INTO agentsam_plugins(id,plugin_key,provider_key,plugin_kind,auth_type) VALUES ('plg_rc','agentsam-rc','agentsam','mcp','oauth')").run();
+    sqlite.prepare("INSERT INTO agentsam_plugin_installations(id,account_id,plugin_id,instance_key,enabled,setup_status) VALUES ('pinst_rc','au_test','plg_rc','catalog-v1',1,'configured')").run();
     await savePluginOAuthState(env, {
-      stateHash, accountId: 'au_test', pluginId: 'plg_rc', providerKey: 'agentsam', clientId: 'agentsam_dcr_test',
+      stateHash, accountId: 'au_test', pluginId: 'plg_rc', installationId: 'pinst_rc', providerKey: 'agentsam', clientId: 'agentsam_dcr_test',
       verifier, payload: statePayload, scopes: ['terminal.read'], resourceUrl: pending.resource_url,
       redirectUri: callback, flowKind: 'remote_plugin',
     });
