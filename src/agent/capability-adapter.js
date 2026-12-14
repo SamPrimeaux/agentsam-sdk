@@ -164,7 +164,7 @@ export function createCapabilityAdapter({ handlers = {}, reasoner, projectRoot =
       if(MCP_D1_TOOLS.includes(id) && !d1Bridge.available)
         return {readiness:'unavailable',reason:d1Bridge.reason||'mcp_d1_connection_not_configured',next:d1Bridge.next||null};
       if(MCP_D1_TOOLS.includes(id) && !executable.has(id))
-        return {readiness:'unavailable',reason:'mcp_d1_write_scope_missing',next:'agentsam mcp connect inneranimalmedia --write'};
+        return {readiness:'unavailable',reason:'mcp_d1_write_scope_missing',next:'Authorize the required write operation on the selected database connection.'};
       if(MCP_D1_TOOLS.includes(id))
         return {readiness:d1Bridge.readiness||'unverified',reason:d1Bridge.reason||'remote_mcp_connection_not_probed',next:d1Bridge.next||null};
       if(id==='cloudflare.d1.schema')return {readiness:'unverified',reason:'remote_credentials_not_probed',next:'agentsam db sources'};

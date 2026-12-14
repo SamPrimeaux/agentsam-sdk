@@ -195,7 +195,7 @@ function renderHelp(options = {}) {
     agentsam mcp serve-workspace <root> --workspace-id <id> --connection-id <id>
     agentsam mcp add <name> [--client <client>|all] [--url <url>] [--token <token>]
     agentsam mcp add browsermcp --client agentsam  Local Chrome extension MCP (Node 20+)
-    agentsam mcp connect inneranimalmedia [--write]     Authorize resource-scoped MCP via existing IAM PKCE
+    agentsam mcp connect inneranimalmedia [--write]     Built-in IAM compatibility connection (not required for other MCP integrations)
     agentsam mcp list [--catalog|--bundles] [--json]
     agentsam mcp status [<name>] [--json]
     agentsam mcp tools <name> [--json]

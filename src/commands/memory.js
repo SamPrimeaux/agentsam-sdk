@@ -10,7 +10,7 @@ const HELP = [
   'agentsam memory remote doctor [--json]',
   'agentsam memory remote search "query" [--key decision:cms:authority] [--project-id ID] [--json]',
   'agentsam memory remote commit --key decision:cms:authority --title "CMS authority" --file decision.md [--apply] [--json]',
-  'Writes are dry runs unless --apply is supplied. Requires agentsam mcp connect inneranimalmedia.',
+  'Writes are dry runs unless --apply is supplied. The current built-in remote-memory compatibility adapter requires agentsam mcp connect inneranimalmedia.',
 ].join('\n');
 
 function parse(argv) {

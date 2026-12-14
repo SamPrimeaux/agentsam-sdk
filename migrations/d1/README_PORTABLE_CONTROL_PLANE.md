@@ -8,11 +8,24 @@ one migration history.
 |------|---------|
 | 0010_portable_tickets_memory.sql | Account-owned agentsam_tickets + events + agentsam_memory + outbox. account_id + repository_id NOT NULL for portable installs. |
 | 0011_agentsam_skill_v2.sql | Skill identity · metrics · retrieval (3-table redesign). Legacy hosts: rename old -> agentsam_skill_legacy, backfill, verify. |
-| 0012_agentsam_tools_required_seed.sql | Idempotent seed of required tool_key rows for GOAP / multitask. Manifest: registry/tools/required-seed.json. |
+| 0012_agentsam_tools_required_seed.sql | Historical idempotent seed of required tool keys for GOAP / multitask. Its generic active/low-risk/terminal placeholder rows are not authoritative execution policy. Manifest: registry/tools/required-seed.json. |
 | 0018_goap_control_plane_remaster.sql | Additive ticket/event contract remaster: structured goal spec, structured event payloads, workflow/action linkage. No new GOAP table family and no dependency on runtime workspace tables. |
 | migrations/runtime/0002_goap_blackboard_v1.sql | Evolves agentsam_workspace_state after runtime/0001 with blackboard schema identity + CAS revision. |
 | migrations/runtime/0005_agentsam_hooks.sql | Portable automation registry (`owner_id` + scope). Not the notification inbox. |
 | migrations/runtime/0010_agentsam_notifications.sql | Portable inbox (`notifications`) + delivery queue (`notification_outbox`, account-first + optional recipient). Channels include `imessage`. |
+
+## Required tool keys versus executable tools
+
+The UNION ALL list in 0012 selects independent keys; adjacent rows do not imply a relationship. In particular, creating an agent profile does not require container execution. Preserve this historical migration. Before a host makes a required tool callable, reconcile its actual handler, capabilities, account scope, visibility, risk and approval policy against the canonical registry. An unresolved placeholder must not be treated as ready to execute. Audit legacy rows using the exact seed marker rather than updating all terminal handlers:
+
+```sql
+SELECT id, tool_key, handler_type, is_active, risk_level, account_id
+FROM agentsam_tools
+WHERE id LIKE 'ast_req_%'
+  AND description = 'Required AgentSam tool seed · see registry/tools/required-seed.json';
+```
+
+Any corrective migration must preserve valid registered tools and existing references, use the owning deployment's migration sequence, and be validated against its actual schema. The manifest is planning metadata, not an authorization grant.
 
 ## Law
 
