@@ -1,22 +1,43 @@
 .agentsam-shell {
-  --agentsam-mode-plan-accent: #d4ab52;
-  --agentsam-mode-plan-strong: #be9340;
-  --agentsam-mode-debug-accent: #df6670;
-  --agentsam-mode-debug-strong: #c94f5a;
-  --color-background: var(--nav-canvas); --color-foreground: var(--nav-text);
-  --color-card: var(--nav-surface); --color-card-foreground: var(--nav-text);
-  --color-popover: var(--nav-popover); --color-popover-foreground: var(--nav-text);
-  --color-muted: var(--nav-selected); --color-muted-foreground: var(--nav-muted);
-  --color-border: var(--nav-border); --color-accent: var(--nav-accent); --color-accent-foreground: #fff;
-  --color-ring: var(--nav-accent); --color-primary: var(--nav-text); --color-primary-foreground: var(--nav-canvas);
-  --color-secondary: var(--nav-surface); --color-secondary-foreground: var(--nav-text);
-  --color-clay: var(--nav-muted); --color-ink: var(--nav-canvas);
+  /* CMS themes are the sole color authority. These aliases bridge legacy
+     shadcn/Tailwind surfaces to the projected cms_themes semantic roles. */
   --background: var(--nav-canvas); --foreground: var(--nav-text);
   --card: var(--nav-surface); --card-foreground: var(--nav-text);
   --popover: var(--nav-popover); --popover-foreground: var(--nav-text);
-  --muted: var(--nav-selected); --muted-foreground: var(--nav-muted);
-  --border: var(--nav-border); --accent: var(--nav-accent);
-  display: flex; height: 100dvh; overflow: hidden; background: var(--nav-canvas);
+  --muted: var(--nav-hover); --muted-foreground: var(--nav-muted);
+  --border: var(--nav-border); --input: var(--nav-input);
+  --ring: var(--nav-focus); --primary: var(--nav-primary);
+  --primary-foreground: var(--nav-primary-foreground);
+  --secondary: var(--nav-surface); --secondary-foreground: var(--nav-text);
+  --accent: var(--nav-accent); --accent-foreground: var(--nav-accent-foreground);
+  --destructive: var(--nav-danger); --surface: var(--nav-surface);
+  --radius: var(--nav-radius, 10px);
+
+  --color-background: var(--nav-canvas); --color-foreground: var(--nav-text);
+  --color-card: var(--nav-surface); --color-card-foreground: var(--nav-text);
+  --color-popover: var(--nav-popover); --color-popover-foreground: var(--nav-text);
+  --color-primary: var(--nav-primary); --color-primary-foreground: var(--nav-primary-foreground);
+  --color-secondary: var(--nav-surface); --color-secondary-foreground: var(--nav-text);
+  --color-muted: var(--nav-hover); --color-muted-foreground: var(--nav-muted);
+  --color-accent: var(--nav-accent); --color-accent-foreground: var(--nav-accent-foreground);
+  --color-border: var(--nav-border); --color-input: var(--nav-input); --color-ring: var(--nav-focus);
+  --color-destructive: var(--nav-danger); --color-destructive-foreground: var(--nav-danger-foreground);
+  --color-success: var(--nav-success); --color-warning: var(--nav-warning);
+  --color-sidebar: var(--nav-sidebar); --color-sidebar-foreground: var(--nav-text);
+  --color-sidebar-primary: var(--nav-primary); --color-sidebar-primary-foreground: var(--nav-primary-foreground);
+  --color-sidebar-accent: var(--nav-selected); --color-sidebar-accent-foreground: var(--nav-text);
+  --color-sidebar-border: var(--nav-border); --color-sidebar-ring: var(--nav-focus);
+  --color-surface: var(--nav-surface);
+
+  --composer-send-bg: var(--nav-primary);
+  --composer-send-fg: var(--nav-primary-foreground);
+  --composer-send-disabled-bg: var(--nav-hover);
+  --composer-send-disabled-fg: var(--nav-muted);
+  --composer-control-hover: var(--nav-primary-hover);
+  --agentsam-mode-plan-accent: var(--nav-accent);
+  --agentsam-mode-plan-strong: var(--nav-accent-strong);
+  --agentsam-mode-debug-accent: var(--nav-warning);
+  --agentsam-mode-debug-strong: var(--nav-danger);
 }
 .agentsam-main { display: flex; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
 .agentsam-route { flex: 1; min-height: 0; overflow: hidden; }
@@ -30,24 +51,24 @@
 .agentsam-shell [data-agent-composer] { max-width: 1120px; padding: 12px 14px; border: 1px solid var(--nav-border); border-radius: 22px; box-shadow: none; background: var(--nav-surface); }
 .agentsam-shell [data-agent-composer]:focus-within { border-color: color-mix(in srgb, var(--nav-accent) 55%, var(--nav-border)); box-shadow: none; }
 .agentsam-shell [data-agent-composer] textarea { font: 400 16px/24px var(--nav-font); min-height: 48px; }
+.agentsam-shell .as-composer-send-wrap { display:inline-flex; flex:0 0 auto; align-items:center; gap:4px; }
 .agentsam-shell [data-agent-composer] button { flex-shrink: 0; }
 
-/* Composer send/stop — semantic controls tied to --nav-accent */
+/* Composer send/stop — send is always the active CMS theme primary action. */
 .agentsam-shell {
-  --composer-send-bg: var(--nav-accent);
-  --composer-send-fg: #ffffff;
-  --composer-send-disabled-bg: color-mix(in srgb, var(--nav-muted) 28%, var(--nav-surface));
-  --composer-send-disabled-fg: color-mix(in srgb, var(--nav-muted) 85%, var(--nav-text));
-  --composer-control-hover: color-mix(in srgb, var(--nav-accent) 88%, #000);
+  --composer-send-bg: var(--nav-primary);
+  --composer-send-fg: var(--nav-primary-foreground);
+  --composer-send-disabled-bg: var(--nav-hover);
+  --composer-send-disabled-fg: var(--nav-muted);
+  --composer-control-hover: var(--nav-primary-hover, color-mix(in srgb, var(--nav-primary) 90%, var(--nav-text)));
 }
 .agentsam-shell [data-composer-send] {
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  background: var(--composer-send-bg);
-  color: var(--composer-send-fg);
-  opacity: 1;
-  transition: background 120ms ease, transform 100ms ease, opacity 120ms ease;
+  width:36px; height:36px; min-width:36px; min-height:36px; flex:0 0 36px;
+  aspect-ratio:1; display:inline-grid; place-items:center; padding:0;
+  border-radius:999px; background:var(--composer-send-bg); color:var(--composer-send-fg);
+}
+@media (max-width:767px) {
+  .agentsam-shell [data-composer-send] { width:44px; height:44px; min-width:44px; min-height:44px; flex-basis:44px; }
 }
 .agentsam-shell [data-composer-send]:hover:not(:disabled) {
   background: var(--composer-control-hover);
@@ -62,7 +83,7 @@
   cursor: default;
 }
 .agentsam-shell [data-composer-send]:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--nav-accent) 70%, transparent);
+  outline: 2px solid var(--nav-focus);
   outline-offset: 2px;
 }
 .agentsam-shell [data-composer-stop] {
@@ -77,7 +98,7 @@
   background: color-mix(in srgb, var(--nav-accent) 22%, var(--nav-selected));
 }
 .agentsam-shell [data-composer-stop]:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--nav-accent) 70%, transparent);
+  outline: 2px solid var(--nav-focus);
   outline-offset: 2px;
 }
 
@@ -85,7 +106,7 @@
 .agentsam-start-context .as-nav-title, .agentsam-start-context .as-nav-separator, .agentsam-start-context .as-nav-mode-label { display: none; }
 .agentsam-plugin-host { position: relative; width: 100%; max-width: 1120px; margin: 0 auto; }
 .agentsam-plugin-menu {
-  position: absolute; z-index: 120; inset-inline-start: 0; inline-size: min(100%, 36rem); bottom: calc(100% + .5rem);
+  position: absolute; z-index: 120; inset-inline-start: 0; inline-size: 100%; max-inline-size: calc(100vw - 24px); bottom: calc(100% + .5rem);
   max-block-size: var(--agentsam-plugin-menu-max-height, 0px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
   padding: 7px; color: var(--nav-text);
 }
@@ -181,19 +202,19 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--composer-mode-accent) 18%, transparent);
 }
 .agentsam-shell [data-agent-composer] [data-composer-send] {
-  --composer-send-bg: var(--composer-mode-accent-strong);
-  --composer-control-hover: color-mix(in srgb, var(--composer-mode-accent-strong) 84%, #000);
+  --composer-send-bg: var(--nav-primary);
+  --composer-control-hover: var(--nav-primary-hover, color-mix(in srgb, var(--nav-primary) 90%, var(--nav-text)));
 }
 .agentsam-shell [data-agent-composer] [data-composer-send]:disabled {
-  background: color-mix(in srgb, var(--composer-mode-accent) 58%, var(--nav-surface));
-  color: color-mix(in srgb, #fff 82%, var(--composer-mode-accent));
-  opacity: .78;
+  background: var(--composer-send-disabled-bg);
+  color: var(--composer-send-disabled-fg);
+  opacity: 1;
 }
 .agentsam-shell [data-agent-mode-trigger] {
   color: var(--composer-mode-accent);
 }
 
-/* Multitask is intentionally subtle: a slow moving perimeter + send gradient, never a neon HUD. */
+/* Multitask keeps a restrained perimeter accent; the send action remains CMS primary. */
 .agentsam-shell [data-agent-composer][data-agent-mode="multitask"] {
   --composer-mode-accent: var(--agentsam-mode-multitask-accent,var(--nav-accent));
   --composer-mode-accent-strong: var(--agentsam-mode-multitask-strong,var(--nav-accent));
@@ -219,9 +240,9 @@
   z-index: 1;
 }
 .agentsam-shell [data-agent-composer][data-agent-mode="multitask"] [data-composer-send] {
-  background: linear-gradient(120deg, var(--agentsam-mode-agent-accent,var(--nav-accent)), var(--agentsam-mode-multitask-accent,var(--nav-accent)) 38%, var(--agentsam-mode-ask-accent,var(--nav-accent)) 72%, var(--agentsam-mode-plan-accent));
-  background-size: 220% 220%;
-  animation: agentsam-multitask-shift 8s ease-in-out infinite;
+  background: var(--nav-primary);
+  color: var(--nav-primary-foreground);
+  animation: none;
 }
 .agentsam-shell [data-agent-composer][data-agent-mode="multitask"] [data-composer-send]:disabled {
   opacity: .72;
@@ -487,7 +508,7 @@
   gap: 8px;
   padding-top: 4px;
 }
-.agentsam-project-create-error { margin: 0; color: #df6670; font-size: 12px; }
+.agentsam-project-create-error { margin: 0; color: var(--nav-danger); font-size: 12px; }
 @media (max-width: 650px) {
   .agentsam-project-menu { width: min(340px, calc(100vw - 20px)); max-height: min(420px, 64dvh); }
   .agentsam-project-create-dialog { padding: 20px; }
@@ -1230,7 +1251,7 @@
 
 /* Approved streaming capsule: one primary action, same theme accent. */
 .agentsam-shell [data-agent-composer][aria-busy="true"] [data-composer-stop] {
-  background:var(--nav-accent); color:var(--nav-accent-ink,#fff);
+  background:var(--composer-send-bg); color:var(--composer-send-fg);
 }
 @media(max-width:767px){
   .agentsam-page-layout [data-agent-composer][aria-busy="true"] [data-composer-stop],
@@ -1269,7 +1290,8 @@
   .agentsam-shell .agentsam-aux-chat .agentsam-composer-surface:is(.has-draft,:focus-within) textarea{width:100%;flex:0 0 auto;font-size:17px}
   .agentsam-shell .agentsam-aux-chat .agentsam-composer-surface:is(.has-draft,:focus-within) .agentsam-composer-actions{width:100%;flex:0 0 auto;display:flex}
   .agentsam-shell .agentsam-aux-chat :is(.as-composer-dictate,.as-composer-mobile-voice,[data-composer-send],[data-composer-stop],[aria-label="Add tools and plugins"]){width:44px;height:44px;flex-shrink:0}
-  .agentsam-shell .agentsam-aux-chat :is(.as-composer-mobile-voice,[data-composer-send],[data-composer-stop]){background:var(--nav-accent);color:var(--nav-accent-ink,#fff)}
+  .agentsam-shell .agentsam-aux-chat :is([data-composer-send],[data-composer-stop]){background:var(--composer-send-bg);color:var(--composer-send-fg)}
+  .agentsam-shell .agentsam-aux-chat .as-composer-mobile-voice{background:var(--nav-hover);color:var(--nav-text)}
 }
 
 .agentsam-global-mobile-stage-actions{display:none}
@@ -1298,12 +1320,13 @@
 .agentsam-shell .agentsam-plugin-menu{background:var(--nav-popover);border-color:var(--nav-border);box-shadow:0 18px 52px rgb(0 0 0 / 34%),0 2px 8px rgb(0 0 0 / 18%);backdrop-filter:none;-webkit-backdrop-filter:none}
 .agentsam-shell .agentsam-plugin-menu[data-section="root"]{inline-size:min(36rem,100%)}
 .agentsam-shell .agentsam-plugin-menu[data-section="mention"]{inline-size:100%}
-.agentsam-shell .agentsam-composer-surface :is([data-composer-send],[data-composer-stop],.as-composer-mobile-voice){background:var(--nav-accent);color:var(--nav-accent-ink,#fff);border-radius:50%}
+.agentsam-shell .agentsam-composer-surface :is([data-composer-send],[data-composer-stop]){background:var(--composer-send-bg);color:var(--composer-send-fg);border-radius:50%}
+.agentsam-shell .agentsam-composer-surface .as-composer-mobile-voice{background:var(--nav-hover);color:var(--nav-text);border-radius:50%}
 .agentsam-shell .as-sketch-mini-composer{display:flex;align-items:center;gap:4px;border-radius:999px;padding:5px 7px;min-height:54px}
 .agentsam-shell .as-sketch-mini-composer input{min-width:0;flex:1;background:transparent;color:var(--nav-text);font:inherit;border:0;outline:none;padding:8px 4px}
 .agentsam-shell .as-sketch-mini-composer input::placeholder{color:var(--nav-muted)}
 .agentsam-shell .as-sketch-mini-composer button{flex:none;width:40px;height:40px;border-radius:50%;color:var(--nav-text)}
-.agentsam-shell .as-sketch-mini-composer [data-composer-send]{background:var(--nav-accent);color:var(--nav-accent-ink,#fff)}
+.agentsam-shell .as-sketch-mini-composer [data-composer-send]{background:var(--composer-send-bg);color:var(--composer-send-fg)}
 .agentsam-shell .as-sketch-mini-composer [data-composer-send]:disabled{opacity:.45}
 @media(max-width:900px){
  .agentsam-shell .agentsam-composer-shell:not([data-composer-variant="work"]) .agentsam-composer-surface:not(.as-code-composer-surface):not(.has-draft):not(:focus-within):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)){
@@ -1602,9 +1625,10 @@
 .agentsam-shell .as-code-composer-surface .as-model-pill{font-size:15px;color:var(--nav-muted)}
 .agentsam-shell .as-code-composer-surface .as-model-pill .as-model-pill__chevron{display:none}
 @container (max-width: 30rem) {
-  .as-model-pill__text { display: none; }
+  .as-model-pill__text { display: inline-block; max-width: clamp(72px, 28vw, 112px); min-width: 0; }
+  .as-model-pill__chevron { display: none; }
   .as-model-pill__icon { display: inline-block; }
-  .as-model-pill { padding-inline: .5rem; }
+  .as-model-pill { padding-inline: .5rem; gap: .35rem; }
   .as-work-shortcuts { justify-content: space-between; }
   .as-work-shortcuts .as-work-shortcut-label { display: none; }
   .as-work-shortcuts button { min-inline-size: 2.75rem; padding-inline: .5rem; }
@@ -1659,7 +1683,7 @@
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) [aria-label="Add tools and plugins"]:hover{background:color-mix(in srgb,var(--nav-text) 15%,transparent)}
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .as-model-pill{height:36px;padding-inline:10px;background:transparent;font-size:15px;color:var(--nav-muted)}
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) .as-model-pill:hover{color:var(--nav-text);background:color-mix(in srgb,var(--nav-text) 8%,transparent)}
-.agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) :is(.as-composer-dictate,[data-composer-send],[data-composer-stop],.as-composer-send-wrap button){width:40px;height:40px}
+.agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)) :is(.as-composer-dictate,[data-composer-send],[data-composer-stop],.as-composer-send-wrap button){width:40px;height:40px;min-width:40px;min-height:40px;aspect-ratio:1;flex-shrink:0}
 .agentsam-shell .agentsam-composer-shell[data-composer-variant="work"] .as-work-shortcuts{position:relative;z-index:0;width:calc(100% - 28px);margin:-30px 14px 0;padding:34px clamp(.5rem,1.5cqi,.875rem) 4px;border:1px solid color-mix(in srgb,var(--nav-text) 9%,transparent);border-top:0;border-radius:0 0 22px 22px}
 @container (max-width: 28rem) {
   .agentsam-shell .agentsam-composer-shell[data-composer-variant="chat"] .agentsam-composer-surface:not(.has-draft):not(:has(.as-work-mode-indicator)):not(:has(.agentsam-composer-attachments)){grid-template-columns:40px minmax(0,1fr) 40px 40px}
@@ -1749,17 +1773,18 @@
  .agentsam-shell .agentsam-composer-surface textarea { font-size:20px; line-height:26px; }
  .agentsam-shell .agentsam-composer-actions { display:flex; flex-wrap:nowrap; min-width:0; align-items:center; gap:4px; }
  .agentsam-shell .as-model-pill { min-width:0; }
- .agentsam-shell .as-model-pill > span { max-width:80px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
- .agentsam-shell .agentsam-composer-surface :is([data-composer-send],[data-composer-stop],.as-composer-mobile-voice) { width:38px; height:38px; border-radius:50%; background:var(--nav-accent); color:var(--nav-accent-ink,white); }
+ .agentsam-shell .as-model-pill > .as-model-pill__text { max-width:clamp(96px, 28vw, 144px); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+ .agentsam-shell .agentsam-composer-surface :is([data-composer-send],[data-composer-stop]) { width:44px; height:44px; min-width:44px; min-height:44px; flex:0 0 44px; aspect-ratio:1; border-radius:50%; background:var(--composer-send-bg); color:var(--composer-send-fg); }
+ .agentsam-shell .agentsam-composer-surface .as-composer-mobile-voice { width:38px; height:38px; flex:0 0 38px; border-radius:50%; background:var(--nav-hover); color:var(--nav-text); }
  .agentsam-shell .agentsam-page-layout[data-composer-mode="chat"] .agentsam-composer-surface:not(.has-draft):not(:focus-within) { width:100%; min-height:54px; border-radius:27px; padding:4px 7px; }
  .agentsam-shell .agentsam-plugin-menu { background:var(--nav-popover); backdrop-filter:none; -webkit-backdrop-filter:none; }
- .agentsam-shell .agentsam-plugin-menu[data-section="root"] { width:min(340px,calc(100vw - 24px)); min-width:0; max-width:340px; border-radius:14px; padding:8px; max-height:min(450px,var(--agentsam-plugin-menu-max-height,450px)); }
+ .agentsam-shell .agentsam-plugin-menu[data-section="root"] { width:100%; min-width:0; max-width:calc(100vw - 24px); border-radius:14px; padding:8px; max-height:min(450px,var(--agentsam-plugin-menu-max-height,450px)); }
  .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row { min-height:44px; padding:8px 10px; gap:10px; border-radius:8px; }
  .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plus-action-icon { width:30px; height:30px; flex:0 0 30px; border-radius:8px; background:var(--nav-selected); display:grid; place-items:center; }
  .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plus-action-icon svg { width:17px; height:17px; }
  .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy strong { font-size:14px; font-weight:500; white-space:normal; }
  .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row-copy small { display:block; font-size:11px; }
- .agentsam-shell .agentsam-plugin-menu[data-section="mention"] { width:min(420px,calc(100vw - 24px)); border-radius:14px; padding:8px; }
+ .agentsam-shell .agentsam-plugin-menu[data-section="mention"] { width:100%; max-width:calc(100vw - 24px); border-radius:14px; padding:8px; }
  .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row { min-height:44px; border-radius:8px; gap:10px; }
  .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row-copy strong { font-size:14px; }
 }
@@ -1794,7 +1819,8 @@
  .agentsam-shell .agentsam-composer-shell[data-composer-variant="code"] .as-code-composer-surface:not(.has-draft):not(:focus-within):not(:has(.agentsam-composer-attachments)):not(:has(.as-work-mode-indicator)):not([aria-busy="true"]) [aria-label="Add tools and plugins"]{grid-column:1;grid-row:1;width:36px;height:36px;border-radius:50%;background:var(--nav-hover);}
  .agentsam-shell .agentsam-composer-shell[data-composer-variant="code"] .as-code-composer-surface:not(.has-draft):not(:focus-within):not(:has(.agentsam-composer-attachments)):not(:has(.as-work-mode-indicator)):not([aria-busy="true"]) .as-composer-dictate{grid-column:3;grid-row:1;width:36px;height:36px;background:var(--nav-hover);}
  .agentsam-shell .agentsam-composer-shell[data-composer-variant="code"] .as-code-composer-surface:not(.has-draft):not(:focus-within):not(:has(.agentsam-composer-attachments)):not(:has(.as-work-mode-indicator)):not([aria-busy="true"]) .as-composer-send-wrap{grid-column:4;grid-row:1;}
- .agentsam-shell .as-code-composer-surface :is([data-composer-send],[data-composer-stop],.as-composer-mobile-voice){width:36px;height:36px;}
+ .agentsam-shell .as-code-composer-surface :is([data-composer-send],[data-composer-stop]){width:44px;height:44px;min-width:44px;min-height:44px;flex-basis:44px;aspect-ratio:1;}
+ .agentsam-shell .as-code-composer-surface .as-composer-mobile-voice{width:38px;height:38px;flex-basis:38px;}
 }
 
 /* The companion is an action in the conversation chrome, not a status badge. */
@@ -1931,3 +1957,122 @@
     -webkit-backdrop-filter:none; backdrop-filter:none;
   }
 }
+
+
+/* Composer send control: one fixed square hit target across chat and code surfaces. */
+.agentsam-shell :is(.agentsam-composer-surface, .as-code-composer-surface) [data-composer-send] {
+  display: grid;
+  place-items: center;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  aspect-ratio: 1;
+  padding: 0 !important;
+  line-height: 1;
+  border-radius: 50%;
+  background: var(--nav-primary);
+  color: var(--nav-primary-foreground);
+}
+.agentsam-shell :is(.agentsam-composer-surface, .as-code-composer-surface) [data-composer-send] svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+.agentsam-shell :is(.agentsam-composer-surface, .as-code-composer-surface) [data-composer-send]:hover:not(:disabled) {
+  background: var(--nav-primary-hover, color-mix(in srgb, var(--nav-primary) 90%, var(--nav-text)));
+}
+.agentsam-shell :is(.agentsam-composer-surface, .as-code-composer-surface) [data-composer-send]:disabled {
+  background: var(--composer-send-disabled-bg);
+  color: var(--composer-send-disabled-fg);
+}
+.agentsam-shell :is(.agentsam-composer-surface, .as-code-composer-surface) .as-composer-send-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+@media (pointer: coarse), (max-width: 767px) {
+  .agentsam-shell :is(.agentsam-composer-surface, .as-code-composer-surface) [data-composer-send] {
+    flex-basis: 44px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+
+/* CMS theme glass, surface, and menu tokens. */
+.agentsam-shell {
+  --as-glass-fill: var(--glass-fill, var(--nav-surface));
+  --as-glass-fill-strong: var(--glass-fill-strong, var(--nav-popover));
+  --as-glass-edge: var(--glass-stroke, var(--nav-border));
+  --as-glass-hover: var(--glass-hover, var(--nav-hover));
+  --as-glass-active: var(--glass-active, var(--nav-selected));
+  --as-glass-ink: var(--glass-ink, var(--nav-text));
+  --as-glass-ink-muted: var(--glass-ink-muted, var(--nav-muted));
+  --as-glass-shadow: var(--shadow-bubble, 0 16px 40px rgba(0,0,0,.18));
+  --as-popover-shadow: var(--shadow-popover, 0 12px 32px rgba(0,0,0,.16));
+  --as-menu-row-height: var(--menu-row-h, 36px);
+  --as-menu-rows: var(--menu-rows, 7);
+}
+.agentsam-shell .agentsam-composer-surface,
+.agentsam-shell .as-code-composer-surface {
+  background: var(--glass-fill, var(--as-glass-fill));
+  border-color: var(--glass-stroke, var(--as-glass-edge));
+  box-shadow: var(--shadow-bubble, var(--as-glass-shadow));
+  backdrop-filter: blur(var(--blur-lg, 24px)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--blur-lg, 24px)) saturate(145%);
+}
+.agentsam-shell .agentsam-plugin-menu {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  background: var(--glass-fill-strong, var(--as-glass-fill-strong));
+  border-color: var(--glass-stroke, var(--as-glass-edge));
+  box-shadow: var(--shadow-popover, var(--as-popover-shadow));
+  backdrop-filter: blur(var(--blur-md, 18px)) saturate(145%);
+  -webkit-backdrop-filter: blur(var(--blur-md, 18px)) saturate(145%);
+}
+.agentsam-shell .agentsam-plugin-menu[data-section="root"] {
+  max-height: min(calc(var(--menu-rows, 7) * var(--menu-row-h, 36px) + 84px), calc(100dvh - 24px));
+  overflow-y: auto;
+}
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-results,
+.agentsam-shell .agentsam-plugin-menu[data-section="commands"] .agentsam-plugin-results {
+  max-height: min(calc(var(--menu-rows, 7) * var(--menu-row-h, 36px)), calc(100dvh - 160px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.agentsam-shell .agentsam-plugin-menu .agentsam-plugin-row--compact {
+  min-height: var(--menu-row-h, 36px);
+}
+.agentsam-shell .agentsam-plugin-menu .agentsam-plugin-row--compact:hover,
+.agentsam-shell .agentsam-plugin-menu .agentsam-plugin-row--compact[aria-selected="true"] {
+  background: var(--glass-hover, var(--as-glass-hover));
+}
+@media (pointer: coarse) {
+  .agentsam-shell .agentsam-plugin-menu .agentsam-plugin-row--compact { min-height: var(--hit, 44px); }
+}
+
+.agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row--compact,
+.agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row--compact,
+.agentsam-shell .agentsam-plugin-menu[data-section="commands"] .agentsam-plugin-row--compact {
+  min-height: var(--menu-row-h, 36px);
+}
+@media (pointer: coarse) {
+  .agentsam-shell .agentsam-plugin-menu[data-section="root"] .agentsam-plugin-row--compact,
+  .agentsam-shell .agentsam-plugin-menu[data-section="mention"] .agentsam-plugin-row--compact,
+  .agentsam-shell .agentsam-plugin-menu[data-section="commands"] .agentsam-plugin-row--compact {
+    min-height: var(--hit, 44px);
+  }
+}
+
+
+/* Dialog scrims follow the active CMS theme instead of a fixed black overlay. */
+[data-radix-dialog-overlay] { background: var(--scrim, rgba(0,0,0,.46)) !important; }

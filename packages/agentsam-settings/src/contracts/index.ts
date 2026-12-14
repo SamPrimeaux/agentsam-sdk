@@ -439,7 +439,18 @@ export type SettingsTheme = {
   slug?: string;
   themeFamily?: string;
   cssVars?: Record<string, string>;
-  /** Typed design spec (cms_themes tokens/typography/layout/components JSON). */
+  cssUrl?: string | null;
+  cssR2Bucket?: string | null;
+  cssR2Key?: string | null;
+  compiledCssHash?: string | null;
+  monacoTheme?: string;
+  monacoBg?: string;
+  monacoThemeData?: Record<string, unknown> | null;
+  wcagScores?: Record<string, unknown> | null;
+  contrastFlags?: Record<string, unknown> | null;
+  tags?: string[];
+  isDark?: boolean;
+  /** Typed design spec (cms_themes tokens/typography/layout/components/motion JSON). */
   spec?: SettingsThemeSpec | null;
   visibility?: 'public' | 'private';
   accountOwned?: boolean;
@@ -454,8 +465,8 @@ export type SettingsThemeTypeRole = {
   tracking?: string; tone?: "muted"; sample: string; note?: string;
 };
 export type SettingsThemeSpec = {
-  tokens?: Record<string, string>;
-  typography?: { family?: string; scale?: SettingsThemeTypeRole[] };
+  tokens?: Record<string, unknown>;
+  typography?: ({ family?: string; scale?: SettingsThemeTypeRole[] } & Record<string, unknown>);
   layout?: {
     radii?: Array<{ label: string; value: number; note?: string }>;
     spacing?: number[];
@@ -467,6 +478,7 @@ export type SettingsThemeSpec = {
     [key: string]: unknown;
   };
   brand?: Record<string, unknown>;
+  motion?: Record<string, unknown>;
 };
 
 export type SettingsThemeStyle = {

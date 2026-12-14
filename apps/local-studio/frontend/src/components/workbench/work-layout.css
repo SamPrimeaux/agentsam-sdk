@@ -68,7 +68,7 @@
 .work-workspace-gate__error {
   margin: 0;
   font-size: 12px;
-  color: #df6670;
+  color: var(--nav-danger);
 }
 
 .work-workspace-gate__hint code {
@@ -78,8 +78,8 @@
 .work-workspace-gate__sample {
   padding: 8px 10px;
   border-radius: 10px;
-  background: color-mix(in srgb, #d4ab52 16%, transparent);
-  color: #8a6a1f;
+  background: color-mix(in srgb, var(--nav-warning) 16%, transparent);
+  color: var(--nav-warning);
 }
 
 /* Phone: one Work surface at a time; composer stays in the safe bottom band via conversation dock. */

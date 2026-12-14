@@ -1,4 +1,4 @@
-.as-composer-send-wrap{position:relative;display:inline-flex;align-items:center;gap:2px}.as-composer-voice-quick{display:none;position:absolute;right:0;bottom:calc(100% + 8px);white-space:nowrap;padding:7px 10px;border:1px solid var(--nav-border);border-radius:8px;background:var(--nav-popover);color:var(--nav-text);box-shadow:0 8px 26px #0005;font-size:12px}
+.as-composer-send-wrap{position:relative;display:inline-flex;flex:0 0 auto;align-items:center;gap:2px}.as-composer-voice-quick{display:none;position:absolute;right:0;bottom:calc(100% + 8px);white-space:nowrap;padding:7px 10px;border:1px solid var(--nav-border);border-radius:8px;background:var(--nav-popover);color:var(--nav-text);box-shadow:0 8px 26px #0005;font-size:12px}
 .as-composer-send-wrap:hover .as-composer-voice-quick,.as-composer-send-wrap:focus-within .as-composer-voice-quick{display:block}
 .as-composer-dictate[data-listening="true"]{color:var(--nav-accent);background:var(--nav-selected)}
 

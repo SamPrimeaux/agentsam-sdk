@@ -29,6 +29,7 @@ export function CodeWorkspace({ active = true }: Props) {
   const openSideTab = useWorkStore(state => state.openSideTab);
   const setActiveSideTab = useWorkStore(state => state.setActiveSideTab);
   const setSideOpen = useWorkStore(state => state.setSideOpen);
+  const sideComposerVisible = useWorkStore(state => state.sideComposerVisible);
   const createCodeSession = useWorkStore(state => state.createCodeSession);
 
   const codeProject = projects.find(project => project.id === activeCodeProjectId) ?? null;
@@ -77,6 +78,7 @@ export function CodeWorkspace({ active = true }: Props) {
       data-code-workspace="true"
       data-active={active ? "true" : "false"}
       data-code-primary="conversation"
+      data-side-composer-visible={sideComposerVisible ? "true" : "false"}
       aria-label="Code workspace"
     >
       <header className="code-workspace__header" aria-label="Code conversation navigation">
@@ -114,6 +116,21 @@ export function CodeWorkspace({ active = true }: Props) {
               <span className="code-workspace__cloud" aria-hidden="true" />
               <h1>What should we build?</h1>
               <p>Code · Build · Integrate · Automate · Deploy</p>
+              {!codeProject && projectOptions.length ? (
+                <div className="code-workspace__recents" aria-label="Recent workspaces">
+                  <div className="code-workspace__recents-heading">Recent workspaces</div>
+                  {projectOptions.slice(0, 3).map(project => (
+                    <button type="button" key={project.id} className="code-workspace__recent-row" onClick={() => chooseProject(project.id)}>
+                      {project.kind === "filesystem" ? <Laptop aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}
+                      <span className="code-workspace__recent-copy">
+                        <strong>{project.name}</strong>
+                        <small>{project.kind === "filesystem" ? "Local workspace" : "Project"}</small>
+                      </span>
+                      {project.pinned ? <span className="code-workspace__recent-pin">Pinned</span> : null}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
           )}
 
@@ -254,7 +271,7 @@ export function CodeWorkspace({ active = true }: Props) {
               onProjectSelect={id => chooseProject(id)}
             />
 
-            {codeChat ? (
+            {!sideComposerVisible && (codeChat ? (
               <Composer
                 targetId={codeChat.id}
                 targetKind="chat"
@@ -266,7 +283,7 @@ export function CodeWorkspace({ active = true }: Props) {
               />
             ) : (
               <div className="code-workspace__loading" role="status">Preparing your Code session…</div>
-            )}
+            ))}
           </div>
         </div>
       </div>

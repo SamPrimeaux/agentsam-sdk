@@ -1,106 +1,64 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { NavTheme, NavTokens } from '@inneranimalmedia/agentsam-nav';
+import type { SettingsTheme } from '@inneranimalmedia/agentsam-settings/contracts';
+import { projectStudioShellAppearance } from '../../shared/shell-appearance.mjs';
 import {
-  projectStudioShellAppearance,
-  applyStudioShellAppearance,
-  bootstrapStudioAppearanceFromCache,
-  writeStudioAppearanceCache,
-} from '../../shared/shell-appearance.mjs';
-import { applyActiveStudioTheme } from '@/lib/themes/inventory';
-import { THEME_PROJECTS_CHANGED } from '@/lib/themes/projects';
-import { knownHostedAccountId, resolveHostedAccountId } from '@/lib/themes/hosted-account';
+  applyActiveStudioTheme,
+  getActiveStudioTheme,
+  subscribeToActiveStudioTheme,
+} from '@/lib/themes/inventory';
 
-const DEFAULT_ACCENTS = ['#8B5CF6', '#2563EB', '#0D9488', '#BE185D'] as const;
-
-let bootstrappedAppearance: ReturnType<typeof bootstrapStudioAppearanceFromCache> | undefined;
-
-function initialCachedAppearance() {
-  if (typeof window === 'undefined') return null;
-  if (bootstrappedAppearance === undefined) {
-    bootstrappedAppearance = bootstrapStudioAppearanceFromCache(undefined, document.documentElement);
-  }
-  return bootstrappedAppearance;
+function projectCmsTheme(theme: SettingsTheme) {
+  const themeFamily = String(theme.themeFamily || theme.category || 'custom');
+  const mode = theme.isDark === false || themeFamily.toLowerCase() === 'light' ? 'light' : 'dark';
+  return projectStudioShellAppearance({
+    id: theme.id,
+    themeFamily,
+    cssVars: theme.cssVars || {},
+  }, { theme: mode, accentColor: undefined });
 }
 
 /**
- * Owns the appearance lifecycle: cache-first paint, account theme registry
- * reconciliation, stale-request protection, and the account-scoped cache.
+ * Reads the account's active cms_themes record. The registry module owns
+ * fetching, applying CSS variables, and caching; this hook only mirrors its
+ * current theme into the navigation and embedded-home consumers.
  */
 export function useShellAppearance(hostedAccountId: string | null, identityRevision: string) {
-  const [theme, setTheme] = useState<NavTheme>(() => initialCachedAppearance()?.theme || 'dark');
-  const [accent, setAccent] = useState(() => initialCachedAppearance()?.accentColor || DEFAULT_ACCENTS[0]);
-  const [navTokens, setNavTokens] = useState<NavTokens>(() => initialCachedAppearance()?.tokens || {});
+  const identityKey = `${hostedAccountId || ''}:${identityRevision}`;
+  const previousIdentityKey = useRef(identityKey);
+  const initialTheme = getActiveStudioTheme();
+  const initialAppearance = initialTheme ? projectCmsTheme(initialTheme) : null;
+  const [theme, setTheme] = useState<NavTheme>(() =>
+    initialAppearance?.theme || (typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'),
+  );
+  const [accent, setAccent] = useState(() => initialAppearance?.accentColor || '');
+  const [navTokens, setNavTokens] = useState<NavTokens>(() => (initialAppearance?.tokens || {}) as NavTokens);
 
   useEffect(() => {
-    let themeSyncRevision = 0;
-    const sessionAccountId = hostedAccountId;
-
-    const paint = (
-      appearance: ReturnType<typeof projectStudioShellAppearance>,
-      accountId: string | null,
-    ) => {
-      applyStudioShellAppearance(appearance, document.documentElement);
-      setNavTokens(appearance.tokens);
+    let live = true;
+    const update = (cmsTheme: SettingsTheme) => {
+      const appearance = projectCmsTheme(cmsTheme);
+      setNavTokens(appearance.tokens as NavTokens);
       setAccent(appearance.accentColor);
-      setTheme(appearance.theme);
-      if (accountId) writeStudioAppearanceCache(accountId, appearance);
-      window.dispatchEvent(new CustomEvent('agentsam:theme-applied', { detail: appearance }));
+      setTheme(appearance.theme as NavTheme);
     };
-
-    const syncRegistryTheme = async () => {
-      const revision = ++themeSyncRevision;
-      const cached = bootstrapStudioAppearanceFromCache(
-        sessionAccountId || knownHostedAccountId() || undefined,
-        document.documentElement,
-      );
-      if (cached && revision === themeSyncRevision) {
-        setNavTokens(cached.tokens);
-        setAccent(cached.accentColor);
-        setTheme(cached.theme);
-      }
-
-      const fallbackAccent = cached?.accentColor || DEFAULT_ACCENTS[0];
-      const systemTheme = cached?.theme || (
-        typeof window.matchMedia === 'function'
-          && window.matchMedia('(prefers-color-scheme: light)').matches
-          ? 'light'
-          : 'dark'
-      );
-
-      try {
-        const accountId = sessionAccountId || await resolveHostedAccountId();
-        if (revision !== themeSyncRevision) return;
-        const activeTheme = accountId ? await applyActiveStudioTheme() : null;
-        if (revision !== themeSyncRevision) return;
-        paint(projectStudioShellAppearance(activeTheme, {
-          theme: systemTheme,
-          accentColor: fallbackAccent,
-        }), accountId);
-      } catch (error) {
-        if (revision !== themeSyncRevision) return;
-        if (cached) {
-          paint(cached, null);
-          console.warn('[agentsam/theme-registry]', error);
-          return;
-        }
-        paint(projectStudioShellAppearance(null, {
-          theme: systemTheme,
-          accentColor: fallbackAccent,
-        }), null);
+    const unsubscribe = subscribeToActiveStudioTheme(update);
+    const identityChanged = previousIdentityKey.current !== identityKey;
+    previousIdentityKey.current = identityKey;
+    const active = getActiveStudioTheme();
+    if (active && !identityChanged) update(active);
+    else {
+      void applyActiveStudioTheme(identityChanged).then((cmsTheme) => {
+        if (live && cmsTheme) update(cmsTheme);
+      }).catch((error) => {
         console.warn('[agentsam/theme-registry]', error);
-      }
-    };
-
-    void syncRegistryTheme();
-    const onRegistryThemeChanged = () => { void syncRegistryTheme(); };
-    window.addEventListener(THEME_PROJECTS_CHANGED, onRegistryThemeChanged);
-    window.addEventListener('agentsam:theme-registry-changed', onRegistryThemeChanged);
+      });
+    }
     return () => {
-      themeSyncRevision += 1;
-      window.removeEventListener(THEME_PROJECTS_CHANGED, onRegistryThemeChanged);
-      window.removeEventListener('agentsam:theme-registry-changed', onRegistryThemeChanged);
+      live = false;
+      unsubscribe();
     };
-  }, [hostedAccountId, identityRevision]);
+  }, [identityKey]);
 
   return { theme, accent, navTokens };
 }
@@ -132,13 +90,13 @@ export function useEmbeddedHomeAppearance(
       const roles = {
         bg: 'canvas',
         surface: 'surface',
-        'surface-2': 'hover',
+        'surface-2': 'surface-2',
         ink: 'text',
         'ink-2': 'muted',
         muted: 'muted',
         line: 'border',
         hover: 'hover',
-        focus: 'accent',
+        focus: 'focus',
         accent: 'accent',
       } as const;
 
@@ -147,13 +105,9 @@ export function useEmbeddedHomeAppearance(
         if (color) doc.documentElement.style.setProperty('--c-' + role, color);
       }
 
-      const foreground = computed.getPropertyValue('--nav-text').trim();
-      if (foreground) {
-        doc.documentElement.style.setProperty(
-          '--c-accent-ink',
-          computed.getPropertyValue('--nav-canvas').trim() || (theme === 'dark' ? '#101719' : '#ffffff'),
-        );
-      }
+      const accentForeground = computed.getPropertyValue('--nav-accent-foreground').trim()
+        || computed.getPropertyValue('--nav-primary-foreground').trim();
+      if (accentForeground) doc.documentElement.style.setProperty('--c-accent-ink', accentForeground);
     };
 
     frame.addEventListener('load', sync);

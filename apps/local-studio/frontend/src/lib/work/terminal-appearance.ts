@@ -1,18 +1,17 @@
 /**
  * Terminal appearance — one theme authority, per-session overrides on top.
  *
- *   base      account theme projection (`readTheme()` tokens; CMS theme default)
+ *   base      account theme projection (active cms_themes CSS variables)
  *   profile   named palette: "cms" (follow base) or a Local/Remote/Sandbox lane
  *   override  per-session background / foreground / font size / line height
  *
- * Lane palettes are the app's published LOCAL / CLOUD(remote) / SANDBOX
- * xterm palettes. Changing one session writes
+ * Lane profiles preserve LOCAL / CLOUD(remote) / SANDBOX identity in cursor accents
+ * while all surfaces continue to follow the CMS theme. Changing one session writes
  * only that session's override; it never touches the app theme or other sessions.
  */
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { useEffect, useState } from "react";
-import { readTheme, type ThemeTokens } from "./theme.ts";
 
 export type TerminalProfileId = "cms" | "local" | "remote" | "sandbox";
 
@@ -91,32 +90,36 @@ export const FONT_SIZE_RANGE = { min: 10, max: 24 } as const;
 export const LINE_HEIGHT_RANGE = { min: 1, max: 2 } as const;
 export const MIN_CONTRAST_RATIO = 4.5;
 
-/** Lane-specific values from src/ui/theme.js `makeLane`; ANSI colors are shared by every lane. */
-export const LANE_PALETTES = {
-  local: { background: "#0d0900", primary: "#f59e0b" },
-  remote: { background: "#000d0b", primary: "#22d3c8" },
-  sandbox: { background: "#06020d", primary: "#a78bfa" },
-} as const;
+export type CmsTerminalTokens = {
+  background: string;
+  foreground: string;
+  accent: string;
+  clay: string;
+  destructive: string;
+  success: string;
+  warning: string;
+};
 
-export const LANE_ANSI = {
-  foreground: "#e8e8e8",
-  black: "#080808",
-  brightBlack: "#3d3d3d",
-  red: "#ef4444",
-  brightRed: "#ff6b6b",
-  green: "#22c55e",
-  brightGreen: "#4ade80",
-  yellow: "#f59e0b",
-  brightYellow: "#fbbf24",
-  blue: "#38bdf8",
-  brightBlue: "#7dd3fc",
-  magenta: "#a78bfa",
-  brightMagenta: "#c4b5fd",
-  cyan: "#22d3c8",
-  brightCyan: "#5eead4",
-  white: "#aaaaaa",
-  brightWhite: "#e8e8e8",
-} as const;
+/** Read terminal colors from the CSS variables projected from the active cms_themes row. */
+export function readCmsTerminalTokens(): CmsTerminalTokens {
+  const style = typeof document !== "undefined" ? getComputedStyle(document.documentElement) : null;
+  const read = (names: string[], fallback: string) => {
+    for (const name of names) {
+      const value = style?.getPropertyValue(name).trim();
+      if (value && normalizeHex(value)) return normalizeHex(value)!;
+    }
+    return fallback;
+  };
+  return {
+    background: read(["--bg-canvas", "--color-background"], "#191c22"),
+    foreground: read(["--text-primary", "--color-foreground"], "#f2f4f7"),
+    accent: read(["--color-primary", "--accent"], "#5c72b1"),
+    clay: read(["--text-muted", "--color-muted-foreground"], "#aab2c0"),
+    destructive: read(["--accent-danger", "--color-destructive"], "#d46f7a"),
+    success: read(["--accent-success", "--color-success"], "#63b58d"),
+    warning: read(["--accent-warning", "--color-warning"], "#cda45e"),
+  };
+}
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const LIGHT_TEXT = "#f3f1ec";
@@ -168,41 +171,49 @@ export function clampLineHeight(value: number) {
   return Math.round(clamp(value, LINE_HEIGHT_RANGE.min, LINE_HEIGHT_RANGE.max) * 20) / 20;
 }
 
-/** The existing Studio terminal palette, now derived from theme tokens instead of hardcoded. */
-export function cmsPalette(tokens: Pick<ThemeTokens, "background" | "foreground" | "accent" | "clay" | "destructive">): XtermPalette {
+/** ANSI colors and surfaces are derived from the active CMS theme tokens. */
+export function cmsPalette(tokens: CmsTerminalTokens): XtermPalette {
   return {
     background: tokens.background,
     foreground: tokens.foreground,
     cursor: tokens.accent,
     cursorAccent: tokens.background,
     selectionBackground: `${tokens.accent}55`,
+    selectionForeground: tokens.foreground,
     black: tokens.background,
     red: tokens.destructive,
-    green: tokens.accent,
-    yellow: tokens.accent,
-    blue: tokens.clay,
+    green: tokens.success,
+    yellow: tokens.warning,
+    blue: tokens.accent,
     magenta: tokens.accent,
     cyan: tokens.clay,
     white: tokens.foreground,
     brightBlack: tokens.clay,
+    brightRed: tokens.destructive,
+    brightGreen: tokens.success,
+    brightYellow: tokens.warning,
+    brightBlue: tokens.accent,
+    brightMagenta: tokens.accent,
+    brightCyan: tokens.clay,
     brightWhite: tokens.foreground,
   };
 }
 
-export function lanePalette(lane: "local" | "remote" | "sandbox"): XtermPalette {
-  const { background, primary } = LANE_PALETTES[lane];
+/** Keep lane identity in the cursor/selection only; surfaces always follow cms_themes. */
+export function lanePalette(lane: "local" | "remote" | "sandbox", tokens: CmsTerminalTokens): XtermPalette {
+  const palette = cmsPalette(tokens);
+  const cursor = lane === "local" ? tokens.success : lane === "remote" ? tokens.accent : tokens.warning;
   return {
-    ...LANE_ANSI,
-    background,
-    cursor: primary,
-    cursorAccent: background,
-    selectionBackground: `${primary}44`,
-    selectionForeground: LANE_ANSI.foreground,
+    ...palette,
+    cursor,
+    cursorAccent: tokens.background,
+    selectionBackground: `${cursor}44`,
+    selectionForeground: tokens.foreground,
   };
 }
 
 export type ResolveInput = {
-  tokens: Pick<ThemeTokens, "background" | "foreground" | "accent" | "clay" | "destructive">;
+  tokens: CmsTerminalTokens;
   defaultProfileId: TerminalProfileId;
   defaultFontId?: TerminalFontId;
   override?: SessionAppearance;
@@ -210,7 +221,7 @@ export type ResolveInput = {
 
 export function resolveAppearance({ tokens, defaultProfileId, defaultFontId = "system", override }: ResolveInput): ResolvedAppearance {
   const profileId = override?.profileId ?? defaultProfileId;
-  const theme = profileId === "cms" ? cmsPalette(tokens) : lanePalette(profileId);
+  const theme = profileId === "cms" ? cmsPalette(tokens) : lanePalette(profileId, tokens);
   const background = normalizeHex(override?.background);
   const foreground = normalizeHex(override?.foreground);
   if (background) {
@@ -343,7 +354,7 @@ export const useTerminalAppearanceStore = create<AppearanceState>()(
 
 export function resolveSessionAppearance(sessionId: string): ResolvedAppearance {
   const { defaultProfileId, defaultFontId, sessions } = useTerminalAppearanceStore.getState();
-  return resolveAppearance({ tokens: readTheme().tokens, defaultProfileId, defaultFontId, override: sessions[sessionId] });
+  return resolveAppearance({ tokens: readCmsTerminalTokens(), defaultProfileId, defaultFontId, override: sessions[sessionId] });
 }
 
 /** Re-resolve when this session's override, the default profile, or the account theme changes. */
@@ -357,18 +368,11 @@ export function watchSessionAppearance(sessionId: string, apply: (next: Resolved
     apply(next);
   };
   const unsubscribe = useTerminalAppearanceStore.subscribe(check);
-  // The shell applies the theme in its own listener for this event; re-read after it ran.
-  const onTheme = () => setTimeout(check, 0);
-  if (typeof window !== "undefined") {
-    window.addEventListener("agentsam:shell-appearance", onTheme);
-    window.addEventListener("agentsam:theme-registry-changed", onTheme);
-  }
+  const onTheme = () => check();
+  if (typeof window !== "undefined") window.addEventListener("agentsam:cms-theme-changed", onTheme);
   return () => {
     unsubscribe();
-    if (typeof window !== "undefined") {
-      window.removeEventListener("agentsam:shell-appearance", onTheme);
-      window.removeEventListener("agentsam:theme-registry-changed", onTheme);
-    }
+    if (typeof window !== "undefined") window.removeEventListener("agentsam:cms-theme-changed", onTheme);
   };
 }
 

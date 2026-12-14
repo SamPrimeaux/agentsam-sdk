@@ -3,7 +3,6 @@ export { AgentProfileHero } from "./agent-profile-hero";
 import { AgentIdentitySurface, type AgentProfileTab } from "./agent-identity-surface";
 import { PluginMobileFlow } from "./plugin-mobile-flow";
 import { PluginSettingsPage, PluginToolsModal, IconDropzone } from "./plugin-settings-page";
-import { useShellAppearance } from "../appearance";
 import { SettingsBillingPanel } from "./billing";
 import { AccountAvatar, SettingsAccountPanel } from "./account";
 import { SettingsDesignSpecSheet } from "./design-spec";
@@ -368,7 +367,6 @@ export function SettingsShell({
   /** Retained for host compatibility; the shell intentionally renders no breadcrumb trail. */
   breadcrumbs?: SettingsBreadcrumb[];
 }) {
-  const { theme: settingsTheme } = useShellAppearance();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const railCollapsed = collapsed && !mobileOpen;
@@ -453,9 +451,9 @@ export function SettingsShell({
   return (
     <div
       style={{
-        "--settings-warning-ink": settingsTheme === "light" ? "#8a5a00" : "#fcd34d",
-        "--settings-success-ink": settingsTheme === "light" ? "#11643f" : "#6ee7b7",
-        "--settings-danger-ink": settingsTheme === "light" ? "#b42323" : "#fca5a5",
+        "--settings-warning-ink": "var(--nav-warning, var(--color-warning))",
+        "--settings-success-ink": "var(--nav-success, var(--color-success))",
+        "--settings-danger-ink": "var(--nav-danger, var(--color-destructive))",
       } as React.CSSProperties}
       className="agentsam-settings-root flex h-full min-h-0 w-full bg-background text-foreground"
     >

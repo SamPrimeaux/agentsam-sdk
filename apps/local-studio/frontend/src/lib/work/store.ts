@@ -227,6 +227,8 @@ type WorkState = {
   sidebarOpen: boolean;
   mobileNavOpen: boolean;
   sideOpen: boolean;
+  /** True while a visible Side Stage conversation owns the screen's composer. Ephemeral UI state. */
+  sideComposerVisible: boolean;
   sideFocused: boolean;
   sideDock: SideDock;
   terminalOpen: boolean;
@@ -273,6 +275,7 @@ type WorkState = {
   setSidebarOpen: (open: boolean) => void;
   setMobileNavOpen: (open: boolean) => void;
   setSideOpen: (open: boolean) => void;
+  setSideComposerVisible: (visible: boolean) => void;
   setSideFocused: (focused: boolean) => void;
   setSideDock: (dock: SideDock) => void;
   setTerminalOpen: (open: boolean) => void;
@@ -342,6 +345,7 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
   | "draftCreationSkills"
   | "sidebarOpen"
   | "sideOpen"
+  | "sideComposerVisible"
   | "sideFocused"
   | "sideDock"
   | "terminalOpen"
@@ -406,6 +410,7 @@ function ensureShape(raw: Partial<WorkState> | undefined): Pick<
     ...restoreCreationDrafts(raw?.drafts, raw?.draftCreationSkills),
     sidebarOpen: raw?.sidebarOpen ?? true,
     sideOpen: raw?.sideOpen ?? false,
+    sideComposerVisible: false,
     sideFocused: raw?.sideFocused ?? false,
     sideDock: normalizeSideDock(raw?.sideDock),
     terminalOpen: raw?.terminalOpen ?? false,
@@ -560,6 +565,7 @@ export const useWorkStore = create<WorkState>()(
       setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
       setMobileNavOpen: (mobileNavOpen) => set({ mobileNavOpen }),
       setSideOpen: (sideOpen) => set({ sideOpen, ...(sideOpen ? {} : { sideFocused: false }) }),
+      setSideComposerVisible: (sideComposerVisible) => set({ sideComposerVisible }),
       setSideFocused: (sideFocused) => set(state => ({ sideFocused, sideOpen: sideFocused ? true : state.sideOpen })),
       setSideDock: (sideDock) => set({ sideDock }),
       setTerminalOpen: (terminalOpen) => set({ terminalOpen }),

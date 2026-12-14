@@ -249,7 +249,7 @@ export function ModelSelect({ compact = false, workStyle = false, gauge = false 
 
   // The selected inventory record is the exact provider/model used for dispatch.
   const triggerLabel = current
-    ? compact ? shortLabel(current) : (current.label || current.model_id)
+    ? shortLabel(current)
     : loading ? "Checking…" : "Select model";
   const effortSuffix = effortDisplayLabel ? ` · ${effortDisplayLabel}` : "";
   const gaugeModelLabel = current?.label || current?.model_id || triggerLabel;

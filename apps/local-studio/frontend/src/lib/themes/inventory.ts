@@ -33,6 +33,37 @@ function apiTheme(value: any): SettingsTheme {
 }
 
 const activeThemeVariableNames = new Set<string>();
+let activeStudioTheme: SettingsTheme | null = null;
+let activeThemeLoadPromise: Promise<SettingsTheme | null> | null = null;
+const ACTIVE_STUDIO_THEME_EVENT = 'agentsam:cms-theme-changed';
+
+const THEME_STYLESHEET_ID = 'agentsam-cms-theme-stylesheet';
+
+function loadStudioThemeStylesheet(theme: SettingsTheme): void {
+  if (typeof document === 'undefined') return;
+  const head = document.head;
+  if (!head) return;
+  let link = document.getElementById(THEME_STYLESHEET_ID) as HTMLLinkElement | null;
+  if (!theme.cssUrl) {
+    link?.remove();
+    return;
+  }
+  if (link?.href === theme.cssUrl) return;
+  if (!link) {
+    link = document.createElement('link');
+    link.id = THEME_STYLESHEET_ID;
+    link.rel = 'stylesheet';
+    link.addEventListener('load', () => {
+      window.dispatchEvent(new CustomEvent('agentsam:cms-theme-css-loaded', {
+        detail: { themeId: link?.dataset.themeId || theme.id },
+      }));
+    });
+    head.appendChild(link);
+  }
+  link.dataset.themeId = theme.id;
+  link.href = theme.cssUrl;
+}
+
 function applyThemeVariables(theme: SettingsTheme | undefined) {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
@@ -44,7 +75,48 @@ function applyThemeVariables(theme: SettingsTheme | undefined) {
       activeThemeVariableNames.add(key);
     }
   }
+  if (theme?.id) root.dataset.studioThemeId = theme.id;
+  else delete root.dataset.studioThemeId;
+  if (theme?.slug) root.dataset.cmsTheme = theme.slug;
+  else delete root.dataset.cmsTheme;
   window.dispatchEvent(new CustomEvent('iam:invalidate-active-theme-fetch'));
+}
+
+function applyStudioThemeRecord(theme: SettingsTheme, accountId?: string | null): SettingsTheme {
+  applyThemeVariables(theme);
+  loadStudioThemeStylesheet(theme);
+  const themeFamily = String(theme.themeFamily || theme.category || 'custom');
+  const mode = theme.isDark === false || themeFamily.toLowerCase() === 'light' ? 'light' : 'dark';
+  const appearance = projectStudioShellAppearance({
+    id: theme.id,
+    themeFamily,
+    cssVars: theme.cssVars || {},
+  }, { theme: mode, accentColor: undefined });
+  applyStudioShellAppearance(appearance, document.documentElement);
+  const resolvedAccountId = accountId
+    || ((window as Window & { __shellUser?: { id?: string } }).__shellUser?.id || null);
+  if (resolvedAccountId) writeStudioAppearanceCache(resolvedAccountId, appearance);
+  activeStudioTheme = { ...theme, active: true };
+  const detail = { theme: activeStudioTheme, appearance };
+  window.dispatchEvent(new CustomEvent(ACTIVE_STUDIO_THEME_EVENT, { detail }));
+  // Preserve the existing event contract for theme-aware surfaces.
+  window.dispatchEvent(new CustomEvent('agentsam:theme-applied', { detail: appearance }));
+  return activeStudioTheme;
+}
+
+export function getActiveStudioTheme(): SettingsTheme | null {
+  return activeStudioTheme;
+}
+
+export function subscribeToActiveStudioTheme(callback: (theme: SettingsTheme) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const listener = (event: Event) => {
+    const detail = (event as CustomEvent<{ theme?: SettingsTheme }>).detail;
+    const theme = detail?.theme || activeStudioTheme;
+    if (theme) callback(theme);
+  };
+  window.addEventListener(ACTIVE_STUDIO_THEME_EVENT, listener);
+  return () => window.removeEventListener(ACTIVE_STUDIO_THEME_EVENT, listener);
 }
 
 /** The Settings theme inventory is exclusively the account-scoped cms_themes registry. */
@@ -53,19 +125,30 @@ export async function listStudioThemes(): Promise<SettingsTheme[]> {
   const registry = await registryRequest('/api/studio/themes');
   const themes: SettingsTheme[] = Array.isArray(registry?.themes) ? registry.themes.map(apiTheme) : [];
   const activeId = registry?.activeThemeId ? String(registry.activeThemeId) : undefined;
-  applyThemeVariables(activeId ? themes.find(theme => theme.id === activeId) : undefined);
+  const active = activeId ? themes.find(theme => theme.id === activeId) : undefined;
+  if (active) applyStudioThemeRecord(active, registry?.accountId || null);
   return themes.map(theme => ({ ...theme, active: theme.id === activeId || Boolean(theme.active) }));
 }
 
 /** Apply the active cms_themes appearance record; storefront themes are not shell themes. */
-export async function applyActiveStudioTheme(): Promise<SettingsTheme | null> {
+export async function applyActiveStudioTheme(force = false): Promise<SettingsTheme | null> {
   if (typeof window === 'undefined') return null;
-  const registry = await registryRequest('/api/studio/themes');
-  const activeId = registry?.activeThemeId ? String(registry.activeThemeId) : '';
-  const themes: SettingsTheme[] = Array.isArray(registry?.themes) ? registry.themes.map(apiTheme) : [];
-  const active = activeId ? themes.find(theme => theme.id === activeId) || null : null;
-  applyThemeVariables(active || undefined);
-  return active;
+  if (!force && activeStudioTheme) return activeStudioTheme;
+  if (!force && activeThemeLoadPromise) return activeThemeLoadPromise;
+  const request = (async () => {
+    const registry = await registryRequest('/api/studio/themes');
+    const activeId = registry?.activeThemeId ? String(registry.activeThemeId) : '';
+    const themes: SettingsTheme[] = Array.isArray(registry?.themes) ? registry.themes.map(apiTheme) : [];
+    const active = activeId ? themes.find(theme => theme.id === activeId) || null : null;
+    if (!active) return null;
+    return applyStudioThemeRecord(active, registry?.accountId || null);
+  })();
+  activeThemeLoadPromise = request;
+  try {
+    return await request;
+  } finally {
+    if (activeThemeLoadPromise === request) activeThemeLoadPromise = null;
+  }
 }
 
 /** Create a blank site-scoped theme project or duplicate an existing local draft. */
@@ -102,18 +185,8 @@ async function applyCmsTheme(id: string) {
   const payload = await registryRequest('/api/studio/themes/' + encodeURIComponent(id) + '/apply', 'POST', {});
   if (!payload.theme) throw new Error('theme_apply_response_missing');
   const theme = apiTheme(payload.theme);
-  applyThemeVariables(theme);
-  const appearance = projectStudioShellAppearance({
-    id: theme.id,
-    themeFamily: String((payload.theme as { themeFamily?: string })?.themeFamily || theme.category || ''),
-    cssVars: theme.cssVars,
-  }, { theme: document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', accentColor: undefined });
-  applyStudioShellAppearance(appearance, document.documentElement);
-  const accountId = typeof payload.accountId === 'string'
-    ? payload.accountId
-    : ((window as Window & { __shellUser?: { id?: string } }).__shellUser?.id || null);
-  if (accountId) writeStudioAppearanceCache(accountId, appearance);
-  window.dispatchEvent(new CustomEvent('agentsam:theme-applied', { detail: appearance }));
+  activeThemeLoadPromise = null;
+  applyStudioThemeRecord(theme, typeof payload.accountId === 'string' ? payload.accountId : null);
   window.dispatchEvent(new Event(THEME_PROJECTS_CHANGED));
   window.dispatchEvent(new Event('agentsam:theme-registry-changed'));
 }
