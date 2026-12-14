@@ -186,3 +186,29 @@ test('Selected annotation cards are portable context, not exposed JSON in the dr
   assert.doesNotMatch(helper, /JSON\.stringify\(selection\)/);
   assert.doesNotMatch(store.slice(store.lastIndexOf('partialize: (s) =>')), /pendingAnnotations/);
 });
+
+
+test('model controls are provider-declared, discrete, animated and confirmation-aware', () => {
+  const modelSelect = read('frontend/src/components/workbench/model-select.tsx');
+  const modelControls = read('frontend/src/lib/work/model-controls.ts');
+  const controlStyles = read('frontend/src/components/workbench/model-select.css');
+  const upstream = read('frontend/src/routes/api/chat-upstream.ts');
+  const approval = read('frontend/src/components/workbench/code-approval-menu.tsx');
+
+  assert.match(modelSelect, /reasoningEffortOptions\(current\)/);
+  assert.match(modelSelect, /serviceTierControlOptions\(current\)/);
+  assert.match(modelSelect, /requires_confirmation/);
+  assert.match(modelSelect, /as-model-effort__rail/);
+  assert.match(modelSelect, /setView\("models"\)/);
+  assert.match(modelSelect, /Reset model controls to provider defaults/);
+  assert.match(modelControls, /model\.capabilities\?\.reasoning_effort === true/);
+  assert.match(modelControls, /service_tier_adapter === true/);
+  assert.match(modelControls, /speed_multiplier/);
+  assert.match(controlStyles, /\.as-model-effort__rail\.is-fast \.as-model-effort__progress::after/);
+  assert.match(controlStyles, /prefers-reduced-motion:reduce/);
+  assert.match(upstream, /applyStudioModelControls/);
+  assert.match(upstream, /generationConfig/);
+  assert.match(approval, /Use \{modelContext\} with Full access\?/);
+  assert.match(approval, /Confirm Full access/);
+  assert.match(approval, /Existing tool authorization, required confirmations and operating-system permissions remain in force/);
+});

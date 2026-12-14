@@ -1,6 +1,7 @@
-import { Hand, Settings2, ShieldAlert, ShieldCheck, Check, Settings, RefreshCw, X } from "lucide-react";
+import { Hand, Settings2, ShieldAlert, ShieldCheck, Check, RefreshCw, X } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useEffect, useState } from "react";
+import { useWorkStore } from "@/lib/work/store";
 
 type Approval={id:string;conversationId?:string;sessionId?:string;actionSummary?:string;toolName?:string;toolKey?:string;riskLevel?:string;sanitizedInput?:Record<string,unknown>};
 const endpoint="/api/agent-control/v1/approvals";
@@ -17,6 +18,9 @@ export function CodeApprovalMenu({sessionId}:{sessionId:string}){
   const [mode,setMode]=useState<ApprovalMode|null>(null);
   const [actions,setActions]=useState<TrustedAction[]>([]);
   const [actionsOpen,setActionsOpen]=useState(false);
+  const [confirmFullAccess,setConfirmFullAccess]=useState(false);
+  const modelSelection=useWorkStore(s=>s.modelSelection);
+  const modelContext=[modelSelection?.model_id,modelSelection?.reasoning_effort&&modelSelection.reasoning_effort!=="auto"?modelSelection.reasoning_effort:null].filter(Boolean).join(" · ")||"the selected model";
   useEffect(()=>{
     // The composer label shows the saved policy, so read it once up front.
     const abort=new AbortController();
@@ -60,6 +64,7 @@ export function CodeApprovalMenu({sessionId}:{sessionId:string}){
       if(!response.ok)throw Error("Could not save account policy");
       const body=await response.json();if(body.policy?.approvalMode!==next)throw Error("Policy update could not be verified");
       setMode(next);
+      if(next==="full")setConfirmFullAccess(false);
     }catch(e){setError(e instanceof Error?e.message:String(e));}finally{setBusy(false);}
   }
   async function decide(id:string,decision:"approved"|"denied"){
@@ -70,11 +75,36 @@ export function CodeApprovalMenu({sessionId}:{sessionId:string}){
       setRevision(v=>v+1);
     }catch(e){setError(e instanceof Error?e.message:String(e));setBusy(false);}
   }
+  function requestMode(next:ApprovalMode){
+    if(next==="full"&&mode!=="full"){setConfirmFullAccess(true);return;}
+    void saveMode(next);
+  }
   const shown:ApprovalMode=mode??"ask";
   return <>
     <button type="button" className="code-approval-trigger" onClick={()=>setOpen(true)} data-mode={shown} aria-label={"Action approval policy: "+MODE_LABEL[shown]}>{shown==="full"?<ShieldAlert size={15} aria-hidden="true"/>:<ShieldCheck size={15} aria-hidden="true"/>}<span className="code-approval-trigger__label">{MODE_LABEL[shown]}</span></button>
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={next=>{setOpen(next);if(!next)setConfirmFullAccess(false);}}>
       <DialogContent className="code-approval-sheet">
+        {confirmFullAccess ? (
+          <>
+            <header className="code-approval-header">
+              <div>
+                <DialogTitle>Use {modelContext} with Full access?</DialogTitle>
+                <DialogDescription>Full access changes the account's action-approval policy. AgentSam can run permitted actions without another approval prompt. Existing tool authorization, required confirmations and operating-system permissions remain in force.</DialogDescription>
+              </div>
+              <DialogClose asChild>
+                <button type="button" className="code-approval-close" aria-label="Close confirmation">
+                  <X size={17} aria-hidden="true" />
+                </button>
+              </DialogClose>
+            </header>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" className="rounded-lg border border-border px-3 py-2 text-sm hover:bg-muted" disabled={busy} onClick={()=>setConfirmFullAccess(false)}>Cancel</button>
+              <button type="button" className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50" disabled={busy||mode===null} onClick={()=>void saveMode("full")}>{busy?"Saving…":"Confirm Full access"}</button>
+            </div>
+            {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+          </>
+        ) : (
+        <>
         <header className="code-approval-header">
           <div>
             <DialogTitle>How should AgentSam actions be approved?</DialogTitle>
@@ -89,7 +119,7 @@ export function CodeApprovalMenu({sessionId}:{sessionId:string}){
         <div className="code-approval-options">
           <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("ask")}><Hand size={21}/><span><strong>Ask for approval</strong><small>Confirm actions that require permission.</small></span>{mode==="ask"&&<Check size={19}/>}</button>
           <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("auto")}><ShieldCheck size={21}/><span><strong>Approve for me</strong><small>Save the account default for allowlisted actions. Required confirmations remain enforced.</small></span>{mode==="auto"&&<Check size={19}/>}</button>
-          <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("full")}><ShieldAlert size={21}/><span><strong>Full access</strong><small>Run actions without asking for approval.</small></span>{mode==="full"&&<Check size={19}/>}</button>
+          <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>requestMode("full")}><ShieldAlert size={21}/><span><strong>Full access</strong><small>Run permitted actions without another approval prompt.</small></span>{mode==="full"&&<Check size={19}/>}</button>
           <button type="button" className="code-approval-option" disabled={busy||mode===null} onClick={()=>void saveMode("custom")}><Settings2 size={21}/><span><strong>Custom</strong><small>Use configured agent policies.</small></span>{mode==="custom"&&<Check size={19}/>}</button>
         </div>
         <button type="button" className="code-approval-option" onClick={()=>setActionsOpen(v=>!v)}><ShieldCheck size={18}/><span><strong>Trusted actions</strong><small>Manage eligible low-risk read-only actions.</small></span></button>
@@ -103,6 +133,8 @@ export function CodeApprovalMenu({sessionId}:{sessionId:string}){
           {item.sanitizedInput&&<pre>{JSON.stringify(item.sanitizedInput,null,2)}</pre>}
           <div className="flex justify-end gap-2"><button type="button" disabled={busy} onClick={()=>void decide(item.id,"denied")}>Deny</button><button type="button" disabled={busy} onClick={()=>void decide(item.id,"approved")}>Approve this action</button></div>
         </div>)}
+        </>
+        )}
       </DialogContent>
     </Dialog>
   </>;

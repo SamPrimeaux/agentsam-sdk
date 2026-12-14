@@ -67,10 +67,10 @@ function baseRecord(provider, id, values = {}) {
       ? 'provider_api'
       : fallback?.max_output_tokens ? 'sdk_reference' : 'unknown',
     knowledge_cutoff: values.knowledge_cutoff || fallback?.knowledge_cutoff || null,
-    default_reasoning_effort: clean(values.default_reasoning_effort) || fallback?.default_reasoning_effort || null,
+    default_reasoning_effort: clean(values.default_reasoning_effort).toLowerCase() || clean(fallback?.default_reasoning_effort).toLowerCase() || null,
     reasoning_efforts: Object.freeze(
       Array.isArray(values.reasoning_efforts) && values.reasoning_efforts.length
-        ? [...values.reasoning_efforts]
+        ? values.reasoning_efforts.map(value => clean(value).toLowerCase()).filter(Boolean)
         : fallback?.reasoning_efforts ? [...fallback.reasoning_efforts] : ['auto'],
     ),
     service_tiers: Object.freeze(
@@ -157,16 +157,34 @@ export async function discoverMetaModels(apiKey, fetchImpl = fetch) {
         const inputModalities = Array.isArray(row?.input_modalities) ? row.input_modalities.map(value => clean(value).toLowerCase()) : [];
         const imageInput = inputModalities.some(value => ['image', 'vision'].includes(value)) || museChat;
         const audioInput = inputModalities.some(value => ['audio', 'audio_input'].includes(value));
-        const efforts = museChat ? ['minimal', 'low', 'medium', 'high', 'xhigh', ...(maxEffort ? ['max'] : [])] : [];
+        const efforts = Array.isArray(row?.reasoning_efforts) && row.reasoning_efforts.length
+          ? row.reasoning_efforts
+          : museChat ? ['minimal', 'low', 'medium', 'high', 'xhigh', ...(maxEffort ? ['max'] : [])] : [];
         return baseRecord('meta', id, {
-          label: id,
+          label: clean(row?.display_name) || id,
+          default_reasoning_effort: row?.default_reasoning_effort,
           reasoning_efforts: efforts.length ? efforts : undefined,
+          service_tiers: Array.isArray(row?.service_tiers) ? row.service_tiers : undefined,
           source_url: 'https://api.meta.ai/v1/models',
-          capabilities: { responses: museChat, chat_completions: museChat, text_output: museChat, agent_runtime: museChat, vision: imageInput, image_input: imageInput, audio_input: audioInput },
+          capabilities: {
+            responses: museChat,
+            chat_completions: museChat,
+            text_output: museChat,
+            agent_runtime: museChat,
+            reasoning_effort: museChat && efforts.length > 0,
+            fast: row?.capabilities?.fast === true,
+            vision: imageInput,
+            image_input: imageInput,
+            audio_input: audioInput,
+          },
           metadata: {
             created: row.created ?? null,
             owned_by: row.owned_by ?? null,
             input_modalities: inputModalities,
+            reasoning_parameter: museChat && efforts.length ? 'reasoning_effort' : null,
+            reasoning_effort_options: row?.reasoning_effort_options,
+            service_tier_options: row?.service_tier_options,
+            control_warnings: row?.control_warnings,
             capability_source: imageInput ? 'provider_api_modalities_or_muse_family_contract' : 'provider_api_models_only',
           },
         });
@@ -219,16 +237,25 @@ export async function discoverGeminiModels(apiKey, fetchImpl = fetch) {
         const multimodalInput = !specializedOutput && /^gemini-/i.test(id);
         const imageInput = inputModalities.includes('image') || inputModalities.includes('vision') || multimodalInput;
         const audioInput = inputModalities.includes('audio') || inputModalities.includes('audio_input') || multimodalInput;
+        const thinkingSupported = row?.thinking === true || Array.isArray(row?.thinking_levels) && row.thinking_levels.length > 0;
+        const allowedThinkingLevels = new Set(['minimal', 'low', 'medium', 'high', 'xhigh']);
+        const thinkingLevels = Array.isArray(row?.thinking_levels) && row.thinking_levels.length
+          ? row.thinking_levels.map(value => clean(value).toLowerCase()).filter(value => allowedThinkingLevels.has(value))
+          : thinkingSupported ? ['low', 'medium', 'high'] : [];
         return baseRecord('gemini', id, {
           label: clean(row?.displayName) || id,
           context_window: positiveInt(row?.inputTokenLimit),
           max_output_tokens: positiveInt(row?.outputTokenLimit),
-          reasoning_efforts: row?.thinking === true ? ['auto', 'low', 'medium', 'high'] : ['auto'],
+          default_reasoning_effort: row?.default_reasoning_effort,
+          reasoning_efforts: thinkingLevels,
+          service_tiers: Array.isArray(row?.service_tiers) ? row.service_tiers : undefined,
           source_url: 'https://generativelanguage.googleapis.com/v1beta/models',
           capabilities: {
             generate_content: true,
             text_output: !specializedOutput,
-            thinking: row?.thinking === true,
+            thinking: thinkingSupported,
+            reasoning_effort: thinkingSupported && thinkingLevels.length > 0,
+            fast: row?.capabilities?.fast === true,
             vision: imageInput,
             image_input: imageInput,
             audio_input: audioInput,
@@ -238,6 +265,10 @@ export async function discoverGeminiModels(apiKey, fetchImpl = fetch) {
             description: providerDescription || null,
             supported_generation_methods: row?.supportedGenerationMethods || [],
             input_modalities: inputModalities,
+            reasoning_parameter: thinkingSupported ? 'generationConfig.thinkingConfig.thinkingLevel' : null,
+            reasoning_effort_options: row?.reasoning_effort_options,
+            service_tier_options: row?.service_tier_options,
+            control_warnings: row?.control_warnings,
             capability_source: inputModalities.length ? 'provider_api' : 'provider_api_gemini_model_family_contract',
             specialized_output: specializedOutput,
           },

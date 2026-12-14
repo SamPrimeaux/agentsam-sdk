@@ -17,12 +17,18 @@ export interface DiscoveredModelRecord {
   model_id?: string;
   model_key: string;
   label: string;
+  description?: string | null;
   availability: string;
   availability_source?: string | null;
   context_window?: number | null;
   max_output_tokens?: number | null;
   reasoning_efforts?: string[];
+  default_reasoning_effort?: string | null;
   service_tiers?: string[];
+  service_tier_multipliers?: Record<string, number>;
+  reasoning_effort_options?: Array<Record<string, unknown>>;
+  service_tier_options?: Array<Record<string, unknown>>;
+  control_metadata?: Record<string, unknown>;
   capabilities?: Record<string, unknown>;
   metadata?: Record<string, unknown>;
   source?: Record<string, unknown>;
@@ -82,6 +88,10 @@ export const WORKERS_AI_VISION_MODEL_IDS: readonly string[];
 
 export function verifiedModelControls(model?: Partial<DiscoveredModelRecord>): {
   reasoning_efforts: readonly string[];
+  default_reasoning_effort: string | null;
+  service_tiers: readonly string[];
+  service_tier_multipliers: Readonly<Record<string, number>>;
+  control_metadata?: Record<string, unknown>;
   eligible: boolean;
   source: string;
 };
@@ -89,7 +99,7 @@ export function resolveDiscoveredModelExecution(
   inventory: { availableModels?: Array<Record<string, unknown>> },
   provider: string,
   modelId: string,
-  options?: { reasoningEffort?: string | null },
+  options?: { reasoningEffort?: string | null; serviceTier?: string | null },
 ): {
   provider: string;
   model_id: string;
@@ -97,6 +107,8 @@ export function resolveDiscoveredModelExecution(
   credential_id: string | null;
   reasoning_effort: string | null;
   reasoning_efforts: readonly string[];
+  service_tier: string;
+  service_tiers: readonly string[];
   capability_source: string;
 };
 
@@ -138,11 +150,15 @@ export function sanitizeInventoryForClient(status?: Partial<CredentialScopedInve
     model_id: string;
     model_key: string | null;
     label: string;
+    description?: string | null;
     availability: string;
     availability_source: string | null;
     context_window: number | null;
     reasoning_efforts: string[];
+    default_reasoning_effort: string | null;
     service_tiers: string[];
+    service_tier_multipliers?: Record<string, number>;
+    control_metadata?: Record<string, unknown>;
     capabilities: Record<string, unknown>;
     credential_id: string | null;
     credential_name: string | null;

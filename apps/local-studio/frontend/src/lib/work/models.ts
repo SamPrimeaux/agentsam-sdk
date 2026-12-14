@@ -5,15 +5,46 @@ export type StudioModelSelection = {
   service_tier?: string;
 };
 
+export type StudioModelControlOption = {
+  value: string;
+  label?: string;
+  description?: string;
+  warning?: string;
+  speed_multiplier?: number;
+  usage_multiplier?: number;
+  requires_confirmation?: boolean;
+  confirmation_title?: string;
+  confirmation_description?: string;
+};
+
+export type StudioModelControlWarning = {
+  message: string;
+  reasoning_effort?: string;
+  service_tier?: string;
+  severity?: "info" | "warning";
+};
+
+export type StudioModelControlMetadata = {
+  reasoning_effort_options?: StudioModelControlOption[];
+  service_tier_options?: StudioModelControlOption[];
+  warnings?: StudioModelControlWarning[];
+  reasoning_parameter?: string | null;
+  service_tier_parameter?: string | null;
+};
+
 export type StudioInventoryModel = {
   provider: string;
   model_id: string;
   model_key?: string | null;
   label: string;
+  description?: string | null;
   availability?: string;
   context_window?: number | null;
   reasoning_efforts?: string[];
+  default_reasoning_effort?: string | null;
   service_tiers?: string[];
+  service_tier_multipliers?: Record<string, number>;
+  control_metadata?: StudioModelControlMetadata;
   capabilities?: Record<string, unknown>;
   chat_eligible?: boolean;
   eligibility_reason?: string | null;
@@ -57,7 +88,7 @@ export function parseSelectionKey(value: string | null | undefined): StudioModel
 }
 
 export function shortLabel(model: StudioInventoryModel): string {
-  const id = model.model_id || "";
-  if (id.length <= 12) return id;
-  return id.slice(0, 10) + "…";
+  const label = model.label || model.model_id || "";
+  if (label.length <= 20) return label;
+  return label.slice(0, 18) + "…";
 }

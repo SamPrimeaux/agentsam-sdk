@@ -59,3 +59,50 @@ export function translateStudioChatUpstreamBody(
     max_completion_tokens: Math.max(1, Math.floor(max_tokens)),
   };
 }
+
+
+export type StudioModelControlCapabilities = Record<string, unknown>;
+
+export function applyStudioModelControls(
+  provider: string,
+  body: StudioChatUpstreamBody,
+  controls: {
+    reasoningEffort?: string | null;
+    serviceTier?: string | null;
+    capabilities?: StudioModelControlCapabilities;
+  } = {},
+): StudioChatUpstreamBody {
+  const id = String(provider || "").trim().toLowerCase();
+  const capabilities = controls.capabilities || {};
+  const effort = String(controls.reasoningEffort || "auto").trim().toLowerCase();
+  const tier = String(controls.serviceTier || "default").trim().toLowerCase();
+  const next: StudioChatUpstreamBody = { ...body };
+
+  if (effort !== "auto") {
+    if ((id === "openai" || id === "meta") && capabilities.reasoning_effort === true) {
+      next.reasoning_effort = effort;
+    } else if (id === "gemini" && capabilities.thinking === true && capabilities.reasoning_effort === true) {
+      const supported = new Set(["minimal", "low", "medium", "high", "xhigh"]);
+      if (!supported.has(effort)) throw new Error("reasoning_effort_adapter_unavailable");
+      const existing = next.generationConfig && typeof next.generationConfig === "object"
+        ? next.generationConfig as Record<string, unknown> : {};
+      const thinking = existing.thinkingConfig && typeof existing.thinkingConfig === "object"
+        ? existing.thinkingConfig as Record<string, unknown> : {};
+      next.generationConfig = {
+        ...existing,
+        thinkingConfig: { ...thinking, thinkingLevel: effort.toUpperCase() },
+      };
+    } else {
+      throw new Error("reasoning_effort_adapter_unavailable");
+    }
+  }
+
+  if (tier !== "default") {
+    if (id !== "openai" || capabilities.service_tier_adapter !== true || capabilities[tier] !== true) {
+      throw new Error("service_tier_adapter_unavailable");
+    }
+    next.service_tier = tier;
+  }
+
+  return next;
+}
