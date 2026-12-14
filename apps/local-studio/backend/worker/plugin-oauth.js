@@ -365,6 +365,7 @@ function toolStatements(db,entry,installed,accountId,tools,authorizationStateHas
   return statements;
 }
 async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHash,fetcher=fetch){
+  const healthStartedAtMs=Date.now();
   if(typeof payload.access_token!=='string'||payload.access_token.length<20)fail('plugin_oauth_access_missing');
   const installed=await getOwnedCatalogPlugin(env.DB,pending.account_id,pending.plugin_id);
   const entry=catalogEntry(installed);
