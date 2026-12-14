@@ -240,7 +240,7 @@ const networkTo = (env, ctx) => async (url, init = {}) => {
   const response = await handleAgentSamRcMcpServer(new Request(url, init), env, ctx);
   return response || new Response('{}', { status: 404, headers: { 'content-type': 'application/json' } });
 };
-const rpc = (env, ctx, token, method, params, id = 1) => networkTo(env, ctx)(ORIGIN + ROUTES.endpoint, {
+const rpc = (env, ctx, token, method, params, id = 1, extraHeaders = {}) => networkTo(env, ctx)(ORIGIN + ROUTES.endpoint, {
   method: 'POST',
   headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) },
   body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
