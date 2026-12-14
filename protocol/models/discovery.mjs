@@ -238,10 +238,13 @@ export async function discoverGeminiModels(apiKey, fetchImpl = fetch) {
         const imageInput = inputModalities.includes('image') || inputModalities.includes('vision') || multimodalInput;
         const audioInput = inputModalities.includes('audio') || inputModalities.includes('audio_input') || multimodalInput;
         const thinkingSupported = row?.thinking === true || Array.isArray(row?.thinking_levels) && row.thinking_levels.length > 0;
+        // thinkingLevel is a Gemini 3+ request control. Earlier thinking models
+        // use a different budget contract and must not receive this enum.
+        const thinkingLevelApiSupported = /^gemini-(?:3|4)(?:[.-]|$)/i.test(id) && thinkingSupported;
         const allowedThinkingLevels = new Set(['minimal', 'low', 'medium', 'high', 'xhigh']);
-        const thinkingLevels = Array.isArray(row?.thinking_levels) && row.thinking_levels.length
+        const thinkingLevels = thinkingLevelApiSupported && Array.isArray(row?.thinking_levels) && row.thinking_levels.length
           ? row.thinking_levels.map(value => clean(value).toLowerCase()).filter(value => allowedThinkingLevels.has(value))
-          : thinkingSupported ? ['low', 'medium', 'high'] : [];
+          : thinkingLevelApiSupported ? ['low', 'medium', 'high'] : [];
         return baseRecord('gemini', id, {
           label: clean(row?.displayName) || id,
           context_window: positiveInt(row?.inputTokenLimit),
@@ -254,7 +257,7 @@ export async function discoverGeminiModels(apiKey, fetchImpl = fetch) {
             generate_content: true,
             text_output: !specializedOutput,
             thinking: thinkingSupported,
-            reasoning_effort: thinkingSupported && thinkingLevels.length > 0,
+            reasoning_effort: thinkingLevelApiSupported && thinkingLevels.length > 0,
             fast: row?.capabilities?.fast === true,
             vision: imageInput,
             image_input: imageInput,
@@ -265,7 +268,7 @@ export async function discoverGeminiModels(apiKey, fetchImpl = fetch) {
             description: providerDescription || null,
             supported_generation_methods: row?.supportedGenerationMethods || [],
             input_modalities: inputModalities,
-            reasoning_parameter: thinkingSupported ? 'generationConfig.thinkingConfig.thinkingLevel' : null,
+            reasoning_parameter: thinkingLevelApiSupported ? 'generationConfig.thinkingConfig.thinkingLevel' : null,
             reasoning_effort_options: row?.reasoning_effort_options,
             service_tier_options: row?.service_tier_options,
             control_warnings: row?.control_warnings,
