@@ -423,19 +423,16 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
         ...toolStatements(env.DB,entry,installed,pending.account_id,tools,stateHash),
       );
     }
+    const healthStatus=listed.length>0?'healthy':'degraded';
     statements.push(env.DB.prepare(`UPDATE agentsam_plugin_installations SET
-        enabled=CASE WHEN COALESCE(
-          CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-          0
-        )=1 THEN 0 ELSE 1 END,
-        setup_status=CASE WHEN COALESCE(
-          CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-          0
-        )=1 THEN 'disabled' ELSE 'connected' END,
-        health_status='healthy',last_health_at=unixepoch(),last_healthy_at=unixepoch(),
+        config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
+        enabled=1,setup_status='connected',
+        composer_visible=COALESCE((SELECT composer_visible FROM agentsam_plugins WHERE id=?),1),
+        health_status=?,last_health_at=unixepoch(),
+        last_healthy_at=CASE WHEN ?='healthy' THEN unixepoch() ELSE last_healthy_at END,
         consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
         WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1' AND ${stateGuard}`).bind(
-        pending.plugin_id,pending.account_id,stateHash,pending.account_id,pending.plugin_id
+        pending.plugin_id,healthStatus,healthStatus,pending.plugin_id,pending.account_id,stateHash,pending.account_id,pending.plugin_id
       ));
     const results=await env.DB.batch(statements);
     const finalChanges=Number(results?.[results.length-1]?.meta?.changes??results?.[results.length-1]?.changes??0);
