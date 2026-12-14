@@ -43,6 +43,7 @@ async function build({ cimd = false, daemon, now } = {}) {
   ];
   const rc = await createAgentSamRcServer({
     issuer: ORIGIN, resource: RES, db: d1(sqlite),
+    ...(now ? { now } : {}),
     authorizeAccount: async ({ actorId, accountId }) => members.has(`${actorId}:${accountId}`),
     sessions: { sessionFromRequest: async (req) => { const m = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.get('cookie') || ''); const user = m && sessions.get(m[1]); return user ? { user, sessionId: m[1] } : null; } },
     resolveAccount: async ({ user }) => user.account,
