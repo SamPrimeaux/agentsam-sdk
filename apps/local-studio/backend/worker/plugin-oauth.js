@@ -529,6 +529,9 @@ export async function completePluginOAuth(env,request,fetcher=fetch){
     const connected=await finishAuthorizedConnection(env,pending,token,oauthState,hash,fetcher);
     return {...connected,source_client:pending.source_client};
   } catch(error) {
+    // Persist a safe stage/error code against the existing installation. Never store
+    // authorization codes, PKCE verifiers, access tokens or refresh tokens in health history.
+    await recordPluginOAuthCallbackFailure(env,pending,stage,error,callbackStartedAt).catch(()=>null);
     // Log the fixed stage without the code, verifier or tokens; only state
     // bound to our own installation can select the recovery destination.
     if (isLocalRc) {
