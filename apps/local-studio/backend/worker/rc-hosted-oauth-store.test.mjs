@@ -57,9 +57,9 @@ async function build({ now } = {}) {
   sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('user_b','b@x.test','acct_a')`).run();
   sqlite.prepare(`INSERT INTO account_memberships (account_id,user_id,status) VALUES ('acct_a','user_a','active')`).run();
   sqlite.prepare(`INSERT INTO identity_oauth_resources (id,audience,display_name,created_at,updated_at) VALUES ('res_rc',?,?,?,?)`).run(RES, 'RC', t, t);
-  ['openid', 'terminal.read', 'terminal.execute'].forEach((s, i) => {
+  ['openid', 'terminal.read', 'terminal.execute', ...requiredScopes].forEach((s, i) => {
     sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,created_at,updated_at) VALUES (?,?,?,?,?)`).run(s, s, s, t, t);
-    sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_rc',?,?,?)`).run(s, s === 'openid' ? 1 : 0, i);
+    sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_rc',?,?,?)`).run(s, requiredScopes.includes(s) ? 1 : 0, i);
   });
   const db = d1(sqlite);
   const store = createHostedOAuthStore(db, {
@@ -140,11 +140,37 @@ test('hosted adapter: full lifecycle over account-owned oauth_* tables with no p
   assert.equal((await mcp(rc, tok.access_token)).status, 200);
   const ui = await call(rc, '/oauth/mcp/userinfo', { headers: { authorization: 'Bearer ' + tok.access_token } });
   assert.equal(ui.status, 200);
+  const expected = new Set(['openid', 'terminal.read', ...requiredScopes]);
+  assert.deepEqual(new Set(a.scope.split(' ')), expected);
+  assert.deepEqual(new Set(tok.scope.split(' ')), expected);
+  for (const query of ['SELECT scopes_json FROM oauth_access_tokens', 'SELECT granted_scopes_json FROM oauth_client_grants']) {
+    assert.deepEqual(new Set(JSON.parse(Object.values(sqlite.prepare(query).get())[0])), expected);
+  }
+  const discovery = await (await call(rc, '/.well-known/openid-configuration')).json();
+  assert.ok(discovery.scopes_supported.includes('openid'));
+  assert.equal(discovery.issuer, ORIGIN);
+  const { keys } = await (await call(rc, new URL(discovery.jwks_uri).pathname)).json();
+  const [header, payload, signature] = tok.id_token.split('.');
+  const decode = part => JSON.parse(Buffer.from(part, 'base64url').toString());
+  const { kid, alg } = decode(header);
+  assert.equal(alg, 'RS256');
+  const key = await crypto.subtle.importKey('jwk', keys.find(k => k.kid === kid),
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  assert.ok(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key,
+    Buffer.from(signature, 'base64url'), Buffer.from(header + '.' + payload)));
+  const claims = decode(payload);
+  assert.equal(claims.iss, ORIGIN);
+  assert.equal(claims.aud, reg.client_id);
+  assert.equal(claims.sub, 'user_a');
+  assert.equal(claims.nonce, 'n');
+  assert.ok(claims.exp > claims.iat);
+  assert.equal((await ui.json()).sub, claims.sub);
 
   const refresh = (rt) => call(rc, '/oauth/mcp/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ grant_type: 'refresh_token', client_id: reg.client_id, refresh_token: rt, resource: RES }) });
   const r1 = await refresh(tok.refresh_token);
   assert.equal(r1.status, 200);
   const next = await r1.json();
+  assert.deepEqual(new Set(next.scope.split(' ')), expected);
   assert.equal((await refresh(tok.refresh_token)).status, 400, 'rotated token replay refused');
   assert.equal((await mcp(rc, next.access_token)).status, 401, 'replay revoked the whole family, including access tokens');
   assert.equal((await mcp(rc, tok.access_token)).status, 401);
@@ -168,26 +194,30 @@ test('hosted adapter: withdrawn membership, unconsented actors and revocation ar
   assert.equal((await mcp(rc, t2.access_token)).status, 401, 'membership withdrawn after issuance');
 });
 
-test('RC discovery defaults to machine listing only on both metadata routes', async () => {
+const requiredScopes = ['iam:profile', 'mcp:userinfo', 'mcp:tools'];
+
+test('RC discovery defaults to machine listing and required identity scopes on both metadata routes', async () => {
   const { rc, sqlite } = await build();
   for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
     const metadata = await (await call(rc, path)).json();
-    assert.deepEqual(metadata.default_scopes, ['terminal.read']);
-    assert.deepEqual(metadata.scopes_supported, ['terminal.read', 'terminal.execute']);
+    assert.deepEqual(metadata.default_scopes, ['terminal.read', ...requiredScopes]);
+    assert.deepEqual(metadata.scopes_supported, ['terminal.read', 'terminal.execute', ...requiredScopes]);
   }
   sqlite.close();
 });
 
-test('terminal-only plugin grant binds actor, account, resource, client and scopes without OIDC', async () => {
+test('read-only plugin grant binds actor, account, resource, client and scopes without OIDC', async () => {
   const { verifyRcPluginBinding } = await import('./rc-product-host.js');
   const { rc, sqlite } = await build();
   const { reg, verifier, done } = await flow(rc, { scope: 'terminal.read' });
   const code = new URL(done.headers.get('location')).searchParams.get('code');
   const tok = await (await exchange(rc, reg, code, verifier)).json();
   const pending = { account_id: 'acct_a', client_id: reg.client_id, resource_url: RES };
-  const verify = (overrides, scopes = ['terminal.read']) => verifyRcPluginBinding(
+  const verify = (overrides, scopes = ['terminal.read', ...requiredScopes]) => verifyRcPluginBinding(
     rc.authorizationServer, ORIGIN, tok.access_token, { ...pending, ...overrides }, scopes);
-  assert.deepEqual(await verify({}), ['terminal.read']);
+  assert.equal(tok.id_token, undefined);
+  assert.deepEqual(await verify({}), ['terminal.read', ...requiredScopes]);
+  await assert.rejects(verify({}, ['terminal.read']), /plugin_oauth_identity_mismatch/);
   for (const invalid of [{ account_id: 'user_a' }, { client_id: 'wrong' }, { resource_url: RES + '/other' }]) {
     await assert.rejects(verify(invalid), /plugin_oauth_identity_mismatch/);
   }
