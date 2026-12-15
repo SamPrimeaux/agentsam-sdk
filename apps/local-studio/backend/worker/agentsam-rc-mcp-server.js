@@ -376,6 +376,10 @@ async function handleAuthorize(request, env, urls, ctx) {
   const accountId = await ctx.sessionAccount();
   if (!accountId) return page('No account', '<h1>No account</h1><p>This sign-in is not linked to a studio account.</p>', 403);
   await ensureAgentSamRcMcpDefinition(env, accountId, urls.issuer, urls.routes);
+  const resourceIdentity = await env.DB.prepare(
+    'SELECT display_name FROM agentsam_plugins WHERE plugin_key=? LIMIT 1',
+  ).bind(STUDIO_MCP_IDENTITY.plugin_key).first();
+  const resourceName = String(resourceIdentity?.display_name || 'AgentSam Remote Control');
   const install = await env.DB.prepare(`SELECT config_json FROM agentsam_plugin_installations
     WHERE account_id=? AND plugin_id=(SELECT id FROM agentsam_plugins WHERE plugin_key=?)
       AND instance_key='catalog-v1' LIMIT 1`).bind(accountId, STUDIO_MCP_IDENTITY.plugin_key).first();
@@ -402,8 +406,8 @@ async function handleAuthorize(request, env, urls, ctx) {
       return `<label class="permission"><input type="checkbox" name="scope" value="${esc(capability.capability_key)}"${checkedAttr}>
         <span><strong>${esc(label)}</strong><small>${esc(capability.description)} · ${kind}</small></span></label>`;
     }).join('') || '<p>No active AgentSam capabilities are currently available.</p>';
-    return page('Connect to AgentSam', `<h1>Connect ${esc(checked.client.name)} to AgentSam?</h1>
-<p>Choose the account permissions this MCP client may use. Only capabilities required by tools already allowed for this account are shown.</p>
+    return page(`Connect to ${resourceName}`, `<h1>${esc(checked.client.name)} wants to connect to ${esc(resourceName)}</h1>
+<p>Choose the account permissions this client may use. Only capabilities required by tools already allowed for this account are shown.</p>
 <form method="post" action="${esc(new URL(urls.authorize).pathname)}">${fields}
 <input type="hidden" name="requested_scopes" value="${esc(checked.requestedScopes.join(' '))}">
 <fieldset><legend>Permissions for this account</legend>${scopeFields}</fieldset>
