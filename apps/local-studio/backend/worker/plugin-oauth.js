@@ -1,4 +1,5 @@
 /** Studio-owned public MCP OAuth 2.1 PKCE broker. No OAuth credentials enter the WebView. */
+import { RC_PLUGIN_KEY } from './rc-identity.js';
 import {
   consumePluginOAuthState,
   getPluginOAuthCredentials,
@@ -274,7 +275,7 @@ async function identityFor(payload,pending,entry,fetcher,env){
         authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
         expectedIssuer:entry.oauthIssuer,
       });
-      if(entry.pluginKey==='agentsam-rc'){
+      if(entry.pluginKey===RC_PLUGIN_KEY){
         const {verifyHostedRcGrant}=await import('./rc-product-host.js');
         const verified=await verifyHostedRcGrant(env,server.issuer,payload.access_token,pending,tokenScopes);
         if(verified!==undefined)return verified;
@@ -373,7 +374,7 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
   const scopes=await identityFor(payload,pending,entry,boundFetch(env,fetcher),env);
   const listed=await listRemoteMcpTools(entry.endpointUrl,entry.oauthResource,payload.access_token,
     (url,options)=>fetchPluginResource(env,url,options,fetcher));
-  const canonicalRegistryPlugin=installed.plugin_key==='agentsam-rc';
+  const canonicalRegistryPlugin=installed.plugin_key===RC_PLUGIN_KEY;
   if(canonicalRegistryPlugin && !listed.length)fail('plugin_oauth_no_canonical_tools');
   // AgentSamRC exposes tools already defined in the canonical global registry.
   // Discover them to verify the connection, but never copy them into per-account rows.
@@ -531,7 +532,7 @@ export async function completePluginOAuth(env,request,fetcher=fetch){
   const definition=await env.DB.prepare('SELECT provider_key,plugin_key FROM agentsam_plugins WHERE id=? LIMIT 1').bind(pending.plugin_id).first();
   if(!definition||(pending.provider_key && pending.provider_key!==definition.provider_key))fail('plugin_oauth_provider_mismatch');
   const oauthState=consumed.payload;
-  const isLocalRc=definition.plugin_key==='agentsam-rc';
+  const isLocalRc=definition.plugin_key===RC_PLUGIN_KEY;
   let stage='exchange';
   try {
     const localTokenEndpoint=isLocalRc && pending.resource_url===url.origin+'/mcp'

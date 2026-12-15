@@ -4,6 +4,7 @@
  * the same OAuth broker, tool registry and health fields as every other plugin.
  * Adding one needs no code change, deploy or environment variable.
  */
+import { RC_PLUGIN_KEY } from './rc-identity.js';
 import { installPlugin, updatePluginPreferences } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { discoverMcpAuth, publicHttpsUrl } from './mcp-discovery.js';
 import { getOwnedCatalogPlugin, getRemotePluginToken, connectUnauthenticatedMcp } from './plugin-oauth.js';
@@ -138,7 +139,7 @@ export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, 
     toolCount = tools.length;
     if (!toolCount) status = 'degraded';
     // Never auto-invoke arbitrary tools from a discovered server.
-    if (installed.plugin_key === 'agentsam-rc') {
+    if (installed.plugin_key === RC_PLUGIN_KEY) {
       checkKind = 'tool_execution';
       if (!tools.some(tool => tool.name === 'rc.health')) fail('rc_health_tool_missing');
       const result = await callRemoteMcpTool(installed.endpoint_url, grant.resource, grant.token, 'rc.health', {},

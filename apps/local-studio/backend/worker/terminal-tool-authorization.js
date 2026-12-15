@@ -8,12 +8,13 @@
 import { loadPluginRegistry } from './plugin-registry.js';
 import { accountPolicyFor, evaluateAccountToolPolicy, getAccountToolGrants } from './account-policy.js';
 import { createTerminalRuntimeHandlers } from './terminal-runtime-host.js';
+import { RC_SOURCE_CLIENT } from './rc-identity.js';
 
 const clean = (value) => String(value ?? '').trim();
 const fail = (code) => Object.assign(new Error(code), { code });
 const LANES = new Set(['local', 'remote', 'sandbox']);
 
-export const RC_SOURCE_CLIENT = 'agentsamrc-mcp';
+export { RC_SOURCE_CLIENT };
 export const terminalToolKey = (lane) => `agentsam_terminal_${lane}`;
 
 /**

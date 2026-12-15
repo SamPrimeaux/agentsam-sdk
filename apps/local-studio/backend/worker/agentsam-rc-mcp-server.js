@@ -5,6 +5,7 @@
  * remain owned by AgentSam's canonical registries and generic plugin runtime.
  * This module owns only MCP discovery, OAuth, JSON-RPC projection and transport.
  */
+import { RC_SOURCE_CLIENT } from './rc-identity.js';
 import appManifest from '../../agentsam.app.json' with { type: 'json' };
 import { lookupAccountApiKey } from '@inneranimalmedia/agentsam-identity/core/account-api-key';
 import { mintStudioCredential } from './agentsam-credentials-mint.js';
@@ -594,7 +595,7 @@ async function handleMcp(request, env, urls, ctx) {
       try {
         const activeCapabilityKeys = new Set(capabilities.map((row) => row.capability_key));
         const runtimeHandlers = typeof ctx.createHandlers === 'function'
-          ? await ctx.createHandlers({ accountId: key.accountId, sourceClient: 'agentsamrc-mcp' })
+          ? await ctx.createHandlers({ accountId: key.accountId, sourceClient: RC_SOURCE_CLIENT })
           : ctx.handlers;
         const runtime = await createLocalStudioPluginRuntime(env, key.accountId, {
           additionalTools: tools,
@@ -612,7 +613,7 @@ async function handleMcp(request, env, urls, ctx) {
         });
         const result = await runtime.execute(tool.tool_key, args, {
           accountId: key.accountId,
-          sourceClient: 'agentsamrc-mcp',
+          sourceClient: RC_SOURCE_CLIENT,
           callIndex: Number.isInteger(message.id) ? message.id : undefined,
         });
         const safeResult = result === undefined ? null : result;

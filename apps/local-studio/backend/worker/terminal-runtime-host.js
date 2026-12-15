@@ -7,6 +7,7 @@ import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
 import { listMachines, mintMachineEnrollment, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel } from './machine-pairing.js';
 
+import { RC_SOURCE_CLIENT } from './rc-identity.js';
 import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
 
 const MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -648,7 +649,7 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
     if (!owner) throw fail('authenticated_account_required');
     return owner;
   };
-  const isAgentSamRc = sourceClient === 'agentsamrc-mcp';
+  const isAgentSamRc = sourceClient === RC_SOURCE_CLIENT;
   const connectionFor = (args = {}) => {
     const id = clean(args.connection_id || args.connectionId);
     if (!/^conn_[a-z0-9]+$/i.test(id)) throw fail('machine_connection_id_required');

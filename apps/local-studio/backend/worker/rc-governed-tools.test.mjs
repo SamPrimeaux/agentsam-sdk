@@ -11,7 +11,7 @@ function harness(over = {}) {
   const state = { approvals: new Map(), calls: [], claims: [], loads: [], executed: [], invoked: [], authorized: [] };
   const conns = over.conns || [conn];
   const deps = {
-    db: {}, now: () => 1000, sourceClient: 'agentsamrc-mcp',
+    db: {}, now: () => 1000,
     loadFsTool: async (name) => { state.loads.push(name); return over.tool === undefined ? readTool : over.tool; },
     authorize: async (accountId, tool) => { state.authorized.push(tool.tool_key); if (over.authError) throw Object.assign(new Error(over.authError), { code: over.authError }); return ['file.read']; },
     approvalStatus: async (id) => state.approvals.get(id) || null,

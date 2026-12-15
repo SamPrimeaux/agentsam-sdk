@@ -16,7 +16,7 @@ import { createIssuerKeyManager } from '../../../../packages/identity/src/oauth/
 import { deriveVaultPurposeKey } from '../../../../packages/agentsam-vault/src/crypto/aes-gcm.js';
 import { createRcRuntimeBindings, invokeRuntimeOperation } from './terminal-runtime-host.js';
 import { createRcGovernor, hostedGovernorDeps } from './rc-governed-tools.js';
-import { createRcTerminalBinding, assertRegistryToolAuthorized, RC_SOURCE_CLIENT } from './terminal-tool-authorization.js';
+import { createRcTerminalBinding, assertRegistryToolAuthorized } from './terminal-tool-authorization.js';
 import { resolveStudioAccountIdForUser } from './studio-session.js';
 
 const CONFIG = Object.freeze(appManifest.integrations?.mcp?.oauth || {});
@@ -119,7 +119,6 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
     terminal: createRcTerminalBinding(env),
     // Persisted human approval for terminal runs, and governed rc.fs.* execution.
     createGovernor: ({ runtime }) => createRcGovernor({ runtime, deps: hostedGovernorDeps(env, {
-      sourceClient: RC_SOURCE_CLIENT,
       invoke: invokeRuntimeOperation,
       authorize: (db, accountId, tool) => assertRegistryToolAuthorized(db, accountId, tool, { prefix: 'rc', label: 'tool' }),
     }) }),

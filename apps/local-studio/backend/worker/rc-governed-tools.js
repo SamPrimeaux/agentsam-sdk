@@ -16,9 +16,9 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { executeAgentSamTool } from '../../../../src/plugins/runtime.js';
+import { RC_PLUGIN_KEY, RC_SOURCE_CLIENT } from './rc-identity.js';
 import { requestAgentApproval } from '../../../../src/acp/dependencies.js';
 
-export const RC_PLUGIN_KEY = 'agentsam-rc';
 const APPROVAL_TTL_S = 900;
 
 const sha = (v) => createHash('sha256').update(String(v)).digest('hex');
@@ -28,12 +28,11 @@ const ok = (structured) => ({ content: [{ type: 'text', text: JSON.stringify(str
 /**
  * Default dependencies, bound to the hosted environment. Every one is replaceable in tests.
  * The host injects the pieces it already owns so there is one definition of each:
- *   sourceClient  the RC source client the runtime host keys its target restrictions on
  *   authorize     (db, accountId, tool) => required capability keys; throws a coded error when denied
  *   invoke        (env, accountId, { operation, lane, connection_id, input }) => machine operation result
  */
-export function hostedGovernorDeps(env, { sourceClient, authorize, invoke }) {
-  if (!sourceClient || typeof authorize !== 'function' || typeof invoke !== 'function') throw new Error('rc_governor_host_bindings_required');
+export function hostedGovernorDeps(env, { authorize, invoke }) {
+  if (typeof authorize !== 'function' || typeof invoke !== 'function') throw new Error('rc_governor_host_bindings_required');
   const db = env.DB;
   return {
     db,
@@ -42,7 +41,6 @@ export function hostedGovernorDeps(env, { sourceClient, authorize, invoke }) {
       return await db.prepare(`SELECT * FROM agentsam_tools WHERE plugin_key = ? AND is_active = 1 AND COALESCE(is_degraded,0) = 0 AND json_extract(handler_config, '$.mcp_name') = ? LIMIT 1`)
         .bind(RC_PLUGIN_KEY, mcpName).first() || null;
     },
-    sourceClient,
     authorize: (accountId, tool) => authorize(db, accountId, tool),
     async approvalStatus(id, accountId) {
       return db.prepare('SELECT status, terminal_job_id, expires_at FROM agentsam_approval_queue WHERE id = ? AND account_id = ?').bind(id, accountId).first();
@@ -118,7 +116,7 @@ export function createRcGovernor({ runtime, deps }) {
       if (g.error) return g.error;
       const result = await deps.execute({
         tool, args: { connection_id, operation, input }, db: deps.db, accountId,
-        context: { accountId, sourceClient: deps.sourceClient, clientId: principal.client_id || null, idempotencyKey: g.claim || undefined },
+        context: { accountId, sourceClient: RC_SOURCE_CLIENT, clientId: principal.client_id || null, idempotencyKey: g.claim || undefined },
         authorizeTool: () => true, requireApproval: () => true,
         resolveDispatcher: () => async () => deps.invoke(accountId, { operation, lane: target.lane, connection_id, input }),
       });
