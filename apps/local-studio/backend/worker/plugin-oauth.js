@@ -460,12 +460,15 @@ export async function connectUnauthenticatedMcp(env,accountId,pluginId,fetcher=f
   await env.DB.batch([
     env.DB.prepare('DELETE FROM agentsam_tools WHERE account_id=? AND plugin_key=?').bind(accountId,installed.plugin_key),
     ...toolStatements(env.DB,entry,installed,accountId,tools),
-    env.DB.prepare(`UPDATE agentsam_plugin_installations SET setup_status='connected',health_status='healthy',
+    env.DB.prepare(`UPDATE agentsam_plugin_installations SET
+      setup_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'connected' END,
+      health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'healthy' END,
       last_health_at=unixepoch(),last_healthy_at=unixepoch(),consecutive_failures=0,
-      last_error_code=NULL,last_error_message=NULL,enabled=0,composer_visible=1,updated_at=unixepoch()
+      last_error_code=NULL,last_error_message=NULL,enabled=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 0 ELSE 1 END,composer_visible=1,updated_at=unixepoch()
       WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1'`).bind(pluginId,accountId),
   ]);
-  return {plugin_key:installed.plugin_key,registered_tools:tools.length,enabled:false};
+  const saved = await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
+  return {plugin_key:installed.plugin_key,registered_tools:tools.length,enabled:saved.is_enabled===1};
 }
 /** Return to the installed plugin identified by Studio's existing D1 registry. */
 export function pluginOAuthReturnUrl(callbackUrl,pluginKey) {

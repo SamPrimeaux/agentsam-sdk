@@ -60,8 +60,8 @@ export async function registerCustomMcp(env, accountId, input = {}, fetcher = fe
       ...(usesOAuth ? { issuer: auth.server.issuer } : {}),
     },
   };
-  const installed = await installPlugin(env.DB, { accountId, environment: 'production', manifest, preserveEnabled: true });
-  await updatePluginPreferences(env.DB, { accountId, pluginId: installed.plugin_id, enabled: false, composerVisible: true });
+  const installed = await installPlugin(env.DB, { accountId, environment: 'production', manifest, startDisabled: true, preserveEnabled: true });
+  await updatePluginPreferences(env.DB, { accountId, pluginId: installed.plugin_id, composerVisible: true });
   if (!usesOAuth) {
     try {
       const connected = await connectUnauthenticatedMcp(env, accountId, installed.plugin_id, fetcher);

@@ -214,9 +214,9 @@ export async function installFromCatalog(env,accountId,pluginKey) {
     tools:[],
   };
   const installed = await installPlugin(env.DB,{
-    accountId, environment:'production', manifest, preserveEnabled:true, preserveRegistry:true,
+    accountId, environment:'production', manifest, preserveEnabled:true, startDisabled:true, preserveRegistry:true,
   });
-  await updatePluginPreferences(env.DB,{accountId,pluginId:installed.plugin_id,enabled:false,
+  await updatePluginPreferences(env.DB,{accountId,pluginId:installed.plugin_id,
     composerVisible:Number(definition.composer_visible)===1,
     settingsVisible:Number(definition.settings_visible)===1});
   return {pluginId:installed.plugin_id,pluginKey,status:'requires_connection'};

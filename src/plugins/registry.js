@@ -80,12 +80,12 @@ export async function installPlugin(db, options = {}) {
     INSERT INTO agentsam_plugin_installations (
       account_id, plugin_id, instance_key, enabled, setup_status, secret_ref, resource_scope_json,
       composer_visible, settings_visible
-    ) VALUES (?, ?, ?, 1, 'unconfigured', ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, 'unconfigured', ?, ?, ?, ?)
     ON CONFLICT(account_id, plugin_id, instance_key) DO UPDATE SET
-      secret_ref=excluded.secret_ref, resource_scope_json=excluded.resource_scope_json,
+      secret_ref=CASE WHEN ? THEN secret_ref ELSE excluded.secret_ref END, resource_scope_json=CASE WHEN ? THEN resource_scope_json ELSE excluded.resource_scope_json END,
       enabled=CASE WHEN ? THEN enabled ELSE 1 END, updated_at=unixepoch()
-  `, [accountId, pluginId, manifest.installation_key, manifest.secret_ref, JSON.stringify(manifest.resource_scope),
-      manifest.composer_visible ? 1 : 0, manifest.settings_visible ? 1 : 0, options.preserveEnabled === true ? 1 : 0]);
+  `, [accountId, pluginId, manifest.installation_key, options.startDisabled === true ? 0 : 1, manifest.secret_ref, JSON.stringify(manifest.resource_scope),
+      manifest.composer_visible ? 1 : 0, manifest.settings_visible ? 1 : 0, options.startDisabled ? 1 : 0, options.startDisabled ? 1 : 0, options.preserveEnabled === true ? 1 : 0]);
 
   for (const capability of manifest.capabilities) {
     await runMutation(db, `
