@@ -28,7 +28,7 @@ export const RC_TOOLS = Object.freeze([
     name: 'rc.terminal.run',
     title: 'Run a command on a machine',
     description: 'Run one shell command on the machine behind an explicitly selected connection_id. The command runs on that connection or fails with a clear error; it never falls back to another machine or provider.',
-    required_scopes: [RC_SCOPES.filesRead],
+    required_scopes: [RC_SCOPES.terminalExecute],
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
   {
