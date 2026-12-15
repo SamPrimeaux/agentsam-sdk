@@ -36,6 +36,7 @@ const ok = (structured) => ({ content: [{ type: 'text', text: JSON.stringify(str
 export function hostedGovernorDeps(env) {
   const db = env.DB;
   return {
+    db,
     now: () => Math.floor(Date.now() / 1000),
     async loadTool({ kind, lane, mcpName }) {
       const row = kind === 'terminal'
