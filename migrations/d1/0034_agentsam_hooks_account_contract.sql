@@ -1,6 +1,8 @@
 -- agentsam-engine: d1
 -- Account-owned Local Studio hook records and portable execution receipts.
 -- user_id remains creator/audit metadata only. Runtime access uses account_id.
+-- Provider identifies the source adapter, not ownership. Reserved platform actors
+-- system and legacy sam remain platform-owned; all other actors must map.
 -- Validate every customer hook can be mapped before changing the schema. A failed
 -- preflight leaves no partial account_id/receipt columns behind; a retry first
 -- removes the guard table left by the failed statement.
@@ -11,7 +13,7 @@ CREATE TABLE _agentsam_hook_account_backfill_guard (
 INSERT INTO _agentsam_hook_account_backfill_guard(ok)
 SELECT CASE WHEN EXISTS (
   SELECT 1 FROM agentsam_hook h
-  WHERE COALESCE(h.provider, '') != 'system'
+  WHERE COALESCE(h.user_id, '') NOT IN ('system', 'sam')
     AND NOT EXISTS (
       SELECT 1
       FROM auth_users u
@@ -57,6 +59,7 @@ SET account_id = (
   LIMIT 1
 )
 WHERE account_id IS NULL
+  AND COALESCE(user_id, '') NOT IN ('system', 'sam')
   AND EXISTS (
     SELECT 1
     FROM auth_users u
@@ -82,6 +85,7 @@ SET account_id = (
   HAVING COUNT(*) = 1
 )
 WHERE account_id IS NULL
+  AND COALESCE(user_id, '') NOT IN ('system', 'sam')
   AND (
     SELECT COUNT(*)
     FROM accounts a

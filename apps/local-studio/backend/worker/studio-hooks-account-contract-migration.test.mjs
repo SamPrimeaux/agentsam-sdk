@@ -45,12 +45,18 @@ function fixture({ orphanCustomerHook = false } = {}) {
       VALUES
       ('hook_current','user_current','account','stop','workflow.completed','current-hook','log_only','{}',10),
       ('hook_legacy','legacy_user','cloudflare','post_deploy','post_deploy','legacy-hook','log_only','{}',20),
-      ('hook_platform','orphan_system','system','post_deploy','post_deploy','platform-hook','log_only','{}',30);
+      ('hook_platform','system','system','post_deploy','post_deploy','platform-hook','log_only','{}',30),
+      ('hook_platform_legacy','sam','system','pre_commit','pre_commit','platform-legacy-hook','log_only','{}',35),
+      ('hook_provider_system_current','user_current','system','post_deploy','post_deploy','provider-system-current-hook','log_only','{}',40),
+      ('hook_provider_system_legacy','legacy_user','system','post_deploy','post_deploy','provider-system-legacy-hook','log_only','{}',45);
     INSERT INTO agentsam_hook_execution(id,hook_id,user_id,workflow_run_id,source,event_type,actor,status,duration_ms,ran_at,created_at_unix,payload_json,output)
       VALUES
       ('exec_current','hook_current','user_current','wrun_current','local-studio','workflow.completed','user_current','success',20,'2026-12-15 00:00:00',1797292800,'{\"event_id\":\"event_current\",\"trigger\":\"stop\",\"payload_keys\":[\"runId\"]}','{\"output_keys\":[\"workflowRunId\"]}'),
       ('exec_legacy','hook_legacy','legacy_user',NULL,'local-studio','post_deploy','legacy_user','fail',35,'2026-12-15 00:01:00',1797292860,'{\"event_id\":\"event_legacy\",\"payload_keys\":[\"deliveryId\"]}','{\"output_keys\":[]}'),
-      ('exec_platform','hook_platform','orphan_system',NULL,'platform','post_deploy','system','success',10,'2026-12-15 00:02:00',1797292920,'{}','{}');
+      ('exec_platform','hook_platform','system',NULL,'platform','post_deploy','system','success',10,'2026-12-15 00:02:00',1797292920,'{}','{}'),
+      ('exec_platform_legacy','hook_platform_legacy','sam',NULL,'platform','pre_commit','system','success',10,'2026-12-15 00:03:00',1797292980,'{}','{}'),
+      ('exec_provider_system_current','hook_provider_system_current','user_current',NULL,'local-studio','post_deploy','user_current','success',10,'2026-12-15 00:04:00',1797293040,'{}','{}'),
+      ('exec_provider_system_legacy','hook_provider_system_legacy','legacy_user',NULL,'local-studio','post_deploy','legacy_user','success',10,'2026-12-15 00:05:00',1797293100,'{}','{}');
   `);
   if (orphanCustomerHook) {
     db.prepare(`INSERT INTO agentsam_hook(id,user_id,provider,trigger,event_type,hook_key,handler_type,metadata)
@@ -67,6 +73,9 @@ test('account hook migration backfills unambiguous ownership and durable portabl
     { id: 'hook_current', account_id: 'acct_current' },
     { id: 'hook_legacy', account_id: 'acct_legacy' },
     { id: 'hook_platform', account_id: null },
+    { id: 'hook_platform_legacy', account_id: null },
+    { id: 'hook_provider_system_current', account_id: 'acct_current' },
+    { id: 'hook_provider_system_legacy', account_id: 'acct_legacy' },
   ]);
   const executions = db.prepare(`SELECT id,account_id,receipt_status,receipt_json,error_code,error_message,invocation_id,input_keys_json,output_keys_json
     FROM agentsam_hook_execution ORDER BY id`).all();
@@ -74,6 +83,9 @@ test('account hook migration backfills unambiguous ownership and durable portabl
     ['exec_current','acct_current','completed'],
     ['exec_legacy','acct_legacy','failed'],
     ['exec_platform',null,'completed'],
+    ['exec_platform_legacy',null,'completed'],
+    ['exec_provider_system_current','acct_current','completed'],
+    ['exec_provider_system_legacy','acct_legacy','completed'],
   ]);
   const failed = executions.find(row=>row.id==='exec_legacy');
   const receipt = JSON.parse(failed.receipt_json);
