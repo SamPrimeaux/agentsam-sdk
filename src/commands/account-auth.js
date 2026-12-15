@@ -10,7 +10,8 @@ export const LOGIN_PROVIDERS = Object.freeze([
   { id: 'google', label: 'Google', aliases: ['1', 'google'] },
   { id: 'github', label: 'GitHub', aliases: ['2', 'github', 'gh'] },
   { id: 'cloudflare', label: 'Cloudflare', aliases: ['3', 'cloudflare', 'cf'] },
-  { id: 'inneranimalmedia', label: 'Inner Animal Media account (optional)', aliases: ['4', 'iam', 'inneranimalmedia'] },
+  // Explicit service-identity login (platform OAuth issuer). 'iam' / 'inneranimalmedia' stay as aliases so old flags and scripts keep working.
+  { id: 'agentsam', label: 'AgentSam service identity (optional)', aliases: ['4', 'service', 'agentsam', 'iam', 'inneranimalmedia'] },
 ]);
 
 export function resolveLoginProvider(value) {
@@ -54,7 +55,7 @@ export async function promptLoginProvider(options = {}) {
 }
 
 export async function runLogin(argv = [], options = {}) {
-  const allowed = new Set(['--json', '--provider', '--iam', '--google', '--github', '--cloudflare', '--host']);
+  const allowed = new Set(['--json', '--provider', '--iam', '--service', '--google', '--github', '--cloudflare', '--host']);
   const unknown = argv.filter((arg) => {
     if (allowed.has(arg)) return false;
     if (arg.startsWith('--provider=') || arg.startsWith('--host=')) return false;
@@ -66,7 +67,7 @@ export async function runLogin(argv = [], options = {}) {
   let providerFlag = null;
   let hostFlag = '';
   for (const arg of argv) {
-    if (arg === '--iam') providerFlag = 'inneranimalmedia';
+    if (arg === '--iam' || arg === '--service') providerFlag = 'agentsam';
     if (arg === '--google') providerFlag = 'google';
     if (arg === '--github') providerFlag = 'github';
     if (arg === '--cloudflare') providerFlag = 'cloudflare';
@@ -93,7 +94,7 @@ export async function runLogin(argv = [], options = {}) {
   // PKCE-bound identity_native_handoffs flow. The optional IAM account choice
   // uses the shared OAuth issuer and the API resource declared by the app.
   const authenticate = options.authenticateImpl || (
-    provider === 'inneranimalmedia' ? authenticateViaBrowser : authenticateViaLocalStudio
+    provider === 'agentsam' ? authenticateViaBrowser : authenticateViaLocalStudio
   );
   const session = await authenticate({
     home: options.home,
@@ -103,7 +104,7 @@ export async function runLogin(argv = [], options = {}) {
     loginProvider: provider,
     studioHost: hostFlag || options.studioHost,
     root: options.root,
-    ...(provider === 'inneranimalmedia'
+    ...(provider === 'agentsam'
       ? {
           clientPurpose: 'platform',
           resource: resolveLocalStudioApiAudience({ root: options.root }),
