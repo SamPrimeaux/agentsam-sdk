@@ -113,6 +113,9 @@ export async function executeAgentSamTool(options = {}) {
     if (options.db?.prepare && context.accountId) {
       try {
         await recordToolCall(options.db, {
+          // An explicit ledger id lets the dispatcher's own records (for example a
+          // terminal job's tool_call_id) point at this exact ledger row.
+          ...(clean(options.callId) ? { id: clean(options.callId) } : {}),
           accountId: context.accountId,
           agentRunId: context.agentRunId,
           conversationId: context.conversationId,

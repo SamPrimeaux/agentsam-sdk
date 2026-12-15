@@ -1,6 +1,28 @@
 import { z } from 'zod';
 import { registerAuthorizedTool } from '../tools/index.js';
 import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
+import { executeAgentSamTool } from '../../../plugins/runtime.js';
+
+const newCallId = () => `atcl_${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}`;
+
+/**
+ * Standalone terminal binding: used only when a deployment injects no registry-backed binding.
+ * The call still runs through executeAgentSamTool; it dispatches straight to the Runtime Protocol
+ * client on the explicitly selected connection and has no ledger of its own.
+ */
+function standaloneTerminalBinding(runtime) {
+  return Object.freeze({
+    async resolve({ accountId, connection }) {
+      return {
+        tool: { tool_key: 'rc.terminal.run', handler_key: 'terminal.execute', dispatch_target: 'internal' },
+        dispatch: async ({ args }) => runtime.execute({
+          accountId, lane: connection.lane, connectionId: connection.id,
+          job: { command: args.command, cwd: args.cwd || '', timeout_ms: args.timeout_ms },
+        }),
+      };
+    },
+  });
+}
 
 const fail = (error, details = {}) => ({ isError: true, content: [{ type: 'text', text: error }], structuredContent: { error, ...details } });
 const ok = (structured, text) => ({ content: [{ type: 'text', text: text || JSON.stringify(structured, null, 2) }], structuredContent: structured });
@@ -8,9 +30,14 @@ const ok = (structured, text) => ({ content: [{ type: 'text', text: text || JSON
 /**
  * Registers the RC tools. `runtime` is a Runtime Protocol client (createRuntimeClient) built by the
  * host with an account-scoped connection store, a credential resolver and an explicit adapter set.
+ * `terminal` binds rc.terminal.run to the deployment's registered terminal tool:
+ *   resolve({ accountId, principal, connection }) -> { tool, dispatch, db?, context?, authorizeTool?, requireApproval? }
+ * Whatever the binding, the command runs through the shared executeAgentSamTool executor.
  */
-export function createRcToolRegistrar({ runtime }) {
+export function createRcToolRegistrar({ runtime, terminal = null }) {
   if (typeof runtime?.list !== 'function' || typeof runtime?.execute !== 'function') throw new Error('rc_tools_require_runtime_client');
+  if (terminal != null && typeof terminal.resolve !== 'function') throw new Error('rc_terminal_binding_invalid');
+  const terminalBinding = terminal || standaloneTerminalBinding(runtime);
   return function registerRcTools(server, { manifest, principal }) {
     const account = () => principal?.account_id || null;
 
@@ -40,13 +67,30 @@ export function createRcToolRegistrar({ runtime }) {
         const target = rows.find((c) => c.id === connection_id);
         if (!target) return fail('runtime_connection_not_found', { connection_id });
         if (!target.lane) return fail('runtime_lane_unresolved', { connection_id });
-        const result = await runtime.execute({
-          accountId: account(), lane: target.lane, connectionId: connection_id,
-          job: { command, cwd: cwd || '', timeout_ms: boundedTimeoutMs(timeout_ms) },
+        const accountId = account();
+        const binding = await terminalBinding.resolve({ accountId, principal, connection: target });
+        if (!binding?.tool?.tool_key || typeof binding.dispatch !== 'function') return fail('rc_terminal_binding_unavailable', { connection_id });
+        const callId = newCallId();
+        const result = await executeAgentSamTool({
+          tool: binding.tool,
+          args: { connection_id, command, cwd: cwd || '', timeout_ms: boundedTimeoutMs(timeout_ms) },
+          accountId, db: binding.db, callId,
+          context: { ...(binding.context || {}), accountId, toolCallId: callId },
+          authorizeTool: binding.authorizeTool, requireApproval: binding.requireApproval,
+          resolveDispatcher: () => binding.dispatch,
         });
+        if (result?.connection_id && result.connection_id !== connection_id) {
+          return fail('runtime_connection_mismatch', { connection_id, executed_connection_id: result.connection_id });
+        }
         return ok({
           connection_id: result.connection_id, runtime_adapter: result.runtime_adapter, exit_code: result.exit_code,
           timed_out: result.timed_out, duration_ms: result.duration_ms, stdout: result.stdout, stderr: result.stderr,
+          tool_key: binding.tool.tool_key,
+          ...(binding.db ? { tool_call_id: callId } : {}),
+          ...(result.job_id ? {
+            job_id: result.job_id, output_available: Boolean(result.output_available),
+            stdout_truncated: Boolean(result.stdout_truncated), stderr_truncated: Boolean(result.stderr_truncated),
+          } : {}),
         });
       } catch (e) {
         return fail(e.code || 'runtime_execute_failed', { connection_id, message: String(e.message || e) });

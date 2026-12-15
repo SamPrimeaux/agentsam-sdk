@@ -20,7 +20,7 @@ function d1(sqlite) {
   };
 }
 
-async function build({ cimd = false, daemon, now } = {}) {
+async function build({ cimd = false, daemon, now, terminal } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   await applyPortableIdentityMigrations(sqlite, { includeOAuthServer: true });
   const t = Math.floor(Date.now() / 1000);
@@ -58,6 +58,7 @@ async function build({ cimd = false, daemon, now } = {}) {
       return new Response(JSON.stringify({ exit_code: 0, stdout: 'hello\n', stderr: '', duration_ms: 3 }), { status: 200, headers: { 'content-type': 'application/json' } });
     },
     ...(cimd ? { cimd: { fetch: async () => { throw new Error('no network'); } } } : {}),
+    ...(terminal ? { terminal } : {}),
   });
   sessions.set('sess_a', { id: 'user_a', email: 'user_a@x.test', account: 'acct_a' });
   sessions.set('sess_b', { id: 'user_b', email: 'user_b@x.test', account: 'acct_a' }); // user_b is NOT a member of acct_a
@@ -309,4 +310,55 @@ test('machine file tools run on the selected connection, edit is hash-guarded, a
   }
   assert.equal((await tool(rc, t.access_token, 'rc.fs.read', { connection_id: 'conn_legacy', path: '/etc/hosts' })).structuredContent.error, 'runtime_operation_unsupported', 'execos_legacy is not a fallback');
   assert.equal(calls.length, before, 'foreign, unknown and non-native connections never reach a daemon');
+});
+
+test('rc.terminal.run executes through the shared executor with the host binding, approval and ledger', async () => {
+  const ledger = [];
+  const ledgerDb = { prepare(sql) { let args = []; const st = { bind(...a) { args = a; return st; }, async run() { if (/INSERT INTO agentsam_tool_call_log/.test(sql)) ledger.push({ id: args[0], account_id: args[1], tool_key: args[5], status: args[6], error_code: args[8], source_client: args[14] }); return { success: true }; } }; return st; } };
+  const dispatched = [];
+  let approve = false;
+  const registered = { id: 'tool_terminal_local', tool_key: 'agentsam_terminal_local', handler_key: 'terminal.execute', requires_approval: 1 };
+  const terminal = {
+    resolve: async ({ accountId, principal, connection }) => ({
+      tool: registered, db: ledgerDb, context: { sourceClient: 'agentsamrc-mcp' },
+      authorizeTool: ({ tool: t, context }) => t === registered && context.accountId === accountId && principal.scopes.includes('terminal.execute'),
+      requireApproval: () => approve,
+      dispatch: async ({ args, context }) => {
+        dispatched.push({ args, context, connection: connection.id });
+        return { job_id: 'tjob_abcdefgh1234', connection_id: args.connection_id, runtime_adapter: 'agentsamd', exit_code: 0, stdout: '/Users/test\n', stderr: '', timed_out: false, duration_ms: 4, output_available: true };
+      },
+    }),
+  };
+  const { rc, calls } = await build({ terminal });
+  const t = await tokens(rc, 'openid terminal.read terminal.execute');
+
+  const blocked = await tool(rc, t.access_token, 'rc.terminal.run', { connection_id: 'conn_native', command: 'pwd' });
+  assert.equal(blocked.structuredContent.error, 'AGENTSAM_TOOL_NOT_APPROVED');
+  assert.equal(dispatched.length, 0, 'an unapproved call never reaches the machine');
+  assert.deepEqual(ledger.map((r) => [r.tool_key, r.status, r.source_client]), [['agentsam_terminal_local', 'blocked', 'agentsamrc-mcp']]);
+
+  approve = true;
+  const run = await tool(rc, t.access_token, 'rc.terminal.run', { connection_id: 'conn_native', command: 'pwd', cwd: '/Users/test' });
+  assert.equal(run.isError, undefined);
+  assert.equal(run.structuredContent.stdout, '/Users/test\n');
+  assert.equal(run.structuredContent.exit_code, 0);
+  assert.equal(run.structuredContent.job_id, 'tjob_abcdefgh1234');
+  assert.equal(run.structuredContent.tool_key, 'agentsam_terminal_local');
+  assert.equal(dispatched.length, 1);
+  assert.equal(dispatched[0].connection, 'conn_native');
+  assert.deepEqual({ command: dispatched[0].args.command, cwd: dispatched[0].args.cwd, connection_id: dispatched[0].args.connection_id }, { command: 'pwd', cwd: '/Users/test', connection_id: 'conn_native' });
+  assert.equal(dispatched[0].context.accountId, 'acct_a');
+  const success = ledger.at(-1);
+  assert.deepEqual([success.status, success.account_id, success.source_client], ['success', 'acct_a', 'agentsamrc-mcp']);
+  assert.equal(run.structuredContent.tool_call_id, success.id, 'the result names its ledger row');
+  assert.equal(dispatched[0].context.toolCallId, success.id, 'the terminal job is written against the same ledger row');
+  assert.equal(calls.length, 0, 'the standalone runtime client is not used when a host binding is present');
+});
+
+test('rc.terminal.run refuses a result from a connection other than the one selected', async () => {
+  const terminal = { resolve: async () => ({ tool: { tool_key: 'agentsam_terminal_local', handler_key: 'terminal.execute' }, dispatch: async () => ({ connection_id: 'conn_other', exit_code: 0, stdout: 'x', stderr: '' }) }) };
+  const { rc } = await build({ terminal });
+  const t = await tokens(rc, 'openid terminal.read terminal.execute');
+  const run = await tool(rc, t.access_token, 'rc.terminal.run', { connection_id: 'conn_native', command: 'pwd' });
+  assert.equal(run.structuredContent.error, 'runtime_connection_mismatch');
 });

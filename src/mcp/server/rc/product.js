@@ -42,6 +42,9 @@ export const generateRcSigningKey = generateIssuerSigningKey;
  * @param c.loadProfile       ({subject, accountId}) => OIDC profile.
  * @param c.connectionStore   Runtime Protocol connection store: list({accountId}) -> rows.
  * @param c.credentialResolver Runtime Protocol credential resolver.
+ * @param c.terminal          Optional registry-backed binding for rc.terminal.run (see tools.js). The
+ *                            command always runs through executeAgentSamTool; a host binding adds the
+ *                            registered tool, account policy, approval authority and tool-call ledger.
  * @param c.cimd              { fetch } secure metadata transport. CIMD is not advertised without it.
  */
 export async function createAgentSamRcServer(c = {}) {
@@ -98,7 +101,7 @@ export async function createAgentSamRcServer(c = {}) {
   });
 
   const handler = createAuthorizingMcpHandler(manifest, {
-    authorizationServer, oidcService, register: createRcToolRegistrar({ runtime }),
+    authorizationServer, oidcService, register: createRcToolRegistrar({ runtime, terminal: c.terminal || null }),
     authorizeInteraction: consent.authorizeInteraction, handleConsent: consent.handleConsent, consentPath: paths.consent,
   });
   return Object.freeze({ manifest, authorizationServer, oidcService, runtime, fetch: (request, env) => handler.fetch(request, env) });
