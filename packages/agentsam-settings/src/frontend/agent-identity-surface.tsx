@@ -77,7 +77,7 @@ export function AgentIdentitySurface({agent,draft,host,tab,onTab}:{agent:Setting
   }
   return <div className="space-y-5">
     <AgentProfileHero name={draft.name || "New agent"}
-      subtitle={<>{agent ? draft.active ? "Enabled" : "Disabled" : "Not yet saved"}{companion ? " · " + companion.name : ""}</>}
+      subtitle={<>{agent ? draft.active ? "Enabled" : "Disabled" : "Not yet saved"}{companion && companion.name.toLowerCase() !== draft.name.trim().toLowerCase() ? " · " + companion.name : ""}</>}
       portrait={src && !imageFailed ? <img src={src} alt={companion?.name || "Agent avatar"} onError={() => setImageFailed(true)} /> : <Bot size={48} aria-hidden="true" />}
       actions={<button aria-label="Customize agent appearance" type="button" disabled={!editable || loading} onClick={() => setEditAppearance(v => !v)} className="agent-identity-edit"><Pencil size={16} /></button>}>
       <div className="agent-identity-tabs" role="tablist" aria-label="Agent profile">

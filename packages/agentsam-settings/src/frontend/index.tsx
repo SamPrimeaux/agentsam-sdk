@@ -2550,7 +2550,7 @@ function AgentsView({snapshot,view,host,onChanged}:{
           {field("Agent name",draft.name,value=>setDraft(current=>({...current,name:value})),"Brand researcher")}
           {field("Slug",draft.slug,value=>setDraft(current=>({...current,slug:value.toLowerCase()})),"brand-researcher")}
           </div>
-          {field("Description",draft.description,value=>setDraft(current=>({...current,description:value})),"What this agent does")}
+          <label className="block space-y-1.5"><span className="text-[11px] font-medium">Description</span><textarea rows={3} className={cx(formClass,"agent-profile-description resize-y leading-relaxed")} value={draft.description} placeholder="What this agent does" onChange={event=>setDraft(current=>({...current,description:event.target.value}))}/></label>
           <div className="border-b border-border/70 pb-3 pt-2"><h3 className="text-[13px] font-semibold">Instructions & execution</h3><p className="mt-1 text-[11px] text-muted-foreground">All permissions remain subject to your connected accounts and runtime approvals.</p></div>
           <label className="block space-y-2">
             <span className="text-[11px] font-medium">Execution model (verified inventory)</span>

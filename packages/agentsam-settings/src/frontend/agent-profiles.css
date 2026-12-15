@@ -20,7 +20,7 @@
   min-width: 0;
   background: var(--profile-canvas);
   color: var(--profile-ink);
-  color-scheme: dark;
+  color-scheme: inherit;
   font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
   border-radius: 12px;
   padding: 16px;
@@ -208,4 +208,23 @@
 .agent-companion-picker img{width:62px;height:62px;object-fit:contain}
 .agent-mail-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:260px;gap:14px}
 .agent-identity-error{font-size:13px;border:1px solid var(--border);border-radius:12px;padding:12px;color:var(--destructive)}
-@media(max-width:480px){.agent-identity-tabs button{font-size:9px}.agent-identity-panel{padding:12px}}
+/* Keep profile controls readable without the oversized mobile hero. */
+.agent-profile-description { min-height: 88px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agent-profiles .agent-identity-edit { min-width: 44px; min-height: 44px; }
+@media(max-width:480px){
+  .agent-profiles { padding: 12px; }
+  .agent-profiles .agent-profile-lead { padding-bottom: 8px; }
+  .agent-profiles .agent-profile-back { min-height: 44px; padding-inline: 10px 12px; }
+  .agent-identity-centered { gap: 8px; }
+  .agent-identity-avatar { width: 92px; height: 92px; }
+  .agent-identity-avatar > img { display: block; object-position: center; }
+  .agent-identity-centered h2 { font-size: 25px; margin: 0; }
+  .agent-identity-centered > p { margin: 0; }
+  .agent-identity-tabs { border-radius: 22px; padding: 3px; gap: 1px; }
+  .agent-identity-tabs button { font-size: 10px; min-height: 48px; min-width: 0; gap: 4px; border-radius: 19px; }
+  .agent-identity-tabs button svg { width: 19px; height: 19px; flex-shrink: 0; }
+  .agent-identity-tabs button span { max-width: 100%; overflow-wrap: anywhere; }
+  .agent-identity-panel { padding: 12px; }
+  .agent-profiles .agent-profile-field { min-height: 44px; font-size: 16px; }
+  .agent-profiles .agent-profile-description { min-height: 88px; }
+}
