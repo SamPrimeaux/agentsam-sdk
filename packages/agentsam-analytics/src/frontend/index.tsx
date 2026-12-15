@@ -461,6 +461,7 @@ export function AgentSamAnalyticsPage({ baseUrl = "" }: { baseUrl?: string }) {
             {item.label}
           </button>
         ))}
+        <a href="/admin/analytics/overview" className="aa-tabs-link" title="Open business analytics">Business analytics</a>
       </nav>
 
       {error && <div className={`aa-alert ${error.startsWith("Sign in") ? "aa-alert-auth" : "aa-alert-error"}`} role="alert">{error}</div>}
