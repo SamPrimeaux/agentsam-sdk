@@ -1,6 +1,7 @@
 /** Browser projection of the host identity authority. No credentials are persisted here. */
 export type BrowserIdentityUser = {
   id: string;
+  accountId: string | null;
   displayName: string | null;
   primaryEmail: string | null;
   profileImageUrl: string | null;
