@@ -18,7 +18,7 @@ export const RC_TOOLS = Object.freeze([
   {
     name: 'rc.machines.list',
     title: 'List machine connections',
-    description: 'List this account\'s registered runtime connections (machine, adapter, lane, health). Use a returned id as connection_id for rc.terminal.run.',
+    description: 'List this account\'s registered agentsamd runtime connections (machine, lane, health). Legacy ExecOS connections are not Remote Control machines.',
     required_scopes: [RC_SCOPES.machinesRead],
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   },
