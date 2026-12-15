@@ -33,7 +33,7 @@
     "lucide-react": "^0.510.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "@inneranimalmedia/agentsam-contracts": "2.6.19"
+    "@inneranimalmedia/agentsam-contracts": "2.6.20"
   },
   "publishConfig": {
     "access": "public"
@@ -73,7 +73,7 @@
     "tailwindcss": "^4.3.0",
     "vite": "^8.2.0",
     "@inneranimalmedia/agentsam-workbench": "2.6.19",
-    "@inneranimalmedia/agentsam-contracts": "2.6.19"
+    "@inneranimalmedia/agentsam-contracts": "2.6.20"
   },
   "dependencies": {
     "@inneranimalmedia/agentsam-key-manager": "2.6.19"

@@ -453,7 +453,7 @@ async function dispatchWorkflowHooks(env, step, context, eventType, trigger, pay
     try {
       return await dispatchStudioHookEvent(env, {
         accountId: context.accountId,
-        actorUserId: context.actorId,
+        actorId: context.actorId,
         trigger,
         eventType,
         eventId: `${context.runId}:${eventType}`,

@@ -24,9 +24,12 @@ function portableDefinition(row) {
   const config = parse(row.handler_config);
   const handlerType = clean(row.handler_type || 'log_only');
   const workflowId = clean(row.workflow_id);
-  const eventKeys = [...new Set([clean(row.event_type), clean(row.trigger)].filter(Boolean))];
-  if (!eventKeys.length) eventKeys.push('*');
+  const configuredEvent = clean(row.event_type);
+  const eventKeys = [configuredEvent || '*'];
   const actionType = handlerType === 'workflow' ? 'workflow' : handlerType === 'log_only' ? 'event' : 'tool';
+  const actionTarget = actionType === 'workflow' ? workflowId || 'workflow'
+    : actionType === 'tool' ? clean(config.tool_key || config.toolKey) || handlerType
+    : handlerType;
   const timeout = Number(config.timeout_ms);
   const failureMode = ['open', 'closed', 'error'].includes(config.failure_mode) ? config.failure_mode : 'open';
   return {
@@ -43,9 +46,9 @@ function portableDefinition(row) {
     actions: [{
       actionId: `${row.id}:primary`,
       type: actionType,
-      target: handlerType,
+      target: actionTarget,
       input: config,
-      metadata: { workflowId: workflowId || null },
+      metadata: { workflowId: workflowId || null, handlerType, provider: clean(row.provider) },
     }],
     metadata: {
       provider: clean(row.provider),
@@ -138,14 +141,14 @@ export async function dispatchStudioHookEvent(env, event, adapters = {}) {
         payload_keys: Object.keys(payload).slice(0, 80),
       });
       const insertReceipt = db.prepare(`INSERT INTO agentsam_hook_execution (
-        id,account_id,tenant_id,workspace_id,hook_id,user_id,agent_id,session_id,workflow_run_id,
+        id,account_id,hook_id,user_id,agent_id,session_id,workflow_run_id,
         capability_key,workflow_key,tool_key,handler_key,route_key,source,event_type,action,
         actor,target_type,target_id,payload_json,metadata_json,status,duration_ms,output,error,
         person_uuid,ran_at,created_at_unix,receipt_status,receipt_json,invocation_id,
         input_keys_json,output_keys_json,error_code,error_message,correlation_json,ran_at_unix
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),unixepoch(),?,?,?,?,?,?,?,?,?)`)
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),unixepoch(),?,?,?,?,?,?,?,?,?)`)
         .bind(
-          id, accountId, null, null, row.id, row.user_id,
+          id, accountId, row.id, row.user_id,
           clean(invocation.agent_id) || null, clean(invocation.session_id) || null, workflowRunId,
           clean(eventMetadata.capability_key) || null, clean(eventMetadata.workflow_key) || null,
           clean(eventMetadata.tool_key) || null, clean(row.handler_type) || 'log_only',
@@ -175,14 +178,12 @@ export async function dispatchStudioHookEvent(env, event, adapters = {}) {
   });
 
   for (const row of definitions) {
-    const handlerType = clean(row.handler_type || 'log_only');
-    const adapter = adapters[handlerType];
     const definition = portableDefinition(row);
     definitionsById.set(String(row.id), definition);
     registerAgentHookDefinition(runtime, definition, async ({ envelope }) => {
       const actionResults = [];
       for (const action of definition.actions) {
-        const actionHandlerType = clean(action.target);
+        const actionHandlerType = clean(action.metadata?.handlerType || definition.metadata?.handlerType || row.handler_type);
         const adapter = adapters[actionHandlerType];
         if (typeof adapter !== 'function') throw new Error(`hook_handler_unavailable:${actionHandlerType}`);
         actionResults.push(await adapter({
@@ -191,7 +192,7 @@ export async function dispatchStudioHookEvent(env, event, adapters = {}) {
             provider: clean(row.provider), trigger: clean(row.trigger),
             eventType: clean(row.event_type), handlerType: actionHandlerType,
             handlerConfig: action.input, metadata: parse(row.metadata),
-            workflowId: clean(row.workflow_id) || null, priority: definition.priority,
+            workflowId: clean(action.metadata?.workflowId || row.workflow_id) || null, priority: definition.priority,
           },
           action,
           eventType, trigger, payload: envelope.input.payload || {}, eventId,
@@ -216,6 +217,8 @@ export async function dispatchStudioHookEvent(env, event, adapters = {}) {
     }, {
       runtimeEvent: RUNTIME_EVENT,
       id: String(row.id),
+      matches: envelope => clean(row.event_type) === '*' || clean(row.event_type) === eventType ||
+        !clean(row.event_type) && clean(row.trigger) === trigger,
     });
   }
 

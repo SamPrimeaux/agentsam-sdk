@@ -42,21 +42,21 @@ test('dispatches account-scoped hooks and returns the portable execution receipt
   assert.equal(db.state.updates,1);
   const args=db.state.executions[0];
   assert.equal(args[1],'acct_a');
-  assert.equal(args[4],hook.id);
-  assert.equal(args[8],'wrun_parent');
-  assert.equal(args[15],'workflow.completed');
-  assert.equal(args[22],'success','legacy status remains compatibility-only');
-  assert.equal(args[27],'completed','portable receipt status is canonical');
-  const receipt=JSON.parse(args[28]);
+  assert.equal(args[2],hook.id);
+  assert.equal(args[6],'wrun_parent');
+  assert.equal(args[13],'workflow.completed');
+  assert.equal(args[20],'success','legacy status remains compatibility-only');
+  assert.equal(args[25],'completed','portable receipt status is canonical');
+  const receipt=JSON.parse(args[26]);
   assert.equal(receipt.schema,'agentsam.hook-execution-receipt.v1');
   assert.equal(receipt.status,'completed');
   assert.equal(receipt.eventId,event.eventId);
-  assert.equal(args[29],event.eventId,'stable event id is the invocation correlation key');
+  assert.equal(args[27],event.eventId,'stable event id is the invocation correlation key');
   assert.equal(db.state.queries[0].sql.includes('user_id=?'),false);
   assert.equal(db.state.queries[0].sql.includes('tenant_id'),false);
   assert.equal(db.state.queries[0].sql.includes('workspace_id'),false);
   assert.equal(JSON.stringify(args).includes('not-persisted'),false);
-  assert.deepEqual(JSON.parse(args[20]).payload_keys,['runId','output']);
+  assert.deepEqual(JSON.parse(args[18]).payload_keys,['runId','output']);
   assert.equal(JSON.stringify(result.receipts).includes('privateValue'),false);
 });
 
@@ -67,11 +67,11 @@ test('unsupported stored handler types create a failed receipt instead of a fals
   },{log_only:async()=>({})});
   assert.equal(result.dispatched,1);
   assert.equal(result.receipts[0].status,'failed');
-  assert.equal(db.state.executions[0][22],'fail','legacy status remains compatibility-only');
-  assert.equal(db.state.executions[0][27],'failed');
-  assert.equal(JSON.parse(db.state.executions[0][28]).status,'failed');
-  assert.ok(db.state.executions[0][32]);
-  assert.equal(String(db.state.executions[0][32]).includes('workers_deploy'),false,'receipt stores a safe error code, not the handler message');
+  assert.equal(db.state.executions[0][20],'fail','legacy status remains compatibility-only');
+  assert.equal(db.state.executions[0][25],'failed');
+  assert.equal(JSON.parse(db.state.executions[0][26]).status,'failed');
+  assert.ok(db.state.executions[0][30]);
+  assert.equal(String(db.state.executions[0][30]).includes('workers_deploy'),false,'receipt stores a safe error code, not the handler message');
 });
 
 test('refuses user-only dispatch context instead of falling back to legacy user ownership',async()=>{
