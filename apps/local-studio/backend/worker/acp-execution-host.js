@@ -3,15 +3,13 @@ import { createAcpQueueExecutor } from '../../../../src/acp/queue-executor.js';
 import { appendAgentRunEvent, requestAgentApproval } from '../../../../src/acp/dependencies.js';
 import { selectRuntimeCandidate } from '../../../../src/acp/runtime-selection.js';
 import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
-import { loadPluginRegistry } from './plugin-registry.js';
-import { accountPolicyFor, evaluateAccountToolPolicy, getAccountToolGrants } from './account-policy.js';
+import { resolveAuthorizedTerminalTool } from './terminal-tool-authorization.js';
 import { createTerminalRuntimeHandlers, listAcpRuntimeCandidates } from './terminal-runtime-host.js';
 
 const clean=value=>String(value??'').trim();
 const fail=code=>Object.assign(new Error(code),{code});
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const quote=value=>"'"+String(value).replaceAll("'", "'\\''")+"'";
-const toolKey=lane=>`agentsam_terminal_${lane}`;
 // Agent runs have a larger execution budget than discovery or a health probe.
 import { EXECUTION_TIMEOUTS } from '../../../../packages/runtime-protocol/src/timeouts.js';
 const timeout=EXECUTION_TIMEOUTS.maxExecutionMs;
@@ -25,18 +23,8 @@ function commandFor({objective,runId,accountId,runtime,model,reasoning,tier}) {
   return args.map(quote).join(' ');
 }
 
-async function authorizedTool(env,accountId,lane){
-  const registry=await loadPluginRegistry(env,accountId);
-  const tool=registry.tools.find(t=>t.tool_key===toolKey(lane)&&t.handler_key==='terminal.execute'&&Number(t.is_active)===1&&!Number(t.is_degraded));
-  if(!registry.toolsVerified||!tool)throw fail('acp_terminal_tool_unavailable');
-  const capabilities=await env.DB.prepare(`SELECT c.capability_key,c.is_active FROM agentsam_tool_capabilities m JOIN agentsam_capabilities c ON c.capability_key=m.capability_key WHERE m.tool_id=? AND m.requirement_type='required'`).bind(tool.id).all();
-  if(!capabilities.results?.length||capabilities.results.some(c=>Number(c.is_active)!==1))throw fail('acp_terminal_capability_unavailable');
-  const grants=await getAccountToolGrants(env.DB,accountId,tool.tool_key);
-  if(grants.some(grant=>grant.agent_id||grant.max_calls_per_day!=null||grant.risk_level_override))throw fail('acp_scoped_tool_grant_requires_executor_support');
-  const decision=evaluateAccountToolPolicy(await accountPolicyFor(env.DB,accountId),tool,grants);
-  if(!decision.allowed)throw fail('acp_terminal_policy_denied');
-  return tool;
-}
+// Shared with AgentSam Remote Control: one registry tool, policy and grant check.
+const authorizedTool=async(env,accountId,lane)=>(await resolveAuthorizedTerminalTool(env,accountId,lane,{prefix:'acp'})).tool;
 
 /** Prepare the existing approval queue for one exact job and connection. The
  * launch event is host-owned; public job/approval metadata never grants execution. */

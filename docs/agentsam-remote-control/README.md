@@ -120,6 +120,17 @@ No CORS rule is required for terminal output. The Worker uses the R2 binding ser
 - **Revoke access** revokes the server-side heartbeat credential, disables the connection, deactivates its Vault runtime secret and attempts to invalidate the local daemon token. If the machine is offline, server-side access is still disabled; a managed expose session stops when its next heartbeat is rejected.
 - **Remove machine** revokes its credentials and removes its account-owned machine and connection records.
 
+## Execution governance (reference host)
+
+In the reference host, `rc.terminal.run` and `rc.fs.*` do not call the runtime client directly.
+
+- **Registered tools.** `rc.terminal.run` resolves the registered `agentsam_terminal_<lane>` tool for the selected connection's lane. `rc.fs.*` resolve the `agentsam-rc` plugin's registry rows by `handler_config.mcp_name`. Required capabilities, account policy and grants are enforced by one shared rule.
+- **Approval.** A run, write, edit, mkdir or move files a pending row in `agentsam_approval_queue` and returns `approval_required` with its id. After a human approves it, the identical request runs once; the approval is claimed atomically and cannot be replayed. A different command, cwd, path or connection needs its own approval. Reads need none.
+- **Explicit target.** `cwd` is required for `rc.terminal.run` and is passed to `agentsamd` unchanged; there is no default directory. The connection must be named and belong to the account. There is no fallback to another adapter or lane.
+- **Receipts.** Execution goes through the shared executor, so each call has a tool-call ledger row, and terminal runs have a `terminal_jobs` row with the job id, exit code and stored output.
+
+A standalone deployment that injects no governor keeps the portable behaviour. The governor is host-injected (`createGovernor`), so the portable `src/mcp/server/rc` package does not depend on the reference host.
+
 ## Scale and operating model
 
 In the current reference deployment, R2 is the object store for terminal output and D1 stores small job metadata and the object reference. Other deployments must explicitly configure supported storage adapters rather than rely on these particular resources. Every job writes to a unique object key, so concurrent jobs do not contend on a shared object name. Output is bounded to 1 MiB per job in this implementation and retrieved in 12,000-character pages (maximum 16,000).

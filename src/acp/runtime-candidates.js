@@ -1,3 +1,4 @@
+import { runtimeLane } from '../../packages/runtime-protocol/src/client.js';
 import {
   RUNTIME_ADAPTERS,
   RUNTIME_LIFECYCLES,
@@ -111,6 +112,16 @@ export function normalizeTerminalRuntime(instance = {}, connection = {}) {
     instance.capabilities || instance.capabilities_json
       || connection.capabilities || connection.capabilities_json,
   );
+  // Installed CLI tools are placement evidence only. Never infer native
+  // adapter operations (git, filesystem, etc.) from an executable name.
+  const inventory = {};
+  if (Array.isArray(capabilities.tools)) {
+    for (const name of capabilities.tools) {
+      if (typeof name === 'string' && /^[a-zA-Z0-9_.+-]{1,96}$/.test(name)) {
+        inventory['tool.' + name] = true;
+      }
+    }
+  }
   const status = normalizeStatus(
     connection.health || connection.health_status || connection.last_health_status,
     instance.status,
@@ -141,6 +152,7 @@ export function normalizeTerminalRuntime(instance = {}, connection = {}) {
     protocol: RUNTIME_PROTOCOL_SCHEMA,
     instance_id: instanceId,
     connection_id: connectionId,
+    execution_lane: runtimeLane({ ...connection, substrate }),
     name: clean(connection.name || instance.name) || id,
     provider,
     substrate,
@@ -150,7 +162,7 @@ export function normalizeTerminalRuntime(instance = {}, connection = {}) {
     transport,
     auth_mode: clean(connection.auth_mode || instance.auth_mode) || null,
     status,
-    capabilities: Object.freeze({ ...capabilities }),
+    capabilities: Object.freeze({ ...inventory, ...capabilities }),
     architecture: normalizeArch(instance.architecture || instance.arch || connection.architecture) || 'unknown',
     os: normalizeOs(instance.os || instance.platform || connection.os),
     active,
