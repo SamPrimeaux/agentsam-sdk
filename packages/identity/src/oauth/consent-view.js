@@ -404,6 +404,7 @@ export function renderOAuthConsentHtml(viewInput, options = {}) {
     </main>
     <footer class="consent-footer">${escapeHtml(view.copy.footer)}</footer>
   </article>
+  ${submitGuard}
 </body>
 </html>`;
 }
