@@ -34,6 +34,24 @@ function registeredTool(toolKey, overrides = {}) {
   };
   const tool = { ...defaults, ...overrides };
   tool.required_capabilities = overrides.required_capabilities || [tool.capability_key];
+  let overrideConfig = {};
+  try {
+    const parsed = typeof tool.handler_config === 'string' ? JSON.parse(tool.handler_config) : tool.handler_config;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) overrideConfig = parsed;
+  } catch {}
+  const isTerminal = tool.handler_key === 'terminal.execute';
+  const mcpName = tool.tool_key.startsWith('agentsam.rc.fs.') ? tool.tool_key.replace('agentsam.', '') : undefined;
+  tool.handler_config = JSON.stringify({
+    runtime_contract: 'agentsam.runtime.v1',
+    execution_lane: 'local',
+    connection_source: 'account_registry',
+    connection_selection: isTerminal ? 'account_default' : 'explicit',
+    allow_connection_override: true,
+    operation: tool.handler_key,
+    ...(mcpName ? { mcp_name: mcpName } : {}),
+    ...overrideConfig,
+    operation: tool.handler_key,
+  });
   return tool;
 }
 
