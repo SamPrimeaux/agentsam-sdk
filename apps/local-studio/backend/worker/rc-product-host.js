@@ -15,6 +15,7 @@ import { createHostedIssuerVaultStore } from './issuer-vault-store.js';
 import { createIssuerKeyManager } from '../../../../packages/identity/src/oauth/issuer-keys.js';
 import { deriveVaultPurposeKey } from '../../../../packages/agentsam-vault/src/crypto/aes-gcm.js';
 import { createRcRuntimeBindings } from './terminal-runtime-host.js';
+import { createRcGovernor, hostedGovernorDeps } from './rc-governed-tools.js';
 import { resolveStudioAccountIdForUser } from './studio-session.js';
 
 const CONFIG = Object.freeze(appManifest.integrations?.mcp?.oauth || {});
