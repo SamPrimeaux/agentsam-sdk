@@ -95,6 +95,7 @@ func main() {
 			return
 		}
 		snap := runtimeinfo.Snapshot()
+		dockerReady := localDockerAvailable(r.Context())
 		writeJSON(w, http.StatusOK, map[string]any{
 			"schema": "agentsam.runtime.v1",
 			"runtime": map[string]any{
@@ -118,8 +119,8 @@ func main() {
 				"ports":               false, // port forwarding belongs to the terminal control plane
 				"hash":                true,  // /v1/fs/hash and content hashes from /v1/fs/read
 				"inspect":             true,
-				"docker":              true,
-				"docker.filesystem":   true,
+				"docker":              dockerReady,
+				"docker.filesystem":   dockerReady,
 				"language.typescript": "ready",
 				"language.javascript": "ready",
 				"language.json":       "ready",
@@ -140,21 +141,22 @@ func main() {
 		refreshLangPackStatus()
 		langMu.Lock()
 		caps := map[string]any{
-			"exec":              true,
-			"pty":               runtime.GOOS != "windows",
-			"pty.sessions":      runtime.GOOS != "windows",
-			"filesystem":        true, // native machine filesystem API; no workspace registration required
-			"git":               true, // native Git status and diff API
-			"process":           true,
-			"hash":              true,
-			"inspect":           true,
-			"docker":            true,
-			"docker.filesystem": true,
+			"exec":         true,
+			"pty":          runtime.GOOS != "windows",
+			"pty.sessions": runtime.GOOS != "windows",
+			"filesystem":   true, // native machine filesystem API; no workspace registration required
+			"git":          true, // native Git status and diff API
+			"process":      true,
+			"hash":         true,
+			"inspect":      true,
 		}
 		for k, v := range langState {
 			caps[k] = v.Status
 		}
 		langMu.Unlock()
+		dockerReady := localDockerAvailable(r.Context())
+		caps["docker"] = dockerReady
+		caps["docker.filesystem"] = dockerReady
 		caps["imessage"] = messages.CapabilityState(r.Context())
 		writeJSON(w, http.StatusOK, map[string]any{
 			"schema":       "agentsam.runtime.v1",
@@ -179,13 +181,7 @@ func main() {
 	pairSvc := pairing.New(pairing.NativeApprover(), tokenStore.Token)
 	mux.Handle("/v1/pair/request", pairSvc.Handler())
 	// Native Docker engine API (container list/lifecycle and file browse/edit via archive endpoints).
-	mux.Handle("/v1/docker/", dockerapi.Handler(checkHeaderAuth, func() (*dockerapi.Client, error) {
-		sock, err := dockerapi.DiscoverSocket()
-		if err != nil {
-			return nil, err
-		}
-		return dockerapi.NewClient(sock), nil
-	}))
+	mux.Handle("/v1/docker/", dockerapi.Handler(checkHeaderAuth, dockerapi.LocalClient))
 
 	mux.Handle("/v1/imessage/", imessage.Handler(messages, checkHeaderAuth))
 
@@ -250,4 +246,17 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("content-type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// localDockerAvailable probes the same local engine used by the Docker routes.
+func localDockerAvailable(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	client, err := dockerapi.LocalClient()
+	if err != nil {
+		return false
+	}
+	defer client.CloseIdleConnections()
+	version, err := client.Version(ctx)
+	return err == nil && version != ""
 }
