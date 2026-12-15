@@ -22,8 +22,14 @@ export function resolvePluginDispatchTarget(tool = {}) {
   const storedTarget = clean(tool.dispatch_target);
   const transport = clean(tool.plugin_transport || tool.transport);
   const hasPluginTransport = Boolean(clean(tool.plugin_key) && transport);
+  // Global registry tools are implemented by AgentSam's registered internal
+  // handlers even when their owning plugin uses a remote transport for OAuth
+  // or catalog discovery. Only account-installed plugin tools inherit their
+  // transport's dispatcher when "internal" is the legacy default.
+  const isGlobalRegistryTool = tool.account_id === null || tool.is_global === true || Number(tool.is_global) === 1;
+  const ignoreLegacyInternal = storedTarget === 'internal' && hasPluginTransport && !isGlobalRegistryTool;
   const override = configOverride || (
-    storedTarget && !(storedTarget === 'internal' && hasPluginTransport) ? storedTarget : ''
+    storedTarget && !ignoreLegacyInternal ? storedTarget : ''
   );
   if (override) return override;
   if (DISPATCH_TARGET_BY_TRANSPORT[transport]) return DISPATCH_TARGET_BY_TRANSPORT[transport];
