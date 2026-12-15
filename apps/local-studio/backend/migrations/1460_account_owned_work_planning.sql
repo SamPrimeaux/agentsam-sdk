@@ -310,9 +310,11 @@ WHERE account_id IN (
     AND person_uuid IS NOT NULL
 );
 
--- 4. Stop if any existing row could not be assigned. These temporary guards
--- make the migration fail atomically rather than inventing an owner.
-CREATE TEMP TABLE _agentsam_work_ownership_guard (ok INTEGER NOT NULL CHECK (ok = 1));
+-- 4. Stop if any existing row could not be assigned. D1's SQL authorizer
+-- rejects TEMP tables (SQLITE_AUTH), so use a short-lived ordinary guard table.
+-- The DROP IF EXISTS makes a retry safe if the guard survived a failed attempt.
+DROP TABLE IF EXISTS _agentsam_work_ownership_guard;
+CREATE TABLE _agentsam_work_ownership_guard (ok INTEGER NOT NULL CHECK (ok = 1));
 INSERT INTO _agentsam_work_ownership_guard
 SELECT CASE WHEN
   NOT EXISTS (SELECT 1 FROM agentsam_plans WHERE account_id IS NULL)
