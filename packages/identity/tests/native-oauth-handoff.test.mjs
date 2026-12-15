@@ -23,7 +23,11 @@ function createTestD1() {
   }
   // Live-shaped subset of the account/session tables the adapter touches.
   sqlite.exec(`
-    CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT, display_name TEXT, status TEXT, created_at INTEGER, updated_at INTEGER);
+    CREATE TABLE accounts (
+      id TEXT PRIMARY KEY, email TEXT, display_name TEXT, status TEXT,
+      avatar_url TEXT, timezone TEXT, notification_email TEXT, meta_json TEXT,
+      created_at INTEGER, updated_at INTEGER
+    );
     CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE, display_name TEXT, password_hash TEXT, salt TEXT, status TEXT, default_account_id TEXT, created_at INTEGER, updated_at INTEGER);
     CREATE TABLE account_identities (id TEXT PRIMARY KEY, account_id TEXT, provider TEXT, provider_subject TEXT, email TEXT, created_at INTEGER, updated_at INTEGER, UNIQUE(provider, provider_subject));
     CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, user_id TEXT, email TEXT, provider TEXT, provider_subject TEXT, display_name TEXT,
