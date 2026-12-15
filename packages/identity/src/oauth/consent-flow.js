@@ -118,7 +118,7 @@ export function createConsentFlow({
       signedInEmail: who.user.email || null,
       authorizedAccount: accountId,
     });
-    const scriptNonce = b64url(crypto.getRandomValues(new Uint8Array(18)));
+    const scriptNonce = Array.from(crypto.getRandomValues(new Uint8Array(18)), byte => byte.toString(16).padStart(2, '0')).join('');
     return {
       response: html(
         renderOAuthConsentHtml(view, {
