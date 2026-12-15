@@ -144,7 +144,7 @@ function mockFetcher(options={}) {
       if(rpc.method==='initialize')body={jsonrpc:'2.0',id:rpc.id,result:{protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'fixture',version:'1'}}};
       else if(rpc.method==='notifications/initialized')return new Response(null,{status:202});
       else if(rpc.method==='tools/list')body={jsonrpc:'2.0',id:rpc.id,result:{tools:options.tools||[fakeTool,sharedTool]}};
-      else if(rpc.method==='tools/call')body={jsonrpc:'2.0',id:rpc.id,result:{structuredContent:{ok:true,tool:rpc.params.name}}};
+      else if(rpc.method==='tools/call')body={jsonrpc:'2.0',id:rpc.id,result:{structuredContent:rpc.params.name==='rc.health'?{ok:true,account_id:options.healthAccount||accountId}:{ok:true,tool:rpc.params.name}}};
       else throw new Error('unknown rpc '+rpc.method);
     }else throw new Error('unexpected test network destination '+href);
     return new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});
@@ -193,7 +193,7 @@ test('AgentSamRC OAuth verifies remote tools but never creates account-scoped co
   };
   setDefinition(sqlite,rc);
   const {fetcher}=mockFetcher({metadata:rc,scopesSupported:['terminal.read'],defaultScopes:['terminal.read'],
-    tokenScope:'terminal.read',scopes:['terminal.read'],tools:[fakeTool]});
+    tokenScope:'terminal.read',scopes:['terminal.read'],tools:[{...fakeTool,name:'rc.health'}]});
   const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
   const state=new URL(started.authorize_url).searchParams.get('state');
   const connected=await completePluginOAuth(env,new Request(callbackUrl+'?code=canonical&state='+state),fetcher);
@@ -204,22 +204,55 @@ test('AgentSamRC OAuth verifies remote tools but never creates account-scoped co
   assert.equal(installed.enabled,1);
   assert.equal(installed.setup_status,'connected');
   assert.ok(sqlite.prepare('SELECT id FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=? AND revoked_at IS NULL').get(accountId,pluginId));
+  const {checkMcpHealth}=await import('../backend/worker/custom-mcp.js');
+  const health=await checkMcpHealth(env,accountId,pluginId,fetcher);
+  assert.equal(health.executionVerified,true);
+  const wrong=mockFetcher({metadata:rc,healthAccount:'another',tools:[{...fakeTool,name:'rc.health'}]});
+  const denied=await checkMcpHealth(env,accountId,pluginId,wrong.fetcher);
+  assert.equal(denied.errorCode,'rc_health_account_mismatch');
+  assert.equal(denied.executionVerified,false);
   sqlite.close();
 });
 
-test('OAuth preserves an explicitly disabled plugin installation',async()=>{
+test('explicit reconnect reactivates the same installation and refreshes the same grant row',async()=>{
   const {DB,sqlite}=dbFixture({installationEnabled:0});const env=envFor(DB);const {fetcher}=mockFetcher();
-  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
-  const state=new URL(started.authorize_url).searchParams.get('state');
-  await completePluginOAuth(env,new Request('https://agentsam.inneranimalmedia.com/api/plugins/oauth/callback?code=disabled&state='+state),fetcher);
-  const installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
-  assert.equal(installed.setup_status,'disabled');
+  const first=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const firstState=new URL(first.authorize_url).searchParams.get('state');
+  await completePluginOAuth(env,new Request(callbackUrl+'?code=first-connect&state='+firstState),fetcher);
+  let installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
+  assert.equal(installed.setup_status,'connected');
+  assert.equal(installed.enabled,1);
+  assert.equal(JSON.parse(installed.config_json).user_disabled,undefined);
+  await ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.get_context',fetcher);
+  const installationId=installed.id;
+  const firstGrant=sqlite.prepare('SELECT * FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installationId);
+  assert.ok(firstGrant?.credentials_ciphertext);
+  const disconnected=await disconnectPublicPlugin(env,accountId,pluginId);
+  assert.equal(disconnected.disconnected,true);
+  installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
+  assert.equal(installed.id,installationId);
+  assert.equal(installed.setup_status,'unconfigured');
   assert.equal(installed.enabled,0);
-  assert.ok(sqlite.prepare('SELECT id FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installed.id));
-  await assert.rejects(
-    ensureRemotePluginToolRegistered(env,accountId,pluginId,'brand.get_context',fetcher),
-    /plugin_oauth_not_connected/
-  );
+  assert.equal(JSON.parse(installed.config_json).user_disabled,undefined);
+  const revoked=sqlite.prepare('SELECT * FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installationId);
+  assert.equal(revoked.id,firstGrant.id);
+  assert.ok(revoked.revoked_at);
+  assert.equal(revoked.credentials_ciphertext,null);
+
+  const second=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const secondState=new URL(second.authorize_url).searchParams.get('state');
+  await completePluginOAuth(env,new Request(callbackUrl+'?code=second-connect&state='+secondState),fetcher);
+  installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
+  const refreshed=sqlite.prepare('SELECT * FROM agentsam_plugin_oauth_grants WHERE installation_id=?').get(installationId);
+  assert.equal(installed.id,installationId);
+  assert.equal(installed.setup_status,'connected');
+  assert.equal(installed.enabled,1);
+  assert.equal(JSON.parse(installed.config_json).user_disabled,undefined);
+  assert.equal(refreshed.id,firstGrant.id);
+  assert.equal(refreshed.revoked_at,null);
+  assert.ok(refreshed.credentials_ciphertext);
+  assert.ok(refreshed.connected_at>=firstGrant.connected_at);
+  assert.ok(refreshed.updated_at>=firstGrant.updated_at);
   sqlite.close();
 });
 
@@ -268,7 +301,8 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
   const installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
   assert.equal(installed.setup_status,'connected');
   assert.equal(installed.enabled,1);
-  assert.equal(installed.health_status,'healthy');
+  assert.equal(installed.health_status,'unknown');
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM agentsam_plugin_health_checks WHERE plugin_id=? AND account_id=? AND check_kind='mcp_ping' AND status='healthy'").get(pluginId,accountId).n,1);
   const registered=sqlite.prepare('SELECT * FROM agentsam_tools WHERE plugin_key=?').all(pluginKey);
   assert.equal(registered.length,1);
   assert.equal(registered[0].tool_key,'brand.get_context');
@@ -290,7 +324,7 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
   const runtimeResult=await runtime.execute('brand.get_context',{}, {accountId});
   assert.deepEqual(runtimeResult,{ok:true,tool:'brand.get_context'});
   const toolHealth=sqlite.prepare(`SELECT check_kind,check_source,status FROM agentsam_plugin_health_checks
-    WHERE plugin_id=? AND account_id=? ORDER BY started_at DESC LIMIT 1`).get(pluginId,accountId);
+    WHERE plugin_id=? AND account_id=? AND check_kind='tool_execution' ORDER BY started_at DESC LIMIT 1`).get(pluginId,accountId);
   assert.deepEqual({...toolHealth},{check_kind:'tool_execution',check_source:'tool_call',status:'healthy'});
 
   assert.ok(calls.some(c=>c.href===endpoint&&JSON.parse(c.init.body).method==='tools/call'));

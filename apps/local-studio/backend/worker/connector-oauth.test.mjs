@@ -122,9 +122,13 @@ test('Google OAuth start and callback persist one encrypted provider grant in th
     assert.equal(credentials.access_token, 'provider-access-token');
     assert.equal(credentials.refresh_token, 'provider-refresh-token');
 
-    const status = await connectorStatus(fixture.env, 'au_test', 'google_drive');
+    const status = await withFetch(providerFetch('google_drive'), () => connectorStatus(fixture.env, 'au_test', 'google_drive'));
     assert.equal(status.length, 1);
     assert.equal(status[0].status, 'connected');
+    const rejected=await withFetch(async()=>new Response(null,{status:401}),()=>connectorStatus(fixture.env,'au_test','google_drive'));
+    assert.equal(rejected[0].status,'verification_required');
+    const wrong=await withFetch(async()=>Response.json({email:'other@example.test'}),()=>connectorStatus(fixture.env,'au_test','google_drive'));
+    assert.equal(wrong[0].status,'verification_required');
     assert.equal(status[0].accountIdentifier, 'info@inneranimals.com');
     assert.equal(fixture.log.some(entry => /user_oauth_tokens|oauth_state_nonces/.test(entry.sql)), false);
 
@@ -143,11 +147,12 @@ test('GitHub OAuth persists an account-owned grant and repository reads never ex
     assert.equal(authorize.searchParams.has('scope'), false);
     assert.equal(response.status, 302);
     const resultUrl = new URL(response.headers.get('location'));
-    assert.equal(resultUrl.searchParams.get('result'), 'connected');
+    assert.equal(resultUrl.searchParams.get('result'), 'verification_required');
     assert.equal(resultUrl.searchParams.get('github_app_status'), 'verification_failed');
-    const grants = await connectorStatus(fixture.env, 'au_test', 'github');
+    const grants = await withFetch(providerFetch('github'), () => connectorStatus(fixture.env, 'au_test', 'github'));
     assert.equal(grants.length, 1);
     assert.equal(grants[0].accountIdentifier, 'SamPrimeaux');
+    assert.equal(grants[0].status, 'verification_required');
 
     let authorization = '';
     const read = async (url, init) => {
@@ -229,11 +234,11 @@ test('disconnect revokes the selected plugin grant and resets only that installa
   const fixture = createPluginOAuthTestFixture();
   try {
     await connect(fixture, 'github');
-    const before = await connectorStatus(fixture.env, 'au_test', 'github');
+    const before = await withFetch(providerFetch('github'), () => connectorStatus(fixture.env, 'au_test', 'github'));
     assert.equal(before.length, 1);
     const result = await disconnectConnector(fixture.env, 'au_test', 'github:SamPrimeaux');
     assert.equal(result.ok, true);
-    const after = await connectorStatus(fixture.env, 'au_test', 'github');
+    const after = await withFetch(providerFetch('github'), () => connectorStatus(fixture.env, 'au_test', 'github'));
     assert.equal(after.length, 0);
     const installation = fixture.sqlite.prepare(
       'SELECT setup_status,secret_ref FROM agentsam_plugin_installations WHERE account_id=? AND instance_key=?',

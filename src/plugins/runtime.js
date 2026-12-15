@@ -28,7 +28,7 @@ export function resolvePluginDispatchTarget(tool = {}) {
   // or catalog discovery. Only account-installed plugin tools inherit their
   // transport's dispatcher when "internal" is the legacy default.
   const isGlobalRegistryTool = tool.account_id === null || tool.is_global === true || Number(tool.is_global) === 1;
-  const ignoreLegacyInternal = storedTarget === 'internal' && hasPluginTransport && !isGlobalRegistryTool;
+  const ignoreLegacyInternal = storedTarget === 'internal' && hasPluginTransport && (!isGlobalRegistryTool || transport === 'native');
   const override = configOverride || (
     storedTarget && !ignoreLegacyInternal ? storedTarget : ''
   );

@@ -77,8 +77,9 @@ export function createAuthorizationServer({
     try { resource = await activeResource(p.resource); } catch (e) { throw fail(e.code, e.description); }
     const offered = await store.listResourceScopes(resource.id);
     const offeredSet = new Set(offered.map((s) => s.scope));
-    let scopes = split(p.scope);
-    if (!scopes.length) scopes = offered.filter((s) => Number(s.required) === 1).map((s) => s.scope);
+    // Include resource requirements in the displayed consent and registration checks.
+    const required = offered.filter((s) => Number(s.required) === 1).map((s) => s.scope);
+    const scopes = [...new Set([...split(p.scope), ...required])];
     if (!scopes.length) throw fail('invalid_scope', 'scope is required');
     if (scopes.some((s) => !offeredSet.has(s))) throw fail('invalid_scope', 'scope is not offered by this resource');
     if (client.scope) {

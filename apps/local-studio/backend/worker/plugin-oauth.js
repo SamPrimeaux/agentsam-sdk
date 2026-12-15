@@ -363,6 +363,7 @@ function toolStatements(db,entry,installed,accountId,tools,authorizationStateHas
   return statements;
 }
 async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHash,fetcher=fetch){
+  const healthStartedAtMs=Date.now();
   if(typeof payload.access_token!=='string'||payload.access_token.length<20)fail('plugin_oauth_access_missing');
   const installed=await getOwnedCatalogPlugin(env.DB,pending.account_id,pending.plugin_id);
   const entry=catalogEntry(installed);
@@ -421,23 +422,30 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
         ...toolStatements(env.DB,entry,installed,pending.account_id,tools,stateHash),
       );
     }
+    const healthStatus=listed.length>0?'unknown':'degraded';
     statements.push(env.DB.prepare(`UPDATE agentsam_plugin_installations SET
-        enabled=CASE WHEN COALESCE(
-          CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-          0
-        )=1 THEN 0 ELSE 1 END,
-        setup_status=CASE WHEN COALESCE(
-          CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
-          0
-        )=1 THEN 'disabled' ELSE 'connected' END,
-        health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'healthy' END,last_health_at=unixepoch(),last_healthy_at=unixepoch(),
+        config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
+        enabled=1,setup_status='connected',
+        composer_visible=COALESCE((SELECT composer_visible FROM agentsam_plugins WHERE id=?),1),
+        health_status=?,last_health_at=unixepoch(),
+        last_healthy_at=NULL,
         consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
         WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1' AND ${stateGuard}`).bind(
-        pending.plugin_id,pending.account_id,stateHash,pending.account_id,pending.plugin_id
+        pending.plugin_id,healthStatus,pending.plugin_id,pending.account_id,stateHash,pending.account_id,pending.plugin_id
       ));
     const results=await env.DB.batch(statements);
     const finalChanges=Number(results?.[results.length-1]?.meta?.changes??results?.[results.length-1]?.changes??0);
     if(finalChanges!==1)fail('plugin_oauth_state_cancelled');
+    try { await env.DB.prepare(`INSERT INTO agentsam_plugin_health_checks (
+        plugin_id,plugin_key,account_id,environment,check_kind,check_source,status,
+        started_at,completed_at,latency_ms,details_json
+      ) SELECT p.id,p.plugin_key,?,'production','mcp_ping','manual',?,?,?,?,?
+      FROM agentsam_plugins p WHERE p.id=?`).bind(
+        pending.account_id,listed.length?'healthy':'degraded',Math.floor(healthStartedAtMs/1000),now(),
+        Math.max(0,Date.now()-healthStartedAtMs),
+        JSON.stringify({tool_count:listed.length,granted_scopes:scopes,resource_url:pending.resource_url}),
+        pending.plugin_id
+      ).run(); } catch { /* telemetry cannot invalidate an authorized grant */ }
   }catch(error){
     await revokePluginOAuthGrant(env,pending.account_id,installed.installation_id).catch(()=>null);
     throw error;
@@ -462,8 +470,8 @@ export async function connectUnauthenticatedMcp(env,accountId,pluginId,fetcher=f
     ...toolStatements(env.DB,entry,installed,accountId,tools),
     env.DB.prepare(`UPDATE agentsam_plugin_installations SET
       setup_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'connected' END,
-      health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'healthy' END,
-      last_health_at=unixepoch(),last_healthy_at=unixepoch(),consecutive_failures=0,
+      health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'unknown' END,
+      last_health_at=unixepoch(),last_healthy_at=NULL,consecutive_failures=0,
       last_error_code=NULL,last_error_message=NULL,enabled=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 0 ELSE 1 END,composer_visible=1,updated_at=unixepoch()
       WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1'`).bind(pluginId,accountId),
   ]);
@@ -686,8 +694,11 @@ export async function disconnectPublicPlugin(env,accountId,pluginId){
     env.DB.prepare('DELETE FROM agentsam_plugin_oauth_states WHERE plugin_id=? AND account_id=?').bind(pluginId,accountId),
     env.DB.prepare('DELETE FROM agentsam_tools WHERE plugin_key=? AND account_id=?').bind(installed.plugin_key,accountId),
     invalidatePendingPluginOAuthStatesStatement(env.DB, accountId, pluginId),
-    env.DB.prepare(`UPDATE agentsam_plugin_installations SET setup_status='unconfigured',health_status='unknown',
-      secret_ref=NULL,enabled=0,composer_visible=0,updated_at=unixepoch()
+    env.DB.prepare(`UPDATE agentsam_plugin_installations SET
+      config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
+      setup_status='unconfigured',health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,
+      secret_ref=NULL,enabled=0,composer_visible=0,consecutive_failures=0,
+      last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
       WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1'`).bind(pluginId,accountId),
   ]);
   await revokePluginOAuthGrant(env,accountId,installed.installation_id);

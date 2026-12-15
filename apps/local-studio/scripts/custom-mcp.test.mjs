@@ -115,7 +115,7 @@ test('a pasted URL becomes an account-owned definition and connects with generic
   assert.equal(sqlite.prepare('SELECT setup_status,health_status FROM agentsam_plugin_installations WHERE account_id=?').get(A).setup_status,'connected');
 
   const health=await checkMcpHealth(env,A,added.pluginId,fetcher);
-  assert.equal(health.status,'healthy');assert.equal(health.toolCount,3);
+  assert.equal(health.status,'unknown');assert.equal(health.executionVerified,false);assert.equal(health.toolCount,3);
   assert.equal(sqlite.prepare('SELECT status FROM agentsam_plugin_health_checks').get().status,'healthy');
   const down=await checkMcpHealth(env,A,added.pluginId,server({down:true}).fetcher);
   assert.equal(down.status,'unreachable');
@@ -157,7 +157,7 @@ test('no-auth and optional-auth MCPs connect through the same plugin registry an
   const installation=sqlite.prepare('SELECT setup_status,enabled,health_status FROM agentsam_plugin_installations WHERE plugin_id=? AND account_id=?').get(added.pluginId,A);
   assert.equal(installation.setup_status,'connected');
   assert.equal(installation.enabled,1);
-  assert.equal(installation.health_status,'healthy');
+  assert.equal(installation.health_status,'unknown');
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE plugin_id=?').get(added.pluginId).n,0);
   const tools=sqlite.prepare('SELECT * FROM agentsam_tools WHERE plugin_key=?').all(added.pluginKey);
   assert.equal(tools.length,2);

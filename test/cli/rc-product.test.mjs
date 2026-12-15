@@ -134,6 +134,9 @@ test('discovery is served and CIMD is not advertised without a secure fetch tran
   assert.equal((await (await req(rc, '/.well-known/jwks.json')).json()).keys[0].d, undefined);
   const prm = await (await req(rc, '/.well-known/oauth-protected-resource')).json();
   assert.equal(prm.resource, RES);
+  assert.ok(prm.default_scopes.includes('openid'));
+  assert.ok(prm.scopes_supported.includes('openid'));
+  assert.ok(!prm.default_scopes.includes('terminal.execute'));
   assert.ok(as.scopes_supported.includes('terminal.execute'));
   const withCimd = await build({ cimd: true });
   assert.equal((await (await req(withCimd.rc, '/.well-known/oauth-authorization-server')).json()).client_id_metadata_document_supported, true);
