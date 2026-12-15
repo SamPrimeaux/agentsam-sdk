@@ -30,7 +30,7 @@ test('ordinary natural-language requests remain model input', () => {
 test('bare agentsam still opens help while unknown text remains natural language', () => {
   assert.deepEqual(normalizeShellCommandTokens(['agentsam']), ['/help']);
   assert.deepEqual(
-    normalizeShellCommandTokens(['agentsam', 'help', 'me', 'plan']),
-    ['/help', 'me', 'plan'],
+    normalizeShellCommandTokens(['agentsam', 'please', 'help', 'me', 'plan']),
+    ['please', 'help', 'me', 'plan'],
   );
 });
