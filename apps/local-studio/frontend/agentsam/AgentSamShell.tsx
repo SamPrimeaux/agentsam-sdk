@@ -434,6 +434,8 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       children,
     };
   };
+  const canonicalAccountProfile = hostedAccountProfile?.id === hostedAccountId ? hostedAccountProfile : null;
+  const isCanonicalPrincipal = Boolean(user && !user.isDevFallback && user.id === hostedAccountId);
   const value: NavValue = {
     brand: isCanvasRoute ? { ...brand, name: 'PrimeTech', icon: <span className="as-primetech-mark" aria-hidden="true"/> } : isCodeApplication ? { ...brand, name: 'Code', icon: <AgentSamProductMark product="code" /> } : (() => {
       const active = installedAppNodes.find(app => app.href &&
@@ -469,8 +471,16 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
         && !accountChats.some(chat => chat.id === item.id))
         .map(item => ({id:item.id,title:item.title,projectId:item.workProjectId,pinned:item.pinned,updatedAt:item.updatedAt})),
     ],
-    account: hostedAccountId ? { id: hostedAccountId, name: hostedAccountProfile?.displayName?.trim() || hostedAccountProfile?.email?.split('@')[0] || (user && !user.isDevFallback ? user.displayName ?? 'Account' : 'AgentSam'), avatar: hostedAccountProfile ? hostedAccountProfile.avatarUrl ?? undefined : user?.profileImageUrl ?? undefined,
-      avatarKind: hostedAccountProfile?.avatarSource === 'companion' || hostedAccountProfile?.avatarSource === 'active-companion' ? 'companion' : undefined } : user && !user.isDevFallback ? { id: user.id, name: user.displayName ?? 'Account', avatar: user.profileImageUrl ?? undefined } : undefined,
+    account: hostedAccountId ? {
+      id: hostedAccountId,
+      // A login alias is a principal, not the account's display identity. Until
+      // the canonical account profile arrives, never leak the alias into the
+      // account switcher as though it were the selected account.
+      name: canonicalAccountProfile?.displayName?.trim() || (isCanonicalPrincipal ? user?.displayName ?? 'Account' : 'Account'),
+      email: canonicalAccountProfile?.email || (isCanonicalPrincipal ? user?.primaryEmail ?? undefined : undefined),
+      avatar: canonicalAccountProfile ? canonicalAccountProfile.avatarUrl ?? undefined : isCanonicalPrincipal ? user?.profileImageUrl ?? undefined : undefined,
+      avatarKind: canonicalAccountProfile?.avatarSource === 'companion' || canonicalAccountProfile?.avatarSource === 'active-companion' ? 'companion' : undefined,
+    } : user && !user.isDevFallback ? { id: user.id, name: user.displayName ?? 'Account', avatar: user.profileImageUrl ?? undefined } : undefined,
     showSidebarHeader: true,
     // New conversation is the first entry; product destinations follow below.
     showHistory: true,

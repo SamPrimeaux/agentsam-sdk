@@ -368,6 +368,10 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
       authenticated: true,
       user: {
         id: ctx.user.id,
+        // The authenticated login principal can be an IAM alias. Account-scoped
+        // consumers must use the selected session account, then the principal's
+        // canonical default account, never assume user.id is accounts.id.
+        accountId: ctx.session?.account_id || ctx.user.default_account_id || ctx.user.id,
         email: ctx.user.email,
         displayName: ctx.user.display_name,
         hasPassword: Boolean(

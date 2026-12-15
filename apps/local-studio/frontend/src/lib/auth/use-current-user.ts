@@ -6,6 +6,7 @@ import { getDesktopIdentityStatus, getTauriInvoke, isPackagedDesktop } from "@/l
 /** Normalized user shape used across the app, auth on or off. */
 export type AppUser = {
   id: string;
+  accountId?: string | null;
   displayName: string | null;
   primaryEmail: string | null;
   profileImageUrl: string | null;
@@ -22,6 +23,7 @@ export type AppUser = {
  */
 export const DEV_USER: AppUser = {
   id: "dev-user",
+  accountId: null,
   displayName: "Dev User",
   primaryEmail: "dev@example.com",
   profileImageUrl: null,
@@ -33,6 +35,8 @@ type DesktopIdentityMessage = {
   authenticated?: boolean;
   user?: {
     id?: string;
+    accountId?: string | null;
+    account_id?: string | null;
     email?: string;
     display_name?: string | null;
     displayName?: string | null;
@@ -45,6 +49,7 @@ function normalizeDesktopUser(user: DesktopIdentityMessage["user"]): AppUser | n
   if (!user?.id) return null;
   return {
     id: user.id,
+    accountId: user.accountId ?? user.account_id ?? null,
     displayName: user.displayName ?? user.display_name ?? null,
     primaryEmail: user.email ?? null,
     profileImageUrl: user.image ?? user.avatar_url ?? null,

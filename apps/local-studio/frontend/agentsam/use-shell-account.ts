@@ -14,6 +14,7 @@ import { studioAccountHost } from '@/lib/account/account-host';
 
 type ShellUser = {
   id?: string;
+  accountId?: string | null;
   isDevFallback?: boolean;
 } | null | undefined;
 
@@ -30,7 +31,7 @@ export function useShellAccount(user: ShellUser) {
 
   useEffect(() => {
     if (isPackagedDesktop()) {
-      setHostedAccountId(user && !user.isDevFallback ? user.id || null : null);
+      setHostedAccountId(user && !user.isDevFallback ? user.accountId || user.id || null : null);
       return;
     }
 

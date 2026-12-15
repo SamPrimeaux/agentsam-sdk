@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBrowserSessionStore } from './browser-session.ts';
-const iamUser = { id: 'account-a', displayName: 'Example', email: 'example@example.com' };
+const iamUser = { id: 'principal-a', accountId: 'account-a', displayName: 'Example', email: 'example@example.com' };
 const iam = () => Response.json({ ok: true, authenticated: true, user: iamUser });
 
 test('all browser consumers share the canonical IAM read and normalized principal', async () => {
@@ -20,7 +20,8 @@ test('all browser consumers share the canonical IAM read and normalized principa
   assert.equal(calls.length, 1);
   assert.equal(calls[0].path, '/api/auth/me');
   assert.equal(calls[0].init?.credentials, 'same-origin');
-  assert.equal(store.getSnapshot().user?.id, 'account-a');
+  assert.equal(store.getSnapshot().user?.id, 'principal-a');
+  assert.equal(store.getSnapshot().user?.accountId, 'account-a');
   assert.equal(store.getSnapshot().user?.primaryEmail, 'example@example.com');
   assert.equal(store.getSnapshot().user?.isDevFallback, false);
   assert.equal(store.getSnapshot().isPending, false);
@@ -61,10 +62,10 @@ test('transport, 5xx and malformed responses cannot masquerade as signed out', a
     assert.deepEqual(calls, ['/api/auth/me']);
     failing = false;
     await store.refresh();
-    assert.equal(store.getSnapshot().user?.id, 'account-a');
+    assert.equal(store.getSnapshot().user?.id, 'principal-a');
     failing = true;
     await store.refresh();
-    assert.equal(store.getSnapshot().user?.id, 'account-a');
+    assert.equal(store.getSnapshot().user?.id, 'principal-a');
     assert.equal(store.getSnapshot().isPending, false);
     assert.ok(store.getSnapshot().error);
   }
@@ -86,7 +87,7 @@ test('IAM sign-out uses its actual logout contract and failed sign-out retains i
   }) as typeof fetch });
   await store.refresh();
   await assert.rejects(store.signOut());
-  assert.equal(store.getSnapshot().user?.id, 'account-a');
+  assert.equal(store.getSnapshot().user?.id, 'principal-a');
   fail = false; await store.signOut();
   assert.deepEqual(calls.slice(1), [{path:'/api/auth/logout',method:'POST'},{path:'/api/auth/logout',method:'POST'}]);
   assert.equal(store.getSnapshot().user, null);
@@ -126,5 +127,5 @@ test('explicit post-login refresh supersedes an older unauthenticated request', 
   const old = store.refresh();
   await store.refresh(true);
   release!(Response.json({}, {status:401})); await old;
-  assert.equal(store.getSnapshot().user?.id, 'account-a');
+  assert.equal(store.getSnapshot().user?.id, 'principal-a');
 });
