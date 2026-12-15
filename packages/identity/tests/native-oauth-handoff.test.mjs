@@ -246,6 +246,14 @@ test('auth/me separates an alias login principal from its selected canonical acc
   assert.equal(payload.user.id, 'user-alias', 'the login principal remains the authenticated alias');
   assert.equal(payload.user.email, 'meauxbility@gmail.com');
   assert.equal(payload.user.accountId, 'account-selected', 'the active session account outranks the principal/default account id');
+
+  const accountResponse = await handleIdentityWorkerRequest(new Request('https://studio.test/api/account', {
+    headers: { authorization: 'Bearer session-alias' },
+  }), cfEnv(db), options);
+  assert.equal(accountResponse.status, 200);
+  const accountPayload = await accountResponse.json();
+  assert.equal(accountPayload.account.profile.id, 'account-selected', 'account profile follows the same selected account as auth/me');
+  assert.equal(accountPayload.account.profile.email, 'work@example.test');
 });
 
 test('wrong PKCE verifier burns the handoff and revokes the desktop session', async () => {
