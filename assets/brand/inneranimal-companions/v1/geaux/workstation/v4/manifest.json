@@ -1,0 +1,295 @@
+{
+  "id": "geaux",
+  "version": "4.1.0",
+  "avatar": "avatar.png",
+  "format": "APNG",
+  "size": [
+    256,
+    256
+  ],
+  "states": {
+    "attention": {
+      "src": "geaux-attention.png",
+      "frames": 9,
+      "plays": 0,
+      "durationMs": [
+        180,
+        300,
+        220,
+        210,
+        190,
+        200,
+        160,
+        400,
+        140
+      ]
+    },
+    "blinking": {
+      "src": "geaux-blinking.png",
+      "frames": 7,
+      "plays": 0,
+      "durationMs": [
+        810,
+        65,
+        95,
+        55,
+        1250,
+        110,
+        420
+      ]
+    },
+    "communicating": {
+      "src": "geaux-communicating.png",
+      "frames": 20,
+      "plays": 0,
+      "durationMs": [
+        200,
+        400,
+        280,
+        160,
+        220,
+        340,
+        60,
+        45,
+        60,
+        45,
+        50,
+        60,
+        70,
+        65,
+        55,
+        45,
+        310,
+        170,
+        210,
+        200
+      ]
+    },
+    "error": {
+      "src": "geaux-error.png",
+      "frames": 8,
+      "plays": 0,
+      "durationMs": [
+        200,
+        300,
+        190,
+        650,
+        310,
+        280,
+        160,
+        170
+      ]
+    },
+    "frustrated": {
+      "src": "geaux-frustrated.png",
+      "frames": 14,
+      "plays": 1,
+      "durationMs": [
+        650,
+        320,
+        120,
+        220,
+        100,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        470,
+        730,
+        1300
+      ]
+    },
+    "idle": {
+      "src": "geaux-idle.png",
+      "frames": 7,
+      "plays": 0,
+      "durationMs": [
+        1300,
+        680,
+        110,
+        550,
+        480,
+        750,
+        440
+      ]
+    },
+    "resting": {
+      "src": "geaux-resting.png",
+      "frames": 7,
+      "plays": 0,
+      "durationMs": [
+        420,
+        550,
+        900,
+        620,
+        820,
+        360,
+        260
+      ]
+    },
+    "signature": {
+      "src": "geaux-signature.png",
+      "frames": 8,
+      "plays": 0,
+      "durationMs": [
+        160,
+        210,
+        560,
+        180,
+        290,
+        300,
+        330,
+        170
+      ]
+    },
+    "success": {
+      "src": "geaux-success.png",
+      "frames": 14,
+      "plays": 0,
+      "durationMs": [
+        220,
+        245,
+        230,
+        95,
+        405,
+        115,
+        240,
+        95,
+        415,
+        145,
+        230,
+        210,
+        400,
+        240
+      ]
+    },
+    "thinking": {
+      "src": "geaux-thinking.png",
+      "frames": 6,
+      "plays": 0,
+      "durationMs": [
+        340,
+        440,
+        900,
+        620,
+        290,
+        260
+      ]
+    },
+    "waiting": {
+      "src": "geaux-waiting.png",
+      "frames": 6,
+      "plays": 0,
+      "durationMs": [
+        310,
+        1400,
+        130,
+        950,
+        430,
+        700
+      ]
+    },
+    "working": {
+      "src": "geaux-working.png",
+      "frames": 22,
+      "plays": 0,
+      "durationMs": [
+        200,
+        110,
+        85,
+        110,
+        85,
+        100,
+        90,
+        120,
+        75,
+        200,
+        230,
+        320,
+        170,
+        350,
+        100,
+        240,
+        110,
+        90,
+        110,
+        90,
+        100,
+        180
+      ]
+    }
+  },
+  "chatgpt": {
+    "src": "Geaux-ChatGPT.png",
+    "rows": {
+      "0": [
+        "idle",
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      ],
+      "3": [
+        "attention",
+        [
+          1,
+          2,
+          3,
+          4
+        ]
+      ],
+      "5": [
+        "frustrated",
+        [
+          0,
+          1,
+          3,
+          4,
+          6,
+          10,
+          12,
+          13
+        ]
+      ],
+      "6": [
+        "waiting",
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      ],
+      "7": [
+        "working",
+        [
+          1,
+          2,
+          3,
+          4,
+          10,
+          11
+        ]
+      ],
+      "8": [
+        "thinking",
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ]
+      ]
+    }
+  }
+}
