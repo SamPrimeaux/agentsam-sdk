@@ -43,11 +43,12 @@ function consentFormAction(redirectUri, issuer) {
   return "'self'";
 }
 
-const html = (body, status = 200, formAction = "'self'") => new Response(body, {
+const html = (body, status = 200, formAction = "'self'", scriptNonce = null) => new Response(body, {
   status,
   headers: {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
-    'x-frame-options': 'DENY', 'content-security-policy': `frame-ancestors 'none'; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; form-action ${formAction}`,
+    'x-frame-options': 'DENY',
+    'content-security-policy': `frame-ancestors 'none'; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; ${scriptNonce ? `script-src 'nonce-${scriptNonce}'; ` : ''}form-action ${formAction}`,
     'referrer-policy': 'same-origin',
   },
 });
