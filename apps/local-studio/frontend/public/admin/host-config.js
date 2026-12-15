@@ -504,7 +504,7 @@
         toggle.setAttribute('aria-label', open ? 'Close navigation' : 'Open navigation');
         toggle.setAttribute('title', open ? 'Close navigation' : 'Open navigation');
       },
-      storageKey: 'agentsam-nav:' + (window.__shellUser?.id || 'local'),
+      storageKey: 'agentsam-nav:v2:' + (window.__shellUser?.id || 'local'),
       ...(sharedAppearance || appearanceModule.projectStudioShellAppearance(null, {theme:document.documentElement.dataset.theme || readConsoleAppearance(), accentColor:preferredDashboardAppearance()?.accent}))
     });
     window.__agentsamNavigationStore = sharedNavigation.stateStore;
@@ -515,7 +515,7 @@
     if (!window.__agentsamWorkspaceNavigation) void refreshWorkspaceProjects();
   }
   function updateSharedNavigation(user) {
-    sharedNavigation?.update({ value: navigationValue(user), ...(sharedAppearance || {theme:document.documentElement.dataset.theme || readConsoleAppearance()}), storageKey: 'agentsam-nav:' + ((user || window.__shellUser)?.id || 'local') });
+    sharedNavigation?.update({ value: navigationValue(user), ...(sharedAppearance || {theme:document.documentElement.dataset.theme || readConsoleAppearance()}), storageKey: 'agentsam-nav:v2:' + ((user || window.__shellUser)?.id || 'local') });
     void refreshAccountAppearance(user);
     void refreshProfileAvatar(user || window.__shellUser);
   }

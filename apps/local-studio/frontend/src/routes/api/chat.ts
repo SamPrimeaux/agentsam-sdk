@@ -169,40 +169,6 @@ async function runWorkersAIText(
   throw new Error("workers_ai_unexpected_response");
 }
 
-/**
- * Token fallback for Cloudflare when no Workers AI binding is exposed
- * (local dev): plain REST `ai/run`, returned as a single text payload.
- */
-async function runCloudflareRestText(
-  apiKey: string,
-  accountId: string,
-  modelId: string,
-  messages: ChatMessage[],
-): Promise<string> {
-  const res = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${encodeURIComponent(modelId)}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({ messages }),
-    },
-  );
-  const body = (await res.json().catch(() => null)) as {
-    success?: boolean;
-    result?: { response?: unknown };
-    errors?: Array<{ message?: string }>;
-  } | null;
-  if (!res.ok || body?.success === false) {
-    throw new Error(body?.errors?.[0]?.message || `cloudflare_rest_${res.status}`);
-  }
-  const text = body?.result?.response;
-  if (typeof text !== "string" || !text) throw new Error("cloudflare_rest_empty_response");
-  return text;
-}
-
 export const Route = createFileRoute("/api/chat")({
   server: {
     handlers: {
@@ -257,6 +223,15 @@ export const Route = createFileRoute("/api/chat")({
         // Curated binding-only Workers AI models have an explicit modality allowlist;
         // all other providers require credential-scoped model discovery.
         const viaWorkersAI = shouldUseWorkersAI(providerId, bindings.workersAI);
+        if (providerId === "cloudflare" && !viaWorkersAI) {
+          return Response.json(
+            {
+              error: "workers_ai_binding_unavailable",
+              detail: "Cloudflare Workers AI models require the AGENTSAM_WAI Worker binding. No API-token or alternate-provider fallback is used.",
+            },
+            { status: 503 },
+          );
+        }
         let selectedCapabilities: Record<string, unknown> = {};
         let credential: (typeof credentialRecords)[number] | null = null;
         let apiKey = "";
@@ -397,18 +372,12 @@ export const Route = createFileRoute("/api/chat")({
           "X-AgentSam-Run-Mode": runMode,
         };
 
-        // Cloudflare lane: Workers AI binding first, token REST fallback.
-        // Both are request/response (no SSE), so the turn returns as one text
-        // payload on the same plain-text contract as the streamed lanes.
+        // Cloudflare Workers AI is an explicit hosted execution lane. The
+        // AGENTSAM_WAI binding is authoritative; never substitute a REST token,
+        // R2 credential, account connection, or another model provider.
         if (providerId === "cloudflare") {
           try {
-            const cfAccountId =
-              credential?.cloudflare_account_id ||
-              bindings.env.CLOUDFLARE_ACCOUNT_ID ||
-              "";
-            const text = viaWorkersAI
-              ? await runWorkersAIText(bindings.workersAI, modelId, messages)
-              : await runCloudflareRestText(apiKey, cfAccountId, modelId, messages);
+            const text = await runWorkersAIText(bindings.workersAI, modelId, messages);
             return new Response(text, { headers: plainHeaders });
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);

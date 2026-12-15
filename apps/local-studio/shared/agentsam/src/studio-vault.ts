@@ -344,7 +344,8 @@ export function credentialPlaneFor(credentials: Map<string, { source?: string }>
 }
 
 export function shouldUseWorkersAI(provider: string, workersAIBinding: unknown): boolean {
-  return clean(provider).toLowerCase() === "cloudflare" && Boolean(workersAIBinding);
+  const binding = workersAIBinding as { run?: unknown } | null;
+  return clean(provider).toLowerCase() === "cloudflare" && typeof binding?.run === "function";
 }
 
 export function assertInventoryResponseSafe(payload: unknown): void {
