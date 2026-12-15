@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { FileText, Plus, X } from "lucide-react";
-import { WORK_PROJECT_STATUSES, WORK_PROJECT_TYPE_MANIFEST, DEFAULT_WORK_PROJECT_TYPE, workProjectTypeDef, defaultWorkProjectPhase, type WorkProject, type WorkProjectInput, type WorkProjectStatus, type WorkArtifact } from "../contracts/index";
+import { WORK_PROJECT_STATUSES, WORK_PROJECT_TYPE_MANIFEST, DEFAULT_WORK_PROJECT_TYPE, workProjectTypeDef, defaultWorkProjectPhase, type WorkProject, type WorkProjectInput, type WorkProjectResource, type WorkProjectStatus, type WorkArtifact } from "../contracts/index";
 import { Drawer, ErrorLine, Field, useAction } from "./shared";
 
 const LABEL: Record<string, string> = {
@@ -36,6 +36,7 @@ export function ProjectEditor({
   const [details, setDetails] = useState<Record<string, string>>(
     Object.fromEntries(Object.entries(project?.details ?? {}).map(([k, v]) => [k, v == null ? "" : String(v)])),
   );
+  const [resources, setResources] = useState<WorkProjectResource[]>(project?.resources ?? []);
   const typeDef = workProjectTypeDef(type);
   const [objective, setObjective] = useState(project?.objective ?? "");
   const { busy, error, run } = useAction();
@@ -58,6 +59,7 @@ export function ProjectEditor({
                 projectType: type,
                 phase,
                 status,
+                resources: resources.filter((r) => r.provider.trim() && r.resourceType.trim() && r.resourceId.trim()),
                 details: Object.fromEntries(typeDef.fields.map((f) => [f.key, (details[f.key] ?? "").trim() || null])),
                 coverImageUrl: coverImageUrl.trim() || null,
                 ...(project ? { progress } : {}),
@@ -138,6 +140,21 @@ export function ProjectEditor({
           </Field>
         ))}
           </div>
+        <div className="aw-project-resources" role="group" aria-label="Linked resources">
+          <span className="aw-project-resources__title">Linked resources</span>
+          {resources.map((r, i) => (
+            <div className="aw-grid2" key={i}>
+              <input className="aw-input" aria-label="Provider" placeholder="provider (cloudflare, github…)" value={r.provider}
+                onChange={(e) => setResources((cur) => cur.map((x, j) => (j === i ? { ...x, provider: e.target.value } : x)))} />
+              <input className="aw-input" aria-label="Resource type" placeholder="type (worker, d1_database, repo…)" value={r.resourceType}
+                onChange={(e) => setResources((cur) => cur.map((x, j) => (j === i ? { ...x, resourceType: e.target.value } : x)))} />
+              <input className="aw-input" aria-label="Resource id" placeholder="id" value={r.resourceId}
+                onChange={(e) => setResources((cur) => cur.map((x, j) => (j === i ? { ...x, resourceId: e.target.value } : x)))} />
+              <button type="button" className="aw-btn" aria-label="Remove resource" onClick={() => setResources((cur) => cur.filter((_, j) => j !== i))}><X size={14} /></button>
+            </div>
+          ))}
+          <button type="button" className="aw-btn" onClick={() => setResources((cur) => [...cur, { provider: "", resourceType: "", resourceId: "" }])}><Plus size={14} /> Link a resource</button>
+        </div>
         </div>
       </details>
     </Drawer>
