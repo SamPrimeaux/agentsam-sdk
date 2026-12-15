@@ -23,11 +23,19 @@ function createTestD1() {
   }
   // Live-shaped subset of the account/session tables the adapter touches.
   sqlite.exec(`
-    CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT, display_name TEXT, status TEXT, created_at INTEGER, updated_at INTEGER);
+    CREATE TABLE accounts (
+      id TEXT PRIMARY KEY, email TEXT, display_name TEXT, status TEXT,
+      avatar_url TEXT, timezone TEXT, notification_email TEXT, meta_json TEXT,
+      created_at INTEGER, updated_at INTEGER
+    );
     CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE, display_name TEXT, password_hash TEXT, salt TEXT, status TEXT, default_account_id TEXT, created_at INTEGER, updated_at INTEGER);
     CREATE TABLE account_identities (id TEXT PRIMARY KEY, account_id TEXT, provider TEXT, provider_subject TEXT, email TEXT, created_at INTEGER, updated_at INTEGER, UNIQUE(provider, provider_subject));
     CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, user_id TEXT, email TEXT, provider TEXT, provider_subject TEXT, display_name TEXT,
       expires_at TEXT, created_at TEXT, last_active_at INTEGER, revoked_at TEXT, type TEXT NOT NULL DEFAULT 'browser');
+    CREATE TABLE user_backup_codes (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, code_hash TEXT NOT NULL,
+      used_at INTEGER, expires_at INTEGER, created_at INTEGER NOT NULL
+    );
   `);
   sqlite.exec(readFileSync(new URL('0036_identity_auth_observability.sql', root), 'utf8'));
   const log = [];
@@ -37,6 +45,7 @@ function createTestD1() {
     prepare(sql) {
       log.push(sql);
       return {
+        all: async () => ({ results: sqlite.prepare(sql).all() }),
         bind: (...args) => ({
           first: async () => sqlite.prepare(sql).get(...args) ?? null,
           run: async () => { sqlite.prepare(sql).run(...args); return { success: true }; },
@@ -246,6 +255,14 @@ test('auth/me separates an alias login principal from its selected canonical acc
   assert.equal(payload.user.id, 'user-alias', 'the login principal remains the authenticated alias');
   assert.equal(payload.user.email, 'meauxbility@gmail.com');
   assert.equal(payload.user.accountId, 'account-selected', 'the active session account outranks the principal/default account id');
+
+  const accountResponse = await handleIdentityWorkerRequest(new Request('https://studio.test/api/account', {
+    headers: { authorization: 'Bearer session-alias' },
+  }), cfEnv(db), options);
+  assert.equal(accountResponse.status, 200);
+  const accountPayload = await accountResponse.json();
+  assert.equal(accountPayload.account.profile.id, 'account-selected', 'account profile follows the same selected account as auth/me');
+  assert.equal(accountPayload.account.profile.email, 'work@example.test');
 });
 
 test('wrong PKCE verifier burns the handoff and revokes the desktop session', async () => {
