@@ -676,6 +676,13 @@ test('global RC tools execute their registered internal handlers instead of recu
   })).json();
   assert.deepEqual(called.result.structuredContent, { account_id: A, machines: [] });
   assert.equal(handlerCalls, 1);
+  const health = sqlite.prepare(`SELECT check_kind,check_source,status FROM agentsam_plugin_health_checks
+    WHERE plugin_id=? AND account_id=? ORDER BY started_at DESC LIMIT 1`).get(pluginId, A);
+  assert.deepEqual({ ...health }, {
+    check_kind: 'tool_execution',
+    check_source: 'tool_call',
+    status: 'healthy',
+  });
   sqlite.close();
 });
 
