@@ -17,3 +17,5 @@ export * from './CreativeWidgets';
 export * from './MediaWidget';
 export * from './ask-agentsam';
 export * from './AskAgentSamWidget';
+
+export * from './DailyScriptureWidget';
