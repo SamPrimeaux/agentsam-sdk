@@ -117,7 +117,13 @@ export function createConsentFlow({
       signedInEmail: who.user.email || null,
       authorizedAccount: accountId,
     });
-    return { response: html(renderOAuthConsentHtml(view, { action: consentPath, authorizationId: ticket, csrfToken: await csrfFor(who.sessionId, ticket) })) };
+    return {
+      response: html(
+        renderOAuthConsentHtml(view, { action: consentPath, authorizationId: ticket, csrfToken: await csrfFor(who.sessionId, ticket) }),
+        200,
+        consentFormAction(validated.redirectUri, issuer),
+      ),
+    };
   }
 
   async function handleConsent(request) {
