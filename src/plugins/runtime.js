@@ -14,8 +14,9 @@ const DISPATCH_TARGET_BY_TRANSPORT = Object.freeze({
 });
 
 /** Resolve an explicit per-tool lane override, otherwise derive it from the
- * owning plugin's transport. The legacy D1 default `internal` is treated as
- * absent for plugin-owned rows unless handler_config explicitly overrides it.
+ * owning plugin's transport. Account-installed remote plugin tools inherit
+ * their transport when `internal` is only the legacy default. Global registry
+ * tools retain their explicit internal handler lane.
  */
 export function resolvePluginDispatchTarget(tool = {}) {
   const configOverride = clean(tool.handler_config?.dispatch_target_override);
