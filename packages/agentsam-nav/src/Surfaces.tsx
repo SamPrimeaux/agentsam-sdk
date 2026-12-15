@@ -606,7 +606,7 @@ function GlassMobileContents() {
     }
   };
   const featured = ['projects','images','files','code','primetech'].map(id => findDestination(allDestinations,id)).filter((item): item is NavDestination => Boolean(item));
-  const shortcuts = [...featured, ...(data.mobileMoreDestinations ?? [])];
+  const shortcuts = [...new Map([...featured, ...(data.mobileMoreDestinations ?? [])].map(item => [item.id, item] as const)).values()];
   const rootTiles = [...shortcuts, ...allDestinations.filter(item => !shortcuts.some(feature => feature.id === item.id))];
   const tiles = (group?.children ?? rootTiles).filter(item => !['home','agentsam','navigation-retry'].includes(item.id) && tileMatches(item));
   const selectTile = (item: NavDestination) => {
@@ -637,8 +637,9 @@ function GlassMobileContents() {
       </> : <>
         {group?.href || group?.onSelect ? <button className="as-nav-glass-see-all" type="button" onClick={() => { if (group.onSelect) { close(); group.onSelect(); } else if (group.href) go(group.href); }}>Open {group.label}</button> : null}
         {group?.action ? <button className="as-nav-glass-see-all" type="button" disabled={group.action.disabled} onClick={() => { close(); group.action?.onSelect(); }}>{group.action.label}</button> : null}
-        <div className="as-nav-glass-grid">{tiles.map(item => <button type="button" key={item.id} onClick={() => selectTile(item)}><strong>{item.label}</strong><span>{item.icon ?? <Folder />}</span></button>)}</div>
-        {!group ? <div className="as-nav-glass-account"><NavAccountSwitcher expanded /></div> : null}
+        <div className="as-nav-glass-grid">{tiles.map(item => <button type="button" key={item.id} onClick={() => selectTile(item)}><strong>{item.label}</strong><span>{item.id === "images" ? <FileImage /> : item.id === "files" ? <Files /> : item.icon ?? <Folder />}</span></button>)}</div>
+        {!tiles.length && <p className="as-nav-empty" role="status">{query.trim() ? "No apps match your search." : "No apps available."}</p>}
+        {!group && !query.trim() ? <div className="as-nav-glass-account"><NavAccountSwitcher expanded /></div> : null}
       </>}
     </div>
     <div className="as-nav-glass-bottom">

@@ -363,3 +363,31 @@
   .agentsam-shell[data-desktop-chrome="true"] > .as-nav-sidenav-reserve .as-nav-sidenav-head > .as-nav-work-brand-toggle { display:none; }
 }
 .agentsam-shell[data-desktop-chrome="true"] .platform-console-code-mobile-menu { display:none; }
+
+/* Home is an embedded document: give its iframe a definite phone viewport,
+   with a single in-flow primary dock below the flexible stage. */
+@media (max-width: 900px) {
+  .agentsam-shell[data-agentsam-app-shell="local-studio"]:not([data-embedded]):not([data-desktop-chrome]):has(.agentsam-embedded-home-frame) {
+    height: 100dvh;
+    min-height: 0;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+  .agentsam-shell:has(.agentsam-embedded-home-frame) > .agentsam-main {
+    height: 100%;
+    min-height: 0;
+    box-sizing: border-box;
+  }
+  .platform-console-stage:has(> .agentsam-route > .agentsam-embedded-home-frame) {
+    flex: 1 1 0%;
+    min-height: 0;
+  }
+  .platform-console-stage > .agentsam-route:has(> .agentsam-embedded-home-frame) {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .agentsam-route > .agentsam-embedded-home-frame { flex: 1 1 0%; min-height: 0; height: 100%; }
+  .agentsam-main:has(.agentsam-embedded-home-frame) > .as-nav-launch-dock[aria-label="Primary mobile navigation"] { flex: 0 0 auto; }
+}
