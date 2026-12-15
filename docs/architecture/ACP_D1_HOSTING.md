@@ -111,3 +111,27 @@ that queued work has executed: a production consumer that claims
 \`agentsam_queue_job\`, invokes the agent executor, acknowledges the job, and
 reconciles the result remains a separate runtime integration. Queue creation
 and child persistence are not represented as successful execution.
+
+## Terminal placement
+
+For a run or child that needs Git on a local host, supply the following field.
+
+```json
+{
+  "runtime_requirements": {
+    "execution_lane": "local",
+    "capabilities": ["exec", "tool.git"]
+  }
+}
+```
+
+The lane must match local, remote or sandbox when specified. Add
+`connection_id` from the account machine list to pin a particular connection.
+The approved connection must still satisfy placement at execution time.
+An unavailable lane or missing capability cannot redirect the job to a different lane.
+
+The terminal registry projects reported executable names from
+`capabilities.tools` as `tool.<name>`. An explicit false overrides inventory.
+These names describe installed commands. They grant no permissions and do
+not imply native adapter operations. Check the actual command result because
+machine inventory can become stale.

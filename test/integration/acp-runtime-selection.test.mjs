@@ -166,3 +166,25 @@ test('explicit ACP runtime or connection selection cannot substitute another pro
   assert.throws(() => selectRuntimeCandidate(candidates.map(r => r.id === 'runtime_cloudflare' ? { ...r, selectable: false } : r),
     { runtime_id: 'runtime_cloudflare' }), { code: 'runtime_unavailable' });
 });
+
+test('ACP respects the requested lane across defaults, explicit targets and capability checks', () => {
+  const local = { ...runtimes[0], execution_lane: 'local', connection_id: 'conn_local', is_default: true };
+  const remote = { ...runtimes[1], execution_lane: 'remote', connection_id: 'conn_remote' };
+  for (const key of ['execution_lane', 'executionLane', 'lane']) {
+    const request = { [key]: 'remote', capabilities: ['exec', 'git'] };
+    assert.equal(selectRuntimeCandidate([local, remote], request).runtime, remote);
+    assert.throws(() => selectRuntimeCandidate([local, remote], { ...request, connection_id: 'conn_local' }));
+    assert.throws(() => selectRuntimeCandidate([local], request));
+  }
+  assert.throws(() => selectRuntimeCandidate([local, remote], { lane: 'sandbox' }));
+  assert.throws(() => selectRuntimeCandidate([local, remote], { lane: 'local', capabilities: ['docker'] }));
+  assert.throws(() => normalizeRuntimeRequirements({ lane: 'local', execution_lane: 'remote' }), { code: 'acp_execution_lane_invalid' });
+  assert.throws(() => normalizeRuntimeRequirements({ lane: 'invalid' }), { code: 'acp_execution_lane_invalid' });
+});
+
+test('serialized requirements retain the lane and the queue connection pin', () => {
+  const runtime = { ...runtimes[0], execution_lane: 'local', connection_id: 'conn_other' };
+  const normalized = normalizeRuntimeRequirements({execution_lane: 'local'});
+  assert.throws(() => selectRuntimeCandidate([runtime], {...normalized, connection_id: 'conn_approved'}), {code: 'runtime_unavailable'});
+  assert.throws(() => selectRuntimeCandidate([runtime], {...normalized, exact: {}, execution_lane: 'sandbox'}), {code: 'runtime_unavailable'});
+});

@@ -207,3 +207,15 @@ test('explicit adapter wins and unknown adapter/transport is not replaced by age
   assert.equal(oldPaired.provider, 'custom');
   assert.equal(oldPaired.runtime_adapter, 'agentsamd');
 });
+
+test('machine inventory distinguishes installed commands from adapter capabilities', () => {
+  const candidate = normalizeTerminalRuntime({
+    id: 'inst_fixture', provider: 'local', substrate: 'host', status: 'ready',
+    capabilities: {exec: true, tools: ['git', 'docker', 'bad name'], 'tool.docker': false},
+  }, {id: 'conn_fixture', is_active: 1, transport: 'direct_https', runtime_adapter: 'agentsamd'});
+  assert.equal(candidate.execution_lane, 'local');
+  assert.equal(candidate.capabilities['tool.git'], true);
+  assert.equal(candidate.capabilities.git, undefined);
+  assert.equal(candidate.capabilities['tool.docker'], false);
+  assert.equal(candidate.capabilities['tool.bad name'], undefined);
+});

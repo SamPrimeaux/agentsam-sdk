@@ -25,7 +25,12 @@ export function normalizeRequiredCapabilities(value = {}) {
 }
 
 export function normalizeRuntimeRequirements(value = {}) {
-  const input = value && typeof value === 'object' ? value : {};
+  const raw = value && typeof value === 'object' ? value : {};
+  // Queue consumers add the approved connection to serialized requirements.
+  // A schema tag alone must never discard those top-level constraints.
+  const input = raw.schema === 'agentsam.runtime-requirements.v1'
+    ? { ...raw.exact, ...raw }
+    : raw;
   const exact = {};
   for (const [field, alias] of [
     ['runtime_id', 'runtimeId'],
@@ -34,6 +39,15 @@ export function normalizeRuntimeRequirements(value = {}) {
   ]) {
     const resolved = clean(input[field] ?? input[alias]);
     if (resolved) exact[field] = resolved;
+  }
+  // Placement is a hard constraint even when a connection is explicitly pinned.
+  const lanes = [input.execution_lane, input.executionLane, input.lane]
+    .map(value => clean(value).toLowerCase()).filter(Boolean);
+  if (lanes.length) {
+    if (!['local', 'remote', 'sandbox'].includes(lanes[0]) || new Set(lanes).size !== 1) {
+      throw Object.assign(new Error('acp_execution_lane_invalid'), { code: 'acp_execution_lane_invalid' });
+    }
+    exact.execution_lane = lanes[0];
   }
   for (const field of [
     'provider',
@@ -72,9 +86,7 @@ function unwrapRuntime(candidate) {
 }
 
 export function matchRuntimeCandidate(candidate, requirements = {}) {
-  const normalized = requirements?.schema === 'agentsam.runtime-requirements.v1'
-    ? requirements
-    : normalizeRuntimeRequirements(requirements);
+  const normalized = normalizeRuntimeRequirements(requirements);
   const { id, runtime } = unwrapRuntime(candidate);
   const mismatches = [];
 
@@ -135,9 +147,7 @@ function readinessIndex(status) {
  * The default order is provider-neutral placement policy, not provider coupling.
  */
 export function selectRuntimeCandidate(candidates = [], requirements = {}) {
-  const normalized = requirements?.schema === 'agentsam.runtime-requirements.v1'
-    ? requirements
-    : normalizeRuntimeRequirements(requirements);
+  const normalized = normalizeRuntimeRequirements(requirements);
   const evaluations = candidates.map((candidate, index) => ({
     index,
     candidate,
