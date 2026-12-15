@@ -24,6 +24,7 @@ function normalizeUser(raw: unknown): BrowserIdentityUser {
   const text = (...values: unknown[]) => values.find(value => typeof value === 'string') as string | undefined;
   return {
     id: user.id,
+    accountId: text(user.accountId, user.account_id) ?? null,
     displayName: text(user.displayName, user.display_name, user.name) ?? null,
     primaryEmail: text(user.email) ?? null,
     profileImageUrl: text(user.avatar_url, user.image) ?? null,
