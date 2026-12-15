@@ -201,7 +201,7 @@ test('RC discovery defaults to machine listing and required identity scopes on b
   for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
     const metadata = await (await call(rc, path)).json();
     assert.deepEqual(metadata.default_scopes, ['terminal.read', ...requiredScopes]);
-    assert.deepEqual(metadata.scopes_supported, ['terminal.read', 'terminal.execute', ...requiredScopes]);
+    assert.deepEqual(metadata.scopes_supported, ['terminal.read', 'terminal.execute', 'file.read', 'file.write', ...requiredScopes]);
   }
   sqlite.close();
 });

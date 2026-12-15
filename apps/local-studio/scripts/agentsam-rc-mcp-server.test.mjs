@@ -553,7 +553,9 @@ test('AgentSamRC machine tools are registered to the canonical plugin, account-a
   sqlite.exec(readFileSync(new URL('../backend/migrations/1452_agentsam_rc_machine_tools.sql', import.meta.url), 'utf8'));
   const rcPlugin = sqlite.prepare('SELECT id,config_json,capabilities_json FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY);
   const tools = sqlite.prepare(`SELECT tool_key,plugin_key,plugin_id,capability_key,handler_key
-    FROM agentsam_tools WHERE tool_key LIKE 'agentsam.rc.%' ORDER BY tool_key`).all();
+    FROM agentsam_tools
+    WHERE tool_key='agentsam.rc.machines.list' OR tool_key LIKE 'agentsam.rc.machine.%'
+    ORDER BY tool_key`).all();
   assert.equal(tools.length, 7);
   assert.ok(tools.every(tool => tool.plugin_key === MCP_PLUGIN_KEY && tool.plugin_id === rcPlugin.id));
   const terminalTools = sqlite.prepare(`SELECT tool_key,plugin_key,plugin_id FROM agentsam_tools
@@ -566,7 +568,9 @@ test('AgentSamRC machine tools are registered to the canonical plugin, account-a
   assert.ok(tools.some(tool => tool.tool_key === 'agentsam.rc.machines.list' && tool.capability_key === 'terminal.read'));
   assert.ok(tools.some(tool => tool.tool_key === 'agentsam.rc.machine.pair' && tool.handler_key === 'terminal.machine.pair'));
   assert.equal(sqlite.prepare(`SELECT COUNT(*) AS count FROM agentsam_tool_capabilities tc
-    JOIN agentsam_tools t ON t.id=tc.tool_id WHERE t.plugin_key=? AND t.tool_key LIKE 'agentsam.rc.%' AND tc.requirement_type='required'`).get(MCP_PLUGIN_KEY).count, 7);
+    JOIN agentsam_tools t ON t.id=tc.tool_id WHERE t.plugin_key=?
+      AND (t.tool_key='agentsam.rc.machines.list' OR t.tool_key LIKE 'agentsam.rc.machine.%')
+      AND tc.requirement_type='required'`).get(MCP_PLUGIN_KEY).count, 7);
   const capabilities = JSON.parse(rcPlugin.capabilities_json);
   assert.ok(capabilities.includes('terminal.read'));
   assert.ok(capabilities.includes('terminal.manage'));
@@ -578,7 +582,8 @@ test('AgentSamRC machine tools are registered to the canonical plugin, account-a
   assert.equal(sqlite.prepare(`SELECT enabled FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=?`)
     .get(B, rcPlugin.id).enabled, 0);
   const rcGrantCountSql = `SELECT COUNT(*) AS count FROM agentsam_mcp_allowlist WHERE user_id=? AND
-    (tool_key LIKE 'agentsam.rc.%' OR tool_key IN ('agentsam_terminal_local','agentsam_terminal_remote','agentsam_terminal_sandbox','agentsam_terminal_output_get'))`;
+    ((tool_key='agentsam.rc.machines.list' OR tool_key LIKE 'agentsam.rc.machine.%')
+      OR tool_key IN ('agentsam_terminal_local','agentsam_terminal_remote','agentsam_terminal_sandbox','agentsam_terminal_output_get'))`;
   assert.equal(sqlite.prepare(rcGrantCountSql).get(A).count, 11);
   assert.equal(sqlite.prepare(rcGrantCountSql).get(B).count, 0);
   const terminalExecPolicy = sqlite.prepare(`SELECT policy.requires_approval FROM agentsam_tool_policy policy

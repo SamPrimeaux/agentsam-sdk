@@ -104,8 +104,9 @@ function fakeDb({ jobClaimChanges = 1, executionClaimChanges = 1, stepClaimChang
   };
 }
 
-function harness({ tool, decision = { allowed: true, needsApproval: false }, jobClaimChanges = 1, jobStatus = 'completed', runtimeConnection = connection } = {}) {
-  const database = fakeDb({ jobClaimChanges, jobStatus });
+function harness({ tool, decision = { allowed: true, needsApproval: false }, jobClaimChanges = 1, executionClaimChanges = 1,
+  stepClaimChanges = 1, jobStatus = 'completed', executionStatus = 'completed', runtimeConnection = connection } = {}) {
+  const database = fakeDb({ jobClaimChanges, executionClaimChanges, stepClaimChanges, jobStatus, executionStatus });
   const operations = [];
   const terminalCalls = [];
   let approvalInput = null;
