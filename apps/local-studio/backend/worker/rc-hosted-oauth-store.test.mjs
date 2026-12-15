@@ -140,11 +140,37 @@ test('hosted adapter: full lifecycle over account-owned oauth_* tables with no p
   assert.equal((await mcp(rc, tok.access_token)).status, 200);
   const ui = await call(rc, '/oauth/mcp/userinfo', { headers: { authorization: 'Bearer ' + tok.access_token } });
   assert.equal(ui.status, 200);
+  const expected = new Set(['openid', 'terminal.read', ...requiredScopes]);
+  assert.deepEqual(new Set(a.scope.split(' ')), expected);
+  assert.deepEqual(new Set(tok.scope.split(' ')), expected);
+  for (const query of ['SELECT scopes_json FROM oauth_access_tokens', 'SELECT granted_scopes_json FROM oauth_client_grants']) {
+    assert.deepEqual(new Set(JSON.parse(Object.values(sqlite.prepare(query).get())[0])), expected);
+  }
+  const discovery = await (await call(rc, '/.well-known/openid-configuration')).json();
+  assert.ok(discovery.scopes_supported.includes('openid'));
+  assert.equal(discovery.issuer, ORIGIN);
+  const { keys } = await (await call(rc, new URL(discovery.jwks_uri).pathname)).json();
+  const [header, payload, signature] = tok.id_token.split('.');
+  const decode = part => JSON.parse(Buffer.from(part, 'base64url').toString());
+  const { kid, alg } = decode(header);
+  assert.equal(alg, 'RS256');
+  const key = await crypto.subtle.importKey('jwk', keys.find(k => k.kid === kid),
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  assert.ok(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key,
+    Buffer.from(signature, 'base64url'), Buffer.from(header + '.' + payload)));
+  const claims = decode(payload);
+  assert.equal(claims.iss, ORIGIN);
+  assert.equal(claims.aud, reg.client_id);
+  assert.equal(claims.sub, 'user_a');
+  assert.equal(claims.nonce, 'n');
+  assert.ok(claims.exp > claims.iat);
+  assert.equal((await ui.json()).sub, claims.sub);
 
   const refresh = (rt) => call(rc, '/oauth/mcp/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: form({ grant_type: 'refresh_token', client_id: reg.client_id, refresh_token: rt, resource: RES }) });
   const r1 = await refresh(tok.refresh_token);
   assert.equal(r1.status, 200);
   const next = await r1.json();
+  assert.deepEqual(new Set(next.scope.split(' ')), expected);
   assert.equal((await refresh(tok.refresh_token)).status, 400, 'rotated token replay refused');
   assert.equal((await mcp(rc, next.access_token)).status, 401, 'replay revoked the whole family, including access tokens');
   assert.equal((await mcp(rc, tok.access_token)).status, 401);
