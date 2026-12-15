@@ -7,7 +7,7 @@
 import { installPlugin, updatePluginPreferences } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { discoverMcpAuth, publicHttpsUrl } from './mcp-discovery.js';
 import { getOwnedCatalogPlugin, getRemotePluginToken, connectUnauthenticatedMcp } from './plugin-oauth.js';
-import { listRemoteMcpTools } from './plugin-mcp-client.js';
+import { listRemoteMcpTools, callRemoteMcpTool } from './plugin-mcp-client.js';
 import { fetchPluginResource } from './plugin-discovery.js';
 import { invalidatePendingPluginOAuthStatesStatement } from './plugin-oauth-state-lifecycle.js';
 
@@ -60,8 +60,8 @@ export async function registerCustomMcp(env, accountId, input = {}, fetcher = fe
       ...(usesOAuth ? { issuer: auth.server.issuer } : {}),
     },
   };
-  const installed = await installPlugin(env.DB, { accountId, environment: 'production', manifest, preserveEnabled: true });
-  await updatePluginPreferences(env.DB, { accountId, pluginId: installed.plugin_id, enabled: false, composerVisible: true });
+  const installed = await installPlugin(env.DB, { accountId, environment: 'production', manifest, startDisabled: true, preserveEnabled: true });
+  await updatePluginPreferences(env.DB, { accountId, pluginId: installed.plugin_id, composerVisible: true });
   if (!usesOAuth) {
     try {
       const connected = await connectUnauthenticatedMcp(env, accountId, installed.plugin_id, fetcher);
@@ -124,33 +124,48 @@ export async function removeCustomMcp(env, accountId, pluginId) {
  */
 export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, source = 'manual') {
   const installed = await getOwnedCatalogPlugin(env.DB, accountId, pluginId);
+  if (installed.setup_status === 'disabled') {
+    return { pluginId, status: 'disabled', latencyMs: null, toolCount: null, errorCode: null };
+  }
   const started = Math.floor(Date.now() / 1000);
   const t0 = Date.now();
+  let executionVerified = false, checkKind = 'mcp_ping';
   let status = 'healthy', code = null, toolCount = null;
   try {
     const grant = await getRemotePluginToken(env, accountId, pluginId, fetcher);
     const tools = await listRemoteMcpTools(installed.endpoint_url, grant.resource, grant.token,
       (url, options) => fetchPluginResource(env, url, options, fetcher));
     toolCount = tools.length;
+    if (!toolCount) status = 'degraded';
+    // Never auto-invoke arbitrary tools from a discovered server.
+    if (installed.plugin_key === 'agentsam-rc') {
+      checkKind = 'tool_execution';
+      if (!tools.some(tool => tool.name === 'rc.health')) fail('rc_health_tool_missing');
+      const result = await callRemoteMcpTool(installed.endpoint_url, grant.resource, grant.token, 'rc.health', {},
+        (url, options) => fetchPluginResource(env, url, options, fetcher));
+      if (result?.ok !== true || result.account_id !== accountId) fail('rc_health_account_mismatch');
+      executionVerified = true;
+    }
   } catch (error) {
     code = String(error?.code || error?.message || 'health_check_failed').slice(0, 120);
     status = /auth|refresh|not_connected|token/.test(code) ? 'auth_error' : 'unreachable';
   }
   const latency = Date.now() - t0;
   try {
+    const discoveryOnly = status === 'healthy' && !executionVerified;
     await env.DB.batch([
-      env.DB.prepare(`UPDATE agentsam_plugin_installations SET health_status=?,last_health_at=unixepoch(),
+      ...discoveryOnly ? [] : [env.DB.prepare(`UPDATE agentsam_plugin_installations SET health_status=?,last_health_at=unixepoch(),
         last_healthy_at=CASE WHEN ?='healthy' THEN unixepoch() ELSE last_healthy_at END,
         consecutive_failures=CASE WHEN ?='healthy' THEN 0 ELSE consecutive_failures+1 END,
         last_error_code=?,last_error_message=NULL,updated_at=unixepoch()
-        WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1'`)
-        .bind(status, status, status, code, pluginId, accountId),
+        WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1' AND setup_status<>'disabled' AND id=?`)
+        .bind(status, status, status, code, pluginId, accountId, installed.installation_id)],
       env.DB.prepare(`INSERT INTO agentsam_plugin_health_checks (plugin_id,plugin_key,account_id,environment,check_kind,
         check_source,status,started_at,completed_at,latency_ms,error_code,details_json)
-        VALUES (?,?,?,'production','mcp_ping',?,?,?,unixepoch(),?,?,?)`)
-        .bind(pluginId, installed.plugin_key, accountId, source, status, started, latency, code,
-          JSON.stringify({ tool_count: toolCount })),
+        VALUES (?,?,?,'production',?,?,?,?,unixepoch(),?,?,?)`)
+        .bind(pluginId, installed.plugin_key, accountId, checkKind, source, status, started, latency, code,
+          JSON.stringify({ tool_count: toolCount, execution_verified: executionVerified })),
     ]);
   } catch { /* health bookkeeping must never fail the request */ }
-  return { pluginId, status, latencyMs: latency, toolCount, errorCode: code };
+  return { pluginId, status: status === 'healthy' && !executionVerified ? 'unknown' : status, executionVerified, latencyMs: latency, toolCount, errorCode: code };
 }

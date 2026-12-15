@@ -144,7 +144,7 @@ function mockFetcher(options={}) {
       if(rpc.method==='initialize')body={jsonrpc:'2.0',id:rpc.id,result:{protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'fixture',version:'1'}}};
       else if(rpc.method==='notifications/initialized')return new Response(null,{status:202});
       else if(rpc.method==='tools/list')body={jsonrpc:'2.0',id:rpc.id,result:{tools:options.tools||[fakeTool,sharedTool]}};
-      else if(rpc.method==='tools/call')body={jsonrpc:'2.0',id:rpc.id,result:{structuredContent:{ok:true,tool:rpc.params.name}}};
+      else if(rpc.method==='tools/call')body={jsonrpc:'2.0',id:rpc.id,result:{structuredContent:rpc.params.name==='rc.health'?{ok:true,account_id:options.healthAccount||accountId}:{ok:true,tool:rpc.params.name}}};
       else throw new Error('unknown rpc '+rpc.method);
     }else throw new Error('unexpected test network destination '+href);
     return new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});
@@ -160,7 +160,7 @@ test('AgentSam RC requests dynamic read/write capability scopes and persists onl
   const {DB,sqlite}=dbFixture();const env=envFor(DB);
   const rc={
     ...metadata,plugin_key:'agentsam-rc',scope_source:'agentsam_tool_capabilities',
-    default_scope_policy:'active_capabilities',standard_mcp:true,first_party:true,
+    default_scope_policy:'active_non_mutating_capabilities',standard_mcp:true,first_party:true,
     identity_mode:'oauth_state_bound',oauth_scopes:[],read_only_scopes:[],tool_permissions:[],
   };
   setDefinition(sqlite,rc);
@@ -168,7 +168,7 @@ test('AgentSam RC requests dynamic read/write capability scopes and persists onl
   const defaults=['platform.read','terminal.read','file.read'];
   const readOnly=mockFetcher({metadata:rc,scopesSupported:supported,defaultScopes:defaults});
   const readStarted=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},readOnly.fetcher);
-  assert.deepEqual(new URL(readStarted.authorize_url).searchParams.get('scope').split(' '),supported);
+  assert.deepEqual(new URL(readStarted.authorize_url).searchParams.get('scope').split(' '),defaults);
 
   const elevated=mockFetcher({
     metadata:rc,scopesSupported:supported,defaultScopes:defaults,
@@ -188,12 +188,12 @@ test('AgentSamRC OAuth verifies remote tools but never creates account-scoped co
   const {DB,sqlite}=dbFixture();const env=envFor(DB);
   const rc={
     ...metadata,plugin_key:'agentsam-rc',scope_source:'agentsam_tool_capabilities',
-    default_scope_policy:'active_capabilities',standard_mcp:true,first_party:true,
+    default_scope_policy:'active_non_mutating_capabilities',standard_mcp:true,first_party:true,
     identity_mode:'oauth_state_bound',oauth_scopes:[],read_only_scopes:[],tool_permissions:[],
   };
   setDefinition(sqlite,rc);
   const {fetcher}=mockFetcher({metadata:rc,scopesSupported:['terminal.read'],defaultScopes:['terminal.read'],
-    tokenScope:'terminal.read',scopes:['terminal.read'],tools:[fakeTool]});
+    tokenScope:'terminal.read',scopes:['terminal.read'],tools:[{...fakeTool,name:'rc.health'}]});
   const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
   const state=new URL(started.authorize_url).searchParams.get('state');
   const connected=await completePluginOAuth(env,new Request(callbackUrl+'?code=canonical&state='+state),fetcher);
@@ -204,6 +204,13 @@ test('AgentSamRC OAuth verifies remote tools but never creates account-scoped co
   assert.equal(installed.enabled,1);
   assert.equal(installed.setup_status,'connected');
   assert.ok(sqlite.prepare('SELECT id FROM agentsam_plugin_oauth_grants WHERE account_id=? AND plugin_id=? AND revoked_at IS NULL').get(accountId,pluginId));
+  const {checkMcpHealth}=await import('../backend/worker/custom-mcp.js');
+  const health=await checkMcpHealth(env,accountId,pluginId,fetcher);
+  assert.equal(health.executionVerified,true);
+  const wrong=mockFetcher({metadata:rc,healthAccount:'another',tools:[{...fakeTool,name:'rc.health'}]});
+  const denied=await checkMcpHealth(env,accountId,pluginId,wrong.fetcher);
+  assert.equal(denied.errorCode,'rc_health_account_mismatch');
+  assert.equal(denied.executionVerified,false);
   sqlite.close();
 });
 
@@ -269,7 +276,7 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
   assert.equal(started.status,'authorization_required');
   const registration = calls.find(c=>c.href.endsWith('/oauth/register'));
   assert.ok(registration);
-  assert.equal(JSON.parse(registration.init.body).client_name,'AgentSam Studio');
+  assert.equal(JSON.parse(registration.init.body).client_name,'AgentSam');
   const bridge=calls.find(c=>c.href.endsWith('/oauth/studio/handoff'));
   assert.ok(bridge);
   assert.equal(JSON.parse(bridge.init.body).user_id,accountId);
@@ -294,7 +301,8 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
   const installed=sqlite.prepare('SELECT * FROM agentsam_plugin_installations WHERE plugin_id=?').get(pluginId);
   assert.equal(installed.setup_status,'connected');
   assert.equal(installed.enabled,1);
-  assert.equal(installed.health_status,'healthy');
+  assert.equal(installed.health_status,'unknown');
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM agentsam_plugin_health_checks WHERE plugin_id=? AND account_id=? AND check_kind='mcp_ping' AND status='healthy'").get(pluginId,accountId).n,1);
   const registered=sqlite.prepare('SELECT * FROM agentsam_tools WHERE plugin_key=?').all(pluginKey);
   assert.equal(registered.length,1);
   assert.equal(registered[0].tool_key,'brand.get_context');
@@ -315,6 +323,9 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
   });
   const runtimeResult=await runtime.execute('brand.get_context',{}, {accountId});
   assert.deepEqual(runtimeResult,{ok:true,tool:'brand.get_context'});
+  const toolHealth=sqlite.prepare(`SELECT check_kind,check_source,status FROM agentsam_plugin_health_checks
+    WHERE plugin_id=? AND account_id=? AND check_kind='tool_execution' ORDER BY started_at DESC LIMIT 1`).get(pluginId,accountId);
+  assert.deepEqual({...toolHealth},{check_kind:'tool_execution',check_source:'tool_call',status:'healthy'});
 
   assert.ok(calls.some(c=>c.href===endpoint&&JSON.parse(c.init.body).method==='tools/call'));
   assert.ok(calls.filter(c=>c.href.includes('/oauth/')||c.href===endpoint).every(c=>c.init.redirect==='manual'));

@@ -20,6 +20,14 @@ function fixture() {
     sqlite.exec(readFileSync(new URL('../../../migrations/d1/'+f,import.meta.url),'utf8'));
   sqlite.exec(readFileSync(new URL('../backend/migrations/1348_agentsam_public_plugin_oauth.sql',import.meta.url),'utf8'));
   sqlite.exec('CREATE TABLE accounts(id TEXT PRIMARY KEY,email TEXT,display_name TEXT)');
+  sqlite.exec(`CREATE TABLE user_oauth_tokens (
+    account_id TEXT,provider TEXT,account_identifier TEXT,scopes TEXT,is_active INTEGER,revoked_at INTEGER,
+    oauth_owner TEXT,oauth_client_id TEXT,metadata_json TEXT,access_token_encrypted TEXT,refresh_token_encrypted TEXT,
+    expires_at INTEGER,created_at INTEGER DEFAULT (unixepoch()),updated_at INTEGER DEFAULT (unixepoch()),
+    last_refresh_at INTEGER,last_refresh_error_code TEXT,refresh_failure_count INTEGER DEFAULT 0,
+    PRIMARY KEY(account_id,oauth_owner,provider,account_identifier)
+  )`);
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1438_agentsam_plugin_oauth_unification.sql',import.meta.url),'utf8'));
   const DB={
     prepare(sql){const stmt=sqlite.prepare(sql);let params=[];const b={
       bind(...v){params=v;return b},first(){return stmt.get(...params)||null},
@@ -107,7 +115,7 @@ test('a pasted URL becomes an account-owned definition and connects with generic
   assert.equal(sqlite.prepare('SELECT setup_status,health_status FROM agentsam_plugin_installations WHERE account_id=?').get(A).setup_status,'connected');
 
   const health=await checkMcpHealth(env,A,added.pluginId,fetcher);
-  assert.equal(health.status,'healthy');assert.equal(health.toolCount,3);
+  assert.equal(health.status,'unknown');assert.equal(health.executionVerified,false);assert.equal(health.toolCount,3);
   assert.equal(sqlite.prepare('SELECT status FROM agentsam_plugin_health_checks').get().status,'healthy');
   const down=await checkMcpHealth(env,A,added.pluginId,server({down:true}).fetcher);
   assert.equal(down.status,'unreachable');
@@ -148,14 +156,13 @@ test('no-auth and optional-auth MCPs connect through the same plugin registry an
   assert.equal(JSON.parse(definition.metadata_json).connection_mode,'tunnel');
   const installation=sqlite.prepare('SELECT setup_status,enabled,health_status FROM agentsam_plugin_installations WHERE plugin_id=? AND account_id=?').get(added.pluginId,A);
   assert.equal(installation.setup_status,'connected');
-  assert.equal(installation.enabled,0);
-  assert.equal(installation.health_status,'healthy');
+  assert.equal(installation.enabled,1);
+  assert.equal(installation.health_status,'unknown');
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM agentsam_plugin_oauth_grants WHERE plugin_id=?').get(added.pluginId).n,0);
   const tools=sqlite.prepare('SELECT * FROM agentsam_tools WHERE plugin_key=?').all(added.pluginKey);
   assert.equal(tools.length,2);
   assert.equal(tools.find(tool=>tool.tool_key==='search').requires_approval,0);
   assert.equal(tools.find(tool=>tool.tool_key==='create_item').requires_approval,1);
-  sqlite.prepare('UPDATE agentsam_plugin_installations SET enabled=1 WHERE plugin_id=? AND account_id=?').run(added.pluginId,A);
   assert.deepEqual(await runRemotePluginTool(env,A,tools.find(tool=>tool.tool_key==='search'),{},fetcher),{ok:true,tool:'search'});
   const optional=await registerCustomMcp(env,B,{url:ENDPOINT,authMode:'optional',riskAcknowledged:true},fetcher);
   assert.equal(optional.status,'connected');
@@ -169,7 +176,13 @@ test('platform installs use D1 definitions and removal only touches the account 
   const one=await installFromCatalog(env,A,'platform-mcp');
   assert.equal(one.status,'requires_connection');
   assert.equal(sqlite.prepare("SELECT instance_key FROM agentsam_plugin_installations WHERE account_id=?").get(A).instance_key,'catalog-v1');
-  assert.equal((await installFromCatalog(env,A,'platform-mcp')).pluginId,one.pluginId); // idempotent
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=1,setup_status='connected',secret_ref='grant-reference' WHERE account_id=?").run(A);
+  assert.equal((await installFromCatalog(env,A,'platform-mcp')).pluginId,one.pluginId);
+  const kept=sqlite.prepare('SELECT enabled,secret_ref FROM agentsam_plugin_installations WHERE account_id=?').get(A);
+  assert.equal(kept.enabled,1);
+  assert.equal(kept.secret_ref,'grant-reference');
+  await assert.rejects(removeCatalogInstallation(env,A,one.pluginId),/plugin_remove_requires_disconnect/);
+  sqlite.prepare("UPDATE agentsam_plugin_installations SET enabled=0,setup_status='unconfigured',secret_ref=NULL WHERE account_id=?").run(A);
   await assert.rejects(installFromCatalog(env,A,'does-not-exist'),/plugin_catalog_entry_not_found/);
   assert.equal((await removeCatalogInstallation(env,A,one.pluginId)).removed,true);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_plugins WHERE plugin_key='platform-mcp'").get().n,1);

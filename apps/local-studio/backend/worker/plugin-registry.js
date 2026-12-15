@@ -284,7 +284,23 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
   const nativeDispatch = async (entry) => {
     const { tool, args, context } = entry;
     const registeredHandler = options.handlers?.[tool.handler_key];
-    if (typeof registeredHandler === 'function') return registeredHandler(entry);
+    if (typeof registeredHandler === 'function') {
+      const owners = registry.plugins.filter(row => row.plugin_key === tool.plugin_key);
+      const owner = owners.length === 1 ? owners[0] : null;
+      const startedAt = Date.now();
+      try {
+        const result = await registeredHandler(entry);
+        if (owner) await recordToolHealth(env, accountId, owner, 'healthy', startedAt).catch(() => null);
+        return result;
+      } catch (error) {
+        if (owner) {
+          const status = /auth|scope|token|401|403/i.test(String(error?.code || error?.message || ''))
+            ? 'auth_error' : 'unhealthy';
+          await recordToolHealth(env, accountId, owner, status, startedAt, error).catch(() => null);
+        }
+        throw error;
+      }
+    }
     if (tool.handler_key === 'primetech_procedure' && tool.plugin_key === 'primetech-design-studio') {
       return executeHostedPrimeTechProcedure(env, accountId, args, { inspectAsset: input => inspectOwnedPrimeTechArtifact(env, accountId, input.assetId) });
     }

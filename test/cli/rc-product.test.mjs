@@ -20,7 +20,7 @@ function d1(sqlite) {
   };
 }
 
-async function build({ cimd = false, daemon, now, afterApproval } = {}) {
+async function build({ cimd = false, daemon, now } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   await applyPortableIdentityMigrations(sqlite, { includeOAuthServer: true });
   const t = Math.floor(Date.now() / 1000);
@@ -47,7 +47,6 @@ async function build({ cimd = false, daemon, now, afterApproval } = {}) {
     authorizeAccount: async ({ actorId, accountId }) => members.has(`${actorId}:${accountId}`),
     sessions: { sessionFromRequest: async (req) => { const m = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.get('cookie') || ''); const user = m && sessions.get(m[1]); return user ? { user, sessionId: m[1] } : null; } },
     resolveAccount: async ({ user }) => user.account,
-    afterApproval,
     loginUrl: (next) => `${ORIGIN}/login?next=${encodeURIComponent(next)}`,
     signingKey: key, consentSecret: 'c'.repeat(48),
     loadProfile: async ({ subject, accountId }) => ({ subject, accountId, name: 'User', email: subject + '@x.test', emailVerified: true }),
@@ -135,6 +134,9 @@ test('discovery is served and CIMD is not advertised without a secure fetch tran
   assert.equal((await (await req(rc, '/.well-known/jwks.json')).json()).keys[0].d, undefined);
   const prm = await (await req(rc, '/.well-known/oauth-protected-resource')).json();
   assert.equal(prm.resource, RES);
+  assert.ok(prm.default_scopes.includes('openid'));
+  assert.ok(prm.scopes_supported.includes('openid'));
+  assert.ok(!prm.default_scopes.includes('terminal.execute'));
   assert.ok(as.scopes_supported.includes('terminal.execute'));
   const withCimd = await build({ cimd: true });
   assert.equal((await (await req(withCimd.rc, '/.well-known/oauth-authorization-server')).json()).client_id_metadata_document_supported, true);
@@ -163,23 +165,6 @@ test('authorize requires a real session; consent is explicit, signed and bound t
   assert.ok([401, 403].includes(other.status), 'ticket from another session');
   const cross = await req(rc, '/oauth/mcp/consent', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: c.cookie, origin: 'https://evil.example' }, body: new URLSearchParams({ ...formOf(html), decision: 'approve' }) });
   assert.equal(cross.status, 403, 'cross-origin post');
-});
-
-test('post-consent activation runs only after the user explicitly approves', async () => {
-  const approvals = [];
-  const { rc } = await build({
-    afterApproval: async ({ accountId, actorId }) => approvals.push({ accountId, actorId }),
-  });
-  const denied = await connect(rc, { scope: 'openid terminal.read', decision: 'deny' });
-  const deniedResponse = await consent(rc, denied);
-  assert.equal(new URL(deniedResponse.headers.get('location')).searchParams.get('error'), 'access_denied');
-  assert.equal(approvals.length, 0);
-
-  const approved = await connect(rc, { scope: 'openid terminal.read' });
-  const approvedResponse = await consent(rc, approved);
-  assert.equal(approvedResponse.status, 302);
-  assert.ok(new URL(approvedResponse.headers.get('location')).searchParams.get('code'));
-  assert.deepEqual(approvals, [{ accountId: 'acct_a', actorId: 'user_a' }]);
 });
 
 test('consent accepts the opaque Origin a browser sends under no-referrer only with same-origin Fetch Metadata', async () => {

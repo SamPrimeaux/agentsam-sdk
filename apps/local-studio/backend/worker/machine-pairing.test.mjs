@@ -307,3 +307,16 @@ test('multiple agentsamd runtimes share one machine while keeping independent pa
   assert.equal((await authenticateMachine(env, hostPair.credential)).connectionId, host.connectionId);
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM terminal_instances').get().n, 1);
 });
+
+test('re-registering the same endpoint preserves health, a changed endpoint needs verification', async () => {
+  const { env } = fixture();
+  const minted = await mintMachineEnrollment(env, 'acct-a', { name: 'Mac' });
+  const paired = await redeemMachineEnrollment(env, { code: minted.code, endpointUrl: 'http://127.0.0.1:18765' });
+  const report = publicUrl => reportMachine(env, paired.credential, { tunnel: { provider: 'url', publicUrl } });
+  await report('https://one.example.com');
+  await reportMachine(env, paired.credential, {});
+  await report('https://one.example.com');
+  assert.equal((await listMachines(env,'acct-a'))[0].health,'healthy');
+  await report('https://two.example.com');
+  assert.equal((await listMachines(env,'acct-a'))[0].health,'unknown');
+});

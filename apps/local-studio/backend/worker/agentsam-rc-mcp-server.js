@@ -167,7 +167,7 @@ async function listOAuthCapabilities(db) {
 }
 
 /** Register the endpoint as a plugin catalog item without seeding capabilities or tools. */
-export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, routes, options = {}) {
+export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, routes) {
   const db = env?.DB;
   if (!db || !accountId) return;
   const urls = studioMcpUrls(origin, routes);
@@ -188,11 +188,12 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
     // with the canonical runtime view migration.
   }
   const config = JSON.stringify({
+    ui: { destination: 'runtime' },
     oauth_resource: urls.resource,
     oauth_issuer: urls.issuer,
     scope_source: 'agentsam_tool_capabilities',
     tool_source: 'v_agentsam_tools_runtime',
-    default_scope_policy: 'active_capabilities',
+    default_scope_policy: 'active_non_mutating_capabilities',
     protocol: 'streamable-http',
   });
   const metadata = JSON.stringify({
@@ -207,7 +208,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
     tool_source: 'v_agentsam_tools_runtime',
   });
   const capabilityKeys = JSON.stringify(capabilities.map((row) => row.capability_key));
-  const description = 'Connect an MCP client to AgentSam. Available tools and permissions are determined dynamically by the account’s registered tools, active capabilities and execution policy.';
+  const description = 'Pair your computers with AgentSam to run terminal commands, inspect files, and edit projects remotely through agentsamd. Choose the machine and approve the access you want to grant.';
   const existing = await db.prepare('SELECT id FROM agentsam_plugins WHERE plugin_key=?')
     .bind(STUDIO_MCP_IDENTITY.plugin_key).first();
   if (!existing) {
@@ -223,26 +224,17 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
     await db.prepare(`UPDATE agentsam_plugins SET
       display_name='AgentSam Remote Control',short_name='Remote Control',description=?,
       endpoint_url=?,transport='remote_jsonrpc',auth_type='oauth',oauth_connect_url=NULL,
-      capabilities_json=?,tool_lanes_json=?,config_json=?,metadata_json=?,health_strategy='mcp_ping',
+      capabilities_json=?,tool_lanes_json=?,config_json=json_patch(config_json,?),metadata_json=?,health_strategy='mcp_ping',
       updated_at=unixepoch() WHERE id=?`)
       .bind(description, urls.resource, capabilityKeys, JSON.stringify(toolLanes), config, metadata, existing.id).run();
   }
-  const plugin = await db.prepare('SELECT id,composer_visible FROM agentsam_plugins WHERE plugin_key=? LIMIT 1')
+  const plugin = await db.prepare('SELECT id FROM agentsam_plugins WHERE plugin_key=? LIMIT 1')
     .bind(STUDIO_MCP_IDENTITY.plugin_key).first();
   if (!plugin?.id) return;
   await db.prepare(`INSERT OR IGNORE INTO agentsam_plugin_installations
     (account_id,plugin_id,instance_key,enabled,setup_status,config_json,created_at,updated_at)
     VALUES (?,?,'catalog-v1',0,'unconfigured','{}',unixepoch(),unixepoch())`)
     .bind(accountId, plugin.id).run();
-  if (options.reactivate === true) {
-    await db.prepare(`UPDATE agentsam_plugin_installations SET
-      config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
-      enabled=1,setup_status=CASE WHEN EXISTS(SELECT 1 FROM agentsam_plugin_oauth_grants g WHERE g.installation_id=agentsam_plugin_installations.id AND g.revoked_at IS NULL AND g.credentials_ciphertext IS NOT NULL) THEN 'connected' ELSE 'configured' END,composer_visible=COALESCE(?,1),
-      health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,
-      consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
-      WHERE account_id=? AND plugin_id=? AND instance_key='catalog-v1'`)
-      .bind(Number(plugin.composer_visible ?? 1),accountId,plugin.id).run();
-  }
   await db.prepare(`INSERT OR IGNORE INTO agentsam_mcp_allowlist
     (id,user_id,workspace_id,tool_key,agentsam_tools_id,notes,is_allowed,requires_approval,preference,granted_by)
     SELECT 'grant_' || lower(hex(randomblob(12))),?, '',tool.tool_key,tool.id,
@@ -270,7 +262,7 @@ function metadataResponse(urls, capabilities) {
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
     scopes_supported: capabilities.map((row) => row.capability_key),
-    default_scopes: capabilities.map((row) => row.capability_key),
+    default_scopes: capabilities.filter((row) => !row.is_mutating).map((row) => row.capability_key),
     authorization_response_iss_parameter_supported: true,
   };
 }
@@ -339,7 +331,7 @@ async function validateAuthorize(env, params, urls, capabilities) {
   if (params.responseType !== 'code') return fail('unsupported_response_type');
   if (params.method !== 'S256' || !/^[A-Za-z0-9_-]{43}$/.test(params.challenge)) return fail('invalid_request');
   if (params.resource && params.resource !== urls.resource) return fail('invalid_target');
-  const defaultScopes = capabilities.map((row) => row.capability_key);
+  const defaultScopes = capabilities.filter((row) => !row.is_mutating).map((row) => row.capability_key);
   const requestedScopes = [...new Set((params.scope || defaultScopes.join(' ')).split(/\s+/).filter(Boolean))];
   const available = new Set(capabilities.map((row) => row.capability_key));
   if (!requestedScopes.length || requestedScopes.some((scope) => !available.has(scope))) return fail('invalid_scope');
@@ -356,7 +348,7 @@ async function handleAuthorize(request, env, urls, ctx) {
   const url = new URL(request.url);
   const params = authorizeParams(url);
   const capabilities = await listOAuthCapabilities(env.DB);
-  const defaultScopes = capabilities.map((row) => row.capability_key);
+  const defaultScopes = capabilities.filter((row) => !row.is_mutating).map((row) => row.capability_key);
   let form = null;
   if (request.method === 'POST') {
     form = await request.formData().catch(() => null);
@@ -542,7 +534,6 @@ function toMcpTool(tool, capabilities) {
     inputSchema: tool.input_schema && typeof tool.input_schema === 'object'
       ? tool.input_schema : { type: 'object', properties: {} },
     annotations,
-    _meta: { securitySchemes: [{ type: 'oauth2', scopes: required }] },
   };
   if (tool.output_schema && typeof tool.output_schema === 'object') projected.outputSchema = tool.output_schema;
   return projected;
@@ -561,17 +552,12 @@ async function handleConnect(request, urls) {
 }
 
 async function handleMcp(request, env, urls, ctx) {
+  const origin = request.headers.get('origin');
+  if (origin && origin !== urls.issuer) return json({ error: 'origin_not_allowed' }, 403);
   const unauthorized = () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401,
     headers: { 'content-type': 'application/json', ...NO_STORE, 'www-authenticate': `Bearer resource_metadata="${urls.resourceMetadata}"` } });
-  const bearer = (request.headers.get('authorization') || '').match(/^Bearer\s+(\S+)$/i)?.[1];
-  let key = bearer?.startsWith('aak_') ? await lookupAccountApiKey(env.DB, bearer) : null;
-  if (!key && bearer && typeof ctx?.verifyOAuthAccessToken === 'function') {
-    let grant = null;
-    try { grant = await ctx.verifyOAuthAccessToken(bearer, { issuer: urls.issuer, resource: urls.resource }); } catch {}
-    if (grant?.accountId && Array.isArray(grant.scopes)) {
-      key = { accountId: grant.accountId, scopes: grant.scopes, clientId: grant.clientId || null };
-    }
-  }
+  const bearer = (request.headers.get('authorization') || '').match(/^Bearer\s+(aak_\S+)$/i)?.[1];
+  const key = bearer ? await lookupAccountApiKey(env.DB, bearer) : null;
   if (!key) return unauthorized();
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { allow: 'POST' });
 
@@ -668,7 +654,7 @@ export async function handleAgentSamRcMcpServer(request, env, ctx) {
     return json({ resource: urls.resource, authorization_servers: [urls.issuer],
       bearer_methods_supported: ['header'],
       scopes_supported: capabilities.map((row) => row.capability_key),
-      default_scopes: capabilities.map((row) => row.capability_key) });
+      default_scopes: capabilities.filter((row) => !row.is_mutating).map((row) => row.capability_key) });
   }
   if (path === paths.authorizationServerMetadata) {
     const capabilities = await listOAuthCapabilities(env.DB);

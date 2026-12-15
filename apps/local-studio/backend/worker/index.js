@@ -28,7 +28,7 @@ import { resolveCloudflareOAuthClient } from "@inneranimalmedia/agentsam-connect
 import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
 import { handleIdentityWorkerRequest, createIdentityService, createCloudflareD1Adapter } from "@inneranimalmedia/agentsam-identity/server/worker-router";
 import { createAgentSamRcMcpFetch } from "./rc-mcp-dispatch.js";
-import { handleAgentSamRcProduct, verifyHostedRcAccessToken } from "./rc-product-host.js";
+import { handleAgentSamRcProduct } from "./rc-product-host.js";
 import { APP_STORE_INSTALL_ORIGIN, isAllowedMarketplaceInstallOrigin, marketplaceInstallCorsHeaders } from "./marketplace-install-cors.js";
 import {
   IDENTITY_ROUTE_IDS,
@@ -1687,9 +1687,6 @@ export default {
       sessionAccount,
       handlers: notifyHandlers,
       createHandlers: async ({ accountId, sourceClient } = {}) => ({ ...notifyHandlers, ...createTerminalRuntimeHandlers(env, { accountId, sourceClient }) }),
-      verifyOAuthAccessToken: (token, options = {}) => verifyHostedRcAccessToken(
-        env, url.origin, token, options.resource || `${url.origin}/mcp`,
-      ),
     };
     const rcProductContext = {
       loginPath: LOGIN_PATH,
@@ -1699,8 +1696,8 @@ export default {
       origin: url.origin, env, routes: mcpRoutes, context: mcpContext, productContext: rcProductContext,
     });
     mcpContext.mcpFetch = mcpFetch;
-    // The portable issuer owns OAuth/OIDC. The canonical D1 registry adapter owns
-    // protected-resource metadata and /mcp, using portable access-token verification.
+    // Public RC issuer routes and in-process MCP requests share the product handler.
+    // Only local MCP paths the RC product does not own fall through to the legacy adapter.
     const rcProductResponse = await handleAgentSamRcProduct(request, env, rcProductContext);
     if (rcProductResponse) return rcProductResponse;
     const mcpServerResponse = await handleAgentSamRcMcpServer(request, env, mcpContext);

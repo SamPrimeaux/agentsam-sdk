@@ -131,7 +131,7 @@ async function registerOAuthClient(server,redirectUri,scope,logoUri,fetcher=fetc
     method:'POST',
     headers:{'content-type':'application/json',accept:'application/json'},
     body:JSON.stringify({
-      client_name:'AgentSam Studio',
+      client_name:'AgentSam',
       ...(logoUri ? {logo_uri:logoUri} : {}),
       redirect_uris:[redirectUri],
       application_type:'web',
@@ -164,9 +164,7 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
     authorizationServerMetadataUrl:entry.authorizationServerMetadataUrl,
     expectedIssuer:entry.oauthIssuer,
   });
-  // AgentSam RC is the first-party control surface: a deliberate Connect action requests every active capability. The consent screen remains the user's explicit approval boundary.
-  const allowWrites=options.allowWrites===true || installed.plugin_key==='agentsam-rc';
-  const scopes=scopesFor(entry,allowWrites,server.resourceScopes,server.resourceDefaultScopes);
+  const scopes=scopesFor(entry,options.allowWrites===true,server.resourceScopes,server.resourceDefaultScopes);
   const redirectUri=options.callbackUrl;
   if(typeof redirectUri!=='string'||!redirectUri.startsWith('https://')
     ||new URL(redirectUri).pathname!=='/api/plugins/oauth/callback')fail('plugin_oauth_callback_untrusted');
@@ -424,30 +422,30 @@ async function finishAuthorizedConnection(env,pending,payload,oauthState,stateHa
         ...toolStatements(env.DB,entry,installed,pending.account_id,tools,stateHash),
       );
     }
-    const healthStatus=listed.length>0?'healthy':'degraded';
+    const healthStatus=listed.length>0?'unknown':'degraded';
     statements.push(env.DB.prepare(`UPDATE agentsam_plugin_installations SET
         config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
         enabled=1,setup_status='connected',
         composer_visible=COALESCE((SELECT composer_visible FROM agentsam_plugins WHERE id=?),1),
         health_status=?,last_health_at=unixepoch(),
-        last_healthy_at=CASE WHEN ?='healthy' THEN unixepoch() ELSE last_healthy_at END,
+        last_healthy_at=NULL,
         consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=unixepoch()
         WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1' AND ${stateGuard}`).bind(
-        pending.plugin_id,healthStatus,healthStatus,pending.plugin_id,pending.account_id,stateHash,pending.account_id,pending.plugin_id
+        pending.plugin_id,healthStatus,pending.plugin_id,pending.account_id,stateHash,pending.account_id,pending.plugin_id
       ));
     const results=await env.DB.batch(statements);
     const finalChanges=Number(results?.[results.length-1]?.meta?.changes??results?.[results.length-1]?.changes??0);
     if(finalChanges!==1)fail('plugin_oauth_state_cancelled');
-    await env.DB.prepare(`INSERT INTO agentsam_plugin_health_checks (
+    try { await env.DB.prepare(`INSERT INTO agentsam_plugin_health_checks (
         plugin_id,plugin_key,account_id,environment,check_kind,check_source,status,
         started_at,completed_at,latency_ms,details_json
       ) SELECT p.id,p.plugin_key,?,'production','mcp_ping','manual',?,?,?,?,?
       FROM agentsam_plugins p WHERE p.id=?`).bind(
-        pending.account_id,healthStatus,Math.floor(healthStartedAtMs/1000),now(),
+        pending.account_id,listed.length?'healthy':'degraded',Math.floor(healthStartedAtMs/1000),now(),
         Math.max(0,Date.now()-healthStartedAtMs),
         JSON.stringify({tool_count:listed.length,granted_scopes:scopes,resource_url:pending.resource_url}),
         pending.plugin_id
-      ).run().catch(()=>null);
+      ).run(); } catch { /* telemetry cannot invalidate an authorized grant */ }
   }catch(error){
     await revokePluginOAuthGrant(env,pending.account_id,installed.installation_id).catch(()=>null);
     throw error;
@@ -470,12 +468,15 @@ export async function connectUnauthenticatedMcp(env,accountId,pluginId,fetcher=f
   await env.DB.batch([
     env.DB.prepare('DELETE FROM agentsam_tools WHERE account_id=? AND plugin_key=?').bind(accountId,installed.plugin_key),
     ...toolStatements(env.DB,entry,installed,accountId,tools),
-    env.DB.prepare(`UPDATE agentsam_plugin_installations SET setup_status='connected',health_status='healthy',
-      last_health_at=unixepoch(),last_healthy_at=unixepoch(),consecutive_failures=0,
-      last_error_code=NULL,last_error_message=NULL,enabled=0,composer_visible=1,updated_at=unixepoch()
+    env.DB.prepare(`UPDATE agentsam_plugin_installations SET
+      setup_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'connected' END,
+      health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'unknown' END,
+      last_health_at=unixepoch(),last_healthy_at=NULL,consecutive_failures=0,
+      last_error_code=NULL,last_error_message=NULL,enabled=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 0 ELSE 1 END,composer_visible=1,updated_at=unixepoch()
       WHERE plugin_id=? AND account_id=? AND instance_key='catalog-v1'`).bind(pluginId,accountId),
   ]);
-  return {plugin_key:installed.plugin_key,registered_tools:tools.length,enabled:false};
+  const saved = await getOwnedCatalogPlugin(env.DB,accountId,pluginId);
+  return {plugin_key:installed.plugin_key,registered_tools:tools.length,enabled:saved.is_enabled===1};
 }
 /** Return to the installed plugin identified by Studio's existing D1 registry. */
 export function pluginOAuthReturnUrl(callbackUrl,pluginKey) {
@@ -491,6 +492,7 @@ export function pluginOAuthReturnUrl(callbackUrl,pluginKey) {
 }
 
 async function recordPluginOAuthCallbackFailure(env,pending,stage,error,startedAtMs){
+  const clean = value => typeof value === "string" ? value.trim() : "";
   const accountId=clean(pending?.account_id);
   const pluginId=clean(pending?.plugin_id);
   const installationId=clean(pending?.installation_id);

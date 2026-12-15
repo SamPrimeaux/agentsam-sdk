@@ -539,8 +539,11 @@ export async function setMachineTunnel(env, accountId, connectionId, tunnel) {
     metadata.tunnel = { provider, publicUrl, status: 'running', updatedAt: now };
     if (connection.runtime_adapter === 'agentsamd') {
       await env.DB.prepare(`UPDATE terminal_connections SET provider_metadata_json=?,endpoint_url=?,transport='direct_https',
-        is_active=1,health_status='unknown',health_checked_at=NULL,health_error=NULL,updated_at=?
-        WHERE account_id=? AND id=?`).bind(JSON.stringify(metadata), publicUrl, now, accountId, connectionId).run();
+        is_active=1,
+        health_status=CASE WHEN endpoint_url=? AND is_active=1 THEN health_status ELSE 'unknown' END,
+        health_checked_at=CASE WHEN endpoint_url=? AND is_active=1 THEN health_checked_at END,
+        health_error=CASE WHEN endpoint_url=? AND is_active=1 THEN health_error END,updated_at=?
+        WHERE account_id=? AND id=?`).bind(JSON.stringify(metadata), publicUrl, publicUrl, publicUrl, publicUrl, now, accountId, connectionId).run();
     } else {
       await env.DB.prepare('UPDATE terminal_connections SET provider_metadata_json=?,updated_at=? WHERE account_id=? AND id=?')
         .bind(JSON.stringify(metadata), now, accountId, connectionId).run();

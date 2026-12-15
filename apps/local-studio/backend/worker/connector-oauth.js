@@ -496,7 +496,7 @@ export async function completeConnectorOAuth(request, env) {
 
   const target = new URL(safeReturnTo(statePayload.return_to), url.origin);
   target.searchParams.set("provider", def.provider);
-  target.searchParams.set("result", "connected");
+  target.searchParams.set("result", def.kind === "github" && githubAppStatus !== "verified" ? "verification_required" : "connected");
   if (def.kind === "github") target.searchParams.set("github_app_status", githubAppStatus || "verification_failed");
   return Response.redirect(target.toString(), 302);
 }
@@ -658,10 +658,26 @@ export async function connectorStatus(env,userId,key) {
   if (!def) return [];
   try {
     const rows = await listPluginOAuthGrants(env,userId,{providerKey:def.provider,pluginKey:def.pluginKey});
-    return rows.filter(row=>row.grant_kind==="provider" && row.plugin_key===def.pluginKey && row.provider_key===def.provider)
-      .map(row=>{
+    return await Promise.all(rows.filter(row=>row.grant_kind==="provider" && row.plugin_key===def.pluginKey && row.provider_key===def.provider)
+      .map(async row=>{
         const clientMatches=isLocalStudioProviderGrant(row,env,def);
         const metadata=grantMetadata(row);
+        let snapshots;
+        try { snapshots=JSON.parse(row.resource_scope_json || '{}').github_app_installations; } catch { /* unverified */ }
+        const appVerified=Array.isArray(snapshots) && snapshots.some(item=>item?.status==='active')
+          && snapshots.every(item=>item?.repositories_complete===true) && row.health_status==='healthy';
+        let status = "verification_required";
+        if (Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled") status="disabled";
+        else if (!clientMatches || row.health_status==="auth_error") status="reconnect_required";
+        else {
+          try {
+            const credentials=await getPluginOAuthCredentials(env,row);
+            const profile=credentials?.access_token ? await fetchProfile(def,credentials.access_token) : null;
+            const matches=profile && clean(profile.identifier).toLowerCase()===clean(row.provider_account_id).toLowerCase()
+              && (!metadata.github_account_id || String(metadata.github_account_id)===String(profile.githubAccountId));
+            if (matches && (def.kind!=="github" || appVerified)) status="connected";
+          } catch { /* A transient provider failure must not revoke the grant. */ }
+        }
         return {
           id:def.provider+":"+clean(row.provider_account_id),
           connection_id:row.installation_id,
@@ -669,13 +685,12 @@ export async function connectorStatus(env,userId,key) {
           grant_id:row.id,
           provider:def.provider,
           label:def.label,
-          status:Number(row.installation_enabled ?? 1)!==1 || row.setup_status==="disabled" ? "disabled"
-            : !clientMatches || row.health_status==="auth_error"?"reconnect_required":"connected",
+          status,
           accountLabel:clean(metadata.display || metadata.email || row.provider_account_id),
           accountIdentifier:clean(row.provider_account_id),
           scopes:grantScopes(row),
         };
-      });
+      }));
   } catch {
     return [];
   }

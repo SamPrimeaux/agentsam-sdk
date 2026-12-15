@@ -293,3 +293,18 @@ test('family tombstone rejects a token inserted after revocation', async () => {
   await store.insertAccessToken({ ...original, token_hash: hash, now: clock.t });
   assert.equal(await server.verifyAccessToken(token, { issuer: ISS, resource: RES }), null);
 });
+
+test('explicit RC scopes include required consent without exceeding client registration', async t => {
+  const { server, sqlite } = await fixture();
+  t.after(() => sqlite.close());
+  const required = ['iam:profile', 'mcp:userinfo', 'mcp:tools'];
+  sqlite.prepare("UPDATE identity_oauth_resource_scopes SET required=0 WHERE resource_id='res_rc'").run();
+  for (const scope of required) sqlite.prepare('INSERT INTO identity_oauth_scopes(scope,label,description,created_at,updated_at) VALUES (?,?,?,1,1)').run(scope,scope,scope);
+  for (const scope of required) sqlite.prepare("INSERT INTO identity_oauth_resource_scopes(resource_id,scope,required) VALUES ('res_rc',?,1)").run(scope);
+  const scope = 'openid email terminal.read terminal.execute';
+  const client = await register(server);
+  const tokens = await exchange(server, client, await authorize(server, client, { scope }));
+  assert.deepEqual(new Set(tokens.scope.split(' ')), new Set([...scope.split(' '), ...required]));
+  const limited = await register(server, { scope });
+  await rejects(authorize(server, limited, {scope}), 'invalid_scope');
+});

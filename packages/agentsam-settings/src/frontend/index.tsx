@@ -1198,7 +1198,11 @@ function PluginCustomizeView({
     }
   }
 
+  function hasWorkspace(row?: SettingsPlugin | null) {
+    return row?.uiDestination === "brand" || row?.uiDestination === "campaign";
+  }
   async function openWorkspace(id:string) {
+    if (!hasWorkspace(plugins.find(item => item.id === id))) return;
     setFocusedPluginId(id);
     setWorkspace(null);
     setWorkspaceBusy(true);
@@ -1316,7 +1320,7 @@ function PluginCustomizeView({
     const row = plugins.find(item=>item.pluginKey === key || item.id === key);
     if(!row || !isConnected(row))return;
     pendingWorkspaceDeepLink.current = null;
-    void openWorkspace(row.id);
+    if (hasWorkspace(row) && !settingsPage) void openWorkspace(row.id);
   }, [plugins]);
   function iconFor(plugin: { name: string; keywords?: string[] }, size = "size-6") {
     const signal = [plugin.name, ...(plugin.keywords ?? [])].join(" ").toLowerCase();
@@ -1334,7 +1338,7 @@ function PluginCustomizeView({
   const anySelected = Boolean(selected || selectedPlatform);
 
   const focusedPlugin=plugins.find(item=>item.id===focusedPluginId);
-  if(focusedPlugin) {
+  if(focusedPlugin && hasWorkspace(focusedPlugin)) {
     const result=workspace?.result;
     const envelope=result && typeof result==="object" && !Array.isArray(result)
       ? result as Record<string,unknown>:null;
@@ -1342,7 +1346,7 @@ function PluginCustomizeView({
       ? envelope.data as Record<string,unknown>:envelope;
     const briefs=Array.isArray(data?.briefs)?data.briefs:[];
     const concepts=Array.isArray(data?.concepts)?data.concepts:[];
-    const isBrand=workspace?.pluginKey==="agentsam-brand" || focusedPlugin.pluginKey==="agentsam-brand";
+    const isBrand=focusedPlugin.uiDestination==="brand";
     return (
       <section className="space-y-5 pb-8" aria-label={focusedPlugin.name+" workspace"}>
         <button type="button" onClick={()=>{setFocusedPluginId(null);setWorkspace(null);}}
@@ -1706,7 +1710,7 @@ function PluginCustomizeView({
                 </button>
               </section>
             ) : null}
-            <PluginMobileFlow key={selectedKey || name} connectionStatus={installed && isConnected(installed) ? "Connected" : "Set up"} onConnection={() => document.getElementById("plugin-connection-actions")?.scrollIntoView({ behavior: "smooth", block: "center" })}/>
+            <PluginMobileFlow key={selectedKey || name} connectionStatus={installed?.setupStatus==="disabled" ? "Disabled" : installed && isConnected(installed) ? "Connected" : "Set up"} onConnection={() => document.getElementById("plugin-connection-actions")?.scrollIntoView({ behavior: "smooth", block: "center" })}/>
 
 
             {selectedCatalog?.toolPermissions?.length ? (
@@ -1791,7 +1795,7 @@ function PluginCustomizeView({
               {installed ? <>
                 <PreferenceRow label="Connection status" description="Recorded connection state for this account." value={installed.setupStatus}/>
                 {installed.installationKey==="catalog-v1" || installed.toolCount > 0 ?
-                  <PreferenceRow label="MCP tools registered" description="Executable MCP tools registered for this installation." value={String(installed.toolCount)}/>
+                  <PreferenceRow label="MCP tools registered" description="Registry entries for this plugin. Granted permissions determine access." value={String(installed.toolCount)}/>
                   : <PreferenceRow label="Integration" description="Native/provider OAuth connections do not require MCP tool rows. Test an actual provider operation to verify functionality." value="Provider adapter"/>}
                 <PreferenceRow label="Authentication" description="Required credential type." value={installed.authType}/>
                 {installed.permissionPack ? <>
@@ -1827,10 +1831,16 @@ function PluginCustomizeView({
             {actionError ? <div role="alert" className="rounded-lg border border-red-400/30 bg-red-400/10 p-3 text-[11px] text-[var(--settings-danger-ink)]">{actionError}</div> : null}
             {notice ? <div role="status" className="rounded-lg border border-emerald-400/25 bg-emerald-400/10 p-3 text-[11px] text-[var(--settings-success-ink)]">{notice}</div> : null}
 
-            {installed && isRunnable(installed) && host.readPluginWorkspace ? (
+            {installed?.uiDestination === "runtime" && host.openSettingsUnit ? (
+              <button type="button" onClick={()=>host.openSettingsUnit?.("runtime")}
+                className="mb-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-foreground text-sm font-medium text-background">
+                Open Machines &amp; Runtimes <ChevronRight className="size-4"/>
+              </button>
+            ) : null}
+            {installed && hasWorkspace(installed) && isRunnable(installed) && host.readPluginWorkspace ? (
               <button type="button" onClick={()=>void openWorkspace(installed.id)}
                 className="mb-3 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-violet-600 text-[12px] font-semibold text-white hover:bg-violet-500">
-                Open {installed.pluginKey==="agentsam-brand"?"Brand":installed.pluginKey==="agentsam-campaign"?"Campaign":"Plugin"} workspace
+                Open {installed.uiDestination==="brand"?"Brand":"Campaign"} workspace
                 <ChevronRight className="size-4"/>
               </button>
             ):null}

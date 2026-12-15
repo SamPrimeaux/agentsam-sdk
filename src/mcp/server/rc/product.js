@@ -47,10 +47,20 @@ export const generateRcSigningKey = generateIssuerSigningKey;
 export async function createAgentSamRcServer(c = {}) {
   const paths = { ...RC_DEFAULT_PATHS, ...(c.paths || {}) };
   const at = (p) => new URL(p, c.issuer).toString();
-  const manifest = buildRcManifest({ issuer: c.issuer, resource: c.resource, name: c.name, version: c.version, homepageUrl: c.homepageUrl, paths });
+  const baseManifest = buildRcManifest({ issuer: c.issuer, resource: c.resource, name: c.name, version: c.version, homepageUrl: c.homepageUrl, paths });
   const store = c.store || (c.db ? createPortableOAuthStore(c.db) : null);
   if (!store) throw new Error('rc_requires_store_or_db');
 
+  // Advertise required consent scopes to clients before dynamic registration.
+  const resource = await store.getResourceByAudience(c.resource);
+  const required = resource ? (await store.listResourceScopes(resource.id))
+    .filter(row => Number(row.required) === 1).map(row => row.scope) : [];
+  const manifest = {
+    ...baseManifest,
+    scopes: [...baseManifest.scopes, ...required.filter(scope =>
+      !baseManifest.scopes.some(item => item.scope === scope)).map(scope => ({ scope }))],
+    default_scopes: [...new Set([...baseManifest.default_scopes, ...required])],
+  };
   const holder = {};
   const key = c.resolveSigningKey ? await c.resolveSigningKey({ issuer: c.issuer }) : await importRcSigningKey(c.signingKey || {});
   const endpoints = { authorization: at(paths.authorize), token: at(paths.token), registration: at(paths.register), revocation: at(paths.revoke) };
@@ -75,7 +85,7 @@ export async function createAgentSamRcServer(c = {}) {
     authorizationServer, sessions: c.sessions, resolveAccount: c.resolveAccount, secret: c.consentSecret,
     stateStore: c.consentStateStore || (c.db ? createPortableConsentStateStore(c.db) : null),
     loginUrl: c.loginUrl, company: c.company || { name: manifest.name }, consentPath: paths.consent,
-    describeScopes: c.describeScopes, afterApproval: c.afterApproval, resourceView: c.resourceView
+    describeScopes: c.describeScopes, resourceView: c.resourceView
       || (async (r) => ({ audience: r.audience, displayName: c.displayName || 'AgentSam Remote Control' })),
     ...(c.now ? { now: c.now } : {}),
   });

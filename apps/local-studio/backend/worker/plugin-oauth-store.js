@@ -405,7 +405,7 @@ export async function savePluginOAuthGrant(env, input = {}) {
   }
   const installation = await env.DB.prepare(
     `SELECT i.id,i.account_id,i.plugin_id,i.instance_key,i.enabled,i.setup_status,i.config_json,
-            p.provider_key,p.plugin_key,p.plugin_kind,p.composer_visible AS plugin_composer_visible
+            p.provider_key,p.plugin_key,p.plugin_kind
      FROM agentsam_plugin_installations i
      JOIN agentsam_plugins p ON p.id=i.plugin_id
      WHERE i.id=? AND i.account_id=? AND i.plugin_id=? LIMIT 1`,
@@ -442,14 +442,14 @@ export async function savePluginOAuthGrant(env, input = {}) {
        resource_url=excluded.resource_url,issuer_url=excluded.issuer_url,
        credentials_ciphertext=excluded.credentials_ciphertext,
        credential_format=excluded.credential_format,scopes_json=excluded.scopes_json,
-       expires_at=excluded.expires_at,connected_at=excluded.connected_at,updated_at=excluded.updated_at,revoked_at=NULL,
+       expires_at=excluded.expires_at,updated_at=excluded.updated_at,revoked_at=NULL,
        last_refresh_error_code=NULL,refresh_failure_count=0,metadata_json=excluded.metadata_json`,
   ).bind(
     grantId,accountId,pluginId,installationId,clean(input.grantKind) || 'provider',providerKey,
     clean(input.providerAccountId) || null,clean(input.clientId) || null,
     clean(input.resourceUrl) || null,clean(input.issuerUrl) || null,ciphertext,GRANT_FORMAT,
     JSON.stringify(scopes),Number.isFinite(expiresAt) ? expiresAt : null,
-    timestamp,timestamp,JSON.stringify(metadata),
+    Number(existing?.connected_at || timestamp),timestamp,JSON.stringify(metadata),
   ).run();
   const stored = await env.DB.prepare(
     'SELECT id FROM agentsam_plugin_oauth_grants WHERE installation_id=? LIMIT 1',
@@ -465,14 +465,25 @@ export async function savePluginOAuthGrant(env, input = {}) {
   await env.DB.prepare(
     `UPDATE agentsam_plugin_installations
      SET secret_ref=?,
-         config_json=json_remove(CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,'$.user_disabled'),
-         enabled=1,composer_visible=COALESCE(?,1),setup_status='connected',
-         resource_scope_json=?,health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,
+         enabled=CASE WHEN COALESCE(
+           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
+           0
+         )=1 THEN 0 ELSE 1 END,
+         composer_visible=CASE WHEN COALESCE(
+           CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
+           0
+         )=1 THEN composer_visible ELSE 1 END,
+         setup_status=CASE
+           WHEN COALESCE(
+             CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,
+             0
+           )=1 THEN 'disabled' ELSE 'connected' END,
+         resource_scope_json=?,health_status=CASE WHEN COALESCE(json_extract(config_json,'$.user_disabled'),0)=1 THEN 'disabled' ELSE 'unknown' END,last_health_at=NULL,last_healthy_at=NULL,
          consecutive_failures=0,last_error_code=NULL,last_error_message=NULL,updated_at=?
      WHERE id=? AND account_id=? AND plugin_id=?`,
   ).bind(
-    'plugin-oauth-grant:' + stored.id,Number(installation.plugin_composer_visible ?? 1),
-    JSON.stringify(resourceScope),timestamp,installationId,accountId,pluginId,
+    'plugin-oauth-grant:' + stored.id,JSON.stringify(resourceScope),timestamp,
+    installationId,accountId,pluginId,
   ).run();
   return getPluginOAuthGrant(env,accountId,installationId);
 }
@@ -512,7 +523,7 @@ export async function markPluginOAuthGrantRefreshSuccess(env, grant) {
     `UPDATE agentsam_plugin_installations
      SET health_status='unknown',last_error_code=NULL,last_error_message=NULL,
          consecutive_failures=0,updated_at=?
-     WHERE id=? AND account_id=?`,
+     WHERE id=? AND account_id=? AND setup_status<>'disabled'`,
   ).bind(timestamp,grant.installation_id,grant.account_id).run();
 }
 
@@ -528,7 +539,7 @@ export async function markPluginOAuthGrantRefreshFailure(env, grant, code, optio
   await env.DB.prepare(
     `UPDATE agentsam_plugin_installations
      SET health_status=?,last_error_code=?,last_error_message=?,consecutive_failures=COALESCE(consecutive_failures,0)+1,updated_at=?
-     WHERE id=? AND account_id=?`,
+     WHERE id=? AND account_id=? AND setup_status<>'disabled'`,
   ).bind(
     options.authError === false ? 'degraded' : 'auth_error',
     errorCode,
@@ -546,9 +557,9 @@ export async function revokePluginOAuthGrant(env, accountId, installationId) {
   ).bind(timestamp,timestamp,grant.id,accountId).run();
   await env.DB.prepare(
     `UPDATE agentsam_plugin_installations
-     SET secret_ref=NULL,enabled=0,composer_visible=0,
+     SET secret_ref=NULL,
          setup_status=CASE WHEN COALESCE(CASE WHEN json_valid(config_json) THEN json_extract(config_json,'$.user_disabled') END,0)=1 THEN 'disabled' ELSE 'unconfigured' END,
-         health_status='unknown',last_health_at=NULL,last_healthy_at=NULL,last_error_code=NULL,last_error_message=NULL,
+         health_status='unknown',last_error_code=NULL,last_error_message=NULL,
          consecutive_failures=0,updated_at=?
      WHERE id=? AND account_id=?`,
   ).bind(timestamp,installationId,accountId).run();

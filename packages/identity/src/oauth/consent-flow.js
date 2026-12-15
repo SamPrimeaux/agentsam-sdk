@@ -18,11 +18,37 @@ import { OAuthError } from './oauth-error.js';
 const enc = new TextEncoder();
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fromB64url = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-const html = (body, status = 200) => new Response(body, {
+function consentFormAction(redirectUri, issuer) {
+  let target;
+  try { target = new URL(redirectUri); } catch { return "'self'"; }
+  if (target.username || target.password || target.hash) return "'self'";
+
+  // Authorization requests have already passed the server's redirect-URI
+  // validation. Chrome and Safari also apply form-action to redirects after
+  // a form POST, so permit only the validated callback origin here.
+  if (target.protocol === 'https:') {
+    if (target.origin === new URL(issuer).origin) return "'self'";
+    return `'self' ${target.origin}`;
+  }
+  if (target.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
+    return `'self' ${target.origin}`;
+  }
+
+  // Native-app redirects use registered custom URI schemes. CSP has no
+  // portable custom-scheme origin syntax, so allow only that exact scheme.
+  if (target.protocol !== 'http:' && target.protocol !== 'https:'
+      && /^[a-z][a-z0-9+.-]*:$/.test(target.protocol)) {
+    return `'self' ${target.protocol}`;
+  }
+  return "'self'";
+}
+
+const html = (body, status = 200, formAction = "'self'", scriptNonce = null) => new Response(body, {
   status,
   headers: {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
-    'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; form-action 'self'",
+    'x-frame-options': 'DENY',
+    'content-security-policy': `frame-ancestors 'none'; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; ${scriptNonce ? `script-src 'nonce-${scriptNonce}'; ` : ''}form-action ${formAction}`,
     'referrer-policy': 'same-origin',
   },
 });
@@ -41,7 +67,7 @@ async function verify(secret, data, sig) {
 
 export function createConsentFlow({
   authorizationServer, sessions, resolveAccount, secret, stateStore, loginUrl, company = {}, consentPath = '/oauth/consent',
-  describeScopes = null, resourceView = null, afterApproval = null, now = () => Math.floor(Date.now() / 1000), ticketTtl = 600,
+  describeScopes = null, resourceView = null, now = () => Math.floor(Date.now() / 1000), ticketTtl = 600,
 } = {}) {
   if (!authorizationServer) throw new Error('consent_flow_requires_authorizationServer');
   if (typeof sessions?.sessionFromRequest !== 'function') throw new Error('consent_flow_requires_sessions');
@@ -92,7 +118,20 @@ export function createConsentFlow({
       signedInEmail: who.user.email || null,
       authorizedAccount: accountId,
     });
-    return { response: html(renderOAuthConsentHtml(view, { action: consentPath, authorizationId: ticket, csrfToken: await csrfFor(who.sessionId, ticket) })) };
+    const scriptNonce = Array.from(crypto.getRandomValues(new Uint8Array(18)), byte => byte.toString(16).padStart(2, '0')).join('');
+    return {
+      response: html(
+        renderOAuthConsentHtml(view, {
+          action: consentPath,
+          authorizationId: ticket,
+          csrfToken: await csrfFor(who.sessionId, ticket),
+          scriptNonce,
+        }),
+        200,
+        consentFormAction(validated.redirectUri, issuer),
+        scriptNonce,
+      ),
+    };
   }
 
   async function handleConsent(request) {
@@ -129,18 +168,14 @@ export function createConsentFlow({
     // Consume before either approval or denial; concurrent/replayed submissions
     // cannot issue a second authorization code.
     if (!await stateStore.consume({ digest: await digest(ticketValue), issuer, actorId: who.user.id, now: now() })) {
-      return page('Request expired', 'This consent was already used or expired. Restart the connection.', 400);
+      return page('Consent unavailable', 'This form has already been submitted or is no longer available. Check the connection in the requesting app before starting again.', 400);
     }
     const redirect = (location) => new Response(null, { status: 302, headers: { location, 'cache-control': 'no-store' } });
     if (form.get('decision') !== 'approve') {
       return redirect(authorizationServer.errorRedirect(Object.assign(new OAuthError('access_denied', 'the resource owner denied the request'), { redirectable: true, redirectUri: validated.redirectUri, state: validated.state })));
     }
     try {
-      const location = await authorizationServer.approveAuthorization({ request: validated, actorId: who.user.id, accountId });
-      if (typeof afterApproval === 'function') {
-        await afterApproval({ request, user: who.user, actorId: who.user.id, accountId, authorization: validated });
-      }
-      return redirect(location);
+      return redirect(await authorizationServer.approveAuthorization({ request: validated, actorId: who.user.id, accountId }));
     } catch (e) {
       if (e?.redirectable) return redirect(authorizationServer.errorRedirect(e));
       return page('Authorization failed', 'The connection could not be authorized.', e?.status || 500);
