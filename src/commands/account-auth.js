@@ -10,7 +10,8 @@ export const LOGIN_PROVIDERS = Object.freeze([
   { id: 'google', label: 'Google', aliases: ['1', 'google'] },
   { id: 'github', label: 'GitHub', aliases: ['2', 'github', 'gh'] },
   { id: 'cloudflare', label: 'Cloudflare', aliases: ['3', 'cloudflare', 'cf'] },
-  { id: 'inneranimalmedia', label: 'Inner Animal Media account (optional)', aliases: ['4', 'iam', 'inneranimalmedia'] },
+  // Explicit service-identity login (platform OAuth issuer). 'iam' / 'inneranimalmedia' stay as aliases so old flags and scripts keep working.
+  { id: 'agentsam', label: 'AgentSam service identity (optional)', aliases: ['4', 'service', 'agentsam', 'iam', 'inneranimalmedia'] },
 ]);
 
 export function resolveLoginProvider(value) {
