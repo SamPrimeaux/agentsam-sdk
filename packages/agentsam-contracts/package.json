@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-contracts",
-  "version": "2.6.19",
+  "version": "2.6.20",
   "description": "Framework-neutral AgentSam run, spawn, approval, tool, authority, provider, event, hook, execution, identity and repository contracts.",
   "type": "module",
   "main": "./dist/index.js",
@@ -140,7 +140,9 @@
     "./schemas/run-receipt.v1.schema.json": "./schemas/run-receipt.v1.schema.json",
     "./schemas/run-spawn.v1.schema.json": "./schemas/run-spawn.v1.schema.json",
     "./schemas/approval.v1.schema.json": "./schemas/approval.v1.schema.json",
-    "./schemas/approval-decision.v1.schema.json": "./schemas/approval-decision.v1.schema.json"
+    "./schemas/approval-decision.v1.schema.json": "./schemas/approval-decision.v1.schema.json",
+    "./schemas/agent-hook-definition.v1.schema.json": "./schemas/agent-hook-definition.v1.schema.json",
+    "./schemas/agent-hook-execution-receipt.v1.schema.json": "./schemas/agent-hook-execution-receipt.v1.schema.json"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",

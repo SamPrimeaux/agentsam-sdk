@@ -13,5 +13,5 @@ test("custom MCP workspace policy uses the canonical authenticated plugin route"
 test("Studio hooks management is routed through the authenticated settings handler", () => {
   assert.match(worker, /import \{ handleStudioHooks \} from "\.\/studio-hooks\.js"/);
   assert.match(worker, /const isStudioHooks = url\.pathname === "\/api\/settings\/hooks"/);
-  assert.match(worker, /if \(isStudioHooks\) \{[\s\S]*?handleStudioHooks\(request,env,await sessionUser\(\)\)/);
+  assert.match(worker, /if \(isStudioHooks\) \{[\s\S]*?handleStudioHooks\(request,env,\{accountId,userId\}\)/);
 });

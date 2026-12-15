@@ -1,6 +1,6 @@
 {
   "name": "@inneranimalmedia/agentsam-hooks",
-  "version": "2.6.19",
+  "version": "2.6.20",
   "description": "Provider-neutral, language-agnostic AgentSam lifecycle hooks with callback, command, HTTP, model, tool, MCP, LSP, and sub-agent adapters.",
   "type": "module",
   "main": "./src/index.js",
@@ -29,7 +29,8 @@
     "./schema/manifest": "./schema/manifest.json",
     "./schema/sqlite": "./schema/migrations/sqlite/001_hooks_core.sql",
     "./package.json": "./package.json",
-    "./protocol/receipt": "./protocol/agentsam.hook.receipt.v1.schema.json"
+    "./protocol/receipt": "./protocol/agentsam.hook.receipt.v1.schema.json",
+    "./portable": "./src/portable.js"
   },
   "bin": {
     "agentsam-hooks": "bin/agentsam-hooks.mjs"
@@ -65,5 +66,8 @@
     "type": "git",
     "url": "git+https://github.com/SamPrimeaux/agentsam-sdk.git",
     "directory": "packages/agentsam-hooks"
+  },
+  "dependencies": {
+    "@inneranimalmedia/agentsam-contracts": "2.6.20"
   }
 }

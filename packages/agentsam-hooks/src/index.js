@@ -12,3 +12,4 @@ export * from './adapters/composite.js';
 export * from './adapters/mcp.js';
 export * from './adapters/lsp.js';
 export * from './adapters/agents.js';
+export * from './portable.js';

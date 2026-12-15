@@ -26,7 +26,11 @@
     "run_schema": "packages/agentsam-contracts/schemas/run.v1.schema.json",
     "spawn_schema": "packages/agentsam-contracts/schemas/run-spawn.v1.schema.json",
     "approval_schema": "packages/agentsam-contracts/schemas/approval.v1.schema.json",
-    "approval_decision_schema": "packages/agentsam-contracts/schemas/approval-decision.v1.schema.json"
+    "approval_decision_schema": "packages/agentsam-contracts/schemas/approval-decision.v1.schema.json",
+    "hook_contract": "packages/agentsam-contracts/src/hooks.ts",
+    "hook_definition_schema": "packages/agentsam-contracts/schemas/agent-hook-definition.v1.schema.json",
+    "hook_execution_receipt_schema": "packages/agentsam-contracts/schemas/agent-hook-execution-receipt.v1.schema.json",
+    "hook_contract_tests": "packages/agentsam-contracts/test/hooks-contract.test.mjs"
   },
   "execution_domains": [
     "browser",
@@ -74,12 +78,14 @@
     "scene-v2",
     "agent-run",
     "spawn-jobs",
-    "approvals"
+    "approvals",
+    "hooks",
+    "hook-receipts"
   ],
   "use_when": [
     "Type-checking cross-application scene-format operation availability and loss-aware round-trip receipts without importing a scene engine.",
     "Sharing AgentSam tool, agent, event, workspace, context and resource-scope contracts across independently packaged products.",
     "Representing loose file, asset, scene and optional project references without treating project membership as an authorization grant."
   ],
-  "version": "2.6.18"
+  "version": "2.6.20"
 }

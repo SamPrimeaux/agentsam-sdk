@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { AGENT_RUN_STORAGE_STATUSES } from '@inneranimalmedia/agentsam-contracts/run';
+import { AGENT_RUN_STORAGE_STATUSES, AGENT_APPROVAL_RISK_LEVELS, AGENT_APPROVAL_TYPES } from '@inneranimalmedia/agentsam-contracts/run';
+import { toAgentApprovalRiskLevel } from '@inneranimalmedia/agentsam-contracts/tools';
 import {
   QueueControl,
   SqliteQueueAdapter,
@@ -231,12 +232,8 @@ function sanitize(value, key = '') {
   return typeof value === 'string' ? value.slice(0, 20000) : value;
 }
 
-const APPROVAL_TYPES = new Set([
-  'tool', 'workflow', 'command', 'script', 'deploy', 'db_write',
-  'r2_write', 'github_write', 'terminal', 'hook', 'spawn',
-  'escalation', 'route_upgrade',
-]);
-const RISK_LEVELS = new Set(['low', 'medium', 'high', 'critical']);
+const APPROVAL_TYPES = new Set(AGENT_APPROVAL_TYPES);
+const RISK_LEVELS = new Set(AGENT_APPROVAL_RISK_LEVELS);
 
 function mapApproval(row) {
   if (!row) return null;
@@ -312,7 +309,14 @@ export async function requestAgentApproval(database, input = {}) {
     }
   }
   const type = clean(input.approval_type || input.approvalType) || 'tool';
-  const risk = clean(input.risk_level || input.riskLevel) || 'medium';
+  const requestedRisk = clean(input.risk_level || input.riskLevel) || 'medium';
+  let risk;
+  try { risk = toAgentApprovalRiskLevel(requestedRisk); }
+  catch {
+    const error = new TypeError('approval_risk_level_invalid');
+    error.code = 'approval_risk_level_invalid';
+    throw error;
+  }
   if (!APPROVAL_TYPES.has(type)) {
     const error = new TypeError('approval_type_invalid');
     error.code = 'approval_type_invalid';

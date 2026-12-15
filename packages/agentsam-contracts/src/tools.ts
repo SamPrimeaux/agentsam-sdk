@@ -1,4 +1,5 @@
 import { AGENT_AUTHORITY_TYPES } from './authority';
+import type { AgentApprovalRiskLevel } from './run';
 import type { AgentAuthorityRequirement } from './authority';
 import { assertAgentJsonSchema } from './json-schema';
 import type { AgentJsonSchema as AgentJsonSchemaType } from './json-schema';
@@ -38,9 +39,31 @@ export interface AgentCapability {
 
 export type AgentToolSideEffectLevel = typeof AGENT_TOOL_SIDE_EFFECT_LEVELS[number];
 export type AgentToolRiskLevel = typeof AGENT_TOOL_RISK_LEVELS[number];
+
+/**
+ * Translate the portable tool vocabulary into the persisted approval vocabulary.
+ * `moderate` is intentionally represented as `medium` in approval records.
+ */
+export function toAgentApprovalRiskLevel(value: AgentToolRiskLevel | AgentApprovalRiskLevel): AgentApprovalRiskLevel {
+  if (value === 'medium') return 'medium';
+  const projected = AGENT_TOOL_APPROVAL_RISK_PROJECTION[value as AgentToolRiskLevel];
+  if (projected) return projected;
+  throw new TypeError('approval_risk_level_invalid');
+}
 export type AgentToolReceiptMode = typeof AGENT_TOOL_RECEIPT_MODES[number];
 export type AgentToolIdempotencyMode = typeof AGENT_TOOL_IDEMPOTENCY_MODES[number];
 export type AgentToolHandlerType = typeof AGENT_TOOL_HANDLER_TYPES[number];
+
+/**
+ * Explicit projection at the tool-definition -> approval-record boundary.
+ * Tool definitions use `moderate`; durable approvals use `medium`.
+ */
+export const AGENT_TOOL_APPROVAL_RISK_PROJECTION: Readonly<Record<AgentToolRiskLevel, AgentApprovalRiskLevel>> = Object.freeze({
+  low: 'low',
+  moderate: 'medium',
+  high: 'high',
+  critical: 'critical',
+});
 
 export interface AgentToolHandlerReference {
   type: AgentToolHandlerType;
