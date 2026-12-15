@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { promptLoginProvider, resolveLoginProvider, LOGIN_PROVIDERS } from '../../src/commands/account-auth.js';
 
-test('provider aliases resolve; inneranimalmedia is last and not the default', () => {
+test('provider aliases resolve; agentsam service identity is last and not the default', () => {
   assert.equal(resolveLoginProvider('gh'), 'github');
   assert.equal(resolveLoginProvider('cf'), 'cloudflare');
-  assert.equal(resolveLoginProvider('iam'), 'inneranimalmedia');
-  assert.equal(LOGIN_PROVIDERS.at(-1).id, 'inneranimalmedia');
+  assert.equal(resolveLoginProvider('service'), 'agentsam');
+  // legacy names keep resolving to the same login
+  assert.equal(resolveLoginProvider('iam'), 'agentsam');
+  assert.equal(resolveLoginProvider('inneranimalmedia'), 'agentsam');
+  assert.equal(LOGIN_PROVIDERS.at(-1).id, 'agentsam');
+  assert.match(LOGIN_PROVIDERS.at(-1).label, /AgentSam service identity/);
 });
 
 test('picker text exposes no env var names and honors the choice', async () => {
