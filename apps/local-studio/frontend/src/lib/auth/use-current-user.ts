@@ -34,6 +34,8 @@ type DesktopIdentityMessage = {
   authenticated?: boolean;
   user?: {
     id?: string;
+    accountId?: string | null;
+    account_id?: string | null;
     email?: string;
     display_name?: string | null;
     displayName?: string | null;
