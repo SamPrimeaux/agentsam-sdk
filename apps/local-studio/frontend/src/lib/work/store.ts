@@ -738,6 +738,7 @@ export const useWorkStore = create<WorkState>()(
             let sawDelta = false;
             await streamChat({
               messages: payload,
+              chatId: item.targetId,
               surface: item.targetKind,
               runMode: item.runMode ?? after.runModes[item.targetId] ?? defaultRunModeForTarget(item.targetKind),
               provider: after.modelSelection?.provider,
@@ -1549,6 +1550,7 @@ export const useWorkStore = create<WorkState>()(
           await streamChat({
             messages: payload,
             accountId: pendingBag?.accountId || "",
+            chatId: targetId,
             surface: targetKind,
             runMode: turnMode,
             provider: context?.modelSelection?.provider ?? after.modelSelection?.provider,

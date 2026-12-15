@@ -196,17 +196,23 @@ async function overview(ctx: AnalyticsQueryContext, range: string, since: number
 }
 
 async function usage(ctx: AnalyticsQueryContext, range: string, since: number) {
-  // Model usage has its own account-scoped ledger. agentsam_analytics is an
-  // operational fact stream and must not be treated as the source of truth for
-  // token and model-cost totals.
-  const [totals, rows] = await Promise.all([
+  // Model usage has its own account-scoped ledger. Cloudflare neuron values
+  // are rate-card estimates, not invoice-confirmed billing records.
+  const [totals, rows, dailyRows] = await Promise.all([
     first(
       ctx,
       "SELECT COALESCE(SUM(input_tokens),0) AS input_tokens, " +
         "COALESCE(SUM(cached_input_tokens),0) AS cached_input_tokens, " +
+        "COALESCE(SUM(cache_write_tokens),0) AS cache_write_tokens, " +
         "COALESCE(SUM(output_tokens),0) AS output_tokens, " +
         "COALESCE(SUM(reasoning_tokens),0) AS reasoning_tokens, " +
-        "COALESCE(SUM(cost_usd),0) AS total_cost_usd " +
+        "COALESCE(SUM(cost_usd),0) AS total_cost_usd, " +
+        "COALESCE(SUM(CASE WHEN provider = 'cloudflare' THEN total_neurons ELSE 0 END),0) AS workers_ai_total_neurons, " +
+        "COALESCE(SUM(CASE WHEN provider = 'cloudflare' THEN cache_savings_neurons ELSE 0 END),0) AS workers_ai_cache_savings_neurons, " +
+        "COALESCE(SUM(CASE WHEN provider = 'cloudflare' THEN conversion_tokens ELSE 0 END),0) AS workers_ai_conversion_tokens, " +
+        "COALESCE(SUM(CASE WHEN provider = 'cloudflare' AND neuron_estimate_status IN ('unreported','unpriced_model') THEN 1 ELSE 0 END),0) AS workers_ai_unpriced_requests, " +
+        "COALESCE(SUM(CASE WHEN provider = 'cloudflare' AND requires_paid_billing_method = 1 THEN 1 ELSE 0 END),0) AS workers_ai_paid_method_required_requests, " +
+        "COALESCE(SUM(CASE WHEN provider = 'cloudflare' THEN cost_usd ELSE 0 END),0) AS workers_ai_estimated_gross_cost_usd " +
         "FROM agentsam_usage_events WHERE account_id = ? AND created_at_unix >= ?",
       since,
     ),
@@ -215,14 +221,49 @@ async function usage(ctx: AnalyticsQueryContext, range: string, since: number) {
       "SELECT provider, model_key, COUNT(*) AS samples, " +
         "COALESCE(SUM(input_tokens),0) AS input_tokens, " +
         "COALESCE(SUM(cached_input_tokens),0) AS cached_input_tokens, " +
+        "COALESCE(SUM(cache_write_tokens),0) AS cache_write_tokens, " +
         "COALESCE(SUM(output_tokens),0) AS output_tokens, " +
         "COALESCE(SUM(reasoning_tokens),0) AS reasoning_tokens, " +
-        "COALESCE(SUM(cost_usd),0) AS total_cost_usd " +
+        "COALESCE(SUM(cost_usd),0) AS total_cost_usd, " +
+        "COALESCE(SUM(total_neurons),0) AS total_neurons, " +
+        "COALESCE(SUM(cache_savings_neurons),0) AS cache_savings_neurons, " +
+        "COALESCE(SUM(conversion_tokens),0) AS conversion_tokens, " +
+        "COALESCE(SUM(CASE WHEN neuron_estimate_status IN ('unreported','unpriced_model') THEN 1 ELSE 0 END),0) AS unpriced_requests, " +
+        "MAX(requires_paid_billing_method) AS requires_paid_billing_method " +
         "FROM agentsam_usage_events WHERE account_id = ? AND created_at_unix >= ? " +
         "GROUP BY provider, model_key ORDER BY total_cost_usd DESC, samples DESC LIMIT 100",
       since,
     ),
+    all(
+      ctx,
+      "SELECT strftime('%Y-%m-%d', created_at_unix, 'unixepoch') AS day, " +
+        "COALESCE(SUM(total_neurons),0) AS total_neurons, " +
+        "COALESCE(SUM(cache_savings_neurons),0) AS cache_savings_neurons " +
+        "FROM agentsam_usage_events WHERE account_id = ? AND created_at_unix >= ? AND provider = 'cloudflare' " +
+        "GROUP BY day ORDER BY day ASC",
+      since,
+    ),
   ]);
+
+  // Cloudflare includes 10,000 free neurons per account/day. Show the paid-plan
+  // overage separately from gross rate-card cost; plan and invoice data are not
+  // inferred from a model response.
+  const neuronUsdPer1000 = 0.011;
+  const dailyFreeNeurons = 10_000;
+  const workersAiDaily = dailyRows.map((row) => {
+    const neurons = number(row.total_neurons);
+    const overage = Math.max(0, neurons - dailyFreeNeurons);
+    return {
+      day: String(row.day || "unknown"),
+      total_neurons: neurons,
+      cache_savings_neurons: number(row.cache_savings_neurons),
+      free_allocation_neurons: dailyFreeNeurons,
+      estimated_paid_plan_overage_neurons: overage,
+      estimated_paid_plan_overage_cost_usd: overage * neuronUsdPer1000 / 1000,
+    };
+  });
+  const paidPlanOverageNeurons = workersAiDaily.reduce((sum, row) => sum + row.estimated_paid_plan_overage_neurons, 0);
+  const paidPlanOverageCost = workersAiDaily.reduce((sum, row) => sum + row.estimated_paid_plan_overage_cost_usd, 0);
 
   return {
     range,
@@ -230,9 +271,28 @@ async function usage(ctx: AnalyticsQueryContext, range: string, since: number) {
     totals: {
       input_tokens: number(totals.input_tokens),
       cached_input_tokens: number(totals.cached_input_tokens),
+      cache_write_tokens: number(totals.cache_write_tokens),
       output_tokens: number(totals.output_tokens),
       reasoning_tokens: number(totals.reasoning_tokens),
       total_cost_usd: number(totals.total_cost_usd),
+    },
+    workers_ai: {
+      source: "agentsam_usage_events + Cloudflare Workers AI rate card",
+      pricing_source: "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+      pricing_as_of: "2026-12-11",
+      usd_per_1000_neurons: neuronUsdPer1000,
+      daily_free_neurons: dailyFreeNeurons,
+      total_neurons: number(totals.workers_ai_total_neurons),
+      cache_savings_neurons: number(totals.workers_ai_cache_savings_neurons),
+      cache_write_tokens: number(rows.filter((row) => row.provider === "cloudflare").reduce((sum, row) => sum + number(row.cache_write_tokens), 0)),
+      conversion_tokens: number(totals.workers_ai_conversion_tokens),
+      unpriced_requests: number(totals.workers_ai_unpriced_requests),
+      paid_billing_method_required_requests: number(totals.workers_ai_paid_method_required_requests),
+      estimated_gross_cost_usd: number(totals.workers_ai_estimated_gross_cost_usd),
+      estimated_paid_plan_overage_neurons: paidPlanOverageNeurons,
+      estimated_paid_plan_overage_cost_usd: paidPlanOverageCost,
+      billing_note: "Direct Workers Paid rate-card estimate, not invoice reconciliation. The 10,000-neuron daily allocation resets at 00:00 UTC and is applied only to the paid-plan overage estimate; marked models require Workers Paid or prepaid AI Gateway credits.",
+      daily: workersAiDaily,
     },
     by_provider_model: rows.map((row) => ({
       provider: row.provider == null ? null : String(row.provider),
@@ -240,9 +300,15 @@ async function usage(ctx: AnalyticsQueryContext, range: string, since: number) {
       samples: number(row.samples),
       input_tokens: number(row.input_tokens),
       cached_input_tokens: number(row.cached_input_tokens),
+      cache_write_tokens: number(row.cache_write_tokens),
       output_tokens: number(row.output_tokens),
       reasoning_tokens: number(row.reasoning_tokens),
       total_cost_usd: number(row.total_cost_usd),
+      total_neurons: number(row.total_neurons),
+      cache_savings_neurons: number(row.cache_savings_neurons),
+      conversion_tokens: number(row.conversion_tokens),
+      unpriced_requests: number(row.unpriced_requests),
+      requires_paid_billing_method: number(row.requires_paid_billing_method),
     })),
   };
 }

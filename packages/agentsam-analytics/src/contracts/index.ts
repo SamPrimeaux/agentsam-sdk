@@ -57,9 +57,35 @@ export type AgentSamUsageReadModel = {
   totals: {
     input_tokens: number;
     cached_input_tokens: number;
+    cache_write_tokens: number;
     output_tokens: number;
     reasoning_tokens: number;
     total_cost_usd: number;
+  };
+  workers_ai: {
+    source: string;
+    pricing_source: string;
+    pricing_as_of: string;
+    usd_per_1000_neurons: number;
+    daily_free_neurons: number;
+    total_neurons: number;
+    cache_savings_neurons: number;
+    cache_write_tokens: number;
+    conversion_tokens: number;
+    unpriced_requests: number;
+    paid_billing_method_required_requests: number;
+    estimated_gross_cost_usd: number;
+    estimated_paid_plan_overage_neurons: number;
+    estimated_paid_plan_overage_cost_usd: number;
+    billing_note: string;
+    daily: Array<{
+      day: string;
+      total_neurons: number;
+      cache_savings_neurons: number;
+      free_allocation_neurons: number;
+      estimated_paid_plan_overage_neurons: number;
+      estimated_paid_plan_overage_cost_usd: number;
+    }>;
   };
   by_provider_model: Array<{
     provider: string | null;
@@ -67,9 +93,15 @@ export type AgentSamUsageReadModel = {
     samples: number;
     input_tokens: number;
     cached_input_tokens: number;
+    cache_write_tokens: number;
     output_tokens: number;
     reasoning_tokens: number;
     total_cost_usd: number;
+    total_neurons: number;
+    cache_savings_neurons: number;
+    conversion_tokens: number;
+    unpriced_requests: number;
+    requires_paid_billing_method: number;
   }>;
 };
 

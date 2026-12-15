@@ -365,7 +365,7 @@ async function executeRun(request,env,actorId,accountId,id,runId,context){
     const service=await generationService(context);
     await service.executeCanvasGeneration({
      env,user:{id:actorId,accountId},document:current.document,run:{...runSummary(row),...initial,checkpoint:initial.checkpoint||{}},
-     runtime:context.canvasRuntime,
+     runtime:{...(context.canvasRuntime||{}),accountId,sessionId:runId,runId},
      shouldCancel,emit,
      apply:async(document,operation={})=>{
       if(await shouldCancel())throw new CanvasError('generation_cancelled',409);
@@ -494,7 +494,7 @@ export async function handleCanvasRequest(request,env,owner,context={}){
     if(data.brief!==undefined&&(typeof data.brief!=='string'||data.brief.length>12000))throw new CanvasError('invalid_brief');
     const next={...document,brief:data.brief??document.brief,provenance:{...document.provenance,...(project?{projectId:project.id}:{})}};
     const service=await generationService(context);
-    const prepared=await service.prepareCanvasDirections({env,user:{id:owner,accountId},document:next,context:{...data,host:document.host,project},runtime:context.canvasRuntime});
+    const prepared=await service.prepareCanvasDirections({env,user:{id:owner,accountId},document:next,context:{...data,host:document.host,project},runtime:{...(context.canvasRuntime||{}),accountId,sessionId:`${id}:directions:${row.content_hash}`,runId:`${id}:directions:${row.content_hash}`}});
     const directions=Array.isArray(prepared)?prepared:prepared.directions;
     next.directions=directions;
     const result=await saveCanvas(env,accountId,id,next,row.content_hash);

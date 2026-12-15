@@ -13,6 +13,7 @@ import {
   stageProjectContextFiles,
   removeProjectContextFiles,
   readChatAttachment,
+  resolveChatFileContext,
 } from "./chat-images.ts";
 
 test("composer accepts source code, office documents, slides, media and unknown project files", () => {
@@ -147,6 +148,41 @@ test("remote project attachments are read from the authenticated D1/R2 file endp
     assert.equal(await blob.text(), "remote");
     assert.equal(capturedUrl, "/api/work/attachments/ast_remote_brief/file");
     assert.equal(capturedAccount, "acct_remote");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("non-vision Workers AI context converts remote image attachments through AGENTSAM_WAI Markdown Conversion", async () => {
+  const originalFetch = globalThis.fetch;
+  let capturedUrl = "";
+  let capturedAccount = "";
+  let capturedIds: string[] = [];
+  try {
+    globalThis.fetch = async (input, init) => {
+      capturedUrl = String(input);
+      capturedAccount = new Headers(init?.headers).get("x-agentsam-account") || "";
+      capturedIds = JSON.parse(String(init?.body || "{}")).attachment_ids || [];
+      return new Response(JSON.stringify({ ok: true, results: [{
+        format: "markdown", name: "diagram.png", tokens: 34,
+        data: "A technical diagram showing a three-stage pipeline.",
+      }] }), { status: 200, headers: { "content-type": "application/json" } });
+    };
+    const image = {
+      id: "ast_diagram",
+      name: "diagram.png",
+      mimeType: "image/png",
+      size: 1024,
+      kind: "image" as const,
+      source: { type: "remote" as const, attachmentId: "ast_diagram", accountId: "acct_image" },
+      lifetime: "conversation" as const,
+    };
+    const context = await resolveChatFileContext([image], "", { convertImages: true });
+    assert.match(context, /Attached image description: diagram.png/);
+    assert.match(context, /three-stage pipeline/);
+    assert.equal(capturedUrl, "/api/work/markdown/convert");
+    assert.equal(capturedAccount, "acct_image");
+    assert.deepEqual(capturedIds, ["ast_diagram"]);
   } finally {
     globalThis.fetch = originalFetch;
   }

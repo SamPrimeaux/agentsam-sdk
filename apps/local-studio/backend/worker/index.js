@@ -2480,6 +2480,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           toolKey,
           enforceAccountPolicy:true,
           mcpFetch,
+          executionContext: ctx,
           handlers: createNotifyHost(env, { origin: url.origin }).handlers,
           authorizeTool: ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,

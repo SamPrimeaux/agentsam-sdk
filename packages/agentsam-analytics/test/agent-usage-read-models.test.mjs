@@ -26,24 +26,40 @@ test("model usage reads the canonical account-scoped usage ledger", async () => 
   sqlite.exec(`CREATE TABLE agentsam_usage_events (
     id TEXT PRIMARY KEY, account_id TEXT NOT NULL, provider TEXT NOT NULL, model_key TEXT NOT NULL,
     input_tokens INTEGER NOT NULL DEFAULT 0, cached_input_tokens INTEGER NOT NULL DEFAULT 0,
-    output_tokens INTEGER NOT NULL DEFAULT 0, reasoning_tokens INTEGER NOT NULL DEFAULT 0,
-    cost_usd REAL NOT NULL DEFAULT 0, created_at_unix INTEGER NOT NULL
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0, reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+    cost_usd REAL NOT NULL DEFAULT 0, total_neurons REAL NOT NULL DEFAULT 0,
+    cache_savings_neurons REAL NOT NULL DEFAULT 0, conversion_tokens INTEGER NOT NULL DEFAULT 0,
+    neuron_estimate_status TEXT NOT NULL DEFAULT 'unreported', requires_paid_billing_method INTEGER NOT NULL DEFAULT 0, created_at_unix INTEGER NOT NULL
   );`);
   const now = Math.floor(Date.now() / 1000);
   const insert = sqlite.prepare(`INSERT INTO agentsam_usage_events
-    (id,account_id,provider,model_key,input_tokens,cached_input_tokens,output_tokens,reasoning_tokens,cost_usd,created_at_unix)
-    VALUES (?,?,?,?,?,?,?,?,?,?)`);
-  insert.run("usage-a", "account_A", "openai", "gpt-test", 100, 20, 40, 10, 0.005, now - 10);
-  insert.run("usage-b", "account_B", "other", "private-model", 9000, 0, 9000, 0, 9000, now - 9);
+    (id,account_id,provider,model_key,input_tokens,cached_input_tokens,cache_write_tokens,output_tokens,reasoning_tokens,cost_usd,total_neurons,cache_savings_neurons,conversion_tokens,neuron_estimate_status,requires_paid_billing_method,created_at_unix)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`);
+  insert.run("usage-a", "account_A", "openai", "gpt-test", 100, 20, 0, 40, 10, 0.005, 0, 0, 0, "unpriced_model", 0, now - 10);
+  insert.run("usage-cf", "account_A", "cloudflare", "@cf/moonshotai/kimi-k2.7-code", 1000000, 100000, 25000, 100000, 0, 1.2740035, 115818.5, 6909.1, 0, "estimated", 1, now - 10);
+  insert.run("usage-md", "account_A", "cloudflare", "@cloudflare/to-markdown", 0, 0, 0, 0, 0, 0, 0, 0, 2400, "unreported", 0, now - 9);
+  insert.run("usage-b", "account_B", "other", "private-model", 9000, 0, 0, 9000, 0, 9000, 0, 0, 0, "unpriced_model", 0, now - 9);
 
   try {
     const result = await queryAgentSamAnalytics({ db: d1(sqlite, statements), accountId: "account_A" }, "usage", "30d");
-    assert.equal(result.totals.input_tokens, 100);
-    assert.equal(result.totals.cached_input_tokens, 20);
-    assert.equal(result.totals.output_tokens, 40);
+    assert.equal(result.totals.input_tokens, 1_000_100);
+    assert.equal(result.totals.cached_input_tokens, 100_020);
+    assert.equal(result.totals.cache_write_tokens, 25_000);
+    assert.equal(result.workers_ai.cache_write_tokens, 25_000);
+    assert.equal(result.totals.output_tokens, 100_040);
     assert.equal(result.totals.reasoning_tokens, 10);
-    assert.equal(result.totals.total_cost_usd, 0.005);
-    assert.deepEqual(result.by_provider_model.map((row) => row.model_key), ["gpt-test"]);
+    assert.ok(Math.abs(result.totals.total_cost_usd - 1.2790035) < 1e-10);
+    assert.equal(result.workers_ai.total_neurons, 115818.5);
+    assert.equal(result.workers_ai.daily[0].cache_savings_neurons, 6909.1);
+    assert.equal(result.workers_ai.cache_savings_neurons, 6909.1);
+    assert.equal(result.workers_ai.conversion_tokens, 2400);
+    assert.equal(result.workers_ai.unpriced_requests, 1);
+    assert.equal(result.workers_ai.paid_billing_method_required_requests, 1);
+    assert.equal(result.by_provider_model.find((row) => row.model_key === "@cf/moonshotai/kimi-k2.7-code").requires_paid_billing_method, 1);
+    assert.equal(result.workers_ai.estimated_paid_plan_overage_neurons, 105818.5);
+    assert.ok(Math.abs(result.workers_ai.estimated_paid_plan_overage_cost_usd - 1.1640035) < 1e-10);
+    assert.equal(result.by_provider_model.length, 3);
+    assert.ok(result.by_provider_model.some((row) => row.model_key === "gpt-test"));
     assert.ok(statements.every((sql) => /FROM agentsam_usage_events WHERE account_id = \? AND created_at_unix >= \?/.test(sql)));
     await assert.rejects(queryAgentSamAnalytics({ db: d1(sqlite), accountId: "" }, "usage", "30d"), /authenticated_account_required/);
   } finally {

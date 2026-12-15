@@ -17,6 +17,10 @@ import {
   loadModelProviderDefinitions,
   vaultCredentialRecordsForAccount,
 } from "@inneranimalmedia/agentsam-local-shared/studio-vault";
+import {
+  createWorkersAISessionAffinity,
+  recordWorkersAIUsage,
+} from "@inneranimalmedia/agentsam-local-shared/workers-ai-accounting";
 import { applyStudioModelControls, buildStudioChatBody, translateStudioChatUpstreamBody } from "./chat-upstream";
 import { resolveDiscoveredModelExecution } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 
@@ -40,6 +44,7 @@ const Body = z.object({
   mode: z.enum(["chat", "side"]).optional(),
   provider: z.string().min(1).max(40),
   model_id: z.string().min(1).max(160),
+  session_id: z.string().trim().min(1).max(160).optional(),
   reasoning_effort: z.string().min(1).max(20).optional(),
   service_tier: z.string().min(1).max(20).optional(),
   parentTitle: z.string().max(200).optional(),
@@ -155,17 +160,27 @@ async function runWorkersAIText(
   binding: unknown,
   modelId: string,
   messages: ChatMessage[],
-): Promise<string> {
+  sessionAffinity: string | null,
+): Promise<{ text: string; raw: unknown; requestId: string | null }> {
   const run = (binding as { run?: unknown }).run;
   if (typeof run !== "function") throw new Error("workers_ai_binding_unavailable");
-  const out = await (run as (model: string, input: unknown) => Promise<unknown>).call(
+  const options = sessionAffinity
+    ? { extraHeaders: { "x-session-affinity": sessionAffinity } }
+    : undefined;
+  const out = await (run as (model: string, input: unknown, options?: unknown) => Promise<unknown>).call(
     binding,
     modelId,
     { messages },
+    options,
   );
-  if (typeof out === "string" && out) return out;
+  if (typeof out === "string" && out) return { text: out, raw: out, requestId: null };
   const text = (out as { response?: unknown } | null)?.response;
-  if (typeof text === "string" && text) return text;
+  if (typeof text === "string" && text) {
+    const requestId = (out as { id?: unknown; response_id?: unknown; request_id?: unknown } | null)?.id
+      || (out as { response_id?: unknown; request_id?: unknown } | null)?.response_id
+      || (out as { request_id?: unknown } | null)?.request_id;
+    return { text, raw: out, requestId: typeof requestId === "string" ? requestId : null };
+  }
   throw new Error("workers_ai_unexpected_response");
 }
 
@@ -376,11 +391,40 @@ export const Route = createFileRoute("/api/chat")({
         // AGENTSAM_WAI binding is authoritative; never substitute a REST token,
         // R2 credential, account connection, or another model provider.
         if (providerId === "cloudflare") {
+          const startedAt = Date.now();
+          const sessionAffinity = parsed.session_id
+            ? await createWorkersAISessionAffinity(accountId, parsed.session_id)
+            : null;
           try {
-            const text = await runWorkersAIText(bindings.workersAI, modelId, messages);
-            return new Response(text, { headers: plainHeaders });
+            const result = await runWorkersAIText(bindings.workersAI, modelId, messages, sessionAffinity);
+            await recordWorkersAIUsage(bindings.db, {
+              accountId,
+              modelId,
+              usage: result.raw,
+              providerRequestId: result.requestId,
+              usageKind: "agent_chat",
+              eventType: "model",
+              sourceClient: "local-studio-chat",
+              conversationId: parsed.session_id || null,
+              sessionAffinityHash: sessionAffinity,
+              durationMs: Date.now() - startedAt,
+              status: "ok",
+            });
+            return new Response(result.text, { headers: plainHeaders });
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
+            await recordWorkersAIUsage(bindings.db, {
+              accountId,
+              modelId,
+              usageKind: "agent_chat",
+              eventType: "model",
+              sourceClient: "local-studio-chat",
+              conversationId: parsed.session_id || null,
+              sessionAffinityHash: sessionAffinity,
+              durationMs: Date.now() - startedAt,
+              status: "failed",
+              errorCode: message.slice(0, 100),
+            });
             return Response.json(
               { error: `Studio model error cloudflare: ${message.slice(0, 180)}` },
               { status: 502 },

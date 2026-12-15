@@ -348,6 +348,12 @@ export function shouldUseWorkersAI(provider: string, workersAIBinding: unknown):
   return clean(provider).toLowerCase() === "cloudflare" && typeof binding?.run === "function";
 }
 
+/** Markdown conversion is a separate Workers AI binding capability. */
+export function shouldUseWorkersAIMarkdown(workersAIBinding: unknown): boolean {
+  const binding = workersAIBinding as { toMarkdown?: unknown } | null;
+  return typeof binding?.toMarkdown === "function";
+}
+
 export function assertInventoryResponseSafe(payload: unknown): void {
   const text = JSON.stringify(payload);
   if (/"value"\s*:/.test(text) || /sk-[a-zA-Z0-9]{10,}/.test(text)) {
