@@ -37,14 +37,24 @@ export function findAgentRuntimeContract(startDir = process.cwd()) {
 export function compileAgentInstructions(startDir = process.cwd(), options = {}) {
   const maxChars = Number(options.maxChars ?? 24_000);
   if (!Number.isInteger(maxChars) || maxChars < 1) throw new RangeError('agent instructions maxChars must be a positive integer');
+  // Task-appropriate loading: lightweight CLI paths (auth/status/doctor) must
+  // never compile instructions. Agent turns keep all three sources by default;
+  // callers may opt out per-source instead of silently dropping content.
+  const includeGlobal = options.includeGlobal !== false && options.globalFilename !== false;
+  const includeRuntime = options.includeRuntime !== false && options.runtimeFilename !== false;
+  const includeProject = options.includeProject !== false && options.projectFilename !== false;
 
   // The caller can explicitly disable user-global policy for isolated/hosted contexts
   // or point it at the authenticated user's chosen policy file.
-  const globalPath = options.globalFilename === null
+  const globalPath = !includeGlobal || options.globalFilename === null
     ? null
     : path.resolve(options.globalFilename || path.join(os.homedir(), AGENT_USER_GLOBAL_RULES_PATH));
-  const runtimePath = options.runtimeFilename ? path.resolve(options.runtimeFilename) : findAgentRuntimeContract(startDir);
-  const projectPath = options.projectFilename ? path.resolve(options.projectFilename) : findProjectRules(startDir);
+  const runtimePath = !includeRuntime
+    ? null
+    : (options.runtimeFilename ? path.resolve(options.runtimeFilename) : findAgentRuntimeContract(startDir));
+  const projectPath = !includeProject
+    ? null
+    : (options.projectFilename ? path.resolve(options.projectFilename) : findProjectRules(startDir));
   const descriptors = [
     { id: 'global', filename: '~/.agentsam/AGENTSAM.md', path: globalPath },
     { id: 'runtime', filename: AGENT_RUNTIME_FILENAME, path: runtimePath },
@@ -52,18 +62,35 @@ export function compileAgentInstructions(startDir = process.cwd(), options = {})
   ];
   const sections = [];
   const sources = [];
+  const omitted = [];
+  const seenHashes = new Set();
   let sourceChars = 0;
 
   for (const descriptor of descriptors) {
     if (!descriptor.path || !fs.existsSync(descriptor.path)) continue;
     const source = fs.readFileSync(descriptor.path, 'utf8');
+    const hash = sha256(source);
+    // Deduplicate identical content (e.g. global file copied into repo root).
+    // Keep the first occurrence; record the duplicate so diagnostics stay honest.
+    if (seenHashes.has(hash)) {
+      omitted.push(Object.freeze({
+        id: descriptor.id,
+        filename: descriptor.filename,
+        path: descriptor.path,
+        chars: source.length,
+        hash,
+        reason: 'duplicate_content',
+      }));
+      continue;
+    }
+    seenHashes.add(hash);
     sourceChars += source.length;
     sources.push(Object.freeze({
       id: descriptor.id,
       filename: descriptor.filename,
       path: descriptor.path,
       chars: source.length,
-      hash: sha256(source),
+      hash,
     }));
     sections.push(`<!-- agentsam:${descriptor.id}:${descriptor.filename} -->\n${source.trim()}\n`);
   }
@@ -72,15 +99,18 @@ export function compileAgentInstructions(startDir = process.cwd(), options = {})
   // Fail closed instead of trimming a global-first concatenation: truncation used
   // to silently remove the *repository's* rules from real model requests.
   if (combined.length > maxChars) {
-    const error = new RangeError(`agent_instructions_budget_exceeded:${combined.length}>${maxChars}; increase the instruction budget or shorten the source files before running a model turn`);
+    const perSource = sources.map((s) => `${s.id}=${s.chars}`).join(' ');
+    const error = new RangeError(`agent_instructions_budget_exceeded:${combined.length}>${maxChars} [${perSource}]; pass includeGlobal:false for scoped turns or increase maxChars to ${combined.length}`);
     error.code = 'AGENTSAM_INSTRUCTION_BUDGET_EXCEEDED';
     error.receipt = Object.freeze({
       required_chars: combined.length,
       budget_chars: maxChars,
       source_hash: sha256(combined),
       sources: Object.freeze([...sources]),
-      omitted: false,
+      omitted_duplicates: Object.freeze([...omitted]),
+      omitted: omitted.length > 0,
       safe_to_execute: false,
+      hint: 'Lightweight commands (auth/status/doctor/login) must not compile instructions; agent turns may set includeGlobal:false or raise maxChars to the model system budget.',
     });
     throw error;
   }
@@ -96,5 +126,6 @@ export function compileAgentInstructions(startDir = process.cwd(), options = {})
     hash: combined ? sha256(combined) : null,
     precedence: AGENT_INSTRUCTION_PRECEDENCE,
     sources: Object.freeze(sources),
+    omitted_duplicates: Object.freeze([...omitted]),
   });
 }

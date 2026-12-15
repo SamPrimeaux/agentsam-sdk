@@ -76,10 +76,14 @@ export async function studioRequest(pathname, options = {}) {
 
   const payload = await response.json().catch(() => null);
   if (response.status === 401) {
+    const via = auth?.source ? ` (credential source: ${auth.source}${auth.kind ? `/${auth.kind}` : ''})` : '';
     const message = authorityMode === 'session'
-      ? 'Your AgentSam browser session ended. Run: agentsam login'
-      : 'AgentSam rejected this credential. Check its status and scopes with agentsam api-key list.';
-    throw new StudioRequestError(message, 401, pathname);
+      ? `Your AgentSam browser session ended${via}. Run: agentsam login`
+      : `AgentSam rejected this credential${via}. Run agentsam auth inspect for the selected source, then agentsam api-key list for status/scopes. Do not rotate a machine credential for a CLI auth failure.`;
+    const error = new StudioRequestError(message, 401, pathname);
+    error.credentialSource = auth?.source || null;
+    error.credentialKind = auth?.kind || null;
+    throw error;
   }
   if (!response.ok) {
     throw new StudioRequestError(payload?.error || `AgentSam answered ${response.status}.`, response.status, pathname);

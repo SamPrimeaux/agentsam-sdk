@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import {
+  attachTerminalSession,
+  closeTerminalSession,
+  createTerminalSession,
+  getTerminalSession,
+  listTerminalSessions,
+  sweepExpiredTerminalSessions,
+  syncTerminalSession,
+} from './terminal-sessions.js';
+
+const SCHEMA_1405 = readFileSync(new URL('../migrations/1405_local_studio_terminal_schema_alignment.sql', import.meta.url), 'utf8');
+const SCHEMA_1462 = readFileSync(new URL('../migrations/1462_terminal_execution_tables_backfill.sql', import.meta.url), 'utf8');
+
+function jsonResponse(status, payload) {
+  return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } });
+}
+
+function fixture() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(`PRAGMA foreign_keys=ON;
+    CREATE TABLE accounts(id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active');
+    CREATE TABLE tenants(id TEXT PRIMARY KEY);
+    CREATE TABLE workspaces(id TEXT PRIMARY KEY,tenant_id TEXT,owner_tenant_id TEXT,default_tenant_id TEXT);
+    CREATE TABLE cloud_provider_connections (
+      id TEXT PRIMARY KEY,
+      owner_account_id TEXT REFERENCES accounts(id) ON DELETE CASCADE,
+      ownership_mode TEXT NOT NULL CHECK(ownership_mode IN ('customer_managed','platform_managed'))
+    );`);
+  sqlite.exec(SCHEMA_1405);
+  sqlite.exec(SCHEMA_1462);
+  sqlite.exec(`ALTER TABLE terminal_sessions ADD COLUMN daemon_session_id TEXT;`);
+  sqlite.exec(`INSERT INTO accounts(id,status) VALUES ('acct-owner','active'),('acct-other','active');`);
+  sqlite.exec(`INSERT INTO terminal_instances(id,account_id,name,provider,substrate,status,hostname)
+    VALUES ('tinst_imac','acct-owner','Sam iMac','local','host','ready','Sams-iMac');`);
+  sqlite.exec(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,endpoint_url,auth_mode,credential_ref,is_active,is_default)
+    VALUES ('conn_live','acct-owner','tinst_imac','iMac agentsamd','agentsamd','direct_https','https://imac.example.com','connection_token','cred-1',1,1);`);
+  sqlite.exec(`INSERT INTO terminal_connections(id,account_id,instance_id,name,runtime_adapter,transport,auth_mode,is_active)
+    VALUES ('conn_naked','acct-owner','tinst_imac','iMac unpaired','agentsamd','pairing','connection_token',0);`);
+
+  const db = {
+    prepare: (sql) => {
+      const stmt = sqlite.prepare(sql);
+      return {
+        bind: (...params) => ({
+          first: () => stmt.get(...params) || null,
+          all: () => ({ results: stmt.all(...params) }),
+          run: () => { const info = stmt.run(...params); return { meta: { changes: Number(info.changes || 0) } }; },
+        }),
+        first: () => stmt.get() || null,
+        all: () => ({ results: stmt.all() }),
+        run: (...params) => { const info = stmt.run(...params); return { meta: { changes: Number(info.changes || 0) } }; },
+      };
+    },
+  };
+  const env = { DB: db };
+  const vaultResolveImpl = async () => ({ value: 'daemon-runtime-token', source: 'vault' });
+  return { env, vaultResolveImpl };
+}
+
+function daemon(daemonId = 'pty_abc123') {
+  return async (url, init = {}) => {
+    if (init.method === 'POST' && String(url).endsWith('/v1/pty/sessions')) {
+      return jsonResponse(201, { ok: true, session: { id: daemonId, state: 'active', cwd: '/', shell: 'zsh', created_at: new Date().toISOString(), attached: false } });
+    }
+    if (String(url).includes('/v1/pty/sessions/') && (init.method || 'GET') === 'DELETE') {
+      return jsonResponse(200, { ok: true, closed: true });
+    }
+    if (String(url).includes('/v1/pty/sessions/')) {
+      return jsonResponse(200, { ok: true, session: { id: daemonId, state: 'active', cwd: '/', shell: 'zsh', attached: false } });
+    }
+    return jsonResponse(404, { ok: false, error: 'not_found' });
+  };
+}
+
+test('create stores a hashed attach token and returns the raw token once', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const result = await createTerminalSession(env, 'acct-owner',
+    { connection_id: 'conn_live', cwd: '/tmp' }, { vaultResolveImpl, daemonFetchImpl: daemon() });
+  assert.match(result.session.id, /^term_/);
+  assert.equal(result.session.daemon_session_id, 'pty_abc123');
+  assert.equal(typeof result.attach_token, 'string');
+  assert.ok(result.attach_token.length >= 32);
+  assert.ok(!('auth_token_hash' in result.session));
+  const stored = env.DB.prepare('SELECT auth_token_hash FROM terminal_sessions WHERE id=?').bind(result.session.id).first();
+  assert.notEqual(stored.auth_token_hash, result.attach_token);
+  assert.equal(stored.auth_token_hash.length, 64);
+});
+
+test('create refuses a connection with no reachable endpoint', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  await assert.rejects(
+    createTerminalSession(env, 'acct-owner', { connection_id: 'conn_naked' }, { vaultResolveImpl, daemonFetchImpl: daemon() }),
+    /machine_endpoint_required/,
+  );
+});
+
+test('create refuses a foreign connection id', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  await assert.rejects(
+    createTerminalSession(env, 'acct-other', { connection_id: 'conn_live' }, { vaultResolveImpl, daemonFetchImpl: daemon() }),
+    /agentsamd_machine_not_found/,
+  );
+});
+
+test('attach checks the token, expiry, and records the grant', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const { session, attach_token } = await createTerminalSession(env, 'acct-owner',
+    { connection_id: 'conn_live' }, { vaultResolveImpl, daemonFetchImpl: daemon() });
+  const attached = await attachTerminalSession(env, 'acct-owner', session.id, attach_token);
+  assert.equal(attached.ok, true);
+  assert.equal(attached.daemon_session_id, 'pty_abc123');
+  await assert.rejects(attachTerminalSession(env, 'acct-owner', session.id, 'wrong-token'), /terminal_session_forbidden/);
+  const row = await getTerminalSession(env, 'acct-owner', session.id);
+  assert.ok(Number(row.last_attached_at) > 0);
+});
+
+test('attach rejects an expired session and marks it', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const { session, attach_token } = await createTerminalSession(env, 'acct-owner',
+    { connection_id: 'conn_live', ttl_seconds: 60 }, { vaultResolveImpl, daemonFetchImpl: daemon() });
+  await assert.rejects(
+    attachTerminalSession(env, 'acct-owner', session.id, attach_token, { now: Date.now() / 1000 + 3600 }),
+    /terminal_session_expired/,
+  );
+  const row = await getTerminalSession(env, 'acct-owner', session.id);
+  assert.equal(row.status, 'expired');
+});
+
+test('close deletes the daemon session and records the reason', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const { session, attach_token } = await createTerminalSession(env, 'acct-owner',
+    { connection_id: 'conn_live' }, { vaultResolveImpl, daemonFetchImpl: daemon(), now: 1_700_000_000 });
+  void attach_token;
+  const closed = await closeTerminalSession(env, 'acct-owner', session.id, { reason: 'user_closed' }, { vaultResolveImpl, daemonFetchImpl: daemon() });
+  assert.equal(closed.session.status, 'closed');
+  assert.equal(closed.session.close_reason, 'user_closed');
+  assert.equal(closed.daemon_closed, true);
+  await assert.rejects(attachTerminalSession(env, 'acct-owner', session.id, 'x'), /terminal_session_closed/);
+});
+
+test('close records daemon_restarted when the daemon lost the session', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const goneDaemon = async (url, init = {}) => {
+    if ((init.method || 'GET') === 'DELETE') return jsonResponse(404, { ok: false, error: 'pty_session_not_found' });
+    return daemon()(url, init);
+  };
+  const { session } = await createTerminalSession(env, 'acct-owner',
+    { connection_id: 'conn_live' }, { vaultResolveImpl, daemonFetchImpl: daemon() });
+  const closed = await closeTerminalSession(env, 'acct-owner', session.id, {}, { vaultResolveImpl, daemonFetchImpl: goneDaemon });
+  assert.equal(closed.session.close_reason, 'daemon_restarted');
+  assert.equal(closed.daemon_closed, false);
+});
+
+test('sync closes the row when the daemon session is gone', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  const { session } = await createTerminalSession(env, 'acct-owner',
+    { connection_id: 'conn_live' }, { vaultResolveImpl, daemonFetchImpl: daemon() });
+  const goneDaemon = async () => jsonResponse(404, { ok: false, error: 'pty_session_not_found' });
+  const synced = await syncTerminalSession(env, 'acct-owner', session.id, { vaultResolveImpl, daemonFetchImpl: goneDaemon });
+  assert.equal(synced.session.status, 'closed');
+  assert.equal(synced.note, 'daemon_session_gone');
+});
+
+test('list filters by connection and sweep expires stale rows', async () => {
+  const { env, vaultResolveImpl } = fixture();
+  await createTerminalSession(env, 'acct-owner', { connection_id: 'conn_live', ttl_seconds: 60 }, { vaultResolveImpl, daemonFetchImpl: daemon(), now: 1_700_000_000 });
+  await createTerminalSession(env, 'acct-owner', { connection_id: 'conn_live', ttl_seconds: 3600 }, { vaultResolveImpl, daemonFetchImpl: daemon('pty_other'), now: 1_700_000_000 });
+  const all = await listTerminalSessions(env, 'acct-owner', {});
+  assert.equal(all.length, 2);
+  const swept = await sweepExpiredTerminalSessions(env, { now: 1_700_000_000 + 120 });
+  assert.equal(swept.expired, 1);
+  const remaining = await listTerminalSessions(env, 'acct-owner', { status: 'active' });
+  assert.equal(remaining.length, 1);
+  assert.equal(remaining[0].daemon_session_id, 'pty_other');
+});
