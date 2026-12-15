@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArtifactsSurface } from "@inneranimalmedia/agentsam-work/frontend";
 import type { WorkArtifact, WorkSnapshot } from "@inneranimalmedia/agentsam-work/contracts";
 import type { SideTab } from "@inneranimalmedia/agentsam-local-shared";
-import { sharedLiveWorkHost } from "@/components/work/LocalStudioWorkPage";
+import { sharedLiveWorkHost } from "@/components/work/work-host";
 import { startArtifactCreation, openLibraryArtifact } from "@/lib/work/artifact-launcher";
 
 /**

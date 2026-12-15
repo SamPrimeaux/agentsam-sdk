@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { sharedLiveWorkHost } from '@/components/work/work-host';
 
 /**
  * Project selection uses the very same WorkHost as /admin/projects.
@@ -35,8 +36,7 @@ export function ProjectPicker({ chatId, showTrigger = true }: { chatId: string; 
     let cancelled = false;
     setLoading(true);
     setError('');
-    void import('@/components/work/LocalStudioWorkPage')
-      .then(({ sharedLiveWorkHost }) => sharedLiveWorkHost().snapshot({ surface: 'projects' }))
+    void Promise.resolve().then(()=> sharedLiveWorkHost().snapshot({ surface: 'projects' }))
       .then((snapshot) => { if (!cancelled) setProjects(snapshot.projects); })
       .catch((cause: unknown) => {
         if (!cancelled) setError(cause instanceof Error ? cause.message : 'Could not load projects');
@@ -50,7 +50,6 @@ export function ProjectPicker({ chatId, showTrigger = true }: { chatId: string; 
     setBusy(true);
     setError('');
     try {
-      const { sharedLiveWorkHost } = await import('@/components/work/LocalStudioWorkPage');
       const host = sharedLiveWorkHost();
       if (!host.assignProjectChat) throw new Error('Project chat linking is unavailable');
       await host.assignProjectChat(chatId, id);
@@ -71,7 +70,6 @@ export function ProjectPicker({ chatId, showTrigger = true }: { chatId: string; 
     setBusy(true);
     setError('');
     try {
-      const { sharedLiveWorkHost } = await import('@/components/work/LocalStudioWorkPage');
       const host = sharedLiveWorkHost();
       if (!host.createProject || !host.assignProjectChat) throw new Error('Project creation is unavailable');
       const project = await host.createProject({ name: title });
