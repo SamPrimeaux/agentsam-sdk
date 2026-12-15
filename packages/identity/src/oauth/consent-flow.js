@@ -118,11 +118,18 @@ export function createConsentFlow({
       signedInEmail: who.user.email || null,
       authorizedAccount: accountId,
     });
+    const scriptNonce = b64url(crypto.getRandomValues(new Uint8Array(18)));
     return {
       response: html(
-        renderOAuthConsentHtml(view, { action: consentPath, authorizationId: ticket, csrfToken: await csrfFor(who.sessionId, ticket) }),
+        renderOAuthConsentHtml(view, {
+          action: consentPath,
+          authorizationId: ticket,
+          csrfToken: await csrfFor(who.sessionId, ticket),
+          scriptNonce,
+        }),
         200,
         consentFormAction(validated.redirectUri, issuer),
+        scriptNonce,
       ),
     };
   }
