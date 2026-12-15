@@ -465,8 +465,8 @@ test('RC terminal execution reuses the pre-authorized terminal_jobs row', async 
   });
   const result = await handlers['terminal.execute']({
     tool: { handler_config: { execution_lane: 'local' } },
-    args: { connection_id: connection.id, command: 'pwd', cwd: '/Users/samprimeaux/agentsam-sdk', job_id: jobId },
-    context: { accountId: ACCOUNT, toolCallId: 'atcl_preapproved' },
+    args: { connection_id: connection.id, command: 'pwd', cwd: '/Users/samprimeaux/agentsam-sdk' },
+    context: { accountId: ACCOUNT, toolCallId: 'atcl_preapproved', terminalJobId: jobId },
   });
   assert.equal(result.job_id, jobId);
   assert.equal(state.jobs.size, 1, 'the approved job is reused rather than inserting a second row');
@@ -487,8 +487,8 @@ test('RC terminal execution rejects a pre-authorized job bound to another connec
   });
   await assert.rejects(() => handlers['terminal.execute']({
     tool: { handler_config: { execution_lane: 'local' } },
-    args: { connection_id: connection.id, command: 'pwd', job_id: jobId },
-    context: { accountId: ACCOUNT, toolCallId: 'atcl_preapproved' },
+    args: { connection_id: connection.id, command: 'pwd' },
+    context: { accountId: ACCOUNT, toolCallId: 'atcl_preapproved', terminalJobId: jobId },
   }), { code: 'terminal_job_not_claimed' });
   assert.equal(state.calls.filter((call) => call.kind === 'execute').length, 0);
 });
