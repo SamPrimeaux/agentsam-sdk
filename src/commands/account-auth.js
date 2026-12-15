@@ -55,7 +55,7 @@ export async function promptLoginProvider(options = {}) {
 }
 
 export async function runLogin(argv = [], options = {}) {
-  const allowed = new Set(['--json', '--provider', '--iam', '--google', '--github', '--cloudflare', '--host']);
+  const allowed = new Set(['--json', '--provider', '--iam', '--service', '--google', '--github', '--cloudflare', '--host']);
   const unknown = argv.filter((arg) => {
     if (allowed.has(arg)) return false;
     if (arg.startsWith('--provider=') || arg.startsWith('--host=')) return false;
