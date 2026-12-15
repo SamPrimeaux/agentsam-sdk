@@ -289,6 +289,9 @@ test('OAuth connects approved tools only after PKCE, owner, scope, and endpoint 
   });
   const runtimeResult=await runtime.execute('brand.get_context',{}, {accountId});
   assert.deepEqual(runtimeResult,{ok:true,tool:'brand.get_context'});
+  const toolHealth=sqlite.prepare(`SELECT check_kind,check_source,status FROM agentsam_plugin_health_checks
+    WHERE plugin_id=? AND account_id=? ORDER BY started_at DESC LIMIT 1`).get(pluginId,accountId);
+  assert.deepEqual({...toolHealth},{check_kind:'tool_execution',check_source:'tool_call',status:'healthy'});
 
   assert.ok(calls.some(c=>c.href===endpoint&&JSON.parse(c.init.body).method==='tools/call'));
   assert.ok(calls.filter(c=>c.href.includes('/oauth/')||c.href===endpoint).every(c=>c.init.redirect==='manual'));
