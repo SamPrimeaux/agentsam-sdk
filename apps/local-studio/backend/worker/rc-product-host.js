@@ -15,7 +15,7 @@ import { createHostedIssuerVaultStore } from './issuer-vault-store.js';
 import { createIssuerKeyManager } from '../../../../packages/identity/src/oauth/issuer-keys.js';
 import { deriveVaultPurposeKey } from '../../../../packages/agentsam-vault/src/crypto/aes-gcm.js';
 import { createRcRuntimeBindings } from './terminal-runtime-host.js';
-import { createRcTerminalBinding } from './terminal-tool-authorization.js';
+import { createRcMachineToolBinding } from './terminal-tool-authorization.js';
 import { resolveStudioAccountIdForUser } from './studio-session.js';
 
 const CONFIG = Object.freeze(appManifest.integrations?.mcp?.oauth || {});
@@ -114,8 +114,9 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
     },
     connectionStore: bindings.connectionStore,
     credentialResolver: bindings.credentialResolver,
-    // rc.terminal.run executes the registered terminal tool through the shared executor.
-    terminal: createRcTerminalBinding(env),
+    // Terminal and filesystem calls share the registered tool executor, approval queue,
+    // terminal job lifecycle and execution ledger. No standalone RC execution fallback.
+    machineTools: ({ runtime }) => createRcMachineToolBinding(env, runtime),
     company: { name: 'AgentSam', logoUrl: origin + '/favicon.svg' },
     resourceView: async ({ audience }) => {
       const resource = await env.DB.prepare(

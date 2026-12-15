@@ -368,7 +368,7 @@ test('credential-backed terminal connections fail closed when their account Vaul
 test('AgentSam RC lists only agentsamd machines and never exposes legacy adapters', async () => {
   const legacy = { ...connection, id: 'conn_legacy', name: 'Legacy ExecOS', runtime_adapter: 'execos_legacy' };
   const state = makeEnv({ connections: [connection, legacy] });
-  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
   const machines = await handlers['terminal.machine.list']({ context: { accountId: ACCOUNT } });
   assert.deepEqual(machines.map((machine) => machine.connectionId), ['conn_local']);
   await assert.rejects(
@@ -379,7 +379,7 @@ test('AgentSam RC lists only agentsamd machines and never exposes legacy adapter
 
 test('AgentSam RC reuses canonical terminal.execute and restricts it to agentsamd connections', async () => {
   const state = makeEnv();
-  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
   assert.equal(handlers['terminal.machine.execute'], undefined);
   assert.equal(handlers['terminal.machine.operation'], undefined);
   assert.equal(handlers['terminal.machine.output.get'], undefined);
@@ -394,7 +394,7 @@ test('AgentSam RC reuses canonical terminal.execute and restricts it to agentsam
 
   const legacy = { ...connection, id: 'conn_legacy', runtime_adapter: 'execos_legacy' };
   const legacyState = makeEnv({ connections: [legacy] });
-  const legacyHandlers = createTerminalRuntimeHandlers(legacyState.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  const legacyHandlers = createTerminalRuntimeHandlers(legacyState.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
   await assert.rejects(
     legacyHandlers['terminal.execute']({
       tool: { handler_config: { execution_lane: 'local' } },
@@ -415,7 +415,7 @@ test('retired relay connections cannot execute or substitute a different machine
     health_status: 'healthy',
   };
   const state = makeEnv({ connections: [relayConnection] });
-  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
   await assert.rejects(handlers['terminal.execute']({
     tool: { handler_config: { execution_lane: 'local' } },
     args: { connection_id: 'conn_local', command: 'pwd' },
@@ -427,7 +427,7 @@ test('retired relay connections cannot execute or substitute a different machine
 
 test('AgentSam RC reuses terminal.output.get and excludes legacy jobs', async () => {
   const state = makeEnv();
-  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
   const executed = await handlers['terminal.execute']({
     tool: { handler_config: { execution_lane: 'local' } },
     args: { connection_id: 'conn_local', command: 'pwd' },
@@ -445,11 +445,52 @@ test('AgentSam RC reuses terminal.output.get and excludes legacy jobs', async ()
   legacyState.jobs.set('tjob_legacy_0001', {
     id: 'tjob_legacy_0001', account_id: ACCOUNT, connection_id: 'conn_local', output_artifact_ref: null,
   });
-  const legacyHandlers = createTerminalRuntimeHandlers(legacyState.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  const legacyHandlers = createTerminalRuntimeHandlers(legacyState.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
   await assert.rejects(
     legacyHandlers['terminal.output.get']({ args: { job_id: 'tjob_legacy_0001' }, context: { accountId: ACCOUNT } }),
     { code: 'terminal_job_not_found' },
   );
+});
+
+test('RC terminal execution reuses the pre-authorized terminal_jobs row', async () => {
+  const state = makeEnv();
+  const jobId = 'tjob_preapproved';
+  state.jobs.set(jobId, {
+    id: jobId, account_id: ACCOUNT, instance_id: connection.instance_id,
+    connection_id: connection.id, tool_call_id: 'atcl_preapproved', status: 'running',
+    cwd: '/Users/samprimeaux/agentsam-sdk', timeout_ms: 20000, idempotency_key: 'atcl_preapproved',
+  });
+  const handlers = createTerminalRuntimeHandlers(state.env, {
+    accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true,
+  });
+  const result = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { connection_id: connection.id, command: 'pwd', cwd: '/Users/samprimeaux/agentsam-sdk' },
+    context: { accountId: ACCOUNT, toolCallId: 'atcl_preapproved', terminalJobId: jobId },
+  });
+  assert.equal(result.job_id, jobId);
+  assert.equal(state.jobs.size, 1, 'the approved job is reused rather than inserting a second row');
+  assert.equal(state.jobs.get(jobId).status, 'completed');
+  assert.equal(state.calls.filter((call) => call.kind === 'execute').length, 1);
+});
+
+test('RC terminal execution rejects a pre-authorized job bound to another connection', async () => {
+  const other = { ...connection, id: 'conn_other', instance_id: 'instance_other' };
+  const state = makeEnv({ connections: [connection, other] });
+  const jobId = 'tjob_wrong_connection';
+  state.jobs.set(jobId, {
+    id: jobId, account_id: ACCOUNT, instance_id: other.instance_id,
+    connection_id: other.id, tool_call_id: 'atcl_preapproved', status: 'running',
+  });
+  const handlers = createTerminalRuntimeHandlers(state.env, {
+    accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true,
+  });
+  await assert.rejects(() => handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { connection_id: connection.id, command: 'pwd' },
+    context: { accountId: ACCOUNT, toolCallId: 'atcl_preapproved', terminalJobId: jobId },
+  }), { code: 'terminal_job_not_claimed' });
+  assert.equal(state.calls.filter((call) => call.kind === 'execute').length, 0);
 });
 
 test('RC routes each lane to its account-owned target and binds the sandbox resource', async () => {
@@ -486,7 +527,7 @@ test('RC routes each lane to its account-owned target and binds the sandbox reso
       return Response.json({ exit_code: 0, stdout: 'daemon stdout' });
     },
   });
-  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsamrc-mcp' });
+  const handlers = createTerminalRuntimeHandlers(state.env, { accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true });
   const run = (lane, id) => handlers['terminal.execute']({
     tool: { handler_config: { execution_lane: lane } },
     args: { connection_id: id, command: 'pwd', sandbox_id: 'ignored-caller-supplied-id' },
