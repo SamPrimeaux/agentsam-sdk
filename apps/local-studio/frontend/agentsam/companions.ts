@@ -165,12 +165,17 @@ function builtIn(
     state,
     `${base}/animations/${id}-${options.stateFiles?.[state] || state}.png`,
   ])) as Record<CompanionState, string>;
+  const workstation = id === 'geaux' ? base + '/workstation/v4' : null;
+  if (workstation) {
+    states.idle = workstation + '/geaux-idle.png';
+    states.working = workstation + '/geaux-working.png';
+  }
   return {
     id, name, animal, role, description, builtIn: true,
     status: 'production-review-candidate', selectable: true, artworkStatus: 'runtime-ready',
     habitatIds: options.habitatIds || ['founding-family'], capabilities: options.capabilities || [],
     avatarUrl: `${base}/avatars/${id}-avatar-128.png`,
-    portraitUrl: `${base}/avatars/${id}-portrait-256.png`,
+    portraitUrl: workstation ? workstation + '/avatar.png' : `${base}/avatars/${id}-portrait-256.png`,
     states,
     sourcePackage,
     ...(options.version ? { version: options.version } : {}),
