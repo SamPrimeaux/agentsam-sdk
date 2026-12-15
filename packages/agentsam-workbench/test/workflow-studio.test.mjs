@@ -135,6 +135,13 @@ test('workflow editor is exported as a host-mounted UI package surface', () => {
   assert.match(source, /Clear profile and use workflow runtime/);
   assert.doesNotMatch(source, /No agent profiles were supplied by the host/);
   assert.match(source, /host\?\.run/);
+  assert.match(source, /canRunPermission/);
+  assert.match(source, /host\?\.getRun/);
+  assert.match(source, /host\?\.controlRun/);
+  assert.match(source, /host\?\.decideApproval/);
+  assert.match(source, /pendingApproval/);
+  assert.match(source, /onDecision/);
+  assert.match(source, /run\.steps/);
   assert.match(source, /onInsertEdge/);
   assert.match(source, /insertEdgeIndex/);
   assert.match(source, /as-wf-edge-insert/);

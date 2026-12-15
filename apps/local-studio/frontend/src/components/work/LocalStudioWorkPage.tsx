@@ -17,7 +17,7 @@ import "@inneranimalmedia/agentsam-workbench/knowledge/autorag-workflow.css";
 import { localStudioAutoRagHost } from "@/lib/knowledge/autorag-host";
 import { getDesktopWorkspaceContext } from "@/lib/desktop/tauri";
 import type { WorkHost, WorkSurfaceId, WorkProject, WorkProjectApp, WorkArtifact, WorkSnapshot, WorkWorkflowSummary, WorkflowProjectHost } from "@inneranimalmedia/agentsam-work/contracts";
-import type { WorkflowGraph, WorkflowRunSummary, WorkflowStudioHost, WorkflowValidationResult } from "@inneranimalmedia/agentsam-workbench/workflows";
+import type { WorkflowActionCatalog, WorkflowGraph, WorkflowRunControl, WorkflowRunSummary, WorkflowStudioHost, WorkflowValidationResult } from "@inneranimalmedia/agentsam-workbench/workflows";
 import "@inneranimalmedia/agentsam-work/theme.css";
 
 /** Work reads from the live account-owned HTTP or desktop host. */
@@ -275,6 +275,22 @@ function createWorkflowProjectHost(): WorkflowProjectHost {
     return graph;
   };
 
+  const actionCatalog = async (accountId: string): Promise<WorkflowActionCatalog> => {
+    const result = await workflowApi<{
+      actionCatalog?: WorkflowActionCatalog;
+      permissions?: { canEdit?: boolean; canRun?: boolean; canApprove?: boolean; canManageGrants?: boolean };
+    }>(accountId, "/api/work/workflows/context");
+    return {
+      ...(result.actionCatalog || { available: false, capabilities: [], tools: [] }),
+      permissions: {
+        canEdit: result.permissions?.canEdit === true,
+        canRun: result.permissions?.canRun === true,
+        canApprove: result.permissions?.canApprove === true,
+        canManageGrants: result.permissions?.canManageGrants === true,
+      },
+    };
+  };
+
   const editor = (accountId: string): WorkflowStudioHost => ({
     saveDraft: graph => workflowApi<WorkflowGraph>(accountId, "/api/work/workflows", { method: "PUT", body: graph }),
     validate: async graph => {
@@ -297,6 +313,21 @@ function createWorkflowProjectHost(): WorkflowProjectHost {
       if (!result.graph) throw new Error("The workflow publish operation returned no saved graph.");
       return result.graph;
     },
+    getRun: async (graph, runId) => {
+      const result = await workflowApi<{ run?: WorkflowRunSummary }>(accountId, `/api/work/workflows/${encodeURIComponent(graph.id)}/runs/${encodeURIComponent(runId)}`);
+      if (!result.run) throw new Error("The workflow run receipt was not returned.");
+      return result.run;
+    },
+    controlRun: async (graph, runId, control: WorkflowRunControl) => {
+      const result = await workflowApi<{ run?: WorkflowRunSummary }>(accountId, `/api/work/workflows/${encodeURIComponent(graph.id)}/runs/${encodeURIComponent(runId)}/${control}`, { method: "POST", body: {} });
+      if (!result.run) throw new Error("The workflow control did not return a run receipt.");
+      return result.run;
+    },
+    decideApproval: async (graph, runId, approvalId, decision, note) => {
+      const result = await workflowApi<{ run?: WorkflowRunSummary }>(accountId, `/api/work/workflows/${encodeURIComponent(graph.id)}/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`, { method: "POST", body: { decision, ...(note ? { note } : {}) } });
+      if (!result.run) throw new Error("The approval decision did not return a run receipt.");
+      return result.run;
+    },
     run: async (graph, input = {}) => {
       const runInput = { ...input };
       if (graph.workflowKey === "project.catch_up" && graph.projectId && !runInput.project_id) runInput.project_id = graph.projectId;
@@ -311,7 +342,7 @@ function createWorkflowProjectHost(): WorkflowProjectHost {
   });
 
   return {
-    list, create, load, editor,
+    list, create, load, editor, actionCatalog,
     run: async (graph, accountId) => {
       const host = editor(accountId);
       if (!host.run) throw new Error("Workflow execution is not available in this workspace.");

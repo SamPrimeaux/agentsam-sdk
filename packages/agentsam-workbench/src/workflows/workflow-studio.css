@@ -589,3 +589,23 @@
   outline: 2px solid var(--as-wf-accent);
   outline-offset: 3px;
 }
+
+
+/* Live execution controls and durable approval receipts. */
+.as-wf-run-panel__head-actions,
+.as-wf-run-panel__controls,
+.as-wf-run-approval__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.as-wf-run-action { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 26px; padding: 4px 8px; border: 1px solid var(--as-wf-border); border-radius: 6px; background: var(--as-wf-panel); color: var(--as-wf-text); font-size: 10px; cursor: pointer; }
+.as-wf-run-action:disabled { opacity: .5; cursor: not-allowed; }
+.as-wf-run-action--approve { border-color: var(--as-wf-success); color: var(--as-wf-success); }
+.as-wf-run-action--reject { border-color: var(--as-wf-danger); color: var(--as-wf-danger); }
+.as-wf-run-panel__controls { padding: 0 12px 8px; }
+.as-wf-run-approval { display: grid; gap: 8px; margin: 0 12px 9px; padding: 10px; border: 1px solid var(--as-wf-warning); border-radius: 8px; background: var(--as-wf-panel); }
+.as-wf-run-approval > div:first-child { display: grid; gap: 4px; }
+.as-wf-run-approval strong { font-size: 12px; }
+.as-wf-run-approval p { margin: 0; font-size: 11px; }
+.as-wf-run-approval small { color: var(--as-wf-muted); font-size: 10px; }
+.as-wf-run-output { margin: 0 12px 9px; font-size: 10px; }
+.as-wf-run-output summary { cursor: pointer; color: var(--as-wf-muted); }
+.as-wf-run-output pre { max-height: 180px; overflow: auto; padding: 8px; border-radius: 6px; background: var(--as-wf-panel); font-size: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.as-wf-run-empty { margin: 0; padding: 0 12px 10px; color: var(--as-wf-muted); font-size: 10px; }

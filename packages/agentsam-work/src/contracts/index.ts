@@ -1,4 +1,4 @@
-import type { WorkflowGraph, WorkflowRunSummary, WorkflowStudioHost } from "@inneranimalmedia/agentsam-workbench/workflows";
+import type { WorkflowActionCatalog, WorkflowGraph, WorkflowRunSummary, WorkflowStudioHost } from "@inneranimalmedia/agentsam-workbench/workflows";
 export type WorkSurfaceId =
   | "calendar"
   | "tickets"
@@ -407,6 +407,7 @@ export type WorkflowProjectHost = {
   create: (projectId: string, accountId: string, projectName: string) => Promise<WorkflowGraph>;
   load: (workflowId: string, projectId: string, accountId: string) => Promise<WorkflowGraph>;
   editor: (accountId: string) => WorkflowStudioHost;
+  actionCatalog?: (accountId: string) => Promise<WorkflowActionCatalog>;
   run: (graph: WorkflowGraph, accountId: string) => Promise<WorkflowRunSummary>;
 };
 

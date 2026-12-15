@@ -423,7 +423,7 @@ export async function handleWorkflowCanvasRequest(request, env, actorId, workflo
       try { actionCatalog = await listWorkflowActionCatalog(env, scope.account.accountId, workflowActionOptions); }
       catch { actionCatalog = { available: false, tools: [], capabilities: [], error: 'The account tool registry is unavailable.' }; }
     }
-    return json({ accounts: scope.accounts, accountId: scope.account?.accountId || null, actionCatalog });
+    return json({ accounts: scope.accounts, accountId: scope.account?.accountId || null, permissions: scope.account ? { canEdit: canEditWorkflow(scope.account.role), canRun: canRunWorkflow(scope.account.role), canApprove: canManageWorkflowGrants(scope.account.role), canManageGrants: canManageWorkflowGrants(scope.account.role) } : { canEdit: false, canRun: false, canApprove: false, canManageGrants: false }, actionCatalog });
   }
   if (!scope.account) return json({ ok: false, error: "Choose an account to continue." }, 409);
   const { accountId, role } = scope.account;
