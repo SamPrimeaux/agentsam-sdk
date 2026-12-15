@@ -84,7 +84,7 @@ async function fixture(redirectUri) {
   })) authorizeUrl.searchParams.set(key, value);
 
   const { response } = await flow.authorizeInteraction(new Request(authorizeUrl), validated);
-  const html = await response.text();
+  const html = await response.clone().text();
   const authorizationId = html.match(/name="authorization_id" value="([^"]+)"/)?.[1];
   const csrfToken = html.match(/name="csrf_token" value="([^"]+)"/)?.[1];
   assert.ok(authorizationId, 'consent ticket is rendered');
