@@ -8,6 +8,7 @@ import { createLocalStudioPluginRuntime } from '../backend/worker/plugin-registr
 import { resolveManifestRouteNamespace } from '../backend/worker/manifest-route-namespace.js';
 import { mintStudioCredential } from '../backend/worker/agentsam-credentials-mint.js';
 import { migrationEngine } from './migration-plan.mjs';
+import { createRcTerminalBinding, resolveAuthorizedTerminalTool } from '../backend/worker/terminal-tool-authorization.js';
 
 const ORIGIN = 'https://studio.customer.example';
 const APP_MANIFEST = JSON.parse(readFileSync(new URL('../agentsam.app.json', import.meta.url), 'utf8'));
@@ -716,4 +717,41 @@ test('Remote Control, terminal runtime, and Google Cloud registry migrations are
     const sql = readFileSync(new URL('../backend/migrations/' + file, import.meta.url), 'utf8');
     assert.equal(migrationEngine(sql), 'd1', file + ' must not run against the Postgres migration target');
   }
+});
+
+test('hosted RC terminal binding resolves the registered terminal tool and takes approval only from the consented grant', async () => {
+  const { sqlite, env } = fixture();
+  sqlite.prepare(`UPDATE agentsam_tools SET handler_key='terminal.execute', requires_approval=1,
+    handler_config='{"execution_lane":"local"}' WHERE id='ast_terminal_local'`).run();
+  sqlite.prepare(`UPDATE agentsam_account_policy SET max_tool_risk='high' WHERE account_id=?`).run(A);
+  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
+    VALUES ('allow_terminal_a',?,'','agentsam_terminal_local',1,1,'allow','user')`).run(A);
+
+  const resolved = await resolveAuthorizedTerminalTool(env, A, 'local', { prefix: 'rc' });
+  assert.equal(resolved.tool.tool_key, 'agentsam_terminal_local');
+  assert.deepEqual(resolved.requiredCapabilities, ['terminal.execute']);
+  await assert.rejects(resolveAuthorizedTerminalTool(env, A, 'gpu', { prefix: 'rc' }), { code: 'rc_terminal_lane_invalid' });
+  await assert.rejects(resolveAuthorizedTerminalTool(env, B, 'local', { prefix: 'rc' }), (e) => /^rc_terminal_(tool_unavailable|policy_denied)$/.test(e.code),
+    'an account whose policy does not allow the terminal tool cannot run it');
+
+  const binding = createRcTerminalBinding(env);
+  const connection = { id: 'conn_local', lane: 'local' };
+  const full = { account_id: A, client_id: 'client_rc', scopes: ['terminal.read', 'terminal.execute'] };
+  const bound = await binding.resolve({ accountId: A, principal: full, connection });
+  assert.equal(bound.tool.id, 'ast_terminal_local');
+  assert.equal(bound.db, env.DB, 'the shared executor writes the existing tool-call ledger');
+  assert.equal(bound.context.sourceClient, 'agentsamrc-mcp');
+  assert.equal(typeof bound.dispatch, 'function', 'dispatch is the canonical terminal.execute handler');
+  const call = { tool: bound.tool, context: { accountId: A } };
+  assert.equal(bound.authorizeTool(call), true);
+  assert.equal(bound.requireApproval(call), true);
+  assert.equal(bound.requireApproval({ tool: bound.tool, context: { accountId: B } }), false, 'another account is never approved');
+  assert.equal(bound.requireApproval({ tool: { id: 'ast_echo' }, context: { accountId: A } }), false, 'approval covers only the resolved tool');
+
+  const readOnly = await binding.resolve({ accountId: A, principal: { ...full, scopes: ['terminal.read'] }, connection });
+  assert.equal(readOnly.authorizeTool(call), false);
+  assert.equal(readOnly.requireApproval(call), false, 'no consented terminal.execute, no approval');
+  const noClient = await binding.resolve({ accountId: A, principal: { ...full, client_id: '' }, connection });
+  assert.equal(noClient.requireApproval(call), false);
+  await assert.rejects(binding.resolve({ accountId: A, principal: { ...full, account_id: B }, connection }), { code: 'account_context_mismatch' });
 });
