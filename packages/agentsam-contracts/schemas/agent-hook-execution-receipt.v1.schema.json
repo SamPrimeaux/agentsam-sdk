@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.inneranimalmedia.com/packages/agentsam-contracts/v1/agent-hook-execution-receipt.v1.schema.json",
+  "title": "AgentHookExecutionReceipt",
+  "description": "Normalized durable receipt for a hook invocation. Callback runtime diagnostics are projected without input/output values or native exception messages.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "executionId", "hookKey", "eventId", "status", "startedAt"],
+  "properties": {
+    "schema": { "const": "agentsam.hook-execution-receipt.v1" },
+    "executionId": { "type": "string", "minLength": 1 },
+    "hookKey": { "type": "string", "minLength": 1 },
+    "eventId": { "type": "string", "minLength": 1 },
+    "status": { "enum": ["queued", "running", "completed", "failed", "cancelled"] },
+    "startedAt": { "type": "number", "minimum": 0 },
+    "completedAt": { "type": "number", "minimum": 0 },
+    "durationMs": { "type": "number", "minimum": 0 },
+    "actionExecutionIds": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" },
+        "failureClass": { "type": "string" },
+        "retryable": { "type": "boolean" }
+      }
+    },
+    "metadata": { "type": "object" }
+  }
+}

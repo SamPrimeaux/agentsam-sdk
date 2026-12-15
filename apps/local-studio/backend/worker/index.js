@@ -1828,7 +1828,9 @@ export default {
     }
     if (isStudioHooks) {
       try {
-        return await handleStudioHooks(request,env,await sessionUser());
+        const userId=await sessionUser();
+        const accountId=await sessionAccount();
+        return await handleStudioHooks(request,env,{accountId,userId});
       } catch(error) {
         console.warn('studio_hooks_error',String(error?.message||error).slice(0,150));
         return json({ok:false,error:'hooks_unavailable'},503);

@@ -1,3 +1,8 @@
+import type {
+  AgentHookDefinition,
+  AgentHookExecutionReceipt,
+} from '@inneranimalmedia/agentsam-contracts/hooks';
+
 export type HookEvent =
   | 'session_start' | 'session_end'
   | 'user_prompt_submitted' | 'user_prompt_transformed'
@@ -207,3 +212,26 @@ export interface SubagentHookRunOptions {
 }
 export function runWithSubagentHooks(options: SubagentHookRunOptions): Promise<unknown>;
 export function createAgentCapabilityAdapter(options: Record<string, unknown>): CapabilityAdapter;
+
+
+export interface AgentHookDefinitionHandlerContext {
+  definition: AgentHookDefinition;
+  eventKey: string;
+  envelope: HookEnvelope;
+}
+export interface AgentHookDefinitionRegistrationOptions {
+  runtimeEvent?: HookEvent | string;
+  id?: string;
+  matches?: (envelope: HookEnvelope) => boolean | Promise<boolean>;
+}
+export function registerAgentHookDefinition(
+  runtime: HookRuntime,
+  definition: AgentHookDefinition,
+  handler: (context: AgentHookDefinitionHandlerContext) => HookOutput | null | undefined | Promise<HookOutput | null | undefined>,
+  options?: AgentHookDefinitionRegistrationOptions,
+): HookRuntime;
+export function toAgentHookExecutionReceipt(
+  definition: AgentHookDefinition,
+  callbackReceipt: HookReceipt,
+  options: { executionId: string; eventId: string; actionExecutionIds?: string[]; metadata?: Record<string, unknown> },
+): AgentHookExecutionReceipt;

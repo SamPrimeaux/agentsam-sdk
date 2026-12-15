@@ -380,7 +380,7 @@ export async function handleWorkflowRuntimeRequest(request, env, accountId, load
 async function startWorkflowFromHook(env, args, loadGraph) {
   const db = env.DB;
   const hook = args.hook;
-  const actorId = String(args.invocation?.metadata?.user_id || hook.userId || '');
+  const actorId = String(args.invocation?.metadata?.actor_id || args.invocation?.metadata?.user_id || '');
   const workflowId = String(hook.workflowId || '');
   if (!actorId || !workflowId) throw new Error('hook_workflow_target_required');
   const parentMetadata = args.metadata && typeof args.metadata === 'object' ? args.metadata : {};
@@ -391,7 +391,7 @@ async function startWorkflowFromHook(env, args, loadGraph) {
   const target = await db.prepare(`SELECT w.id,w.account_id,w.revision,w.lifecycle
     FROM agentsam_workflows w WHERE w.id=? AND w.scope_type='account' AND w.lifecycle='active' LIMIT 1`)
     .bind(workflowId).first();
-  if (!target) throw new Error('hook_workflow_not_available_to_actor');
+  if (!target || !hook.accountId || String(target.account_id) !== String(hook.accountId)) throw new Error('hook_workflow_not_available_to_actor');
   const membership = await workflowMembership(db, actorId, target.account_id);
   if (!membership || !canRunWorkflow(membership.role)) throw new Error('hook_workflow_not_available_to_actor');
   const graph = await loadGraph(db, target.account_id, workflowId);
@@ -447,18 +447,19 @@ async function startWorkflowFromHook(env, args, loadGraph) {
 }
 
 async function dispatchWorkflowHooks(env, step, context, eventType, trigger, payload, loadGraph) {
-  if (!context?.actorId) return;
+  if (!context?.accountId) return;
   const metadata = context.runMetadata || {};
   await step.do(`Dispatch ${eventType} hooks`, async () => {
     try {
       return await dispatchStudioHookEvent(env, {
-        userId: context.actorId,
+        accountId: context.accountId,
+        actorUserId: context.actorId,
         trigger,
         eventType,
         eventId: `${context.runId}:${eventType}`,
         workflowRunId: context.runId,
         source: 'workflow-runtime',
-        actor: context.actorId,
+        actor: context.actorId || 'system',
         payload,
         metadata: {
           hookDepth: Math.max(0, Number(metadata.hookDepth) || 0),
@@ -793,7 +794,7 @@ export async function executeCanvasWorkflow(env, payload, step, loadGraph, actio
       if (!membership || !canRunWorkflow(membership.role)) throw new WorkflowProjectError('The initiating user can no longer run workflows for this account.');
       return { input: read(row.input_json), graph, actorId, runMetadata: read(row.metadata_json) };
     });
-    context = { actorId: row.actorId, runId: id, workflowId, runMetadata: row.runMetadata };
+    context = { accountId, actorId: row.actorId, runId: id, workflowId, runMetadata: row.runMetadata };
     await dispatchWorkflowHooks(env, step, context, 'workflow.started', 'start', {
       runId: id, workflowId, revision, input: row.input,
     }, loadGraph);

@@ -116,3 +116,29 @@ form being rendered is not evidence of an executable tool.
 ## Agent run, spawn and approval contracts
 
 The run contract distinguishes public waiting projections from persisted storage status. `automatic` is the public model-selection vocabulary; the production `selected_by` column records `thompson` as its implementation provenance. Parent/child relationships are persisted through `agentsam_agent_run.parent_run_id`, with orchestration in `agentsam_spawn_job`. Durable approvals are represented by `AgentApprovalV1` and `agentsam_approval_queue`; they are not a parallel suspension record. See the exported `run-spawn.v1`, `approval.v1`, and `approval-decision.v1` JSON Schemas.
+
+## Hook definitions and durable execution receipts
+
+`src/hooks.ts` owns the portable `AgentHookDefinition` and
+`AgentHookExecutionReceipt` contracts. Their Draft 2020-12 schemas are
+`schemas/agent-hook-definition.v1.schema.json` and
+`schemas/agent-hook-execution-receipt.v1.schema.json` and are exported as
+package subpaths. Definitions describe event keys, filters, ordered actions,
+priority, timeout and failure mode. Receipts describe a durable invocation and
+use the canonical lifecycle statuses `queued`, `running`, `completed`,
+`failed` and `cancelled`.
+
+The callback runtime's `agentsam.hook.v1` envelope and
+`agentsam.hook.receipt.v1` receipt are runtime adapter protocols, not competing
+portable hook definitions. `projectAgentHookExecutionReceipt()` is the
+contracts-owned projection between the callback receipt and the durable
+receipt. It preserves timing and input/output key evidence while excluding
+input/output values and native exception messages.
+
+Tool risk and approval risk are deliberately different vocabularies.
+`AgentToolRiskLevel` uses `moderate`; `AgentApprovalRiskLevel` uses `medium`.
+`toAgentApprovalRiskLevel()` is the explicit, tested boundary projection.
+
+Wire casing is also intentional: `AgentRunV1` is camelCase, while
+`AgentActivityEventV1` is snake_case. Adapters must serialize the contract they
+consume; they must not normalize both into a transport-specific casing.

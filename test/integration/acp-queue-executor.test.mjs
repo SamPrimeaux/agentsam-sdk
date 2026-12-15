@@ -91,3 +91,14 @@ test('approved dispatch rechecks placement and tool availability before executio
   }
   assert.equal(calls, 0);
 });
+
+test('portable moderate tool risk is normalized to the approval queue medium vocabulary',async t=>{
+ const {db}=await fixture(t);
+ const approval=await requestAgentApproval(db,{
+  account_id:'acct_exec',approval_type:'tool',risk_level:'moderate',
+  action_summary:'Run a moderate-risk portable tool',expires_at:Math.floor(Date.now()/1000)+3600,
+ });
+ assert.equal(approval.riskLevel,'medium');
+ const stored=await db.prepare('SELECT risk_level FROM agentsam_approval_queue WHERE id=? AND account_id=?').bind(approval.id,'acct_exec').first();
+ assert.equal(stored.risk_level,'medium');
+});

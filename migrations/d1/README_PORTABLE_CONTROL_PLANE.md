@@ -40,3 +40,34 @@ Any corrective migration must preserve valid registered tools and existing refer
 - Portable/account-owned runtime stores may scope blackboards by repository. Shared platform stores must verify repository ownership through their repository authority (for IAM D1: code_repositories.account_id).
 - agentsam_autorag stays registered for A* planning even while multi-level retrieval is incomplete.
 - Skill publish uniqueness: partial unique on slash_trigger WHERE is_published = 1 is included.
+
+## Local Studio account-owned hook convergence
+
+`migrations/d1/0034_agentsam_hooks_account_contract.sql` is the portable D1
+contract migration. Local Studio applies its host-specific mirror at
+`apps/local-studio/backend/migrations/1461_agentsam_hooks_account_contract.sql`;
+the latter adds only the Local Studio D1 migration-ledger entry. A cross-migration
+test requires the schema and receipt projection SQL to remain identical. Both
+upgrade the existing hook tables in place. It adds `account_id` as the ownership boundary and
+adds `receipt_status` / `receipt_json` as the canonical portable execution
+receipt projection. The historical `user_id` and `status` columns remain only
+for creator/audit compatibility; Local Studio reads and dispatches by
+`account_id`, and the settings API returns canonical receipt statuses.
+
+The backfill uses the authenticated user's selected active account and an
+active membership. A unique legacy `accounts.user_id` relation is accepted only
+as a compatibility migration fallback. Unresolved customer hooks fail the
+migration guard rather than being assigned to an arbitrary account. Unresolved
+platform `system` hooks remain preserved but are not dispatched by the
+account-scoped Local Studio adapter; a separate trusted platform execution
+context is required for those.
+
+Apply only after reviewing the account backfill in the target D1 database:
+
+```sh
+npx wrangler d1 execute inneranimalmedia-business --remote \
+  --config apps/local-studio/backend/wrangler.jsonc \
+  --file apps/local-studio/backend/migrations/1461_agentsam_hooks_account_contract.sql
+```
+
+This migration has not been applied to production as part of the code change.
