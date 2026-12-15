@@ -42,6 +42,7 @@ export const generateRcSigningKey = generateIssuerSigningKey;
  * @param c.loadProfile       ({subject, accountId}) => OIDC profile.
  * @param c.connectionStore   Runtime Protocol connection store: list({accountId}) -> rows.
  * @param c.credentialResolver Runtime Protocol credential resolver.
+ * @param c.createGovernor    ({runtime}) => { terminalRun, fsOp }. Governed executor for rc.terminal.run and rc.fs.*.
  * @param c.cimd              { fetch } secure metadata transport. CIMD is not advertised without it.
  */
 export async function createAgentSamRcServer(c = {}) {
