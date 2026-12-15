@@ -195,5 +195,3 @@ CREATE INDEX IF NOT EXISTS idx_agentsam_hook_account_active_priority
   ON agentsam_hook(account_id, is_active, priority, hook_key);
 CREATE INDEX IF NOT EXISTS idx_agentsam_hook_execution_account_hook_ran_at
   ON agentsam_hook_execution(account_id, hook_id, ran_at_unix DESC);
-
-INSERT OR IGNORE INTO d1_migrations (name) VALUES ('1461_agentsam_hooks_account_contract.sql');
