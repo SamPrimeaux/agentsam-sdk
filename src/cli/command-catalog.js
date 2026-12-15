@@ -8,7 +8,8 @@
 /** @type {CliCommandEntry[]} */
 export const CLI_COMMAND_CATALOG = Object.freeze([
   { id: 'help', aliases: ['-h', '--help'], summary: 'Interactive or topic help from this catalog', topic: 'start', skill: 'agentsam-app-fundamentals', common: true },
-  { id: 'doctor', summary: 'Offline toolchain diagnosis with repair commands', topic: 'start', usage: ['agentsam doctor', 'agentsam doctor --json', 'agentsam doctor --teach'] },
+  { id: 'doctor', summary: 'Platform diagnostics: CLI, auth, runtime, machine, remote, MCP', topic: 'start', common: true, usage: ['agentsam doctor', 'agentsam doctor --json', 'agentsam doctor --verbose', 'agentsam doctor --catalog'] },
+  { id: 'auth', summary: 'Who is authenticated, which credential is used, and how to fix it', topic: 'start', common: true, usage: ['agentsam auth status [--json]', 'agentsam auth inspect [--json]', 'agentsam auth login', 'agentsam auth logout'] },
   { id: 'py', summary: 'Manage and use the native Python SDK through the main AgentSam CLI', topic: 'runtime', common: true, usage: ['agentsam py install [--source] [--minimal]', 'agentsam py doctor', 'agentsam py --version', 'agentsam py repl', 'agentsam py mcp --manifest agentsam.mcp.json', 'agentsam py cad <command>'] },
   { id: 'explain', summary: 'Explain a runtime or package from the offline catalog', topic: 'start', usage: ['agentsam explain rust', 'agentsam explain package agentsam-hooks'] },
   { id: 'assist', summary: 'Choose software architecture using deterministic questions', topic: 'start', usage: ['agentsam assist', 'agentsam assist --answers <json> --json'] },

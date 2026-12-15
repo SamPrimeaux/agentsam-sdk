@@ -73,7 +73,7 @@ function modelBudget(record, policyOverride = null) {
 }
 
 const UNKNOWN_WINDOW_CONTEXT_LIMITS = Object.freeze({
-  maxSystemChars: 24_000,
+  maxSystemChars: 32_000,
   maxEvidenceChars: 48_000,
   maxItemChars: 16_000,
 });

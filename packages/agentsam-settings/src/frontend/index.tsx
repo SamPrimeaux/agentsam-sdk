@@ -1,6 +1,7 @@
 import "./agent-profiles.css";
 export { AgentProfileHero } from "./agent-profile-hero";
 import { AgentIdentitySurface, type AgentProfileTab } from "./agent-identity-surface";
+import { snapshotSettingsWithTimeout } from "./snapshot-timeout";
 import { PluginMobileFlow } from "./plugin-mobile-flow";
 import { PluginSettingsPage, PluginToolsModal, IconDropzone } from "./plugin-settings-page";
 import { SettingsBillingPanel } from "./billing";
@@ -18,6 +19,7 @@ import { BuiltinWidget, creativeWidgetCover } from "@inneranimalmedia/agentsam-w
 import type { AgentSamWidgetProviderData } from "@inneranimalmedia/agentsam-contracts/widgets";
 export { SettingsThemeGallery } from "./themes";
 export { SettingsMachinesPanel, settingsMachineStatus, type SettingsMachineHost, type SettingsMachine, type SettingsMachineConnection } from "./machines";
+export { SETTINGS_SNAPSHOT_TIMEOUT_MS, snapshotSettingsWithTimeout } from "./snapshot-timeout";
 import {
   AlertTriangle,
   BarChart3,
@@ -3698,7 +3700,7 @@ export function SettingsProductPage({
   useEffect(() => {
     let cancelled = false;
     const refresh = () => {
-      void host.snapshot().then((next) => {
+      void snapshotSettingsWithTimeout(host).then((next) => {
         if (!cancelled) {
           setSnapshot(next);
           setLoadError(false);

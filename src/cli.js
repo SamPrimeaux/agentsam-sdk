@@ -58,7 +58,8 @@ import { runPlugins } from './commands/plugins.js';
 import { runCredentials } from './commands/credentials.js';
 import { runCheatSheet } from './commands/cheat-sheet.js';
 import { runCatalog } from './commands/catalog.js';
-import { runCatalogDoctor } from './commands/catalog-doctor.js';
+import { runAuth } from './commands/auth.js';
+import { runDoctor } from './commands/doctor.js';
 import { runHooks } from './commands/hooks.js';
 import { runCompute } from './commands/compute.js';
 import { runGoogleCloud } from './commands/google-cloud.js';
@@ -383,8 +384,15 @@ if (command === 'ast') {
   const result = await runSam(rest);
   if (result?.ok === false) process.exitCode = 2;
 } else if (command === 'doctor') {
-  const code = runCatalogDoctor(rest);
-  if (code) process.exitCode = code;
+  try {
+    const code = await runDoctor(rest);
+    if (code) process.exitCode = code;
+  } catch (e) { reportCliError(e); process.exitCode = 1; }
+} else if (command === 'auth') {
+  try {
+    const code = await runAuth(rest);
+    if (code) process.exitCode = code;
+  } catch (e) { reportCliError(e); process.exitCode = 1; }
 } else if (command === 'py') {
   const { runPythonCommand } = await import('./commands/python.js');
   const code = runPythonCommand(rest);

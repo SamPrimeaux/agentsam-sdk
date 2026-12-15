@@ -6,6 +6,7 @@ import { createAccountProviderCredentialResolver } from './provider-credential-r
 import { parseVaultMasterKeyBytes } from '@inneranimalmedia/agentsam-vault';
 import { createLocalStudioPluginRuntime } from './plugin-registry.js';
 import { listMachines, mintMachineEnrollment, updateMachine, rotateMachineCredential, revokeMachineCredentials, removeMachine, setMachineTunnel } from './machine-pairing.js';
+import { createTerminalSession, listTerminalSessions, closeTerminalSession } from './terminal-sessions.js';
 
 import { boundedTimeoutMs } from '../../../../packages/runtime-protocol/src/timeouts.js';
 
@@ -729,6 +730,34 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
         provider: args.provider,
         publicUrl: args.public_url || args.publicUrl,
       } : null);
+    },
+    'terminal.sessions.create': async (entry) => {
+      const accountId = ownerFor(entry);
+      const args = entry?.args || {};
+      const connection = await requireAgentsamdMachine({ ...entry, args: { ...args, connection_id: args.connection_id || args.connectionId } });
+      return createTerminalSession(env, accountId, {
+        connection_id: connection.connectionId,
+        cwd: args.cwd,
+        cols: args.cols,
+        rows: args.rows,
+        pty_slot: args.pty_slot || args.ptySlot,
+        client_id: args.client_id || args.clientId,
+        ttl_seconds: args.ttl_seconds || args.ttlSeconds,
+      });
+    },
+    'terminal.sessions.list': async (entry) => {
+      const accountId = ownerFor(entry);
+      const args = entry?.args || {};
+      return listTerminalSessions(env, accountId, {
+        connection_id: args.connection_id || args.connectionId,
+        status: args.status,
+      });
+    },
+    'terminal.sessions.close': async (entry) => {
+      const accountId = ownerFor(entry);
+      const args = entry?.args || {};
+      if (!clean(args.session_id || args.sessionId)) fail('terminal_session_id_required');
+      return closeTerminalSession(env, accountId, args.session_id || args.sessionId, { reason: args.reason });
     },
   });
 }
