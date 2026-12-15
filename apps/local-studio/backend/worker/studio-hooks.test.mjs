@@ -21,7 +21,7 @@ function fakeDb({hooks=[],workflows=[],executions=[],schemaAvailable=true}={}){
       first:async()=>{
         if(sql.includes('FROM agentsam_hook WHERE id=? AND account_id=?')){
           const row=state.hooks.find(item=>item.id===args[0]&&item.account_id===args[1]);
-          return row?{id:row.id,account_id:row.account_id,user_id:row.user_id,provider:row.provider,handler_type:row.handler_type,metadata:row.metadata}:null;
+          return row?{id:row.id,account_id:row.account_id,provider:row.provider,handler_type:row.handler_type,metadata:row.metadata}:null;
         }
         if(sql.includes('SELECT id FROM agentsam_hook WHERE id=? AND account_id=?')){
           const row=state.hooks.find(item=>item.id===args[0]&&item.account_id===args[1]&&!JSON.parse(item.metadata||'{}').archived);

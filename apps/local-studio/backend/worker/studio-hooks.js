@@ -14,7 +14,7 @@ const EVENT_TRIGGERS=Object.freeze({
   'workflow.failed':'error',
 });
 const HANDLERS=new Set(['log_only','workflow']);
-const FIELDS=`h.id,h.user_id,h.hook_key,h.provider,h.trigger,h.handler_type,h.event_type,
+const FIELDS=`h.id,h.hook_key,h.provider,h.trigger,h.handler_type,h.event_type,
   h.is_active,h.run_count,h.last_run_at,h.priority,h.workflow_id,h.metadata,
   (SELECT w.display_name FROM agentsam_workflows w WHERE w.id=h.workflow_id AND w.account_id=h.account_id) AS workflow_name,
   (SELECT COUNT(*) FROM agentsam_hook_execution e WHERE e.hook_id=h.id AND e.account_id=h.account_id) AS execution_count,
@@ -154,7 +154,7 @@ export async function handleStudioHooks(request,env,identity={}){
   if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)
     return reply({ok:false,error:'origin_not_allowed'},403);
   if(!access.create)return reply({ok:false,error:'hooks_unavailable'},503);
-  const current=id?await env.DB.prepare(`SELECT id,account_id,user_id,provider,handler_type,metadata FROM agentsam_hook WHERE id=? AND account_id=? LIMIT 1`).bind(id,accountId).first():null;
+  const current=id?await env.DB.prepare(`SELECT id,account_id,provider,handler_type,metadata FROM agentsam_hook WHERE id=? AND account_id=? LIMIT 1`).bind(id,accountId).first():null;
   if(id&&(!current||parse(current.metadata).archived===true))return reply({ok:false,error:'hook_not_found'},404);
   if(current&&(current.provider==='system'||current.handler_type==='web_push'))
     return reply({ok:false,error:'hook_managed_by_platform'},409);
