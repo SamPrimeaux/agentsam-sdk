@@ -188,6 +188,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
     // with the canonical runtime view migration.
   }
   const config = JSON.stringify({
+    ui: { destination: 'runtime' },
     oauth_resource: urls.resource,
     oauth_issuer: urls.issuer,
     scope_source: 'agentsam_tool_capabilities',
@@ -207,7 +208,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
     tool_source: 'v_agentsam_tools_runtime',
   });
   const capabilityKeys = JSON.stringify(capabilities.map((row) => row.capability_key));
-  const description = 'Connect an MCP client to AgentSam. Available tools and permissions are determined dynamically by the account’s registered tools, active capabilities and execution policy.';
+  const description = 'Pair your computers with AgentSam to run terminal commands, inspect files, and edit projects remotely through agentsamd. Choose the machine and approve the access you want to grant.';
   const existing = await db.prepare('SELECT id FROM agentsam_plugins WHERE plugin_key=?')
     .bind(STUDIO_MCP_IDENTITY.plugin_key).first();
   if (!existing) {
@@ -223,7 +224,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
     await db.prepare(`UPDATE agentsam_plugins SET
       display_name='AgentSam Remote Control',short_name='Remote Control',description=?,
       endpoint_url=?,transport='remote_jsonrpc',auth_type='oauth',oauth_connect_url=NULL,
-      capabilities_json=?,tool_lanes_json=?,config_json=?,metadata_json=?,health_strategy='mcp_ping',
+      capabilities_json=?,tool_lanes_json=?,config_json=json_patch(config_json,?),metadata_json=?,health_strategy='mcp_ping',
       updated_at=unixepoch() WHERE id=?`)
       .bind(description, urls.resource, capabilityKeys, JSON.stringify(toolLanes), config, metadata, existing.id).run();
   }

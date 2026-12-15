@@ -233,13 +233,8 @@ JOIN agentsam_plugin_installations i
  AND i.plugin_id=b.target_plugin_id
  AND i.instance_key=b.target_instance_key;
 
--- Preserve every existing user-disabled OAuth installation across the migration.
-UPDATE agentsam_plugin_installations
-SET config_json=json_set(
-      CASE WHEN json_valid(config_json) THEN config_json ELSE '{}' END,
-      '$.user_disabled',1
-    )
-WHERE enabled=0 OR setup_status='disabled';
+-- Preserve existing explicit preferences in config_json. Setup failures and
+-- missing grants are not evidence that the account opted out.
 
 -- secret_ref is a pointer to the canonical plugin grant, never a second token table.
 UPDATE agentsam_plugin_installations AS i
