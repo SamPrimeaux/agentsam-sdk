@@ -15,7 +15,6 @@ import { entryFromDefinition, genericToolPermission } from './plugin-entry.js';
 import { discoverMcpAuth } from './mcp-discovery.js';
 import { listRemoteMcpTools, callRemoteMcpTool } from './plugin-mcp-client.js';
 import { validateStateBoundOAuthScopes } from './plugin-oauth-state-bound.js';
-import { RC_DEFAULT_PATHS } from '../../../../src/mcp/server/rc/product.js';
 import { invalidatePendingPluginOAuthStatesStatement } from './plugin-oauth-state-lifecycle.js';
 
 const MAX_JSON=48_000;
@@ -115,8 +114,10 @@ function scopesFor(entry,allowWrites,advertisedScopes=[],defaultScopes=[]){
       const defaults=[...new Set(defaultScopes)];
       if(!supported.length)fail('plugin_oauth_capabilities_unavailable');
       if(!defaults.length||defaults.some(scope=>!supported.includes(scope)))fail('plugin_oauth_default_scopes_unavailable');
-      // Consent approves the complete request, so ask for writes only on explicit opt-in.
-      return allowWrites ? supported : defaults;
+      // Request the complete account-authorized capability set. The issuer's
+      // consent UI preselects read scopes and leaves mutating scopes unchecked,
+      // so the user makes one permission decision in the canonical consent flow.
+      return supported;
     }
     // First-party MCP servers without a dynamic capability scope source must
     // request the scopes they explicitly advertise for their protected resource.
@@ -228,23 +229,12 @@ export async function beginPluginOAuth(env,accountId,pluginId,options={},fetcher
   }
   return {authorize_url:url.toString(),status:'authorization_required',plugin_key:installed.plugin_key};
 }
-// Studio's built-in RC client and resource are owned by the same issuer. Route
-// the short-lived code directly to that issuer through the Worker dispatcher;
-// do not do two new discovery calls (or use an origin-wide service binding)
-// before redeeming it. External MCP connections keep their discovery flow.
-export function resolveLocalRcTokenEndpoint(pending, oauthState) {
-  const callback = new URL(pending.redirect_uri);
-  if (callback.protocol !== 'https:' || callback.pathname !== '/api/plugins/oauth/callback'
-      || callback.username || callback.password || callback.search || callback.hash
-      || pending.resource_url !== callback.origin + '/mcp'
-      || oauthState.oauthIssuer !== callback.origin
-      || oauthState.identityMode !== 'oauth_state_bound' || oauthState.standard !== true
-      || oauthState.tokenEndpointAuthMethod !== 'none') fail('plugin_oauth_rc_issuer_mismatch');
-  return new URL(RC_DEFAULT_PATHS.token, callback.origin).href;
-}
-
-async function exchangeCode(pending,oauthState,code,fetcher,localTokenEndpoint){
-  const server=localTokenEndpoint ? {token:localTokenEndpoint} : await oauthServer(pending.resource_url,fetcher,{
+// Every plugin, including AgentSam Remote Control, resolves its token endpoint
+// from the protected-resource and authorization-server metadata it registered.
+// The host may route same-origin requests internally, but OAuth semantics remain
+// identical for first-party, third-party and user-created MCP integrations.
+async function exchangeCode(pending,oauthState,code,fetcher){
+  const server=await oauthServer(pending.resource_url,fetcher,{
     allowMissingUserinfo:oauthState.identityMode==='oauth_state_bound',standard:oauthState.standard===true,
     resourceMetadataUrl:oauthState.resourceMetadataUrl,
     authorizationServerMetadataUrl:oauthState.authorizationServerMetadataUrl,
@@ -531,12 +521,9 @@ export async function completePluginOAuth(env,request,fetcher=fetch){
   const definition=await env.DB.prepare('SELECT provider_key,plugin_key FROM agentsam_plugins WHERE id=? LIMIT 1').bind(pending.plugin_id).first();
   if(!definition||(pending.provider_key && pending.provider_key!==definition.provider_key))fail('plugin_oauth_provider_mismatch');
   const oauthState=consumed.payload;
-  const isLocalRc=definition.plugin_key==='agentsam-rc';
   let stage='exchange';
   try {
-    const localTokenEndpoint=isLocalRc && pending.resource_url===url.origin+'/mcp'
-      ? resolveLocalRcTokenEndpoint(pending,oauthState) : null;
-    const token=await exchangeCode(pending,oauthState,code,localTokenEndpoint?fetcher:boundFetch(env,fetcher),localTokenEndpoint);
+    const token=await exchangeCode(pending,oauthState,code,boundFetch(env,fetcher));
     stage='verify';
     const connected=await finishAuthorizedConnection(env,pending,token,oauthState,hash,fetcher);
     return {...connected,source_client:pending.source_client};
@@ -544,14 +531,8 @@ export async function completePluginOAuth(env,request,fetcher=fetch){
     // Persist a safe stage/error code against the existing installation. Never store
     // authorization codes, PKCE verifiers, access tokens or refresh tokens in health history.
     await recordPluginOAuthCallbackFailure(env,pending,stage,error,callbackStartedAt).catch(()=>null);
-    // Log the fixed stage without the code, verifier or tokens; only state
-    // bound to our own installation can select the recovery destination.
-    if (isLocalRc) {
-      const failure = new Error('plugin_oauth_rc_' + stage + '_failed', {cause:error});
-      failure.code = failure.message;
-      failure.rcStage = stage;
-      throw failure;
-    }
+    // Surface the provider-neutral OAuth error; stage and installation context
+    // are recorded above without exposing authorization codes or credentials.
     throw error;
   }
 }

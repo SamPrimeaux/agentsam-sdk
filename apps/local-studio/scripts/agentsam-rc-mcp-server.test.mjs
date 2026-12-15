@@ -338,7 +338,9 @@ test('OAuth registration, account consent, PKCE, credential storage and revocati
 
   const consent = await net(ORIGIN + ROUTES.authorize + '?' + query);
   assert.equal(consent.status, 200);
-  assert.match(await consent.text(), /Connect MCP test client to AgentSam/);
+  const consentHtml = await consent.text();
+  assert.match(consentHtml, /MCP test client wants to connect to AgentSam Remote Control/);
+  assert.doesNotMatch(consentHtml, /to AgentSam\?/);
   const loggedOut = await handleAgentSamRcMcpServer(new Request(ORIGIN + ROUTES.authorize + '?' + query), env, {
     ...ctx, sessionUser: async () => null, sessionAccount: async () => null,
   });
