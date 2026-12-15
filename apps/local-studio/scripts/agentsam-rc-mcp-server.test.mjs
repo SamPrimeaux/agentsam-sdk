@@ -131,6 +131,8 @@ function fixture({ withRcPlugin = true } = {}) {
     ['terminal.read', 'terminal', 'read', 'Read execution job status and retained terminal output.', 0],
     ['terminal.execute', 'terminal', 'execute', 'Execute a command on an account-selected runtime connection.', 1],
     ['terminal.manage', 'terminal', 'manage', 'Manage paired devices and runtime connection lifecycle.', 1],
+    ['file.read', 'file', 'read', 'Read files through the registered machine runtime.', 0],
+    ['file.write', 'file', 'write', 'Write files through the registered machine runtime.', 1],
     ['cloudflare.read', 'cloudflare', 'read', 'Read connected Cloudflare resources.', 0],
   ];
   const insertCapability = sqlite.prepare(`
@@ -177,6 +179,12 @@ function fixture({ withRcPlugin = true } = {}) {
   addTool({ id: 'ast_terminal_local', name: 'agentsam_terminal_local', key: 'agentsam_terminal_local', handler: 'terminal_local', capability: 'terminal.execute', access: 'write', risk: 'high' });
   addTool({ id: 'ast_terminal_remote', name: 'agentsam_terminal_remote', key: 'agentsam_terminal_remote', handler: 'terminal_remote', capability: 'terminal.execute', access: 'write', risk: 'high' });
   addTool({ id: 'ast_terminal_sandbox', name: 'agentsam_terminal_sandbox', key: 'agentsam_terminal_sandbox', handler: 'terminal_sandbox', capability: 'terminal.execute', access: 'write', risk: 'high' });
+  addTool({ id: 'ast_rc_fs_list', name: 'rc_fs_list', key: 'agentsam.rc.fs.list', handler: 'filesystem.list', capability: 'file.read', access: 'read' });
+  addTool({ id: 'ast_rc_fs_read', name: 'rc_fs_read', key: 'agentsam.rc.fs.read', handler: 'filesystem.read', capability: 'file.read', access: 'read' });
+  addTool({ id: 'ast_rc_fs_write', name: 'rc_fs_write', key: 'agentsam.rc.fs.write', handler: 'filesystem.write', capability: 'file.write', access: 'write', risk: 'high', requiresApproval: 1 });
+  addTool({ id: 'ast_rc_fs_edit', name: 'rc_fs_edit', key: 'agentsam.rc.fs.edit', handler: 'filesystem.patch', capability: 'file.write', access: 'write', risk: 'high', requiresApproval: 1 });
+  addTool({ id: 'ast_rc_fs_mkdir', name: 'rc_fs_mkdir', key: 'agentsam.rc.fs.mkdir', handler: 'filesystem.mkdir', capability: 'file.write', access: 'write', risk: 'high', requiresApproval: 1 });
+  addTool({ id: 'ast_rc_fs_move', name: 'rc_fs_move', key: 'agentsam.rc.fs.move', handler: 'filesystem.rename', capability: 'file.write', access: 'write', risk: 'high', requiresApproval: 1 });
   addTool({ id: 'ast_terminal_output', name: 'agentsam_terminal_output_get', key: 'agentsam_terminal_output_get', handler: 'terminal.output.get', capability: 'terminal.read', oauthVisible: 0 });
 
   if (withRcPlugin) {
@@ -431,6 +439,32 @@ test('tools/list and tools/call project only active, OAuth-visible, scoped and a
   assert.equal(bravoList.result.tools.some((tool) => tool.name === 'agentsam.test.alpha'), false);
 });
 
+test('legacy Local Studio MCP never lists or executes canonical RC machine tools', async () => {
+  const { env } = fixture();
+  const key = await mintStudioCredential(env, {
+    accountId: A, kind: 'account',
+    scopes: ['terminal.read', 'terminal.execute', 'file.read', 'file.write'],
+  });
+  const listed = await (await rpc(env, ctxFor(A), key.secret_once, 'tools/list', {})).json();
+  const names = listed.result.tools.map((tool) => tool.name);
+  for (const machineTool of [
+    'agentsam_terminal_local', 'agentsam_terminal_remote', 'agentsam_terminal_sandbox',
+    'agentsam.rc.fs.list', 'agentsam.rc.fs.read', 'agentsam.rc.fs.write',
+    'agentsam.rc.fs.edit', 'agentsam.rc.fs.mkdir', 'agentsam.rc.fs.move',
+  ]) {
+    assert.equal(names.includes(machineTool), false, machineTool + ' belongs to the canonical RC product');
+  }
+  assert.equal(names.includes('agentsam.test.echo'), true, 'unrelated Local Studio MCP tools remain available');
+
+  for (const machineTool of ['agentsam_terminal_local', 'agentsam.rc.fs.read']) {
+    const called = await (await rpc(env, ctxFor(A), key.secret_once, 'tools/call', {
+      name: machineTool, arguments: {},
+    })).json();
+    assert.equal(called.error.code, -32601);
+    assert.match(called.error.message, /canonical RC product/);
+  }
+});
+
 test('approval gates and execution receipts are delegated to the generic AgentSam tool runtime', async () => {
   const { sqlite, env } = fixture();
   const writeKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: [WRITE_SCOPE] });
@@ -477,7 +511,7 @@ test('the Remote Control plugin definition is registered without seeding platfor
   assert.equal(JSON.parse(plugin.config_json).scope_source, 'agentsam_tool_capabilities');
   assert.equal(JSON.parse(plugin.config_json).tool_source, 'v_agentsam_tools_runtime');
   const registeredCapabilities = JSON.parse(plugin.capabilities_json);
-  assert.deepEqual(registeredCapabilities.sort(), ['terminal.manage', 'terminal.read', 'terminal.execute'].sort());
+  assert.deepEqual(registeredCapabilities.sort(), ['file.read', 'file.write', 'terminal.manage', 'terminal.read', 'terminal.execute'].sort());
 });
 
 test('the Remote Control registry migration registers only the MCP identity, not capabilities or executable tools', () => {
