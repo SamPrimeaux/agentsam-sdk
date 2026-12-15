@@ -21,6 +21,23 @@ const TOKEN_TTL = 90 * 24 * 3600;
 const CODE_TTL = 60;
 const CLIENT_TTL = 30 * 24 * 3600;
 
+// These machine operations belong exclusively to the canonical AgentSam RC
+// product host, where registry policy, approval, runtime selection and ledger
+// are enforced together. The legacy Local Studio MCP adapter must not expose
+// or execute a second copy of them.
+const RC_MACHINE_TOOL_KEYS = new Set([
+  'agentsam_terminal_local',
+  'agentsam_terminal_remote',
+  'agentsam_terminal_sandbox',
+  'agentsam.rc.fs.list',
+  'agentsam.rc.fs.read',
+  'agentsam.rc.fs.write',
+  'agentsam.rc.fs.edit',
+  'agentsam.rc.fs.mkdir',
+  'agentsam.rc.fs.move',
+]);
+const RC_MACHINE_TOOL_KEY_SQL = [...RC_MACHINE_TOOL_KEYS].map((key) => "'" + key + "'").join(',');
+
 const now = () => Math.floor(Date.now() / 1000);
 const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 const random = (n) => hex(crypto.getRandomValues(new Uint8Array(n)));
@@ -179,6 +196,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
       FROM v_agentsam_tools_runtime
       WHERE is_active=1 AND COALESCE(is_degraded,0)=0 AND COALESCE(oauth_visible,0)=1
         AND plugin_key=? AND plugin_id=(SELECT id FROM agentsam_plugins WHERE plugin_key=?)
+        AND tool_key NOT IN (${RC_MACHINE_TOOL_KEY_SQL})
         AND domain IS NOT NULL AND domain<>''
       ORDER BY lane
     `).bind(STUDIO_MCP_IDENTITY.plugin_key, STUDIO_MCP_IDENTITY.plugin_key).all();
@@ -482,6 +500,7 @@ async function listMcpToolRows(db, accountId, scopes, capabilities, { allowDisab
       AND COALESCE(runtime_tool.is_degraded,0)=0
       AND COALESCE(runtime_tool.oauth_visible,0)=1
       AND runtime_tool.tool_key IS NOT NULL AND TRIM(runtime_tool.tool_key)<>''
+      AND runtime_tool.tool_key NOT IN (${RC_MACHINE_TOOL_KEY_SQL})
       AND (runtime_tool.account_id IS NULL OR runtime_tool.account_id=?)
       AND runtime_tool.plugin_key=?
       AND runtime_tool.plugin_id=owner.id
@@ -588,9 +607,12 @@ async function handleMcp(request, env, urls, ctx) {
       return reply({ tools: tools.map((tool) => toMcpTool(tool, capabilities)) });
     }
     case 'tools/call': {
+      const toolName = String(message.params?.name || '');
+      if (RC_MACHINE_TOOL_KEYS.has(toolName)) {
+        return fail(-32601, 'AgentSam Remote Control machine tools are only available through the canonical RC product.');
+      }
       const capabilities = await listOAuthCapabilities(env.DB);
       const tools = await listMcpToolRows(env.DB, key.accountId, key.scopes, capabilities);
-      const toolName = String(message.params?.name || '');
       const tool = tools.find((entry) => entry.tool_key === toolName);
       if (!tool) return fail(-32602, 'Unknown tool');
       const args = message.params?.arguments && typeof message.params.arguments === 'object' && !Array.isArray(message.params.arguments)
