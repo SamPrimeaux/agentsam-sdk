@@ -324,6 +324,20 @@ test('machine file tools run on the selected connection, edit is hash-guarded, a
   }
   assert.equal(calls.length, 0, 'no scope, no daemon call');
 
+  const fileReadOnly = await tokens(rc, 'openid terminal.read file.read');
+  const readToolNames = (await (await rpc(rc, fileReadOnly.access_token, 'tools/list', {})).json()).result.tools.map((entry) => entry.name);
+  assert.ok(readToolNames.includes('rc.fs.read'));
+  assert.ok(readToolNames.includes('rc.fs.list'));
+  assert.equal(readToolNames.includes('rc.fs.write'), false);
+  assert.equal(readToolNames.includes('rc.fs.edit'), false);
+
+  const fileWriteOnly = await tokens(rc, 'openid terminal.read file.write');
+  const writeToolNames = (await (await rpc(rc, fileWriteOnly.access_token, 'tools/list', {})).json()).result.tools.map((entry) => entry.name);
+  assert.ok(writeToolNames.includes('rc.fs.write'));
+  assert.ok(writeToolNames.includes('rc.fs.edit'));
+  assert.equal(writeToolNames.includes('rc.fs.read'), false);
+  assert.equal(writeToolNames.includes('rc.fs.list'), false);
+
   const t = await tokens(rc, 'openid terminal.read file.read file.write');
   const read = await tool(rc, t.access_token, 'rc.fs.read', { connection_id: 'conn_native', path: '/home/u/a.txt' });
   assert.equal(read.structuredContent.content, 'one two three');
