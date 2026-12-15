@@ -58,10 +58,9 @@ export async function resolveAuthorizedTerminalTool(env, accountId, lane, { pref
  * Authority for one call:
  *  - authorizeTool: the resolved registry tool, for the token's own account, with every required
  *    capability present in the OAuth grant's scopes.
- *  - requireApproval: the registered tool requires approval. For an external MCP client the
- *    approval of record is the account owner's OAuth consent, given to this client, for exactly
- *    those capabilities (stored in oauth_authorizations and re-verified with every access token).
- *    A token without the consented capabilities, or without a client, is not approved.
+ *  - requireApproval: verifies the account owner's OAuth consent for this client and the exact
+ *    registered capabilities (stored in oauth_authorizations and re-verified with every access token).
+ *    The RC governor separately obtains one-time human approval for each exact terminal command.
  */
 export function createRcTerminalBinding(env) {
   if (!env?.DB) throw fail('terminal_registry_unavailable');

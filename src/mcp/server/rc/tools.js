@@ -79,17 +79,18 @@ export function createRcToolRegistrar({ runtime, terminal = null, governor = nul
         const accountId = account();
         const binding = await terminalBinding.resolve({ accountId, principal, connection: target });
         if (!binding?.tool?.tool_key || typeof binding.dispatch !== 'function') return fail('rc_terminal_binding_unavailable', { connection_id });
+        const effectiveTimeoutMs = boundedTimeoutMs(timeout_ms);
         let claim = null;
         if (governor) {
           if (!String(cwd || '').trim()) return fail('cwd_required', { hint: 'Pass an absolute cwd; the daemon is not given a default directory.' });
-          const g = await governor.terminalGate({ principal, tool: binding.tool, connection: target, command, cwd });
+          const g = await governor.terminalGate({ principal, tool: binding.tool, connection: target, command, cwd, timeout_ms: effectiveTimeoutMs });
           if (g.error) return g.error;
           claim = g.claim;
         }
         const callId = newCallId();
         const result = await executeAgentSamTool({
           tool: binding.tool,
-          args: { connection_id, command, cwd: cwd || '', timeout_ms: boundedTimeoutMs(timeout_ms) },
+          args: { connection_id, command, cwd: cwd || '', timeout_ms: effectiveTimeoutMs },
           accountId, db: binding.db, callId,
           context: { ...(binding.context || {}), accountId, toolCallId: callId, ...(claim ? { idempotencyKey: claim } : {}) },
           authorizeTool: binding.authorizeTool, requireApproval: binding.requireApproval,

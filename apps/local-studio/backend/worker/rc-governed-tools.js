@@ -67,8 +67,20 @@ export function createRcGovernor({ runtime, deps }) {
   async function gate({ accountId, tool, fingerprint, summary, sanitized, risk }) {
     if (!needsApproval(tool)) return { claim: null };
     const now = deps.now();
-    const id = `appr_rc_${sha(`${accountId}|${tool.tool_key}|${fingerprint}|${Math.floor(now / APPROVAL_TTL_S)}`).slice(0, 32)}`;
-    const existing = await deps.approvalStatus(id, accountId);
+    const bucket = Math.floor(now / APPROVAL_TTL_S);
+    const approvalId = (window) => `appr_rc_${sha(`${accountId}|${tool.tool_key}|${fingerprint}|${window}`).slice(0, 32)}`;
+    let id = approvalId(bucket);
+    let existing = await deps.approvalStatus(id, accountId);
+    // A request made just before a 15-minute boundary remains valid after it.
+    // Reuse the immediately previous bucket while its persisted expiry is live.
+    if (!existing) {
+      const previousId = approvalId(bucket - 1);
+      const previous = await deps.approvalStatus(previousId, accountId);
+      if (previous && previous.status !== 'expired' && (previous.expires_at == null || Number(previous.expires_at) > now)) {
+        id = previousId;
+        existing = previous;
+      }
+    }
     if (!existing) {
       await deps.requestApproval({
         id, account_id: accountId, tool_call_id: `rc:${id}`, tool_key: tool.tool_key, tool_id: tool.id,
@@ -78,7 +90,7 @@ export function createRcGovernor({ runtime, deps }) {
       return { error: fail('approval_required', { approval_id: id, expires_in_s: APPROVAL_TTL_S }) };
     }
     if (existing.status === 'denied') return { error: fail('approval_denied', { approval_id: id }) };
-    if (existing.status === 'expired' || (existing.expires_at && Number(existing.expires_at) <= now)) return { error: fail('approval_expired', { approval_id: id }) };
+    if (existing.status === 'expired' || (existing.expires_at != null && Number(existing.expires_at) <= now)) return { error: fail('approval_expired', { approval_id: id }) };
     if (existing.status === 'pending') return { error: fail('approval_required', { approval_id: id, pending: true }) };
     if (existing.status !== 'approved') return { error: fail('approval_invalid_state', { approval_id: id }) };
     const claim = `claim:${randomUUID()}`;
@@ -87,13 +99,17 @@ export function createRcGovernor({ runtime, deps }) {
   }
 
   /** Approval for one exact terminal request (connection, cwd, command) on an already-resolved tool. */
-  async function terminalGate({ principal, tool, connection, command, cwd }) {
+  async function terminalGate({ principal, tool, connection, command, cwd, timeout_ms }) {
     const accountId = principal?.account_id;
     if (!accountId) return { error: fail('account_required') };
+    const lane = connection.lane || 'unknown';
+    const runtimeAdapter = connection.runtime_adapter || connection.runtimeAdapter || 'unknown';
     return gate({
-      accountId, tool, fingerprint: `${connection.id}|${cwd}|${command}`, risk: 'high',
-      summary: `Run on ${connection.name || connection.id} in ${cwd}: ${String(command).slice(0, 300)}`,
-      sanitized: { connection_id: connection.id, cwd, command: String(command).slice(0, 4000) },
+      accountId, tool,
+      fingerprint: `${connection.id}|${lane}|${runtimeAdapter}|${cwd}|${timeout_ms ?? ''}|${command}`,
+      risk: 'high',
+      summary: `Run on ${connection.name || connection.id} (${lane}/${runtimeAdapter}) in ${cwd}: ${String(command).slice(0, 300)}`,
+      sanitized: { connection_id: connection.id, lane, runtime_adapter: runtimeAdapter, cwd, timeout_ms: timeout_ms ?? null, command: String(command).slice(0, 4000) },
     });
   }
 
@@ -108,10 +124,13 @@ export function createRcGovernor({ runtime, deps }) {
       const tool = await deps.loadFsTool(mcpName);
       if (!tool) return fail('tool_not_registered', { mcp_name: mcpName });
       await deps.authorize(accountId, tool);
+      const lane = target.lane || 'unknown';
+      const runtimeAdapter = target.runtime_adapter || target.runtimeAdapter || 'unknown';
       const g = await gate({
-        accountId, tool, fingerprint: `${connection_id}|${operation}|${JSON.stringify(input)}`,
-        summary: summary || `${operation} on ${target.name || connection_id}: ${input.path || ''}`,
-        sanitized: { connection_id, operation, path: input.path, new_path: input.new_path, overwrite: input.overwrite },
+        accountId, tool,
+        fingerprint: `${connection_id}|${lane}|${runtimeAdapter}|${mcpName}|${operation}|${JSON.stringify(input)}`,
+        summary: summary || `${operation} on ${target.name || connection_id} (${lane}/${runtimeAdapter}): ${input.path || ''}`,
+        sanitized: { connection_id, lane, runtime_adapter: runtimeAdapter, mcp_name: mcpName, operation, path: input.path, new_path: input.new_path, overwrite: input.overwrite },
       });
       if (g.error) return g.error;
       const result = await deps.execute({
