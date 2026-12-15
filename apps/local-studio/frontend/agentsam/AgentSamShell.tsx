@@ -53,6 +53,7 @@ import { PRIME_TECH_PATH, getStudioNavigationIcon, isPrimeTechDestination, toNav
 import { useEmbeddedHomeAppearance, useShellAppearance } from './use-shell-appearance';
 import { useShellSideStageLayout } from './use-shell-side-stage-layout';
 import { useShellNavigationEvents, useWorkspaceNavigationBridge } from './use-shell-runtime-bridges';
+import { sharedLiveWorkHost } from '@/components/work/work-host';
 
 
 type MerchantStore = { id: string; name?: string; slug?: string; page_count?: number };
@@ -182,7 +183,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
   useEffect(() => {
     let cancelled=false;
     setHistoryStatus('loading');
-    import('@/components/work/LocalStudioWorkPage').then(({sharedLiveWorkHost}) => sharedLiveWorkHost().snapshot({surface:'projects'})).then(snapshot => {
+    Promise.resolve().then(()=> sharedLiveWorkHost().snapshot({surface:'projects'})).then(snapshot => {
       if (!cancelled) {
         setWorkProjects(snapshot.projects);
         setPinnedResources(snapshot.artifacts.filter(item=>item.starred && !item.deleted).map(item=>({
@@ -513,7 +514,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       if (isCodeApplication) { state.pinProject(id); return; }
       const selected=workProjects.find(item=>item.id===id);
       if (!selected) return;
-      void import('@/components/work/LocalStudioWorkPage').then(async ({sharedLiveWorkHost}) => {
+      void Promise.resolve().then(async ()=> {
         const host=sharedLiveWorkHost();if(!host.updateProject) throw new Error('Project pinning unavailable');
         const updated=await host.updateProject(id,{starred:!selected.starred});
         setWorkProjects(items=>items.map(item=>item.id===id?updated:item));
@@ -523,7 +524,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       if (isCodeApplication) { state.renameProject(id, name); return; }
       const normalized = name.trim();
       if (!normalized) return;
-      void import('@/components/work/LocalStudioWorkPage').then(async ({sharedLiveWorkHost}) => {
+      void Promise.resolve().then(async ()=> {
         const host=sharedLiveWorkHost();if(!host.updateProject) throw new Error('Project rename unavailable');
         const updated=await host.updateProject(id,{name:normalized});
         setWorkProjects(items=>items.map(item=>item.id===id?updated:item));
@@ -573,8 +574,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
           setChatRevision(value => value + 1);
         }).catch(() => toast.error('Could not move conversation to project.'));
       } else {
-        void import('@/components/work/LocalStudioWorkPage')
-          .then(({ sharedLiveWorkHost }) => {
+        void Promise.resolve().then(()=> {
             const host = sharedLiveWorkHost();
             if (!host.assignProjectChat) throw new Error('Project linking unavailable');
             return host.assignProjectChat(id, projectId);

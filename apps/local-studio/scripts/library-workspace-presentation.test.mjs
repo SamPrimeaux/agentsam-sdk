@@ -17,7 +17,7 @@ test('workspace presentation does not open a duplicate Side Stage for singleton 
 test('library and widgets share one native asset router; the gallery stays the default', () => {
   const launcher = read('frontend/src/lib/work/artifact-launcher.ts');
   for (const route of ['/admin/library?artifact=', '/admin/canvas?canvas=', '/admin/files?project=']) assert.ok(launcher.includes(route));
-  const host = read('frontend/src/components/work/LocalStudioWorkPage.tsx');
+  const host = [read('frontend/src/components/work/LocalStudioWorkPage.tsx'), read('frontend/src/components/work/work-host.ts')].join('\n');
   const widgets = read('frontend/src/components/workbench/new-tab-widgets.tsx');
   const stage = read('frontend/src/components/workbench/artifacts.tsx');
   assert.ok(host.includes('openArtifact: openLibraryArtifact'));
