@@ -1,3 +1,4 @@
+import { DailyScriptureWidget } from './DailyScriptureWidget';
 import { MediaWidget } from './MediaWidget';
 import { CountdownWidget } from './CountdownWidget';
 import { QueueDepthWidget } from './QueueDepthWidget';
@@ -41,6 +42,7 @@ export function BuiltinWidget({
   if (data && (widgetId === 'github-activity' || widgetId === 'google-drive-recent' || widgetId === 'cloudflare-resources'))
     return <ProviderWidget widgetId={widgetId} data={data} compact={compact} />;
   if (widgetId === 'ask-agentsam') return <AskAgentSamWidget host={askHost} compact={compact} />;
+  if (widgetId === 'daily-scripture') return <DailyScriptureWidget dataHost={dataHost} interactive={interactive} />;
   if (widgetId === 'media') return <MediaWidget configuration={configuration} />;
   if (widgetId === 'artifact-preview') return <ArtifactPreviewWidget host={creativeHost} configuration={configuration} />;
   if (creativeWidgetEntry(widgetId)) return <CreativeEntryWidget widgetId={widgetId} host={creativeHost} />;

@@ -1,3 +1,4 @@
+import { dailyScripture } from './daily-scripture.js';
 import { connectorStatus, resolveGithubConnectorAccess } from './connector-oauth.js';
 import { SUPPORTED_WIDGET_DATA_ADAPTERS } from './widget-data-adapters.js';
 
@@ -163,14 +164,18 @@ export async function handleStudioWidgetData(request,env,accountId,userId,option
   if(request.method!=='GET') return reply({ok:false,error:'method_not_allowed'},405);
   if(!accountId||!userId) return reply({ok:false,error:'unauthorized'},401);
   if(!env?.DB?.prepare) return reply({ok:false,error:'widget_storage_unavailable'},503);
-  const key=new URL(request.url).searchParams.get('key')||'';
+  const params=new URL(request.url).searchParams;
+  const key=params.get('key')||'';
   if(!SUPPORTED_WIDGET_DATA_ADAPTERS.has(
     key==='pull-request-summary'?'github.pull-request':
-    key==='release-readiness'?'github.commit-readiness':''
+    key==='release-readiness'?'github.commit-readiness':
+    key==='daily-scripture'?'literature.scripture.daily':''
   )) return reply({ok:false,error:'widget_data_adapter_not_supported'},404);
   try {
     const configuration=await installedConfiguration(env.DB,accountId,key);
-    const data=key==='pull-request-summary'
+    const data=key==='daily-scripture'
+      ? dailyScripture(params.get('timeZone')||'UTC',options.now||new Date())
+      : key==='pull-request-summary'
       ? await loadPullRequest(env,userId,configuration,options)
       : await loadReleaseReadiness(env,userId,configuration,options);
     return reply({ok:true,widget:key,data});

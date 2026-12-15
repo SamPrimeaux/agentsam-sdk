@@ -32,7 +32,7 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
   const user = useCurrentUser();
   const widgetDataHost = useMemo<AgentSamWidgetDataHost>(() => ({
     async load(widgetId, signal) {
-      const response = await fetch('/api/widgets/data?key=' + encodeURIComponent(widgetId), {
+      const response = await fetch('/api/widgets/data?key=' + encodeURIComponent(widgetId) + (widgetId==='daily-scripture'?'&timeZone='+encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'):''), {
         credentials: 'same-origin', cache: 'no-store', signal,
       });
       const payload = await response.json().catch(() => null);
@@ -294,7 +294,7 @@ export function NewTabWidgets({ onOpenGallery, arranging, onArrangingChange:setA
                   dropTargetKey === widget.key && dropTargetKey !== draggingKey && 'outline outline-2 outline-primary')}>
                 {arranging&&<button type="button" className="as-widget-remove" disabled={Boolean(busyKey)} aria-label={'Remove '+widget.title} onClick={()=>void act(widget.key,()=>uninstallAccountWidget(widget.key))}><Minus size={16}/></button>}
                 <div className="as-widget-content" aria-hidden={arranging||undefined} ref={node=>{if(node)node.inert=arranging}}>
-                {widget.key==='media'||creativeWidgetEntry(widget.key)&&widget.key!=='artifact-preview'||widget.key==='pull-request-summary'||widget.key==='release-readiness'?
+                {widget.key==='daily-scripture'||widget.key==='media'||creativeWidgetEntry(widget.key)&&widget.key!=='artifact-preview'||widget.key==='pull-request-summary'||widget.key==='release-readiness'?
                   <BuiltinWidget widgetId={widget.key} compact configuration={widget.configuration} creativeHost={creativeHost} askHost={askHost} dataHost={widgetDataHost} data={providerDataFor(widget)}/>:
                   <WidgetFrame title={widget.key==='artifact-preview'?'':widget.title} size={widget.sizeClass as 'small' | 'medium' | 'large'}>
                     <BuiltinWidget widgetId={widget.key} compact configuration={widget.configuration} creativeHost={creativeHost} askHost={askHost} dataHost={widgetDataHost} data={providerDataFor(widget)}/>
