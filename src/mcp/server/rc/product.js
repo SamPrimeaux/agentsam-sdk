@@ -98,7 +98,7 @@ export async function createAgentSamRcServer(c = {}) {
   });
 
   const handler = createAuthorizingMcpHandler(manifest, {
-    authorizationServer, oidcService, register: createRcToolRegistrar({ runtime }),
+    authorizationServer, oidcService, register: createRcToolRegistrar({ runtime, governor: c.createGovernor ? c.createGovernor({ runtime }) : null }),
     authorizeInteraction: consent.authorizeInteraction, handleConsent: consent.handleConsent, consentPath: paths.consent,
   });
   return Object.freeze({ manifest, authorizationServer, oidcService, runtime, fetch: (request, env) => handler.fetch(request, env) });
