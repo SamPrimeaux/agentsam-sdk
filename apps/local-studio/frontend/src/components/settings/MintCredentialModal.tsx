@@ -251,6 +251,7 @@ export function MintCredentialModal({
                         setSubjectType("account");
                         setSubjectId("");
                         setAccess(value === "service" ? "read-only" : "all");
+                        setError(null);
                       }}
                       className={
                         "rounded-xl p-3 text-left shadow-hairline transition-colors " +
@@ -357,7 +358,7 @@ export function MintCredentialModal({
                     <button
                       key={value}
                       type="button"
-                      onClick={() => setAccess(value)}
+                      onClick={() => { setAccess(value); setError(null); }}
                       className={
                         access === value
                           ? "rounded-md bg-foreground px-3 py-2 text-xs font-medium text-background"
