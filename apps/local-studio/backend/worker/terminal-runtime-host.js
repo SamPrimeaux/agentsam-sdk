@@ -416,7 +416,7 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
   if ((requiredRuntimeAdapter || remoteControl) && targets.length === 0) throw fail('runtime_adapter_not_available');
   const selected = selectRuntimeConnection(targets, { accountId, lane, connectionId });
   const instanceId = selected?.instance_id || null;
-  const requestedJobId = clean(args.job_id || args.jobId);
+  const requestedJobId = clean(context.terminalJobId || context.terminal_job_id || args.job_id || args.jobId);
   const jobId = requestedJobId || `tjob_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const now = Math.floor(Date.now() / 1000);
   const idempotencyKey = clean(context.idempotencyKey || context.idempotency_key) || null;
