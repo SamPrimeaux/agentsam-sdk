@@ -139,7 +139,7 @@ export function mergeTerminalContexts(remote = {}, local = {}) {
     const id = row?.id || row?.instance_id;
     if (!id) continue;
     if (!byInstance.has(id)) byInstance.set(id, row);
-    else byInstance.set(id, { ...byInstance.get(id), ...row, source: 'merged' });
+    else byInstance.set(id, { ...row, ...definedOnly(byInstance.get(id)), source: 'merged' });
   }
 
   const byConnection = new Map();
