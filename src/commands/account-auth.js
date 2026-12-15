@@ -104,7 +104,7 @@ export async function runLogin(argv = [], options = {}) {
     loginProvider: provider,
     studioHost: hostFlag || options.studioHost,
     root: options.root,
-    ...(provider === 'inneranimalmedia'
+    ...(provider === 'agentsam'
       ? {
           clientPurpose: 'platform',
           resource: resolveLocalStudioApiAudience({ root: options.root }),
