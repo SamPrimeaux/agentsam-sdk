@@ -537,8 +537,8 @@ export async function authenticateViaBrowser(options = {}) {
 
     const promptImpl = options.promptToOpenUrlImpl || promptToOpenUrl;
     await promptImpl(browserUrl, {
-      heading: providerHint ? `Sign in with ${providerHint === 'github' ? 'GitHub' : 'Google'} at:` : 'Authenticate your Inner Animal Media account at:',
-      prompt: providerHint ? `Press ENTER to open ${providerHint === 'github' ? 'GitHub' : 'Google'} sign-in in your browser.` : 'Press ENTER to open Inner Animal Media sign-in in your browser.',
+      heading: providerHint ? `Sign in with ${providerHint === 'github' ? 'GitHub' : 'Google'} at:` : 'Authenticate your AgentSam service identity at:',
+      prompt: providerHint ? `Press ENTER to open ${providerHint === 'github' ? 'GitHub' : 'Google'} sign-in in your browser.` : 'Press ENTER to open AgentSam service sign-in in your browser.',
       input: options.input,
       output: options.output,
       openImpl: options.openImpl,
