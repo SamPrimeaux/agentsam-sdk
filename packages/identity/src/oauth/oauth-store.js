@@ -8,6 +8,39 @@
  */
 const q = (db, sql, ...params) => db.prepare(sql).bind(...params);
 
+/**
+ * Methods required by the provider-neutral OAuth 2.1 authorization-server core.
+ * Every storage adapter must implement the same semantics, including atomic code
+ * redemption, refresh rotation and durable family revocation.
+ */
+export const OAUTH_STORE_METHODS = Object.freeze([
+  'getClient',
+  'insertClient',
+  'refreshCimdClient',
+  'getResourceByAudience',
+  'getResourceById',
+  'listResourceScopes',
+  'insertGrant',
+  'insertCode',
+  'redeemCode',
+  'insertAccessToken',
+  'getAccessToken',
+  'insertRefreshToken',
+  'getRefreshToken',
+  'rotateRefreshToken',
+  'isFamilyRevoked',
+  'revokeFamily',
+]);
+
+export function assertOAuthStoreContract(store) {
+  if (!store || (typeof store !== 'object' && typeof store !== 'function')) {
+    throw new Error('authorization_server_requires_store');
+  }
+  const missing = OAUTH_STORE_METHODS.filter((method) => typeof store[method] !== 'function');
+  if (missing.length) throw new Error(`oauth_store_contract_incomplete:${missing.join(',')}`);
+  return store;
+}
+
 export function createPortableOAuthStore(db) {
   if (!db || typeof db.prepare !== 'function') throw new Error('oauth_store_requires_d1_shaped_db');
   return Object.freeze({

@@ -68,12 +68,13 @@ test('insufficient access card matches product UX', () => {
 
 test('login result explains API key shadowing OAuth', () => {
   const status = {
-    active_auth: { kind: 'api_key', source: 'environment' },
-    api_key: { configured: true, source: 'environment' },
-    browser_session: { configured: true, expired: false, refreshable: true },
+    login: { session_verified: true, session_kind: 'agentsam_local_studio_session' },
+    active_auth: { kind: 'api_key', source: 'environment', valid: true },
+    api_key: { configured: true, source: 'environment', valid: true },
+    browser_session: { configured: true, kind: 'agentsam_local_studio_session', expired: false, refreshable: false },
   };
   const text = renderLoginResult(status);
-  assert.match(text, /Browser OAuth login saved/);
+  assert.match(text, /AgentSam login session verified/);
   assert.match(text, /not currently authoritative/);
   assert.match(text, /AGENTSAM_API_KEY has higher precedence/);
   assert.match(text, /\[enter\] keep API key/);

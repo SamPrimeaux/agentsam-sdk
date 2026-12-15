@@ -1,6 +1,6 @@
-import { authenticateViaBrowser, authenticateViaLocalStudio } from '../lib/auth.js';
+import { authenticateViaBrowser, authenticateViaLocalStudio, resolveAccountAuthority } from '../lib/auth.js';
 import { resolveLocalStudioApiAudience } from '../lib/app-authority.js';
-import { clearAccountSession, saveAccountSession } from '../lib/account-session.js';
+import { clearAccountSession, resolveAccountApiKey, saveAccountSession } from '../lib/account-session.js';
 import { collectWhoami, renderLoginResult, renderWhoami } from './whoami.js';
 import readline from 'node:readline';
 
@@ -97,6 +97,7 @@ export async function runLogin(argv = [], options = {}) {
     provider === 'agentsam' ? authenticateViaBrowser : authenticateViaLocalStudio
   );
   const session = await authenticate({
+    ...options,
     home: options.home,
     env: options.env || process.env,
     input: options.input,
@@ -125,27 +126,59 @@ export async function runLogin(argv = [], options = {}) {
     env: options.env || process.env,
     preserveRefreshToken: false,
   });
-  const status = await collectWhoami({
+  const env = options.env || process.env;
+  const whoamiOptions = {
     home: options.home,
-    env: options.env || process.env,
+    env,
     root: options.root,
     contextLoader: options.contextLoader,
+    discoverRemote: options.discoverRemote,
+  };
+
+  // Verify the credential just issued, not whichever credential happens to win
+  // normal precedence. An AGENTSAM_API_KEY must never mask a broken native login.
+  const sessionVerification = await collectWhoami({
+    ...whoamiOptions,
+    authorityLoader: (authOptions) => resolveAccountAuthority({
+      ...authOptions,
+      browserSessionOnly: true,
+    }),
   });
+  if (sessionVerification.authenticated !== true || sessionVerification.active_auth?.valid !== true) {
+    const detail = sessionVerification.active_auth?.error || 'Local Studio did not confirm the new account session.';
+    const error = new Error(
+      'AgentSam received the sign-in handoff and saved the session, but account-context verification failed: '
+      + detail + '. The saved session was not accepted as a successful login; inspect with agentsam whoami --json.',
+    );
+    error.code = 'login_session_verification_failed';
+    error.stage = 'account_context_verification';
+    error.details = {
+      session_kind: sessionVerification.active_auth?.kind || null,
+      endpoint: '/api/sdk/context',
+      error: detail,
+    };
+    throw error;
+  }
+
+  // Preserve normal credential precedence for the final status display. If no
+  // account key is configured, the independently verified session is already
+  // the effective authority and a second context request is unnecessary.
+  const apiKey = resolveAccountApiKey({ env, home: options.home });
+  const status = apiKey.value
+    ? await collectWhoami(whoamiOptions)
+    : sessionVerification;
+  status.login = {
+    session_saved: true,
+    session_verified: true,
+    session_kind: sessionVerification.active_auth?.kind || null,
+    verified_account_id: sessionVerification.account?.id || sessionVerification.identity?.account_id || null,
+    provider,
+    authoritative: status.active_auth?.kind || null,
+    api_key_shadows_session: Boolean(apiKey.value),
+  };
+
   if (argv.includes('--json')) {
-    writeLine(write, JSON.stringify({
-      ...status,
-      login: {
-        session_saved: true,
-        provider,
-        session_kind: status.active_auth?.kind || null,
-        oauth_authoritative:
-          status.active_auth?.kind === 'agentsam_browser_oauth'
-          || status.active_auth?.kind === 'browser_oauth',
-        api_key_shadows_oauth:
-          Boolean(status.browser_session?.configured)
-          && (status.active_auth?.kind === 'agentsam_api_key' || status.active_auth?.kind === 'api_key'),
-      },
-    }, null, 2));
+    writeLine(write, JSON.stringify(status, null, 2));
   } else {
     write(renderLoginResult(status));
     write(renderWhoami(status));
