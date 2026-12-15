@@ -295,6 +295,7 @@ export function mapProject(row, tickets = [], _index = 0, extras = {}) {
     domain: clean(extras.domain) || clean(d.primaryDomain) || clean(d.production_url) || null,
     launchDate: target ? target.slice(0, 10) : clean(d.launch_date) || null,
     details,
+    resources: extras.resources || [],
     tags: parseList(row.tags_json),
     starred: Boolean(detail(d, 'is_pinned')),
     openTasks: open.length,
@@ -321,6 +322,48 @@ async function domainsByProject(db, accountId, ids) {
   return out;
 }
 
+const resourceKey = (r) => `${r.provider}\u0000${r.resourceType}\u0000${r.resourceId}`;
+
+/** Normalize a client-supplied resource list; blanks and duplicates are dropped. */
+function cleanResources(input) {
+  const seen = new Set();
+  const out = [];
+  for (const r of Array.isArray(input) ? input : []) {
+    const item = { provider: clean(r?.provider).toLowerCase(), resourceType: clean(r?.resourceType).toLowerCase(), resourceId: clean(r?.resourceId) };
+    if (!item.provider || !item.resourceType || !item.resourceId || seen.has(resourceKey(item))) continue;
+    seen.add(resourceKey(item));
+    out.push(item);
+  }
+  return out;
+}
+
+async function resourcesByProject(db, ids) {
+  const out = new Map();
+  if (!ids.length) return out;
+  try {
+    const res = await db
+      .prepare(`SELECT project_id, provider, resource_type, resource_id FROM project_resources WHERE project_id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at ASC, provider, resource_type, resource_id`)
+      .bind(...ids)
+      .all();
+    for (const r of res.results || []) {
+      const list = out.get(r.project_id) || [];
+      list.push({ provider: r.provider, resourceType: r.resource_type, resourceId: r.resource_id });
+      out.set(r.project_id, list);
+    }
+  } catch { /* resource table not provisioned */ }
+  return out;
+}
+
+/** Replace the project's resource set (full CRUD through one list). Only the owner's project id reaches here. */
+async function replaceResources(db, projectId, input) {
+  const wanted = cleanResources(input);
+  await db.prepare('DELETE FROM project_resources WHERE project_id = ?').bind(projectId).run();
+  for (const r of wanted) {
+    await db.prepare('INSERT INTO project_resources (project_id, provider, resource_type, resource_id) VALUES (?,?,?,?)')
+      .bind(projectId, r.provider, r.resourceType, r.resourceId).run();
+  }
+}
+
 export async function listProjects(db, accountId, tickets = []) {
   await ensureWorkSchema(db);
   const res = await db
@@ -333,7 +376,8 @@ export async function listProjects(db, accountId, tickets = []) {
   const rows = res.results || [];
   const ids = rows.map((r) => r.id);
   const domains = await domainsByProject(db, accountId, ids);
-  const projects = rows.map((row, i) => mapProject(row, tickets, i, { domain: domains.get(String(row.id)) }));
+  const resources = await resourcesByProject(db, ids);
+  const projects = rows.map((row, i) => mapProject(row, tickets, i, { domain: domains.get(String(row.id)), resources: resources.get(row.id) }));
   const contextFiles = await listProjectContextFiles(db, accountId, projects.map((project) => project.id));
   return projects.map((project) => ({
     ...project,
@@ -394,7 +438,8 @@ export async function createProject(db, accountId, _actorId, body = {}) {
       JSON.stringify(mergeDetails({}, body, type)), JSON.stringify(list(body.tags)),
     )
     .run();
-  return mapProject(await rawProject(db, accountId, id), []);
+  if (Array.isArray(body.resources)) await replaceResources(db, id, body.resources);
+  return mapProject(await rawProject(db, accountId, id), [], 0, { resources: (await resourcesByProject(db, [id])).get(id) });
 }
 
 export async function updateProject(db, accountId, id, patch = {}) {
@@ -429,7 +474,11 @@ export async function updateProject(db, accountId, id, patch = {}) {
     set('updated_at', nowSec());
     await db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = ? AND account_id = ?`).bind(...args, id, accountId).run();
   }
-  return mapProject(await rawProject(db, accountId, id), []);
+  if (has('resources') && Array.isArray(patch.resources)) {
+    await replaceResources(db, id, patch.resources);
+    await db.prepare('UPDATE projects SET updated_at = ? WHERE id = ? AND account_id = ?').bind(nowSec(), id, accountId).run();
+  }
+  return mapProject(await rawProject(db, accountId, id), [], 0, { resources: (await resourcesByProject(db, [id])).get(id) });
 }
 
 /** Default = close (reversible). `hard` removes the row; linked events keep working (project_id cleared). */
@@ -442,6 +491,7 @@ export async function deleteProject(db, accountId, id, { hard = false } = {}) {
     return { id, archived: true };
   }
   await db.prepare('UPDATE calendar_events SET project_id = NULL WHERE project_id = ?').bind(id).run();
+  await db.prepare('DELETE FROM project_resources WHERE project_id = ?').bind(id).run();
   await db.prepare('DELETE FROM projects WHERE id = ? AND account_id = ?').bind(id, accountId).run();
   return { id, deleted: true };
 }

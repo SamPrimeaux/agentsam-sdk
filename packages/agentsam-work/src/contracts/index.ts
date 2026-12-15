@@ -154,6 +154,9 @@ export type WorkProjectContextFile = {
   lifetime: "project";
 };
 
+/** A provider-owned resource (worker, D1, R2, repo…) linked to a project by its real id. */
+export type WorkProjectResource = { provider: string; resourceType: string; resourceId: string };
+
 export type WorkProject = {
   id: string;
   name: string;
@@ -179,6 +182,7 @@ export type WorkProject = {
   launchDate?: string | null;
   /** Type-specific fields from the manifest (details_json). */
   details?: Record<string, string | number | null>;
+  resources?: WorkProjectResource[];
   tags?: string[];
   starred?: boolean;
   openTasks: number;
@@ -210,6 +214,7 @@ export type WorkProjectInput = Partial<
     | "launchDate"
     | "phase"
     | "details"
+    | "resources"
     | "tags"
     | "starred"
   >

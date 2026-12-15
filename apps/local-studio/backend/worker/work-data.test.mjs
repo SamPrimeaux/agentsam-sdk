@@ -152,6 +152,29 @@ test('unauthenticated and unknown routes', async () => {
 });
 
 
+test('project resources: full CRUD through create/update, dedupe, cleanup on hard delete', async () => {
+  const db = createSqliteD1();
+  const created = await call(db, ME, 'POST', '/api/projects', { name: 'Res', resources: [
+    { provider: 'Cloudflare', resourceType: 'worker', resourceId: 'w1' },
+    { provider: 'cloudflare', resourceType: 'worker', resourceId: 'w1' },
+    { provider: '', resourceType: 'x', resourceId: 'y' },
+  ] });
+  const id = created.json.project.id;
+  assert.deepEqual(created.json.project.resources, [{ provider: 'cloudflare', resourceType: 'worker', resourceId: 'w1' }]);
+  const added = await call(db, ME, 'PATCH', `/api/projects/${id}`, { resources: [
+    { provider: 'cloudflare', resourceType: 'worker', resourceId: 'w1' }, { provider: 'github', resourceType: 'repo', resourceId: 'o/r' } ] });
+  assert.equal(added.json.project.resources.length, 2);
+  assert.equal((await call(db, ME, 'GET', `/api/projects/${id}`)).json.project.resources.length, 2);
+  const untouched = await call(db, ME, 'PATCH', `/api/projects/${id}`, { name: 'Res2' });
+  assert.equal(untouched.json.project.resources.length, 2, 'patches without resources leave links alone');
+  const removed = await call(db, ME, 'PATCH', `/api/projects/${id}`, { resources: [] });
+  assert.deepEqual(removed.json.project.resources, []);
+  await call(db, ME, 'PATCH', `/api/projects/${id}`, { resources: [{ provider: 'github', resourceType: 'repo', resourceId: 'o/r' }] });
+  await call(db, ME, 'DELETE', `/api/projects/${id}?hard=1`);
+  const left = await db.prepare('SELECT COUNT(*) n FROM project_resources WHERE project_id = ?').bind(id).first();
+  assert.equal(left.n, 0);
+});
+
 test('projects are owned by account_id, not the creator user id', async () => {
   const db = createSqliteD1();
   const created = await call(db, ME, 'POST', '/api/projects', { name: 'Account A project' }, 'account_a');
