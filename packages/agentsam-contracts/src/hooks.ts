@@ -196,3 +196,155 @@ export function projectAgentHookExecutionReceipt(
   assertAgentHookExecutionReceipt(receipt);
   return receipt;
 }
+
+/** Canonical lifecycle callback protocol shared by all hook runtimes. */
+export const AGENT_HOOK_RUNTIME_PROTOCOL_SCHEMA = 'agentsam.hook.v1' as const;
+export const AGENT_HOOK_RUNTIME_CONFIG_SCHEMA = 'agentsam.hooks.config.v1' as const;
+export const AGENT_HOOK_RUNTIME_RECEIPT_SCHEMA = 'agentsam.hook.receipt.v1' as const;
+export const AGENT_HOOK_RUNTIME_DISPATCH_SCHEMA = 'agentsam.hook.dispatch.v1' as const;
+
+export const AGENT_HOOK_RUNTIME_EVENTS = Object.freeze([
+  'session_start',
+  'session_end',
+  'user_prompt_submitted',
+  'user_prompt_transformed',
+  'pre_model_use',
+  'post_model_use',
+  'pre_tool_use',
+  'post_tool_use',
+  'post_tool_use_failure',
+  'error_occurred',
+  'agent_stop',
+  'subagent_start',
+  'subagent_stop',
+  'platform_event',
+] as const);
+export type AgentHookRuntimeEvent = typeof AGENT_HOOK_RUNTIME_EVENTS[number];
+
+export const AGENT_HOOK_RUNTIME_PERMISSION_DECISIONS = Object.freeze(['allow', 'deny', 'ask'] as const);
+export type AgentHookRuntimePermissionDecision = typeof AGENT_HOOK_RUNTIME_PERMISSION_DECISIONS[number];
+export const AGENT_HOOK_RUNTIME_ERROR_HANDLING_DECISIONS = Object.freeze(['retry', 'skip', 'abort'] as const);
+export type AgentHookRuntimeErrorHandlingDecision = typeof AGENT_HOOK_RUNTIME_ERROR_HANDLING_DECISIONS[number];
+export const AGENT_HOOK_RUNTIME_STOP_DECISIONS = Object.freeze(['allow', 'block'] as const);
+export type AgentHookRuntimeStopDecision = typeof AGENT_HOOK_RUNTIME_STOP_DECISIONS[number];
+export const AGENT_HOOK_RUNTIME_FAILURE_MODES = Object.freeze(['open', 'closed', 'error'] as const);
+export type AgentHookRuntimeFailureMode = typeof AGENT_HOOK_RUNTIME_FAILURE_MODES[number];
+
+export interface AgentHookRuntimeInvocation {
+  session_id?: string;
+  run_id?: string;
+  turn_id?: string;
+  message_id?: string;
+  agent_id?: string;
+  parent_agent_id?: string;
+  source?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface AgentHookRuntimeEnvelope<TInput extends Record<string, unknown> = Record<string, unknown>> {
+  schema: typeof AGENT_HOOK_RUNTIME_PROTOCOL_SCHEMA;
+  hook: AgentHookRuntimeEvent;
+  timestamp: number;
+  cwd: string;
+  invocation: AgentHookRuntimeInvocation;
+  input: Readonly<TInput>;
+}
+
+export interface AgentHookRuntimeOutput {
+  permission_decision?: AgentHookRuntimePermissionDecision;
+  permission_decision_reason?: string;
+  modified_args?: Record<string, unknown>;
+  modified_request?: Record<string, unknown>;
+  modified_result?: unknown;
+  modified_prompt?: string;
+  modified_transformed_prompt?: string;
+  modified_config?: Record<string, unknown>;
+  additional_context?: string;
+  suppress_output?: boolean;
+  error_handling?: AgentHookRuntimeErrorHandlingDecision;
+  retry_count?: number;
+  user_notification?: string;
+  decision?: AgentHookRuntimeStopDecision;
+  reason?: string;
+  cleanup_actions?: string[];
+  session_summary?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export type AgentHookRuntimeHandler = (
+  envelope: AgentHookRuntimeEnvelope,
+) => AgentHookRuntimeOutput | null | undefined | Promise<AgentHookRuntimeOutput | null | undefined>;
+
+export interface AgentHookRuntimeDefinition {
+  id?: string;
+  handler: AgentHookRuntimeHandler;
+  matches?: (envelope: AgentHookRuntimeEnvelope) => boolean | Promise<boolean>;
+  priority?: number;
+  timeout_ms?: number;
+  failure_mode?: AgentHookRuntimeFailureMode;
+  enabled?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+export interface AgentHookRuntimeError {
+  error_code: string;
+  reason: string;
+  domain: string;
+  failure_class: string;
+  stage: string;
+  feature: string;
+  failure_behavior: 'fail_closed' | 'fail_open' | 'observe_only' | 'retry_bounded' | 'skip' | 'abort' | 'no_replay';
+  retryable: boolean;
+  side_effect_state: 'none' | 'not_started' | 'confirmed_not_applied' | 'confirmed_applied' | 'partially_applied' | 'unknown';
+  adapter: string | null;
+  protocol: string | null;
+  transport: string | null;
+  fingerprint: string;
+  message: string;
+}
+
+export interface AgentHookRuntimeNativeEvidence {
+  code: string | null;
+  exception_type: string | null;
+  message: string;
+}
+
+export interface AgentHookRuntimeReceipt {
+  schema: typeof AGENT_HOOK_RUNTIME_RECEIPT_SCHEMA;
+  hook_id: string;
+  hook: AgentHookRuntimeEvent;
+  invocation?: Readonly<AgentHookRuntimeInvocation>;
+  status: 'completed' | 'failed';
+  started_at: number;
+  completed_at: number;
+  duration_ms: number;
+  input_keys: readonly string[];
+  output_keys: readonly string[];
+  error?: AgentHookRuntimeError;
+  native_evidence?: AgentHookRuntimeNativeEvidence;
+}
+
+export interface AgentHookRuntimeDispatchResult {
+  schema: typeof AGENT_HOOK_RUNTIME_DISPATCH_SCHEMA;
+  hook: AgentHookRuntimeEvent;
+  input: Readonly<Record<string, unknown>>;
+  output: Readonly<AgentHookRuntimeOutput>;
+  receipts: readonly AgentHookRuntimeReceipt[];
+  errors: readonly (AgentHookRuntimeError & {
+    hook_id: string;
+    hook: AgentHookRuntimeEvent;
+    native_evidence?: AgentHookRuntimeNativeEvidence;
+  })[];
+}
+
+export interface AgentHookRuntimePort {
+  register(event: AgentHookRuntimeEvent | string, definition: AgentHookRuntimeDefinition | AgentHookRuntimeHandler): this;
+  unregister(event: AgentHookRuntimeEvent | string, id: string): boolean;
+  list(event?: AgentHookRuntimeEvent | string): readonly Omit<AgentHookRuntimeDefinition, 'handler' | 'matches'>[];
+  dispatch(
+    event: AgentHookRuntimeEvent | string,
+    input?: Record<string, unknown>,
+    invocation?: AgentHookRuntimeInvocation,
+    options?: { cwd?: string },
+  ): Promise<AgentHookRuntimeDispatchResult>;
+}

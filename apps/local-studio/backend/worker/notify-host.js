@@ -34,33 +34,34 @@ export function createPushSubscriptions(env) {
   return {
     async list({ accountId }) {
       const rows = await env.DB.prepare(
-        "SELECT handler_config FROM agentsam_hook WHERE user_id = ? AND handler_type = 'web_push' AND is_active = 1",
+        "SELECT handler_config_json,handler_config FROM agentsam_hook WHERE account_id = ? AND handler_type = 'web_push' AND is_active = 1",
       ).bind(accountId).all();
-      return (rows.results || []).map((r) => decode(r.handler_config)).filter((c) => c.endpoint && c.keys?.p256dh && c.keys?.auth);
+      return (rows.results || []).map((r) => decode(r.handler_config_json || r.handler_config)).filter((c) => c.endpoint && c.keys?.p256dh && c.keys?.auth);
     },
-    async save({ accountId, subscription, label = null }) {
+    async save({ accountId, userId, subscription, label = null }) {
+      if (!accountId || !userId) throw new Error("authenticated_account_required");
       const endpoint = String(subscription?.endpoint || "");
       if (!/^https:\/\//.test(endpoint) || !subscription?.keys?.p256dh || !subscription?.keys?.auth) throw new Error("invalid_subscription");
       const key = await sha256(endpoint);
       const config = JSON.stringify({ endpoint, keys: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth } });
       const meta = JSON.stringify({ label: label ? String(label).slice(0, 80) : null });
       const existing = await env.DB.prepare(
-        "SELECT id FROM agentsam_hook WHERE user_id = ? AND handler_type = 'web_push' AND external_id = ? LIMIT 1",
+        "SELECT id FROM agentsam_hook WHERE account_id = ? AND handler_type = 'web_push' AND external_id = ? LIMIT 1",
       ).bind(accountId, key).first();
       if (existing) {
-        await env.DB.prepare("UPDATE agentsam_hook SET handler_config = ?, metadata = ?, is_active = 1, updated_at = datetime('now') WHERE id = ?")
-          .bind(config, meta, existing.id).run();
+        await env.DB.prepare("UPDATE agentsam_hook SET handler_config = ?, handler_config_json = ?, metadata = ?, metadata_json = ?, is_active = 1, revision = COALESCE(revision,1) + 1, updated_at = datetime('now'), updated_at_unix = unixepoch() WHERE id = ? AND account_id = ?")
+          .bind(config, config, meta, meta, existing.id, accountId).run();
         return { id: existing.id, created: false };
       }
       const id = `hook_push_${key.slice(0, 16)}`;
       await env.DB.prepare(
-        "INSERT INTO agentsam_hook (id, user_id, provider, external_id, trigger, command, target_id, metadata, is_active, hook_key, handler_type, handler_config, event_type, updated_at) " +
-        "VALUES (?, ?, 'web_push', ?, 'Notification', '', '', ?, 1, ?, 'web_push', ?, 'notification', datetime('now'))",
-      ).bind(id, accountId, key, meta, `web_push:${key.slice(0, 16)}`, config).run();
+        "INSERT INTO agentsam_hook (id,account_id,scope_type,scope_ref,source_kind,user_id,provider,external_id,trigger,command,target_id,metadata,metadata_json,is_active,hook_key,handler_type,handler_config,handler_config_json,event_type,match_json,failure_mode,timeout_ms,priority,workflow_id,description,revision,created_at,updated_at,created_at_unix,updated_at_unix) " +
+        "VALUES (?,? ,'account',?,'stored',?,'web_push',?,'Notification','','',?,?,1,?,'web_push',?,?,'notification',?,'open',15000,100,NULL,?,1,datetime('now'),datetime('now'),unixepoch(),unixepoch())",
+      ).bind(id, accountId, accountId, userId, key, meta, meta, `web_push:${key.slice(0, 16)}`, config, config, JSON.stringify({ eventType: 'notification' }), label ? String(label).slice(0, 500) : null).run();
       return { id, created: true };
     },
     async remove({ accountId, endpoint }) {
-      await env.DB.prepare("DELETE FROM agentsam_hook WHERE user_id = ? AND handler_type = 'web_push' AND external_id = ?")
+      await env.DB.prepare("DELETE FROM agentsam_hook WHERE account_id = ? AND handler_type = 'web_push' AND external_id = ?")
         .bind(accountId, await sha256(String(endpoint))).run();
     },
   };
@@ -151,18 +152,21 @@ export function createNotifyHost(env, { origin = "https://localhost", fetchImpl 
  * Session-authenticated HTTP surface. `accountId` is always the verified
  * session account; nothing in the request body can name another one.
  */
-export async function handleNotifyRoutes(request, env, accountId) {
+export async function handleNotifyRoutes(request, env, identity = {}) {
+  const accountId = String(identity?.accountId || '').trim();
+  const userId = String(identity?.userId || '').trim();
   const url = new URL(request.url);
   const path = url.pathname;
   const host = createNotifyHost(env, { origin: url.origin });
   const reply = (body, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
+  if (!accountId || !userId) return reply({ ok: false, error: "authenticated_account_required" }, 401);
   const body = request.method === "GET" ? {} : await request.json().catch(() => ({}));
 
   if (path === "/api/push/vapid-key" && request.method === "GET") {
     try { return reply({ ok: true, public_key: host.vapidPublicKey() }); } catch { return reply({ ok: false, error: "vapid_not_configured" }, 503); }
   }
   if (path === "/api/push/subscribe" && request.method === "POST") {
-    try { return reply({ ok: true, ...(await host.subscriptions.save({ accountId, subscription: body.subscription, label: body.label })) }); }
+    try { return reply({ ok: true, ...(await host.subscriptions.save({ accountId, userId, subscription: body.subscription, label: body.label })) }); }
     catch (e) { return reply({ ok: false, error: String(e.message).slice(0, 80) }, 400); }
   }
   if (path === "/api/push/subscribe" && request.method === "DELETE") {
@@ -175,7 +179,7 @@ export async function handleNotifyRoutes(request, env, accountId) {
     return reply({ ok: true, count: devices.length, devices: devices.map((d) => ({ host: new URL(d.endpoint).host })) });
   }
   if (path === "/api/push/test" && request.method === "POST") {
-    const out = await host.push.send({ context: { accountId, actorId: accountId, force: true }, title: "Notifications are on", body: "This device will now get Agent Sam alerts.", url: "/", purpose: "push.test" });
+    const out = await host.push.send({ context: { accountId, actorId: userId, force: true }, title: "Notifications are on", body: "This device will now get Agent Sam alerts.", url: "/", purpose: "push.test" });
     return reply(out, out.ok ? 200 : out.error === "vapid_not_configured" ? 503 : 409);
   }
 

@@ -12,7 +12,9 @@ The contracts intentionally separate portable definitions from host/provider mec
 - **provider adapter** — provider-specific request/response mechanics only.
 - **authority reference** — opaque host-resolved authority; raw tokens and secrets never belong in portable serialized contracts.
 - **orchestration event** — a provider, tool, workflow or system fact that can trigger downstream work.
-- **hook definition** — when matching events occur, which tool/workflow/event actions should run.
+- **hook definition** — when matching domain events occur, which tool/workflow/event actions should run.
+- **hook execution receipt** — normalized evidence for a domain-event hook invocation.
+- **lifecycle hook protocol** — the callback event vocabulary, `agentsam.hook.v1` envelope, output decisions and per-callback receipt used by provider-neutral runtime adapters.
 - **execution receipt** — normalized status/output/error/usage/event evidence from an invocation.
 - **receipt policy** — portable redaction/metadata-only hints so PII, tokens and signing secrets do not leak into durable receipts or prompts.
 
@@ -28,7 +30,9 @@ This package is the single source of truth for portable operation and tool defin
 
 - `src/operations.ts` owns `AgentOperationContract`, execution policy vocabulary, `assertAgentOperationContract()`, operation definitions, and normalized operation receipts/results.
 - `src/tools.ts` owns `AgentToolDefinition`, tool-call vocabulary, risk, side-effect, idempotency, retry and receipt policy types, plus `assertAgentToolDefinition()` as the framework-neutral runtime guard.
-- `schemas/` owns the versioned JSON Schemas for operation contracts, tool definitions and operation results.
+- `src/hooks.ts` owns domain-event hook definitions and execution receipts, plus the lifecycle callback protocol types and enum constants consumed by `@inneranimalmedia/agentsam-hooks`.
+- `src/events.ts` owns `AgentOrchestrationEvent`, the portable account-aware event envelope.
+- `schemas/` owns the versioned JSON Schemas for operation contracts, tool definitions, orchestration events, domain hooks, lifecycle hook envelopes/receipts and operation results.
 - `protocol/` contains stable public schema mirrors. The package test suite requires each mirror to match its package-owned source exactly.
 
 An operation is a product capability with a stable identity and execution policy. A tool is a bounded executable primitive or provider-facing projection. A host may project an operation into one or more tools, but neither the host nor the plugin manifest becomes a competing portable contract authority.
@@ -116,29 +120,3 @@ form being rendered is not evidence of an executable tool.
 ## Agent run, spawn and approval contracts
 
 The run contract distinguishes public waiting projections from persisted storage status. `automatic` is the public model-selection vocabulary; the production `selected_by` column records `thompson` as its implementation provenance. Parent/child relationships are persisted through `agentsam_agent_run.parent_run_id`, with orchestration in `agentsam_spawn_job`. Durable approvals are represented by `AgentApprovalV1` and `agentsam_approval_queue`; they are not a parallel suspension record. See the exported `run-spawn.v1`, `approval.v1`, and `approval-decision.v1` JSON Schemas.
-
-## Hook definitions and durable execution receipts
-
-`src/hooks.ts` owns the portable `AgentHookDefinition` and
-`AgentHookExecutionReceipt` contracts. Their Draft 2020-12 schemas are
-`schemas/agent-hook-definition.v1.schema.json` and
-`schemas/agent-hook-execution-receipt.v1.schema.json` and are exported as
-package subpaths. Definitions describe event keys, filters, ordered actions,
-priority, timeout and failure mode. Receipts describe a durable invocation and
-use the canonical lifecycle statuses `queued`, `running`, `completed`,
-`failed` and `cancelled`.
-
-The callback runtime's `agentsam.hook.v1` envelope and
-`agentsam.hook.receipt.v1` receipt are runtime adapter protocols, not competing
-portable hook definitions. `projectAgentHookExecutionReceipt()` is the
-contracts-owned projection between the callback receipt and the durable
-receipt. It preserves timing and input/output key evidence while excluding
-input/output values and native exception messages.
-
-Tool risk and approval risk are deliberately different vocabularies.
-`AgentToolRiskLevel` uses `moderate`; `AgentApprovalRiskLevel` uses `medium`.
-`toAgentApprovalRiskLevel()` is the explicit, tested boundary projection.
-
-Wire casing is also intentional: `AgentRunV1` is camelCase, while
-`AgentActivityEventV1` is snake_case. Adapters must serialize the contract they
-consume; they must not normalize both into a transport-specific casing.

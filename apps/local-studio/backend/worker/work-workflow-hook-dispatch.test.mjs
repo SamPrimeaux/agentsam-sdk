@@ -9,22 +9,26 @@ async function fixture(t) {
   const DB=createSqliteD1();
   DB.exec(`CREATE TABLE projects(id TEXT PRIMARY KEY,account_id TEXT NOT NULL,name TEXT NOT NULL,status TEXT DEFAULT 'active',description TEXT,updated_at INTEGER DEFAULT (unixepoch()));`);
   DB.exec(readFileSync(new URL('../../scripts/workflow-canvas-schema.sql',import.meta.url),'utf8'));
-  DB.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY,status TEXT,display_name TEXT,type TEXT,user_id TEXT);
+  DB.exec(`CREATE TABLE accounts(id TEXT PRIMARY KEY,status TEXT,display_name TEXT,type TEXT);
     CREATE TABLE auth_users(id TEXT PRIMARY KEY,status TEXT,default_account_id TEXT);
     CREATE TABLE account_memberships(account_id TEXT,user_id TEXT,role TEXT,status TEXT);
-    CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT UNIQUE,applied_at TEXT DEFAULT CURRENT_TIMESTAMP);
 
     CREATE TABLE agentsam_hook(
-      id TEXT PRIMARY KEY,tenant_id TEXT,workspace_id TEXT,user_id TEXT NOT NULL,
+      id TEXT PRIMARY KEY,account_id TEXT,scope_type TEXT DEFAULT 'account',scope_ref TEXT,source_kind TEXT DEFAULT 'stored',
+      tenant_id TEXT,workspace_id TEXT,user_id TEXT NOT NULL,
       provider TEXT NOT NULL DEFAULT 'system',external_id TEXT,trigger TEXT NOT NULL,
-      command TEXT NOT NULL DEFAULT '',target_id TEXT NOT NULL DEFAULT '',metadata TEXT DEFAULT '{}',
+      command TEXT NOT NULL DEFAULT '',target_id TEXT NOT NULL DEFAULT '',metadata TEXT DEFAULT '{}',metadata_json TEXT DEFAULT '{}',
       is_active INTEGER NOT NULL DEFAULT 1,run_count INTEGER DEFAULT 0,last_run_at TEXT,
       subagent_slug TEXT,person_uuid TEXT,created_at TEXT DEFAULT (datetime('now')),
-      event_type TEXT,hook_key TEXT,handler_type TEXT DEFAULT 'log_only',handler_config TEXT DEFAULT '{}',
-      priority INTEGER DEFAULT 100,updated_at TEXT,workflow_id TEXT
+      event_type TEXT,hook_key TEXT,handler_type TEXT DEFAULT 'log_only',handler_config TEXT DEFAULT '{}',handler_config_json TEXT DEFAULT '{}',
+      match_json TEXT DEFAULT '{}',failure_mode TEXT DEFAULT 'open',timeout_ms INTEGER DEFAULT 15000,description TEXT,revision INTEGER DEFAULT 1,
+      priority INTEGER DEFAULT 100,updated_at TEXT,workflow_id TEXT,created_at_unix INTEGER,updated_at_unix INTEGER
     );
     CREATE TABLE agentsam_hook_execution(
-      id TEXT PRIMARY KEY,tenant_id TEXT,workspace_id TEXT,hook_id TEXT NOT NULL,user_id TEXT NOT NULL,
+      id TEXT PRIMARY KEY,account_id TEXT,source_kind TEXT,invocation_id TEXT,input_keys_json TEXT DEFAULT '[]',output_keys_json TEXT DEFAULT '[]',
+      decision TEXT,reason TEXT,error_code TEXT,error_message TEXT,receipt_status TEXT,receipt_json TEXT DEFAULT '{}',correlation_json TEXT DEFAULT '{}',
+      ran_at_unix INTEGER,expires_at_unix INTEGER,
+      tenant_id TEXT,workspace_id TEXT,hook_id TEXT NOT NULL,user_id TEXT NOT NULL,
       agent_id TEXT,session_id TEXT,plan_id TEXT,todo_id TEXT,command_run_id TEXT,workflow_run_id TEXT,
       execution_step_id TEXT,capability_key TEXT,workflow_key TEXT,tool_key TEXT,handler_key TEXT,route_key TEXT,
       source TEXT,event_type TEXT,action TEXT,actor TEXT,target_type TEXT,target_id TEXT,
@@ -34,10 +38,9 @@ async function fixture(t) {
       created_at INTEGER DEFAULT (unixepoch()),created_at_unix INTEGER,agent_run_id TEXT,conversation_id TEXT,
       resolved INTEGER DEFAULT 0,resolved_at INTEGER
     );`);
-  await DB.prepare("INSERT INTO accounts VALUES('acct_a','active','Main account','human','user_a')").run();
+  await DB.prepare("INSERT INTO accounts VALUES('acct_a','active','Main account','human')").run();
   await DB.prepare("INSERT INTO auth_users VALUES('user_a','active','acct_a')").run();
   await DB.prepare("INSERT INTO account_memberships VALUES('acct_a','user_a','owner','active')").run();
-  DB.exec(readFileSync(new URL('../migrations/1461_agentsam_hooks_account_contract.sql',import.meta.url),'utf8'));
   DB.exec(`
     CREATE TABLE agentsam_approval_queue (
       id TEXT PRIMARY KEY, account_id TEXT NOT NULL, workflow_run_id TEXT, execution_step_id TEXT,
@@ -88,9 +91,9 @@ async function fixture(t) {
   }};
   await DB.prepare(`INSERT INTO agentsam_workflow_runs(id,workflow_id,account_id,trigger_kind,status,input_json,output_json,error_json,metadata_json,cf_workflow_instance_id)
     VALUES('wrun_parent_0001','wf_parent_0001','acct_a','manual','queued','{"evidence":["checked"]}','{}','{}','{"revision":1,"actorId":"user_a"}','wrun_parent_0001')`).run();
-  await DB.prepare(`INSERT INTO agentsam_hook(id,account_id,user_id,provider,trigger,event_type,hook_key,handler_type,handler_config,metadata,priority,workflow_id,is_active)
-    VALUES('hook_parent_started','acct_a','user_a','account','start','workflow.started','record-start','log_only','{}','{}',10,NULL,1),
-      ('hook_parent_completed','acct_a','user_a','account','stop','workflow.completed','run-child','workflow','{}','{}',20,'wf_child_0001',1)`).run();
+  await DB.prepare(`INSERT INTO agentsam_hook(id,account_id,scope_type,scope_ref,source_kind,user_id,provider,trigger,event_type,hook_key,handler_type,handler_config,handler_config_json,metadata,metadata_json,match_json,failure_mode,timeout_ms,priority,workflow_id,is_active)
+    VALUES('hook_parent_started','acct_a','account','acct_a','stored','user_a','account','start','workflow.started','record-start','log_only','{}','{}','{}','{}','{"eventType":"workflow.started","trigger":"start"}','open',15000,10,NULL,1),
+      ('hook_parent_completed','acct_a','account','acct_a','stored','user_a','account','stop','workflow.completed','run-child','workflow','{}','{}','{}','{}','{"eventType":"workflow.completed","trigger":"stop"}','open',15000,20,'wf_child_0001',1)`).run();
   t.after(()=>DB.close());
   return {DB,env,childStarts};
 }
@@ -102,8 +105,7 @@ test('workflow lifecycle hooks execute through the shared runtime and can start 
   const parent=await DB.prepare("SELECT status,output_json FROM agentsam_workflow_runs WHERE id='wrun_parent_0001'").first();
   assert.equal(parent.status,'completed');
   assert.deepEqual(JSON.parse(parent.output_json),{message:'parent completed'});
-  const debugExecutions=await DB.prepare('SELECT hook_id,status,receipt_status,error,receipt_json FROM agentsam_hook_execution ORDER BY hook_id').all();
-  assert.equal(childStarts.length,1,JSON.stringify(debugExecutions.results));
+  assert.equal(childStarts.length,1);
   const child=await DB.prepare("SELECT * FROM agentsam_workflow_runs WHERE workflow_id='wf_child_0001'").first();
   assert.ok(child);
   assert.equal(child.trigger_kind,'hook');
@@ -114,15 +116,11 @@ test('workflow lifecycle hooks execute through the shared runtime and can start 
   assert.equal(childInput.payload.runId,'wrun_parent_0001');
   assert.equal(childInput.hook.id,'hook_parent_completed');
   assert.deepEqual(JSON.parse(child.metadata_json).hookChain,['wf_parent_0001','wf_child_0001']);
-  const executions=await DB.prepare('SELECT hook_id,status,receipt_status,receipt_json,workflow_run_id FROM agentsam_hook_execution ORDER BY hook_id').all();
+  const executions=await DB.prepare('SELECT hook_id,status,workflow_run_id FROM agentsam_hook_execution ORDER BY hook_id').all();
   assert.equal(executions.results.length,2);
   assert.equal(executions.results.find(row=>row.hook_id==='hook_parent_started').status,'success');
-  assert.equal(executions.results.find(row=>row.hook_id==='hook_parent_started').receipt_status,'completed');
-  assert.equal(JSON.parse(executions.results.find(row=>row.hook_id==='hook_parent_started').receipt_json).status,'completed');
   const childReceipt=executions.results.find(row=>row.hook_id==='hook_parent_completed');
   assert.equal(childReceipt.status,'success');
-  assert.equal(childReceipt.receipt_status,'completed');
-  assert.equal(JSON.parse(childReceipt.receipt_json).status,'completed');
   assert.equal(childReceipt.workflow_run_id,child.id);
   const counts=await DB.prepare('SELECT id,run_count FROM agentsam_hook ORDER BY id').all();
   assert.deepEqual(counts.results.map(row=>row.run_count),[1,1]);

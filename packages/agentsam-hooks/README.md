@@ -85,11 +85,17 @@ canonical event name in `input.eventType` and supplies the authenticated invocat
 context. Event producers must call the server-side dispatcher; clients must not be
 allowed to assert privileged lifecycle events directly.
 
-Local Studio adapts the existing `agentsam_hook` registry into this runtime and
-persists value-free receipts to `agentsam_hook_execution`. The adapter records event
-field names and correlation IDs, not raw payloads, credentials, or handler output
-values. Workflow lifecycle events can invoke another published, account-authorized
-workflow through the existing durable workflow binding.
+`@inneranimalmedia/agentsam-contracts` owns the lifecycle event vocabulary, envelope,
+output, receipt types and versioned schemas. This package consumes those definitions
+and implements callback composition, matching, adapters and execution mechanics.
+
+Local Studio maps the authenticated account ID to the host registry's `account_id`
+column and persists value-free receipts to `agentsam_hook_execution.account_id`.
+The initiating user ID is retained only as actor/audit context; `user_id`,
+`tenant_id` and `workspace_id` are never hook ownership filters. The adapter records
+event field names and correlation IDs, not raw payloads, credentials, or handler
+output values. Workflow lifecycle events can invoke another published workflow only
+within the same account and after the initiating user's membership is checked.
 
 ## Cross-language command hook
 
@@ -218,26 +224,3 @@ JSON Schemas are owned once by the repository authority at `protocol/hooks/` and
 - Use `closed` for permission and policy hooks.
 - Keep post hooks fast; move analytics persistence behind a queue if needed.
 - Use explicit project config. This package does not silently load another user's home-directory plugins or machine-specific setup.
-
-## Portable AgentSam hook contract integration
-
-The framework-neutral definitions and durable receipts are owned by
-`@inneranimalmedia/agentsam-contracts/hooks`:
-
-- `AgentHookDefinition` describes event keys, filters, ordered actions, priority,
-  timeout and failure mode.
-- `AgentHookExecutionReceipt` is the durable normalized receipt with the
-  canonical lifecycle status vocabulary.
-
-This package owns the callback lifecycle runtime and its
-`agentsam.hook.v1` / `agentsam.hook.receipt.v1` callback protocol. Those callback
-shapes are runtime mechanics, not another public hook-definition authority.
-Use `registerAgentHookDefinition()` to project a contracts-owned definition
-into the lifecycle runtime, and `toAgentHookExecutionReceipt()` to project its
-callback receipt back into the durable contracts receipt. Hosts supply the
-actual action executor and retain account identity, persistence, credentials,
-authorization and approval decisions.
-
-Local Studio uses `account_id` as its host ownership key. The portable store's
-opaque `owner_id` vocabulary is not an instruction to introduce a second owner
-column or to use `user_id`, `tenant_id` or `workspace_id` for authorization.

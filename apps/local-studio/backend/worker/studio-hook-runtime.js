@@ -1,5 +1,13 @@
-import { createHookRuntime, registerAgentHookDefinition, toAgentHookExecutionReceipt } from '@inneranimalmedia/agentsam-hooks';
-import { AGENT_HOOK_DEFINITION_SCHEMA } from '@inneranimalmedia/agentsam-contracts/hooks';
+import { createHookRuntime, matchesHookInput } from '@inneranimalmedia/agentsam-hooks';
+import {
+  AGENT_HOOK_DEFINITION_SCHEMA,
+  assertAgentHookDefinition,
+  projectAgentHookExecutionReceipt,
+} from '@inneranimalmedia/agentsam-contracts/hooks';
+
+/** @typedef {import('@inneranimalmedia/agentsam-contracts').AgentOrchestrationEvent} AgentOrchestrationEvent */
+/** @typedef {import('@inneranimalmedia/agentsam-contracts').AgentHookDefinition} AgentHookDefinition */
+/** @typedef {import('@inneranimalmedia/agentsam-contracts').AgentHookExecutionReceipt} AgentHookExecutionReceipt */
 
 const RUNTIME_EVENT = 'platform_event';
 const clean = value => value == null ? '' : String(value).trim();
@@ -13,158 +21,168 @@ const safeError = value => {
   return /^[A-Za-z][A-Za-z0-9_.:-]{2,100}$/.test(code) ? code : 'HOOK_EXECUTION_FAILED';
 };
 
-function legacyExecutionStatus(receipt) {
+function executionStatus(receipt) {
   if (receipt.status === 'completed') return 'success';
-  if (receipt.error?.failure_class === 'timeout' || ['DEADLINE_EXCEEDED','HOOK_TIMEOUT'].includes(receipt.error?.error_code)) return 'timeout';
+  if (receipt.error?.failure_class === 'timeout' || receipt.error?.error_code === 'DEADLINE_EXCEEDED') return 'timeout';
   return 'fail';
 }
 
-function portableDefinition(row) {
-  const metadata = parse(row.metadata);
-  const config = parse(row.handler_config);
+function hookDefinition(row, accountId, eventType) {
   const handlerType = clean(row.handler_type || 'log_only');
-  const workflowId = clean(row.workflow_id);
-  const configuredEvent = clean(row.event_type);
-  const eventKeys = [configuredEvent || '*'];
-  const actionType = handlerType === 'workflow' ? 'workflow' : handlerType === 'log_only' ? 'event' : 'tool';
-  const actionTarget = actionType === 'workflow' ? workflowId || 'workflow'
-    : actionType === 'tool' ? clean(config.tool_key || config.toolKey) || handlerType
-    : handlerType;
-  const timeout = Number(config.timeout_ms);
-  const failureMode = ['open', 'closed', 'error'].includes(config.failure_mode) ? config.failure_mode : 'open';
-  return {
+  const workflowId = clean(row.workflow_id) || null;
+  /** @type {AgentHookDefinition} */
+  const definition = {
     schema: AGENT_HOOK_DEFINITION_SCHEMA,
     hookKey: clean(row.hook_key) || String(row.id),
-    displayName: clean(metadata.name || row.hook_key) || String(row.id),
-    ...(clean(metadata.description) ? { description: clean(metadata.description) } : {}),
-    eventKeys,
+    displayName: clean(parse(row.metadata_json).name || row.hook_key || row.id),
+    description: clean(row.description || parse(row.metadata_json).description) || undefined,
+    eventKeys: [eventType],
     enabled: Number(row.is_active) === 1,
-    priority: Math.max(0, Math.min(10_000, Number(row.priority) || 100)),
-    timeoutMs: Number.isInteger(timeout) ? Math.max(1_000, Math.min(60_000, timeout)) : 15_000,
-    failureMode,
-    ...(object(config.filter) ? { filter: config.filter } : {}),
+    priority: Math.max(0, Math.min(10000, Number(row.priority) || 100)),
+    timeoutMs: Math.min(60_000, Math.max(1_000, Number(row.timeout_ms || parse(row.handler_config_json).timeout_ms) || 15_000)),
+    failureMode: ['open', 'closed', 'error'].includes(clean(row.failure_mode)) ? clean(row.failure_mode) : 'open',
+    filter: parse(row.match_json),
     actions: [{
-      actionId: `${row.id}:primary`,
-      type: actionType,
-      target: actionTarget,
-      input: config,
-      metadata: { workflowId: workflowId || null, handlerType, provider: clean(row.provider) },
+      type: handlerType === 'workflow' && workflowId ? 'workflow' : 'event',
+      target: workflowId || handlerType,
     }],
     metadata: {
+      accountId,
       provider: clean(row.provider),
       handlerType,
-      workflowId: workflowId || null,
+      workflowId,
     },
   };
+  assertAgentHookDefinition(definition);
+  return definition;
 }
 
 /**
- * Dispatches one account-scoped host event through the portable AgentSam hook
- * runtime. account_id is the ownership boundary. user_id is creator/audit
- * metadata only and is never used to authorize or select hooks.
+ * Dispatch one authenticated account-owned orchestration event through the
+ * portable lifecycle runtime. The host maps accountId to storage ownership,
+ * resolves the initiating user separately for membership checks, and adapts
+ * the portable receipt into the established D1 evidence table.
+ *
+ * @param {unknown} env
+ * @param {AgentOrchestrationEvent & { metadata?: Record<string, unknown> }} event
  */
 export async function dispatchStudioHookEvent(env, event, adapters = {}) {
   const db = env?.DB;
-  const accountId = clean(event?.accountId || event?.account_id);
-  const actorId = clean(event?.actorId || event?.userId || event?.actorUserId);
-  const trigger = clean(event?.trigger);
-  const eventType = clean(event?.eventType);
-  const eventId = clean(event?.eventId);
-  if (!db?.prepare || !accountId || !trigger || !eventType || !eventId) {
+  const accountId = clean(event?.accountId);
+  const eventType = clean(event?.eventKey);
+  const metadata = object(event?.metadata) ? event.metadata : {};
+  const trigger = clean(metadata.trigger);
+  const actorUserId = clean(metadata.actorUserId);
+  const eventId = clean(event?.id);
+  const sourceKind = clean(event?.source?.kind);
+  const occurredAt = Number(event?.occurredAt);
+  if (!db?.prepare || !accountId || !eventType || !eventId || !trigger ||
+      !['webhook','tool','workflow','provider','system','user'].includes(sourceKind) ||
+      !Number.isFinite(occurredAt) || occurredAt < 0) {
     return { ok: false, dispatched: 0, receipts: [], errors: ['hook_event_context_invalid'] };
   }
 
-  const rows = await db.prepare(`SELECT id,account_id,user_id,provider,trigger,event_type,
-      hook_key,handler_type,handler_config,metadata,priority,workflow_id,is_active
+  const rows = await db.prepare(`SELECT id,account_id,user_id,scope_type,scope_ref,provider,trigger,event_type,
+      hook_key,handler_type,handler_config_json,metadata_json,match_json,failure_mode,timeout_ms,
+      priority,workflow_id,description,is_active
     FROM agentsam_hook
-    WHERE is_active=1 AND account_id=?
+    WHERE account_id=? AND scope_type='account' AND is_active=1
+      AND (trigger=? OR event_type=? OR event_type='*')
       AND COALESCE(handler_type,'')!='web_push'
-      AND (CASE WHEN json_valid(metadata) THEN COALESCE(json_extract(metadata,'$.archived'),0) ELSE 0 END)=0
-    ORDER BY priority ASC,hook_key COLLATE NOCASE ASC`).bind(accountId).all();
+      AND (CASE WHEN json_valid(metadata_json) THEN COALESCE(json_extract(metadata_json,'$.archived'),0) ELSE 0 END)=0
+    ORDER BY priority ASC,hook_key COLLATE NOCASE ASC`).bind(accountId, trigger, eventType).all();
   const definitions = rows.results || [];
   if (!definitions.length) return { ok: true, dispatched: 0, receipts: [], errors: [] };
 
   const byId = new Map(definitions.map(row => [String(row.id), row]));
-  const definitionsById = new Map();
   const handlerResults = new Map();
   const persistenceErrors = [];
-  const portableReceipts = [];
   const runtime = createHookRuntime({
-    onReceipt: async callbackReceipt => {
-      const row = byId.get(String(callbackReceipt.hook_id));
-      const definition = definitionsById.get(String(callbackReceipt.hook_id));
-      if (!row || !definition) return;
-      const handlerResult = handlerResults.get(String(callbackReceipt.hook_id)) || {};
+    onReceipt: async receipt => {
+      const row = byId.get(String(receipt.hook_id));
+      if (!row) return;
+      const outputKeys = Array.isArray(receipt.output_keys) ? receipt.output_keys : [];
+      const inputKeys = Array.isArray(receipt.input_keys) ? receipt.input_keys : [];
+      const handlerResult = handlerResults.get(String(receipt.hook_id)) || {};
       const payload = object(event.payload) ? event.payload : {};
-      const invocation = object(callbackReceipt.invocation) ? callbackReceipt.invocation : {};
-      const eventMetadata = object(event.metadata) ? event.metadata : {};
-      const workflowRunId = clean(handlerResult.workflowRunId || event.workflowRunId) || null;
-      const workflowId = clean(handlerResult.workflowId || event.workflowId) || null;
-      const id = `hexec_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`;
-      const portableReceipt = toAgentHookExecutionReceipt(definition, callbackReceipt, {
-        executionId: id,
+      const invocation = object(receipt.invocation) ? receipt.invocation : {};
+      const workflowRunId = clean(handlerResult.workflowRunId || metadata.workflowRunId) || null;
+      const workflowId = clean(handlerResult.workflowId || row.workflow_id) || null;
+      const executionId = `hexec_${crypto.randomUUID().replaceAll('-', '').slice(0, 24)}`;
+      const errorCode = receipt.error ? safeError(receipt.error) : null;
+      /** @type {AgentHookExecutionReceipt} */
+      const portableReceipt = projectAgentHookExecutionReceipt(receipt, {
+        executionId,
+        hookKey: clean(row.hook_key) || String(row.id),
         eventId,
-        actionExecutionIds: handlerResult.actionExecutionIds,
+        actionExecutionIds: workflowRunId ? [workflowRunId] : [],
         metadata: {
           accountId,
-          eventType,
-          trigger,
-          source: clean(event.source) || 'local-studio',
-          traceId: clean(event.traceId) || null,
-          requestId: clean(event.requestId) || null,
+          eventKey: eventType,
+          sourceKind,
           workflowId,
           workflowRunId,
         },
       });
-      portableReceipts.push(portableReceipt);
-
-      const inputKeys = Array.isArray(portableReceipt.metadata?.inputKeys) ? portableReceipt.metadata.inputKeys : [];
-      const outputKeys = Array.isArray(portableReceipt.metadata?.outputKeys) ? portableReceipt.metadata.outputKeys : [];
-      const receiptMetadata = JSON.stringify(portableReceipt.metadata || {});
-      const receiptJson = JSON.stringify(portableReceipt);
-      const errorCode = portableReceipt.error?.code || null;
-      const correlation = {
-        accountId,
-        eventId,
-        eventType,
-        trigger,
-        source: clean(event.source) || 'local-studio',
-        traceId: clean(event.traceId) || null,
-        requestId: clean(event.requestId) || null,
-        workflowId,
-        workflowRunId,
-      };
       const payloadJson = JSON.stringify({
-        event_type: eventType,
+        event_key: eventType,
         trigger,
-        event_id: eventId,
+        event_id: clean(event.id) || null,
         payload_keys: Object.keys(payload).slice(0, 80),
       });
+      const receiptMetadata = JSON.stringify({
+        runtime: 'agentsam-hooks',
+        schema: portableReceipt.schema,
+        source: clean(event.source?.kind) || 'system',
+        source_ref: clean(event.source?.ref) || null,
+        correlation_id: clean(event.correlationId) || null,
+        causation_id: clean(event.causationId) || null,
+        output_keys: outputKeys.slice(0, 40),
+        workflow_id: workflowId,
+      });
+      const correlationJson = JSON.stringify({
+        account_id: accountId,
+        event_id: clean(event.id) || null,
+        event_key: eventType,
+        trigger,
+        correlation_id: clean(event.correlationId) || null,
+        causation_id: clean(event.causationId) || null,
+        workflow_id: workflowId,
+        workflow_run_id: workflowRunId,
+        execution_step_id: clean(metadata.executionStepId) || null,
+        actor_user_id: actorUserId || null,
+        trace_id: clean(metadata.traceId) || null,
+        request_id: clean(metadata.requestId) || null,
+        hook_depth: Math.max(0, Number(metadata.hookDepth) || 0),
+      });
       const insertReceipt = db.prepare(`INSERT INTO agentsam_hook_execution (
-        id,account_id,hook_id,user_id,agent_id,session_id,workflow_run_id,
+        id,account_id,hook_id,user_id,agent_id,session_id,workflow_run_id,execution_step_id,
         capability_key,workflow_key,tool_key,handler_key,route_key,source,event_type,action,
-        actor,target_type,target_id,payload_json,metadata_json,status,duration_ms,output,error,
-        person_uuid,ran_at,created_at_unix,receipt_status,receipt_json,invocation_id,
-        input_keys_json,output_keys_json,error_code,error_message,correlation_json,ran_at_unix
-      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),unixepoch(),?,?,?,?,?,?,?,?,?)`)
+        actor,target_type,target_id,payload_json,metadata_json,status,receipt_status,duration_ms,output,error,
+        ran_at,created_at_unix,agent_run_id,conversation_id,source_kind,invocation_id,
+        input_keys_json,output_keys_json,decision,reason,error_code,error_message,receipt_json,correlation_json
+      ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),unixepoch(),?,?,?,?,?,?,?,?,?,?,?,?)`)
         .bind(
-          id, accountId, row.id, row.user_id,
+          executionId, accountId, row.id, actorUserId || 'system',
           clean(invocation.agent_id) || null, clean(invocation.session_id) || null, workflowRunId,
-          clean(eventMetadata.capability_key) || null, clean(eventMetadata.workflow_key) || null,
-          clean(eventMetadata.tool_key) || null, clean(row.handler_type) || 'log_only',
-          clean(eventMetadata.route_key) || null, clean(event.source) || 'local-studio', eventType,
-          clean(row.handler_type) || 'log_only', clean(event.actor) || actorId || 'system',
+          clean(metadata.executionStepId) || null,
+          clean(metadata.capability_key) || null, clean(metadata.workflow_key) || null,
+          clean(metadata.tool_key) || null, clean(row.handler_type) || 'log_only',
+          clean(metadata.route_key) || null, clean(event.source?.kind) || 'system', eventType,
+          clean(row.handler_type) || 'log_only', actorUserId || clean(event.source?.kind) || 'system',
           workflowId ? 'workflow' : null, workflowId,
-          payloadJson, receiptMetadata, legacyExecutionStatus(callbackReceipt), Number(callbackReceipt.duration_ms) || 0,
+          payloadJson, receiptMetadata, executionStatus(receipt), portableReceipt.status, Math.max(0, Number(receipt.duration_ms) || 0),
           JSON.stringify({ output_keys: outputKeys.slice(0, 40) }), errorCode,
-          clean(event.personUuid) || null,
-          portableReceipt.status, receiptJson, eventId,
-          JSON.stringify(inputKeys.slice(0, 80)), JSON.stringify(outputKeys.slice(0, 80)),
-          errorCode, null, JSON.stringify(correlation), Math.floor(Number(portableReceipt.completedAt || Date.now()) / 1000),
+          clean(metadata.agentRunId) || null, clean(metadata.conversationId) || null,
+          clean(row.source_kind) || 'stored', eventId,
+          JSON.stringify(inputKeys.slice(0, 80)), JSON.stringify(outputKeys.slice(0, 40)),
+          ['allow','deny','ask'].includes(clean(receipt.permission_decision)) ? clean(receipt.permission_decision) : null,
+          /^[A-Za-z0-9_.:-]{1,120}$/.test(clean(receipt.permission_decision_reason)) ? clean(receipt.permission_decision_reason) : null,
+          errorCode, null, JSON.stringify(portableReceipt), correlationJson,
         );
       const updateHook = db.prepare(`UPDATE agentsam_hook SET run_count=COALESCE(run_count,0)+1,
-        last_run_at=datetime('now'),updated_at=datetime('now') WHERE id=? AND account_id=?`)
-        .bind(row.id, accountId);
+        last_run_at=datetime('now'),updated_at=datetime('now'),updated_at_unix=unixepoch()
+        WHERE id=? AND account_id=?`).bind(row.id, accountId);
       try {
         if (typeof db.batch === 'function') await db.batch([insertReceipt, updateHook]);
         else { await insertReceipt.run(); await updateHook.run(); }
@@ -172,74 +190,63 @@ export async function dispatchStudioHookEvent(env, event, adapters = {}) {
         persistenceErrors.push({ hook_id: String(row.id), error: 'hook_receipt_persistence_failed' });
         throw cause;
       } finally {
-        handlerResults.delete(String(callbackReceipt.hook_id));
+        handlerResults.delete(String(receipt.hook_id));
       }
     },
   });
 
   for (const row of definitions) {
-    const definition = portableDefinition(row);
-    definitionsById.set(String(row.id), definition);
-    registerAgentHookDefinition(runtime, definition, async ({ envelope }) => {
-      const actionResults = [];
-      for (const action of definition.actions) {
-        const actionHandlerType = clean(action.metadata?.handlerType || definition.metadata?.handlerType || row.handler_type);
-        const adapter = adapters[actionHandlerType];
-        if (typeof adapter !== 'function') throw new Error(`hook_handler_unavailable:${actionHandlerType}`);
-        actionResults.push(await adapter({
-          hook: {
-            id: String(row.id), hookKey: definition.hookKey, accountId,
-            provider: clean(row.provider), trigger: clean(row.trigger),
-            eventType: clean(row.event_type), handlerType: actionHandlerType,
-            handlerConfig: action.input, metadata: parse(row.metadata),
-            workflowId: clean(action.metadata?.workflowId || row.workflow_id) || null, priority: definition.priority,
-          },
-          action,
-          eventType, trigger, payload: envelope.input.payload || {}, eventId,
-          invocation: envelope.invocation, metadata: envelope.input.metadata || {},
-          accountId, actorId,
-        }));
-      }
-      const merged = actionResults.reduce((value, item) => object(item) ? Object.assign(value, item) : value, {});
-      const resultMetadata = actionResults.reduce((value, item) => object(item?.metadata) ? Object.assign(value, item.metadata) : value, {});
-      const actionExecutionIds = actionResults.flatMap(item => {
-        const meta = object(item?.metadata) ? item.metadata : {};
-        if (Array.isArray(meta.action_execution_ids)) return meta.action_execution_ids.map(clean).filter(Boolean);
-        const id = clean(meta.action_execution_id || meta.execution_id);
-        return id ? [id] : [];
-      });
-      handlerResults.set(String(row.id), {
-        workflowRunId: clean(resultMetadata.workflow_run_id) || null,
-        workflowId: clean(resultMetadata.workflow_id) || null,
-        actionExecutionIds,
-      });
-      return { ...merged, metadata: { ...resultMetadata, action_execution_ids: actionExecutionIds } };
-    }, {
-      runtimeEvent: RUNTIME_EVENT,
+    const handlerType = clean(row.handler_type || 'log_only');
+    const adapter = adapters[handlerType];
+    const definition = hookDefinition(row, accountId, eventType);
+    runtime.register(RUNTIME_EVENT, {
       id: String(row.id),
-      matches: envelope => clean(row.event_type) === '*' || clean(row.event_type) === eventType ||
-        !clean(row.event_type) && clean(row.trigger) === trigger,
+      priority: Number(row.priority) || 100,
+      timeout_ms: Math.min(60_000, Math.max(1_000, Number(row.timeout_ms || parse(row.handler_config_json).timeout_ms) || 15_000)),
+      failure_mode: ['open', 'closed', 'error'].includes(clean(row.failure_mode)) ? clean(row.failure_mode) : 'open',
+      metadata: { provider: clean(row.provider), handler_type: handlerType, account_id: accountId },
+      matches: envelope => {
+        const configuredEvent = clean(row.event_type);
+        const eventMatches = configuredEvent === '*' || configuredEvent === eventType || !configuredEvent && clean(row.trigger) === trigger;
+        return eventMatches && matchesHookInput(parse(row.match_json), envelope.input);
+      },
+      handler: async envelope => {
+        if (typeof adapter !== 'function') throw new Error(`hook_handler_unavailable:${handlerType}`);
+        const result = await adapter({
+          hook: {
+            id: String(row.id), hookKey: clean(row.hook_key), accountId,
+            createdByUserId: clean(row.user_id) || null,
+            provider: clean(row.provider), trigger: clean(row.trigger), eventType: clean(row.event_type),
+            handlerType, handlerConfig: parse(row.handler_config_json), metadata: parse(row.metadata_json),
+            workflowId: clean(row.workflow_id) || null, priority: Number(row.priority) || 100,
+            definition,
+          },
+          accountId, eventType, trigger, payload: envelope.input.payload || {},
+          eventId: clean(envelope.input.eventId) || null,
+          invocation: envelope.invocation,
+          metadata: envelope.input.metadata || {},
+        });
+        const resultMetadata = object(result?.metadata) ? result.metadata : {};
+        handlerResults.set(String(row.id), {
+          workflowRunId: clean(resultMetadata.workflow_run_id) || null,
+          workflowId: clean(resultMetadata.workflow_id) || null,
+        });
+        return result;
+      },
     });
   }
 
   const result = await runtime.dispatch(RUNTIME_EVENT, {
-    eventType, trigger, eventId,
+    eventType,
+    trigger,
+    eventId,
     payload: object(event.payload) ? event.payload : {},
-    metadata: object(event.metadata) ? event.metadata : {},
-    workflowRunId: clean(event.workflowRunId) || null,
-    workflowId: clean(event.workflowId) || null,
+    metadata,
+    workflowRunId: clean(metadata.workflowRunId || event.correlationId) || null,
   }, {
-    source: clean(event.source) || 'local-studio',
-    ...(event.sessionId ? { session_id: String(event.sessionId) } : {}),
-    ...(event.agentId ? { agent_id: String(event.agentId) } : {}),
-    metadata: { event_type: eventType, trigger, account_id: accountId, actor_id: actorId || null },
+    source: clean(event.source?.kind) || 'system',
+    metadata: { account_id: accountId, actor_user_id: actorUserId, event_type: eventType, trigger },
   });
-  const runtimeErrors = result.errors.map(error => ({
-    hook_id: String(error.hook_id),
-    error_code: safeError(error),
-    failure_class: clean(error.failure_class || error.error?.failure_class) || 'hook',
-    retryable: error.retryable === true || error.error?.retryable === true,
-  }));
-  const errors = [...runtimeErrors, ...persistenceErrors];
-  return { ok: errors.length === 0, dispatched: portableReceipts.length, receipts: portableReceipts, errors };
+  const errors = [...result.errors, ...persistenceErrors];
+  return { ok: errors.length === 0, dispatched: result.receipts.length, receipts: result.receipts, errors };
 }

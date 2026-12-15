@@ -55,10 +55,11 @@ test('platform discovery cannot read any unscoped private execution history',asy
   assert.ok(calls.every(x=>!x.sql.includes('FROM agentsam_hook_execution')));
   assert.ok(calls.every(x=>!x.sql.includes('FROM agentsam_scripts')));
 });
-test('account and tenant histories require exact scoped identifiers',async()=>{
+test('hook registry and receipts are account-scoped without legacy tenant/workspace/user identifiers',async()=>{
   const {db,calls}=fixture(sql=>{
     if(sql.includes('FROM agentsam_workflow_runs'))return[{n:5}];
-    if(sql.includes('FROM agentsam_hook_execution'))return[{n:7}];
+    if(sql.includes('FROM agentsam_hook_execution WHERE account_id=?'))return[{n:7}];
+    if(sql.includes('FROM agentsam_hook WHERE account_id=?'))return[{hook_key:'hook_1',event_type:'workflow.completed',handler_type:'workflow',is_active:1}];
     if(sql.includes('FROM agentsam_skill WHERE'))return[{n:100}];
     return[];
   });
@@ -69,7 +70,10 @@ test('account and tenant histories require exact scoped identifiers',async()=>{
   assert.equal(report.execution_history.hook_executions,7);
   assert.equal(report.skills.account_legacy_count,100);
   assert.ok(calls.some(x=>x.sql.includes('FROM agentsam_scripts WHERE tenant_id=? AND workspace_id=?')&&x.values[0]==='tenant_2'));
-  assert.ok(calls.some(x=>x.sql.includes('FROM agentsam_hook WHERE tenant_id=? AND workspace_id=? AND user_id=?')&&x.values[2]==='user_4'));
+  assert.ok(calls.some(x=>x.sql.includes('FROM agentsam_hook WHERE account_id=?')&&x.values[0]==='acc_1'));
+  assert.ok(calls.some(x=>x.sql.includes('FROM agentsam_hook_execution WHERE account_id=?')&&x.values[0]==='acc_1'));
+  assert.ok(calls.every(x=>!x.sql.includes('FROM agentsam_hook WHERE tenant_id=?')));
+  assert.ok(calls.every(x=>!x.sql.includes('FROM agentsam_hook_execution WHERE tenant_id=?')));
   assert.ok(calls.some(x=>x.sql.includes('FROM agentsam_workflow_runs WHERE account_id=?')&&x.values[0]==='acc_1'));
-  assert.ok(calls.some(x=>x.sql.includes('FROM agentsam_hook_execution WHERE tenant_id=? AND workspace_id=? AND user_id=?')&&x.values[0]==='tenant_2'));
+  assert.ok(calls.some(x=>x.sql.includes('FROM agentsam_hook_execution WHERE account_id=?')&&x.values[0]==='acc_1'));
 });

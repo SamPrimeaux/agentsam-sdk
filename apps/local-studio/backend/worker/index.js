@@ -2457,10 +2457,11 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
 
     if (url.pathname.startsWith("/api/push/") || url.pathname.startsWith("/api/notify/")) {
       const userId = await sessionUser();
-      if (!userId) return json({ ok: false, error: "unauthorized" }, 401);
+      const accountId = await sessionAccount();
+      if (!userId || !accountId) return json({ ok: false, error: "unauthorized" }, 401);
       const blocked = request.method === "GET" ? null : assertMutationGuards(request);
       if (blocked) return blocked;
-      const handled = await handleNotifyRoutes(request, env, userId);
+      const handled = await handleNotifyRoutes(request, env, { accountId, userId });
       if (handled) return handled;
     }
 

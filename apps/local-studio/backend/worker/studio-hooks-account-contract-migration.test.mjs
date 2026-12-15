@@ -11,6 +11,10 @@ const portableMigration = readFileSync(
   new URL('../../../../migrations/d1/0034_agentsam_hooks_account_contract.sql', import.meta.url),
   'utf8',
 );
+const runtimeMigration = readFileSync(
+  new URL('../migrations/1469_agentsam_hooks_runtime_contract.sql', import.meta.url),
+  'utf8',
+);
 
 function fixture({ orphanCustomerHook = false } = {}) {
   const db = new DatabaseSync(':memory:');
@@ -115,4 +119,35 @@ test('account hook migration refuses to guess an unmapped customer owner', () =>
 test('portable D1 and Local Studio migrations share the same account and receipt contract', () => {
   const localWithoutLedger = migration.replace("\nINSERT OR IGNORE INTO d1_migrations (name) VALUES ('1461_agentsam_hooks_account_contract.sql');\n", '\n');
   assert.equal(portableMigration.trim(), localWithoutLedger.trim());
+});
+
+test('runtime contract migration composes after account ownership migration without duplicating existing columns', () => {
+  const db = fixture();
+  db.exec(migration);
+  db.exec(runtimeMigration);
+  const hooks = db.prepare('SELECT id,account_id,scope_type,scope_ref,source_kind FROM agentsam_hook ORDER BY id').all();
+  assert.deepEqual(hooks.map(row => [row.id,row.account_id,row.scope_type,row.scope_ref,row.source_kind]), [
+    ['hook_current','acct_current','account','acct_current','stored'],
+    ['hook_legacy','acct_legacy','account','acct_legacy','stored'],
+    ['hook_platform',null,'global',null,'system'],
+    ['hook_platform_legacy',null,'global',null,'system'],
+    ['hook_provider_system_current','acct_current','account','acct_current','stored'],
+    ['hook_provider_system_legacy','acct_legacy','account','acct_legacy','stored'],
+  ]);
+  const executions = db.prepare('SELECT id,source_kind FROM agentsam_hook_execution ORDER BY id').all();
+  assert.deepEqual(executions.map(row => [row.id,row.source_kind]), [
+    ['exec_current','stored'],
+    ['exec_legacy','stored'],
+    ['exec_platform','system'],
+    ['exec_platform_legacy','system'],
+    ['exec_provider_system_current','stored'],
+    ['exec_provider_system_legacy','stored'],
+  ]);
+  const hookColumns = db.prepare("PRAGMA table_info('agentsam_hook')").all().map(row=>row.name);
+  const executionColumns = db.prepare("PRAGMA table_info('agentsam_hook_execution')").all().map(row=>row.name);
+  for (const column of ['account_id','scope_type','scope_ref','source_kind','handler_config_json','match_json','failure_mode','timeout_ms','description','revision','created_at_unix','updated_at_unix'])
+    assert.equal(hookColumns.filter(value=>value===column).length,1,`agentsam_hook.${column} is defined once`);
+  for (const column of ['account_id','receipt_status','receipt_json','source_kind','decision','reason'])
+    assert.equal(executionColumns.filter(value=>value===column).length,1,`agentsam_hook_execution.${column} is defined once`);
+  db.close();
 });

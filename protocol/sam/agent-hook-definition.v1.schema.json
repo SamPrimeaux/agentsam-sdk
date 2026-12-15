@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.inneranimalmedia.com/packages/agentsam-contracts/v1/agent-hook-definition.v1.schema.json",
+  "title": "AgentHookDefinition",
+  "description": "Portable event-triggered hook definition. Host identity, credentials, persistence and authorization are resolved outside this contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "hookKey", "eventKeys", "enabled", "actions"],
+  "properties": {
+    "schema": { "const": "agentsam.hook-definition.v1" },
+    "hookKey": { "type": "string", "minLength": 1 },
+    "displayName": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "eventKeys": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "uniqueItems": true },
+    "enabled": { "type": "boolean" },
+    "priority": { "type": "integer", "minimum": 0, "maximum": 10000 },
+    "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 600000 },
+    "failureMode": { "enum": ["open", "closed", "error"] },
+    "filter": { "type": "object" },
+    "actions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "target"],
+        "properties": {
+          "actionId": { "type": "string", "minLength": 1 },
+          "type": { "enum": ["tool", "workflow", "event"] },
+          "target": { "type": "string", "minLength": 1 },
+          "input": {},
+          "metadata": { "type": "object" }
+        }
+      }
+    },
+    "metadata": { "type": "object" }
+  }
+}

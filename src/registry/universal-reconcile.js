@@ -1,7 +1,9 @@
 /**
  * Universal registry parity, read-only and account-aware.
- * This does not authorize execution. The host must verify every supplied
- * account/tenant/workspace/user ID before invoking the reconciler.
+ * This does not authorize execution. The host must verify the authenticated
+ * account and any actor membership before invoking the reconciler. Hook records
+ * and hook receipts are always reconciled by account_id, never legacy tenant,
+ * workspace, or user ownership columns.
  */
 const rows=async(db,sql,values=[])=>{
   if(!db?.prepare)throw Error('registry_d1_binding_missing');
@@ -42,9 +44,9 @@ export async function inspectUniversalRegistry(db,catalog,{
   const scripts=tenantId&&workspaceId?await rows(db,
     'SELECT slug,path,script_hash,is_active,safe_to_run,approval_required FROM agentsam_scripts WHERE tenant_id=? AND workspace_id=?',
     [tenantId,workspaceId]):null;
-  const hooks=tenantId&&workspaceId&&userId?await rows(db,
-    'SELECT hook_key,event_type,handler_type,is_active FROM agentsam_hook WHERE tenant_id=? AND workspace_id=? AND user_id=?',
-    [tenantId,workspaceId,userId]):null;
+  const hooks=accountId?await rows(db,
+    "SELECT hook_key,event_type,handler_type,is_active FROM agentsam_hook WHERE account_id=? AND scope_type='account'",
+    [accountId]):null;
   const rules=workspaceId&&userId?await rows(db,
     'SELECT rule_key,source_stored,is_active FROM agentsam_rules_document WHERE workspace_id=? AND user_id=?',
     [workspaceId,userId]):null;
@@ -64,9 +66,9 @@ export async function inspectUniversalRegistry(db,catalog,{
   const triggers=await rows(db,'SELECT trigger_type,is_active,requires_approval FROM agentsam_workflow_triggers');
   const [runCount]=accountId?await rows(db,
     'SELECT COUNT(*) AS n FROM agentsam_workflow_runs WHERE account_id=?',[accountId]):[];
-  const [hookCount]=tenantId&&workspaceId&&userId?await rows(db,
-    'SELECT COUNT(*) AS n FROM agentsam_hook_execution WHERE tenant_id=? AND workspace_id=? AND user_id=?',
-    [tenantId,workspaceId,userId]):[];
+  const [hookCount]=accountId?await rows(db,
+    'SELECT COUNT(*) AS n FROM agentsam_hook_execution WHERE account_id=?',
+    [accountId]):[];
   const graphs=workflows.map(w=>{
     const localNodes=nodes.filter(n=>n.workflow_id===w.id),localEdges=edges.filter(e=>e.workflow_id===w.id);
     const nodeKeys=new Set(localNodes.map(n=>n.node_key));
@@ -102,13 +104,13 @@ export async function inspectUniversalRegistry(db,catalog,{
       sdk_published:platformSkills.filter(s=>Number(s.is_published)===1).length,
       account_legacy_count:accountSkillCount?Number(accountSkillCount[0]?.n||0):null},
     scripts:scripts?compare(scripts,catalog.scripts,r=>r.path,s=>s.source):missingScope('tenant_workspace'),
-    hooks:hooks?compare(hooks,catalog.hooks,r=>r.hook_key,s=>s.id):missingScope('tenant_workspace_user'),
+    hooks:hooks?compare(hooks,catalog.hooks,r=>r.hook_key,s=>s.id):missingScope('account'),
     rules:rules?compare(rules,catalog.rules,r=>r.source_stored,s=>s.source):missingScope('workspace_user'),
     workflows:{definitions:graphs,trigger_types:triggers,
       note:'D1 versioned graph definitions; scripts never become runnable workflows automatically'},
     execution_history:{
       workflow_runs:accountId?Number(runCount?.n||0):null,
-      hook_executions:tenantId&&workspaceId&&userId?Number(hookCount?.n||0):null,
+      hook_executions:accountId?Number(hookCount?.n||0):null,
     },
     blockers:[
       'npm/PyPI exact artifact receipts required before CLI publication',

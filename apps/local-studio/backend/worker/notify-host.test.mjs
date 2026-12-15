@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { webcrypto as crypto } from "node:crypto";
-import { createNotifyHost, handleNotifyRoutes } from "./notify-host.js";
+import { createNotifyHost, handleNotifyRoutes as handleNotifyRoutesImpl } from "./notify-host.js";
+const handleNotifyRoutes = (request, env, accountId = "acct-1", userId = "user-1") =>
+  handleNotifyRoutesImpl(request, env, { accountId, userId });
 import { generateVapidKeys } from "@inneranimalmedia/agentsam-communications";
 
 function makeEnv({ channels = {}, phone = "+1 (337) 555-0100", vapid, resend = false } = {}) {
@@ -19,9 +21,13 @@ function makeEnv({ channels = {}, phone = "+1 (337) 555-0100", vapid, resend = f
       last_error_code TEXT, last_error_message TEXT, updated_at INTEGER DEFAULT (unixepoch()),
       UNIQUE(account_id, plugin_id, instance_key)
     );
-    CREATE TABLE agentsam_hook (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, provider TEXT, external_id TEXT, trigger TEXT NOT NULL,
-      command TEXT NOT NULL DEFAULT '', target_id TEXT NOT NULL DEFAULT '', metadata TEXT, is_active INTEGER DEFAULT 1, hook_key TEXT,
-      handler_type TEXT, handler_config TEXT, event_type TEXT, updated_at TEXT);
+    CREATE TABLE agentsam_hook (id TEXT PRIMARY KEY, account_id TEXT, scope_type TEXT DEFAULT 'account', scope_ref TEXT,
+      source_kind TEXT DEFAULT 'stored', user_id TEXT NOT NULL, provider TEXT, external_id TEXT, trigger TEXT NOT NULL,
+      command TEXT NOT NULL DEFAULT '', target_id TEXT NOT NULL DEFAULT '', metadata TEXT, metadata_json TEXT DEFAULT '{}',
+      is_active INTEGER DEFAULT 1, hook_key TEXT, handler_type TEXT, handler_config TEXT, handler_config_json TEXT DEFAULT '{}',
+      event_type TEXT, match_json TEXT DEFAULT '{}', failure_mode TEXT DEFAULT 'open', timeout_ms INTEGER DEFAULT 15000,
+      priority INTEGER DEFAULT 100, workflow_id TEXT, description TEXT, revision INTEGER DEFAULT 1,
+      created_at TEXT, updated_at TEXT, created_at_unix INTEGER, updated_at_unix INTEGER);
     CREATE TABLE agentsam_approval_queue (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, tool_key TEXT, handler_key TEXT,
       action_summary TEXT NOT NULL, response_json TEXT NOT NULL DEFAULT '{}', approval_type TEXT NOT NULL DEFAULT 'tool',
       risk_level TEXT NOT NULL DEFAULT 'medium', status TEXT NOT NULL DEFAULT 'pending', approved_by TEXT, decided_at INTEGER,
@@ -99,7 +105,9 @@ test("push devices are stored on agentsam_hook, deduped, listed without keys, an
   const save = async () => (await handleNotifyRoutes(json("/api/push/subscribe", "POST", { subscription }), env, "acct-1")).json();
   assert.equal((await save()).created, true);
   assert.equal((await save()).created, false);
-  assert.equal(sqlite.prepare("SELECT count(*) c FROM agentsam_hook WHERE handler_type='web_push'").get().c, 1);
+  assert.equal(sqlite.prepare("SELECT count(*) c FROM agentsam_hook WHERE account_id='acct-1' AND handler_type='web_push'").get().c, 1);
+  const stored = sqlite.prepare("SELECT account_id,user_id,scope_type,scope_ref,source_kind,handler_config_json FROM agentsam_hook WHERE handler_type='web_push'").get();
+  assert.deepEqual({ ...stored }, { account_id: 'acct-1', user_id: 'user-1', scope_type: 'account', scope_ref: 'acct-1', source_kind: 'stored', handler_config_json: JSON.stringify(subscription) });
   const devices = await (await handleNotifyRoutes(json("/api/push/devices", "GET"), env, "acct-1")).json();
   assert.deepEqual(devices, { ok: true, count: 1, devices: [{ host: "push.example.test" }] });
   const bad = await handleNotifyRoutes(json("/api/push/subscribe", "POST", { subscription: { endpoint: "http://x", keys: {} } }), env, "acct-1");
@@ -171,4 +179,10 @@ test("Resend notification requires an account connection and rejects arbitrary r
     handlers.notify({ args: { subject: "Hi", message: "Hello" }, context: ctx }),
     /resend_not_connected/,
   );
+});
+
+test("notify routes require both the verified account and actor identity", async () => {
+  const { env } = makeEnv();
+  const response = await handleNotifyRoutesImpl(json("/api/push/devices", "GET"), env, {});
+  assert.equal(response.status, 401);
 });
