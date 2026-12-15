@@ -9,7 +9,18 @@ const ok = (structured, text) => ({ content: [{ type: 'text', text: text || JSON
  * Registers the RC tools. `runtime` is a Runtime Protocol client (createRuntimeClient) built by the
  * host with an account-scoped connection store, a credential resolver and an explicit adapter set.
  */
-export function createRcToolRegistrar({ runtime }) {
+// Registry tool name (handler_config.mcp_name) for each machine operation.
+const FS_MCP_NAME = Object.freeze({
+  'filesystem.list': 'rc.fs.list', 'filesystem.read': 'rc.fs.read', 'filesystem.write': 'rc.fs.write',
+  'filesystem.patch': 'rc.fs.edit', 'filesystem.mkdir': 'rc.fs.mkdir', 'filesystem.rename': 'rc.fs.move',
+});
+
+/**
+ * `governor` is an optional injected executor ({ terminalRun, fsOp }). When present, rc.terminal.run
+ * and rc.fs.* go through it (registry, approval, job and ledger receipts) instead of calling the
+ * runtime client directly. Hosted deployments always inject one.
+ */
+export function createRcToolRegistrar({ runtime, governor = null }) {
   if (typeof runtime?.list !== 'function' || typeof runtime?.execute !== 'function') throw new Error('rc_tools_require_runtime_client');
   return function registerRcTools(server, { manifest, principal }) {
     const account = () => principal?.account_id || null;
