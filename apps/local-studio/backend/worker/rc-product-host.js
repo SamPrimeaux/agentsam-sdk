@@ -113,6 +113,7 @@ async function build(env, origin, { readSession, loginPath }, key, consentKey) {
     },
     connectionStore: bindings.connectionStore,
     credentialResolver: bindings.credentialResolver,
+    createGovernor: ({ runtime }) => createRcGovernor({ runtime, deps: hostedGovernorDeps(env) }),
     company: { name: 'AgentSam', logoUrl: origin + '/favicon.svg' },
     resourceView: async ({ audience }) => {
       const resource = await env.DB.prepare(
