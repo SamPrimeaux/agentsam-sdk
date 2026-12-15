@@ -348,9 +348,20 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     const isTerminal = tool.handler_key === 'terminal.execute';
     if (tool.plugin_key && tool.plugin_key !== 'agentsam-rc') throw fail('rc_tool_plugin_mismatch');
     if (!isTerminal && !FILESYSTEM_HANDLERS.has(tool.handler_key)) throw fail('rc_tool_handler_unsupported');
-    if (mcpName && config.mcp_name && config.mcp_name !== mcpName) throw fail('rc_tool_binding_mismatch');
-    if (isTerminal && tool.tool_key !== terminalToolKey(connection.lane)) throw fail('rc_terminal_lane_tool_mismatch');
-    if (!isTerminal && !config.mcp_name) throw fail('rc_filesystem_tool_mapping_missing');
+    if (config.runtime_contract !== 'agentsam.runtime.v1'
+      || config.connection_source !== 'account_registry'
+      || config.allow_connection_override !== true
+      || config.operation !== tool.handler_key
+      || !['explicit', 'account_default'].includes(config.connection_selection)) {
+      throw fail('rc_tool_runtime_contract_mismatch');
+    }
+    if (isTerminal) {
+      if (tool.tool_key !== terminalToolKey(connection.lane)
+        || config.execution_lane !== connection.lane) throw fail('rc_terminal_lane_tool_mismatch');
+    } else if (config.connection_selection !== 'explicit'
+      || !config.mcp_name || config.mcp_name !== mcpName) {
+      throw fail('rc_filesystem_tool_mapping_missing');
+    }
 
     const fullArgs = { ...args, connection_id: connection.id };
     const requestHash = await sha256({ tool_key: toolKey, connection_id: connection.id, lane: connection.lane, args: fullArgs });
