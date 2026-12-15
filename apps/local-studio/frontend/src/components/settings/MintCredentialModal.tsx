@@ -251,6 +251,7 @@ export function MintCredentialModal({
                         setSubjectType("account");
                         setSubjectId("");
                         setAccess(value === "service" ? "read-only" : "all");
+                        setError(null);
                       }}
                       className={
                         "rounded-xl p-3 text-left shadow-hairline transition-colors " +
