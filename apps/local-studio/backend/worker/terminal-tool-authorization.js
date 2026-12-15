@@ -560,6 +560,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
           toolCallId: callId,
           executionStepId: stepId,
           executionId,
+          terminalJobId: jobId,
           connectionId: connection.id,
         },
         authorizeTool: async ({ tool: candidate, context }) => {
@@ -585,8 +586,8 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
             const handlers = createHandlers(env, { accountId, sourceClient, remoteControl: true });
             return handlers['terminal.execute']({
               tool: dispatchTool,
-              args: { ...dispatchArgs, connection_id: connection.id, job_id: jobId },
-              context: { ...context, accountId, sourceClient, toolCallId: callId, executionStepId: stepId },
+              args: { ...dispatchArgs, connection_id: connection.id },
+              context: { ...context, accountId, sourceClient, toolCallId: callId, executionStepId: stepId, executionId, terminalJobId: jobId },
             });
           }
           const operation = clean(dispatchTool.handler_key);
