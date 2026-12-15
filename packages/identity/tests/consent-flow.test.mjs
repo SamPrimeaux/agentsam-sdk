@@ -117,7 +117,12 @@ async function fixture(redirectUri) {
 test('consent CSP permits the validated external callback and the one-use flow completes', async () => {
   const f = await fixture('https://chatgpt.com/connector_platform_oauth_redirect');
   const policy = f.response.headers.get('content-security-policy');
+  const html = await f.response.clone().text();
+  const nonce = policy.match(/script-src 'nonce-([^']+)'/)?.[1];
 
+  assert.ok(nonce, 'the consent submit guard must receive a CSP nonce');
+  assert.ok(html.includes(`<script nonce="${nonce}">`), 'the submit guard must use the matching nonce');
+  assert.match(html, /form\.dataset\.submitting = 'true'/, 'a second submit must be prevented client-side');
   assert.match(
     policy,
     /form-action 'self' https:\/\/chatgpt\.com(?:;|$)/,
