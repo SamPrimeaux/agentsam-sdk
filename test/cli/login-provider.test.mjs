@@ -15,7 +15,7 @@ test('provider aliases resolve; agentsam service identity is last and not the de
 });
 
 test('picker text exposes no env var names and honors the choice', async () => {
-  for (const [typed, expected] of [['2\n', 'github'], ['3\n', 'cloudflare'], ['4\n', 'inneranimalmedia'], ['\n', 'google']]) {
+  for (const [typed, expected] of [['2\n', 'github'], ['3\n', 'cloudflare'], ['4\n', 'agentsam'], ['\n', 'google']]) {
     const input = new PassThrough(); input.isTTY = true;
     const output = new PassThrough(); output.isTTY = true;
     let text = '';
