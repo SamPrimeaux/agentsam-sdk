@@ -319,7 +319,7 @@
   .studio-canvas-tools .studio-canvas-tool { width: 40px; height: 40px; }
 }
 
-/* The navigation trigger must remain available at every drawer breakpoint. */
+/* Compact-only secondary controls hide on desktop; the conversation header keeps its own global navigation trigger. */
 @media (min-width: 901px) {
   .platform-console .agentsam-nav-compact-only { display: none; }
 }

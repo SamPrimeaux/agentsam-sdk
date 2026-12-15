@@ -63,6 +63,7 @@ export async function getAccountModelInventory(options = {}) {
         error: clean(payload?.error || ('http_' + response.status)),
         status: response.status,
         source: authority.source || null,
+        ...(clean(payload?.cloudflare_account_id) ? { account_id: clean(payload.cloudflare_account_id) } : {}),
       };
     }
     return {
@@ -77,6 +78,96 @@ export async function getAccountModelInventory(options = {}) {
       ok: false,
       available: false,
       error: error?.name === 'AbortError' ? 'account_inventory_timeout' : 'account_inventory_unreachable',
+      status: 0,
+      source: authority.source || null,
+    };
+  }
+}
+
+/**
+ * Resolve an account-owned model-provider key for an authenticated CLI turn.
+ * The Worker decrypts the account's canonical Vault row and returns the value
+ * over TLS for this process only. The SDK never persists this value locally.
+ */
+export async function getAccountProviderCredential(provider, options = {}) {
+  const providerId = clean(provider).toLowerCase();
+  if (!providerId) return { ok: false, error: 'provider_required', status: 0 };
+
+  let authority;
+  try {
+    authority = options.authority || await (options.resolveAuthority || resolveAccountAuthority)({
+      home: options.home,
+      env: options.env || process.env,
+      explicit: options.explicit,
+    });
+  } catch {
+    return { ok: false, error: 'account_authority_unavailable', status: 0 };
+  }
+  if (!authority?.value) {
+    return {
+      ok: false,
+      error: clean(authority?.error || 'account_authority_unavailable'),
+      status: 0,
+      source: authority?.source || null,
+    };
+  }
+
+  const origin = resolveLocalStudioHostOrigin({
+    root: options.root,
+    role: options.role || 'production',
+    hostId: options.hostId,
+  });
+  const url = new URL('/api/sdk/provider-credentials/resolve', origin);
+  const fetchImpl = options.fetchImpl || fetch;
+  const timeoutMs = Number.isFinite(Number(options.timeoutMs)) ? Number(options.timeoutMs) : 15_000;
+  const signal = options.signal || (
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined
+  );
+
+  try {
+    const response = await fetchImpl(url.toString(), {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer ' + authority.value,
+      },
+      body: JSON.stringify({
+        provider: providerId,
+        ...(clean(options.credentialId) ? { credential_id: clean(options.credentialId) } : {}),
+      }),
+      signal,
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload?.ok === false) {
+      return {
+        ok: false,
+        error: clean(payload?.error || ('http_' + response.status)),
+        status: response.status,
+        source: authority.source || null,
+        ...(clean(payload?.cloudflare_account_id) ? { account_id: clean(payload.cloudflare_account_id) } : {}),
+      };
+    }
+    const value = clean(payload?.value);
+    if (!value) return { ok: false, error: 'provider_credential_value_missing', status: response.status };
+    return {
+      ok: true,
+      status: response.status,
+      credential: {
+        provider: providerId,
+        configured: true,
+        source: clean(payload?.source || 'account_vault'),
+        value,
+        credential_id: clean(payload?.credential_id) || null,
+        ...(clean(payload?.cloudflare_account_id) ? { account_id: clean(payload.cloudflare_account_id) } : {}),
+      },
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error?.name === 'AbortError' ? 'account_credential_timeout' : 'account_credential_unreachable',
       status: 0,
       source: authority.source || null,
     };

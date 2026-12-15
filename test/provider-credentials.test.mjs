@@ -77,6 +77,22 @@ test('Cloudflare credential identity never falls back to generic ACCOUNT_ID', t 
   assert.equal(resolved.account_id, null);
 });
 
+test('Cloudflare runtime token inherits the account ID from its protected profile', t => {
+  const home = fixtureHome(t);
+  const profile = path.join(home, '.agentsam', 'env.d', 'cloudflare.env');
+  fs.writeFileSync(profile, 'export CLOUDFLARE_ACCOUNT_ID="0123456789abcdef0123456789abcdef"' + String.fromCharCode(10), { mode: 0o600 });
+  if (process.platform !== 'win32') fs.chmodSync(profile, 0o600);
+
+  const resolved = resolveProviderCredential('cloudflare', {
+    env: { CLOUDFLARE_API_TOKEN: 'runtime-injected-token' },
+    home,
+  });
+  assert.equal(resolved.configured, true);
+  assert.equal(resolved.source, 'environment');
+  assert.equal(resolved.value, 'runtime-injected-token');
+  assert.equal(resolved.account_id, '0123456789abcdef0123456789abcdef');
+});
+
 test('Cloudflare credential status carries non-secret account identity from the provider profile', t => {
   const home = fixtureHome(t);
   const profile = path.join(home, '.agentsam', 'env.d', 'cloudflare.env');
