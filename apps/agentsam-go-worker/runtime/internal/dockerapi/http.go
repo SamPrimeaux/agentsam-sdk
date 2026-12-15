@@ -63,6 +63,7 @@ func Handler(checkAuth AuthChecker, connect func() (*Client, error)) http.Handle
 			fail(w, "unsupported_operation", "Docker is not running or its socket was not found", http.StatusServiceUnavailable)
 			return
 		}
+		defer cl.CloseIdleConnections()
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 		defer cancel()
 		serve(ctx, w, cl, action, req)

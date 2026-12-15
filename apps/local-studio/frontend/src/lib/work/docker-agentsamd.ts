@@ -5,14 +5,16 @@
  * Container files go through agentsamd's native Docker API (docker-agentsamd-files.ts),
  * which needs no stdin: it talks to the engine's archive endpoints directly.
  */
-import { agentsamdExec, AgentsamdError, type ExecResult } from "./agentsamd-client.ts";
-import { dockerFilesViaAgentsamd, FILE_ACTIONS } from "./docker-agentsamd-files.ts";
+import { agentsamdExec, agentsamdRequest, AgentsamdError, type ExecResult } from "./agentsamd-client.ts";
+import { dockerFilesViaAgentsamd, FILE_ACTIONS, type DockerRequest } from "./docker-agentsamd-files.ts";
 
 export type DockerEngineAction =
   "contexts" | "createContext" | "health" | "containers" | "images" | "logs" | "start" | "stop" | "restart";
 const ENGINE_ACTIONS: ReadonlySet<string> = new Set([
   "contexts", "createContext", "health", "containers", "images", "logs", "start", "stop", "restart",
 ]);
+export const LOCAL_DOCKER_SOCKET_CONTEXT = "@agentsamd-local";
+
 type Exec = (command: string, args: string[], options?: { timeoutMs?: number }) => Promise<ExecResult>;
 
 export const isDockerEngineAction = (action: string): action is DockerEngineAction => ENGINE_ACTIONS.has(action);
@@ -50,18 +52,49 @@ export async function dockerViaAgentsamd(
   action: string,
   fields: Record<string, unknown> = {},
   exec: Exec = agentsamdExec,
+  request: DockerRequest = agentsamdRequest,
 ): Promise<Record<string, unknown>> {
-  if (FILE_ACTIONS.has(action)) return dockerFilesViaAgentsamd(action, fields);
+  if (FILE_ACTIONS.has(action)) {
+    if (fields.context !== LOCAL_DOCKER_SOCKET_CONTEXT) throw new Error("docker_socket_context_required");
+    return dockerFilesViaAgentsamd(action, fields, request);
+  }
   if (!isDockerEngineAction(action)) throw new Error("docker_action_unsupported");
   if (action === "contexts") {
-    const rows = lines((await docker(exec, ["context", "ls", "--format", "{{json .}}"])).stdout) as Record<string, unknown>[];
-    return { ok: true, contexts: rows.map(row => ({ name: row.Name, current: row.Current, description: row.Description })) };
+    const contexts = docker(exec, ["context", "ls", "--format", "{{json .}}"])
+      .then(result => (lines(result.stdout) as Record<string, unknown>[])
+        .map(row => ({ name: row.Name, current: row.Current, description: row.Description })));
+    const socket = request("/v1/docker/ping", {}).then(result => ({
+      name: LOCAL_DOCKER_SOCKET_CONTEXT,
+      description: "Local Docker socket",
+      available: typeof result.version === "string" && result.version.length > 0,
+    }));
+    const [cli, local] = await Promise.allSettled([contexts, socket]);
+    const localContext = local.status === "fulfilled" && local.value.available ? [local.value] : [];
+    if (cli.status === "rejected" && !localContext.length) throw cli.reason;
+    return { ok: true, contexts: [...localContext, ...(cli.status === "fulfilled" ? cli.value : [])] };
   }
   if (action === "createContext") {
     if (fields.approved !== true) throw new Error("docker_approval_required");
     const context = dockerName(fields.context);
     await docker(exec, ["context", "create", context, "--docker", "host=" + sshEndpoint(fields.endpoint)]);
     return { ok: true, context };
+  }
+  if (fields.context === LOCAL_DOCKER_SOCKET_CONTEXT) {
+    if (action === "health") {
+      const engine = await request("/v1/docker/ping", {});
+      if (typeof engine.version !== "string" || !engine.version) throw new Error("docker_version_invalid");
+      return { ok: true, engine };
+    }
+    if (action === "containers") {
+      const result = await request("/v1/docker/containers", {});
+      if (!Array.isArray(result.containers)) throw new Error("docker_output_invalid");
+      return { ok: true, containers: result.containers.map(row => ({
+        ID: row.id, Names: row.names?.join(", "), Image: row.image, State: row.state, Status: row.status,
+      })) };
+    }
+    if (action !== "start" && action !== "stop" && action !== "restart") throw new Error("docker_socket_action_unsupported");
+    if (fields.approved !== true) throw new Error("docker_approval_required");
+    return request("/v1/docker/" + action, { container: dockerName(fields.container) });
   }
   const context = dockerName(fields.context);
   if (action === "health") {

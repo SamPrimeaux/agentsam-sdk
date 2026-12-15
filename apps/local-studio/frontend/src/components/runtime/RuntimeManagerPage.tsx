@@ -39,7 +39,7 @@ const BASE_RUNTIMES: RuntimeCard[] = [
 
 export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [loading, setLoading] = useState(true);
-  const [nativeStatus, setNativeStatus] = useState<{ online: boolean; dockerAvailable: boolean } | null>(null);
+  const [nativeStatus, setNativeStatus] = useState<{ online: boolean } | null>(null);
   const sessions = useTerminalSessionStore((state) => state.sessions);
   const [machines, setMachines] = useState<LocalStudioConnectionsResponse["machines"]>();
   const [message, setMessage] = useState<string | null>(null);
@@ -56,11 +56,8 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
     const invoke = getTauriInvoke();
     if (invoke) {
       try {
-        const [daemon, native] = await Promise.all([
-          invoke("ensure_agentsamd", {}) as Promise<{ ok?: boolean }>,
-          invoke("native_capabilities", {}) as Promise<{ tools?: Record<string, { available?: boolean }> }>,
-        ]);
-        setNativeStatus({ online: daemon.ok === true, dockerAvailable: native.tools?.docker?.available === true });
+        const daemon = await invoke("ensure_agentsamd", {}) as { ok?: boolean };
+        setNativeStatus({ online: daemon.ok === true });
       } catch (error) {
         setNativeStatus(null);
         setMessage(error instanceof Error ? error.message : String(error));
@@ -98,7 +95,6 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
     const state: RuntimeState = activeSession ? "online"
       : item.id === "local" && nativeStatus ? (nativeStatus.online ? "available" : "offline")
       : healthyMachine(machine) ? "available"
-      : item.id === "docker" && nativeStatus ? (nativeStatus.dockerAvailable ? "available" : "setup_required")
       : "unknown";
     return {
       ...item,
@@ -111,7 +107,6 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
         : machine
           ? `${machine.name} · registered machine, PTY not attached`
           : item.detail,
-      missing: state === "setup_required" && item.id === "docker" ? ["Docker is not installed"] : undefined,
     };
   }), [sessions, nativeStatus, machines]);
   const local = runtimes.find((item) => item.id === "local");
@@ -155,7 +150,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
                   </div>
                   <p className="mt-1 break-words text-xs text-muted-foreground">{runtime.detail}</p>
                   {runtime.missing?.length ? <p className="mt-2 text-xs text-muted-foreground">{runtime.missing.join(", ")}</p> : null}
-                  {runtime.id === "docker" && runtime.state === "available" ? <p className="mt-2 text-xs text-muted-foreground">Docker CLI detected. Open Details to authorize a context, inspect containers and manage your workspace.</p> : null}
+                  {runtime.id === "docker" ? <p className="mt-2 text-xs text-muted-foreground">Open Details to verify an engine through the Docker integration.</p> : null}
                   {runtime.id !== "local" && runtime.state === "unknown" ? <p className="mt-2 text-xs text-muted-foreground">Connect the provider and attach an authorized runtime before a terminal can start.</p> : null}
                 </div>
                 <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2 sm:shrink-0">

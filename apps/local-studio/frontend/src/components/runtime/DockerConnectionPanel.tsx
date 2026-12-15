@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Container, RefreshCw, ShieldCheck, HardDrive, Server, ExternalLink } from 'lucide-react';
+import { LOCAL_DOCKER_SOCKET_CONTEXT } from '@/lib/work/docker-agentsamd';
 import { isPackagedDesktop } from '@/lib/desktop/tauri';
 import { getAgentsamdToken, setAgentsamdToken, probeAgentsamd, requestAgentsamdPairing } from '@/lib/work/agentsamd-client';
 import { listLocalStudioConnections, installLocalStudioPublicPlugin, updateLocalStudioPlugin } from '@/lib/connections/client';
@@ -29,6 +30,7 @@ export function DockerConnectionPanel({onOpenWorkspace}:{
   const [remoteName,setRemoteName]=useState('');
   const [remoteEndpoint,setRemoteEndpoint]=useState('');
   const desktop=isPackagedDesktop();
+  const localSocket=context===LOCAL_DOCKER_SOCKET_CONTEXT;
   const [host,setHost]=useState<'checking'|'ready'|'needs_pairing'|'offline'>(desktop?'ready':'checking');
   const [pairToken,setPairToken]=useState('');
   const detectHost=useCallback(async()=>{
@@ -76,8 +78,9 @@ export function DockerConnectionPanel({onOpenWorkspace}:{
   };
 
   const refresh=useCallback(async()=>{
-    if(host!=='ready')return;
+    if(host!=='ready'||installation!=='installed')return;
     setLoading(true);setError('');
+    setConnected(false);setContainers([]);setContainer('');setLogs('');setNotice('');
     try{const items=await listDockerContexts();setContexts(items);
       setContext(value=>items.some(item=>item.name===value)?value:'');
     }catch(e){
@@ -85,15 +88,16 @@ export function DockerConnectionPanel({onOpenWorkspace}:{
       setError(e instanceof Error?e.message:String(e));
     }
     finally{setLoading(false);}
-  },[host,detectHost]);
+  },[host,installation,detectHost]);
   useEffect(()=>{void refresh();},[refresh]);
   const check=async(chosen=context)=>{
     if(!chosen)return;
     setLoading(true);setError('');setConnected(false);setContainers([]);setContainer('');setLogs('');
+    setNotice('');
     try{
       await dockerEngineHealth(chosen);
       setContainers(await listDockerContainers(chosen));
-      setConnected(true);setNotice('Engine verified through your Docker context.');
+      setConnected(true);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setLoading(false);}
   };
@@ -178,7 +182,7 @@ export function DockerConnectionPanel({onOpenWorkspace}:{
         <select className="min-h-10 rounded-md border border-border bg-background px-3 text-sm text-foreground" value={context}
           onChange={e=>{setContext(e.target.value);setConnected(false);setContainers([]);setContainer('');setLogs('');}}>
           <option value="">Choose a Docker engine</option>
-          {contexts.map(item=><option key={item.name} value={item.name}>{item.name}{item.current==='true'?' · current':''}</option>)}
+          {contexts.map(item=><option key={item.name} value={item.name}>{item.name===LOCAL_DOCKER_SOCKET_CONTEXT?'Local Docker socket':item.name}{String(item.current)==='true'?' · current':''}</option>)}
         </select>
       </label>
       <button type="button" disabled={!context||loading} onClick={()=>void check()} className="self-end rounded-md border border-border px-3 py-2.5 text-xs hover:bg-muted disabled:opacity-50">Verify engine</button>
@@ -206,7 +210,7 @@ export function DockerConnectionPanel({onOpenWorkspace}:{
         </select>
       </label>
       {container&&<div className="flex flex-wrap gap-2">
-        <button className="rounded-md border border-border px-3 py-1.5 text-xs" disabled={loading} onClick={()=>void viewLogs()}>View logs</button>
+        {!localSocket&&<button className="rounded-md border border-border px-3 py-1.5 text-xs" disabled={loading} onClick={()=>void viewLogs()}>View logs</button>}
         <button className="rounded-md border border-border px-3 py-1.5 text-xs" disabled={loading} onClick={()=>void manage('start')}>Start</button>
         <button className="rounded-md border border-border px-3 py-1.5 text-xs" disabled={loading} onClick={()=>void manage('stop')}>Stop</button>
         <button className="rounded-md border border-border px-3 py-1.5 text-xs" disabled={loading} onClick={()=>void manage('restart')}>Restart</button>

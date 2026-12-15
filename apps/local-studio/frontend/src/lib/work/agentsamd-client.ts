@@ -1,4 +1,4 @@
-import { getTauriInvoke } from "@/lib/desktop/tauri";
+import { getTauriInvoke } from "../desktop/tauri.ts";
 
 /**
  * Browser client for the local agentsamd daemon. One home for the pairing token key,
@@ -21,7 +21,7 @@ export class AgentsamdError extends Error {
 }
 
 function defaultStore(): TokenStore | null {
-  try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; }
+  try { return typeof window === "undefined" ? null : window.localStorage; } catch { return null; }
 }
 
 export function getAgentsamdToken(store: TokenStore | null = defaultStore()): string | null {
