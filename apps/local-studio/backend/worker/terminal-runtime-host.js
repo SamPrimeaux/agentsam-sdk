@@ -661,7 +661,7 @@ export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, 
     if (!owner) throw fail('authenticated_account_required');
     return owner;
   };
-  const isAgentSamRc = remoteControl === true || sourceClient === 'agentsamrc-mcp';
+  const isAgentSamRc = remoteControl === true;
   const connectionFor = (args = {}) => {
     const id = clean(args.connection_id || args.connectionId);
     if (!/^conn_[a-z0-9]+$/i.test(id)) throw fail('machine_connection_id_required');
