@@ -22,7 +22,6 @@
     "workbench",
     "auth",
     "vault",
-    "ship",
     "compose.apps"
   ],
   "provides": [
@@ -46,7 +45,6 @@
     "work",
     "auth-portal",
     "vault",
-    "ship",
     "cli-drawer"
   ],
   "auth": {
@@ -170,11 +168,6 @@
       },
       {
         "path": "/cli",
-        "auth": "optional",
-        "spa": true
-      },
-      {
-        "path": "/ship",
         "auth": "optional",
         "spa": true
       },

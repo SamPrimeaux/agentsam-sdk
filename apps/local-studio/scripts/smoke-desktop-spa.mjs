@@ -90,7 +90,7 @@ const server = createServer((req, res) => {
   const pathname = decodeURIComponent(new URL(req.url ?? "/", "http://127.0.0.1").pathname);
   // Desktop uses SPA navigation for these paths. The smoke server must
   // implement that route fallback instead of giving the offline shell a 404.
-  const spaRoutes = new Set(["/", "/chats", "/agentsam", "/projects", "/artifacts", "/files", "/ship"]);
+  const spaRoutes = new Set(["/", "/chats", "/agentsam", "/projects", "/artifacts", "/files"]);
   const relative = spaRoutes.has(pathname) ? "index.html" : pathname.replace(/^\/+/, "");
   const file = resolve(root, relative);
   if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
