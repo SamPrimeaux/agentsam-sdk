@@ -137,6 +137,19 @@ export type WorkflowToolOption = {
   operations?: string[];
 };
 
+export type WorkflowActionCatalog = {
+  available: boolean;
+  capabilities: WorkflowCapabilityOption[];
+  tools: WorkflowToolOption[];
+  error?: string | null;
+  permissions?: {
+    canEdit: boolean;
+    canRun: boolean;
+    canApprove: boolean;
+    canManageGrants: boolean;
+  };
+};
+
 export type WorkflowAgentProfileOption = {
   id: string;
   label: string;
@@ -160,6 +173,27 @@ export type WorkflowValidationResult = {
   receiptId?: string | null;
 };
 
+export type WorkflowPendingApproval = {
+  id: string;
+  nodeKey: string;
+  title: string;
+  actionSummary: string;
+  targetNodeKey?: string | null;
+  toolId?: string | null;
+  toolKey?: string | null;
+  capabilityKey?: string | null;
+  authorizedOperation?: string | null;
+  resourceType?: string | null;
+  resourceId?: string | null;
+  resourceRevision?: string | null;
+  riskLevel?: string | null;
+  revision?: number | null;
+  createdAt?: number | null;
+  expiresAt?: number | null;
+};
+
+export type WorkflowRunControl = "pause" | "resume" | "stop";
+
 export type WorkflowRunSummary = {
   id: string;
   status: WorkflowRunStatus;
@@ -171,6 +205,11 @@ export type WorkflowRunSummary = {
   completedAt?: number | null;
   durationMs?: number | null;
   errorMessage?: string | null;
+  error?: string | null;
+  output?: Record<string, unknown>;
+  pendingApproval?: WorkflowPendingApproval | null;
+  approvalHistory?: Array<Record<string, unknown>>;
+  steps?: WorkflowRunStep[];
 };
 
 export type WorkflowRunStep = {
@@ -216,6 +255,9 @@ export type WorkflowStudioHost = {
   validationUsesSavedDraft?: boolean;
   activate?: (graph: WorkflowGraph) => Promise<WorkflowGraph>;
   run?: (graph: WorkflowGraph, input?: Record<string, unknown>) => Promise<WorkflowRunSummary>;
+  getRun?: (graph: WorkflowGraph, runId: string) => Promise<WorkflowRunSummary>;
+  controlRun?: (graph: WorkflowGraph, runId: string, control: WorkflowRunControl) => Promise<WorkflowRunSummary>;
+  decideApproval?: (graph: WorkflowGraph, runId: string, approvalId: string, decision: "approved" | "rejected", note?: string) => Promise<WorkflowRunSummary>;
 };
 
 export type WorkflowStudioProps = {
@@ -227,6 +269,9 @@ export type WorkflowStudioProps = {
   readOnly?: boolean;
   capabilities?: WorkflowCapabilityOption[];
   tools?: WorkflowToolOption[];
+  /** Account role capabilities returned by the authenticated workflow context endpoint. */
+  canRun?: boolean;
+  canApprove?: boolean;
   /** Kept for host compatibility; this editor does not offer external agent profiles. */
   agentProfiles?: WorkflowAgentProfileOption[];
   run?: WorkflowRunSummary | null;

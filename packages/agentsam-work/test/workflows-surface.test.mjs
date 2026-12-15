@@ -62,3 +62,25 @@ test('project workflow panel never opens a project workflow without verified acc
   assert.match(api, /getAccountProject\(db, accountId, projectId\)/);
   assert.match(api, /project not found in this account/i);
 });
+
+
+test('project workflow canvas receives live action catalogs, durable run receipts and approval controls', async () => {
+  const panel = await readFile(new URL('../src/frontend/surfaces/ProjectWorkflowsPanel.tsx', import.meta.url), 'utf8');
+  const host = await readFile(new URL('../../../apps/local-studio/frontend/src/components/work/LocalStudioWorkPage.tsx', import.meta.url), 'utf8');
+  const studio = await readFile(new URL('../../agentsam-workbench/src/workflows/WorkflowStudio.tsx', import.meta.url), 'utf8');
+  assert.match(panel, /capabilities=\{actionCatalog\.capabilities\}/);
+  assert.match(panel, /tools=\{actionCatalog\.tools\}/);
+  assert.match(panel, /canRun=\{actionCatalog\.permissions\?\.canRun === true\}/);
+  assert.match(panel, /getRun: base\.getRun/);
+  assert.match(panel, /controlRun: base\.controlRun/);
+  assert.match(panel, /decideApproval: base\.decideApproval/);
+  assert.match(panel, /actionCatalog\.permissions\?\.canApprove/);
+  assert.match(panel, /actionCatalog\.permissions\?\.canEdit/);
+  assert.match(host, /canEdit: result\.permissions\?\.canEdit === true/);
+  assert.match(host, /canRun: result\.permissions\?\.canRun === true/);
+  assert.match(host, /canApprove: result\.permissions\?\.canApprove === true/);
+  assert.match(studio, /host\?\.getRun/);
+  assert.match(studio, /host\?\.controlRun/);
+  assert.match(studio, /host\?\.decideApproval/);
+  assert.match(studio, /pendingApproval/);
+});

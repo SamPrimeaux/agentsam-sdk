@@ -48,6 +48,7 @@ import type {
   WorkflowGraphNode,
   WorkflowNodeKind,
   WorkflowNodeStatus,
+  WorkflowRunControl,
   WorkflowRunStep,
   WorkflowRunSummary,
   WorkflowStudioProps,
@@ -273,7 +274,26 @@ function ValidationPanel({ result, hostChecked }: { result: WorkflowValidationRe
   );
 }
 
-function RunPanel({ run, steps = [] }: { run: WorkflowRunSummary; steps?: WorkflowRunStep[] }) {
+function RunPanel({
+  run,
+  steps = [],
+  busy = false,
+  canApprove = false,
+  onRefresh,
+  onControl,
+  onDecision,
+}: {
+  run: WorkflowRunSummary;
+  steps?: WorkflowRunStep[];
+  busy?: boolean;
+  canApprove?: boolean;
+  onRefresh?: () => void;
+  onControl?: (control: WorkflowRunControl) => void;
+  onDecision?: (decision: "approved" | "rejected") => void;
+}) {
+  const visibleSteps = steps.length ? steps : run.steps ?? [];
+  const pending = run.pendingApproval;
+  const canStop = ["queued", "running", "waiting", "paused", "pausing"].includes(run.status);
   return (
     <section className="as-wf-run-panel">
       <div className="as-wf-run-panel__head">
@@ -281,7 +301,10 @@ function RunPanel({ run, steps = [] }: { run: WorkflowRunSummary; steps?: Workfl
           <span className="as-wf-eyebrow">Latest execution</span>
           <strong>{run.id}</strong>
         </div>
-        <span className={`as-wf-status as-wf-status--${statusTone(run.status)}`}>{displayStatus(run.status)}</span>
+        <div className="as-wf-run-panel__head-actions">
+          <span className={`as-wf-status as-wf-status--${statusTone(run.status)}`}>{displayStatus(run.status)}</span>
+          {onRefresh ? <button type="button" className="as-wf-run-action" disabled={busy} onClick={onRefresh}><RefreshCw size={13} />Refresh</button> : null}
+        </div>
       </div>
       <div className="as-wf-run-meta">
         {run.triggerKind ? <span>Trigger · {run.triggerKind.replaceAll("_", " ")}</span> : null}
@@ -289,9 +312,35 @@ function RunPanel({ run, steps = [] }: { run: WorkflowRunSummary; steps?: Workfl
         {formatDuration(run.durationMs) ? <span>{formatDuration(run.durationMs)}</span> : null}
       </div>
       {run.errorMessage ? <p className="as-wf-run-error">{run.errorMessage}</p> : null}
-      {steps.length ? (
+      {pending ? (
+        <section className="as-wf-run-approval" aria-label="Pending workflow approval">
+          <div>
+            <span className="as-wf-eyebrow">Human approval required</span>
+            <strong>{pending.title}</strong>
+            <p>{pending.actionSummary}</p>
+            {pending.toolKey ? <small>{pending.toolKey}{pending.authorizedOperation ? ` · ${pending.authorizedOperation}` : ""}</small> : null}
+            {pending.resourceType ? <small>{pending.resourceType}/{pending.resourceId}{pending.resourceRevision ? ` · revision ${pending.resourceRevision}` : ""}</small> : null}
+            {pending.expiresAt ? <small>Expires {new Date(pending.expiresAt).toLocaleString()}</small> : null}
+          </div>
+          {canApprove && onDecision ? (
+            <div className="as-wf-run-approval__actions">
+              <button type="button" className="as-wf-run-action as-wf-run-action--approve" disabled={busy} onClick={() => onDecision("approved")}><Check size={13} />Approve</button>
+              <button type="button" className="as-wf-run-action as-wf-run-action--reject" disabled={busy} onClick={() => onDecision("rejected")}><X size={13} />Reject</button>
+            </div>
+          ) : <small>Only an account owner or admin can decide this approval.</small>}
+        </section>
+      ) : null}
+      {onControl && canStop ? (
+        <div className="as-wf-run-panel__controls">
+          {run.status === "running" || run.status === "queued" ? <button type="button" className="as-wf-run-action" disabled={busy} onClick={() => onControl("pause")}>Pause</button> : null}
+          {run.status === "paused" ? <button type="button" className="as-wf-run-action" disabled={busy} onClick={() => onControl("resume")}>Resume</button> : null}
+          <button type="button" className="as-wf-run-action as-wf-run-action--reject" disabled={busy} onClick={() => onControl("stop")}>Stop run</button>
+        </div>
+      ) : null}
+      {run.output ? <details className="as-wf-run-output"><summary>Workflow result</summary><pre>{JSON.stringify(run.output, null, 2)}</pre></details> : null}
+      {visibleSteps.length ? (
         <ol className="as-wf-run-steps">
-          {steps.map((step) => (
+          {visibleSteps.map((step) => (
             <li key={step.id}>
               <span className={`as-wf-step-dot as-wf-step-dot--${statusTone(step.status)}`} />
               <span className="as-wf-run-steps__name">{step.nodeKey}</span>
@@ -307,7 +356,7 @@ function RunPanel({ run, steps = [] }: { run: WorkflowRunSummary; steps?: Workfl
             </li>
           ))}
         </ol>
-      ) : null}
+      ) : <p className="as-wf-run-empty">No execution steps have been recorded yet. Refresh after the runner starts.</p>}
     </section>
   );
 }
@@ -831,6 +880,8 @@ export function WorkflowStudio({
   onClose,
   onOpenTriggers,
   onOpenRuns,
+  canRun: canRunPermission = true,
+  canApprove = false,
 }: WorkflowStudioProps) {
   const [selectedNodeKey, setSelectedNodeKey] = useState<string | null>(null);
   const [selectedEdgeIndex, setSelectedEdgeIndex] = useState<number | null>(null);
@@ -843,6 +894,7 @@ export function WorkflowStudio({
   const [validation, setValidation] = useState<WorkflowValidationResult | null>(null);
   const [validationHostChecked, setValidationHostChecked] = useState(false);
   const [latestRun, setLatestRun] = useState<WorkflowRunSummary | null>(run);
+  const [runActionBusy, setRunActionBusy] = useState(false);
   const [busy, setBusy] = useState<"save" | "validate" | "activate" | "run" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [savedSignature, setSavedSignature] = useState("");
@@ -1071,18 +1123,63 @@ export function WorkflowStudio({
   }, [canValidateSavedDraft, host, onChange, workflow]);
 
   const handleRun = useCallback(async () => {
-    if (!workflow || !host?.run || workflow.lifecycle !== "active") return;
+    if (!workflow || !canRunPermission || !host?.run || workflow.lifecycle !== "active") return;
     setBusy("run");
     setActionError(null);
     try {
-      const result = await host.run(workflow);
-      setLatestRun(result);
+      const started = await host.run(workflow);
+      const detail = host.getRun
+        ? await host.getRun(workflow, started.id).catch(() => started)
+        : started;
+      setLatestRun(detail);
     } catch (cause) {
       setActionError(cause instanceof Error ? cause.message : "The host could not start this workflow.");
     } finally {
       setBusy(null);
     }
-  }, [host, workflow]);
+  }, [canRunPermission, host, workflow]);
+
+  const handleRefreshRun = useCallback(async () => {
+    if (!workflow || !latestRun || !host?.getRun) return;
+    setRunActionBusy(true);
+    setActionError(null);
+    try {
+      setLatestRun(await host.getRun(workflow, latestRun.id));
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Could not refresh workflow execution.");
+    } finally {
+      setRunActionBusy(false);
+    }
+  }, [host, latestRun, workflow]);
+
+  const handleRunControl = useCallback(async (control: WorkflowRunControl) => {
+    if (!workflow || !latestRun || !host?.controlRun) return;
+    setRunActionBusy(true);
+    setActionError(null);
+    try {
+      const updated = await host.controlRun(workflow, latestRun.id, control);
+      setLatestRun(host.getRun ? await host.getRun(workflow, latestRun.id).catch(() => updated) : updated);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Could not control this workflow run.");
+    } finally {
+      setRunActionBusy(false);
+    }
+  }, [host, latestRun, workflow]);
+
+  const handleApprovalDecision = useCallback(async (decision: "approved" | "rejected") => {
+    const approvalId = latestRun?.pendingApproval?.id;
+    if (!workflow || !latestRun || !approvalId || !canApprove || !host?.decideApproval) return;
+    setRunActionBusy(true);
+    setActionError(null);
+    try {
+      const updated = await host.decideApproval(workflow, latestRun.id, approvalId, decision);
+      setLatestRun(host.getRun ? await host.getRun(workflow, latestRun.id).catch(() => updated) : updated);
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Could not submit the approval decision.");
+    } finally {
+      setRunActionBusy(false);
+    }
+  }, [canApprove, host, latestRun, workflow]);
 
   if (loading) {
     return <div className="as-workflow-studio as-workflow-studio--loading"><div className="as-wf-skeleton as-wf-skeleton--header" /><div className="as-wf-skeleton as-wf-skeleton--body" /><span>Loading workflow…</span></div>;
@@ -1095,7 +1192,7 @@ export function WorkflowStudio({
   }
 
   const canActivate = Boolean(host?.activate && workflow.lifecycle === "draft");
-  const canRun = Boolean((host?.run || onOpenRuns) && workflow.lifecycle === "active");
+  const canRun = Boolean(canRunPermission && (host?.run || onOpenRuns) && workflow.lifecycle === "active");
   const issueCount = validation?.issues.length ?? 0;
 
   return (
@@ -1175,7 +1272,7 @@ export function WorkflowStudio({
           />
 
           {validation ? <ValidationPanel result={validation} hostChecked={validationHostChecked} /> : null}
-          {latestRun ? <RunPanel run={latestRun} steps={runSteps} /> : null}
+          {latestRun ? <RunPanel run={latestRun} steps={runSteps} busy={runActionBusy} canApprove={canApprove} onRefresh={host?.getRun ? handleRefreshRun : undefined} onControl={host?.controlRun ? handleRunControl : undefined} onDecision={canApprove && host?.decideApproval ? handleApprovalDecision : undefined} /> : null}
         </section>
 
         {inspectorOpen ? (

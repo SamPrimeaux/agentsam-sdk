@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertCircle, ArrowLeft, LoaderCircle } from "lucide-react";
 import { WorkflowStudio } from "@inneranimalmedia/agentsam-workbench/workflows";
-import type { WorkflowGraph, WorkflowRunSummary, WorkflowStudioHost } from "@inneranimalmedia/agentsam-workbench/workflows";
+import type { WorkflowActionCatalog, WorkflowGraph, WorkflowRunSummary, WorkflowStudioHost } from "@inneranimalmedia/agentsam-workbench/workflows";
 import type { WorkProject, WorkWorkflowSummary, WorkflowProjectHost } from "../../contracts/index";
 import { WorkflowsSurface } from "./WorkflowsSurface";
 
@@ -14,6 +14,8 @@ export function ProjectWorkflowsPanel({ project, host }: { project: WorkProject;
   const [workflowLoading, setWorkflowLoading] = useState(false);
   const [workflowError, setWorkflowError] = useState<string | null>(null);
   const [lastRun, setLastRun] = useState<WorkflowRunSummary | null>(null);
+  const [actionCatalog, setActionCatalog] = useState<WorkflowActionCatalog>({ available: false, capabilities: [], tools: [] });
+  const [catalogError, setCatalogError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     if (!accountId) {
@@ -39,7 +41,16 @@ export function ProjectWorkflowsPanel({ project, host }: { project: WorkProject;
     }
   }, [accountId, host, project.id]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    setCatalogError(null);
+    setActionCatalog({ available: false, capabilities: [], tools: [] });
+    if (host?.actionCatalog && accountId) {
+      void host.actionCatalog(accountId).then(setActionCatalog).catch(cause => {
+        setCatalogError(cause instanceof Error ? cause.message : "Connected action catalog is unavailable.");
+      });
+    }
+  }, [accountId, host, refresh]);
 
   const toSummary = useCallback((graph: WorkflowGraph): WorkWorkflowSummary => ({
     id: graph.id,
@@ -85,7 +96,9 @@ export function ProjectWorkflowsPanel({ project, host }: { project: WorkProject;
     if (!host || !accountId) throw new Error("A verified project account is required to run this workflow.");
     const graph = await host.load(item.id, project.id, accountId);
     if (graph.projectId !== project.id) throw new Error("This workflow is not attached to the current project.");
-    const run = await host.run(graph, accountId);
+    const started = await host.run(graph, accountId);
+    const editor = host.editor(accountId);
+    const run = editor.getRun ? await editor.getRun(graph, started.id).catch(() => started) : started;
     setLastRun(run);
     await refresh();
   }, [accountId, host, project.id, refresh]);
@@ -112,6 +125,9 @@ export function ProjectWorkflowsPanel({ project, host }: { project: WorkProject;
         await refresh();
         return active;
       },
+      getRun: base.getRun,
+      controlRun: base.controlRun,
+      decideApproval: base.decideApproval,
       run: async (graph, input) => {
         if (!base.run) throw new Error("Workflow execution is not available in this workspace.");
         const run = await base.run(graph, input);
@@ -139,17 +155,20 @@ export function ProjectWorkflowsPanel({ project, host }: { project: WorkProject;
           <strong>Execution boundary:</strong> the current runner supports a single unconditional path of Agent and Output steps, with up to five Agent steps. Action, branch, approval, parallel and join nodes remain non-runnable until their executors are implemented.
         </div>
         {workflowError ? <div className="aw-project-workflows__error" role="alert"><AlertCircle size={15} />{workflowError}</div> : null}
+        {catalogError ? <div className="aw-project-workflows__error" role="status"><AlertCircle size={15} />Connected action catalog unavailable: {catalogError}</div> : null}
         <div className="aw-project-workflows__editor">
           <WorkflowStudio
             hideIdentity
             workflow={workflow}
             host={studioHost}
-            readOnly={workflow.lifecycle !== "draft"}
-            capabilities={[]}
-            tools={[]}
+            readOnly={workflow.lifecycle !== "draft" || actionCatalog.permissions?.canEdit !== true}
+            capabilities={actionCatalog.capabilities}
+            tools={actionCatalog.tools}
+            canRun={actionCatalog.permissions?.canRun === true}
+            canApprove={actionCatalog.permissions?.canApprove === true}
             agentProfiles={[]}
             run={lastRun}
-            runSteps={[]}
+            runSteps={lastRun?.steps ?? []}
             onChange={setWorkflow}
             onClose={() => { setWorkflow(null); setLastRun(null); setWorkflowError(null); }}
           />
