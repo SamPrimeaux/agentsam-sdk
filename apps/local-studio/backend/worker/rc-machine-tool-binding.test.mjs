@@ -274,7 +274,7 @@ test('terminal execution reuses the approved terminal_jobs row instead of creati
 
   assert.equal(result.ok, true);
   assert.equal(h.terminalCalls.length, 1);
-  assert.equal(h.terminalCalls[0].args.job_id, first.job_id);
+  assert.equal(h.terminalCalls[0].context.terminalJobId, first.job_id);
   assert.equal(h.terminalCalls[0].args.connection_id, connection.id);
   assert.equal(h.terminalCalls[0].context.toolCallId, h.approvalInput.tool_call_id);
 });
