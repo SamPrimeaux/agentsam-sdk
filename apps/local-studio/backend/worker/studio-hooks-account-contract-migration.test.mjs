@@ -16,6 +16,11 @@ const runtimeMigration = readFileSync(
   'utf8',
 );
 
+test('Wrangler owns the D1 migration ledger instead of the SQL file inserting its own row', () => {
+  assert.doesNotMatch(migration, /INSERT\s+(?:OR\s+IGNORE\s+)?INTO\s+d1_migrations/i);
+  assert.doesNotMatch(runtimeMigration, /INSERT\s+(?:OR\s+IGNORE\s+)?INTO\s+d1_migrations/i);
+});
+
 function fixture({ orphanCustomerHook = false } = {}) {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
@@ -102,7 +107,7 @@ test('account hook migration backfills unambiguous ownership and durable portabl
   assert.deepEqual(JSON.parse(failed.input_keys_json),['deliveryId']);
   assert.deepEqual(JSON.parse(failed.output_keys_json),[]);
   assert.deepEqual(JSON.parse(failed.receipt_json).metadata.inputKeys,['deliveryId']);
-  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM d1_migrations WHERE name='1461_agentsam_hooks_account_contract.sql'").get().count,1);
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM d1_migrations WHERE name='1461_agentsam_hooks_account_contract.sql'").get().count,0,'Wrangler records the migration after successful SQL execution');
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='index' AND name IN ('idx_agentsam_hook_account_active_priority','idx_agentsam_hook_execution_account_hook_ran_at')").get().count,2);
   db.close();
 });
@@ -117,8 +122,7 @@ test('account hook migration refuses to guess an unmapped customer owner', () =>
 
 
 test('portable D1 and Local Studio migrations share the same account and receipt contract', () => {
-  const localWithoutLedger = migration.replace("\nINSERT OR IGNORE INTO d1_migrations (name) VALUES ('1461_agentsam_hooks_account_contract.sql');\n", '\n');
-  assert.equal(portableMigration.trim(), localWithoutLedger.trim());
+  assert.equal(portableMigration.trim(), migration.trim());
 });
 
 test('runtime contract migration composes after account ownership migration without duplicating existing columns', () => {
