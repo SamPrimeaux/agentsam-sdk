@@ -157,7 +157,8 @@ export async function resolveAuthorizedRegisteredTool(env, accountId, toolKey, {
   }
   const riskRank = { low: 0, medium: 1, high: 2, critical: 3 };
   const riskValues = [registryTool.risk_level, policy.risk_level]
-    .map((value) => clean(value).toLowerCase()).filter((value) => Object.hasOwn(riskRank, value));
+    .map((value) => clean(value).toLowerCase() === 'moderate' ? 'medium' : clean(value).toLowerCase())
+    .filter((value) => Object.hasOwn(riskRank, value));
   const riskLevel = riskValues.sort((a, b) => riskRank[b] - riskRank[a])[0];
   if (!riskLevel || !['read', 'write'].includes(policy.connector_access_class)) {
     throw fail(prefix + '_tool_policy_invalid');
@@ -290,7 +291,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
       ).bind(
         stepId, executionId, 'rc:' + tool.tool_key + ':' + callId,
         tool.tool_name || tool.display_name || tool.tool_key, JSON.stringify(input),
-        accountId, tool.capability_key || null, tool.id, tool.tool_key,
+        accountId, tool.capability_key || tool.required_capabilities?.[0] || null, tool.id, tool.tool_key,
         connection.id, JSON.stringify({ source_client: sourceClient, request_hash: requestHash, execution_id: executionId, job_id: jobId, required_capabilities: tool.required_capabilities || [] }),
         now, now,
       ).run();
