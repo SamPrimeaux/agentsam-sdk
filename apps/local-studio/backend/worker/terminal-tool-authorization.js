@@ -256,7 +256,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
       "INSERT INTO agentsam_executions (" +
       "id, tenant_id, workspace_id, user_id, execution_type, run_id, execution_key, " +
       "status, duration_ms, started_at_unix, account_id, metadata_json" +
-      ") VALUES (?, ?, '', ?, 'remote-control-tool', ?, ?, 'queued', 0, ?, ?, ?)"
+      ") VALUES (?, ?, '', ?, 'tool', ?, ?, 'queued', 0, ?, ?, ?)"
     ).bind(
       executionId, accountId, clean(principal.sub || principal.subject || principal.user_id || principal.userId) || '',
       callId, jobId || callId, now, accountId,
