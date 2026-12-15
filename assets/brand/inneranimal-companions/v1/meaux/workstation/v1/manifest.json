@@ -1,0 +1,60 @@
+{
+  "id": "meaux",
+  "version": "1.0.0",
+  "name": "French atelier",
+  "avatar": "avatar.png",
+  "format": "APNG",
+  "size": [
+    256,
+    256
+  ],
+  "states": {
+    "frustrated": {
+      "src": "meaux-frustrated.png",
+      "frames": 19,
+      "plays": 1,
+      "durationMs": [
+        550,
+        220,
+        560,
+        160,
+        220,
+        180,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        50,
+        210,
+        720,
+        460,
+        240,
+        200,
+        350
+      ]
+    },
+    "working": {
+      "src": "meaux-working.png",
+      "frames": 14,
+      "plays": 0,
+      "durationMs": [
+        430,
+        250,
+        190,
+        150,
+        190,
+        170,
+        520,
+        270,
+        220,
+        170,
+        190,
+        370,
+        390,
+        1150
+      ]
+    }
+  }
+}
