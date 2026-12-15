@@ -18,11 +18,37 @@ import { OAuthError } from './oauth-error.js';
 const enc = new TextEncoder();
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const fromB64url = (s) => Uint8Array.from(atob(String(s).replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
-const html = (body, status = 200) => new Response(body, {
+function consentFormAction(redirectUri, issuer) {
+  let target;
+  try { target = new URL(redirectUri); } catch { return "'self'"; }
+  if (target.username || target.password || target.hash) return "'self'";
+
+  // Authorization requests have already passed the server's redirect-URI
+  // validation. Chrome and Safari also apply form-action to redirects after
+  // a form POST, so permit only the validated callback origin here.
+  if (target.protocol === 'https:') {
+    if (target.origin === new URL(issuer).origin) return "'self'";
+    return `'self' ${target.origin}`;
+  }
+  if (target.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname)) {
+    return `'self' ${target.origin}`;
+  }
+
+  // Native-app redirects use registered custom URI schemes. CSP has no
+  // portable custom-scheme origin syntax, so allow only that exact scheme.
+  if (target.protocol !== 'http:' && target.protocol !== 'https:'
+      && /^[a-z][a-z0-9+.-]*:$/.test(target.protocol)) {
+    return `'self' ${target.protocol}`;
+  }
+  return "'self'";
+}
+
+const html = (body, status = 200, formAction = "'self'", scriptNonce = null) => new Response(body, {
   status,
   headers: {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
-    'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; form-action 'self'",
+    'x-frame-options': 'DENY',
+    'content-security-policy': `frame-ancestors 'none'; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; ${scriptNonce ? `script-src 'nonce-${scriptNonce}'; ` : ''}form-action ${formAction}`,
     'referrer-policy': 'same-origin',
   },
 });
@@ -92,7 +118,20 @@ export function createConsentFlow({
       signedInEmail: who.user.email || null,
       authorizedAccount: accountId,
     });
-    return { response: html(renderOAuthConsentHtml(view, { action: consentPath, authorizationId: ticket, csrfToken: await csrfFor(who.sessionId, ticket) })) };
+    const scriptNonce = Array.from(crypto.getRandomValues(new Uint8Array(18)), byte => byte.toString(16).padStart(2, '0')).join('');
+    return {
+      response: html(
+        renderOAuthConsentHtml(view, {
+          action: consentPath,
+          authorizationId: ticket,
+          csrfToken: await csrfFor(who.sessionId, ticket),
+          scriptNonce,
+        }),
+        200,
+        consentFormAction(validated.redirectUri, issuer),
+        scriptNonce,
+      ),
+    };
   }
 
   async function handleConsent(request) {

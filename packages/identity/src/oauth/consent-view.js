@@ -163,6 +163,25 @@ export function renderOAuthConsentHtml(viewInput, options = {}) {
     view.authorization?.id
   );
   const csrfToken = nullable(options.csrfToken ?? options.csrf_token);
+  const scriptNonce = nullable(options.scriptNonce ?? options.script_nonce);
+  const submitGuard = scriptNonce ? `<script nonce="${escapeHtml(scriptNonce)}">
+(() => {
+  const form = document.querySelector('.consent-actions');
+  if (!form) return;
+  form.addEventListener('submit', (event) => {
+    if (form.dataset.submitting === 'true') {
+      event.preventDefault();
+      return;
+    }
+    form.dataset.submitting = 'true';
+    form.setAttribute('aria-busy', 'true');
+    const submitter = event.submitter;
+    if (submitter) {
+      submitter.textContent = submitter.value === 'approve' ? 'Authorizing…' : 'Canceling…';
+    }
+  });
+})();
+</script>` : '';
 
   const issuerLogo = consentMark(
     { ...view.issuer, displayName: view.issuer.name },
@@ -385,6 +404,7 @@ export function renderOAuthConsentHtml(viewInput, options = {}) {
     </main>
     <footer class="consent-footer">${escapeHtml(view.copy.footer)}</footer>
   </article>
+  ${submitGuard}
 </body>
 </html>`;
 }
