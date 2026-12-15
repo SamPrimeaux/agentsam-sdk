@@ -184,6 +184,41 @@ test('full native Cloudflare login: desktop session, deep-link handoff, single-u
   assert.equal(replay.status, 400, 'handoff is single-use');
 });
 
+test('auth/me separates an alias login principal from its selected canonical account', async () => {
+  const db = createTestD1();
+  const now = Math.floor(Date.now() / 1000);
+  const createdAt = new Date(now * 1000).toISOString();
+  const expiresAt = new Date((now + 3600) * 1000).toISOString();
+
+  db.sqlite.prepare(
+    `INSERT INTO accounts (id,email,display_name,status,created_at,updated_at)
+     VALUES (?,?,?,'active',?,?)`,
+  ).run('account-primary', 'info@inneranimals.com', 'Sam Primeaux', now, now);
+  db.sqlite.prepare(
+    `INSERT INTO accounts (id,email,display_name,status,created_at,updated_at)
+     VALUES (?,?,?,'active',?,?)`,
+  ).run('account-selected', 'work@example.test', 'Selected workspace', now, now);
+  db.sqlite.prepare(
+    `INSERT INTO auth_users (id,email,display_name,password_hash,salt,status,default_account_id,created_at,updated_at)
+     VALUES (?,?,?,?,?,'active',?,?,?)`,
+  ).run('user-alias', 'meauxbility@gmail.com', 'Sam Work CF', 'oauth', 'oauth', 'account-primary', now, now);
+  db.sqlite.prepare(
+    `INSERT INTO auth_sessions
+      (id,user_id,email,provider,display_name,expires_at,created_at,last_active_at,type,account_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+  ).run('session-alias', 'user-alias', 'meauxbility@gmail.com', 'cloudflare', 'Sam Work CF',
+    expiresAt, createdAt, now * 1000, 'browser', 'account-selected');
+
+  const response = await handleIdentityWorkerRequest(new Request('https://studio.test/api/auth/me', {
+    headers: { authorization: 'Bearer session-alias' },
+  }), cfEnv(db), options);
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.user.id, 'user-alias', 'the login principal remains the authenticated alias');
+  assert.equal(payload.user.email, 'meauxbility@gmail.com');
+  assert.equal(payload.user.accountId, 'account-selected', 'the active session account outranks the principal/default account id');
+});
+
 test('wrong PKCE verifier burns the handoff and revokes the desktop session', async () => {
   const db = createTestD1();
   const env = cfEnv(db);
