@@ -37,6 +37,16 @@ const RC_MACHINE_TOOL_KEYS = new Set([
   'agentsam.rc.fs.move',
 ]);
 const RC_MACHINE_TOOL_KEY_SQL = [...RC_MACHINE_TOOL_KEYS].map((key) => "'" + key + "'").join(',');
+const RC_MACHINE_HANDLER_KEYS = new Set([
+  'terminal.execute',
+  'filesystem.list',
+  'filesystem.read',
+  'filesystem.write',
+  'filesystem.patch',
+  'filesystem.mkdir',
+  'filesystem.rename',
+]);
+const RC_MACHINE_HANDLER_KEY_SQL = [...RC_MACHINE_HANDLER_KEYS].map((key) => "'" + key + "'").join(',');
 
 const now = () => Math.floor(Date.now() / 1000);
 const hex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -197,6 +207,7 @@ export async function ensureAgentSamRcMcpDefinition(env, accountId, origin, rout
       WHERE is_active=1 AND COALESCE(is_degraded,0)=0 AND COALESCE(oauth_visible,0)=1
         AND plugin_key=? AND plugin_id=(SELECT id FROM agentsam_plugins WHERE plugin_key=?)
         AND tool_key NOT IN (${RC_MACHINE_TOOL_KEY_SQL})
+        AND COALESCE(handler_key,'') NOT IN (${RC_MACHINE_HANDLER_KEY_SQL})
         AND domain IS NOT NULL AND domain<>''
       ORDER BY lane
     `).bind(STUDIO_MCP_IDENTITY.plugin_key, STUDIO_MCP_IDENTITY.plugin_key).all();
@@ -501,6 +512,7 @@ async function listMcpToolRows(db, accountId, scopes, capabilities, { allowDisab
       AND COALESCE(runtime_tool.oauth_visible,0)=1
       AND runtime_tool.tool_key IS NOT NULL AND TRIM(runtime_tool.tool_key)<>''
       AND runtime_tool.tool_key NOT IN (${RC_MACHINE_TOOL_KEY_SQL})
+      AND COALESCE(runtime_tool.handler_key,'') NOT IN (${RC_MACHINE_HANDLER_KEY_SQL})
       AND (runtime_tool.account_id IS NULL OR runtime_tool.account_id=?)
       AND runtime_tool.plugin_key=?
       AND runtime_tool.plugin_id=owner.id
