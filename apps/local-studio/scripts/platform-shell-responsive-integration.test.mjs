@@ -23,6 +23,13 @@ test('Side Stage shrinks Home at desktop and tablet widths before using a phone 
   assert.match(shell, /<iframe[^>]*title="AgentSam admin home"[^>]*src="\/ecommerce-cms-agentsam\/admin\/home\.html\?__agentsamEmbedded=1"/s);
 });
 
+test('embedded Home keeps a definite full-height shell at desktop widths', () => {
+  const css = read('../frontend/agentsam/platform-console.css');
+  assert.match(css, /\/\* The embedded Home iframe needs a definite viewport at every width\.[\s\S]*?\*\/\s*\.agentsam-shell\[data-agentsam-app-shell="local-studio"\]:not\(\[data-embedded\]\):not\(\[data-desktop-chrome\]\):has\(\.agentsam-embedded-home-frame\)\s*\{[^}]*height:\s*100dvh[^}]*max-height:\s*100dvh/s);
+  assert.match(css, /\.agentsam-shell:has\(\.agentsam-embedded-home-frame\)\s*>\s*\.agentsam-main\s*\{[^}]*height:\s*100%[^}]*min-height:\s*0/s);
+  assert.match(css, /@media \(max-width: 900px\)\s*\{\s*\.platform-console-stage:has\(> \.agentsam-route > \.agentsam-embedded-home-frame\)/);
+});
+
 test('Local Studio marks hosted Ecommerce routes so the packaged app does not mount a second global shell', () => {
   const host = read('../frontend/src/routes/(apps)/admin/apps/ecommerce-cms-agentsam.tsx');
   assert.match(host, /resolved\.searchParams\.set\('__agentsamEmbedded',\s*'1'\)/);
