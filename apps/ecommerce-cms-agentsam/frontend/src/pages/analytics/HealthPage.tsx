@@ -32,10 +32,14 @@ function Metric({label,value,note,attention=false}:{label:string;value:string;no
    <span>{label}</span><strong>{value}</strong><small>{note}</small>
  </div>;
 }
-const dateLabel=(bucket:string)=>new Date(bucket).toLocaleString(undefined,bucket.length>10
- ?{hour:"numeric",minute:"2-digit",hourCycle:"h23",timeZone:"UTC"}
- :{month:"short",day:"numeric",timeZone:"UTC"});
-function HealthTrend({timeline}:{timeline:HealthTimelinePoint[]}){
+const dateLabel=(bucket:string,range:RangeKey)=>{
+ const date=new Date(bucket.length===10?`${bucket}T00:00:00Z`:bucket);
+ if(!Number.isFinite(date.getTime()))return bucket;
+ return range==="24h"
+  ?date.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit",hourCycle:"h23",timeZone:"UTC"})
+  :date.toLocaleDateString(undefined,{month:"short",day:"numeric",timeZone:"UTC"});
+};
+function HealthTrend({timeline,range}:{timeline:HealthTimelinePoint[];range:RangeKey}){
  const [mode,setMode]=useState<"events"|"rate">("events");
  const [selected,setSelected]=useState<string|undefined>();
  const points=useMemo(()=>plotHealthTimeline(timeline),[timeline]);
@@ -61,17 +65,17 @@ function HealthTrend({timeline}:{timeline:HealthTimelinePoint[]}){
       const val=mode==="events"?p.events:p.rate;
       if(val==null)return null;
       return <span key={p.bucket} className="health-plot-mark" data-mode={mode} data-selected={p.bucket===active?.bucket}
-       title={dateLabel(p.bucket)+": "+fmt(val)}
+       title={dateLabel(p.bucket,range)+": "+fmt(val)}
        onPointerEnter={()=>setSelected(p.bucket)}
        style={{left:p.position+"%",height:(val/maximum*100)+"%",
         width:`min(14px, ${Math.max(.15,90/points.length)}%)`}}/>;
      })}
     </div>
    </div>
-   <div className="health-x-axis"><span>{dateLabel(first.bucket)}</span>{first.bucket!==last.bucket&&<span>{dateLabel(last.bucket)}</span>}</div>
+   <div className="health-x-axis"><span>{dateLabel(first.bucket,range)}</span>{first.bucket!==last.bucket&&<span>{dateLabel(last.bucket,range)}</span>}</div>
    {active&&<div className="health-chart-note">
     <label>Observed period <select value={active.bucket} onChange={e=>setSelected(e.target.value)}>
-     {points.map(p=><option key={p.bucket} value={p.bucket}>{dateLabel(p.bucket)} UTC</option>)}
+     {points.map(p=><option key={p.bucket} value={p.bucket}>{dateLabel(p.bucket,range)}{range==="24h"?" UTC":""}</option>)}
     </select></label>
     <span>{textOrDash(active.events)} operations · {textOrDash(active.failures)} failed</span>
    </div>}
@@ -82,7 +86,7 @@ function HealthTrend({timeline}:{timeline:HealthTimelinePoint[]}){
 function OperationsRank({operations}:{operations:HealthOperation[]}){
  const [metric,setMetric]=useState<HealthRank>("failures");
  const ranked=rankHealthOperations(operations,metric);
- const top=ranked[0]?.[metric]??1;
+ const top=Math.max(1,ranked[0]?.[metric]??1);
  return <section className="card health-rank" aria-labelledby="health-rank-heading">
   <header className="health-panel-head"><div><h2 id="health-rank-heading">Operations to inspect</h2><p>Top five among returned operations</p></div>
    <div className="health-switch" role="group" aria-label="Rank operations">
@@ -100,8 +104,9 @@ function OperationsRank({operations}:{operations:HealthOperation[]}){
 function NoSource({reason}:{reason:string}){
  return <div className="muted health-no-source">No verified telemetry for this panel. {reason}</div>;
 }
-function Status({ready,label}:{ready:boolean;label:string}){
- return <span className={ready?"pill good":"pill"}><span className={ready?"dot":"muted"} />{label}</span>;
+function Status({tone,label}:{tone:"good"|"warn"|"bad"|"neutral";label:string}){
+ const className=tone==="good"?"pill good":tone==="warn"?"pill warn":tone==="bad"?"pill bad":"pill";
+ return <span className={className}><span className="dot" />{label}</span>;
 }
 
 declare global {
@@ -192,7 +197,7 @@ export default function HealthPage({range}:PageProps){
   {loading&&!data&&<p className="health-note" role="status">Loading account telemetry…</p>}
   {data&&<>
    <div className="health-overview-meta">
-    <Status ready={Boolean(data.edge.available&&data.app.available)} label={data.edge.available&&data.app.available?"Sources available":visibility?"Partial telemetry":"Telemetry unavailable"}/>
+    <Status tone={data.edge.available&&data.app.available?"good":visibility?"warn":"bad"} label={data.edge.available&&data.app.available?"All sources reporting":visibility?"Partial telemetry":"Telemetry unavailable"}/>
     <span>Updated {stamp(data.generatedAt)}</span>
     <a href="/admin/analytics/security">Security assessments</a>
    </div>
@@ -203,12 +208,12 @@ export default function HealthPage({range}:PageProps){
     <Metric label="Estimated model cost" value={totals?.costUsd==null?"—":"$"+textOrDash(totals.costUsd,4)} note={totals?.costUsd==null?"Not reported":"Recorded estimate · USD"}/>
    </div>
    <div className="health-lead">
-    <HealthTrend timeline={data.app.timeline}/>
+    <HealthTrend timeline={data.app.timeline} range={range}/>
     <OperationsRank operations={operations}/>
    </div>
    <section className="card health-edge" aria-labelledby="health-edge-heading">
     <header className="health-panel-head"><div><h2 id="health-edge-heading">Cloudflare traffic</h2><p>HTTP traffic, separate from AgentSam operation counts</p></div>
-     <Status ready={data.edge.available} label={data.edge.available?"Cloudflare Analytics":"Unavailable"}/>
+     <Status tone={data.edge.available?"good":edgeReconnect?"warn":"neutral"} label={data.edge.available?"Cloudflare Analytics":"Unavailable"}/>
     </header>
     {data.edge.available?<div className="health-edge-metrics">
      <Metric label="Requests" value={textOrDash(data.edge.requests)} note="In this range"/>
@@ -225,8 +230,8 @@ export default function HealthPage({range}:PageProps){
     <details className="card health-disclosure" id="health-recent-failures" ref={failuresRef} open={alertsOpen}
      onToggle={event=>setAlertsOpen(event.currentTarget.open)}>
      <summary><span>Recent failures</span><small>{failures.length} returned</small></summary>
-     {failures.length?<ul className="health-record-list">{failures.map((f,i)=><li key={i}>
-      <div><strong>{f.operation}</strong><span>{f.error_code==="object_object"?"Unclassified error":f.error_code||"Unclassified error"}</span></div><time>{stamp(f.occurred_at)}</time>
+     {failures.length?<ul className="health-record-list">{failures.map((f,i)=><li key={`${f.domain}:${f.operation}:${f.occurred_at}:${i}`}>
+      <div><strong>{readableOperation(f.operation)}</strong><span>{f.error_code==="object_object"?"Unclassified error":f.error_code||"Unclassified error"}</span></div><time>{stamp(f.occurred_at)}</time>
      </li>)}</ul>:<NoSource reason={data.app.available?"No failure details were returned in this range.":"The operations ledger is unavailable."}/>}
     </details>
     <details className="card health-disclosure">
