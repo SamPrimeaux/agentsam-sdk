@@ -27,8 +27,8 @@ export function resolveHostedAccountId(force = false): Promise<string | null> {
   pending = fetch('/api/auth/me', { credentials: 'same-origin', headers: { accept: 'application/json' } })
     .then(async (response) => {
       if (!response.ok) return null;
-      const body = await response.json().catch(() => null) as { authenticated?: boolean; user?: { id?: string } } | null;
-      const id = body?.authenticated && typeof body.user?.id === 'string' ? body.user.id : null;
+      const body = await response.json().catch(() => null) as { authenticated?: boolean; user?: { accountId?: string } } | null;
+      const id = body?.authenticated && typeof body.user?.accountId === 'string' ? body.user.accountId : null;
       known = id;
       return id;
     })
