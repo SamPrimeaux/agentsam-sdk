@@ -17,8 +17,8 @@ async function fixture(t){
  await db.exec("CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY,status TEXT); INSERT OR IGNORE INTO accounts(id,status) VALUES ('acct_exec','active');");
  const control=new DatabaseAgentControlClient({database:db,accountId:'acct_exec',requireAccount:true});
  const runtime={id:'conn_exact',connection_id:'conn_exact',provider:'local',substrate:'host',lifecycle:'persistent',runtime_adapter:'agentsamd',transport:'direct_https',status:'ready',active:true,selectable:true,capabilities:{exec:true}};
- const start=async()=>{
-  const run=await control.start({objective:'Read a fixture',runtime_requirements:{connection_id:runtime.id}});
+ const start=async(requirements={})=>{
+  const run=await control.start({objective:'Read a fixture',runtime_requirements:{connection_id:runtime.id,...requirements}});
   const job=await db.prepare('SELECT id FROM agentsam_queue_job WHERE source_run_id=?').bind(run.run_id).first();
   const approval=await requestAgentApproval(db,{account_id:'acct_exec',agent_run_id:run.run_id,approval_type:'terminal',risk_level:'high',action_summary:'Launch fixture',expires_at:Math.floor(Date.now()/1000)+3600});
   await appendAgentRunEvent(db,{runId:run.run_id,eventType:'run.dispatch_requested',evidence:{approval_id:approval.id,connection_id:runtime.id},dedupeKey:`dispatch:${job.id}`});
@@ -71,4 +71,23 @@ test('a running execution renews its lease and cannot be reclaimed while healthy
  }finally{release();await running;}
  assert.equal((await running).status,'completed');
  assert.equal(calls,1);
+});
+
+test('approved dispatch rechecks placement and tool availability before execution', async t => {
+  const {db, runtime, start, decide} = await fixture(t);
+  let calls = 0;
+  const consumer = createAcpQueueExecutor({
+    database: db, runtimeRegistry: async () => [runtime],
+    execute: async () => { calls++; throw Error('unexpected execution'); },
+  });
+  for (const [lane, git] of [['remote', true], ['local', false]]) {
+    runtime.execution_lane = 'local';
+    runtime.capabilities['tool.git'] = true;
+    const {approval} = await start({execution_lane: 'local', capabilities: ['tool.git']});
+    await decide(approval, 'approved');
+    runtime.execution_lane = lane;
+    runtime.capabilities['tool.git'] = git;
+    assert.equal((await consumer.drainOne()).status, 'failed');
+  }
+  assert.equal(calls, 0);
 });
