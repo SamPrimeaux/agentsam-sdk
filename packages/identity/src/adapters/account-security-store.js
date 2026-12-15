@@ -224,8 +224,21 @@ export function createAccountSecurityStore(db, config) {
 
     async listUserSessions(userId) {
       return guard(async () => {
+        // Session observability columns are optional on older hosted databases
+        // until the account-auth migration is applied. Keep account self-service
+        // available during rolling upgrades while exposing every field that exists.
+        const optionalColumns = [
+          'account_id', 'auth_flow_id', 'app_id', 'client_id', 'device_name',
+          'platform', 'os_version', 'app_version', 'sdk_version', 'auth_method', 'verified_at',
+        ];
+        const availableColumns = [];
+        for (const column of optionalColumns) {
+          if (await hasColumn(db, T.sessions, column)) availableColumns.push(column);
+        }
+        const projection = ['id', 'type', 'provider', 'created_at', 'last_active_at', 'expires_at', ...availableColumns]
+          .join(', ');
         const { results } = await db.prepare(
-          `SELECT id, type, provider, created_at, last_active_at, expires_at
+          `SELECT ${projection}
            FROM ${T.sessions}
            WHERE user_id = ? AND revoked_at IS NULL
            ORDER BY COALESCE(last_active_at, 0) DESC

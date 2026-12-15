@@ -279,6 +279,7 @@ CREATE TABLE IF NOT EXISTS auth_users (
   password_hash TEXT NOT NULL,
   salt TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active',
+  default_account_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -314,6 +315,7 @@ CREATE TABLE IF NOT EXISTS auth_event_log (
   metadata_json TEXT NOT NULL DEFAULT '{}',
   ip_hash TEXT,
   user_agent_hash TEXT,
+  tenant_id TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE TABLE IF NOT EXISTS identity_oauth_states (
@@ -406,7 +408,7 @@ describe('Lane 1 agentsam.identity pack manifest', () => {
 });
 
 describe('Lane 1 migration paths', () => {
-  it('fresh install reaches schema_version 3', async () => {
+  it('fresh install reaches schema_version 4', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lane1-fresh-'));
     const db = await createLocalSqliteDatabase(path.join(dir, 'identity.sqlite'));
     await applyPortableIdentityMigrations(db);
@@ -448,7 +450,7 @@ describe('Lane 1 migration paths', () => {
     ).run(ts + 600, ts);
 
     const db = wrapDatabaseSync(sqlite);
-    // Apply the v1→v2 company/native upgrade, then the v2→v3 scoped-identity upgrade.
+    // Apply the v1→v2 company/native, v2→v3 scope, and v3→v4 observability upgrades.
     const sql005 = fs.readFileSync(path.join(SQL_DIR, '005_identity_company_native.sql'), 'utf8');
     const statements = sql005
       .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -466,8 +468,9 @@ describe('Lane 1 migration paths', () => {
 
     const sql009 = fs.readFileSync(path.join(SQL_DIR, '009_identity_scope.sql'), 'utf8');
     sqlite.exec(sql009);
+    sqlite.exec(fs.readFileSync(path.join(SQL_DIR, '012_identity_auth_observability.sql'), 'utf8'));
     const after = sqlite.prepare(`SELECT value FROM identity_schema_meta WHERE key='schema_version'`).get();
-    assert.equal(Number(after.value), 3);
+    assert.equal(Number(after.value), 4);
     const user = sqlite.prepare(`SELECT email FROM identity_users WHERE id='au_upgrade'`).get();
     assert.equal(user.email, 'upgrade@example.test');
     const tx = sqlite.prepare(`SELECT app_id FROM identity_oauth_transactions WHERE state='st_upgrade'`).get();
@@ -524,6 +527,7 @@ describe('Lane 1 shared IdentityStore parity', () => {
   it('C. IAM compat on production-shaped fixture (no production rows)', async () => {
     const sqlite = new DatabaseSync(':memory:');
     sqlite.exec(iamCompatMinimumSchemaSql());
+    sqlite.exec(fs.readFileSync(new URL('../../../migrations/d1/0036_identity_auth_observability.sql', import.meta.url), 'utf8'));
     const db = wrapDatabaseSync(sqlite);
     const adapter = createIamCompatIdentityAdapter(db);
     assert.equal(adapter.backend, 'iam-compat');
@@ -578,6 +582,7 @@ describe('Lane 1 shared IdentityStore parity', () => {
   it('D. createCloudflareD1Adapter remains IAM-compat alias', async () => {
     const sqlite = new DatabaseSync(':memory:');
     sqlite.exec(iamCompatMinimumSchemaSql());
+    sqlite.exec(fs.readFileSync(new URL('../../../migrations/d1/0036_identity_auth_observability.sql', import.meta.url), 'utf8'));
     const db = wrapDatabaseSync(sqlite);
     const adapter = createCloudflareD1Adapter(db);
     assert.equal(adapter.backend, 'iam-compat');

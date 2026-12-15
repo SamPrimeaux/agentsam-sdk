@@ -31,6 +31,13 @@ import {
 import { iamPlatformOAuthCallback, iamPlatformOAuthStart } from '../oauth/iam-platform.js';
 import { pkceChallenge, pkceVerifier, randomOAuthState } from '../oauth/pkce.js';
 import {
+  attachAuthDeviceCookie,
+  authContextFromOAuthTransaction,
+  authDeviceCookieHeader,
+  authFlowDurationMs,
+  resolveAuthClientContext,
+} from '../core/auth-observability.js';
+import {
   NATIVE_EXCHANGE_PATH,
   finishOAuthLogin,
   handleNativeExchangeRequest,
@@ -244,52 +251,111 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
   // ── API: email auth ─────────────────────────────────────────────────────
   if (path === '/api/auth/login' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
+    const clientType = identity.isNativeSessionRequest(request) ? 'desktop' : 'browser';
+    const authContext = await resolveAuthClientContext(request, {
+      appId: identity.app?.id || null,
+      appVersion: identity.app?.version || identity.app?.manifest_version || env.AGENTSAM_APP_VERSION || env.CF_VERSION_METADATA?.id || null,
+      sdkVersion: env.AGENTSAM_SDK_VERSION || identity.app?.sdkVersion || null,
+      clientType,
+      authMethod: 'password',
+    });
+    await adapter.logAuthEvent({
+      eventType: 'auth.started', status: 'ok', provider: 'email',
+      ...authContext, stage: 'credential_verification', request,
+    });
     const result = await identity.loginWithPassword({
       email: body.email,
       password: body.password,
+      sessionType: clientType,
+      authContext,
     });
     if (!result.ok) {
       await adapter.logAuthEvent({
-        eventType: 'login', status: 'failed', provider: 'email', request,
+        eventType: 'login', status: 'failed', provider: 'email',
+        ...authContext, stage: 'credential_verification', reasonCode: 'invalid_credentials', request,
       });
       return jsonResponse({ ok: false, error: result.error }, 401);
     }
+    const session = result.session;
+    const eventBase = {
+      userId: result.user.id, accountId: result.accountId, provider: 'email',
+      sessionId: result.sessionId, ...authContext, request,
+    };
+    await adapter.logAuthEvent({ ...eventBase, eventType: 'login', status: 'ok', stage: 'session_created' });
+    const response = identity.isNativeSessionRequest(request)
+      ? identity.buildNativeLoginSuccessResponse(result, body.next)
+      : attachAuthDeviceCookie(identity.buildLoginSuccessResponse(request, result.sessionId, body.next), authContext, request);
     await adapter.logAuthEvent({
-      userId: result.user.id, eventType: 'login', status: 'ok', provider: 'email', request,
+      ...eventBase, eventType: 'session.delivery.issued', status: 'ok', stage: 'session_delivery',
+      metadata: { delivery: clientType === 'desktop' ? 'native_bearer' : 'browser_cookie' },
     });
-    if (identity.isNativeSessionRequest(request)) {
-      return identity.buildNativeLoginSuccessResponse(result, body.next);
-    }
-    return identity.buildLoginSuccessResponse(request, result.sessionId, body.next);
+    return response;
   }
 
   if (path === '/api/auth/signup' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
+    const clientType = identity.isNativeSessionRequest(request) ? 'desktop' : 'browser';
+    const authContext = await resolveAuthClientContext(request, {
+      appId: identity.app?.id || null,
+      appVersion: identity.app?.version || identity.app?.manifest_version || env.AGENTSAM_APP_VERSION || env.CF_VERSION_METADATA?.id || null,
+      sdkVersion: env.AGENTSAM_SDK_VERSION || identity.app?.sdkVersion || null,
+      clientType,
+      authMethod: 'password',
+    });
+    await adapter.logAuthEvent({
+      eventType: 'auth.started', status: 'ok', provider: 'email',
+      ...authContext, stage: 'account_creation', request,
+    });
     const result = await identity.signup({
       email: body.email,
       password: body.password,
       displayName: body.name || body.displayName,
+      sessionType: clientType,
+      authContext,
     });
     if (!result.ok) {
       await adapter.logAuthEvent({
-        eventType: 'signup', status: 'failed', provider: 'email', request,
+        eventType: 'signup', status: 'failed', provider: 'email',
+        ...authContext, stage: 'account_creation',
+        reasonCode: result.error === 'email_already_registered' ? 'email_already_registered' : 'signup_invalid_input',
+        request,
       });
       return jsonResponse({ ok: false, error: result.error }, 400);
     }
+    const eventBase = {
+      userId: result.user.id, accountId: result.accountId, provider: 'email',
+      sessionId: result.sessionId, ...authContext, request,
+    };
+    await adapter.logAuthEvent({ ...eventBase, eventType: 'signup', status: 'ok', stage: 'session_created' });
+    const response = identity.isNativeSessionRequest(request)
+      ? identity.buildNativeLoginSuccessResponse(result, body.next)
+      : attachAuthDeviceCookie(identity.buildLoginSuccessResponse(request, result.sessionId, body.next), authContext, request);
     await adapter.logAuthEvent({
-      userId: result.user.id, eventType: 'signup', status: 'ok', provider: 'email', request,
+      ...eventBase, eventType: 'session.delivery.issued', status: 'ok', stage: 'session_delivery',
+      metadata: { delivery: clientType === 'desktop' ? 'native_bearer' : 'browser_cookie' },
     });
-    if (identity.isNativeSessionRequest(request)) {
-      return identity.buildNativeLoginSuccessResponse(result, body.next);
-    }
-    return identity.buildLoginSuccessResponse(request, result.sessionId, body.next);
+    return response;
   }
 
   if (path === '/api/auth/logout' && method === 'POST') {
     const sessionCtx = await identity.sessionFromRequest(request).catch(() => null);
     await identity.logout(request);
     await adapter.logAuthEvent({
-      userId: sessionCtx?.user?.id, eventType: 'logout', status: 'ok', request,
+      userId: sessionCtx?.user?.id,
+      accountId: sessionCtx?.session?.account_id || sessionCtx?.user?.default_account_id || null,
+      sessionId: sessionCtx?.session?.id || null,
+      flowId: sessionCtx?.session?.auth_flow_id || null,
+      appId: sessionCtx?.session?.app_id || null,
+      clientId: sessionCtx?.session?.client_id || null,
+      clientType: sessionCtx?.session?.type || null,
+      deviceIdHash: sessionCtx?.session?.device_id_hash || null,
+      deviceName: sessionCtx?.session?.device_name || null,
+      platform: sessionCtx?.session?.platform || null,
+      osVersion: sessionCtx?.session?.os_version || null,
+      appVersion: sessionCtx?.session?.app_version || null,
+      sdkVersion: sessionCtx?.session?.sdk_version || null,
+      authMethod: sessionCtx?.session?.auth_method || null,
+      eventType: 'logout', status: 'ok', stage: 'session_revocation', request,
     });
     return identity.buildLogoutResponse(request);
   }
@@ -426,6 +492,14 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
     if (!email || !code.trim()) {
       return jsonResponse({ ok: false, error: 'email_and_code_required' }, 400);
     }
+    const clientType = identity.isNativeSessionRequest?.(request) ? 'desktop' : 'browser';
+    const authContext = await resolveAuthClientContext(request, {
+      appId: identity.app?.id || null,
+      appVersion: identity.app?.version || identity.app?.manifest_version || env.AGENTSAM_APP_VERSION || env.CF_VERSION_METADATA?.id || null,
+      sdkVersion: env.AGENTSAM_SDK_VERSION || identity.app?.sdkVersion || null,
+      clientType,
+      authMethod: 'backup_code',
+    });
     try {
       const user = await adapter.findUserByEmail(email);
       const userActive = user && String(user.status || 'active') === 'active';
@@ -436,25 +510,36 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
         : false;
       if (!consumed) {
         await adapter.logAuthEvent?.({
-          userId: user?.id, eventType: 'login', status: 'failed', provider: 'backup_code', request,
+          userId: user?.id, accountId: user?.default_account_id || user?.id,
+          eventType: 'auth.failed', status: 'failed', provider: 'backup_code',
+          ...authContext, stage: 'credential_verification', reasonCode: 'invalid_backup_code', request,
         });
         return jsonResponse({ ok: false, error: 'invalid_backup_code' }, 401);
       }
+      const accountId = user.default_account_id || user.id;
       const session = await adapter.createSession({
         userId: user.id,
+        accountId,
         email: user.email,
         displayName: user.display_name,
         provider: 'backup_code',
-        type: identity.isNativeSessionRequest?.(request) ? 'desktop' : undefined,
+        type: clientType,
+        authContext,
       });
+      const eventBase = {
+        userId: user.id, accountId, sessionId: session.id,
+        provider: 'backup_code', ...authContext, request,
+      };
+      await adapter.logAuthEvent?.({ ...eventBase, eventType: 'login', status: 'ok', stage: 'session_created' });
+      const result = { ok: true, user, accountId, session, sessionId: session.id };
+      const response = clientType === 'desktop'
+        ? identity.buildNativeLoginSuccessResponse(result, body.next)
+        : attachAuthDeviceCookie(identity.buildLoginSuccessResponse(request, session.id, body.next), authContext, request);
       await adapter.logAuthEvent?.({
-        userId: user.id, eventType: 'login', status: 'ok', provider: 'backup_code', request,
+        ...eventBase, eventType: 'session.delivery.issued', status: 'ok', stage: 'session_delivery',
+        metadata: { delivery: clientType === 'desktop' ? 'native_bearer' : 'browser_cookie' },
       });
-      const result = { ok: true, user, session, sessionId: session.id };
-      if (identity.isNativeSessionRequest?.(request)) {
-        return identity.buildNativeLoginSuccessResponse(result, body.next);
-      }
-      return identity.buildLoginSuccessResponse(request, session.id, body.next);
+      return response;
     } catch (err) {
       return accountError(err);
     }
@@ -532,8 +617,21 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
 
       if (path === '/api/account/sessions/revoke-others' && method === 'POST') {
         if (!currentSessionId) return jsonResponse({ ok: false, error: 'current_session_unknown' }, 400);
+        const candidates = await adapter.listUserSessions(userId);
         const result = await adapter.revokeOtherUserSessions(userId, currentSessionId);
-        await adapter.logAuthEvent?.({ userId, eventType: 'session_revoke_others', status: 'ok', request });
+        for (const revoked of candidates.filter((row) => row.id !== currentSessionId)) {
+          await adapter.logAuthEvent?.({
+            userId, accountId: revoked.account_id || accountId,
+            sessionId: revoked.id, flowId: revoked.auth_flow_id,
+            appId: revoked.app_id, clientId: revoked.client_id,
+            clientType: revoked.type, deviceName: revoked.device_name,
+            platform: revoked.platform, osVersion: revoked.os_version,
+            appVersion: revoked.app_version, sdkVersion: revoked.sdk_version,
+            authMethod: revoked.auth_method,
+            eventType: 'session.revoked', status: 'ok', stage: 'session_revocation',
+            reasonCode: 'other_sessions_revoked', request,
+          });
+        }
         return jsonResponse({ ok: true, revoked: result.revoked });
       }
 
@@ -543,9 +641,20 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
         if (sessionId === currentSessionId) {
           return jsonResponse({ ok: false, error: 'use_logout_for_current_session' }, 400);
         }
+        const targetSession = await adapter.getSession(sessionId);
         const result = await adapter.revokeUserSession(userId, sessionId);
         if (!result.ok) return jsonResponse({ ok: false, error: 'session_not_found' }, 404);
-        await adapter.logAuthEvent?.({ userId, eventType: 'session_revoke', status: 'ok', request });
+        await adapter.logAuthEvent?.({
+          userId, accountId: targetSession?.account_id || accountId,
+          sessionId, flowId: targetSession?.auth_flow_id,
+          appId: targetSession?.app_id, clientId: targetSession?.client_id,
+          clientType: targetSession?.type, deviceName: targetSession?.device_name,
+          platform: targetSession?.platform, osVersion: targetSession?.os_version,
+          appVersion: targetSession?.app_version, sdkVersion: targetSession?.sdk_version,
+          authMethod: targetSession?.auth_method,
+          eventType: 'session.revoked', status: 'ok', stage: 'session_revocation',
+          reasonCode: 'user_revoked', request,
+        });
         return jsonResponse({ ok: true });
       }
 
@@ -713,8 +822,27 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
 
 async function oauthStart(request, env, identity, adapter, provider, creds) {
   const url = new URL(request.url);
+  const nativeStart = parseNativeStart(url, env);
+  const authContext = await resolveAuthClientContext(request, {
+    appId: identity.app?.id || null,
+    appVersion: identity.app?.version || identity.app?.manifest_version || env.AGENTSAM_APP_VERSION || env.CF_VERSION_METADATA?.id || null,
+    sdkVersion: env.AGENTSAM_SDK_VERSION || identity.app?.sdkVersion || null,
+    clientType: nativeStart.native ? 'desktop' : 'browser',
+    authMethod: 'oauth',
+  });
   if (!creds.clientId) {
+    await adapter.logAuthEvent({
+      eventType: 'auth.failed', status: 'failed', provider,
+      ...authContext, stage: 'authorization_start', reasonCode: 'provider_not_configured', request,
+    });
     return jsonResponse({ ok: false, error: `${provider}_oauth_not_configured` }, 503);
+  }
+  if (nativeStart.error) {
+    await adapter.logAuthEvent({
+      eventType: 'auth.failed', status: 'failed', provider,
+      ...authContext, stage: 'authorization_start', reasonCode: nativeStart.error, request,
+    });
+    return jsonResponse({ ok: false, error: nativeStart.error }, 400);
   }
   try {
     const state = randomOAuthState();
@@ -723,160 +851,136 @@ async function oauthStart(request, env, identity, adapter, provider, creds) {
     const redirectTo = identity.resolvePostLoginPath(
       url.searchParams.get('next') || url.searchParams.get('return_to'),
     );
-    const nativeStart = parseNativeStart(url, env);
-    if (nativeStart.error) {
-      return jsonResponse({ ok: false, error: nativeStart.error }, 400);
-    }
     await adapter.saveOAuthState({
       state,
       provider,
       codeVerifier,
       redirectTo,
       appId: identity.app?.id || null,
-      ...(nativeStart.native
-        ? {
-            clientType: nativeStart.clientType,
-            nativeChallenge: nativeStart.nativeChallenge,
-            nativeRedirect: nativeStart.nativeRedirect,
-          }
-        : {}),
+      clientType: authContext.clientType,
+      flowId: authContext.flowId,
+      clientId: authContext.clientId,
+      deviceIdHash: authContext.deviceIdHash,
+      deviceName: authContext.deviceName,
+      platform: authContext.platform,
+      osVersion: authContext.osVersion,
+      appVersion: authContext.appVersion,
+      sdkVersion: authContext.sdkVersion,
+      authMethod: authContext.authMethod,
+      ...(nativeStart.native ? {
+        nativeChallenge: nativeStart.nativeChallenge,
+        nativeRedirect: nativeStart.nativeRedirect,
+      } : {}),
     });
 
     const redirectUri = `${url.origin}/api/oauth/${provider}/callback`;
     let authUrl;
     if (provider === 'google') {
-      authUrl = getGoogleAuthUrl({
-        clientId: creds.clientId,
-        redirectUri,
-        state,
-        codeChallenge,
-      });
+      authUrl = getGoogleAuthUrl({ clientId: creds.clientId, redirectUri, state, codeChallenge });
     } else if (provider === 'cloudflare') {
-      authUrl = getCloudflareAuthUrl({
-        clientId: creds.clientId,
-        redirectUri,
-        state,
-        codeChallenge,
-      });
+      authUrl = getCloudflareAuthUrl({ clientId: creds.clientId, redirectUri, state, codeChallenge });
     } else {
-      authUrl = getGithubAuthUrl({
-        clientId: creds.clientId,
-        redirectUri,
-        state,
-        codeChallenge,
-      });
+      authUrl = getGithubAuthUrl({ clientId: creds.clientId, redirectUri, state, codeChallenge });
     }
-    return Response.redirect(authUrl, 302);
-  } catch (error) {
-    const message = String(error?.message || error || 'oauth_start_failed');
-    console.error('oauth_start_failed', provider, message);
-    // Prefer redirect to login with error over bare Worker 1101 for browsers.
-    const lp = identity.routeRegistry.resolve(identity.app.id, IDENTITY_ROUTE_IDS.LOGIN);
-    const login = new URL(lp, url.origin);
-    login.searchParams.set('error', 'oauth_start_failed');
-    login.searchParams.set('provider', provider);
-    login.searchParams.set('detail', message.slice(0, 120));
-    const next = url.searchParams.get('next') || url.searchParams.get('return_to');
-    if (next) login.searchParams.set('next', next);
-    return Response.redirect(login.toString(), 302);
+    await adapter.logAuthEvent({
+      eventType: 'auth.started', status: 'ok', provider,
+      ...authContext, stage: 'authorization_start', request,
+    });
+    const headers = new Headers({ Location: authUrl, 'Cache-Control': 'no-store' });
+    const deviceCookie = authDeviceCookieHeader(authContext, request);
+    if (deviceCookie) headers.set('Set-Cookie', deviceCookie);
+    return new Response(null, { status: 302, headers });
+  } catch {
+    await adapter.logAuthEvent({
+      eventType: 'auth.failed', status: 'failed', provider,
+      ...authContext, stage: 'authorization_start', reasonCode: 'oauth_state_or_redirect_failed', request,
+    });
+    return Response.redirect(`${url.origin}${resolveLoginPath(identity)}?error=oauth_start_failed`, 302);
   }
 }
 
 async function oauthCallback(request, env, identity, adapter, provider, creds) {
   const url = new URL(request.url);
   const login = resolveLoginPath(identity);
+  const code = url.searchParams.get('code');
+  const state = url.searchParams.get('state');
+  const providerError = url.searchParams.get('error');
+  let saved = null;
+  if (state) {
+    try { saved = await adapter.consumeOAuthState(state); } catch { /* recorded as invalid state below */ }
+  }
+  const authContext = authContextFromOAuthTransaction(saved);
+  const fail = async (reasonCode, stage) => {
+    await adapter.logAuthEvent({
+      eventType: 'auth.failed', status: 'failed', provider,
+      ...authContext, stage, reasonCode,
+      durationMs: authFlowDurationMs(saved?.created_at), request,
+    });
+    return Response.redirect(`${url.origin}${login}?error=${reasonCode}`, 302);
+  };
+
+  if (providerError || !code || !state) {
+    return fail(providerError ? 'provider_denied' : (!state ? 'callback_state_missing' : 'callback_code_missing'), 'provider_callback');
+  }
+  if (!saved || saved.provider !== provider) {
+    return fail('oauth_state_invalid', 'state_validation');
+  }
+  if (!creds?.clientId) return fail('provider_not_configured', 'provider_exchange');
+
+  await adapter.logAuthEvent({
+    eventType: 'oauth.callback.received', status: 'ok', provider,
+    ...authContext, stage: 'provider_callback',
+    durationMs: authFlowDurationMs(saved.created_at), request,
+  });
+  const redirectUri = `${url.origin}/api/oauth/${provider}/callback`;
+  let token;
+  let profile;
   try {
-    const code = url.searchParams.get('code');
-    const state = url.searchParams.get('state');
-    const err = url.searchParams.get('error');
-    if (err || !code || !state) {
-      await adapter.logAuthEvent({ eventType: 'login', status: 'failed', provider, request, metadata: { reason: 'oauth_failed' } });
-      return Response.redirect(`${url.origin}${login}?error=oauth_failed`, 302);
-    }
-    const saved = await adapter.consumeOAuthState(state);
-    if (!saved || saved.provider !== provider) {
-      await adapter.logAuthEvent({ eventType: 'login', status: 'failed', provider, request, metadata: { reason: 'state_mismatch' } });
-      return Response.redirect(`${url.origin}${login}?error=state_mismatch`, 302);
-    }
-    const redirectUri = `${url.origin}/api/oauth/${provider}/callback`;
-    let token;
-    let profile;
     if (provider === 'google') {
-      token = await exchangeGoogleCode({
-        code,
-        codeVerifier: saved.code_verifier,
-        clientId: creds.clientId,
-        clientSecret: creds.clientSecret,
-        redirectUri,
-      });
-      if (!token?.access_token) {
-        return Response.redirect(`${url.origin}${login}?error=token_exchange_failed`, 302);
-      }
+      token = await exchangeGoogleCode({ code, codeVerifier: saved.code_verifier, clientId: creds.clientId, clientSecret: creds.clientSecret, redirectUri });
+      if (!token?.access_token) return fail('provider_token_missing', 'provider_exchange');
       profile = await fetchGoogleProfile(token.access_token);
     } else if (provider === 'cloudflare') {
-      token = await exchangeCloudflareCode({
-        code,
-        codeVerifier: saved.code_verifier,
-        clientId: creds.clientId,
-        clientSecret: creds.clientSecret,
-        redirectUri,
-      });
-      if (!token?.access_token) {
-        return Response.redirect(`${url.origin}${login}?error=token_exchange_failed`, 302);
-      }
+      token = await exchangeCloudflareCode({ code, codeVerifier: saved.code_verifier, clientId: creds.clientId, clientSecret: creds.clientSecret, redirectUri });
+      if (!token?.access_token) return fail('provider_token_missing', 'provider_exchange');
       profile = await fetchCloudflareProfile(token.access_token);
     } else {
-      token = await exchangeGithubCode({
-        code,
-        codeVerifier: saved.code_verifier,
-        clientId: creds.clientId,
-        clientSecret: creds.clientSecret,
-        redirectUri,
-      });
-      if (!token?.access_token) {
-        return Response.redirect(`${url.origin}${login}?error=token_exchange_failed`, 302);
-      }
+      token = await exchangeGithubCode({ code, codeVerifier: saved.code_verifier, clientId: creds.clientId, clientSecret: creds.clientSecret, redirectUri });
+      if (!token?.access_token) return fail('provider_token_missing', 'provider_exchange');
       profile = await fetchGithubProfile(token.access_token);
     }
-    if (!profile) {
-      return Response.redirect(`${url.origin}${login}?error=userinfo_failed`, 302);
-    }
+  } catch {
+    return fail('provider_token_exchange_failed', 'provider_exchange');
+  }
+  if (!profile) return fail('provider_profile_unavailable', 'identity_resolution');
 
-    let normalized;
-    if (provider === 'google') {
-      normalized = { subject: profile.sub, email: profile.email, name: profile.name };
-    } else if (provider === 'cloudflare') {
-      const subject = profile.sub || profile.email;
-      if (!subject) {
-        return Response.redirect(`${url.origin}${login}?error=userinfo_incomplete`, 302);
-      }
-      normalized = { subject: String(subject), email: profile.email, name: profile.name || profile.email };
-    } else {
-      normalized = { subject: String(profile.id), email: profile.email, name: profile.name || profile.login };
-    }
+  let normalized;
+  if (provider === 'google') {
+    normalized = { subject: profile.sub, email: profile.email, name: profile.name };
+  } else if (provider === 'cloudflare') {
+    const subject = profile.sub || profile.email;
+    if (!subject) return fail('provider_profile_incomplete', 'identity_resolution');
+    normalized = { subject: String(subject), email: profile.email, name: profile.name || profile.email };
+  } else {
+    normalized = { subject: String(profile.id), email: profile.email, name: profile.name || profile.login };
+  }
+  if (!normalized.subject || !normalized.email) return fail('provider_profile_incomplete', 'identity_resolution');
 
-    const result = await identity.provisionOAuthUser({
+  let result;
+  try {
+    result = await identity.provisionOAuthUser({
       provider,
       providerSubject: normalized.subject,
       email: normalized.email,
       displayName: normalized.name,
       sessionType: sessionTypeForTransaction(saved),
+      authContext,
     });
-    await adapter.logAuthEvent({
-      userId: result.authUserId, eventType: 'login', status: 'ok', provider, request,
-      metadata: { session_type: sessionTypeForTransaction(saved) },
-    });
-
-    return finishOAuthLogin({ request, env, identity, adapter, saved, result, loginPath: login });
   } catch (error) {
-    const message = String(error?.message || error || 'oauth_callback_failed');
-    console.error('oauth_callback_failed', provider, message);
-    const loginUrl = new URL(login, url.origin);
-    loginUrl.searchParams.set('error', 'oauth_callback_failed');
-    loginUrl.searchParams.set('provider', provider);
-    loginUrl.searchParams.set('detail', message.slice(0, 120));
-    return Response.redirect(loginUrl.toString(), 302);
+    return fail(error?.code === 'account_not_active' ? 'account_not_active' : 'identity_resolution_failed', 'identity_resolution');
   }
+
+  return finishOAuthLogin({ request, env, identity, adapter, saved, result, loginPath: login });
 }
 
 export { createIdentityService, createCloudflareD1Adapter, createIamCompatIdentityAdapter, createPortableD1IdentityAdapter };

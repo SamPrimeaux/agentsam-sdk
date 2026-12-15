@@ -79,7 +79,7 @@ export function createIdentityService(config) {
     routeRegistry,
     defaultRedirect: resolvePostLoginPath(null),
 
-    async signup({ email, password, displayName }) {
+    async signup({ email, password, displayName, sessionType = 'browser', authContext = {} }) {
       const normalized = String(email || '').trim().toLowerCase();
       if (!normalized || !password) {
         return { ok: false, error: 'email_and_password_required' };
@@ -93,16 +93,20 @@ export function createIdentityService(config) {
         salt: saltHex,
         displayName: displayName || normalized.split('@')[0],
       });
+      const accountId = user.default_account_id || user.id;
       const session = await adapter.createSession({
         userId: user.id,
+        accountId,
         email: user.email,
         displayName: user.display_name,
         provider: 'email',
+        type: sessionType,
+        authContext,
       });
-      return { ok: true, user, session, sessionId: session.id };
+      return { ok: true, user, accountId, session, sessionId: session.id };
     },
 
-    async loginWithPassword({ email, password }) {
+    async loginWithPassword({ email, password, sessionType = 'browser', authContext = {} }) {
       const normalized = String(email || '').trim().toLowerCase();
       const user = await adapter.findUserByEmail(normalized);
       if (!isActiveUser(user) || !user?.password_hash || !user?.salt || user.password_hash === 'oauth') {
@@ -110,13 +114,17 @@ export function createIdentityService(config) {
       }
       const valid = await verifyPassword(password, user.salt, user.password_hash);
       if (!valid) return { ok: false, error: 'Invalid Identity or Access Key' };
+      const accountId = user.default_account_id || user.id;
       const session = await adapter.createSession({
         userId: user.id,
+        accountId,
         email: user.email,
         displayName: user.display_name,
         provider: 'email',
+        type: sessionType,
+        authContext,
       });
-      return { ok: true, user, session, sessionId: session.id };
+      return { ok: true, user, accountId, session, sessionId: session.id };
     },
 
     async sessionFromRequest(request) {
@@ -127,6 +135,11 @@ export function createIdentityService(config) {
       if (!session) return null;
       const user = await adapter.findUserById(session.user_id);
       if (!isActiveUser(user)) return null;
+      try {
+        await adapter.markSessionVerified?.({ session, user, request });
+      } catch {
+        // First-use telemetry is non-blocking; session authentication remains authoritative.
+      }
       return { session, user, sessionId };
     },
 
@@ -137,7 +150,7 @@ export function createIdentityService(config) {
       return { ok: true };
     },
 
-    async provisionOAuthUser({ provider, providerSubject, email, displayName, sessionType }) {
+    async provisionOAuthUser({ provider, providerSubject, email, displayName, sessionType, authContext = {} }) {
       let user = await adapter.findUserByProvider(provider, providerSubject);
       if (!user && email) {
         user = await adapter.findUserByEmail(email);
@@ -161,15 +174,18 @@ export function createIdentityService(config) {
         providerSubject,
         email: user.email,
       });
+      const accountId = user.default_account_id || user.id;
       const session = await adapter.createSession({
         userId: user.id,
+        accountId,
         email: user.email,
         displayName: displayName || user.display_name,
         provider,
         providerSubject,
         type: sessionType,
+        authContext,
       });
-      return { ok: true, authUserId: user.id, sessionId: session.id, session };
+      return { ok: true, authUserId: user.id, accountId, sessionId: session.id, session };
     },
 
     isNativeSessionRequest(request) {

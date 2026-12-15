@@ -52,7 +52,7 @@ test('portable Identity scopes customer users and sessions per storefront withou
     assert.equal((await firstStore.getSession(firstSession.id)).user_id, firstUser.id);
 
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS count FROM accounts").get().count, 1);
-    assert.equal(Number(sqlite.prepare("SELECT value FROM identity_schema_meta WHERE key='schema_version'").get().value), 3);
+    assert.equal(Number(sqlite.prepare("SELECT value FROM identity_schema_meta WHERE key='schema_version'").get().value), 4);
   } finally {
     sqlite.close();
   }

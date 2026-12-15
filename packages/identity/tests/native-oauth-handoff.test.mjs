@@ -23,11 +23,12 @@ function createTestD1() {
   // Live-shaped subset of the account/session tables the adapter touches.
   sqlite.exec(`
     CREATE TABLE accounts (id TEXT PRIMARY KEY, email TEXT, display_name TEXT, status TEXT, created_at INTEGER, updated_at INTEGER);
-    CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE, display_name TEXT, password_hash TEXT, salt TEXT, status TEXT, created_at INTEGER, updated_at INTEGER);
+    CREATE TABLE auth_users (id TEXT PRIMARY KEY, email TEXT UNIQUE, display_name TEXT, password_hash TEXT, salt TEXT, status TEXT, default_account_id TEXT, created_at INTEGER, updated_at INTEGER);
     CREATE TABLE account_identities (id TEXT PRIMARY KEY, account_id TEXT, provider TEXT, provider_subject TEXT, email TEXT, created_at INTEGER, updated_at INTEGER, UNIQUE(provider, provider_subject));
     CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, user_id TEXT, email TEXT, provider TEXT, provider_subject TEXT, display_name TEXT,
       expires_at TEXT, created_at TEXT, last_active_at INTEGER, revoked_at TEXT, type TEXT NOT NULL DEFAULT 'browser');
   `);
+  sqlite.exec(readFileSync(new URL('0036_identity_auth_observability.sql', root), 'utf8'));
   const log = [];
   return {
     sqlite,
@@ -78,6 +79,14 @@ async function nativeStart(env, { challenge, redirect = REDIRECT }) {
   url.searchParams.set('client', 'native');
   if (challenge) url.searchParams.set('native_challenge', challenge);
   url.searchParams.set('native_redirect', redirect);
+  url.searchParams.set('client_id', 'agentsam-cli');
+  url.searchParams.set('device_id', '123e4567-e89b-12d3-a456-426614174000');
+  url.searchParams.set('device_name', 'Fixture Mac');
+  url.searchParams.set('platform', 'darwin-arm64');
+  url.searchParams.set('os_version', '14.4');
+  url.searchParams.set('app_version', '2.6.20');
+  url.searchParams.set('sdk_version', '2.6.20');
+  url.searchParams.set('auth_method', 'oauth');
   return handleIdentityWorkerRequest(new Request(url), env, options);
 }
 
@@ -118,6 +127,12 @@ test('full native Cloudflare login: desktop session, deep-link handoff, single-u
   const txn = db.sqlite.prepare('SELECT * FROM identity_oauth_states WHERE state = ?').get(state);
   assert.equal(txn.client_type, 'desktop');
   assert.equal(txn.native_redirect, REDIRECT);
+  assert.ok(txn.flow_id);
+  assert.equal(txn.client_id, 'agentsam-cli');
+  assert.equal(txn.device_name, 'Fixture Mac');
+  assert.equal(txn.platform, 'darwin-arm64');
+  assert.equal(txn.app_version, '2.6.20');
+  assert.match(txn.device_id_hash, /^[a-f0-9]{64}$/);
 
   const cb = await withCloudflareStub(() => handleIdentityWorkerRequest(
     new Request(`https://studio.test/api/oauth/cloudflare/callback?code=abc&state=${state}`), env, options,
@@ -132,6 +147,11 @@ test('full native Cloudflare login: desktop session, deep-link handoff, single-u
   const session = db.sqlite.prepare('SELECT * FROM auth_sessions').get();
   assert.equal(session.type, 'desktop');
   assert.equal(session.provider, 'cloudflare');
+  assert.equal(session.client_id, 'agentsam-cli');
+  assert.equal(session.device_name, 'Fixture Mac');
+  assert.equal(session.platform, 'darwin-arm64');
+  assert.equal(session.account_id, session.user_id);
+  assert.equal(session.auth_flow_id, txn.flow_id);
   assert.ok(!location.toString().includes(session.id), 'session id must never appear in the deep link');
   // Identity only: a Cloudflare *login* must not create resource-grant rows.
   assert.equal(db.log.some((s) => /user_oauth_tokens/i.test(s)), false);
@@ -145,6 +165,20 @@ test('full native Cloudflare login: desktop session, deep-link handoff, single-u
   const payload = await ok.json();
   assert.equal(payload.session_id, session.id);
   assert.equal(payload.user.email, 'sam@example.test');
+  const handoffEvent = db.sqlite.prepare(`SELECT * FROM auth_event_log WHERE event_type='native_handoff.redeemed'`).get();
+  assert.equal(handoffEvent.flow_id, txn.flow_id);
+  assert.equal(handoffEvent.session_id, session.id);
+  assert.equal(handoffEvent.account_id, session.account_id);
+  assert.equal(handoffEvent.client_id, 'agentsam-cli');
+
+  const verified = await handleIdentityWorkerRequest(new Request('https://studio.test/api/auth/me', {
+    headers: { authorization: `Bearer ${session.id}` },
+  }), env, options);
+  assert.equal(verified.status, 200);
+  const verifiedEvent = db.sqlite.prepare(`SELECT * FROM auth_event_log WHERE event_type='session.verified'`).get();
+  assert.equal(verifiedEvent.flow_id, txn.flow_id);
+  assert.equal(verifiedEvent.session_id, session.id);
+  assert.equal(db.sqlite.prepare(`SELECT verified_at FROM auth_sessions WHERE id=?`).get(session.id).verified_at > 0, true);
 
   const replay = await exchange({ handoff, code_verifier: verifier });
   assert.equal(replay.status, 400, 'handoff is single-use');
@@ -169,12 +203,16 @@ test('wrong PKCE verifier burns the handoff and revokes the desktop session', as
   assert.ok(db.sqlite.prepare('SELECT revoked_at FROM auth_sessions').get().revoked_at, 'session revoked');
 });
 
-test('browser Cloudflare login is unchanged: browser session, cookie, globe redirect, no native columns written', async () => {
+test('browser Cloudflare login records browser client metadata and keeps native handoffs unused', async () => {
   const db = createTestD1();
   const env = cfEnv(db);
   const start = await handleIdentityWorkerRequest(new Request('https://studio.test/api/oauth/cloudflare/start'), env, options);
   const state = new URL(start.headers.get('location')).searchParams.get('state');
-  assert.equal(db.log.filter((s) => /INSERT INTO identity_oauth_states/.test(s)).every((s) => !/client_type/.test(s)), true);
+  const browserTxn = db.sqlite.prepare('SELECT * FROM identity_oauth_states WHERE state = ?').get(state);
+  assert.equal(browserTxn.client_type, 'browser');
+  assert.equal(browserTxn.client_id, 'local-studio:web');
+  assert.ok(browserTxn.flow_id);
+  assert.match(browserTxn.device_id_hash, /^[a-f0-9]{64}$/);
 
   const cb = await withCloudflareStub(() => handleIdentityWorkerRequest(
     new Request(`https://studio.test/api/oauth/cloudflare/callback?code=abc&state=${state}`), env, options,
@@ -183,7 +221,7 @@ test('browser Cloudflare login is unchanged: browser session, cookie, globe redi
   assert.match(cb.headers.get('set-cookie') || '', /HttpOnly/);
   assert.match(cb.headers.get('location'), /globe_exit=1/);
   assert.equal(db.sqlite.prepare('SELECT type FROM auth_sessions').get().type, 'browser');
-  assert.equal(db.log.filter((s) => /INSERT INTO auth_sessions/.test(s)).every((s) => !/\btype\b/.test(s)), true);
+  assert.ok(db.log.filter((s) => /INSERT INTO auth_sessions/.test(s)).every((s) => /type/.test(s)));
   assert.equal(db.sqlite.prepare('SELECT COUNT(*) c FROM identity_native_handoffs').get().c, 0);
 });
 
@@ -289,4 +327,60 @@ test('IAM is optional: Cloudflare native sign-in works with no IAM config, and t
 
   const cfStart = await nativeStart(env, { challenge: await pkceChallenge(pkceVerifier()) });
   assert.equal(cfStart.status, 302);
+});
+
+test('browser OAuth records account, app, device and verified session lifecycle', async () => {
+  const db = createTestD1();
+  const env = cfEnv(db);
+  const start = await handleIdentityWorkerRequest(
+    new Request('https://studio.test/api/oauth/cloudflare/start', {
+      headers: { 'user-agent': 'Fixture Browser/1.0', 'sec-ch-ua-platform': '"macOS"' },
+    }),
+    env,
+    options,
+  );
+  assert.equal(start.status, 302);
+  const deviceCookie = start.headers.get('set-cookie');
+  assert.match(deviceCookie, /agentsam_device_id=/);
+  assert.match(deviceCookie, /HttpOnly/);
+  const state = new URL(start.headers.get('location')).searchParams.get('state');
+  const txn = db.sqlite.prepare('SELECT * FROM identity_oauth_states WHERE state = ?').get(state);
+  assert.equal(txn.client_type, 'browser');
+  assert.equal(txn.client_id, 'local-studio:web');
+  assert.match(txn.device_id_hash, /^[a-f0-9]{64}$/);
+
+  const callback = await withCloudflareStub(() => handleIdentityWorkerRequest(
+    new Request(`https://studio.test/api/oauth/cloudflare/callback?code=browser-code&state=${state}`, {
+      headers: { 'user-agent': 'Fixture Browser/1.0' },
+    }),
+    env,
+    options,
+  ));
+  assert.equal(callback.status, 302);
+  const sessionCookie = callback.headers.get('set-cookie');
+  assert.ok(sessionCookie);
+  const session = db.sqlite.prepare('SELECT * FROM auth_sessions').get();
+  assert.equal(session.type, 'browser');
+  assert.equal(session.client_id, 'local-studio:web');
+  assert.equal(session.device_id_hash, txn.device_id_hash);
+  assert.equal(session.device_name, 'Web browser');
+  assert.equal(session.platform, '"macOS"');
+  assert.equal(session.account_id, session.user_id);
+
+  const cookie = `${sessionCookie.split(';')[0]}; ${deviceCookie.split(';')[0]}`;
+  const me = await handleIdentityWorkerRequest(new Request('https://studio.test/api/auth/me', {
+    headers: { cookie, 'user-agent': 'Fixture Browser/1.0' },
+  }), env, options);
+  assert.equal(me.status, 200);
+  const events = db.sqlite.prepare(
+    `SELECT event_type, status, flow_id, session_id, account_id, client_id
+     FROM auth_event_log WHERE flow_id = ? ORDER BY created_at, rowid`,
+  ).all(txn.flow_id);
+  const types = new Set(events.map((event) => event.event_type));
+  for (const type of ['auth.started', 'oauth.callback.received', 'login', 'session.delivery.issued', 'session.verified']) {
+    assert.ok(types.has(type), `missing browser auth event ${type}`);
+  }
+  assert.ok(events.filter((event) => event.session_id).every((event) => event.session_id === session.id));
+  assert.ok(events.filter((event) => event.account_id).every((event) => event.account_id === session.account_id));
+  assert.ok(events.filter((event) => event.client_id).every((event) => event.client_id === 'local-studio:web'));
 });

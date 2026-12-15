@@ -30,6 +30,18 @@
  * @property {string|null} [provider_subject]
  * @property {string|null} [display_name]
  * @property {'browser'|'desktop'} [type]
+ * @property {string|null} [account_id]
+ * @property {string|null} [auth_flow_id]
+ * @property {string|null} [app_id]
+ * @property {string|null} [client_id]
+ * @property {string|null} [device_id_hash]
+ * @property {string|null} [device_name]
+ * @property {string|null} [platform]
+ * @property {string|null} [os_version]
+ * @property {string|null} [app_version]
+ * @property {string|null} [sdk_version]
+ * @property {string|null} [auth_method]
+ * @property {number|null} [verified_at]
  * @property {number} expires_at
  * @property {number|null} [revoked_at]
  * @property {number} created_at
@@ -46,6 +58,15 @@
  * @property {'desktop'|string|null} [client_type]
  * @property {string|null} [native_challenge]
  * @property {string|null} [native_redirect]
+ * @property {string|null} [flow_id]
+ * @property {string|null} [client_id]
+ * @property {string|null} [device_id_hash]
+ * @property {string|null} [device_name]
+ * @property {string|null} [platform]
+ * @property {string|null} [os_version]
+ * @property {string|null} [app_version]
+ * @property {string|null} [sdk_version]
+ * @property {string|null} [auth_method]
  * @property {number} expires_at
  * @property {number} created_at
  * @property {number|null} [consumed_at]
@@ -56,6 +77,22 @@
  * @property {string} [userId]
  * @property {string} [accountId]
  * @property {string} eventType
+ * @property {string} [flowId]
+ * @property {string} [sessionId]
+ * @property {string} [stage]
+ * @property {string} [reasonCode]
+ * @property {string} [appId]
+ * @property {string} [clientId]
+ * @property {string} [clientType]
+ * @property {string} [deviceIdHash]
+ * @property {string} [deviceName]
+ * @property {string} [platform]
+ * @property {string} [osVersion]
+ * @property {string} [appVersion]
+ * @property {string} [sdkVersion]
+ * @property {string} [authMethod]
+ * @property {number} [durationMs]
+ * @property {string} [requestId]
  * @property {string} [status]
  * @property {string} [provider]
  * @property {object} [session]
@@ -124,7 +161,7 @@
  */
 
 /** Portable pack schema_version after 005_identity_company_native. */
-export const IDENTITY_STORE_SCHEMA_VERSION = 3;
+export const IDENTITY_STORE_SCHEMA_VERSION = 4;
 
 export const IDENTITY_PACKS = Object.freeze({
   CORE: 'identity.core',

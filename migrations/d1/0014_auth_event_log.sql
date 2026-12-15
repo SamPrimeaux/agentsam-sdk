@@ -10,7 +10,8 @@ CREATE TABLE IF NOT EXISTS auth_event_log (
   metadata_json TEXT NOT NULL DEFAULT '{}',
   ip_hash TEXT,
   user_agent_hash TEXT,
-  created_at INTEGER NOT NULL DEFAULT (unixepoch())
+  tenant_id TEXT, -- retired by 0036; preserved as legacy_tenant_id for historical rows
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_auth_event_log_user_created
