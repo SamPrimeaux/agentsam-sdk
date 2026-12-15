@@ -357,7 +357,7 @@ export function MintCredentialModal({
                     <button
                       key={value}
                       type="button"
-                      onClick={() => setAccess(value)}
+                      onClick={() => { setAccess(value); setError(null); }}
                       className={
                         access === value
                           ? "rounded-md bg-foreground px-3 py-2 text-xs font-medium text-background"
