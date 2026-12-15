@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { dockerViaAgentsamd, dockerName } from "./docker-agentsamd.ts";
+import { dockerViaAgentsamd, dockerName, LOCAL_DOCKER_SOCKET_CONTEXT } from "./docker-agentsamd.ts";
 import { agentsamdExec, AgentsamdError, getAgentsamdToken, setAgentsamdToken } from "./agentsamd-client.ts";
 
 const ok = (stdout = "", stderr = "") => ({ ok: true, exit_code: 0, stdout, stderr });
@@ -15,7 +15,7 @@ const memory = () => {
 
 test("contexts lists docker contexts without a context flag", async () => {
   const { calls, exec } = recorder(ok('{"Name":"desktop-linux","Current":true,"Description":"Docker Desktop"}\n'));
-  const out = await dockerViaAgentsamd("contexts", {}, exec) as { contexts: { name: string }[] };
+  const out = await dockerViaAgentsamd("contexts", {}, exec, async () => { throw new Error("Docker socket unavailable"); }) as { contexts: { name: string }[] };
   assert.deepEqual(calls[0].args, ["context", "ls", "--format", "{{json .}}"]);
   assert.equal(out.contexts[0].name, "desktop-linux");
 });
@@ -111,4 +111,36 @@ test("one-click pairing stores the token only when approved", async () => {
   assert.equal(getAgentsamdToken(empty), null);
   const down = await requestAgentsamdPairing({ store: empty, fetchImpl: async () => { throw new Error("offline"); } });
   assert.equal(down.ok === false && down.reason, "unreachable");
+});
+
+test("the Docker adapter can discover and use a paired local socket without the CLI", async () => {
+  const { exec } = recorder({ ok: false, exit_code: 127, stdout: "", stderr: "docker not found" });
+  const paths: string[] = [];
+  const request = async (route: string, body: Record<string, unknown>) => {
+    paths.push(route);
+    if (route.endsWith("/ping")) return { ok: true, version: "28.0.0" };
+    if (route.endsWith("/containers")) {
+      return { ok: true, containers: [{ id: "abc", names: ["local"], image: "demo", state: "running", status: "Up" }] };
+    }
+    assert.deepEqual(body, { container: "abc" });
+    return { ok: true };
+  };
+  const discovery = await dockerViaAgentsamd("contexts", {}, exec, request);
+  assert.deepEqual((discovery.contexts as { name: string }[]).map(item => item.name), [LOCAL_DOCKER_SOCKET_CONTEXT]);
+  const selection = { context: LOCAL_DOCKER_SOCKET_CONTEXT };
+  assert.equal((await dockerViaAgentsamd("health", selection, exec, request)).ok, true);
+  assert.deepEqual((await dockerViaAgentsamd("containers", selection, exec, request)).containers, [
+    { ID: "abc", Names: "local", Image: "demo", State: "running", Status: "Up" },
+  ]);
+  await assert.rejects(dockerViaAgentsamd("restart", { ...selection, container: "abc" }, exec, request), /docker_approval_required/);
+  await dockerViaAgentsamd("restart", { ...selection, container: "abc", approved: true }, exec, request);
+  assert.deepEqual(paths, ["/v1/docker/ping", "/v1/docker/ping", "/v1/docker/containers", "/v1/docker/restart"]);
+});
+
+test("browser file calls never use the local socket for a named Docker context", async () => {
+  const forbidden = async () => { throw new Error("unexpected dispatch"); };
+  await assert.rejects(
+    dockerViaAgentsamd("read", { context: "ssh-engine", container: "abc", root: "/app", path: "package.json" }, forbidden, forbidden),
+    /docker_socket_context_required/,
+  );
 });
