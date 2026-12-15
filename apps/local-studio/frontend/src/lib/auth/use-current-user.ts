@@ -6,6 +6,7 @@ import { getDesktopIdentityStatus, getTauriInvoke, isPackagedDesktop } from "@/l
 /** Normalized user shape used across the app, auth on or off. */
 export type AppUser = {
   id: string;
+  accountId?: string | null;
   displayName: string | null;
   primaryEmail: string | null;
   profileImageUrl: string | null;
