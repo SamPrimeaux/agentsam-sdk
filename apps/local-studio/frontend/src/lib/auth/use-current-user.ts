@@ -48,6 +48,7 @@ function normalizeDesktopUser(user: DesktopIdentityMessage["user"]): AppUser | n
   if (!user?.id) return null;
   return {
     id: user.id,
+    accountId: user.accountId ?? user.account_id ?? null,
     displayName: user.displayName ?? user.display_name ?? null,
     primaryEmail: user.email ?? null,
     profileImageUrl: user.image ?? user.avatar_url ?? null,
