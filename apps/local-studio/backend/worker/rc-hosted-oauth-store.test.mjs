@@ -57,9 +57,9 @@ async function build({ now } = {}) {
   sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('user_b','b@x.test','acct_a')`).run();
   sqlite.prepare(`INSERT INTO account_memberships (account_id,user_id,status) VALUES ('acct_a','user_a','active')`).run();
   sqlite.prepare(`INSERT INTO identity_oauth_resources (id,audience,display_name,created_at,updated_at) VALUES ('res_rc',?,?,?,?)`).run(RES, 'RC', t, t);
-  ['openid', 'terminal.read', 'terminal.execute'].forEach((s, i) => {
+  ['openid', 'terminal.read', 'terminal.execute', ...requiredScopes].forEach((s, i) => {
     sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,created_at,updated_at) VALUES (?,?,?,?,?)`).run(s, s, s, t, t);
-    sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_rc',?,?,?)`).run(s, s === 'openid' ? 1 : 0, i);
+    sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_rc',?,?,?)`).run(s, requiredScopes.includes(s) ? 1 : 0, i);
   });
   const db = d1(sqlite);
   const store = createHostedOAuthStore(db, {
@@ -168,26 +168,30 @@ test('hosted adapter: withdrawn membership, unconsented actors and revocation ar
   assert.equal((await mcp(rc, t2.access_token)).status, 401, 'membership withdrawn after issuance');
 });
 
-test('RC discovery defaults to machine listing only on both metadata routes', async () => {
+const requiredScopes = ['iam:profile', 'mcp:userinfo', 'mcp:tools'];
+
+test('RC discovery defaults to machine listing and required identity scopes on both metadata routes', async () => {
   const { rc, sqlite } = await build();
   for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
     const metadata = await (await call(rc, path)).json();
-    assert.deepEqual(metadata.default_scopes, ['terminal.read']);
-    assert.deepEqual(metadata.scopes_supported, ['terminal.read', 'terminal.execute']);
+    assert.deepEqual(metadata.default_scopes, ['terminal.read', ...requiredScopes]);
+    assert.deepEqual(metadata.scopes_supported, ['terminal.read', 'terminal.execute', ...requiredScopes]);
   }
   sqlite.close();
 });
 
-test('terminal-only plugin grant binds actor, account, resource, client and scopes without OIDC', async () => {
+test('read-only plugin grant binds actor, account, resource, client and scopes without OIDC', async () => {
   const { verifyRcPluginBinding } = await import('./rc-product-host.js');
   const { rc, sqlite } = await build();
   const { reg, verifier, done } = await flow(rc, { scope: 'terminal.read' });
   const code = new URL(done.headers.get('location')).searchParams.get('code');
   const tok = await (await exchange(rc, reg, code, verifier)).json();
   const pending = { account_id: 'acct_a', client_id: reg.client_id, resource_url: RES };
-  const verify = (overrides, scopes = ['terminal.read']) => verifyRcPluginBinding(
+  const verify = (overrides, scopes = ['terminal.read', ...requiredScopes]) => verifyRcPluginBinding(
     rc.authorizationServer, ORIGIN, tok.access_token, { ...pending, ...overrides }, scopes);
-  assert.deepEqual(await verify({}), ['terminal.read']);
+  assert.equal(tok.id_token, undefined);
+  assert.deepEqual(await verify({}), ['terminal.read', ...requiredScopes]);
+  await assert.rejects(verify({}, ['terminal.read']), /plugin_oauth_identity_mismatch/);
   for (const invalid of [{ account_id: 'user_a' }, { client_id: 'wrong' }, { resource_url: RES + '/other' }]) {
     await assert.rejects(verify(invalid), /plugin_oauth_identity_mismatch/);
   }
