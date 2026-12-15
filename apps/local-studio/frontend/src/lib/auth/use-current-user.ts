@@ -23,6 +23,7 @@ export type AppUser = {
  */
 export const DEV_USER: AppUser = {
   id: "dev-user",
+  accountId: null,
   displayName: "Dev User",
   primaryEmail: "dev@example.com",
   profileImageUrl: null,
