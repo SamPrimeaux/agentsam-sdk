@@ -7,7 +7,7 @@ import { createAgentSamRcServer, generateRcSigningKey } from '../../src/mcp/serv
 const ORIGIN = 'https://rc.example.test';
 const RES = ORIGIN + '/mcp';
 const CB = 'https://app.example.test/cb';
-const SCOPES = ['openid', 'profile', 'email', 'terminal.read', 'terminal.execute'];
+const SCOPES = ['openid', 'profile', 'email', 'terminal.read', 'terminal.execute', 'file.read', 'file.write'];
 const DAEMON_TOKEN = 'daemon-secret-token-value';
 
 function d1(sqlite) {
@@ -28,7 +28,7 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
   for (const u of ['user_a', 'user_b']) sqlite.prepare(`INSERT INTO identity_users (id,email,created_at,updated_at) VALUES (?,?,?,?)`).run(u, u + '@x.test', t, t);
   sqlite.prepare(`INSERT INTO identity_oauth_resources (id,audience,display_name,created_at,updated_at) VALUES ('res_rc',?,?,?,?)`).run(RES, 'AgentSam Remote Control', t, t);
   SCOPES.forEach((s, i) => {
-    sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,sensitivity,created_at,updated_at) VALUES (?,?,?,?,?,?)`).run(s, `Label for ${s}`, `Describes ${s}`, s === 'terminal.execute' ? 'sensitive' : 'normal', t, t);
+    sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,sensitivity,created_at,updated_at) VALUES (?,?,?,?,?,?)`).run(s, `Label for ${s}`, `Describes ${s}`, s === 'terminal.execute' ? 'sensitive' : s === 'file.write' ? 'elevated' : 'normal', t, t);
     sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_rc',?,?,?)`).run(s, s === 'openid' ? 1 : 0, i);
   });
   const members = new Set(['user_a:acct_a', 'user_b:acct_b']);
@@ -181,6 +181,8 @@ test('discovery is served and CIMD is not advertised without a secure fetch tran
   assert.ok(prm.scopes_supported.includes('openid'));
   assert.ok(!prm.default_scopes.includes('terminal.execute'));
   assert.ok(as.scopes_supported.includes('terminal.execute'));
+  assert.ok(as.scopes_supported.includes('file.read'));
+  assert.ok(as.scopes_supported.includes('file.write'));
   const withCimd = await build({ cimd: true });
   assert.equal((await (await req(withCimd.rc, '/.well-known/oauth-authorization-server')).json()).client_id_metadata_document_supported, true);
 });
@@ -295,7 +297,7 @@ test('consent cannot authorize twice or after the selected account changes', asy
   assert.equal((await consent(rc,changed)).status,403);
 });
 
-test('machine file tools run on the selected connection, edit is hash-guarded, and they need terminal.execute', async () => {
+test('machine file tools run on the selected connection, edit is hash-guarded, and use file-specific scopes', async () => {
   const files = new Map([['/home/u/a.txt', 'one two three']]);
   const sha = async (text) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex');
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -322,7 +324,7 @@ test('machine file tools run on the selected connection, edit is hash-guarded, a
   }
   assert.equal(calls.length, 0, 'no scope, no daemon call');
 
-  const t = await tokens(rc, 'openid terminal.read terminal.execute');
+  const t = await tokens(rc, 'openid terminal.read file.read file.write');
   const read = await tool(rc, t.access_token, 'rc.fs.read', { connection_id: 'conn_native', path: '/home/u/a.txt' });
   assert.equal(read.structuredContent.content, 'one two three');
   assert.equal(calls[0].init.headers['X-Agentsamd-Token'], DAEMON_TOKEN + ':cred_native', 'selected connection credential');
