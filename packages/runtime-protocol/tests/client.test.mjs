@@ -40,6 +40,17 @@ test('runtime selection uses an account-owned lane default and rejects ambiguous
   ], { accountId, lane: 'local' }), { code: 'runtime_connection_selection_required' });
 });
 
+test('a sandbox label cannot admit an unisolated host or fall back to its filesystem', async () => {
+  const masqueradingHost = { ...local, execution_lane: 'sandbox', substrate: 'host' };
+  const sandbox = { ...remote, execution_lane: 'sandbox', substrate: 'container' };
+  assert.equal(runtimeLane(masqueradingHost), null);
+  assert.throws(() => selectRuntimeConnection([masqueradingHost, sandbox], {
+    accountId, lane: 'sandbox', connectionId: masqueradingHost.id,
+  }), { code: 'runtime_connection_not_selectable' });
+  const client = createRuntimeClient({ connectionStore: async () => [masqueradingHost, sandbox] });
+  assert.deepEqual((await client.list({ accountId, lane: 'sandbox' })).map(row => row.id), [sandbox.id]);
+});
+
 test('runtime selection never substitutes a different connection when the requested id is invalid', () => {
   assert.throws(() => selectRuntimeConnection([local], {
     accountId, lane: 'remote', connectionId: 'conn_local',
