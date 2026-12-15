@@ -45,6 +45,7 @@ export function createRcToolRegistrar({ runtime, governor = null }) {
       cwd: z.string().max(4096).optional(),
       timeout_ms: z.number().int().positive().optional(),
     }, async ({ connection_id, command, cwd, timeout_ms }) => {
+      if (governor) return governor.terminalRun({ principal, connection_id, command, cwd, timeout_ms });
       if (!account()) return fail('account_required');
       try {
         const rows = await runtime.list({ accountId: account() });
