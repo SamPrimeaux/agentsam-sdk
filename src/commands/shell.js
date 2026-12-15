@@ -1081,6 +1081,30 @@ async function runInteractiveModelTurn(prompt, state) {
   return result;
 }
 
+export function normalizeShellCommandTokens(inputTokens = []) {
+  let tokens = [...inputTokens];
+  if (tokens[0]?.toLowerCase() === 'agentsam') {
+    tokens = tokens.slice(1);
+    if (!tokens.length) tokens = ['help'];
+  }
+
+  if (!tokens[0]?.startsWith('/')) {
+    const bare = String(tokens[0] || '').toLowerCase();
+    const commonVerbs = [
+      'help', 'exit', 'quit', 'clear', 'status', 'models', 'model',
+      'whoami', 'login', 'logout', 'cf', 'cloudflare', 'db', 'tunnel', 'connections', 'rc',
+      'connect', 'usage', 'session', 'providers', 'credentials', 'cheatsheet',
+      'settings', 'logs', 'hooks', 'hook',
+      'git', 'diff', 'pwd', 'cd', 'fast', 'flex', 'standard', 'reasoning',
+    ];
+    if (commonVerbs.includes(bare)) {
+      tokens[0] = bare === 'cheatsheet' ? '/cheat-sheet' : `/${bare}`;
+    }
+    if (bare === 'cheat-sheet') tokens[0] = '/cheat-sheet';
+  }
+  return tokens;
+}
+
 export async function dispatchShellLine(line, state = {}) {
   let tokens = tokenizeShellLine(line);
   const write = state.write || ((text) => process.stdout.write(text));
