@@ -1,28 +1,24 @@
-export const HOOK_PROTOCOL_SCHEMA = 'agentsam.hook.v1';
-export const HOOK_CONFIG_SCHEMA = 'agentsam.hooks.config.v1';
-export const HOOK_RECEIPT_SCHEMA = 'agentsam.hook.receipt.v1';
+import {
+  AGENT_HOOK_RUNTIME_PROTOCOL_SCHEMA,
+  AGENT_HOOK_RUNTIME_CONFIG_SCHEMA,
+  AGENT_HOOK_RUNTIME_RECEIPT_SCHEMA,
+  AGENT_HOOK_RUNTIME_EVENTS,
+  AGENT_HOOK_RUNTIME_PERMISSION_DECISIONS,
+  AGENT_HOOK_RUNTIME_ERROR_HANDLING_DECISIONS,
+  AGENT_HOOK_RUNTIME_STOP_DECISIONS,
+  AGENT_HOOK_RUNTIME_FAILURE_MODES,
+} from '@inneranimalmedia/agentsam-contracts/hooks';
 
-export const HOOK_EVENTS = Object.freeze([
-  'session_start',
-  'session_end',
-  'user_prompt_submitted',
-  'user_prompt_transformed',
-  'pre_model_use',
-  'post_model_use',
-  'pre_tool_use',
-  'post_tool_use',
-  'post_tool_use_failure',
-  'error_occurred',
-  'agent_stop',
-  'subagent_start',
-  'subagent_stop',
-  'platform_event',
-]);
-
-export const PERMISSION_DECISIONS = Object.freeze(['allow', 'deny', 'ask']);
-export const ERROR_HANDLING_DECISIONS = Object.freeze(['retry', 'skip', 'abort']);
-export const STOP_DECISIONS = Object.freeze(['allow', 'block']);
-export const HOOK_FAILURE_MODES = Object.freeze(['open', 'closed', 'error']);
+// The framework-neutral contracts package owns every portable hook enum and
+// schema identifier. This package implements execution and adapters only.
+export const HOOK_PROTOCOL_SCHEMA = AGENT_HOOK_RUNTIME_PROTOCOL_SCHEMA;
+export const HOOK_CONFIG_SCHEMA = AGENT_HOOK_RUNTIME_CONFIG_SCHEMA;
+export const HOOK_RECEIPT_SCHEMA = AGENT_HOOK_RUNTIME_RECEIPT_SCHEMA;
+export const HOOK_EVENTS = AGENT_HOOK_RUNTIME_EVENTS;
+export const PERMISSION_DECISIONS = AGENT_HOOK_RUNTIME_PERMISSION_DECISIONS;
+export const ERROR_HANDLING_DECISIONS = AGENT_HOOK_RUNTIME_ERROR_HANDLING_DECISIONS;
+export const STOP_DECISIONS = AGENT_HOOK_RUNTIME_STOP_DECISIONS;
+export const HOOK_FAILURE_MODES = AGENT_HOOK_RUNTIME_FAILURE_MODES;
 
 const EVENT_SET = new Set(HOOK_EVENTS);
 const PERMISSION_SET = new Set(PERMISSION_DECISIONS);

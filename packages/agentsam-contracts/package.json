@@ -142,7 +142,12 @@
     "./schemas/approval.v1.schema.json": "./schemas/approval.v1.schema.json",
     "./schemas/approval-decision.v1.schema.json": "./schemas/approval-decision.v1.schema.json",
     "./schemas/agent-hook-definition.v1.schema.json": "./schemas/agent-hook-definition.v1.schema.json",
-    "./schemas/agent-hook-execution-receipt.v1.schema.json": "./schemas/agent-hook-execution-receipt.v1.schema.json"
+    "./schemas/agent-hook-execution-receipt.v1.schema.json": "./schemas/agent-hook-execution-receipt.v1.schema.json",
+    "./schemas/orchestration-event.v1.schema.json": "./schemas/orchestration-event.v1.schema.json",
+    "./schemas/agentsam.hook.v1.schema.json": "./schemas/agentsam.hook.v1.schema.json",
+    "./schemas/agentsam.hook.output.v1.schema.json": "./schemas/agentsam.hook.output.v1.schema.json",
+    "./schemas/agentsam.hook.receipt.v1.schema.json": "./schemas/agentsam.hook.receipt.v1.schema.json",
+    "./schemas/agentsam.hooks.config.v1.schema.json": "./schemas/agentsam.hooks.config.v1.schema.json"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",

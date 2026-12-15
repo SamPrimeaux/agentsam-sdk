@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.inneranimalmedia.com/packages/agentsam-contracts/v1/orchestration-event.v1.schema.json",
+  "title": "AgentOrchestrationEvent",
+  "description": "Portable provider, tool, workflow, user or system fact that may trigger downstream work. Product state and credentials remain host-owned.",
+  "type": "object",
+  "required": ["id", "eventKey", "occurredAt", "source", "payload"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "eventKey": { "type": "string", "minLength": 1 },
+    "occurredAt": { "type": "number", "minimum": 0 },
+    "source": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["webhook", "tool", "workflow", "provider", "system", "user"] },
+        "provider": { "type": "string" },
+        "ref": { "type": "string" },
+        "metadata": { "type": "object", "additionalProperties": true }
+      },
+      "additionalProperties": false
+    },
+    "payload": {},
+    "accountId": { "type": "string" },
+    "subject": { "type": "string" },
+    "correlationId": { "type": "string" },
+    "causationId": { "type": "string" },
+    "metadata": { "type": "object", "additionalProperties": true }
+  },
+  "additionalProperties": false
+}

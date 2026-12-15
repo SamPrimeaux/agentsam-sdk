@@ -172,10 +172,13 @@ test('approval contract enums remain aligned with the public JSON schema', async
   assert.deepEqual(toolSchema.properties.riskLevel.enum, ['low', 'moderate', 'high', 'critical']);
 });
 
-test('hook runtime package uses the canonical callback receipt schema identifier', async () => {
+test('hook runtime package re-exports the canonical callback receipt schema from contracts', async () => {
   const source = await readFile(new URL('../../agentsam-hooks/src/contracts.js', import.meta.url), 'utf8');
-  assert.match(source, /HOOK_RECEIPT_SCHEMA\s*=\s*'agentsam\.hook\.receipt\.v1'/);
-  assert.match(await readFile(new URL('../src/hooks.ts', import.meta.url), 'utf8'), /callbackReceipt\.schema !== 'agentsam\.hook\.receipt\.v1'/);
+  const hooks = await readFile(new URL('../src/hooks.ts', import.meta.url), 'utf8');
+  assert.match(source, /AGENT_HOOK_RUNTIME_RECEIPT_SCHEMA/);
+  assert.match(source, /HOOK_RECEIPT_SCHEMA\s*=\s*AGENT_HOOK_RUNTIME_RECEIPT_SCHEMA/);
+  assert.match(hooks, /AGENT_HOOK_RUNTIME_RECEIPT_SCHEMA\s*=\s*'agentsam\.hook\.receipt\.v1'/);
+  assert.match(hooks, /callbackReceipt\.schema !== 'agentsam\.hook\.receipt\.v1'/);
 });
 
 test('callback receipts project into portable hook execution receipts without values or native error messages', () => {

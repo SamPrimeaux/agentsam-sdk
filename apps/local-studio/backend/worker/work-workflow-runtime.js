@@ -380,19 +380,20 @@ export async function handleWorkflowRuntimeRequest(request, env, accountId, load
 async function startWorkflowFromHook(env, args, loadGraph) {
   const db = env.DB;
   const hook = args.hook;
-  const actorId = String(args.invocation?.metadata?.actor_id || args.invocation?.metadata?.user_id || '');
+  const actorId = String(args.invocation?.metadata?.actor_user_id || '');
+  const accountId = String(args.invocation?.metadata?.account_id || hook.accountId || '');
   const workflowId = String(hook.workflowId || '');
-  if (!actorId || !workflowId) throw new Error('hook_workflow_target_required');
+  if (!actorId || !accountId || !workflowId) throw new Error('hook_workflow_target_required');
   const parentMetadata = args.metadata && typeof args.metadata === 'object' ? args.metadata : {};
   const chain = Array.isArray(parentMetadata.hookChain) ? parentMetadata.hookChain.filter(value => typeof value === 'string') : [];
   const depth = Math.max(0, Number(parentMetadata.hookDepth) || 0);
   if (depth >= 5 || chain.includes(workflowId)) throw new Error('hook_workflow_cycle_or_depth_limit');
 
   const target = await db.prepare(`SELECT w.id,w.account_id,w.revision,w.lifecycle
-    FROM agentsam_workflows w WHERE w.id=? AND w.scope_type='account' AND w.lifecycle='active' LIMIT 1`)
-    .bind(workflowId).first();
-  if (!target || !hook.accountId || String(target.account_id) !== String(hook.accountId)) throw new Error('hook_workflow_not_available_to_actor');
-  const membership = await workflowMembership(db, actorId, target.account_id);
+    FROM agentsam_workflows w WHERE w.id=? AND w.account_id=? AND w.scope_type='account' AND w.lifecycle='active' LIMIT 1`)
+    .bind(workflowId, accountId).first();
+  if (!target) throw new Error('hook_workflow_not_available_to_actor');
+  const membership = await workflowMembership(db, actorId, accountId);
   if (!membership || !canRunWorkflow(membership.role)) throw new Error('hook_workflow_not_available_to_actor');
   const graph = await loadGraph(db, target.account_id, workflowId);
   if (!graph || graph.lifecycle !== 'active' || Number(graph.revision) !== Number(target.revision))
@@ -447,21 +448,22 @@ async function startWorkflowFromHook(env, args, loadGraph) {
 }
 
 async function dispatchWorkflowHooks(env, step, context, eventType, trigger, payload, loadGraph) {
-  if (!context?.accountId) return;
+  if (!context?.accountId || !context?.actorId) return;
   const metadata = context.runMetadata || {};
   await step.do(`Dispatch ${eventType} hooks`, async () => {
     try {
       return await dispatchStudioHookEvent(env, {
+        id: `${context.runId}:${eventType}`,
+        eventKey: eventType,
+        occurredAt: Date.now(),
+        source: { kind: 'workflow', ref: context.workflowId },
         accountId: context.accountId,
-        actorId: context.actorId,
-        trigger,
-        eventType,
-        eventId: `${context.runId}:${eventType}`,
-        workflowRunId: context.runId,
-        source: 'workflow-runtime',
-        actor: context.actorId || 'system',
+        correlationId: context.runId,
         payload,
         metadata: {
+          trigger,
+          actorUserId: context.actorId,
+          workflowRunId: context.runId,
           hookDepth: Math.max(0, Number(metadata.hookDepth) || 0),
           hookChain: Array.isArray(metadata.hookChain) ? metadata.hookChain : [context.workflowId],
         },

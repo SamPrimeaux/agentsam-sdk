@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repositoryRoot = path.resolve(packageRoot, '../..');
-const source = path.join(repositoryRoot, 'protocol', 'hooks');
+const source = path.join(repositoryRoot, 'packages', 'agentsam-contracts', 'schemas');
 const target = path.join(packageRoot, 'protocol');
 const files = [
   'agentsam.hook.v1.schema.json',
