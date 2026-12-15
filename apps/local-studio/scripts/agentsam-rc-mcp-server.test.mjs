@@ -185,6 +185,7 @@ function fixture({ withRcPlugin = true } = {}) {
   addTool({ id: 'ast_rc_fs_edit', name: 'rc_fs_edit', key: 'agentsam.rc.fs.edit', handler: 'filesystem.patch', capability: 'file.write', access: 'write', risk: 'high', requiresApproval: 1 });
   addTool({ id: 'ast_rc_fs_mkdir', name: 'rc_fs_mkdir', key: 'agentsam.rc.fs.mkdir', handler: 'filesystem.mkdir', capability: 'file.write', access: 'write', risk: 'high', requiresApproval: 1 });
   addTool({ id: 'ast_rc_fs_move', name: 'rc_fs_move', key: 'agentsam.rc.fs.move', handler: 'filesystem.rename', capability: 'file.write', access: 'write', risk: 'high', requiresApproval: 1 });
+  addTool({ id: 'ast_rc_terminal_alias', name: 'rc_terminal_alias', key: 'agentsam.rc.terminal.run.alias', handler: 'terminal.execute', capability: 'terminal.execute', access: 'write', risk: 'high', requiresApproval: 1 });
   addTool({ id: 'ast_terminal_output', name: 'agentsam_terminal_output_get', key: 'agentsam_terminal_output_get', handler: 'terminal.output.get', capability: 'terminal.read', oauthVisible: 0 });
 
   if (withRcPlugin) {
@@ -451,6 +452,7 @@ test('legacy Local Studio MCP never lists or executes canonical RC machine tools
     'agentsam_terminal_local', 'agentsam_terminal_remote', 'agentsam_terminal_sandbox',
     'agentsam.rc.fs.list', 'agentsam.rc.fs.read', 'agentsam.rc.fs.write',
     'agentsam.rc.fs.edit', 'agentsam.rc.fs.mkdir', 'agentsam.rc.fs.move',
+    'agentsam.rc.terminal.run.alias',
   ]) {
     assert.equal(names.includes(machineTool), false, machineTool + ' belongs to the canonical RC product');
   }
@@ -463,6 +465,10 @@ test('legacy Local Studio MCP never lists or executes canonical RC machine tools
     assert.equal(called.error.code, -32601);
     assert.match(called.error.message, /canonical RC product/);
   }
+  const alternateHandler = await (await rpc(env, ctxFor(A), key.secret_once, 'tools/call', {
+    name: 'agentsam.rc.terminal.run.alias', arguments: {},
+  })).json();
+  assert.equal(alternateHandler.error.code, -32602, 'renaming a terminal handler cannot bypass the canonical product boundary');
 });
 
 test('approval gates and execution receipts are delegated to the generic AgentSam tool runtime', async () => {
