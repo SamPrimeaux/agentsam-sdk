@@ -94,7 +94,7 @@ export async function runLogin(argv = [], options = {}) {
   // PKCE-bound identity_native_handoffs flow. The optional IAM account choice
   // uses the shared OAuth issuer and the API resource declared by the app.
   const authenticate = options.authenticateImpl || (
-    provider === 'inneranimalmedia' ? authenticateViaBrowser : authenticateViaLocalStudio
+    provider === 'agentsam' ? authenticateViaBrowser : authenticateViaLocalStudio
   );
   const session = await authenticate({
     home: options.home,
