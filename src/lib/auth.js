@@ -475,7 +475,8 @@ export async function authenticateViaLocalStudio(options = {}) {
 
 export async function authenticateViaBrowser(options = {}) {
   // Account login belongs to the selected installation; IAM is opt-in.
-  if (!options.resource && options.loginProvider !== 'inneranimalmedia') {
+  // 'inneranimalmedia' is the legacy name for the same service-identity login.
+  if (!options.resource && options.loginProvider !== 'agentsam' && options.loginProvider !== 'inneranimalmedia') {
     return authenticateViaLocalStudio(options);
   }
   const env = options.env || process.env;
