@@ -608,7 +608,7 @@
         "/admin/forms", "/admin/goalguru", "/admin/help/cms", "/admin/ideas",
         "/admin/library", "/admin/mail", "/admin/media", "/admin/moviemode",
         "/admin/onboarding-preview", "/admin/projects", "/admin/samsketch",
-        "/admin/settings", "/admin/ship", "/admin/sites", "/admin/store",
+        "/admin/settings", "/admin/sites", "/admin/store",
         "/admin/themes", "/admin/tickets", "/admin/widgets",
         "/admin/apps/ecommerce-cms-agentsam",
       ];
