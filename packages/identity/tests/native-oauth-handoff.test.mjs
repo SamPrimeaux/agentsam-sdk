@@ -28,6 +28,10 @@ function createTestD1() {
     CREATE TABLE account_identities (id TEXT PRIMARY KEY, account_id TEXT, provider TEXT, provider_subject TEXT, email TEXT, created_at INTEGER, updated_at INTEGER, UNIQUE(provider, provider_subject));
     CREATE TABLE auth_sessions (id TEXT PRIMARY KEY, user_id TEXT, email TEXT, provider TEXT, provider_subject TEXT, display_name TEXT,
       expires_at TEXT, created_at TEXT, last_active_at INTEGER, revoked_at TEXT, type TEXT NOT NULL DEFAULT 'browser');
+    CREATE TABLE user_backup_codes (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, code_hash TEXT NOT NULL,
+      used_at INTEGER, expires_at INTEGER, created_at INTEGER NOT NULL
+    );
   `);
   sqlite.exec(readFileSync(new URL('0036_identity_auth_observability.sql', root), 'utf8'));
   const log = [];
