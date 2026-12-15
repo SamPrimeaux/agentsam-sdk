@@ -458,7 +458,7 @@ export function ProjectDetailSurface({
                 <button type="button" role="menuitem" onClick={() => void copyProjectLink()}>Copy link <Copy size={14}/></button>
                 <div className="aw-project-menu__divider"/>
                 {canEdit ? <button type="button" role="menuitem" onClick={editProject}>Edit details</button> : null}
-                {canEdit && project.status !== "archived"
+                {canEdit && project.status !== "closed"
                   ? <button type="button" role="menuitem" onClick={() => { setProjectMenuOpen(false); setRemovalIntent("archive"); }}>Archive</button>
                   : null}
                 {canDelete ? <button type="button" role="menuitem" data-danger onClick={() => { setProjectMenuOpen(false); setRemovalIntent("delete"); }}>Delete</button> : null}

@@ -24,16 +24,25 @@ export const WORK_SCHEMA = Object.freeze([
   )`,
   `CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL,
     name TEXT NOT NULL,
-    client_name TEXT,
-    project_type TEXT CHECK (project_type IN ('dashboard','landing-page','saas-product','e-commerce','internal-tool','template')),
-    status TEXT CHECK (status IN ('discovery','design','development','qa','staging','production','maintenance','archived')) DEFAULT 'discovery',
-    launch_date DATE,
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    client_id TEXT, domain TEXT, priority INTEGER DEFAULT 50, description TEXT, owner_user_id TEXT, account_id TEXT,
-    metadata_json TEXT DEFAULT '{}', tags_json TEXT DEFAULT '[]', parent_id TEXT
+    description TEXT NOT NULL DEFAULT '',
+    project_type TEXT NOT NULL DEFAULT 'software_app',
+    phase TEXT NOT NULL DEFAULT 'discovery',
+    status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','active','on_hold','closed')),
+    target_at INTEGER, closed_at INTEGER,
+    details_json TEXT NOT NULL DEFAULT '{}',
+    tags_json TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
   )`,
+  `CREATE INDEX IF NOT EXISTS idx_projects_account_updated_at ON projects(account_id, updated_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS project_resources (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    provider TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    PRIMARY KEY (project_id, provider, resource_type, resource_id)
+  ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS calendar_events (
     id TEXT PRIMARY KEY DEFAULT (lower(hex(randomblob(16)))),
     tenant_id TEXT NOT NULL,

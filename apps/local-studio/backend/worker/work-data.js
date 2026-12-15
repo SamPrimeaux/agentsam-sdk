@@ -5,14 +5,17 @@
  */
 import { ensureWorkSchema } from './work-schema.js';
 import { listProjectContextFiles } from './work-project-context.js';
+import {
+  WORK_PROJECT_LIFECYCLE, WORK_PROJECT_TYPES, DEFAULT_WORK_PROJECT_TYPE, workProjectTypeDef,
+  defaultWorkProjectPhase, isWorkProjectPhase, normalizeWorkProjectDetail,
+} from '../../../../packages/agentsam-work/src/contracts/project-types.ts';
 
 export const TICKET_STATUSES = ['backlog', 'active', 'blocked', 'in_review', 'shipped', 'abandoned'];
-export const PROJECT_STATUSES = ['discovery', 'design', 'development', 'qa', 'staging', 'production', 'maintenance', 'archived'];
-export const PROJECT_TYPES = ['dashboard', 'landing-page', 'saas-product', 'e-commerce', 'internal-tool', 'template'];
+export const PROJECT_STATUSES = [...WORK_PROJECT_LIFECYCLE];
+export const PROJECT_TYPES = WORK_PROJECT_TYPES;
 export const EVENT_TYPES = ['meeting', 'deadline', 'reminder', 'task', 'client_call', 'personal', 'travel', 'other'];
 export const EVENT_STATUSES = ['scheduled', 'completed', 'cancelled', 'rescheduled'];
 export const EVENT_PRIORITIES = ['low', 'normal', 'high', 'urgent'];
-const ACCENTS = ['#4f7cff', '#2f9e6b', '#d9534f', '#e08a2e', '#8b5cf6', '#0f9aa8'];
 
 export class WorkHttpError extends Error {
   constructor(status, code) {
@@ -252,45 +255,70 @@ export function ticketAnalytics(tickets) {
 const initialsFrom = (name) =>
   clean(name).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() || '').join('') || 'P';
 
-export function mapProject(row, tickets = [], index = 0) {
-  const meta = parseJson(row.metadata_json, {});
+const DETAIL_ALIASES = { github_repo: ['repo', 'git_repo'], git_branch: ['branch'], cover_image_url: ['cover'], is_pinned: ['starred'] };
+const detail = (d, key) => {
+  for (const k of [key, ...(DETAIL_ALIASES[key] || [])]) if (d[k] !== undefined && d[k] !== null && d[k] !== '') return d[k];
+  return null;
+};
+const toIso = (sec) => (Number.isFinite(Number(sec)) && Number(sec) > 0 ? new Date(Number(sec) * 1000).toISOString() : null);
+
+export function mapProject(row, tickets = [], _index = 0, extras = {}) {
+  const d = parseJson(row.details_json, {});
   const id = clean(row.id);
   const name = clean(row.name) || id;
   const mine = tickets.filter((t) => [id, name].some((k) => k && clean(t.project).toLowerCase() === k.toLowerCase()));
   const live = mine.filter((t) => t.status !== 'abandoned');
   const open = live.filter((t) => t.status !== 'shipped');
   const derived = live.length ? Math.round((live.filter((t) => t.status === 'shipped').length / live.length) * 100) : 0;
-  const progress = Math.max(0, Math.min(100, Number.isFinite(Number(meta.progress)) ? Number(meta.progress) : derived));
+  const progress = Math.max(0, Math.min(100, Number.isFinite(Number(d.progress)) ? Number(d.progress) : derived));
+  const type = PROJECT_TYPES.includes(clean(row.project_type)) ? clean(row.project_type) : DEFAULT_WORK_PROJECT_TYPE;
+  const def = workProjectTypeDef(type);
+  const details = {};
+  for (const f of def.fields) details[f.key] = normalizeWorkProjectDetail(f, detail(d, f.key));
+  const target = toIso(row.target_at);
   return {
     id,
     accountId: clean(row.account_id) || null,
     name,
     contextFiles: [],
     description: clean(row.description) || undefined,
-    projectType: clean(row.project_type) || 'project',
-    status: pick(row.status, PROJECT_STATUSES, 'discovery'),
+    projectType: type,
+    phase: isWorkProjectPhase(type, clean(row.phase)) ? clean(row.phase) : defaultWorkProjectPhase(type),
+    status: pick(row.status, PROJECT_STATUSES, 'proposed'),
     progress,
-    coverImageUrl: clean(meta.cover) || null,
+    coverImageUrl: clean(detail(d, 'cover_image_url')) || null,
     initials: initialsFrom(name),
-    accent: clean(meta.accent) || ACCENTS[index % ACCENTS.length],
-    githubRepo: clean(meta.repo) || null,
-    branch: clean(meta.branch) || null,
-    objective: clean(meta.objective) || null,
-    clientName: clean(row.client_name) || null,
-    clientId: clean(row.client_id) || null,
-    domain: clean(row.domain) || null,
-    launchDate: clean(row.launch_date) || null,
-    priority: Number(row.priority) || 50,
+    githubRepo: clean(detail(d, 'github_repo')) || null,
+    branch: clean(detail(d, 'git_branch')) || null,
+    objective: clean(d.objective) || null,
+    clientName: clean(d.client_name) || null,
+    domain: clean(extras.domain) || clean(d.primaryDomain) || clean(d.production_url) || null,
+    launchDate: target ? target.slice(0, 10) : clean(d.launch_date) || null,
+    details,
     tags: parseList(row.tags_json),
-    starred: Boolean(meta.starred),
+    starred: Boolean(detail(d, 'is_pinned')),
     openTasks: open.length,
     totalTasks: live.length,
     // No time ledger is joined here. Keep estimated effort distinct from
     // tracked time so the UI cannot present guesses as billed/worked hours.
     estimatedMinutes: live.reduce((sum, t) => sum + (t.estimatedMinutes || 0), 0),
     trackedMinutes: 0,
-    updatedAt: row.updated_at ? new Date(`${String(row.updated_at).replace(' ', 'T')}Z`).toISOString() : null,
+    updatedAt: toIso(row.updated_at),
   };
+}
+
+/** Primary domain per project from the optional `domains` registry. Non-fatal: local installs have no such table. */
+async function domainsByProject(db, accountId, ids) {
+  const out = new Map();
+  if (!ids.length) return out;
+  try {
+    const res = await db
+      .prepare(`SELECT project_id, domain_name FROM domains WHERE account_id = ? AND project_id IN (${ids.map(() => '?').join(',')}) ORDER BY created_at ASC`)
+      .bind(accountId, ...ids)
+      .all();
+    for (const r of res.results || []) if (!out.has(String(r.project_id))) out.set(String(r.project_id), r.domain_name);
+  } catch { /* registry absent */ }
+  return out;
 }
 
 export async function listProjects(db, accountId, tickets = []) {
@@ -298,11 +326,14 @@ export async function listProjects(db, accountId, tickets = []) {
   const res = await db
     .prepare(
       `SELECT * FROM projects WHERE account_id = ?
-       ORDER BY CASE WHEN status = 'archived' THEN 1 ELSE 0 END, updated_at DESC LIMIT 300`,
+       ORDER BY CASE WHEN status = 'closed' THEN 1 ELSE 0 END, updated_at DESC LIMIT 300`,
     )
     .bind(accountId)
     .all();
-  const projects = (res.results || []).map((row, i) => mapProject(row, tickets, i));
+  const rows = res.results || [];
+  const ids = rows.map((r) => r.id);
+  const domains = await domainsByProject(db, accountId, ids);
+  const projects = rows.map((row, i) => mapProject(row, tickets, i, { domain: domains.get(String(row.id)) }));
   const contextFiles = await listProjectContextFiles(db, accountId, projects.map((project) => project.id));
   return projects.map((project) => ({
     ...project,
@@ -314,38 +345,53 @@ async function rawProject(db, accountId, id) {
   return db.prepare('SELECT * FROM projects WHERE id = ? AND account_id = ?').bind(id, accountId).first();
 }
 
-const META_KEYS = { objective: 'objective', githubRepo: 'repo', branch: 'branch', progress: 'progress', accent: 'accent', coverImageUrl: 'cover', starred: 'starred' };
+/** Free-form keys the editor sends flat (not manifest fields); stored in details_json under their canonical names. */
+const FLAT_DETAIL_KEYS = { objective: 'objective', githubRepo: 'github_repo', branch: 'git_branch', progress: 'progress', coverImageUrl: 'cover_image_url', starred: 'is_pinned', clientName: 'client_name' };
 
-export async function createProject(db, accountId, actorId, body = {}) {
+/** Merge a patch into details_json: flat keys, then manifest-declared `details`. Empty values delete the key. */
+function mergeDetails(existing, body, type) {
+  const d = { ...existing };
+  const put = (key, value) => {
+    if (value === null || value === undefined || value === '' || value === false) {
+      delete d[key];
+      for (const alias of DETAIL_ALIASES[key] || []) delete d[alias];
+    } else {
+      d[key] = value;
+      for (const alias of DETAIL_ALIASES[key] || []) delete d[alias];
+    }
+  };
+  for (const [from, to] of Object.entries(FLAT_DETAIL_KEYS)) if (Object.prototype.hasOwnProperty.call(body, from)) put(to, body[from]);
+  if (body.details && typeof body.details === 'object') {
+    for (const f of workProjectTypeDef(type).fields) {
+      if (Object.prototype.hasOwnProperty.call(body.details, f.key)) put(f.key, normalizeWorkProjectDetail(f, body.details[f.key]));
+    }
+  }
+  return d;
+}
+
+const dateToEpoch = (v) => {
+  const t = Date.parse(clean(v));
+  return Number.isFinite(t) ? Math.floor(t / 1000) : null;
+};
+
+export async function createProject(db, accountId, _actorId, body = {}) {
   await ensureWorkSchema(db);
   const name = clean(body.name);
   if (!name) throw new WorkHttpError(400, 'name_required');
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'project';
   const id = `proj_${slug}_${crypto.randomUUID().slice(0, 6)}`;
-  const meta = {};
-  for (const [key, store] of Object.entries(META_KEYS)) if (body[key] !== undefined && body[key] !== '') meta[store] = body[key];
-  const type = clean(body.projectType);
+  const type = pick(body.projectType, PROJECT_TYPES, DEFAULT_WORK_PROJECT_TYPE);
+  const phase = isWorkProjectPhase(type, clean(body.phase)) ? clean(body.phase) : defaultWorkProjectPhase(type);
+  const status = pick(body.status, PROJECT_STATUSES, 'proposed');
   await db
     .prepare(
-      `INSERT INTO projects (id, account_id, name, client_name, project_type, status, description, owner_user_id, client_id, domain, launch_date,
-         priority, tags_json, metadata_json)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO projects (id, account_id, name, description, project_type, phase, status, target_at, closed_at, details_json, tags_json)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .bind(
-      id,
-      accountId,
-      name,
-      clean(body.clientName) || null,
-      PROJECT_TYPES.includes(type) ? type : null,
-      pick(body.status, PROJECT_STATUSES, 'discovery'),
-      clean(body.description) || null,
-      actorId,
-      clean(body.clientId) || null,
-      clean(body.domain) || null,
-      clean(body.launchDate) || null,
-      Number.isFinite(Number(body.priority)) && body.priority !== undefined ? Number(body.priority) : 50,
-      JSON.stringify(list(body.tags)),
-      JSON.stringify(meta),
+      id, accountId, name, clean(body.description), type, phase, status,
+      dateToEpoch(body.launchDate), status === 'closed' ? nowSec() : null,
+      JSON.stringify(mergeDetails({}, body, type)), JSON.stringify(list(body.tags)),
     )
     .run();
   return mapProject(await rawProject(db, accountId, id), []);
@@ -362,40 +408,37 @@ export async function updateProject(db, accountId, id, patch = {}) {
     sets.push(`${column} = ?`);
     args.push(value);
   };
+  const type = has('projectType') ? pick(patch.projectType, PROJECT_TYPES, existing.project_type) : existing.project_type;
   if (has('name')) set('name', clean(patch.name) || existing.name);
-  if (has('description')) set('description', clean(patch.description) || null);
-  if (has('clientName')) set('client_name', clean(patch.clientName) || null);
-  if (has('clientId')) set('client_id', clean(patch.clientId) || null);
-  if (has('domain')) set('domain', clean(patch.domain) || null);
-  if (has('launchDate')) set('launch_date', clean(patch.launchDate) || null);
-  if (has('priority')) set('priority', Number.isFinite(Number(patch.priority)) ? Number(patch.priority) : 50);
-  if (has('status')) set('status', pick(patch.status, PROJECT_STATUSES, existing.status));
-  if (has('projectType')) set('project_type', PROJECT_TYPES.includes(clean(patch.projectType)) ? clean(patch.projectType) : null);
-  if (has('tags')) set('tags_json', JSON.stringify(list(patch.tags)));
-  const touchesMeta = Object.keys(META_KEYS).some(has);
-  if (touchesMeta) {
-    const meta = parseJson(existing.metadata_json, {});
-    for (const [key, store] of Object.entries(META_KEYS)) {
-      if (!has(key)) continue;
-      if (patch[key] === null || patch[key] === '') delete meta[store];
-      else meta[store] = patch[key];
-    }
-    set('metadata_json', JSON.stringify(meta));
+  if (has('description')) set('description', clean(patch.description));
+  if (has('launchDate')) set('target_at', dateToEpoch(patch.launchDate));
+  if (has('status')) {
+    const status = pick(patch.status, PROJECT_STATUSES, existing.status);
+    set('status', status);
+    set('closed_at', status === 'closed' ? existing.closed_at || nowSec() : null);
   }
+  if (has('projectType')) set('project_type', type);
+  if (has('projectType') || has('phase')) {
+    const wanted = has('phase') ? clean(patch.phase) : clean(existing.phase);
+    set('phase', isWorkProjectPhase(type, wanted) ? wanted : defaultWorkProjectPhase(type));
+  }
+  if (has('tags')) set('tags_json', JSON.stringify(list(patch.tags)));
+  const touchesDetails = has('details') || Object.keys(FLAT_DETAIL_KEYS).some(has);
+  if (touchesDetails) set('details_json', JSON.stringify(mergeDetails(parseJson(existing.details_json, {}), patch, type)));
   if (sets.length) {
-    set('updated_at', new Date().toISOString().slice(0, 19).replace('T', ' '));
+    set('updated_at', nowSec());
     await db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = ? AND account_id = ?`).bind(...args, id, accountId).run();
   }
   return mapProject(await rawProject(db, accountId, id), []);
 }
 
-/** Default = archive (reversible). `hard` removes the row; linked events keep working (project_id cleared). */
+/** Default = close (reversible). `hard` removes the row; linked events keep working (project_id cleared). */
 export async function deleteProject(db, accountId, id, { hard = false } = {}) {
   await ensureWorkSchema(db);
   const existing = await rawProject(db, accountId, id);
   if (!existing) throw new WorkHttpError(404, 'project_not_found');
   if (!hard) {
-    await updateProject(db, accountId, id, { status: 'archived' });
+    await updateProject(db, accountId, id, { status: 'closed' });
     return { id, archived: true };
   }
   await db.prepare('UPDATE calendar_events SET project_id = NULL WHERE project_id = ?').bind(id).run();

@@ -248,7 +248,7 @@ export function TicketsSurface({
             <select className="aw-select" value={project} onChange={(e) => setProject(e.target.value)} aria-label="Project">
               <option value="all">All projects</option>
               <option value="none">No project</option>
-              {projects.filter((p) => p.status !== "archived").map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              {projects.filter((p) => p.status !== "closed").map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           ) : null}
           <select className="aw-select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Sort">

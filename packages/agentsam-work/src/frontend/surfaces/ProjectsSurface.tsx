@@ -20,13 +20,13 @@ import type { WorkActions } from "../actions";
 import { ProjectCreateDialog, ProjectDeleteDialog, ProjectEditor } from "../ProjectEditor";
 import { Empty, ErrorLine, useAction } from "../shared";
 
-type Scope = "all" | "active" | "production" | "starred" | "archived";
+type Scope = "all" | "active" | "live" | "starred" | "closed";
 type Sort = "updated" | "attention" | "progress" | "name";
 
 export const statusTone = (status: string): "neutral" | "accent" | "success" | "warning" =>
-  status === "production" ? "success" :
-  status === "archived" || status === "maintenance" ? "neutral" :
-  status === "qa" || status === "staging" ? "warning" : "accent";
+  status === "active" ? "success" :
+  status === "closed" || status === "on_hold" ? "neutral" :
+  status === "on_hold" ? "warning" : "accent";
 
 function projectDateLabel(value?: string | null): string {
   if (!value) return "";
@@ -96,21 +96,21 @@ export function ProjectsSurface({
   }, [menu, sortOpen]);
 
   const counts = useMemo(() => ({
-    all: projects.filter((project) => project.status !== "archived").length,
-    active: projects.filter((project) => project.status !== "archived" && project.status !== "production").length,
-    production: projects.filter((project) => project.status === "production").length,
-    starred: projects.filter((project) => project.starred && project.status !== "archived").length,
-    archived: projects.filter((project) => project.status === "archived").length,
+    all: projects.filter((project) => project.status !== "closed").length,
+    active: projects.filter((project) => project.status !== "closed" && project.phase !== "live").length,
+    production: projects.filter((project) => project.status !== "closed" && project.phase === "live").length,
+    starred: projects.filter((project) => project.starred && project.status !== "closed").length,
+    closed: projects.filter((project) => project.status === "closed").length,
   }), [projects]);
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return projects.filter((project) => {
-      if (scope === "all" && project.status === "archived") return false;
-      if (scope === "active" && (project.status === "archived" || project.status === "production")) return false;
-      if (scope === "production" && project.status !== "production") return false;
-      if (scope === "starred" && (!project.starred || project.status === "archived")) return false;
-      if (scope === "archived" && project.status !== "archived") return false;
+      if (scope === "all" && project.status === "closed") return false;
+      if (scope === "active" && (project.status === "closed" || project.phase === "live")) return false;
+      if (scope === "live" && (project.status === "closed" || project.phase !== "live")) return false;
+      if (scope === "starred" && (!project.starred || project.status === "closed")) return false;
+      if (scope === "closed" && project.status !== "closed") return false;
       return !needle || [
         project.name,
         project.description ?? "",
@@ -123,8 +123,8 @@ export function ProjectsSurface({
       if (sort === "progress") return right.progress - left.progress;
       if (sort === "attention") {
         const score = (project: WorkProject) =>
-          project.status === "qa" || project.status === "staging" ? 0 :
-          project.openTasks > 0 ? 1 : project.status === "production" ? 3 : 2;
+          project.phase === "qa" || project.phase === "testing" ? 0 :
+          project.openTasks > 0 ? 1 : project.phase === "live" ? 3 : 2;
         return score(left) - score(right) || (right.updatedAt || "").localeCompare(left.updatedAt || "");
       }
       return (right.updatedAt || "").localeCompare(left.updatedAt || "");
@@ -190,9 +190,9 @@ export function ProjectsSurface({
                 {([
                   ["all", "All", counts.all],
                   ["active", "Active", counts.active],
-                  ["production", "Production", counts.production],
+                  ["live", "Live", counts.production],
                   ["starred", "Starred", counts.starred],
-                  ["archived", "Archived", counts.archived],
+                  ["closed", "Closed", counts.closed],
                 ] as Array<[Scope, string, number]>).map(([value, label, count]) => (
                   <button key={value} type="button" role="menuitem" data-selected={scope === value} onClick={() => { setScope(value); setSortOpen(false); }}>
                     <span>{label}</span><small>{count}</small>{scope === value ? <Check size={14}/> : null}
@@ -228,7 +228,7 @@ export function ProjectsSurface({
         {([
           ["all", "All", counts.all],
           ["active", "Active", counts.active],
-          ["production", "Production", counts.production],
+          ["live", "Live", counts.production],
           ["starred", "Pinned", counts.starred],
         ] as Array<[Scope, string, number]>).map(([value, label, count]) => (
           <button key={value} type="button" aria-pressed={scope === value} data-active={scope === value}
@@ -260,7 +260,7 @@ export function ProjectsSurface({
                 <span className="aw-project-row__icon"><Folder size={17} strokeWidth={1.8}/></span>
                 <span className="aw-project-row__copy">
                   <strong>{project.name}</strong>
-                  <small>{project.status === "archived" ? "Archived" : projectDateLabel(project.updatedAt) || "Project workspace"}</small>
+                  <small>{project.status === "closed" ? "Closed" : projectDateLabel(project.updatedAt) || "Project workspace"}</small>
                 </span>
               </button>
               <div className="aw-project-row__actions">
@@ -297,10 +297,10 @@ export function ProjectsSurface({
                         <div className="aw-project-menu__divider"/>
                         {caps.update ? <button type="button" role="menuitem" onClick={() => { setMenu(null); void update(project.id, { starred: !project.starred }); }}>{project.starred ? "Unpin" : "Pin"}</button> : null}
                         {caps.update ? <button type="button" role="menuitem" onClick={() => { setMenu(null); setEditing(project); }}>Edit details</button> : null}
-                        {caps.update && project.status === "archived" ? (
-                          <button type="button" role="menuitem" onClick={() => { setMenu(null); void update(project.id, { status: "development" }); }}>Restore</button>
+                        {caps.update && project.status === "closed" ? (
+                          <button type="button" role="menuitem" onClick={() => { setMenu(null); void update(project.id, { status: "active" }); }}>Restore</button>
                         ) : null}
-                        {caps.delete && project.status !== "archived" ? (
+                        {caps.delete && project.status !== "closed" ? (
                           <button type="button" role="menuitem" onClick={() => { setMenu(null); setRemoveIntent("archive"); setRemoving(project); }}>Archive</button>
                         ) : null}
                         {caps.delete ? (
