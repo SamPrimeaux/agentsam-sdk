@@ -237,6 +237,17 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
          JOIN accounts a ON a.id = ai.account_id
          JOIN auth_users u ON ${accountJoin} = a.id
          WHERE ai.provider = ? AND ai.provider_subject = ?
+         -- Provider identities belong to an account, while several login
+         -- principals may share that account. Prefer the principal whose
+         -- verified provider email matches the identity record; otherwise use
+         -- the canonical account owner, never an arbitrary alias row.
+         ORDER BY
+           CASE
+             WHEN ai.email IS NOT NULL AND lower(trim(u.email)) = lower(trim(ai.email)) THEN 0
+             WHEN u.id = a.id THEN 1
+             ELSE 2
+           END,
+           u.id ASC
          LIMIT 1`,
       ).bind(provider, providerSubject).first();
       return row || null;
