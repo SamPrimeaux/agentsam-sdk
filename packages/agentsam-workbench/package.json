@@ -93,6 +93,10 @@
       "types": "./dist/workflows/model.d.ts",
       "import": "./dist/workflows/model.js"
     },
+    "./agent/annotation-selection": {
+      "types": "./dist/agent/annotation-selection.d.ts",
+      "import": "./dist/agent/annotation-selection.js"
+    },
     "./creative-covers": {
       "types": "./dist/widgets/creative-covers.d.ts",
       "import": "./dist/widgets/creative-covers.js"

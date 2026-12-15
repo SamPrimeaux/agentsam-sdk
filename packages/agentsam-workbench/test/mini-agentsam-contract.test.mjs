@@ -41,8 +41,10 @@ test('miniAgentSam preserves host resource identity and specialist handoff conte
   assert.match(mini, /iframe\.cv-native-html/);
   assert.match(host, /agentsam:design-workspace-prompt/);
   assert.match(host, /Selected \$\{selection\.tag\}: \$\{selection\.id\}/);
-  assert.match(host, /data-agentsam-annotation-scope/);
+  assert.match(host, /resolveAnnotationScope\(document, activeScopeId\.current\)/);
+  assert.match(host, /agentsam:annotate.*scopeId/);
   assert.match(sideStage, /data-agentsam-annotation-scope/);
+  assert.match(sideStage, /data-annotation-scope-id="side-stage"/);
   assert.match(stage, /data-agentsam-resource-kind="design-canvas"/);
   assert.match(stage, /data-agentsam-resource-revision=\{revision\}/);
   assert.match(stage, /withBrowserAnnotationBridge/);
@@ -51,7 +53,8 @@ test('miniAgentSam preserves host resource identity and specialist handoff conte
   assert.match(canvas, /startRunRef\.current/);
   assert.doesNotMatch(canvas, /cv-assistant-body|cv-mini-assistant|assistantMode|<Composer targetId=/);
   assert.doesNotMatch(canvasCss, /cv-assistant-body|cv-mini-assistant|cv-assistant-modes|cv-expanded-assistant/);
-  assert.match(canvas, /<AnnotationToggle className=\"cv-icon-button\"\/>/);
+  assert.match(canvas, /data-annotation-scope-id="design-canvas"/);
+  assert.match(canvas, /<AnnotationToggle scopeId="design-canvas" className=\"cv-icon-button\"\/>/);
 });
 
 test('Local Studio brand uses the canonical packaged desktop icon', async () => {
@@ -78,7 +81,11 @@ test('miniAgentSam pins actual selection points and derives its appearance from 
   assert.match(source, /className="mini-agentsam-suggestions"/);
   assert.match(source, /cadContext\.current/);
   assert.match(source, /previousPointerEvents/);
-  assert.match(source, /\['canvas','svg','iframe'\]/);
+  assert.match(source, /isAnnotationVisualTarget\(selected, root\)/);
+  assert.match(source, /const root = scope\?\.\(\) \?\? null/);
+  assert.match(source, /if \(!root \|\| !root\.isConnected\) return/);
+  const selection = await readFile(new URL('../src/agent/annotation-selection.ts', import.meta.url), 'utf8');
+  assert.match(selection, /const POINT_ANCHOR_SELECTOR = 'canvas,svg,iframe/);
   assert.match(css, /\.mini-agentsam-attachment-previews/);
   assert.match(css, /--mini-accent: var\(--nav-accent/);
 });
