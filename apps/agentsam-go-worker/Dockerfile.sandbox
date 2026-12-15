@@ -1,0 +1,19 @@
+# syntax=docker/dockerfile:1
+FROM golang:1.26.8-bookworm AS build
+WORKDIR /src
+COPY runtime/go.mod runtime/go.sum ./
+RUN go mod download
+COPY runtime/ ./
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/agentsamd ./cmd/agentsamd
+
+FROM debian:bookworm-slim
+RUN groupadd --gid 10001 sandbox \
+    && useradd --uid 10001 --gid 10001 --home-dir /workspace --no-create-home sandbox \
+    && install -d -m 0700 -o sandbox -g sandbox /workspace /state
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=build /out/agentsamd /usr/local/bin/agentsamd
+ENV HOME=/workspace AGENTSAM_HOME=/state AGENTSAMD_LISTEN=0.0.0.0:18765
+WORKDIR /workspace
+USER 10001:10001
+EXPOSE 18765
+ENTRYPOINT ["/usr/local/bin/agentsamd"]

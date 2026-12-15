@@ -50,6 +50,10 @@ function operationRequest(connection, operation, input = {}) {
     if (basePath) query.set("base", String(basePath));
   };
   switch (operation) {
+    case "filesystem.capabilities": {
+      const request = route("/v1/fs/capabilities");
+      return { ...request, init: { ...request.init, redirect: "error", signal: AbortSignal.timeout(2500) } };
+    }
     case "filesystem.list":
       withPath();
       for (const key of ["depth", "limit", "hash"]) if (input[key] !== undefined) query.set(key, String(input[key]));

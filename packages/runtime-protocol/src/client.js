@@ -27,8 +27,11 @@ export function runtimeLane(connection = {}) {
     connection.execution_lane || connection.lane || metadata.execution_lane || metadata.lane
       || metadata.runtime?.execution_lane || metadata.runtime?.lane,
   ).toLowerCase();
-  if (['local', 'remote', 'sandbox'].includes(explicit)) return explicit;
   const substrate = clean(connection.substrate || connection.instance_substrate).toLowerCase();
+  if (explicit === 'sandbox') {
+    return ['sandbox', 'container', 'vm', 'microvm'].includes(substrate) ? 'sandbox' : null;
+  }
+  if (['local', 'remote'].includes(explicit)) return explicit;
   if (['host', 'workstation'].includes(substrate)) return 'local';
   if (['vm', 'microvm', 'kubernetes'].includes(substrate)) return 'remote';
   if (substrate === 'sandbox') return 'sandbox';
@@ -183,7 +186,7 @@ export function createRuntimeClient({
       if (!Array.isArray(rows)) throw runtimeError('runtime_connection_store_invalid', 'connection store must return an array');
       const foreign = rows.find((row) => clean(row?.account_id) && clean(row.account_id) !== owner);
       if (foreign) throw runtimeError('runtime_connection_account_mismatch', 'connection store returned a connection owned by another account');
-      return rows.map((row) => ({
+      return rows.filter((row) => !lane || runtimeLane(row) === lane).map((row) => ({
         id: clean(row.id || row.connection_id),
         instance_id: clean(row.instance_id) || null,
         account_id: clean(row.account_id) || owner,
@@ -197,7 +200,7 @@ export function createRuntimeClient({
         health_status: clean(row.health_status).toLowerCase(),
         is_active: isActive(row),
         is_default: row.is_default === true || Number(row.is_default) === 1,
-        capabilities: objectValue(row.capabilities_json || row.capabilities),
+        capabilities: objectValue(row.capabilities ?? row.capabilities_json),
         plugin_id: clean(row.plugin_id || objectValue(row.metadata_json || row.metadata).plugin_id) || null,
         plugin_installation_id: clean(row.plugin_installation_id || objectValue(row.metadata_json || row.metadata).plugin_installation_id) || null,
         default_root: clean(row.default_root || objectValue(row.metadata_json || row.metadata).default_root || objectValue(row.metadata_json || row.metadata).root) || null,

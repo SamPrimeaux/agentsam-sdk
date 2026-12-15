@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createTerminalRuntimeHandlers, resolveRuntimeAdapterForConnection, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
+import { createTerminalRuntimeHandlers, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
 import { mintVaultMasterKeyV1 } from '@inneranimalmedia/agentsam-vault';
 
 const ACCOUNT = 'acct_owner';
@@ -548,4 +548,33 @@ test('RC routes each lane to its account-owned target and binds the sandbox reso
   assert.match(JSON.stringify(output), /sandbox stdout/);
   await assert.rejects(run('sandbox', connection.id), { code: 'runtime_connection_not_found' });
   assert.equal(calls.length, 3);
+});
+
+test('sandbox Files discovery probes its selected daemon and leaves an exec-only adapter unlisted', async () => {
+  const daemon = {
+    ...connection, id: 'conn_daemon_sandbox', substrate: 'sandbox',
+    provider_metadata_json: '{"execution_lane":"sandbox","capabilities":{"exec":true}}',
+  };
+  const legacy = { ...daemon, id: 'conn_legacy_sandbox', runtime_adapter: 'execos_legacy' };
+  const wrongOwner = { ...daemon, id: 'conn_foreign', account_id: 'other_account' };
+  const bareHost = { ...daemon, id: 'conn_bare_host', substrate: 'host' };
+  const calls = [];
+  const { env } = makeEnv({
+    connections: [daemon, legacy, wrongOwner, bareHost],
+    fetchImpl: async (url, init) => {
+      calls.push(url);
+      assert.equal(init.redirect, 'error');
+      return Response.json({
+        schema: 'agentsam.machine-fs.v1',
+        operations: ['list', 'read', 'write', 'unexpected', 'terminal.exec'],
+      });
+    },
+  });
+  const rows = await listRuntimeConnections(env, ACCOUNT, 'sandbox');
+  assert.deepEqual(calls, ['https://machine.example/v1/fs/capabilities']);
+  assert.deepEqual(rows.find(row => row.id === daemon.id).operations, [
+    'filesystem.list', 'filesystem.read', 'filesystem.write', 'filesystem.preview',
+  ]);
+  assert.deepEqual(rows.find(row => row.id === legacy.id).operations, []);
+  assert.equal(rows.some(row => row.id === wrongOwner.id || row.id === bareHost.id), false);
 });

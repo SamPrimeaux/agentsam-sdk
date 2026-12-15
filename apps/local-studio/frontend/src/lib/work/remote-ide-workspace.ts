@@ -82,13 +82,23 @@ export function createProviderRuntimeIDEWorkspace(connection:IDEPluginRuntimeCon
   const canGitDiff=operations.has('git.diff');
   const unavailable=()=>{throw Error('runtime_operation_unsupported');};
   const list=async(directory?:string):Promise<WorkspaceEntry[]>=>{
-    const result=await invokeIDERuntime(connection,'filesystem.list',{path:directory||'.',base,depth:5,limit:500});
+    const folder=directory&&directory!=='.'?runtimeRelativePath(directory,null):'';
+    const result=await invokeIDERuntime(connection,'filesystem.list',{path:folder||'.',base,depth:5,limit:500});
+    const listedRoot=typeof result.root==='string'?result.root.replace(/\\/g,'/').replace(/\/+$/,''):null;
     const entries=Array.isArray(result.entries)?result.entries:[];
     return entries.flatMap((item:any)=>{
       const kind=item.kind==='directory'||item.kind==='folder'?'folder':item.kind==='file'?'file':null;
       if(!kind||!item.path)return [];
       let filePath:string;
-      try{filePath=runtimeRelativePath(item.path,base||null);}catch{return [];}
+      try{
+        const entryPath=String(item.path).replace(/\\/g,'/');
+        if(listedRoot!==null&&entryPath.startsWith(listedRoot+'/')){
+          const child=runtimeRelativePath(entryPath,listedRoot);
+          filePath=folder?folder+'/'+child:child;
+        }else{
+          filePath=runtimeRelativePath(entryPath,base||null);
+        }
+      }catch{return [];}
       knownKinds.set(filePath,kind);
       return [{path:filePath,kind,size:Number(item.bytes??item.size)||0,readonly:kind==='file'?!writable:!canCreate,canRename,canDelete,language:kind==='file'?languageFromPath(filePath):undefined}];
     });
@@ -106,10 +116,10 @@ export function createProviderRuntimeIDEWorkspace(connection:IDEPluginRuntimeCon
     async preview(filePath) {
       if(!operations.has('filesystem.preview'))return null;
       const result=await invokeIDERuntime(connection,'filesystem.preview',{path:runtimeRelativePath(filePath,null),base});
-      const encoded=String(result.content_base64||result.base64||'');
-      if(!encoded)return null;
+      const encoded=result.content_base64??result.base64??(result.encoding==='base64'?result.content:null);
+      if(typeof encoded!=='string')return null;
       const bytes=Uint8Array.from(atob(encoded),char=>char.charCodeAt(0));
-      const contentType=String(result.content_type||result.mime_type||'application/octet-stream');
+      const contentType=String(result.content_type||result.mime_type||mimeTypeForPath(filePath)||'application/octet-stream');
       const kind=mediaKindForPath(filePath,contentType)||'binary';
       const url=URL.createObjectURL(new Blob([bytes],{type:contentType}));
       return {kind,url,contentType,size:Number(result.bytes)||bytes.byteLength,version:String(result.sha256||''),release:()=>URL.revokeObjectURL(url)};

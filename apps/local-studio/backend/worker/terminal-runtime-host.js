@@ -598,15 +598,29 @@ export async function listRuntimeConnections(env, accountId, lane = null) {
   if (!owner) throw fail('authenticated_account_required');
   const client = await runtimeClient(env, owner);
   const rows = await client.list({ accountId: owner, lane: clean(lane) || null });
-  return rows.map(row => {
+  const connections = await Promise.all(rows.map(async row => {
     const lane = clean(row.execution_lane || row.lane).toLowerCase();
     if (!["local", "remote", "sandbox"].includes(lane)) return null;
-    const capabilities = row.capabilities || {};
+    const capabilities = { ...row.capabilities };
     const operations = new Set(Object.keys(row.runtime_tools || {}));
     if (row.runtime_adapter === "agentsamd") {
-      if (capabilities.filesystem === true) {
-        for (const operation of ["filesystem.list","filesystem.read","filesystem.stat","filesystem.hash","filesystem.preview","filesystem.write","filesystem.create","filesystem.patch","filesystem.rename","filesystem.remove","filesystem.mkdir"]) operations.add(operation);
+      // Older enrollments recorded CLI inventory only. Ask the selected
+      // daemon for its authenticated filesystem contract before advertising it.
+      const files = await client.invoke({
+        accountId: owner,
+        lane,
+        connectionId: row.id,
+        operation: "filesystem.capabilities",
+      }).catch(() => null);
+      if (files?.schema === "agentsam.machine-fs.v1" && Array.isArray(files.operations)) {
+        for (const name of files.operations) {
+          const operation = "filesystem." + name;
+          if (IDE_RUNTIME_OPERATIONS.has(operation)) operations.add(operation);
+        }
+        // The runtime adapter implements preview as a base64 file read.
+        if (operations.has("filesystem.read")) operations.add("filesystem.preview");
       }
+      capabilities.filesystem = operations.has("filesystem.list") && operations.has("filesystem.read");
       if (capabilities.git === true) {
         operations.add("git.status");
         operations.add("git.diff");
@@ -634,7 +648,8 @@ export async function listRuntimeConnections(env, accountId, lane = null) {
       default_root: row.default_root || null,
       operations: [...operations],
     };
-  }).filter(Boolean);
+  }));
+  return connections.filter(Boolean);
 }
 
 export async function invokeRuntimeOperation(env, accountId, input = {}) {

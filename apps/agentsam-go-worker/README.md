@@ -127,6 +127,23 @@ AgentSam's canonical build additionally:
 - requires clean shutdown,
 - writes a build receipt.
 
+## Isolated Docker sandbox
+
+Build the machine daemon image from this package directory.
+
+```sh
+docker build -f Dockerfile.sandbox -t agentsam-sandbox .
+docker run -d --rm --name agentsam-sandbox \
+  --cap-drop ALL --security-opt no-new-privileges --read-only \
+  --tmpfs /workspace:uid=10001,gid=10001,mode=0700 \
+  --tmpfs /state:uid=10001,gid=10001,mode=0700 \
+  --tmpfs /tmp:mode=1777 -p 127.0.0.1:28765:18765 agentsam-sandbox
+```
+
+This sandbox runs as UID 10001 and keeps workspace and pairing state inside the container. It needs neither a host directory mount nor a Docker socket. Stopping this disposable container discards both stores.
+
+For hosted use, register the container under the owning account with execution lane `sandbox` and substrate `container`. Redeem that registration's one-time code with `agentsamd pair` inside the container. Supply an authenticated, reachable HTTPS transport dedicated to the container. The hosted Files picker verifies the sandbox daemon's filesystem operations before offering the connection.
+
 ## Cloudflare development
 
     cd apps/agentsam-go-worker

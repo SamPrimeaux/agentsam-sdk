@@ -6,6 +6,7 @@
   "type": "module",
   "files": [
     "Dockerfile",
+    "Dockerfile.sandbox",
     "README.md",
     "agentsam.package.json",
     "contracts",
