@@ -364,20 +364,23 @@
 }
 .agentsam-shell[data-desktop-chrome="true"] .platform-console-code-mobile-menu { display:none; }
 
-/* Home is an embedded document: give its iframe a definite phone viewport,
-   with a single in-flow primary dock below the flexible stage. */
+/* The embedded Home iframe needs a definite viewport at every width.
+   Keeping this inside the phone breakpoint made Home collapse when the same
+   shell was widened back to desktop. */
+.agentsam-shell[data-agentsam-app-shell="local-studio"]:not([data-embedded]):not([data-desktop-chrome]):has(.agentsam-embedded-home-frame) {
+  height: 100dvh;
+  min-height: 0;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+.agentsam-shell:has(.agentsam-embedded-home-frame) > .agentsam-main {
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+}
+
+/* Phone Home keeps its iframe and primary dock inside the flexible viewport. */
 @media (max-width: 900px) {
-  .agentsam-shell[data-agentsam-app-shell="local-studio"]:not([data-embedded]):not([data-desktop-chrome]):has(.agentsam-embedded-home-frame) {
-    height: 100dvh;
-    min-height: 0;
-    max-height: 100dvh;
-    overflow: hidden;
-  }
-  .agentsam-shell:has(.agentsam-embedded-home-frame) > .agentsam-main {
-    height: 100%;
-    min-height: 0;
-    box-sizing: border-box;
-  }
   .platform-console-stage:has(> .agentsam-route > .agentsam-embedded-home-frame) {
     flex: 1 1 0%;
     min-height: 0;
