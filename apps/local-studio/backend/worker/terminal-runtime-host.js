@@ -416,20 +416,33 @@ async function executeTerminalCommand(env, entry, { remoteControl = false } = {}
   if ((requiredRuntimeAdapter || remoteControl) && targets.length === 0) throw fail('runtime_adapter_not_available');
   const selected = selectRuntimeConnection(targets, { accountId, lane, connectionId });
   const instanceId = selected?.instance_id || null;
-  const jobId = `tjob_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
+  const requestedJobId = clean(args.job_id || args.jobId);
+  const jobId = requestedJobId || `tjob_${crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`;
   const now = Math.floor(Date.now() / 1000);
   const idempotencyKey = clean(context.idempotencyKey || context.idempotency_key) || null;
 
-  await env.DB.prepare(`
-    INSERT INTO terminal_jobs (
-      id, account_id, instance_id, connection_id, tool_call_id, status,
-      cwd, timeout_ms, idempotency_key, attempt, max_attempts,
-      created_at, started_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, 1, 1, ?, ?, ?)
-  `).bind(
-    jobId, accountId, instanceId, selected.id, clean(context.toolCallId) || null,
-    cwd, timeoutMs, idempotencyKey, now, now, now,
-  ).run();
+  if (requestedJobId) {
+    const existingJob = await env.DB.prepare(
+      'SELECT id, account_id, instance_id, connection_id, tool_call_id, status FROM terminal_jobs WHERE id=? AND account_id=? LIMIT 1'
+    ).bind(jobId, accountId).first();
+    if (!existingJob || existingJob.status !== 'running'
+      || existingJob.connection_id !== selected.id
+      || existingJob.instance_id !== instanceId
+      || (clean(context.toolCallId) && existingJob.tool_call_id !== clean(context.toolCallId))) {
+      throw fail('terminal_job_not_claimed');
+    }
+  } else {
+    await env.DB.prepare(`
+      INSERT INTO terminal_jobs (
+        id, account_id, instance_id, connection_id, tool_call_id, status,
+        cwd, timeout_ms, idempotency_key, attempt, max_attempts,
+        created_at, started_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, 1, 1, ?, ?, ?)
+    `).bind(
+      jobId, accountId, instanceId, selected.id, clean(context.toolCallId) || null,
+      cwd, timeoutMs, idempotencyKey, now, now, now,
+    ).run();
+  }
 
   try {
     const result = await client.execute({
@@ -642,13 +655,13 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
   });
 }
 
-export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, sourceClient } = {}) {
+export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, sourceClient, remoteControl = false } = {}) {
   const ownerFor = (entry) => {
     const owner = clean(boundAccountId || accountFrom(entry));
     if (!owner) throw fail('authenticated_account_required');
     return owner;
   };
-  const isAgentSamRc = sourceClient === 'agentsamrc-mcp';
+  const isAgentSamRc = remoteControl === true || sourceClient === 'agentsamrc-mcp';
   const connectionFor = (args = {}) => {
     const id = clean(args.connection_id || args.connectionId);
     if (!/^conn_[a-z0-9]+$/i.test(id)) throw fail('machine_connection_id_required');
