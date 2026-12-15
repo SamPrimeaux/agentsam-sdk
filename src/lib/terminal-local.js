@@ -125,9 +125,15 @@ export async function collectLocalTerminalContext(options = {}) {
   };
 }
 
+// Server-known fields win; a local profile only fills what the server did not report.
+const definedOnly = (row = {}) => Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null && v !== undefined));
+
 /**
  * Merge remote SDK context terminal with local ExecOS/machine discovery.
  * Local paired devices must remain visible even when remote context is empty.
+ * When both sides know an instance, the account's server record is authoritative:
+ * a stale ~/.execos profile must not overwrite provider, status, last-seen or
+ * connection counts.
  */
 export function mergeTerminalContexts(remote = {}, local = {}) {
   const byInstance = new Map();
