@@ -8,7 +8,7 @@ const json = (data,status=200) => new Response(JSON.stringify(data),{
 });
 export async function ownedProject(db,accountId,id) {
   if(!clean(accountId)||!clean(id)) return null;
-  return db.prepare('SELECT id, tenant_id, name FROM projects WHERE id=? AND account_id=? LIMIT 1')
+  return db.prepare('SELECT id, account_id, name FROM projects WHERE id=? AND account_id=? LIMIT 1')
     .bind(id,accountId).first();
 }
 const elapsedExpression = "CASE WHEN source IN ('work_timer','manual') AND " +
@@ -82,7 +82,7 @@ export async function handleProjectTimer(request,db,accountId,actorId,id,action)
         "description,hours,rate_cents,started_at,ended_at,source,billable,approved,created_at,updated_at) " +
         "VALUES(?,?,?,?,?,?,?,?,?,unixepoch(),NULL,'work_timer',0,0,unixepoch(),unixepoch())"
       ).bind('te_'+crypto.randomUUID().replace(/-/g,'').slice(0,20),
-        actorId,clean(p.tenant_id),null,id,clean(p.name),label,0,0).run();
+        actorId,clean(p.account_id),null,id,clean(p.name),label,0,0).run();
     }catch(err){
       if(/unique|constraint/i.test(String(err)))return json({ok:false,error:'timer_already_running'},409);
       throw err;
