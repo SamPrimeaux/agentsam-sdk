@@ -45,6 +45,7 @@ function createTestD1() {
     prepare(sql) {
       log.push(sql);
       return {
+        all: async () => ({ results: sqlite.prepare(sql).all() }),
         bind: (...args) => ({
           first: async () => sqlite.prepare(sql).get(...args) ?? null,
           run: async () => { sqlite.prepare(sql).run(...args); return { success: true }; },
