@@ -452,6 +452,47 @@ test('AgentSam RC reuses terminal.output.get and excludes legacy jobs', async ()
   );
 });
 
+test('RC terminal execution reuses the pre-authorized terminal_jobs row', async () => {
+  const state = makeEnv();
+  const jobId = 'tjob_preapproved';
+  state.jobs.set(jobId, {
+    id: jobId, account_id: ACCOUNT, instance_id: connection.instance_id,
+    connection_id: connection.id, tool_call_id: 'atcl_preapproved', status: 'running',
+    cwd: '/Users/samprimeaux/agentsam-sdk', timeout_ms: 20000, idempotency_key: 'atcl_preapproved',
+  });
+  const handlers = createTerminalRuntimeHandlers(state.env, {
+    accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true,
+  });
+  const result = await handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { connection_id: connection.id, command: 'pwd', cwd: '/Users/samprimeaux/agentsam-sdk', job_id: jobId },
+    context: { accountId: ACCOUNT, toolCallId: 'atcl_preapproved' },
+  });
+  assert.equal(result.job_id, jobId);
+  assert.equal(state.jobs.size, 1, 'the approved job is reused rather than inserting a second row');
+  assert.equal(state.jobs.get(jobId).status, 'completed');
+  assert.equal(state.calls.filter((call) => call.kind === 'execute').length, 1);
+});
+
+test('RC terminal execution rejects a pre-authorized job bound to another connection', async () => {
+  const other = { ...connection, id: 'conn_other', instance_id: 'instance_other' };
+  const state = makeEnv({ connections: [connection, other] });
+  const jobId = 'tjob_wrong_connection';
+  state.jobs.set(jobId, {
+    id: jobId, account_id: ACCOUNT, instance_id: other.instance_id,
+    connection_id: other.id, tool_call_id: 'atcl_preapproved', status: 'running',
+  });
+  const handlers = createTerminalRuntimeHandlers(state.env, {
+    accountId: ACCOUNT, sourceClient: 'agentsam-rc', remoteControl: true,
+  });
+  await assert.rejects(() => handlers['terminal.execute']({
+    tool: { handler_config: { execution_lane: 'local' } },
+    args: { connection_id: connection.id, command: 'pwd', job_id: jobId },
+    context: { accountId: ACCOUNT, toolCallId: 'atcl_preapproved' },
+  }), { code: 'terminal_job_not_claimed' });
+  assert.equal(state.calls.filter((call) => call.kind === 'execute').length, 0);
+});
+
 test('RC routes each lane to its account-owned target and binds the sandbox resource', async () => {
   const vm = {
     ...connection, id: 'conn_development_vm', substrate: 'vm', endpoint_url: 'https://vm.example',
