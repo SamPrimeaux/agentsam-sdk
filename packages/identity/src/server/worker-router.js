@@ -557,7 +557,10 @@ export async function handleIdentityWorkerRequest(request, env, options = {}) {
       return jsonResponse({ ok: false, error: 'account_api_not_supported' }, 501);
     }
     const userId = ctx.user.id;
-    const accountId = ctx.user.default_account_id || userId;
+    // Keep account profile reads and writes on the same account context
+    // exposed by /api/auth/me. The login principal may be an alias, and a
+    // session can select an account other than the principal's default.
+    const accountId = ctx.session?.account_id || ctx.user.default_account_id || userId;
     const currentSessionId = ctx.sessionId || ctx.session?.id || null;
     try {
       if (path === '/api/account' && method === 'GET') {
