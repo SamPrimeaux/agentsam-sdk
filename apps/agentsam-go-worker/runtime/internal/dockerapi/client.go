@@ -67,6 +67,19 @@ type Client struct {
 	http *http.Client
 }
 
+// LocalClient connects to the engine socket used by the machine daemon.
+func LocalClient() (*Client, error) {
+	socket, err := DiscoverSocket()
+	if err != nil {
+		return nil, err
+	}
+	return NewClient(socket), nil
+}
+
+func (c *Client) CloseIdleConnections() {
+	c.http.CloseIdleConnections()
+}
+
 func NewClient(socket string) *Client {
 	return &Client{http: &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
