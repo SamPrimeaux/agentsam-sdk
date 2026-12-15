@@ -67,7 +67,7 @@ export async function runLogin(argv = [], options = {}) {
   let providerFlag = null;
   let hostFlag = '';
   for (const arg of argv) {
-    if (arg === '--iam') providerFlag = 'inneranimalmedia';
+    if (arg === '--iam' || arg === '--service') providerFlag = 'agentsam';
     if (arg === '--google') providerFlag = 'google';
     if (arg === '--github') providerFlag = 'github';
     if (arg === '--cloudflare') providerFlag = 'cloudflare';
