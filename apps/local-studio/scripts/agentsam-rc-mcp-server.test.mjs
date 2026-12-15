@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition, resolveStudioMcpRoutePaths } from '../backend/worker/agentsam-rc-mcp-server.js';
+import { createLocalStudioPluginRuntime } from '../backend/worker/plugin-registry.js';
 import { resolveManifestRouteNamespace } from '../backend/worker/manifest-route-namespace.js';
 import { mintStudioCredential } from '../backend/worker/agentsam-credentials-mint.js';
 import { migrationEngine } from './migration-plan.mjs';
