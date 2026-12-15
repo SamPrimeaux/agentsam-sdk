@@ -4,7 +4,7 @@ import { IdentitySchemaError, IDENTITY_STORE_SCHEMA_VERSION } from '../../contra
 import { toUnixSeconds } from '../../core/account-security.js';
 import { newAccountIdentityId, newAuthUserId, newSessionId, newAuthEventId, nowUnix } from '../cloudflare-d1/ids.js';
 import { createAccountSecurityStore } from '../account-security-store.js';
-import { hasColumn, normalizeRevokeReason } from '../column-support.js';
+import { getColumnInfo, hasColumn, normalizeRevokeReason, timestampForColumn } from '../column-support.js';
 import { DEFAULT_COMPANY_ID, DEFAULT_COMPANY_SLUG, normalizeCompanyRow } from '../../contracts/company.js';
 
 async function runStatements(db, statements) {
@@ -48,53 +48,80 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
     backend: 'iam-compat',
 
     /**
-     * Append-only login/logout/failed-attempt audit trail (auth_event_log).
-     * Never throws — an observability write must not break a real auth flow.
-     * status remains the event outcome only ('ok' | 'failed').
-     * Richer context (session, capabilities, activity, client) goes in metadata_json.
-     * ip/userAgent are hashed (SHA-256) — raw values are never persisted.
+     * Append-only authentication and session lifecycle ledger.
+     * Raw IPs, user agents, and device IDs are never persisted; identifiers are
+     * hashed at the boundary and all auth outcomes use the stable ok|failed set.
      */
     async logAuthEvent({
-      userId,
-      accountId,
-      eventType,
-      status = 'ok',
-      provider,
-      session,
-      capabilities,
-      activity,
-      client,
-      metadata,
-      request,
+      userId, accountId, eventType, status = 'ok', provider,
+      flowId, sessionId, stage, reasonCode, appId, clientId, clientType,
+      deviceIdHash, deviceName, platform, osVersion, appVersion, sdkVersion,
+      authMethod, durationMs, requestId, session, capabilities, activity,
+      client, metadata, request,
     }) {
       try {
         const ip = request?.headers?.get?.('cf-connecting-ip') || request?.headers?.get?.('x-forwarded-for') || '';
         const ua = request?.headers?.get?.('user-agent') || '';
         const [ipHash, uaHash] = await Promise.all([hashValue(ip), hashValue(ua)]);
+        let resolvedAccountId = accountId || null;
+        if (!resolvedAccountId && userId) {
+          if (await hasColumn(db, 'auth_users', 'default_account_id')) {
+            const owner = await db.prepare(
+              `SELECT COALESCE(NULLIF(default_account_id, ''), id) AS account_id FROM auth_users WHERE id = ? LIMIT 1`,
+            ).bind(userId).first();
+            resolvedAccountId = owner?.account_id || null;
+          }
+          resolvedAccountId ||= userId;
+        }
+        const outcome = status === 'ok' ? 'ok' : 'failed';
+        const createdAtInfo = await getColumnInfo(db, 'auth_event_log', 'created_at');
+        const observability = {
+          account_id: resolvedAccountId, flow_id: flowId || null, session_id: sessionId || null,
+          stage: stage || null, reason_code: reasonCode || null, app_id: appId || null,
+          client_id: clientId || null, client_type: clientType || null,
+          device_id_hash: deviceIdHash || null, device_name: deviceName || null,
+          platform: platform || null, os_version: osVersion || null,
+          app_version: appVersion || null, sdk_version: sdkVersion || null,
+          auth_method: authMethod || null,
+          duration_ms: Number.isFinite(Number(durationMs)) ? Math.max(0, Math.floor(Number(durationMs))) : null,
+          request_id: requestId || request?.headers?.get?.('cf-ray') || request?.headers?.get?.('x-request-id') || null,
+        };
         const envelope = {
           ...(metadata && typeof metadata === 'object' ? metadata : {}),
-          ...(accountId ? { accountId } : {}),
-          ...(session ? { session } : {}),
-          ...(capabilities ? { capabilities } : {}),
-          ...(activity ? { activity } : {}),
-          ...(client ? { client } : {}),
+          ...(session ? { session } : {}), ...(capabilities ? { capabilities } : {}),
+          ...(activity ? { activity } : {}), ...(client ? { client } : {}),
+          observability,
         };
+        const entries = [
+          ['id', newAuthEventId()], ['user_id', userId || null], ['event_type', eventType],
+          ['status', outcome], ['provider', provider || null], ['metadata_json', JSON.stringify(envelope)],
+          ['ip_hash', ipHash], ['user_agent_hash', uaHash],
+          ...(createdAtInfo ? [['created_at', timestampForColumn(createdAtInfo, nowUnix())]] : []),
+        ];
+        const optionalEntries = [
+          ['account_id', observability.account_id], ['flow_id', observability.flow_id],
+          ['session_id', observability.session_id], ['stage', observability.stage],
+          ['reason_code', observability.reason_code], ['app_id', observability.app_id],
+          ['client_id', observability.client_id], ['client_type', observability.client_type],
+          ['device_id_hash', observability.device_id_hash], ['device_name', observability.device_name],
+          ['platform', observability.platform], ['os_version', observability.os_version],
+          ['app_version', observability.app_version], ['sdk_version', observability.sdk_version],
+          ['auth_method', observability.auth_method], ['duration_ms', observability.duration_ms],
+          ['request_id', observability.request_id],
+        ];
+        for (const [column, value] of optionalEntries) {
+          if (await hasColumn(db, 'auth_event_log', column)) entries.push([column, value]);
+        }
+        const columns = entries.map(([column]) => column);
         await db.prepare(
-          `INSERT INTO auth_event_log
-           (id, user_id, event_type, status, provider, metadata_json, ip_hash, user_agent_hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(
-          newAuthEventId(),
-          userId || null,
-          eventType,
-          status,
-          provider || null,
-          JSON.stringify(envelope),
-          ipHash,
-          uaHash,
-        ).run();
-      } catch {
-        // Never let audit logging break a real login/OAuth flow.
+          `INSERT INTO auth_event_log (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+        ).bind(...entries.map(([, value]) => value)).run();
+      } catch (error) {
+        // Authentication must remain available, but audit failures must be visible.
+        console.error('auth_event_log_write_failed', {
+          event_type: eventType || null, stage: stage || null,
+          code: error?.code || error?.name || 'unknown',
+        });
       }
     },
 
@@ -253,47 +280,84 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       return id;
     },
 
-    async createSession({ userId, email, provider, providerSubject, displayName, type }) {
+    async createSession({
+      userId, accountId, email, provider, providerSubject, displayName, type, authContext = {},
+    }) {
       const id = newSessionId();
       const ts = nowUnix();
-      const desktop = type === SESSION_TYPES.DESKTOP;
+      const desktop = type === SESSION_TYPES.DESKTOP || authContext.clientType === SESSION_TYPES.DESKTOP;
+      const sessionType = desktop ? SESSION_TYPES.DESKTOP : SESSION_TYPES.BROWSER;
       const expiresAt = ts + (desktop ? SESSION_POLICY.desktop.ttlSeconds : sessionTtlSeconds);
-      // Browser inserts stay column-identical to before (auth_sessions.type defaults
-      // to 'browser'), so this is safe on databases that predate the type column.
-      const columns = ['id', 'user_id', 'email', 'provider', 'provider_subject', 'display_name', 'expires_at', 'created_at', 'last_active_at'];
-      const values = [id, userId, email || null, provider || 'email', providerSubject || null, displayName || null, expiresAt, ts, ts];
-      if (desktop) {
-        columns.push('type');
-        values.push(SESSION_TYPES.DESKTOP);
+      let resolvedAccountId = accountId || null;
+      if (!resolvedAccountId && await hasColumn(db, 'auth_users', 'default_account_id')) {
+        try {
+          const owner = await db.prepare(
+            `SELECT COALESCE(NULLIF(default_account_id, ''), id) AS account_id FROM auth_users WHERE id = ? LIMIT 1`,
+          ).bind(userId).first();
+          resolvedAccountId = owner?.account_id || null;
+        } catch { /* retain the user fallback for older IAM schemas */ }
+      }
+      resolvedAccountId ||= userId || null;
+
+      const createdAtInfo = await getColumnInfo(db, 'auth_sessions', 'created_at');
+      const entries = [
+        ['id', id], ['user_id', userId], ['email', email || null],
+        ['provider', provider || 'email'], ['provider_subject', providerSubject || null],
+        ['display_name', displayName || null], ['expires_at', expiresAt],
+        ...(createdAtInfo ? [['created_at', timestampForColumn(createdAtInfo, ts)]] : []),
+        ['last_active_at', ts], ['type', sessionType],
+        ['account_id', resolvedAccountId], ['auth_flow_id', authContext.flowId || null],
+        ['app_id', authContext.appId || null], ['client_id', authContext.clientId || null],
+        ['device_id_hash', authContext.deviceIdHash || null], ['device_name', authContext.deviceName || null],
+        ['platform', authContext.platform || null], ['os_version', authContext.osVersion || null],
+        ['app_version', authContext.appVersion || null], ['sdk_version', authContext.sdkVersion || null],
+        ['auth_method', authContext.authMethod || 'password'],
+      ];
+      const columns = [];
+      const values = [];
+      for (const [column, value] of entries) {
+        if (['id', 'user_id', 'expires_at', 'created_at'].includes(column) || await hasColumn(db, 'auth_sessions', column)) {
+          columns.push(column);
+          values.push(value);
+        }
       }
       await db.prepare(
-        `INSERT INTO auth_sessions (${columns.join(', ')})
-         VALUES (${columns.map(() => '?').join(', ')})`,
+        `INSERT INTO auth_sessions (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
       ).bind(...values).run();
-      // accounts.last_active_at is the account-level "last seen"; session rows only
-      // carry per-session activity. Non-fatal so a login is never blocked by an audit write.
       try {
-        if (await hasColumn(db, 'accounts', 'last_active_at')) {
-          await db.prepare(`UPDATE accounts SET last_active_at = ? WHERE id = ?`).bind(ts, userId).run();
+        const activityAccountId = resolvedAccountId || userId;
+        if (activityAccountId && await hasColumn(db, 'accounts', 'last_active_at')) {
+          await db.prepare(`UPDATE accounts SET last_active_at = ? WHERE id = ?`).bind(ts, activityAccountId).run();
         }
-      } catch { /* audit-only */ }
+      } catch { /* account activity is secondary to session creation */ }
       return {
-        id,
-        type: desktop ? SESSION_TYPES.DESKTOP : SESSION_TYPES.BROWSER,
-        user_id: userId,
-        email,
-        provider: provider || 'email',
-        provider_subject: providerSubject || null,
-        display_name: displayName || null,
-        expires_at: expiresAt,
-        created_at: ts,
+        id, type: sessionType, user_id: userId, account_id: resolvedAccountId,
+        email, provider: provider || 'email', provider_subject: providerSubject || null,
+        display_name: displayName || null, auth_flow_id: authContext.flowId || null,
+        app_id: authContext.appId || null, client_id: authContext.clientId || null,
+        device_id_hash: authContext.deviceIdHash || null, device_name: authContext.deviceName || null,
+        platform: authContext.platform || null, os_version: authContext.osVersion || null,
+        app_version: authContext.appVersion || null, sdk_version: authContext.sdkVersion || null,
+        auth_method: authContext.authMethod || 'password', expires_at: expiresAt,
+        created_at: ts, last_active_at: ts, verified_at: null,
       };
     },
 
     async getSession(sessionId) {
+      const optionalColumns = [
+        'account_id', 'auth_flow_id', 'app_id', 'client_id', 'device_id_hash', 'device_name',
+        'platform', 'os_version', 'app_version', 'sdk_version', 'auth_method', 'verified_at',
+      ];
+      const availableColumns = [];
+      for (const column of optionalColumns) {
+        if (await hasColumn(db, 'auth_sessions', column)) availableColumns.push(column);
+      }
+      const projection = [
+        'id', 'user_id', 'email', 'provider', 'provider_subject', 'display_name',
+        'expires_at', 'revoked_at', 'created_at', 'last_active_at', 'type', ...availableColumns,
+      ].join(', ');
       const row = await db.prepare(
-        `SELECT id, user_id, email, provider, provider_subject, display_name, expires_at, revoked_at, created_at, last_active_at, type
-         FROM auth_sessions WHERE id = ? LIMIT 1`,
+        `SELECT ${projection} FROM auth_sessions WHERE id = ? LIMIT 1`,
       ).bind(sessionId).first();
       if (!row) return null;
       if (row.revoked_at) return null;
@@ -317,6 +381,45 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       return row;
     },
 
+    async markSessionVerified({ session, user, request }) {
+      try {
+        if (!session?.id) return false;
+        const ts = nowUnix();
+        if (!await hasColumn(db, 'auth_sessions', 'verified_at')) return false;
+        const claimed = await db.prepare(
+          `UPDATE auth_sessions SET verified_at = ?
+           WHERE id = ? AND verified_at IS NULL AND revoked_at IS NULL
+           RETURNING id`,
+        ).bind(ts, session.id).first();
+        if (!claimed?.id) return false;
+        await this.logAuthEvent({
+          userId: user?.id || session.user_id,
+          accountId: session.account_id || user?.default_account_id || null,
+          eventType: 'session.verified',
+          status: 'ok',
+          provider: session.provider,
+          flowId: session.auth_flow_id,
+          sessionId: session.id,
+          stage: 'session_verification',
+          appId: session.app_id,
+          clientId: session.client_id,
+          clientType: session.type,
+          deviceIdHash: session.device_id_hash,
+          deviceName: session.device_name,
+          platform: session.platform,
+          osVersion: session.os_version,
+          appVersion: session.app_version,
+          sdkVersion: session.sdk_version,
+          authMethod: session.auth_method,
+          request,
+        });
+        return true;
+      } catch (error) {
+        console.error('auth_session_verification_audit_failed', { code: error?.code || error?.name || 'unknown' });
+        return false;
+      }
+    },
+
     async revokeSession(sessionId, reason = 'logout') {
       const ts = nowUnix();
       const normalized = normalizeRevokeReason(reason);
@@ -332,7 +435,7 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       return { ok: true, reason: normalized };
     },
 
-    async createOAuthTransaction({ state, provider, codeVerifier, returnTo, redirectTo, appId, ttlSeconds = 600, clientType, nativeChallenge, nativeRedirect }) {
+    async createOAuthTransaction({ state, provider, codeVerifier, returnTo, redirectTo, appId, ttlSeconds = 600, clientType, nativeChallenge, nativeRedirect, flowId, clientId, deviceIdHash, deviceName, platform, osVersion, appVersion, sdkVersion, authMethod }) {
       if (!appId) {
         throw new IdentitySchemaError(
           'OAUTH_TRANSACTION_APP_ID_REQUIRED',
@@ -344,11 +447,30 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
       try {
         const columns = ['state', 'provider', 'code_verifier', 'redirect_to', 'app_id', 'expires_at', 'created_at'];
         const values = [state, provider, codeVerifier, returnTo ?? redirectTo ?? null, appId, expiresAt, ts];
-        // Native columns (migration 0017) are written only for native transactions,
-        // so browser OAuth is unaffected until/unless 0017 is applied.
+        const optionalEntries = [
+          ['client_type', clientType ?? null],
+          ['native_challenge', nativeChallenge ?? null], ['native_redirect', nativeRedirect ?? null],
+          ['flow_id', flowId ?? null], ['client_id', clientId ?? null],
+          ['device_id_hash', deviceIdHash ?? null], ['device_name', deviceName ?? null],
+          ['platform', platform ?? null], ['os_version', osVersion ?? null],
+          ['app_version', appVersion ?? null], ['sdk_version', sdkVersion ?? null],
+          ['auth_method', authMethod ?? 'oauth'],
+        ];
         if (clientType === SESSION_TYPES.DESKTOP) {
-          columns.push('client_type', 'native_challenge', 'native_redirect');
-          values.push(clientType, nativeChallenge ?? null, nativeRedirect ?? null);
+          const nativeColumnsReady = await hasColumn(db, 'identity_oauth_states', 'native_challenge')
+            && await hasColumn(db, 'identity_oauth_states', 'native_redirect');
+          if (!nativeColumnsReady) {
+            throw new IdentitySchemaError(
+              'IDENTITY_SCHEMA_MIGRATION_REQUIRED',
+              'Native OAuth requires identity_oauth_states native challenge columns — apply migration 0017',
+            );
+          }
+        }
+        for (const [column, value] of optionalEntries) {
+          if (await hasColumn(db, 'identity_oauth_states', column)) {
+            columns.push(column);
+            values.push(value);
+          }
         }
         await db.prepare(
           `INSERT INTO identity_oauth_states (${columns.join(', ')})
@@ -402,6 +524,15 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
         client_type: row.client_type ?? null,
         native_challenge: row.native_challenge ?? null,
         native_redirect: row.native_redirect ?? null,
+        flow_id: row.flow_id ?? null,
+        client_id: row.client_id ?? null,
+        device_id_hash: row.device_id_hash ?? null,
+        device_name: row.device_name ?? null,
+        platform: row.platform ?? null,
+        os_version: row.os_version ?? null,
+        app_version: row.app_version ?? null,
+        sdk_version: row.sdk_version ?? null,
+        auth_method: row.auth_method ?? 'oauth',
         expires_at: expiresAt,
         created_at: row.created_at,
       };
@@ -413,21 +544,27 @@ export function createIamCompatIdentityAdapter(db, options = {}) {
     },
 
     /** Single-use desktop session pickup (migration 0017). Only the code's sha256 is stored. */
-    async createNativeHandoff({ handoffHash, sessionId, challenge, ttlSeconds = NATIVE_HANDOFF_TTL_SECONDS }) {
+    async createNativeHandoff({ handoffHash, sessionId, challenge, flowId, ttlSeconds = NATIVE_HANDOFF_TTL_SECONDS }) {
       const ts = nowUnix();
+      const columns = ['handoff_hash', 'session_id', 'challenge', 'expires_at', 'created_at'];
+      const values = [handoffHash, sessionId, challenge, ts + ttlSeconds, ts];
+      if (await hasColumn(db, 'identity_native_handoffs', 'flow_id')) {
+        columns.push('flow_id');
+        values.push(flowId || null);
+      }
       await db.prepare(
-        `INSERT INTO identity_native_handoffs (handoff_hash, session_id, challenge, expires_at, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
-      ).bind(handoffHash, sessionId, challenge, ts + ttlSeconds, ts).run();
+        `INSERT INTO identity_native_handoffs (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+      ).bind(...values).run();
     },
 
     /** Atomically claim an unexpired, unconsumed handoff; null if none. */
     async consumeNativeHandoff(handoffHash) {
       const ts = nowUnix();
+      const flowColumn = await hasColumn(db, 'identity_native_handoffs', 'flow_id') ? ', flow_id' : '';
       const row = await db.prepare(
         `UPDATE identity_native_handoffs SET consumed_at = ?
          WHERE handoff_hash = ? AND consumed_at IS NULL AND expires_at > ?
-         RETURNING session_id, challenge`,
+         RETURNING session_id, challenge${flowColumn}`,
       ).bind(ts, handoffHash, ts).first();
       return row || null;
     },

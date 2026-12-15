@@ -91,11 +91,14 @@ describe('identity portal end to end on clean local SQLite', () => {
     const events = native.prepare('SELECT event_type, status, user_id FROM identity_auth_events ORDER BY created_at, rowid').all();
     assert.deepEqual(
       events.map((e) => `${e.event_type}:${e.status}`),
-      ['signup:ok', 'login:ok', 'login:failed', 'logout:ok'],
+      [
+        'auth.started:ok', 'signup:ok', 'session.delivery.issued:ok',
+        'auth.started:ok', 'login:ok', 'session.delivery.issued:ok',
+        'auth.started:ok', 'login:failed', 'session.verified:ok', 'logout:ok',
+      ],
     );
-    assert.equal(events[0].user_id, user.id);
-    assert.equal(events[1].user_id, user.id);
-    assert.equal(events[3].user_id, user.id);
+    assert.ok(events.filter((event) => event.status === 'ok' && (event.event_type === 'signup' || event.event_type === 'login' || event.event_type === 'logout'))
+      .every((event) => event.user_id === user.id));
   });
 
   it('duplicate signup is rejected and recorded as a failed signup', async () => {

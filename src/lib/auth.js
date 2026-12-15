@@ -5,9 +5,16 @@
  * confidential hosted-web client or ship an IAM client secret.
  */
 import http from 'node:http';
-import { createHash, randomBytes } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { resolveIamIssuer } from '../../packages/identity/src/contracts/auth-config.js';
 import { resolveLocalStudioHostOrigin } from './app-authority.js';
+
+const require = createRequire(import.meta.url);
+const AGENTSAM_SDK_VERSION = String(require('../../package.json').version || 'unknown');
 import { promptToOpenUrl } from './open-url.js';
 import {
   isBrowserSessionExpired,
@@ -327,7 +334,8 @@ export async function createLoopbackCallbackListener(options = {}) {
       // Local Studio native handoff returns a single-use handoff= bound to our PKCE challenge.
       const handoff = clean(requestUrl.searchParams.get('handoff'));
       if (handoff) {
-        settle(null, { handoff, state: returnedState, mode: 'native_handoff' });
+        const flowId = clean(requestUrl.searchParams.get('flow_id'));
+        settle(null, { handoff, state: returnedState, flowId, mode: 'native_handoff' });
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end('<!doctype html><html><body style="font-family:system-ui"><h1>Agent Sam</h1><p>Authentication complete. You can close this tab and return to your terminal.</p></body></html>');
         return;
@@ -403,6 +411,42 @@ function toIsoExpiry(value) {
 }
 
 /**
+ * Stable, random local device identifier for audit correlation. This file stores
+ * no session/token material and is separate from account authentication state.
+ */
+export async function resolveCliDeviceIdentity(options = {}) {
+  if (options.deviceMetadata && typeof options.deviceMetadata === 'object') {
+    return { ...options.deviceMetadata, client_id: 'agentsam-cli' };
+  }
+  const home = options.home || os.homedir();
+  const directory = path.join(home, '.agentsam');
+  const file = path.join(directory, 'device-id');
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  let deviceId = '';
+  try {
+    deviceId = String(await readFile(file, 'utf8')).trim();
+  } catch { /* create below */ }
+  if (!/^[0-9a-f-]{36}$/i.test(deviceId)) {
+    deviceId = randomUUID();
+    try {
+      await writeFile(file, `${deviceId}\n`, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+      deviceId = String(await readFile(file, 'utf8')).trim();
+    }
+  }
+  return {
+    client_id: 'agentsam-cli',
+    device_id: deviceId,
+    device_name: os.hostname().slice(0, 96) || 'AgentSam CLI device',
+    platform: `${process.platform}-${process.arch}`.slice(0, 64),
+    os_version: os.release().slice(0, 64),
+    app_version: AGENTSAM_SDK_VERSION,
+    sdk_version: AGENTSAM_SDK_VERSION,
+  };
+}
+
+/**
  * Sign in through the Local Studio host that owns the app (RFC 8252 loopback +
  * PKCE), using the worker's native handoff. No platform issuer is involved: the
  * host comes from `--host` or the app manifest `hosts[]`.
@@ -434,6 +478,11 @@ export async function authenticateViaLocalStudio(options = {}) {
     start.searchParams.set('client', 'native');
     start.searchParams.set('native_challenge', pkce.challenge);
     start.searchParams.set('native_redirect', nativeRedirect.toString());
+    const deviceMetadata = await resolveCliDeviceIdentity(options);
+    for (const [key, value] of Object.entries(deviceMetadata)) {
+      if (value != null && String(value).trim()) start.searchParams.set(key, String(value));
+    }
+    start.searchParams.set('auth_method', 'oauth');
 
     const label = provider === 'github' ? 'GitHub' : 'Google';
     const promptImpl = options.promptToOpenUrlImpl || promptToOpenUrl;
@@ -449,7 +498,13 @@ export async function authenticateViaLocalStudio(options = {}) {
     const response = await fetchImpl(new URL('/api/oauth/native/exchange', `${hostOrigin}/`).toString(), {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ handoff: callback.handoff, code_verifier: pkce.verifier }),
+      body: JSON.stringify({
+        handoff: callback.handoff,
+        code_verifier: pkce.verifier,
+        flow_id: callback.flowId || null,
+        ...deviceMetadata,
+        auth_method: 'oauth',
+      }),
       signal: options.signal,
     });
     const body = await response.json().catch(() => ({}));

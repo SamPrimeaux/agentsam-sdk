@@ -93,13 +93,22 @@ export function toUnixSeconds(value) {
  */
 export function publicSession(row, currentSessionId) {
   return {
-    id: String(row.id),
-    type: row.type ? String(row.type) : 'browser',
-    provider: row.provider ? String(row.provider) : 'email',
-    createdAt: toUnixSeconds(row.created_at),
-    lastActiveAt: toUnixSeconds(row.last_active_at),
-    expiresAt: toUnixSeconds(row.expires_at),
-    current: Boolean(currentSessionId && String(row.id) === String(currentSessionId)),
+    id: row.id,
+    type: row.type || 'browser',
+    provider: row.provider || null,
+    app_id: row.app_id || null,
+    client_id: row.client_id || null,
+    device_name: row.device_name || null,
+    platform: row.platform || null,
+    os_version: row.os_version || null,
+    app_version: row.app_version || null,
+    sdk_version: row.sdk_version || null,
+    auth_method: row.auth_method || null,
+    created_at: row.created_at || null,
+    last_active_at: row.last_active_at || null,
+    verified_at: row.verified_at || null,
+    expires_at: row.expires_at || null,
+    current: row.id === currentSessionId,
   };
 }
 

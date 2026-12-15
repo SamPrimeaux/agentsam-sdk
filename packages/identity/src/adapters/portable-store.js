@@ -151,45 +151,51 @@ export function createPortableIdentityStore(db, options = {}) {
       return id;
     },
 
-    async createSession({ userId, email, provider, providerSubject, displayName, type }) {
+    async createSession({ userId, accountId, email, provider, providerSubject, displayName, type, authContext = {} }) {
       await ensure();
       const id = newSessionId();
       const ts = nowUnix();
-      const desktop = type === SESSION_TYPES.DESKTOP;
+      const desktop = type === SESSION_TYPES.DESKTOP || authContext.clientType === SESSION_TYPES.DESKTOP;
       const expiresAt = ts + (desktop ? SESSION_POLICY.desktop.ttlSeconds : sessionTtlSeconds);
       const sessionType = desktop ? SESSION_TYPES.DESKTOP : SESSION_TYPES.BROWSER;
+      const resolvedAccountId = accountId || userId;
       await db.prepare(
         `INSERT INTO identity_sessions
-         (id, scope_id, user_id, email, provider, provider_subject, display_name, expires_at, created_at, last_active_at, type)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, scope_id, user_id, email, provider, provider_subject, display_name, expires_at,
+          created_at, last_active_at, type, account_id, auth_flow_id, app_id, client_id,
+          device_id_hash, device_name, platform, os_version, app_version, sdk_version, auth_method)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         id, scopeId, userId, email || null, provider || 'email', providerSubject || null,
-        displayName || null, expiresAt, ts, ts, sessionType,
+        displayName || null, expiresAt, ts, ts, sessionType, resolvedAccountId,
+        authContext.flowId || null, authContext.appId || null, authContext.clientId || null,
+        authContext.deviceIdHash || null, authContext.deviceName || null,
+        authContext.platform || null, authContext.osVersion || null,
+        authContext.appVersion || null, authContext.sdkVersion || null,
+        authContext.authMethod || 'password',
       ).run();
-      // accounts.last_active_at is the account-level "last seen". Non-fatal so a login
-      // is never blocked by an audit write.
       try {
         if (await hasColumn(db, 'accounts', 'last_active_at')) {
-          await db.prepare('UPDATE accounts SET last_active_at = ? WHERE id = ?').bind(ts, userId).run();
+          await db.prepare('UPDATE accounts SET last_active_at = ? WHERE id = ?').bind(ts, resolvedAccountId).run();
         }
-      } catch { /* audit-only */ }
+      } catch { /* account activity is secondary to session creation */ }
       return {
-        id,
-        type: sessionType,
-        user_id: userId,
-        email,
-        provider: provider || 'email',
-        provider_subject: providerSubject || null,
-        display_name: displayName || null,
-        expires_at: expiresAt,
-        created_at: ts,
+        id, type: sessionType, user_id: userId, account_id: resolvedAccountId,
+        email, provider: provider || 'email', provider_subject: providerSubject || null,
+        display_name: displayName || null, auth_flow_id: authContext.flowId || null,
+        app_id: authContext.appId || null, client_id: authContext.clientId || null,
+        device_id_hash: authContext.deviceIdHash || null, device_name: authContext.deviceName || null,
+        platform: authContext.platform || null, os_version: authContext.osVersion || null,
+        app_version: authContext.appVersion || null, sdk_version: authContext.sdkVersion || null,
+        auth_method: authContext.authMethod || 'password', expires_at: expiresAt,
+        created_at: ts, last_active_at: ts, verified_at: null,
       };
     },
 
     async getSession(sessionId) {
       await ensure();
       const row = await db.prepare(
-        `SELECT id, user_id, email, provider, provider_subject, display_name, expires_at, revoked_at, created_at, last_active_at, type
+        `SELECT id, user_id, account_id, email, provider, provider_subject, display_name, expires_at, revoked_at, created_at, last_active_at, type, auth_flow_id, app_id, client_id, device_id_hash, device_name, platform, os_version, app_version, sdk_version, auth_method, verified_at
          FROM identity_sessions WHERE scope_id = ? AND id = ? LIMIT 1`,
       ).bind(scopeId, sessionId).first();
       const now = nowUnix();
@@ -205,6 +211,35 @@ export function createPortableIdentityStore(db, options = {}) {
         row.last_active_at = now;
       }
       return row;
+    },
+
+    async markSessionVerified({ session, user, request }) {
+      try {
+        await ensure();
+        if (!session?.id) return false;
+        const ts = nowUnix();
+        const claimed = await db.prepare(
+          `UPDATE identity_sessions SET verified_at = ?
+           WHERE scope_id = ? AND id = ? AND verified_at IS NULL AND revoked_at IS NULL
+           RETURNING id`,
+        ).bind(ts, scopeId, session.id).first();
+        if (!claimed?.id) return false;
+        await this.logAuthEvent({
+          userId: user?.id || session.user_id,
+          accountId: session.account_id || user?.id || null,
+          eventType: 'session.verified', status: 'ok', provider: session.provider,
+          flowId: session.auth_flow_id, sessionId: session.id, stage: 'session_verification',
+          appId: session.app_id, clientId: session.client_id, clientType: session.type,
+          deviceIdHash: session.device_id_hash, deviceName: session.device_name,
+          platform: session.platform, osVersion: session.os_version,
+          appVersion: session.app_version, sdkVersion: session.sdk_version,
+          authMethod: session.auth_method, request,
+        });
+        return true;
+      } catch (error) {
+        console.error('auth_session_verification_audit_failed', { code: error?.code || error?.name || 'unknown' });
+        return false;
+      }
     },
 
     async revokeSession(sessionId, reason = 'logout') {
@@ -225,7 +260,8 @@ export function createPortableIdentityStore(db, options = {}) {
 
     async createOAuthTransaction({
       state, provider, codeVerifier, returnTo, redirectTo, appId, ttlSeconds = 600,
-      clientType, nativeChallenge, nativeRedirect,
+      clientType, nativeChallenge, nativeRedirect, flowId, clientId, deviceIdHash, deviceName,
+      platform, osVersion, appVersion, sdkVersion, authMethod,
     }) {
       await ensure();
       if (!appId) {
@@ -237,10 +273,16 @@ export function createPortableIdentityStore(db, options = {}) {
       const ts = nowUnix();
       const columns = ['state', 'scope_id', 'provider', 'code_verifier', 'return_to', 'app_id', 'expires_at', 'created_at', 'consumed_at'];
       const values = [state, scopeId, provider, codeVerifier, returnTo ?? redirectTo ?? null, appId, ts + ttlSeconds, ts, null];
-      if (clientType === SESSION_TYPES.DESKTOP) {
-        columns.push('client_type', 'native_challenge', 'native_redirect');
-        values.push(clientType, nativeChallenge ?? null, nativeRedirect ?? null);
+      if (clientType) {
+        columns.push('client_type');
+        values.push(clientType);
       }
+      if (clientType === SESSION_TYPES.DESKTOP) {
+        columns.push('native_challenge', 'native_redirect');
+        values.push(nativeChallenge ?? null, nativeRedirect ?? null);
+      }
+      columns.push('flow_id', 'client_id', 'device_id_hash', 'device_name', 'platform', 'os_version', 'app_version', 'sdk_version', 'auth_method');
+      values.push(flowId ?? null, clientId ?? null, deviceIdHash ?? null, deviceName ?? null, platform ?? null, osVersion ?? null, appVersion ?? null, sdkVersion ?? null, authMethod ?? 'oauth');
       await db.prepare(
         `INSERT INTO identity_oauth_transactions (${columns.join(', ')})
          VALUES (${columns.map(() => '?').join(', ')})`,
@@ -260,7 +302,8 @@ export function createPortableIdentityStore(db, options = {}) {
       await ensure();
       const row = await db.prepare(
         `SELECT state, provider, code_verifier, return_to, app_id, expires_at, created_at, consumed_at,
-                client_type, native_challenge, native_redirect
+                client_type, native_challenge, native_redirect, flow_id, client_id, device_id_hash, device_name,
+                platform, os_version, app_version, sdk_version, auth_method
          FROM identity_oauth_transactions WHERE scope_id = ? AND state = ? LIMIT 1`,
       ).bind(scopeId, state).first();
       if (!row) return null;
@@ -287,6 +330,11 @@ export function createPortableIdentityStore(db, options = {}) {
         client_type: row.client_type ?? null,
         native_challenge: row.native_challenge ?? null,
         native_redirect: row.native_redirect ?? null,
+        flow_id: row.flow_id ?? null, client_id: row.client_id ?? null,
+        device_id_hash: row.device_id_hash ?? null, device_name: row.device_name ?? null,
+        platform: row.platform ?? null, os_version: row.os_version ?? null,
+        app_version: row.app_version ?? null, sdk_version: row.sdk_version ?? null,
+        auth_method: row.auth_method ?? 'oauth',
         expires_at: row.expires_at,
         created_at: row.created_at,
         consumed_at: ts,
@@ -300,7 +348,10 @@ export function createPortableIdentityStore(db, options = {}) {
 
     async logAuthEvent({
       userId, accountId, eventType, status = 'ok', provider,
-      session, capabilities, activity, client, metadata, request,
+      flowId, sessionId, stage, reasonCode, appId, clientId, clientType,
+      deviceIdHash, deviceName, platform, osVersion, appVersion, sdkVersion,
+      authMethod, durationMs, requestId, session, capabilities, activity,
+      client, metadata, request,
     }) {
       try {
         await ensure();
@@ -309,22 +360,31 @@ export function createPortableIdentityStore(db, options = {}) {
         const [ipHash, uaHash] = await Promise.all([hashValue(ip), hashValue(ua)]);
         const envelope = {
           ...(metadata && typeof metadata === 'object' ? metadata : {}),
-          ...(accountId ? { accountId } : {}),
-          ...(session ? { session } : {}),
-          ...(capabilities ? { capabilities } : {}),
-          ...(activity ? { activity } : {}),
-          ...(client ? { client } : {}),
+          ...(session ? { session } : {}), ...(capabilities ? { capabilities } : {}),
+          ...(activity ? { activity } : {}), ...(client ? { client } : {}),
         };
         await db.prepare(
           `INSERT INTO identity_auth_events
-           (id, scope_id, user_id, event_type, status, provider, metadata_json, ip_hash, user_agent_hash, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, scope_id, account_id, user_id, event_type, status, provider, flow_id, session_id,
+            stage, reason_code, app_id, client_id, client_type, device_id_hash, device_name,
+            platform, os_version, app_version, sdk_version, auth_method, duration_ms,
+            request_id, metadata_json, ip_hash, user_agent_hash, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
-          newAuthEventId(), scopeId, userId || null, eventType, status, provider || null,
+          newAuthEventId(), scopeId, accountId || userId || null, userId || null,
+          eventType, status === 'ok' ? 'ok' : 'failed', provider || null, flowId || null,
+          sessionId || null, stage || null, reasonCode || null, appId || null, clientId || null,
+          clientType || null, deviceIdHash || null, deviceName || null, platform || null,
+          osVersion || null, appVersion || null, sdkVersion || null, authMethod || null,
+          Number.isFinite(Number(durationMs)) ? Math.max(0, Math.floor(Number(durationMs))) : null,
+          requestId || request?.headers?.get?.('cf-ray') || request?.headers?.get?.('x-request-id') || null,
           JSON.stringify(envelope), ipHash, uaHash, nowUnix(),
         ).run();
-      } catch {
-        /* never break auth on audit failure */
+      } catch (error) {
+        console.error('auth_event_log_write_failed', {
+          event_type: eventType || null, stage: stage || null,
+          code: error?.code || error?.name || 'unknown',
+        });
       }
     },
 
@@ -347,7 +407,7 @@ export function createPortableIdentityStore(db, options = {}) {
       };
     },
 
-    async createNativeHandoff({ handoffHash, sessionId, challenge, ttlSeconds = NATIVE_HANDOFF_TTL_SECONDS }) {
+    async createNativeHandoff({ handoffHash, sessionId, challenge, flowId, ttlSeconds = NATIVE_HANDOFF_TTL_SECONDS }) {
       await ensure();
       const ts = nowUnix();
       await db.prepare(
@@ -362,7 +422,7 @@ export function createPortableIdentityStore(db, options = {}) {
       const row = await db.prepare(
         `UPDATE identity_native_handoffs SET consumed_at = ?
          WHERE scope_id = ? AND handoff_hash = ? AND consumed_at IS NULL AND expires_at > ?
-         RETURNING session_id, challenge`,
+         RETURNING session_id, challenge, flow_id`,
       ).bind(ts, scopeId, handoffHash, ts).first();
       return row || null;
     },

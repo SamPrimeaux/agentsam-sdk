@@ -14,7 +14,7 @@ const b64u = (buf) => buf.toString('base64').replace(/=/g, '').replace(/\+/g, '-
 /** A stand-in Local Studio host speaking the real native-handoff contract. */
 async function fakeStudio() {
   const handoffs = new Map();
-  const seen = { startUrl: null, bearerOnMe: null };
+  const seen = { startUrl: null, bearerOnMe: null, exchangeBody: null };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/api/oauth/google/start') {
@@ -23,11 +23,13 @@ async function fakeStudio() {
       const code = 'handoff-' + handoffs.size;
       handoffs.set(code, url.searchParams.get('native_challenge'));
       redirect.searchParams.set('handoff', code);
+      redirect.searchParams.set('flow_id', 'af_fixture_flow');
       res.writeHead(302, { location: redirect.toString() }); return res.end();
     }
     if (url.pathname === '/api/oauth/native/exchange' && req.method === 'POST') {
       let raw = ''; for await (const c of req) raw += c;
       const { handoff, code_verifier } = JSON.parse(raw);
+      seen.exchangeBody = JSON.parse(raw);
       const challenge = handoffs.get(handoff); handoffs.delete(handoff);
       const ok = challenge && b64u(createHash('sha256').update(code_verifier, 'ascii').digest()) === challenge;
       res.writeHead(ok ? 200 : 400, { 'content-type': 'application/json' });
@@ -60,6 +62,17 @@ test('agentsam login uses the Local Studio native handoff and preserves the host
     assert.equal(session.access_token, null);
     assert.equal(session.host_origin, studio.origin);
     assert.equal(studio.seen.startUrl.searchParams.get('client'), 'native');
+    assert.equal(studio.seen.startUrl.searchParams.get('client_id'), 'agentsam-cli');
+    assert.match(studio.seen.startUrl.searchParams.get('device_id'), /^[0-9a-f-]{36}$/i);
+    assert.ok(studio.seen.startUrl.searchParams.get('device_name'));
+    assert.ok(studio.seen.startUrl.searchParams.get('platform'));
+    assert.ok(studio.seen.startUrl.searchParams.get('os_version'));
+    assert.ok(studio.seen.startUrl.searchParams.get('app_version'));
+    assert.equal(studio.seen.startUrl.searchParams.get('sdk_version'), studio.seen.startUrl.searchParams.get('app_version'));
+    assert.equal(studio.seen.startUrl.searchParams.get('auth_method'), 'oauth');
+    assert.equal(studio.seen.exchangeBody.flow_id, 'af_fixture_flow');
+    assert.equal(studio.seen.exchangeBody.client_id, 'agentsam-cli');
+    assert.equal(studio.seen.exchangeBody.device_id, studio.seen.startUrl.searchParams.get('device_id'));
     assert.match(studio.seen.startUrl.searchParams.get('native_redirect'), /^http:\/\/127\.0\.0\.1:\d+\//);
     assert.equal(readAccountSession({ home }).host_origin, studio.origin);
 
