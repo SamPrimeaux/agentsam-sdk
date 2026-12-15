@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { MousePointer2, ArrowUp } from 'lucide-react';
 import { AgentComposer, MiniAgentSam, type AnnotationSelection } from '@inneranimalmedia/agentsam-workbench/agent';
+import { resolveAnnotationScope } from '@inneranimalmedia/agentsam-workbench/agent/annotation-selection';
 import '@inneranimalmedia/agentsam-workbench/agent/mini-agentsam.css';
 import { useWorkStore, type ComposerAttachment } from '@/lib/work/store';
 import { useCurrentUserState } from '@/lib/auth/use-current-user';
@@ -21,25 +22,21 @@ export type DesignWorkspacePromptRequest = {
   error?: string;
 };
 
-export function AnnotationToggle({className="", label="Annotate page"}:{className?:string; label?:string}={}) {
+export function AnnotationToggle({className="", label="Annotate page", scopeId="side-stage"}:{className?:string; label?:string; scopeId?:string}={}) {
   const [active, setActive] = useState(false);
   useEffect(() => {
     const update = (event: Event) => setActive(Boolean((event as CustomEvent<{ selecting: boolean }>).detail?.selecting));
     window.addEventListener('agentsam:annotation-state', update);
     return () => window.removeEventListener('agentsam:annotation-state', update);
   }, []);
-  return <IconAction type="button" className={`as-nav-button as-side-stage-annotation ${className}`.trim()} data-annotation-control="" data-active={active ? 'true' : 'false'} aria-pressed={active} label={active ? 'Stop annotating' : label} hint={active ? 'Stop annotating (Esc)' : 'Select an element to annotate'} onClick={() => window.dispatchEvent(new Event('agentsam:annotate'))}><MousePointer2 size={18} /></IconAction>;
+  return <IconAction type="button" className={`as-nav-button as-side-stage-annotation ${className}`.trim()} data-annotation-control="" data-active={active ? 'true' : 'false'} aria-pressed={active} label={active ? 'Stop annotating' : label} hint={active ? 'Stop annotating (Esc)' : 'Select an element to annotate'} onClick={() => window.dispatchEvent(new CustomEvent('agentsam:annotate', { detail: { scopeId } }))}><MousePointer2 size={18} /></IconAction>;
 }
 export const REVEAL_CANVAS_CHAT = 'agentsam:reveal-canvas-chat';
 
-function annotationScope() {
-  const visible = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector))
-    .find(element => element.getClientRects().length > 0);
-  return visible('[data-specialty-canvas]') || visible('[data-agentsam-annotation-scope]') || null;
-}
-
 export function AnnotationHelper() {
   const [selecting, setSelecting] = useState(false);
+  const activeScopeId = useRef('side-stage');
+  const annotationScope = useCallback(() => resolveAnnotationScope(document, activeScopeId.current), []);
   const [miniAttachments, setMiniAttachments] = useState<ComposerAttachment[]>([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [uploadError, setUploadError] = useState('');
@@ -77,7 +74,15 @@ export function AnnotationHelper() {
     setMiniAttachments(items => { items.forEach(item => { if (item.previewUrl) URL.revokeObjectURL(item.previewUrl); }); return []; });
     setUploadError('');
   }, [selecting]);
-  useEffect(() => { const toggle = () => setSelecting((value) => !value); window.addEventListener('agentsam:annotate', toggle); return () => window.removeEventListener('agentsam:annotate', toggle); }, []);
+  useEffect(() => {
+    const toggle = (event: Event) => {
+      const requestedScopeId = (event as CustomEvent<{ scopeId?: string }>).detail?.scopeId;
+      if (requestedScopeId) activeScopeId.current = requestedScopeId;
+      setSelecting((value) => !value);
+    };
+    window.addEventListener('agentsam:annotate', toggle);
+    return () => window.removeEventListener('agentsam:annotate', toggle);
+  }, []);
   useEffect(() => { window.dispatchEvent(new CustomEvent('agentsam:annotation-state', { detail: { selecting } })); }, [selecting]);
   const activeMode = useWorkStore.getState().runModes[useWorkStore.getState().activeChatId] ?? 'agent';
   return <>

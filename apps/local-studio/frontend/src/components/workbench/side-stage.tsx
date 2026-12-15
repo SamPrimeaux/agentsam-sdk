@@ -428,7 +428,7 @@ export function SideStage({ visible = true, workFocused = false, onFocusToggle, 
         ><ExternalLink className="size-4" /></IconAction>}
       </div>
 
-      <div className="min-h-0 flex-1" data-agentsam-annotation-scope="" data-side-stage-kind={showingPrimaryChat || showingCodeChat ? "primary-chat" : tab?.kind || "newtab"}>
+      <div className="min-h-0 flex-1" data-agentsam-annotation-scope="" data-annotation-scope-id="side-stage" data-side-stage-kind={showingPrimaryChat || showingCodeChat ? "primary-chat" : tab?.kind || "newtab"}>
         {showingPrimaryChat && primaryChat ? primaryChat : <>
         {showingCodeChat && codeChat && codeSessionId ? <div className="flex h-full min-h-0 flex-col" data-code-primary-chat="true">
           <div className="min-h-0 flex-1 overflow-y-auto"><MessageList messages={codeChat.messages} chatId={codeSessionId} streaming={codeStreaming} /></div>

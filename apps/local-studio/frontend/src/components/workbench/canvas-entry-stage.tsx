@@ -399,7 +399,7 @@ function IndependentCanvas({tab,openSources=false}:{tab:SideTab;openSources?:boo
    <button className="cv-toolbar-button cv-secondary-command" onClick={async()=>{const savedCanvas=await save();if(savedCanvas)setShowCms(true);}}>Use in CMS</button>
    <button className="cv-primary" disabled={!dirty||saving} onClick={()=>void save()}>{saving?"Saving…":dirty?<><Save size={13}/> Save</>:<><Check size={13}/> Saved</>}</button>
  </>;
- return <div className="cv-root" data-agentsam-annotation-scope="">
+ return <div className="cv-root" data-agentsam-annotation-scope="" data-annotation-scope-id="design-canvas">
   <DesignWorkspaceFrame snapshot={snapshot} className="cv-workspace" commands={commands}
    explorer={layers&&!preview?<CanvasLayers document={document} selected={selection} boardId={boardId} onSelect={select} onAdd={addBoard} onComponent={insertComponent}/>:undefined}
    inspector={properties&&!preview?<CanvasInspector document={document} selected={selection} boardId={boardId} onNode={patch=>changeNode(selection,patch)} onBoard={patch=>{const next=copy(document),board=next.artboards.find(b=>b.id===boardId);if(board){Object.assign(board,patch);change(next);}}} onDocument={change} onRemove={()=>{change(removeNode(document,selection));setSelection("");}} onDuplicate={duplicate} onComponent={makeComponent} events={events} run={run} onRetry={retryRun} onCancel={()=>void cancelRun()}/>:undefined}
@@ -408,7 +408,7 @@ function IndependentCanvas({tab,openSources=false}:{tab:SideTab;openSources?:boo
    <div className="cv-stage-toolbar" role="toolbar" aria-label="Canvas tools">
     <IconAction className={tool==="select"?"active":""} label="Select tool" hint="Select (V)" onClick={()=>setTool("select")}><MousePointer2 size={16}/></IconAction>
     <IconAction className={tool==="pan"?"active":""} label="Pan tool" hint="Pan (H)" onClick={()=>setTool("pan")}><Hand size={16}/></IconAction>
-    {location.pathname.replace(/\/+$/, "")==="/admin/canvas"&&<AnnotationToggle className="cv-icon-button"/>}
+    {location.pathname.replace(/\/+$/, "")==="/admin/canvas"&&<AnnotationToggle scopeId="design-canvas" className="cv-icon-button"/>}
     {!preview&&<><span/><div className="cv-insert-menu"><IconAction label="Insert element" hint="Insert element" disabled={!boardId} onClick={()=>setInsertOpen(v=>!v)}><Plus size={16}/><ChevronDown size={10}/></IconAction>{insertOpen&&<div className="cv-popover">{(["frame","text","button","image","input","link"] as const).map(type=><button key={type} onClick={()=>insert(type)}>{type[0].toUpperCase()+type.slice(1)}</button>)}</div>}</div><IconAction label="Add artboard" hint="Add artboard" onClick={addBoard}><Frame size={16}/></IconAction></>}
     <span/><IconAction label="Zoom out" onClick={()=>setZoom(z=>Math.max(.08,z/1.2))}><ZoomOut size={15}/></IconAction><button className="cv-zoom-value" title="Fit artboards (1)" onClick={()=>setFitToken(n=>n+1)}>{Math.round(zoom*100)}%</button><IconAction label="Zoom in" onClick={()=>setZoom(z=>Math.min(3,z*1.2))}><ZoomIn size={15}/></IconAction>
     {preview&&<select aria-label="Preview width" value={previewWidth} onChange={e=>setPreviewWidth(Number(e.target.value))}><option value={0}>Desktop</option><option value={768}>Tablet · 768</option><option value={390}>Phone · 390</option></select>}
