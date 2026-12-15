@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { handleAgentSamRcMcpServer, ensureAgentSamRcMcpDefinition, resolveStudioMcpRoutePaths } from '../backend/worker/agentsam-rc-mcp-server.js';
+import { createLocalStudioPluginRuntime } from '../backend/worker/plugin-registry.js';
 import { resolveManifestRouteNamespace } from '../backend/worker/manifest-route-namespace.js';
 import { mintStudioCredential } from '../backend/worker/agentsam-credentials-mint.js';
 import { migrationEngine } from './migration-plan.mjs';
@@ -621,6 +622,68 @@ test('OAuth consent derives selectable permissions from the active capability re
   assert.ok(grant.scope.split(' ').includes(WRITE_SCOPE));
   const list = await (await rpc(env, ctx, grant.access_token, 'tools/list', {})).json();
   assert.ok(list.result.tools.some((tool) => tool.name === 'agentsam.test.write'));
+});
+
+test('global RC tools execute their registered internal handlers instead of recursing through remote MCP', async () => {
+  const { sqlite, env } = fixture();
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1431_agentsam_terminal_runtime_registry.sql', import.meta.url), 'utf8'));
+  sqlite.exec(readFileSync(new URL('../backend/migrations/1452_agentsam_rc_machine_tools.sql', import.meta.url), 'utf8'));
+
+  const pluginId = sqlite.prepare('SELECT id FROM agentsam_plugins WHERE plugin_key=?').get(MCP_PLUGIN_KEY).id;
+  sqlite.prepare(`UPDATE agentsam_plugin_installations
+    SET enabled=1,setup_status='connected'
+    WHERE account_id=? AND plugin_id=? AND instance_key='catalog-v1'`).run(A, pluginId);
+
+  const registered = sqlite.prepare(`SELECT account_id,dispatch_target,handler_key,handler_config
+    FROM agentsam_tools WHERE tool_key='agentsam.rc.machines.list'`).get();
+  assert.equal(registered.account_id, null);
+  assert.equal(registered.dispatch_target, 'internal');
+  assert.equal(registered.handler_key, 'terminal.machine.list');
+  assert.equal(registered.handler_config, '{}');
+
+  let handlerCalls = 0;
+  const ctx = ctxFor(A, {
+    handlers: {
+      ...handlers,
+      'terminal.machine.list': async ({ context }) => {
+        handlerCalls += 1;
+        return { account_id: context.accountId, machines: [] };
+      },
+    },
+    mcpFetch: async () => {
+      throw new Error('global RC tools must not be sent back through the remote MCP client');
+    },
+  });
+
+  const { net, client_id, query, verifier } = await authorizeAndExchange(env, ctx, { scopes: DEFAULT_READ_SCOPES });
+  const allow = await net(ORIGIN + ROUTES.authorize, {
+    method: 'POST',
+    headers: { origin: ORIGIN, 'content-type': 'application/x-www-form-urlencoded' },
+    body: allowForm(query, DEFAULT_READ_SCOPES),
+  });
+  assert.equal(allow.status, 302);
+  const code = new URL(allow.headers.get('location')).searchParams.get('code');
+  const tokenResponse = await exchangeAuthorizationCode(net, client_id, code, verifier);
+  assert.equal(tokenResponse.status, 200);
+  const token = await tokenResponse.json();
+
+  const list = await (await rpc(env, ctx, token.access_token, 'tools/list', {})).json();
+  assert.ok(list.result.tools.some((tool) => tool.name === 'agentsam.rc.machines.list'));
+
+  const called = await (await rpc(env, ctx, token.access_token, 'tools/call', {
+    name: 'agentsam.rc.machines.list',
+    arguments: {},
+  })).json();
+  assert.deepEqual(called.result.structuredContent, { account_id: A, machines: [] });
+  assert.equal(handlerCalls, 1);
+  const health = sqlite.prepare(`SELECT check_kind,check_source,status FROM agentsam_plugin_health_checks
+    WHERE plugin_id=? AND account_id=? ORDER BY started_at DESC LIMIT 1`).get(pluginId, A);
+  assert.deepEqual({ ...health }, {
+    check_kind: 'tool_execution',
+    check_source: 'tool_call',
+    status: 'healthy',
+  });
+  sqlite.close();
 });
 
 test('manifest-defined legacy OAuth aliases continue to serve the canonical handlers', async () => {

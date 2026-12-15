@@ -14,16 +14,23 @@ const DISPATCH_TARGET_BY_TRANSPORT = Object.freeze({
 });
 
 /** Resolve an explicit per-tool lane override, otherwise derive it from the
- * owning plugin's transport. The legacy D1 default `internal` is treated as
- * absent for plugin-owned rows unless handler_config explicitly overrides it.
+ * owning plugin's transport. Account-installed remote plugin tools inherit
+ * their transport when `internal` is only the legacy default. Global registry
+ * tools retain their explicit internal handler lane.
  */
 export function resolvePluginDispatchTarget(tool = {}) {
   const configOverride = clean(tool.handler_config?.dispatch_target_override);
   const storedTarget = clean(tool.dispatch_target);
   const transport = clean(tool.plugin_transport || tool.transport);
   const hasPluginTransport = Boolean(clean(tool.plugin_key) && transport);
+  // Global registry tools are implemented by AgentSam's registered internal
+  // handlers even when their owning plugin uses a remote transport for OAuth
+  // or catalog discovery. Only account-installed plugin tools inherit their
+  // transport's dispatcher when "internal" is the legacy default.
+  const isGlobalRegistryTool = tool.account_id === null || tool.is_global === true || Number(tool.is_global) === 1;
+  const ignoreLegacyInternal = storedTarget === 'internal' && hasPluginTransport && !isGlobalRegistryTool;
   const override = configOverride || (
-    storedTarget && !(storedTarget === 'internal' && hasPluginTransport) ? storedTarget : ''
+    storedTarget && !ignoreLegacyInternal ? storedTarget : ''
   );
   if (override) return override;
   if (DISPATCH_TARGET_BY_TRANSPORT[transport]) return DISPATCH_TARGET_BY_TRANSPORT[transport];

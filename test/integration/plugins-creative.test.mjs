@@ -52,9 +52,17 @@ test('public plugin dependencies remain optional and module selection is explici
 });
 
 
-test('plugin transport supplies the default dispatcher and explicit tool lanes override it',()=>{
- assert.equal(resolvePluginDispatchTarget({plugin_key:'remote',plugin_transport:'remote_jsonrpc',dispatch_target:'internal'}),'mcp');
- assert.equal(resolvePluginDispatchTarget({plugin_key:'native',plugin_transport:'native',dispatch_target:'internal'}),'native');
+test('plugin transport supplies the default dispatcher only for account-installed remote tools',()=>{
+ assert.equal(resolvePluginDispatchTarget({
+  plugin_key:'remote',plugin_transport:'remote_jsonrpc',dispatch_target:'internal',account_id:'acct_a',
+ }),'mcp');
+ assert.equal(resolvePluginDispatchTarget({
+  plugin_key:'agentsam-rc',plugin_transport:'remote_jsonrpc',dispatch_target:'internal',account_id:null,is_global:1,
+ }),'internal');
+ assert.equal(resolvePluginDispatchTarget({
+  plugin_key:'github',plugin_transport:'http_rest',dispatch_target:'internal',account_id:null,is_global:1,
+ }),'internal');
+ assert.equal(resolvePluginDispatchTarget({plugin_key:'native',plugin_transport:'native',dispatch_target:'internal',account_id:'acct_a'}),'native');
  assert.equal(resolvePluginDispatchTarget({plugin_key:'cf',plugin_transport:'iam_mcp_catalog',dispatch_target:'codemode'}),'codemode');
  assert.equal(resolvePluginDispatchTarget({plugin_key:'native',plugin_transport:'native',handler_config:{dispatch_target_override:'internal'}}),'internal');
 });
