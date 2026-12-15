@@ -1113,33 +1113,7 @@ export async function dispatchShellLine(line, state = {}) {
   state.projectRoot ||= findCliProjectRoot(state.cwd);
   if (!tokens.length) return { handled: true, exit: false, cwd: state.cwd };
 
-  // Strip a leading "agentsam" prefix if present -- it should never change
-  // whether the rest of the line resolves, only whether it was typed at all.
-  if (tokens[0].toLowerCase() === 'agentsam') {
-    tokens = tokens.slice(1);
-    if (!tokens.length) tokens = ['help'];
-  }
-
-  // Recognized short verbs (with or without a stripped "agentsam" prefix)
-  // become their slash command. Anything unrecognized -- typo, a host-CLI-only
-  // verb like "merkle" typed here, whatever -- is left as plain text and
-  // falls through to the natural-language model turn below. There is no
-  // path left that hard-errors on an unrecognized word; "unknown command"
-  // only fires for input that explicitly starts with "/".
-  if (!tokens[0].startsWith('/')) {
-    const bare = tokens[0].toLowerCase();
-    const commonVerbs = [
-      'help', 'exit', 'quit', 'clear', 'status', 'models', 'model',
-      'whoami', 'cf', 'cloudflare', 'db', 'tunnel', 'connections', 'rc',
-      'connect', 'usage', 'session', 'providers', 'credentials', 'cheatsheet',
-      'settings', 'logs', 'hooks', 'hook',
-      'git', 'diff', 'pwd', 'cd', 'fast', 'flex', 'standard', 'reasoning',
-    ];
-    if (commonVerbs.includes(bare)) {
-      tokens[0] = bare === 'cheatsheet' ? '/cheat-sheet' : `/${bare}`;
-    }
-    if (bare === 'cheat-sheet') tokens[0] = '/cheat-sheet';
-  }
+  tokens = normalizeShellCommandTokens(tokens);
 
   const [command, ...args] = tokens;
   try {
