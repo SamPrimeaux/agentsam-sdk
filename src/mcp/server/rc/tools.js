@@ -70,6 +70,7 @@ export function createRcToolRegistrar({ runtime, governor = null }) {
     const path = z.string().min(1).max(4096).describe('Path on that machine. "~" is its home directory; relative paths resolve from home.');
 
     async function onMachine(connection_id, operation, input) {
+      if (governor) return governor.fsOp({ principal, mcpName: FS_MCP_NAME[operation], operation, connection_id, input });
       if (!account()) return fail('account_required');
       try {
         const rows = await runtime.list({ accountId: account() });
