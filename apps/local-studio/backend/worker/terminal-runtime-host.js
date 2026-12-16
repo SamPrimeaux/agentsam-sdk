@@ -662,13 +662,37 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
   const connectionId = clean(input.connection_id || input.connectionId) || null;
   const payload = input.input && typeof input.input === 'object' && !Array.isArray(input.input) ? input.input : {};
   const client = await runtimeClient(env, owner);
-  return client.invoke({
+  const result = await client.invoke({
     accountId: owner,
     lane,
     connectionId,
     operation,
     input: payload,
   });
+
+  // A successful PTY-session handshake is the canonical runtime verification
+  // used by both the device panel and the execution-provider projection. Store
+  // that evidence on the account-owned connection so separate UI surfaces do
+  // not invent conflicting local-only "verified" states.
+  if (operation === 'terminal.sessions.list'
+      && connectionId
+      && result?.connection_id === connectionId
+      && result?.runtime_adapter === 'agentsamd') {
+    const checkedAt = Math.floor(Date.now() / 1000);
+    const written = await env.DB.prepare(`
+      UPDATE terminal_connections
+         SET health_status = 'healthy',
+             health_checked_at = ?,
+             health_error = NULL,
+             updated_at = ?
+       WHERE account_id = ?
+         AND id = ?
+         AND is_active = 1
+         AND runtime_adapter = 'agentsamd'
+    `).bind(checkedAt, checkedAt, owner, connectionId).run();
+    if (!(written?.meta?.changes > 0)) throw fail('runtime_connection_not_found');
+  }
+  return result;
 }
 
 export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, sourceClient, remoteControl = false } = {}) {
