@@ -1,4 +1,4 @@
-const REQUIRED_COLUMNS = ["id", "account_id", "site_id", "handle", "title", "items_json", "status", "metadata_json", "created_at", "updated_at"];
+export * from "@inneranimalmedia/agentsam-cms/navigation-menus";
 
 function rowsOf(result) { return Array.isArray(result) ? result : result?.results || []; }
 async function all(db, sql, ...params) { return rowsOf(await db.prepare(sql).bind(...params).all()); }
