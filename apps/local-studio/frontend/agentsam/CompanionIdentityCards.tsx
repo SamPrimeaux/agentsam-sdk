@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Heart, Pencil, Pin, X } from 'lucide-react';
+import { Archive, Heart, Pencil, Pin, Plus, X } from 'lucide-react';
 import { AgentInstructionsEditor } from '@inneranimalmedia/agentsam-settings/frontend';
 
 /**
@@ -11,10 +11,10 @@ import { AgentInstructionsEditor } from '@inneranimalmedia/agentsam-settings/fro
  * shared fullscreen document editor. IDENTITY holds who AgentSam is —
  * name, character, vibe, emoji — as plain markdown fields.
  *
- * MEMORY is a read-only view over agentsam_memory. The canonical writer is
- * the hosted memory commit path, which owns revision and content hashing;
- * editing here waits for that wiring rather than desyncing it. Confidential
- * and secret records are withheld by the endpoint and never render here.
+ * MEMORY is an editable view over agentsam_memory through the in-repo
+ * commit path (specified hash algorithm, revision + outbox faithful).
+ * Confidential and secret records are withheld by the endpoint and never
+ * render or edit here.
  */
 
 type RuleRecord = {
@@ -39,6 +39,7 @@ type MemoryRecord = {
   importance: number | null;
   pinned: boolean;
   tags: string[];
+  sensitivity: string;
   revision: number;
   source: string | null;
   createdAt: number | null;
@@ -47,6 +48,7 @@ type MemoryRecord = {
 
 type MemoryState = {
   available: boolean;
+  writable: boolean;
   memories: MemoryRecord[];
   withheldCount: number;
 };
@@ -111,6 +113,7 @@ export function CompanionIdentityCards() {
     if (memoryResult.status === 'fulfilled' && memoryResult.value.data.ok) {
       setMemory({
         available: memoryResult.value.data.available === true,
+        writable: memoryResult.value.data.writable === true,
         memories: memoryResult.value.data.memories ?? [],
         withheldCount: memoryResult.value.data.withheldCount ?? 0,
       });
@@ -172,6 +175,96 @@ export function CompanionIdentityCards() {
       setSaving(false);
     }
   };
+
+  type MemoryDraft = {
+    id: string | null;
+    key: string;
+    type: string;
+    title: string;
+    content: string;
+    summary: string;
+    importance: number;
+    tags: string;
+    pinned: boolean;
+    sensitivity: string;
+  };
+  const [memoryDraft, setMemoryDraft] = useState<MemoryDraft | null>(null);
+  const [memorySaving, setMemorySaving] = useState(false);
+  const [memoryError, setMemoryError] = useState<string | null>(null);
+
+  const openMemoryCreate = () => {
+    setMemoryError(null);
+    setMemoryDraft({
+      id: null, key: 'fact:general:', type: 'fact', title: '', content: '',
+      summary: '', importance: 5, tags: '', pinned: false, sensitivity: 'normal',
+    });
+  };
+  const openMemoryEdit = (record: MemoryRecord) => {
+    setMemoryError(null);
+    setMemoryDraft({
+      id: record.id, key: record.key, type: record.type,
+      title: record.title ?? '', content: record.content,
+      summary: record.summary ?? '', importance: record.importance ?? 5,
+      tags: record.tags.join(', '), pinned: record.pinned,
+      sensitivity: record.sensitivity || 'normal',
+    });
+  };
+  const saveMemory = async () => {
+    if (!memoryDraft) return;
+    if (!/^[a-z][a-z0-9_-]*:[a-z0-9_-]+:[a-z0-9_-]+$/i.test(memoryDraft.key.trim())) {
+      setMemoryError('Give this record a key like fact:general:city — type, area, and name.');
+      return;
+    }
+    if (!memoryDraft.content.trim()) {
+      setMemoryError('Write what AgentSam should remember before saving.');
+      return;
+    }
+    setMemorySaving(true);
+    setMemoryError(null);
+    const body = {
+      key: memoryDraft.key.trim().toLowerCase(),
+      type: memoryDraft.type,
+      title: memoryDraft.title.trim() || null,
+      content: memoryDraft.content.trim(),
+      summary: memoryDraft.summary.trim() || null,
+      importance: memoryDraft.importance,
+      tags: memoryDraft.tags.split(',').map(tag => tag.trim()).filter(Boolean),
+      pinned: memoryDraft.pinned,
+      sensitivity: memoryDraft.sensitivity,
+      idempotencyKey: `panel_${memoryDraft.id ?? memoryDraft.key.trim().toLowerCase()}_${Date.now()}`,
+    };
+    try {
+      const result = memoryDraft.id
+        ? await identityRequest<{ ok: boolean; error?: string }>(
+            `/api/settings/memory/${encodeURIComponent(memoryDraft.id)}`, { method: 'PUT', body })
+        : await identityRequest<{ ok: boolean; error?: string }>(
+            '/api/settings/memory', { method: 'POST', body });
+      if (!result.data.ok) throw new Error(result.data.error || 'save_failed');
+      setMemoryDraft(null);
+      await refresh();
+    } catch {
+      setMemoryError('This record could not be saved. Your draft is still here — try again.');
+    } finally {
+      setMemorySaving(false);
+    }
+  };
+  const archiveMemory = async (record: MemoryRecord) => {
+    setMemorySaving(true);
+    setMemoryError(null);
+    try {
+      const result = await identityRequest<{ ok: boolean; error?: string }>(
+        `/api/settings/memory/${encodeURIComponent(record.id)}/archive`,
+        { method: 'POST', body: {} });
+      if (!result.data.ok) throw new Error(result.data.error || 'archive_failed');
+      setMemoryDraft(null);
+      await refresh();
+    } catch {
+      setMemoryError('This record could not be archived — try again.');
+    } finally {
+      setMemorySaving(false);
+    }
+  };
+
 
   const soul = documents.soul;
   const soulDate = formatDate(soul?.updatedAt ?? null);
@@ -281,7 +374,8 @@ export function CompanionIdentityCards() {
           <article className="agent-instructions-canvas__page">
             <p className="agent-instructions-canvas__note">
               About this file. These are the facts, preferences, and decisions AgentSam has saved
-              about you and your work. They are read-only here for now.
+              about you and your work. Edit any record, add a new one, or archive what no longer
+              applies — changes are saved when you select <strong>Save record</strong>.
               {memory.withheldCount > 0
                 ? ` ${memory.withheldCount} confidential ${memory.withheldCount === 1 ? 'record is' : 'records are'} kept out of this view.`
                 : ''}
@@ -292,10 +386,74 @@ export function CompanionIdentityCards() {
                 ? `${memory.memories.length} saved ${memory.memories.length === 1 ? 'record' : 'records'}`
                 : 'Nothing saved yet'}
             </p>
-            {!memory.memories.length && (
+            {!memory.memories.length && !memoryDraft && (
               <p className="companion-memory-empty">
-                When AgentSam saves something worth remembering, it will appear here.
+                Nothing saved yet. Add the first record below, or let AgentSam save
+                what matters as you work together.
               </p>
+            )}
+            {memory.writable && !memoryDraft && (
+              <button type="button" className="companion-memory-add" onClick={openMemoryCreate}>
+                <Plus size={14} aria-hidden="true" /> Add a record
+              </button>
+            )}
+            {memoryError && <p role="alert" className="companion-identity-error">{memoryError}</p>}
+            {memoryDraft && (
+              <form className="companion-memory-form" onSubmit={event => { event.preventDefault(); void saveMemory(); }}>
+                <label>Key
+                  <input value={memoryDraft.key} disabled={memoryDraft.id !== null}
+                    onChange={event => setMemoryDraft({ ...memoryDraft, key: event.target.value })}
+                    placeholder="fact:general:city" autoCapitalize="none" autoCorrect="off" />
+                </label>
+                <label>Type
+                  <select value={memoryDraft.type}
+                    onChange={event => setMemoryDraft({ ...memoryDraft, type: event.target.value })}>
+                    {['fact', 'preference', 'decision', 'policy', 'state', 'procedure'].map(type =>
+                      <option key={type} value={type}>{type}</option>)}
+                  </select>
+                </label>
+                <label>Title
+                  <input value={memoryDraft.title}
+                    onChange={event => setMemoryDraft({ ...memoryDraft, title: event.target.value })} />
+                </label>
+                <label>What AgentSam should remember
+                  <textarea value={memoryDraft.content} rows={5}
+                    onChange={event => setMemoryDraft({ ...memoryDraft, content: event.target.value })} />
+                </label>
+                <label>Summary <span>(optional)</span>
+                  <input value={memoryDraft.summary}
+                    onChange={event => setMemoryDraft({ ...memoryDraft, summary: event.target.value })} />
+                </label>
+                <label>Importance <span>1–10</span>
+                  <input type="number" min={1} max={10} value={memoryDraft.importance}
+                    onChange={event => setMemoryDraft({ ...memoryDraft, importance: Number(event.target.value) })} />
+                </label>
+                <label>Tags <span>comma separated</span>
+                  <input value={memoryDraft.tags} autoCapitalize="none" autoCorrect="off"
+                    onChange={event => setMemoryDraft({ ...memoryDraft, tags: event.target.value })} />
+                </label>
+                <label>Sensitivity
+                  <select value={memoryDraft.sensitivity}
+                    onChange={event => setMemoryDraft({ ...memoryDraft, sensitivity: event.target.value })}>
+                    <option value="normal">normal</option>
+                    <option value="internal">internal</option>
+                  </select>
+                </label>
+                <label className="companion-memory-form__check">
+                  <input type="checkbox" checked={memoryDraft.pinned}
+                    onChange={event => setMemoryDraft({ ...memoryDraft, pinned: event.target.checked })} />
+                  Pinned
+                </label>
+                <div className="companion-memory-form__actions">
+                  <button type="submit" disabled={memorySaving}>
+                    {memorySaving ? 'Saving…' : 'Save record'}
+                  </button>
+                  <button type="button" disabled={memorySaving}
+                    onClick={() => { setMemoryDraft(null); setMemoryError(null); }}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
             )}
             <div className="companion-memory-records">
               {memory.memories.map(record => (
@@ -312,6 +470,18 @@ export function CompanionIdentityCards() {
                   </summary>
                   {record.summary && <p className="companion-memory-record__summary">{record.summary}</p>}
                   <p className="companion-memory-record__content">{record.content}</p>
+                  {memory.writable && (
+                    <div className="companion-memory-record__actions">
+                      <button type="button" disabled={memorySaving}
+                        onClick={() => openMemoryEdit(record)}>
+                        <Pencil size={13} aria-hidden="true" /> Edit
+                      </button>
+                      <button type="button" disabled={memorySaving}
+                        onClick={() => void archiveMemory(record)}>
+                        <Archive size={13} aria-hidden="true" /> Archive
+                      </button>
+                    </div>
+                  )}
                 </details>
               ))}
             </div>

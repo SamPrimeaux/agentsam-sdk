@@ -2184,3 +2184,51 @@
     width: min(1040px, 100%);
   }
 }
+
+/* MEMORY record editing (PR1b): same token language as the identity cards. */
+.companion-memory-add {
+  display:inline-flex; align-items:center; gap:6px; margin:4px 0 12px;
+  min-height:36px; padding:0 14px; cursor:pointer;
+  border:1px solid var(--nav-border); border-radius:999px;
+  background:var(--nav-hover); color:inherit; font-size:13px; font-weight:600;
+}
+.companion-memory-add:hover { border-color:var(--nav-accent); }
+.companion-memory-add:focus-visible { outline:2px solid var(--nav-accent); outline-offset:2px; }
+.companion-memory-form { display:grid; gap:12px; margin:8px 0 16px; }
+.companion-memory-form label { display:grid; gap:6px; font-size:13px; font-weight:600; }
+.companion-memory-form label span { font-weight:400; color:var(--nav-muted); }
+.companion-memory-form input,
+.companion-memory-form select,
+.companion-memory-form textarea {
+  width:100%; box-sizing:border-box; padding:10px 12px; font:inherit; font-size:14px;
+  border:1px solid var(--nav-border); border-radius:12px;
+  background:var(--background); color:inherit;
+}
+.companion-memory-form textarea { resize:vertical; line-height:1.6; }
+.companion-memory-form input:focus-visible,
+.companion-memory-form select:focus-visible,
+.companion-memory-form textarea:focus-visible {
+  outline:2px solid var(--nav-accent); outline-offset:1px;
+}
+.companion-memory-form__check {
+  display:flex !important; align-items:center; gap:8px;
+}
+.companion-memory-form__check input { width:auto; }
+.companion-memory-form__actions { display:flex; gap:10px; flex-wrap:wrap; }
+.companion-memory-form__actions button,
+.companion-memory-record__actions button {
+  display:inline-flex; align-items:center; gap:6px; min-height:36px; padding:0 14px;
+  cursor:pointer; border:1px solid var(--nav-border); border-radius:999px;
+  background:var(--nav-hover); color:inherit; font-size:13px; font-weight:600;
+}
+.companion-memory-form__actions button[type="submit"] {
+  background:var(--nav-accent); border-color:var(--nav-accent); color:var(--background);
+}
+.companion-memory-form__actions button:disabled,
+.companion-memory-record__actions button:disabled { opacity:.55; cursor:default; }
+.companion-memory-record__actions { display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+@media (pointer:coarse) {
+  .companion-memory-add,
+  .companion-memory-form__actions button,
+  .companion-memory-record__actions button { min-height:44px; }
+}

@@ -365,6 +365,7 @@ export interface StudioServerBindings {
   env: StudioEnv;
   db: VaultD1Binding | null;
   workersAI: unknown;
+  memoryVectorize: unknown;
 }
 
 // Worker and the independently bundled Nitro handler share one request-local
@@ -418,15 +419,20 @@ export function studioServerBindings(handlerArg: unknown): StudioServerBindings 
   }
   let db: VaultD1Binding | null = null;
   let workersAI: unknown = null;
+  let memoryVectorize: unknown = null;
   try {
     const maybeDb = runtimeEnv?.DB as VaultD1Binding | undefined;
     if (maybeDb && typeof maybeDb.prepare === "function") db = maybeDb;
     if (runtimeEnv && "AGENTSAM_WAI" in runtimeEnv) workersAI = runtimeEnv.AGENTSAM_WAI ?? null;
+    if (runtimeEnv && "AGENTSAM_MEMORY_VECTORIZE" in runtimeEnv) {
+      memoryVectorize = runtimeEnv.AGENTSAM_MEMORY_VECTORIZE ?? null;
+    }
   } catch {
     db = null;
     workersAI = null;
+    memoryVectorize = null;
   }
-  return { env, db, workersAI };
+  return { env, db, workersAI, memoryVectorize };
 }
 
 /**

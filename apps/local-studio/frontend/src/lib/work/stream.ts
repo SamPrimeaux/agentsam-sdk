@@ -4,8 +4,30 @@ import type { Project } from "@inneranimalmedia/agentsam-local-shared";
 import { runLocalCodeAgent } from "./code-agent-runtime";
 import { resolveChatImages, resolveChatFileContext, MAX_CHAT_ATTACHMENTS_PER_MESSAGE, type ChatAttachmentReference } from "@/lib/content/chat-images";
 import type { RawRuntimeEvent } from "@inneranimalmedia/agentsam-loading-scene";
-import { buildStudioSystemMessages, type StudioChatSurface } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
+import {
+  buildStudioSystemMessages,
+  buildStudioMemorySystemMessage,
+  shouldRetrieveStudioMemory,
+  type StudioChatSurface,
+  type StudioMemoryContext,
+} from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
 import { identitySessionExists, invokeLocalProvider, invokeStudioChat, isPackagedDesktop } from "@/lib/desktop/tauri";
+
+async function retrieveDesktopMemoryContext(query: string, signal: AbortSignal): Promise<StudioMemoryContext[]> {
+  if (!shouldRetrieveStudioMemory(query)) return [];
+  try {
+    const response = await fetch(
+      `/api/settings/memory/search?q=${encodeURIComponent(query.slice(0, 1000))}&limit=4&threshold=0.6`,
+      { credentials: "include", signal, headers: { accept: "application/json" } },
+    );
+    if (!response.ok) return [];
+    const payload = await response.json() as { results?: StudioMemoryContext[] };
+    return Array.isArray(payload.results) ? payload.results : [];
+  } catch (error) {
+    if (signal.aborted) throw error;
+    return [];
+  }
+}
 
 export async function streamChat(opts: {
   messages: Array<Pick<ChatMessage, "role" | "content"> & { attachments?: ChatAttachmentReference[] }>;
@@ -75,7 +97,12 @@ export async function streamChat(opts: {
   // local workspace. A failed local execution must never look like a chat reply.
   if(opts.codeProject?.kind==="filesystem" && ["agent","debug","multitask"].includes(opts.runMode)){
     emitActivity("provider.pending.local","Running AgentSam Code",opts.codeProject.name);
-    const output=await runLocalCodeAgent({project:opts.codeProject,messages:modelMessages,provider:opts.provider,modelId:opts.model_id,reasoningEffort:opts.reasoning_effort,serviceTier:opts.service_tier,signal:opts.signal});
+    const latestUserText=[...modelMessages].reverse().find(message=>message.role==="user")?.content;
+    const memoryContext=opts.accountId && typeof latestUserText==="string" && !modelMessages.some(message=>message.images?.length)
+      ? await retrieveDesktopMemoryContext(latestUserText,opts.signal) : [];
+    const memoryMessage=buildStudioMemorySystemMessage(memoryContext);
+    const codeMessages=[...(memoryMessage?[memoryMessage]:[]),...modelMessages];
+    const output=await runLocalCodeAgent({project:opts.codeProject,messages:codeMessages,provider:opts.provider,modelId:opts.model_id,reasoningEffort:opts.reasoning_effort,serviceTier:opts.service_tier,signal:opts.signal});
     if(opts.signal.aborted)throw new DOMException("Aborted","AbortError");
     opts.onDelta(output);
     return output;
@@ -107,6 +134,9 @@ export async function streamChat(opts: {
         opts.surface === "side" ? "Co-worker calling local model" : "Calling local model",
         opts.model_id,
       );
+      const latestUserText=[...requestBody.messages].reverse().find(message=>message.role==="user")?.content;
+      const memoryContext=opts.accountId && typeof latestUserText==="string"
+        ? await retrieveDesktopMemoryContext(latestUserText,opts.signal) : [];
       const localMessages = [
         ...buildStudioSystemMessages({
           surface: opts.surface,
@@ -114,6 +144,7 @@ export async function streamChat(opts: {
           parentTitle: opts.parentTitle,
           parentExcerpt: opts.parentExcerpt,
           workspace: opts.workspace,
+          memory: memoryContext,
         }),
         ...requestBody.messages.filter((message) => message.role !== "system"),
       ];
@@ -143,6 +174,7 @@ export async function streamChat(opts: {
       }
       localError = local.error || "Local provider chat failed";
     } catch (error) {
+      if (opts.signal.aborted) throw error;
       localError = error instanceof Error ? error.message : "Local provider chat failed";
     }
 

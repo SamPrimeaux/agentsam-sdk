@@ -8,8 +8,11 @@ import {
 } from "@inneranimalmedia/agentsam-local-shared/studio-inventory";
 import {
   buildStudioSystemMessages,
+  shouldRetrieveStudioMemory,
   type StudioChatSurface,
+  type StudioMemoryContext,
 } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
+import { handleMemorySearch } from "../../../../backend/worker/studio-memory-retrieval.js";
 import {
   resolveStudioAccountId,
   shouldUseWorkersAI,
@@ -305,12 +308,41 @@ export const Route = createFileRoute("/api/chat")({
 
         const surface: StudioChatSurface = parsed.surface ?? parsed.mode ?? "chat";
         const runMode = parsed.run_mode ?? (surface === "side" ? "ask" : "agent");
+        const latestUserText = [...parsed.messages].reverse()
+          .find((message) => message.role === "user")?.content;
+        let memoryContext: StudioMemoryContext[] = [];
+        if (accountId && bindings.db && typeof latestUserText === "string"
+            && shouldRetrieveStudioMemory(latestUserText)) {
+          try {
+            const memoryResponse = await handleMemorySearch(
+              new Request(
+                "https://agentsam.internal/api/settings/memory/search?q="
+                  + encodeURIComponent(latestUserText.slice(0, 1000))
+                  + "&limit=4&threshold=0.6",
+              ),
+              {
+                DB: bindings.db,
+                AGENTSAM_WAI: bindings.workersAI,
+                AGENTSAM_MEMORY_VECTORIZE: bindings.memoryVectorize,
+                AGENTSAM_MEMORY_PROJECTION_TARGET: bindings.env.AGENTSAM_MEMORY_PROJECTION_TARGET,
+              },
+              accountId,
+            );
+            if (memoryResponse.ok) {
+              const payload = await memoryResponse.json() as { results?: StudioMemoryContext[] };
+              memoryContext = Array.isArray(payload.results) ? payload.results : [];
+            }
+          } catch {
+            // Memory is optional context; retrieval failure never blocks chat.
+          }
+        }
         const messages: ChatMessage[] = buildStudioSystemMessages({
           surface,
           runMode,
           parentTitle: parsed.parentTitle,
           parentExcerpt: parsed.parentExcerpt,
           workspace: parsed.workspace,
+          memory: memoryContext,
         });
 
         if (/build/i.test(modelId)) {
