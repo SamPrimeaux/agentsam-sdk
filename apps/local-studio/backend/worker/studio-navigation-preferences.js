@@ -7,6 +7,10 @@ import { canonicalStudioPath } from '../../shared/studio-admin-routes.mjs';
  * The packaged host projection is an allowed starting catalog, not a persisted
  * per-customer menu. Edits change labels, icons, ordering and links without
  * rebuilding assets; they cannot install apps or grant route permissions.
+ *
+ * Persist the "navigation" namespace inside agentsam_user_ui_preferences. The
+ * app/plugin installation tables remain the availability authority; CMS
+ * navigation menus remain scoped to customer websites and are not shell prefs.
  */
 const ICONS = Object.freeze([
   'home', 'projects', 'content', 'analytics', 'tickets', 'store', 'products',
