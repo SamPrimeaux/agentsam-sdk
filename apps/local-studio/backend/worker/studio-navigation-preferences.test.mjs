@@ -193,7 +193,7 @@ test('AgentSam navigation persists as a site-scoped CMS sidebar menu with revisi
   const installedCadCreator = {
     id:'cad-creator', name:'CAD Creator', description:'', icon_url:null, app_icon:null,
     launch_url:'/admin/cad', editor_url:null,
-    config_json:JSON.stringify({runtime:{manifest_id:'local-studio',screen_ids:['cad-creator.workspace']}}),
+    config_json:JSON.stringify({runtime:{manifest_id:'cad-creator',screen_ids:['cad-creator.workspace']}}),
     install_id:'inst_cad-creator', enabled:1, pinned:0,
     install_config_json:'{}',
   };
