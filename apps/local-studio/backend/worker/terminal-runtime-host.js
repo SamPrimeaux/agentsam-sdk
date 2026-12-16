@@ -673,8 +673,9 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
   // Any successful operation against the explicitly selected agentsamd
   // connection is live reachability evidence. Persist it so the device panel
   // and execution-provider projection consume the same account-owned status.
-  if (connectionId
-      && result?.connection_id === connectionId
+  const verifiedConnectionId = clean(result?.connection_id);
+  if (verifiedConnectionId
+      && (!connectionId || verifiedConnectionId === connectionId)
       && result?.runtime_adapter === 'agentsamd') {
     const checkedAt = Math.floor(Date.now() / 1000);
     const written = await env.DB.prepare(`
