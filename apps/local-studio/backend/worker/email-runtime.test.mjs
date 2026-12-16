@@ -213,6 +213,35 @@ test("Resend outbound delivery callbacks update canonical status and event histo
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM email_events WHERE event_type='email.delivered'").get().n, 1);
 });
 
+test("new outbound mail enqueues with the configured five-attempt communications retry policy", async (t) => {
+  const f = fixture();
+  t.after(() => f.close());
+  const response = await handleMailApi(
+    new Request("https://studio.example/api/mail/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        addressId: "addr_gmail",
+        to: ["buyer@example.net"],
+        subject: "Retry policy verification",
+        text: "The queue policy should be persisted on the durable job.",
+      }),
+    }),
+    f.env,
+    "acct_1",
+    "member_2",
+  );
+  assert.equal(response.status, 202);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  const job = f.sqlite.prepare(
+    "SELECT kind,max_attempts,job_json FROM agentsam_queue_job WHERE kind='communications.email.send' LIMIT 1",
+  ).get();
+  assert.equal(job.kind, "communications.email.send");
+  assert.equal(job.max_attempts, 5);
+  assert.equal(JSON.parse(job.job_json).retry.max_attempts, 5);
+});
+
 test("Email Operations returns account-scoped delivery, provider and queue telemetry", async (t) => {
   const f = fixture();
   t.after(() => f.close());
