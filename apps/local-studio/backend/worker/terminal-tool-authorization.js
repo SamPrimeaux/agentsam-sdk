@@ -430,7 +430,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
 
     const needsRuntimeConnection = isTerminal || isFilesystem;
     const needsManagedConnection = MACHINE_MANAGEMENT_HANDLERS.has(handler);
-    if ((needsRuntimeConnection || needsManagedConnection) && !connectionId) throw fail('machine_connection_id_required');
+    if ((isFilesystem || needsManagedConnection) && !connectionId) throw fail('machine_connection_id_required');
     const connection = needsRuntimeConnection
       ? await selectedConnection(accountId, connectionId, {
         lane: isTerminal ? clean(config.execution_lane || config.lane).toLowerCase() : null,
