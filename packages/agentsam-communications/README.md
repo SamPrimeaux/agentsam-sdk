@@ -77,13 +77,16 @@ Implemented in the communications workstream:
 - Native Cloudflare Email Routing `email()` handler for inbound MIME, message/thread persistence, attachment storage and unowned-recipient quarantine.
 - Resend outbound adapter and Gmail MIME send adapter.
 - Generic Webhook Operations APIs, signed outbound delivery, test delivery and attempt history are implemented separately under `/api/operations/webhooks`.
+- Account-scoped `GET /api/mail/operations` exposes provider readiness, delivery events and communications queue state to Operations; `POST /api/mail/operations/queue/:jobId/retry` creates an idempotent recovery attempt for definitive failed outbound sends only.
 
 Still not production-ready:
 
 - The `agentsam-communications` R2 bucket must be provisioned and its retention policy reviewed before deploying the new binding.
 - Cloudflare domain onboarding, DNS verification and inbound routing must be completed against a real authorized domain.
 - Resend inbound delivery callbacks and Gmail Pub/Sub watch renewal/history synchronization are not yet connected to the Local Studio mailbox runtime. The CMS Resend receiver is a donor implementation, not proof that the Local Studio mailbox is wired.
-- The Work Mail surface, agent profile Mail tab and companion mini-mailbox still need to be wired to the canonical API for full thread browsing, drafts, reply/forward, labels, read state and attachment viewing.
+- **Work → Mail** is wired to the canonical account mail APIs for mailbox selection, thread listing/reading, compose/reply threading, archive and star. It remains an initial functional pass: drafts, forward, labels, actual attachment upload/download, pagination/search, richer thread rendering and agent mini-mailbox workflows remain.
+- **Operations → Email** is the separate infrastructure control plane. It owns Cloudflare domain/routing controls plus cross-provider readiness, delivery activity, communications queue visibility and safe recovery actions. It reads the same account-owned mail ledger and queue; it does not create a second mailbox or transport.
+- Work Mail does not manage DNS or infer provider readiness from an OAuth grant. It links infrastructure tasks to the Email Operations surface.
 - Incoming email has not yet been connected to the internal workflow/agent trigger pipeline.
 - Production end-to-end acceptance across Cloudflare, Resend and Gmail has not been run.
 

@@ -32,11 +32,17 @@ export function LocalStudioWorkPage({
 
   useEffect(() => {
     if (!host) return;
-    host.openMailConnections = () => {
+    const openMailConnections = () => {
       void navigate({ to: "/settings/integrations" as never });
     };
+    const openEmailOperations = () => {
+      void navigate({ to: "/admin/operations" as never, search: { section: "email" } as never });
+    };
+    host.openMailConnections = openMailConnections;
+    host.openEmailOperations = openEmailOperations;
     return () => {
-      if (host.openMailConnections) host.openMailConnections = undefined;
+      if (host.openMailConnections === openMailConnections) host.openMailConnections = undefined;
+      if (host.openEmailOperations === openEmailOperations) host.openEmailOperations = undefined;
     };
   }, [host, navigate]);
 

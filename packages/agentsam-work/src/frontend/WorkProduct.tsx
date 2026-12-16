@@ -375,6 +375,7 @@ export function WorkProduct({
               : undefined
           }
           onOpenConnections={host.openMailConnections}
+          onOpenEmailOperations={host.openEmailOperations}
           onArchive={
             host.archiveMail
               ? async (id) => {
@@ -404,16 +405,6 @@ export function WorkProduct({
             await refreshSnapshot();
             return thread;
           } : undefined}
-          onLoadCloudflareEmailOverview={host.getCloudflareEmailOverview}
-          onLoadCloudflareEmailDomain={host.getCloudflareEmailDomain}
-          onSyncCloudflareEmailDomain={host.syncCloudflareEmailDomain}
-          onEnableCloudflareEmailRouting={host.enableCloudflareEmailRouting}
-          onPreviewCloudflareEmailSending={host.previewCloudflareEmailSending}
-          onEnableCloudflareEmailSending={host.enableCloudflareEmailSending}
-          onCreateCloudflareEmailDestination={host.createCloudflareEmailDestination}
-          onCreateCloudflareEmailRule={host.createCloudflareEmailRule}
-          onUpdateCloudflareEmailRule={host.updateCloudflareEmailRule}
-          onDeleteCloudflareEmailRule={host.deleteCloudflareEmailRule}
         />
       ) : null}
       {surface === "workflows" ? <WorkflowsSurface
