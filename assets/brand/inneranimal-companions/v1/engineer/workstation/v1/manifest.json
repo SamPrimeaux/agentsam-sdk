@@ -52,7 +52,8 @@
         950
       ],
       "plays": 1,
-      "label": "Bridge collapse"
+      "label": "Bridge collapse",
+      "reactsTo": "error"
     },
     "build-the-bridge": {
       "src": "build-the-bridge.png",

@@ -36,11 +36,11 @@ import { DesktopIdentityPortal } from '@/components/desktop/DesktopIdentityPorta
 import { DesktopStartupOverlay } from '@/components/desktop/DesktopStartupOverlay';
 import { ToolPermissionProvider } from '@/components/workbench/ToolPermissionProvider';
 import { DesktopWindowChrome } from "@/components/desktop/DesktopWindowChrome";
-import { usesIntegratedDesktopChrome, isPackagedDesktop, listenDeepLinks, emitTauriEvent, listenTauriEvent, toggleAgentSamPet } from "@/lib/desktop/tauri";
+import { usesIntegratedDesktopChrome, isPackagedDesktop, listenDeepLinks, listenTauriEvent, toggleAgentSamPet } from "@/lib/desktop/tauri";
 import { formatChromeTabShare, parseChromeTabShare, type ChromeTabShare } from '@/lib/desktop/chrome-share';
 import { AgentSamStatusBuddy } from './AgentSamStatusBuddy';
 import { AgentSamDuoHandoff } from './AgentSamDuoHandoff';
-import { emitCompanionStatus } from './companion-events';
+import { CompanionMotionProvider } from './CompanionMotion';
 import { AgentSamLaunchDock } from './AgentSamLaunchDock';
 import { CompanionProvider } from './CompanionContext';
 import { NotificationsMenu } from './NotificationsMenu';
@@ -395,13 +395,6 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     };
   }, [pathname]);
 
-  const petState = state.activeChatId && state.streamingIds.includes(state.activeChatId) ? "working" : "idle";
-  useEffect(() => {
-    emitCompanionStatus({ type: petState === 'working' ? 'work-started' : 'runtime-idle' });
-    if (!isPackagedDesktop()) return;
-    void emitTauriEvent("agentsam:pet:state", { state: petState }).catch(() => {});
-  }, [petState]);
-
   useEffect(() => {
     flushChromeShares();
   }, [state.hydrated]);
@@ -685,7 +678,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
     };
   }, [embedded]);
   const desktopChrome = !embedded && usesIntegratedDesktopChrome();
-  return <CompanionProvider accountKey={hostedAccountId || user?.id || "anonymous"}><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={!compactViewport} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:v2:" + (hostedAccountId || (user && !user.isDevFallback ? user.id : "local"))}>
+  return <CompanionProvider accountKey={hostedAccountId || user?.id || "anonymous"}><CompanionMotionProvider><ToolPermissionProvider><TooltipProvider><Nav.Provider value={value} theme={theme} accentColor={accent} tokens={navTokens} defaultOpen={!compactViewport} mobileBreakpoint={901} resizable stateStore={navigationStore} storageKey={navigationStore ? undefined : "agentsam-nav:v2:" + (hostedAccountId || (user && !user.isDevFallback ? user.id : "local"))}>
     <Nav.Scope className="agentsam-shell platform-console" data-agentsam-app-shell="local-studio" data-side-stage={state.sideOpen && !compactViewport ? "open" : "closed"} data-side-dock={resolvedSideDock} style={{ "--platform-assistant-width": sideStageWidth + "px" } as CSSProperties} data-platform-console="true" data-desktop-chrome={desktopChrome || undefined} data-conversation={isConversation ? "true" : "false"} data-application-context={isCanvasRoute ? 'primetech' : isCodeApplication ? 'code' : isConversation ? 'agentsam' : 'apps'} data-embedded={embedded ? "true" : undefined}>
       {!embedded && isPackagedDesktop() && <DesktopWindowChrome visible={desktopChrome} sideOpen={state.sideOpen} onSideToggle={toggleSharedSideStage} showAgentSamControls={isConversation} />}
       <Nav.Sidenav />
@@ -769,7 +762,7 @@ export function AgentSamShell({ embedded = false }: { embedded?: boolean } = {})
       <AnnotationHelper key={JSON.stringify([pathname, state.activeChatId, state.activeCodeSessionId, state.activeApplication, state.activeSideTabId, state.sideOpen, state.sideFocused, state.workSurface])} />
       <Toaster theme={theme === 'light' ? 'light' : 'dark'} position="bottom-center" />
     </Nav.Scope>
-  </Nav.Provider></TooltipProvider></ToolPermissionProvider></CompanionProvider>;
+  </Nav.Provider></TooltipProvider></ToolPermissionProvider></CompanionMotionProvider></CompanionProvider>;
 }
 
 function toggleSharedSideStage() {

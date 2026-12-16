@@ -13,6 +13,7 @@ const WORKSPACE_BOOT_OPERATION = "local-studio:workspace-boot";
 export function createLocalStudioRuntimeVisuals() {
   const controller = new LoadingSceneController(computationalHyperspace);
   const surfaces = new Map<string, LoadingSceneController>();
+  const currentTurn = new WeakMap<LoadingSceneController, string>();
   let bootActive = false;
 
   const controllerFor = (surfaceId?: string) => {
@@ -60,6 +61,7 @@ export function createLocalStudioRuntimeVisuals() {
       surfaceId?: string,
     ) {
       const surface = controllerFor(surfaceId);
+      currentTurn.set(surface, operationId);
       // The controller preserves completed/failed operations for their final
       // frame. A new turn on the same conversation must not inherit a stale
       // error, success, or the previous turn's progress points.
@@ -86,6 +88,13 @@ export function createLocalStudioRuntimeVisuals() {
         label,
         detail,
       });
+    },
+
+    cancelAgentTurn(operationId: string, surfaceId?: string) {
+      const surface = controllerFor(surfaceId);
+      if (currentTurn.get(surface) !== operationId) return;
+      currentTurn.delete(surface);
+      surface.reset();
     },
 
     completeAgentTurn(operationId: string, surfaceId?: string) {

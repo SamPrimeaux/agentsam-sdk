@@ -4,7 +4,7 @@ import { companionStateAsset, resolveCompanion } from '../../../agentsam/compani
 import type { CompanionProfile } from '../../../agentsam/companions';
 import { emitTauriEvent, getTauriInvoke, listenTauriEvent } from "@/lib/desktop/tauri";
 
-type PetState = "idle" | "working";
+type PetState = string;
 export function AgentSamPetWindow() {
   const [state, setState] = useState<PetState>("idle");
   const [companion, setCompanion] = useState<CompanionProfile>(() => resolveCompanion('geaux'));
@@ -45,7 +45,7 @@ export function AgentSamPetWindow() {
     let dispose: (() => void) | undefined;
     void listenTauriEvent<{ state?: string }>("agentsam:pet:state", (event) => {
       if (!active) return;
-      if (event.payload?.state === "working" || event.payload?.state === "idle") setState(event.payload.state);
+      if (event.payload?.state && /^[a-z][a-z0-9-]*$/.test(event.payload.state)) setState(event.payload.state);
     }).then((unlisten) => {
       if (!unlisten) return;
       if (active) dispose = unlisten;

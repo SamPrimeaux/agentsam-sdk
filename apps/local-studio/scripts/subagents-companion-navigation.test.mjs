@@ -24,12 +24,12 @@ test('Agents and Subagents share the inline companion picker and live Side Stage
   assert.match(identity, /changeAppearance\(\{companionId:c.id,avatarDataUrl:null\}\)/);
   assert.doesNotMatch(page, /openCompanionStudio/);
   assert.match(stage, /streamingIds.includes\(chat.id\)/);
-  assert.match(stage, /state=\{working \? 'working' : 'idle'\}/);
+  assert.ok(stage.includes('motion.surface === chat?.id ? motion.state'));
   assert.match(stage, /href="\/admin\/settings\/agents"/);
   for (const file of ['avatar', 'geaux-idle', 'geaux-working']) {
     assert.ok(existsSync(resolve(root, `assets/brand/inneranimal-companions/v1/geaux/workstation/v4/${file}.png`)));
   }
-  assert.match(catalog, /\$\{id\}-communicating\.png/);
+  assert.ok(catalog.includes('src: states.communicating'));
   for (const id of ['architect','bella','bruneaux','coder','engineer','geaux','meaux','nyra','py','roux','toro']) {
     assert.ok(existsSync(resolve(root, `assets/brand/inneranimal-companions/v1/${id}/animations/${id}-communicating.png`)), `missing communicating artwork for ${id}`);
   }

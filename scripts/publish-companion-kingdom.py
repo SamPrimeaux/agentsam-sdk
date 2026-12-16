@@ -386,17 +386,17 @@ def snapshot():
         raise ValueError("Invalid remote asset catalog")
     return records
 
-def publish_workstations(assets, deliver, existing):
+def publish_workstations(assets, deliver, existing, refresh=False):
     """Incremental transport for signed-in Wrangler sessions. Verify bytes before promotion."""
     known = {a["sha256"] for a in existing}
     def send(key, path, mime, immutable=False):
         digest = sha_file(path)
-        if not immutable or digest not in known:
+        if not immutable or digest not in known or refresh:
             subprocess.run(["wrangler","r2","object","put",BUCKET+"/"+key,"--remote",
                 "--file",str(path),"--content-type",mime,"--cache-control",
-                "public, max-age=31536000, immutable" if immutable else "public, max-age=60"],
+                "public, max-age=31536000, immutable, no-transform" if immutable else "public, max-age=60"],
                 check=True,stdout=subprocess.DEVNULL)
-        url = ORIGIN+"/"+key+"?verify="+digest
+        url = ORIGIN+"/"+key+"?verify="+digest+"-raw"
         data = subprocess.check_output(["curl","--retry","3","--max-time","60","-fsSL",url])
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError("Public digest mismatch for "+key)
@@ -432,6 +432,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("--publish",action="store_true")
     p.add_argument("--workstations-only",action="store_true",help="Use canonical workstation media and signed-in Wrangler, without local intake")
+    p.add_argument("--refresh-workstations",action="store_true",help="Reapply no-transform caching to known workstation objects")
     opts=p.parse_args()
     OUT.mkdir(parents=True,exist_ok=True)
     existing=None
@@ -447,7 +448,7 @@ def main():
     (OUT/"plan.json").write_text(json.dumps(summary,indent=2))
     (OUT/"assets.json").write_text(json.dumps([{k:v for k,v in a.items() if k!="_upload_path"} for a in assets],indent=2))
     print("KINGDOM_DRY_RUN" if not opts.publish else "KINGDOM_PUBLISH_PLAN",json.dumps(summary,indent=2),flush=True)
-    if opts.publish and opts.workstations_only: return publish_workstations(assets,deliver,existing)
+    if opts.publish and opts.workstations_only: return publish_workstations(assets,deliver,existing,opts.refresh_workstations)
     if opts.publish: return publish(assets,deliver,summary)
     return 0
 if __name__=="__main__":sys.exit(main())

@@ -1,3 +1,4 @@
+import { useCompanionMotion } from './CompanionMotion';
 import { useState } from 'react';
 import { useWorkStore } from '@/lib/work/store';
 import type { ChatAttachmentReference } from '@/lib/content/chat-images';
@@ -10,7 +11,7 @@ import { companionStateAsset, INNERANIMAL_COMPANIONS, type CompanionProfile } fr
 
 export function CompanionPortrait({ companion, state = 'idle', animate = false }: {
   companion: CompanionProfile;
-  state?: 'idle' | 'working';
+  state?: string;
   animate?: boolean;
 }) {
   const [failed, setFailed] = useState<Set<string>>(() => new Set());
@@ -34,6 +35,7 @@ export function CompanionPortrait({ companion, state = 'idle', animate = false }
 
 export function CompanionStage() {
   const { activeCompanion, settings, loading, saving, error, save, refresh } = useCompanionSettings();
+  const motion = useCompanionMotion();
   const chat = useWorkStore(s => s.chats.find(c => c.id === (s.activeApplication === 'code' ? s.activeCodeSessionId : s.activeChatId)));
   const working = useWorkStore(s => !!chat && s.streamingIds.includes(chat.id));
   const goal = useWorkStore(s => chat ? s.goals[chat.id] : undefined);
@@ -75,7 +77,7 @@ export function CompanionStage() {
       actions={<button type="button" className="agent-identity-edit" aria-label="Change companion"
         onClick={() => { setPanel('Profile'); setChoosing(true); }}><Pencil size={15} /></button>}
       portrait={<CompanionPortrait key={activeCompanion.id} companion={activeCompanion}
-        state={working ? 'working' : 'idle'} animate />}>
+        state={motion && motion.surface === chat?.id ? motion.state : working ? 'working' : 'idle'} animate />}>
       <nav className="companion-switch" aria-label="Companion views">
         {([['Activity', List], ['Files', Paperclip], ['Profile', UserRound]] as const).map(([name, Icon]) =>
           <button type="button" key={name} title={name} aria-label={name} aria-pressed={panel === name}
