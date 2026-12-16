@@ -14,7 +14,10 @@ Tools for executing commands on an explicitly selected, authorized runtime. The 
 ## Selection and authorization
 
 - Local, remote and sandbox describe execution lanes, not fixed hosts, vendors or protocols.
-- A connection ID identifies a concrete account-authorized connection. An explicit selection must either reach that connection using its registered adapter or fail clearly.
+- Terminal lane tools use the account-selected default for their lane when `connection_id` is omitted. An explicit `connection_id` must either reach that exact account-owned connection using its registered adapter or fail clearly.
+- The hosted RC implementation permits an agentsamd host/workstation for the local lane. Remote and sandbox lanes may also use a provider-native runtime when its registered `runtime.exec` capability and substrate satisfy the RC target policy. Unsupported targets never fall through to another machine, lane or provider.
+- Filesystem tools require an explicit connection and the agentsamd filesystem contract; they do not inherit the terminal lane's provider-native allowance.
+- Machine pairing, connection management, credential rotation/revocation, removal and tunnel configuration require the separately consented `terminal.manage` scope.
 - Runtime selection, transport, capability grants and approval policy remain separate. No cross-lane fallback is permitted.
 - A successful connection or health probe is not proof of command execution. Return the actual resolved connection and execution receipt.
 - ExecOS, agentsamd and other supported adapters are interchangeable only where explicitly configured and authorized; adapter support varies by product.
@@ -22,3 +25,14 @@ Tools for executing commands on an explicitly selected, authorized runtime. The 
 - Tool availability and argument schemas are provided by the selected host's authorized catalog. The lane descriptions above do not grant permission or certify the deployed implementation.
 
 See [AgentSam Remote Control](../agentsam-remote-control/README.md) for the device-side setup and current deployment limitations.
+
+## Hosted AgentSam Remote Control catalog
+
+The hosted RC MCP surface mirrors the account-owned 17-tool registry:
+
+- **Machine lifecycle and discovery (7):** list, pair, update, rotate credentials, revoke credentials, remove, configure tunnel.
+- **Filesystem (6):** list directory, read, write, edit, create directory, move/rename.
+- **Terminal execution (3):** local, remote and sandbox lanes.
+- **Output retrieval (1):** bounded, account-scoped stdout/stderr retrieval.
+
+The health check is green only when the authenticated MCP catalog matches all 17 expected tools, the OAuth grant contains every scope required by that catalog, and a safe read-only machine-list probe succeeds. It does not execute write tools as a health check. Terminal output remains encrypted and account-scoped under the configured retention policy.
