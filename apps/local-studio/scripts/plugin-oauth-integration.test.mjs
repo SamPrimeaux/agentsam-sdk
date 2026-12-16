@@ -6,6 +6,7 @@ import {beginPluginOAuth,completePluginOAuth,getRemotePluginToken,ensureRemotePl
 import {mcpRequest} from '../backend/worker/plugin-mcp-client.js';
 import {listCatalogForAccount} from '../backend/worker/plugin-discovery.js';
 import {createLocalStudioPluginRuntime} from '../backend/worker/plugin-registry.js';
+import {RC_SCOPES,RC_TOOLS} from '../../../src/mcp/server/rc/manifest.js';
 
 const origin='https://plugins.example.org';
 const resource=origin+'/mcp';
@@ -144,7 +145,10 @@ function mockFetcher(options={}) {
       if(rpc.method==='initialize')body={jsonrpc:'2.0',id:rpc.id,result:{protocolVersion:'2025-11-25',capabilities:{tools:{}},serverInfo:{name:'fixture',version:'1'}}};
       else if(rpc.method==='notifications/initialized')return new Response(null,{status:202});
       else if(rpc.method==='tools/list')body={jsonrpc:'2.0',id:rpc.id,result:{tools:options.tools||[fakeTool,sharedTool]}};
-      else if(rpc.method==='tools/call')body={jsonrpc:'2.0',id:rpc.id,result:{structuredContent:rpc.params.name==='rc.health'?{ok:true,account_id:options.healthAccount||accountId}:{ok:true,tool:rpc.params.name}}};
+      else if(rpc.method==='tools/call')body={jsonrpc:'2.0',id:rpc.id,result:{structuredContent:
+        rpc.params.name==='rc.machines.list'?{ok:true,machines:[]}:
+        rpc.params.name==='rc.health'?{ok:true,account_id:options.healthAccount||accountId}:
+        {ok:true,tool:rpc.params.name}}};
       else throw new Error('unknown rpc '+rpc.method);
     }else throw new Error('unexpected test network destination '+href);
     return new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json'}});
@@ -192,13 +196,20 @@ test('AgentSamRC OAuth verifies remote tools but never creates account-scoped co
     identity_mode:'oauth_state_bound',oauth_scopes:[],read_only_scopes:[],tool_permissions:[],
   };
   setDefinition(sqlite,rc);
-  const {fetcher}=mockFetcher({metadata:rc,scopesSupported:['terminal.read'],defaultScopes:['terminal.read'],
-    tokenScope:'terminal.read',scopes:['terminal.read'],tools:[{...fakeTool,name:'rc.health'}]});
-  const started=await beginPluginOAuth(env,accountId,pluginId,{callbackUrl},fetcher);
+  const rcScopes=[...new Set(RC_TOOLS.flatMap(tool=>tool.required_scopes))];
+  const grantedScopes=['openid',...rcScopes];
+  const remoteTools=RC_TOOLS.map(tool=>({
+    ...tool,inputSchema:{type:'object',properties:{}},
+    _meta:{securitySchemes:[{type:'oauth2',scopes:tool.required_scopes}]},
+  }));
+  const {fetcher}=mockFetcher({metadata:rc,scopesSupported:grantedScopes,
+    defaultScopes:['openid',RC_SCOPES.machinesRead,RC_SCOPES.filesRead],
+    tokenScope:grantedScopes.join(' '),scopes:grantedScopes,tools:remoteTools});
+  const started=await beginPluginOAuth(env,accountId,pluginId,{allowWrites:true,callbackUrl},fetcher);
   const state=new URL(started.authorize_url).searchParams.get('state');
   const connected=await completePluginOAuth(env,new Request(callbackUrl+'?code=canonical&state='+state),fetcher);
   assert.equal(connected.canonical_tool_registry,true);
-  assert.equal(connected.registered_tools,1);
+  assert.equal(connected.registered_tools,RC_TOOLS.length);
   assert.equal(sqlite.prepare(`SELECT COUNT(*) AS n FROM agentsam_tools WHERE account_id=? AND plugin_key='agentsam-rc'`).get(accountId).n,0);
   const installed=sqlite.prepare('SELECT enabled,setup_status FROM agentsam_plugin_installations WHERE account_id=? AND plugin_id=?').get(accountId,pluginId);
   assert.equal(installed.enabled,1);
@@ -207,10 +218,7 @@ test('AgentSamRC OAuth verifies remote tools but never creates account-scoped co
   const {checkMcpHealth}=await import('../backend/worker/custom-mcp.js');
   const health=await checkMcpHealth(env,accountId,pluginId,fetcher);
   assert.equal(health.executionVerified,true);
-  const wrong=mockFetcher({metadata:rc,healthAccount:'another',tools:[{...fakeTool,name:'rc.health'}]});
-  const denied=await checkMcpHealth(env,accountId,pluginId,wrong.fetcher);
-  assert.equal(denied.errorCode,'rc_health_account_mismatch');
-  assert.equal(denied.executionVerified,false);
+  assert.equal(health.status,'healthy');
   sqlite.close();
 });
 

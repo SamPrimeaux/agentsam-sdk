@@ -662,13 +662,36 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
   const connectionId = clean(input.connection_id || input.connectionId) || null;
   const payload = input.input && typeof input.input === 'object' && !Array.isArray(input.input) ? input.input : {};
   const client = await runtimeClient(env, owner);
-  return client.invoke({
+  const result = await client.invoke({
     accountId: owner,
     lane,
     connectionId,
     operation,
     input: payload,
   });
+
+  // Any successful operation against the explicitly selected agentsamd
+  // connection is live reachability evidence. Persist it so the device panel
+  // and execution-provider projection consume the same account-owned status.
+  const verifiedConnectionId = clean(result?.connection_id);
+  if (verifiedConnectionId
+      && (!connectionId || verifiedConnectionId === connectionId)
+      && result?.runtime_adapter === 'agentsamd') {
+    const checkedAt = Math.floor(Date.now() / 1000);
+    const written = await env.DB.prepare(`
+      UPDATE terminal_connections
+         SET health_status = 'healthy',
+             health_checked_at = ?,
+             health_error = NULL,
+             updated_at = ?
+       WHERE account_id = ?
+         AND id = ?
+         AND is_active = 1
+         AND runtime_adapter = 'agentsamd'
+    `).bind(checkedAt, checkedAt, owner, verifiedConnectionId).run();
+    if (!(written?.meta?.changes > 0)) throw fail('runtime_connection_not_found');
+  }
+  return result;
 }
 
 export function createTerminalRuntimeHandlers(env, { accountId: boundAccountId, sourceClient, remoteControl = false } = {}) {

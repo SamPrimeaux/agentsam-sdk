@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createTerminalRuntimeHandlers, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
+import { createTerminalRuntimeHandlers, invokeRuntimeOperation, listRuntimeConnections, resolveRuntimeAdapterForConnection, runtimeToolsFromPluginMappings } from './terminal-runtime-host.js';
 import { mintVaultMasterKeyV1 } from '@inneranimalmedia/agentsam-vault';
 
 const ACCOUNT = 'acct_owner';
@@ -109,6 +109,17 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
               return null;
             },
             async run() {
+              if (sql.includes('UPDATE terminal_connections') && sql.includes('SET health_status')) {
+                const [healthCheckedAt, updatedAt, accountId, connectionId] = args;
+                const row = connections.find((item) => item.account_id === accountId && item.id === connectionId
+                  && Number(item.is_active) === 1 && item.runtime_adapter === 'agentsamd');
+                if (row) Object.assign(row, {
+                  health_status: 'healthy', health_checked_at: healthCheckedAt,
+                  health_error: null, updated_at: updatedAt,
+                });
+                calls.push({ kind: 'health_update', accountId, connectionId, changes: row ? 1 : 0 });
+                return { success: true, meta: { changes: row ? 1 : 0 } };
+              }
               if (sql.includes('INSERT INTO terminal_jobs')) {
                 const [id, account_id, instance_id, connection_id, tool_call_id, cwd, timeout_ms,
                   idempotency_key, created_at, started_at, updated_at] = args;
@@ -148,6 +159,44 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
   };
   return { env, jobs, objects, calls, storageBucket };
 }
+
+test('successful PTY session verification persists health on the selected account-owned AgentSam connection', async () => {
+  const machine = { ...connection, health_status: 'unknown', health_checked_at: null };
+  const fetchCalls = [];
+  const state = makeEnv({
+    connections: [machine],
+    fetchImpl: async (url, init) => {
+      fetchCalls.push({ url, init });
+      return Response.json({ sessions: [] });
+    },
+  });
+  const result = await invokeRuntimeOperation(state.env, ACCOUNT, {
+    lane: 'local', connection_id: machine.id, operation: 'terminal.sessions.list', input: {},
+  });
+  assert.equal(result.connection_id, machine.id);
+  assert.equal(result.runtime_adapter, 'agentsamd');
+  assert.equal(fetchCalls.length, 1);
+  assert.match(fetchCalls[0].url, /\/v1\/pty\/sessions$/);
+  assert.equal(machine.health_status, 'healthy', JSON.stringify({ result, updates: state.calls.filter(call => call.kind === 'health_update') }));
+  assert.ok(machine.health_checked_at > 0);
+  assert.deepEqual(state.calls.filter(call => call.kind === 'health_update').map(call => ({
+    accountId: call.accountId, connectionId: call.connectionId, changes: call.changes,
+  })), [{ accountId: ACCOUNT, connectionId: machine.id, changes: 1 }]);
+});
+
+test('failed PTY session verification does not mark a machine healthy', async () => {
+  const machine = { ...connection, health_status: 'unknown', health_checked_at: null };
+  const state = makeEnv({
+    connections: [machine],
+    fetchImpl: async () => new Response(JSON.stringify({ error: { code: 'machine_unreachable' } }), { status: 503 }),
+  });
+  await assert.rejects(() => invokeRuntimeOperation(state.env, ACCOUNT, {
+    lane: 'local', connection_id: machine.id, operation: 'terminal.sessions.list', input: {},
+  }));
+  assert.equal(machine.health_status, 'unknown');
+  assert.equal(machine.health_checked_at, null);
+  assert.equal(state.calls.some(call => call.kind === 'health_update'), false);
+});
 
 const entry = (tool, args = {}, accountId = ACCOUNT) => ({
   tool: { handler_config: { execution_lane: 'local' } },

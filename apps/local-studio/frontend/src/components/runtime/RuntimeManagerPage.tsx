@@ -71,7 +71,14 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
     setLoading(false);
   }
 
-  useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    void refresh();
+    const onRuntimeHealthChanged = () => {
+      void listLocalStudioConnections().then(result => setMachines(result.machines)).catch(() => undefined);
+    };
+    window.addEventListener("agentsam:runtime-health-changed", onRuntimeHealthChanged);
+    return () => window.removeEventListener("agentsam:runtime-health-changed", onRuntimeHealthChanged);
+  }, []);
   // Machine-registry evidence is distinct from an attached PTY session. A
   // recently healthy, account-scoped machine may be selected for connection;
   // only the actual terminal handshake can mark it connected.
@@ -93,8 +100,8 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
     const machine = registeredMachine(item.id);
     const activeSession = sessions.find((session) => isConnectedRuntimeSession(item.id, session));
     const state: RuntimeState = activeSession ? "online"
-      : item.id === "local" && nativeStatus ? (nativeStatus.online ? "available" : "offline")
       : healthyMachine(machine) ? "available"
+      : item.id === "local" && nativeStatus ? (nativeStatus.online ? "available" : "offline")
       : "unknown";
     return {
       ...item,
@@ -105,7 +112,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
       transport: machine?.transport || item.transport,
       detail: activeSession ? [activeSession.runtimeLabel || item.name, activeSession.cwd].filter(Boolean).join(" · ")
         : machine
-          ? `${machine.name} · registered machine, PTY not attached`
+          ? `${machine.name} · ${healthyMachine(machine) ? "verified machine" : "registered machine, connection not verified"} · PTY not attached`
           : item.detail,
     };
   }), [sessions, nativeStatus, machines]);
