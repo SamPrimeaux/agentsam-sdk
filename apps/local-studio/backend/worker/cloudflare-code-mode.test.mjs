@@ -46,7 +46,7 @@ test('Code Mode exposes only connected read-only AgentSam MCP tools and records 
     tools: [
       readTool,
       { ...readTool, tool_key: 'github.delete_repository', connector_access_class: 'write', risk_level: 'high' },
-      { ...readTool, tool_key: 'github.create_issue', requires_approval: 1 },
+      { ...readTool, tool_key: 'github.create_issue', connector_access_class: 'write', risk_level: 'medium' },
       { ...readTool, plugin_key: 'drive', tool_key: 'drive.search', connector_access_class: 'read' },
     ],
     context: { accountId: 'acct_1', agentRunId: 'run_1', conversationId: 'chat_1' },
