@@ -1895,7 +1895,8 @@ function PluginCustomizeView({
                       setNotice(`Healthy · ${result.toolCount??0} tools`);
                     }else if(result.status==="degraded" && result.expectedToolCount){
                       const missing=result.missingTools?.length ? ` Missing: ${result.missingTools.join(", ")}.` : "";
-                      setNotice(`Partial · ${result.toolCount??0}/${result.expectedToolCount} tools.${missing}`);
+                      const issue=!missing && result.errorCode ? ` · ${result.errorCode}` : "";
+                      setNotice(`Partial · ${result.toolCount??0}/${result.expectedToolCount} tools.${missing}${issue}`);
                     }else{
                       setNotice(`Check failed: ${result.status}${result.errorCode ? ` · ${result.errorCode}` : ""}`);
                     }
