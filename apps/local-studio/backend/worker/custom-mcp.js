@@ -156,7 +156,7 @@ export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, 
         try {
           const result = await callRemoteMcpTool(installed.endpoint_url, grant.resource, grant.token, 'rc.machines.list', {},
             (url, options) => fetchPluginResource(env, url, options, fetcher));
-          if (!Array.isArray(result?.connections)) fail('rc_machine_list_probe_invalid');
+          if (!Array.isArray(result?.machines)) fail('rc_machine_list_probe_invalid');
           executionVerified = true;
         } catch (probeError) {
           status = 'degraded';
