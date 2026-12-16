@@ -57,4 +57,6 @@ test("account-owned companion and general preferences resolve the default accoun
   const preferences = worker.slice(worker.indexOf("if(isStudioPreferences)"), worker.indexOf("if(isStudioNotifications)"));
   assert.match(companions, /handleStudioCompanionSettings\(request,env,await sessionAccount\(\)\)/);
   assert.match(preferences, /handleStudioUserPreferences\(request,env,await sessionAccount\(\)\)/);
+  const notifications = worker.slice(worker.indexOf("if(isStudioNotifications)"), worker.indexOf("if (isStudioAgentSettings)"));
+  assert.match(notifications, /handleStudioNotificationSettings\(request,env,await sessionAccount\(\)\)/);
 });
