@@ -48,7 +48,7 @@ export function PlatformNavigationSettings() {
     const list=[...(data?.entries || [])];
     const original=new Map(list.map((entry,index)=>[entry.key,index]));
     return list.sort((a,b)=>{
-      if(a.section!==b.section)return ['primary','channels','apps','utilities'].indexOf(a.section)-['primary','channels','apps','utilities'].indexOf(b.section);
+      if(a.section!==b.section)return ['primary','work','channels','apps','utilities'].indexOf(a.section)-['primary','work','channels','apps','utilities'].indexOf(b.section);
       const ap=a.key.slice(0,a.key.lastIndexOf('/')),bp=b.key.slice(0,b.key.lastIndexOf('/'));
       if(ap!==bp)return (original.get(a.key)||0)-(original.get(b.key)||0);
       return (edits[a.key]?.order??original.get(a.key)??0)-(edits[b.key]?.order??original.get(b.key)??0);
