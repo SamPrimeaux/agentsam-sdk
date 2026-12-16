@@ -341,6 +341,7 @@ describe("identity + bindings", () => {
     const bindings = studioServerBindings(null);
     assert.equal(bindings.db, null);
     assert.equal(bindings.workersAI, null);
+    assert.equal(bindings.memoryVectorize, null);
   });
 
   it("preserves Worker bindings in concurrent Nitro requests without leaking them", async () => {
@@ -349,18 +350,22 @@ describe("identity + bindings", () => {
     const dbA = fakeDb([{service_name:"gemini",label:"Gemini",kind:"ai_provider",
       metadata_json:'{"provider_id":"gemini","model_discovery":{"enabled":true,"adapter":"gemini"}}'}]);
     const dbB = fakeDb([]);
+    const vectorizeA = { name: "memory-a" };
+    const vectorizeB = { name: "memory-b" };
     const [a, b] = await Promise.all([
-      withStudioWorkerBindings({ DB: dbA, GEMINI_API_KEY: "test-a" }, async () => {
+      withStudioWorkerBindings({ DB: dbA, GEMINI_API_KEY: "test-a", AGENTSAM_MEMORY_VECTORIZE: vectorizeA }, async () => {
         await Promise.resolve();
         return nitro.studioServerBindings({ context: {} });
       }),
-      withStudioWorkerBindings({ DB: dbB, GEMINI_API_KEY: "test-b" }, async () => {
+      withStudioWorkerBindings({ DB: dbB, GEMINI_API_KEY: "test-b", AGENTSAM_MEMORY_VECTORIZE: vectorizeB }, async () => {
         await Promise.resolve();
         return nitro.studioServerBindings(null);
       }),
     ]);
     assert.equal(a.db, dbA);
     assert.equal(b.db, dbB);
+    assert.equal(a.memoryVectorize, vectorizeA);
+    assert.equal(b.memoryVectorize, vectorizeB);
     assert.equal(a.env.GEMINI_API_KEY, "test-a");
     assert.equal(b.env.GEMINI_API_KEY, "test-b");
     assert.deepEqual(await loadModelProviderDefinitions(a.db), [{id:"gemini",label:"Gemini",service:"gemini",adapter:"gemini"}]);
