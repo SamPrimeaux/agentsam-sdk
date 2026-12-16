@@ -28,5 +28,9 @@ test('setup copies before advancing and verifies using the account host, not a d
  assert.match(host,/npx @inneranimalmedia\/agentsam-rc@latest remote/);
  assert.match(client,/operation: "terminal.sessions.list"/);
  assert.match(client,/value\.result\?\.connection_id !== connectionId/);
+ assert.doesNotMatch(source,/const \[verified,/);
+ assert.match(source,/agentsam:runtime-health-changed/);
+ assert.match(runtimePage,/agentsam:runtime-health-changed/);
+ assert.match(runtimePage,/healthyMachine\(machine\) \? "available"/);
  assert.doesNotMatch(host,/createSession|execos|samsmac|tinst_sams_imac/);
 });
