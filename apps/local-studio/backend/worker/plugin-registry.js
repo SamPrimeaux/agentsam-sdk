@@ -5,11 +5,12 @@ import {
   listPluginTools,
   updatePluginPreferences,
   recordPluginHealthCheck,
+  recordToolCall,
   createPluginRuntime,
   executeVectorizeTool,
   executeHostedPrimeTechProcedure,
 } from '@inneranimalmedia/agentsam-sdk/plugins';
-import { callCloudflareMcpTool, executeAgentSamCloudflareProgram, searchCloudflareApi } from './cloudflare-code-mode.js';
+import { callCloudflareMcpTool, createAgentSamMcpConnectors, executeAgentSamCloudflareProgram, searchCloudflareApi } from './cloudflare-code-mode.js';
 import { executeCompletefulNative } from './completeful-native.js';
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
 import { runRemotePluginTool } from './plugin-oauth.js';
@@ -237,15 +238,48 @@ export async function createLocalStudioPluginRuntime(env, accountId, options = {
     registry = await loadPluginRegistry(env, accountId);
     plugin = registry.plugins.find((row) => row.plugin_key === 'cloudflare-api-runtime');
   }
-  const dispatch = async ({ tool, args }) => {
+  const dispatch = async ({ tool, args, context = {} }) => {
     if (!plugin) throw new Error('cloudflare_plugin_not_installed');
     const startedAt = Date.now();
     try {
       let result;
       if (tool.tool_key === 'cloudflare-api-runtime.docs' || tool.tool_key === 'cloudflare-api-runtime.search') {
-        result = await searchCloudflareApi(args.query || args.code);
+        result = await searchCloudflareApi(args.query || args.code, { fetchImpl: options.mcpFetch || fetch });
       } else if (tool.tool_key === 'cloudflare-api-runtime.execute') {
-        result = await executeAgentSamCloudflareProgram(env, accountId, args.code);
+        const connectors = await createAgentSamMcpConnectors({
+          env,
+          executionContext: options.executionContext,
+          plugins: registry.plugins,
+          tools: registry.tools,
+          dispatch: mcpDispatch,
+          context,
+          recordCall: async ({ tool: nestedTool, status, durationMs, error, context: nestedContext }) => {
+            try {
+              await recordToolCall(env.DB, {
+                accountId,
+                agentRunId: nestedContext?.agentRunId,
+                conversationId: nestedContext?.conversationId,
+                toolKey: nestedTool.tool_key,
+                status,
+                durationMs,
+                errorCode: error ? String(error?.code || error?.name || 'mcp_tool_error').slice(0, 160) : '',
+                failureOrigin: error ? 'provider' : null,
+                costUsd: 0,
+                costBasis: 'unknown',
+                sourceClient: 'cloudflare-code-mode',
+                externalExecution: true,
+                resultSource: 'live',
+                cacheEligible: false,
+              });
+            } catch (ledgerError) {
+              console.warn('cloudflare_codemode_mcp_receipt_failed', String(ledgerError?.message || ledgerError).slice(0, 120));
+            }
+          },
+        });
+        result = await executeAgentSamCloudflareProgram(env, accountId, args.code, {
+          fetchImpl: options.mcpFetch || fetch,
+          connectors,
+        });
       } else {
         throw new Error(`cloudflare_tool_unsupported:${tool.tool_key}`);
       }

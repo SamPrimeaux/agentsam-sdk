@@ -8,7 +8,7 @@ const identity = read('../package.json');
 const root = read('../../../package.json');
 
 test('a packed install can reach the schema runner, manifest and every OAuth server module', () => {
-  const need = ['migrations/apply-portable', 'schema/manifest', 'oauth/authorization-server', 'oauth/client-registration', 'oauth/oauth-store', 'oauth/oauth-error', 'oauth/oidc-service', 'oauth/issuer-keys', 'oauth/consent-state', 'oauth/consent-flow'];
+  const need = ['migrations/apply-portable', 'schema/manifest', 'oauth/authorization-server', 'oauth/client-registration', 'oauth/oauth-store', 'oauth/oauth-error', 'oauth/oidc-service', 'oauth/issuer-keys', 'oauth/consent-state', 'oauth/consent-flow', 'oauth/account-owned-d1-store'];
   for (const n of need) {
     const own = identity.exports['./' + n];
     const hosted = root.exports['./identity/' + n];

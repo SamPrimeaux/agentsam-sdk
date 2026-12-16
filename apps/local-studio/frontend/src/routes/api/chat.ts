@@ -17,6 +17,10 @@ import {
   loadModelProviderDefinitions,
   vaultCredentialRecordsForAccount,
 } from "@inneranimalmedia/agentsam-local-shared/studio-vault";
+import {
+  createWorkersAISessionAffinity,
+  recordWorkersAIUsage,
+} from "@inneranimalmedia/agentsam-local-shared/workers-ai-accounting";
 import { applyStudioModelControls, buildStudioChatBody, translateStudioChatUpstreamBody } from "./chat-upstream";
 import { resolveDiscoveredModelExecution } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 
@@ -40,6 +44,7 @@ const Body = z.object({
   mode: z.enum(["chat", "side"]).optional(),
   provider: z.string().min(1).max(40),
   model_id: z.string().min(1).max(160),
+  session_id: z.string().trim().min(1).max(160).optional(),
   reasoning_effort: z.string().min(1).max(20).optional(),
   service_tier: z.string().min(1).max(20).optional(),
   parentTitle: z.string().max(200).optional(),
@@ -155,52 +160,28 @@ async function runWorkersAIText(
   binding: unknown,
   modelId: string,
   messages: ChatMessage[],
-): Promise<string> {
+  sessionAffinity: string | null,
+): Promise<{ text: string; raw: unknown; requestId: string | null }> {
   const run = (binding as { run?: unknown }).run;
   if (typeof run !== "function") throw new Error("workers_ai_binding_unavailable");
-  const out = await (run as (model: string, input: unknown) => Promise<unknown>).call(
+  const options = sessionAffinity
+    ? { extraHeaders: { "x-session-affinity": sessionAffinity } }
+    : undefined;
+  const out = await (run as (model: string, input: unknown, options?: unknown) => Promise<unknown>).call(
     binding,
     modelId,
     { messages },
+    options,
   );
-  if (typeof out === "string" && out) return out;
+  if (typeof out === "string" && out) return { text: out, raw: out, requestId: null };
   const text = (out as { response?: unknown } | null)?.response;
-  if (typeof text === "string" && text) return text;
-  throw new Error("workers_ai_unexpected_response");
-}
-
-/**
- * Token fallback for Cloudflare when no Workers AI binding is exposed
- * (local dev): plain REST `ai/run`, returned as a single text payload.
- */
-async function runCloudflareRestText(
-  apiKey: string,
-  accountId: string,
-  modelId: string,
-  messages: ChatMessage[],
-): Promise<string> {
-  const res = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${encodeURIComponent(modelId)}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({ messages }),
-    },
-  );
-  const body = (await res.json().catch(() => null)) as {
-    success?: boolean;
-    result?: { response?: unknown };
-    errors?: Array<{ message?: string }>;
-  } | null;
-  if (!res.ok || body?.success === false) {
-    throw new Error(body?.errors?.[0]?.message || `cloudflare_rest_${res.status}`);
+  if (typeof text === "string" && text) {
+    const requestId = (out as { id?: unknown; response_id?: unknown; request_id?: unknown } | null)?.id
+      || (out as { response_id?: unknown; request_id?: unknown } | null)?.response_id
+      || (out as { request_id?: unknown } | null)?.request_id;
+    return { text, raw: out, requestId: typeof requestId === "string" ? requestId : null };
   }
-  const text = body?.result?.response;
-  if (typeof text !== "string" || !text) throw new Error("cloudflare_rest_empty_response");
-  return text;
+  throw new Error("workers_ai_unexpected_response");
 }
 
 export const Route = createFileRoute("/api/chat")({
@@ -257,6 +238,15 @@ export const Route = createFileRoute("/api/chat")({
         // Curated binding-only Workers AI models have an explicit modality allowlist;
         // all other providers require credential-scoped model discovery.
         const viaWorkersAI = shouldUseWorkersAI(providerId, bindings.workersAI);
+        if (providerId === "cloudflare" && !viaWorkersAI) {
+          return Response.json(
+            {
+              error: "workers_ai_binding_unavailable",
+              detail: "Cloudflare Workers AI models require the AGENTSAM_WAI Worker binding. No API-token or alternate-provider fallback is used.",
+            },
+            { status: 503 },
+          );
+        }
         let selectedCapabilities: Record<string, unknown> = {};
         let credential: (typeof credentialRecords)[number] | null = null;
         let apiKey = "";
@@ -397,21 +387,44 @@ export const Route = createFileRoute("/api/chat")({
           "X-AgentSam-Run-Mode": runMode,
         };
 
-        // Cloudflare lane: Workers AI binding first, token REST fallback.
-        // Both are request/response (no SSE), so the turn returns as one text
-        // payload on the same plain-text contract as the streamed lanes.
+        // Cloudflare Workers AI is an explicit hosted execution lane. The
+        // AGENTSAM_WAI binding is authoritative; never substitute a REST token,
+        // R2 credential, account connection, or another model provider.
         if (providerId === "cloudflare") {
+          const startedAt = Date.now();
+          const sessionAffinity = parsed.session_id
+            ? await createWorkersAISessionAffinity(accountId, parsed.session_id)
+            : null;
           try {
-            const cfAccountId =
-              credential?.cloudflare_account_id ||
-              bindings.env.CLOUDFLARE_ACCOUNT_ID ||
-              "";
-            const text = viaWorkersAI
-              ? await runWorkersAIText(bindings.workersAI, modelId, messages)
-              : await runCloudflareRestText(apiKey, cfAccountId, modelId, messages);
-            return new Response(text, { headers: plainHeaders });
+            const result = await runWorkersAIText(bindings.workersAI, modelId, messages, sessionAffinity);
+            await recordWorkersAIUsage(bindings.db, {
+              accountId,
+              modelId,
+              usage: result.raw,
+              providerRequestId: result.requestId,
+              usageKind: "agent_chat",
+              eventType: "model",
+              sourceClient: "local-studio-chat",
+              conversationId: parsed.session_id || null,
+              sessionAffinityHash: sessionAffinity,
+              durationMs: Date.now() - startedAt,
+              status: "ok",
+            });
+            return new Response(result.text, { headers: plainHeaders });
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
+            await recordWorkersAIUsage(bindings.db, {
+              accountId,
+              modelId,
+              usageKind: "agent_chat",
+              eventType: "model",
+              sourceClient: "local-studio-chat",
+              conversationId: parsed.session_id || null,
+              sessionAffinityHash: sessionAffinity,
+              durationMs: Date.now() - startedAt,
+              status: "failed",
+              errorCode: message.slice(0, 100),
+            });
             return Response.json(
               { error: `Studio model error cloudflare: ${message.slice(0, 180)}` },
               { status: 502 },

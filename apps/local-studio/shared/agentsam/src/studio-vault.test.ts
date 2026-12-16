@@ -14,6 +14,7 @@ import {
   resolveStudioAccountId,
   serviceToProvider,
   shouldUseWorkersAI,
+  shouldUseWorkersAIMarkdown,
   studioServerBindings,
   withStudioWorkerBindings,
   vaultAad,
@@ -312,10 +313,18 @@ describe("merge + platform", () => {
 });
 
 describe("workers AI routing", () => {
-  it("routes cloudflare through the binding only", () => {
-    assert.equal(shouldUseWorkersAI("cloudflare", {}), true);
+  it("detects Markdown conversion only on the AGENTSAM_WAI binding", () => {
+    assert.equal(shouldUseWorkersAIMarkdown({ toMarkdown: () => ({ supported: async () => [] }) }), true);
+    assert.equal(shouldUseWorkersAIMarkdown({ run: async () => ({}) }), false);
+    assert.equal(shouldUseWorkersAIMarkdown(null), false);
+  });
+
+  it("routes Cloudflare models only through an executable AGENTSAM_WAI binding", () => {
+    assert.equal(shouldUseWorkersAI("cloudflare", { run: async () => ({}) }), true);
+    assert.equal(shouldUseWorkersAI("cloudflare", {}), false);
+    assert.equal(shouldUseWorkersAI("cloudflare", { run: true }), false);
     assert.equal(shouldUseWorkersAI("cloudflare", null), false);
-    assert.equal(shouldUseWorkersAI("openai", {}), false);
+    assert.equal(shouldUseWorkersAI("openai", { run: async () => ({}) }), false);
   });
 });
 

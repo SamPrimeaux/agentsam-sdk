@@ -160,12 +160,13 @@ test('Code keeps agentic conversation primary and uses the shared global Side St
   assert.doesNotMatch(modelSelect, /displayLabel|triggerDisplayLabel/);
   assert.match(modelSelect, /preferredChatModel/);
   assert.match(modelSelect, /const triggerLabel = current/);
-  assert.match(modelSelect, /Current inventory default/);
+  assert.match(modelSelect, /Recommended model routing/);
   assert.match(code, /AgentSam local host/);
   assert.doesNotMatch(code, /label=\{sideOpen \? \"Close Side Stage\"/);
   assert.match(sideStage, /filter\(item => !hasPrimaryChat \|\| item\.kind !== "design"\)/);
   assert.doesNotMatch(sideStage, /codeActive \|\| item\.kind !== "files"/);
-  assert.match(files, /explorerSide="right"/);
+  assert.match(files, /explorerSide = 'right'/);
+  assert.ok(files.includes("explorerSide={explorerSide}"));
   assert.match(layout, /platform-console-code-controls/);
   assert.match(layout, /Keep the contextual top-right control/);
   assert.match(layout, /agentsam-mobile-tool-sheet/);

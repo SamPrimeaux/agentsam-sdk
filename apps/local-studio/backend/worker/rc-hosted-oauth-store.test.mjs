@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { createHostedOAuthStore, createHostedConsentStateStore } from './rc-hosted-oauth-store.js';
+import { createHostedOAuthStore, createHostedConsentStateStore } from '../../../../packages/identity/src/oauth/account-owned-d1-store.js';
 import { createAgentSamRcServer, generateRcSigningKey } from '../../../../src/mcp/server/rc/index.js';
 
 const ORIGIN = 'https://rc.example.test';

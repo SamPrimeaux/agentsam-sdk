@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderModelsStatus } from '../../src/commands/models.js';
-import { getAccountModelInventory } from '../../src/commands/account-model-inventory.js';
+import { getAccountModelInventory, getAccountProviderCredential } from '../../src/commands/account-model-inventory.js';
 
 test('account model inventory uses the AgentSam Worker and scoped bearer authority', async () => {
   let request;
@@ -63,4 +63,66 @@ test('model status distinguishes account-vault models from machine-local credent
   assert.match(output, /Account vault/);
   assert.match(output, /Muse Test Model/);
   assert.match(output, /separate from machine-local credentials/);
+});
+
+
+test('account provider credential is resolved through the authenticated Worker without local persistence', async () => {
+  let request;
+  const result = await getAccountProviderCredential('meta', {
+    authority: { value: 'test-account-bearer', source: 'agentsam_api_key' },
+    fetchImpl: async (url, init) => {
+      request = { url: String(url), init };
+      return new Response(JSON.stringify({
+        ok: true, provider: 'meta', source: 'account_vault',
+        credential_id: 'usec_meta', value: 'account-vault-meta-secret',
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    },
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.credential.source, 'account_vault');
+  assert.equal(result.credential.credential_id, 'usec_meta');
+  assert.equal(result.credential.value, 'account-vault-meta-secret');
+  assert.ok(request.url.includes('/api/sdk/provider-credentials/resolve'));
+  assert.equal(request.init.method, 'POST');
+  assert.equal(request.init.headers.Authorization, 'Bearer test-account-bearer');
+  assert.deepEqual(JSON.parse(request.init.body), { provider: 'meta' });
+  assert.equal(JSON.stringify(request).includes('account-vault-meta-secret'), false);
+});
+
+test('Cloudflare account identity metadata is retained when the model API key remains machine-local', async () => {
+  const result = await getAccountProviderCredential('cloudflare', {
+    authority: { value: 'test-account-bearer', source: 'agentsam_local_studio_session' },
+    fetchImpl: async () => new Response(JSON.stringify({
+      ok: false,
+      error: 'provider_credential_not_found',
+      cloudflare_account_id: '0123456789abcdef0123456789abcdef',
+    }), { status: 404, headers: { 'content-type': 'application/json' } }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'provider_credential_not_found');
+  assert.equal(result.account_id, '0123456789abcdef0123456789abcdef');
+});
+
+test('account provider credential does not call the Worker without account authority', async () => {
+  let called = false;
+  const result = await getAccountProviderCredential('meta', {
+    authority: { value: '', error: 'account_authority_unavailable' },
+    fetchImpl: async () => { called = true; throw new Error('must_not_fetch'); },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'account_authority_unavailable');
+  assert.equal(called, false);
+});
+
+test('account provider credential preserves explicit connection-selection failures', async () => {
+  const result = await getAccountProviderCredential('meta', {
+    authority: { value: 'test-account-bearer', source: 'agentsam_api_key' },
+    fetchImpl: async () => new Response(JSON.stringify({ ok: false, error: 'provider_connection_required' }), {
+      status: 409, headers: { 'content-type': 'application/json' },
+    }),
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'provider_connection_required');
+  assert.equal(result.status, 409);
 });

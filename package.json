@@ -179,7 +179,8 @@
     "./sam/background": {
       "types": "./src/sam/operation-packs/generated-v2/background.d.ts",
       "import": "./src/sam/operation-packs/generated-v2/background.js"
-    }
+    },
+    "./identity/oauth/account-owned-d1-store": "./packages/identity/src/oauth/account-owned-d1-store.js"
   },
   "bin": {
     "agentsam": "bin/agentsam",

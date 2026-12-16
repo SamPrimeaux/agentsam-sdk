@@ -337,14 +337,14 @@ export async function createLoopbackCallbackListener(options = {}) {
         const flowId = clean(requestUrl.searchParams.get('flow_id'));
         settle(null, { handoff, state: returnedState, flowId, mode: 'native_handoff' });
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end('<!doctype html><html><body style="font-family:system-ui"><h1>Agent Sam</h1><p>Authentication complete. You can close this tab and return to your terminal.</p></body></html>');
+        res.end('<!doctype html><html><body style="font-family:system-ui"><h1>Agent Sam</h1><p>Sign-in response received. Return to your terminal to finish session verification.</p></body></html>');
         return;
       }
       // Studio Web-brokered CLI cloud login returns pickup= instead of Google code=.
       if (pickup) {
         settle(null, { pickup, state: returnedState, mode: 'studio_pickup' });
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end('<!doctype html><html><body style="font-family:system-ui"><h1>Agent Sam</h1><p>Authentication complete. You can close this tab and return to your terminal.</p></body></html>');
+        res.end('<!doctype html><html><body style="font-family:system-ui"><h1>Agent Sam</h1><p>Sign-in response received. Return to your terminal to finish session verification.</p></body></html>');
         return;
       }
       if (!code) {
@@ -358,7 +358,7 @@ export async function createLoopbackCallbackListener(options = {}) {
       // disconnects mid-response (common with some browsers closing the tab).
       settle(null, { code, state: returnedState, mode: 'google_code' });
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end('<!doctype html><html><body style="font-family:system-ui"><h1>Agent Sam</h1><p>Authentication complete. You can close this tab and return to your terminal.</p></body></html>');
+      res.end('<!doctype html><html><body style="font-family:system-ui"><h1>Agent Sam</h1><p>Authorization response received. Return to your terminal to finish session verification.</p></body></html>');
     } catch (error) {
       try {
         res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });

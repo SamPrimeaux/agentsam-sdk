@@ -344,7 +344,14 @@ export function credentialPlaneFor(credentials: Map<string, { source?: string }>
 }
 
 export function shouldUseWorkersAI(provider: string, workersAIBinding: unknown): boolean {
-  return clean(provider).toLowerCase() === "cloudflare" && Boolean(workersAIBinding);
+  const binding = workersAIBinding as { run?: unknown } | null;
+  return clean(provider).toLowerCase() === "cloudflare" && typeof binding?.run === "function";
+}
+
+/** Markdown conversion is a separate Workers AI binding capability. */
+export function shouldUseWorkersAIMarkdown(workersAIBinding: unknown): boolean {
+  const binding = workersAIBinding as { toMarkdown?: unknown } | null;
+  return typeof binding?.toMarkdown === "function";
 }
 
 export function assertInventoryResponseSafe(payload: unknown): void {

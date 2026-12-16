@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { authenticateViaLocalStudio } from '../../src/lib/auth.js';
+import { runLogin } from '../../src/commands/account-auth.js';
 import { readAccountSession } from '../../src/lib/account-session.js';
 import { collectWhoami } from '../../src/commands/whoami.js';
 
@@ -116,4 +117,67 @@ test('a rejected PKCE exchange fails login and stores no session', async () => {
 
 test('an invalid --host is rejected before anything opens', async () => {
   await assert.rejects(authenticateViaLocalStudio({ env: {}, studioHost: 'not a url', loginProvider: 'google' }), /local_studio_host_invalid/);
+});
+
+
+test('runLogin does not report success until the newly saved native session verifies against account context', async () => {
+  const studio = await fakeStudio();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-login-'));
+  let output = '';
+  try {
+    await assert.rejects(runLogin(['--google', '--host=' + studio.origin], {
+      home,
+      env: {},
+      write: (value) => { output += value; },
+      promptToOpenUrlImpl: async (url) => { setTimeout(() => { fetch(url).catch(() => {}); }, 20); },
+      contextLoader: async () => {
+        throw Object.assign(new Error('Unauthorized'), { status: 401, endpoint: '/api/sdk/context' });
+      },
+    }), (error) => {
+      assert.equal(error.code, 'login_session_verification_failed');
+      assert.equal(error.stage, 'account_context_verification');
+      assert.match(error.message, /HTTP 401 from \/api\/sdk\/context/);
+      return true;
+    });
+    assert.equal(readAccountSession({ home })?.session_id, 'sess_fixture');
+    assert.doesNotMatch(output, /AgentSam login session verified/);
+  } finally {
+    await studio.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('runLogin verifies its new session even when AGENTSAM_API_KEY has higher precedence', async () => {
+  const studio = await fakeStudio();
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agentsam-login-'));
+  let output = '';
+  const seenTokens = [];
+  try {
+    const status = await runLogin(['--google', '--host=' + studio.origin], {
+      home,
+      env: { AGENTSAM_API_KEY: 'aak_test_key' },
+      write: (value) => { output += value; },
+      promptToOpenUrlImpl: async (url) => { setTimeout(() => { fetch(url).catch(() => {}); }, 20); },
+      contextLoader: async (token) => {
+        seenTokens.push(token);
+        if (token === 'sess_fixture') {
+          return { auth_type: 'local_studio_session', user_id: 'usr_1', account_id: 'acct_1', email: 'user@example.test' };
+        }
+        throw Object.assign(new Error('API key rejected'), { status: 401, endpoint: '/api/sdk/context' });
+      },
+      discoverRemote: false,
+    });
+    assert.deepEqual(seenTokens, ['sess_fixture', 'aak_test_key']);
+    assert.equal(status.login.session_verified, true);
+    assert.equal(status.login.session_kind, 'agentsam_local_studio_session');
+    assert.equal(status.login.api_key_shadows_session, true);
+    assert.equal(status.active_auth.kind, 'agentsam_api_key');
+    assert.equal(status.active_auth.valid, false);
+    assert.match(output, /AgentSam login session verified/);
+    assert.match(output, /AGENTSAM_API_KEY has higher precedence/);
+    assert.match(output, /rejected/);
+  } finally {
+    await studio.close();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });

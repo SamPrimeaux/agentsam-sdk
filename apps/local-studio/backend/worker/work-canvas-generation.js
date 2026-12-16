@@ -1,3 +1,4 @@
+import { createWorkersAISessionAffinity, recordWorkersAIUsage } from "@inneranimalmedia/agentsam-local-shared/workers-ai-accounting";
 // Root-only SDK CI and the prepublication Worker build both run before the
 // nested Studio install. This is the source behind the public SDK ./providers export.
 import { createProviderAdapter } from '../../../../src/providers/index.js';
@@ -72,7 +73,9 @@ async function createModel({env, selection, runtime = {}, emit, shouldCancel}) {
   if (!['openai', 'gemini', 'anthropic', 'cloudflare', 'grok', 'xai'].includes(provider)) throw fail('canvas_provider_unsupported', 422);
   await checkCancelled(shouldCancel);
   const fetchImpl = runtime.fetchImpl || fetch;
-  const bound = provider === 'cloudflare' && typeof env?.AGENTSAM_WAI?.run === 'function';
+  const isCloudflare = provider === 'cloudflare';
+  const bound = isCloudflare && typeof env?.AGENTSAM_WAI?.run === 'function';
+  if (isCloudflare && !bound) throw fail('workers_ai_binding_unavailable', 503);
   let adapter, record;
   if (bound) {
     if (!WORKERS_AI_CURATED_MODEL_IDS.includes(modelId)) throw fail('canvas_model_unavailable', 409);
@@ -86,20 +89,39 @@ async function createModel({env, selection, runtime = {}, emit, shouldCancel}) {
     if (!discovered.ok || !record) throw fail('canvas_model_unavailable:' + provider + ':' + modelId, 409);
     adapter = createProviderAdapter({modelRecord: record, credential, fetchImpl});
   }
+  const sessionId = clean(runtime.sessionId || runtime.session_id || runtime.runId || runtime.run_id || runtime.projectId);
+  const sessionAffinity = bound && runtime.accountId && sessionId
+    ? await createWorkersAISessionAffinity(runtime.accountId, sessionId)
+    : null;
   return {
     provider, model_id: modelId,
     async request(instructions, input, stage, maxOutputTokens) {
       await checkCancelled(shouldCancel);
       await emit?.('model.started', {provider, model_id: modelId, stage});
       let response;
+      const startedAt = Date.now();
       try {
         if (bound) {
           const result = await env.AGENTSAM_WAI.run(modelId, {
             messages: [{role: 'system', content: instructions}, {role: 'user', content: JSON.stringify(input)}],
             max_tokens: maxOutputTokens,
+          }, sessionAffinity ? {extraHeaders: {'x-session-affinity': sessionAffinity}} : undefined);
+          await recordWorkersAIUsage(env.DB, {
+            accountId: runtime.accountId,
+            modelId,
+            usage: result,
+            providerRequestId: result?.id || result?.response_id || null,
+            usageKind: 'canvas_generation',
+            eventType: 'model',
+            sourceClient: 'canvas-generation',
+            conversationId: runtime.conversationId || null,
+            sessionId,
+            sessionAffinityHash: sessionAffinity,
+            durationMs: Date.now() - startedAt,
+            status: 'ok',
           });
           response = {output_text: typeof result === 'string' ? result : result?.response,
-            usage_delta: result?.usage || null, response_id: result?.id || null};
+            usage_delta: result?.usage || result?.usage_delta || null, response_id: result?.id || null};
         } else {
           response = await adapter.create({
             instructions, input: JSON.stringify(input), maxOutputTokens,
@@ -107,6 +129,19 @@ async function createModel({env, selection, runtime = {}, emit, shouldCancel}) {
           });
         }
       } catch (error) {
+        if (bound) await recordWorkersAIUsage(env.DB, {
+          accountId: runtime.accountId,
+          modelId,
+          usageKind: 'canvas_generation',
+          eventType: 'model',
+          sourceClient: 'canvas-generation',
+          conversationId: runtime.conversationId || null,
+          sessionId,
+          sessionAffinityHash: sessionAffinity,
+          durationMs: Date.now() - startedAt,
+          status: 'failed',
+          errorCode: String(error?.code || error?.status || 'provider_request_failed').slice(0, 100),
+        });
         await emit?.('model.failed', {provider, model_id: modelId, stage, status: Number(error?.status) || null});
         // Provider bodies can contain credentials/private prompt excerpts. Only expose bounded status.
         throw fail('canvas_provider_request_failed:' + provider + ':' + (Number(error?.status) || 'transport'), 502);

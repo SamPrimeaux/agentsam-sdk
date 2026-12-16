@@ -4828,3 +4828,118 @@ button.aw-project-home__tool:hover { border-color: var(--agentsam-work-accent); 
   .aw-preview-app .aw-project-detail[data-active-tab="home"] .aw-project-start-section { bottom: 12px; }
   .aw-preview-app .aw-project-topbar__popover { bottom: 12px; }
 }
+
+/* Desktop project workspace: use the available viewport rather than leaving
+   the project identity, session composer and inspector in a narrow island. */
+.aw-project-detail .aw-project-workspace {
+  width: 100%;
+  max-width: 1480px;
+  padding: 34px clamp(24px, 4vw, 64px) 72px;
+}
+.aw-project-detail .aw-project-identity__copy { max-width: 980px; }
+.aw-project-detail .aw-project-identity__copy h1 {
+  font-size: clamp(28px, 2.5vw, 36px);
+  line-height: 1.12;
+}
+.aw-project-detail .aw-project-identity__copy > p {
+  max-width: 880px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.aw-project-detail .aw-project-identity__meta { font-size: 12px; }
+.aw-project-detail .aw-project-work-tabs { gap: 30px; margin-bottom: 30px; }
+.aw-project-detail .aw-project-work-tabs button { min-height: 44px; font-size: 13px; }
+.aw-project-detail .aw-project-home-layout {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
+  gap: clamp(36px, 5vw, 76px);
+  max-width: 1320px;
+}
+.aw-project-detail .aw-project-composer {
+  min-height: 144px;
+  gap: 10px;
+  padding: 16px 18px 12px;
+  border-radius: 16px;
+}
+.aw-project-detail .aw-project-composer__field .aw-textarea {
+  min-height: 82px;
+  font-size: 15px;
+  line-height: 1.55;
+}
+.aw-project-detail .aw-project-composer__field .aw-textarea::placeholder { font-size: 15px; }
+.aw-project-detail .aw-project-composer__field small { font-size: 11px; }
+.aw-project-composer__controls { gap: 14px; }
+.aw-project-composer__controls > span { font-size: 11px; }
+.aw-project-composer__controls button { width: 36px; height: 36px; border-radius: 10px; }
+.aw-project-detail .aw-project-recent-section { margin-top: 34px; }
+.aw-project-detail .aw-project-recent-section .aw-project-section__header h2 { font-size: 16px; }
+.aw-project-detail .aw-project-session__title { font-size: 13px; }
+.aw-project-detail .aw-project-session__date { font-size: 11px; }
+.aw-project-detail .aw-project-resource-row strong { font-size: 12px; }
+.aw-project-detail .aw-project-resource-row small { font-size: 10px; }
+@media (max-width: 1050px) {
+  .aw-project-detail .aw-project-workspace { padding-inline: 20px; }
+  .aw-project-detail .aw-project-home-layout { grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; }
+}
+@media (max-width: 760px) {
+  .aw-project-detail .aw-project-workspace { padding: 22px 16px 40px; }
+  .aw-project-detail .aw-project-home-layout { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .aw-project-detail .aw-project-composer { min-height: 124px; }
+  .aw-project-detail .aw-project-composer__field .aw-textarea { min-height: 66px; }
+}
+
+/* Final responsive Projects directory geometry. Older compact-shell rules
+   capped this surface at 620px and stacked mobile header controls on top of
+   the title. Keep the directory full-width and the actions in their own cell. */
+.agentsam-work .aw-projects-page.aw-projects {
+  width: 100%;
+  max-width: min(100%, 1480px);
+  margin-inline: auto;
+  padding: 30px clamp(20px, 3vw, 48px) 72px;
+}
+.agentsam-work .aw-projects-page .aw-projects__grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+@media (max-width: 760px) {
+  .agentsam-work .aw-projects-page.aw-projects {
+    max-width: 100%;
+    padding: 18px 16px 154px;
+  }
+  .agentsam-work .aw-projects-page .aw-projects__head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .agentsam-work .aw-projects-page .aw-projects__head h1 {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+    font-size: 23px;
+  }
+  .agentsam-work .aw-projects-page .aw-projects__actions {
+    grid-column: 2;
+    grid-row: 1;
+    display: flex;
+    width: auto;
+    justify-self: end;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .agentsam-work .aw-projects-page .aw-projects__new {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 0;
+  }
+  .agentsam-work .aw-projects-page .aw-projects__new span { display: none; }
+  .agentsam-work .aw-projects-page .aw-projects__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+  }
+}

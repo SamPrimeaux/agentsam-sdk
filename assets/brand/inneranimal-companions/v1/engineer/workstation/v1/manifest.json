@@ -1,0 +1,29 @@
+{
+  "id": "engineer",
+  "version": "1.0.0",
+  "name": "Dam repair",
+  "avatar": "avatar.png",
+  "format": "APNG",
+  "size": [
+    256,
+    256
+  ],
+  "states": {
+    "working": {
+      "src": "engineer-working.png",
+      "frames": 9,
+      "plays": 0,
+      "durationMs": [
+        470,
+        260,
+        370,
+        220,
+        460,
+        340,
+        320,
+        610,
+        900
+      ]
+    }
+  }
+}

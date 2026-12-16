@@ -1,7 +1,9 @@
 # Identity schema mapping — portable ↔ Cloudflare D1 (IAM compat)
 
-Portable SQLite (`packages/identity/migrations/sqlite/`) is the product schema.
-The IAM-compat adapter maps existing hosted table names without requiring a big-bang rename.
+There is one logical IdentityStore and one identity policy. SQLite, portable D1 and the
+existing account-owned production D1 are storage targets, not separate identity systems.
+Adapters translate the current physical table layouts without requiring a destructive
+big-bang rename. `accounts.id` remains the account authority in every layout.
 
 | Portable (SQLite / portable D1) | Hosted D1 (IAM compat) | Notes |
 |---|---|---|
@@ -15,9 +17,16 @@ The IAM-compat adapter maps existing hosted table names without requiring a big-
 | `identity_provider_connections` | `identity_provider_connections` | Added to the existing hosted business DB by Local Studio migration 1397; `credential_ref` only — never raw secrets. Local Studio plugin/provider OAuth material is stored in installation-owned `agentsam_plugin_oauth_grants`; `user_oauth_tokens` remains a legacy migration and standalone-host compatibility source.
 | `identity_app_registry` | cache of `agentsam.app.json` | Disk manifests remain SSOT |
 | `identity_route_registry` | projection cache | Disk manifests remain SSOT |
-| `identity_oauth_clients` … | optional `identity.oauth-server` pack | Portable SQLite pack only. It is not a direct mapping to the hosted MCP authorization server tables (`oauth_clients`, `oauth_authorizations`, `oauth_access_tokens`, `oauth_refresh_tokens`). Hosted OAuth is owned by the authorization-server service; use its service contract/adapter rather than creating a second OAuth server schema in hosted D1. |
+| `identity_oauth_clients` … | account-owned `oauth_*` tables | Different physical layouts implementing the same provider-neutral OAuthStore contract. `createPortableOAuthStore` targets portable `identity_oauth_*`; `createAccountOwnedD1OAuthStore` targets the existing account-owned `oauth_*` tables. Both are consumed by the same `createAuthorizationServer` core and share the canonical resource/scope registry. Do not create a second OAuth server or duplicate hosted tables. |
 
 Password recovery is **not** a portable core table. Local Studio's IAM-compatible deployment uses the existing hosted `identity_recovery_attempts` table in the same business D1 database, with HMAC-only code hashes, attempt limits, one-time consumption, and session revocation. Portable deployments may continue to inject a `{get,put,delete}` store into `createPasswordResetService`.
+
+## Contract rules
+
+- Storage adapters translate schemas; they must not fork account, session, authorization or revocation policy.
+- Both OAuth persistence adapters implement `OAUTH_STORE_METHODS`; the authorization server validates this at startup.
+- Native account sessions, provider login transactions, OAuth client grants and provider resource grants are distinct credential/transaction records. They must not be substituted for one another.
+- Existing hosted rows remain in their current tables until a tested, reversible data migration is explicitly required.
 
 ## Schema version
 

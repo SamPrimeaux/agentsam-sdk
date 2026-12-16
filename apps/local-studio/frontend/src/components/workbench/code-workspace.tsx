@@ -116,26 +116,12 @@ export function CodeWorkspace({ active = true }: Props) {
               <span className="code-workspace__cloud" aria-hidden="true" />
               <h1>What should we build?</h1>
               <p>Code · Build · Integrate · Automate · Deploy</p>
-              {!codeProject && projectOptions.length ? (
-                <div className="code-workspace__recents" aria-label="Recent workspaces">
-                  <div className="code-workspace__recents-heading">Recent workspaces</div>
-                  {projectOptions.slice(0, 3).map(project => (
-                    <button type="button" key={project.id} className="code-workspace__recent-row" onClick={() => chooseProject(project.id)}>
-                      {project.kind === "filesystem" ? <Laptop aria-hidden="true" /> : <FolderOpen aria-hidden="true" />}
-                      <span className="code-workspace__recent-copy">
-                        <strong>{project.name}</strong>
-                        <small>{project.kind === "filesystem" ? "Local workspace" : "Project"}</small>
-                      </span>
-                      {project.pinned ? <span className="code-workspace__recent-pin">Pinned</span> : null}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
             </div>
           )}
 
           <div className="code-workspace__start-composer">
             <div className="code-workspace__context-row">
+              <strong>Workspace</strong>
               <Popover
                 open={connectOpen}
                 onOpenChange={open => {
@@ -152,7 +138,7 @@ export function CodeWorkspace({ active = true }: Props) {
                     data-has-project={codeProject ? "true" : "false"}
                   >
                     <FolderOpen aria-hidden="true" />
-                    <span className="code-workspace__workspace-name">{codeProject?.name ?? "Choose workspace"}</span>
+                    <span className="code-workspace__workspace-name">{codeProject?.name ?? "Select workspace"}</span>
                     <ChevronDown aria-hidden="true" />
                   </button>
                 </PopoverTrigger>
@@ -250,7 +236,7 @@ export function CodeWorkspace({ active = true }: Props) {
 
               {codeProject?.kind === "filesystem" ? (
                 <>
-                  <span className="code-workspace__runtime-chip" title="Uses the authorized AgentSam local filesystem and terminal host">
+                  <span className="code-workspace__runtime-chip" title="AgentSam local host — authorized filesystem and terminal access">
                     <Laptop aria-hidden="true" />
                     This computer
                   </span>

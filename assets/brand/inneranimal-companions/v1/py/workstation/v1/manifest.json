@@ -1,0 +1,30 @@
+{
+  "id": "py",
+  "version": "1.0.0",
+  "name": "PrimeTechPy coding desk",
+  "avatar": "avatar.png",
+  "format": "APNG",
+  "size": [
+    256,
+    256
+  ],
+  "states": {
+    "working": {
+      "src": "py-working.png",
+      "frames": 6,
+      "plays": 0,
+      "durationMs": [
+        370,
+        200,
+        310,
+        100,
+        140,
+        400
+      ]
+    }
+  },
+  "sources": [
+    "portrait.webp",
+    "sheet.webp"
+  ]
+}

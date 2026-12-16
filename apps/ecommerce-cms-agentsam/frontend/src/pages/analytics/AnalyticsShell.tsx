@@ -26,6 +26,7 @@ export default function AnalyticsShell() {
       <div className="embed-bar embed-bar--range-only">
         <nav aria-label="Analytics views" style={{display:"flex",gap:"0.75rem",flexWrap:"wrap"}}>
           {Object.entries(TITLES).map(([key,label])=><NavLink key={key} to={"/analytics/"+key} className={({isActive})=>isActive?"btn active":"btn"}>{label}</NavLink>)}
+          <a href="/admin/analytics" className="btn analytics-platform-link" title="Open AgentSam platform analytics">Platform</a>
         </nav>
         <RangePicker value={range} onChange={setRange} />
       </div>

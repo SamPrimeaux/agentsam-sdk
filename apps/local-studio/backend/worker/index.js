@@ -14,6 +14,7 @@ import { decideChatIdentity } from "./studio-chat-gate.js";
 import { requireStudioBridgeKey } from "./studio-bridge-auth.js";
 import { resolveStudioSessionUser, resolveStudioAccountIdForUser, guardStudioDocumentSession, guardStudioAdminBoundary } from "./studio-session.js";
 import { handleSdkContextRequest } from "./sdk-context.js";
+import { handleSdkProviderCredentialRequest } from "./sdk-provider-credential.js";
 import { serveStudioMerchantStart } from "./studio-merchant-start.js";
 import { resolveStudioGoalsCliAccount } from "./studio-goals-auth.js";
 import { resolveMcpCliAccount, handleMcpWorkspacePolicy } from "./studio-mcp-authority.js";
@@ -2519,6 +2520,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
           toolKey,
           enforceAccountPolicy:true,
           mcpFetch,
+          executionContext: ctx,
           handlers: createNotifyHost(env, { origin: url.origin }).handlers,
           authorizeTool: ({ tool }) => ({
             // Registry rows are already account-scoped; the tool contract,
@@ -2548,6 +2550,12 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     // credentials; this route does not proxy through the InnerAnimalMedia API.
     if (url.pathname === "/api/sdk/context") {
       return handleSdkContextRequest(request, env, {
+        resolveSessionUser: () => resolveSessionUser(request, env),
+        resolveAccountIdForUser: resolveStudioAccountIdForUser,
+      });
+    }
+    if (url.pathname === "/api/sdk/provider-credentials/resolve") {
+      return handleSdkProviderCredentialRequest(request, env, {
         resolveSessionUser: () => resolveSessionUser(request, env),
         resolveAccountIdForUser: resolveStudioAccountIdForUser,
       });
