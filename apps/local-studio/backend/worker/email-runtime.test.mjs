@@ -8,6 +8,7 @@ import {
   handleResendOutboundWebhook,
   drainCommunicationsQueue,
   enqueueDueGmailSyncJobs,
+  handleMailApi,
 } from "./email-runtime.js";
 
 function fixture() {
@@ -18,6 +19,8 @@ function fixture() {
     "INSERT INTO accounts VALUES ('acct_1','active');",
     "CREATE TABLE account_memberships(account_id TEXT,user_id TEXT,status TEXT,role TEXT,PRIMARY KEY(account_id,user_id));",
     "INSERT INTO account_memberships VALUES ('acct_1','member_2','active','admin'),('acct_1','user_1','active','owner');",
+    "CREATE TABLE domains(id TEXT PRIMARY KEY,domain_name TEXT);",
+    "INSERT INTO domains VALUES ('domain_cf','cloudflare.example'),('domain_rs','resend.example');",
     "CREATE TABLE email_domain_providers(id TEXT PRIMARY KEY,account_id TEXT,domain_id TEXT,provider TEXT,can_send INTEGER,can_receive INTEGER,verification_status TEXT,status TEXT);",
     "INSERT INTO email_domain_providers VALUES ('dp_cf','acct_1','domain_cf','cloudflare',1,1,'verified','active'),('dp_rs_cf','acct_1','domain_cf','resend',1,1,'verified','active'),('dp_rs','acct_1','domain_rs','resend',1,1,'verified','active');",
     "CREATE TABLE email_addresses(id TEXT PRIMARY KEY,account_id TEXT,domain_id TEXT,provider TEXT,provider_connection_ref TEXT,address TEXT,local_part TEXT,domain TEXT,display_name TEXT,status TEXT,email_domain_provider_id TEXT,route_config_json TEXT,address_type TEXT,route_kind TEXT,notes TEXT);",
@@ -25,7 +28,7 @@ function fixture() {
     "CREATE TABLE email_threads(id TEXT PRIMARY KEY,account_id TEXT,provider TEXT,connection_id TEXT,subject TEXT,participants_json TEXT,metadata_json TEXT,last_message_id TEXT,last_message_at TEXT,created_at TEXT,updated_at TEXT);",
     "CREATE TABLE email_logs(id TEXT PRIMARY KEY,to_email TEXT,from_email TEXT,subject TEXT,status TEXT,html_content TEXT,text_content TEXT,metadata TEXT,created_at TEXT,updated_at TEXT,from_address TEXT,to_address TEXT,user_id TEXT,external_message_id TEXT,provider TEXT,account_id TEXT,direction TEXT,connection_id TEXT,email_address_id TEXT,thread_id TEXT,body_storage_key TEXT,is_read INTEGER,is_starred INTEGER,is_archived INTEGER,category TEXT,has_attachments INTEGER);",
     "CREATE UNIQUE INDEX idx_email_logs_account_provider_external ON email_logs(account_id,provider,external_message_id) WHERE external_message_id IS NOT NULL AND external_message_id<>'';",
-    "CREATE TABLE email_events(id TEXT PRIMARY KEY,account_id TEXT,email_id TEXT,provider TEXT,external_event_id TEXT,event_type TEXT,recipient TEXT,occurred_at TEXT,metadata_json TEXT);",
+    "CREATE TABLE email_events(id TEXT PRIMARY KEY,account_id TEXT,email_id TEXT,provider TEXT,external_event_id TEXT,event_type TEXT,recipient TEXT,occurred_at TEXT,metadata_json TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);",
     "CREATE TABLE email_attachments(id TEXT PRIMARY KEY,account_id TEXT,email_id TEXT,provider TEXT,storage_key TEXT,filename TEXT,content_type TEXT,size INTEGER,content_id TEXT,disposition TEXT,metadata_json TEXT,created_at TEXT DEFAULT CURRENT_TIMESTAMP);",
     "CREATE TABLE agentsam_email_ingress_quarantine(id TEXT PRIMARY KEY,provider TEXT,recipient TEXT,sender TEXT,external_message_id TEXT,raw_storage_key TEXT,reason TEXT,metadata_json TEXT,created_at_unix INTEGER DEFAULT (unixepoch()));",
     "CREATE TABLE agentsam_email_sync_state(id TEXT PRIMARY KEY,account_id TEXT,email_address_id TEXT,provider TEXT,oauth_owner_user_id TEXT,sync_mode TEXT,history_id TEXT,history_page_token TEXT,full_page_token TEXT,next_sync_at_unix INTEGER,last_sync_at_unix INTEGER,last_error_code TEXT,consecutive_failures INTEGER DEFAULT 0,created_at_unix INTEGER DEFAULT (unixepoch()),updated_at_unix INTEGER DEFAULT (unixepoch()),UNIQUE(account_id,email_address_id,provider));",
@@ -208,6 +211,141 @@ test("Resend outbound delivery callbacks update canonical status and event histo
   assert.equal(drained.completed, 1);
   assert.equal(f.sqlite.prepare("SELECT status FROM email_logs WHERE id='out_1'").get().status, "delivered");
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM email_events WHERE event_type='email.delivered'").get().n, 1);
+});
+
+test("Email Operations returns account-scoped delivery, provider and queue telemetry", async (t) => {
+  const f = fixture();
+  t.after(() => f.close());
+  const timestamp = new Date().toISOString();
+  const insertMessage = f.sqlite.prepare(
+    "INSERT INTO email_logs(id,to_email,from_email,subject,status,created_at,updated_at,provider,account_id,direction,email_address_id,thread_id) " +
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+  );
+  insertMessage.run("out_sent", "buyer@example.net", "support@cloudflare.example", "Accepted message", "accepted",
+    timestamp, timestamp, "cloudflare", "acct_1", "outbound", "addr_cf", null);
+  insertMessage.run("in_received", "support@resend.example", "sender@example.net", "Inbound message", "received",
+    timestamp, timestamp, "resend", "acct_1", "inbound", "addr_rs", null);
+  insertMessage.run("out_failed", "buyer@example.net", "support@resend.example", "Failed message", "failed",
+    timestamp, timestamp, "resend", "acct_1", "outbound", "addr_rs", null);
+
+  f.sqlite.prepare(
+    "INSERT INTO email_events(id,account_id,email_id,provider,external_event_id,event_type,recipient,occurred_at,metadata_json) " +
+    "VALUES ('evt_delivery','acct_1','out_sent','cloudflare','cf-event-1','delivered','buyer@example.net',?,'{}')",
+  ).run(timestamp);
+
+  const failedEnvelope = {
+    id: "q_failed_send",
+    account_id: "acct_1",
+    kind: "communications.email.send",
+    payload: { email_id: "out_failed", actor_id: "member_2" },
+  };
+  f.sqlite.prepare(
+    "INSERT INTO agentsam_queue_job(id,account_id,physical_queue,logical_queue,kind,status,priority,available_at,attempt,max_attempts,idempotency_key,job_json,created_at_unix,updated_at_unix) " +
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  ).run("q_failed_send", "acct_1", "agentsam-test-communications", "communications",
+    "communications.email.send", "failed", "normal", Math.floor(Date.now() / 1000), 5, 5,
+    "communications.email.send:out_failed", JSON.stringify(failedEnvelope),
+    Math.floor(Date.now() / 1000), Math.floor(Date.now() / 1000));
+
+  const response = await handleMailApi(
+    new Request("https://studio.example/api/mail/operations?range=24h"),
+    f.env,
+    "acct_1",
+    "member_2",
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.ok, true);
+  assert.deepEqual(body.snapshot.totals, { sent: 1, received: 1, failed: 1, queued: 0, unknown: 0 });
+  assert.equal(body.snapshot.providers.some(item => item.domain === "cloudflare.example" && item.canSend), true);
+  assert.equal(body.snapshot.queue.failed, 1);
+  assert.equal(body.snapshot.events[0].eventType, "delivered");
+  assert.equal(body.snapshot.jobs.find(item => item.id === "q_failed_send").canRetry, true);
+
+  const denied = await handleMailApi(
+    new Request("https://studio.example/api/mail/operations?range=24h"),
+    f.env,
+    "acct_1",
+    "not_a_member",
+  );
+  assert.equal(denied.status, 403);
+});
+
+test("Email Operations manually retries only definitive failed sends and is idempotent", async (t) => {
+  const f = fixture();
+  t.after(() => f.close());
+  const timestamp = new Date().toISOString();
+  f.sqlite.prepare(
+    "INSERT INTO email_logs(id,to_email,from_email,subject,status,created_at,updated_at,provider,account_id,direction,email_address_id) " +
+    "VALUES ('out_retry','buyer@example.net','support@resend.example','Retry this','failed',?,?, 'resend','acct_1','outbound','addr_rs')",
+  ).run(timestamp, timestamp);
+  const envelope = {
+    id: "q_retry_source",
+    account_id: "acct_1",
+    kind: "communications.email.send",
+    payload: { email_id: "out_retry", actor_id: "member_2" },
+  };
+  f.sqlite.prepare(
+    "INSERT INTO agentsam_queue_job(id,account_id,physical_queue,logical_queue,kind,status,priority,available_at,attempt,max_attempts,idempotency_key,job_json,created_at_unix,updated_at_unix) " +
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  ).run("q_retry_source", "acct_1", "agentsam-test-communications", "communications",
+    "communications.email.send", "failed", "normal", Math.floor(Date.now() / 1000), 5, 5,
+    "communications.email.send:out_retry", JSON.stringify(envelope),
+    Math.floor(Date.now() / 1000), Math.floor(Date.now() / 1000));
+
+  const request = () => new Request("https://studio.example/api/mail/operations/queue/q_retry_source/retry", {
+    method: "POST",
+    headers: { "content-type": "application/json", "idempotency-key": "mail-retry-001" },
+    body: "{}",
+  });
+  const first = await handleMailApi(request(), f.env, "acct_1", "member_2");
+  assert.equal(first.status, 202);
+  const firstBody = await first.json();
+  assert.equal(firstBody.queued, true);
+  assert.equal(f.sqlite.prepare("SELECT status FROM email_logs WHERE id='out_retry'").get().status, "queued");
+  const retryJob = f.sqlite.prepare(
+    "SELECT kind,status,job_json FROM agentsam_queue_job WHERE id<>? ORDER BY created_at_unix DESC LIMIT 1",
+  ).get("q_retry_source");
+  assert.equal(retryJob.kind, "communications.email.send");
+  assert.equal(retryJob.status, "queued");
+  assert.equal(JSON.parse(retryJob.job_json).payload.email_id, "out_retry");
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_queue_job").get().n, 2);
+
+  const duplicate = await handleMailApi(request(), f.env, "acct_1", "member_2");
+  assert.equal(duplicate.status, 202);
+  assert.equal((await duplicate.json()).duplicate, true);
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_queue_job").get().n, 2);
+
+  const unknownTimestamp = new Date().toISOString();
+  f.sqlite.prepare(
+    "INSERT INTO email_logs(id,to_email,from_email,subject,status,created_at,updated_at,provider,account_id,direction,email_address_id) " +
+    "VALUES ('out_unknown_retry','buyer@example.net','support@resend.example','Unknown outcome','unknown',?,?, 'resend','acct_1','outbound','addr_rs')",
+  ).run(unknownTimestamp, unknownTimestamp);
+  const unknownEnvelope = {
+    id: "q_unknown_source",
+    account_id: "acct_1",
+    kind: "communications.email.send",
+    payload: { email_id: "out_unknown_retry", actor_id: "member_2" },
+  };
+  f.sqlite.prepare(
+    "INSERT INTO agentsam_queue_job(id,account_id,physical_queue,logical_queue,kind,status,priority,available_at,attempt,max_attempts,idempotency_key,job_json,created_at_unix,updated_at_unix) " +
+    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  ).run("q_unknown_source", "acct_1", "agentsam-test-communications", "communications",
+    "communications.email.send", "failed", "normal", Math.floor(Date.now() / 1000), 5, 5,
+    "communications.email.send:out_unknown_retry", JSON.stringify(unknownEnvelope),
+    Math.floor(Date.now() / 1000), Math.floor(Date.now() / 1000));
+  const blocked = await handleMailApi(
+    new Request("https://studio.example/api/mail/operations/queue/q_unknown_source/retry", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "mail-retry-002" },
+      body: "{}",
+    }),
+    f.env,
+    "acct_1",
+    "member_2",
+  );
+  assert.equal(blocked.status, 409);
+  assert.equal(f.sqlite.prepare("SELECT status FROM email_logs WHERE id='out_unknown_retry'").get().status, "unknown");
 });
 
 test("Gmail full and incremental history sync imports messages into the same canonical thread ledger", async (t) => {
