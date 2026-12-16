@@ -74,6 +74,7 @@ import { handleWorkRequest, isWorkRequest } from "./work-service.js";
 import { drainWebhookDeliveries, handleWebhookOperations } from "./webhook-operations.js";
 import { handleMailApi, drainCommunicationsQueue, handleCloudflareInboundEmail, handleResendInboundWebhook, handleResendOutboundWebhook, enqueueDueGmailSyncJobs } from "./email-runtime.js";
 export { CanvasWorkflow } from "./canvas-workflow-entrypoint.js";
+export { IamLocalTerminal } from "./iam-local-terminal.js";
 import { handleSamSpeaksRequest } from "@inneranimalmedia/agentsam-communications/samspeaks";
 import { handleStudioChatHistory } from "./studio-chat-history.js";
 import { workflowScope, WORKFLOW_ACCOUNT_HEADER } from "./workflow-account.js";
