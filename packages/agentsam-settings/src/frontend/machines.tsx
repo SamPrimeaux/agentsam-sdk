@@ -49,6 +49,7 @@ function SetupDialog({host, machine, connection, records, refresh, onClose}: {ho
   const [baseline] = useState(() => new Map(records.flatMap(m => connections(m).map(c => [c.connectionId, `${c.activeCredentials}:${c.credentialLastUsed}:${m.lastSeenAt}`] as const))));
   const command = host.setupCommand(machine?.instanceId, connection?.runtimeName);
   const matched = records.flatMap(m => connections(m).map(c => ({m,c}))).find(({m,c}) => (!machine || m.instanceId === machine.instanceId) && (!connection || c.connectionId === connection.connectionId) && c.runtimeAdapter === 'agentsamd' && c.activeCredentials > 0 && (Boolean(machine) || baseline.get(c.connectionId) !== `${c.activeCredentials}:${c.credentialLastUsed}:${m.lastSeenAt}`));
+  const verified = Boolean(matched && settingsMachineStatus(matched.m, matched.c) === 'Reported online');
   useEffect(() => {const dialog=ref.current; if (dialog && !dialog.open) dialog.showModal(); return () => {if(dialog?.open) dialog.close();};},[]);
   useEffect(() => {if (step===0) return; void refresh(); const timer=window.setInterval(()=>void refresh(),3500); return ()=>window.clearInterval(timer);},[step,refresh]);
   const verify = async () => {if(!matched || !host.verifyDevice || !matched.c.endpointUrl || !matched.c.isActive) return;setChecking(true);setError('');try{await host.verifyDevice(matched.m,matched.c);setVerified(true);}catch(e){setVerified(false);setError(e instanceof Error?e.message:String(e));}finally{setChecking(false);}};
