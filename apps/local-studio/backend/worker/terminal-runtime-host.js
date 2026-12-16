@@ -382,7 +382,7 @@ async function writeJobOutput(env, bucket, prefix, accountId, jobId, result) {
   return key;
 }
 
-function isRcExecutionTarget(connection, lane = runtimeLane(connection)) {
+export function isRcExecutionTarget(connection, lane = runtimeLane(connection)) {
   if (runtimeLane(connection) !== lane) return false;
   const adapter = connection.runtime_adapter;
   const substrate = clean(connection.substrate).toLowerCase();

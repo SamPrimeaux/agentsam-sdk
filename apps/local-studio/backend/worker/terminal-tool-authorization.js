@@ -8,7 +8,7 @@
  */
 import { loadPluginRegistry } from './plugin-registry.js';
 import { accountPolicyFor, evaluateAccountToolPolicy, getAccountToolGrants } from './account-policy.js';
-import { createTerminalRuntimeHandlers } from './terminal-runtime-host.js';
+import { createTerminalRuntimeHandlers, isRcExecutionTarget } from './terminal-runtime-host.js';
 import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { getAgentApproval, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
 
@@ -23,6 +23,33 @@ const FILESYSTEM_HANDLERS = new Set([
   'filesystem.mkdir',
   'filesystem.rename',
 ]);
+const CONTROL_HANDLERS = new Set([
+  'terminal.machine.list',
+  'terminal.machine.pair',
+  'terminal.machine.update',
+  'terminal.machine.rotate',
+  'terminal.machine.revoke',
+  'terminal.machine.remove',
+  'terminal.machine.tunnel',
+  'terminal.output.get',
+]);
+const MACHINE_MANAGEMENT_HANDLERS = new Set([
+  'terminal.machine.update',
+  'terminal.machine.rotate',
+  'terminal.machine.revoke',
+  'terminal.machine.remove',
+  'terminal.machine.tunnel',
+]);
+const CONTROL_TOOL_MAPPINGS = Object.freeze({
+  'terminal.machine.list': { toolKey: 'agentsam.rc.machines.list', mcpName: 'rc.machines.list' },
+  'terminal.machine.pair': { toolKey: 'agentsam.rc.machine.pair', mcpName: 'rc.machine.pair' },
+  'terminal.machine.update': { toolKey: 'agentsam.rc.machine.update', mcpName: 'rc.machine.update' },
+  'terminal.machine.rotate': { toolKey: 'agentsam.rc.machine.rotate', mcpName: 'rc.machine.rotate' },
+  'terminal.machine.revoke': { toolKey: 'agentsam.rc.machine.revoke', mcpName: 'rc.machine.revoke' },
+  'terminal.machine.remove': { toolKey: 'agentsam.rc.machine.remove', mcpName: 'rc.machine.remove' },
+  'terminal.machine.tunnel': { toolKey: 'agentsam.rc.machine.tunnel', mcpName: 'rc.machine.tunnel' },
+  'terminal.output.get': { toolKey: 'agentsam_terminal_output_get', mcpName: 'agentsam_terminal_output_get' },
+});
 
 export const RC_SOURCE_CLIENT = 'agentsam-rc';
 export const terminalToolKey = (lane) => 'agentsam_terminal_' + lane;
@@ -59,12 +86,16 @@ function changes(result) {
 
 function safeInput(tool, args, connection) {
   const input = {
-    connection_id: connection.id,
-    lane: connection.lane,
-    runtime_adapter: connection.runtime_adapter || connection.runtimeAdapter || null,
+    connection_id: connection?.id || args.connection_id || null,
+    lane: connection?.lane || null,
+    runtime_adapter: connection?.runtime_adapter || connection?.runtimeAdapter || null,
     operation: tool.handler_key,
   };
-  for (const key of ['path', 'new_path', 'cwd', 'timeout_ms', 'max_bytes', 'depth', 'limit', 'overwrite', 'expected_sha256']) {
+  for (const key of [
+    'path', 'new_path', 'cwd', 'timeout_ms', 'max_bytes', 'depth', 'limit', 'overwrite', 'expected_sha256',
+    'name', 'instance_id', 'runtime_name', 'execution_lane', 'substrate', 'is_active', 'is_default',
+    'priority', 'endpoint_url', 'provider', 'public_url', 'job_id', 'stream', 'offset',
+  ]) {
     if (args[key] !== undefined) input[key] = args[key];
   }
   if (args.command !== undefined) {
@@ -96,6 +127,29 @@ function outputReceipt(result, tool, jobId, executionId) {
       stdout_bytes: new TextEncoder().encode(String(value.stdout || '')).byteLength,
       stderr_bytes: new TextEncoder().encode(String(value.stderr || '')).byteLength,
       output_available: Boolean(value.output_available),
+    };
+  }
+  if (tool.handler_key === 'terminal.output.get') {
+    return {
+      execution_id: executionId,
+      operation: tool.handler_key,
+      job_id: value.id || value.job_id || null,
+      output_available: Boolean(value.output_available),
+      stream: value.stream || null,
+      offset: value.offset ?? null,
+      next_offset: value.next_offset ?? null,
+      total_chars: value.total_chars ?? null,
+      has_more: Boolean(value.has_more),
+    };
+  }
+  if (tool.handler_key.startsWith('terminal.machine.')) {
+    return {
+      execution_id: executionId,
+      operation: tool.handler_key,
+      connection_id: value.connectionId || value.connection_id || null,
+      instance_id: value.instanceId || value.instance_id || null,
+      machine_count: Array.isArray(value) ? value.length : undefined,
+      ok: value.ok === undefined ? true : Boolean(value.ok),
     };
   }
   return {
@@ -235,16 +289,33 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
   const executeTool = deps.executeTool || executeAgentSamTool;
   const createHandlers = deps.createTerminalRuntimeHandlers || createTerminalRuntimeHandlers;
 
-  async function selectedConnection(accountId, connectionId) {
-    const rows = await runtime.list({ accountId });
-    const target = rows.find((row) => row.id === connectionId);
+  async function selectedConnection(accountId, connectionId, { lane: expectedLane = null, requireExplicit = true, allowProviderNative = false } = {}) {
+    const rows = await runtime.list({ accountId, lane: expectedLane });
+    let target = connectionId ? rows.find((row) => row.id === connectionId) : null;
+    if (connectionId && !target) throw fail('runtime_connection_not_found');
+    if (!connectionId && requireExplicit) throw fail('machine_connection_id_required');
+    if (!connectionId && expectedLane) {
+      const candidates = rows.filter((row) => isRcExecutionTarget(row, expectedLane));
+      candidates.sort((a, b) =>
+        Number(b.is_default === true || b.is_default === 1) - Number(a.is_default === true || a.is_default === 1)
+        || Number(a.priority ?? 999) - Number(b.priority ?? 999)
+        || String(a.id).localeCompare(String(b.id))
+      );
+      target = candidates[0] || null;
+      if (!target) throw fail('runtime_connection_missing');
+    }
     if (!target) throw fail('runtime_connection_not_found');
-    const lane = clean(target.lane).toLowerCase();
+    const lane = clean(target.execution_lane || target.lane).toLowerCase();
     const adapter = clean(target.runtime_adapter || target.runtimeAdapter).toLowerCase();
     if (!LANES.has(lane)) throw fail('runtime_lane_unresolved');
-    if (adapter !== 'agentsamd') throw fail('runtime_adapter_unsupported');
+    if (expectedLane && lane !== expectedLane) throw fail('runtime_lane_mismatch');
     if (Number(target.is_active) === 0) throw fail('runtime_connection_inactive');
     if (!clean(target.instance_id)) throw fail('runtime_instance_unresolved');
+    if (allowProviderNative) {
+      if (!isRcExecutionTarget(target, lane)) throw fail('runtime_adapter_unsupported');
+    } else if (adapter !== 'agentsamd') {
+      throw fail('runtime_adapter_unsupported');
+    }
     return { ...target, lane, runtime_adapter: adapter };
   }
 
@@ -252,6 +323,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     const now = Math.floor(Date.now() / 1000);
     const executionId = 'exec_' + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
     const jobId = isTerminal ? 'tjob_' + crypto.randomUUID().replace(/-/g, '').slice(0, 20) : null;
+    const connectionId = connection?.id || args.connection_id || null;
     const cwd = clean(args.cwd || args.path) || null;
     const timeoutMs = Number.isFinite(Number(args.timeout_ms)) ? Math.max(1, Math.trunc(Number(args.timeout_ms))) : null;
     const sourceClient = clean(tool.plugin_key) || RC_SOURCE_CLIENT;
@@ -266,7 +338,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     ).bind(
       executionId, accountId, clean(principal.sub || principal.subject || principal.user_id || principal.userId) || '',
       callId, jobId || callId, now, accountId,
-      JSON.stringify({ source_client: sourceClient, client_id: clean(principal.client_id), connection_id: connection.id, tool_key: tool.tool_key, request_hash: requestHash, job_id: jobId, required_capabilities: tool.required_capabilities || [] }),
+      JSON.stringify({ source_client: sourceClient, client_id: clean(principal.client_id), connection_id: connectionId, lane: connection?.lane || null, tool_key: tool.tool_key, request_hash: requestHash, job_id: jobId, required_capabilities: tool.required_capabilities || [] }),
     ).run();
 
     if (isTerminal) {
@@ -277,7 +349,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
           "idempotency_key, attempt, max_attempts, created_at, updated_at" +
           ") VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, 0, 1, ?, ?)"
         ).bind(
-          jobId, accountId, connection.instance_id, connection.id, callId,
+          jobId, accountId, connection?.instance_id || null, connectionId, callId,
           cwd, timeoutMs, callId, now, now,
         ).run();
       } catch (error) {
@@ -298,7 +370,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         stepId, executionId, 'rc:' + tool.tool_key + ':' + callId,
         tool.tool_name || tool.display_name || tool.tool_key, JSON.stringify(input),
         accountId, tool.capability_key || tool.required_capabilities?.[0] || null, tool.id, tool.tool_key,
-        connection.id, JSON.stringify({ source_client: sourceClient, request_hash: requestHash, execution_id: executionId, job_id: jobId, required_capabilities: tool.required_capabilities || [] }),
+        connectionId, JSON.stringify({ source_client: sourceClient, request_hash: requestHash, execution_id: executionId, job_id: jobId, required_capabilities: tool.required_capabilities || [] }),
         now, now,
       ).run();
     } catch (error) {
@@ -338,39 +410,67 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
   async function execute(input = {}) {
     const accountId = clean(input.accountId);
     const principal = input.principal || {};
-    const connectionId = clean(input.connection?.id || input.connectionId);
     const toolKey = clean(input.toolKey);
     const mcpName = clean(input.mcpName);
     const approvalId = clean(input.approvalId);
     const args = input.args && typeof input.args === 'object' && !Array.isArray(input.args) ? input.args : {};
+    const connectionId = clean(input.connection?.id || input.connectionId || args.connection_id);
     if (!accountId || clean(principal.account_id) !== accountId) throw fail('account_context_mismatch');
     if (!clean(principal.client_id)) throw fail('rc_client_required');
-    if (!connectionId) throw fail('machine_connection_id_required');
 
-    const connection = await selectedConnection(accountId, connectionId);
     const resolved = await resolveRegistered(accountId, toolKey);
     const tool = resolved.tool;
     const config = parseObject(tool.handler_config);
-    const isTerminal = tool.handler_key === 'terminal.execute';
+    const handler = clean(tool.handler_key);
+    const isTerminal = handler === 'terminal.execute';
+    const isFilesystem = FILESYSTEM_HANDLERS.has(handler);
+    const isControl = CONTROL_HANDLERS.has(handler);
     if (tool.plugin_key && tool.plugin_key !== 'agentsam-rc') throw fail('rc_tool_plugin_mismatch');
-    if (!isTerminal && !FILESYSTEM_HANDLERS.has(tool.handler_key)) throw fail('rc_tool_handler_unsupported');
-    if (config.runtime_contract !== 'agentsam.runtime.v1'
-      || config.connection_source !== 'account_registry'
-      || config.allow_connection_override !== true
-      || config.operation !== tool.handler_key
-      || !['explicit', 'account_default'].includes(config.connection_selection)) {
-      throw fail('rc_tool_runtime_contract_mismatch');
-    }
-    if (isTerminal) {
-      if (tool.tool_key !== terminalToolKey(connection.lane)
-        || config.execution_lane !== connection.lane) throw fail('rc_terminal_lane_tool_mismatch');
-    } else if (config.connection_selection !== 'explicit'
-      || !config.mcp_name || config.mcp_name !== mcpName) {
-      throw fail('rc_filesystem_tool_mapping_missing');
+    if (!isTerminal && !isFilesystem && !isControl) throw fail('rc_tool_handler_unsupported');
+
+    const needsRuntimeConnection = isTerminal || isFilesystem;
+    const needsManagedConnection = MACHINE_MANAGEMENT_HANDLERS.has(handler);
+    if ((isFilesystem || needsManagedConnection) && !connectionId) throw fail('machine_connection_id_required');
+    const connection = needsRuntimeConnection
+      ? await selectedConnection(accountId, connectionId, {
+        lane: isTerminal ? clean(config.execution_lane || config.lane).toLowerCase() : null,
+        requireExplicit: !isTerminal,
+        allowProviderNative: isTerminal,
+      })
+      : needsManagedConnection ? { id: connectionId, lane: null, runtime_adapter: 'agentsamd' } : null;
+
+    if (needsRuntimeConnection) {
+      if (config.runtime_contract !== 'agentsam.runtime.v1'
+        || config.connection_source !== 'account_registry'
+        || config.allow_connection_override !== true
+        || config.operation !== handler
+        || !['explicit', 'account_default'].includes(config.connection_selection)) {
+        throw fail('rc_tool_runtime_contract_mismatch');
+      }
+      if (isTerminal) {
+        if (tool.tool_key !== terminalToolKey(connection.lane)
+          || config.execution_lane !== connection.lane) throw fail('rc_terminal_lane_tool_mismatch');
+      } else if (config.connection_selection !== 'explicit'
+        || !config.mcp_name || config.mcp_name !== mcpName) {
+        throw fail('rc_filesystem_tool_mapping_missing');
+      }
+    } else {
+      const mapping = CONTROL_TOOL_MAPPINGS[handler];
+      if (!mapping || mapping.toolKey !== tool.tool_key || mapping.mcpName !== mcpName) {
+        throw fail('rc_control_tool_mapping_missing');
+      }
+      if (handler === 'terminal.output.get' && config.runtime_contract !== 'agentsam.terminal-output.v1') {
+        throw fail('rc_terminal_output_contract_mismatch');
+      }
     }
 
-    const fullArgs = { ...args, connection_id: connection.id };
-    const requestHash = await sha256({ tool_key: toolKey, connection_id: connection.id, lane: connection.lane, args: fullArgs });
+    const fullArgs = connection ? { ...args, connection_id: connection.id } : { ...args };
+    const requestHash = await sha256({
+      tool_key: toolKey,
+      connection_id: connection?.id || null,
+      lane: connection?.lane || null,
+      args: fullArgs,
+    });
     const inputReceipt = safeInput(tool, {
       ...fullArgs,
       command_sha256: args.command === undefined ? undefined : await sha256(String(args.command)),
@@ -380,7 +480,9 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
     }, connection);
     const summary = isTerminal
       ? 'Run a command on ' + (connection.name || connection.id) + ' (' + connection.lane + ')' + (clean(args.cwd) ? ' in ' + clean(args.cwd) : '')
-      : (tool.display_name || tool.tool_key) + ' on ' + (connection.name || connection.id) + ': ' + (clean(args.path) || '/');
+      : isFilesystem
+        ? (tool.display_name || tool.tool_key) + ' on ' + (connection.name || connection.id) + ': ' + (clean(args.path) || '/')
+        : (tool.display_name || tool.tool_key) + (connection?.id ? ' for machine ' + connection.id : ' for this AgentSam account');
     const approvalRequired = Number(tool.requires_approval) === 1
       || Number(tool.requires_confirmation) === 1
       || Boolean(resolved.decision?.needsApproval);
@@ -400,7 +502,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         || approval.handlerKey !== tool.handler_key
         || approval.metadata?.request_hash !== requestHash
         || approval.metadata?.client_id !== clean(principal.client_id)
-        || approval.metadata?.connection_id !== connection.id
+        || approval.metadata?.connection_id !== (connection?.id || null)
         || approval.metadata?.risk_level !== tool.risk_level
         || Number(approval.metadata?.requires_approval) !== Number(tool.requires_approval)
         || Number(approval.metadata?.requires_confirmation) !== Number(tool.requires_confirmation)
@@ -461,7 +563,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
             metadata: {
               request_hash: requestHash,
               client_id: clean(principal.client_id),
-              connection_id: connection.id,
+              connection_id: connection?.id || null,
               source_client: sourceClient,
               operation: tool.handler_key,
               execution_id: executionId,
@@ -551,7 +653,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         && current.toolCallId === callId
         && current.metadata?.request_hash === requestHash
         && current.metadata?.client_id === clean(principal.client_id)
-        && current.metadata?.connection_id === connection.id
+        && current.metadata?.connection_id === (connection?.id || null)
         && current.metadata?.execution_id === executionId
         && current.metadata?.job_id === jobId
         && current.metadata?.risk_level === tool.risk_level
@@ -578,11 +680,11 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
           executionStepId: stepId,
           executionId,
           terminalJobId: jobId,
-          connectionId: connection.id,
+          connectionId: connection?.id || null,
         },
         authorizeTool: async ({ tool: candidate, context }) => {
           if (candidate?.id !== tool.id || clean(context?.accountId) !== accountId
-            || clean(context?.connectionId) !== connection.id) return false;
+            || clean(context?.connectionId) !== clean(connection?.id)) return false;
           const current = await resolveRegistered(accountId, toolKey);
           return sameEffectiveTool(current, tool);
         },
@@ -594,7 +696,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         },
         requireApproval: async ({ tool: candidate, context }) => candidate?.id === tool.id
           && clean(context?.accountId) === accountId
-          && clean(context?.connectionId) === connection.id
+          && clean(context?.connectionId) === clean(connection?.id)
           && isApproved(),
         resolveDispatcher: () => async ({ tool: dispatchTool, args: dispatchArgs, context }) => {
           const current = await resolveRegistered(accountId, toolKey);
@@ -608,6 +710,25 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
             });
           }
           const operation = clean(dispatchTool.handler_key);
+          if (CONTROL_HANDLERS.has(operation)) {
+            const handlers = createHandlers(env, { accountId, sourceClient, remoteControl: true });
+            const handler = handlers[operation];
+            if (typeof handler !== 'function') throw fail('rc_control_handler_unavailable');
+            return handler({
+              tool: dispatchTool,
+              args: dispatchArgs,
+              context: {
+                ...context,
+                accountId,
+                sourceClient,
+                toolCallId: callId,
+                executionStepId: stepId,
+                executionId,
+                terminalJobId: jobId,
+                connectionId: connection?.id || null,
+              },
+            });
+          }
           if (!FILESYSTEM_HANDLERS.has(operation)) throw fail('rc_filesystem_operation_unsupported');
           const { connection_id: _connection, approval_id: _approval, ...operationInput } = dispatchArgs;
           if (parseObject(dispatchTool.handler_config).requires_read_first === true && operation === 'filesystem.patch') {
@@ -631,7 +752,7 @@ export function createRcMachineToolBinding(env, runtime, deps = {}) {
         },
       });
 
-      if (result?.connection_id && result.connection_id !== connection.id) throw fail('runtime_connection_mismatch');
+      if (connection?.id && result?.connection_id && result.connection_id !== connection.id) throw fail('runtime_connection_mismatch');
       if (isTerminal && result?.job_id && result.job_id !== jobId) throw fail('terminal_job_mismatch');
       const receipt = outputReceipt(result, tool, jobId, executionId);
       const finishedAt = Math.floor(Date.now() / 1000);

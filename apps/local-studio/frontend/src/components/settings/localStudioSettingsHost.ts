@@ -1020,7 +1020,15 @@ export const localStudioSettingsHost: SettingsHost = {
   async checkPluginHealth(id) {
     const result = await checkLocalStudioPluginHealth(id);
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(SETTINGS_CATALOG_CHANGED_EVENT));
-    return { status: result.status, toolCount: result.toolCount };
+    return {
+      status: result.status,
+      toolCount: result.toolCount,
+      expectedToolCount: result.expectedToolCount,
+      missingTools: result.missingTools || [],
+      unexpectedTools: result.unexpectedTools || [],
+      missingScopes: result.missingScopes || [],
+      errorCode: result.errorCode || null,
+    };
   },
   async removeCatalogPlugin(pluginId) {
     await removeLocalStudioPublicPlugin(pluginId);

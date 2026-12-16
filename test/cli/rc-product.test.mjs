@@ -7,7 +7,7 @@ import { createAgentSamRcServer, generateRcSigningKey } from '../../src/mcp/serv
 const ORIGIN = 'https://rc.example.test';
 const RES = ORIGIN + '/mcp';
 const CB = 'https://app.example.test/cb';
-const SCOPES = ['openid', 'profile', 'email', 'terminal.read', 'terminal.execute', 'file.read', 'file.write'];
+const SCOPES = ['openid', 'profile', 'email', 'terminal.read', 'terminal.execute', 'terminal.manage', 'file.read', 'file.write'];
 const DAEMON_TOKEN = 'daemon-secret-token-value';
 
 function d1(sqlite) {
@@ -40,11 +40,36 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
   const machineToolsFactory = machineTools === undefined ? ({ runtime }) => ({
     async execute({ accountId, connection, toolKey, args }) {
       let result;
-      if (toolKey.startsWith('agentsam_terminal_')) {
+      if (toolKey === 'agentsam.rc.machines.list') {
+        const rows = await runtime.list({ accountId });
+        result = rows.filter((c) => (c.runtime_adapter || c.runtimeAdapter) === 'agentsamd').map((c) => ({
+          instanceId: c.instance_id,
+          name: c.name,
+          connections: [{
+            connectionId: c.id,
+            name: c.name,
+            runtimeAdapter: c.runtime_adapter || c.runtimeAdapter,
+            executionLane: c.lane,
+            isActive: Boolean(c.is_active),
+            isDefault: Boolean(c.is_default),
+            health: c.health_status,
+          }],
+        }));
+      } else if (['agentsam_terminal_local', 'agentsam_terminal_remote', 'agentsam_terminal_sandbox'].includes(toolKey)) {
+        const lane = ({
+          agentsam_terminal_local: 'local',
+          agentsam_terminal_remote: 'remote',
+          agentsam_terminal_sandbox: 'sandbox',
+        })[toolKey];
+        const rows = await runtime.list({ accountId, lane });
+        const selected = connection || rows
+          .filter((c) => (c.runtime_adapter || c.runtimeAdapter) === 'agentsamd' && (c.lane || c.execution_lane) === lane)
+          .sort((a, b) => Number(b.is_default) - Number(a.is_default) || Number(a.priority ?? 999) - Number(b.priority ?? 999))[0];
+        if (!selected) return { ok: false, error: 'runtime_connection_missing' };
         result = unwrapRuntimeResult(await runtime.execute({
           accountId,
-          lane: connection.lane,
-          connectionId: connection.id,
+          lane,
+          connectionId: args.connection_id || selected.id,
           job: { command: args.command, cwd: args.cwd || '', timeout_ms: args.timeout_ms },
         }));
       } else {
@@ -72,7 +97,7 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
       }
       return {
         ok: true, result, execution_id: 'exec_test',
-        job_id: toolKey.startsWith('agentsam_terminal_') ? (result?.job_id || 'tjob_test') : null,
+        job_id: ['agentsam_terminal_local', 'agentsam_terminal_remote', 'agentsam_terminal_sandbox'].includes(toolKey) ? (result?.job_id || 'tjob_test') : null,
         execution_step_id: 'estep_test', tool_call_id: 'atcl_test', tool_key: toolKey,
       };
     },
@@ -197,6 +222,42 @@ test('discovery is served and CIMD is not advertised without a secure fetch tran
   assert.equal((await (await req(withCimd.rc, '/.well-known/oauth-authorization-server')).json()).client_id_metadata_document_supported, true);
 });
 
+test('the authenticated RC catalog exposes exactly the 17 intended tools and scopes machine management separately', async () => {
+  const { rc } = await build();
+  const t = await tokens(rc, 'openid terminal.read terminal.execute terminal.manage file.read file.write');
+  const listed = await rpcResult(rc, t.access_token, 'tools/list', {});
+  const names = listed.tools.map(tool => tool.name).sort();
+  const expected = [
+    'rc.machines.list',
+    'rc.machine.pair',
+    'rc.machine.update',
+    'rc.machine.rotate',
+    'rc.machine.revoke',
+    'rc.machine.remove',
+    'rc.machine.tunnel',
+    'rc.fs.list',
+    'rc.fs.read',
+    'rc.fs.write',
+    'rc.fs.edit',
+    'rc.fs.mkdir',
+    'rc.fs.move',
+    'agentsam_terminal_sandbox',
+    'agentsam_terminal_local',
+    'agentsam_terminal_remote',
+    'agentsam_terminal_output_get',
+  ].sort();
+  assert.deepEqual(names, expected);
+  assert.equal(names.length, 17);
+  const health = await (await req(rc, '/health')).json();
+  assert.equal(health.tool_count, 17);
+
+  const readOnly = await tokens(rc, 'openid terminal.read');
+  const denied = await tool(rc, readOnly.access_token, 'rc.machine.pair', {
+    name: 'test-machine', execution_lane: 'local', substrate: 'host',
+  });
+  assert.equal(denied.structuredContent.error, 'insufficient_scope');
+});
+
 test('default RC authorization requests read-only filesystem access while keeping writes and terminal execution opt-in', async () => {
   const { rc } = await build();
   const metadata = await (await req(rc, '/.well-known/oauth-protected-resource')).json();
@@ -207,6 +268,7 @@ test('default RC authorization requests read-only filesystem access while keepin
   assert.equal(granted.has('file.write'), false);
   assert.ok(granted.has('terminal.read'));
   assert.equal(granted.has('terminal.execute'), false);
+  assert.equal(granted.has('terminal.manage'), false, 'machine management remains separately consented');
 });
 
 test('authorize requires a real session; consent is explicit, signed and bound to that session', async () => {
@@ -264,7 +326,7 @@ test('openid/profile/email grant identity only; terminal execution needs its own
   assert.ok(idOnly.id_token);
   const ui = await req(rc, '/oauth/mcp/userinfo', { headers: { authorization: 'Bearer ' + idOnly.access_token } });
   assert.equal((await ui.json()).email, 'user_a@x.test');
-  const denied = await tool(rc, idOnly.access_token, 'rc.terminal.run', { connection_id: 'conn_native', command: 'echo hi' });
+  const denied = await tool(rc, idOnly.access_token, 'agentsam_terminal_local', { connection_id: 'conn_native', command: 'echo hi' });
   assert.equal(denied.structuredContent.error, 'insufficient_scope');
   assert.equal(calls.length, 0);
 });
@@ -282,7 +344,7 @@ test('approval-required terminal calls preserve a resumable approval receipt', a
   };
   const { rc } = await build({ machineTools });
   const t = await tokens(rc, 'openid terminal.read terminal.execute');
-  const run = await tool(rc, t.access_token, 'rc.terminal.run', {
+  const run = await tool(rc, t.access_token, 'agentsam_terminal_local', {
     connection_id: 'conn_native',
     command: 'pwd',
   });
@@ -300,10 +362,10 @@ test('native execution: explicit connection runs on that connection with its own
   const { rc, calls } = await build();
   const t = await tokens(rc, 'openid terminal.read terminal.execute');
   const listed = await tool(rc, t.access_token, 'rc.machines.list', {});
-  const ids = listed.structuredContent.connections.map((c) => c.id).sort();
+  const ids = listed.structuredContent.machines.flatMap((machine) => machine.connections.map((c) => c.connectionId)).sort();
   assert.deepEqual(ids, ['conn_native', 'conn_other'], "RC lists only account-owned agentsamd connections");
 
-  const run = await tool(rc, t.access_token, 'rc.terminal.run', { connection_id: 'conn_native', command: 'echo hello' });
+  const run = await tool(rc, t.access_token, 'agentsam_terminal_local', { connection_id: 'conn_native', command: 'echo hello' });
   assert.equal(run.structuredContent.stdout, 'hello\n');
   assert.equal(run.structuredContent.connection_id, 'conn_native');
   assert.equal(run.structuredContent.runtime_adapter, 'agentsamd');
@@ -315,13 +377,13 @@ test('native execution: explicit connection runs on that connection with its own
 test('an explicit connection never falls back: unknown, foreign, non-native and missing selections fail clearly', async () => {
   const { rc, calls } = await build();
   const t = await tokens(rc, 'openid terminal.read terminal.execute');
-  const code = async (args) => (await tool(rc, t.access_token, 'rc.terminal.run', args)).structuredContent?.error;
+  const code = async (args) => (await tool(rc, t.access_token, 'agentsam_terminal_local', args)).structuredContent?.error;
   assert.equal(await code({ connection_id: 'conn_missing', command: 'id' }), 'runtime_connection_not_found');
   assert.equal(await code({ connection_id: 'conn_b', command: 'id' }), 'runtime_connection_not_found', 'another account\'s connection');
   assert.equal(await code({ connection_id: 'conn_legacy', command: 'id' }), 'runtime_adapter_unsupported', 'ExecOS is a separate provider, not a fallback');
-  const noId = await rpc(rc, t.access_token, 'tools/call', { name: 'rc.terminal.run', arguments: { command: 'id' } });
-  assert.match(await noId.text(), /connection_id|required|invalid/i);
-  assert.equal(calls.length, 0, 'nothing executed anywhere');
+  const defaulted = await tool(rc, t.access_token, 'agentsam_terminal_local', { command: 'id' });
+  assert.equal(defaulted.structuredContent.connection_id, 'conn_other', 'lane tools use the account-selected default when no connection is supplied');
+  assert.equal(calls.length, 1, 'the selected default machine is the only execution target');
 });
 
 test('refresh rotation and revocation work through the product endpoints', async () => {
@@ -422,7 +484,7 @@ test('machine file tools default to read access while writes remain separately c
 test('RC machine execution fails closed without the host registry binding', async () => {
   const { rc } = await build({ machineTools: null });
   const t = await tokens(rc, 'openid terminal.read terminal.execute');
-  const run = await tool(rc, t.access_token, 'rc.terminal.run', { connection_id: 'conn_native', command: 'pwd' });
+  const run = await tool(rc, t.access_token, 'agentsam_terminal_local', { connection_id: 'conn_native', command: 'pwd' });
   assert.equal(run.structuredContent.error, 'rc_machine_tool_binding_required');
 });
 
@@ -437,6 +499,6 @@ test('RC rejects a machine receipt from a connection other than the selected one
   });
   const { rc } = await build({ machineTools });
   const t = await tokens(rc, 'openid terminal.read terminal.execute');
-  const run = await tool(rc, t.access_token, 'rc.terminal.run', { connection_id: 'conn_native', command: 'pwd' });
+  const run = await tool(rc, t.access_token, 'agentsam_terminal_local', { connection_id: 'conn_native', command: 'pwd' });
   assert.equal(run.structuredContent.error, 'runtime_connection_mismatch');
 });

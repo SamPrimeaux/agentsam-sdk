@@ -10,6 +10,7 @@ import { getOwnedCatalogPlugin, getRemotePluginToken, connectUnauthenticatedMcp 
 import { listRemoteMcpTools, callRemoteMcpTool } from './plugin-mcp-client.js';
 import { fetchPluginResource } from './plugin-discovery.js';
 import { invalidatePendingPluginOAuthStatesStatement } from './plugin-oauth-state-lifecycle.js';
+import { RC_TOOLS } from '../../../../src/mcp/server/rc/manifest.js';
 
 function fail(code) { const error = new Error(code); error.code = code; throw error; }
 async function sha(value) {
@@ -131,20 +132,42 @@ export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, 
   const t0 = Date.now();
   let executionVerified = false, checkKind = 'mcp_ping';
   let status = 'healthy', code = null, toolCount = null;
+  let expectedToolCount = null, missingTools = [], unexpectedTools = [], missingScopes = [];
   try {
     const grant = await getRemotePluginToken(env, accountId, pluginId, fetcher);
     const tools = await listRemoteMcpTools(installed.endpoint_url, grant.resource, grant.token,
       (url, options) => fetchPluginResource(env, url, options, fetcher));
     toolCount = tools.length;
     if (!toolCount) status = 'degraded';
-    // Never auto-invoke arbitrary tools from a discovered server.
+    // RC health is exact catalog parity, complete scope authorization and one
+    // safe, authenticated read-only probe. Never invoke discovered write tools.
     if (installed.plugin_key === 'agentsam-rc') {
       checkKind = 'tool_execution';
-      if (!tools.some(tool => tool.name === 'rc.health')) fail('rc_health_tool_missing');
-      const result = await callRemoteMcpTool(installed.endpoint_url, grant.resource, grant.token, 'rc.health', {},
-        (url, options) => fetchPluginResource(env, url, options, fetcher));
-      if (result?.ok !== true || result.account_id !== accountId) fail('rc_health_account_mismatch');
-      executionVerified = true;
+      const expectedNames = RC_TOOLS.map(tool => tool.name);
+      const actualNames = new Set(tools.map(tool => tool.name));
+      const expectedNamesSet = new Set(expectedNames);
+      const expectedScopes = [...new Set(RC_TOOLS.flatMap(tool => tool.required_scopes || []))];
+      const grantedScopes = new Set(Array.isArray(grant.scopes) ? grant.scopes : []);
+      expectedToolCount = expectedNames.length;
+      missingTools = expectedNames.filter(name => !actualNames.has(name));
+      unexpectedTools = [...actualNames].filter(name => !expectedNamesSet.has(name));
+      missingScopes = expectedScopes.filter(scope => !grantedScopes.has(scope));
+      if (missingTools.length || unexpectedTools.length) {
+        status = 'degraded';
+        code = 'rc_tool_catalog_mismatch';
+      } else if (missingScopes.length) {
+        status = 'degraded';
+        code = 'rc_tool_scopes_missing';
+      }
+      try {
+        const result = await callRemoteMcpTool(installed.endpoint_url, grant.resource, grant.token, 'rc.machines.list', {},
+          (url, options) => fetchPluginResource(env, url, options, fetcher));
+        if (!Array.isArray(result?.machines)) fail('rc_machine_list_probe_invalid');
+        executionVerified = true;
+      } catch (probeError) {
+        status = 'degraded';
+        if (!code) code = String(probeError?.code || probeError?.message || 'rc_machine_list_probe_failed').slice(0, 120);
+      }
     }
   } catch (error) {
     code = String(error?.code || error?.message || 'health_check_failed').slice(0, 120);
@@ -164,8 +187,26 @@ export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, 
         check_source,status,started_at,completed_at,latency_ms,error_code,details_json)
         VALUES (?,?,?,'production',?,?,?,?,unixepoch(),?,?,?)`)
         .bind(pluginId, installed.plugin_key, accountId, checkKind, source, status, started, latency, code,
-          JSON.stringify({ tool_count: toolCount, execution_verified: executionVerified })),
+          JSON.stringify({
+            tool_count: toolCount,
+            expected_tool_count: expectedToolCount,
+            missing_tools: missingTools,
+            unexpected_tools: unexpectedTools,
+            missing_scopes: missingScopes,
+            execution_verified: executionVerified,
+          })),
     ]);
   } catch { /* health bookkeeping must never fail the request */ }
-  return { pluginId, status: status === 'healthy' && !executionVerified ? 'unknown' : status, executionVerified, latencyMs: latency, toolCount, errorCode: code };
+  return {
+    pluginId,
+    status: status === 'healthy' && !executionVerified ? 'unknown' : status,
+    executionVerified,
+    latencyMs: latency,
+    toolCount,
+    expectedToolCount,
+    missingTools,
+    unexpectedTools,
+    missingScopes,
+    errorCode: code,
+  };
 }
