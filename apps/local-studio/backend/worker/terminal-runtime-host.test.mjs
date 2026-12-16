@@ -160,6 +160,44 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
   return { env, jobs, objects, calls, storageBucket };
 }
 
+test('successful PTY session verification persists health on the selected account-owned AgentSam connection', async () => {
+  const machine = { ...connection, health_status: 'unknown', health_checked_at: null };
+  const fetchCalls = [];
+  const state = makeEnv({
+    connections: [machine],
+    fetchImpl: async (url, init) => {
+      fetchCalls.push({ url, init });
+      return Response.json({ sessions: [] });
+    },
+  });
+  const result = await invokeRuntimeOperation(state.env, ACCOUNT, {
+    lane: 'local', connection_id: machine.id, operation: 'terminal.sessions.list', input: {},
+  });
+  assert.equal(result.connection_id, machine.id);
+  assert.equal(result.runtime_adapter, 'agentsamd');
+  assert.equal(fetchCalls.length, 1);
+  assert.match(fetchCalls[0].url, /\/v1\/pty\/sessions$/);
+  assert.equal(machine.health_status, 'healthy');
+  assert.ok(machine.health_checked_at > 0);
+  assert.deepEqual(state.calls.filter(call => call.kind === 'health_update').map(call => ({
+    accountId: call.accountId, connectionId: call.connectionId, changes: call.changes,
+  })), [{ accountId: ACCOUNT, connectionId: machine.id, changes: 1 }]);
+});
+
+test('failed PTY session verification does not mark a machine healthy', async () => {
+  const machine = { ...connection, health_status: 'unknown', health_checked_at: null };
+  const state = makeEnv({
+    connections: [machine],
+    fetchImpl: async () => new Response(JSON.stringify({ error: { code: 'machine_unreachable' } }), { status: 503 }),
+  });
+  await assert.rejects(() => invokeRuntimeOperation(state.env, ACCOUNT, {
+    lane: 'local', connection_id: machine.id, operation: 'terminal.sessions.list', input: {},
+  }));
+  assert.equal(machine.health_status, 'unknown');
+  assert.equal(machine.health_checked_at, null);
+  assert.equal(state.calls.some(call => call.kind === 'health_update'), false);
+});
+
 const entry = (tool, args = {}, accountId = ACCOUNT) => ({
   tool: { handler_config: { execution_lane: 'local' } },
   args,
