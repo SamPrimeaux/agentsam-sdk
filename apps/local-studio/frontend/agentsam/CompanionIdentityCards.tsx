@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Heart, Pin, X } from 'lucide-react';
+import { Heart, Pencil, Pin, X } from 'lucide-react';
 import { AgentInstructionsEditor } from '@inneranimalmedia/agentsam-settings/frontend';
 
 /**
  * SOUL and MEMORY cards for the companion profile.
  *
- * SOUL is the account's designated persona document in
- * agentsam_rules_document (rule_key 'soul', title convention on older
- * installs), edited through the existing rules endpoint in the shared
- * fullscreen document editor.
+ * SOUL and IDENTITY are the account's designated documents in
+ * agentsam_rules_document (rule_key 'soul' / 'identity', title convention
+ * on older installs), edited through the existing rules endpoint in the
+ * shared fullscreen document editor. IDENTITY holds who AgentSam is —
+ * name, character, vibe, emoji — as plain markdown fields.
  *
  * MEMORY is a read-only view over agentsam_memory. The canonical writer is
  * the hosted memory commit path, which owns revision and content hashing;
@@ -71,18 +72,24 @@ function formatDate(epochSeconds: number | null): string | null {
   });
 }
 
-function findSoul(rules: RuleRecord[]): RuleRecord | null {
-  return rules.find(rule => rule.ruleKey === 'soul')
-    ?? rules.find(rule => rule.name.trim().toUpperCase() === 'SOUL')
+function findDesignated(rules: RuleRecord[], key: string, title: string): RuleRecord | null {
+  return rules.find(rule => rule.ruleKey === key)
+    ?? rules.find(rule => rule.name.trim().toUpperCase() === title)
     ?? null;
 }
 
+type DesignatedKind = 'soul' | 'identity';
+const DESIGNATED: Record<DesignatedKind, { key: string; title: string }> = {
+  soul: { key: 'soul', title: 'SOUL' },
+  identity: { key: 'identity', title: 'IDENTITY' },
+};
+
 export function CompanionIdentityCards() {
-  const [soul, setSoul] = useState<RuleRecord | null>(null);
-  const [soulAvailable, setSoulAvailable] = useState<boolean | null>(null);
+  const [documents, setDocuments] = useState<Record<DesignatedKind, RuleRecord | null>>({ soul: null, identity: null });
+  const [documentsAvailable, setDocumentsAvailable] = useState<boolean | null>(null);
   const [memory, setMemory] = useState<MemoryState | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [openCard, setOpenCard] = useState<'soul' | 'memory' | null>(null);
+  const [openCard, setOpenCard] = useState<DesignatedKind | 'memory' | null>(null);
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -94,8 +101,12 @@ export function CompanionIdentityCards() {
     ]);
     let failed = false;
     if (rulesResult.status === 'fulfilled' && rulesResult.value.data.ok) {
-      setSoul(findSoul(rulesResult.value.data.rules ?? []));
-      setSoulAvailable(rulesResult.value.data.access?.update === true);
+      const rules = rulesResult.value.data.rules ?? [];
+      setDocuments({
+        soul: findDesignated(rules, DESIGNATED.soul.key, DESIGNATED.soul.title),
+        identity: findDesignated(rules, DESIGNATED.identity.key, DESIGNATED.identity.title),
+      });
+      setDocumentsAvailable(rulesResult.value.data.access?.update === true);
     } else failed = true;
     if (memoryResult.status === 'fulfilled' && memoryResult.value.data.ok) {
       setMemory({
@@ -104,7 +115,7 @@ export function CompanionIdentityCards() {
         withheldCount: memoryResult.value.data.withheldCount ?? 0,
       });
     } else failed = true;
-    setLoadError(failed ? 'SOUL and MEMORY could not be loaded.' : null);
+    setLoadError(failed ? 'Identity, SOUL, and MEMORY could not be loaded.' : null);
   }, []);
 
   useEffect(() => { void refresh(); }, [refresh]);
@@ -118,13 +129,14 @@ export function CompanionIdentityCards() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [openCard]);
 
-  const openSoul = () => {
-    setDraft(soul?.content ?? '');
+  const openDocument = (kind: DesignatedKind) => {
+    setDraft(documents[kind]?.content ?? '');
     setSaveError(null);
-    setOpenCard('soul');
+    setOpenCard(kind);
   };
 
-  const saveSoul = async () => {
+  const saveDocument = async (kind: DesignatedKind) => {
+    const { key, title } = DESIGNATED[kind];
     const content = draft.trim();
     if (content.length < 8) {
       setSaveError('Write a little more before saving — a sentence or two is enough to start.');
@@ -133,11 +145,11 @@ export function CompanionIdentityCards() {
     setSaving(true);
     setSaveError(null);
     try {
-      let existing = soul;
+      let existing = documents[kind];
       if (!existing) {
         const created = await identityRequest<{ ok: boolean; rule?: RuleRecord; error?: string }>(
           '/api/settings/rules',
-          { method: 'POST', body: { name: 'SOUL', content, applyMode: 'always', globs: '', ruleKey: 'soul', enabled: true } },
+          { method: 'POST', body: { name: title, content, applyMode: 'always', globs: '', ruleKey: key, enabled: true } },
         );
         if (created.status === 409 && created.data.rule) {
           existing = created.data.rule;
@@ -148,20 +160,22 @@ export function CompanionIdentityCards() {
       if (existing) {
         const updated = await identityRequest<{ ok: boolean; error?: string }>(
           `/api/settings/rules/${encodeURIComponent(existing.id)}`,
-          { method: 'PUT', body: { name: existing.name || 'SOUL', content, applyMode: existing.applyMode || 'always', globs: existing.globs || '' } },
+          { method: 'PUT', body: { name: existing.name || title, content, applyMode: existing.applyMode || 'always', globs: existing.globs || '' } },
         );
         if (!updated.data.ok) throw new Error(updated.data.error || 'save_failed');
       }
       setOpenCard(null);
       await refresh();
     } catch {
-      setSaveError('SOUL could not be saved. Your draft is still here — try again.');
+      setSaveError(`${title} could not be saved. Your draft is still here — try again.`);
     } finally {
       setSaving(false);
     }
   };
 
+  const soul = documents.soul;
   const soulDate = formatDate(soul?.updatedAt ?? null);
+  const identityDate = formatDate(documents.identity?.updatedAt ?? null);
   const latestMemory = memory?.memories.reduce<number | null>(
     (latest, record) => (record.updatedAt && (!latest || record.updatedAt > latest) ? record.updatedAt : latest),
     null,
@@ -169,14 +183,26 @@ export function CompanionIdentityCards() {
   const memoryDate = formatDate(latestMemory);
 
   return <>
+    <div className="companion-identity-name">
+      <div className="companion-identity-name__text">
+        <strong>AgentSam</strong>
+        <span>{documentsAvailable === false ? 'Identity unavailable'
+          : identityDate ? `Identity · ${identityDate}` : 'Identity not written yet'}</span>
+      </div>
+      <button type="button" className="companion-identity-name__edit"
+        disabled={documentsAvailable === false} onClick={() => openDocument('identity')}
+        aria-label={documents.identity ? 'Edit AgentSam identity' : 'Write AgentSam identity'}>
+        <Pencil size={14} aria-hidden="true" /> Edit
+      </button>
+    </div>
     <div className="companion-identity-cards">
       <button type="button" className="companion-identity-card" data-card="soul"
-        disabled={soulAvailable === false} onClick={openSoul}
+        disabled={documentsAvailable === false} onClick={() => openDocument('soul')}
         aria-label={soul ? 'Open SOUL, your persona document' : 'Write SOUL, your persona document'}>
         <span className="companion-identity-card__label">SOUL</span>
         <span className="companion-identity-card__sub">Who AgentSam is</span>
         <span className="companion-identity-card__foot">
-          <span>{soulAvailable === false ? 'Unavailable' : soulDate ?? 'Not written yet'}</span>
+          <span>{documentsAvailable === false ? 'Unavailable' : soulDate ?? 'Not written yet'}</span>
           <Heart size={14} aria-hidden="true" />
         </span>
       </button>
@@ -211,9 +237,29 @@ export function CompanionIdentityCards() {
       value={draft}
       onChange={setDraft}
       onClose={() => setOpenCard(null)}
-      onSave={() => void saveSoul()}
+      onSave={() => void saveDocument('soul')}
       saving={saving}
       saveDisabled={saving || draft.trim() === (soul?.content ?? '').trim()}
+      error={saveError ?? undefined}
+    />
+
+    <AgentInstructionsEditor
+      open={openCard === 'identity'}
+      title="IDENTITY.md"
+      subtitle="Who AgentSam is"
+      saveLabel="Save"
+      aboutNote={<>About this file. This is who AgentSam is — name, character, vibe, and signature
+        emoji, in your words. You can edit it at any time. Changes are saved when you
+        select <strong>Save</strong>.</>}
+      documentSubtitle="Name · character · vibe · emoji"
+      placeholder={'# IDENTITY.md\n\n- **Name:** AgentSam\n- **Character:** …\n- **Vibe:** …\n- **Emoji:** …'}
+      editorLabel="AgentSam identity document"
+      value={draft}
+      onChange={setDraft}
+      onClose={() => setOpenCard(null)}
+      onSave={() => void saveDocument('identity')}
+      saving={saving}
+      saveDisabled={saving || draft.trim() === (documents.identity?.content ?? '').trim()}
       error={saveError ?? undefined}
     />
 
