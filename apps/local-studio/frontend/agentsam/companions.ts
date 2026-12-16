@@ -1,3 +1,5 @@
+import { workstations } from './workstations.generated.ts';
+
 export const COMPANION_STATE_IDS = [
   'idle', 'working', 'thinking', 'attention', 'success', 'signature', 'waiting', 'error', 'resting', 'blinking', 'communicating',
 ] as const;
@@ -165,17 +167,37 @@ function builtIn(
     state,
     `${base}/animations/${id}-${options.stateFiles?.[state] || state}.png`,
   ])) as Record<CompanionState, string>;
-  const workstation = id === 'geaux' ? base + '/workstation/v4' : null;
+  const workstation = workstations[id];
+  const directory = workstation && base + '/' + workstation.directory;
+  const gallery = new Map<string, CompanionGalleryState>();
   if (workstation) {
-    states.idle = workstation + '/geaux-idle.png';
-    states.working = workstation + '/geaux-working.png';
+    for (const entry of COMPANION_STATE_LABELS) gallery.set(entry.id, { ...entry, src: states[entry.id] });
+    for (const [key, clip] of Object.entries(workstation.states)) {
+      const src = directory + '/' + clip.src;
+      states[key] = src;
+      const core = gallery.get(key);
+      gallery.set(key, {
+        id: key, src, label: clip.label || core?.label || key.replaceAll('-', ' '),
+        description: core?.description || name + ' workstation animation',
+        frames: clip.frames, loop: clip.plays === 0,
+      });
+    }
+  }
+  if (options.galleryStates) {
+    for (const { asset, ...entry } of options.galleryStates) {
+      if (!workstation?.states[entry.id]) gallery.set(entry.id, { ...entry, src: base + '/animations/' + asset + '.png' });
+    }
+    if (!gallery.has('communicating')) gallery.set('communicating', {
+      id: 'communicating', label: 'Communicating', description: 'Sending and receiving a message.',
+      src: states.communicating, frames: 12, fps: 8, loop: true,
+    });
   }
   return {
     id, name, animal, role, description, builtIn: true,
     status: 'production-review-candidate', selectable: true, artworkStatus: 'runtime-ready',
     habitatIds: options.habitatIds || ['founding-family'], capabilities: options.capabilities || [],
     avatarUrl: `${base}/avatars/${id}-avatar-128.png`,
-    portraitUrl: workstation ? workstation + '/avatar.png' : `${base}/avatars/${id}-portrait-256.png`,
+    portraitUrl: workstation ? directory + '/' + workstation.avatar : `${base}/avatars/${id}-portrait-256.png`,
     states,
     sourcePackage,
     ...(options.version ? { version: options.version } : {}),
@@ -185,7 +207,7 @@ function builtIn(
     ...(options.signatureAction ? { signatureAction: options.signatureAction } : {}),
     ...(options.visualIdentity ? { visualIdentity: options.visualIdentity } : {}),
     ...(options.visualNotes ? { visualNotes: options.visualNotes } : {}),
-    ...(options.galleryStates ? { galleryStates: [...options.galleryStates.map(({ asset, ...state }) => ({ ...state, src: `${base}/animations/${asset}.png` })), { id: 'communicating', label: 'Communicating', description: 'Sending and receiving a message.', src: `${base}/animations/${id}-communicating.png`, frames: 12, fps: 8, loop: true }] } : {}),
+    ...(gallery.size ? { galleryStates: [...gallery.values()] } : {}),
   };
 }
 
