@@ -152,6 +152,7 @@ export async function resolveCmsSite(db, { accountId = null, siteId = null, host
            WHERE lower(trim(CAST(alias.value AS TEXT))) = ?
          ))
         AND (? IS NULL OR s.account_id = ?)
+        AND COALESCE(json_extract(s.settings_json, '$.system.kind'), '') <> 'platform_application'
       ORDER BY s.is_default DESC, s.created_at ASC
       LIMIT 1
     `).bind(host, host, accountId, accountId).first();
