@@ -1,5 +1,12 @@
-import { resolveAccountAuthority } from './auth.js';
-import { resolvePlatformAccountIssuer } from './app-authority.js';
+import { resolveIamIssuer as resolvePlatformAccountIssuer } from '../../packages/identity/src/contracts/auth-config.js';
+// NOTE: './auth.js' and './app-authority.js' are intentionally NOT statically
+// imported here. Both evaluate Node-only module state at import time
+// (node:http/fs, fileURLToPath(import.meta.url)), and this module is
+// statically reachable from the Cloudflare Worker bundle via
+// src/acp/runtime-registry.js. resolveAccountAuthority is loaded lazily
+// inside resolveCoreAuthority; the issuer resolver is the same pure
+// contract function app-authority.js delegates to, imported from its
+// worker-safe home.
 
 /**
  * IAM CORE client — SDK is a delivery mechanism; intelligence lives server-side.
@@ -18,7 +25,7 @@ function authOptions(options) {
 
 export async function resolveCoreAuthority(options = {}) {
   const resolvedOptions = authOptions(options);
-  const resolver = resolvedOptions.resolveAuthorityImpl || resolveAccountAuthority;
+  const resolver = resolvedOptions.resolveAuthorityImpl || (await import('./auth.js')).resolveAccountAuthority;
   const authority = await resolver({
     env: resolvedOptions.env || process.env,
     home: resolvedOptions.home,
