@@ -453,7 +453,7 @@ test('terminal output retrieval is account-scoped, ledgered and does not require
   assert.equal(receipt.params[0].includes('pwd\\n'), false, 'terminal output is not copied into the execution receipt');
 });
 
-test('machine management validates the registered connection in the account-scoped handler and supports inactive records', async () => {
+test('machine management can request changes to an inactive connection without requiring a live runtime transport', async () => {
   const tool = registeredTool('agentsam.rc.machine.update', {
     handler_key: 'terminal.machine.update',
     capability_key: 'terminal.manage',
