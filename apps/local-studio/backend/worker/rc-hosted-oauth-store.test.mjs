@@ -201,7 +201,7 @@ test('RC discovery defaults to workstation filesystem access and required identi
   for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
     const metadata = await (await call(rc, path)).json();
     assert.deepEqual(metadata.default_scopes, ['terminal.read', 'file.read', ...requiredScopes]);
-    assert.deepEqual(metadata.scopes_supported, ['terminal.read', 'terminal.execute', 'file.read', 'file.write', ...requiredScopes]);
+    assert.deepEqual(metadata.scopes_supported, ['terminal.read', 'terminal.execute', 'file.read', 'file.write', 'openid', ...requiredScopes]);
   }
   sqlite.close();
 });
