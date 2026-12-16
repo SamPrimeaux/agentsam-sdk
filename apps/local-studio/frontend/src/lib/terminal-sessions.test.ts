@@ -126,3 +126,24 @@ test('machine terminal directory is independent of the last session and can be d
   assert.equal(session(duplicate)?.cwd,'/chosen/folder');
   assert.equal(session(duplicate)?.cwdMode,'machine');
 });
+
+test("selected runtime provider, location and isolation survive creation and duplication", () => {
+  const target = {
+    connectionId: "conn_docker",
+    instanceId: "tinst_docker",
+    lane: "local" as const,
+    runtimeProviderId: "docker_engine",
+    executionLocation: "local" as const,
+    isolationMode: "container" as const,
+  };
+  const id = store.getState().createSession(target);
+  store.getState().patchSession(id, { runtimeTransport: "hosted", runtimeSessionId: "pty_original" });
+  const copyId = store.getState().duplicateSession(id);
+  const session = (id: string) => store.getState().sessions.find(s => s.id === id)!;
+  for (const [key, value] of Object.entries(target)) {
+    assert.equal(session(id)[key as keyof typeof target], value, key);
+    assert.equal(session(copyId)[key as keyof typeof target], value, key);
+  }
+  assert.equal(session(copyId).runtimeSessionId, undefined);
+  assert.equal(session(copyId).runtimeTransport, undefined);
+});

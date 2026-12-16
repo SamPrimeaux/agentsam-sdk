@@ -51,6 +51,25 @@ export function canAttachAuthorizedTerminal(input: {
     (Boolean(input.runtimeBaseUrl?.trim()) && Boolean(input.runtimeCapability?.trim()));
 }
 
+/** Desktop uses its first-party daemon directly by default. Explicit remote,
+ * container and sandbox targets use the account-authorized hosted connection
+ * path, even on Desktop. Never substitute the local shell for those targets.
+ */
+export function usesHostedTerminalTransport(input: {
+  hostedWeb: boolean;
+  lane?: string;
+  runtimeProviderId?: string;
+  executionLocation?: string;
+  isolationMode?: string;
+}): boolean {
+  if (input.hostedWeb) return true;
+  const provider = input.runtimeProviderId?.trim().toLowerCase();
+  return input.lane === 'remote' || input.lane === 'sandbox'
+    || input.executionLocation === 'remote'
+    || input.isolationMode === 'container' || input.isolationMode === 'sandbox'
+    || Boolean(provider && provider !== 'agentsamd');
+}
+
 export const AGENTSAMD_DEFAULT_LISTEN = '127.0.0.1:18765';
 
 export async function probeAgentsamd(listen = AGENTSAMD_DEFAULT_LISTEN): Promise<{

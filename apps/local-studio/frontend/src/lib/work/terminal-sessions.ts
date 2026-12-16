@@ -18,6 +18,8 @@ export type StudioTerminalSession = {
   shell?: string;
   /** Stable daemon-owned PTY identity; survives UI reloads and socket detach. */
   runtimeSessionId?: string;
+  /** Actual attachment path, not a credential or provider preference. */
+  runtimeTransport?: "native" | "hosted";
   runtimeLabel?: string;
   /** Presentation-only selection. Never written into the PTY stream. */
   companionId?: string;
@@ -128,6 +130,9 @@ export const useTerminalSessionStore = create<TerminalSessionState>()(
           connectionId,
           instanceId: input.instanceId,
           lane: input.lane || "local",
+          runtimeProviderId: input.runtimeProviderId,
+          executionLocation: input.executionLocation,
+          isolationMode: input.isolationMode,
           cwd: input.cwd,
           cwdMode: input.cwdMode,
           ptySlot: slot,
@@ -176,6 +181,9 @@ export const useTerminalSessionStore = create<TerminalSessionState>()(
           connectionId: source?.connectionId,
           instanceId: source?.instanceId,
           lane: source?.lane,
+          runtimeProviderId: source?.runtimeProviderId,
+          executionLocation: source?.executionLocation,
+          isolationMode: source?.isolationMode,
           runtimeLabel: source?.runtimeLabel,
           companionId: source?.companionId,
           animationStateId: source?.animationStateId,
