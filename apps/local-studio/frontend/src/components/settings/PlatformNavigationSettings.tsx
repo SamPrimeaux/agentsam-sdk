@@ -5,7 +5,7 @@ type Entry = { key:string; section:string; depth:number; id:string; label:string
 type Override = { label?:string; href?:string; icon?:string; hidden?:boolean; order?:number };
 type Result = { ok:boolean; entries:Entry[]; overrides:Record<string,Override>; revision:number; iconChoices:string[]; error?:string };
 const sections: Record<string,string> = {
-  primary:'Primary navigation', channels:'Sales channels', apps:'Installed applications', utilities:'Utilities',
+  primary:'Primary navigation', work:'Work', channels:'Sales channels', apps:'Installed applications', utilities:'Utilities',
 };
 function siblings(entry:Entry, entries:Entry[]) {
   const parent = entry.key.slice(0,entry.key.lastIndexOf('/'));
