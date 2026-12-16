@@ -12,6 +12,7 @@ import {
   Server,
   ShieldAlert,
   XCircle,
+  type LucideIcon,
 } from "lucide-react";
 import type {
   WorkEmailOperationsRange,
@@ -72,7 +73,7 @@ function StatCard({ label, value, detail, icon: Icon }: {
   label: string;
   value: number | string;
   detail: string;
-  icon: typeof Mail;
+  icon: LucideIcon;
 }) {
   return (
     <div className="rounded-xl border border-border bg-card p-4">
