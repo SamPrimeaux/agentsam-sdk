@@ -88,7 +88,7 @@ export function PlatformNavigationSettings() {
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 className="text-lg font-semibold">Admin navigation</h2>
-        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Edit labels, icons, link targets and order without rebuilding the shell. Only installed destinations are shown; changing a link does not create a route or grant access.</p>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Install or enable an app or plugin to add its eligible destination. Organize the shell here by relabeling, changing icons, hiding items and reordering groups. App-manifest routes stay locked; navigation edits never grant access.</p>
       </div>
       <div className="flex gap-2">
         <button type="button" className="rounded-md border border-border px-3 py-2 text-sm hover:bg-muted" onClick={()=>{setEdits({});setDirty(true);setNotice('Defaults selected. Save to apply.');}}><RotateCcw size={14} className="mr-1 inline"/>Reset</button>
