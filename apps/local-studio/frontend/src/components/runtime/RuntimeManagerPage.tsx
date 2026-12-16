@@ -112,7 +112,7 @@ export function RuntimeManagerPage({ embedded = false }: { embedded?: boolean } 
       transport: machine?.transport || item.transport,
       detail: activeSession ? [activeSession.runtimeLabel || item.name, activeSession.cwd].filter(Boolean).join(" · ")
         : machine
-          ? `${machine.name} · registered machine, PTY not attached`
+          ? `${machine.name} · ${healthyMachine(machine) ? "verified machine" : "registered machine, connection not verified"} · PTY not attached`
           : item.detail,
     };
   }), [sessions, nativeStatus, machines]);
