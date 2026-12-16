@@ -670,12 +670,10 @@ export async function invokeRuntimeOperation(env, accountId, input = {}) {
     input: payload,
   });
 
-  // A successful PTY-session handshake is the canonical runtime verification
-  // used by both the device panel and the execution-provider projection. Store
-  // that evidence on the account-owned connection so separate UI surfaces do
-  // not invent conflicting local-only "verified" states.
-  if (operation === 'terminal.sessions.list'
-      && connectionId
+  // Any successful operation against the explicitly selected agentsamd
+  // connection is live reachability evidence. Persist it so the device panel
+  // and execution-provider projection consume the same account-owned status.
+  if (connectionId
       && result?.connection_id === connectionId
       && result?.runtime_adapter === 'agentsamd') {
     const checkedAt = Math.floor(Date.now() / 1000);
