@@ -304,10 +304,11 @@ test("Email Operations manually retries only definitive failed sends and is idem
   assert.equal(firstBody.queued, true);
   assert.equal(f.sqlite.prepare("SELECT status FROM email_logs WHERE id='out_retry'").get().status, "queued");
   const retryJob = f.sqlite.prepare(
-    "SELECT kind,status,job_json FROM agentsam_queue_job WHERE id<>? ORDER BY created_at_unix DESC LIMIT 1",
+    "SELECT kind,status,max_attempts,job_json FROM agentsam_queue_job WHERE id<>? ORDER BY created_at_unix DESC LIMIT 1",
   ).get("q_retry_source");
   assert.equal(retryJob.kind, "communications.email.send");
   assert.equal(retryJob.status, "queued");
+  assert.equal(retryJob.max_attempts, 5);
   assert.equal(JSON.parse(retryJob.job_json).payload.email_id, "out_retry");
   assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM agentsam_queue_job").get().n, 2);
 
