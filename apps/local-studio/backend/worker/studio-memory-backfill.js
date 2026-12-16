@@ -18,7 +18,8 @@ const RECORD_REQUIRED = [
 const PROJECTION_REQUIRED = [
   'id', 'memory_id', 'account_id', 'revision', 'content_hash',
   'semantic_hash', 'hash_version', 'operation', 'projection_target',
-  'payload_json', 'status', 'attempts',
+  'payload_json', 'status', 'attempts', 'next_attempt_at',
+  'locked_at', 'claim_token', 'last_error', 'created_at', 'updated_at',
 ];
 
 async function tableColumns(db, table) {

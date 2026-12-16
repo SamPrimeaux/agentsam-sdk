@@ -133,7 +133,12 @@ export async function drainMemoryProjections(env) {
     summary.unavailable = 'canonical_projection_contract_missing';
     return summary;
   }
-  if (!schema.projections.has('claim_token') || !schema.projections.has('locked_at')) {
+  const requiredProjectionColumns = [
+    'claim_token', 'locked_at', 'next_attempt_at', 'last_error',
+    'attempts', 'created_at', 'updated_at', 'projection_target',
+    'status', 'operation', 'payload_json',
+  ];
+  if (!requiredProjectionColumns.every(name => schema.projections.has(name))) {
     summary.unavailable = 'projection_claim_contract_missing';
     return summary;
   }

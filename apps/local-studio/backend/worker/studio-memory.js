@@ -53,7 +53,11 @@ const WRITE_COLUMNS = [
 ];
 const OUTBOX_REQUIRED = [
   'id', 'memory_id', 'account_id', 'revision', 'content_hash', 'semantic_hash',
-  'operation', 'projection_target', 'payload_json', 'status', 'attempts',
+];
+const CANONICAL_OUTBOX_REQUIRED = [
+  ...OUTBOX_REQUIRED, 'operation', 'projection_target', 'payload_json',
+  'status', 'attempts', 'next_attempt_at', 'locked_at', 'claim_token',
+  'last_error', 'created_at', 'updated_at',
 ];
 
 async function tableColumns(env, table) {
@@ -218,8 +222,9 @@ export async function handleStudioMemory(request, env, accountId) {
       env.AGENTSAM_MEMORY_PROJECTION_TARGET,
       { canonical: schema.canonical },
     );
+    const requiredOutbox = schema.canonical ? CANONICAL_OUTBOX_REQUIRED : OUTBOX_REQUIRED;
     schema.outboxReady = schema.projectionTarget === 'none'
-      || Boolean(schema.outbox && OUTBOX_REQUIRED.every(name => schema.outbox.has(name)));
+      || Boolean(schema.outbox && requiredOutbox.every(name => schema.outbox.has(name)));
     schema.writable = schema.outboxReady;
     if (schema.canonical) {
       migration = await ensureLegacyMemoryBackfill(env, accountId, schema);
