@@ -300,21 +300,35 @@ export async function handleStudioNavigation(request, env, accountId) {
       if (!Number.isSafeInteger(expected) || expected < 0) throw clientError('navigation_revision_required');
       if ((row?.updated_at_ms || 0) !== expected) return json({ok:false,error:'navigation_stale_revision'},409);
       const overrides = normalizeNavigationOverrides(body.overrides, defaults);
-      const now = Math.max(Date.now(), expected + 1);
+      const nextNavigation = {
+        schema: 'agentsam.platform-navigation.v1',
+        revision: expected + 1,
+        overrides,
+      };
+      // JSON1 updates only the navigation namespace atomically. Other UI
+      // preference namespaces (voice, new_tab, model_inventory, companions,
+      // etc.) survive even when another surface writes concurrently.
+      const serializedNavigation = JSON.stringify(nextNavigation);
       const written = await env.DB.prepare(
-        `INSERT INTO agentsam_platform_navigation_overrides(account_id,overrides_json,updated_at_ms) VALUES(?,?,?)
-         ON CONFLICT(account_id) DO UPDATE SET overrides_json=excluded.overrides_json, updated_at_ms=excluded.updated_at_ms
-         WHERE agentsam_platform_navigation_overrides.updated_at_ms = ?`
-      ).bind(accountId, JSON.stringify(overrides), now, expected).run();
+        `INSERT INTO agentsam_user_ui_preferences(account_id,ui_preferences_json,updated_at)
+         VALUES(?,json_object('navigation',json(?)),unixepoch())
+         ON CONFLICT(account_id) DO UPDATE SET
+           ui_preferences_json=json_set(
+             COALESCE(agentsam_user_ui_preferences.ui_preferences_json,'{}'),
+             '$.navigation',json(?)
+           ),
+           updated_at=unixepoch()
+         WHERE COALESCE(json_extract(agentsam_user_ui_preferences.ui_preferences_json,'$.navigation.revision'),0)=?`
+      ).bind(accountId, serializedNavigation, serializedNavigation, expected).run();
       if (!written.meta?.changes) return json({ok:false,error:'navigation_stale_revision'},409);
-      row = { overrides_json: JSON.stringify(overrides), updated_at_ms: now };
+      row = { overrides_json: JSON.stringify(overrides), revision: nextNavigation.revision };
     }
     let saved = {};
     try { saved = JSON.parse(row?.overrides_json || '{}'); } catch { throw new Error('navigation_configuration_invalid'); }
     const overrides = withCurrentNavigationOverrides(saved, defaults);
     return json({
       ok:true, ...applyNavigationOverrides(defaults,overrides),
-      defaults, overrides, revision:row?.updated_at_ms || 0,
+      defaults, overrides, revision:row?.revision || 0,
       entries:listNavigationEntries(defaults), iconChoices:ICONS,
     });
   } catch (error) {
