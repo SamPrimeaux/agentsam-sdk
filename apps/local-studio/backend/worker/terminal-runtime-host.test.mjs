@@ -177,7 +177,7 @@ test('successful PTY session verification persists health on the selected accoun
   assert.equal(result.runtime_adapter, 'agentsamd');
   assert.equal(fetchCalls.length, 1);
   assert.match(fetchCalls[0].url, /\/v1\/pty\/sessions$/);
-  assert.equal(machine.health_status, 'healthy');
+  assert.equal(machine.health_status, 'healthy', JSON.stringify({ result, updates: state.calls.filter(call => call.kind === 'health_update') }));
   assert.ok(machine.health_checked_at > 0);
   assert.deepEqual(state.calls.filter(call => call.kind === 'health_update').map(call => ({
     accountId: call.accountId, connectionId: call.connectionId, changes: call.changes,
