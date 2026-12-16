@@ -4,6 +4,7 @@ import test from 'node:test';
 import { createSqliteD1 } from './work-sqlite-d1.js';
 import { loadAccountWorkflow } from './work-workflows.js';
 import { executeCanvasWorkflow } from './work-workflow-runtime.js';
+import { dispatchStudioHookEvent } from './studio-hook-runtime.js';
 
 async function fixture(t) {
   const DB=createSqliteD1();
@@ -38,6 +39,7 @@ async function fixture(t) {
       created_at INTEGER DEFAULT (unixepoch()),created_at_unix INTEGER,agent_run_id TEXT,conversation_id TEXT,
       resolved INTEGER DEFAULT 0,resolved_at INTEGER
     );`);
+  DB.exec(readFileSync(new URL('../migrations/1473_agentsam_hook_invocation_idempotency.sql', import.meta.url), 'utf8'));
   await DB.prepare("INSERT INTO accounts VALUES('acct_a','active','Main account','human')").run();
   await DB.prepare("INSERT INTO auth_users VALUES('user_a','active','acct_a')").run();
   await DB.prepare("INSERT INTO account_memberships VALUES('acct_a','user_a','owner','active')").run();
@@ -116,12 +118,38 @@ test('workflow lifecycle hooks execute through the shared runtime and can start 
   assert.equal(childInput.payload.runId,'wrun_parent_0001');
   assert.equal(childInput.hook.id,'hook_parent_completed');
   assert.deepEqual(JSON.parse(child.metadata_json).hookChain,['wf_parent_0001','wf_child_0001']);
-  const executions=await DB.prepare('SELECT hook_id,status,workflow_run_id FROM agentsam_hook_execution ORDER BY hook_id').all();
+  const executions=await DB.prepare('SELECT hook_id,status,workflow_run_id,receipt_json,metadata_json,correlation_json,invocation_id FROM agentsam_hook_execution ORDER BY hook_id').all();
   assert.equal(executions.results.length,2);
   assert.equal(executions.results.find(row=>row.hook_id==='hook_parent_started').status,'success');
   const childReceipt=executions.results.find(row=>row.hook_id==='hook_parent_completed');
   assert.equal(childReceipt.status,'success');
   assert.equal(childReceipt.workflow_run_id,child.id);
+  assert.equal(childReceipt.invocation_id,'wrun_parent_0001:workflow.completed');
+  const childPortable=JSON.parse(childReceipt.receipt_json);
+  assert.equal(childPortable.metadata.workflowId,'wf_parent_0001');
+  assert.equal(childPortable.metadata.sourceRef,'wf_parent_0001');
+  assert.equal(childPortable.metadata.workflowRunId,'wrun_parent_0001');
+  assert.equal(childPortable.metadata.targetWorkflowId,'wf_child_0001');
+  assert.equal(childPortable.metadata.actionWorkflowRunId,child.id);
+  assert.deepEqual(childPortable.actionExecutionIds,[child.id]);
+  const childCorrelation=JSON.parse(childReceipt.correlation_json);
+  assert.equal(childCorrelation.workflow_id,'wf_parent_0001');
+  assert.equal(childCorrelation.workflow_run_id,'wrun_parent_0001');
+  assert.equal(childCorrelation.action_workflow_id,'wf_child_0001');
+  assert.equal(childCorrelation.action_workflow_run_id,child.id);
+  const duplicate=await dispatchStudioHookEvent(env,{
+    id:'wrun_parent_0001:workflow.completed',eventKey:'workflow.completed',occurredAt:Date.now(),
+    source:{kind:'workflow',ref:'wf_parent_0001'},accountId:'acct_a',correlationId:'wrun_parent_0001',
+    metadata:{trigger:'stop',actorUserId:'user_a',workflowRunId:'wrun_parent_0001'},
+    payload:{runId:'wrun_parent_0001',workflowId:'wf_parent_0001',revision:1,output:{message:'parent completed'}},
+  },{workflow:async()=>{throw new Error('duplicate child workflow handler must not execute');}});
+  assert.equal(duplicate.dispatched,0);
+  assert.equal(duplicate.duplicates.length,1);
+  assert.equal(duplicate.duplicates[0].status,'completed');
+  assert.equal(childStarts.length,1,'duplicate completion events cannot start the child workflow twice');
+  const claims=await DB.prepare('SELECT hook_id,invocation_id,status FROM agentsam_hook_invocation_claims ORDER BY hook_id').all();
+  assert.equal(claims.results.length,2);
+  assert.ok(claims.results.every(row=>row.status==='completed'));
   const counts=await DB.prepare('SELECT id,run_count FROM agentsam_hook ORDER BY id').all();
   assert.deepEqual(counts.results.map(row=>row.run_count),[1,1]);
 });
