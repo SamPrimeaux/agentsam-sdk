@@ -771,6 +771,7 @@ export interface SettingsHost {
     expectedToolCount?: number | null;
     missingTools?: string[];
     unexpectedTools?: string[];
+    missingScopes?: string[];
     errorCode?: string | null;
   }>;
   readPluginWorkspace?(pluginId: string, options?: { brandSlug?: string }): Promise<{pluginKey:string;contextTool:string;result:unknown}>;
