@@ -193,8 +193,7 @@ function fixture({ withRcPlugin = true } = {}) {
     sqlite.prepare('UPDATE agentsam_tools SET plugin_id=? WHERE plugin_key=?').run(rcPluginId, MCP_PLUGIN_KEY);
   }
 
-  // No per-tool allowlist rows are needed after plugin OAuth consent.
-
+  // OAuth scope consent is the only plugin-level grant; no tool allowlist fixtures.
 
   sqlite.exec(`CREATE VIEW v_agentsam_tools_runtime AS
     SELECT tools.*,
@@ -318,7 +317,7 @@ test('the studio publishes standard OAuth and protected-resource discovery metad
   assert.match(unauthorized.headers.get('www-authenticate'), /oauth-protected-resource\/mcp/);
 });
 
-test('OAuth consent exposes capabilities required by active tools in the installed plugin', async () => {
+test('OAuth consent exposes only capabilities required by tools authorized for the account', async () => {
   const { env } = fixture();
   const { net, query } = await authorizeAndExchange(env, ctxFor(A), {
     scopes: ['terminal.read', WRITE_SCOPE, 'terminal.execute'],
@@ -461,39 +460,27 @@ test('legacy Local Studio MCP never lists or executes canonical RC machine tools
   assert.equal(alternateHandler.error.code, -32602, 'renaming a terminal handler cannot bypass the canonical product boundary');
 });
 
-test('plugin OAuth scopes authorize writes without per-call approval; account-wide ask mode remains available', async () => {
+test('approval gates and execution receipts are delegated to the generic AgentSam tool runtime', async () => {
   const { sqlite, env } = fixture();
   const writeKey = await mintStudioCredential(env, { accountId: A, kind: 'account', scopes: [WRITE_SCOPE] });
   const list = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/list', {})).json();
   assert.deepEqual(list.result.tools.map((tool) => tool.name), ['agentsam.test.write']);
 
-  // Account auto + the OAuth scope is sufficient, even though legacy tool
-  // metadata says approval is required and the old allowlist table is empty.
-  const automatic = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/call', {
-    name: 'agentsam.test.write', arguments: { value: 'authorized by plugin grant' },
-  })).json();
-  assert.deepEqual(automatic.result.structuredContent, { written: 'authorized by plugin grant', account_id: A });
-  const automaticReceipt = sqlite.prepare(`SELECT status,source_client FROM agentsam_tool_call_log
-    WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY rowid DESC LIMIT 1`).get(A);
-  assert.equal(automaticReceipt.status, 'success');
-  assert.equal(automaticReceipt.source_client, 'agentsamrc-mcp');
-
-  sqlite.prepare("UPDATE agentsam_account_policy SET approval_mode='ask' WHERE account_id=?").run(A);
-  const denied = await (await rpc(env, ctxFor(A, { requireApproval: async () => false }), writeKey.secret_once, 'tools/call', {
-    name: 'agentsam.test.write', arguments: { value: 'ask mode' }, id: 2,
+  const denied = await (await rpc(env, ctxFor(A), writeKey.secret_once, 'tools/call', {
+    name: 'agentsam.test.write', arguments: { value: 'do not write' },
   })).json();
   assert.equal(denied.result.isError, true);
   assert.match(denied.result.content[0].text, /AGENTSAM_TOOL_NOT_APPROVED|tool_not_approved/);
   const blockedReceipt = sqlite.prepare(`SELECT status,error_code,source_client FROM agentsam_tool_call_log
-    WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY rowid DESC LIMIT 1`).get(A);
+    WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY created_at_unix DESC LIMIT 1`).get(A);
   assert.equal(blockedReceipt.status, 'blocked');
   assert.equal(blockedReceipt.source_client, 'agentsamrc-mcp');
 
   const approvedContext = ctxFor(A, { requireApproval: async () => true });
   const approved = await (await rpc(env, approvedContext, writeKey.secret_once, 'tools/call', {
-    name: 'agentsam.test.write', arguments: { value: 'account-approved change' }, id: 3,
+    name: 'agentsam.test.write', arguments: { value: 'approved change' }, id: 2,
   })).json();
-  assert.deepEqual(approved.result.structuredContent, { written: 'account-approved change', account_id: A });
+  assert.deepEqual(approved.result.structuredContent, { written: 'approved change', account_id: A });
   const successReceipt = sqlite.prepare(`SELECT status,source_client FROM agentsam_tool_call_log
     WHERE account_id=? AND tool_key='agentsam.test.write' ORDER BY rowid DESC LIMIT 1`).get(A);
   assert.equal(successReceipt.status, 'success');
@@ -778,12 +765,9 @@ test('RC terminal resolver uses the persisted tool policy and required capabilit
   sqlite.prepare(`UPDATE agentsam_tool_policy SET risk_level='high', requires_approval=1,
     connector_access_class='write', oauth_visible=1 WHERE tool_id='ast_terminal_local'`).run();
   sqlite.prepare(`UPDATE agentsam_account_policy SET max_tool_risk='high' WHERE account_id=?`).run(A);
-  sqlite.prepare(`INSERT INTO agentsam_mcp_allowlist(id,user_id,workspace_id,tool_key,is_allowed,requires_approval,preference,granted_by)
-    VALUES ('allow_terminal_a',?,'','agentsam_terminal_local',1,1,'allow','user')`).run(A);
-
   const resolved = await resolveAuthorizedTerminalTool(env, A, 'local', { prefix: 'rc' });
   assert.equal(resolved.tool.tool_key, 'agentsam_terminal_local');
-  assert.equal(resolved.tool.requires_approval, 1);
+  assert.equal(resolved.tool.requires_approval, undefined);
   assert.equal(resolved.tool.risk_level, 'high');
   assert.equal(resolved.tool.connector_access_class, 'write');
   assert.deepEqual(resolved.requiredCapabilities, ['terminal.execute']);
