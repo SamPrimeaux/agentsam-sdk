@@ -380,6 +380,207 @@ async function patchMailMessage(request, env, accountId, messageId) {
   return reply({ ok: true, updated: true });
 }
 
+const EMAIL_OPERATIONS_RANGES = Object.freeze({
+  "1h": 60 * 60,
+  "24h": 24 * 60 * 60,
+  "7d": 7 * 24 * 60 * 60,
+  "30d": 30 * 24 * 60 * 60,
+});
+
+async function readEmailOperations(env, accountId, requestedRange) {
+  const range = Object.hasOwn(EMAIL_OPERATIONS_RANGES, requestedRange) ? requestedRange : "24h";
+  const now = Math.floor(Date.now() / 1000);
+  const sinceUnix = now - EMAIL_OPERATIONS_RANGES[range];
+  const sinceIso = new Date(sinceUnix * 1000).toISOString();
+
+  const [totalsRow, providerResult, queueResult, deadLetterRow, eventResult, jobResult, activeResult] = await Promise.all([
+    env.DB.prepare(
+      "SELECT " +
+      "SUM(CASE WHEN direction='outbound' AND status IN ('accepted','sent','delivered') THEN 1 ELSE 0 END) AS sent," +
+      "SUM(CASE WHEN direction='inbound' THEN 1 ELSE 0 END) AS received," +
+      "SUM(CASE WHEN status IN ('failed','bounced') THEN 1 ELSE 0 END) AS failed," +
+      "SUM(CASE WHEN status='queued' THEN 1 ELSE 0 END) AS queued," +
+      "SUM(CASE WHEN status='unknown' THEN 1 ELSE 0 END) AS unknown " +
+      "FROM email_logs WHERE account_id=? AND julianday(created_at)>=julianday(?)",
+    ).bind(accountId, sinceIso).first(),
+    env.DB.prepare(
+      "SELECT p.id,p.provider,d.domain_name AS domain,p.status,p.verification_status,p.can_send,p.can_receive," +
+      "COUNT(a.id) AS address_count " +
+      "FROM email_domain_providers p " +
+      "LEFT JOIN domains d ON d.id=p.domain_id " +
+      "LEFT JOIN email_addresses a ON a.email_domain_provider_id=p.id AND a.account_id=p.account_id AND a.status<>'deprecated' " +
+      "WHERE p.account_id=? GROUP BY p.id,d.domain_name ORDER BY d.domain_name,p.provider",
+    ).bind(accountId).all(),
+    env.DB.prepare(
+      "SELECT status,COUNT(*) AS count FROM agentsam_queue_job " +
+      "WHERE account_id=? AND logical_queue='communications' AND kind LIKE 'communications.email.%' AND created_at_unix>=? " +
+      "GROUP BY status",
+    ).bind(accountId, sinceUnix).all(),
+    env.DB.prepare(
+      "SELECT COUNT(*) AS count FROM agentsam_queue_job " +
+      "WHERE account_id=? AND logical_queue='dead_letter' " +
+      "AND json_extract(job_json,'$.payload.original_job.kind') LIKE 'communications.email.%' " +
+      "AND created_at_unix>=?",
+    ).bind(accountId, sinceUnix).first(),
+    env.DB.prepare(
+      "SELECT e.id,e.email_id,e.provider,e.event_type,e.recipient," +
+      "COALESCE(e.occurred_at,e.created_at) AS occurred_at,l.subject,l.to_email " +
+      "FROM email_events e LEFT JOIN email_logs l ON l.id=e.email_id AND l.account_id=e.account_id " +
+      "WHERE e.account_id=? AND julianday(COALESCE(e.occurred_at,e.created_at))>=julianday(?) " +
+      "ORDER BY COALESCE(e.occurred_at,e.created_at) DESC LIMIT 100",
+    ).bind(accountId, sinceIso).all(),
+    env.DB.prepare(
+      "SELECT q.id,q.kind,q.status,q.attempt,q.max_attempts,q.created_at_unix," +
+      "json_extract(q.job_json,'$.payload.email_id') AS email_id," +
+      "json_extract(q.error_json,'$.code') AS error_code," +
+      "l.subject,l.provider,l.status AS email_status " +
+      "FROM agentsam_queue_job q LEFT JOIN email_logs l " +
+      "ON l.id=json_extract(q.job_json,'$.payload.email_id') AND l.account_id=q.account_id " +
+      "WHERE q.account_id=? AND q.logical_queue='communications' " +
+      "AND q.kind LIKE 'communications.email.%' AND q.created_at_unix>=? " +
+      "ORDER BY q.created_at_unix DESC LIMIT 50",
+    ).bind(accountId, sinceUnix).all(),
+    env.DB.prepare(
+      "SELECT DISTINCT json_extract(job_json,'$.payload.email_id') AS email_id " +
+      "FROM agentsam_queue_job WHERE account_id=? AND kind='communications.email.send' " +
+      "AND status IN ('queued','claimed','running','waiting','batch_waiting','awaiting_input','retry_scheduled')",
+    ).bind(accountId).all(),
+  ]);
+
+  const queueCounts = new Map((queueResult.results || []).map(row => [clean(row.status), Number(row.count || 0)]));
+  const activeEmailIds = new Set((activeResult.results || []).map(row => clean(row.email_id)).filter(Boolean));
+  const jobs = (jobResult.results || []).map(row => {
+    const emailId = clean(row.email_id) || null;
+    return {
+      id: clean(row.id),
+      kind: clean(row.kind),
+      status: clean(row.status),
+      attempt: Number(row.attempt || 0),
+      maxAttempts: Number(row.max_attempts || 1),
+      createdAt: Number(row.created_at_unix || 0),
+      emailId,
+      subject: row.subject == null ? null : String(row.subject),
+      provider: row.provider == null ? null : String(row.provider),
+      errorCode: row.error_code == null ? null : String(row.error_code),
+      canRetry: clean(row.kind) === "communications.email.send" &&
+        clean(row.status) === "failed" && clean(row.email_status) === "failed" &&
+        Boolean(emailId) && !activeEmailIds.has(emailId),
+    };
+  });
+  const events = (eventResult.results || []).map(row => ({
+    id: clean(row.id),
+    emailId: row.email_id == null ? null : String(row.email_id),
+    provider: clean(row.provider),
+    eventType: clean(row.event_type),
+    recipient: row.recipient == null ? null : String(row.recipient),
+    to: row.to_email == null ? null : String(row.to_email),
+    subject: row.subject == null ? null : String(row.subject),
+    occurredAt: row.occurred_at == null ? null : String(row.occurred_at),
+  }));
+  const providers = (providerResult.results || []).map(row => ({
+    id: clean(row.id),
+    provider: clean(row.provider),
+    domain: clean(row.domain),
+    status: clean(row.status),
+    verificationStatus: clean(row.verification_status),
+    canSend: Number(row.can_send) === 1,
+    canReceive: Number(row.can_receive) === 1,
+    addressCount: Number(row.address_count || 0),
+  }));
+
+  return {
+    range,
+    totals: {
+      sent: Number(totalsRow?.sent || 0),
+      received: Number(totalsRow?.received || 0),
+      failed: Number(totalsRow?.failed || 0),
+      queued: Number(totalsRow?.queued || 0),
+      unknown: Number(totalsRow?.unknown || 0),
+    },
+    queue: {
+      queued: queueCounts.get("queued") || 0,
+      claimed: queueCounts.get("claimed") || 0,
+      running: queueCounts.get("running") || 0,
+      retryScheduled: queueCounts.get("retry_scheduled") || 0,
+      failed: queueCounts.get("failed") || 0,
+      deadLetter: Number(deadLetterRow?.count || 0),
+    },
+    providers,
+    events,
+    jobs,
+  };
+}
+
+async function retryEmailDelivery(request, env, accountId, actorId, jobId) {
+  const blocked = assertMutationGuards(request);
+  if (blocked) return blocked;
+  const requestKey = clean(request.headers.get("idempotency-key"));
+  if (!/^[A-Za-z0-9._:-]{8,100}$/.test(requestKey)) {
+    return reply({ ok: false, error: "email_retry_idempotency_key_required" }, 400);
+  }
+
+  const job = await env.DB.prepare(
+    "SELECT id,kind,status,job_json FROM agentsam_queue_job WHERE id=? AND account_id=? LIMIT 1",
+  ).bind(jobId, accountId).first();
+  if (!job || clean(job.kind) !== "communications.email.send") {
+    return reply({ ok: false, error: "email_retry_job_not_found" }, 404);
+  }
+
+  const payload = parseJson(job.job_json).payload || {};
+  const emailId = clean(payload.email_id);
+  if (!emailId) return reply({ ok: false, error: "email_retry_message_not_found" }, 404);
+  const idempotencyKey = "communications.email.send:manual:" + emailId + ":" + requestKey;
+  const prior = await env.DB.prepare(
+    "SELECT id,status FROM agentsam_queue_job WHERE account_id=? AND idempotency_key=? LIMIT 1",
+  ).bind(accountId, idempotencyKey).first();
+  if (prior) return reply({ ok: true, queued: true, duplicate: true, jobId: prior.id, emailId }, 202);
+
+  const email = await env.DB.prepare(
+    "SELECT id,status,direction,provider FROM email_logs WHERE id=? AND account_id=? LIMIT 1",
+  ).bind(emailId, accountId).first();
+  if (!email || clean(email.direction) !== "outbound") {
+    return reply({ ok: false, error: "email_retry_message_not_found" }, 404);
+  }
+  if (clean(job.status) !== "failed" || clean(email.status) !== "failed") {
+    return reply({ ok: false, error: "email_retry_not_available" }, 409);
+  }
+
+  const active = await env.DB.prepare(
+    "SELECT id FROM agentsam_queue_job WHERE account_id=? AND kind='communications.email.send' " +
+    "AND json_extract(job_json,'$.payload.email_id')=? " +
+    "AND status IN ('queued','claimed','running','waiting','batch_waiting','awaiting_input','retry_scheduled') LIMIT 1",
+  ).bind(accountId, emailId).first();
+  if (active) return reply({ ok: false, error: "email_retry_already_active" }, 409);
+
+  const timestamp = new Date().toISOString();
+  const updated = await env.DB.prepare(
+    "UPDATE email_logs SET status='queued',updated_at=? WHERE id=? AND account_id=? AND status='failed'",
+  ).bind(timestamp, emailId, accountId).run();
+  if (!Number(updated?.meta?.changes ?? updated?.changes ?? 0)) {
+    return reply({ ok: false, error: "email_retry_not_available" }, 409);
+  }
+
+  try {
+    const queue = makeQueue(env.DB, env);
+    const queued = await queue.enqueue({
+      kind: "communications.email.send",
+      account_id: accountId,
+      payload: { email_id: emailId, actor_id: actorId, retry_of: jobId },
+      retry: { max_attempts: 5, base_delay_ms: 2000, max_delay_ms: 300000 },
+    }, { account_id: accountId, idempotency_key: idempotencyKey });
+    await recordEmailEvent(env.DB, {
+      accountId, emailId, provider: clean(email.provider), eventType: "retry_queued",
+      metadata: { retryOf: jobId, actorId },
+    }).catch(() => {});
+    return reply({ ok: true, queued: true, duplicate: Boolean(queued.publish_receipt?.deduplicated), jobId: queued.job.id, emailId }, 202);
+  } catch (error) {
+    await env.DB.prepare(
+      "UPDATE email_logs SET status='failed',updated_at=? WHERE id=? AND account_id=? AND status='queued'",
+    ).bind(new Date().toISOString(), emailId, accountId).run().catch(() => {});
+    return reply({ ok: false, error: error?.code || "email_retry_enqueue_failed" }, 503);
+  }
+}
+
 export async function handleMailApi(request, env, accountId, actorId, ctx = null) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith(PREFIX)) return null;
@@ -387,6 +588,18 @@ export async function handleMailApi(request, env, accountId, actorId, ctx = null
   const cloudflareEmailResponse = await handleCloudflareEmailAdminApi(request, env, accountId);
   if (cloudflareEmailResponse) return cloudflareEmailResponse;
   const route = url.pathname.slice(PREFIX.length).replace(/^\/+|\/+$/g, "");
+  if (request.method === "GET" && route === "operations") {
+    try {
+      const snapshot = await readEmailOperations(env, accountId, clean(url.searchParams.get("range")));
+      return reply({ ok: true, snapshot });
+    } catch {
+      return reply({ ok: false, error: "email_operations_unavailable" }, 503);
+    }
+  }
+  const retryMatch = /^operations\/queue\/([^/]+)\/retry$/.exec(route);
+  if (request.method === "POST" && retryMatch) {
+    return retryEmailDelivery(request, env, accountId, actorId, decodeURIComponent(retryMatch[1]));
+  }
   if (request.method === "POST" && route === "addresses") return linkGmailMailbox(request, env, accountId, actorId);
   if (request.method === "GET" && route === "threads") return listMailThreads(env, accountId);
   if (request.method === "GET" && route.startsWith("threads/")) {
