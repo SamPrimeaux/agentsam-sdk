@@ -1,5 +1,6 @@
 import { createRuntimeClient, selectRuntimeConnection } from '../../../../packages/runtime-protocol/src/client.js';
 import { ADAPTERS } from '../../../../packages/runtime-protocol/src/dispatch.js';
+import { discoverAgentsamdOperations } from '../../../../packages/runtime-protocol/src/adapters/agentsamd.js';
 import { normalizeTerminalRuntime } from '@inneranimalmedia/agentsam-sdk/acp/runtime-candidates';
 import { runtimeLane } from '../../../../packages/runtime-protocol/src/client.js';
 import { createAccountProviderCredentialResolver } from './provider-credential-runtime.js';
@@ -602,34 +603,20 @@ export async function listRuntimeConnections(env, accountId, lane = null) {
     const lane = clean(row.execution_lane || row.lane).toLowerCase();
     if (!["local", "remote", "sandbox"].includes(lane)) return null;
     const capabilities = { ...row.capabilities };
-    const operations = new Set(Object.keys(row.runtime_tools || {}));
+    let operations = new Set(Object.keys(row.runtime_tools || {}).filter(name => IDE_RUNTIME_OPERATIONS.has(name)));
     if (row.runtime_adapter === "agentsamd") {
-      // Older enrollments recorded CLI inventory only. Ask the selected
-      // daemon for its authenticated filesystem contract before advertising it.
+      // Native adapters dispatch their own operations, not provider-tool
+      // metadata from enrollment. Intersect the live daemon contract with
+      // the adapter implementation before exposing filesystem capabilities.
       const files = await client.invoke({
         accountId: owner,
         lane,
         connectionId: row.id,
         operation: "filesystem.capabilities",
       }).catch(() => null);
-      if (files?.schema === "agentsam.machine-fs.v1" && Array.isArray(files.operations)) {
-        for (const name of files.operations) {
-          const operation = "filesystem." + name;
-          if (IDE_RUNTIME_OPERATIONS.has(operation)) operations.add(operation);
-        }
-        // The runtime adapter implements preview as a base64 file read.
-        if (operations.has("filesystem.read")) operations.add("filesystem.preview");
-      }
+      operations = new Set(discoverAgentsamdOperations(files, capabilities)
+        .filter(name => IDE_RUNTIME_OPERATIONS.has(name)));
       capabilities.filesystem = operations.has("filesystem.list") && operations.has("filesystem.read");
-      if (capabilities.git === true) {
-        operations.add("git.status");
-        operations.add("git.diff");
-      }
-      if (capabilities["pty.sessions"] === true) {
-        operations.add("terminal.sessions.list");
-        operations.add("terminal.sessions.create");
-        operations.add("terminal.sessions.close");
-      }
     }
     return {
       id: row.id,
