@@ -109,7 +109,7 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
               return null;
             },
             async run() {
-              if (sql.includes('UPDATE terminal_connections SET health_status')) {
+              if (sql.includes('UPDATE terminal_connections') && sql.includes('SET health_status')) {
                 const [healthCheckedAt, updatedAt, accountId, connectionId] = args;
                 const row = connections.find((item) => item.account_id === accountId && item.id === connectionId
                   && Number(item.is_active) === 1 && item.runtime_adapter === 'agentsamd');
