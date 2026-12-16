@@ -163,6 +163,8 @@
     "./acp/http": "./src/acp/http.js",
     "./acp/dependencies": "./src/acp/dependencies.js",
     "./acp/database-client": "./src/acp/database-client.js",
+    "./acp/queue-executor": "./src/acp/queue-executor.js",
+    "./acp/runtime-candidates": "./src/acp/runtime-candidates.js",
     "./acp/runtime-selection": "./src/acp/runtime-selection.js",
     "./receipts": "./src/receipts/index.js",
     "./receipts/schema": "./protocol/receipts/agentsam.receipt.v1.json",

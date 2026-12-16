@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { createAcpQueueExecutor, appendAgentRunEvent, selectRuntimeCandidate } from '@inneranimalmedia/agentsam-sdk/acp';
-import { requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
+import { createAcpQueueExecutor } from '@inneranimalmedia/agentsam-sdk/acp/queue-executor';
+import { appendAgentRunEvent, requestAgentApproval } from '@inneranimalmedia/agentsam-sdk/acp/dependencies';
+import { selectRuntimeCandidate } from '@inneranimalmedia/agentsam-sdk/acp/runtime-selection';
 import { executeAgentSamTool } from '@inneranimalmedia/agentsam-sdk/plugins';
 import { resolveAuthorizedTerminalTool } from './terminal-tool-authorization.js';
 import { createTerminalRuntimeHandlers, listAcpRuntimeCandidates } from './terminal-runtime-host.js';
