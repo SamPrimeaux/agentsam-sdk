@@ -355,10 +355,6 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
   const toolbarActions = <div className="work-files-toolbar-actions">
     {toolbarActionsAddon}
     {codeMode || (source === 'local' && canOpenTerminal) ? terminalControls : null}
-    {source === 'local' && !codeMode ? <>
-      <IconAction type="button" variant="ghost" label="Runtime settings" onClick={openRuntimeSettings}><Settings2 className="size-4"/></IconAction>
-      <IconAction type="button" variant="ghost" label="Connect workspace" onClick={()=>setConnectOpen(true)}><FolderPlus className="size-4"/></IconAction>
-    </> : null}
   </div>;
   const attachmentWorkspace = useMemo(() =>
     tab.attachedResource && browserScope
@@ -436,52 +432,16 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
             initialFilePath={projectFile?.path}
             toolbarContext={<span className="work-files-context-pill" title="Limited browser folder compatibility">Browser folder · {browserWorkspaceName}</span>}
             editorStateKey={editorStateKey} onNewTab={onNewWorkspaceTab} explorerSide={explorerSide}
-            toolbarActions={<IconAction type="button" variant="ghost" label="Connect native host"
-              onClick={()=>{setBrowserWorkspace(null);setBrowserWorkspaceName('');setSource('local');setConnectOpen(true);}}><Monitor className="size-4"/></IconAction>}
+            toolbarActions={toolbarActions}
             palette={palette} hideSourceRail showHostModes onContextChange={publishFilesystemContext}/>}
     </div>
     {connectDialog}
   </section>;
   // Disconnected Files remains a file-source surface, not a nested New Tab dashboard.
   if (!project || projectNeedsConnection(project) || !ready)
-    return <div className="work-files-stage flex h-full min-h-0 min-w-0 flex-col" data-surface={codeMode ? 'code' : undefined}>
-      <AgentSamFilesystem sources={localSources} sourceId="local" onSourceSelect={setSource}
-        toolbarContext={toolbarContext} toolbarActions={toolbarActions} hideSourceRail explorerSide={explorerSide}
-        editorStateKey={editorStateKey} onNewTab={onNewWorkspaceTab} palette={palette} onContextChange={publishFilesystemContext} setup={<>
-      {sourceNotice?<p role="alert" className="p-3 text-xs text-destructive">{sourceNotice}</p>:null}
-      <section className="mx-3 mt-3 rounded-lg border border-border bg-card/50 p-3 text-xs" aria-label="Reconnect workspace files">
-        <div className="flex items-center justify-between gap-2">
-          <strong className="font-semibold">File tree</strong>
-          <button className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 hover:bg-muted" type="button" onClick={openRuntimeSettings}>
-            <Settings2 className="size-3" /> Runtime settings
-          </button>
-        </div>
-        <p className="mt-1 text-muted-foreground">Previously opened projects remain identifiable here. Reauthorize a root before reading its files.</p>
-        {runtimeProbe && !runtimeProbe.ok ? <p role="status" className="mt-2 text-xs text-muted-foreground">{runtimeProbe.error === 'workspace_root_mismatch' ? 'A workspace service is running, but it is attached to a different folder.' : runtimeProbe.error.startsWith('wrong_runtime_service:') ? 'The saved port belongs to a different service, not the AgentSam workspace service.' : 'The AgentSam workspace service is not reachable on the saved port.'}</p> : null}
-        <div className="mt-3 flex flex-wrap gap-2"><button type="button" className="rounded-md border border-border px-2 py-1.5 hover:bg-muted" onClick={()=>setRuntimeProbeNonce(value=>value+1)}>Retry connection</button><button type="button" className="rounded-md border border-border px-2 py-1.5 hover:bg-muted" onClick={()=>setConnectOpen(true)}>Connect local workspace</button></div>
-        <div className="mt-3 flex flex-col gap-1.5">
-          {rememberedProjects.map(saved=><div key={saved.id} className="flex min-w-0 items-center gap-2 rounded-md border border-border/70 px-2 py-2">
-            <FolderOpen className="size-4 shrink-0 text-muted-foreground"/>
-            <div className="min-w-0 flex-1">
-              <div className="truncate font-medium" title={saved.name}>{saved.name}</div>
-              {saved.workspaceRoot&&<div className="truncate font-mono text-[10px] text-muted-foreground" title={saved.workspaceRoot}>{saved.workspaceRoot}</div>}
-            </div>
-            <button className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1.5 hover:bg-muted" type="button"
-              onClick={()=>{selectProject(saved.id);setConnectOpen(true);}}><RefreshCw className="size-3"/>Reconnect</button>
-          </div>)}
-          {browserResumeHint&&<div className="flex min-w-0 items-center gap-2 rounded-md border border-border/70 px-2 py-2">
-            <FolderOpen className="size-4 shrink-0 text-muted-foreground"/>
-            <div className="min-w-0 flex-1"><div className="truncate font-medium">{browserResumeHint.name}</div><div className="text-[10px] text-muted-foreground">Browser folder · authorization required</div></div>
-            <button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border px-2 py-1.5 hover:bg-muted"
-              onClick={()=>void reconnectBrowserFolder()}><RefreshCw className="size-3"/>Reconnect folder</button>
-          </div>}
-          {!rememberedProjects.length&&!browserResumeHint&&<button type="button" className="flex items-center gap-2 rounded-md border border-border px-2 py-2 text-left hover:bg-muted" onClick={()=>setConnectOpen(true)}>
-            <FolderOpen className="size-4"/>Connect a local workspace</button>}
-        </div>
-      </section>
-      {browserFsaReady&&<button type="button" className="mx-3 mt-2 rounded-md border border-border px-3 py-2 text-left" onClick={()=>void openBrowserFolder()}>Open browser folder</button>}
-      </>} />
-      {connectDialog}
+    return <div className="work-files-stage flex h-full min-h-0 min-w-0 flex-col items-center justify-center gap-3" data-surface={codeMode ? 'code' : undefined} aria-label="Files">
+      {sourceNotice?<p role="status" className="px-4 text-center text-xs text-muted-foreground">{sourceNotice}</p>:null}
+      {browserFsaReady?<IconAction type="button" variant="ghost" label="Open folder" onClick={()=>void openBrowserFolder()}><Plus className="size-5"/></IconAction>:null}
     </div>;
 
   if (!workspace) return <p role="alert">No authorized workspace is available.</p>;
