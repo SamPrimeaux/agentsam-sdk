@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { zipSync, strToU8 } from "fflate";
+import { createUiToolRuntime, type UiToolDeps } from "./ui-tool-runtime.ts";
+
+const zipBytes = zipSync({ "app/index.html": strToU8("<p>x</p>"), "app/a.js": strToU8("1") });
+const attachments = [
+  { name: "App listing-html.zip", mimeType: "application/zip", size: 100, kind: "file" as const },
+  { name: "notes.md", mimeType: "text/markdown", size: 10, kind: "file" as const },
+];
+
+function harness(overrides: Partial<UiToolDeps> = {}) {
+  const opened: Array<{ name: string; entry?: string }> = [];
+  const deps: UiToolDeps = {
+    attachments,
+    readAttachment: async () => zipBytes,
+    openAttachment: (ref, entry) => { opened.push({ name: ref.name, entry }); return { tabId: "t1", verified: true }; },
+    projectFiles: () => [{ id: "f1", path: "src/main.ts" }],
+    openProjectFile: () => ({ tabId: "t2", verified: true }),
+    ...overrides,
+  };
+  return { runtime: createUiToolRuntime(deps), opened };
+}
+const call = (name: string, args: object) => ({ id: "c", name, arguments: JSON.stringify(args) });
+
+test("file_open opens a ZIP attachment and reports it from real state", async () => {
+  const { runtime, opened } = harness();
+  const result = await runtime.execute(call("file_open", { name: "listing-html.zip" }));
+  assert.deepEqual(result, { ok: true, opened: "App listing-html.zip", viewer: "archive" });
+  assert.equal(opened.length, 1);
+});
+
+test("file_open never reports success when the viewer did not open", async () => {
+  const { runtime } = harness({ openAttachment: () => ({ tabId: "x", verified: false }) });
+  const result = await runtime.execute(call("file_open", { name: "notes.md" }));
+  assert.equal(result.ok, false);
+  assert.equal(result.error, "viewer_did_not_open");
+});
+
+test("file_open entry opens inside a ZIP and rejects missing entries", async () => {
+  const { runtime, opened } = harness();
+  assert.equal((await runtime.execute(call("file_open", { name: "App listing-html.zip", entry: "app/index.html" }))).ok, true);
+  assert.equal(opened[0].entry, "app/index.html");
+  const missing = await runtime.execute(call("file_open", { name: "App listing-html.zip", entry: "nope.html" }));
+  assert.equal(missing.error, "entry_not_found");
+  assert.deepEqual(missing.available, ["app/a.js", "app/index.html"]);
+});
+
+test("file_open falls back to project files and lists what exists on a miss", async () => {
+  const { runtime } = harness();
+  assert.equal((await runtime.execute(call("file_open", { name: "src/main.ts" }))).opened, "src/main.ts");
+  const miss = await runtime.execute(call("file_open", { name: "ghost.txt" }));
+  assert.equal(miss.error, "not_found");
+  assert.ok((miss.available as string[]).includes("notes.md"));
+});
+
+test("archive_inspect lists real entries and rejects non-archives", async () => {
+  const { runtime } = harness();
+  const result = await runtime.execute(call("archive_inspect", { name: "App listing-html.zip" }));
+  assert.equal(result.count, 2);
+  assert.equal((await runtime.execute(call("archive_inspect", { name: "notes.md" }))).error, "not_an_archive");
+  assert.equal((await runtime.execute(call("editor_read", {}))).error, "unknown_tool");
+});

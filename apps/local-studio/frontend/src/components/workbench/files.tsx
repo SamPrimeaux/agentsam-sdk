@@ -32,6 +32,8 @@ import { TerminalPane } from '@/components/workbench/terminal';
 import { IconAction } from '@/components/ui/icon-action';
 import type { SideTab } from '@inneranimalmedia/agentsam-local-shared';
 import { createChatFileWorkspace } from '@/lib/work/chat-file-workspace';
+import { createArchiveWorkspace, isArchiveFile } from '@/lib/work/archive';
+import { readChatAttachment, type ChatAttachmentReference } from '@/lib/content/chat-images';
 
 const descriptions: Record<IDEFileSourceId, string> = {
   local: 'Native local workspace — direct machine access through AgentSam; Docker is optional',
@@ -362,6 +364,23 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
       : null,
     [tab.attachedResource?.source,tab.attachedResource?.name,tab.attachedResource?.size,
       tab.attachedResource?.mimeType,tab.attachedResource?.kind,browserScope]);
+  const archiveRef = tab.attachedResource && isArchiveFile(tab.attachedResource.name, tab.attachedResource.mimeType) ? tab.attachedResource : null;
+  const [archiveState, setArchiveState] = useState<{ key: string; workspace?: FileWorkspace; error?: string } | null>(null);
+  const archiveKey = archiveRef ? [archiveRef.name, archiveRef.size, browserScope].join(':') : '';
+  useEffect(() => {
+    if (!archiveRef || !browserScope) { setArchiveState(null); return; }
+    let cancelled = false;
+    setArchiveState(null);
+    void (async () => {
+      try {
+        const bytes = new Uint8Array(await (await readChatAttachment(archiveRef as ChatAttachmentReference, browserScope)).arrayBuffer());
+        if (!cancelled) setArchiveState({ key: archiveKey, workspace: createArchiveWorkspace(bytes) });
+      } catch (error) {
+        if (!cancelled) setArchiveState({ key: archiveKey, error: error instanceof Error ? error.message : 'This archive could not be opened.' });
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [archiveKey]);
 
   async function openBrowserFolder() {
     setSourceNotice('');
@@ -393,6 +412,17 @@ function FilesContent({ tab, active, terminalOpen, canOpenTerminal, onToggleTerm
 
   if (tab.attachedResource) {
     if (!attachmentWorkspace) return <p role="status" className="p-4 text-sm">Sign in to open this attachment.</p>;
+    if (archiveRef) {
+      if (archiveState?.error) return <p role="status" className="p-4 text-sm">{archiveState.error}</p>;
+      if (!archiveState?.workspace || archiveState.key !== archiveKey) return <p role="status" className="p-4 text-sm">Opening {archiveRef.name}…</p>;
+      return <AgentSamFilesystem
+        sources={[{id:'local',label:'Archive',state:'connected',workspace:archiveState.workspace,workspaceId:'zip:'+archiveKey,workspaceLabel:archiveRef.name}]}
+        sourceId="local" onSourceSelect={setSource}
+        initialFilePath={archiveRef.entry} renderMarkdown={renderIDEWorkspaceMarkdown}
+        toolbarContext={<span className="work-files-context-pill">Archive · {archiveRef.name}</span>}
+        editorStateKey={editorStateKey} onNewTab={onNewWorkspaceTab} explorerSide={explorerSide}
+        palette={palette} hideSourceRail onContextChange={publishFilesystemContext}/>;
+    }
     const { workspace:chatWorkspace, path } = attachmentWorkspace;
     return <AgentSamFilesystem
       sources={[{id:'local',label:'Conversation file',state:'connected',

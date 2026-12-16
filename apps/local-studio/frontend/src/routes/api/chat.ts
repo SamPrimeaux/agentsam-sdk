@@ -24,6 +24,7 @@ import {
   createWorkersAISessionAffinity,
   recordWorkersAIUsage,
 } from "@inneranimalmedia/agentsam-local-shared/workers-ai-accounting";
+import { createToolCallCollector, providerSupportsUiTools, toProviderMessages, uiToolsForProvider, type ToolWireMessage } from "./chat-tools";
 import { applyStudioModelControls, buildStudioChatBody, translateStudioChatUpstreamBody } from "./chat-upstream";
 import { resolveDiscoveredModelExecution } from "@inneranimalmedia/agentsam-sdk/models/inventory";
 
@@ -31,8 +32,10 @@ const Body = z.object({
   messages: z
     .array(
       z.object({
-        role: z.enum(["user", "assistant", "system"]),
+        role: z.enum(["user", "assistant", "system", "tool"]),
         content: z.string().max(12000),
+        tool_calls: z.array(z.object({ id: z.string().max(200), name: z.string().max(80), arguments: z.string().max(12000) })).max(8).optional(),
+        tool_call_id: z.string().max(200).optional(),
         images: z.array(z.object({
           mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]),
           dataUrl: z.string().max(7_100_000),
@@ -42,6 +45,8 @@ const Body = z.object({
     .min(1)
     .max(24),
   surface: z.enum(["chat", "side"]).optional(),
+  /** The client can execute viewer actions (open file, inspect archive). */
+  ui_tools: z.boolean().optional(),
   run_mode: z.enum(["ask", "plan", "agent", "debug", "multitask"]).optional(),
   /** @deprecated legacy surface field; use surface. */
   mode: z.enum(["chat", "side"]).optional(),
@@ -121,6 +126,7 @@ function upstreamFor(provider: string, modelId: string, apiKey: string, body: un
         stream: true,
         system: system || undefined,
         messages,
+        ...((body as { tools?: unknown }).tools ? { tools: (body as { tools?: unknown }).tools } : {}),
       }),
     });
   }
@@ -387,8 +393,14 @@ export const Route = createFileRoute("/api/chat")({
             }
             messages.push({ role: "user", content });
           } else {
-            messages.push({ role: message.role, content: message.content });
+            messages.push({ role: message.role, content: message.content, ...(message.tool_calls ? { tool_calls: message.tool_calls } : {}), ...(message.tool_call_id ? { tool_call_id: message.tool_call_id } : {}) } as ChatMessage);
           }
+        }
+
+        const uiTools = parsed.ui_tools === true && providerSupportsUiTools(providerId);
+        if (uiTools) {
+          messages.splice(0, messages.length, ...toProviderMessages(providerId, messages as ToolWireMessage[]) as ChatMessage[]);
+          messages.unshift({ role: "system", content: "You can drive the user's Files viewer directly. When they ask to see, open, view or put a file in the viewer, call file_open (attachments, including ZIP archives, and project files). Call archive_inspect to list a ZIP. These need no machine connection and no approval. Report only what the tool result says happened; never claim you cannot access the viewer." });
         }
 
         const maxTokens = surface === "side" ? 2200 : 4200;
@@ -464,7 +476,8 @@ export const Route = createFileRoute("/api/chat")({
           }
         }
 
-        const upstream = await upstreamFor(providerId, modelId, apiKey, controlledChatBody);
+        const upstreamBody = uiTools ? { ...controlledChatBody, tools: uiToolsForProvider(providerId) } : controlledChatBody;
+        const upstream = await upstreamFor(providerId, modelId, apiKey, upstreamBody);
         if (!upstream) {
           return Response.json(
             { error: `unsupported_studio_provider:${providerId}` },
@@ -486,6 +499,7 @@ export const Route = createFileRoute("/api/chat")({
           async start(controller) {
             const encoder = new TextEncoder();
             let buffer = "";
+            const toolCalls = createToolCallCollector();
             try {
               for (;;) {
                 const { done, value } = await reader.read();
@@ -500,11 +514,14 @@ export const Route = createFileRoute("/api/chat")({
                   if (!data || data === "[DONE]") continue;
                   try {
                     const json = JSON.parse(data) as {
-                      choices?: { delta?: { content?: string } }[];
+                      choices?: { delta?: { content?: string; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> } }[];
+                      index?: number;
+                      content_block?: { type?: string; id?: string; name?: string };
                       type?: string;
-                      delta?: { text?: string };
+                      delta?: { text?: string; type?: string; partial_json?: string };
                       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
                     };
+                    if (uiTools) toolCalls.ingest(json);
                     const openAiDelta = json.choices?.[0]?.delta?.content;
                     const anthropicDelta =
                       json.type === "content_block_delta" ? json.delta?.text : undefined;
@@ -516,6 +533,7 @@ export const Route = createFileRoute("/api/chat")({
                   }
                 }
               }
+              if (uiTools) for (const frame of toolCalls.frames()) controller.enqueue(encoder.encode(frame));
             } catch (err) {
               controller.error(err);
               return;

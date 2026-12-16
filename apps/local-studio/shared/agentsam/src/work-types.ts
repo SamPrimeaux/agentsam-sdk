@@ -140,6 +140,8 @@ export type SideTab = {
   attachedResource?: {
     source: { type: 'blob'; blobId: string } | { type: 'remote'; attachmentId: string; accountId: string };
     name: string; mimeType: string; size: number; kind: 'image' | 'file';
+    /** Path inside an archive attachment to open first. */
+    entry?: string;
   } | null;
   /** In-app browser history stack (URLs only; srcdoc previews skip history). */
   history: string[];

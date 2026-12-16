@@ -11,6 +11,9 @@ import {
   type StudioChatSurface,
   type StudioMemoryContext,
 } from "@inneranimalmedia/agentsam-local-shared/studio-chat-policy";
+import { createToolFrameParser, encodeUiToolResult, type UiToolCall } from "./ui-tools";
+import { createUiToolRuntime } from "./ui-tool-runtime";
+import { createViewerToolDeps } from "./ui-tool-deps";
 import { identitySessionExists, invokeLocalProvider, invokeStudioChat, isPackagedDesktop } from "@/lib/desktop/tauri";
 
 async function retrieveDesktopMemoryContext(query: string, signal: AbortSignal): Promise<StudioMemoryContext[]> {
@@ -217,50 +220,87 @@ export async function streamChat(opts: {
     provider: opts.provider, model: opts.model_id,
     instructions: null, messages: modelMessages.map(({role,content}) => ({role,content})), tools: [], workspace: opts.workspace,
   });
-  const res = await fetch("/api/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "same-origin",
-    body: JSON.stringify(requestBody),
-    signal: opts.signal,
-  });
+  // Viewer tools run in the browser: the server relays model tool calls as stream frames,
+  // we execute them against the real Side Stage and feed verified results back.
+  const toolRuntime = createUiToolRuntime(createViewerToolDeps(
+    opts.messages.flatMap((message) => message.attachments ?? []), opts.accountId ?? "",
+  ));
+  type WireMessage = { role: string; content: string; tool_calls?: UiToolCall[]; tool_call_id?: string };
+  let wire: WireMessage[] = [...(modelMessages as WireMessage[])];
+  const MAX_TOOL_ROUNDS = 5;
+  let combined = "";
+  for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify({ ...requestBody, messages: wire, ui_tools: round < MAX_TOOL_ROUNDS }),
+      signal: opts.signal,
+    });
 
-  if (!res.ok) {
-    let message = `Studio model error ${res.status}`;
-    try {
-      const body = (await res.json()) as { error?: string };
-      if (body.error) message = body.error;
-    } catch {
-      /* ignore */
+    if (!res.ok) {
+      let message = `Studio model error ${res.status}`;
+      try {
+        const body = (await res.json()) as { error?: string };
+        if (body.error) message = body.error;
+      } catch {
+        /* ignore */
+      }
+      throw new Error(message);
     }
-    throw new Error(message);
-  }
 
-  if (!res.body) {
-    const text = await res.text();
-    if (text) opts.onDelta(text);
-    return text;
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let full = "";
-  let reportedResponse = false;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    const chunk = decoder.decode(value, { stream: true });
-    if (!chunk) continue;
-    if (!reportedResponse) {
+    const parser = createToolFrameParser();
+    const calls: UiToolCall[] = [];
+    let roundText = "";
+    const separator = combined ? "\n\n" : "";
+    let emittedSeparator = false;
+    const emit = (text: string) => {
+      if (!text) return;
+      if (!emittedSeparator) { emittedSeparator = true; if (separator) opts.onDelta(separator); roundText += ""; }
+      roundText += text;
+      opts.onDelta(text);
+    };
+    let reportedResponse = false;
+    const report = () => {
+      if (reportedResponse) return;
       reportedResponse = true;
       emitActivity(
         "model.response.web",
         opts.surface === "side" ? "Co-worker receiving model output" : "Receiving model output",
         opts.model_id,
       );
+    };
+    if (!res.body) {
+      const parsed = parser.push(await res.text());
+      calls.push(...parsed.calls);
+      emit(parsed.text + parser.flush());
+    } else {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const chunk = decoder.decode(value, { stream: true });
+        if (!chunk) continue;
+        report();
+        const parsed = parser.push(chunk);
+        calls.push(...parsed.calls);
+        emit(parsed.text);
+      }
+      emit(parser.flush());
     }
-    full += chunk;
-    opts.onDelta(chunk);
+    combined += (combined && roundText ? separator : "") + roundText;
+    if (!calls.length) return combined;
+
+    wire = [...wire, { role: "assistant", content: roundText, tool_calls: calls }];
+    for (const call of calls) {
+      emitActivity("tool.viewer.start", `Viewer: ${call.name}`, call.arguments.slice(0, 200));
+      const result = await toolRuntime.execute(call);
+      emitActivity(result.ok ? "tool.viewer.done" : "tool.viewer.failed", `Viewer: ${call.name}`, result.ok ? undefined : String(result.error ?? ""));
+      wire.push({ role: "tool", tool_call_id: call.id, content: encodeUiToolResult(result) });
+    }
+    // The server accepts at most 24 messages; keep the system/first turn context and newest rounds.
+    if (wire.length > 24) wire = wire.slice(-24);
   }
-  return full;
+  return combined;
 }

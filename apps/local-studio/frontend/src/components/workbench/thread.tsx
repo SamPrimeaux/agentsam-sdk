@@ -13,6 +13,7 @@ import { StudioMark } from "@/components/mark";
 import { localStudioRuntimeVisuals } from "@/lib/runtime-visuals/local-studio-runtime";
 import { useLoadingScene } from "@inneranimalmedia/agentsam-loading-scene/react";
 import "@inneranimalmedia/agentsam-workbench/agent/thread.css";
+import { openChatAttachment } from "@/lib/work/open-attachment";
 import { useWorkStore, useActiveChat } from "@/lib/work/store";
 import { documentPreviewFormat } from "@/lib/work/document-preview";
 import { selectProjectFiles } from "@/lib/work/thread-selectors";
@@ -42,17 +43,6 @@ const STARTERS = [
   "Add a landing hero to index.html and preview it",
   "Prepare this workspace for Cloudflare Pages and GitHub Actions",
 ];
-
-/** A chat resource retains its original provider identity when opened in Files. */
-function openChatAttachment(ref: ChatAttachmentReference, title = ref.name) {
-  const store = useWorkStore.getState();
-  const reader = ref.kind === 'file' && documentPreviewFormat(ref.name, ref.mimeType);
-  if (reader) store.setSideFocused(false);
-  store.openSideTab(reader ? 'document-preview' : 'files', {title, fileId: null, ephemeral: false,
-    attachedResource: {source: ref.source, name: ref.name,
-      mimeType: ref.mimeType, size: ref.size, kind: ref.kind}});
-  store.setSideOpen(true);
-}
 
 export function ConversationAttachmentCard({ refInfo, chatId }: {refInfo: ChatAttachmentReference; chatId?: string}) {
   if (refInfo.kind === 'image') return <div className="min-w-0 w-[130px] rounded-xl border border-border bg-card p-1.5 text-foreground shadow-sm">
