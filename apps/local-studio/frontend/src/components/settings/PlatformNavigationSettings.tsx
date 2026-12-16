@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, RotateCcw, Save } from 'lucide-react';
 
 type Entry = { key:string; section:string; depth:number; id:string; label:string; href:string; icon:string; routeManaged?:boolean };
 type Override = { label?:string; href?:string; icon?:string; hidden?:boolean; order?:number };
-type Result = { ok:boolean; entries:Entry[]; overrides:Record<string,Override>; revision:number; iconChoices:string[]; error?:string };
+type Result = { ok:boolean; entries:Entry[]; overrides:Record<string,Override>; revision:string|null; menu?:{id:string;handle:string;placement:string;updated_at:string}|null; site_id?:string; iconChoices:string[]; error?:string };
 const sections: Record<string,string> = {
   primary:'Primary navigation', work:'Work', channels:'Sales channels', apps:'Installed applications', utilities:'Utilities',
 };
