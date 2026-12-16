@@ -109,6 +109,17 @@ function makeEnv({ connections = [connection], fetchImpl = null, bridgeKey = nul
               return null;
             },
             async run() {
+              if (sql.includes('UPDATE terminal_connections SET health_status')) {
+                const [healthCheckedAt, updatedAt, accountId, connectionId] = args;
+                const row = connections.find((item) => item.account_id === accountId && item.id === connectionId
+                  && Number(item.is_active) === 1 && item.runtime_adapter === 'agentsamd');
+                if (row) Object.assign(row, {
+                  health_status: 'healthy', health_checked_at: healthCheckedAt,
+                  health_error: null, updated_at: updatedAt,
+                });
+                calls.push({ kind: 'health_update', accountId, connectionId, changes: row ? 1 : 0 });
+                return { success: true, meta: { changes: row ? 1 : 0 } };
+              }
               if (sql.includes('INSERT INTO terminal_jobs')) {
                 const [id, account_id, instance_id, connection_id, tool_call_id, cwd, timeout_ms,
                   idempotency_key, created_at, started_at, updated_at] = args;
