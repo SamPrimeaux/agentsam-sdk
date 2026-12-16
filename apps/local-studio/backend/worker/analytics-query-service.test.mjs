@@ -44,8 +44,15 @@ function fixture() {
     CREATE TABLE agentsam_usage_events (
       id TEXT PRIMARY KEY, account_id TEXT NOT NULL, provider TEXT NOT NULL, model_key TEXT NOT NULL,
       input_tokens INTEGER NOT NULL DEFAULT 0, cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+      cache_write_tokens INTEGER NOT NULL DEFAULT 0,
       output_tokens INTEGER NOT NULL DEFAULT 0, reasoning_tokens INTEGER NOT NULL DEFAULT 0,
-      cost_usd REAL NOT NULL DEFAULT 0, created_at_unix INTEGER NOT NULL
+      cost_usd REAL NOT NULL DEFAULT 0, created_at_unix INTEGER NOT NULL,
+      input_neurons REAL NOT NULL DEFAULT 0, cached_input_neurons REAL NOT NULL DEFAULT 0,
+      output_neurons REAL NOT NULL DEFAULT 0, cache_savings_neurons REAL NOT NULL DEFAULT 0,
+      total_neurons REAL NOT NULL DEFAULT 0, conversion_tokens INTEGER NOT NULL DEFAULT 0,
+      neuron_estimate_status TEXT NOT NULL DEFAULT 'unreported', neuron_pricing_source TEXT,
+      neuron_pricing_as_of TEXT, session_affinity_hash TEXT,
+      requires_paid_billing_method INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE agentsam_agent_run (
       id TEXT PRIMARY KEY, account_id TEXT NOT NULL, mode TEXT NOT NULL, surface TEXT,
@@ -124,7 +131,7 @@ test("Local Studio analytics routes are login-first and account-scoped across D1
       },
     };
     const health = await handleAnalyticsQueryRequest(new Request("https://localhost/api/analytics/health?range=30d&account_id=account_B"), env, "account_A");
-    assert.equal(health.status, 200);
+    assert.equal(health.status, 200, JSON.stringify(health.body));
     assert.equal(health.body.app.available, true);
     assert.equal(health.body.app.totals.events, 3);
     assert.equal(health.body.app.totals.successes, 3);

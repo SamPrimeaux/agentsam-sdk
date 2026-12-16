@@ -208,6 +208,20 @@ const CLOUDFLARE_CAPABILITIES_CURATED = {
     permissionLabel: 'Account → Cloudflare Tunnel',
     availability: 'generally_available',
   },
+  'cloudflare.analytics': {
+    id: 'cloudflare.analytics',
+    domain: 'analytics',
+    label: 'Account Analytics',
+    permissionLabel: 'Account → Analytics → Read',
+    availability: 'generally_available',
+  },
+  'cloudflare.workers.observability': {
+    id: 'cloudflare.workers.observability',
+    domain: 'observability',
+    label: 'Workers Observability',
+    permissionLabel: 'Account → Workers Observability → Read',
+    availability: 'generally_available',
+  },
   'cloudflare.workers_ai': {
     id: 'cloudflare.workers_ai',
     domain: 'ai',

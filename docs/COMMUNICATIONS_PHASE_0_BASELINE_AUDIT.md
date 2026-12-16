@@ -10,7 +10,7 @@ The original sections below are the point-in-time repo audit that preceded imple
 
 ### Implemented in the feature worktree
 
-- **Migration 1472 candidate:** replaces the unsafe deferred 1437 draft with a forward-only data-preserving migration. It creates the canonical account-owned mail schema, carries forward available message/thread/event/attachment/label history, seeds Cloudflare alongside Resend provider rows, adds provider references for Gmail mailbox identities, and quarantines unresolved inbound ownership. The synthetic migration test passes. Production schema/row-count reconciliation is still required before applying it.
+- **Migration 1474 candidate:** replaces the unsafe deferred 1437 draft with a forward-only data-preserving migration. It creates the canonical account-owned mail schema, carries forward available message/thread/event/attachment/label history, seeds Cloudflare alongside Resend provider rows, adds provider references for Gmail mailbox identities, and quarantines unresolved inbound ownership. The synthetic migration test passes. Production schema/row-count reconciliation is still required before applying it.
 - **Agent Identity:** the Local Studio handler now reads/writes email_addresses and email_domain_providers, retains the professional_emails collision guard while it remains live, and keeps reservation distinct from verified/active mailbox state. Its migration/identity tests pass.
 - **Provider contract:** Cloudflare Email Service adapter added; Resend now supports CC/BCC, provider headers and attachments; shared service accepts threading headers and attachments; Gmail send builds MIME with HTML/text alternatives, CC/BCC, attachments and reply headers. Provider selection remains explicit and there is no fallback after an ambiguous send.
 - **Initial hosted mail runtime:** GET /api/mail/addresses, POST /api/mail/messages, GET /api/mail/threads, GET /api/mail/threads/:id, PATCH /api/mail/messages/:id, the separate durable communications logical queue, a scheduled queue drain, and the native Cloudflare Worker email() ingress handler are now present. Cloudflare inbound messages are parsed with PostalMime, persisted to the canonical ledger, attachments/raw MIME go to the dedicated R2 binding, and unowned recipients are quarantined.
@@ -20,7 +20,7 @@ The original sections below are the point-in-time repo audit that preceded imple
 
 ### Verification completed
 
-- 40 targeted tests pass across migration 1472, agent identity, communications adapters/outbox, queue control, and webhook operations.
+- 40 targeted tests pass across migration 1474, agent identity, communications adapters/outbox, queue control, and webhook operations.
 - Changed Worker modules pass node --check; the new email runtime bundles in an isolated esbuild check.
 - The Operations page has no file-local TypeScript errors in the attempted project check.
 
@@ -51,8 +51,8 @@ The workflow-runtime test then exposed a separate package-version mismatch: Loca
 - Both Cloudflare and Resend ingestion converge on one canonical persistence function for email_logs, email_threads, email_events and email_attachments. Resend attachments are downloaded through the receiving attachments API and stored in the existing Communications R2 bucket.
 - Gmail mailbox links now retain the OAuth owner and initialize durable sync state. The scheduled Worker enqueues paged full/incremental Gmail sync work; the consumer uses Gmail history for incremental updates, imports sent and received messages/attachments, updates read/star/archive labels, and falls back to a full sync when Gmail returns an expired-history 404. This is scheduled history polling; Pub/Sub push-watch provisioning/renewal is not included in this pass.
 - Resend outbound sends now include a stable provider idempotency key derived from the canonical account/message ID. Gmail send HTTP 5xx/network outcomes are treated as unknown rather than blindly retried because the Gmail send API has no matching idempotency key. Resend delivery callbacks update canonical status and event history for sent, delivered, delayed, bounced, complained, failed, opened and clicked events.
-- Targeted acceptance: 60 tests pass across migration 1472, Cloudflare/Resend ingress, Gmail full/history sync, all three outbound provider dispatch paths, provider-connection Vault storage, webhook delivery and queue retry/lease contracts. The legacy CMS forwarding test also passes. Changed Worker/CMS modules pass node --check and git diff --check.
-- These changes are repository implementation only. The Worker has not been deployed, production webhook secrets have not been checked, no live Gmail/Resend send or receive was performed, and migration 1472 has not been applied to production.
+- Targeted acceptance: 60 tests pass across migration 1474, Cloudflare/Resend ingress, Gmail full/history sync, all three outbound provider dispatch paths, provider-connection Vault storage, webhook delivery and queue retry/lease contracts. The legacy CMS forwarding test also passes. Changed Worker/CMS modules pass node --check and git diff --check.
+- These changes are repository implementation only. The Worker has not been deployed, production webhook secrets have not been checked, no live Gmail/Resend send or receive was performed, and migration 1474 has not been applied to production.
 
 ### Remaining gates — not yet complete
 
@@ -309,7 +309,7 @@ The 3 unresolved domains, 7 unresolved Resend addresses, 9 legacy endpoints and 
 
 ### Release boundary
 
-- Migration `1472_agentsam_communications_core.sql` is prepared but **not applied to production**.
+- Migration `1474_agentsam_communications_core.sql` is prepared but **not applied to production**.
 - No communications Worker deployment or PR merge has been performed from this worktree.
 - Production provider acceptance still requires the account owner to select the verified Resend sender and configure the actual Resend inbound/outbound webhook signing secrets in Vault, then exercise real send/receive and Gmail sync.
-- Apply migration 1472 only after the production migration validator/rehearsal confirms the forward-only migration against the current database snapshot. Keep unresolved ownership records quarantined for explicit reconciliation.
+- Apply migration 1474 only after the production migration validator/rehearsal confirms the forward-only migration against the current database snapshot. Keep unresolved ownership records quarantined for explicit reconciliation.

@@ -868,7 +868,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
 
   if (url.pathname === '/api/connections/cloudflare/resources' && request.method === 'GET') {
     const returnTo = resolveReturnTo(url) || '/settings/integrations';
-    const connectUrl = cloudflareMediaConnectUrl({ packs: 'media,data', returnTo });
+    const connectUrl = cloudflareMediaConnectUrl({ capabilities: ['cloudflare.images', 'cloudflare.stream', 'cloudflare.r2', 'cloudflare.d1'], returnTo });
     const connectionId = String(
       url.searchParams.get('connection_id') || url.searchParams.get('account_id') || '',
     ).trim() || undefined;
@@ -947,7 +947,7 @@ export async function handleCloudflareConnectionRequest(request, env, options = 
         message: String(error?.message || error).slice(0, 240),
         bucket: bucketName,
         reconnect_url: cloudflareMediaConnectUrl({
-          packs: 'data',
+          capabilities: ['cloudflare.r2'],
           returnTo: resolveReturnTo(url) || '/settings/integrations',
         }),
       }, status);

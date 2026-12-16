@@ -1,5 +1,5 @@
 -- agentsam-engine: d1
--- 1472: Account-owned communications core, preserving the live legacy registries.
+-- 1474: Account-owned communications core, preserving the live legacy registries.
 --
 -- Production preflight (2026-12-15):
 --   domains=21; resend_emails=27; email_logs=31; email_routing=15;
@@ -11,7 +11,7 @@
 --
 -- This migration deliberately does NOT apply deferred/1437. It does not drop
 -- the legacy sender/routing/mailbox registries or discard history. Legacy
--- tables are copied to *_legacy_1472 backups before canonical replacements.
+-- tables are copied to *_legacy_1474 backups before canonical replacements.
 -- The old domains.account_id remains the Cloudflare account ID; application
 -- ownership is derived only from account_cloudflare_resources and stored on
 -- the provider/address records.
@@ -364,33 +364,33 @@ WHERE trim(COALESCE(m.address,''))<>'@';
 
 -- Replace the old tables with FK-correct canonical tables, but retain every
 -- legacy row in a no-FK backup table. Unmatched references remain explicit.
-CREATE TABLE email_attachments__legacy_1472 (
+CREATE TABLE email_attachments__legacy_1474 (
   id TEXT PRIMARY KEY,email_id TEXT,r2_key TEXT,filename TEXT,
   content_type TEXT,size INTEGER,created_at TEXT
 );
-INSERT INTO email_attachments__legacy_1472 SELECT id,email_id,r2_key,filename,content_type,size,created_at FROM email_attachments;
+INSERT INTO email_attachments__legacy_1474 SELECT id,email_id,r2_key,filename,content_type,size,created_at FROM email_attachments;
 DROP TABLE IF EXISTS email_attachments;
 
-CREATE TABLE email_labels__legacy_1472 (
+CREATE TABLE email_labels__legacy_1474 (
   id TEXT PRIMARY KEY,email_id TEXT,label TEXT,created_at TEXT
 );
-INSERT INTO email_labels__legacy_1472 SELECT id,email_id,label,created_at FROM email_labels;
+INSERT INTO email_labels__legacy_1474 SELECT id,email_id,label,created_at FROM email_labels;
 DROP TABLE IF EXISTS email_labels;
 
-CREATE TABLE email_threads__legacy_1472 (
+CREATE TABLE email_threads__legacy_1474 (
   id TEXT PRIMARY KEY,subject TEXT,from_address TEXT,to_address TEXT,
   email_count INTEGER,last_email_id TEXT,last_email_date TEXT,created_at TEXT,updated_at TEXT
 );
-INSERT INTO email_threads__legacy_1472
+INSERT INTO email_threads__legacy_1474
   SELECT id,subject,from_address,to_address,email_count,last_email_id,last_email_date,created_at,updated_at
   FROM email_threads;
 DROP TABLE IF EXISTS email_threads;
 
-CREATE TABLE email_events__legacy_1472 (
+CREATE TABLE email_events__legacy_1474 (
   id TEXT PRIMARY KEY,event_type TEXT,email_id TEXT,recipient TEXT,
   timestamp TEXT,metadata TEXT,created_at TEXT
 );
-INSERT INTO email_events__legacy_1472
+INSERT INTO email_events__legacy_1474
   SELECT id,event_type,email_id,recipient,timestamp,metadata,created_at FROM email_events;
 DROP TABLE IF EXISTS email_events;
 
@@ -538,7 +538,7 @@ SELECT
   l.id,t.last_email_date,
   json_object('legacy_email_count',t.email_count,'legacy_last_email_id',t.last_email_id),
   COALESCE(t.created_at,datetime('now')),COALESCE(t.updated_at,datetime('now'))
-FROM email_threads__legacy_1472 t
+FROM email_threads__legacy_1474 t
 LEFT JOIN email_logs l ON l.id=t.last_email_id;
 
 UPDATE email_logs
@@ -553,7 +553,7 @@ SELECT
   COALESCE(e.event_type,'legacy.event'),e.recipient,e.timestamp,
   CASE WHEN json_valid(e.metadata) THEN e.metadata ELSE json_object('legacy_metadata',e.metadata) END,
   COALESCE(e.created_at,datetime('now'))
-FROM email_events__legacy_1472 e
+FROM email_events__legacy_1474 e
 LEFT JOIN email_logs l ON l.id=e.email_id;
 
 INSERT INTO email_attachments (
@@ -565,7 +565,7 @@ SELECT
   COALESCE(NULLIF(a.filename,''),'attachment'),a.content_type,COALESCE(a.size,0),
   json_object('migration_source','email_attachments','legacy_email_id',a.email_id),
   COALESCE(a.created_at,datetime('now'))
-FROM email_attachments__legacy_1472 a
+FROM email_attachments__legacy_1474 a
 LEFT JOIN email_logs l ON l.id=a.email_id;
 
 INSERT INTO email_labels (
@@ -574,7 +574,7 @@ INSERT INTO email_labels (
 SELECT
   l.id,m.account_id,m.id,l.email_id,COALESCE(NULLIF(l.label,''),'legacy'),
   'user',COALESCE(l.created_at,datetime('now'))
-FROM email_labels__legacy_1472 l
+FROM email_labels__legacy_1474 l
 LEFT JOIN email_logs m ON m.id=l.email_id;
 
 UPDATE email_logs
@@ -633,7 +633,7 @@ INSERT INTO agentsam_communications_migration_conflicts (
   id,migration_key,source_table,conflict_key,reason,metadata_json
 )
 SELECT
-  'acmc_'||lower(hex(randomblob(12))),'1472','email_addresses',lower(address),
+  'acmc_'||lower(hex(randomblob(12))),'1474','email_addresses',lower(address),
   'case_insensitive_duplicate_address',
   json_object('record_ids',json_group_array(id),'address_variants',json_group_array(address))
 FROM email_addresses
@@ -643,7 +643,7 @@ INSERT INTO agentsam_communications_migration_conflicts (
   id,migration_key,source_table,conflict_key,reason,metadata_json
 )
 SELECT
-  'acmc_'||lower(hex(randomblob(12))),'1472','email_logs',lower(provider)||':'||external_message_id,
+  'acmc_'||lower(hex(randomblob(12))),'1474','email_logs',lower(provider)||':'||external_message_id,
   'duplicate_provider_message_id',
   json_object('record_ids',json_group_array(id))
 FROM email_logs
@@ -813,7 +813,7 @@ CREATE TABLE IF NOT EXISTS agentsam_communications_migration_audit (
 
 INSERT INTO agentsam_communications_migration_audit
   (id,migration_key,source_table,source_count,canonical_count,unresolved_count,metadata_json)
-SELECT 'acma_'||lower(hex(randomblob(12))),'1472','domains',
+SELECT 'acma_'||lower(hex(randomblob(12))),'1474','domains',
   COUNT(*),(SELECT COUNT(*) FROM email_domain_providers WHERE provider='cloudflare'),
   COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM email_domain_providers p
     WHERE p.domain_id=domains.id AND p.account_id IS NOT NULL) THEN 1 ELSE 0 END),0),
@@ -821,62 +821,62 @@ SELECT 'acma_'||lower(hex(randomblob(12))),'1472','domains',
 FROM domains;
 INSERT INTO agentsam_communications_migration_audit
   (id,migration_key,source_table,source_count,canonical_count,unresolved_count,metadata_json)
-SELECT 'acma_'||lower(hex(randomblob(12))),'1472','resend_emails',
+SELECT 'acma_'||lower(hex(randomblob(12))),'1474','resend_emails',
   COUNT(*),(SELECT COUNT(*) FROM email_addresses WHERE json_extract(route_config_json,'$.migration_source')='resend_emails'),
   COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM email_addresses a WHERE a.id=resend_emails.id AND a.account_id IS NOT NULL) THEN 1 ELSE 0 END),0),
   json_object('address_uniqueness','case_insensitive_trigger','unresolved_policy','leave_account_id_null')
 FROM resend_emails;
 INSERT INTO agentsam_communications_migration_audit
   (id,migration_key,source_table,source_count,canonical_count,unresolved_count,metadata_json)
-SELECT 'acma_'||lower(hex(randomblob(12))),'1472','email_logs',
+SELECT 'acma_'||lower(hex(randomblob(12))),'1474','email_logs',
   COUNT(*),COUNT(*),COALESCE(SUM(CASE WHEN account_id IS NULL THEN 1 ELSE 0 END),0),
   json_object('backfill_owner_from','user_id only when accounts.id matches')
 FROM email_logs;
 INSERT INTO agentsam_communications_migration_audit
   (id,migration_key,source_table,source_count,canonical_count,unresolved_count,metadata_json)
-SELECT 'acma_'||lower(hex(randomblob(12))),'1472','email_attachments',
-  (SELECT COUNT(*) FROM email_attachments__legacy_1472),(SELECT COUNT(*) FROM email_attachments),
+SELECT 'acma_'||lower(hex(randomblob(12))),'1474','email_attachments',
+  (SELECT COUNT(*) FROM email_attachments__legacy_1474),(SELECT COUNT(*) FROM email_attachments),
   (SELECT COUNT(*) FROM email_attachments WHERE email_id IS NULL),
-  json_object('legacy_backup_table','email_attachments__legacy_1472')
+  json_object('legacy_backup_table','email_attachments__legacy_1474')
 ;
 INSERT INTO agentsam_communications_migration_audit
   (id,migration_key,source_table,source_count,canonical_count,unresolved_count,metadata_json)
-SELECT 'acma_'||lower(hex(randomblob(12))),'1472','email_labels',
-  (SELECT COUNT(*) FROM email_labels__legacy_1472),(SELECT COUNT(*) FROM email_labels),
+SELECT 'acma_'||lower(hex(randomblob(12))),'1474','email_labels',
+  (SELECT COUNT(*) FROM email_labels__legacy_1474),(SELECT COUNT(*) FROM email_labels),
   (SELECT COUNT(*) FROM email_labels WHERE email_id IS NULL),
-  json_object('legacy_backup_table','email_labels__legacy_1472')
+  json_object('legacy_backup_table','email_labels__legacy_1474')
 ;
 INSERT INTO agentsam_communications_migration_audit
   (id,migration_key,source_table,source_count,canonical_count,unresolved_count,metadata_json)
-SELECT 'acma_'||lower(hex(randomblob(12))),'1472','email_threads',
-  (SELECT COUNT(*) FROM email_threads__legacy_1472),(SELECT COUNT(*) FROM email_threads),
+SELECT 'acma_'||lower(hex(randomblob(12))),'1474','email_threads',
+  (SELECT COUNT(*) FROM email_threads__legacy_1474),(SELECT COUNT(*) FROM email_threads),
   (SELECT COUNT(*) FROM email_threads WHERE last_message_id IS NULL),
-  json_object('legacy_backup_table','email_threads__legacy_1472')
+  json_object('legacy_backup_table','email_threads__legacy_1474')
 ;
 INSERT INTO agentsam_communications_migration_audit
   (id,migration_key,source_table,source_count,canonical_count,unresolved_count,metadata_json)
-SELECT 'acma_'||lower(hex(randomblob(12))),'1472','email_events',
-  (SELECT COUNT(*) FROM email_events__legacy_1472),(SELECT COUNT(*) FROM email_events),
+SELECT 'acma_'||lower(hex(randomblob(12))),'1474','email_events',
+  (SELECT COUNT(*) FROM email_events__legacy_1474),(SELECT COUNT(*) FROM email_events),
   (SELECT COUNT(*) FROM email_events WHERE email_id IS NULL),
-  json_object('legacy_backup_table','email_events__legacy_1472')
+  json_object('legacy_backup_table','email_events__legacy_1474')
 ;
 INSERT INTO agentsam_communications_migration_audit
   (id,migration_key,source_table,source_count,canonical_count,unresolved_count,metadata_json)
-SELECT 'acma_'||lower(hex(randomblob(12))),'1472','agentsam_agent_mailboxes',
+SELECT 'acma_'||lower(hex(randomblob(12))),'1474','agentsam_agent_mailboxes',
   COUNT(*),(SELECT COUNT(*) FROM email_addresses WHERE json_extract(route_config_json,'$.migration_source')='agentsam_agent_mailboxes'),
   COALESCE(SUM(CASE WHEN NOT EXISTS(SELECT 1 FROM email_addresses a WHERE a.id=agentsam_agent_mailboxes.id) THEN 1 ELSE 0 END),0),
   json_object('legacy_table_retained',true)
 FROM agentsam_agent_mailboxes;
 INSERT INTO agentsam_communications_migration_audit
   (id,migration_key,source_table,source_count,canonical_count,unresolved_count,metadata_json)
-SELECT 'acma_'||lower(hex(randomblob(12))),'1472','agentsam_webhook_events',
+SELECT 'acma_'||lower(hex(randomblob(12))),'1474','agentsam_webhook_events',
   COUNT(*),COALESCE(SUM(CASE WHEN account_id IS NOT NULL THEN 1 ELSE 0 END),0),
   COALESCE(SUM(CASE WHEN account_id IS NULL THEN 1 ELSE 0 END),0),
   json_object('unresolved_policy','tenant_id is not an ownership authority')
 FROM agentsam_webhook_events;
 INSERT INTO agentsam_communications_migration_audit
   (id,migration_key,source_table,source_count,canonical_count,unresolved_count,metadata_json)
-SELECT 'acma_'||lower(hex(randomblob(12))),'1472','webhook_endpoints',
+SELECT 'acma_'||lower(hex(randomblob(12))),'1474','webhook_endpoints',
   COUNT(*),COALESCE(SUM(CASE WHEN account_id IS NOT NULL THEN 1 ELSE 0 END),0),
   COALESCE(SUM(CASE WHEN account_id IS NULL THEN 1 ELSE 0 END),0),
   json_object('legacy_registry_retained',true,'unresolved_policy','tenant_id is not an ownership authority')

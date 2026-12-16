@@ -159,7 +159,7 @@ async function resolveOauthMediaClient(env, ownerId, url, capabilityId = "cloudf
         ok: false,
         error: "cloudflare_account_selection_required",
         status: 409,
-        connect_url: "/api/connections/cloudflare/start?packs=media,data&return_to=/media",
+        connect_url: "/admin/settings/integrations?capabilities=cloudflare.images%2Ccloudflare.stream%2Ccloudflare.r2%2Ccloudflare.d1&return_to=%2Fmedia",
       };
     }
     return { ok: true, client };
@@ -171,7 +171,7 @@ async function resolveOauthMediaClient(env, ownerId, url, capabilityId = "cloudf
         : err?.code === "cloudflare_reconnect_required" ? 401
           : 401,
       accounts: err?.accounts || undefined,
-      connect_url: "/api/connections/cloudflare/start?packs=media,data&return_to=/media",
+      connect_url: "/admin/settings/integrations?capabilities=cloudflare.images%2Ccloudflare.stream%2Ccloudflare.r2%2Ccloudflare.d1&return_to=%2Fmedia",
     };
   }
 }
@@ -217,7 +217,7 @@ async function listViaCloudflareOauth(env, ownerId, url, { source, page, pageSiz
       status: 403,
       missing_scopes: missing,
       source,
-      connect_url: "/api/connections/cloudflare/start?capabilities=" + encodeURIComponent(capabilityId) + "&return_to=/media",
+      connect_url: "/admin/settings/integrations?capabilities=" + encodeURIComponent(capabilityId) + "&return_to=%2Fmedia",
     };
   }
 
@@ -617,7 +617,7 @@ async function listMedia(env, request, url, principal = null) {
       accounts: oauth.accounts,
       missing_scopes: oauth.missing_scopes,
       source: oauth.source,
-      connect_url: oauth.connect_url || "/api/connections/cloudflare/start?packs=media,data&return_to=/media",
+      connect_url: "/admin/settings/integrations?capabilities=cloudflare.images%2Ccloudflare.stream%2Ccloudflare.r2%2Ccloudflare.d1&return_to=%2Fmedia",
     }, oauth.status || 502);
   } catch (err) {
     // Never collapse provider failures into an empty library: say which layer failed.
@@ -637,7 +637,7 @@ async function listMedia(env, request, url, principal = null) {
       capability_id: err?.capabilityId || undefined,
       remediation: err?.remediation || undefined,
       accounts: err?.accounts,
-      connect_url: "/api/connections/cloudflare/start?packs=media,data&return_to=/media",
+      connect_url: "/admin/settings/integrations?capabilities=cloudflare.images%2Ccloudflare.stream%2Ccloudflare.r2%2Ccloudflare.d1&return_to=%2Fmedia",
     }, code === "cloudflare_account_selection_required" ? 409
       : (code === "cloudflare_permission_denied" ? 403 : 502));
   }
@@ -1071,7 +1071,7 @@ async function streamDirectUpload(env, request, url, principal = null) {
       ok: false,
       error: err?.code || err?.message || "stream_direct_upload_failed",
       provider_api: "cloudflare_oauth",
-      connect_url: "/api/connections/cloudflare/start?packs=media&return_to=/media",
+      connect_url: "/admin/settings/integrations?capabilities=cloudflare.stream&return_to=%2Fmedia",
     }, err?.httpStatus || 502);
   }
 }
@@ -1279,7 +1279,7 @@ export async function handleStudioContentMediaApi(request, env, principal, url =
       ok: false,
       error: "legacy_media_provider_removed",
       message: "Local Studio no longer proxies media, Images, or Stream through InnerAnimalMedia. Connect the Cloudflare account that owns these resources.",
-      connect_url: "/api/connections/cloudflare/start?packs=media,data&return_to=/media",
+      connect_url: "/admin/settings/integrations?capabilities=cloudflare.images%2Ccloudflare.stream%2Ccloudflare.r2%2Ccloudflare.d1&return_to=%2Fmedia",
     }, 410);
   }
 

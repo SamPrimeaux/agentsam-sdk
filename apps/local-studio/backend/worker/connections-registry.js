@@ -5,6 +5,7 @@ import {
 import { CLOUDFLARE_PLUGIN_KEY, CLOUDFLARE_PLUGIN_NAME, loadPluginRegistry, materializeCloudflarePlugin } from "./plugin-registry.js";
 import { listAccountSideStages } from "./plugin-side-stages.js";
 import { listPluginOAuthGrants } from "./plugin-oauth-store.js";
+import { createPluginOAuthPermissionRegistry } from "./cloudflare-plugin-permission-registry.js";
 
 export const BYOK_PROVIDER_DEFINITIONS = Object.freeze([
   { provider: "openai", service: "openai", label: "OpenAI" },
@@ -12,7 +13,6 @@ export const BYOK_PROVIDER_DEFINITIONS = Object.freeze([
   { provider: "gemini", service: "gemini", label: "Google Gemini" },
   { provider: "xai", service: "xai", label: "xAI" },
   { provider: "cursor", service: "cursor", label: "Cursor" },
-  { provider: "cloudflare", service: "cloudflare", label: "Cloudflare API token" },
 ]);
 
 function parseMetadata(value) {
@@ -55,6 +55,12 @@ function safeCloudflarePermissionPack(plugin) {
     refresh_token_available: install.refresh_token_available === true,
     capabilities: safeStringArray(pack.capabilities),
   };
+}
+function isCloudflarePermissionDefinition(plugin) {
+  return plugin?.provider_key === "cloudflare" &&
+    plugin?.plugin_kind === "oauth" &&
+    plugin?.plugin_key !== CLOUDFLARE_PLUGIN_KEY &&
+    Boolean(plugin?.config?.oauth_permissions && typeof plugin.config.oauth_permissions === "object");
 }
 
 export function safePluginSettingsRecord(plugin, tools = []) {
@@ -169,6 +175,22 @@ export async function loadConnectionsRegistry(env, userId) {
     userId,
   );
   const oauthConnected = cloudflare.status === "connected";
+  const permissionCatalog = await createPluginOAuthPermissionRegistry(env)
+    .getOAuthPermissionCatalog("cloudflare").catch(() => null);
+  const grantedScopes = new Set(safeStringArray(cloudflare.connection?.scopes));
+  const cloudflareCapabilities = (permissionCatalog?.capabilities || [])
+    .map((capability) => {
+      const scopes = safeStringArray(capability.scopes);
+      if (!scopes.length) return null;
+      return {
+        id: String(capability.id || ""),
+        label: String(capability.label || capability.id || ""),
+        scopes,
+        granted: scopes.every((scope) => grantedScopes.has(scope)),
+        access_mode: scopes.every((scope) => /\.read$/i.test(scope)) ? "read_only" : "read_write",
+      };
+    })
+    .filter((capability) => capability && capability.id);
   // Reconcile Cloudflare's account-owned plugin installation without probing
   // the provider. A registry read must never manufacture health evidence.
   await materializeCloudflarePlugin(env, userId, {
@@ -197,13 +219,14 @@ export async function loadConnectionsRegistry(env, userId) {
   // 'side-stage-v1' rows only record whether a tab is switched on; they are not installs.
   const isInstall = row => row.installation_key !== 'side-stage-v1';
   const settingsPlugins = pluginRegistry.plugins
-    .filter((row) => isInstall(row) && (row.settings_visible === 1 || row.settings_visible === true) && !nativeSideStage(row) && !nativeAdminApp(row))
+    .filter((row) => isInstall(row) && (row.settings_visible === 1 || row.settings_visible === true)
+      && !nativeSideStage(row) && !nativeAdminApp(row) && !isCloudflarePermissionDefinition(row))
     .map((row) => safePluginSettingsRecord(row, pluginRegistry.tools));
   const composerPlugins = pluginRegistry.plugins
     // Public catalog plugins and explicitly composer-visible installations are
     // discoverable even when disabled; readiness is a separate runtime state.
     .filter((row) => isInstall(row) && (row.composer_visible === 1 || row.composer_visible === true || row.metadata?.store?.listed === 1)
-      && !nativeSideStage(row) && !nativeAdminApp(row))
+      && !nativeSideStage(row) && !nativeAdminApp(row) && !isCloudflarePermissionDefinition(row))
     .map((row) => safePluginSettingsRecord(row, pluginRegistry.tools));
 
   const latestByProvider = new Map();
@@ -258,6 +281,7 @@ export async function loadConnectionsRegistry(env, userId) {
         client_status: cloudflare.status,
         callback_path: cloudflare.callbackPath,
         connection: cloudflare.connection,
+        capabilities: cloudflareCapabilities,
         account_selection_required: Boolean(cloudflare.account_selection_required),
         preferred_connection_id: cloudflare.preferred_connection_id || null,
         accounts: Array.isArray(cloudflare.accounts) ? cloudflare.accounts : [],

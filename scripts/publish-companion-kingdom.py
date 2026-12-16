@@ -6,6 +6,7 @@ Does not publish arbitrary Downloads, unreviewed personal photos, or customer sc
 Assets are immutable/content-addressed; latest.json is updated only after verified success.
 """
 import argparse
+import subprocess
 import collections
 import concurrent.futures as futures
 import datetime as dt
@@ -122,10 +123,10 @@ def archive_candidates():
                                      "archive_edition":edition,"collection":"companions"})
     return archived
 
-def build(existing_assets=None):
+def build(existing_assets=None, workstations_only=False):
     catalog=json.loads((V1/"catalog.json").read_text())
     CHARACTERS.update(c["id"] for c in catalog["companions"])
-    index=json.loads(INTAKE.read_text())
+    index={"assets":[]} if workstations_only else json.loads(INTAKE.read_text())
     intake=index["assets"]
     by_sha={}
     skipped=collections.Counter()
@@ -133,13 +134,13 @@ def build(existing_assets=None):
     # Canonical first: never prefer a duplicated staging file over source.
     candidates=[]
     for p in sorted(V1.rglob("*")):
-        if p.is_file() and is_media(p):
+        if p.is_file() and is_media(p) and (not workstations_only or "workstation" in p.relative_to(V1).parts):
             relative=p.relative_to(ROOT/"assets/brand").as_posix()
             a={"_absolute_path":str(p),"relative_path":relative,
                "origin":"Companion & brand source","collection":"companions"}
             candidates.append(a)
     # Curated archive editions preserve historic sprites, animated GIFs and story artwork.
-    candidates.extend(archive_candidates())
+    if not workstations_only: candidates.extend(archive_candidates())
     # The local intake contains legacy kits, associated mascot art, and concept boards.
     for a in sorted(intake, key=lambda a:({"Companion & brand source":0,
                                             "Archived brand kit previews":1,
@@ -254,6 +255,22 @@ def build(existing_assets=None):
         deliver[key]=body
         source_metadata.append({"path":relative,"url":ORIGIN+"/"+key})
     master["sourceMetadata"] = source_metadata
+    master["workstations"] = {}
+    for owner in sorted(CHARACTERS):
+        versions = [p for p in (V1/owner/"workstation").glob("v*/manifest.json")
+                    if re.fullmatch(r"v[1-9][0-9]*",p.parent.name)]
+        if not versions: continue
+        manifest = max(versions,key=lambda p:int(p.parent.name[1:]))
+        doc = json.loads(manifest.read_text())
+        if doc["id"] != owner: raise ValueError(str(manifest))
+        def public_url(name):
+            if Path(name).name != name: raise ValueError(name)
+            return by_sha[sha_file(manifest.parent/name)]["publicUrl"]
+        for field in ("avatar","background"):
+            if field in doc: doc[field] = public_url(doc[field])
+        for state, clip in doc["states"].items():
+            clip["src"] = public_url(clip["src"])
+        master["workstations"][owner] = doc
     for h in habitat_docs:deliver[f'{PREFIX}/habitats/{h["id"]}/index.json']=h
     for c in catalog["companions"]:
         deliver[f'{PREFIX}/characters/{c["id"]}/index.json']={
@@ -360,22 +377,77 @@ def publish(args,deliver,summary):
     (OUT/"result.json").write_text(json.dumps(summary,indent=2))
     print("PUBLICATION_OK",json.dumps(summary,indent=2),flush=True)
     return 0
+def snapshot():
+    dest = OUT / "before.json"
+    subprocess.run(["wrangler","r2","object","get",BUCKET+"/"+PREFIX+"/assets.json",
+                    "--remote","--file",str(dest)],check=True,stdout=subprocess.DEVNULL)
+    records = json.loads(dest.read_text())
+    if not records or not all(a.get("sha256") for a in records):
+        raise ValueError("Invalid remote asset catalog")
+    return records
+
+def publish_workstations(assets, deliver, existing):
+    """Incremental transport for signed-in Wrangler sessions. Verify bytes before promotion."""
+    known = {a["sha256"] for a in existing}
+    def send(key, path, mime, immutable=False):
+        digest = sha_file(path)
+        if not immutable or digest not in known:
+            subprocess.run(["wrangler","r2","object","put",BUCKET+"/"+key,"--remote",
+                "--file",str(path),"--content-type",mime,"--cache-control",
+                "public, max-age=31536000, immutable" if immutable else "public, max-age=60"],
+                check=True,stdout=subprocess.DEVNULL)
+        url = ORIGIN+"/"+key+"?verify="+digest
+        data = subprocess.check_output(["curl","--retry","3","--max-time","60","-fsSL",url])
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("Public digest mismatch for "+key)
+        print("Verified",key,digest,flush=True)
+
+    def upload(a):
+        send(a["objectKey"], Path(a["_upload_path"]), a["contentType"], True)
+
+    def metadata(key):
+        path = OUT / (hashlib.sha256(key.encode()).hexdigest()+".json")
+        path.write_text(json.dumps(deliver[key],ensure_ascii=False,separators=(",",":")))
+        send(key,path,"application/json")
+
+    master = deliver[PREFIX+"/index.json"]
+    owners = master["workstations"]
+    with futures.ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(upload,[a for a in assets if a["_upload_path"]]))
+        if snapshot() != existing:
+            raise RuntimeError("Remote catalog changed. Rebuild before publishing.")
+        keys = [k for k in deliver if "/workstation/" in k or "/habitats/" in k
+                or k in {f"{PREFIX}/characters/{owner}/index.json" for owner in owners}]
+        list(pool.map(metadata, keys))
+    metadata(PREFIX+"/assets.json")
+    metadata(PREFIX+"/index.json")
+    pointer = "companions/kingdom/latest.json"
+    deliver[pointer] = dict(schemaVersion="inneranimal.companion-kingdom-pointer.v1",
+        version="v1",url=ORIGIN+"/"+PREFIX+"/index.json",assetsUrl=master["assetIndexUrl"],
+        exploreUrl=master["exploreUrl"],generatedAt=master["generatedAt"],mediaCount=len(assets))
+    metadata(pointer)
+    return 0
+
 def main():
     p=argparse.ArgumentParser()
     p.add_argument("--publish",action="store_true")
+    p.add_argument("--workstations-only",action="store_true",help="Use canonical workstation media and signed-in Wrangler, without local intake")
     opts=p.parse_args()
     OUT.mkdir(parents=True,exist_ok=True)
     existing=None
-    if opts.publish:
+    if opts.publish and opts.workstations_only:
+        existing=snapshot()
+    elif opts.publish:
         s=client()
         try:
             existing=json.loads(s.get_object(Bucket=BUCKET,Key=PREFIX+"/assets.json")["Body"].read())
         except s.exceptions.NoSuchKey:
             existing=[]
-    assets,deliver,summary=build(existing)
+    assets,deliver,summary=build(existing,opts.workstations_only)
     (OUT/"plan.json").write_text(json.dumps(summary,indent=2))
     (OUT/"assets.json").write_text(json.dumps([{k:v for k,v in a.items() if k!="_upload_path"} for a in assets],indent=2))
     print("KINGDOM_DRY_RUN" if not opts.publish else "KINGDOM_PUBLISH_PLAN",json.dumps(summary,indent=2),flush=True)
+    if opts.publish and opts.workstations_only: return publish_workstations(assets,deliver,existing)
     if opts.publish: return publish(assets,deliver,summary)
     return 0
 if __name__=="__main__":sys.exit(main())

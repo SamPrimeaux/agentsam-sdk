@@ -6,7 +6,7 @@ These drafts are intentionally outside Wrangler's active migration directory.
 - 1437_provider_neutral_mail_core.sql: unsafe as drafted; it drops legacy email tables (including attachment, label, thread and event data) without a complete preservation/migration path. **Do not apply it.**
 
 The communications workstream has a forward-only candidate migration at
-`../1472_agentsam_communications_core.sql`. It creates the canonical account-owned
+`../1474_agentsam_communications_core.sql`. It creates the canonical account-owned
 mail schema, preserves the legacy message/thread/event/attachment/label records it
 can map, and leaves ambiguous ownership unresolved. Its synthetic migration tests
 pass, but it has **not** been applied to production. Before applying it, compare its
