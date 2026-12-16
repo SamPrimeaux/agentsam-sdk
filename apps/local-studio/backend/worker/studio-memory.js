@@ -11,7 +11,7 @@
  * account_id is the authenticated account, resolved by the host; callers
  * never supply a tenant. Projection target is pluggable via
  * AGENTSAM_MEMORY_PROJECTION_TARGET (core registry; default
- * node_api_pgvector).
+ * cloudflare_vectorize — see studio-memory-retrieval.js).
  *
  * Sensitivity: confidential and secret rows are never rendered or edited
  * by this surface — excluded from the list, reported only as a count,
@@ -28,6 +28,7 @@ import {
   sensitivityDowngrade,
   validateMemoryInput,
 } from '../../../../src/memory/commit.js';
+import { handleMemoryDoctor, handleMemorySearch } from './studio-memory-retrieval.js';
 
 const reply = (body, status = 200) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
@@ -179,6 +180,12 @@ export async function handleStudioMemory(request, env, accountId) {
   if (!accountId) return reply({ ok: false, error: 'unauthorized' }, 401);
   const url = new URL(request.url);
   const suffix = url.pathname.slice('/api/settings/memory'.length);
+  if (request.method === 'GET' && suffix === '/search') {
+    return handleMemorySearch(request, env, accountId);
+  }
+  if (request.method === 'GET' && suffix === '/doctor') {
+    return handleMemoryDoctor(request, env, accountId);
+  }
   const match = /^\/([^/]+)(\/archive)?$/.exec(suffix);
   if (suffix && (!match || !ID_PATTERN.test(decodeURIComponent(match[1])))) {
     return reply({ ok: false, error: 'memory_path_invalid' }, 404);

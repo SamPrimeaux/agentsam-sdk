@@ -93,6 +93,13 @@
     "binding": "AGENTSAM_WAI",
     "remote": true
   },
+  "vectorize": [
+    {
+      "binding": "AGENTSAM_MEMORY_VECTORIZE",
+      "index_name": "agentsam-memory-bge-m3-1024",
+      "remote": true
+    }
+  ],
   "services": [
     {
       "binding": "EXECOS",

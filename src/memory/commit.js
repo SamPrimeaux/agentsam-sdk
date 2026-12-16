@@ -198,7 +198,10 @@ export const MEMORY_PROJECTION_TARGETS = Object.freeze({
   cloudflare_vectorize: { kind: 'vector', description: 'Cloudflare Vectorize lane' },
   none: { kind: 'none', description: 'No projection; D1 record only' },
 });
-export const DEFAULT_MEMORY_PROJECTION_TARGET = 'node_api_pgvector';
+// Cloudflare-native by default: Vectorize lane in the same account,
+// no external integration. node_api_pgvector stays registered for
+// installs that explicitly choose it; it is never the default.
+export const DEFAULT_MEMORY_PROJECTION_TARGET = 'cloudflare_vectorize';
 
 export function resolveMemoryProjectionTarget(requested) {
   return Object.hasOwn(MEMORY_PROJECTION_TARGETS, requested)

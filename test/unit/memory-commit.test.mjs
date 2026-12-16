@@ -133,8 +133,9 @@ test('projection target registry is pluggable with a safe default', async () => 
     await import('../../src/memory/commit.js');
   assert.equal(resolveMemoryProjectionTarget('cloudflare_vectorize'), 'cloudflare_vectorize');
   assert.equal(resolveMemoryProjectionTarget('none'), 'none');
-  assert.equal(resolveMemoryProjectionTarget('bogus'), 'node_api_pgvector');
-  assert.equal(resolveMemoryProjectionTarget(undefined), 'node_api_pgvector');
+  assert.equal(resolveMemoryProjectionTarget('bogus'), 'cloudflare_vectorize');
+  assert.equal(resolveMemoryProjectionTarget(undefined), 'cloudflare_vectorize');
+  assert.equal(resolveMemoryProjectionTarget('node_api_pgvector'), 'node_api_pgvector');
   assert.match(MEMORY_SCHEMA_SQL, /agentsam_memory_records/);
   assert.match(MEMORY_SCHEMA_SQL, /hash_version INTEGER NOT NULL/);
   assert.doesNotMatch(MEMORY_SCHEMA_SQL, /projection_target = 'node_api_pgvector'/);

@@ -97,6 +97,7 @@ import { handleStudioSkills } from "./studio-skills.js";
 import { handleStudioHooks } from "./studio-hooks.js";
 import { handleStudioRules } from "./studio-rules.js";
 import { handleStudioMemory } from "./studio-memory.js";
+import { drainMemoryProjections } from "./studio-memory-retrieval.js";
 import { handleStudioAgentSettings } from "./studio-agents-settings.js";
 import { handleStudioUserPreferences, handleStudioNewTabPreferences, handleStudioAccountAvatar, handleStudioCompanionSettings, getStudioModelVisibilityPreferences, setStudioModelVisibilityPreference } from "./studio-user-preferences.js";
 import { handleStudioLivingPlan } from "./studio-living-plan.js";
@@ -1000,6 +1001,8 @@ export default {
     catch (error) { console.error('AgentSam webhook delivery drain failed', error?.code || error?.message || error); }
     try { await enqueueDueGmailSyncJobs(hostedEnv); }
     catch (error) { console.error('AgentSam Gmail sync scheduling failed', error?.code || error?.message || error); }
+    try { await drainMemoryProjections(hostedEnv); }
+    catch (error) { console.error('AgentSam memory projection drain failed', error?.code || error?.message || error); }
     try { await drainCommunicationsQueue(hostedEnv); }
     catch (error) { console.error('AgentSam communications drain failed', error?.code || error?.message || error); }
   },
