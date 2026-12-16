@@ -3,8 +3,15 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { AgentSamDiagnosticError } from '../errors/diagnostic.js';
+import {
+  MEMORY_KEY_PATTERN,
+  MEMORY_SENSITIVITIES,
+  MEMORY_TYPES,
+} from '../memory/commit.js';
 
-const TYPES = new Set(['fact','preference','decision','policy','state','procedure','event','error']);
+// Validation and the hash specification live in the shared memory commit
+// core (src/memory/commit.js); the CLI is one consumer, not a second copy.
+const TYPES = new Set(MEMORY_TYPES);
 const HELP = [
   'AgentSam remote memory (canonical IAM_MAIN; local code index is separate)',
   'agentsam memory remote doctor [--json]',
@@ -71,11 +78,11 @@ export async function runMemory(argv=[], dependencies={}) {
     if(rest.length) fail('memory_remote_commit_unknown_positionals');
     const key=String(v.key||'').trim(), title=String(v.title||'').trim();
     if(!key||!title) fail('memory_remote_key_and_title_required');
-    if(!/^[a-z][a-z0-9_-]*:[a-z0-9_-]+:[a-z0-9_-]+$/i.test(key)) fail('memory_remote_key_format_invalid');
+    if(!MEMORY_KEY_PATTERN.test(key)) fail('memory_remote_key_format_invalid');
     if(v.content&&v.file) fail('memory_remote_use_content_or_file');
     const type=v.type||key.split(':')[0];
     if(!TYPES.has(type)) fail('memory_remote_type_invalid');
-    if(v.sensitivity&&!['normal','internal','confidential','secret'].includes(v.sensitivity)) fail('memory_remote_sensitivity_invalid');
+    if(v.sensitivity&&!MEMORY_SENSITIVITIES.includes(v.sensitivity)) fail('memory_remote_sensitivity_invalid');
     let body=String(v.content||'');
     if(v.file){
       const file=path.resolve(v.file), stat=await fs.stat(file);

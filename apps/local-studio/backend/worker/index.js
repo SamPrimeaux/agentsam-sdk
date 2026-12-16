@@ -1147,7 +1147,8 @@ export default {
     const isMcpWorkspacePolicy = url.pathname === "/api/plugins/mcp/workspace-policy";
     const isStudioRules = url.pathname === "/api/settings/rules"
       || url.pathname.startsWith("/api/settings/rules/");
-    const isStudioMemory = url.pathname === "/api/settings/memory";
+    const isStudioMemory = url.pathname === "/api/settings/memory"
+      || url.pathname.startsWith("/api/settings/memory/");
     const isStudioHooks = url.pathname === "/api/settings/hooks"
       || url.pathname.startsWith("/api/settings/hooks/");
     const workspaceMatch = /^\/api\/plugins\/(plg_[a-z0-9]+)\/workspace$/i.exec(url.pathname);

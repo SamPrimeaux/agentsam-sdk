@@ -68,62 +68,59 @@ CREATE TABLE IF NOT EXISTS agentsam_ticket_events (
 CREATE INDEX IF NOT EXISTS idx_agentsam_ticket_events_ticket
   ON agentsam_ticket_events(ticket_id, created_at);
 
-CREATE TABLE IF NOT EXISTS agentsam_memory (
+-- Canonical memory schema (PR1b): account-owned records + pluggable
+-- projections. Mirrors src/memory/commit.js MEMORY_SCHEMA_SQL and
+-- migration 1476. Legacy agentsam_memory/agentsam_memory_outbox installs
+-- keep working through schema probing; new installs get this shape.
+CREATE TABLE IF NOT EXISTS agentsam_memory_records (
   id TEXT PRIMARY KEY NOT NULL,
   account_id TEXT NOT NULL,
-  repository_id TEXT NOT NULL,
-  project_id TEXT,
   memory_key TEXT NOT NULL,
   memory_type TEXT NOT NULL
-    CHECK (memory_type IN (
-      'fact', 'preference', 'decision', 'policy', 'state', 'procedure'
-    )),
+    CHECK (memory_type IN ('fact','preference','decision','policy','state','procedure')),
   title TEXT,
   content TEXT NOT NULL,
   summary TEXT,
-  importance INTEGER NOT NULL DEFAULT 5
-    CHECK (importance BETWEEN 1 AND 10),
+  importance INTEGER NOT NULL DEFAULT 5 CHECK (importance BETWEEN 1 AND 10),
   tags TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'active'
-    CHECK (status IN ('active', 'archived', 'deleted')),
+    CHECK (status IN ('active','archived','deleted')),
   is_pinned INTEGER NOT NULL DEFAULT 0,
-  content_hash TEXT NOT NULL,
-  source TEXT,
-  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  revision INTEGER NOT NULL DEFAULT 1,
-  semantic_hash TEXT,
   sensitivity TEXT NOT NULL DEFAULT 'normal'
     CHECK (sensitivity IN ('normal','internal','confidential','secret')),
-  source_client TEXT,
+  content_hash TEXT NOT NULL,
+  semantic_hash TEXT NOT NULL,
+  hash_version INTEGER NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 1,
+  source TEXT,
   source_ref TEXT,
   supersedes_id TEXT,
   expires_at INTEGER,
-  scope_type TEXT,
-  scope_id TEXT,
+  repository_id TEXT,
+  project_id TEXT,
   idempotency_key TEXT,
-  metadata_json TEXT NOT NULL DEFAULT '{}'
-    CHECK (json_valid(metadata_json)),
+  metadata_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(metadata_json)),
+  created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+  updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
   UNIQUE(account_id, memory_key)
 );
-
-CREATE INDEX IF NOT EXISTS idx_agentsam_memory_account_repo
-  ON agentsam_memory(account_id, repository_id, updated_at DESC);
-
-CREATE TABLE IF NOT EXISTS agentsam_memory_outbox (
+CREATE INDEX IF NOT EXISTS idx_agentsam_memory_records_account
+  ON agentsam_memory_records(account_id, status, is_pinned DESC, importance DESC, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_agentsam_memory_records_idempotency
+  ON agentsam_memory_records(account_id, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+CREATE TABLE IF NOT EXISTS agentsam_memory_projections (
   id TEXT PRIMARY KEY NOT NULL,
   memory_id TEXT NOT NULL,
   account_id TEXT NOT NULL,
-  repository_id TEXT NOT NULL,
   revision INTEGER NOT NULL,
   content_hash TEXT NOT NULL,
   semantic_hash TEXT NOT NULL,
+  hash_version INTEGER NOT NULL,
   operation TEXT NOT NULL DEFAULT 'upsert'
     CHECK (operation IN ('upsert','deactivate','delete')),
-  projection_target TEXT NOT NULL DEFAULT 'node_api_pgvector'
-    CHECK (projection_target = 'node_api_pgvector'),
-  payload_json TEXT NOT NULL DEFAULT '{}'
-    CHECK (json_valid(payload_json)),
+  projection_target TEXT NOT NULL,
+  payload_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(payload_json)),
   status TEXT NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending','processing','completed','failed')),
   attempts INTEGER NOT NULL DEFAULT 0,
@@ -132,9 +129,8 @@ CREATE TABLE IF NOT EXISTS agentsam_memory_outbox (
   last_error TEXT,
   created_at INTEGER NOT NULL DEFAULT (unixepoch()),
   updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-  UNIQUE(memory_id, revision, operation)
+  UNIQUE(memory_id, revision, operation, projection_target)
 );
-
-CREATE INDEX IF NOT EXISTS idx_agentsam_memory_outbox_pending
-  ON agentsam_memory_outbox(status, next_attempt_at)
+CREATE INDEX IF NOT EXISTS idx_agentsam_memory_projections_pending
+  ON agentsam_memory_projections(status, projection_target, next_attempt_at)
   WHERE status IN ('pending','failed');
