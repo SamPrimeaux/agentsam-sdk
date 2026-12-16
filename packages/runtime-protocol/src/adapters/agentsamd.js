@@ -6,6 +6,35 @@
 export const ADAPTER_ID = "agentsamd";
 export const TOKEN_HEADER = "X-Agentsamd-Token";
 
+/** Only advertise filesystem operations this adapter can actually dispatch.
+ * The daemon's authenticated capability response supplies the live half of
+ * the contract; neither stale enrollment metadata nor provider tools qualify.
+ */
+export function discoverAgentsamdOperations(files, capabilities = {}) {
+  const operations = new Set();
+  const filesystemOperations = [
+    "list", "read", "stat", "hash", "write", "create", "patch",
+    "rename", "remove", "mkdir",
+  ];
+  if (files?.schema === "agentsam.machine-fs.v1" && Array.isArray(files.operations)) {
+    const available = new Set(files.operations);
+    for (const name of filesystemOperations) {
+      if (available.has(name)) operations.add("filesystem." + name);
+    }
+    if (operations.has("filesystem.read")) operations.add("filesystem.preview");
+  }
+  if (capabilities.git === true) {
+    operations.add("git.status");
+    operations.add("git.diff");
+  }
+  if (capabilities["pty.sessions"] === true) {
+    operations.add("terminal.sessions.list");
+    operations.add("terminal.sessions.create");
+    operations.add("terminal.sessions.close");
+  }
+  return [...operations];
+}
+
 export function buildRequest(connection, job) {
   const base = String(connection.base_url || "").replace(/\/+$/, "");
   if (!base) throw dispatchError("connection_incomplete", "agentsamd connection has no base_url");
