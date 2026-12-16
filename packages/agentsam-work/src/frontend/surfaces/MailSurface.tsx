@@ -1,7 +1,6 @@
 import { Archive, ChevronLeft, Cloud, Inbox, MailPlus, Plus, Search, Send, Settings, Star, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { WorkCloudflareEmailDomainDetail, WorkCloudflareEmailOverview, WorkCloudflareEmailSendingPreview, WorkMailAddress, WorkMailConnection, WorkMailMessage, WorkMailThread } from "../../contracts/index";
-import { CloudflareEmailManager } from "./CloudflareEmailManager";
+import type { WorkMailAddress, WorkMailConnection, WorkMailMessage, WorkMailThread } from "../../contracts/index";
 
 export function MailSurface({
   messages,
@@ -15,20 +14,11 @@ export function MailSurface({
   onConnectProvider,
   onDisconnectConnection,
   onOpenConnections,
+  onOpenEmailOperations,
   onArchive,
   onStar,
   onSend,
   onLoadThread,
-  onLoadCloudflareEmailOverview,
-  onLoadCloudflareEmailDomain,
-  onSyncCloudflareEmailDomain,
-  onEnableCloudflareEmailRouting,
-  onPreviewCloudflareEmailSending,
-  onEnableCloudflareEmailSending,
-  onCreateCloudflareEmailDestination,
-  onCreateCloudflareEmailRule,
-  onUpdateCloudflareEmailRule,
-  onDeleteCloudflareEmailRule,
 }: {
   messages: WorkMailMessage[];
   addresses?: WorkMailAddress[];
@@ -41,20 +31,11 @@ export function MailSurface({
   onConnectProvider?: (provider: string) => void | Promise<void>;
   onDisconnectConnection?: (connectionId: string) => void | Promise<void>;
   onOpenConnections?: () => void | Promise<void>;
+  onOpenEmailOperations?: () => void | Promise<void>;
   onArchive?: (id: string) => void | Promise<void>;
   onStar?: (id: string, starred: boolean) => void | Promise<void>;
   onSend?: (input: { addressId: string; to: string; subject: string; body: string; threadId?: string; inReplyTo?: string }) => void | Promise<void>;
   onLoadThread?: (threadId: string) => Promise<WorkMailThread>;
-  onLoadCloudflareEmailOverview?: () => Promise<WorkCloudflareEmailOverview>;
-  onLoadCloudflareEmailDomain?: (zoneId: string) => Promise<WorkCloudflareEmailDomainDetail>;
-  onSyncCloudflareEmailDomain?: (zoneId: string) => Promise<WorkCloudflareEmailDomainDetail>;
-  onEnableCloudflareEmailRouting?: (zoneId: string) => Promise<WorkCloudflareEmailDomainDetail>;
-  onPreviewCloudflareEmailSending?: (zoneId: string, name?: string) => Promise<WorkCloudflareEmailSendingPreview>;
-  onEnableCloudflareEmailSending?: (zoneId: string, name?: string) => Promise<void>;
-  onCreateCloudflareEmailDestination?: (email: string) => Promise<void>;
-  onCreateCloudflareEmailRule?: (zoneId: string, input: { localPart: string; action: "forward" | "worker" | "drop"; destination?: string }) => Promise<void>;
-  onUpdateCloudflareEmailRule?: (zoneId: string, ruleId: string, enabled: boolean) => Promise<void>;
-  onDeleteCloudflareEmailRule?: (zoneId: string, ruleId: string) => Promise<void>;
 }) {
   const [folder, setFolder] = useState<"inbox" | "starred" | "sent" | "archived">("inbox");
   const [query, setQuery] = useState("");
@@ -67,7 +48,6 @@ export function MailSurface({
   const [sending, setSending] = useState(false);
   const [composeError, setComposeError] = useState("");
   const [connectionsOpen, setConnectionsOpen] = useState(false);
-  const [cloudflareEmailOpen, setCloudflareEmailOpen] = useState(false);
   const [selectedAddressId, setSelectedAddressId] = useState("");
   const [composeThreadId, setComposeThreadId] = useState<string | null>(null);
   const [composeInReplyTo, setComposeInReplyTo] = useState<string | null>(null);
@@ -76,11 +56,6 @@ export function MailSurface({
   const [threadError, setThreadError] = useState("");
   const loadThreadRef = useRef(onLoadThread);
   useEffect(() => { loadThreadRef.current = onLoadThread; }, [onLoadThread]);
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (new URLSearchParams(window.location.search).get("cloudflare_email") === "1") setCloudflareEmailOpen(true);
-  }, []);
-
   const sendableAddresses = addresses.filter((item) => item.status === "active" && item.canSend);
   useEffect(() => {
     if (!sendableAddresses.some((item) => item.id === selectedAddressId)) {
@@ -460,7 +435,7 @@ export function MailSurface({
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderBottom: "1px solid var(--agentsam-work-border)" }}>
             <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ fontSize: 13, fontWeight: 650 }}>Connections</div>
-              <div style={{ marginTop: 2, fontSize: 10, color: "var(--agentsam-work-muted)" }}>Mailboxes and mail infrastructure</div>
+              <div style={{ marginTop: 2, fontSize: 10, color: "var(--agentsam-work-muted)" }}>Mailbox accounts and access</div>
             </div>
             <button
               type="button"
@@ -530,11 +505,15 @@ export function MailSurface({
                   <button
                     type="button"
                     className="agentsam-work-toolbar-button"
-                    onClick={() => item.provider === "cloudflare" ? (setConnectionsOpen(false), setCloudflareEmailOpen(true)) : void onOpenConnections?.()}
+                    onClick={() => {
+                      setConnectionsOpen(false);
+                      if (item.provider === "cloudflare" && onOpenEmailOperations) void onOpenEmailOperations();
+                      else void onOpenConnections?.();
+                    }}
                     style={{ marginTop: 9 }}
                   >
                     {item.provider === "cloudflare"
-                      ? (item.status === "connected" ? "Manage email" : "Finish email setup")
+                      ? "Manage in Email Operations"
                       : item.status === "connected" ? "Review permissions" : item.status === "needs_scope" ? "Enable email access" : "Connect"}
                   </button>
                 </div>
@@ -583,21 +562,6 @@ export function MailSurface({
           </div>
         </div>
       ) : null}
-      <CloudflareEmailManager
-        open={cloudflareEmailOpen}
-        onClose={() => setCloudflareEmailOpen(false)}
-        onConnect={() => onConnectProvider?.("cloudflare")}
-        onLoadOverview={onLoadCloudflareEmailOverview}
-        onLoadDomain={onLoadCloudflareEmailDomain}
-        onSyncDomain={onSyncCloudflareEmailDomain}
-        onEnableRouting={onEnableCloudflareEmailRouting}
-        onPreviewSending={onPreviewCloudflareEmailSending}
-        onEnableSending={onEnableCloudflareEmailSending}
-        onCreateDestination={onCreateCloudflareEmailDestination}
-        onCreateRule={onCreateCloudflareEmailRule}
-        onUpdateRule={onUpdateCloudflareEmailRule}
-        onDeleteRule={onDeleteCloudflareEmailRule}
-      />
     </div>
   );
 }
