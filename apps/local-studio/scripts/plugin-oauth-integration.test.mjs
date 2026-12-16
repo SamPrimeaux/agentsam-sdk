@@ -6,6 +6,7 @@ import {beginPluginOAuth,completePluginOAuth,getRemotePluginToken,ensureRemotePl
 import {mcpRequest} from '../backend/worker/plugin-mcp-client.js';
 import {listCatalogForAccount} from '../backend/worker/plugin-discovery.js';
 import {createLocalStudioPluginRuntime} from '../backend/worker/plugin-registry.js';
+import {RC_SCOPES,RC_TOOLS} from '../../../src/mcp/server/rc/manifest.js';
 
 const origin='https://plugins.example.org';
 const resource=origin+'/mcp';
