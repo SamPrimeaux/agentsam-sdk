@@ -1351,8 +1351,7 @@ export default {
     }
 
     if (url.pathname === '/api/studio/themes' || url.pathname.startsWith('/api/studio/themes/')) {
-      const principal = await resolveSessionUser(request, env);
-      return handleStudioThemes(request, env, principal?.id || null);
+      return handleStudioThemes(request, env, await sessionAccount());
     }
 
     // Read-only packaged theme catalog for the authenticated Sites dashboard.
@@ -2214,7 +2213,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
     if (isAppsLauncher) {
       if (request.method !== "GET") return json({ok:false,error:"method_not_allowed"},405,{allow:"GET"});
-      const userId = await sessionUser();
+      const userId = await sessionAccount();
       if (!userId) return json({ok:false,error:"unauthorized"},401);
       try {
         const hostCatalog = await loadStudioNavigationCatalog(request, env);
@@ -2227,7 +2226,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     if (isAppsInstall) {
       if (!["POST", "DELETE", "PATCH"].includes(request.method))
         return marketplaceJson({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST, DELETE, PATCH" });
-      const userId = await sessionUser();
+      const userId = await sessionAccount();
       if (!userId) return marketplaceJson({ ok: false, error: "unauthorized" }, 401);
       if (!isAllowedMarketplaceInstallOrigin(marketplaceInstallOrigin, url.origin))
         return marketplaceJson({ ok: false, error: "origin_not_allowed" }, 403);
@@ -2271,7 +2270,7 @@ if (isAnalyticsApi && !isAnalyticsSmoke) {
     }
     if (isAppsOpen) {
       if (request.method !== "POST") return json({ok:false,error:"method_not_allowed"},405,{allow:"POST"});
-      const userId = await sessionUser();
+      const userId = await sessionAccount();
       if (!userId) return json({ok:false,error:"unauthorized"},401);
       if (request.headers.get("origin") && request.headers.get("origin") !== url.origin)
         return json({ok:false,error:"origin_not_allowed"},403);
