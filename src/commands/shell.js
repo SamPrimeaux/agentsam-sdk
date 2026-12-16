@@ -21,7 +21,7 @@ import { probeOllamaModel, resolveOllamaConfig } from './ollama.js';
 import { createInlineActivity } from '../ui/cli/activity.js';
 import { createCliRuntimePresenter } from '../ui/cli/runtime-events.js';
 import { renderCliFooter, renderDiffPreview, renderUsagePanel } from '../ui/cli/footer.js';
-import { diagnosticFromError, renderDiagnosticError } from '../errors/index.js';
+import { diagnosticFromError, renderDiagnosticError, usageError, processError } from '../errors/index.js';
 import { createToolError } from '@inneranimalmedia/agentsam-errors';
 import { getModelRecord, mergeModelReference } from '../models/index.js';
 import { discoverProviderModels } from '../models/discovery.js';
@@ -260,7 +260,7 @@ function parseDeployOptions(args, cwd) {
     const arg = args[i];
     if (arg === '--target') opts.target = args[++i] || '';
     else if (arg === '--account-id') opts.accountId = args[++i] || '';
-    else throw new Error(`unknown /deploy option: ${arg}`);
+    else throw usageError(`unknown /deploy option: ${arg}`, { command: 'agentsam shell' });
   }
   return opts;
 }
@@ -268,7 +268,7 @@ function parseDeployOptions(args, cwd) {
 function spawnGit(cwd, args) {
   const result = spawnSync('git', args, { cwd, stdio: 'inherit', shell: false });
   if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`git exited ${result.status}`);
+  if (result.status !== 0) throw processError(`git exited ${result.status}`, { command: 'agentsam shell', nativeExitCode: result.status });
 }
 
 export function selectedModel(cwd, state = null, options = {}) {
@@ -316,7 +316,7 @@ export function selectedModel(cwd, state = null, options = {}) {
   }
   if (!model && automatic && options.allowAutoUnresolved === true) return { preferences, model: null };
   if (!model) {
-    throw new Error('No verified chat model selected. Use /model to choose from your connected providers; local embeddings are not a chat-model fallback.');
+    throw processError('No verified chat model selected. Use /model to choose from your connected providers; local embeddings are not a chat-model fallback.', { command: 'agentsam shell' });
   }
   return { preferences, model };
 }
@@ -355,7 +355,7 @@ export async function resolveModelForTurn(cwd, state) {
   if (model.provider === 'ollama') {
     const config = resolveOllamaConfig({}, state.env || process.env);
     const probe = await probeOllamaModel(model.provider_model_id, config, state.providerFetchImpl || fetch);
-    if (!probe.ok) throw new Error('ollama_model_probe_failed:' + model.provider_model_id + ':' + (probe.error || 'unknown'));
+    if (!probe.ok) throw processError('ollama_model_probe_failed:' + model.provider_model_id + ':' + (probe.error || 'unknown'), { command: 'agentsam shell' });
     model = {
       ...model,
       context_window: probe.context_window,
@@ -373,14 +373,14 @@ export async function resolveModelForTurn(cwd, state) {
 
   const credential = resolveProviderCredential(model.provider, { home: state.home, env: state.env || process.env });
   if (!credential.configured) {
-    throw new Error('provider_credential_unavailable:' + model.provider + ':' + (credential.error || credential.env || 'not_configured'));
+    throw processError('provider_credential_unavailable:' + model.provider + ':' + (credential.error || credential.env || 'not_configured'), { command: 'agentsam shell' });
   }
 
   const discovery = await discoverProviderModels(model.provider, credential, { fetchImpl: state.providerFetchImpl || fetch });
   if (discovery.ok) {
     const live = discovery.models.find((row) => row.provider_model_id === model.provider_model_id || row.model_key === model.model_key);
     if (!live) {
-      throw new Error('selected_model_not_available_for_credential:' + model.provider + ':' + model.provider_model_id);
+      throw processError('selected_model_not_available_for_credential:' + model.provider + ':' + model.provider_model_id, { command: 'agentsam shell' });
     }
     model = live;
     updateCliPreferences(cwd, automatic ? { modelSnapshot: live } : { modelPreference: live.model_key, modelSnapshot: live });
@@ -395,7 +395,7 @@ export async function resolveModelForTurn(cwd, state) {
   if (preferences.modelSnapshot?.availability === 'available') {
     return { preferences, model, credential, verification: 'cached_provider_snapshot', discoveryError: discovery.error || null };
   }
-  throw new Error('provider_model_discovery_failed:' + model.provider + ':' + (discovery.error || 'unknown'));
+  throw processError('provider_model_discovery_failed:' + model.provider + ':' + (discovery.error || 'unknown'), { command: 'agentsam shell' });
 }
 
 async function chooseReasoning(cwd, args, state) {
@@ -423,14 +423,14 @@ async function chooseReasoning(cwd, args, state) {
     if (isCancel(choice)) return;
     effort = choice;
   }
-  if (!supported.includes(effort)) throw new Error('unsupported reasoning level for ' + model.provider_model_id + ': ' + effort);
+  if (!supported.includes(effort)) throw usageError('unsupported reasoning level for ' + model.provider_model_id + ': ' + effort, { command: 'agentsam shell' });
   updateCliPreferences(cwd, { reasoningEffort: effort });
   writeLine(state.write, '  reasoning → ' + effort);
 }
 
 function setServiceTier(cwd, tier, write) {
   const { model } = selectedModel(cwd);
-  if (!model.service_tiers.includes(tier)) throw new Error(`${model.provider_model_id} does not declare ${tier} processing support`);
+  if (!model.service_tiers.includes(tier)) throw usageError(`${model.provider_model_id} does not declare ${tier} processing support`, { command: 'agentsam shell' });
   updateCliPreferences(cwd, { serviceTier: tier });
   const label = tier === 'default' ? 'standard' : tier;
   writeLine(write, `  processing → ${label}`);
@@ -469,12 +469,12 @@ export async function runLocalAgent(goal, write, options = {}) {
     });
   } catch (error) {
     activity.fail('unavailable');
-    throw new Error(`local Agent Sam unavailable at ${base} — run \`npm run dev\` first (${error?.message || error})`);
+    throw processError(`local Agent Sam unavailable at ${base} — run \`npm run dev\` first (${error?.message || error})`, { command: 'agentsam shell', cause: error });
   }
   let text;
   try { text = await response.text(); }
-  catch (error) { activity.fail('response error'); throw new Error(`local Agent Sam response could not be read: ${error?.message || error}`); }
-  if (!response.ok) { activity.fail(`HTTP ${response.status}`); throw new Error(`local Agent Sam returned HTTP ${response.status}: ${text.slice(0, 400)}`); }
+  catch (error) { activity.fail('response error'); throw processError(`local Agent Sam response could not be read: ${error?.message || error}`, { command: 'agentsam shell', cause: error }); }
+  if (!response.ok) { activity.fail(`HTTP ${response.status}`); throw processError(`local Agent Sam returned HTTP ${response.status}: ${text.slice(0, 400)}`, { command: 'agentsam shell' }); }
   activity.succeed('done');
   try { writeLine(write, JSON.stringify(JSON.parse(text), null, 2)); }
   catch { writeLine(write, text); }
@@ -642,7 +642,7 @@ async function approveToolExecution(request, state) {
 }
 
 async function runInteractiveCompaction(args, state) {
-  if (args.length > 1 || (args.length && args[0] !== 'status')) throw new Error('Usage: /compact [status]');
+  if (args.length > 1 || (args.length && args[0] !== 'status')) throw usageError('Usage: /compact [status]', { command: 'agentsam shell' });
   const { model } = selectedModel(state.cwd);
   const supported = ['openai', 'grok'].includes(model.provider) && model.capabilities?.compaction === true;
   const report = buildContextEconomicsReport(state.cwd, { activeInputTokens: state.usageSnapshot?.current_context?.input_tokens ?? state.session?.usage_snapshot?.current_context?.input_tokens });
@@ -656,19 +656,19 @@ async function runInteractiveCompaction(args, state) {
     writeLine(state.write, `  latest        ${receipt ? `${receipt.compaction_id} · ${receipt.created_at} · ${formatUsd(receipt.cost_usd)}` : 'none'}`);
     return;
   }
-  if (!supported) throw new Error(`native_compaction_unavailable:${model.provider}`);
-  if (!state.session || state.session.model_key !== model.model_key) throw new Error('compaction_active_model_session_required');
+  if (!supported) throw processError(`native_compaction_unavailable:${model.provider}`, { command: 'agentsam shell' });
+  if (!state.session || state.session.model_key !== model.model_key) throw processError('compaction_active_model_session_required', { command: 'agentsam shell' });
   const previous = state.providerState || loadSessionContinuation(state.session);
-  if (!previous?.previous_response_id && !previous?.compacted_input?.length && !previous?.compaction_input?.length) throw new Error('compaction_context_unavailable');
+  if (!previous?.previous_response_id && !previous?.compacted_input?.length && !previous?.compaction_input?.length) throw processError('compaction_context_unavailable', { command: 'agentsam shell' });
   const credential = resolveProviderCredential(model.provider, { home: state.home });
   const provider = createProviderAdapter({ modelRecord: model, credential, fetchImpl: state.providerFetchImpl });
-  if (typeof provider.compact !== 'function') throw new Error(`native_compaction_unavailable:${model.provider}`);
+  if (typeof provider.compact !== 'function') throw processError(`native_compaction_unavailable:${model.provider}`, { command: 'agentsam shell' });
   const result = await provider.compact({
     model: model.provider_model_id, modelRecord: model, providerState: previous,
     promptCacheKey: state.session.id,
     tokensBefore: report.active_input_tokens, cumulativeUsage: state.session.cumulative_usage,
   });
-  if (!Array.isArray(result.output) || !result.output.length) throw new Error('provider_compaction_output_missing');
+  if (!Array.isArray(result.output) || !result.output.length) throw processError('provider_compaction_output_missing', { command: 'agentsam shell' });
   const receipt = checkpointCompaction(state, model, result);
   writeLine(state.write, `  Compacted · ${receipt.compaction_id} · ${formatUsd(receipt.cost_usd)} · continuation saved`);
 }
@@ -1273,7 +1273,7 @@ export async function dispatchShellLine(line, state = {}) {
       case '/cd': {
         const destination = args.length ? args.join(' ') : process.env.HOME || process.env.USERPROFILE || state.cwd;
         const next = path.resolve(state.cwd, destination);
-        if (!fs.existsSync(next) || !fs.statSync(next).isDirectory()) throw new Error(`directory not found: ${next}`);
+        if (!fs.existsSync(next) || !fs.statSync(next).isDirectory()) throw usageError(`directory not found: ${next}`, { command: 'agentsam shell' });
         const nextRoot = findCliProjectRoot(next);
         if (nextRoot !== (state.projectRoot || findCliProjectRoot(state.cwd))) {
           if (state.session) {
@@ -1297,7 +1297,7 @@ export async function dispatchShellLine(line, state = {}) {
         const result = spawnSync('git', ['diff', '--no-color', ...args], { cwd: state.cwd, encoding: 'utf8', shell: false });
         if (result.error) throw result.error;
         if (result.status !== 0 && !String(result.stdout || '').trim()) {
-          throw new Error(String(result.stderr || `git exited ${result.status}`).trim());
+          throw processError(String(result.stderr || `git exited ${result.status}`).trim(), { command: 'agentsam shell', nativeExitCode: result.status });
         }
         write(renderDiffPreview(result.stdout || ''));
         break;
@@ -1468,8 +1468,8 @@ export async function runShell(argv = [], options = {}) {
     const expectedAccount = value('--expected-account');
     const acpRunId = value('--acp-run-id');
     if (expectedAccount || acpRunId) {
-      if (!expectedAccount || !acpRunId || !/^arun_[A-Za-z0-9_-]+$/.test(acpRunId) || readAccountSession({home:state.home})?.account_id !== expectedAccount) throw new Error('acp_runtime_account_mismatch');
-      if (approvalMode !== 'pending') throw new Error('acp_runtime_requires_pending_approval');
+      if (!expectedAccount || !acpRunId || !/^arun_[A-Za-z0-9_-]+$/.test(acpRunId) || readAccountSession({home:state.home})?.account_id !== expectedAccount) throw processError('acp_runtime_account_mismatch', { command: 'agentsam shell' });
+      if (approvalMode !== 'pending') throw processError('acp_runtime_requires_pending_approval', { command: 'agentsam shell' });
       state.acpRunId = acpRunId;
     }
     if (!['prompt', 'pending'].includes(approvalMode)) throw new TypeError('approval-mode must be prompt or pending');
@@ -1500,7 +1500,7 @@ export async function runShell(argv = [], options = {}) {
     // and host authorization still apply; unapproved side effects fail closed.
     if (json) state.write = () => {};
     const result = await runInteractiveModelTurn(prompt, state);
-    if (state.acpRunId && (!result || !result.model || typeof result.output_text !== 'string')) throw new Error('acp_agent_result_missing');
+    if (state.acpRunId && (!result || !result.model || typeof result.output_text !== 'string')) throw processError('acp_agent_result_missing', { command: 'agentsam shell' });
     const payload = {
       schema: 'agentsam.exec.v1',
       ...(state.acpRunId ? { run_id: state.acpRunId, account_id: expectedAccount } : {}),
@@ -1521,11 +1521,11 @@ export async function runShell(argv = [], options = {}) {
 
   if (sub === '--command' || sub === '--once') {
     const line = argv.slice(1).join(' ');
-    if (!line) throw new Error(`${sub} requires a slash command`);
+    if (!line) throw usageError(`${sub} requires a slash command`, { command: 'agentsam shell' });
     await dispatchShellLine(line, state);
     return;
   }
-  if (sub) throw new Error(`unknown shell option: ${sub}`);
+  if (sub) throw usageError(`unknown shell option: ${sub}`, { command: 'agentsam shell' });
 
   if (state.session) {
     state.cwd = path.resolve(state.session.cwd || state.cwd);

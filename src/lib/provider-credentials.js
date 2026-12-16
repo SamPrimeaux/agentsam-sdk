@@ -273,10 +273,11 @@ export function exportProviderEnvProfile(provider, options = {}) {
 export function removeProviderCredential(provider, options = {}) {
   const spec = providerCredentialSpec(provider);
   if (!spec) throw new Error(`unsupported_provider:${normalizeProviderId(provider)}`);
-  deleteSecureProviderKey(spec.provider, options);
-  for (const legacyId of spec.legacyIds || []) deleteSecureProviderKey(legacyId, options);
+  let removed = deleteSecureProviderKey(spec.provider, options);
+  for (const legacyId of spec.legacyIds || []) {
+    removed = deleteSecureProviderKey(legacyId, options) || removed;
+  }
   const dir = agentEnvDirectory(options);
-  let removed = false;
   for (const basename of spec.files) {
     const filename = path.join(dir, basename);
     if (!fs.existsSync(filename)) continue;

@@ -1,6 +1,7 @@
 import os from 'node:os';
-import { studioRequest } from '../lib/studio-client.js';
+import { studioRequest } from '../remote-control/studio-client.js';
 import { setProviderCredential, ensureAgentEnvLoader, resolveProviderCredential, removeProviderCredential } from '../lib/provider-credentials.js';
+import { usageError, processError } from '../errors/index.js';
 
 function writeLine(write, value = '') { write(`${value}\n`); }
 
@@ -38,7 +39,7 @@ function parseArgs(argv = []) {
     else if (arg === '--activate') out.activate = true;
     else if (arg === '--active') out.active = true;
     else if (arg === '--json') out.json = true;
-    else if (String(arg).startsWith('-')) throw new Error(`unexpected api-key argument: ${arg}`);
+    else if (String(arg).startsWith('-')) throw usageError(`unexpected api-key argument: ${arg}`, { command: 'agentsam api-key' });
     else out.positionals.push(arg);
   }
   if (!out.id && out.positionals[0]) out.id = out.positionals[0];
@@ -47,16 +48,16 @@ function parseArgs(argv = []) {
     catch { out.name = 'this machine'; }
   }
   if (out.store === 'print') out.store = 'none';
-  if (out.store !== null && !['keychain', 'vault', 'none'].includes(out.store)) throw new Error('api-key store must be keychain, vault, or none');
-  if (out.activate && out.store === 'none') throw new Error('api-key --activate requires a local store');
-  if (!['account', 'service'].includes(out.kind)) throw new Error('api-key kind must be account or service');
-  if (out.clientType && !['cli', 'ci', 'agent', 'integration'].includes(out.clientType)) throw new Error('api-key client type must be cli, ci, agent, or integration');
-  if (!['account', 'repo', 'instance', 'connection'].includes(out.subjectType)) throw new Error('api-key subject type must be account, repo, instance, or connection');
-  if (out.permissions && !['all', 'read-only', 'custom'].includes(out.permissions)) throw new Error('api-key permissions must be all, read-only, or custom');
-  if (out.expires && !['never', '30d', '90d', '1y'].includes(out.expires)) throw new Error('api-key expiration must be never, 30d, 90d, or 1y');
-  if (out.kind === 'account' && (out.subjectType !== 'account' || out.subjectId)) throw new Error('account credentials must use the account subject');
-  if (out.kind === 'service' && out.subjectType !== 'account' && !out.subjectId && out.command === 'create') throw new Error('resource-bound service credentials require --subject-id');
-  if (out.kind === 'service' && ['all', 'custom'].includes(out.permissions) && out.scopes.length === 0) throw new Error('service credentials require explicit --scope values; wildcard/all scopes are not permitted');
+  if (out.store !== null && !['keychain', 'vault', 'none'].includes(out.store)) throw usageError('api-key store must be keychain, vault, or none', { command: 'agentsam api-key' });
+  if (out.activate && out.store === 'none') throw usageError('api-key --activate requires a local store', { command: 'agentsam api-key' });
+  if (!['account', 'service'].includes(out.kind)) throw usageError('api-key kind must be account or service', { command: 'agentsam api-key' });
+  if (out.clientType && !['cli', 'ci', 'agent', 'integration'].includes(out.clientType)) throw usageError('api-key client type must be cli, ci, agent, or integration', { command: 'agentsam api-key' });
+  if (!['account', 'repo', 'instance', 'connection'].includes(out.subjectType)) throw usageError('api-key subject type must be account, repo, instance, or connection', { command: 'agentsam api-key' });
+  if (out.permissions && !['all', 'read-only', 'custom'].includes(out.permissions)) throw usageError('api-key permissions must be all, read-only, or custom', { command: 'agentsam api-key' });
+  if (out.expires && !['never', '30d', '90d', '1y'].includes(out.expires)) throw usageError('api-key expiration must be never, 30d, 90d, or 1y', { command: 'agentsam api-key' });
+  if (out.kind === 'account' && (out.subjectType !== 'account' || out.subjectId)) throw usageError('account credentials must use the account subject', { command: 'agentsam api-key' });
+  if (out.kind === 'service' && out.subjectType !== 'account' && !out.subjectId && out.command === 'create') throw usageError('resource-bound service credentials require --subject-id', { command: 'agentsam api-key' });
+  if (out.kind === 'service' && ['all', 'custom'].includes(out.permissions) && out.scopes.length === 0) throw usageError('service credentials require explicit --scope values; wildcard/all scopes are not permitted', { command: 'agentsam api-key' });
   if (!out.storeExplicit && out.command === 'create') out.store = out.activate ? 'keychain' : out.kind === 'service' ? 'none' : 'keychain';
   if (!out.storeExplicit && out.command === 'rotate') out.store = null;
   return out;
@@ -191,7 +192,7 @@ export async function runApiKey(argv = [], options = {}) {
       expiration: parsed.expires,
     }, parsed, options);
     const secret = response?.secret_once;
-    if (!secret) throw new Error('host_did_not_return_secret_once');
+    if (!secret) throw processError('host_did_not_return_secret_once', { command: 'agentsam api-key' });
 
     const storage = storeSecretLocally(secret, { ...options, store: parsed.store || 'keychain' });
     const activated = storage.storage !== 'none';
@@ -241,15 +242,18 @@ export async function runApiKey(argv = [], options = {}) {
         const prefix = String(row.prefix || '').replace(/…+$/, '');
         return local?.configured && local.value && prefix && local.value.startsWith(prefix);
       });
-      if (matches.length !== 1) throw new Error(matches.length ? 'active_local_credential_is_ambiguous; use --id' : 'no_active_local_credential_found; use --id');
+      if (matches.length !== 1) throw usageError(matches.length ? 'active_local_credential_is_ambiguous; use --id' : 'no_active_local_credential_found; use --id', { command: 'agentsam api-key' });
       target = matches[0];
     }
-    if (!target?.id) throw new Error(parsed.id ? 'credential_not_found_for_current_account' : 'api-key rotate requires --id <credential_id> or --active');
+    if (!target?.id) {
+      if (parsed.id) throw processError('credential_not_found_for_current_account', { command: 'agentsam api-key' });
+      throw usageError('api-key rotate requires --id <credential_id> or --active', { command: 'agentsam api-key' });
+    }
     const isService = target.kind === 'service' || target.authority_type === 'service' || String(target.prefix || '').startsWith('brk_');
     const store = parsed.store || (isService ? 'none' : 'keychain');
     const response = await requestStudio(`/api/vault/credentials/${encodeURIComponent(target.id)}/rotate`, 'POST', {}, parsed, options);
     const secret = response?.secret_once;
-    if (!secret) throw new Error('host_did_not_return_secret_once');
+    if (!secret) throw processError('host_did_not_return_secret_once', { command: 'agentsam api-key' });
     const storage = storeSecretLocally(secret, { ...options, store });
     const result = {
       ok: true,
@@ -265,10 +269,10 @@ export async function runApiKey(argv = [], options = {}) {
   }
 
   if (parsed.command === 'revoke') {
-    if (!parsed.id) throw new Error('api-key revoke requires --id <credential_id>');
+    if (!parsed.id) throw usageError('api-key revoke requires --id <credential_id>', { command: 'agentsam api-key' });
     const listed = await requestStudio('/api/vault/credentials', 'GET', undefined, parsed, options);
     const target = (listed?.credentials || []).find((row) => row.id === parsed.id);
-    if (!target) throw new Error('credential_not_found_for_current_account');
+    if (!target) throw processError('credential_not_found_for_current_account', { command: 'agentsam api-key' });
     const response = await requestStudio(`/api/vault/credentials/${encodeURIComponent(parsed.id)}`, 'DELETE', undefined, parsed, options);
     let localCredentialCleared = false;
     if (response?.ok) {
@@ -292,5 +296,5 @@ export async function runApiKey(argv = [], options = {}) {
     return result;
   }
 
-  throw new Error(`unknown api-key command: ${parsed.command}`);
+  throw usageError(`unknown api-key command: ${parsed.command}`, { command: 'agentsam api-key' });
 }

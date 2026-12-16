@@ -1,4 +1,4 @@
-import { studioRequest } from './studio-client.js';
+import { studioRequest } from '../remote-control/studio-client.js';
 
 const CANVAS = '/api/work/canvases';
 const SCENES = '/api/work/samsketch/scenes';

@@ -21,12 +21,13 @@ import {
   RUNTIME_PROFILE_ALIASES,
   preferredAgentsamdPath, installedAgentsamdPath,
 } from '../lib/setup/runtime.js';
-import { readMachineConfig, pairThisMachine, findMachineConnection } from '../lib/machine-connection.js';
+import { readMachineConfig, pairThisMachine, findMachineConnection } from '../remote-control/machine-connection.js';
 import { readAccountSession } from '../lib/account-session.js';
 import { resolveLocalStudioHostOrigin } from '../lib/app-authority.js';
-import { studioRequest } from '../lib/studio-client.js';
+import { studioRequest } from '../remote-control/studio-client.js';
 import { runRuntime, probeAgentsamd } from './runtime.js';
 import { getCliCommand } from '../cli/command-catalog.js';
+import { usageError, processError } from '../errors/index.js';
 
 function writeLine(write, value = '') {
   write(`${value}\n`);
@@ -34,7 +35,7 @@ function writeLine(write, value = '') {
 
 function catalogCommand(id, args = '') {
   const entry = getCliCommand(id);
-  if (!entry) throw new Error(`setup_next_command_not_catalogued: ${id}`);
+  if (!entry) throw processError(`setup_next_command_not_catalogued: ${id}`, { command: 'agentsam setup' });
   return `agentsam ${entry.id}${args ? ` ${args}` : ''}`;
 }
 
@@ -122,12 +123,12 @@ function parseRuntimeSetupArgs(argv = []) {
     else if (arg === '--endpoint-url' || arg === '--endpoint') parsed.endpointUrl = String(argv[++i] || '').trim();
     else if (['--list', '--json', '--yes', '-y', '--dry-run'].includes(arg)) { /* already captured */ }
     else if (arg === 'help' || arg === '--help' || arg === '-h') parsed.help = true;
-    else if (arg.startsWith('-')) throw new Error(`unexpected setup runtime argument: ${arg}`);
+    else if (arg.startsWith('-')) throw usageError(`unexpected setup runtime argument: ${arg}`, { command: 'agentsam setup' });
   }
-  if (!['local', 'remote', 'sandbox'].includes(parsed.lane)) throw new Error('runtime lane must be local, remote, or sandbox');
-  if (parsed.lane === 'sandbox' && parsed.substrate === 'host') throw new Error('Sandbox execution requires a container, VM, or sandbox substrate.');
-  if (!['host', 'vm', 'container', 'sandbox'].includes(parsed.substrate)) throw new Error('runtime substrate must be host, vm, container, or sandbox');
-  if (parsed.endpointUrl && !/^https:\/\//i.test(parsed.endpointUrl)) throw new Error('endpoint-url must be an externally reachable HTTPS URL');
+  if (!['local', 'remote', 'sandbox'].includes(parsed.lane)) throw usageError('runtime lane must be local, remote, or sandbox', { command: 'agentsam setup' });
+  if (parsed.lane === 'sandbox' && parsed.substrate === 'host') throw usageError('Sandbox execution requires a container, VM, or sandbox substrate.', { command: 'agentsam setup' });
+  if (!['host', 'vm', 'container', 'sandbox'].includes(parsed.substrate)) throw usageError('runtime substrate must be host, vm, container, or sandbox', { command: 'agentsam setup' });
+  if (parsed.endpointUrl && !/^https:\/\//i.test(parsed.endpointUrl)) throw usageError('endpoint-url must be an externally reachable HTTPS URL', { command: 'agentsam setup' });
   return parsed;
 }
 
@@ -218,8 +219,8 @@ export async function runSetupRuntime(argv = [], options = {}) {
   const session = readAccountSession({ env, home });
   const existingConfig = await readConfig(home, env);
   const hostOrigin = String(parsed.host || existingConfig?.server || session?.host_origin || resolveLocalStudioHostOrigin({ root: options.root }) || '').trim().replace(/\/+$/, '');
-  if (!hostOrigin) throw new Error('local_studio_host_required: use --host');
-  if (existingConfig?.server && new URL(existingConfig.server).origin !== new URL(hostOrigin).origin) throw new Error('machine_already_paired_to_different_installation');
+  if (!hostOrigin) throw usageError('local_studio_host_required: use --host', { command: 'agentsam setup', hint: 'Run agentsam setup runtime --host <https://your-installation>.' });
+  if (existingConfig?.server && new URL(existingConfig.server).origin !== new URL(hostOrigin).origin) throw processError('machine_already_paired_to_different_installation', { command: 'agentsam setup' });
   const request = (pathname, method = 'GET', body) => requestStudio(pathname, {
     method,
     ...(body !== undefined ? { body } : {}),
@@ -245,9 +246,9 @@ export async function runSetupRuntime(argv = [], options = {}) {
       const connectionId = machineConfig.connectionId || machineConfig.connection_id;
       const list = await request('/api/machines');
       machineRecord = findMachineConnection(list?.machines || [], connectionId);
-      if (parsed.instanceId && parsed.instanceId !== machineConfig.instanceId) throw new Error('This runtime is already paired to another machine. Use separate runtime state for a different pairing.');
-      if (parsed.runtimeName && machineRecord && machineRecord.runtimeName !== parsed.runtimeName) throw new Error('This state directory already belongs to a different runtime. Use a separate AGENTSAM_HOME.');
-      if (!machineRecord) throw new Error(`existing_machine_connection_not_owned:${connectionId}`);
+      if (parsed.instanceId && parsed.instanceId !== machineConfig.instanceId) throw usageError('This runtime is already paired to another machine. Use separate runtime state for a different pairing.', { command: 'agentsam setup' });
+      if (parsed.runtimeName && machineRecord && machineRecord.runtimeName !== parsed.runtimeName) throw usageError('This state directory already belongs to a different runtime. Use a separate AGENTSAM_HOME.', { command: 'agentsam setup' });
+      if (!machineRecord) throw processError(`existing_machine_connection_not_owned:${connectionId}`, { command: 'agentsam setup' });
       if (parsed.endpointUrl) {
         await request(`/api/machines/${encodeURIComponent(connectionId)}/tunnel`, 'PUT', {
           provider: 'manual',
@@ -265,9 +266,9 @@ export async function runSetupRuntime(argv = [], options = {}) {
         ...(parsed.runtimeName ? { runtimeName: parsed.runtimeName } : {}),
       });
       if (!created?.instanceId || !created?.connectionId || !created?.code) {
-        throw new Error('machine_registration_response_incomplete');
+        throw processError('machine_registration_response_incomplete', { command: 'agentsam setup' });
       }
-      if (parsed.runtimeName && created.runtimeName !== parsed.runtimeName) throw new Error('The selected AgentSam host does not support named runtime enrollment.');
+      if (parsed.runtimeName && created.runtimeName !== parsed.runtimeName) throw processError('The selected AgentSam host does not support named runtime enrollment.', { command: 'agentsam setup' });
 
       // Pairing rotates the local machine credential. Stop an already-running
       // daemon first so it cannot keep using the pre-enrollment token.
@@ -277,7 +278,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
         localProbe = stoppedProbe;
         if (stoppedProbe.ok) {
           try { await request(`/api/machines/${encodeURIComponent(created.connectionId)}`, 'DELETE'); } catch { /* best-effort cleanup of an unpaired record */ }
-          throw new Error('agentsamd_stop_incomplete: the existing daemon is still listening; no credential was replaced');
+          throw processError('agentsamd_stop_incomplete: the existing daemon is still listening; no credential was replaced', { command: 'agentsam setup' });
         }
         stoppedExisting = true;
       }
@@ -300,11 +301,11 @@ export async function runSetupRuntime(argv = [], options = {}) {
         let code = await runRuntimeImpl(['start'], { home, env, write: () => {} });
         if (code !== 0) code = await runRuntimeImpl(['install', '--yes'], { home, env, write });
         serviceResult = { status: code === 0 ? 'started_or_repaired' : 'failed', code };
-        if (code !== 0) throw new Error(`agentsamd_start_failed:${code}`);
+        if (code !== 0) throw processError(`agentsamd_start_failed:${code}`, { command: 'agentsam setup', nativeExitCode: code });
       } else {
         const code = await runRuntimeImpl(['install', '--yes'], { home, env, write });
         serviceResult = { status: code === 0 ? 'installed_and_started' : 'failed', code };
-        if (code !== 0) throw new Error(`agentsamd_install_failed:${code}`);
+        if (code !== 0) throw processError(`agentsamd_install_failed:${code}`, { command: 'agentsam setup', nativeExitCode: code });
       }
     } else {
       serviceResult = { status: 'reused_running' };
@@ -314,7 +315,7 @@ export async function runSetupRuntime(argv = [], options = {}) {
     const connectionId = machineConfig?.connectionId || machineConfig?.connection_id || created?.connectionId;
     const list = await request('/api/machines');
     machineRecord = findMachineConnection(list?.machines || [], connectionId) || machineRecord;
-    if (!machineRecord) throw new Error('machine_connection_not_visible_after_pairing');
+    if (!machineRecord) throw processError('machine_connection_not_visible_after_pairing', { command: 'agentsam setup' });
 
     const machine = sanitizeMachine(machineRecord);
     const remoteAccessReady = Boolean(machine.isActive && machine.endpointUrl);

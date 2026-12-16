@@ -87,7 +87,7 @@ export async function runDoctor(argv = [], options = {}) {
   // Machine pairing (local non-authoritative cache only; never a competing registry)
   let machineOk = false; let machineDetail = 'no local pairing cache'; let machineNext = 'Run: agentsam runtime connect';
   try {
-    const { readMachineConfig } = await import('../lib/machine-connection.js');
+    const { readMachineConfig } = await import('../remote-control/machine-connection.js');
     const cfg = readMachineConfig({ home, env });
     if (cfg?.connectionId || cfg?.instanceId) { machineOk = true; machineDetail = `paired cache: ${cfg.instanceId || '?'} / ${cfg.connectionId || '?'}`; machineNext = null; }
   } catch (e) { machineDetail = `pairing cache unreadable: ${e?.message || String(e)}`; }

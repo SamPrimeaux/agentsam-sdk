@@ -19,6 +19,7 @@ import {
   resolveBrowserSessionCredential,
 } from '../lib/account-session.js';
 import { isApiKey } from '../../packages/identity/src/contracts/auth-config.js';
+import { usageError } from '../errors/index.js';
 
 function clean(value) { return value == null ? '' : String(value).trim(); }
 function writeLine(write, value = '') { write(`${value}\n`); }
@@ -138,5 +139,5 @@ export async function runAuth(argv = [], options = {}) {
     return 0;
   }
 
-  throw new Error(`unknown auth action: ${sub} (try: agentsam auth status|inspect|login|logout)`);
+  throw usageError(`unknown auth action: ${sub} (try: agentsam auth status|inspect|login|logout)`, { command: 'agentsam auth' });
 }
