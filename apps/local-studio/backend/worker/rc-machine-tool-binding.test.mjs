@@ -40,8 +40,9 @@ function registeredTool(toolKey, overrides = {}) {
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) overrideConfig = parsed;
   } catch {}
   const isTerminal = tool.handler_key === 'terminal.execute';
+  const isFilesystem = ['filesystem.list', 'filesystem.read', 'filesystem.write', 'filesystem.patch', 'filesystem.mkdir', 'filesystem.rename'].includes(tool.handler_key);
   const mcpName = tool.tool_key.startsWith('agentsam.rc.fs.') ? tool.tool_key.replace('agentsam.', '') : undefined;
-  tool.handler_config = JSON.stringify({
+  tool.handler_config = JSON.stringify(isTerminal || isFilesystem ? {
     runtime_contract: 'agentsam.runtime.v1',
     execution_lane: 'local',
     connection_source: 'account_registry',
@@ -51,7 +52,7 @@ function registeredTool(toolKey, overrides = {}) {
     ...(mcpName ? { mcp_name: mcpName } : {}),
     ...overrideConfig,
     operation: tool.handler_key,
-  });
+  } : overrideConfig);
   return tool;
 }
 
@@ -169,7 +170,7 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
   };
   const createTerminalRuntimeHandlers = () => ({
     'terminal.execute': async ({ args, context }) => {
-      terminalCalls.push({ args, context });
+      terminalCalls.push({ handler: 'terminal.execute', args, context });
       return {
         job_id: args.job_id,
         connection_id: args.connection_id,
@@ -178,6 +179,18 @@ function harness({ tool, decision = { allowed: true, needsApproval: false }, job
         stderr: '',
         output_available: true,
       };
+    },
+    'terminal.machine.pair': async ({ args, context }) => {
+      terminalCalls.push({ handler: 'terminal.machine.pair', args, context });
+      return { instanceId: 'instance_new', connectionId: 'conn_new', code: 'one-time-pairing-code', expiresAt: 123456 };
+    },
+    'terminal.machine.update': async ({ args, context }) => {
+      terminalCalls.push({ handler: 'terminal.machine.update', args, context });
+      return { connectionId: args.connection_id, name: args.name, ok: true };
+    },
+    'terminal.output.get': async ({ args, context }) => {
+      terminalCalls.push({ handler: 'terminal.output.get', args, context });
+      return { id: args.job_id, output_available: true, stream: args.stream || 'stdout', offset: args.offset || 0, next_offset: 4, total_chars: 4, has_more: false, text: 'pwd\\n' };
     },
   });
   const binding = createRcMachineToolBinding(
@@ -280,14 +293,14 @@ test('terminal execution reuses the approved terminal_jobs row instead of creati
   const h = harness({ tool });
   const args = { command: 'pwd', cwd: '/tmp/agentsam-sdk', timeout_ms: 20000 };
   const first = await h.binding.execute({
-    accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.terminal.run', args,
+    accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'agentsam_terminal_local', args,
   });
   assert.equal(first.error, 'approval_required');
   assert.equal(h.approvalInput.approval_type, 'terminal');
 
   h.approvalStatus = 'approved';
   const result = await h.binding.execute({
-    accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'rc.terminal.run',
+    accountId, principal, connection, toolKey: tool.tool_key, mcpName: 'agentsam_terminal_local',
     args, approvalId: first.approval_id,
   });
 
@@ -319,6 +332,92 @@ test('read-only filesystem operation uses the registry and ledger without invent
   assert.equal(h.operations.length, 1);
   assert.equal(h.operations[0].operation, 'filesystem.list');
   assert.equal(h.executeCount, 1);
+});
+
+test('machine pairing uses the account-scoped approval ledger without inventing a terminal connection or job', async () => {
+  const tool = registeredTool('agentsam.rc.machine.pair', {
+    handler_key: 'terminal.machine.pair',
+    capability_key: 'terminal.manage',
+    required_capabilities: ['terminal.manage'],
+    requires_approval: 1,
+    requires_confirmation: 1,
+    risk_level: 'high',
+    handler_config: '{}',
+  });
+  const h = harness({ tool });
+  const args = { name: 'New Mac', execution_lane: 'local', substrate: 'host' };
+  const first = await h.binding.execute({
+    accountId, principal: { ...principal, scopes: [...principal.scopes, 'terminal.manage'] },
+    toolKey: tool.tool_key, mcpName: 'rc.machine.pair', args,
+  });
+
+  assert.equal(first.error, 'approval_required');
+  assert.equal(first.job_id, null);
+  assert.equal(h.approvalInput.approval_type, 'tool');
+  assert.equal(h.approvalInput.metadata.connection_id, null);
+  assert.equal(h.database.statements.some((entry) => entry.sql.includes('INSERT INTO terminal_jobs')), false);
+  assert.equal(h.terminalCalls.length, 0);
+
+  h.approvalStatus = 'approved';
+  const resumed = await h.binding.execute({
+    accountId, principal: { ...principal, scopes: [...principal.scopes, 'terminal.manage'] },
+    toolKey: tool.tool_key, mcpName: 'rc.machine.pair', args, approvalId: first.approval_id,
+  });
+
+  assert.equal(resumed.ok, true);
+  assert.equal(resumed.result.code, 'one-time-pairing-code', 'the one-time code is returned to the caller');
+  assert.equal(h.terminalCalls.length, 1);
+  assert.equal(h.terminalCalls[0].handler, 'terminal.machine.pair');
+  const receipt = h.database.statements.find((entry) => entry.sql.includes("UPDATE agentsam_execution_steps SET status='success'"));
+  assert.ok(receipt);
+  assert.equal(receipt.params[0].includes('one-time-pairing-code'), false, 'the one-time code is never persisted in the execution receipt');
+});
+
+test('terminal output retrieval is account-scoped, ledgered and does not require a machine connection', async () => {
+  const tool = registeredTool('agentsam_terminal_output_get', {
+    handler_key: 'terminal.output.get',
+    capability_key: 'terminal.read',
+    requires_approval: 0,
+    risk_level: 'low',
+    handler_config: JSON.stringify({ runtime_contract: 'agentsam.terminal-output.v1' }),
+  });
+  const h = harness({ tool });
+  const result = await h.binding.execute({
+    accountId, principal, toolKey: tool.tool_key, mcpName: 'agentsam_terminal_output_get',
+    args: { job_id: 'tjob_12345678', stream: 'stdout', offset: 0, limit: 12000 },
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(result.result.text, 'pwd\\n');
+  assert.equal(h.terminalCalls[0].handler, 'terminal.output.get');
+  assert.equal(h.terminalCalls[0].context.accountId, accountId);
+  assert.equal(h.terminalCalls[0].context.connectionId, null);
+  assert.equal(h.database.statements.some((entry) => entry.sql.includes('INSERT INTO terminal_jobs')), false);
+  const receipt = h.database.statements.find((entry) => entry.sql.includes("UPDATE agentsam_execution_steps SET status='success'"));
+  assert.ok(receipt);
+  assert.equal(receipt.params[0].includes('pwd\\n'), false, 'terminal output is not copied into the execution receipt');
+});
+
+test('machine management validates the registered connection in the account-scoped handler and supports inactive records', async () => {
+  const tool = registeredTool('agentsam.rc.machine.update', {
+    handler_key: 'terminal.machine.update',
+    capability_key: 'terminal.manage',
+    required_capabilities: ['terminal.manage'],
+    requires_approval: 1,
+    risk_level: 'medium',
+    handler_config: '{}',
+  });
+  const inactive = { ...connection, is_active: 0 };
+  const h = harness({ tool, runtimeConnection: inactive });
+  const result = await h.binding.execute({
+    accountId, principal: { ...principal, scopes: [...principal.scopes, 'terminal.manage'] },
+    toolKey: tool.tool_key, mcpName: 'rc.machine.update',
+    args: { connection_id: connection.id, name: 'Renamed Mac' },
+  });
+
+  assert.equal(result.error, 'approval_required');
+  assert.equal(h.approvalInput.metadata.connection_id, connection.id);
+  assert.equal(h.database.statements.some((entry) => entry.sql.includes('INSERT INTO terminal_jobs')), false);
 });
 
 test('a completed approved filesystem execution cannot be replayed', async () => {
