@@ -35,8 +35,12 @@ export function LocalStudioWorkPage({
     host.openMailConnections = () => {
       void navigate({ to: "/settings/integrations" as never });
     };
+    host.openEmailOperations = () => {
+      void navigate({ to: "/admin/operations" as never, search: { section: "email" } as never });
+    };
     return () => {
-      if (host.openMailConnections) host.openMailConnections = undefined;
+      host.openMailConnections = undefined;
+      host.openEmailOperations = undefined;
     };
   }, [host, navigate]);
 
