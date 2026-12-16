@@ -359,3 +359,23 @@ test('Artifacts library paginates large result sets and preserves container-resp
   assert.match(theme, /@container \(max-width:330px\)/);
   assert.match(theme, /agentsam-artifact-hub__create-card:focus-visible/);
 });
+
+
+test('Mail surface fits embedded Work containers and keeps overlays scoped to its workspace', () => {
+  const mail = readFileSync(new URL('../src/frontend/surfaces/MailSurface.tsx', import.meta.url), 'utf8');
+  const theme = readFileSync(new URL('../src/frontend/theme.css', import.meta.url), 'utf8');
+  const product = readFileSync(new URL('../src/frontend/WorkProduct.tsx', import.meta.url), 'utf8');
+  assert.match(mail, /className="agentsam-work-mail-surface" data-active-pane=\{activePane\}/);
+  assert.doesNotMatch(mail, /minWidth:\s*880/);
+  assert.doesNotMatch(mail, /position:\s*"fixed"/);
+  assert.match(mail, /agentsam-work-mail-mobile-toolbar/);
+  assert.match(mail, /Your inbox is clear/);
+  assert.match(mail, /The sender address can differ from the mailbox connected/);
+  assert.match(theme, /container-name:\s*aw-work-content/);
+  assert.match(theme, /@container aw-work-content \(max-width: 640px\)/);
+  assert.match(theme, /\.agentsam-work-mail-surface\[data-active-pane="reader"\]/);
+  assert.match(theme, /\.agentsam-work-mail-composer\s*\{[^}]*position:\s*absolute/s);
+  assert.match(theme, /\.agentsam-work-mail-connections\s*\{[^}]*position:\s*absolute/s);
+  assert.match(product, /loading=\{snapshotLoading && !loadError\}/);
+  assert.match(product, /data-surface=\{surface\}/);
+});

@@ -1,4 +1,4 @@
-import { Archive, Cloud, Inbox, MailPlus, Plus, Search, Send, Settings, Star, X } from "lucide-react";
+import { Archive, ChevronLeft, Cloud, Inbox, MailPlus, Plus, Search, Send, Settings, Star, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { WorkCloudflareEmailDomainDetail, WorkCloudflareEmailOverview, WorkCloudflareEmailSendingPreview, WorkMailAddress, WorkMailConnection, WorkMailMessage, WorkMailThread } from "../../contracts/index";
 import { CloudflareEmailManager } from "./CloudflareEmailManager";
@@ -8,6 +8,9 @@ export function MailSurface({
   addresses = [],
   connections = [],
   activeConnectionId,
+  loading = false,
+  error = null,
+  onRefresh,
   onSelectConnection,
   onConnectProvider,
   onDisconnectConnection,
@@ -31,6 +34,9 @@ export function MailSurface({
   addresses?: WorkMailAddress[];
   connections?: WorkMailConnection[];
   activeConnectionId?: string | null;
+  loading?: boolean;
+  error?: string | null;
+  onRefresh?: () => void | Promise<void>;
   onSelectConnection?: (connectionId: string) => void | Promise<void>;
   onConnectProvider?: (provider: string) => void | Promise<void>;
   onDisconnectConnection?: (connectionId: string) => void | Promise<void>;
@@ -53,6 +59,7 @@ export function MailSurface({
   const [folder, setFolder] = useState<"inbox" | "starred" | "sent" | "archived">("inbox");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState(messages[0]?.id || "");
+  const [activePane, setActivePane] = useState<"list" | "reader">("list");
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeTo, setComposeTo] = useState("");
   const [composeSubject, setComposeSubject] = useState("");
@@ -155,8 +162,8 @@ export function MailSurface({
   }
 
   return (
-    <div style={{ position: "relative", height: "100%", display: "grid", gridTemplateColumns: "190px minmax(280px, 0.9fr) minmax(340px, 1.1fr)", minWidth: 880 }}>
-      <aside style={{ borderRight: "1px solid var(--agentsam-work-border)", background: "var(--agentsam-work-panel-subtle)", padding: 12 }}>
+    <div className="agentsam-work-mail-surface" data-active-pane={activePane}>
+      <aside className="agentsam-work-mail-sidebar" style={{ borderRight: "1px solid var(--agentsam-work-border)", background: "var(--agentsam-work-panel-subtle)", padding: 12 }}>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 38px", gap: 8 }}>
           <button
             type="button"
@@ -205,7 +212,7 @@ export function MailSurface({
                   key={item.id}
                   type="button"
                   title={item.accountLabel || item.label}
-                  onClick={() => void onSelectConnection?.(item.id)}
+                  onClick={() => { setActivePane("list"); void onSelectConnection?.(item.id); }}
                   style={{
                     display: "flex",
                     alignItems: "center",
@@ -249,7 +256,7 @@ export function MailSurface({
             <button
               key={String(id)}
               type="button"
-              onClick={() => setFolder(id as typeof folder)}
+              onClick={() => { setFolder(id as typeof folder); setActivePane("list"); }}
               style={{
                 display: "flex",
                 alignItems: "center",
@@ -271,19 +278,64 @@ export function MailSurface({
         </div>
       </aside>
 
-      <section style={{ minWidth: 0, borderRight: "1px solid var(--agentsam-work-border)", overflow: "hidden", display: "flex", flexDirection: "column" }}>
+      <section className="agentsam-work-mail-list" style={{ minWidth: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+        <div className="agentsam-work-mail-mobile-toolbar">
+          {mailboxConnections.length ? (
+            <select
+              value={activeConnection?.id || ""}
+              aria-label="Mailbox"
+              disabled={!onSelectConnection}
+              onChange={(event) => { setActivePane("list"); if (event.target.value) void onSelectConnection?.(event.target.value); }}
+            >
+              <option value="">Choose mailbox</option>
+              {mailboxConnections.map((item) => <option key={item.id} value={item.id}>{item.label} · {item.accountLabel || "Account"}</option>)}
+            </select>
+          ) : (
+            <button type="button" className="agentsam-work-toolbar-button" onClick={() => void onConnectProvider?.("google_gmail")}>Connect mailbox</button>
+          )}
+          <select
+            value={folder}
+            aria-label="Mail folder"
+            onChange={(event) => { setFolder(event.target.value as typeof folder); setActivePane("list"); }}
+          >
+            <option value="inbox">Inbox</option>
+            <option value="starred">Starred</option>
+            <option value="sent">Sent</option>
+            <option value="archived">Archived</option>
+          </select>
+          <button type="button" className="agentsam-work-toolbar-button" aria-label="Mail connections" title="Connections" onClick={() => setConnectionsOpen((value) => !value)}>
+            <Settings size={15} />
+          </button>
+          <button type="button" className="agentsam-work-toolbar-button" aria-label="Compose message" title="Compose" disabled={!canSend} onClick={() => { setComposeThreadId(null); setComposeInReplyTo(null); setComposeOpen(true); }}>
+            <MailPlus size={15} />
+          </button>
+        </div>
         <div style={{ padding: 12, borderBottom: "1px solid var(--agentsam-work-border)" }}>
           <label className="agentsam-work-search">
             <Search size={15} />
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search mail" />
+            <input value={query} onChange={(event) => { setQuery(event.target.value); setActivePane("list"); }} placeholder="Search mail" />
           </label>
         </div>
-        <div style={{ minHeight: 0, flex: 1, overflowY: "auto" }}>
-          {visible.map((message) => (
+        <div className="agentsam-work-mail-list-body" style={{ minHeight: 0, flex: 1, overflowY: "auto" }}>
+          {loading ? (
+            <div className="agentsam-work-mail-empty-state" role="status">
+              <Inbox size={22} />
+              <strong>Loading your inbox</strong>
+              <span>Checking your connected mailboxes…</span>
+            </div>
+          ) : error ? (
+            <div className="agentsam-work-mail-empty-state" role="alert">
+              <Inbox size={22} />
+              <strong>Mail couldn’t load</strong>
+              <span>{error === "unauthorized" ? "Your session may need to be refreshed." : "We couldn’t load this mailbox. Try again."}</span>
+              {onRefresh ? <button type="button" className="agentsam-work-toolbar-button" onClick={() => void onRefresh()}>Retry</button> : null}
+            </div>
+          ) : visible.length ? (
+            visible.map((message) => (
             <button
               key={message.id}
               type="button"
-              onClick={() => setSelectedId(message.id)}
+              onClick={() => { setSelectedId(message.id); setActivePane("reader"); }}
               style={{
                 width: "100%",
                 display: "block",
@@ -304,11 +356,26 @@ export function MailSurface({
                 {message.preview}
               </div>
             </button>
-          ))}
+            ))
+          ) : (
+            <div className="agentsam-work-mail-empty-state">
+              <Inbox size={22} />
+              <strong>{query ? "No matching messages" : folder === "inbox" ? "Your inbox is clear" : `No ${folder} messages`}</strong>
+              <span>{query ? "Try a different search." : mailboxConnections.length ? "No messages are available in this folder yet." : "Connect a mailbox to bring your messages into Work."}</span>
+              {!mailboxConnections.length ? (
+                <button type="button" className="agentsam-work-toolbar-button" onClick={() => void onConnectProvider?.("google_gmail")}>Connect mailbox</button>
+              ) : onRefresh ? (
+                <button type="button" className="agentsam-work-toolbar-button" onClick={() => void onRefresh()}>Refresh inbox</button>
+              ) : null}
+            </div>
+          )}
         </div>
       </section>
 
-      <main style={{ minWidth: 0, overflowY: "auto", padding: 20 }}>
+      <main className="agentsam-work-mail-reader" style={{ minWidth: 0, overflowY: "auto" }}>
+        <button type="button" className="agentsam-work-mail-back" onClick={() => setActivePane("list")}>
+          <ChevronLeft size={15} /> Back to messages
+        </button>
         {selected ? (
           <>
             <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
@@ -379,28 +446,17 @@ export function MailSurface({
             </div>
           </>
         ) : (
-          <div className="agentsam-work-empty">Select a message</div>
+          <div className="agentsam-work-mail-reader-empty">
+            <Inbox size={24} />
+            <strong>{loading ? "Loading your inbox" : error ? "Mail is temporarily unavailable" : visible.length ? "Select a message" : "No messages to read"}</strong>
+            <span>{loading ? "Your messages are on their way." : error ? "Check your connection and retry." : visible.length ? "Choose a conversation from the list." : "When messages arrive, they’ll appear here."}</span>
+            {error && onRefresh ? <button type="button" className="agentsam-work-toolbar-button" onClick={() => void onRefresh()}>Retry</button> : null}
+          </div>
         )}
       </main>
 
       {connectionsOpen ? (
-        <div
-          role="dialog"
-          aria-label="Connections"
-          style={{
-            position: "absolute",
-            top: 12,
-            left: 198,
-            zIndex: 55,
-            width: 340,
-            maxHeight: "calc(100% - 24px)",
-            overflowY: "auto",
-            border: "1px solid var(--agentsam-work-border)",
-            borderRadius: 12,
-            background: "var(--agentsam-work-panel)",
-            boxShadow: "0 16px 44px color-mix(in srgb, var(--agentsam-work-text) 24%, transparent)",
-          }}
-        >
+        <div role="dialog" aria-label="Connections" className="agentsam-work-mail-connections">
           <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 14px", borderBottom: "1px solid var(--agentsam-work-border)" }}>
             <div style={{ minWidth: 0, flex: 1 }}>
               <div style={{ fontSize: 13, fontWeight: 650 }}>Connections</div>
@@ -500,26 +556,20 @@ export function MailSurface({
       ) : null}
 
       {composeOpen ? (
-        <div
-          style={{
-            position: "fixed",
-            right: 24,
-            bottom: 24,
-            zIndex: 60,
-            width: "min(520px, calc(100vw - 48px))",
-            border: "1px solid var(--agentsam-work-border)",
-            borderRadius: 14,
-            background: "var(--agentsam-work-panel)",
-            boxShadow: "0 16px 50px color-mix(in srgb, var(--agentsam-work-text) 20%, transparent)",
-            overflow: "hidden",
-          }}
-        >
+        <div className="agentsam-work-mail-composer">
           <div style={{ padding: "10px 14px", background: "var(--agentsam-work-panel-subtle)", fontSize: 12, fontWeight: 600 }}>New message</div>
           <div style={{ display: "grid", gap: 10, padding: 14 }}>
-            <select value={selectedAddressId} onChange={(event) => setSelectedAddressId(event.target.value)} disabled={!sendableAddresses.length}
-              aria-label="From address" style={{ border: "0", borderBottom: "1px solid var(--agentsam-work-border)", padding: 8, background: "transparent", color: "var(--agentsam-work-text)" }}>
-              {sendableAddresses.map((item) => <option key={item.id} value={item.id}>{item.displayName ? item.displayName + " · " : ""}{item.address}</option>)}
-            </select>
+            <label className="agentsam-work-mail-from">
+              <span>Send from</span>
+              <select value={selectedAddressId} onChange={(event) => setSelectedAddressId(event.target.value)} disabled={!sendableAddresses.length} aria-label="From address">
+                {sendableAddresses.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.displayName ? item.displayName + " · " : ""}{item.address}{item.provider ? " · " + (item.provider === "google_gmail" ? "Gmail" : item.provider === "cloudflare" ? "Cloudflare" : item.provider) : ""}
+                  </option>
+                ))}
+              </select>
+              <small>The sender address can differ from the mailbox connected for incoming mail.</small>
+            </label>
             <input value={composeTo} onChange={(event) => setComposeTo(event.target.value)} placeholder="To" style={{ border: "0", borderBottom: "1px solid var(--agentsam-work-border)", padding: 8, outline: 0 }} />
             <input value={composeSubject} onChange={(event) => setComposeSubject(event.target.value)} placeholder="Subject" style={{ border: "0", borderBottom: "1px solid var(--agentsam-work-border)", padding: 8, outline: 0 }} />
             <textarea value={composeBody} onChange={(event) => setComposeBody(event.target.value)} placeholder="Write a message…" rows={8} style={{ resize: "vertical", border: "0", outline: 0 }} />
