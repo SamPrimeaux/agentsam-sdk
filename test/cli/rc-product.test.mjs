@@ -40,7 +40,22 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
   const machineToolsFactory = machineTools === undefined ? ({ runtime }) => ({
     async execute({ accountId, connection, toolKey, args }) {
       let result;
-      if (['agentsam_terminal_local', 'agentsam_terminal_remote', 'agentsam_terminal_sandbox'].includes(toolKey)) {
+      if (toolKey === 'agentsam.rc.machines.list') {
+        const rows = await runtime.list({ accountId });
+        result = rows.filter((c) => (c.runtime_adapter || c.runtimeAdapter) === 'agentsamd').map((c) => ({
+          instanceId: c.instance_id,
+          name: c.name,
+          connections: [{
+            connectionId: c.id,
+            name: c.name,
+            runtimeAdapter: c.runtime_adapter || c.runtimeAdapter,
+            executionLane: c.lane,
+            isActive: Boolean(c.is_active),
+            isDefault: Boolean(c.is_default),
+            health: c.health_status,
+          }],
+        }));
+      } else if (['agentsam_terminal_local', 'agentsam_terminal_remote', 'agentsam_terminal_sandbox'].includes(toolKey)) {
         result = unwrapRuntimeResult(await runtime.execute({
           accountId,
           lane: connection.lane,
@@ -337,7 +352,7 @@ test('native execution: explicit connection runs on that connection with its own
   const { rc, calls } = await build();
   const t = await tokens(rc, 'openid terminal.read terminal.execute');
   const listed = await tool(rc, t.access_token, 'rc.machines.list', {});
-  const ids = listed.structuredContent.connections.map((c) => c.id).sort();
+  const ids = listed.structuredContent.machines.flatMap((machine) => machine.connections.map((c) => c.connectionId)).sort();
   assert.deepEqual(ids, ['conn_native', 'conn_other'], "RC lists only account-owned agentsamd connections");
 
   const run = await tool(rc, t.access_token, 'agentsam_terminal_local', { connection_id: 'conn_native', command: 'echo hello' });
