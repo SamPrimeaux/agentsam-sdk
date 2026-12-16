@@ -201,6 +201,16 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
     }));
 
     async function executeMachine({ mcpName, toolKey, connection_id, lane = null, requireExplicit = false, args, approval_id }) {
+      // Terminal lanes are selected by the shared runtime policy so supported
+      // agentsamd and provider-native targets can coexist without cross-lane fallback.
+      if (lane && !requireExplicit) {
+        return executeRegistered({
+          mcpName,
+          toolKey,
+          args: { ...args, ...(connection_id ? { connection_id } : {}) },
+          approval_id,
+        });
+      }
       const selected = await selectedMachine(connection_id, lane, requireExplicit);
       if (selected.error) return fail(selected.error, selected.details);
       return executeRegistered({
