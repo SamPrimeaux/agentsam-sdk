@@ -3,7 +3,8 @@ import { useState } from 'react';
 import { useWorkStore } from '@/lib/work/store';
 import type { ChatAttachmentReference } from '@/lib/content/chat-images';
 import { ConversationAttachmentCard } from '@/components/workbench/thread';
-import { ChevronRight, List, Paperclip, UserRound, Settings, Pencil, MessageSquare, LoaderCircle, Target } from 'lucide-react';
+import { List, Paperclip, UserRound, Settings, Pencil, MessageSquare, LoaderCircle, Target } from 'lucide-react';
+import { CompanionIdentityCards } from './CompanionIdentityCards';
 import { AgentProfileHero } from '@inneranimalmedia/agentsam-settings/frontend';
 import '@inneranimalmedia/agentsam-settings/frontend/styles.css';
 import { useCompanionSettings } from './CompanionContext';
@@ -114,12 +115,9 @@ export function CompanionStage() {
         {activeCompanion.personality.map(trait => <li key={trait}>{trait}</li>)}
       </ul> : null}
     </section>
-    <section className="agentsam-companion-details" aria-label="Companion appearance">
-      <button type="button" className="agentsam-companion-change" aria-expanded={choosing}
-        disabled={loading || saving} onClick={() => setChoosing(value => !value)}>
-        <span>Change companion</span><ChevronRight size={16} aria-hidden="true" />
-      </button>
-      {choosing && <div className="agent-companion-picker agentsam-companion-picker">
+    <section className="agentsam-companion-details" aria-label="SOUL and MEMORY">
+      <CompanionIdentityCards />
+      {choosing && <div className="agent-companion-picker agentsam-companion-picker" aria-label="Change companion">
         {choices.map(profile => <button type="button" key={profile.id} disabled={saving || loading}
           aria-pressed={profile.id === settings.activeId} onClick={() => {
             if (profile.id === settings.activeId) return;
