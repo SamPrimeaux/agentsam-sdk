@@ -153,10 +153,15 @@ export async function checkMcpHealth(env, accountId, pluginId, fetcher = fetch, 
         status = 'degraded';
         code = 'rc_tool_catalog_mismatch';
       } else {
-        const result = await callRemoteMcpTool(installed.endpoint_url, grant.resource, grant.token, 'rc.machines.list', {},
-          (url, options) => fetchPluginResource(env, url, options, fetcher));
-        if (!Array.isArray(result?.connections)) fail('rc_machine_list_probe_invalid');
-        executionVerified = true;
+        try {
+          const result = await callRemoteMcpTool(installed.endpoint_url, grant.resource, grant.token, 'rc.machines.list', {},
+            (url, options) => fetchPluginResource(env, url, options, fetcher));
+          if (!Array.isArray(result?.connections)) fail('rc_machine_list_probe_invalid');
+          executionVerified = true;
+        } catch (probeError) {
+          status = 'degraded';
+          code = String(probeError?.code || probeError?.message || 'rc_machine_list_probe_failed').slice(0, 120);
+        }
       }
     }
   } catch (error) {
