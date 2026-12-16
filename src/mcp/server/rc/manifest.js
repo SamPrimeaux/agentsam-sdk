@@ -14,7 +14,8 @@ const readOnly = Object.freeze({ readOnlyHint: true, idempotentHint: true, openW
 const write = Object.freeze({ readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true });
 
 /**
- * The public catalog mirrors the 17 account-owned agentsam-rc registry tools.
+ * The public catalog mirrors the 17 account-owned agentsam-rc registry tools,
+ * plus the legacy explicit-connection terminal name for existing MCP clients.
  * The health probe is the authenticated read-only machine-list operation; it is
  * deliberately not a customer-facing tool of its own.
  */
@@ -128,6 +129,13 @@ export const RC_TOOLS = Object.freeze([
     name: 'agentsam_terminal_remote',
     title: 'Terminal Remote',
     description: 'Run a command on the account-selected remote AgentSam machine. An optional connection_id selects a specific account-owned remote connection.',
+    required_scopes: [RC_SCOPES.terminalExecute],
+    annotations: write,
+  },
+  {
+    name: 'rc.terminal.run',
+    title: 'Run command on selected machine (compatibility)',
+    description: 'Run a command on the explicit account-owned connection_id. Delegates to the same registered local, remote or sandbox terminal tool as the current lane-specific interface.',
     required_scopes: [RC_SCOPES.terminalExecute],
     annotations: write,
   },

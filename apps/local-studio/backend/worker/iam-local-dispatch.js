@@ -13,7 +13,7 @@ export async function runIamLocal(env, { accountId, actorId, connectionId, insta
     const receipt = await makeBinding(env, runtime).execute({
       accountId, connectionId, approvalId,
       principal: { account_id: accountId, sub: actorId, client_id: 'inneranimalmedia-mcp-server:' + actorId },
-      toolKey: 'agentsam_terminal_local', mcpName: 'rc.terminal.run',
+      toolKey: 'agentsam_terminal_local', mcpName: 'agentsam_terminal_local',
       args: { command, cwd, timeout_ms: timeoutMs },
     });
     if (!receipt.ok) return receipt;

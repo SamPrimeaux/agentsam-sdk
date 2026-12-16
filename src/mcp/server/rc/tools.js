@@ -78,7 +78,7 @@ function resultToMcp(result, targetConnectionId = null) {
 }
 
 /**
- * Registers the 17 public RC tools. Every write and machine-management operation
+ * Registers the public RC tools and the legacy terminal compatibility name. Every write and machine-management operation
  * delegates to the same host registry, account policy, approval queue and ledger.
  */
 export function createRcToolRegistrar({ runtime, machineTools = null }) {
@@ -264,6 +264,39 @@ export function createRcToolRegistrar({ runtime, machineTools = null }) {
       args: { command, cwd: cwd || '', timeout_ms: boundedTimeoutMs(timeout_ms) },
       approval_id,
     }));
+
+    // Older MCP clients can retain the original public name across deployments.
+    // Resolve the explicit account-owned target first, then use the same registry
+    // key, scope, request hash, approval, ledger and execution handler as its lane.
+    // This is not an alternate tool registration in the database.
+    registerAuthorizedTool(server, manifest, principal, 'rc.terminal.run', {
+      connection_id: connectionId,
+      command: z.string().min(1).max(20000),
+      cwd: z.string().max(4096).optional(),
+      timeout_ms: z.number().int().positive().optional(),
+      approval_id: approvalId,
+    }, async ({ connection_id, command, cwd, timeout_ms, approval_id }) => {
+      if (!account()) return fail('account_required');
+      try {
+        const rows = await runtime.list({ accountId: account() });
+        const target = rows.find(row => row.id === connection_id);
+        if (!target) return fail('runtime_connection_not_found', { connection_id });
+        const lane = target.lane || target.execution_lane;
+        if (!['local', 'remote', 'sandbox'].includes(lane)) return fail('runtime_lane_unresolved', { connection_id });
+        const canonical = 'agentsam_terminal_' + lane;
+        // The binding revalidates target ownership, eligibility and policy before
+        // execution. A legacy call cannot select a default or another connection.
+        return executeRegistered({
+          mcpName: canonical,
+          toolKey: canonical,
+          target: { ...target, lane },
+          args: { connection_id, command, cwd: cwd || '', timeout_ms: boundedTimeoutMs(timeout_ms) },
+          approval_id,
+        });
+      } catch (error) {
+        return fail(error?.code || 'runtime_list_failed');
+      }
+    });
 
     registerAuthorizedTool(server, manifest, principal, 'agentsam_terminal_output_get', {
       job_id: z.string().min(12),

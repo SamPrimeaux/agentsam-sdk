@@ -222,7 +222,7 @@ test('discovery is served and CIMD is not advertised without a secure fetch tran
   assert.equal((await (await req(withCimd.rc, '/.well-known/oauth-authorization-server')).json()).client_id_metadata_document_supported, true);
 });
 
-test('the authenticated RC catalog exposes exactly the 17 intended tools and scopes machine management separately', async () => {
+test('the authenticated RC catalog exposes canonical tools and the legacy terminal alias with separate management scopes', async () => {
   const { rc } = await build();
   const t = await tokens(rc, 'openid terminal.read terminal.execute terminal.manage file.read file.write');
   const listed = await rpcResult(rc, t.access_token, 'tools/list', {});
@@ -245,11 +245,12 @@ test('the authenticated RC catalog exposes exactly the 17 intended tools and sco
     'agentsam_terminal_local',
     'agentsam_terminal_remote',
     'agentsam_terminal_output_get',
+    'rc.terminal.run',
   ].sort();
   assert.deepEqual(names, expected);
-  assert.equal(names.length, 17);
+  assert.equal(names.length, 18);
   const health = await (await req(rc, '/health')).json();
-  assert.equal(health.tool_count, 17);
+  assert.equal(health.tool_count, 18);
 
   const readOnly = await tokens(rc, 'openid terminal.read');
   const denied = await tool(rc, readOnly.access_token, 'rc.machine.pair', {
@@ -501,4 +502,25 @@ test('RC rejects a machine receipt from a connection other than the selected one
   const t = await tokens(rc, 'openid terminal.read terminal.execute');
   const run = await tool(rc, t.access_token, 'agentsam_terminal_local', { connection_id: 'conn_native', command: 'pwd' });
   assert.equal(run.structuredContent.error, 'runtime_connection_mismatch');
+});
+
+test('legacy terminal calls reach the canonical registered lane and exact authorized machine', async () => {
+  const { rc, calls } = await build();
+  const token = await tokens(rc, 'openid terminal.read terminal.execute');
+  const result = await tool(rc, token.access_token, 'rc.terminal.run', {
+    connection_id: 'conn_native', command: 'echo hello',
+  });
+  assert.equal(result.structuredContent.tool_key, 'agentsam_terminal_local');
+  assert.equal(result.structuredContent.connection_id, 'conn_native');
+  assert.equal(result.structuredContent.stdout, 'hello\n');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://daemon.example.test/v1/exec');
+  for (const connection_id of ['conn_b', 'conn_missing']) {
+    const denied = await tool(rc, token.access_token, 'rc.terminal.run', { connection_id, command: 'pwd' });
+    assert.equal(denied.structuredContent.error, 'runtime_connection_not_found');
+  }
+  const read = await tokens(rc, 'openid terminal.read');
+  const denied = await tool(rc, read.access_token, 'rc.terminal.run', { connection_id: 'conn_native', command: 'pwd' });
+  assert.equal(denied.structuredContent.error, 'insufficient_scope');
+  assert.equal(calls.length, 1);
 });

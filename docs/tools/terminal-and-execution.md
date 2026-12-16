@@ -28,11 +28,11 @@ See [AgentSam Remote Control](../agentsam-remote-control/README.md) for the devi
 
 ## Hosted AgentSam Remote Control catalog
 
-The hosted RC MCP surface mirrors the account-owned 17-tool registry:
+The hosted RC MCP surface mirrors the account-owned 17-tool registry, plus the callable `rc.terminal.run` compatibility name for older clients. The compatibility call requires an explicit connection and the same `terminal.execute` scope; it delegates to the existing registered lane tool without another policy or execution record:
 
 - **Machine lifecycle and discovery (7):** list, pair, update, rotate credentials, revoke credentials, remove, configure tunnel.
 - **Filesystem (6):** list directory, read, write, edit, create directory, move/rename.
 - **Terminal execution (3):** local, remote and sandbox lanes.
 - **Output retrieval (1):** bounded, account-scoped stdout/stderr retrieval.
 
-The health check is green only when the authenticated MCP catalog matches all 17 expected tools, the OAuth grant contains every scope required by that catalog, and a safe read-only machine-list probe succeeds. It does not execute write tools as a health check. Terminal output remains encrypted and account-scoped under the configured retention policy.
+The health check is green only when the authenticated MCP catalog matches all 18 public names (17 canonical registry tools plus the terminal compatibility name), the OAuth grant contains every scope required by that catalog, and a safe read-only machine-list probe succeeds. It does not execute write tools as a health check. Terminal output remains encrypted and account-scoped under the configured retention policy.
