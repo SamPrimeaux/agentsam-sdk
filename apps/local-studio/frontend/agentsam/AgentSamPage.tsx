@@ -1,3 +1,4 @@
+import { useCompanionMotion } from './CompanionMotion';
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ConversationAttachmentCard } from "@/components/workbench/thread";
 import type { ChatAttachmentReference } from "@/lib/content/chat-images";
@@ -142,6 +143,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
   const [findChatOpen, setFindChatOpen] = useState(false);
   const [showChatFiles, setShowChatFiles] = useState(false);
   const [findChatQuery, setFindChatQuery] = useState('');
+  const motion = useCompanionMotion();
   const chat = state.chats.find((item) => item.id === (conversationId ?? state.activeChatId));
   const [threadHistory, setThreadHistory] = useState({ index: visitedThreads.index, total: visitedThreads.ids.length });
   useEffect(() => {
@@ -261,7 +263,7 @@ export function AgentSamPage({ conversationId }: { conversationId?: string }) {
         state.openSideTab('companion');
       }
     }}>
-    <CompanionPortrait key={companion.id} companion={companion} state={streaming ? 'working' : 'idle'} animate />
+    <CompanionPortrait key={companion.id} companion={companion} state={motion && motion.surface === chat?.id ? motion.state : streaming ? 'working' : 'idle'} animate />
     <span className="agentsam-active-companion-name">{companion.name}</span>
   </button> : null;
   const leadComposerDetached = workFocused || mobileWorkOpen ;

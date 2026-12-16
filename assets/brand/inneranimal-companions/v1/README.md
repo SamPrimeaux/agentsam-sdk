@@ -42,7 +42,13 @@ Run `python3 scripts/publish-companion-kingdom.py` to create a **local dry-run**
 
 - Four-question **Discover Your InnerAnimal** quiz selects from the existing selectable family and persists the match in the existing account preferences JSON.
 - **Geaux → Bella** handoff provides a strategy-to-execution duo transition.
-- Optional second-companion desktop status buddy consumes the `agentsam:companion:status` event contract. The shell currently emits work-started and runtime-idle; test-pass, syntax-warning, and blocked signals are defined for the test runner/language-server producers but are not yet connected.
+- Chat, Side Stage, the status buddy and desktop pet share one subscription to the active thread’s runtime scene. The existing `agentsam:companion:status` event accepts explicit signals such as tests-passed. Completing a turn does not imply tests passed.
+
+## Workstations
+
+The staging script reads each runtime companion’s highest numbered workstation manifest. Run `node apps/local-studio/scripts/stage-inneranimal-companions.mjs` and commit the regenerated index with manifest changes. Optional clip field `reactsTo` assigns a runtime state to a named animation. Engineer keeps the original dam for working and uses bridge-collapse for error. Account overrides take precedence.
+
+For workstation-only releases use `python3 scripts/publish-companion-kingdom.py --workstations-only` for a local plan. Add `--publish` with signed-in Wrangler to merge the live archive, verify SHA-256 over public HTTPS and update the pointer last. The kingdom index exposes URL-resolved manifests under `workstations`. Use `--refresh-workstations` with both flags when reapplying cache headers.
 - Milestone unlock definitions are catalogued, but verified GitHub/runtime metrics and unlock persistence are not yet wired. Habitat collection keys and `included` / `collectible` access modes are metadata only; checkout and entitlement enforcement are not wired.
 - Agency/B2B companion briefs reuse the existing custom companion creation path and add brand/commission context.
 

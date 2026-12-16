@@ -810,7 +810,7 @@ export const useWorkStore = create<WorkState>()(
             localStudioRuntimeVisuals.completeAgentTurn(visualOperationId, item.targetId);
           } catch (err) {
             if ((err as Error).name === "AbortError") {
-              localStudioRuntimeVisuals.completeAgentTurn(visualOperationId, item.targetId);
+              localStudioRuntimeVisuals.cancelAgentTurn(visualOperationId, item.targetId);
               continue;
             }
             const message = err instanceof Error ? err.message : "The studio model could not reply.";
@@ -1633,7 +1633,7 @@ export const useWorkStore = create<WorkState>()(
                 : [...s.pausedQueueTargets, targetId],
             }));
           } else {
-            localStudioRuntimeVisuals.completeAgentTurn(visualOperationId, targetId);
+            localStudioRuntimeVisuals.cancelAgentTurn(visualOperationId, targetId);
           }
         } finally {
           aborts.delete(targetId);

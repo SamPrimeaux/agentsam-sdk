@@ -175,6 +175,7 @@ function builtIn(
     for (const [key, clip] of Object.entries(workstation.states)) {
       const src = directory + '/' + clip.src;
       states[key] = src;
+      if (clip.reactsTo) states[clip.reactsTo] = src;
       const core = gallery.get(key);
       gallery.set(key, {
         id: key, src, label: clip.label || core?.label || key.replaceAll('-', ' '),
