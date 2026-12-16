@@ -19,7 +19,7 @@ describe('loopback OAuth callback', () => {
       );
       assert.equal(res.status, 200);
       const html = await res.text();
-      assert.match(html, /Authentication complete/);
+      assert.match(html, /Authorization response received/);
       const callback = await wait;
       assert.equal(callback.code, 'auth_code_xyz');
       assert.equal(callback.state, state);
