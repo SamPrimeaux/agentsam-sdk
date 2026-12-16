@@ -229,7 +229,8 @@ export async function updateCmsNavigationMenu(db, site, menuId, input = {}) {
   try { menu = normalizeMenuPayload(input, current); }
   catch (error) { return { ok: false, status: 400, error: error.message || "invalid_navigation_menu" }; }
   menu.id = current.id;
-  const now = new Date().toISOString();
+  const nextTimestamp = Math.max(Date.now(), Date.parse(expectedUpdatedAt) + 1);
+  const now = new Date(nextTimestamp).toISOString();
   const values = {
     handle: menu.handle, title: menu.title, items_json: JSON.stringify(menu.items),
     status: menu.status, metadata_json: JSON.stringify(menu.metadata), updated_at: now,
