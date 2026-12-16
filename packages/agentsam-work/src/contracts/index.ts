@@ -231,6 +231,77 @@ export type WorkMailAddress = {
   agentId?: string | null;
 };
 
+
+export type WorkCloudflareEmailDomain = {
+  zoneId: string;
+  domain: string;
+  mxState: "cloudflare" | "external" | "none" | "unknown";
+  mxRecords: string[];
+  canSend: boolean;
+  canReceive: boolean;
+  verificationStatus: string;
+};
+
+export type WorkCloudflareEmailOverview = {
+  connection: {
+    status: "connected" | "needs_scope" | "disconnected";
+    accountId?: string;
+    accountLabel?: string;
+    missingScopes: string[];
+    capabilities?: string[];
+  };
+  domains: WorkCloudflareEmailDomain[];
+};
+
+export type WorkCloudflareEmailDestination = {
+  id: string;
+  email: string;
+  verified: boolean;
+  created?: string | null;
+};
+
+export type WorkCloudflareEmailRule = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  source: string;
+  priority: number;
+  matcher?: { type?: string; field?: string; value?: string } | null;
+  action?: { type?: "forward" | "worker" | "drop"; value?: string[] } | null;
+};
+
+export type WorkCloudflareEmailDnsIssue = {
+  code: string;
+  message?: string;
+  existing?: { name?: string; type?: string; content?: string; priority?: number };
+  missing?: { name?: string; type?: string; content?: string; priority?: number };
+  multiple?: Array<{ name?: string; type?: string; content?: string; priority?: number }>;
+};
+
+export type WorkCloudflareEmailSendingPreview = {
+  records: Array<{ name?: string; type?: string; content?: string; priority?: number; ttl?: number }>;
+  errors: WorkCloudflareEmailDnsIssue[];
+};
+
+export type WorkCloudflareEmailDomainDetail = {
+  domain: {
+    zoneId: string;
+    domain: string;
+    domainId?: string | null;
+    providerId?: string | null;
+    canSend?: boolean;
+    canReceive?: boolean;
+    verificationStatus?: string;
+  };
+  routing: { enabled: boolean; status: string; supportSubaddress: boolean };
+  mx: { state: "cloudflare" | "external" | "none" | "unknown"; records: string[] };
+  bounceMxRecords: string[];
+  sending: { enabled: boolean; name: string; dkimSelector?: string; returnPathDomain?: string; previewEnabled?: boolean };
+  sendingDomains: Array<{ name: string; enabled: boolean; dkimSelector?: string; returnPathDomain?: string; previewEnabled?: boolean }>;
+  rules: WorkCloudflareEmailRule[];
+  destinations: WorkCloudflareEmailDestination[];
+};
+
 export type WorkMailAttachment = {
   id: string;
   filename: string;
@@ -478,6 +549,16 @@ export interface WorkHost {
   getMailThread?(threadId: string): Promise<WorkMailThread>;
   selectMailConnection?(connectionId: string): Promise<void> | void;
   openMailConnections?(): Promise<void> | void;
+  getCloudflareEmailOverview?(): Promise<WorkCloudflareEmailOverview>;
+  getCloudflareEmailDomain?(zoneId: string): Promise<WorkCloudflareEmailDomainDetail>;
+  syncCloudflareEmailDomain?(zoneId: string): Promise<WorkCloudflareEmailDomainDetail>;
+  enableCloudflareEmailRouting?(zoneId: string): Promise<WorkCloudflareEmailDomainDetail>;
+  previewCloudflareEmailSending?(zoneId: string, name?: string): Promise<WorkCloudflareEmailSendingPreview>;
+  enableCloudflareEmailSending?(zoneId: string, name?: string): Promise<void>;
+  createCloudflareEmailDestination?(email: string): Promise<void>;
+  createCloudflareEmailRule?(zoneId: string, input: { localPart: string; action: "forward" | "worker" | "drop"; destination?: string }): Promise<void>;
+  updateCloudflareEmailRule?(zoneId: string, ruleId: string, enabled: boolean): Promise<void>;
+  deleteCloudflareEmailRule?(zoneId: string, ruleId: string): Promise<void>;
 }
 
 export type WorkNavigate = (href: string) => void;
