@@ -298,7 +298,7 @@ export function WorkProduct({
       {snapshot.source === "local" && presentation !== "embedded" ? (
         <div className="aw-pill" style={{ margin: "10px 16px 0" }} data-tone="accent">Local workspace on this device</div>
       ) : null}
-      <div className="aw-work-content-layout" data-ticket-open={openTicket ? "true" : "false"}>
+      <div className="aw-work-content-layout" data-surface={surface} data-ticket-open={openTicket ? "true" : "false"}>
         <div className="aw-work-content-primary">
       {surface === "calendar" ? (
         <CalendarSurface
@@ -354,6 +354,9 @@ export function WorkProduct({
           addresses={snapshot.mailAddresses || []}
           connections={snapshot.mailConnections || []}
           activeConnectionId={snapshot.activeMailConnectionId}
+          loading={snapshotLoading && !loadError}
+          error={loadError}
+          onRefresh={async () => { await refreshSnapshot(); }}
           onSelectConnection={
             host.selectMailConnection
               ? async (connectionId) => {
