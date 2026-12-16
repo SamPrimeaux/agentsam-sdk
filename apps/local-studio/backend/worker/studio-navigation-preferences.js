@@ -145,7 +145,7 @@ export function applyNavigationOverrides(base, overrides) {
   return {
     ...base,
     ...Object.fromEntries(GROUPS.map(section => [section, mapGroup(base[section], section)])),
-    source: 'account-navigation-overrides',
+    source: 'cms-navigation-menus',
   };
 }
 
