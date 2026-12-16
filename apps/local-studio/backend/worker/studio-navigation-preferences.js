@@ -297,7 +297,7 @@ async function ensurePlatformNavigationSite(env, accountId) {
     ...settings,
     system: { ...system, kind: 'platform_application', surface: 'application', owner: 'agentsam' },
   };
-  if (JSON.stringify(settings) !== JSON.stringify(nextSettings)) {
+  if (system.kind !== 'platform_application' || system.surface !== 'application' || system.owner !== 'agentsam') {
     await env.DB.prepare(`
       UPDATE cms_sites SET settings_json = ?, updated_at = datetime('now')
        WHERE id = ? AND account_id = ?
