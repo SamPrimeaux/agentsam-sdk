@@ -48,6 +48,19 @@ function writeStoredMailConnectionId(value: string): void {
   }
 }
 
+async function cloudflareEmailApi<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+  const response = await fetch("/api/mail/cloudflare" + path, {
+    method,
+    credentials: "same-origin",
+    cache: "no-store",
+    headers: body !== undefined ? { "content-type": "application/json" } : undefined,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+  const payload = await response.json().catch(() => ({})) as { error?: string } & T;
+  if (!response.ok) throw new Error(payload.error || "cloudflare_email_request_failed");
+  return payload as T;
+}
+
 export function readStoredNavCollapsed(): boolean {
   if (typeof window === "undefined") return false;
   try {
@@ -194,7 +207,7 @@ function createDesktopWorkHost(): WorkHost {
         const returnTo = encodeURIComponent(cloudflareConnectionReturnUrl());
         const path =
           "/api/connections/cloudflare/start" +
-          "?capabilities=cloudflare.email.sending,cloudflare.email.routing,cloudflare.email.security" +
+          "?capabilities=cloudflare.email.routing,cloudflare.email.sending" +
           "&return_to=" + returnTo +
           "&format=json";
         const payload = await json<{ authorize_url: string }>(await connectionRequest(path));
@@ -216,6 +229,40 @@ function createDesktopWorkHost(): WorkHost {
       if (!connectionId || readStoredMailConnectionId() === connectionId) {
         writeStoredMailConnectionId("");
       }
+    },
+    async getCloudflareEmailOverview() {
+      return cloudflareEmailApi<import("@inneranimalmedia/agentsam-work/contracts").WorkCloudflareEmailOverview>("/domains");
+    },
+    async getCloudflareEmailDomain(zoneId) {
+      const result = await cloudflareEmailApi<{ detail: import("@inneranimalmedia/agentsam-work/contracts").WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId));
+      return result.detail;
+    },
+    async syncCloudflareEmailDomain(zoneId) {
+      const result = await cloudflareEmailApi<{ detail: import("@inneranimalmedia/agentsam-work/contracts").WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId) + "/sync", "POST", {});
+      return result.detail;
+    },
+    async enableCloudflareEmailRouting(zoneId) {
+      const result = await cloudflareEmailApi<{ detail: import("@inneranimalmedia/agentsam-work/contracts").WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId) + "/routing/enable", "POST", {});
+      return result.detail;
+    },
+    async previewCloudflareEmailSending(zoneId, name) {
+      const result = await cloudflareEmailApi<{ preview: import("@inneranimalmedia/agentsam-work/contracts").WorkCloudflareEmailSendingPreview }>("/domains/" + encodeURIComponent(zoneId) + "/sending/preview", "POST", { ...(name ? { name } : {}) });
+      return result.preview;
+    },
+    async enableCloudflareEmailSending(zoneId, name) {
+      await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/sending", "POST", { ...(name ? { name } : {}) });
+    },
+    async createCloudflareEmailDestination(email) {
+      await cloudflareEmailApi("/destinations", "POST", { email });
+    },
+    async createCloudflareEmailRule(zoneId, input) {
+      await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules", "POST", input);
+    },
+    async updateCloudflareEmailRule(zoneId, ruleId, enabled) {
+      await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), "PATCH", { enabled });
+    },
+    async deleteCloudflareEmailRule(zoneId, ruleId) {
+      await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), "DELETE");
     },
     async selectMailConnection(connectionId) {
       await json(await request("/api/mail/addresses", "POST", { connectionId }));
@@ -448,8 +495,8 @@ export function sharedLiveWorkHost(): WorkHost {
       async connectMail(provider = "google_gmail") {
         if (provider === "cloudflare") {
           const params = new URLSearchParams({
-            capabilities: "cloudflare.email.sending,cloudflare.email.routing,cloudflare.email.security",
-            return_to: "/mail",
+            capabilities: "cloudflare.email.routing,cloudflare.email.sending",
+            return_to: "/mail?cloudflare_email=1",
           });
           window.location.assign("/api/connections/cloudflare/start?" + params.toString());
           return;
@@ -464,6 +511,40 @@ export function sharedLiveWorkHost(): WorkHost {
         const payload = await response.json().catch(() => ({})) as { authorize_url?: string; error?: string };
         if (!response.ok || !payload.authorize_url) throw new Error(payload.error || "gmail_oauth_start_failed");
         window.location.assign(payload.authorize_url);
+      },
+      async getCloudflareEmailOverview() {
+        return cloudflareEmailApi<import("@inneranimalmedia/agentsam-work/contracts").WorkCloudflareEmailOverview>("/domains");
+      },
+      async getCloudflareEmailDomain(zoneId) {
+        const result = await cloudflareEmailApi<{ detail: import("@inneranimalmedia/agentsam-work/contracts").WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId));
+        return result.detail;
+      },
+      async syncCloudflareEmailDomain(zoneId) {
+        const result = await cloudflareEmailApi<{ detail: import("@inneranimalmedia/agentsam-work/contracts").WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId) + "/sync", "POST", {});
+        return result.detail;
+      },
+      async enableCloudflareEmailRouting(zoneId) {
+        const result = await cloudflareEmailApi<{ detail: import("@inneranimalmedia/agentsam-work/contracts").WorkCloudflareEmailDomainDetail }>("/domains/" + encodeURIComponent(zoneId) + "/routing/enable", "POST", {});
+        return result.detail;
+      },
+      async previewCloudflareEmailSending(zoneId, name) {
+        const result = await cloudflareEmailApi<{ preview: import("@inneranimalmedia/agentsam-work/contracts").WorkCloudflareEmailSendingPreview }>("/domains/" + encodeURIComponent(zoneId) + "/sending/preview", "POST", { ...(name ? { name } : {}) });
+        return result.preview;
+      },
+      async enableCloudflareEmailSending(zoneId, name) {
+        await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/sending", "POST", { ...(name ? { name } : {}) });
+      },
+      async createCloudflareEmailDestination(email) {
+        await cloudflareEmailApi("/destinations", "POST", { email });
+      },
+      async createCloudflareEmailRule(zoneId, input) {
+        await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules", "POST", input);
+      },
+      async updateCloudflareEmailRule(zoneId, ruleId, enabled) {
+        await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), "PATCH", { enabled });
+      },
+      async deleteCloudflareEmailRule(zoneId, ruleId) {
+        await cloudflareEmailApi("/domains/" + encodeURIComponent(zoneId) + "/rules/" + encodeURIComponent(ruleId), "DELETE");
       },
       async disconnectMail(connectionId) {
         const response = await fetch("/api/work/gmail/disconnect", {

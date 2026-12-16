@@ -18,10 +18,10 @@ function fixture() {
     "INSERT INTO accounts VALUES ('acct_1','active');",
     "CREATE TABLE account_memberships(account_id TEXT,user_id TEXT,status TEXT,role TEXT,PRIMARY KEY(account_id,user_id));",
     "INSERT INTO account_memberships VALUES ('acct_1','member_2','active','admin'),('acct_1','user_1','active','owner');",
-    "CREATE TABLE email_domain_providers(id TEXT PRIMARY KEY,account_id TEXT,provider TEXT,can_send INTEGER,can_receive INTEGER,verification_status TEXT,status TEXT);",
-    "INSERT INTO email_domain_providers VALUES ('dp_cf','acct_1','cloudflare',1,1,'verified','active'),('dp_rs','acct_1','resend',1,1,'verified','active');",
-    "CREATE TABLE email_addresses(id TEXT PRIMARY KEY,account_id TEXT,provider TEXT,provider_connection_ref TEXT,address TEXT,local_part TEXT,domain TEXT,display_name TEXT,status TEXT,email_domain_provider_id TEXT,route_config_json TEXT,address_type TEXT,route_kind TEXT,notes TEXT);",
-    "INSERT INTO email_addresses VALUES ('addr_cf','acct_1','cloudflare',NULL,'support@cloudflare.example','support','cloudflare.example','Support','active','dp_cf','{}','mailbox','none',NULL),('addr_rs','acct_1','resend',NULL,'support@resend.example','support','resend.example','Support','active','dp_rs','{}','mailbox','none',NULL),('addr_gmail','acct_1','google_gmail','info@gmail.com','info@gmail.com','info','gmail.com','Gmail','active',NULL,'{\"oauthOwnerUserId\":\"user_1\"}','mailbox','none',NULL);",
+    "CREATE TABLE email_domain_providers(id TEXT PRIMARY KEY,account_id TEXT,domain_id TEXT,provider TEXT,can_send INTEGER,can_receive INTEGER,verification_status TEXT,status TEXT);",
+    "INSERT INTO email_domain_providers VALUES ('dp_cf','acct_1','domain_cf','cloudflare',1,1,'verified','active'),('dp_rs_cf','acct_1','domain_cf','resend',1,1,'verified','active'),('dp_rs','acct_1','domain_rs','resend',1,1,'verified','active');",
+    "CREATE TABLE email_addresses(id TEXT PRIMARY KEY,account_id TEXT,domain_id TEXT,provider TEXT,provider_connection_ref TEXT,address TEXT,local_part TEXT,domain TEXT,display_name TEXT,status TEXT,email_domain_provider_id TEXT,route_config_json TEXT,address_type TEXT,route_kind TEXT,notes TEXT);",
+    "INSERT INTO email_addresses VALUES ('addr_cf','acct_1','domain_cf','cloudflare',NULL,'support@cloudflare.example','support','cloudflare.example','Support','active','dp_cf','{}','mailbox','none',NULL),('addr_cf_split','acct_1','domain_cf','resend',NULL,'support-split@cloudflare.example','support-split','cloudflare.example','Support','active','dp_rs_cf','{}','mailbox','none',NULL),('addr_rs','acct_1','domain_rs','resend',NULL,'support@resend.example','support','resend.example','Support','active','dp_rs','{}','mailbox','none',NULL),('addr_gmail','acct_1',NULL,'google_gmail','info@gmail.com','info@gmail.com','info','gmail.com','Gmail','active',NULL,'{\"oauthOwnerUserId\":\"user_1\"}','mailbox','none',NULL);",
     "CREATE TABLE email_threads(id TEXT PRIMARY KEY,account_id TEXT,provider TEXT,connection_id TEXT,subject TEXT,participants_json TEXT,metadata_json TEXT,last_message_id TEXT,last_message_at TEXT,created_at TEXT,updated_at TEXT);",
     "CREATE TABLE email_logs(id TEXT PRIMARY KEY,to_email TEXT,from_email TEXT,subject TEXT,status TEXT,html_content TEXT,text_content TEXT,metadata TEXT,created_at TEXT,updated_at TEXT,from_address TEXT,to_address TEXT,user_id TEXT,external_message_id TEXT,provider TEXT,account_id TEXT,direction TEXT,connection_id TEXT,email_address_id TEXT,thread_id TEXT,body_storage_key TEXT,is_read INTEGER,is_starred INTEGER,is_archived INTEGER,category TEXT,has_attachments INTEGER);",
     "CREATE UNIQUE INDEX idx_email_logs_account_provider_external ON email_logs(account_id,provider,external_message_id) WHERE external_message_id IS NOT NULL AND external_message_id<>'';",
@@ -107,9 +107,9 @@ const rawMail = (to, id, subject, body) => [
 test("Cloudflare inbound is durably queued, then written through the canonical mail ledger", async (t) => {
   const f = fixture();
   t.after(() => f.close());
-  const raw = rawMail("support@cloudflare.example", "cf-1", "Cloudflare inbound", "Hello from Cloudflare");
+  const raw = rawMail("support-split@cloudflare.example", "cf-1", "Cloudflare inbound", "Hello from Cloudflare");
   const result = await handleCloudflareInboundEmail({
-    to: "support@cloudflare.example",
+    to: "support-split@cloudflare.example",
     from: "sender@example.net",
     raw: new TextEncoder().encode(raw),
     headers: new Headers({ "message-id": "<cf-1@example.net>" }),

@@ -16,6 +16,7 @@ import {
 import { resolveResendEmailConnection, resolveResendWebhookSecret } from "./resend-provider.js";
 import { sendGmailMessage, listGmailConnections, getGmailAccessToken } from "./gmail-service.js";
 import { assertMutationGuards } from "./studio-notification-settings.js";
+import { handleCloudflareEmailAdminApi } from "./cloudflare-email-admin.js";
 import { emitOutboundWebhookEvent, drainWebhookDeliveries } from "./webhook-operations.js";
 
 const PREFIX = "/api/mail";
@@ -383,6 +384,8 @@ export async function handleMailApi(request, env, accountId, actorId, ctx = null
   const url = new URL(request.url);
   if (!url.pathname.startsWith(PREFIX)) return null;
   if (!await isMember(env.DB, accountId, actorId)) return reply({ ok: false, error: "account_membership_required" }, 403);
+  const cloudflareEmailResponse = await handleCloudflareEmailAdminApi(request, env, accountId);
+  if (cloudflareEmailResponse) return cloudflareEmailResponse;
   const route = url.pathname.slice(PREFIX.length).replace(/^\/+|\/+$/g, "");
   if (request.method === "POST" && route === "addresses") return linkGmailMailbox(request, env, accountId, actorId);
   if (request.method === "GET" && route === "threads") return listMailThreads(env, accountId);
@@ -804,6 +807,23 @@ async function dispatchMailIngest(env, job, dependencies = {}) {
   const address = await getSender(env.DB, job.account_id, payload.email_address_id);
   if (!address || address.status !== "active" || !address.account_id || address.account_id !== job.account_id) {
     throw Object.assign(new Error("inbound_mailbox_unavailable"), { code: "inbound_mailbox_unavailable" });
+  }
+  if (provider === "cloudflare") {
+    // An address may send through Resend while its domain receives through Cloudflare.
+    // Resolve the receiving provider by the account-owned domain, not the address's
+    // outbound provider connection, so inbound routing never rewrites send authority.
+    const receivingProvider = await env.DB.prepare(
+      "SELECT id,can_receive,verification_status,status AS provider_status " +
+      "FROM email_domain_providers WHERE account_id=? AND domain_id=? AND provider='cloudflare' LIMIT 1",
+    ).bind(job.account_id, address.domain_id).first();
+    if (!receivingProvider) throw Object.assign(new Error("inbound_provider_mailbox_mismatch"), { code: "inbound_provider_mailbox_mismatch" });
+    address.provider = "cloudflare";
+    address.domain_provider = "cloudflare";
+    address.domain_provider_id = receivingProvider.id;
+    address.email_domain_provider_id = receivingProvider.id;
+    address.can_receive = receivingProvider.can_receive;
+    address.verification_status = receivingProvider.verification_status;
+    address.provider_status = receivingProvider.provider_status;
   }
   const expectedProvider = providerId(address);
   if ((provider === "cloudflare" && expectedProvider !== "cloudflare-email") ||
@@ -1231,8 +1251,8 @@ export async function handleCloudflareInboundEmail(message, env, ctx = null) {
   const externalId = clean(headers.get("message-id")) || await stableId("raw_", raw);
   const address = await env.DB.prepare(
     "SELECT ea.*,dp.id AS domain_provider_id,dp.can_receive,dp.verification_status,dp.status AS provider_status " +
-    "FROM email_addresses ea JOIN email_domain_providers dp ON dp.id=ea.email_domain_provider_id " +
-    "WHERE lower(ea.address)=? AND ea.status='active' AND lower(COALESCE(ea.provider,dp.provider,''))='cloudflare' " +
+    "FROM email_addresses ea JOIN email_domain_providers dp ON dp.domain_id=ea.domain_id AND dp.account_id=ea.account_id AND dp.provider='cloudflare' " +
+    "WHERE lower(ea.address)=? AND ea.status='active' " +
     "AND dp.can_receive=1 AND dp.verification_status='verified' AND dp.status='active' LIMIT 1",
   ).bind(recipient).first();
   if (!address?.account_id) {

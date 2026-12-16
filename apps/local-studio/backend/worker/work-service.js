@@ -51,13 +51,12 @@ function clean(value) {
 const CLOUDFLARE_MAIL_SCOPES = Object.freeze({
   sending: ['email-sending.read', 'email-sending.write'],
   routing: [
-    'email-routing-account-rule.read',
     'email-routing-address.read',
     'email-routing-address.write',
     'email-routing-rule.read',
     'email-routing-rule.write',
-    'email-routing-suppression.read',
-    'email-routing-suppression.write',
+    'zone-settings.read',
+    'zone-settings.write',
   ],
   security: [
     'cloud-email-security.read',
@@ -102,15 +101,17 @@ async function loadCloudflareMailConnection(env, userId) {
     if (!row) return null;
     const scopeSet = parseScopeSet(normalizePluginOAuthScopes(row.scopes_json || []));
     const capabilities = [];
-    if (CLOUDFLARE_MAIL_SCOPES.sending.some(scope=>scopeSet.has(scope))) capabilities.push("email.sending");
-    if (CLOUDFLARE_MAIL_SCOPES.routing.some(scope=>scopeSet.has(scope))) capabilities.push("email.routing");
-    if (CLOUDFLARE_MAIL_SCOPES.security.some(scope=>scopeSet.has(scope))) capabilities.push("email.security");
+    const hasSending = CLOUDFLARE_MAIL_SCOPES.sending.every(scope=>scopeSet.has(scope));
+    const hasRouting = CLOUDFLARE_MAIL_SCOPES.routing.every(scope=>scopeSet.has(scope));
+    if (hasSending) capabilities.push("email.sending");
+    if (hasRouting) capabilities.push("email.routing");
+    if (CLOUDFLARE_MAIL_SCOPES.security.every(scope=>scopeSet.has(scope))) capabilities.push("email.security");
     return {
       id:"cloudflare:"+String(row.provider_account_id || ""),
       provider:"cloudflare",
       label:"Cloudflare Email",
       kind:"infrastructure",
-      status:row.health_status==="auth_error"?"reconnect_required":"connected",
+      status:row.health_status==="auth_error"?"reconnect_required":(hasSending && hasRouting ? "connected" : "needs_scope"),
       accountIdentifier:String(row.provider_account_id || ""),
       scopes:[...scopeSet],
       capabilities,
