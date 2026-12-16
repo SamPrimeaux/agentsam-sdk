@@ -35,18 +35,18 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
   const sessions = new Map(); // cookie value -> user
   const key = await generateRcSigningKey({ kid: 'rc-test' });
   const calls = [];
+  const unwrapRuntimeResult = (value) => value && typeof value === 'object'
+    && Object.prototype.hasOwnProperty.call(value, 'result') ? value.result : value;
   const machineToolsFactory = machineTools === undefined ? ({ runtime }) => ({
     async execute({ accountId, connection, toolKey, args }) {
       let result;
       if (toolKey.startsWith('agentsam_terminal_')) {
-        result = await runtime.execute({
+        result = unwrapRuntimeResult(await runtime.execute({
           accountId,
           lane: connection.lane,
           connectionId: connection.id,
-          command: args.command,
-          cwd: args.cwd || '',
-          timeout_ms: args.timeout_ms,
-        });
+          job: { command: args.command, cwd: args.cwd || '', timeout_ms: args.timeout_ms },
+        }));
       } else {
         const operation = ({
           'agentsam.rc.fs.list': 'filesystem.list',
@@ -57,17 +57,17 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
           'agentsam.rc.fs.move': 'filesystem.rename',
         })[toolKey];
         if (toolKey === 'agentsam.rc.fs.edit') {
-          const read = await runtime.invoke({
+          const read = unwrapRuntimeResult(await runtime.invoke({
             accountId, lane: connection.lane, connectionId: connection.id,
             operation: 'filesystem.read', input: { path: args.path, max_bytes: 8 * 1024 * 1024 },
-          });
+          }));
           if (!read?.sha256) return { ok: false, error: 'filesystem_read_receipt_missing' };
-          result = await runtime.invoke({
+          result = unwrapRuntimeResult(await runtime.invoke({
             accountId, lane: connection.lane, connectionId: connection.id,
             operation, input: { ...args, expected_sha256: read.sha256 },
-          });
+          }));
         } else {
-          result = await runtime.invoke({ accountId, lane: connection.lane, connectionId: connection.id, operation, input: args });
+          result = unwrapRuntimeResult(await runtime.invoke({ accountId, lane: connection.lane, connectionId: connection.id, operation, input: args }));
         }
       }
       return {
@@ -108,8 +108,10 @@ async function build({ cimd = false, daemon, now, machineTools } = {}) {
 }
 
 const req = (rc, path, init) => rc.fetch(new Request(ORIGIN + path, init));
-async function connect(rc, { scope, cookie = 'sid=sess_a', decision = 'approve', tamper } = {}) {
-  const reg = await (await req(rc, '/oauth/mcp/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'ChatGPT', redirect_uris: [CB], grant_types: ['authorization_code', 'refresh_token'] }) })).json();
+async function connect(rc, { scope, registeredScope, cookie = 'sid=sess_a', decision = 'approve', tamper } = {}) {
+  const clientMetadata = { client_name: 'ChatGPT', redirect_uris: [CB], grant_types: ['authorization_code', 'refresh_token'] };
+  if (registeredScope) clientMetadata.scope = registeredScope;
+  const reg = await (await req(rc, '/oauth/mcp/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(clientMetadata) })).json();
   const verifier = 'v'.repeat(43) + 'A';
   const challenge = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))).toString('base64url');
   const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: CB, state: 's1', scope, resource: RES, code_challenge: challenge, code_challenge_method: 'S256', nonce: 'n1' });
@@ -121,8 +123,8 @@ async function consent(rc, c, over = {}) {
   const f = { ...formOf(await c.consentPage.clone().text()), decision: c.decision, ...over };
   return req(rc, '/oauth/mcp/consent', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: c.cookie, origin: ORIGIN }, body: new URLSearchParams(f) });
 }
-async function tokens(rc, scope) {
-  const c = await connect(rc, { scope });
+async function tokens(rc, scope, registeredScope) {
+  const c = await connect(rc, { scope, registeredScope });
   assert.equal(c.consentPage.status, 200);
   const done = await consent(rc, c);
   assert.equal(done.status, 302);
@@ -163,7 +165,13 @@ test('authorization codes survive a delayed external client handoff', async () =
 });
 
 const rpc = (rc, token, method, params, id = 1) => req(rc, '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
-const tool = async (rc, token, name, args) => { const r = await rpc(rc, token, 'tools/call', { name, arguments: args }); const text = await r.text(); const data = text.split('\n').find((l) => l.startsWith('data:')); return JSON.parse(data ? data.slice(5) : text).result; };
+const rpcResult = async (rc, token, method, params) => {
+  const response = await rpc(rc, token, method, params);
+  const body = await response.text();
+  const data = body.split(/\r?\n/).find((line) => line.startsWith('data:'));
+  return JSON.parse(data ? data.slice(5).trim() : body);
+};
+const tool = async (rc, token, name, args) => (await rpcResult(rc, token, 'tools/call', { name, arguments: args })).result;
 
 test('discovery is served and CIMD is not advertised without a secure fetch transport', async () => {
   const { rc } = await build();
@@ -179,12 +187,26 @@ test('discovery is served and CIMD is not advertised without a secure fetch tran
   assert.equal(prm.resource, RES);
   assert.ok(prm.default_scopes.includes('openid'));
   assert.ok(prm.scopes_supported.includes('openid'));
+  assert.ok(prm.default_scopes.includes('file.read'));
+  assert.ok(!prm.default_scopes.includes('file.write'));
   assert.ok(!prm.default_scopes.includes('terminal.execute'));
   assert.ok(as.scopes_supported.includes('terminal.execute'));
   assert.ok(as.scopes_supported.includes('file.read'));
   assert.ok(as.scopes_supported.includes('file.write'));
   const withCimd = await build({ cimd: true });
   assert.equal((await (await req(withCimd.rc, '/.well-known/oauth-authorization-server')).json()).client_id_metadata_document_supported, true);
+});
+
+test('default RC authorization requests read-only filesystem access while keeping writes and terminal execution opt-in', async () => {
+  const { rc } = await build();
+  const metadata = await (await req(rc, '/.well-known/oauth-protected-resource')).json();
+  const defaultScope = [...new Set(metadata.default_scopes)].join(' ');
+  const t = await tokens(rc, defaultScope, defaultScope);
+  const granted = new Set(t.scope.split(' '));
+  assert.ok(granted.has('file.read'));
+  assert.equal(granted.has('file.write'), false);
+  assert.ok(granted.has('terminal.read'));
+  assert.equal(granted.has('terminal.execute'), false);
 });
 
 test('authorize requires a real session; consent is explicit, signed and bound to that session', async () => {
@@ -297,7 +319,7 @@ test('consent cannot authorize twice or after the selected account changes', asy
   assert.equal((await consent(rc,changed)).status,403);
 });
 
-test('machine file tools run on the selected connection, edit is hash-guarded, and use file-specific scopes', async () => {
+test('machine file tools default to read access while writes remain separately consented', async () => {
   const files = new Map([['/home/u/a.txt', 'one two three']]);
   const sha = async (text) => Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))).toString('hex');
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -318,25 +340,25 @@ test('machine file tools run on the selected connection, edit is hash-guarded, a
   const { rc, calls } = await build({ daemon });
 
   const readOnly = await tokens(rc, 'openid terminal.read');
-  for (const [name, args] of [['rc.fs.read', { path: '/home/u/a.txt' }], ['rc.fs.write', { path: '/home/u/b.txt', content: 'x' }], ['rc.fs.edit', { path: '/home/u/a.txt', old_text: 'one', new_text: '1' }], ['rc.fs.list', {}], ['rc.fs.mkdir', { path: '/home/u/d' }], ['rc.fs.move', { path: '/a', new_path: '/b' }]]) {
+  for (const [name, args] of [['rc.fs.read', { path: '/home/u/a.txt' }], ['rc.fs.list', {}], ['rc.fs.write', { path: '/home/u/b.txt', content: 'x' }], ['rc.fs.edit', { path: '/home/u/a.txt', old_text: 'one', new_text: '1' }], ['rc.fs.mkdir', { path: '/home/u/d' }], ['rc.fs.move', { path: '/a', new_path: '/b' }]]) {
     const denied = await tool(rc, readOnly.access_token, name, { connection_id: 'conn_native', ...args });
     assert.equal(denied.structuredContent.error, 'insufficient_scope', name);
   }
   assert.equal(calls.length, 0, 'no scope, no daemon call');
 
   const fileReadOnly = await tokens(rc, 'openid terminal.read file.read');
-  const readToolNames = (await (await rpc(rc, fileReadOnly.access_token, 'tools/list', {})).json()).result.tools.map((entry) => entry.name);
-  assert.ok(readToolNames.includes('rc.fs.read'));
-  assert.ok(readToolNames.includes('rc.fs.list'));
-  assert.equal(readToolNames.includes('rc.fs.write'), false);
-  assert.equal(readToolNames.includes('rc.fs.edit'), false);
+  const readOnlyFile = await tool(rc, fileReadOnly.access_token, 'rc.fs.read', { connection_id: 'conn_native', path: '/home/u/a.txt' });
+  assert.equal(readOnlyFile.structuredContent.content, 'one two three');
+  const list = await tool(rc, fileReadOnly.access_token, 'rc.fs.list', { connection_id: 'conn_native' });
+  assert.equal(list.structuredContent.entries[0].name, 'a.txt');
+  const writeDenied = await tool(rc, fileReadOnly.access_token, 'rc.fs.write', { connection_id: 'conn_native', path: '/home/u/b.txt', content: 'x' });
+  assert.equal(writeDenied.structuredContent.error, 'insufficient_scope', 'file.write remains separately consented');
 
   const fileWriteOnly = await tokens(rc, 'openid terminal.read file.write');
-  const writeToolNames = (await (await rpc(rc, fileWriteOnly.access_token, 'tools/list', {})).json()).result.tools.map((entry) => entry.name);
-  assert.ok(writeToolNames.includes('rc.fs.write'));
-  assert.ok(writeToolNames.includes('rc.fs.edit'));
-  assert.equal(writeToolNames.includes('rc.fs.read'), false);
-  assert.equal(writeToolNames.includes('rc.fs.list'), false);
+  const readDenied = await tool(rc, fileWriteOnly.access_token, 'rc.fs.read', { connection_id: 'conn_native', path: '/home/u/a.txt' });
+  assert.equal(readDenied.structuredContent.error, 'insufficient_scope', 'file.read is not implied by file.write');
+  const writeAllowed = await tool(rc, fileWriteOnly.access_token, 'rc.fs.write', { connection_id: 'conn_native', path: '/home/u/write-only.txt', content: 'x' });
+  assert.equal(writeAllowed.structuredContent.written, true);
 
   const t = await tokens(rc, 'openid terminal.read file.read file.write');
   const read = await tool(rc, t.access_token, 'rc.fs.read', { connection_id: 'conn_native', path: '/home/u/a.txt' });

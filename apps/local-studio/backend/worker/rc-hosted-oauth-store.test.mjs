@@ -57,7 +57,7 @@ async function build({ now } = {}) {
   sqlite.prepare(`INSERT INTO auth_users (id,email,default_account_id) VALUES ('user_b','b@x.test','acct_a')`).run();
   sqlite.prepare(`INSERT INTO account_memberships (account_id,user_id,status) VALUES ('acct_a','user_a','active')`).run();
   sqlite.prepare(`INSERT INTO identity_oauth_resources (id,audience,display_name,created_at,updated_at) VALUES ('res_rc',?,?,?,?)`).run(RES, 'RC', t, t);
-  ['openid', 'terminal.read', 'terminal.execute', ...requiredScopes].forEach((s, i) => {
+  ['openid', 'terminal.read', 'terminal.execute', 'file.read', 'file.write', ...requiredScopes].forEach((s, i) => {
     sqlite.prepare(`INSERT INTO identity_oauth_scopes (scope,label,description,created_at,updated_at) VALUES (?,?,?,?,?)`).run(s, s, s, t, t);
     sqlite.prepare(`INSERT INTO identity_oauth_resource_scopes (resource_id,scope,required,sort_order) VALUES ('res_rc',?,?,?)`).run(s, requiredScopes.includes(s) ? 1 : 0, i);
   });
@@ -196,11 +196,11 @@ test('hosted adapter: withdrawn membership, unconsented actors and revocation ar
 
 const requiredScopes = ['iam:profile', 'mcp:userinfo', 'mcp:tools'];
 
-test('RC discovery defaults to machine listing and required identity scopes on both metadata routes', async () => {
+test('RC discovery defaults to workstation filesystem access and required identity scopes on both metadata routes', async () => {
   const { rc, sqlite } = await build();
   for (const path of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']) {
     const metadata = await (await call(rc, path)).json();
-    assert.deepEqual(metadata.default_scopes, ['terminal.read', ...requiredScopes]);
+    assert.deepEqual(metadata.default_scopes, ['terminal.read', 'file.read', ...requiredScopes]);
     assert.deepEqual(metadata.scopes_supported, ['terminal.read', 'terminal.execute', 'file.read', 'file.write', ...requiredScopes]);
   }
   sqlite.close();
